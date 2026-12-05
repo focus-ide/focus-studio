@@ -121,6 +121,8 @@ export class StatusStrip {
       const at = withDay ? `${d.toLocaleDateString(lang(), { weekday: "short" })} ${hhmm(d)}` : hhmm(d);
       m.set(w.pct, time, t("strip.until", { time: at }));
     };
+    // Claude sends the week window but no 5-hour one: the plan has no 5-hour limit, no meter for it
+    this.five.root.hidden = !!limits?.week && !limits.five;
     one(this.five, limits?.five, FIVE_H, false);
     one(this.week, limits?.week, WEEK, true);
   }

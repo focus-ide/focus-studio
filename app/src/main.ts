@@ -642,7 +642,8 @@ function takeStatusLine(tab: Tab, body: string) {
   win?.webContents.send("tab-line", tab.id, typeof ctx === "number" ? ctx : null);
   const five = limitWin(j?.rate_limits?.five_hour), week = limitWin(j?.rate_limits?.seven_day);
   if (!five && !week) return; // before the first API answer, or no plan limits
-  const next: Limits = { five: five ?? limits?.five, week: week ?? limits?.week, at: Date.now() };
+  // A week window without a 5-hour one: the plan has no 5-hour limit (the strip hides it), an old one is not kept.
+  const next: Limits = { five: five ?? (week ? undefined : limits?.five), week: week ?? limits?.week, at: Date.now() };
   const same = JSON.stringify({ ...limits, at: 0 }) === JSON.stringify({ ...next, at: 0 });
   limits = next;
   win?.webContents.send("limits", limits);
