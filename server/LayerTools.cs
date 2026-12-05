@@ -43,10 +43,13 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
     private const string StoryIntro =
         "Lens change map, story: tell the work as a story the reader follows on the map without any 'next' button - " +
         "chapters in reading order (map_chapter), links that explain how fragments relate (map_link), notes on the few " +
-        "lines a reader must not miss (map_note). Text in the user's language, short. ";
+        "lines a reader must not miss (map_note). Text in the user's language, laconic: the map is read at a glance, " +
+        "details belong in the chat report. ";
 
     [McpServerTool(Name = "map_chapter"), Description(StoryIntro +
-        "Put a chapter on the map: a numbered step with a title, a one-line caption and the cards it is about. Use 3-7 " +
+        "Put a chapter on the map: a numbered step with a title, a one-line caption and the cards it is about. Title: " +
+        "2-3 words, at most 24 characters ('Симптом', 'Причина: память', 'Фикс загрузчика'); caption: one short phrase, " +
+        "at most 70 characters, or none. Longer text is refused. Use 3-7 " +
         "chapters in reading order, e.g. what was wrong -> the cause -> the fix -> the checks -> the risks. " +
         "members: cards on the map, as for map_group - 'path/File.cs' (all its cards), 'File.cs#Method', a card id, or " +
         "'File.cs:120' / 'File.cs:120-140' (the card whose text holds those lines). A card is in at most one chapter: " +
@@ -55,10 +58,10 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         "Returns what was resolved and what is not on the map.")]
     public string MapChapter(
         [Description("Chapter number in reading order, from 1.")] int step,
-        [Description("Chapter title, a few words.")] string title,
+        [Description("Chapter title: 2-3 words, at most 24 characters.")] string title,
         [Description("Cards of the chapter: 'path/File.cs', 'File.cs#Method', a card id, or 'File.cs:120-140'.")] string[] members,
-        [Description("Optional caption: one or two short sentences about this step.")] string? caption = null,
-        [Description("Optional label of the arrow to the next chapter, 1-3 words: why it leads there.")] string? next = null)
+        [Description("Optional caption: one short phrase, at most 70 characters.")] string? caption = null,
+        [Description("Optional label of the arrow to the next chapter, 1-3 words (at most 22 characters): why it leads there.")] string? next = null)
         => maps.Get(ctx.Tab).Chapter(step, title, members, caption, next);
 
     [McpServerTool(Name = "map_link"), Description(StoryIntro +
@@ -73,7 +76,7 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         [Description("Source lines: 'a-b' or one line.")] string from_lines,
         [Description("Target file, 'File.cs#Method' or card id.")] string to_file,
         [Description("Target lines: 'a-b' or one line; empty = the whole card.")] string to_lines,
-        [Description("Arrow label: 1-3 words, a verb phrase in the user's language.")] string label)
+        [Description("Arrow label: 1-3 words (at most 22 characters), a verb phrase in the user's language.")] string label)
         => maps.Get(ctx.Tab).Link(from_file, from_lines, to_file, to_lines, label);
 
     [McpServerTool(Name = "map_note"), Description(StoryIntro +
@@ -83,7 +86,7 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
     public string MapNote(
         [Description("File, 'File.cs#Method' or card id.")] string file,
         [Description("Lines: 'a-b' or one line; empty = the whole card.")] string lines,
-        [Description("The note: one short sentence in the user's language.")] string text)
+        [Description("The note: one short sentence in the user's language, at most 90 characters.")] string text)
         => maps.Get(ctx.Tab).Note(file, lines, text);
 
     [McpServerTool(Name = "map_story_remove"), Description(

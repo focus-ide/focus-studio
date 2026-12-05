@@ -889,20 +889,22 @@ const reviewPrompt =
   "annotate places that are fine. A scheme on the Canvas view (mcp__lens__canvas_draw) is welcome when a picture " +
   "explains a problem better than words. After the notes, tell the story of the PR on the map, so a reader follows it " +
   "by reading alone: 3-7 chapters in reading order with mcp__lens__map_chapter (e.g. what was wrong -> the cause -> the " +
-  "fix -> the checks -> the risks), each with a one-line caption and a next label saying why it leads to the next; " +
+  "fix -> the checks -> the risks), each with a title of 2-3 words, a caption of one short phrase (or none) and a " +
+  "next label saying why it leads to the next - the map is read at a glance, details belong in your reply; " +
   "mcp__lens__map_link only for links that explain (calls, fixes, because of, replaces, checks...), labels of 1-3 words " +
   "in the user's language, at most about 12; mcp__lens__map_note on the few lines a reader must not miss. Don't link " +
   "everything. At the very end, after the notes and the story, call mcp__lens__review_verdict ONCE: merge " +
-  "yes/no with your confidence 0-100; impact rows only for the areas the project's review instructions ask to assess " +
-  "(none if there are none), each named in 1-3 words, effect worse/better/none with a confidence; recommendations for " +
+  "yes/no with your confidence 0-100; impact rows: EXACTLY the areas the project's review instructions list, one row " +
+  "each, in their order, named as there in 1-2 words - never add other areas (other concerns go into the " +
+  "recommendations); no rows if there are no instructions; effect worse/better/none with a confidence; recommendations for " +
   "the PR author as problem + fix pairs, one short sentence each. Focus shows it as a card in this tab. Then end your " +
   "reply with the same verdict as three or more short plain lines: merge yes/no and its percent, one line per impact " +
   "row, the main recommendations.";
 
 /** The project's review instructions as said to Claude: they name the impact rows of review_verdict. */
 const reviewNotesPrompt = (notes: string) =>
-  "THE PROJECT'S REVIEW INSTRUCTIONS (set by the user in Focus; the impact rows of review_verdict come from them, " +
-  `each named in 1-3 words): ${notes.replace(/\s+/g, " ")}`;
+  "THE PROJECT'S REVIEW INSTRUCTIONS (set by the user in Focus; the impact rows of review_verdict are exactly the " +
+  `areas listed here, one row each, in this order, named in 1-2 words, no others): ${notes.replace(/\s+/g, " ")}`;
 
 function promptFor(tab: Tab): string {
   let p = lensPrompt;

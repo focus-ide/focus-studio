@@ -56,6 +56,9 @@ public sealed partial class ChangeMap
         title = (title ?? "").Trim();
         if (step < 1) return "step starts at 1.";
         if (title.Length == 0) return "Give the chapter a title.";
+        // шапка главы на карте — одной строкой над облаком: длинное не влезает и закрывает соседей
+        var tooLong = TooLong("title", title, MaxTitle) ?? TooLong("caption", caption, MaxCaption) ?? TooLong("next", next, MaxLabel);
+        if (tooLong != null) return tooLong;
         var specs = (members ?? Array.Empty<string>()).Where(m => !string.IsNullOrWhiteSpace(m)).Select(NormalizeStorySpec).Distinct().ToList();
         string report;
         lock (_lock)
@@ -85,6 +88,7 @@ public sealed partial class ChangeMap
     {
         label = (label ?? "").Trim();
         if (label.Length == 0) return "Give the link a short label (1-3 words).";
+        if (TooLong("label", label, MaxLabel) is { } tl) return tl;
         string id;
         lock (_lock)
         {
@@ -104,6 +108,7 @@ public sealed partial class ChangeMap
     {
         text = (text ?? "").Trim();
         if (text.Length == 0) return "Give the note a text.";
+        if (TooLong("text", text, MaxNote) is { } tn) return tn;
         string id;
         lock (_lock)
         {
@@ -161,6 +166,16 @@ public sealed partial class ChangeMap
     // ---------- resolve ----------
 
     private static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    // Пределы текста рассказа (символов): на карте шапка, подпись, стрелка и заметка видны целиком, без многоточий.
+    public const int MaxTitle = 24, MaxCaption = 70, MaxLabel = 22, MaxNote = 90;
+
+    private static string? TooLong(string what, string? s, int max)
+    {
+        var n = (s ?? "").Trim().Length;
+        return n <= max ? null
+            : $"Nothing saved: {what} is {n} characters, the map shows at most {max}. Say it shorter: the gist in a few plain words, details go to the chat report.";
+    }
 
     /// <summary>A member spec as given; "file:line" keeps its line part, the file part is normalized like map_group.</summary>
     private string NormalizeStorySpec(string spec)
