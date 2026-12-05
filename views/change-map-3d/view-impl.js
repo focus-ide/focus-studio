@@ -2445,45 +2445,43 @@ function render(el, graph, studio) {
     for (const o of visItems()) if (o !== it && !o.held && !o.fling && o.hx != null) { const F = lensOf(o, true); if (F) lensShift(F, it, out, true); }
     return { x: it.hx + out.x, y: it.hy + out.y };
   }
-  // Подвинуть камеру, чтобы прямоугольник пузыря размера s оказался в окне (там, где пузырь встанет).
-  function reveal2(it, s) {
-    const z = cam.zT, A = area(), p = settledAt(it);
+  // Камера на прямоугольник мира после клика. Клик — значит, читаемо уже сейчас: камера никогда не приближает.
+  // Влезает в окно — сдвиг ровно настолько, чтобы стал виден целиком; не влезает — плавно отъезжает, пока не влезет.
+  function revealRect(x0, y0, x1, y1) {
     if (cam.zT !== cam.z) { cam.z = cam.zT; cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z; }
     cam.vx = cam.vy = 0;
-    const x0 = (p.x - it.w * s / 2) * z, x1 = (p.x + it.w * s / 2) * z, y0 = (p.y - it.h * s / 2) * z, y1 = (p.y + it.h * s / 2) * z;
-    let tx = cam.tx ?? cam.x, ty = cam.ty ?? cam.y;
-    if (x1 - x0 > A.r - A.l || x0 + tx < A.l) tx = A.l - x0; else if (x1 + tx > A.r) tx = A.r - x1;
-    if (y1 - y0 > A.b - A.t || y0 + ty < A.t) ty = A.t - y0; else if (y1 + ty > A.b) ty = A.b - y1;
-    cam.tx = tx; cam.ty = ty;
-    kick();
-  }
-
-  // Камера — на все раскрытые карточки разом (с Ctrl их несколько), там, где они встанут. Не влезают в окно — камера
-  // плавно отъезжает (ближе не подъезжает); влезают — сдвигается ровно настолько, чтобы были видны все.
-  function revealExp() {
-    const list = [...S.items.values()].filter(i => i.exp && !i.dying);
-    if (!list.length) return;
-    if (cam.zT !== cam.z) { cam.z = cam.zT; cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z; }
-    cam.vx = cam.vy = 0;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const it of list) {
-      const p = settledAt(it), hw = it.w * it.expS / 2, hh = it.h * it.expS / 2;
-      x0 = Math.min(x0, p.x - hw); x1 = Math.max(x1, p.x + hw); y0 = Math.min(y0, p.y - hh); y1 = Math.max(y1, p.y + hh);
-    }
     const A = area(), z = cam.z, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const z2 = Math.max(0.08, Math.min(z, 0.97 * Math.min((A.r - A.l) / (x1 - x0), (A.b - A.t) / (y1 - y0))));
+    const z2 = Math.max(0.08, Math.min(z, 0.97 * Math.min((A.r - A.l) / Math.max(1, x1 - x0), (A.b - A.t) / Math.max(1, y1 - y0))));
     // отъезд — вокруг центра рамки (он остаётся на экране, где был), потом сдвиг, чтобы рамка целиком вошла в окно
     let tx = (cam.tx ?? cam.x) + cx * (z - z2), ty = (cam.ty ?? cam.y) + cy * (z - z2);
     const X0 = x0 * z2 + tx, X1 = x1 * z2 + tx, Y0 = y0 * z2 + ty, Y1 = y1 * z2 + ty;
     if (X0 < A.l) tx += A.l - X0; else if (X1 > A.r) tx -= X1 - A.r;
     if (Y0 < A.t) ty += A.t - Y0; else if (Y1 > A.b) ty -= Y1 - A.b;
-    if (z - z2 < 1e-4) { cam.tx = tx; cam.ty = ty; kick(); return; }
+    if (z - z2 < 1e-4) {
+      if (Math.abs(tx - (cam.tx ?? cam.x)) < 1 && Math.abs(ty - (cam.ty ?? cam.y)) < 1) return;
+      cam.tx = tx; cam.ty = ty; kick(); return;
+    }
     // масштаб и сдвиг одним ходом: неподвижная на экране точка мира, пока z → z2, приводит камеру ровно в (tx, ty)
     const wx = (tx - cam.x) / (z - z2), wy = (ty - cam.y) / (z - z2);
     cam.tx = cam.ty = null;
     cam.wx = wx; cam.wy = wy; cam.ax = cam.x + wx * z; cam.ay = cam.y + wy * z;
     cam.zT = z2;
     kick();
+  }
+  // Пузырь размера s — там, где он встанет.
+  function reveal2(it, s) {
+    const p = settledAt(it), hw = it.w * s / 2, hh = it.h * s / 2;
+    revealRect(p.x - hw, p.y - hh, p.x + hw, p.y + hh);
+  }
+  // Все раскрытые карточки разом (с Ctrl их несколько), там, где они встанут.
+  function revealExp() {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const it of S.items.values()) {
+      if (!it.exp || it.dying) continue;
+      const p = settledAt(it), hw = it.w * it.expS / 2, hh = it.h * it.expS / 2;
+      x0 = Math.min(x0, p.x - hw); x1 = Math.max(x1, p.x + hw); y0 = Math.min(y0, p.y - hh); y1 = Math.max(y1, p.y + hh);
+    }
+    if (isFinite(x0)) revealRect(x0, y0, x1, y1);
   }
 
   // ---------- закрепление карточек (переживает перезапуск) ----------
@@ -2710,7 +2708,8 @@ function render(el, graph, studio) {
     if (!keepOthers) for (const o of S.items.values()) if (o !== it && o.exp) collapse(o);
     if (it.exp) return;
     it.exp = true;
-    it.expS = clamp(0.95 / cam.zT, 0.85, 2.4);
+    // раскрытая — читаемого размера (0.95 экрана), но не меньше, чем есть: приближен — уже читаемо, не растёт сверх
+    it.expS = clamp(0.95 / cam.zT, Math.max(it.s, baseS(it)), 2.4);
     it.el.classList.add('exp');
     cardNavUpdate(it);
     storyDirty = true;
@@ -3429,18 +3428,7 @@ function render(el, graph, studio) {
       revealBox(x0, y0, x1, y1);
     }
   }
-  // Подвинуть камеру, чтобы прямоугольник мира оказался в окне (не влезает — его левый верх).
-  function revealBox(x0, y0, x1, y1) {
-    const A = area(), z = cam.zT;
-    if (cam.zT !== cam.z) { cam.z = cam.zT; cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z; }
-    const X0 = x0 * z, X1 = x1 * z, Y0 = y0 * z, Y1 = y1 * z, ox = cam.tx ?? cam.x, oy = cam.ty ?? cam.y;
-    let tx = ox, ty = oy;
-    if (X1 - X0 > A.r - A.l || X0 + tx < A.l) tx = A.l - X0; else if (X1 + tx > A.r) tx = A.r - X1;
-    if (Y1 - Y0 > A.b - A.t || Y0 + ty < A.t) ty = A.t - Y0; else if (Y1 + ty > A.b) ty = A.b - Y1;
-    if (Math.abs(tx - ox) < 1 && Math.abs(ty - oy) < 1) return;
-    cam.vx = cam.vy = 0; cam.tx = tx; cam.ty = ty;
-    kick();
-  }
+  function revealBox(x0, y0, x1, y1) { revealRect(x0, y0, x1, y1); }
 
   // ---------- ввод ----------
   const on = (t, ev, fn, o) => t.addEventListener(ev, fn, o);
