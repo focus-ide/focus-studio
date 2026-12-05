@@ -1,0 +1,225 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Focus.Server;
+
+/// <summary>
+/// The map always holds the branch's uncommitted work from git (not only edits caught by hooks):
+/// cards per member for working tree vs HEAD, plus a node per changed file with its diffs by section.
+/// </summary>
+public sealed partial class ChangeMap
+{
+    private sealed record FileDiffs(string Status, bool Binary, List<Hunk>? Unstaged, List<Hunk>? Staged, List<Hunk>? Branch);
+
+    private Dictionary<string, FileDiffs> _gitFiles = new(StringComparer.OrdinalIgnoreCase);
+    private string _gitStamp = "";
+    private bool? _isRepo;
+    private readonly SemaphoreSlim _syncGate = new(1, 1);
+
+    /// <summary>Branch parent for the "branch" section (set by the window: origin/master...).</summary>
+    public string? Parent { get; set; }
+
+    /// <summary>
+    /// The tab's branch (set by the window). If the folder is on another branch (switched outside Focus), its uncommitted
+    /// work belongs to that branch and is not shown; the "branch" section is read from this branch's ref.
+    /// </summary>
+    public string? Branch { get; set; }
+
+    /// <summary>
+    /// Review tab (set by the window): the map shows only the committed changes of <see cref="Branch"/> against
+    /// <see cref="Parent"/>, never the folder's own uncommitted work; empty until a branch is chosen (review_branch).
+    /// </summary>
+    public bool Review { get; set; }
+
+    /// <summary>Commit of the reviewed branch tip and of its merge-base: the revisions the view reads file text at.</summary>
+    private string? _branchRev, _baseRev;
+
+    /// <summary>Waits until a running git status has finished (Focus then writes safely).</summary>
+    public async Task WaitGitIdleAsync() { await _syncGate.WaitAsync(); _syncGate.Release(); }
+
+    /// <summary>Rebuild from git now and return when it is done (review_branch: notes go on the new cards right away).</summary>
+    public async Task SyncNowAsync()
+    {
+        await WaitGitIdleAsync();
+        await SyncGitAsync(force: true);
+        await WaitGitIdleAsync();
+    }
+
+    /// <summary>Ref of a branch that is not checked out: a full ref as is, else the local branch, else origin's.</summary>
+    private async Task<string> BranchRefAsync(string name)
+    {
+        if (name.StartsWith("refs/", StringComparison.Ordinal)) return name;
+        foreach (var r in new[] { "refs/heads/" + name, "refs/remotes/origin/" + name, "refs/remotes/" + name })
+            if ((await GitAsync(new[] { "rev-parse", "--verify", "--quiet", r })).code == 0) return r;
+        return "refs/heads/" + name;
+    }
+
+    public async Task SyncGitAsync(bool force = false)
+    {
+        if (ChangeMaps.GitPaused) return; // Focus is writing to the repository
+        if (!await _syncGate.WaitAsync(0)) return; // one sync at a time; the next tick catches up
+        try
+        {
+            _isRepo ??= (await GitAsync(new[] { "rev-parse", "--is-inside-work-tree" })).output.Trim() == "true";
+            if (_isRepo != true) return;
+            var current = (await GitAsync(new[] { "symbolic-ref", "--quiet", "--short", "HEAD" })).output.Trim();
+            var idle = Review && string.IsNullOrEmpty(Branch); // review tab before review_branch: nothing to show
+            var onBranch = !Review && (string.IsNullOrEmpty(Branch) || current == Branch);
+            var tip = onBranch ? "HEAD" : idle ? "HEAD" : await BranchRefAsync(Branch!);
+            var status = onBranch ? await GitAsync(new[] { "status", "--porcelain", "--untracked-files=all" }) : (code: 0, output: "");
+            var head = await GitAsync(new[] { "rev-parse", tip });
+            var stamp = current + "|" + tip + "|" + head.output + "|" + Parent + "|" + status.output + "|" + Review;
+            if (!force && stamp == _gitStamp) return;
+            _gitStamp = stamp;
+            var tipSha = head.code == 0 ? head.output.Trim() : null;
+            _branchRev = onBranch ? null : tipSha;
+            _baseRev = null;
+
+            string[] tail = { "--relative", "--no-color", "--no-ext-diff", "-U0" };
+            var none = new Dictionary<string, List<Hunk>>(StringComparer.OrdinalIgnoreCase);
+            var vsHead = onBranch ? ToMap(ParseUnifiedDiff((await GitAsync(new[] { "diff", "HEAD" }.Concat(tail).ToArray())).output)) : none;
+            var unstaged = onBranch ? ToMap(ParseUnifiedDiff((await GitAsync(new[] { "diff" }.Concat(tail).ToArray())).output)) : none;
+            var staged = onBranch ? ToMap(ParseUnifiedDiff((await GitAsync(new[] { "diff", "--cached" }.Concat(tail).ToArray())).output)) : none;
+            var branch = new Dictionary<string, List<Hunk>>(StringComparer.OrdinalIgnoreCase);
+            var branchNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var parent = Parent ?? "origin/master";
+            var mb = idle ? (code: 1, output: "") : await GitAsync(new[] { "merge-base", parent, tip });
+            if (mb.code == 0)
+            {
+                var b = mb.output.Trim();
+                if (Review) _baseRev = b;
+                branch = ToMap(ParseUnifiedDiff((await GitAsync(new[] { "diff", b, tip }.Concat(tail).ToArray())).output));
+                foreach (var l in (await GitAsync(new[] { "diff", "--name-status", "--relative", b, tip })).output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var p = l.TrimEnd('\r').Split('\t');
+                    if (p.Length >= 2) branchNames[p[^1]] = p[0][..1];
+                }
+            }
+
+            // Status per file from porcelain: XY path (untracked "??").
+            var files = new Dictionary<string, FileDiffs>(StringComparer.OrdinalIgnoreCase);
+            var untracked = new List<string>();
+            foreach (var raw in status.output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var l = raw.TrimEnd('\r');
+                if (l.Length < 4) continue;
+                var rel = l[3..];
+                var arrow = rel.IndexOf(" -> ", StringComparison.Ordinal);
+                if (arrow >= 0) rel = rel[(arrow + 4)..];
+                rel = rel.Trim('"');
+                var xy = l[..2];
+                if (xy == "??") untracked.Add(rel);
+                var st = xy == "??" ? "?" : (xy[0] != ' ' ? xy[0] : xy[1]).ToString();
+                files[rel] = new FileDiffs(st, false, unstaged.GetValueOrDefault(rel), staged.GetValueOrDefault(rel), branch.GetValueOrDefault(rel));
+            }
+            foreach (var (rel, st) in branchNames)
+                if (!files.ContainsKey(rel)) files[rel] = new FileDiffs(st, false, null, null, branch.GetValueOrDefault(rel));
+
+            // Cards: working tree vs HEAD, grouped by member (same ids as hook cards, so notes stay).
+            var cards = new Dictionary<string, List<Change>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (rel, fd) in files.ToList())
+            {
+                if (Review)
+                {
+                    // Review: cards from the branch's committed changes, on the file text at the branch tip.
+                    var hunks = fd.Branch;
+                    if (fd.Status == "D")
+                    {
+                        if (hunks != null) cards[rel] = new() { DeletedCard(rel, hunks) };
+                        continue;
+                    }
+                    var text = tipSha == null ? null : (await GitAsync(new[] { "show", $"{tipSha}:./{rel}" })).output;
+                    if (hunks == null || text == null || text.Contains('\0'))
+                    {
+                        files[rel] = fd with { Binary = true };
+                        cards[rel] = new() { BinaryCard(rel) };
+                        continue;
+                    }
+                    var list = GroupHunks(rel, text, hunks, "ch:");
+                    foreach (var c in list) c.Rev = tipSha;
+                    cards[rel] = list;
+                }
+                else if (fd.Status == "?" || vsHead.ContainsKey(rel))
+                {
+                    var abs = Path.Combine(opts.Project, rel);
+                    if (!File.Exists(abs)) continue;
+                    var text = ReadText(abs);
+                    var binary = text.Contains('\0');
+                    if (binary) { files[rel] = fd with { Binary = true }; cards[rel] = new() { BinaryCard(rel) }; continue; }
+                    var hunks = vsHead.GetValueOrDefault(rel)
+                                ?? new List<Hunk> { new(1, SplitLines(text).Count, new List<string>()) }; // untracked: all new
+                    if (fd.Status == "?") files[rel] = fd with { Unstaged = hunks };
+                    cards[rel] = GroupHunks(rel, text, hunks, "ch:");
+                }
+                else if (fd.Unstaged == null && fd.Staged == null && fd.Branch == null && fd.Status != "D")
+                {
+                    files[rel] = fd with { Binary = true }; // changed but no text diff: binary asset
+                    cards[rel] = new() { BinaryCard(rel) };
+                }
+            }
+
+            lock (_lock)
+            {
+                _gitFiles = files;
+                foreach (var rel in _byFile.Keys.ToList())
+                    if (!cards.ContainsKey(rel)) { _byFile.Remove(rel); _order.Remove(rel); }
+                foreach (var (rel, list) in cards)
+                {
+                    _byFile[rel] = list;
+                    if (!_order.Contains(rel, StringComparer.OrdinalIgnoreCase)) _order.Add(rel);
+                }
+            }
+            await PushAsync();
+            _ = Task.Run(RefreshEdgesAsync);
+        }
+        catch (Exception ex) { log.LogWarning("git sync failed: {Msg}", ex.Message); }
+        finally { _syncGate.Release(); }
+    }
+
+    /// <summary>Card of a file the reviewed branch deletes: the view shows its removed lines.</summary>
+    private static Change DeletedCard(string rel, List<Hunk> hunks) => new()
+    {
+        Id = "ch:" + rel + "#" + rel, File = rel, Module = Path.GetDirectoryName(rel)?.Replace('\\', '/') ?? "",
+        ClassKey = rel, ClassLabel = Path.GetFileName(rel), Label = Path.GetFileName(rel), Line = 1, Hunks = hunks,
+    };
+
+    private Task<(int code, string output)> GitAsync(string[] args) => Task.Run(() => Git(args));
+
+    private static Dictionary<string, List<Hunk>> ToMap(List<(string rel, List<Hunk> hunks)> list)
+    {
+        var d = new Dictionary<string, List<Hunk>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (rel, h) in list) d[rel] = h;
+        return d;
+    }
+
+    /// <summary>Card for a changed file without a text diff (binary asset): the view shows it in the assets pile.</summary>
+    private static Change BinaryCard(string rel) => new()
+    {
+        Id = "ch:" + rel + "#" + rel, File = rel, Module = Path.GetDirectoryName(rel)?.Replace('\\', '/') ?? "",
+        ClassKey = rel, ClassLabel = Path.GetFileName(rel), Label = Path.GetFileName(rel), Line = 1,
+    };
+
+    /// <summary>
+    /// The file's diffs by git section for change nodes (FORMAT.md "diffs"): unstaged (working text),
+    /// staged (index text, rev ":"), branch (from the branch parent to HEAD, rev "HEAD").
+    /// </summary>
+    private void AddGitFields(JsonObject n, string rel)
+    {
+        if (!_gitFiles.TryGetValue(rel, out var fd)) return;
+        JsonObject? Sec(List<Hunk>? h, string? rev)
+        {
+            if (h == null) return null;
+            var o = new JsonObject { ["hunks"] = JsonSerializer.SerializeToNode(h, UiHub.Json) };
+            if (rev != null) o["rev"] = rev;
+            return o;
+        }
+        var diffs = new JsonObject();
+        if (Sec(fd.Unstaged, null) is { } u) diffs["unstaged"] = u;
+        if (Sec(fd.Staged, ":") is { } s) diffs["staged"] = s;
+        if (Sec(fd.Branch, _branchRev ?? "HEAD") is { } b) diffs["branch"] = b;
+        if (diffs.Count > 0) n["diffs"] = diffs;
+        if (_baseRev != null) n["baseRev"] = _baseRev; // review: a deleted file's text is read at the merge-base
+        n["git"] = fd.Status;
+        if (fd.Binary) n["binary"] = true;
+    }
+}

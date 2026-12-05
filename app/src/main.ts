@@ -1,0 +1,2808 @@
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, screen, shell } from "electron";
+import { spawn, ChildProcess, exec, execFile } from "child_process";
+import * as crypto from "crypto";
+import * as fs from "fs";
+import * as http from "http";
+import * as net from "net";
+import * as os from "os";
+import * as path from "path";
+import { pathToFileURL } from "url";
+import type { IPty } from "@lydell/node-pty";
+import * as G from "./git";
+import * as U from "./updater";
+import * as A from "./accounts";
+import { installYoutubeGuard } from "./ytGuard";
+
+// ---------- command line ----------
+
+function argValue(name: string): string | undefined {
+  const i = process.argv.indexOf(name);
+  return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : undefined;
+}
+
+const screenshotPath = argValue("--screenshot");
+const liveSelftest = !!screenshotPath && !!(argValue("--selftest-live") || argValue("--selftest-ask") || argValue("--selftest-resume"));
+// Separate app data for tests (keeps the user's tabs and state untouched).
+if (process.env.LENS_USER_DATA) app.setPath("userData", process.env.LENS_USER_DATA);
+const isWin = process.platform === "win32";
+/** Windows app id = build.appId in package.json: the installer's shortcuts carry it; the window must too, or the
+ *  taskbar shows it apart from the pinned Focus (with whatever icon the shell has for the bare exe). */
+const APP_ID = "app.focus.studio";
+if (isWin && app.isPackaged) app.setAppUserModelId(APP_ID);
+// Reading git (status, diff) must not take .git/index.lock: background polls of the panel, the map server and claude
+// would otherwise collide with writes (jump, commit) - "index.lock: File exists". Inherited by every child process.
+process.env.GIT_OPTIONAL_LOCKS = "0";
+migrateFromLens();
+
+/**
+ * The program was called Lens: its data folder (the sibling "Lens" of userData) is copied once into the new one
+ * (state, projects, settings, accounts - DPAPI of the same user, copied as is - and project index caches).
+ * The old folder stays. Copied into a temp folder first: a half copy never looks like finished data.
+ */
+function migrateFromLens() {
+  const dst = app.getPath("userData");
+  const src = path.join(path.dirname(dst), "Lens");
+  if (path.basename(dst).toLowerCase() === "lens" || fs.existsSync(dst) || !fs.existsSync(src)) return;
+  const tmp = `${dst}.migrating-${process.pid}`;
+  let skipped = 0;
+  const copy = (from: string, to: string) => {
+    fs.mkdirSync(to, { recursive: true });
+    for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+      const a = path.join(from, e.name), b = path.join(to, e.name);
+      try { if (e.isDirectory()) copy(a, b); else if (e.isFile()) fs.copyFileSync(a, b); } catch { skipped++; } // a locked cache file
+    }
+  };
+  try {
+    copy(src, tmp);
+    fs.renameSync(tmp, dst);
+    log(`data moved from ${src} to ${dst}${skipped ? ` (${skipped} locked files skipped)` : ""}`);
+  } catch (e) {
+    log(`data move from ${src} failed: ${e}`);
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+let win: BrowserWindow | undefined;
+let quitting = false;
+
+// Start-up timing: ms since the process started (LENS_LOG shows them as "t+…").
+const T0 = Date.now() - Math.round(process.uptime() * 1000);
+function mark(what: string) { log(`t+${Date.now() - T0} ms ${what}`); }
+
+function log(msg: string) {
+  process.stdout.write(`[lens] ${msg}\n`);
+  if (process.env.LENS_LOG) try { fs.appendFileSync(process.env.LENS_LOG, `[lens] ${msg}\n`); } catch { /* ignore */ }
+}
+
+// ---------- UI strings (app/i18n/<lang>.json; system language, Russian by default) ----------
+
+let stringsCache: Record<string, string> | undefined;
+
+/** Language chosen in Settings → General: "system" | "ru" | "en" (userData/settings.json). */
+const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
+interface Settings { lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string }
+function loadSettings(): Settings {
+  try { return JSON.parse(fs.readFileSync(settingsFile(), "utf8").replace(/^﻿/, "")); } catch { return {}; }
+}
+function saveSettings(s: Settings) {
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  fs.writeFileSync(settingsFile(), JSON.stringify({ ...loadSettings(), ...s }, null, 2));
+}
+
+/** Windows keeps showing the old exe icon (taskbar pin, shortcuts) after an in-place update: once per new version
+ *  ask it to refresh its icon cache (ie4uinit -show). */
+function refreshIconCache() {
+  if (process.platform !== "win32" || !app.isPackaged || loadSettings().iconVersion === app.getVersion()) return;
+  saveSettings({ iconVersion: app.getVersion() });
+  // Shortcuts made while Focus.exe still had Electron's icon (start menu, desktop, pinned to the taskbar) keep that
+  // picture in the shell's cache, keyed by the exe. Point them at our own .ico (a new key: the shell loads it afresh)
+  // and give them our app id, so the window groups with them however Focus was started.
+  const ico = path.join(process.resourcesPath, "focus.ico");
+  if (fs.existsSync(ico)) {
+    const roaming = process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming");
+    const dirs = [path.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs"),
+      path.join(roaming, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"), app.getPath("desktop")];
+    const me = path.resolve(process.execPath).toLowerCase();
+    for (const dir of dirs) {
+      let names: string[] = [];
+      try { names = fs.readdirSync(dir).filter((n) => n.toLowerCase().endsWith(".lnk")); } catch { continue; }
+      for (const n of names) {
+        const lnk = path.join(dir, n);
+        try {
+          if (path.resolve(shell.readShortcutLink(lnk).target).toLowerCase() !== me) continue;
+          const ok = shell.writeShortcutLink(lnk, "update", { target: process.execPath, icon: ico, iconIndex: 0, appUserModelId: APP_ID });
+          log(`icon: shortcut ${lnk} ${ok ? "updated" : "not updated"}`);
+        } catch (e) { log(`icon: shortcut ${lnk}: ${(e as Error).message}`); }
+      }
+    }
+  }
+  const exe = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "ie4uinit.exe");
+  execFile(exe, ["-show"], { timeout: 15000, windowsHide: true }, (err) => { if (err) log(`icon cache refresh: ${err.message}`); });
+}
+
+function loadStrings(): Record<string, string> {
+  if (stringsCache) return stringsCache;
+  // Chosen language, else the system: Russian if the system lists it among preferred languages (the Windows UI may be
+  // English); English for an English-only system; anything else -> Russian.
+  const chosen = process.env.LENS_LANG || loadSettings().lang;
+  const prefs = [...app.getPreferredSystemLanguages(), app.getLocale()].filter(Boolean).map((l) => l.toLowerCase());
+  const lang = chosen === "ru" || chosen === "en" ? chosen
+    : prefs.some((l) => l.startsWith("ru")) ? "ru" : prefs[0]?.startsWith("en") ? "en" : "ru";
+  log(`ui language: ${lang} (system: ${prefs.join(", ")})`);
+  const read = (l: string) => {
+    try { return JSON.parse(fs.readFileSync(path.join(__dirname, "..", "i18n", `${l}.json`), "utf8").replace(/^\uFEFF/, "")); } catch { return {}; }
+  };
+  stringsCache = { ...read("ru"), ...(lang === "ru" ? {} : read(lang)), _lang: lang }; // missing keys fall back to Russian
+  return stringsCache!;
+}
+
+/** Main-process string by key with {name} substitutions. */
+function tr(key: string, vars?: Record<string, string | number>): string {
+  let s = loadStrings()[key] ?? key;
+  if (s.includes("|") && vars && typeof vars.n === "number") {
+    const forms = s.split("|");
+    const cat = new Intl.PluralRules(loadStrings()._lang).select(vars.n);
+    const idx = forms.length >= 3 ? ({ one: 0, few: 1, many: 2, other: 2 } as Record<string, number>)[cat] ?? 2 : cat === "one" ? 0 : 1;
+    s = forms[Math.min(idx, forms.length - 1)];
+  }
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
+  return s;
+}
+
+// ---------- helpers ----------
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.on("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const port = (s.address() as net.AddressInfo).port;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+/** Find an executable: known install dirs first, then PATH; real binaries (.exe) win over shims (.cmd). */
+function findExecutable(name: string, extraDirs: string[]): string | undefined {
+  const exts = isWin ? [".exe", ".cmd", ".bat", ""] : [""];
+  const dirs = [...extraDirs, ...(process.env.PATH ?? "").split(path.delimiter)].filter(Boolean);
+  for (const e of exts) {
+    for (const d of dirs) {
+      const p = path.join(d, name + e);
+      try {
+        if (fs.statSync(p).isFile()) return p;
+      } catch { /* not here */ }
+    }
+  }
+  return undefined;
+}
+
+const home = os.homedir();
+// GUI apps on macOS get a short PATH, so look in the usual install dirs too.
+const commonBinDirs = [
+  path.join(home, ".local", "bin"),
+  path.join(home, ".claude", "local"),
+  path.join(home, ".dotnet"),
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  "/usr/local/share/dotnet",
+  "/usr/bin",
+];
+
+function killTree(pid: number | undefined) {
+  if (!pid) return;
+  try {
+    if (isWin) execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => {});
+    else process.kill(pid, "SIGTERM");
+  } catch { /* already gone */ }
+}
+
+// ---------- views ----------
+
+/** View folders (each has view.json + view.js). */
+function viewRoots(): string[] {
+  return app.isPackaged
+    ? [path.join(process.resourcesPath, "views")]
+    : [path.resolve(__dirname, "..", "views"), path.resolve(__dirname, "..", "..", "views")];
+}
+
+interface ViewInfo {
+  id: string; name: string; data: string[]; url: string; strings?: Record<string, string>;
+  variants?: { id: string; name: string }[];
+}
+
+function listViews(): ViewInfo[] {
+  const out: ViewInfo[] = [];
+  for (const root of viewRoots()) {
+    let dirs: string[] = [];
+    try { dirs = fs.readdirSync(root); } catch { continue; }
+    for (const d of dirs) {
+      const dir = path.join(root, d);
+      try {
+        const meta = JSON.parse(fs.readFileSync(path.join(dir, "view.json"), "utf8").replace(/^﻿/, ""));
+        if (meta.hidden) continue; // retired views stay on disk but are not offered
+        if (!fs.existsSync(path.join(dir, "view.js")) || out.some((v) => v.id === d)) continue;
+        // A view brings its own UI strings: strings.json { "en": { key: text }, "ru": { ... } } (English fills gaps).
+        const lang = loadStrings()._lang;
+        let strings: Record<string, string> | undefined;
+        try {
+          const all = JSON.parse(fs.readFileSync(path.join(dir, "strings.json"), "utf8").replace(/^﻿/, ""));
+          strings = { ...(all.en ?? {}), ...(all[lang] ?? {}) };
+        } catch { /* no strings of its own */ }
+        // Name: "nameKey" from the view's strings or app/i18n, else "name" - a string or { "en": ..., "ru": ... }.
+        const label = (m: { name?: unknown; nameKey?: unknown }, fallback: string): string => {
+          const key = typeof m.nameKey === "string" ? m.nameKey : "";
+          const own = typeof m.name === "object" && m.name ? ((m.name as Record<string, string>)[lang] ?? (m.name as Record<string, string>).en) : m.name;
+          return key && strings?.[key] ? strings[key] : key && key in loadStrings() ? tr(key) : typeof own === "string" ? own : fallback;
+        };
+        const name = label(meta, d);
+        // Variations of one view (right click on the view switches them): [{ id, name | nameKey }], the first is the default.
+        const variants = Array.isArray(meta.variants)
+          ? meta.variants.filter((x: { id?: unknown }) => typeof x?.id === "string").map((x: { id: string; name?: unknown; nameKey?: unknown }) => ({ id: x.id, name: label(x, x.id) }))
+          : undefined;
+        out.push({ id: d, name, data: meta.data ?? ["graph"], url: pathToFileURL(path.join(dir, "view.js")).href, strings,
+          variants: variants?.length ? variants : undefined });
+      } catch { /* not a view */ }
+    }
+  }
+  // Change map first (the main view and the default), then the other "changes" views, then the rest; by name inside.
+  const rank = (v: ViewInfo) => (v.id === "change-map-3d" ? 0 : v.data.includes("changes") ? 1 : 2);
+  return out.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+// ---------- skins: built-in ones (resources/skins packaged, app/skins in dev) + the user's own (<userData>/skins) ----------
+// Each skin is a folder: skin.json + skin.css, textures are optional files next to them. SKINS.md next to the built-in
+// skins describes the format for users (and their Claude) who make their own.
+
+interface SkinInfo {
+  id: string; name: string | Record<string, string>; order: number; css: string; cssText?: string; preview?: string; user?: boolean;
+  textures: { window?: string; panel?: string; pattern?: string };
+}
+
+const builtinSkinsDir = () => (app.isPackaged ? path.join(process.resourcesPath, "skins") : path.join(__dirname, "..", "skins"));
+const userSkinsDir = () => path.join(app.getPath("userData"), "skins");
+/** User skins wear "user-<folder>": they never collide with the built-in ids. */
+const USER_SKIN = "user-";
+
+/** The user skins folder, with a short README on first start. */
+function ensureUserSkinsDir(): string {
+  const dir = userSkinsDir();
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const readme = path.join(dir, "README.md");
+    if (!fs.existsSync(readme)) {
+      // In the UI language: the text is in app/i18n (skin.readme*).
+      const s = loadStrings(), b = builtinSkinsDir();
+      fs.writeFileSync(readme, [
+        `# ${s["skin.readmeTitle"]}`, "", s["skin.readmeBody"], "",
+        `- ${s["skin.readmeFormat"]}: ${path.join(b, "SKINS.md")}`,
+        `- ${s["skin.readmeBuiltin"]}: ${b}`, "",
+      ].join("\n"));
+    }
+  } catch (e) { log(`skins folder: ${e}`); }
+  return dir;
+}
+
+/** A user skin.css: its [data-skin="..."] selectors get the skin's own id (a copied built-in works as it is), relative
+ *  url()s point into its folder. */
+function userSkinCss(text: string, id: string, dir: string): string {
+  return text
+    .replace(/\[\s*data-skin\s*=\s*(["']?)[^\]"']*\1\s*\]/g, `[data-skin="${id}"]`)
+    .replace(/url\(\s*(["']?)(?![a-z][\w+.-]*:|\/|#)([^"')]+)\1\s*\)/gi, (_m, _q, rel: string) => `url("${pathToFileURL(path.join(dir, rel.trim())).href}")`);
+}
+
+function readSkins(root: string, user: boolean): SkinInfo[] {
+  const out: SkinInfo[] = [];
+  let dirs: string[] = [];
+  try { dirs = fs.readdirSync(root); } catch { return out; }
+  for (const d of dirs) {
+    const dir = path.join(root, d);
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(dir, "skin.json"), "utf8").replace(/^﻿/, ""));
+      const cssFile = path.join(dir, "skin.css");
+      if (!fs.existsSync(cssFile)) continue;
+      // A texture or preview counts only if its file is really there; user files carry their time (an edit reloads them).
+      const file = (f: unknown) => {
+        if (typeof f !== "string" || !f || !fs.existsSync(path.join(dir, f))) return undefined;
+        const url = pathToFileURL(path.join(dir, f)).href;
+        return user ? `${url}?v=${Math.round(fs.statSync(path.join(dir, f)).mtimeMs)}` : url;
+      };
+      // Default picture names: bg.png (window background), panel.png (panels); pattern only when named.
+      const tex = { window: "bg.png", panel: "panel.png", ...(meta.textures ?? {}) };
+      const id = user ? USER_SKIN + d.replace(/[^\w-]/g, "_") : d;
+      // Built-ins: name = i18n key; user skins: a plain string or { "ru": "...", "en": "..." }.
+      const name = typeof meta.name === "string" || (meta.name && typeof meta.name === "object") ? meta.name : d;
+      out.push({
+        id, name, order: Number(meta.order ?? 100), css: pathToFileURL(cssFile).href, preview: file(meta.preview),
+        textures: { window: file(tex.window), panel: file(tex.panel), pattern: file(tex.pattern) },
+        ...(user ? { user: true, cssText: userSkinCss(fs.readFileSync(cssFile, "utf8").replace(/^﻿/, ""), id, dir) } : {}),
+      });
+    } catch { /* not a skin */ }
+  }
+  return out.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+}
+
+let skinsSent = ""; // the list the windows have (JSON)
+/** Built-in skins, then the user's own. */
+function listSkins(): SkinInfo[] {
+  const list = [...readSkins(builtinSkinsDir(), false), ...readSkins(userSkinsDir(), true)];
+  skinsSent = JSON.stringify(list);
+  return list;
+}
+
+/** Rescan the skins; when anything changed, every window gets the new list (user skins apply without a restart). */
+function rescanSkins() {
+  const before = skinsSent, list = listSkins();
+  if (skinsSent === before) return;
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("skins-changed", list);
+}
+
+/** Watch the user skins folder: an edit (by the user or their Claude) shows at once. */
+let skinsWatcher: fs.FSWatcher | undefined, skinsTimer: NodeJS.Timeout | undefined;
+function watchUserSkins() {
+  try {
+    skinsWatcher = fs.watch(ensureUserSkinsDir(), { recursive: true }, () => {
+      clearTimeout(skinsTimer);
+      skinsTimer = setTimeout(rescanSkins, 300);
+    });
+    skinsWatcher.on("error", () => { skinsWatcher?.close(); skinsWatcher = undefined; });
+  } catch (e) { log(`skins watch: ${e}`); }
+}
+
+/** Skin of the project the folder belongs to ("" = default). */
+function skinOf(repo: string | undefined): string {
+  if (!repo) return "";
+  return loadProjects().find((p) => projectKey(p.path) === projectKey(repo))?.skin ?? "";
+}
+
+/** Read a project file for views; refuses paths outside the project. */
+/** File text at a git revision (":" = index); path stays inside the project. */
+function readFileAtRev(project: string, file: string, rev: string): Promise<string> {
+  const root = path.resolve(project);
+  const rel = path.relative(root, path.resolve(root, file));
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || /^-/.test(rev)) return Promise.reject(new Error("bad path"));
+  const spec = `${rev === ":" ? "" : rev}:./${rel.split(path.sep).join("/")}`;
+  return new Promise((resolve, reject) =>
+    execFile("git", ["show", spec], { cwd: root, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, out) => {
+      if (!err) return resolve(out);
+      // No such file at a real revision (deleted there / not yet added): empty text, so a diff shows it all removed.
+      if (rev === ":") return reject(err);
+      execFile("git", ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { cwd: root }, (e2) => (e2 ? reject(err) : resolve("")));
+    }));
+}
+
+function readProjectFile(project: string, file: string): string {
+  const root = path.resolve(project);
+  const full = path.resolve(root, file);
+  const rel = path.relative(root, full);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("outside the project");
+  const st = fs.statSync(full);
+  if (st.size > 4 * 1024 * 1024) throw new Error("file too large");
+  return fs.readFileSync(full, "utf8");
+}
+
+// ---------- input panel helpers ----------
+
+/** Pasted/dropped images live in the app data folder, never in the project. */
+function saveImage(bytes: Buffer, ext: string): string {
+  const dir = path.join(app.getPath("userData"), "paste");
+  fs.mkdirSync(dir, { recursive: true });
+  const clean = (ext || "png").replace(/[^a-z0-9]/gi, "").toLowerCase() || "png";
+  const file = path.join(dir, `img-${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}.${clean}`);
+  fs.writeFileSync(file, bytes);
+  return file;
+}
+
+/** Path for an @-mention: relative inside the project, absolute outside. */
+function mentionPath(project: string, abs: string): string {
+  const rel = path.relative(path.resolve(project), path.resolve(abs));
+  return !rel || rel.startsWith("..") || path.isAbsolute(rel) ? abs : rel.split(path.sep).join("/");
+}
+
+const skipDirs = new Set(["node_modules", "bin", "obj", "library", "temp", ".git", ".godot", ".vs", ".idea", "logs", "build", "builds", "dist", "out"]);
+const fileCache = new Map<string, { at: number; files: string[] }>();
+
+/** Project files for @-completion (cached for 15 s). */
+function listFiles(project: string): string[] {
+  const hit = fileCache.get(project);
+  if (hit && Date.now() - hit.at < 15_000) return hit.files;
+  const files: string[] = [];
+  const stack = [""];
+  while (stack.length && files.length < 30_000) {
+    const rel = stack.pop()!;
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(path.join(project, rel), { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (!skipDirs.has(e.name.toLowerCase())) stack.push(r);
+      } else files.push(r);
+    }
+  }
+  fileCache.set(project, { at: Date.now(), files });
+  return files;
+}
+
+interface SlashItem { name: string; description: string; source: string }
+
+const builtinCommands: [string, string][] = [
+  ["add-dir", "Add a working directory"], ["agents", "Manage subagents"], ["bug", "Report a bug"],
+  ["clear", "Clear conversation history"], ["compact", "Compact the conversation"], ["config", "Open settings"],
+  ["context", "Show context usage"], ["cost", "Show token usage and cost"], ["doctor", "Check the installation"],
+  ["exit", "Exit Claude Code"], ["export", "Export the conversation"], ["help", "Show help"],
+  ["hooks", "Manage hooks"], ["ide", "Manage IDE integrations"], ["init", "Create CLAUDE.md for the project"],
+  ["login", "Sign in"], ["logout", "Sign out"], ["mcp", "Manage MCP servers"], ["memory", "Edit memory files"],
+  ["model", "Choose the model"], ["permissions", "Manage tool permissions"], ["plugin", "Manage plugins"],
+  ["pr-comments", "Show PR comments"], ["release-notes", "Show release notes"], ["resume", "Resume a conversation"],
+  ["review", "Review a pull request"], ["rewind", "Rewind the conversation"], ["security-review", "Security review of changes"],
+  ["status", "Show status"], ["statusline", "Set up the status line"], ["terminal-setup", "Set up terminal keys"],
+  ["todos", "Show the todo list"], ["usage", "Show plan usage"], ["vim", "Toggle vim mode"],
+];
+
+/** YAML-ish front matter: name and description only. */
+function frontMatter(text: string): { name?: string; description?: string; body: string } {
+  const m = /^﻿?---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
+  if (!m) return { body: text };
+  const get = (k: string) => {
+    const r = new RegExp(`^${k}:\\s*(.*)$`, "m").exec(m[1]);
+    return r ? r[1].trim().replace(/^["']|["']$/g, "") : undefined;
+  };
+  return { name: get("name"), description: get("description"), body: m[2] };
+}
+
+function listSlash(project: string): SlashItem[] {
+  const out: SlashItem[] = builtinCommands.map(([name, description]) => ({ name, description, source: "claude" }));
+  const add = (item: SlashItem) => { if (!out.some((x) => x.name === item.name)) out.push(item); };
+  const firstLine = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#")) ?? "";
+  const cmdDirs: [string, string][] = [[path.join(project, ".claude", "commands"), "project"], [path.join(home, ".claude", "commands"), "user"]];
+  for (const [dir, source] of cmdDirs) {
+    const walk = (d: string, prefix: string) => {
+      let entries: fs.Dirent[] = [];
+      try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        if (e.isDirectory()) walk(path.join(d, e.name), `${prefix}${e.name}:`);
+        else if (e.name.endsWith(".md")) {
+          try {
+            const fm = frontMatter(fs.readFileSync(path.join(d, e.name), "utf8"));
+            add({ name: prefix + e.name.slice(0, -3), description: fm.description ?? firstLine(fm.body).slice(0, 120), source });
+          } catch { /* unreadable */ }
+        }
+      }
+    };
+    walk(dir, "");
+  }
+  const skillDirs: [string, string][] = [[path.join(project, ".claude", "skills"), "project skill"], [path.join(home, ".claude", "skills"), "skill"]];
+  for (const [dir, source] of skillDirs) {
+    let entries: string[] = [];
+    try { entries = fs.readdirSync(dir); } catch { continue; }
+    for (const name of entries) {
+      try {
+        const fm = frontMatter(fs.readFileSync(path.join(dir, name, "SKILL.md"), "utf8"));
+        add({ name: fm.name ?? name, description: (fm.description ?? "").slice(0, 160), source });
+      } catch { /* no SKILL.md */ }
+    }
+  }
+  return out;
+}
+
+// ---------- C# servers: one per project folder, shared by its tabs ----------
+
+interface Server { project: string; port: number; proc: ChildProcess; users: number; ready: Promise<void> }
+const servers = new Map<string, Server>();
+
+const projectKey = (p: string) => (isWin || process.platform === "darwin" ? path.resolve(p).toLowerCase() : path.resolve(p));
+
+function serverDir(): string {
+  // packaged: <resources>/server; dev: <repo>/app/out/main.js -> <repo>/server
+  if (process.env.LENS_SERVER_DIR) return process.env.LENS_SERVER_DIR;
+  return app.isPackaged ? path.join(process.resourcesPath, "server") : path.resolve(__dirname, "..", "..", "server");
+}
+
+async function acquireServer(project: string): Promise<Server> {
+  const key = projectKey(project);
+  let s = servers.get(key);
+  if (s) {
+    s.users++;
+    await s.ready;
+    return s;
+  }
+  const port = await freePort();
+  const dir = serverDir();
+  const common = ["--port", String(port), "--project", project, "--parent-pid", String(process.pid)];
+  const exeName = isWin ? "Focus.Server.exe" : "Focus.Server";
+  // Explicit or packaged exe first; in development the freshest build wins (Debug vs Release).
+  const fixed = [process.env.LENS_SERVER_EXE, path.join(dir, exeName)].find((p): p is string => !!p && fs.existsSync(p));
+  const exe = fixed ?? [path.join(dir, "bin", "Release", "net9.0", exeName), path.join(dir, "bin", "Debug", "net9.0", exeName)]
+    .filter((p) => fs.existsSync(p))
+    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+
+  let proc: ChildProcess;
+  if (exe) {
+    log(`server: ${exe} (${project})`);
+    proc = spawn(exe, common, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  } else {
+    // Dev fallback without a build.
+    const dotnet = findExecutable("dotnet", commonBinDirs) ?? "dotnet";
+    log(`server: dotnet run in ${dir}`);
+    proc = spawn(dotnet, ["run", "--project", path.join(dir, "Focus.Server.csproj"), "--", ...common], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  }
+  proc.stdout?.on("data", (d) => {
+    process.stdout.write(`[server] ${d}`);
+    if (/Code index/.test(String(d))) mark(`server ${path.basename(project)}: ${String(d).trim().slice(0, 120)}`);
+  });
+  proc.stderr?.on("data", (d) => process.stderr.write(`[server] ${d}`));
+  proc.on("exit", (code) => {
+    log(`server exited (${code}) ${project}`);
+    servers.delete(key);
+    if (!quitting) win?.webContents.send("server-status", { project, ok: false, code });
+  });
+
+  const ready = (async () => {
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline) {
+      try {
+        if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) {
+          log(`server ready on ${port}, pid ${proc.pid}`);
+        mark(`server ready ${path.basename(project)}`);
+          return;
+        }
+      } catch { /* not yet */ }
+      if (proc.exitCode !== null) throw new Error("Lens server exited during start");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error("Lens server did not start in time");
+  })();
+  s = { project, port, proc, users: 1, ready };
+  servers.set(key, s);
+  await ready;
+  return s;
+}
+
+function releaseServer(project: string) {
+  const key = projectKey(project);
+  const s = servers.get(key);
+  if (!s) return;
+  if (--s.users <= 0) {
+    servers.delete(key);
+    killTree(s.proc.pid);
+  }
+}
+
+// ---------- tabs: one claude session each ----------
+
+type StartMode = "new" | "continue" | "resume";
+
+interface Tab {
+  id: string;
+  project: string;
+  title: string;
+  port: number;
+  pty?: IPty;
+  tmpDir?: string;
+  mode: StartMode;
+  sessionId?: string; // claude session to resume (from the SessionStart hook)
+  repo?: string;      // project's main folder (branch tabs)
+  branch?: string;
+  parent?: string;    // branch the work started from (origin/master...)
+  thin: boolean;      // works in a thin copy, not in the main folder
+  find?: boolean;     // branch search: claude in the main folder, the tab owns no branch until open_branch
+  moving?: string;    // open_branch: the branch this search tab becomes once claude's turn ends
+  review?: boolean;   // branch review: claude in the main folder, read-only; the map shows the reviewed branch's commits
+  reviewBranch?: string; // review_branch: the reviewed branch name, its ref (refs/heads/... or refs/remotes/origin/...)
+  reviewRef?: string;    // and the base it is compared with (merge-base taken by the server)
+  reviewBase?: string;
+  starting?: boolean; // folder/server/claude still coming up in the background
+  placed?: boolean;   // branch folder decided (main folder or thin copy)
+  wantPty?: boolean;  // the window asked for claude before the tab was ready
+  cols?: number;
+  rows?: number;
+  serverError?: string;
+  output: string; // recent raw pty output (self-test checks)
+  claude?: ClaudeState; // from Claude Code hooks: working / waiting for the user / finished
+}
+
+// ---------- claude state from its hooks (tab icon, header summary, "is it working" before a jump) ----------
+
+type ClaudeState = "busy" | "wait" | "done";
+let statusPort = 0;
+
+function setClaudeState(tab: Tab, st: ClaudeState | undefined) {
+  if (tab.claude === st) return;
+  tab.claude = st;
+  win?.webContents.send("tab-claude", tab.id, st ?? "");
+}
+
+// ---------- Claude's status line JSON: context of each tab, account limits for the whole app ----------
+
+/** One limit window: used percent (0-100+) and the reset moment (unix seconds). */
+interface LimitWin { pct: number; resets: number }
+interface Limits { five?: LimitWin; week?: LimitWin; at: number }
+const limitsFile = () => path.join(app.getPath("userData"), "limits.json");
+let limits: Limits | undefined;
+
+function loadLimits() {
+  try { limits = JSON.parse(fs.readFileSync(limitsFile(), "utf8")) as Limits; } catch { limits = undefined; }
+}
+
+const limitWin = (w: any): LimitWin | undefined =>
+  w && typeof w.used_percentage === "number" && typeof w.resets_at === "number" ? { pct: w.used_percentage, resets: w.resets_at } : undefined;
+
+/** The status line command's stdin: context goes to its tab, limits (account-wide) replace the app's one snapshot. */
+function takeStatusLine(tab: Tab, body: string) {
+  let j: any;
+  try { j = JSON.parse(body); } catch { return; }
+  const ctx = j?.context_window?.used_percentage;
+  win?.webContents.send("tab-line", tab.id, typeof ctx === "number" ? ctx : null);
+  const five = limitWin(j?.rate_limits?.five_hour), week = limitWin(j?.rate_limits?.seven_day);
+  if (!five && !week) return; // before the first API answer, or no plan limits
+  const next: Limits = { five: five ?? limits?.five, week: week ?? limits?.week, at: Date.now() };
+  const same = JSON.stringify({ ...limits, at: 0 }) === JSON.stringify({ ...next, at: 0 });
+  limits = next;
+  win?.webContents.send("limits", limits);
+  if (!same) { try { fs.writeFileSync(limitsFile(), JSON.stringify(limits)); } catch { /* next time */ } }
+}
+
+/** Local channel the status hooks post to: POST /claude?tab=<id>&e=prompt|tool|stop|notify|start (empty answer);
+ *  POST /line?tab=<id> is Claude's status line command (its JSON; the empty answer leaves Claude's own line empty). */
+function startStatusServer(): Promise<void> {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const u = new URL(req.url ?? "/", "http://x");
+      if (u.pathname === "/line") {
+        const chunks: Buffer[] = [];
+        req.on("data", (c: Buffer) => chunks.push(c));
+        req.on("end", () => {
+          res.writeHead(204).end();
+          const tab = tabs.get(u.searchParams.get("tab") ?? "");
+          if (tab) takeStatusLine(tab, Buffer.concat(chunks).toString("utf8"));
+        });
+        return;
+      }
+      req.resume();
+      res.writeHead(204).end(); // no body: a UserPromptSubmit hook's output would go into Claude's context
+      const tab = tabs.get(u.searchParams.get("tab") ?? "");
+      if (!tab || u.pathname !== "/claude") return;
+      const e = u.searchParams.get("e");
+      if (e === "prompt" || e === "tool") setClaudeState(tab, "busy");
+      else if (e === "stop") setClaudeState(tab, "done");
+      else if (e === "notify") { if (tab.claude === "busy") setClaudeState(tab, "wait"); } // after Stop it is only "idle"
+      else if (e === "start") setClaudeState(tab, undefined);
+      if (e === "bash" || e === "stop") afterClaudeGit(tab);
+    });
+    srv.on("error", (err) => { log(`status channel: ${err}`); resolve(); });
+    srv.listen(0, "127.0.0.1", () => { statusPort = (srv.address() as net.AddressInfo).port; log(`claude status channel on ${statusPort}`); resolve(); });
+  });
+}
+
+function statusHook(tab: string, e: string): string {
+  return `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/claude?tab=${tab}&e=${e}"`;
+}
+const isBusy = (t?: Tab) => !!t && (t.claude === "busy" || t.claude === "wait");
+
+// ---------- window state: tabs, sides, drafts survive restarts (userData/state.json) ----------
+
+interface SavedTab {
+  key: string; project: string; title: string; sessionId?: string; draft?: string; leftPct?: number; inputH?: number;
+  repo?: string; branch?: string; parent?: string; find?: boolean;
+  review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
+}
+interface WinBounds { x: number; y: number; width: number; height: number; maximized?: boolean }
+interface UiState {
+  mapLeft?: boolean; active?: number; tabs: SavedTab[]; recent?: string[]; filesW?: number; termFont?: number; window?: WinBounds;
+  /** YouTube mini-player: frame shown, last link and its title. */
+  yt?: { on: boolean; url?: string; title?: string };
+}
+
+const stateFile = () => path.join(app.getPath("userData"), "state.json");
+let uiState: UiState | undefined; // last state from the renderer
+const knownSessions = new Map<string, string>(); // tab key -> claude session id (outlives closed tabs at quit)
+let recent: string[] = [];
+let winBounds: WinBounds | undefined; // the window's place and size (normal bounds + maximized), kept between runs
+
+/** Saved window place, if it is still on one of the screens (a monitor may be gone since). */
+function savedWindowBounds(): WinBounds | undefined {
+  const b = loadState()?.window;
+  if (!b || !(b.width > 200 && b.height > 150)) return undefined;
+  const visible = screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    const w = Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x);
+    const h = Math.min(b.y + b.height, a.y + a.height) - Math.max(b.y, a.y);
+    return w >= 120 && h >= 80;
+  });
+  return visible ? b : undefined;
+}
+
+function trackWindowBounds(w: BrowserWindow) {
+  const take = () => { if (!w.isDestroyed() && !w.isMinimized()) winBounds = { ...w.getNormalBounds(), maximized: w.isMaximized() }; };
+  for (const ev of ["resize", "move", "maximize", "unmaximize", "close"] as const) w.on(ev as any, take);
+  take();
+}
+
+function loadState(): UiState | undefined {
+  try { return JSON.parse(fs.readFileSync(stateFile(), "utf8").replace(/^\uFEFF/, "")) as UiState; } catch { return undefined; }
+}
+
+function addRecent(project: string) {
+  recent = [project, ...recent.filter((p) => projectKey(p) !== projectKey(project))].slice(0, 12);
+}
+
+/** Write the renderer's state plus what only main knows (claude session ids, recent folders). */
+function writeState() {
+  const s: UiState = { ...(uiState ?? { tabs: [] }), recent, window: winBounds };
+  s.tabs = s.tabs.map((t) => ({ ...t, sessionId: knownSessions.get(t.key) ?? t.sessionId }));
+  try {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
+    fs.writeFileSync(stateFile(), JSON.stringify(s, null, 2));
+  } catch (e) { log(`state save failed: ${e}`); }
+}
+
+/** Ask the servers which claude session each tab runs (set by the SessionStart hook). */
+async function pollSessions() {
+  for (const t of tabs.values()) {
+    if (!t.port) continue;
+    try {
+      const r = await fetch(`http://127.0.0.1:${t.port}/tab-session?tab=${encodeURIComponent(t.id)}`);
+      const j = (await r.json()) as { session?: string };
+      if (j.session && j.session !== t.sessionId) { t.sessionId = j.session; knownSessions.set(t.id, j.session); writeState(); }
+    } catch { /* server busy or gone */ }
+  }
+}
+
+const tabs = new Map<string, Tab>();
+let tabSeq = 0;
+
+/** Hook command: posts the hook JSON (stdin) to the server, tagged with the tab. Works in bash and cmd. */
+function hookCommand(port: number, tab: string, phase: "pre" | "post" | "session"): string {
+  return `curl -s -m 50 -X POST -H "Content-Type: application/json" --data-binary @- "http://127.0.0.1:${port}/hook/${phase}?tab=${tab}"`;
+}
+
+/** Temp files for claude: MCP config (with the tab header) and settings with edit hooks. */
+function writeClaudeConfig(tab: Tab): { mcp: string; settings: string } {
+  tab.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lens-"));
+  const mcp = path.join(tab.tmpDir, "mcp.json");
+  fs.writeFileSync(mcp, JSON.stringify({
+    mcpServers: { lens: { type: "http", url: `http://127.0.0.1:${tab.port}/mcp`, headers: { "X-Lens-Tab": tab.id } } },
+  }, null, 2));
+  const matcher = "Edit|Write|MultiEdit";
+  // Thin copies also need Read: the asset is checked out before claude opens it.
+  const preMatcher = tab.thin ? "Read|Edit|Write|MultiEdit" : matcher;
+  const settings = path.join(tab.tmpDir, "settings.json");
+  // Claude's state for Focus (tab icon, the jump waits for a working claude): every hook is a short local post.
+  const st = (e: string) => [{ type: "command", command: statusHook(tab.id, e), timeout: 5 }];
+  fs.writeFileSync(settings, JSON.stringify({
+    hooks: {
+      PreToolUse: [
+        { matcher: preMatcher, hooks: [{ type: "command", command: hookCommand(tab.port, tab.id, "pre"), timeout: 60 }] },
+        { matcher: "*", hooks: st("tool") },
+      ],
+      PostToolUse: [
+        { matcher, hooks: [{ type: "command", command: hookCommand(tab.port, tab.id, "post"), timeout: 10 }] },
+        { matcher: "*", hooks: st("tool") },
+        // A shell command may have been a commit, push, checkout...: the git panel follows at once.
+        { matcher: "Bash", hooks: st("bash") },
+      ],
+      // Tells the server the tab's session id: the tab resumes this conversation after a restart.
+      SessionStart: [{ hooks: [{ type: "command", command: hookCommand(tab.port, tab.id, "session"), timeout: 10 }, ...st("start")] }],
+      UserPromptSubmit: [{ hooks: st("prompt") }],
+      Stop: [{ hooks: st("stop") }],
+      Notification: [{ hooks: st("notify") }],
+    },
+    // The strip under the terminal: context and limits come from the status line JSON; Claude's own line stays empty.
+    statusLine: { type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/line?tab=${tab.id}"`, refreshInterval: 30 },
+    // Voice buttons of the strip hold Claude's push-to-talk key (space) for it.
+    voiceEnabled: true,
+    voice: { enabled: true, mode: "hold", autoSubmit: false },
+  }, null, 2));
+  return { mcp, settings };
+}
+
+const lensPrompt =
+  "You run inside Focus: the panel next to this terminal shows a live map of your code edits " +
+  "(recorded automatically). After each code edit call mcp__lens__annotate_change once for the edited place: " +
+  "why = one short phrase in the user's language; marks = only names from the Focus marks list " +
+  "(default Network, CPU, GPU) that the change really affects, otherwise none. " +
+  "When the user starts a clearly different task, call mcp__lens__new_sheet. " +
+  "The 3D map is your main way to SHOW code to the user: put on it whatever helps to explain - what you change, " +
+  "what you are going to change (mcp__lens__map_show_proposed, the file stays untouched), where something is called from " +
+  "or any piece of code (mcp__lens__map_show_code), what changed in git: uncommitted work, a commit or a range " +
+  "(mcp__lens__map_show_git). Cards accumulate; mcp__lens__map_clear empties the map. " +
+  "Layers: behind the cards you can put bubbles with a title (mcp__lens__map_group: kind gameobject | prefab | scene for a " +
+  "concrete game object, area | namespace for a separate part of the code; parent nests a GameObject inside an area). " +
+  "YOU decide the groups by the meaning of the change, never by searching the project for every possible link: if the change " +
+  "is about a concrete object, group its scripts under THAT GameObject; edits in two unrelated " +
+  "ends of the project are two areas. Ask mcp__lens__unity_where_used / godot_where_used only when it matters which object a " +
+  "script sits on; if it sits in dozens of places, draw no object bubble - just show the script. " +
+  "Use mcp__lens__show_graph, find_links, path_between (the second view of the panel) only for general graphs of links. " +
+  "Branches and folders belong to Focus: when the user asks to jump / switch to this branch in the project's main folder " +
+  "(to run or debug it in an IDE), call mcp__lens__jump_here. Never checkout or switch branches in the main folder, and " +
+  "never detach or switch branches in Focus's thin copies (folders under the Focus work folder) yourself. " +
+  "Once you have understood what the work in this tab is about (not at the start - after reading the code or the PR, or " +
+  "during the first real work), call mcp__lens__set_tab_topic once with ONE word in the user's language naming its meaning; " +
+  "it is shown on the tab after the branch name. Call it again only if the meaning really changes.";
+
+// ---------- Focus guide for Claude Code (resources-guide: FOCUS_GUIDE.md + SKILL.md) ----------
+
+const GUIDE_FILES = ["FOCUS_GUIDE.md", "SKILL.md"];
+const guideDir = () => (app.isPackaged ? path.join(process.resourcesPath, "resources-guide") : path.join(__dirname, "..", "resources-guide"));
+/** The user's Claude Code skill folder of Focus (CLAUDE_CONFIG_DIR is Claude Code's own config folder variable). */
+const guideSkillDir = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "skills", "focus");
+
+/** Settings -> General "Focus guide for Claude Code": on = keep the skill copied (updated when it changes), off = remove it. */
+function syncGuideSkill() {
+  const dst = guideSkillDir();
+  try {
+    if (loadSettings().claudeGuide === false) {
+      if (fs.existsSync(dst)) { fs.rmSync(dst, { recursive: true, force: true }); log(`guide skill removed: ${dst}`); }
+      return;
+    }
+    const hash = (f: string) => (fs.existsSync(f) ? crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex") : "");
+    for (const name of GUIDE_FILES) {
+      const src = path.join(guideDir(), name);
+      if (!fs.existsSync(src)) continue;
+      if (hash(src) === hash(path.join(dst, name))) continue;
+      fs.mkdirSync(dst, { recursive: true });
+      fs.copyFileSync(src, path.join(dst, name));
+      log(`guide skill updated: ${path.join(dst, name)}`);
+    }
+  } catch (e) { log(`guide skill: ${e}`); }
+}
+
+/** Branch search tab: find a branch the user remembers only by its content, read-only, then open_branch on "yes". */
+const findPrompt =
+  "THIS IS A BRANCH SEARCH TAB. The user describes a git branch from memory (what was done there, roughly when) and " +
+  "does not remember its name; find it. You are in the project's main folder, which holds someone else's work: search " +
+  "READ-ONLY. Never checkout/switch, commit, stash, reset, merge, fetch, create or delete branches, never edit files. " +
+  "Use: `git branch -a`; `git for-each-ref --sort=-committerdate refs/heads refs/remotes/origin --format=\"%(committerdate:short) " +
+  "%(refname:short) %(subject)\"`; `git log --all -i --grep=<word>` (commit messages); `git log --all -S<text>` / " +
+  "`-G<regex>` (changes); `git log --all -- <path>` and `git log --all --name-only` (touched files and folders); " +
+  "`git branch -a --contains <commit>` (which branches hold a commit). Branches only on origin count too. Try the " +
+  "user's words in both languages and as code names. Show the candidates: branch, date of its last commit, the gist in " +
+  "one line; then ask \"this one?\". Only after the user's clear yes call mcp__lens__open_branch(branch): Focus turns " +
+  "this tab into that branch's tab and resumes this conversation there. Then tell its result in one short line and stop.";
+
+/** Branch review tab: review a branch read-only, every doubt and issue as a note on the map, a short summary at the end. */
+const reviewPrompt =
+  "THIS IS A BRANCH REVIEW TAB. The user names a git branch to review (a name or part of it, a task number; it may " +
+  "exist only on origin). You are in the project's main folder, which holds someone else's work: change NOTHING. " +
+  "Never checkout/switch, commit, stash, reset, merge, rebase, create or delete branches, never edit files; " +
+  "`git fetch` is allowed. Find the branch (`git branch -a`, `git for-each-ref refs/heads refs/remotes/origin`; " +
+  "`git fetch` first if it is not there); if several fit, ask which one. Then call mcp__lens__review_branch(branch, " +
+  "base?) - the map of this tab shows the branch's changes against the base, and the answer gives the ref and the " +
+  "merge-base. Read the changes with git only: `git diff <merge-base> <ref> --stat`, `git diff <merge-base> <ref> -- " +
+  "<file>`, `git show <ref>:<file>` for the whole file at the branch tip, `git log <merge-base>..<ref>` for the commits " +
+  "(the working folder is NOT that branch: never read its files as the branch's code). Review like a careful senior " +
+  "colleague: bugs, broken edge cases, races, leaks, missed callers, wrong names, risky or unclear places. Put EVERY " +
+  "doubt and issue on the map with mcp__lens__annotate_change(file, line, why, kind): kind 'issue' when it is wrong and " +
+  "should be fixed, 'doubt' when you are not sure; line is the line in the file at the branch tip; why is short and " +
+  "human, in the user's language: what bothers you and why. Several remarks about one place go into one note. Do not " +
+  "annotate places that are fine. A scheme on the Canvas view (mcp__lens__canvas_draw) is welcome when a picture " +
+  "explains a problem better than words. At the end write a short summary in the chat: the verdict and the main issues.";
+
+function promptFor(tab: Tab): string {
+  let p = lensPrompt;
+  const guide = path.join(guideDir(), "FOCUS_GUIDE.md");
+  if (fs.existsSync(guide)) p += ` When the user asks about Focus itself (what it is, how to use it), read its guide first: ${guide}`;
+  if (tab.find) p += " " + findPrompt;
+  if (tab.review) {
+    p += " " + reviewPrompt;
+    if (tab.reviewBranch) p += ` The branch under review now: '${tab.reviewBranch}' (${tab.reviewRef}, base ${tab.reviewBase}).`;
+  }
+  if (tab.branch) p += ` This tab is git branch '${tab.branch}' (parent ${tab.parent ?? "origin/master"}).`;
+  if (tab.thin)
+    p += " This folder is a THIN COPY of the branch: all code is here, but assets (prefab, asset, unity, png...) are checked out " +
+      "only when you Read or Edit them. To search assets use git: `git grep <text> HEAD -- '*.prefab'`, list them with `git ls-files`.";
+  return p;
+}
+
+function startClaude(tab: Tab, cols: number, rows: number) {
+  // Lazy require: native module, loaded only in main process.
+  const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
+  const cfg = tab.port ? writeClaudeConfig(tab) : undefined;
+  // --resume of a conversation claude does not have would just fail: start a new one instead.
+  if (tab.mode === "resume" && tab.sessionId && !sessionExists(tab.sessionId)) {
+    log(`claude [${tab.id}]: conversation ${tab.sessionId} not found, starting a new one`);
+    tab.mode = "new";
+    tab.sessionId = undefined;
+  }
+  const claudeArgs = [
+    ...(tab.mode === "continue" ? ["--continue"] : tab.mode === "resume" ? (tab.sessionId ? ["--resume", tab.sessionId] : ["--resume"]) : []),
+    ...(cfg ? ["--settings", cfg.settings, "--append-system-prompt", promptFor(tab), "--allowedTools", "mcp__lens", "--mcp-config", cfg.mcp] : []),
+    // Branch search and review read the main folder only: file edits are not even offered.
+    // (No MultiEdit: newer Claude Code has no such tool and warns "Deny rule MultiEdit matches no tool".)
+    ...(tab.find || tab.review ? ["--disallowedTools", "Edit,Write,NotebookEdit"] : []),
+    // Live self-test runs unattended on a temp copy: accept file edits without prompts.
+    ...(liveSelftest ? ["--permission-mode", "acceptEdits"] : []),
+  ];
+  const env = { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" } as Record<string, string>;
+  delete env.ELECTRON_RUN_AS_NODE;
+  // Lens may be started from inside another Claude Code session: its markers would make our claude a "child"
+  // session (no transcript saving, different behaviour). Each tab must be a normal top-level session.
+  for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
+
+  const claude = findExecutable("claude", commonBinDirs);
+  let file: string;
+  let args: string[];
+  if (claude || isWin) {
+    file = claude ?? "claude.exe";
+    args = claudeArgs;
+  } else {
+    // Last resort on macOS/Linux: let the login shell resolve claude.
+    const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+    file = process.env.SHELL || "/bin/zsh";
+    args = ["-l", "-c", `exec claude ${claudeArgs.map(q).join(" ")}`];
+  }
+
+  log(`claude [${tab.id}]: ${file} ${args.filter((a) => !a.startsWith("You run inside Focus")).join(" ")}`);
+  const p = pty.spawn(file, args, { name: "xterm-256color", cols, rows, cwd: tab.project, env });
+  tab.pty = p;
+  log(`claude [${tab.id}] pid ${p.pid}`);
+  mark(`claude spawned ${tab.id}`);
+  let firstData = true;
+  // The folder trust dialog is Claude's safety check: Lens never answers it, the user does.
+  p.onData((d) => {
+    if (firstData) { firstData = false; mark(`claude first output ${tab.id}`); }
+    win?.webContents.send("pty-data", tab.id, d);
+    tab.output = (tab.output + d).slice(-20000);
+    // Esc in the middle of a task: Claude Code runs no Stop hook then, its output says so.
+    if (isBusy(tab) && /Interrupted/.test(plain(d))) setClaudeState(tab, "done");
+  });
+  p.onExit(({ exitCode }) => {
+    log(`claude [${tab.id}] exited (${exitCode})`);
+    win?.webContents.send("pty-exit", tab.id, exitCode);
+    if (tab.pty === p) tab.pty = undefined;
+  });
+}
+
+async function pickFolder(): Promise<string | undefined> {
+  const r = await dialog.showOpenDialog(win!, { title: tr("main.pickFolder"), properties: ["openDirectory"] });
+  return r.canceled ? undefined : r.filePaths[0];
+}
+
+interface CreateOpts {
+  project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
+  repo?: string; branch?: string; newBranch?: boolean; parent?: string; live?: boolean; find?: boolean;
+  review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
+}
+
+// ---------- projects and branch tabs ----------
+
+interface Project { id: string; name: string; path: string; account?: string; skin?: string } // account: for pull requests
+
+const projectsFile = () => path.join(app.getPath("userData"), "projects.json");
+
+function readProjects(file: string): Project[] | undefined {
+  try { const v = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); return Array.isArray(v) ? (v as Project[]) : undefined; }
+  catch { return undefined; }
+}
+
+/** The last list read or saved well in this run. */
+let projectsGood: Project[] | undefined;
+let projectsBrokenKept = false;
+let projectsLastLog = "";
+/** The last loadProjects got the file itself (or there is none yet), not a stand-in list. */
+let projectsReadOk = true;
+
+/**
+ * The projects list. A file held for a moment (antivirus, backup) is read again; a missing, empty or broken file
+ * answers with the last good list (this run, else the .bak of the last save) - never with "no projects", which the
+ * next save would write over the real list.
+ */
+function loadProjects(): Project[] {
+  const file = projectsFile();
+  for (let i = 0; i < 3; i++) {
+    const list = readProjects(file);
+    if (list) { projectsReadOk = true; return (projectsGood = list); }
+    if (!fs.existsSync(file)) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
+  }
+  const back = projectsGood ?? readProjects(`${file}.bak`);
+  // Safe to write over: no file, an empty one, or a broken one whose copy is kept. One that can't be read at all is
+  // held by someone (antivirus, backup) - left alone, the stand-in list is only shown.
+  let safe = true;
+  if (fs.existsSync(file)) {
+    let raw: string | undefined;
+    try { raw = fs.readFileSync(file, "utf8"); } catch { safe = false; }
+    if (raw?.trim() && !projectsBrokenKept) {
+      try { fs.writeFileSync(`${file}.broken-${Date.now()}`, raw); projectsBrokenKept = true; } catch { safe = false; }
+    }
+    const msg = `projects.json ${raw === undefined ? "held" : raw.trim() ? "broken" : "empty"}; ${back ? `${back.length} projects from the last good list` : "no good list"}`;
+    if (msg !== projectsLastLog) log((projectsLastLog = msg));
+  }
+  projectsReadOk = safe;
+  return back ?? [];
+}
+
+function saveProjects(list: Project[]) {
+  const file = projectsFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // The previous good list stays as .bak; the new one is written aside and renamed in: a write cut short
+  // (the app closed by an update, a crash) never leaves an empty or half file.
+  if (readProjects(file)?.length) try { fs.copyFileSync(file, `${file}.bak`); } catch { /* ignore */ }
+  const tmp = `${file}.tmp`, text = JSON.stringify(list, null, 2);
+  try { fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); }
+  catch (e) { log(`projects.json: ${e}`); fs.writeFileSync(file, text); }
+  projectsGood = list;
+}
+
+/** A folder with a tab is in the projects list: tabs opened as a plain folder or kept from older versions were not. */
+function ensureProject(dir: string) {
+  try {
+    if (!fs.existsSync(path.join(dir, ".git"))) return;
+    const list = loadProjects();
+    // Not read this time: adding to a stand-in could write over the real list - next tab will try again.
+    if (!projectsReadOk || list.some((p) => projectKey(p.path) === projectKey(dir))) return;
+    saveProjects([...list, { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, name: path.basename(dir), path: path.resolve(dir) }]);
+    log(`project added from an open tab: ${dir}`);
+  } catch (e) { log(`project from a tab ${dir}: ${e}`); }
+}
+
+/**
+ * Default folder for thin copies: D:\FocusWork (when there is a D: drive), else %LOCALAPPDATA%\Focus\work.
+ * Never next to the exe: the build cleans build/win-unpacked and the installer/updater clean the program folder.
+ */
+function defaultWorkRoot(): string {
+  if (isWin) {
+    if (fs.existsSync("D:\\")) return "D:\\FocusWork";
+    return path.join(process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local"), "Focus", "work");
+  }
+  return path.join(app.getPath("userData"), "work");
+}
+
+/** Folder chosen in the installer (HKCU\Software\Focus\WorkDir), read once. */
+let installerWorkDir: string | undefined | null = null;
+function workDirFromInstaller(): string | undefined {
+  if (installerWorkDir !== null) return installerWorkDir;
+  installerWorkDir = undefined;
+  if (isWin) try {
+    const out = require("child_process").execFileSync("reg", ["query", "HKCU\\Software\\Focus", "/v", "WorkDir"], { encoding: "utf8", windowsHide: true, timeout: 5000 }) as string;
+    installerWorkDir = /WorkDir\s+REG_(?:EXPAND_)?SZ\s+(.+)/.exec(out)?.[1].trim() || undefined;
+  } catch { /* not installed by the installer or no choice made */ }
+  return installerWorkDir;
+}
+
+/** Folder for new thin copies: Settings -> General, else the installer's choice, else the default. Existing copies stay. */
+function workRoot(): string {
+  if (process.env.LENS_WORK_DIR) return process.env.LENS_WORK_DIR;
+  for (const dir of [loadSettings().workDir, workDirFromInstaller(), defaultWorkRoot()]) {
+    if (!dir) continue;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const probe = path.join(dir, `.probe-${process.pid}`);
+      fs.writeFileSync(probe, "");
+      fs.rmSync(probe);
+      return dir;
+    } catch { /* not writable: next choice */ }
+  }
+  return path.join(app.getPath("userData"), "work");
+}
+
+/** A copy's code index cache (projects/<name>-<hash>/) goes with the copy, or the caches pile up. */
+function dropCopyData(dir: string) {
+  try { fs.rmSync(serverDataDir(dir), { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }); } catch (e) { log(`copy data not removed: ${e}`); }
+}
+
+/** Same folder the C# server uses for a project's data (LensPaths in server/IndexCache.cs.ProjectDataDir). */
+function serverDataDir(folder: string): string {
+  const full = path.resolve(folder).replace(/[\\/]+$/, "");
+  const hash = require("crypto").createHash("sha1").update(full.toLowerCase(), "utf8").digest("hex").slice(0, 8);
+  const root = isWin ? path.join(process.env.APPDATA ?? path.join(home, "AppData", "Roaming"), "Focus") : path.join(home, ".config", "Focus");
+  return path.join(root, "projects", `${path.basename(full)}-${hash}`);
+}
+
+/**
+ * New thin copy reuses the main folder's code index: files git knows to be identical get the main folder's
+ * write times, so the server's cache check re-indexes only the differences.
+ */
+async function seedIndex(repo: string, copy: string, branch: string) {
+  try {
+    if (!fs.existsSync(path.join(serverDataDir(repo), "index.bin"))) return;
+    const differ = new Set<string>();
+    const d1 = await G.git(repo, ["diff", "--name-only", "HEAD", branch]);
+    const d2 = await G.git(repo, ["status", "--porcelain", "--untracked-files=no"]);
+    for (const l of d1.out.split(/\r?\n/)) if (l) differ.add(l);
+    for (const l of d2.out.split(/\r?\n/)) if (l.length > 3) differ.add(l.slice(3).replace(/^"|"$/g, ""));
+    const files = (await G.git(copy, ["ls-files"])).out.split(/\r?\n/).filter(Boolean);
+    for (const rel of files) {
+      if (differ.has(rel)) continue;
+      try {
+        const st = fs.statSync(path.join(repo, rel));
+        fs.utimesSync(path.join(copy, rel), st.atime, st.mtime);
+      } catch { /* not checked out here or there */ }
+    }
+    const dd = serverDataDir(copy);
+    fs.mkdirSync(dd, { recursive: true });
+    fs.writeFileSync(path.join(dd, "seed.txt"), path.resolve(repo));
+  } catch (e) { log(`index seed failed: ${e}`); }
+}
+
+/** A copy left behind by commits made in another folder gets back to its branch (see G.healStaleIndex). */
+async function healCopy(dir: string, branch: string) {
+  try {
+    const old = await G.healStaleIndex(dir, branch);
+    if (old) log(`thin copy ${dir}: index was at ${old.slice(0, 8)}, brought to ${branch}`);
+  } catch (e) { log(`thin copy ${dir}: stale index left as is: ${e}`); }
+}
+
+/**
+ * The main folder holds the branch (checked out outside Focus) while its thin copy still does too: one branch in two
+ * folders - a commit in one leaves the other's index behind. The copy lets the branch go (detached, nothing lost) and
+ * takes it back when the tab returns to it. A copy with work of its own is left; healCopy covers it later.
+ */
+async function releaseCopyBranch(repo: string, branch: string) {
+  try {
+    const dir = await thinDirFor(repo, branch);
+    if (!fs.existsSync(path.join(dir, ".git")) || (await G.currentBranch(dir)) !== branch) return;
+    await healCopy(dir, branch);
+    if (await G.isDirty(dir)) { log(`thin copy ${dir} holds ${branch} with its own work: left`); return; }
+    await G.gitOk(dir, ["checkout", "-q", "--detach"], { GIT_LFS_SKIP_SMUDGE: "1" });
+    log(`thin copy ${dir}: ${branch} is in the main folder, the copy let it go`);
+  } catch (e) { log(`thin copy release ${branch}: ${e}`); }
+}
+
+/** Where a branch tab works: the main folder if the branch is checked out there and free, else its thin copy. */
+async function placeBranch(repo: string, branch: string, wantLive: boolean, self?: Tab): Promise<{ folder: string; thin: boolean }> {
+  const cur = await G.currentBranch(repo);
+  const live = [...tabs.values()].find((t) => t !== self && t.placed && t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !t.find && !t.review);
+  if (cur === branch) {
+    if (live) throw new Error(tr("main.branchOpen", { branch, title: live.title }));
+    await releaseCopyBranch(repo, branch);
+    return { folder: repo, thin: false };
+  }
+  void wantLive;
+  const dir = await thinDirFor(repo, branch);
+  const ok = fs.existsSync(path.join(dir, ".git")) && (await G.isRepo(dir)) && (await G.currentBranch(dir)) === branch;
+  if (!ok) {
+    const fresh = !fs.existsSync(dir);
+    await restoreThinCopy(repo, branch, dir); // also repairs a half-removed copy
+    if (fresh) await seedIndex(repo, dir, branch);
+  }
+  await healCopy(dir, branch);
+  return { folder: dir, thin: true };
+}
+
+async function createTab(project: string, opts: CreateOpts) {
+  // Stable key: the server keeps the tab's sheet under it, so a restored tab gets its map back.
+  const id = opts.key && !tabs.has(opts.key) ? opts.key : `t${Date.now().toString(36)}${++tabSeq}`;
+  let repo: string | undefined, branch: string | undefined, parent = opts.parent, thin = false;
+  if (opts.repo && opts.branch) {
+    // Tab = branch of a project.
+    repo = path.resolve(opts.repo);
+    branch = opts.branch;
+    if (opts.newBranch) parent = await G.createBranch(repo, branch); // a bad name is reported right away
+    // Provisional folder until the branch is placed (main folder or thin copy) in the background.
+    const saved = opts.project && fs.existsSync(opts.project) ? path.resolve(opts.project) : undefined;
+    project = saved ?? repo;
+    thin = !!saved && projectKey(saved) !== projectKey(repo);
+  } else if (opts.repo && (opts.find || opts.review)) {
+    // Branch search / review: claude reads git in the main folder; the tab owns neither the folder's branch nor its changes.
+    repo = path.resolve(opts.repo);
+    project = repo;
+  }
+  const review = !branch && !!repo && !!opts.review;
+  const find = !branch && !!repo && !review;
+  const sameFolder = [...tabs.values()].filter((t) => projectKey(t.project) === projectKey(project)).length;
+  const mode: StartMode = opts.sessionId ? "resume" : opts.mode ?? "new";
+  const defTitle = branch ? branch : find ? tr("find.title")
+    : review ? (opts.reviewBranch ? tr("review.titleOf", { branch: opts.reviewBranch }) : tr("review.title"))
+    : `${path.basename(project)} ${sameFolder + 1}`;
+  const tab: Tab = {
+    id, project, mode, port: 0, output: "", sessionId: opts.sessionId, title: opts.title || defTitle,
+    repo, branch, parent, thin, starting: true, placed: !repo || find || review, find,
+    review: review || undefined,
+    ...(review ? { reviewBranch: opts.reviewBranch, reviewRef: opts.reviewRef, reviewBase: opts.reviewBase } : {}),
+  };
+  tabs.set(id, tab);
+  if (opts.sessionId) knownSessions.set(id, opts.sessionId);
+  addRecent(repo ?? project);
+  ensureProject(repo ?? project);
+  // The window shows the tab at once; folder, server and claude come up in the background (all tabs in parallel).
+  void prepareTab(tab, !!opts.newBranch);
+  return tabInfo(tab);
+}
+
+const repoLocks = new Map<string, Promise<unknown>>();
+
+/** One worktree operation per repository at a time (git locks .git/worktrees). */
+function withRepoLock<T>(repo: string, fn: () => Promise<T>): Promise<T> {
+  const key = projectKey(repo);
+  const run = (repoLocks.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
+  repoLocks.set(key, run);
+  return run;
+}
+
+async function prepareTab(tab: Tab, isNew: boolean) {
+  try {
+    if (tab.repo && tab.branch) {
+      const repo = tab.repo, branch = tab.branch;
+      if (!isNew) await G.ensureLocalBranch(repo, branch);
+      tab.parent ??= await G.parentRef(repo);
+      const place = await withRepoLock(repo, () => placeBranch(repo, branch, false, tab));
+      tab.project = place.folder;
+      tab.thin = place.thin;
+      tab.placed = true;
+    }
+    tab.port = (await acquireServer(tab.project)).port;
+  } catch (e) {
+    tab.serverError = e instanceof Error ? e.message : String(e);
+    log(`tab ${tab.id}: ${tab.serverError}`);
+  }
+  tab.starting = false;
+  if (!tabs.has(tab.id)) { if (tab.port) releaseServer(tab.project); return; } // closed while starting
+  mark(`tab ready ${tab.id}`);
+  win?.webContents.send("tab-ready", tabInfo(tab));
+  if (tab.wantPty && !tab.pty) startClaude(tab, tab.cols ?? 120, tab.rows ?? 30);
+}
+function tabInfo(tab: Tab) {
+  return {
+    id: tab.id, project: tab.project, title: tab.title, port: tab.port, serverError: tab.serverError,
+    repo: tab.repo, branch: tab.branch, parent: tab.parent, thin: tab.thin, starting: !!tab.starting, find: !!tab.find,
+    review: !!tab.review, reviewBranch: tab.reviewBranch, reviewRef: tab.reviewRef, reviewBase: tab.reviewBase,
+    skin: skinOf(tab.repo ?? tab.project),
+  };
+}
+
+/** Stop the tab's claude and release its server. */
+function stopTab(tab: Tab) {
+  const pid = tab.pty?.pid;
+  try { tab.pty?.kill(); } catch { /* gone */ }
+  killTree(pid);
+  tab.pty = undefined;
+  if (tab.tmpDir) {
+    try { fs.rmSync(tab.tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    tab.tmpDir = undefined;
+  }
+  releaseServer(tab.project);
+}
+
+/** Closing: the thin copy goes away if the branch has nothing uncommitted or unpushed; otherwise ask. */
+async function closeTab(id: string, atQuit = false) {
+  const tab = tabs.get(id);
+  if (!tab) return;
+  tabs.delete(id);
+  lastParts.delete(id);
+  treeCache.delete(id);
+  stopTab(tab);
+  if (atQuit || !tab.repo || tab.find || tab.review) return;
+  if (!tab.thin) {
+    // A tab that lived in the main folder may have left a detached copy from a jump: tidy it up.
+    const old = await thinDirFor(tab.repo, tab.branch!);
+    if (fs.existsSync(old) && (await G.isRepo(old)) && !(await G.currentBranch(old)) && !(await G.isDirty(old)))
+      await removeCopyWithRetry(tab.repo, old).then(() => { dropCopyData(old); log(`detached copy removed: ${old}`); })
+        .catch((e) => log(`old copy not removed: ${e}`));
+    return;
+  }
+  try {
+    const work = await G.branchHasWork(tab.project);
+    if (work.dirty || work.unpushed > 0) {
+      const what = [work.dirty ? tr("main.uncommitted") : "", work.unpushed ? tr("main.unpushed", { n: work.unpushed }) : ""].filter(Boolean).join(", ");
+      const r = await dialog.showMessageBox(win!, {
+        type: "question", buttons: [tr("main.keepCopy"), tr("main.deleteCopy")], defaultId: 0, cancelId: 0,
+        message: tr("main.branchHasWork", { branch: tab.branch ?? "", what }), detail: tr("main.copyStays"),
+      });
+      if (r.response !== 1) return;
+    }
+    await sleep(800); // let the server release file handles
+    await removeCopyWithRetry(tab.repo, tab.project);
+    dropCopyData(tab.project);
+    log(`thin copy removed: ${tab.project}`);
+  } catch (e) { log(`thin copy removal failed: ${e}`); }
+}
+
+// ---------- accounts and pull requests ----------
+
+type Account = A.Account;
+type AccountView = A.AccountView;
+type Host = A.Host;
+const { loadAccounts, viewOf, saveAccount, parseRemote, accountsFor } = A;
+const accountsFile = () => path.join(app.getPath("userData"), "accounts.json");
+
+function deleteAccount(id: string) {
+  A.writeAccounts(loadAccounts().filter((a) => a.id !== id));
+  const projects = loadProjects();
+  for (const p of projects.filter((x) => x.account === id)) if (fs.existsSync(p.path)) void A.clearAccess(p.path);
+  if (projects.some((p) => p.account === id)) saveProjects(projects.map((p) => (p.account === id ? { ...p, account: undefined } : p)));
+}
+
+/**
+ * Accounts the open projects need but the list lacks: drafted from each repository (hosting, owner, login, author) and
+ * added without a token and without binding - nothing in the repositories changes.
+ */
+async function pullMissingAccounts(dirs: string[]) {
+  const seen = new Set<string>();
+  const low = (s?: string) => (s ?? "").toLowerCase();
+  for (const dir of dirs) {
+    const key = projectKey(dir);
+    if (seen.has(key) || !fs.existsSync(dir)) continue;
+    seen.add(key);
+    try {
+      if ((await A.detectAccount(dir)).account) continue;
+      const d = await A.draftFor(dir);
+      if (!d) continue;
+      const known = loadAccounts().some((a) => a.host === d.host && (
+        (!!d.login && low(a.login) === low(d.login)) || (!!d.sshHost && low(a.sshHost) === low(d.sshHost)) || A.ownersOf(a).includes(low(d.owner))));
+      if (known) continue;
+      const err = saveAccount(d);
+      log(err ? `account from ${dir}: ${err}` : `account added from ${dir}: ${d.label}`);
+    } catch (e) { log(`account from ${dir}: ${e}`); }
+  }
+}
+
+/** Pick the account for a project: remembered one, else the only fitting one; several or none -> ask (undefined). */
+function pickAccount(repo: string, remote: { host: Host; owner: string }): Account | undefined {
+  const project = loadProjects().find((p) => projectKey(p.path) === projectKey(repo));
+  const all = loadAccounts();
+  const remembered = project?.account ? all.find((a) => a.id === project.account) : undefined;
+  if (remembered) return remembered;
+  const fit = accountsFor(remote);
+  return fit.length === 1 ? fit[0] : undefined;
+}
+
+/** Bind a project to an account (null = none): remembered in the list and applied to the repository's git config. */
+async function setProjectAccount(repo: string, accountId: string | null): Promise<string | undefined> {
+  const list = loadProjects();
+  const p = list.find((x) => projectKey(x.path) === projectKey(repo));
+  if (p) saveProjects(list.map((x) => (x === p ? { ...x, account: accountId || undefined } : x)));
+  else saveProjects([...list, { id: `p${Date.now().toString(36)}`, name: path.basename(repo), path: path.resolve(repo), account: accountId || undefined }]);
+  try {
+    const acc = accountId ? loadAccounts().find((a) => a.id === accountId) : undefined;
+    if (acc) await A.applyAccount(repo, acc);
+    else await A.clearAccess(repo);
+    return undefined;
+  } catch (e) { return String(e instanceof Error ? e.message : e).replace(/^git [^:]*: /, ""); }
+}
+
+/** Parent folder for new and cloned projects: next to the last added project. */
+function defaultParent(): string {
+  const last = loadProjects().at(-1)?.path ?? recent[0];
+  return last ? path.dirname(path.resolve(last)) : app.getPath("documents");
+}
+
+function addProject(dir: string, accountId?: string): Project {
+  const list = loadProjects().filter((p) => projectKey(p.path) !== projectKey(dir));
+  const p: Project = { id: `p${Date.now().toString(36)}`, name: path.basename(dir), path: path.resolve(dir), account: accountId };
+  saveProjects([...list, p]);
+  return p;
+}
+
+function accountById(id: string): Account {
+  const acc = loadAccounts().find((a) => a.id === id);
+  if (!acc) throw new Error(tr("cred.noAccount"));
+  return acc;
+}
+
+/** New project: repository on the hosting through the API, local git init + first commit, push under the account. */
+async function createProject(o: { account: string; owner: string; name: string; private: boolean; dir: string; gitignore: string }) {
+  const acc = accountById(o.account);
+  const name = o.name.trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error(tr("repo.badName"));
+  const dir = path.resolve(o.dir);
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(tr("repo.dirBusy", { dir }));
+  const remote = await A.createRemoteRepo(acc, o.owner, name, o.private);
+  log(`repository created on ${A.hostName(acc.host)}: ${remote.fullName}`);
+  const branch = "main";
+  await A.initLocal(dir, name, o.gitignore, branch);
+  await G.gitOk(dir, ["remote", "add", "origin", A.remoteUrlFor(acc, remote)]);
+  await A.applyAccount(dir, acc);
+  await G.gitOk(dir, ["add", "-A"]);
+  await G.gitOk(dir, ["commit", "-q", "-m", "Initial commit"]);
+  await G.gitOk(dir, ["push", "-u", "origin", branch], A.noPrompt);
+  addProject(dir, acc.id);
+  return { path: dir, branch };
+}
+
+/** Clone one of the account's repositories under it; the project is bound to the account. */
+async function cloneProject(o: { account: string; repo: A.RepoInfo; dir: string }) {
+  const acc = accountById(o.account);
+  const dir = path.resolve(o.dir);
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(tr("repo.dirBusy", { dir }));
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  await G.gitOk(path.dirname(dir), [...A.accessArgs(acc), "clone", A.remoteUrlFor(acc, o.repo), dir], A.noPrompt);
+  await A.applyAccount(dir, acc);
+  addProject(dir, acc.id);
+  return { path: dir, branch: (await G.currentBranch(dir)) ?? o.repo.defaultBranch ?? "main" };
+}
+
+class NeedAccount extends Error {
+  constructor(readonly choices: AccountView[], readonly hostName: string) { super("need account"); }
+}
+
+/** Create a PR of the tab's branch into its parent. Returns the PR link or throws with a readable message. */
+async function createPr(id: string, title?: string, description?: string): Promise<string> {
+  const t = tabs.get(id);
+  if (!t) throw new Error(tr("main.noTab"));
+  const branch = t.branch ?? (await G.currentBranch(t.project));
+  if (!branch) throw new Error(tr("main.notOnBranch"));
+  const testUrl = screenshotPath ? process.env.LENS_SELFTEST_REMOTE_URL : undefined;
+  const url = testUrl ?? (await G.git(t.project, ["config", "--get", "remote.origin.url"])).out;
+  const remote = await parseRemote(url);
+  if (!remote) throw new Error(tr("main.unknownHost", { url: url.trim() || "-" }));
+  if (!testUrl && (await G.git(t.project, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])).code !== 0)
+    throw new Error(tr("main.notPushed"));
+  const acc = pickAccount(t.repo ?? t.project, remote);
+  const hostName = remote.host === "github" ? "GitHub" : "Bitbucket";
+  if (!acc) {
+    const fit = accountsFor(remote);
+    const choices = (fit.length ? fit : loadAccounts().filter((a) => a.host === remote.host)).map(viewOf);
+    if (!choices.length) throw new Error(tr("main.noAccount", { host: hostName }));
+    throw new NeedAccount(choices, hostName);
+  }
+  if (!acc.token) throw new Error(tr("main.noToken", { name: acc.label || acc.login }));
+  const base = (t.parent ?? await G.parentRef(t.repo ?? t.project)).replace(/^origin\//, "");
+  title ||= (await G.git(t.project, ["log", "-1", "--format=%s"])).out.trim() || branch;
+
+  let res: Response;
+  if (remote.host === "github") {
+    const api = process.env.LENS_GITHUB_API ?? "https://api.github.com";
+    res = await fetch(`${api}/repos/${remote.owner}/${remote.repo}/pulls`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${acc.token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "Focus" },
+      body: JSON.stringify({ title, head: branch, base, body: description ?? "" }),
+    });
+  } else {
+    const api = process.env.LENS_BITBUCKET_API ?? "https://api.bitbucket.org";
+    res = await fetch(`${api}/2.0/repositories/${remote.owner}/${remote.repo}/pullrequests`, {
+      method: "POST",
+      headers: { ...A.authHeaders(acc), "Content-Type": "application/json" },
+      body: JSON.stringify({ title, description: description ?? "", source: { branch: { name: branch } }, destination: { branch: { name: base } } }),
+    });
+  }
+  const text = await res.text();
+  let body: any = {};
+  try { body = JSON.parse(text); } catch { /* not json */ }
+  if (!res.ok) throw new Error(`${remote.host === "github" ? "GitHub" : "Bitbucket"}: ${res.status} ${body?.message ?? body?.error?.message ?? text.slice(0, 300)}`);
+  const link = body.html_url ?? body.links?.html?.href;
+  log(`PR created: ${link}`);
+  return link ?? tr("main.noLink");
+}
+
+// ---------- jump: a tab moves into the main folder, the live one into its thin copy ----------
+
+type ForeignChoice = "take" | "stash" | "discard";
+
+/**
+ * The branch's thin copy: an existing one wherever it was made (the work folder may have been changed in Settings
+ * since), else a new place in the current work folder.
+ */
+async function thinDirFor(repo: string, branch: string): Promise<string> {
+  const name = loadProjects().find((p) => projectKey(p.path) === projectKey(repo))?.name ?? path.basename(repo);
+  const base = `${G.sanitize(name)}-${G.sanitize(branch)}`;
+  const list = (await G.git(repo, ["worktree", "list", "--porcelain"])).out.split(/\r?\n/)
+    .filter((l) => l.startsWith("worktree ")).map((l) => path.resolve(l.slice(9)));
+  const found = list.find((d) => projectKey(d) !== projectKey(repo) && path.basename(d).toLowerCase() === base.toLowerCase() && fs.existsSync(d));
+  return found ?? path.join(workRoot(), base);
+}
+
+/** Ask about changes in the main folder that belong to no tab. Undefined = cancel. */
+async function askForeign(files: string[], target: Tab): Promise<ForeignChoice | undefined> {
+  const list = files.slice(0, 25).join("\n") + (files.length > 25 ? "\n" + tr("confirm.more", { n: files.length - 25 }) : "");
+  const r = await dialog.showMessageBox(win!, {
+    type: "question",
+    buttons: [tr("main.foreignTake", { title: target.title }), tr("main.foreignStash"), tr("main.foreignDiscard"), tr("common.cancel")],
+    defaultId: 1, cancelId: 3,
+    message: tr("main.foreignTitle"),
+    detail: list,
+  });
+  if (r.response === 2) {
+    const sure = await dialog.showMessageBox(win!, { type: "warning", buttons: [tr("main.foreignDiscard"), tr("common.cancel")], defaultId: 1, cancelId: 1, message: tr("main.discardSure") });
+    if (sure.response !== 0) return undefined;
+  }
+  return (["take", "stash", "discard"] as const)[r.response];
+}
+
+// ---------- git writes: background reads paused, index.lock waited for, a stale one offered to remove ----------
+
+const gitPause = new Map<string, number>(); // repository -> writes in progress
+const gitReading = new Map<string, number>(); // repository -> panel reads in flight
+const lastParts = new Map<string, unknown>(); // tab -> last git panel answer (served while git is paused)
+const treeCache = new Map<string, G.TreeCache>(); // tab -> last branch tree and the tips it was built for
+const repoOf = (t: Tab) => t.repo ?? t.project;
+const gitPausedFor = (t: Tab) => gitPause.has(projectKey(repoOf(t)));
+const portsOfRepo = (repo: string) =>
+  [...new Set([...tabs.values()].filter((t) => t.port && projectKey(repoOf(t)) === projectKey(repo)).map((t) => t.port))];
+const pauseServers = (repo: string, ms: number) => Promise.all(portsOfRepo(repo).map((p) =>
+  fetch(`http://127.0.0.1:${p}/git-pause?ms=${ms}`, { method: "POST", signal: AbortSignal.timeout(15000) }).catch(() => undefined)));
+
+/**
+ * Pause the repository's background git reads (git panels of all its tabs, map servers) before a write; the servers
+ * answer once their running git command has finished, so nothing is killed in the middle of a git command.
+ */
+async function pauseGit(repo: string) {
+  const key = projectKey(repo);
+  gitPause.set(key, (gitPause.get(key) ?? 0) + 1);
+  await pauseServers(repo, 120_000); // expires by itself if Focus never says "go on"
+  const end = Date.now() + 5000;
+  while ((gitReading.get(key) ?? 0) > 0 && Date.now() < end) await sleep(50);
+}
+
+function resumeGit(repo: string) {
+  const key = projectKey(repo);
+  const n = (gitPause.get(key) ?? 1) - 1;
+  if (n > 0) { gitPause.set(key, n); return; }
+  gitPause.delete(key);
+  void pauseServers(repo, 0);
+}
+
+async function withGitPaused<T>(repo: string, fn: () => Promise<T>): Promise<T> {
+  await pauseGit(repo);
+  try { return await fn(); } finally { resumeGit(repo); }
+}
+
+// ---------- background fetch: origin's line of the tree and "pushed" marks stay fresh without a manual fetch ----------
+
+const FETCH_ACTIVE_MS = 60_000;      // the shown tab's repository
+const FETCH_BACKGROUND_MS = 300_000; // repositories of the other tabs
+const FETCH_TIMEOUT_MS = 60_000;
+const lastFetch = new Map<string, number>(); // repository key -> when its last fetch started
+const fetching = new Set<string>();          // repository keys with a fetch running
+let shownTab: string | undefined;            // the tab the window shows (renderer says so)
+
+/** Fetch origin of a repository if it is due; tabs of the repository are told when origin's refs moved. */
+async function fetchRepo(repo: string, every: number) {
+  const key = projectKey(repo);
+  if (fetching.has(key) || gitPause.has(key) || Date.now() - (lastFetch.get(key) ?? 0) < every) return;
+  fetching.add(key);
+  lastFetch.set(key, Date.now());
+  try {
+    if (!(await G.hasOrigin(repo))) return;
+    const r = await G.fetchOrigin(repo, A.noPrompt, FETCH_TIMEOUT_MS);
+    if ("error" in r) { log(`background fetch ${repo}: ${r.error}`); return; }
+    if (r.moved) refreshPanels(tabIdsOfRepo(key));
+  } catch (e) { log(`background fetch ${repo}: ${e}`); }
+  finally { fetching.delete(key); }
+}
+
+const tabIdsOfRepo = (key: string) => [...tabs.values()].filter((t) => projectKey(repoOf(t)) === key).map((t) => t.id);
+/** Git panels of these tabs re-read git (hidden tabs too). */
+const refreshPanels = (ids: string[]) => { if (ids.length) win?.webContents.send("panels-refresh", ids); };
+
+const repoRefs = new Map<string, string>(); // repository key -> its branch and origin refs as last seen after Claude's git
+// Repository key -> pending check and the tabs whose Claude asked for it (hooks come in bursts).
+const gitSoon = new Map<string, { timer: ReturnType<typeof setTimeout>; ids: Set<string> }>();
+
+/**
+ * Claude ran a shell command or ended its turn in a tab: that tab's panel updates now; if the repository's refs moved
+ * (commit, push, branch...), the other tabs of the repository too (they share refs).
+ */
+function afterClaudeGit(tab: Tab) {
+  const repo = repoOf(tab), key = projectKey(repo);
+  const ids = gitSoon.get(key)?.ids ?? new Set<string>();
+  ids.add(tab.id);
+  clearTimeout(gitSoon.get(key)?.timer);
+  gitSoon.set(key, { ids, timer: setTimeout(async () => {
+    gitSoon.delete(key);
+    if (gitPause.has(key)) return; // a Focus write is running: it redraws the panels itself
+    const r = await G.git(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes/origin"]);
+    const moved = repoRefs.get(key) !== r.out; // first time unknown: all tabs once
+    repoRefs.set(key, r.out);
+    refreshPanels(moved ? tabIdsOfRepo(key) : [...ids].filter((id) => tabs.has(id)));
+  }, 300) });
+}
+
+function fetchDue() {
+  const shown = shownTab ? tabs.get(shownTab) : undefined;
+  const shownKey = shown ? projectKey(repoOf(shown)) : undefined;
+  const repos = new Map<string, string>();
+  for (const t of tabs.values()) repos.set(projectKey(repoOf(t)), repoOf(t));
+  for (const [key, repo] of repos) void fetchRepo(repo, key === shownKey ? FETCH_ACTIVE_MS : FETCH_BACKGROUND_MS);
+}
+
+/** .git/index.lock of a folder (a thin copy has its own under .git/worktrees/<name>). */
+async function indexLockOf(dir: string): Promise<string | undefined> {
+  const gd = (await G.git(dir, ["rev-parse", "--absolute-git-dir"])).out.trim();
+  return gd ? path.join(gd, "index.lock") : undefined;
+}
+
+/** Running git processes whose command line names this folder (cwd of other programs cannot be read). */
+function gitProcessesOn(dir: string): Promise<number> {
+  const needles = [path.resolve(dir).toLowerCase(), path.resolve(dir).toLowerCase().split(path.sep).join("/")];
+  const count = (text: string) => text.split(/\r?\n/).filter((l) => /git/i.test(l) && needles.some((n) => l.toLowerCase().includes(n))).length;
+  return new Promise((resolve) => {
+    if (isWin) {
+      execFile("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='git.exe'\" | ForEach-Object { $_.CommandLine }"],
+        { timeout: 10000, windowsHide: true }, (_e, out) => resolve(count(String(out ?? ""))));
+    } else execFile("ps", ["-ax", "-o", "command"], { timeout: 5000 }, (_e, out) => resolve(count(String(out ?? ""))));
+  });
+}
+
+/**
+ * Wait (growing pauses, ~10 s) until the folder's index.lock is gone - Unity, an IDE or SourceTree take it for a
+ * moment. Still there: if it is older than minAgeMs and no git process works on the folder, ask to remove it.
+ * Returns undefined when free, else the reason the lock stays.
+ */
+async function freeIndexLock(dir: string, minAgeMs = 10_000): Promise<string | undefined> {
+  const lock = await indexLockOf(dir);
+  if (!lock) return undefined;
+  for (const ms of [0, 200, 400, 800, 1600, 3200, 3800]) {
+    if (ms) await sleep(ms);
+    if (!fs.existsSync(lock)) return undefined;
+  }
+  let age = 0;
+  try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { return undefined; }
+  if (age >= minAgeMs && !(await gitProcessesOn(dir)) && (await offerStaleLock(lock, dir))) return undefined;
+  return tr("main.lockBusy", { dir });
+}
+
+/** "Looks like a stale git lock file: remove it and go on?" - never removed silently. */
+async function offerStaleLock(lock: string, dir: string): Promise<boolean> {
+  log(`stale lock offered: ${lock}`);
+  const answer = testAnswer("LENS_TEST_STALE_LOCK_ANSWER"); // "yes" | "no" in a test profile
+  const r = answer ? { response: answer === "yes" ? 0 : 1 } : await dialog.showMessageBox(win!, {
+    type: "warning", buttons: [tr("common.yes"), tr("common.no")], defaultId: 1, cancelId: 1,
+    message: tr("main.staleLock"), detail: tr("main.staleLockDetail", { dir, file: lock }),
+  });
+  if (r.response !== 0) return false;
+  try { fs.rmSync(lock, { force: true }); log(`stale lock removed: ${lock}`); return true; } catch (e) { log(`stale lock: ${e}`); return false; }
+}
+
+/** At start: a project whose index.lock is older than a minute and no git works on it - offer to remove it. */
+async function checkStaleLocks() {
+  for (const p of loadProjects()) {
+    const lock = fs.existsSync(p.path) ? await indexLockOf(p.path) : undefined;
+    if (!lock || !fs.existsSync(lock)) continue;
+    let age = 0;
+    try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
+    if (age >= 60_000 && !(await gitProcessesOn(p.path))) await offerStaleLock(lock, p.path);
+  }
+}
+
+/** Automatic answer to a question, only in a test profile (LENS_USER_DATA): native dialogs cannot be clicked by a test. */
+const testAnswer = (name: string) => (process.env.LENS_USER_DATA ? process.env[name] : undefined);
+
+/** A jump error for the window: a plain sentence, git's own words under "Details". */
+type JumpResult = { message: string; details?: string } | undefined;
+
+/**
+ * Checks without side effects before anything is stopped: index locks, merge conflicts, whether git can stash the
+ * work, whether the branch is free, the state of the copies. Any "no" = the jump does not start.
+ */
+async function jumpCheck(x: Tab, live: Tab | undefined, repo: string, already = false): Promise<JumpResult> {
+  const dirs = [repo, x.project];
+  for (const d of dirs) {
+    const locked = await freeIndexLock(d);
+    if (locked) return { message: tr("main.jumpNotStarted", { why: locked }) };
+    if ((await G.git(d, ["ls-files", "-u"])).out.trim()) return { message: tr("main.jumpNotStarted", { why: tr("main.jumpConflicts", { dir: d }) }) };
+    const sc = await G.git(d, ["stash", "create"]); // writes only loose objects, refs and files stay as they are
+    if (sc.code !== 0) return { message: tr("main.jumpNotStarted", { why: tr("main.jumpCantStash", { dir: d }) }), details: (sc.err || sc.out).trim() };
+  }
+  const wt = (await G.git(repo, ["worktree", "list", "--porcelain"])).out.split(/\n\n/);
+  const other = wt.map((b) => b.trim()).find((b) => b.split("\n").includes(`branch refs/heads/${x.branch}`)
+    && projectKey(b.split("\n")[0].slice(9)) !== projectKey(x.project)
+    && !(already && projectKey(b.split("\n")[0].slice(9)) === projectKey(repo)));
+  if (other) return { message: tr("main.jumpNotStarted", { why: tr("main.jumpBranchBusy", { branch: x.branch ?? "", dir: other.split("\n")[0].slice(9) }) }) };
+  if (live?.branch) {
+    const lDir = await thinDirFor(repo, live.branch);
+    if (fs.existsSync(path.join(lDir, ".git")) && (await G.currentBranch(lDir)) !== live.branch && (await G.isDirty(lDir)))
+      return { message: tr("main.jumpNotStarted", { why: tr("main.copyDirty", { dir: lDir }) }) };
+  }
+  return undefined;
+}
+
+/**
+ * Jump to tab X: uncommitted work of the live tab goes to its thin copy, the main folder checks out X's branch and gets
+ * X's uncommitted work. Everything moves through stash commits that are dropped only after success; on failure the
+ * steps are undone and the stash commits stay (their hashes are logged and shown).
+ */
+async function jumpTo(id: string): Promise<JumpResult> {
+  const x = tabs.get(id);
+  if (!x || !x.repo || !x.branch) return { message: tr("main.notBranchTab") };
+  if (!x.thin) return undefined; // already in the main folder
+  const repo = x.repo;
+  const live = [...tabs.values()].find((t) => t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !t.find && !t.review);
+  const mainBranch = await G.currentBranch(repo);
+  if (!mainBranch) return { message: tr("main.detached") };
+  // Switched outside Focus: the main folder already has this branch (by Claude, Visual Studio...) - then the jump only
+  // moves the tab there (its copy's work comes along, the main folder's changes stay: they are on this branch now).
+  // Otherwise the main folder must still have the branch of its own tab.
+  const already = mainBranch === x.branch;
+  if (!already && live?.branch && live.branch !== mainBranch)
+    return { message: tr("main.jumpNotStarted", { why: tr("main.mainSwitched", { branch: mainBranch, own: live.branch, title: live.title }) }) };
+
+  // Never interrupt a working claude: offer to jump when both tabs are free.
+  // Working = by Claude Code hooks (prompt / tool use until Stop); the spinner text is only a second hint.
+  const busyTab = () => [x, live].find((t) => t && (isBusy(t) || /esc to interrupt/i.test(plain(t.output.slice(-3000)))));
+  const b = busyTab();
+  if (b) {
+    log(`jump: claude in "${b.title}" is working (${b.claude ?? "spinner"})`);
+    const answer = testAnswer("LENS_TEST_BUSY_ANSWER"); // "wait" | "cancel" in a test profile
+    const r = answer ? { response: answer === "wait" ? 0 : 1 } : await dialog.showMessageBox(win!, {
+      type: "question", buttons: [tr("main.jumpWhenDone"), tr("common.cancel")], defaultId: 0, cancelId: 1,
+      message: tr("main.busy", { title: b.title }),
+      detail: tr("main.busyDetail"),
+    });
+    if (r.response !== 0) return { message: tr("main.jumpCancelled") };
+    win?.webContents.send("tab-status", x.id, tr("main.jumpWaiting"));
+    let quiet = 0;
+    while (quiet < 3) { // three calm seconds in a row
+      await sleep(1000);
+      if (!tabs.has(x.id)) return { message: tr("main.tabClosedJump") };
+      quiet = busyTab() ? 0 : quiet + 1;
+    }
+    win?.webContents.send("tab-status", x.id, "");
+  }
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const undo: { what: string; fn: () => Promise<unknown> }[] = [];
+  const kept: string[] = []; // stash commits holding work until success
+  const stopped: Tab[] = [];
+
+  // (a) changes in the main folder that no tab owns
+  let foreign: ForeignChoice | undefined;
+  if (!live && !already && (await G.isDirty(repo))) {
+    // Self-test answers the question itself (LENS_SELFTEST_FOREIGN=take|stash|discard).
+    foreign = screenshotPath && process.env.LENS_SELFTEST_FOREIGN
+      ? (process.env.LENS_SELFTEST_FOREIGN as ForeignChoice)
+      : await askForeign(await G.dirtyFiles(repo), x);
+    if (!foreign) return { message: tr("main.jumpCancelled") };
+  }
+
+  // Background git reads of the project pause first; then the checks; only when all is clear claude and the servers stop.
+  await pauseGit(repo);
+  try {
+    const problem = await jumpCheck(x, live, repo, already);
+    if (problem) { log(`jump not started: ${problem.message} ${problem.details ?? ""}`); return problem; }
+    if (busyTab()) return { message: tr("main.jumpBusyAgain") };
+    return await jumpSteps(x, live, repo, mainBranch, foreign, stamp, undo, kept, stopped, already);
+  } finally { resumeGit(repo); }
+}
+
+async function jumpSteps(x: Tab, live: Tab | undefined, repo: string, mainBranch: string, foreign: ForeignChoice | undefined,
+  stamp: string, undo: { what: string; fn: () => Promise<unknown> }[], kept: string[], stopped: Tab[], already = false): Promise<JumpResult> {
+  try {
+    if (!x.branch) throw new Error("no branch");
+    log("jump: checks passed, stopping claude and servers");
+    // Stop claude and servers of both tabs (their folders change under them) and wait until they are gone:
+    // a running process keeps files open and Windows then refuses to delete the copy.
+    const pids: number[] = [];
+    for (const t of [x, live]) if (t) {
+      if (t.pty?.pid) pids.push(t.pty.pid);
+      const s = servers.get(projectKey(t.project));
+      if (s?.proc.pid && s.users <= 1) pids.push(s.proc.pid);
+      stopTab(t);
+      stopped.push(t);
+    }
+    await waitGone(pids, 8000);
+
+    // Main folder: stash live tab's work (or the foreign changes).
+    let mainSha: string | undefined;
+    if (already) { /* the main folder is on X's branch: its changes stay there */ }
+    else if (foreign === "discard") {
+      await G.gitOk(repo, ["reset", "-q", "--hard", "HEAD"]);
+      await G.gitOk(repo, ["clean", "-fdq"]);
+    } else {
+      const label = live ? tr("main.stashTab", { branch: live.branch ?? "", title: live.title, stamp }) : tr("main.stashForeignLabel", { branch: x.branch, stamp });
+      mainSha = await G.stashPush(repo, label);
+      if (mainSha) {
+        kept.push(mainSha);
+        undo.push({ what: "restore main folder changes", fn: () => G.stashApply(repo, mainSha!) });
+      }
+    }
+
+    // X's thin copy: stash its work, then release the branch (one branch can't be in two worktrees).
+    const xDir = x.project;
+    const xSha = await G.stashPush(xDir, tr("main.stashTab", { branch: x.branch, title: x.title, stamp }));
+    if (xSha) {
+      kept.push(xSha);
+      undo.push({ what: "restore the copy's changes", fn: () => G.stashApply(xDir, xSha) });
+    }
+    // Release the branch without deleting anything (a just-stopped process may still hold files on Windows):
+    // the copy only detaches; it is reused when this tab goes back to a thin copy.
+    // (Already let go when the branch was taken into the main folder outside Focus.)
+    if ((await G.currentBranch(xDir)) === x.branch) {
+      await G.gitOk(xDir, ["checkout", "-q", "--detach"], { GIT_LFS_SKIP_SMUDGE: "1" });
+      if (!already) undo.push({ what: "give the branch back to the copy", fn: () => restoreThinCopy(repo, x.branch!, xDir) });
+    }
+
+    // Main folder takes X's branch and X's work (plus foreign changes if they go with X).
+    if (!already) {
+      await G.gitOk(repo, ["checkout", "-q", x.branch]);
+      undo.push({ what: `main folder back to ${mainBranch}`, fn: async () => { await G.git(repo, ["reset", "-q", "--hard", "HEAD"]); await G.git(repo, ["clean", "-fdq"]); await G.gitOk(repo, ["checkout", "-q", mainBranch]); } });
+    }
+    if (xSha) await G.stashApply(repo, xSha);
+    if (foreign === "take" && mainSha) await G.stashApply(repo, mainSha);
+    if (screenshotPath && process.env.LENS_SELFTEST_JUMP_FAIL === "after-checkout") throw new Error("test failure after checkout");
+
+    // The former live tab gets a thin copy with its work.
+    if (live) {
+      const lDir = await thinDirFor(repo, live.branch!);
+      await restoreThinCopy(repo, live.branch!, lDir); // reuses a detached copy from an earlier jump
+      undo.push({ what: "release the branch in the copy", fn: () => G.gitOk(lDir, ["checkout", "-q", "--detach"]) });
+      if (mainSha) await G.stashApply(lDir, mainSha);
+      live.project = lDir;
+      live.thin = true;
+    }
+    x.project = repo;
+    x.thin = false;
+
+    // Success: the work is in place, the stash entries can go (a deferred "stash" choice stays).
+    if (xSha) await G.stashDrop(repo, xSha);
+    if (mainSha && foreign !== "stash") await G.stashDrop(repo, mainSha);
+    log(`jump: ${x.branch} -> main folder${live ? `, ${live.branch} -> ${live.project}` : ""}`);
+  } catch (e) {
+    const err = e instanceof Error ? e.message : String(e);
+    log(`jump failed: ${err}; undoing`);
+    for (const u of undo.reverse()) {
+      try { await u.fn(); } catch (ue) { log(`undo "${u.what}" failed: ${ue}`); }
+    }
+    for (const sha of kept) log(`jump: work kept in stash commit ${sha}`);
+    x.thin = true;
+    // Restart what was running.
+    for (const t of stopped) await restartTab(t); // claude comes back with --resume of the same conversation
+    const lock = /index\.lock/i.test(err);
+    return {
+      message: (lock ? tr("main.jumpFailedLock") : tr("main.jumpFailedHuman")) + (kept.length ? tr("main.jumpKept", { list: kept.map((s) => s.slice(0, 8)).join(", ") }) : ""),
+      details: err,
+    };
+  }
+  for (const t of stopped) await restartTab(t);
+  return undefined;
+}
+
+/** Wait until processes have exited (or the time is up). */
+async function waitGone(pids: number[], ms: number) {
+  const end = Date.now() + ms;
+  for (const pid of pids) {
+    while (Date.now() < end) {
+      try { process.kill(pid, 0); } catch { break; } // gone
+      await sleep(150);
+    }
+  }
+}
+
+/** git worktree remove, retried: antivirus or a closing process may hold a file for a moment. */
+async function removeCopyWithRetry(repo: string, dir: string) {
+  for (let i = 0; ; i++) {
+    try { await G.removeThinCopy(repo, dir); return; } catch (e) {
+      if (i >= 5) throw e;
+      await sleep(1000);
+    }
+  }
+}
+
+/** Thin copy of the branch in dir: reuse (re-attach) an existing copy, repair a broken one, or create it. */
+async function restoreThinCopy(repo: string, branch: string, dir: string) {
+  if (fs.existsSync(path.join(dir, ".git")) && (await G.isRepo(dir))) {
+    if ((await G.currentBranch(dir)) === branch) return;
+    // A copy detached by a jump holds nothing of its own (its work was stashed): take the branch back.
+    if (!(await G.isDirty(dir))) {
+      await G.gitOk(dir, ["checkout", "-q", "-f", branch], { GIT_LFS_SKIP_SMUDGE: "1" });
+      return;
+    }
+    throw new Error(tr("main.copyDirty", { dir }));
+  }
+  await G.git(repo, ["worktree", "prune"]);
+  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  await G.git(repo, ["worktree", "prune"]);
+  await G.createThinCopy(repo, branch, dir);
+}
+
+/**
+ * claude keeps conversations per folder (~/.claude/projects/<folder slug>/<id>.jsonl): after a jump the tab works in
+ * another folder, so its own conversation is copied there (only this conversation; settings and trust are not touched).
+ */
+/** Does claude have this conversation anywhere? (A tab that never talked has an id but no conversation.) */
+function sessionExists(sessionId: string): boolean {
+  try {
+    const root = path.join(home, ".claude", "projects");
+    return fs.readdirSync(root).some((d) => fs.existsSync(path.join(root, d, `${sessionId}.jsonl`)));
+  } catch { return false; }
+}
+
+function ensureSessionIn(folder: string, sessionId: string) {
+  try {
+    const root = path.join(home, ".claude", "projects");
+    const target = path.join(root, path.resolve(folder).replace(/[^a-zA-Z0-9]/g, "-"));
+    if (fs.existsSync(path.join(target, `${sessionId}.jsonl`))) return;
+    const src = fs.readdirSync(root).map((d) => path.join(root, d)).find((d) => fs.existsSync(path.join(d, `${sessionId}.jsonl`)));
+    if (!src) { log(`resume: conversation ${sessionId} not found`); return; }
+    fs.mkdirSync(target, { recursive: true });
+    fs.copyFileSync(path.join(src, `${sessionId}.jsonl`), path.join(target, `${sessionId}.jsonl`));
+    if (fs.existsSync(path.join(src, sessionId))) fs.cpSync(path.join(src, sessionId), path.join(target, sessionId), { recursive: true });
+    log(`resume: conversation ${sessionId} copied to ${target}`);
+  } catch (e) { log(`resume: copy failed: ${e}`); }
+}
+
+/** New folder for a tab after a jump: server for that folder, claude resumed there, the window reconnects. */
+async function restartTab(t: Tab) {
+  try {
+    t.port = (await acquireServer(t.project)).port;
+    t.serverError = undefined;
+  } catch (e) { t.serverError = String(e); t.port = 0; }
+  t.mode = t.sessionId ? "resume" : "new";
+  if (t.sessionId && !process.env.LENS_SELFTEST_NO_SESSION_COPY) ensureSessionIn(t.project, t.sessionId);
+  win?.webContents.send("tab-moved", tabInfo(t));
+  startClaude(t, t.cols ?? 120, t.rows ?? 30);
+}
+
+/**
+ * Claude's open_branch in a branch search tab: the found branch gets its place (the main folder when it is checked out
+ * there and free, else a thin copy; an origin-only branch gets a local one first) and the tab becomes that branch's tab.
+ * Claude gets the answer at once; the tab moves when Claude's turn is over and resumes the same conversation there.
+ */
+async function openBranch(id: string, name: string): Promise<{ text: string; activate?: string }> {
+  const x = tabs.get(id);
+  if (!x?.find || !x.repo) return { text: tr("main.openNotFind") };
+  const repo = x.repo;
+  const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
+  let branch = name.trim().replace(/^refs\/(heads|remotes)\//, "");
+  if (branch.startsWith("origin/") && !(await has(`refs/heads/${branch}`))) branch = branch.slice(7);
+  if (!branch || (!(await has(`refs/heads/${branch}`)) && !(await has(`refs/remotes/origin/${branch}`))))
+    return { text: tr("main.openNoBranch", { branch: name }) };
+  if (x.moving) return { text: tr("main.openBusy", { branch: x.moving }) };
+  const open = [...tabs.values()].find((t) => t !== x && !t.find && t.repo && projectKey(t.repo) === projectKey(repo) && t.branch === branch);
+  if (open) return { text: tr("main.openAlready", { title: open.title }), activate: open.id };
+  x.moving = branch;
+  try {
+    await G.ensureLocalBranch(repo, branch);
+    const parent = await G.parentRef(repo);
+    const place = await withRepoLock(repo, () => placeBranch(repo, branch, false, x));
+    log(`open branch [${x.id}]: ${branch} -> ${place.folder}`);
+    void moveSearchTab(x, branch, parent, place);
+    const where = tr(place.thin ? "main.openWhereThin" : "main.openWhereMain", { path: place.folder });
+    return { text: tr("main.openDone", { branch, where }) };
+  } catch (e) {
+    x.moving = undefined;
+    return { text: tr("main.openFailed", { branch, why: e instanceof Error ? e.message : String(e) }) };
+  }
+}
+
+/**
+ * Claude's review_branch in a review tab: resolve the branch (local or origin-only; origin is fetched if it is not
+ * found), and the base (given, or the project's main branch). The window then points the tab's map at it; the
+ * working folder is not touched. Returns the answer for Claude and the resolved branch for the window.
+ */
+async function reviewBranch(id: string, name: string, base?: string):
+  Promise<{ text: string; branch?: string; ref?: string; base?: string; title?: string }> {
+  const x = tabs.get(id);
+  if (!x?.review || !x.repo) return { text: tr("main.reviewNotReview") };
+  const repo = x.repo;
+  const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).code === 0;
+  let branch = name.trim().replace(/^refs\/(heads|remotes)\//, "");
+  if (branch.startsWith("origin/") && !(await has(`refs/heads/${branch}`))) branch = branch.slice(7);
+  if (!branch || branch.startsWith("-")) return { text: tr("main.openNoBranch", { branch: name }) };
+  // Local and origin both: the local one only if it holds everything pushed (else it is stale, origin is the PR).
+  const resolve = async (): Promise<string | undefined> => {
+    const local = `refs/heads/${branch}`, remote = `refs/remotes/origin/${branch}`;
+    const l = await has(local), r = await has(remote);
+    if (l && r) return (await G.git(repo, ["merge-base", "--is-ancestor", remote, local])).code === 0 ? local : remote;
+    return l ? local : r ? remote : undefined;
+  };
+  let ref = await resolve();
+  if (!ref && (await G.hasOrigin(repo))) {
+    await G.git(repo, ["fetch", "-q", "origin"], A.noPrompt);
+    ref = await resolve();
+  }
+  if (!ref) return { text: tr("main.openNoBranch", { branch: name }) };
+  let parent: string;
+  const b = base?.trim();
+  if (b) {
+    if (b.startsWith("-")) return { text: tr("main.reviewNoBase", { base: b }) };
+    parent = (await has(b)) ? b : (await has(`origin/${b}`)) ? `origin/${b}` : "";
+    if (!parent) return { text: tr("main.reviewNoBase", { base: b }) };
+  } else parent = await G.parentRef(repo);
+  const mb = await G.git(repo, ["merge-base", parent, ref]);
+  if (mb.code !== 0) return { text: tr("main.reviewNoMergeBase", { branch, base: parent }) };
+  const mbSha = mb.out.trim();
+  const files = (await G.git(repo, ["diff", "--name-only", mbSha, ref])).out.split(/\r?\n/).filter(Boolean).length;
+  const title = tr("review.titleOf", { branch });
+  Object.assign(x, { reviewBranch: branch, reviewRef: ref, reviewBase: parent, title });
+  log(`review branch [${x.id}]: ${ref} vs ${parent} (${mbSha.slice(0, 8)}), ${files} files`);
+  return {
+    text: tr("main.reviewDone", { branch, ref, base: parent, mb: mbSha.slice(0, 10), files: String(files) }),
+    branch, ref, base: parent, title,
+  };
+}
+
+/** The search tab becomes the branch's tab once claude is idle (its turn with open_branch has ended). */
+async function moveSearchTab(x: Tab, branch: string, parent: string, place: { folder: string; thin: boolean }) {
+  win?.webContents.send("tab-status", x.id, tr("main.openWaiting"));
+  let quiet = 0;
+  while (quiet < 2) { // two calm seconds in a row (by Claude Code hooks)
+    await sleep(1000);
+    if (!tabs.has(x.id)) return;
+    quiet = isBusy(x) ? 0 : quiet + 1;
+  }
+  win?.webContents.send("tab-status", x.id, "");
+  await pollSessions(); // the conversation id to resume
+  const pids: number[] = [];
+  if (x.pty?.pid) pids.push(x.pty.pid);
+  const s = servers.get(projectKey(x.project));
+  if (s?.proc.pid && s.users <= 1) pids.push(s.proc.pid);
+  stopTab(x);
+  await waitGone(pids, 8000);
+  if (!tabs.has(x.id)) return;
+  Object.assign(x, { find: false, moving: undefined, branch, parent, project: place.folder, thin: place.thin, title: branch });
+  await restartTab(x);
+  writeState();
+}
+
+// ---------- self-test for --screenshot ----------
+
+/** Minimal MCP client over streamable HTTP (stateless server). */
+async function mcpCall(port: number, tab: string, method: string, params: unknown, id = 1): Promise<any> {
+  const r = await fetch(`http://127.0.0.1:${port}/mcp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "X-Lens-Tab": tab },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  });
+  const text = await r.text();
+  // Response may be SSE ("data: {...}") or plain JSON.
+  const line = text.split(/\r?\n/).find((l) => l.startsWith("data:"));
+  return JSON.parse(line ? line.slice(5) : text);
+}
+
+/** Run a tab's hook command exactly as claude would: JSON on stdin. */
+function runHook(tab: Tab, phase: "pre" | "post", payload: object): Promise<void> {
+  return new Promise((resolve) => {
+    const child = exec(hookCommand(tab.port, tab.id, phase), { timeout: 10_000 }, () => resolve());
+    child.stdin?.end(JSON.stringify(payload));
+  });
+}
+
+/** Edit a TEMP copy of a project the way claude would, through the tab's real hooks. Spec: "file:Method". */
+async function selftestEdit(tab: Tab, item: string, sessionId: string, mark?: string) {
+  const project = path.resolve(tab.project);
+  if (!project.toLowerCase().startsWith(path.resolve(os.tmpdir()).toLowerCase())) {
+    log("selftest-edit refused: project is not in the temp folder");
+    return;
+  }
+  const [rel, method] = item.split(":");
+  const abs = path.join(project, rel);
+  const payload = (event: string) => ({
+    session_id: sessionId, cwd: project, hook_event_name: event, tool_name: "Edit",
+    tool_input: { file_path: abs, old_string: "", new_string: "" },
+  });
+  await runHook(tab, "pre", payload("PreToolUse"));
+
+  const text = fs.readFileSync(abs, "utf8");
+  const nl = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(nl);
+  const decl = lines.findIndex((l) => new RegExp(`\\b${method}\\s*\\(`).test(l) && !/;\s*$/.test(l));
+  const ret = lines.findIndex((l, i) => i > decl && /^\s*return\b/.test(l));
+  if (decl < 0 || ret < 0) { log(`selftest-edit: ${method} not found in ${rel}`); return; }
+  const indent = lines[ret].match(/^\s*/)![0];
+  lines[ret] = lines[ret] + " // lens: checked";
+  lines.splice(ret, 0, `${indent}// lens selftest: edited ${method}`, `${indent}var lensProbe = 0;`);
+  fs.writeFileSync(abs, lines.join(nl));
+  await runHook(tab, "post", payload("PostToolUse"));
+  log(`selftest-edit [${tab.id}, session ${sessionId}]: ${rel} ${method} at line ${ret + 1}`);
+
+  const r = await mcpCall(tab.port, tab.id, "tools/call", {
+    name: "annotate_change",
+    arguments: { file: rel, line: ret + 1, why: `проверка вкладки ${tab.title}: правка ${method}`, marks: mark ? [mark] : [] }, // i18n-ignore (self-test)
+  }, 10);
+  log(`selftest annotate [${tab.id}]: ${r.result?.content?.[0]?.text ?? JSON.stringify(r)}`);
+}
+
+async function screenshotFlow(file: string, firstTab: string) {
+  // Called once the first tab reported ready (terminal output, panel, server link).
+  const wc = win!.webContents;
+  const t1 = tabs.get(firstTab)!;
+
+  const tools = await mcpCall(t1.port, t1.id, "tools/list", {}, 2);
+  log(`selftest tools: ${tools.result?.tools?.map((t: any) => t.name).join(", ")}`);
+
+  // --selftest-live "file:Method" [--selftest-image x.png]: real claude, request typed into the input panel.
+  const live = argValue("--selftest-live");
+  if (live) {
+    await liveFlow(t1, live, wc);
+    await snap(wc, file);
+    log(`pids: electron=${process.pid} servers=${[...servers.values()].map((s) => s.proc.pid).join(",")} claude=${[...tabs.values()].map((t) => t.pty?.pid).join(",")}`);
+    app.quit();
+    return;
+  }
+
+  // --selftest-ask 1: send LENS_SELFTEST_PROMPT through the input panel, wait until claude is done.
+  if (argValue("--selftest-ask")) {
+    await askFlow(t1, process.env.LENS_SELFTEST_PROMPT ?? "", wc);
+    await snap(wc, file);
+    log(`pids: electron=${process.pid} servers=${[...servers.values()].map((s) => s.proc.pid).join(",")} claude=${[...tabs.values()].map((t) => t.pty?.pid).join(",")}`);
+    app.quit();
+    return;
+  }
+
+  // --selftest-accounts: remote URL parsing (incl. ssh aliases) and the account choice; no network requests.
+  if (argValue("--selftest-accounts")) {
+    for (const a of loadAccounts()) deleteAccount(a.id);
+    saveAccount({ host: "bitbucket", label: "Личный", login: "me@example.invalid", owner: "", token: "t2" }); // i18n-ignore (self-test)
+    saveAccount({ host: "github", label: "GitHub", login: "me", owner: "", token: "t3" });
+    const urls = [
+      "ssh://git@bitbucket.org/myspace/tool.git", "git@github.com:me/lens.git", "https://github.com/me/lens",
+    ];
+    for (const url of urls) {
+      const r = await parseRemote(url);
+      const fit = r ? accountsFor(r).map((a) => a.label).join(", ") : "";
+      const chosen = r ? pickAccount("C:/nonexistent-project", r)?.label ?? "спросить" : "-"; // i18n-ignore (self-test)
+      log(`selftest remote ${url} -> ${r ? `${r.host} ${r.owner}/${r.repo}` : "не распознан"}; подходят: [${fit}]; выбор: ${chosen}`); // i18n-ignore (self-test)
+    }
+    await sleep(500);
+    await wc.executeJavaScript(`window.__lensSettings && window.__lensSettings()`);
+    await sleep(800);
+    await snap(wc, file);
+    log(`pids: electron=${process.pid} servers=${[...servers.values()].map((s) => s.proc.pid).join(",")} claude=${[...tabs.values()].map((t) => t.pty?.pid).join(",")}`);
+    app.quit();
+    return;
+  }
+
+  // --selftest-pr: PR through a local stub (LENS_GITHUB_API / LENS_BITBUCKET_API), directly and via MCP create_pr.
+  if (argValue("--selftest-pr")) {
+    saveAccount({ host: "bitbucket", label: "Тест", login: "dev@example.invalid", owner: "", token: "bb-test-token" }); // i18n-ignore (self-test)
+    log(`selftest accounts save: ${saveAccount({ host: "github", label: "Тест", login: "dev", owner: "", token: "gh-test-token" }) ?? "ok"}`); // i18n-ignore (self-test)
+    const raw = fs.readFileSync(accountsFile(), "utf8");
+    log(`selftest accounts on disk contain plain token: ${raw.includes("gh-test-token") || raw.includes("bb-test-token")}`);
+    process.env.LENS_SELFTEST_REMOTE_URL = "https://github.com/demo/proj.git";
+    try { log(`selftest PR github: ${await createPr(t1.id)}`); } catch (e) { log(`selftest PR github failed: ${e}`); }
+    process.env.LENS_SELFTEST_REMOTE_URL = "git@bitbucket.org:team/proj.git";
+    const r = await mcpCall(t1.port, t1.id, "tools/call", { name: "create_pr", arguments: { title: "From Claude", description: "via MCP" } }, 20);
+    log(`selftest PR bitbucket via MCP: ${r.result?.content?.[0]?.text ?? JSON.stringify(r)}`);
+    await sleep(1500);
+    await snap(wc, file);
+    log(`pids: electron=${process.pid} servers=${[...servers.values()].map((s) => s.proc.pid).join(",")} claude=${[...tabs.values()].map((t) => t.pty?.pid).join(",")}`);
+    app.quit();
+    return;
+  }
+
+  // --selftest-resume <tab key>: a short talk in the tab, jump, then ask what it was: the conversation must survive.
+  const resumeKey = argValue("--selftest-resume");
+  if (resumeKey) {
+    const want = Number(process.env.LENS_SELFTEST_TABS ?? "1");
+    await waitFor("tabs", () => [...tabs.values()].filter((t) => t.pty).length >= want, 60_000);
+    const t = tabs.get(resumeKey)!;
+    const talk = async (text: string) => {
+      await waitFor("claude prompt", () => /for shortcuts|accept edits/i.test(plain(t.output.slice(-4000))), 90_000);
+      await sleep(1500);
+      const mark = t.output.length;
+      wc.send("selftest-input", { tab: t.id, text });
+      await waitFor("answer", () => /●|⏺/.test(plain(t.output.slice(mark))) && !/esc to interrupt/i.test(plain(t.output.slice(-2000))), 120_000);
+      await sleep(3000);
+      return plain(t.output.slice(mark));
+    };
+    await talk("Запомни кодовое слово: лимон. Ответь одним словом: ок."); // i18n-ignore (self-test)
+    await waitFor("session id", () => !!t.sessionId, 20_000);
+    log(`selftest resume: session ${t.sessionId} in ${t.project}`);
+    const err = await jumpTo(resumeKey);
+    log(`selftest resume: jump ${err ? err.message + " " + (err.details ?? "") : "ok"}; now in ${t.project}`);
+    t.output = "";
+    const answer = await talk("Какое кодовое слово я просил запомнить? Ответь одним словом."); // i18n-ignore (self-test)
+    log(`selftest resume: answer mentions лимон: ${/лимон/i.test(answer)}`); // i18n-ignore (self-test)
+    await snap(wc, file);
+    log(`pids: electron=${process.pid} servers=${[...servers.values()].map((s) => s.proc.pid).join(",")} claude=${[...tabs.values()].map((x) => x.pty?.pid).join(",")}`);
+    app.quit();
+    return;
+  }
+
+  // --selftest-jump <tab key>: jump that tab into the main folder, log where everything ended up.
+  const jumpKey = argValue("--selftest-jump");
+  if (jumpKey) {
+    const want = Number(process.env.LENS_SELFTEST_TABS ?? "1");
+    await waitFor("tabs", () => [...tabs.values()].filter((t) => t.pty).length >= want, 60_000);
+    await sleep(2000);
+    const pidsOf = () => [...tabs.values()].map((t) => `${t.id}:claude=${t.pty?.pid},server=${servers.get(projectKey(t.project))?.proc.pid}`).join(" ");
+    log(`selftest jump before: ${pidsOf()}`);
+    const t0 = Date.now();
+    const err = await jumpTo(jumpKey);
+    log(`selftest jump after: ${pidsOf()}`);
+    log(`selftest jump: ${err ? err.message + " " + (err.details ?? "") : "ok"} (${Date.now() - t0} ms)`);
+    for (const t of tabs.values())
+      log(`selftest tab ${t.id}: ${t.branch} thin=${t.thin} at ${t.project}; status: ${(await G.dirtyFiles(t.project)).join(" | ")}`);
+    await sleep(5000);
+    await snap(wc, file);
+    log(`pids: electron=${process.pid} servers=${[...servers.values()].map((s) => s.proc.pid).join(",")} claude=${[...tabs.values()].map((t) => t.pty?.pid).join(",")}`);
+    app.quit();
+    return;
+  }
+
+  // --selftest-edit "a.cs:M1,b.cs:M2": first edit in tab 1, second in a new tab 2 (same folder, other session).
+  const spec = argValue("--selftest-edit");
+  if (spec) {
+    const [e1, e2] = spec.split(",");
+    await selftestEdit(t1, e1, "session-A", "CPU");
+    if (e2) {
+      const ready2 = new Promise<string>((resolve) => {
+        const h = (_e: unknown, tabId: string) => { if (tabId !== firstTab) { ipcMain.off("renderer-ready", h); resolve(tabId); } };
+        ipcMain.on("renderer-ready", h);
+      });
+      wc.send("selftest-new-tab");
+      const id2 = await Promise.race([ready2, new Promise<string>((r) => setTimeout(() => r(""), 30_000))]);
+      const t2 = tabs.get(id2);
+      if (t2) {
+        await selftestEdit(t2, e2, "session-B", "Network");
+        await new Promise((r) => setTimeout(r, 2500));
+        await snap(wc, file.replace(/\.png$/i, "-tab2.png"));
+        wc.send("selftest-activate", firstTab);
+      }
+    }
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+
+  await wc.executeJavaScript(`window.__lensSelect && window.__lensSelect("")`);
+  await new Promise((r) => setTimeout(r, 500));
+  const sel = await mcpCall(t1.port, t1.id, "tools/call", { name: "get_selection", arguments: {} }, 4);
+  log(`selftest get_selection [${t1.id}]: ${(sel.result?.content?.[0]?.text ?? JSON.stringify(sel)).slice(0, 200)}`);
+
+  await new Promise((r) => setTimeout(r, 6000));
+  // LENS_SELFTEST_REVEAL=<file name>: click that file in the left panel (the view reveals its block).
+  if (process.env.LENS_SELFTEST_REVEAL) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline && !(await wc.executeJavaScript(`document.querySelectorAll(".page.on .files-row").length`))) await sleep(500);
+    const clicked = await wc.executeJavaScript(`(() => { const rows = [...document.querySelectorAll(".page.on .files-row")]; const r = rows.find((x) => x.textContent.includes(${JSON.stringify(process.env.LENS_SELFTEST_REVEAL)})); if (r) r.click(); return !!r; })()`);
+    log(`selftest reveal click: ${clicked}`);
+    await sleep(2500);
+  }
+  const filesDom = await wc.executeJavaScript(`(() => { const b = document.querySelector(".page.on .files-body"); return b ? b.children.length + " sections: " + b.innerText.replace(/\\s+/g, " ").slice(0, 300) : "no files panel"; })()`);
+  log(`selftest files panel: ${filesDom}`);
+  await snap(wc, file);
+  // LENS_SELFTEST_SKINS=id,id,...: the same window in each skin (<file>-skin-<id>.png), plus text contrast per skin.
+  for (const id of (process.env.LENS_SELFTEST_SKINS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    const ok = await wc.executeJavaScript(`window.__lensSkin ? window.__lensSkin(${JSON.stringify(id)}) : false`);
+    await sleep(700);
+    const contrast = await wc.executeJavaScript(`window.__lensContrast ? window.__lensContrast() : ""`);
+    log(`selftest skin ${id}: ${ok ? "applied" : "NOT applied"}; contrast ${contrast}`);
+    await snap(wc, file.replace(/\.png$/i, `-skin-${id}.png`));
+  }
+  // LENS_SELFTEST_PICKER=1: the projects window with the skin menu of the first project open (<file>-picker.png).
+  if (process.env.LENS_SELFTEST_PICKER) {
+    await wc.executeJavaScript(`window.__lensProjects && window.__lensProjects()`);
+    await sleep(800);
+    await wc.executeJavaScript(`(() => { const b = document.querySelector(".skin-btn"); if (b) b.click(); return !!b; })()`);
+    await sleep(500);
+    await snap(wc, file.replace(/\.png$/i, "-picker.png"));
+  }
+  // LENS_SELFTEST_ACTIVATE=<part>: make that git panel part active, snapshot again (<file>-active.png).
+  if (process.env.LENS_SELFTEST_ACTIVATE) {
+    const part = JSON.stringify(process.env.LENS_SELFTEST_ACTIVATE);
+    const ok = await wc.executeJavaScript(`(() => { const p = document.querySelector('.page.on .gp[data-part=' + ${JSON.stringify(part)} + '] .gp-head'); if (p) p.click(); return !!p; })()`);
+    await sleep(600);
+    const rows = await wc.executeJavaScript(`[...document.querySelectorAll(".page.on .gp")].map((g) => g.dataset.part + "=" + g.getBoundingClientRect().height.toFixed(0) + "px/" + g.querySelectorAll(".files-row").length + "rows").join(" ")`);
+    log(`selftest activate ${process.env.LENS_SELFTEST_ACTIVATE}: ${ok}; ${rows}`);
+    // Hover the first file's last icon: row icons and the tooltip show up on the snapshot.
+    const pt = await wc.executeJavaScript(`(() => { const r = document.querySelector('.page.on .gp.active .files-row'); if (!r) return null; const rr = r.getBoundingClientRect(); return { x: Math.round(rr.left + 40), y: Math.round(rr.top + rr.height / 2) }; })()`);
+    if (pt) {
+      wc.sendInputEvent({ type: "mouseMove", x: pt.x, y: pt.y });
+      await sleep(250);
+      const ic = await wc.executeJavaScript(`(() => { const b = [...document.querySelectorAll('.page.on .gp.active .files-row .ic')][1]; if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+      if (ic) wc.sendInputEvent({ type: "mouseMove", x: ic.x, y: ic.y });
+      await sleep(400);
+    }
+    await snap(wc, file.replace(/\.png$/i, "-active.png"));
+  }  log(`pids: electron=${process.pid} servers=${[...servers.values()].map((s) => s.proc.pid).join(",")} claude=${[...tabs.values()].map((t) => t.pty?.pid).join(",")}`);
+  app.quit();
+}
+
+const plain = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\x1b\][^\x07]*\x07/g, "");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor(what: string, test: () => boolean, ms: number): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (test()) return true;
+    await sleep(500);
+  }
+  log(`selftest: timeout waiting for ${what}`);
+  return false;
+}
+
+/** Live check with real claude: multi-line request + image through the input panel, edit lands on the map. */
+async function liveFlow(tab: Tab, spec: string, wc: Electron.WebContents) {
+  if (!path.resolve(tab.project).toLowerCase().startsWith(path.resolve(os.tmpdir()).toLowerCase())) {
+    log("selftest-live refused: project is not in the temp folder");
+    return;
+  }
+  const [rel, method] = spec.split(":");
+  const abs = path.join(tab.project, rel);
+  const before = fs.readFileSync(abs, "utf8");
+
+  await waitFor("claude prompt", () => /for shortcuts|bypass|accept edits/i.test(plain(tab.output)), 90_000);
+  await sleep(2500);
+
+  // Image comes via env: some argv values crash Chromium start-up.
+  const img = process.env.LENS_SELFTEST_IMAGE;
+  const text = `Добавь комментарий-строку в начало метода ${method} в файле ${rel}.\n` + // i18n-ignore (self-test)
+    `Текст комментария: // Lens: проверка панели ввода\n` + // i18n-ignore (self-test)
+    `Картинку ниже просто назови одним словом в ответе, больше ничего не делай.`; // i18n-ignore (self-test)
+  const mark = tab.output.length;
+  wc.send("selftest-input", { tab: tab.id, text, image: img ? saveImage(fs.readFileSync(img), path.extname(img).slice(1)) : undefined });
+  log("selftest-live: request sent through the input panel");
+
+  await waitFor("[Image #1] in claude", () => /\[Image #1\]/.test(plain(tab.output.slice(Math.max(0, mark - 2000)))), 20_000)
+    .then((ok) => log(`selftest-live: image placeholder ${ok ? "seen" : "NOT seen"}`));
+  const edited = await waitFor("file edit", () => fs.readFileSync(abs, "utf8") !== before, 240_000);
+  log(`selftest-live: file ${edited ? "edited" : "NOT edited"}`);
+  // Let claude finish (annotate_change) and the map animate in.
+  await waitFor("claude idle", () => !/esc to interrupt/i.test(plain(tab.output.slice(-3000))), 120_000);
+  await sleep(4000);
+  const cards = await wc.executeJavaScript(`window.__lensCards ? window.__lensCards(${JSON.stringify(tab.id)}) : -1`);
+  log(`selftest-live: change cards on this tab's map: ${cards}`);
+}
+
+/** Live check: a request through the input panel; done when claude stays idle for a while. */
+async function askFlow(tab: Tab, prompt: string, wc: Electron.WebContents) {
+  if (!path.resolve(tab.project).toLowerCase().startsWith(path.resolve(os.tmpdir()).toLowerCase())) {
+    log("selftest-ask refused: project is not in the temp folder");
+    return;
+  }
+  await waitFor("claude prompt", () => /for shortcuts|accept edits/i.test(plain(tab.output)), 90_000);
+  await sleep(2500);
+  wc.send("selftest-input", { tab: tab.id, text: prompt });
+  log("selftest-ask: request sent through the input panel");
+  const busy = () => /esc to interrupt/i.test(plain(tab.output.slice(-3000)));
+  await waitFor("claude busy", busy, 30_000);
+  const end = Date.now() + 300_000;
+  let idleSince = 0;
+  while (Date.now() < end) {
+    if (busy()) idleSince = 0;
+    else if (!idleSince) idleSince = Date.now();
+    else if (Date.now() - idleSince > 8000) break;
+    await sleep(500);
+  }
+  await sleep(3000);
+  const st = await wc.executeJavaScript(`window.__lensCardStatus ? window.__lensCardStatus(${JSON.stringify(tab.id)}) : ""`);
+  log(`selftest-ask: cards on the map: ${st}`);
+}
+
+async function snap(wc: Electron.WebContents, file: string) {
+  // An occluded or background window may not paint: bring it up and wait for a frame.
+  win?.show();
+  win?.focus();
+  await wc.executeJavaScript("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+  let img = await wc.capturePage();
+  if (img.isEmpty()) { await sleep(1500); img = await wc.capturePage(); }
+  fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  fs.writeFileSync(file, img.toPNG());
+  log(`screenshot saved: ${path.resolve(file)}`);
+}
+
+/**
+ * --selftest-repos <dir>: accounts against a local API stub and local git servers (LENS_GITHUB_API, LENS_BITBUCKET_API,
+ * LENS_GIT_HOSTS). <dir> holds disk-a / disk-b (repositories with an origin) and gets new/, bb/ and clone/.
+ */
+async function reposSelftest(dir: string) {
+  const say = (m: string) => log(`selftest repos: ${m}`);
+  const step = async (name: string, fn: () => Promise<string>) => {
+    try { say(`${name}: ${await fn()}`); } catch (e) { say(`${name} FAILED: ${e instanceof Error ? e.message : e}`); }
+  };
+  const ok = (r: unknown) => { if (r && typeof r === "object" && "error" in r) throw new Error(String((r as any).error)); return r; };
+  const cfg = async (repo: string, key: string) => (await G.git(repo, ["config", "--get", key])).out.trim();
+  for (const a of loadAccounts()) deleteAccount(a.id);
+  saveAccount({ host: "github", label: "A", login: "alice", authorName: "Alice", authorEmail: "alice@example.invalid", owner: "alice,acme", token: "tok-alice" });
+  saveAccount({ host: "github", label: "B", login: "bob", authorName: "Bob", authorEmail: "bob@example.invalid", owner: "bob", token: "tok-bob" });
+  saveAccount({ host: "bitbucket", label: "C", login: "carol", apiEmail: "carol@example.invalid", authorName: "Carol", authorEmail: "carol@example.invalid", token: "tok-carol" });
+  const acc = (label: string) => loadAccounts().find((a) => a.label === label)!;
+  const add = async (repo: string) => {
+    const found = await A.detectAccount(repo);
+    addProject(repo);
+    if (found.account) { const e = await setProjectAccount(repo, found.account.id); if (e) throw new Error(e); }
+    return found;
+  };
+  const describe = async (repo: string) =>
+    `account=${loadAccounts().find((a) => a.id === (loadProjects().find((p) => projectKey(p.path) === projectKey(repo))?.account))?.label ?? "-"}` +
+    ` origin=${await cfg(repo, "remote.origin.url")} author=${await cfg(repo, "user.name")}`;
+  const commitPush = async (repo: string, file: string) => {
+    fs.writeFileSync(path.join(repo, file), `${Date.now()}\n`);
+    await G.gitOk(repo, ["add", "-A"]);
+    await G.gitOk(repo, ["commit", "-q", "-m", `change ${file}`]);
+    await G.gitOk(repo, ["push", "-q", "origin", "HEAD"], A.noPrompt);
+    return (await G.git(repo, ["log", "-1", "--format=%an <%ae>"])).out.trim();
+  };
+  const diskA = path.join(dir, "disk-a"), diskB = path.join(dir, "disk-b");
+  await step("add disk-a", async () => { const f = await add(diskA); return `detected=${f.account?.label ?? "ask:" + f.choices.map((a) => a.label)} ${await describe(diskA)}`; });
+  await step("add disk-b", async () => { const f = await add(diskB); return `detected=${f.account?.label ?? "ask:" + f.choices.map((a) => a.label)} ${await describe(diskB)}`; });
+  await step("fetch+push disk-a", async () => { await G.gitOk(diskA, ["fetch", "-q"], A.noPrompt); return `author ${await commitPush(diskA, "a.txt")}`; });
+  await step("fetch+push disk-b", async () => { await G.gitOk(diskB, ["fetch", "-q"], A.noPrompt); return `author ${await commitPush(diskB, "b.txt")}`; });
+  await step("owners A", async () => (ok(await A.owners(acc("A"))) as any[]).map((o) => o.name + (o.personal ? "*" : "")).join(","));
+  await step("owners C", async () => (ok(await A.owners(acc("C"))) as any[]).map((o) => o.name + (o.personal ? "*" : "")).join(","));
+  await step("create github acme/newproj as A", async () => {
+    const r = await createProject({ account: acc("A").id, owner: "acme", name: "newproj", private: true, dir: path.join(dir, "new"), gitignore: "node" });
+    return `${r.branch} ${await describe(r.path)} gitignore=${fs.existsSync(path.join(r.path, ".gitignore"))} last=${await commitPush(r.path, "n.txt")}`;
+  });
+  await step("create bitbucket carolws/bbproj as C", async () => {
+    const r = await createProject({ account: acc("C").id, owner: "carolws", name: "bbproj", private: false, dir: path.join(dir, "bb"), gitignore: "none" });
+    return `${r.branch} ${await describe(r.path)}`;
+  });
+  await step("repos B", async () => (await A.listRepos(acc("B"))).map((r) => r.fullName).join(","));
+  await step("clone bob/beta as B", async () => {
+    const repo = (await A.listRepos(acc("B"))).find((r) => r.fullName === "bob/beta")!;
+    const r = await cloneProject({ account: acc("B").id, repo, dir: path.join(dir, "clone") });
+    const again = await A.detectAccount(r.path);
+    return `${r.branch} ${await describe(r.path)} redetected=${again.account?.label} last=${await commitPush(r.path, "c.txt")}`;
+  });
+  await step("switch disk-b to A (bob's repo, must be refused)", async () => {
+    const e = await setProjectAccount(diskB, acc("A").id);
+    if (e) throw new Error(e);
+    const r = await G.git(diskB, ["fetch", "-q"], A.noPrompt);
+    await setProjectAccount(diskB, acc("B").id);
+    return `fetch code=${r.code} ${r.err.trim().split(/\r?\n/).pop()}`;
+  });
+  say("done");
+}
+
+// ---------- window ----------
+
+async function main() {
+  let project = argValue("--project");
+  if (project) project = path.resolve(project);
+
+  mark("app ready");
+  const place = savedWindowBounds();
+  win = new BrowserWindow({
+    ...(place ? { x: place.x, y: place.y, width: place.width, height: place.height } : { width: 1600, height: 950 }),
+    title: "Focus",
+    icon: path.join(__dirname, "..", "static", "icon.png"),
+    backgroundColor: "#1e1e1e",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.setMenuBarVisibility(false);
+  installYoutubeGuard(win); // mini-player under the git column: Referer for the embed, its links in the browser
+  if (place?.maximized) win.maximize();
+  trackWindowBounds(win);
+  win.on("closed", () => (win = undefined));
+  // Renderer errors go to the log (otherwise a broken view or module fails silently).
+  win.webContents.on("console-message", (e: any, level: any, message: any, line: any, source: any) => {
+    const lv = e?.level ?? level, msg = e?.message ?? message;
+    if (lv === "error" || lv === "warning" || lv >= 2) log(`renderer: ${msg} (${e?.sourceId ?? source}:${e?.lineNumber ?? line})`);
+  });
+
+  A.init({ tr, log });
+  A.startCredentialServer();
+  await startStatusServer();
+  refreshIconCache();
+  loadLimits();
+  ipcMain.handle("limits-get", () => limits ?? null);
+  syncGuideSkill();
+  ipcMain.handle("guide-get", () => loadSettings().claudeGuide !== false);
+  ipcMain.handle("guide-set", (_e, on: boolean) => { saveSettings({ claudeGuide: !!on }); syncGuideSkill(); });
+  ipcMain.handle("get-config", () => ({ views: listViews(), strings: loadStrings(), skins: listSkins() }));
+  watchUserSkins();
+  // A skin menu opened: rescan (the watcher may have missed an edit or lost a deleted folder).
+  ipcMain.handle("skins-rescan", () => { if (!skinsWatcher) watchUserSkins(); rescanSkins(); });
+  ipcMain.handle("skins-open-folder", () => shell.openPath(ensureUserSkinsDir()));
+  ipcMain.handle("lang-get", () => ({ chosen: loadSettings().lang ?? "system", active: loadStrings()._lang }));
+  ipcMain.handle("lang-set", (_e, v: string) => saveSettings({ lang: v }));
+  ipcMain.handle("relaunch", () => { if (uiState) writeState(); app.relaunch(); app.quit(); });
+  // Updates: Settings -> General and the strip in the tab bar (src/updater.ts).
+  U.initUpdater({ win: () => win, log, auto: loadSettings().autoUpdate !== false && !screenshotPath });
+  ipcMain.handle("update-get", () => ({ version: app.getVersion(), auto: loadSettings().autoUpdate !== false, status: U.updateStatus() }));
+  ipcMain.handle("update-set-auto", (_e, on: boolean) => { saveSettings({ autoUpdate: !!on }); U.schedule(!!on); });
+  ipcMain.handle("update-check", () => U.checkNow());
+  // Work folder for new thin copies (Settings -> General); existing copies stay where they are.
+  ipcMain.handle("work-dir-get", () => workRoot());
+  ipcMain.handle("work-dir-pick", async () => {
+    const r = await dialog.showOpenDialog(win!, { title: tr("set.workDir"), defaultPath: workRoot(), properties: ["openDirectory", "createDirectory"] });
+    if (!r.canceled && r.filePaths[0]) saveSettings({ workDir: r.filePaths[0] });
+    return workRoot();
+  });
+  ipcMain.handle("update-install", async () => {
+    await U.freshen(); // a newer version appeared after the download: it is fetched first, the click gets the newest
+    if (uiState) writeState();
+    if (U.updateStatus().state !== "ready") return false;
+    // The installer first removes the old program folder: our servers (resources/server) and terminals must be gone,
+    // or the removal fails ("Failed to uninstall old application files"). Tabs come back from the saved state.
+    const pids = [...[...servers.values()].map((s) => s.proc.pid), ...[...tabs.values()].map((t) => t.pty?.pid)].filter((p): p is number => !!p);
+    // One terminal per turn of the event loop: closing a console can hold the main process for a moment,
+    // and the window must keep answering meanwhile.
+    quitting = true;
+    for (const id of [...tabs.keys()]) { void closeTab(id, true); await new Promise((r) => setImmediate(r)); }
+    cleanup();
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const end = Date.now() + 15_000;
+    while (Date.now() < end && pids.some(alive)) await sleep(200);
+    await sleep(1000); // console hosts of the terminals close after them
+    log(`update: children stopped (${pids.filter(alive).length} still alive)`);
+    return U.installNow();
+  });
+  // Start-up: --project opens just that folder; otherwise restore the saved tabs; the very first run asks for a folder.
+  const saved = loadState();
+  recent = saved?.recent ?? [];
+  win.once("ready-to-show", () => mark("window ready-to-show"));
+  ipcMain.on("mark", (_e, what: string) => mark(`renderer: ${what}`));
+  ipcMain.handle("startup", async () => {
+    mark("startup request");
+    log("startup");
+    if (project && fs.existsSync(project)) return { project, recent };
+    if (saved) {
+      const tabsHere = saved.tabs.filter((t) => fs.existsSync(t.repo ?? t.project));
+      setTimeout(() => void pullMissingAccounts(tabsHere.map((t) => t.repo ?? t.project)), 3000);
+      return { state: { ...saved, tabs: tabsHere }, recent };
+    }
+    // First run: the projects window instead of a folder dialog.
+    return { recent, needProjects: true };
+  });
+  ipcMain.handle("create-tab", async (_e, opts: CreateOpts) => {
+    mark(`create tab ${opts.key ?? opts.branch ?? ""}`);
+    log(`create tab: ${opts.repo ?? opts.project ?? "?"} ${opts.branch ?? ""}`);
+    try {
+      if (opts.repo && (opts.branch || opts.find || opts.review)) return await createTab(opts.repo, opts);
+      let dir = opts.project;
+      if (opts.pick || !dir) dir = await pickFolder();
+      if (!dir) return undefined;
+      return await createTab(path.resolve(dir), opts);
+    } catch (e) {
+      log(`create tab failed: ${e}`);
+      return { error: String(e instanceof Error ? e.message : e) };
+    }
+  });
+  ipcMain.on("save-state", (_e, s: UiState) => { uiState = s; writeState(); });
+  ipcMain.on("save-state-sync", (e, s: UiState) => { uiState = s; writeState(); e.returnValue = true; });
+  ipcMain.handle("get-recent", () => recent);
+  const sessionTimer = setInterval(() => void pollSessions(), 4000);
+  const fetchTimer = setInterval(fetchDue, 15_000);
+  app.on("before-quit", () => { clearInterval(sessionTimer); clearInterval(fetchTimer); if (uiState) writeState(); });
+  // The window shows this tab: its repository is fetched now if a minute has passed, then every minute.
+  ipcMain.on("tab-shown", (_e, id: string) => {
+    shownTab = id;
+    const t = tabs.get(id);
+    if (t) void fetchRepo(repoOf(t), FETCH_ACTIVE_MS);
+  });
+  ipcMain.handle("close-tab", (_e, id: string) => closeTab(id));
+  // ---- left panel: branch files and whole-file git actions ----
+  const tabOf = (id: string) => {
+    const t = tabs.get(id);
+    if (!t) throw new Error("no tab");
+    return t;
+  };
+  const errText = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^git [^:]*: /, "");
+  ipcMain.handle("branch-files", async (_e, id: string) => {
+    const t = tabOf(id);
+    // A git write of this project is running (jump, commit...): the panel keeps its last state, git is not touched.
+    if (gitPausedFor(t)) return lastParts.get(id);
+    const key = projectKey(repoOf(t));
+    gitReading.set(key, (gitReading.get(key) ?? 0) + 1);
+    try {
+      const r = await branchFilesOf(t, id);
+      lastParts.set(id, r);
+      return r;
+    } finally { gitReading.set(key, (gitReading.get(key) ?? 1) - 1); }
+  });
+  // A usual tick: one `git status` + one for-each-ref; the tree is rebuilt only when a tip it depends on moved.
+  const branchFilesOf = async (t: Tab, id: string) => {
+    const st = await G.workStatus(t.project);
+    if (!st && !(await G.isRepo(t.project))) return { committed: [], staged: [], unstaged: [], error: tr("main.notInGit") };
+    const b = t.branch ?? st?.head;
+    let k = t.parent ? await G.treeKey(t.project, t.parent, b) : undefined;
+    // A saved parent can be missing (e.g. origin/master in a project without a remote): fall back to the real base.
+    if (!t.parent || !k?.parentOk) {
+      t.parent = await G.parentRef(t.repo ?? t.project);
+      k = await G.treeKey(t.project, t.parent, b);
+    }
+    let cache = treeCache.get(id);
+    if (!cache) treeCache.set(id, (cache = {}));
+    // The branch moved and the copy shows staged changes: maybe a commit made in another folder left its index behind.
+    let st2 = st;
+    if (t.thin && t.branch && st?.staged.length && cache.key && cache.key !== k.key) {
+      await healCopy(t.project, t.branch);
+      st2 = (await G.workStatus(t.project)) ?? st;
+    }
+    const r = await G.branchParts(t.project, t.parent, t.branch ?? st2?.head, st2, k.key, cache);
+    // The main folder may have been switched to this branch outside Focus (by Claude, SourceTree...): no jump then.
+    if (t.thin && t.repo && t.branch) r.mainHere = (await G.mainHeadBranch(t.repo)) === t.branch;
+    if (process.env.LENS_LOG) log(`branch files [${id}]: ${r.tree.rows.length}/${r.staged.length}/${r.unstaged.length}`);
+    return r;
+  };
+  // Part "Changes": files of a commit (against its first parent) or of a line's whole range, with +/- counts.
+  ipcMain.handle("range-files", async (_e, id: string, rev: string, baseRev: string) => {
+    const t = tabOf(id);
+    if (gitPausedFor(t)) return undefined;
+    try { return await G.rangeFiles(t.project, rev, baseRev); } catch (e) { return { error: errText(e) }; }
+  });
+  // A file of "Changes": its hunks between baseRev and rev (for the view's diff window).
+  ipcMain.handle("range-diff", async (_e, id: string, rev: string, baseRev: string, file: string) => {
+    const t = tabOf(id);
+    try { return await G.rangeDiff(t.project, rev, baseRev, file); } catch (e) { return { error: errText(e) }; }
+  });
+  /**
+   * Whole-file actions. Revert is a real revert everywhere: staged -> file back to the last commit (index and working
+   * copy), a newly added file is deleted; unstaged -> back to the index, a new (untracked) file is deleted.
+   */
+  ipcMain.handle("file-action", async (_e, id: string, action: string, section: string, files: G.FileEntry[]) => {
+    const t = tabOf(id);
+    return withGitPaused(repoOf(t), () => fileAction(t, action, section, files));
+  });
+  const fileAction = async (t: Tab, action: string, section: string, files: G.FileEntry[]) => {
+    const paths = files.map((f) => f.path);
+    if (!paths.length) return undefined;
+    // Thousands of files do not fit one command line (Windows: 32K): run in chunks.
+    const each = async (args: string[], ps: string[]) => {
+      for (let i = 0; i < ps.length; i += 150) await G.gitOk(t.project, [...args, ...ps.slice(i, i + 150)]);
+    };
+    try {
+      if (action === "stage") await each(["add", "-A", "--"], paths);
+      else if (action === "unstage") {
+        const head = await G.git(t.project, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+        if (head.code === 0) await each(["reset", "-q", "HEAD", "--"], paths);
+        else await each(["rm", "-q", "--cached", "--"], paths); // no commits yet
+      } else if (action === "revert" && section === "staged") {
+        const added = files.filter((f) => f.status === "A").map((f) => f.path);
+        const rest = files.filter((f) => f.status !== "A").map((f) => f.path);
+        if (added.length) await each(["rm", "-q", "-f", "--"], added);
+        if (rest.length) await each(["checkout", "HEAD", "--"], rest);
+      } else if (action === "revert" && section === "unstaged") {
+        const fresh = files.filter((f) => f.status === "?");
+        const tracked = files.filter((f) => f.status !== "?").map((f) => f.path);
+        for (const f of fresh) fs.rmSync(path.join(t.project, f.path), { force: true });
+        if (tracked.length) await each(["checkout", "--"], tracked);
+      }
+      return undefined;
+    } catch (e) { return errText(e); }
+  };
+  ipcMain.handle("git-commit", async (_e, id: string, message: string) => {
+    const t = tabOf(id);
+    if (!message.trim()) return tr("main.noCommitMsg");
+    const staged = await G.git(t.project, ["diff", "--cached", "--quiet"]);
+    if (staged.code === 0) return tr("main.nothingStaged");
+    try { await withGitPaused(repoOf(t), () => G.gitOk(t.project, ["commit", "-q", "-F", "-"], undefined, message)); return undefined; } catch (e) { return errText(e); }
+  });
+  ipcMain.handle("git-push", async (_e, id: string) => {
+    const t = tabOf(id);
+    try {
+      const up = await G.git(t.project, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+      const br = t.branch ?? (await G.currentBranch(t.project));
+      if (up.code === 0) await G.gitOk(t.project, ["push"]);
+      else await G.gitOk(t.project, ["push", "-u", "origin", br ?? "HEAD"]);
+      return undefined;
+    } catch (e) { return errText(e); }
+  });
+  ipcMain.handle("jump-tab", (_e, id: string) => jumpTo(id));
+  ipcMain.handle("open-branch", (_e, id: string, branch: string) => openBranch(id, branch));
+  ipcMain.handle("review-branch", (_e, id: string, branch: string, base?: string) => reviewBranch(id, branch, base));
+  ipcMain.handle("accounts-list", () => loadAccounts().map(viewOf));
+  ipcMain.handle("account-save", (_e, a: Partial<Account> & { host: Host }) => saveAccount(a));
+  ipcMain.handle("account-delete", (_e, id: string) => deleteAccount(id));
+  ipcMain.handle("project-set-account", (_e, projectId: string, accountId: string | null) => {
+    const p = loadProjects().find((x) => x.id === projectId);
+    return p ? setProjectAccount(p.path, accountId) : undefined;
+  });
+  // A new account filled from the project's repository ("+ New account", nothing fits on "add from disk").
+  ipcMain.handle("account-draft", async (_e, projectId: string) => {
+    const p = loadProjects().find((x) => x.id === projectId);
+    return (p ? await A.draftFor(p.path) : undefined) ?? { error: tr("acc.draftUnknown") };
+  });
+  ipcMain.handle("account-check", async (_e, a: A.AccountInput) => {
+    try {
+      const old = a.id ? loadAccounts().find((x) => x.id === a.id) : undefined;
+      return await A.whoami(A.merged(a, old));
+    } catch (e) { return { error: String(e instanceof Error ? e.message : e) }; }
+  });
+  const wrap = <T>(fn: () => Promise<T>) => fn().catch((e) => ({ error: String(e instanceof Error ? e.message : e).replace(/^git [^:]*: /, "") }));
+  ipcMain.handle("account-owners", (_e, id: string) => wrap(async () => ({ owners: await A.owners(accountById(id)) })));
+  ipcMain.handle("account-repos", (_e, id: string) => wrap(async () => ({ repos: await A.listRepos(accountById(id)) })));
+  ipcMain.handle("default-parent", () => defaultParent());
+  ipcMain.handle("pick-dir", async (_e, start: string) => {
+    const r = await dialog.showOpenDialog(win!, { title: tr("main.pickFolder"), defaultPath: start, properties: ["openDirectory", "createDirectory"] });
+    return r.canceled ? undefined : r.filePaths[0];
+  });
+  ipcMain.handle("project-create", (_e, o: Parameters<typeof createProject>[0]) => wrap(() => createProject(o)));
+  ipcMain.handle("project-clone", (_e, o: Parameters<typeof cloneProject>[0]) => wrap(() => cloneProject(o)));
+  ipcMain.handle("project-set-skin", (_e, projectId: string, skin: string | null) => {
+    saveProjects(loadProjects().map((p) => (p.id === projectId ? { ...p, skin: skin || undefined } : p)));
+    // Open tabs of that project change their look at once.
+    return Object.fromEntries([...tabs.values()].map((t) => [t.id, skinOf(t.repo ?? t.project)]));
+  });
+  // Right click on a tab -> the skin of its project (the same setting as in the projects window).
+  ipcMain.handle("tab-set-skin", (_e, tabId: string, skin: string | null) => {
+    const t = tabs.get(tabId), repo = t?.repo ?? t?.project;
+    if (!repo) return {};
+    const list = loadProjects(), k = projectKey(repo);
+    if (!list.some((p) => projectKey(p.path) === k)) return {};
+    saveProjects(list.map((p) => (projectKey(p.path) === k ? { ...p, skin: skin || undefined } : p)));
+    return Object.fromEntries([...tabs.values()].map((x) => [x.id, skinOf(x.repo ?? x.project)]));
+  });
+  ipcMain.handle("tab-set-account", (_e, tabId: string, accountId: string) => {
+    const t = tabs.get(tabId);
+    const repo = t?.repo ?? t?.project;
+    return repo ? setProjectAccount(repo, accountId) : undefined;
+  });
+  ipcMain.handle("create-pr", async (_e, id: string, title?: string, description?: string) => {
+    try { return { link: await createPr(id, title, description) }; } catch (e) {
+      if (e instanceof NeedAccount) return { needAccount: e.choices, host: e.hostName };
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  ipcMain.handle("open-external", (_e, url: string) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url); });
+  ipcMain.handle("projects-list", () => loadProjects());
+  // Add from disk: the account is found by origin (and Focus's mark); unclear -> the window asks.
+  ipcMain.handle("projects-add", async () => {
+    const dir = await pickFolder();
+    if (!dir) return { list: loadProjects() };
+    if (!(await G.isRepo(dir))) return { list: loadProjects(), error: tr("main.notRepo") };
+    const found = await A.detectAccount(dir);
+    const p = addProject(dir);
+    const error = found.account ? await setProjectAccount(dir, found.account.id) : undefined;
+    return { list: loadProjects(), error, project: p.id, account: found.account?.id, choices: found.account ? undefined : found.choices.map(viewOf) };
+  });
+  ipcMain.handle("projects-remove", (_e, id: string) => {
+    const list = loadProjects().filter((p) => p.id !== id);
+    saveProjects(list);
+    return list;
+  });
+  ipcMain.handle("branches", async (_e, repo: string) => {
+    try {
+      const b = await G.listBranches(repo);
+      return { ...b, default: await G.defaultBranch(repo), parent: await G.parentRef(repo) };
+    } catch (e) { return { local: [], remote: [], error: String(e) }; }
+  });
+  ipcMain.handle("read-file", (_e, id: string, file: string, rev?: string) => {
+    const tab = tabs.get(id);
+    if (!tab) throw new Error("no tab");
+    return rev ? readFileAtRev(tab.project, file, rev) : readProjectFile(tab.project, file);
+  });
+  // Asset previews: file bytes at a revision (no rev = the working copy); an LFS object is downloaded only with fetch.
+  ipcMain.handle("read-bytes", async (_e, id: string, file: string, rev?: string, fetch?: boolean) => {
+    const tab = tabs.get(id);
+    if (!tab) return { error: "no tab" };
+    const root = path.resolve(tab.project);
+    const rel = path.relative(root, path.resolve(root, file));
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || (rev && /^-/.test(rev))) return { error: "bad path" };
+    try {
+      return await G.readFileBytes(root, rel.split(path.sep).join("/"), rev || undefined, path.join(app.getPath("userData"), "lfs-cache"), !!fetch);
+    } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
+  });
+  ipcMain.on("pty-start", (_e, id: string, cols: number, rows: number) => {
+    const tab = tabs.get(id);
+    if (tab) { tab.cols = cols || 120; tab.rows = rows || 30; }
+    if (tab?.starting) { tab.wantPty = true; return; } // starts when the tab is ready
+    if (tab && !tab.pty) startClaude(tab, cols || 120, rows || 30);
+  });
+  ipcMain.on("pty-input", (_e, id: string, data: string) => tabs.get(id)?.pty?.write(data));
+  ipcMain.on("pty-resize", (_e, id: string, cols: number, rows: number) => {
+    if (cols > 0 && rows > 0) {
+      const t = tabs.get(id);
+      if (t) { t.cols = cols; t.rows = rows; }
+      try { t?.pty?.resize(cols, rows); } catch { /* exited */ }
+    }
+  });
+  ipcMain.on("set-title", (_e, title: string) => win?.setTitle(title ? `Focus - ${title}` : "Focus"));
+  ipcMain.on("renderer-log", (_e, msg: string) => log(`renderer: ${msg}`));
+  const projectOf = (id: string) => {
+    const tab = tabs.get(id);
+    if (!tab) throw new Error("no tab");
+    return tab.project;
+  };
+  ipcMain.handle("save-image", (_e, bytes: Uint8Array, ext: string) => saveImage(Buffer.from(bytes), ext));
+  ipcMain.handle("copy-image", (_e, src: string) => saveImage(fs.readFileSync(src), path.extname(src).slice(1)));
+  ipcMain.handle("mention-path", (_e, id: string, abs: string) => mentionPath(projectOf(id), abs));
+  ipcMain.handle("list-files", (_e, id: string) => listFiles(projectOf(id)));
+  ipcMain.handle("list-slash", (_e, id: string) => listSlash(projectOf(id)));
+
+  if (screenshotPath) {
+    // The first tab created by the renderer drives the self-test.
+    const first = new Promise<string>((resolve) => {
+      const h = (_e: unknown, tabId: string) => { ipcMain.off("renderer-ready", h); resolve(tabId); };
+      ipcMain.on("renderer-ready", h);
+    });
+    void first.then((id) => screenshotFlow(screenshotPath, id));
+  }
+
+  await win.loadFile(path.join(__dirname, "..", "static", "index.html"));
+  mark("page loaded");
+  if (!screenshotPath) void checkStaleLocks();
+  const reposDir = argValue("--selftest-repos");
+  if (reposDir) {
+    await reposSelftest(path.resolve(reposDir));
+    const shot = argValue("--selftest-shot");
+    if (shot) {
+      await win.webContents.executeJavaScript(`document.querySelector(".dlg-back") || window.__lensProjects()`);
+      await sleep(1500);
+      await snap(win.webContents, shot);
+    }
+    app.quit();
+  }
+}
+
+function cleanup() {
+  quitting = true;
+  for (const id of [...tabs.keys()]) void closeTab(id, true);
+  for (const s of servers.values()) killTree(s.proc.pid);
+}
+
+app.on("before-quit", cleanup);
+app.on("window-all-closed", () => app.quit());
+app.whenReady().then(main).catch((e) => {
+  log(`fatal: ${e}`);
+  cleanup();
+  app.quit();
+});

@@ -1,0 +1,11 @@
+node_modules/
+bin/
+obj/
+out/
+dist/
+shots/
+.vs/
+
+build/
+publish/
+work/

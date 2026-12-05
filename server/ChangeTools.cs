@@ -1,0 +1,157 @@
+using System.ComponentModel;
+using ModelContextProtocol.Server;
+
+namespace Focus.Server;
+
+[McpServerToolType]
+public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
+{
+    [McpServerTool(Name = "annotate_change"), Description(
+        "Lens change map: after EVERY code edit, call this once for the edited place with a short 'why' " +
+        "(one phrase, in the user's language) and marks. Available marks are listed by the Lens marks file " +
+        "(default: Network, CPU, GPU) - add a mark ONLY if the change really affects it, otherwise pass none. " +
+        "The edit itself is recorded automatically; this only adds the explanation to its card. " +
+        "In a Focus review tab (after review_branch) it puts a review note on the card of the branch's change: pass " +
+        "kind 'doubt' (not sure it is right, worth checking) or 'issue' (it is wrong, should be fixed); line is the " +
+        "line in the file at the branch tip. One note per card: put several remarks about one place into one note.")]
+    public string AnnotateChange(
+        [Description("Edited file (path relative to the project or absolute).")] string file,
+        [Description("A line inside the edited place (1-based).")] int line,
+        [Description("Why: one short phrase (a review note: what is wrong or doubtful and why, in plain words).")] string why,
+        [Description("Mark names, e.g. [\"Network\"]; empty if none apply.")] string[]? marks = null,
+        [Description("Review note kind: 'doubt' or 'issue' (different colors on the map); omit for a plain note.")] string? kind = null)
+        => maps.Get(ctx.Tab).Annotate(file, line, why, marks, kind);
+
+    [McpServerTool(Name = "review_branch"), Description(
+        "Focus review tab only: point THIS tab's change map at a git branch to review - its commits against a base, " +
+        "as cards per changed member (like 'git diff base...branch'). The working folder is not touched: the branch may " +
+        "be local or only on origin (Focus fetches origin if it is not found). base defaults to the merge-base with the " +
+        "project's main branch (origin/master, main or develop). The tab is renamed 'Review: <branch>'. Returns the " +
+        "resolved ref, base and merge-base commit, and the number of changed files; then read the changes with git " +
+        "(git diff <merge-base> <ref>, git show <ref>:<file>) and put each doubt and issue on the map with annotate_change.")]
+    public async Task<string> ReviewBranch(UiHub hub,
+        [Description("Branch name or ref, e.g. feature/login-form or origin/feature/login-form.")] string branch,
+        [Description("Optional base branch or commit to compare with (default: the project's main branch).")] string? @base = null)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "review_branch", ["branch"] = branch, ["base"] = @base,
+        }, TimeSpan.FromSeconds(180));
+        if (answer == null) return "The Focus window did not answer.";
+        var map = maps.Get(ctx.Tab);
+        if (map.Review && !string.IsNullOrEmpty(map.Branch)) await map.SyncNowAsync(); // the cards exist when this returns
+        return answer;
+    }
+
+    [McpServerTool(Name = "new_sheet"), Description(
+        "Lens change map: start a new sheet for a new task. The current sheet is saved to the Lens app data (not into the project) " +
+        "and the map is cleared. Call it when the user starts a clearly different task.")]
+    public string NewSheet([Description("Short title of the new task.")] string? title = null)
+        => maps.Get(ctx.Tab).NewSheet(title);
+
+    private const string MapIntro =
+        "Lens 3D map (the panel next to the terminal) is your main way to SHOW code to the user. " +
+        "Cards accumulate on the current sheet; several calls in a row are fine. ";
+
+    [McpServerTool(Name = "map_show_code"), Description(MapIntro +
+        "Show a piece of code as a card (no diff): the card scrolls to the range and highlights it. " +
+        "Use it to show where something is called from, what a method does, the context of a change.")]
+    public string MapShowCode(
+        [Description("File (relative to the project or absolute).")] string file,
+        [Description("First line of the range (1-based).")] int startLine,
+        [Description("Last line of the range (inclusive).")] int endLine,
+        [Description("Optional card title (default: Class.Method).")] string? title = null,
+        [Description("Optional short phrase: why this code matters.")] string? why = null,
+        [Description("Optional mark names (Network, CPU, GPU...).")] string[]? marks = null)
+        => maps.Get(ctx.Tab).ShowCode(file, startLine, endLine, title, why, marks);
+
+    [McpServerTool(Name = "map_show_proposed"), Description(MapIntro +
+        "Show a PROPOSED change before making it: diff 'as is -> as proposed' for lines startLine..endLine replaced by newText. " +
+        "The file on disk is NOT changed. Use it to suggest edits for the user to review.")]
+    public string MapShowProposed(
+        [Description("File (relative to the project or absolute).")] string file,
+        [Description("First line to replace (1-based).")] int startLine,
+        [Description("Last line to replace (inclusive).")] int endLine,
+        [Description("Replacement text (may be several lines; empty to delete).")] string newText,
+        [Description("Optional card title.")] string? title = null,
+        [Description("Short phrase: what the proposal does and why.")] string? why = null,
+        [Description("Optional mark names (Network, CPU, GPU...).")] string[]? marks = null)
+        => maps.Get(ctx.Tab).ShowProposed(file, startLine, endLine, newText, title, why, marks);
+
+    [McpServerTool(Name = "map_show_git"), Description(MapIntro +
+        "Show changes from git as cards grouped by folder, class and method, with links between them. " +
+        "range: 'uncommitted' (working tree vs HEAD, staged included), 'staged', '<commit>' (that commit), '<a>..<b>'. " +
+        "Past commits are shown on the file text of that revision.")]
+    public string MapShowGit([Description("uncommitted | staged | <commit> | <a>..<b>")] string range = "uncommitted")
+        => maps.Get(ctx.Tab).ShowGit(range);
+
+    [McpServerTool(Name = "set_commit_message"), Description(
+        "Put a commit message into the Lens commit field (left panel) for the user to review and press Commit. " +
+        "Use it when the user asks to prepare a commit message.")]
+    public async Task<string> SetCommitMessage(UiHub hub, [Description("Commit message.")] string text)
+    {
+        int n = await hub.SendToTabAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["type"] = "commit-message", ["text"] = text });
+        return n > 0 ? "The commit message is in the field." : "The Lens window is not connected.";
+    }
+
+    [McpServerTool(Name = "create_pr"), Description(
+        "Create a pull request of this tab's branch into its parent (GitHub or Bitbucket, by origin URL) with the credentials " +
+        "stored in Lens. The branch must be pushed. Returns the PR link. Title defaults to the last commit message.")]
+    public async Task<string> CreatePr(UiHub hub,
+        [Description("PR title (optional).")] string? title = null,
+        [Description("PR description (optional).")] string? description = null)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "create_pr", ["title"] = title, ["description"] = description,
+        }, TimeSpan.FromSeconds(90));
+        return answer ?? "The Lens window did not answer.";
+    }
+
+    [McpServerTool(Name = "open_branch"), Description(
+        "Focus branch search tab only: turn THIS tab into the tab of the found git branch. Call it only after the user " +
+        "confirmed that this is the branch. Focus places the branch (the project's main folder if it is checked out there " +
+        "and no tab holds it, else a thin copy; a branch that is only on origin gets a local branch first) and resumes " +
+        "this conversation there once your answer ends. If a tab of that branch is already open, Focus switches to it " +
+        "and says so. Returns the result or the error as text.")]
+    public async Task<string> OpenBranch(UiHub hub,
+        [Description("Branch name, e.g. feature/login-form (an 'origin/' prefix is fine).")] string branch)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "open_branch", ["branch"] = branch,
+        }, TimeSpan.FromSeconds(300));
+        return answer ?? "The Focus window did not answer.";
+    }
+
+    [McpServerTool(Name = "jump_here"), Description(
+        "Move THIS tab's branch into the project's main folder (Focus 'Jump'). Call it when the user asks to jump / switch " +
+        "to this branch in the main folder, e.g. to run or debug it in an IDE. Focus does it once your answer ends: the " +
+        "main folder checks out this branch with this tab's uncommitted work, the tab that was there moves into its thin " +
+        "copy with its work, and this conversation continues in the main folder. NEVER do it yourself with git (checkout " +
+        "or switch in the main folder, detach or switch branches in Focus copies): Focus keeps every tab bound to its folder " +
+        "and a branch moved behind its back leaves tabs broken. Returns at once.")]
+    public async Task<string> JumpHere(UiHub hub)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "jump_here" },
+            TimeSpan.FromSeconds(20));
+        return answer ?? "The Focus window did not answer.";
+    }
+
+    [McpServerTool(Name = "set_tab_topic"), Description(
+        "Name in ONE word, in the user's language, what the work in THIS Focus tab is about: the meaning of the code, task " +
+        "or pull request (e.g. 'login', 'parser', 'export'). Focus shows it on the tab after the branch name, so the user " +
+        "tells tabs apart at a glance. NOT at the start of a conversation: call it once you have understood what this tab is " +
+        "doing - after reading the code or the PR, or during the first real work. Call it again only if the meaning really " +
+        "changed. An empty word clears it.")]
+    public async Task<string> SetTabTopic(UiHub hub,
+        [Description("One word (a short noun), in the user's language.")] string word)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "set_topic", ["word"] = word },
+            TimeSpan.FromSeconds(10));
+        return answer ?? "The Focus window did not answer.";
+    }
+
+    [McpServerTool(Name = "map_clear"), Description("Lens 3D map: remove all cards from the current sheet (nothing is saved).")]
+    public string MapClear() => maps.Get(ctx.Tab).Clear();
+}

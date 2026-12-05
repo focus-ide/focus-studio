@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- View harness page: index.html?view=<id>&sample=<name>&skin=<id>&update=1&lang=en (see views/VIEWS.md). -->
+<html>
+<head>
+  <meta charset="utf-8">
+  <!-- The app's CSP (app/static/index.html): a view that breaks it in the app breaks here too. 'self' in connect-src = browser mode. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' file: data: blob:; font-src 'self' file: data:; frame-src 'self' file:; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*" />
+  <link rel="stylesheet" href="../../app/static/style.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    /* The same frame as in a tab: .view > .view-host.on > .view-mount (absolute, the view styles the mount). */
+    #frame { position: absolute; inset: 0; background: var(--view-bg); color: var(--view-text); font: var(--font-size) var(--font-ui); }
+  </style>
+</head>
+<body>
+  <div id="frame" class="view"><div class="view-host on"><div class="view-mount" id="mount"></div></div></div>
+  <script type="module" src="harness.js"></script>
+</body>
+</html>

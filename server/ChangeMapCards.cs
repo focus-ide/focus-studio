@@ -1,0 +1,303 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Focus.Server;
+
+/// <summary>Cards Claude puts on the map on its own (code, proposals, git diffs) and the sheet persistence per tab.</summary>
+public sealed partial class ChangeMap
+{
+    private readonly List<Change> _extra = new();
+    private int _saveGen;
+    private bool _restored;
+
+    // ---------- map_show_code / map_show_proposed ----------
+
+    public string ShowCode(string file, int start, int end, string? title, string? why, string[]? marks)
+    {
+        var (rel, text, err) = ReadProjectFile(file);
+        if (rel == null) return err!;
+        var lines = SplitLines(text!);
+        (start, end) = ClampRange(start, end, lines.Count);
+        var c = Locate(rel, text!, start, "code:", $"{start}-{end}");
+        c.Status = "code";
+        c.Range = new[] { start, end };
+        c.Line = start;
+        c.Title = title;
+        AddExtra(c, why, marks);
+        return $"Shown {c.Label} lines {start}-{end} on the map.";
+    }
+
+    public string ShowProposed(string file, int start, int end, string newText, string? title, string? why, string[]? marks)
+    {
+        var (rel, text, err) = ReadProjectFile(file);
+        if (rel == null) return err!;
+        var lines = SplitLines(text!);
+        (start, end) = ClampRange(start, end, lines.Count);
+        var added = SplitLines(newText.Replace("\r\n", "\n"));
+        if (newText.Length > 0 && added.Count == 0) added.Add("");
+
+        // Snippet "as is -> as proposed" with some context; numbers are lines of the proposed file.
+        const int ctx = 6;
+        var rows = new JsonArray();
+        for (int i = Math.Max(1, start - ctx); i < start; i++) rows.Add(Row(i, " ", lines[i - 1]));
+        for (int i = start; i <= end; i++) rows.Add(Row(null, "-", lines[i - 1]));
+        for (int i = 0; i < added.Count; i++) rows.Add(Row(start + i, "+", added[i]));
+        int shift = added.Count - (end - start + 1);
+        for (int i = end + 1; i <= Math.Min(lines.Count, end + ctx); i++) rows.Add(Row(i + shift, " ", lines[i - 1]));
+
+        var c = Locate(rel, text!, start, "prop:", $"{start}-{end}");
+        c.Status = "proposed";
+        c.Snippet = rows;
+        c.Line = start;
+        c.Title = title;
+        AddExtra(c, why, marks);
+        return $"Proposal for {c.Label} (lines {start}-{end}) shown on the map. The file was not changed.";
+
+        static JsonObject Row(int? n, string op, string t)
+        {
+            var o = new JsonObject { ["op"] = op, ["text"] = t };
+            if (n != null) o["n"] = n;
+            return o;
+        }
+    }
+
+    // ---------- map_show_git ----------
+
+    public string ShowGit(string range)
+    {
+        range = string.IsNullOrWhiteSpace(range) ? "uncommitted" : range.Trim();
+        string[] diffArgs;
+        string? textRev, nodeRev, status;
+        if (range is "uncommitted" or "working")
+        {
+            diffArgs = new[] { "diff", "HEAD" }; textRev = null; nodeRev = null; status = null;
+        }
+        else if (range == "staged")
+        {
+            diffArgs = new[] { "diff", "--cached" }; textRev = ":"; nodeRev = ":"; status = null;
+        }
+        else if (range.Contains(".."))
+        {
+            var parts = range.Split("..", 2);
+            var b = parts[1].Length > 0 ? parts[1] : "HEAD";
+            diffArgs = new[] { "diff", parts[0], b }; textRev = b; nodeRev = Short(b); status = "past";
+        }
+        else
+        {
+            diffArgs = new[] { "show", "--format=", range }; textRev = range; nodeRev = Short(range); status = "past";
+        }
+        var (code, output) = Git(diffArgs.Concat(new[] { "--relative", "--no-color", "--no-ext-diff", "-U0" }).ToArray());
+        if (code != 0) return $"git failed for '{range}': {output.Trim()}";
+
+        var perFile = ParseUnifiedDiff(output);
+        int cards = 0;
+        foreach (var (rel, hunks) in perFile)
+        {
+            string? after = textRev == null
+                ? (File.Exists(Path.Combine(opts.Project, rel)) ? ReadText(Path.Combine(opts.Project, rel)) : null)
+                : Git(new[] { "show", $"{(textRev == ":" ? "" : textRev)}:./{rel}" }).output;
+            if (after == null) continue;
+            foreach (var c in GroupHunks(rel, after, hunks, $"git:{range}:"))
+            {
+                c.Status = status;
+                c.Rev = nodeRev;
+                AddExtra(c, null, null, push: false);
+                cards++;
+            }
+        }
+        _ = PushAsync();
+        _ = Task.Run(RefreshEdgesAsync);
+        return cards == 0 ? $"No changes in '{range}'." : $"Shown {cards} cards from {perFile.Count} files ({range}).";
+    }
+
+    public string Clear()
+    {
+        lock (_lock)
+        {
+            _baseline.Clear(); _byFile.Clear(); _notes.Clear(); _order.Clear(); _extra.Clear(); _groups.Clear(); _edges = new();
+        }
+        _ = PushAsync();
+        return "The map is cleared.";
+    }
+
+    private static readonly Regex HunkHeader = new(@"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", RegexOptions.Compiled);
+
+    private static List<(string rel, List<Hunk> hunks)> ParseUnifiedDiff(string diff)
+    {
+        var result = new List<(string, List<Hunk>)>();
+        List<Hunk>? cur = null;
+        Hunk? h = null;
+        foreach (var raw in diff.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (raw.StartsWith("diff ")) { cur = null; h = null; continue; }
+            if (raw.StartsWith("+++ "))
+            {
+                var p = raw[4..].Trim();
+                if (p == "/dev/null") { cur = null; continue; } // deleted file: nothing to show in the current tree
+                if (p.StartsWith("b/")) p = p[2..];
+                cur = new List<Hunk>();
+                result.Add((p.Trim('"'), cur));
+                continue;
+            }
+            if (cur == null || raw.StartsWith("--- ")) continue;
+            var m = HunkHeader.Match(raw);
+            if (m.Success)
+            {
+                int c = int.Parse(m.Groups[1].Value);
+                int d = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 1;
+                h = new Hunk(d == 0 ? c + 1 : c, d, new List<string>());
+                cur.Add(h);
+            }
+            else if (h != null && raw.StartsWith("-")) h.Del.Add(raw[1..]);
+        }
+        return result.Where(r => r.Item2.Count > 0).ToList();
+    }
+
+    private string? Short(string rev)
+    {
+        var (code, o) = Git(new[] { "rev-parse", "--short", rev });
+        return code == 0 ? o.Trim() : rev;
+    }
+
+    private (int code, string output) Git(string[] args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("git")
+            {
+                WorkingDirectory = opts.Project, RedirectStandardOutput = true, RedirectStandardError = true,
+                UseShellExecute = false, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi)!;
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            var stderr = p.StandardError.ReadToEndAsync();
+            p.WaitForExit(30_000);
+            return (p.ExitCode, p.ExitCode == 0 ? stdout.Result : stderr.Result + stdout.Result);
+        }
+        catch (Exception ex) { return (-1, ex.Message); }
+    }
+
+    // ---------- helpers ----------
+
+    private (string? rel, string? text, string? error) ReadProjectFile(string file)
+    {
+        var abs = Path.IsPathRooted(file) ? file : Path.Combine(opts.Project, file);
+        var rel = Rel(abs);
+        if (rel == null) return (null, null, "File is outside the project.");
+        if (!File.Exists(abs)) return (null, null, $"File not found: {rel}");
+        return (rel, ReadText(abs), null);
+    }
+
+    private static (int, int) ClampRange(int start, int end, int count)
+    {
+        count = Math.Max(1, count);
+        start = Math.Clamp(start, 1, count);
+        end = Math.Clamp(end < start ? start : end, start, count);
+        return (start, end);
+    }
+
+    /// <summary>A card placed at the member (class/method) that contains the line.</summary>
+    private static Change Locate(string rel, string text, int line, string prefix, string suffix)
+    {
+        var c = GroupHunks(rel, text, new List<Hunk> { new(line, 0, new List<string>()) }, prefix)[0];
+        return new Change
+        {
+            Id = c.Id + "@" + suffix, File = c.File, Module = c.Module, ClassKey = c.ClassKey, ClassLabel = c.ClassLabel,
+            Label = c.Label, Line = line, SymbolLine = c.SymbolLine,
+        };
+    }
+
+    private void AddExtra(Change c, string? why, string[]? marks, bool push = true)
+    {
+        lock (_lock)
+        {
+            _extra.RemoveAll(x => x.Id == c.Id);
+            _extra.Add(c);
+            if (why != null || marks != null)
+            {
+                var note = new Annotation { Why = string.IsNullOrWhiteSpace(why) ? null : why.Trim() };
+                if (marks != null) note.Marks = marks.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().ToList();
+                _notes[c.Id] = note;
+            }
+        }
+        if (push)
+        {
+            _ = PushAsync();
+            _ = Task.Run(RefreshEdgesAsync);
+        }
+    }
+
+    // ---------- persistence: the tab's sheet survives restarts ----------
+
+    private sealed class SavedSheet
+    {
+        public Dictionary<string, string> Baseline { get; set; } = new();
+        public Dictionary<string, List<Change>> ByFile { get; set; } = new();
+        public Dictionary<string, Annotation> Notes { get; set; } = new();
+        public List<string> Order { get; set; } = new();
+        public List<Change> Extra { get; set; } = new();
+        public List<MapGroupData> Groups { get; set; } = new();
+        public string Title { get; set; } = "";
+        public DateTimeOffset Started { get; set; }
+    }
+
+    private string StateFile =>
+        Path.Combine(UserProjectDir, "tabs", Regex.Replace(tab, @"[^A-Za-z0-9_-]", "_") + ".json");
+
+    /// <summary>Load the tab's saved sheet once (on the first panel connect) and publish it.</summary>
+    public async Task RestoreAsync()
+    {
+        lock (_lock)
+        {
+            if (_restored) return;
+            _restored = true;
+            try
+            {
+                if (File.Exists(StateFile) && JsonSerializer.Deserialize<SavedSheet>(File.ReadAllText(StateFile), UiHub.Json) is { } s)
+                {
+                    foreach (var kv in s.Baseline) _baseline[kv.Key] = kv.Value;
+                    foreach (var kv in s.ByFile) _byFile[kv.Key] = kv.Value;
+                    foreach (var kv in s.Notes) _notes[kv.Key] = kv.Value;
+                    _order.AddRange(s.Order);
+                    _extra.AddRange(s.Extra);
+                    if (s.Groups != null) _groups.AddRange(s.Groups);
+                    _sheetTitle = s.Title;
+                    _sheetStarted = s.Started;
+                }
+            }
+            catch (Exception ex) { log.LogWarning("tab sheet restore failed: {Msg}", ex.Message); }
+        }
+        await hub.ShowChangesAsync(tab, BuildGraph());
+        _ = Task.Run(RefreshEdgesAsync);
+        _ = SyncGitAsync(force: true);
+    }
+
+    private void ScheduleSave()
+    {
+        int gen = Interlocked.Increment(ref _saveGen);
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(500);
+            if (gen != _saveGen) return;
+            try
+            {
+                string json;
+                lock (_lock)
+                {
+                    json = JsonSerializer.Serialize(new SavedSheet
+                    {
+                        Baseline = new(_baseline), ByFile = new(_byFile), Notes = new(_notes), Order = new(_order),
+                        Extra = new(_extra), Groups = _groups.ToList(), Title = _sheetTitle, Started = _sheetStarted,
+                    }, UiHub.Json);
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
+                File.WriteAllText(StateFile, json);
+            }
+            catch (Exception ex) { log.LogWarning("tab sheet save failed: {Msg}", ex.Message); }
+        });
+    }
+}

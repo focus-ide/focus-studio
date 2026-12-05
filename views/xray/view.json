@@ -1,0 +1,6 @@
+{ "name": { "en": "X-ray", "ru": "Рентген" }, "data": ["changes"],
+  "variants": [
+    { "id": "columns", "name": { "en": "Columns", "ru": "Колонки" } },
+    { "id": "mosaic", "name": { "en": "Mosaic", "ru": "Мозаика" } },
+    { "id": "compact", "name": { "en": "Changed only", "ru": "Только правленое" } }
+  ] }

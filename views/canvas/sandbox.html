@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Песочница холста: iframe sandbox="allow-scripts" — «пустое» происхождение, файлы и сеть недоступны (connect-src 'none' по умолчанию,
+     картинки — только data:/blob:). Помощники, Prism и three.js присылает вид через postMessage (текст функций), здесь их исполняет
+     загрузчик ниже. Код Claude вставляется inline-скриптом ради номеров строк в ошибках. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--view-bg, radial-gradient(1200px 700px at 55% 35%, #172046, #0d1124 60%, #080b18)); color: var(--view-text, #dfe4ff); font: 13px var(--font-ui, "Segoe UI", system-ui, sans-serif); user-select: none; }
+  #c2d, #svg, #gl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  #svg .obj[data-id] { cursor: pointer; }
+  #svg .obj[data-id]:hover > rect:first-child { stroke-width: 2.5; }
+  .cc-rows { font: 12.5px/18px "Cascadia Mono", Consolas, monospace; color: #d4d4d4; white-space: pre; overflow: hidden; }
+  .cc-r { height: 18px; display: flex; }
+  .cc-r.hl { background: rgba(255, 214, 90, .16); box-shadow: inset 3px 0 0 #e0b23a; }
+  .cc-n { flex: none; width: 38px; text-align: right; padding-right: 10px; color: #6e7681; }
+  .token.keyword, .token.boolean { color: #569cd6; } .token.class-name { color: #4ec9b0; } .token.string, .token.char { color: #ce9178; }
+  .token.comment { color: #6a9955; } .token.number { color: #b5cea8; } .token.function { color: #dcdcaa; } .token.preprocessor { color: #9b9b9b; }
+</style>
+</head>
+<body>
+<canvas id="c2d"></canvas>
+<svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+  // загрузчик: ждёт от вида { type: 'boot', scripts: [текст функции, ...] } и исполняет их по порядку
+  window.addEventListener('message', function boot(e) {
+    if (e.source !== window.parent || !e.data || e.data.type !== 'boot') return;
+    window.removeEventListener('message', boot);
+    for (const src of e.data.scripts) (0, eval)('(' + src + ').call(window)');
+  });
+  window.parent.postMessage({ type: 'sandbox-loaded' }, '*');
+</script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+{
+  "name": "lens",
+  "productName": "Focus",
+  "version": "0.1.25",
+  "private": true,
+  "description": "Focus - studio for working with Claude Code",
+  "author": "Focus",
+  "main": "out/main.js",
+  "scripts": {
+    "build": "tsc -p . && tsc -p tsconfig.renderer.json",
+    "start": "npm run build && electron .",
+    "publish-server-win": "dotnet publish ../server -c Release -r win-x64 --self-contained true -o ../server/publish/win",
+    "publish-server-mac": "dotnet publish ../server -c Release -r osx-arm64 --self-contained true -o ../server/publish/mac",
+    "dist": "npm run build && electron-builder",
+    "i18n-check": "node scripts/i18n-check.js",
+    "release": "powershell -NoProfile -ExecutionPolicy Bypass -File ../tools/release.ps1"
+  },
+  "dependencies": {
+    "@lydell/node-pty": "^1.1.0",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
+    "cytoscape": "^3.30.0",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "electron": "^37.0.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.6.0"
+  },
+  "allowScripts": {
+    "electron@37.10.3": true
+  },
+  "build": {
+    "appId": "app.focus.studio",
+    "productName": "Focus",
+    "directories": {
+      "output": "../build"
+    },
+    "files": [
+      "out/**",
+      "static/**",
+      "i18n/**",
+      "package.json"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US",
+      "ru"
+    ],
+    "asarUnpack": [
+      "node_modules/@lydell/**"
+    ],
+    "extraResources": [
+      {
+        "from": "views",
+        "to": "views"
+      },
+      {
+        "from": "../views",
+        "to": "views",
+        "filter": [
+          "**/*",
+          "!**/*.png"
+        ]
+      },
+      {
+        "from": "resources-guide",
+        "to": "resources-guide"
+      },
+      {
+        "from": "skins",
+        "to": "skins"
+      },
+      {
+        "from": "build-res/icon.ico",
+        "to": "focus.ico"
+      },
+      {
+        "from": "../server/publish/${os}",
+        "to": "server"
+      }
+    ],
+    "afterPack": "scripts/after-pack.js",
+    "win": {
+      "target": "nsis",
+      "icon": "build-res/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "installerIcon": "build-res/icon.ico",
+      "uninstallerIcon": "build-res/icon.ico",
+      "installerHeaderIcon": "build-res/icon.ico",
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
+      "include": "installer/focus.nsh",
+      "installerLanguages": [
+        "en_US",
+        "ru_RU"
+      ],
+      "multiLanguageInstaller": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Focus",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Focus-Setup-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "${env.FOCUS_UPDATE_URL}"
+      }
+    ],
+    "mac": {
+      "target": "dir",
+      "category": "public.app-category.developer-tools"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "skin.style-2",
+  "order": 2,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg",
+    "panel": "panel.png",
+    "pattern": "pattern.png"
+  }
+}

@@ -1,0 +1,188 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace Focus.Server;
+
+/// <summary>
+/// Bridge between MCP tools and window panels (WebSocket clients), separated by tab id.
+/// Graphs and selections are passed through as raw JSON: the view owns the format.
+/// </summary>
+public sealed class UiHub
+{
+    public const string DefaultTab = "default";
+
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private sealed record Client(WebSocket Ws, SemaphoreSlim Send, string Tab);
+
+    private sealed class TabState
+    {
+        public JsonObject? LastGraph;
+        public JsonObject? LastChanges;
+        public JsonArray Selection = new();
+        public DateTimeOffset SelectionAt = DateTimeOffset.MinValue;
+    }
+
+    private readonly ConcurrentDictionary<Guid, Client> _clients = new();
+    private readonly Dictionary<string, TabState> _tabs = new();
+    private readonly object _lock = new();
+
+    private TabState State(string tab)
+    {
+        if (!_tabs.TryGetValue(tab, out var s)) _tabs[tab] = s = new TabState();
+        return s;
+    }
+
+    public (JsonArray Nodes, DateTimeOffset At) CurrentSelection(string tab)
+    {
+        lock (_lock) { var s = State(tab); return ((JsonArray)s.Selection.DeepClone(), s.SelectionAt); }
+    }
+
+    /// <summary>Diagram for "graph" views (show_graph, find_links, path_between).</summary>
+    public async Task<int> ShowGraphAsync(string tab, JsonObject graph)
+    {
+        string msg;
+        lock (_lock)
+        {
+            var s = State(tab);
+            s.LastGraph = graph;
+            s.Selection = new();
+            s.SelectionAt = DateTimeOffset.UtcNow;
+            msg = new JsonObject { ["type"] = "graph", ["graph"] = graph.DeepClone() }.ToJsonString();
+        }
+        return await BroadcastAsync(tab, msg);
+    }
+
+    /// <summary>Change map for "changes" views.</summary>
+    public async Task<int> ShowChangesAsync(string tab, JsonObject graph)
+    {
+        string msg;
+        lock (_lock)
+        {
+            State(tab).LastChanges = graph;
+            msg = new JsonObject { ["type"] = "changes", ["graph"] = graph.DeepClone() }.ToJsonString();
+        }
+        return await BroadcastAsync(tab, msg);
+    }
+
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _pending = new();
+
+    /// <summary>Ask the tab's window to do something (e.g. create a PR with stored credentials) and wait for its answer.</summary>
+    public async Task<string?> RequestAsync(string tab, JsonObject msg, TimeSpan timeout)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[id] = tcs;
+        try
+        {
+            msg["type"] = "request";
+            msg["id"] = id;
+            if (await BroadcastAsync(tab, msg.ToJsonString()) == 0) return null;
+            var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout));
+            return done == tcs.Task ? tcs.Task.Result : null;
+        }
+        finally { _pending.TryRemove(id, out _); }
+    }
+
+    /// <summary>Any message for the tab's window (e.g. a commit message to put into the field).</summary>
+    public Task<int> SendToTabAsync(string tab, JsonObject msg) => BroadcastAsync(tab, msg.ToJsonString());
+
+    private async Task<int> BroadcastAsync(string tab, string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        int sent = 0;
+        foreach (var (id, c) in _clients)
+        {
+            if (c.Tab != tab) continue;
+            if (c.Ws.State != WebSocketState.Open) { _clients.TryRemove(id, out _); continue; }
+            try { await SendAsync(c, bytes, CancellationToken.None); sent++; }
+            catch { _clients.TryRemove(id, out _); }
+        }
+        return sent;
+    }
+
+    // One send at a time per socket.
+    private static async Task SendAsync(Client c, byte[] bytes, CancellationToken ct)
+    {
+        await c.Send.WaitAsync(ct);
+        try { await c.Ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct); }
+        finally { c.Send.Release(); }
+    }
+
+    public async Task RunClientAsync(WebSocket ws, string tab, CancellationToken ct)
+    {
+        var id = Guid.NewGuid();
+        var client = new Client(ws, new SemaphoreSlim(1, 1), tab);
+        _clients[id] = client;
+        try
+        {
+            // Replay the tab's last data to a freshly connected panel.
+            var replay = new List<string>();
+            lock (_lock)
+            {
+                var s = State(tab);
+                if (s.LastChanges != null)
+                    replay.Add(new JsonObject { ["type"] = "changes", ["graph"] = s.LastChanges.DeepClone() }.ToJsonString());
+                if (s.LastGraph != null)
+                    replay.Add(new JsonObject { ["type"] = "graph", ["graph"] = s.LastGraph.DeepClone(), ["replay"] = true }.ToJsonString());
+            }
+            foreach (var r0 in replay)
+                await SendAsync(client, Encoding.UTF8.GetBytes(r0), ct);
+
+            var buf = new byte[64 * 1024];
+            using var ms = new MemoryStream();
+            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                var r = await ws.ReceiveAsync(buf, ct);
+                if (r.MessageType == WebSocketMessageType.Close) break;
+                ms.Write(buf, 0, r.Count);
+                if (!r.EndOfMessage) continue;
+                HandleClientMessage(tab, Encoding.UTF8.GetString(ms.ToArray()));
+                ms.SetLength(0);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (WebSocketException) { }
+        finally { _clients.TryRemove(id, out _); }
+    }
+
+    /// <summary>Window messages for other services (review: the reviewed branch of a review tab, for its change map).</summary>
+    public event Action<string, JsonObject>? ClientMessage;
+
+    private void HandleClientMessage(string tab, string text)
+    {
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonObject msg) return;
+            if ((string?)msg["type"] == "response" && (string?)msg["id"] is { } rid && _pending.TryGetValue(rid, out var waiter))
+                waiter.TrySetResult((string?)msg["text"] ?? "");
+            if ((string?)msg["type"] is "review") ClientMessage?.Invoke(tab, msg);
+            if ((string?)msg["type"] == "select")
+            {
+                var nodes = msg["nodes"] as JsonArray ?? new JsonArray();
+                lock (_lock) { var s = State(tab); s.Selection = (JsonArray)nodes.DeepClone(); s.SelectionAt = DateTimeOffset.UtcNow; }
+            }
+        }
+        catch (JsonException) { /* ignore malformed */ }
+    }
+}
+
+/// <summary>Tab id of the current MCP request (header X-Lens-Tab set in the tab's MCP config).</summary>
+public sealed class TabContext(IHttpContextAccessor http)
+{
+    public string Tab
+    {
+        get
+        {
+            var h = http.HttpContext?.Request.Headers["X-Lens-Tab"].ToString();
+            return string.IsNullOrWhiteSpace(h) ? UiHub.DefaultTab : h;
+        }
+    }
+}

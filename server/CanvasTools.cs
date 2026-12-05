@@ -1,0 +1,85 @@
+using System.ComponentModel;
+using System.Text.Json.Nodes;
+using ModelContextProtocol.Server;
+
+namespace Focus.Server;
+
+/// <summary>
+/// canvas_draw: JavaScript for the "Холст" view. Sent over the same channel as show_graph (graph.canvas),
+/// the view runs it in a sandboxed iframe and answers with a service selection
+/// { id: "__canvas_result", req, ok, error, line } through its own short WebSocket to /ws?tab=...
+/// </summary>
+[McpServerToolType]
+public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
+{
+    private const string ResultId = "__canvas_result";
+
+    [McpServerTool(Name = "canvas_draw"), Description(
+        "Draw anything in the Lens panel next to the terminal with JavaScript: schemes, blocks, arrows, pixels, pseudographics, " +
+        "charts, or a 3D scene. The canvas is for one-off explanatory drawings; the change map is for code and edits. " +
+        "The code runs in a sandbox (no files, no network) and may use await. Returns 'drawn' or the JS error with the line " +
+        "number in your code - fix it and call again. Each call starts from a clean canvas. " +
+        "2D (mode \"2d\"): canvas, ctx (2D context, screen px), svg, W, H, color(c, alpha); " +
+        "box(x, y, w, h, {label, sub, color, id}) -> {x, y, w, h, cx, cy}; arrow(a, b, {label, color, dashed, curve}) where a/b are boxes or [x, y]; " +
+        "text(x, y, str, {size, color, bold, mono}); codeCard(file, start, end, {x, y, w, title, highlight: [from, to]}) shows project code; readFile(file). " +
+        "3D (mode \"3d\"): THREE (r159), scene, world, camera, renderer with lights, floor grid and mouse orbit ready; " +
+        "plate(x, z, w, d, {label, color}); card3d(x, y, z, {title, text, badge, color, w}); link3d(a, b, {label, color}); " +
+        "lamp(x, y, z, {color, intensity}); label3d(x, y, z, str); animate(fn); keepCamera(). Y is up; the camera fits the drawing. " +
+        "Colors: violet, blue, cyan, green, yellow, orange, red, pink, gray, white or any CSS color. " +
+        "Any helper accepts {id}: clicking that object selects it (see get_selection). " +
+        "Full helper reference: views/canvas/HELPERS.md in the Lens folder.")]
+    public async Task<string> CanvasDraw(
+        [Description("JavaScript to run on the canvas (helpers are in scope as plain names).")]
+        string code,
+        [Description("\"2d\" (default) or \"3d\".")]
+        string mode = "2d",
+        [Description("Optional title shown above the canvas.")]
+        string? title = null)
+    {
+        mode = string.Equals(mode?.Trim(), "3d", StringComparison.OrdinalIgnoreCase) ? "3d" : "2d";
+        var tab = ctx.Tab;
+        var req = Guid.NewGuid().ToString("N")[..12];
+        var graph = new JsonObject
+        {
+            ["title"] = title ?? "Холст",
+            ["nodes"] = new JsonArray(),
+            ["edges"] = new JsonArray(),
+            ["canvas"] = new JsonObject
+            {
+                ["req"] = req,
+                ["mode"] = mode,
+                ["code"] = code,
+                ["title"] = title,
+                ["port"] = opts.Port,
+                ["tab"] = tab,
+                ["sentAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            },
+        };
+
+        int sent = await hub.ShowGraphAsync(tab, graph);
+        if (sent == 0)
+            return "The Lens panel is not connected yet; the drawing will be shown when it connects (errors will not be reported back).";
+
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < until)
+        {
+            await Task.Delay(40);
+            var (nodes, _) = hub.CurrentSelection(tab);
+            foreach (var n in nodes)
+            {
+                if (n is not JsonObject o || Str(o["id"]) != ResultId || Str(o["req"]) != req) continue;
+                // The code ran, but the user does not see it (view not mounted, 0x0, another view on top, clipped).
+                if (Str(o["hidden"]) is { Length: > 0 } hidden)
+                    return $"Not shown: the code ran, but the drawing is not visible in the Lens panel - {hidden}. Do not tell the user it is drawn.";
+                if (o["ok"] is JsonValue okv && okv.TryGetValue<bool>(out var ok) && ok)
+                    return $"Drawn and visible ({(Str(o["info"]) is { Length: > 0 } info ? (info.StartsWith(mode) ? info : mode + ", " + info) : mode)}).";
+                var line = o["line"] is JsonValue lv && lv.TryGetValue<int>(out var l) ? $" at line {l}" : "";
+                return $"JavaScript error{line}: {Str(o["error"]) ?? "unknown error"}. Fix the code and call canvas_draw again.";
+            }
+        }
+        return "No answer from the canvas within 10 s: the panel may show another view, or the code is still running (endless loop?).";
+    }
+
+    private static string? Str(JsonNode? n) =>
+        n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+}

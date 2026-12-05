@@ -1,0 +1,2 @@
+# shell scripts run in bash (here and on the server): keep LF in every checkout
+*.sh text eol=lf

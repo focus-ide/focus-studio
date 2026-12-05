@@ -1,0 +1,103 @@
+// Auto-update (Windows, NSIS install): electron-updater against our own server (publish: generic, see docs/release.md).
+// No code signing: the download is checked by the sha512 from latest.yml (no publisherName -> no signature check).
+// Found -> downloads in the background -> the renderer shows "Restart and update" -> state saved -> silent install + relaunch.
+
+import { app, BrowserWindow } from "electron";
+import * as fs from "fs";
+import * as path from "path";
+
+export type UpdateState = "idle" | "checking" | "none" | "available" | "downloading" | "ready" | "error" | "unsupported";
+export interface UpdateStatus { state: UpdateState; version?: string; percent?: number; error?: string }
+
+const FIRST_CHECK_MS = 10_000;
+const EVERY_MS = 6 * 60 * 60 * 1000;
+
+let status: UpdateStatus = { state: "idle" };
+let timer: NodeJS.Timeout | undefined;
+let first: NodeJS.Timeout | undefined;
+let updater: import("electron-updater").AppUpdater | undefined;
+let getWin: () => BrowserWindow | undefined = () => undefined;
+let log: (m: string) => void = () => {};
+
+/** Installed by the NSIS installer (resources/app-update.yml); a plain "dir" build cannot update itself. */
+function supported(): boolean {
+  return app.isPackaged && process.platform === "win32" && !process.env.LENS_NO_UPDATE
+    && fs.existsSync(path.join(process.resourcesPath, "app-update.yml"));
+}
+
+function set(s: UpdateStatus) {
+  status = s;
+  getWin()?.webContents.send("update-status", status);
+}
+
+function ensure() {
+  if (updater || !supported()) return updater;
+  // Loaded lazily: keeps it off the start-up path.
+  const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
+  updater = autoUpdater;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = false; // only by the button: the state is saved first
+  autoUpdater.disableWebInstaller = true;
+  autoUpdater.logger = { info: (m: unknown) => log(`update: ${m}`), warn: (m: unknown) => log(`update warn: ${m}`), error: (m: unknown) => log(`update error: ${m}`), debug: () => {} } as any;
+  autoUpdater.on("checking-for-update", () => { if (status.state !== "downloading" && status.state !== "ready") set({ state: "checking" }); });
+  autoUpdater.on("update-not-available", () => set({ state: "none" }));
+  autoUpdater.on("update-available", (i) => set({ state: "available", version: i.version, percent: 0 }));
+  autoUpdater.on("download-progress", (p) => set({ state: "downloading", version: status.version, percent: Math.floor(p.percent) }));
+  autoUpdater.on("update-downloaded", (i) => set({ state: "ready", version: i.version }));
+  autoUpdater.on("error", (e) => {
+    log(`update: ${e?.message ?? e}`);
+    // A failed periodic check must not hide an update that is already downloaded.
+    if (status.state !== "ready") set({ state: "error", error: String(e?.message ?? e).split("\n")[0].slice(0, 200) });
+  });
+  return updater;
+}
+
+export function checkNow() {
+  const u = ensure();
+  if (!u) { set({ state: "unsupported" }); return; }
+  if (status.state === "ready" || status.state === "downloading") { set(status); return; }
+  u.checkForUpdates().catch((e) => log(`update check: ${e?.message ?? e}`));
+}
+
+/** Automatic checks: ~10 s after start (off the start-up path), then every 6 hours. */
+export function schedule(on: boolean) {
+  clearTimeout(first);
+  clearInterval(timer);
+  first = timer = undefined;
+  if (!on || !supported()) return;
+  first = setTimeout(checkNow, FIRST_CHECK_MS);
+  timer = setInterval(checkNow, EVERY_MS);
+}
+
+export function initUpdater(opts: { win: () => BrowserWindow | undefined; log: (m: string) => void; auto: boolean }) {
+  getWin = opts.win;
+  log = opts.log;
+  if (!supported()) status = { state: "unsupported" };
+  schedule(opts.auto);
+}
+
+export function updateStatus(): UpdateStatus { return status; }
+
+/** Before the install: a newer version may have appeared on the server since the download (checks are not repeated
+ *  once one is ready) - fetch it first, so the click always installs the newest. No answer in 10 s: the downloaded one. */
+export async function freshen(): Promise<void> {
+  const u = updater;
+  if (!u || status.state !== "ready") return;
+  const ready = status;
+  try {
+    await Promise.race([u.checkForUpdates(), new Promise((res) => setTimeout(res, 10_000))]);
+    // Found (the same version comes from the cache at once): wait for its download, the strip shows the progress.
+    const end = Date.now() + 15 * 60_000;
+    const busy = () => { const st: UpdateState = status.state; return st === "available" || st === "downloading"; }; // events change it
+    while (busy() && Date.now() < end) await new Promise((res) => setTimeout(res, 300));
+  } catch (e) { log(`update freshen: ${(e as Error)?.message ?? e}`); }
+  if (status.state !== "ready") set(ready); // a failed re-check keeps the old download
+}
+
+/** Silent install, Lens starts again afterwards. The caller saves the window state first. */
+export function installNow(): boolean {
+  if (!updater || status.state !== "ready") return false;
+  log(`update: restart to install ${status.version}`);
+  setImmediate(() => updater!.quitAndInstall(true, true));
+  return true;
+}

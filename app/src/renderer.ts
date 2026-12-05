@@ -1,0 +1,1294 @@
+// Renderer (ES module). Tabs; each tab = claude in its own pty (left) + view host with its own change map (right).
+// Globals from UMD bundles in index.html:
+declare const Terminal: any;
+declare const FitAddon: any;
+
+import { InputPanel, type InputApi } from "./inputPanel.js";
+import { t, format, setStrings, translatePage } from "./i18n.js";
+import { chooseBranch, type ProjectsApi } from "./projectsDialog.js";
+import { FilesPanel, confirmYesNo, showError, type FilesApi, type Hunk } from "./filesPanel.js";
+import { addLoader } from "./loading.js";
+import { StatusStrip, setLimits, type Limits } from "./statusStrip.js";
+import { openSettings, type SettingsApi, type UpdateStatus } from "./settings.js";
+import { initSkins, resolveSkin, skinAccent, terminalTheme, themeOf, onTabSkins, contrastReport, skinList, skinMenuAt, tabSkinsChanged, applyBackdrop, DEFAULT_SKIN, type SkinInfo } from "./skins.js";
+import { MiniPlayer, type YtState } from "./youtube.js";
+
+interface ViewInfo {
+  id: string; name: string; data: string[]; url: string; strings?: Record<string, string>;
+  /** Variations of the view, switched from the right-click menu on it; the first is the default. */
+  variants?: { id: string; name: string }[];
+}
+interface TabInfo {
+  id: string; project: string; title: string; port: number; serverError?: string;
+  repo?: string; branch?: string; parent?: string; thin?: boolean; starting?: boolean; skin?: string; find?: boolean;
+  review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
+}
+type StartMode = "new" | "continue" | "resume";
+interface SavedTab {
+  key: string; project: string; title: string; sessionId?: string; draft?: string; leftPct?: number; inputH?: number;
+  repo?: string; branch?: string; parent?: string; filesCollapsed?: boolean; commitMsg?: string; find?: boolean;
+  review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string; topic?: string;
+}
+interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; termFont?: number; yt?: YtState }
+interface CreateOpts {
+  project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
+  repo?: string; branch?: string; newBranch?: boolean; parent?: string; find?: boolean;
+  review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
+}
+
+interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
+  getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[] }>;
+  startup(): Promise<{ project?: string; state?: UiState; recent: string[]; needProjects?: boolean }>;
+  saveState(s: UiState): void;
+  saveStateSync(s: UiState): void;
+  getRecent(): Promise<string[]>;
+  jumpTab(id: string): Promise<{ message: string; details?: string } | undefined>;
+  /** Claude's open_branch in a branch search tab: the answer for Claude, and a tab to switch to if the branch is open. */
+  openBranch(id: string, branch: string): Promise<{ text: string; activate?: string }>;
+  /** Right click on a tab: its project's skin; returns the skin of every open tab. */
+  tabSetSkin(tabId: string, skin: string | null): Promise<Record<string, string>>;
+  /** The skins changed on disk (a user skin edited, added or removed): the new list. */
+  onSkinsChanged(cb: (list: SkinInfo[]) => void): void;
+  /** Claude's review_branch in a review tab: the answer for Claude and, on success, the resolved branch for the map. */
+  reviewBranch(id: string, branch: string, base?: string): Promise<{ text: string; branch?: string; ref?: string; base?: string; title?: string }>;
+  onTabMoved(cb: (info: TabInfo) => void): void;
+  tabShown(id: string): void;
+  onPanelsRefresh(cb: (ids: string[]) => void): void;
+  onTabReady(cb: (info: TabInfo) => void): void;
+  onTabStatus(cb: (id: string, text: string) => void): void;
+  /** Claude's state from its hooks: "busy" | "wait" | "done" | "" (nothing yet). */
+  onTabClaude(cb: (id: string, state: string) => void): void;
+  /** Context share of a tab from Claude's status line (null: no messages yet). */
+  onTabLine(cb: (id: string, ctx: number | null) => void): void;
+  /** Account limits (5 hours, week): one snapshot for the whole app. */
+  onLimits(cb: (l: Limits) => void): void;
+  limitsGet(): Promise<Limits | null>;
+  createTab(opts: CreateOpts): Promise<(TabInfo & { error?: string }) | undefined>;
+  closeTab(id: string): Promise<void>;
+  readFile(id: string, file: string, rev?: string): Promise<string>;
+  readBytes(id: string, file: string, rev?: string, fetch?: boolean): Promise<FileBytes>;
+  startPty(id: string, cols: number, rows: number): void;
+  writePty(id: string, data: string): void;
+  resizePty(id: string, cols: number, rows: number): void;
+  onPtyData(cb: (id: string, d: string) => void): void;
+  onPtyExit(cb: (id: string, code: number) => void): void;
+  onServerStatus(cb: (s: any) => void): void;
+  onSelftest(cb: (what: string, arg?: string) => void): void;
+  setTitle(t: string): void;
+  signalReady(id: string): void;
+  onSelftestInput(cb: (msg: { tab: string; text: string; image?: string }) => void): void;
+  onUpdateStatus(cb: (s: UpdateStatus) => void): void;
+}
+
+// Open format: only id is required here, everything else belongs to the view.
+interface AnyNode { id: string; label?: string; file?: string; line?: number; [k: string]: unknown }
+interface AnyGraph { nodes?: AnyNode[]; edges?: unknown[]; [k: string]: unknown }
+
+/** Bytes of a file for asset previews (see readFileBytes in git.ts). */
+type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: number } | { lfs: { oid: string; size: number } } | { error: string };
+interface Studio {
+  select(nodeId: string): void;
+  open(file: string, line?: number): void;
+  ask(text: string): void;
+  readFile(file: string, rev?: string): Promise<string>;
+  /** File bytes for asset previews (no rev = the working copy); an LFS object not downloaded yet comes as { lfs } until fetch. */
+  readBytes(file: string, rev?: string, fetch?: boolean): Promise<FileBytes>;
+  /** Skin variables of this tab (colors resolved): for views that cannot inherit CSS (iframes). */
+  theme(): Record<string, string>;
+  /** UI string by key (app/i18n), with {name} substitutions and plural forms by vars.n. */
+  t(key: string, vars?: Record<string, string | number>): string;
+  /** The chosen variation of this view (view.json "variants"), undefined for a view without them. */
+  variant?(): string | undefined;
+}
+interface ViewInstance {
+  update(graph: AnyGraph): void; destroy(): void; select?(id: string): void;
+  theme?(vars: Record<string, string>): void; // optional: the tab's skin changed
+  /** Optional: open the file's block; false = not on the view (the caller may open a diff instead). */
+  reveal?(file: string, section: "unstaged" | "staged" | "branch"): boolean | void;
+  /** Optional: the diff window of a file between baseRev and rev (the text is read with studio.readFile(file, rev)). */
+  openDiff?(o: { file: string; section: "pushed" | "committed"; rev: string; baseRev: string; hunks: Hunk[] }): void;
+  closeDiff?(): void;
+  state?(): unknown;
+  /** Optional: switch to another variation in place (keep camera and selection); without it the view is mounted anew. */
+  variant?(id: string): void;
+}
+
+const lens = (window as any).lens as LensApi;
+// Uncaught renderer errors go to the main log.
+window.addEventListener("error", (e) => (lens as any).log?.(`error: ${e.message} at ${e.filename}:${e.lineno}`));
+window.addEventListener("unhandledrejection", (e) => (lens as any).log?.(`rejection: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`));
+const cfg = await lens.getConfig();
+setStrings(cfg.strings);
+translatePage();
+await initSkins(cfg.skins);
+/** Window skin (tab bar, dialogs) = skin of the active tab. */
+function setWindowSkin(id: string) { document.documentElement.dataset.skin = id; }
+// A new window size: every page gets its blurred picture for that size (once the resizing has settled).
+let backdropTimer = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(backdropTimer);
+  backdropTimer = window.setTimeout(() => { for (const p of pages.values()) p.refreshBackdrop(); }, 250);
+});
+setWindowSkin(DEFAULT_SKIN);
+const el = (tag: string, cls?: string, text?: string) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+};
+const empty = (): AnyGraph => ({ nodes: [], edges: [] });
+const dataKey = (v: ViewInfo) => v.data[0] ?? "graph";
+
+// ---------- view switcher: the main view + the last used ones as buttons, the rest in a small menu ----------
+
+/** Buttons besides the main view's; with up to SHOW_ALL views every one is a button. */
+const RECENT_BUTTONS = 2, SHOW_ALL = 4;
+/** Last used views, newest first (one list for all tabs, remembered). */
+function recentViews(): string[] {
+  try { const a = JSON.parse(localStorage.getItem("lens.views.recent") ?? "[]"); return Array.isArray(a) ? a.map(String) : []; } catch { return []; }
+}
+function touchRecent(id: string) {
+  const a = [id, ...recentViews().filter((x) => x !== id)].slice(0, 16);
+  try { localStorage.setItem("lens.views.recent", JSON.stringify(a)); } catch { /* full */ }
+}
+/** The chosen variation of a view (one for all tabs, remembered); the first one when none is chosen or it is gone. */
+function variantOf(v: ViewInfo): string | undefined {
+  if (!v.variants?.length) return undefined;
+  const saved = localStorage.getItem(`lens.views.variant.${v.id}`);
+  return v.variants.some((x) => x.id === saved) ? saved! : v.variants[0].id;
+}
+
+// ---------- small cache of the last map / git panel per tab (instant start) ----------
+
+const cacheTimers = new Map<string, number>();
+function cachePut(key: string, value: unknown) {
+  clearTimeout(cacheTimers.get(key));
+  cacheTimers.set(key, window.setTimeout(() => {
+    try {
+      const s = JSON.stringify(value);
+      if (s.length < 3_000_000) localStorage.setItem("lens." + key, s); else localStorage.removeItem("lens." + key);
+    } catch { /* quota: skip */ }
+  }, 800));
+}
+function cacheGet(key: string): unknown {
+  try { const s = localStorage.getItem("lens." + key); return s ? JSON.parse(s) : undefined; } catch { return undefined; }
+}
+(window as any).__lensCachePut = cachePut;
+
+class TabPage {
+  readonly root = el("div", "page");
+  readonly tabEl = el("div", "tab");
+  private readonly nameEl = el("span", "name");
+  private readonly topicEl = el("span", "topic");
+  private readonly term: any;
+  private readonly fit: any;
+  private readonly viewHost = el("div", "view");
+  private readonly switcher = el("nav", "views");
+  private readonly statusEl = el("span", "status");
+  private readonly selectionEl = el("footer", "selection", t("sel.none"));
+  private readonly data: Record<string, AnyGraph | undefined> = {};
+  /** seen = the graph object the view last got: showing it again with the same graph does not call update. */
+  private readonly views = new Map<string, { info: ViewInfo; inst?: ViewInstance; host: HTMLElement; mount: HTMLElement; btn: HTMLElement; seen?: AnyGraph }>();
+  private readonly moreBtn = el("button", "more", "▾");
+  private menu?: HTMLElement;
+  private menuOff?: (e: Event) => void;
+  private activeView?: string;
+  private seenData = false;
+  private ws?: WebSocket;
+  private closed = false;
+  private ready = { pty: false, ws: false, view: false, sent: false };
+  /** Claude's state icon on the tab label: working / waiting for you / finished. */
+  private readonly claudeEl = el("span", "cl");
+  claudeState = "";
+  /** Loading rings of the parts until each is up: git panel, terminal (first claude output), view (first map/graph). */
+  private loaded = { files: () => {}, term: () => {}, view: () => {} };
+  private mounting: Promise<void> = Promise.resolve();
+  private readonly studio: Studio;
+  readonly input: InputPanel;
+  /** Under the input panel: context, account limits, voice. */
+  readonly strip: StatusStrip;
+  readonly files: FilesPanel;
+  private readonly left: HTMLElement;
+  private leftPct?: number;
+  skin = DEFAULT_SKIN;
+  private skinWanted?: string; // the project's skin id, even while it is missing (a user skin folder being edited)
+
+  /** What the window remembers about this tab between runs. */
+  saved(): SavedTab {
+    const h = this.input.root.style.height;
+    return {
+      key: this.info.id, project: this.info.project, title: this.title, draft: this.input.value,
+      repo: this.info.repo, branch: this.info.branch, parent: this.info.parent, find: this.info.find || undefined,
+      review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
+      filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
+      leftPct: this.leftPct, inputH: h ? parseFloat(h) : undefined, topic: this.topicEl.textContent || undefined,
+    };
+  }
+
+  restore(s: Partial<SavedTab>) {
+    if (s.draft) this.input.value = s.draft;
+    if (s.leftPct) { this.leftPct = s.leftPct; this.left.style.flexBasis = s.leftPct + "%"; }
+    if (s.inputH) this.input.root.style.height = s.inputH + "px";
+    if (s.filesCollapsed) this.files.setCollapsed(true);
+    if (s.commitMsg) this.files.message = s.commitMsg;
+    if (s.topic) this.topicEl.textContent = s.topic;
+  }
+
+  constructor(public info: TabInfo) {
+    this.skinWanted = info.skin;
+    this.skin = resolveSkin(info.skin);
+    this.root.dataset.skin = this.skin;
+    this.tabEl.style.setProperty("--tab-accent", skinAccent(this.skin));
+    // Layout: terminal | splitter | panel.
+    // Left column: terminal (output, still live for dialogs) | splitter | input panel.
+    const left = el("section", "left");
+    const termBox = el("div", "term");
+    const hsplit = el("div", "hsplit");
+    this.input = new InputPanel({ tabId: info.id, write: (d) => lens.writePty(info.id, d) }, lens);
+    this.input.onChange = saveSoon;
+    this.strip = new StatusStrip((d) => lens.writePty(info.id, d));
+    this.left = left;
+    left.append(termBox, hsplit, this.input.root, this.strip.root); // the status strip sits under the input field
+    hsplit.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const startH = this.input.root.getBoundingClientRect().height;
+      const move = (ev: MouseEvent) => {
+        const h = Math.min(window.innerHeight * 0.7, Math.max(70, startH + (startY - ev.clientY)));
+        this.input.root.style.height = h + "px";
+      };
+      const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); saveSoon(); };
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", up);
+    });
+    // Files dropped anywhere on the tab go to the input panel.
+    this.root.addEventListener("dragover", (e) => e.preventDefault());
+    this.root.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (files.length) void this.input.dropFiles(files).then(() => this.input.focus());
+    });
+    const splitter = el("div", "splitter");
+    const right = el("section", "right");
+    const head = el("header", "panel-head");
+    const swap = el("button", "swap", "⇄");
+    swap.title = t("view.swap");
+    swap.addEventListener("click", () => setMapLeft(!mapLeft));
+    head.append(this.switcher, swap, this.statusEl);
+    new ResizeObserver(() => this.layoutSwitcher()).observe(head); // the panel's width decides how many view buttons fit
+    // Left edge: files of the branch.
+    this.files = new FilesPanel(info.id, lens);
+    this.files.onChange = saveSoon;
+    this.loaded.files = addLoader(this.files.root, t("load.git"));
+    this.files.onShow = () => this.loaded.files();
+    this.files.onJump = () => void this.jump();
+    this.files.bottom.appendChild(player.frame()); // YouTube mini-player frame; the video itself is one for the window
+    this.loaded.term = addLoader(termBox, t("load.claude"));
+    this.loaded.view = addLoader(this.viewHost, t("load.view"));
+    this.files.onReveal = async (file, section, range) => {
+      let v = this.activeView ? this.views.get(this.activeView) : undefined;
+      // A view without reveal and openDiff (both optional) cannot show a file: the main view does it instead.
+      const main = cfg.views[0] ? this.views.get(cfg.views[0].id) : undefined;
+      if (main && v !== main && !v?.inst?.reveal && !v?.inst?.openDiff) { await this.showView(main.info.id); v = main; }
+      let shown: boolean | void = undefined;
+      try { shown = v?.inst?.reveal?.(file, section); } catch (e) { console.error(e); }
+      // "Changes" (a commit or a line's range): a file that is not on the view opens in the same diff window as local changes.
+      if (!range || (v?.inst?.reveal && shown !== false) || !v?.inst?.openDiff) return;
+      const d = await lens.rangeDiff(info.id, range.rev, range.baseRev, file);
+      if ("error" in d) { console.error(d.error); return; }
+      try { v.inst.openDiff({ file, section: range.pushed ? "pushed" : "committed", ...d }); } catch (e) { console.error(e); }
+    };
+    right.append(head, this.viewHost, this.selectionEl);
+    // Git column width: dragged with this divider, one width for all tabs (remembered).
+    const fsplit = el("div", "files-split");
+    fsplit.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const x0 = e.clientX, w0 = this.files.root.getBoundingClientRect().width;
+      document.body.classList.add("resizing");
+      const move = (ev: MouseEvent) => setFilesWidth(Math.min(600, Math.max(180, w0 + ev.clientX - x0)));
+      const up = () => {
+        window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+        document.body.classList.remove("resizing");
+        saveSoon();
+      };
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", up);
+    });
+    this.root.append(this.files.root, fsplit, left, splitter, right);
+    document.getElementById("pages")!.appendChild(this.root);
+    applyBackdrop(this.root, this.skin); // the blurred picture under the cards (made once per skin and window size)
+
+    // Tab header: name (double click renames), Claude's one-word topic (set_tab_topic), close cross on the right.
+    this.nameEl.textContent = info.title;
+    this.describe();
+    const x = el("button", "close");
+    x.innerHTML = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.8 1.8l6.4 6.4M8.2 1.8 1.8 8.2"/></svg>';
+    // marks: .mark = this tab's kind (worktree / review / starting), .new = new changes; drawn by CSS from the tab's classes
+    this.tabEl.append(this.claudeEl, el("span", "mark"), this.nameEl, el("span", "new"), this.topicEl, x);
+    document.getElementById("tabs")!.appendChild(this.tabEl);
+    this.tabEl.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      // A click on a tab that is about to close keeps it (and does nothing else).
+      if (this.closeTimer) { e.preventDefault(); this.cancelClose(); return; }
+      activate(this);
+      if (!(e.target as HTMLElement).closest(".close, .rename")) startTabDrag(this, e);
+    });
+    this.tabEl.addEventListener("auxclick", (e) => { if (e.button === 1) this.askClose(); });
+    // Right click: the skin of this tab's project (all its tabs change at once).
+    this.tabEl.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const name = (this.info.repo ?? this.info.project).split(/[\\/]/).filter(Boolean).pop() ?? "";
+      skinMenuAt(e.clientX, e.clientY, this.skin, t("skin.ofProject", { name }),
+        (id) => void lens.tabSetSkin(this.info.id, id === DEFAULT_SKIN ? null : id).then(tabSkinsChanged));
+    });
+    x.addEventListener("mousedown", (e) => e.stopPropagation());
+    x.addEventListener("click", () => this.askClose());
+    this.nameEl.addEventListener("dblclick", () => this.rename());
+
+    splitter.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      // From where it was grabbed: the git column takes the window's left part, so the mouse's share of the window
+      // is not the terminal column's share of the page (the divider jumped right by the git column's width).
+      const cs = getComputedStyle(this.root); // flex-basis % is of the page's content box (inside its padding)
+      const x0 = e.clientX, w0 = left.getBoundingClientRect().width;
+      const page = this.root.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const move = (ev: MouseEvent) => {
+        // The terminal column is on the right of the divider when the map is on the left: dragging right shrinks it.
+        const w = w0 + (mapLeft ? x0 - ev.clientX : ev.clientX - x0);
+        this.leftPct = Math.min(85, Math.max(15, (w / page) * 100));
+        left.style.flexBasis = this.leftPct + "%";
+      };
+      const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); saveSoon(); };
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", up);
+    });
+
+    // Terminal.
+    this.term = new Terminal({
+      fontFamily: "Cascadia Mono, Menlo, Consolas, monospace",
+      fontSize: termFont,
+      cursorBlink: true,
+      allowProposedApi: true,
+      allowTransparency: true, // the terminal card's fill shows through
+      minimumContrastRatio: 4.5, // readable in every skin, also Claude's own colors on a light skin
+      theme: terminalTheme(this.root),
+    });
+    this.fit = new FitAddon.FitAddon();
+    this.term.loadAddon(this.fit);
+    this.term.open(termBox);
+    // Text size of the terminal: Ctrl+wheel, Ctrl+= / Ctrl+- / Ctrl+0; one size for all tabs, kept between runs.
+    termBox.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setTermFont(termFont + (e.deltaY < 0 ? 1 : -1));
+    }, { capture: true, passive: false });
+    this.term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
+      if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
+      if (e.code === "Equal" || e.code === "NumpadAdd") { setTermFont(termFont + 1); return false; }
+      if (e.code === "Minus" || e.code === "NumpadSubtract") { setTermFont(termFont - 1); return false; }
+      if (e.code === "Digit0" || e.code === "Numpad0") { setTermFont(TERM_FONT_DEFAULT); return false; }
+      return true;
+    });
+    this.term.onData((d: string) => lens.writePty(info.id, d));
+    this.term.onResize(({ cols, rows }: { cols: number; rows: number }) => lens.resizePty(info.id, cols, rows));
+    new ResizeObserver(() => this.refit()).observe(termBox);
+    if (info.serverError) this.term.write(`\x1b[31mFocus server failed: ${info.serverError}\x1b[0m\r\n`);
+
+    this.studio = {
+      select: (nodeId) => this.sendSelection(nodeId),
+      open: (file, line) => this.status(t("view.open", { where: `${file}${line ? ":" + line : ""}` })),
+      ask: (text) => this.input.insert(text), // into the input panel, not sent
+      readFile: (file, rev) => lens.readFile(info.id, file, rev),
+      readBytes: (file, rev, fetch) => lens.readBytes(info.id, file, rev, fetch),
+      t: (key: string, vars?: Record<string, string | number>) => t(key, vars), // UI strings for views (app/i18n)
+      theme: () => themeOf(this.root),
+    };
+
+    for (const v of cfg.views) {
+      const b = el("button", "", v.name);
+      b.dataset.id = v.id;
+      b.title = v.name;
+      b.onclick = () => void this.showView(v.id);
+      this.switcher.appendChild(b);
+      // host = the absolute frame the switcher shows/hides; mount = what the view gets. A view styling its root
+      // (position: relative...) cannot pull its frame into the flow and push the other views out of the panel.
+      const host = el("div", "view-host");
+      const mount = el("div", "view-mount");
+      host.appendChild(mount);
+      this.viewHost.appendChild(host);
+      this.views.set(v.id, { info: v, host, mount, btn: b });
+      // Right click on a view with variations: a menu to switch them (a view using the right button itself
+      // calls preventDefault in its own handler, then this menu stays away).
+      if ((v.variants?.length ?? 0) > 1) host.addEventListener("contextmenu", (e) => {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        this.openVariantMenu(v.id, e.clientX, e.clientY);
+      });
+    }
+    this.moreBtn.title = t("view.more");
+    this.moreBtn.onclick = (e) => { e.stopPropagation(); this.menu ? this.closeMenu() : this.openMenu(); };
+    this.switcher.appendChild(this.moreBtn);
+    this.layoutSwitcher();
+    // Last known map and git panel from the previous run: shown at once, replaced when the server answers.
+    const map = cacheGet(`map.${info.id}`);
+    if (map) this.data.changes = map as AnyGraph;
+    const files = cacheGet(`files.${info.id}`);
+    if (files) this.files.show(files as any);
+    if (info.find || info.review) this.files.setFind(true, !!info.review);
+  }
+
+  start() {
+    this.refit();
+    lens.startPty(this.info.id, this.term.cols, this.term.rows); // main starts claude once the tab is ready
+    if (cfg.views.length) void this.showView(cfg.views[0].id);
+    else { this.viewHost.textContent = t("view.none"); this.loaded.view(); this.mark("view"); }
+    if (this.info.starting) {
+      this.tabEl.classList.add("starting");
+      this.status(t("tab.starting"));
+      return;
+    }
+    this.connect();
+    if (!this.info.find && !this.info.review) this.files.start();
+  }
+
+  /** Folder, server and claude of the tab are up (they start in the background). */
+  tabReady(info: TabInfo) {
+    this.info = { ...this.info, ...info, starting: false };
+    this.setSkin(info.skin);
+    this.describe();
+    this.tabEl.classList.remove("starting");
+    if (info.serverError) this.term.write(`\x1b[31mFocus: ${info.serverError}\x1b[0m\r\n`);
+    this.connect();
+    if (!this.info.find && !this.info.review) this.files.start(); // a branch search or review tab has no branch of its own: a plate instead of the parts
+    saveSoon();
+  }
+
+  get title() { return this.nameEl.textContent || ""; }
+
+  private describe() {
+    const i = this.info;
+    this.tabEl.classList.toggle("review", !!i.review);
+    this.tabEl.title = i.find ? t("find.tip", { path: i.project })
+      : i.review ? t(i.reviewBranch ? "review.tipOf" : "review.tip", { branch: i.reviewBranch ?? "", path: i.project })
+      : i.branch ? t(i.thin ? "tab.tipThin" : "tab.tipMain", { branch: i.branch, path: i.project }) : i.project;
+    this.tabEl.classList.toggle("thin", !!i.thin);
+    this.files.setJumpEnabled(!!i.thin);
+  }
+
+  private async jump() {
+    if (!this.info.thin) return;
+    const branch = this.info.branch ?? "";
+    if (!(await confirmYesNo(t("tab.jumpTitle", { branch }), t("tab.jumpText", { branch })))) return;
+    this.term.write(`\r\n\x1b[90m[${t("tab.jumping")}]\x1b[0m\r\n`);
+    const r = await lens.jumpTab(this.info.id);
+    if (r) void showError(r.message, r.details);
+  }
+
+  /** Claude asked for the jump (jump_here, on the user's word): it runs once Claude's answer has ended, without asking again. */
+  private jumpQueued = false;
+  private async jumpWhenIdle() {
+    if (this.jumpQueued) return;
+    this.jumpQueued = true;
+    try {
+      let calm = 0;
+      for (let i = 0; i < 900 && calm < 3; i++) { // three calm seconds in a row, up to 15 minutes
+        await new Promise((r) => setTimeout(r, 1000));
+        calm = this.claudeState === "busy" ? 0 : calm + 1;
+      }
+      if (!this.info.thin || !pages.has(this.info.id)) return;
+      this.term.write(`\r\n\x1b[90m[${t("tab.jumping")}]\x1b[0m\r\n`);
+      const r = await lens.jumpTab(this.info.id);
+      if (r) void showError(r.message, r.details);
+    } finally { this.jumpQueued = false; }
+  }
+
+  /** Claude's state from its hooks; "finished" goes away once the tab is looked at. */
+  setClaude(state: string) {
+    if (state === "done" && current === this) state = "";
+    this.claudeState = state;
+    this.claudeEl.className = "cl" + (state ? " cl-" + state : "");
+    if (state) this.tabEl.dataset.cl = state; else delete this.tabEl.dataset.cl; // the tab's lower bar takes the state color
+    this.claudeEl.title = state ? t("cl." + state) : "";
+    claudeSummary();
+  }
+
+  /** Short status next to the view switcher (e.g. a jump waiting for claude). */
+  note(text: string) { this.status(text || "connected"); }
+
+  /** After a jump: new folder and server; claude restarts there with --resume. */
+  moved(info: TabInfo) {
+    const wasFind = !!this.info.find;
+    this.info = { ...this.info, ...info };
+    this.setSkin(info.skin);
+    this.describe();
+    this.term.write(`\r\n\x1b[90m[${t(info.thin ? "tab.movedThin" : "tab.movedMain", { path: info.project })}]\x1b[0m\r\n`);
+    this.ws?.close(); // reconnects to the new port
+    if (wasFind && !info.find) {
+      // A branch search tab became the found branch's tab (open_branch): its name and its git panel.
+      this.nameEl.textContent = info.title;
+      this.files.setFind(false);
+      this.files.start();
+    } else void this.files.refresh();
+    saveSoon();
+  }
+
+  write(d: string) {
+    this.loaded.term();
+    this.term.write(d);
+    this.strip.feed(d);
+    this.mark("pty");
+  }
+
+  exited(code: number) {
+    this.loaded.term();
+    this.term.write(`\r\n\x1b[90m[claude exited: ${code}]\x1b[0m\r\n`);
+  }
+
+  /** Skin of the tab's project: the page, its terminal, its views and the tab's marker. */
+  setSkin(id: string | undefined) {
+    this.skinWanted = id;
+    const s = resolveSkin(id);
+    if (s === this.skin) return;
+    this.skin = s;
+    this.root.dataset.skin = s;
+    this.refreshBackdrop();
+    this.tabEl.style.setProperty("--tab-accent", skinAccent(s));
+    try { this.term.options.theme = terminalTheme(this.root); } catch { /* disposed */ }
+    const th = themeOf(this.root);
+    for (const v of this.views.values()) { try { v.inst?.theme?.(th); } catch (e) { console.error(e); } }
+    if (current === this) setWindowSkin(s);
+  }
+
+  /** The skins were reloaded: wear the project's skin again with its new values (a removed one falls back to the default
+   *  and comes back with its folder). */
+  refreshSkin() { this.skin = ""; this.setSkin(this.skinWanted); }
+
+  /** The blurred picture of the skin under this page's cards, for the current window size. */
+  refreshBackdrop() { applyBackdrop(this.root, this.skin); }
+
+  /** fade: the page comes in over the previous one (tabs of different skins); leaving: stays under it meanwhile. */
+  show(on: boolean, fade = false, leaving = false) {
+    this.root.classList.toggle("on", on);
+    this.tabEl.classList.toggle("on", on);
+    this.root.classList.remove("fade-in");
+    if (on && fade) { void this.root.offsetWidth; this.root.classList.add("fade-in"); }
+    if (leaving) {
+      this.root.classList.add("leaving");
+      setTimeout(() => this.root.classList.remove("leaving"), 220);
+    }
+    this.files.setShown(on);
+    if (on) {
+      requestAnimationFrame(() => { this.refit(); this.input.focus(); });
+      lens.setTitle(`${this.title} — ${this.info.project}`);
+      lens.tabShown(this.info.id);
+    }
+  }
+
+  /** claude shows "esc to interrupt" while it works. */
+  busy(): boolean {
+    const buf = this.term.buffer.active;
+    for (let i = Math.max(0, buf.length - 40); i < buf.length; i++) {
+      if (/esc to interrupt/i.test(buf.getLine(i)?.translateToString(true) ?? "")) return true;
+    }
+    return false;
+  }
+
+  /** × or middle click: a red wave runs over the tab for 5 s, then it closes; a click on the tab meanwhile keeps it. */
+  private closeTimer = 0;
+  askClose() {
+    if (this.closeTimer) { this.cancelClose(); return; }
+    this.tabEl.classList.add("closing");
+    this.tabEl.title = t("tab.closing");
+    this.closeTimer = window.setTimeout(() => { this.closeTimer = 0; void this.close(true); }, 5000);
+  }
+
+  private cancelClose() {
+    clearTimeout(this.closeTimer);
+    this.closeTimer = 0;
+    this.tabEl.classList.remove("closing");
+    this.describe(); // the tooltip back
+  }
+
+  /** Claude's one word about what this tab is doing (set_tab_topic), shown after the name. */
+  setTopic(word: string) {
+    const w = word.replace(/\s+/g, " ").trim().slice(0, 24);
+    this.topicEl.textContent = w;
+    saveSoon();
+    return w;
+  }
+
+  /** warned: the red wave already warned (askClose), no second question even if Claude is working. */
+  async close(warned = false) {
+    clearTimeout(this.closeTimer);
+    if (!warned && this.busy() && !confirm(t("tab.closeBusy", { title: this.title }))) return;
+    this.closed = true;
+    this.files.stop();
+    this.strip.dispose();
+    this.ws?.close();
+    this.closeMenu();
+    for (const v of this.views.values()) { try { v.inst?.destroy(); } catch { /* ignore */ } }
+    this.term.dispose();
+    this.root.remove();
+    keepPlusPut(() => this.tabEl.remove());
+    removeTab(this);
+    await lens.closeTab(this.info.id);
+  }
+
+  /** Card badges on this tab's map, e.g. "changed x2, proposed x1" (self-test). */
+  cardStatus(): string {
+    const counts = new Map<string, number>();
+    for (const n of this.data.changes?.nodes ?? []) {
+      if (n.kind !== "change") continue;
+      const s = String(n.status ?? "changed");
+      counts.set(s, (counts.get(s) ?? 0) + 1);
+    }
+    return [...counts].map(([k, v]) => `${k} x${v}`).join(", ") || "none";
+  }
+
+  /** Number of change cards on this tab's map (self-test). */
+  changeCards(): number {
+    return (this.data.changes?.nodes ?? []).filter((n) => n.kind === "change").length;
+  }
+
+  // Test hook: select a node (or the first change card).
+  selectForTest(id: string) {
+    const g = this.activeData();
+    const node = g?.nodes?.find((n) => String(n.id) === id) ?? g?.nodes?.find((n) => n.kind === "change") ?? g?.nodes?.[0];
+    if (!node) return;
+    this.views.get(this.activeView!)?.inst?.select?.(String(node.id));
+    this.sendSelection(String(node.id));
+  }
+
+  // ---------- internals ----------
+
+  private refit() {
+    if (!this.root.classList.contains("on")) return; // hidden: keep size until shown again
+    try { this.fit.fit(); } catch { /* not laid out */ }
+  }
+
+  /** Terminal text size; a hidden tab refits when it is shown. */
+  setFont(px: number) {
+    if (this.term.options.fontSize === px) return;
+    this.term.options.fontSize = px;
+    this.refit();
+  }
+
+  private rename() {
+    const input = el("input", "rename") as HTMLInputElement;
+    input.value = this.title;
+    this.nameEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let finished = false;
+    const done = (save: boolean) => {
+      if (finished) return;
+      finished = true;
+      if (save && input.value.trim()) this.nameEl.textContent = input.value.trim();
+      input.replaceWith(this.nameEl);
+      if (current === this) lens.setTitle(`${this.title} — ${this.info.project}`);
+      saveSoon();
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); });
+    input.addEventListener("blur", () => done(true));
+  }
+
+  private status(s: string) { this.statusEl.textContent = s; }
+
+  private mark(what: "pty" | "ws" | "view") {
+    this.ready[what] = true;
+    if (!this.ready.sent && this.ready.pty && this.ready.ws && this.ready.view) {
+      this.ready.sent = true;
+      lens.signalReady(this.info.id);
+    }
+  }
+
+  private activeData() {
+    const v = this.activeView ? this.views.get(this.activeView) : undefined;
+    return v ? this.data[dataKey(v.info)] : undefined;
+  }
+
+  private sendSelection(nodeId: string) {
+    const node = this.activeData()?.nodes?.find((n) => String(n.id) === String(nodeId)) ?? { id: nodeId };
+    this.selectionEl.textContent = t("sel.selected", { what: (node.label || node.id) + (node.file ? ` (${node.file}${node.line ? ":" + node.line : ""})` : "") });
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: "select", nodes: [node] }));
+  }
+
+  /** Buttons: the main view, the active one and the last used; the rest wait in the "▾" menu (buttons keep their order). */
+  private layoutSwitcher() {
+    const all = cfg.views, many = all.length > SHOW_ALL;
+    const keep = new Set<string>([all[0]?.id ?? "", this.activeView ?? ""]);
+    const fixed = keep.size;
+    for (const id of recentViews()) {
+      if (keep.size >= RECENT_BUTTONS + 2) break; // main + active + recent; the active one is usually the newest recent
+      if (this.views.has(id)) keep.add(id);
+    }
+    const apply = () => {
+      for (const [vid, v] of this.views) v.btn.hidden = many && !keep.has(vid);
+    };
+    apply();
+    // A narrow panel: recent buttons that do not fit at full width wait in the menu too (main and active stay).
+    const head = this.switcher.parentElement;
+    if (many && head && head.clientWidth) {
+      const cs = getComputedStyle(head), gap = parseFloat(cs.columnGap) || 0;
+      let room = head.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      for (const c of Array.from(head.children)) if (c !== this.switcher) room -= (c as HTMLElement).offsetWidth + gap;
+      this.switcher.classList.add("measure");
+      while (keep.size > fixed && this.switcher.scrollWidth > room) {
+        keep.delete([...keep].pop()!);
+        apply();
+      }
+      this.switcher.classList.remove("measure");
+    }
+    let freshHidden = false;
+    for (const v of this.views.values()) if (v.btn.hidden && v.btn.classList.contains("fresh")) freshHidden = true;
+    this.moreBtn.hidden = !many;
+    this.moreBtn.classList.toggle("fresh", freshHidden);
+  }
+
+  private openMenu() {
+    const menu = el("div", "views-menu");
+    for (const [vid, v] of this.views) {
+      if (!v.btn.hidden) continue;
+      const b = el("button", v.btn.classList.contains("fresh") ? "fresh" : "", v.info.name);
+      b.onclick = () => void this.showView(vid);
+      menu.appendChild(b);
+    }
+    const r = this.moreBtn.getBoundingClientRect();
+    this.popMenu(menu, r.left, r.bottom + 4, this.moreBtn);
+  }
+
+  /** The variations of a view at the mouse; the current one is checked. */
+  private openVariantMenu(viewId: string, x: number, y: number) {
+    const v = this.views.get(viewId);
+    if (!v?.info.variants) return;
+    this.closeMenu();
+    const menu = el("div", "views-menu variants");
+    menu.appendChild(el("div", "head", v.info.name));
+    const cur = variantOf(v.info);
+    for (const o of v.info.variants) {
+      const b = el("button", o.id === cur ? "on" : "", o.name);
+      b.onclick = () => { this.closeMenu(); void this.setVariant(viewId, o.id); };
+      menu.appendChild(b);
+    }
+    this.popMenu(menu, x, y);
+  }
+
+  /** Shows a menu at (x, y) inside the tab (wears its skin); closes on Esc or a press outside it (and outside `toggle`). */
+  private popMenu(menu: HTMLElement, x: number, y: number, toggle?: HTMLElement) {
+    this.root.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
+    this.menu = menu;
+    this.menuOff = (e: Event) => {
+      const t = e.target as Node;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !menu.contains(t) && !toggle?.contains(t)) this.closeMenu();
+    };
+    document.addEventListener("mousedown", this.menuOff, true);
+    document.addEventListener("keydown", this.menuOff, true);
+  }
+
+  /** Remember the variation (for all tabs) and show it: in place if the view can, else the view is mounted anew. */
+  private async setVariant(viewId: string, id: string) {
+    const v = this.views.get(viewId);
+    if (!v || variantOf(v.info) === id) return;
+    try { localStorage.setItem(`lens.views.variant.${viewId}`, id); } catch { /* full */ }
+    if (!v.inst) return;
+    if (typeof v.inst.variant === "function") { try { v.inst.variant(id); } catch (e) { console.error(e); } return; }
+    try { v.inst.destroy(); } catch (e) { console.error(e); }
+    v.inst = undefined;
+    await this.showView(viewId);
+  }
+
+  private closeMenu() {
+    if (!this.menu) return;
+    this.menu.remove();
+    this.menu = undefined;
+    if (this.menuOff) {
+      document.removeEventListener("mousedown", this.menuOff, true);
+      document.removeEventListener("keydown", this.menuOff, true);
+    }
+  }
+
+  /** Views stay mounted per tab (state and scroll survive switching); inactive ones are hidden. */
+  private showView(id: string): Promise<void> {
+    this.mounting = this.mounting.then(async () => {
+      const v = this.views.get(id);
+      if (!v) return;
+      this.activeView = id;
+      this.closeMenu();
+      if (id !== cfg.views[0]?.id) touchRecent(id);
+      // Every view of this data shows the same graph: seeing it in one clears the "fresh" flag of all of them.
+      const key = dataKey(v.info);
+      for (const [vid, x] of this.views) {
+        x.host.classList.toggle("on", vid === id);
+        x.btn.classList.toggle("on", vid === id);
+        if (dataKey(x.info) === key) x.btn.classList.remove("fresh");
+      }
+      this.layoutSwitcher();
+      if (!v.inst) {
+        try {
+          const mod = await import(v.info.url);
+          v.seen = this.data[key];
+          v.mount.textContent = ""; // a retry after a failed render
+          // A view with strings.json of its own looks its keys up there first, then in app/i18n.
+          const own = v.info.strings, info = v.info;
+          const studio: Studio = { ...this.studio, variant: () => variantOf(info) };
+          if (own) studio.t = (k: string, vars?: Record<string, string | number>) => own[k] === undefined ? t(k, vars) : format(own[k], vars);
+          v.inst = mod.render(v.mount, this.data[key] ?? empty(), studio) as ViewInstance;
+          try { v.inst.theme?.(themeOf(this.root)); } catch (e) { console.error(e); }
+        } catch (e) {
+          v.inst = undefined;
+          v.mount.textContent = t("view.failed", { name: v.info.name, err: String(e) });
+          console.error(e);
+        }
+      } else {
+        const g = this.data[key];
+        if (g && g !== v.seen) { v.seen = g; try { v.inst.update(g); } catch (e) { console.error(e); } }
+      }
+      if (this.data[dataKey(v.info)] || !v.inst) this.loaded.view(); // shown from the cache, or failed: nothing to wait for
+      this.mark("view");
+    });
+    return this.mounting;
+  }
+
+  private onData(key: string, graph: AnyGraph, replay: boolean) {
+    if (key === "changes") cachePut(`map.${this.info.id}`, graph);
+    if (!this.seenData) { this.seenData = true; (lens as any).mark?.(`first ${key} data ${this.info.id}`); }
+    this.data[key] = graph;
+    this.loaded.view();
+    let shown = false;
+    const active = this.activeView ? this.views.get(this.activeView) : undefined;
+    const seenHere = !!active && dataKey(active.info) === key; // the user sees this data in the active view
+    for (const [vid, v] of this.views) {
+      if (dataKey(v.info) !== key) continue;
+      if (vid === this.activeView && v.inst) {
+        v.seen = graph;
+        try { v.inst.update(graph); } catch (e) { console.error(e); }
+        shown = true;
+      } else if (!seenHere) {
+        // Inactive views get the data when shown; flag their button (not when another view of it is on screen).
+        v.btn.classList.add("fresh");
+      }
+    }
+    this.layoutSwitcher();
+    // An explicit diagram from Claude switches the panel; change-map updates only flag their view.
+    if (!shown && key === "graph" && !replay) {
+      const target = cfg.views.find((v) => dataKey(v) === key);
+      if (target) void this.showView(target.id);
+    }
+    if (key === "changes" && current !== this) this.tabEl.classList.add("fresh");
+  }
+
+  private connect() {
+    if (!this.info.port || this.closed) return;
+    // A review tab's map follows the reviewed branch (its ref and base), never the folder's own work.
+    const i = this.info, rv = !!i.review;
+    const q = `tab=${encodeURIComponent(i.id)}&parent=${encodeURIComponent((rv ? i.reviewBase : i.parent) ?? "")}` +
+      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` +
+      (rv ? `&review=1&doubt=${encodeURIComponent(t("review.markDoubt"))}&issue=${encodeURIComponent(t("review.markIssue"))}` : "");
+    const ws = new WebSocket(`ws://127.0.0.1:${i.port}/ws?${q}`);
+    this.ws = ws;
+    ws.onopen = () => { this.status("connected"); this.mark("ws"); };
+    ws.onclose = () => { if (!this.closed) { this.status("disconnected"); setTimeout(() => this.connect(), 1000); } };
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "graph" || msg.type === "changes")
+        void this.mounting.then(() => this.onData(msg.type, msg.graph, !!msg.replay));
+      if (msg.type === "changes") void this.files.refresh(); // edits arrive by hooks: the file list follows
+      if (msg.type === "request" && msg.action === "create_pr") {
+        void this.files.pr(msg.title ?? undefined, msg.description ?? undefined)
+          .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
+      }
+      if (msg.type === "request" && msg.action === "open_branch") {
+        void lens.openBranch(this.info.id, String(msg.branch ?? "")).then((r) => {
+          const open = r.activate ? pages.get(r.activate) : undefined;
+          if (open) activate(open);
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text: r.text }));
+        });
+      }
+      if (msg.type === "request" && msg.action === "set_topic") {
+        const w = this.setTopic(String(msg.word ?? ""));
+        const text = w ? `Shown on the tab after its name: "${w}".` : "The tab's topic is cleared.";
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text }));
+      }
+      if (msg.type === "request" && msg.action === "jump_here") {
+        const text = this.info.thin
+          ? "Focus jumps once your answer ends: this branch goes into the main folder and the conversation continues there. Do not touch git branches for it."
+          : "This tab already works in the project's main folder: nothing to jump.";
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text }));
+        if (this.info.thin) void this.jumpWhenIdle();
+      }
+      if (msg.type === "request" && msg.action === "review_branch") {
+        void lens.reviewBranch(this.info.id, String(msg.branch ?? ""), msg.base ? String(msg.base) : undefined).then((r) => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          if (r.ref && r.title) {
+            // The map of this tab now shows that branch: the server first, then Claude's answer (the server waits for the cards).
+            this.info = { ...this.info, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title };
+            this.nameEl.textContent = r.title;
+            this.describe();
+            ws.send(JSON.stringify({ type: "review", branch: r.ref, parent: r.base, title: r.title }));
+            saveSoon();
+          }
+          ws.send(JSON.stringify({ type: "response", id: msg.id, text: r.text }));
+        });
+      }
+      if (msg.type === "commit-message") { this.files.message = String(msg.text ?? ""); if (this.files.collapsed) this.files.setCollapsed(false); this.files.activate("staged"); saveSoon(); }
+    };
+  }
+}
+
+// ---------- tab bar ----------
+
+const pages = new Map<string, TabPage>();
+let current: TabPage | undefined;
+
+function activate(t: TabPage) {
+  const prev = current;
+  current = t;
+  t.tabEl.classList.remove("fresh");
+  if (t.claudeState === "done") t.setClaude("");
+  // Another project's skin: a short cross-fade; same skin: instant as before.
+  const fade = !!prev && prev !== t && pages.has(prev.info.id) && prev.skin !== t.skin;
+  for (const p of pages.values()) p.show(p === t, fade && p === t, fade && p === prev);
+  setWindowSkin(t.skin);
+  player.show(t.files.bottom.firstElementChild as HTMLElement | null);
+}
+// The projects window changed a project's skin: its open tabs follow at once.
+onTabSkins((map) => { for (const [id, s] of Object.entries(map)) pages.get(id)?.setSkin(s); });
+// A user skin changed on disk: reload the skins and wear them again, no restart.
+lens.onSkinsChanged((list) => void initSkins(list).then(() => {
+  for (const p of pages.values()) p.refreshSkin();
+  setWindowSkin(current?.skin ?? DEFAULT_SKIN);
+}));
+
+/**
+ * Tabs change places by dragging along the bar, as in Chrome (never torn off into a window of their own): past the
+ * middle of a neighbour the two swap, the neighbour slides over; on release the tab settles into its slot and the
+ * order is kept (window state, Ctrl+Tab order).
+ */
+function startTabDrag(t: TabPage, e: MouseEvent) {
+  const bar = document.getElementById("tabs")!, el = t.tabEl;
+  const at = (ev: MouseEvent) => ev.clientX - bar.getBoundingClientRect().left + bar.scrollLeft; // in the bar's content
+  const grab = at(e) - el.offsetLeft;
+  const x0 = e.clientX;
+  let dragging = false;
+  const slide = (n: HTMLElement, change: () => void) => {
+    const before = n.offsetLeft;
+    change();
+    n.style.transition = "none";
+    n.style.transform = `translateX(${before - n.offsetLeft}px)`;
+    void n.offsetWidth;
+    n.style.transition = "transform 150ms ease";
+    n.style.transform = "";
+  };
+  const move = (ev: MouseEvent) => {
+    if (!dragging) {
+      if (Math.abs(ev.clientX - x0) < 6) return;
+      dragging = true;
+      el.classList.add("dragging");
+      document.body.classList.add("tab-dragging");
+    }
+    const want = at(ev) - grab, w = el.offsetWidth;
+    for (let n = 0; n < 50; n++) {
+      const prev = el.previousElementSibling as HTMLElement | null, next = el.nextElementSibling as HTMLElement | null;
+      if (prev?.classList.contains("tab") && want < prev.offsetLeft + prev.offsetWidth / 2) slide(prev, () => bar.insertBefore(el, prev));
+      else if (next?.classList.contains("tab") && want + w > next.offsetLeft + next.offsetWidth / 2) slide(next, () => bar.insertBefore(next, el));
+      else break;
+    }
+    const min = 0, max = bar.scrollWidth - w;
+    el.style.transform = `translateX(${Math.min(max, Math.max(min, want)) - el.offsetLeft}px)`;
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+    if (!dragging) return;
+    document.body.classList.remove("tab-dragging");
+    el.style.transition = "transform 150ms ease";
+    el.style.transform = "";
+    window.setTimeout(() => { el.classList.remove("dragging"); el.style.transition = ""; }, 160);
+    // The pages follow the bar's order (saved state, switching by keys, the next tab after a close).
+    const keyOf = new Map([...pages].map(([k, p]) => [p, k] as const));
+    const order = Array.from(bar.children).map((c) => [...pages.values()].find((p) => p.tabEl === c)).filter((p): p is TabPage => !!p);
+    if (order.length === pages.size && order.some((p, i) => [...pages.values()][i] !== p)) {
+      pages.clear();
+      for (const p of order) pages.set(keyOf.get(p)!, p);
+      saveSoon();
+    }
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
+/** A tab leaves the bar: the "+" and "▾" right of the tabs stay put for half a second, then glide left. The next
+ *  click right after a close lands where the user aimed, not on a button that jumped under the mouse. A close during
+ *  the wait or the glide holds them again from where they are on screen. */
+let plusHold = 0;
+function keepPlusPut(remove: () => void) {
+  const g = document.getElementById("plus-group");
+  if (!g) { remove(); return; }
+  const before = g.getBoundingClientRect().left; // on screen, with a running hold or glide
+  remove();
+  g.style.transition = "none";
+  g.style.transform = "";
+  const dx = before - g.getBoundingClientRect().left;
+  if (dx <= 0.5) return; // did not move left: nothing to hold
+  g.style.transform = `translateX(${dx}px)`;
+  clearTimeout(plusHold);
+  plusHold = window.setTimeout(() => {
+    g.style.transition = "transform .32s cubic-bezier(.25,.8,.25,1)";
+    g.style.transform = "";
+  }, 500);
+}
+
+function removeTab(t: TabPage) {
+  pages.delete(t.info.id);
+  if (current === t) {
+    const next = [...pages.values()].pop();
+    if (next) activate(next); else { current = undefined; setWindowSkin(DEFAULT_SKIN); player.show(undefined); }
+  }
+  void showEmpty();
+  saveSoon();
+}
+
+async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>) {
+  const info = await lens.createTab(opts);
+  if (!info) return undefined;
+  if (info.error) { alert(info.error); return undefined; }
+  const t = new TabPage(info);
+  if (restore) t.restore(restore);
+  pages.set(info.id, t);
+  activate(t);
+  t.start();
+  void showEmpty();
+  saveSoon();
+  return t;
+}
+
+// ---------- window state (tabs, sides, drafts) ----------
+
+let mapLeft = false;
+/** YouTube mini-player under the git column: one for the window (src/youtube.ts); on/off, link and title are kept. */
+const player = new MiniPlayer();
+player.onChange = () => saveSoon();
+let filesW: number | undefined;
+const TERM_FONT_DEFAULT = 15;
+let termFont = TERM_FONT_DEFAULT;
+function setTermFont(px: number, save = true) {
+  termFont = Math.min(32, Math.max(9, Math.round(px)));
+  for (const p of pages.values()) p.setFont(termFont);
+  if (save) saveSoon();
+}
+function setFilesWidth(w: number) {
+  filesW = Math.round(w);
+  document.body.style.setProperty("--files-w", filesW + "px");
+}
+let saveTimer: number | undefined;
+
+function uiState(): UiState {
+  const list = [...pages.values()];
+  return { mapLeft, filesW, termFont, yt: player.state, active: current ? list.indexOf(current) : 0, tabs: list.map((p) => p.saved()) };
+}
+
+function saveSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => lens.saveState(uiState()), 400);
+}
+window.addEventListener("beforeunload", () => lens.saveStateSync(uiState()));
+
+function setMapLeft(on: boolean) {
+  mapLeft = on;
+  document.body.classList.toggle("map-left", on);
+  const b = menu.querySelector('button[data-act="side"]');
+  if (b) b.textContent = t(on ? "menu.mapRight" : "menu.mapLeft");
+  saveSoon();
+}
+
+// Settings window (⚙ in the tab bar).
+document.getElementById("settings")!.addEventListener("click", () => openSettings(lens));
+(window as any).__lensSettings = () => openSettings(lens);
+
+// Update strip in the tab bar: "Version X available" -> download progress -> "Restart and update".
+// Before the restart the tabs are saved the same way as on a normal close; they come back after the update.
+{
+  const strip = document.getElementById("update")!;
+  const txt = strip.querySelector<HTMLElement>(".txt")!;
+  const go = strip.querySelector<HTMLButtonElement>(".go")!;
+  // The button goes off at once and the strip says the restart is under way: closing the terminals and servers before
+  // the installer starts takes a few seconds, and the synchronous save would freeze the window before it repaints.
+  let installing = false;
+  const install = () => {
+    if (installing) return;
+    installing = true;
+    go.disabled = true;
+    strip.classList.add("installing");
+    txt.textContent = t("upd.restarting");
+    window.dispatchEvent(new CustomEvent("lens-update-installing"));
+    // Two frames and a pause: the dimmed button reaches the screen before anything synchronous runs.
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(async () => {
+      lens.saveStateSync(uiState());
+      if (await lens.updateInstall()) return;
+      installing = false;
+      go.disabled = false;
+      strip.classList.remove("installing");
+      txt.textContent = t("upd.installFailed");
+      window.dispatchEvent(new CustomEvent("lens-update-install-failed"));
+    }, 150)));
+  };
+  go.addEventListener("click", install);
+  window.addEventListener("lens-update-install", install);
+  lens.onUpdateStatus((s) => {
+    const v = { version: s.version ?? "", percent: s.percent ?? 0 };
+    if (installing) { // a newer version is fetched before the restart: show its download
+      txt.textContent = s.state === "available" || s.state === "downloading" ? t("upd.downloading", v) : t("upd.restarting");
+      return;
+    }
+    const busy = s.state === "available" || s.state === "downloading";
+    strip.hidden = !busy && s.state !== "ready";
+    txt.textContent = s.state === "ready" ? t("upd.ready", v) : s.state === "available" ? t("upd.available", v) : busy ? t("upd.downloading", v) : "";
+    go.hidden = s.state !== "ready";
+    window.dispatchEvent(new CustomEvent("lens-update", { detail: s }));
+  });
+}
+
+// ---------- empty screen: no tabs ----------
+
+async function showEmpty() {
+  const box = document.getElementById("empty")!;
+  const none = pages.size === 0;
+  box.hidden = !none;
+  if (!none) return;
+  const list = document.getElementById("recent")!;
+  list.innerHTML = "";
+  const recent = await lens.getRecent();
+  for (const p of recent) {
+    const b = el("button", "", p);
+    b.title = t("empty.openFolder", { path: p });
+    b.addEventListener("click", () => void openTab({ project: p }));
+    list.appendChild(b);
+  }
+  document.getElementById("recent-title")!.hidden = recent.length === 0;
+}
+document.getElementById("open-project")!.addEventListener("click", () => void newBranchTab());
+
+lens.onPtyData((id, d) => pages.get(id)?.write(d));
+lens.onTabMoved((info) => pages.get(info.id)?.moved(info));
+// A background fetch or Claude's git moved refs: panels of that repository's tabs re-read git (hidden ones too).
+lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
+lens.onTabReady((info) => pages.get(info.id)?.tabReady(info));
+lens.onTabStatus((id, text) => pages.get(id)?.note(text));
+lens.onTabClaude((id, state) => pages.get(id)?.setClaude(state));
+lens.onTabLine((id, ctx) => pages.get(id)?.strip.setContext(ctx));
+lens.onLimits((l) => setLimits(l));
+void lens.limitsGet().then((l) => setLimits(l));
+
+/** Header summary: a yellow chip "1 waiting" (click - the next tab that waits for you), grey "2 working"; empty when idle. */
+const claudeSum = document.createElement("div");
+claudeSum.id = "claude-sum";
+document.getElementById("tabbar")!.insertBefore(claudeSum, document.getElementById("update"));
+const waitChip = document.createElement("button");
+waitChip.className = "cs-wait";
+waitChip.title = t("cl.goWait");
+waitChip.addEventListener("click", () => {
+  const all = [...pages.values()], waiting = all.filter((p) => p.claudeState === "wait");
+  if (!waiting.length) return;
+  // the next waiting tab after the current one (in tab order), so repeated clicks walk through all of them
+  const from = current ? all.indexOf(current) : -1;
+  const next = waiting.find((p) => all.indexOf(p) > from) ?? waiting[0];
+  if (next !== current) activate(next);
+});
+const busySum = document.createElement("span");
+function claudeSummary() {
+  const all = [...pages.values()];
+  const busy = all.filter((p) => p.claudeState === "busy").length, wait = all.filter((p) => p.claudeState === "wait").length;
+  waitChip.textContent = wait ? t("cl.sumWait", { n: wait }) : "";
+  busySum.textContent = busy ? t("cl.sumBusy", { n: busy }) : "";
+  claudeSum.replaceChildren(...(wait ? [waitChip] : []), ...(busy ? [busySum] : []));
+}
+lens.onPtyExit((id, code) => pages.get(id)?.exited(code));
+
+// "+" = new session in the current folder; the arrow opens the menu.
+const menu = document.getElementById("plus-menu")!;
+const curProject = () => current?.info.project;
+/** New tab = project + branch (the current tab's project first). */
+async function newBranchTab(startRepo?: string, firstRun = false) {
+  const pick = await chooseBranch(lens, startRepo, firstRun);
+  if (pick?.find) await openTab({ repo: pick.repo, find: true, title: t("find.title") });
+  else if (pick?.review) await openTab({ repo: pick.repo, review: true, title: t("review.title") });
+  else if (pick) await openTab({ repo: pick.repo, branch: pick.branch, newBranch: pick.newBranch });
+}
+document.getElementById("plus")!.addEventListener("click", () => void newBranchTab(current?.info.repo));
+document.getElementById("plus-more")!.addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+document.addEventListener("click", () => (menu.hidden = true));
+for (const b of Array.from(menu.querySelectorAll("button"))) {
+  b.addEventListener("click", () => {
+    const act = (b as HTMLElement).dataset.act;
+    menu.hidden = true;
+    if (act === "new") void openTab({ project: curProject(), pick: !curProject() });
+    if (act === "projects") void newBranchTab();
+    if (act === "folder") void openTab({ pick: true });
+    if (act === "continue") void openTab({ project: curProject(), pick: !curProject(), mode: "continue" });
+    if (act === "resume") void openTab({ project: curProject(), pick: !curProject(), mode: "resume" });
+    if (act === "side") setMapLeft(!mapLeft);
+  });
+}
+
+// Self-test hooks (--screenshot).
+lens.onSelftest((what, arg) => {
+  if (what === "new-tab") void openTab({ project: curProject() });
+  if (what === "activate" && arg) { const t = pages.get(arg); if (t) activate(t); }
+});
+(window as any).__lensSelect = (id: string) => current?.selectForTest(id);
+(window as any).__lensProjects = () => void chooseBranch(lens);
+(window as any).__lensCards = (id: string) => pages.get(id)?.changeCards() ?? -1;
+lens.onSelftestInput((m) => void pages.get(m.tab)?.input.fillAndSend(m.text, m.image));
+// Never navigate the window to a dropped file.
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => e.preventDefault());
+
+// Self-test: the mini-player (open a link, show / hide the frame, read its state).
+(window as any).__lensYt = { open: (u: string) => player.open(u), setOn: (on: boolean) => player.setOn(on), probe: () => player.probe() };
+(window as any).__lensCardStatus =(id: string) => pages.get(id)?.cardStatus() ?? "";
+// Self-test: wear a skin on the active tab; contrast of the main texts of the active page.
+(window as any).__lensSkin = (id: string) => {
+  if (!current || !skinList().some((s) => s.id === id)) return false;
+  current.setSkin(id);
+  setWindowSkin(current.skin);
+  return true;
+};
+(window as any).__lensContrast = () => contrastReport(document, [
+  ["tab", ".tab.on .name"], ["gitTitle", ".page.on .gp-title"], ["gitFile", ".page.on .gp .files-name"], ["gitDir", ".page.on .gp .files-dir"],
+  ["gitHead", ".page.on .files-head span"], ["term", ".page.on .xterm-rows"], ["input", ".page.on .input-panel .prompt"],
+  ["inputBtn", ".page.on .input-bar button"], ["sendBtn", ".page.on .input-bar button.primary"], ["viewBtn", ".page.on .views button.on"],
+  ["status", ".page.on .status"], ["selection", ".page.on .selection"], ["mapTitle", ".page.on .lcm-title"], ["mapSub", ".page.on .lcm-sub"],
+]);
+
+// Start-up: restore the saved tabs, or open the folder from --project / the first-run dialog.
+const start = await lens.startup();
+if (start.state) {
+  setMapLeft(!!start.state.mapLeft);
+  player.restore(start.state.yt);
+  if (start.state.filesW) setFilesWidth(start.state.filesW);
+  if (start.state.termFont) setTermFont(start.state.termFont, false);
+  (lens as any).mark?.("restoring tabs");
+  for (const s of start.state.tabs)
+    await openTab(s.repo && s.branch
+      ? { repo: s.repo, branch: s.branch, parent: s.parent, key: s.key, title: s.title, sessionId: s.sessionId }
+      : s.repo && s.find ? { repo: s.repo, find: true, key: s.key, title: s.title, sessionId: s.sessionId }
+      : s.repo && s.review ? { repo: s.repo, review: true, reviewBranch: s.reviewBranch, reviewRef: s.reviewRef, reviewBase: s.reviewBase,
+        key: s.key, title: s.title, sessionId: s.sessionId }
+      : { project: s.project, key: s.key, title: s.title, sessionId: s.sessionId }, s);
+  const list = [...pages.values()];
+  const act = list[start.state.active ?? 0];
+  if (act) activate(act);
+} else if (start.project) {
+  await openTab({ project: start.project });
+} else if (start.needProjects) {
+  await newBranchTab(undefined, true);
+}
+await showEmpty();
+(lens as any).mark?.("all tabs created");
+requestAnimationFrame(() => requestAnimationFrame(() => (lens as any).mark?.("first frame with tabs")));
+
+export {};

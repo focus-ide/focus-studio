@@ -1,0 +1,120 @@
+/* style-5 «Кузня»: dark scratched steel plates with bevels, amber buttons and glow, hazard stripes; a factory picture later (bg.png). */
+[data-skin="style-5"] {
+  --font-ui: Bahnschrift, "Segoe UI", system-ui, sans-serif;
+  --title-weight: 600;
+  --part-title-case: none;
+  --part-title-size: 13px;
+  --part-title-spacing: .01em;
+  --bg: #0f1012;
+  --win-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E %3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 220px 220px repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cg stroke='%23fff' stroke-opacity='.035' stroke-width='1' fill='none'%3E %3Cpath d='M10 40 L190 20'/%3E%3Cpath d='M60 300 L260 260'/%3E%3Cpath d='M220 120 L390 150'/%3E%3Cpath d='M30 200 L120 190'/%3E%3Cpath d='M280 360 L380 330'/%3E%3Cpath d='M150 80 L230 72'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 400px 400px repeat,
+    radial-gradient(45% 35% at 100% 0%, rgba(255, 140, 40, .22), transparent 70%),
+    radial-gradient(35% 30% at 0% 100%, rgba(255, 130, 30, .16), transparent 70%),
+    linear-gradient(170deg, #1d1e21, #111214 60%, #0d0e10);
+  --tex-shade: rgba(0, 0, 0, .45);
+  --text: #ebe8e2;
+  --text-strong: #fff;
+  --text-dim: #c0bbb1;
+  --text-mute: #a39e94;
+  --placeholder: #958f85;
+  --accent: #f0a92e;
+  --accent-text: #f6bd55;
+  --accent-soft: rgba(240, 169, 46, .16);
+  --accent-2: #ffcf5a;
+  --btn-primary: linear-gradient(180deg, #f6c24c, #d28d1a);
+  --btn-primary-hi: linear-gradient(180deg, #ffd060, #e09a22);
+  --btn-primary-text: #1c1305;
+  --btn-primary-border: rgba(255, 214, 130, .7);
+  --btn-primary-glow: 0 0 14px rgba(255, 170, 40, .35), inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -2px 0 rgba(120, 60, 0, .35);
+  --gap: 8px;
+  --card-bg: #1d1e21;
+  --card-fill: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E %3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 220px 220px repeat, linear-gradient(180deg, rgba(43, 44, 48, .96), rgba(25, 26, 29, .96));
+  --card-active: linear-gradient(180deg, rgba(52, 50, 46, .97), rgba(30, 29, 27, .97));
+  --card-border: #3e3f44;
+  --card-active-border: rgba(240, 169, 46, .7);
+  --card-radius: 6px;
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 -1px 0 rgba(0, 0, 0, .6), 0 2px 0 rgba(0, 0, 0, .55), 0 8px 20px rgba(0, 0, 0, .5);
+  --head-bg: linear-gradient(180deg, rgba(56, 57, 62, .97), rgba(34, 35, 38, .97));
+  --term-bg: rgba(16, 17, 19, .95);
+  --term-deco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='190' viewBox='0 0 300 190'%3E %3Cdefs%3E%3Cpattern id='s' width='26' height='26' patternUnits='userSpaceOnUse' patternTransform='rotate(-45)'%3E%3Crect width='11' height='26' fill='%23e8a531'/%3E%3C/pattern%3E %3ClinearGradient id='f' x1='1' y1='1' x2='0' y2='0'%3E%3Cstop offset='0' stop-color='%23fff' stop-opacity='.9'/%3E%3Cstop offset='.7' stop-color='%23fff' stop-opacity='0'/%3E%3C/linearGradient%3E %3Cmask id='m'%3E%3Cpolygon points='300,20 300,190 110,190' fill='url(%23f)'/%3E%3C/mask%3E%3C/defs%3E %3Crect width='300' height='190' fill='url(%23s)' mask='url(%23m)' opacity='.32'/%3E%3C/svg%3E") right 6px bottom 6px / 300px 190px no-repeat;
+  --term-fg: #e9e6df;
+  --term-cursor: #f0a92e;
+  --term-sel: rgba(240, 169, 46, .30);
+  --field-bg: rgba(12, 13, 15, .9);
+  --field-border: #45464c;
+  --field-text: #ebe8e2;
+  --btn-bg: linear-gradient(180deg, #3a3b40, #26272b);
+  --btn-text: #e2ded6;
+  --btn-hover: linear-gradient(180deg, #47484e, #2f3035);
+  --btn-border: #4a4b51;
+  --btn-radius: 5px;
+  --hover: rgba(240, 169, 46, .09);
+  --hover-solid: #2a2925;
+  --sel: rgba(240, 169, 46, .28);
+  --sel-text: #fff;
+  --sel-sub: #f3dfb8;
+  --divider: #36373c;
+  --count-bg: #3a3b40;
+  --count-text: #f0ede6;
+  --scroll: #4a4b51;
+  --scroll-hi: #66676e;
+  --pop-bg: #1f2023;
+  --pop-border: #4a4b51;
+  --pop-shadow: 0 16px 50px #000d, 0 0 20px rgba(255, 150, 40, .1);
+  --tip-bg: #141517;
+  --tip-border: #55565c;
+  --bar-bg: #131416;
+  --bar-art: linear-gradient(180deg, rgba(255, 255, 255, .05), transparent 60%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E %3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 220px 220px repeat;
+  --bar-border: #2e2f33;
+  --tab-text: #b0aba1;
+  --tab-on-bg: #24252a;
+  --tab-hover: rgba(240, 169, 46, .08);
+  --tab-sep: #24252a;
+  --link: #f0b860;
+  --link-strong: #f6bd55;
+  --view-bg: radial-gradient(70% 45% at 100% 0%, rgba(255, 140, 40, .14), transparent 70%), linear-gradient(180deg, rgba(22, 23, 26, .7), rgba(14, 15, 17, .8));
+  --view-bg-solid: #141517;
+  --view-head-bg: linear-gradient(180deg, rgba(50, 51, 56, .97), rgba(30, 31, 34, .97));
+  --view-line: #36373c;
+  --view-text: #e6e2da;
+  --view-title: #fbf8f2;
+  --view-sub: #aca69b;
+  --view-icon: #f0a92e;
+  --view-label: #e8e2d6;
+  --view-btn-bg: linear-gradient(180deg, #3a3b40, #26272b);
+  --view-btn-border: #4f5056;
+  --view-btn-text: #e2ded6;
+  --view-panel-bg: linear-gradient(180deg, rgba(44, 45, 49, .98), rgba(26, 27, 30, .98));
+  --view-chip-bg: linear-gradient(180deg, #44454b, #2b2c30);
+  --view-chip-border: #6a6b72;
+  --view-chip-glow: rgba(0, 0, 0, .4);
+  --view-chip-text: #f6f3ec;
+  --view-group-border: rgba(240, 169, 46, .2);
+  --view-group-bg: linear-gradient(160deg, rgba(240, 169, 46, .05), rgba(80, 60, 30, .03));
+  --view-card-a: rgba(46, 47, 51, .98);
+  --view-card-b: rgba(24, 25, 28, .98);
+  --view-card-mix: 8%;
+  --view-card-text: #e6e2da;
+  --view-card-title: #fbf8f2;
+  --view-card-why: #c2bcb1;
+  --view-card-file: #b0a99c;
+  --view-card-radius: 8px;
+  --view-card-edge: #ffd27a;
+  --view-code-bg: #101113;
+  --view-code-border: #3a3b40;
+  --view-pop-bg: rgba(26, 27, 30, .98);
+}
+/* steel plate rivets at the corners of the git cards */
+/* (a git card's fill is its ::before layer - the glass, app/static/style.css) */
+[data-skin="style-5"] .gp::before {
+  background: radial-gradient(circle at 7px 7px, #6c6d73 0 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 7px) 7px, #6c6d73 0 1.6px, transparent 2.2px),
+    var(--tex-panel), var(--card-fill);
+}
+[data-skin="style-5"] .files-head {
+  background: radial-gradient(circle at 7px 7px, #6c6d73 0 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 7px) 7px, #6c6d73 0 1.6px, transparent 2.2px),
+    var(--tex-panel), var(--card-fill) var(--card-backdrop-layer,);
+}
+[data-skin="style-5"] .gp-stack.has-active .gp.active::before {
+  background: radial-gradient(circle at 7px 7px, #8a7550 0 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 7px) 7px, #8a7550 0 1.6px, transparent 2.2px),
+    var(--tex-panel), var(--card-active);
+}
+[data-skin="style-5"] .gp-stack.has-active .gp.active { box-shadow: var(--card-shadow), 0 0 14px rgba(240, 169, 46, .18); }

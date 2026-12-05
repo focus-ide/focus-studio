@@ -1,0 +1,139 @@
+using System.Diagnostics;
+using System.Net.WebSockets;
+using Focus.Server;
+
+// Args: --port <n> --project <dir> [--parent-pid <pid>]
+// Read-only index check: --project <dir> --index-selftest <file> (loads, changes the file in memory, prints timings).
+if (args.Contains("--index-selftest")) return await CodeIndex.SelfTestAsync(args);
+
+var opts = ServerOptions.Parse(args);
+// Reading git (status, diff) must not take .git/index.lock: it would collide with Focus's writes (jump, commit).
+Environment.SetEnvironmentVariable("GIT_OPTIONAL_LOCKS", "0");
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = Array.Empty<string>() });
+builder.Logging.ClearProviders();
+builder.Logging.AddSimpleConsole(o => o.SingleLine = true);
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.WebHost.UseUrls($"http://127.0.0.1:{opts.Port}");
+
+builder.Services.AddSingleton(opts);
+builder.Services.AddSingleton<UiHub>();
+builder.Services.AddSingleton<CodeIndex>();
+builder.Services.AddSingleton<ChangeMaps>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<TabContext>();
+builder.Services
+    .AddMcpServer(o => o.ServerInfo = new() { Name = "lens", Version = "0.1.0" })
+    .WithHttpTransport(o => o.Stateless = true)
+    .WithTools<GraphTools>()
+    .WithTools<CodeTools>()
+    .WithTools<CanvasTools>()
+    .WithTools<ChangeTools>()
+    .WithTools<LayerTools>();
+
+var app = builder.Build();
+app.UseWebSockets();
+
+app.MapGet("/health", () => Results.Ok(new { ok = true, project = opts.Project }));
+app.MapMcp("/mcp");
+
+// Claude Code hooks (PreToolUse / PostToolUse on Edit|Write|MultiEdit) post their stdin JSON here.
+app.MapPost("/hook/{phase}", async (string phase, HttpContext ctx, ChangeMaps maps) =>
+{
+    try
+    {
+        var body = await System.Text.Json.Nodes.JsonNode.ParseAsync(ctx.Request.Body);
+        if (phase == "session")
+        {
+            // SessionStart: remember the tab's claude session (the window resumes it next time).
+            maps.SetSession(ctx.Request.Query["tab"].ToString(), (string?)body?["session_id"]);
+            return Results.NoContent();
+        }
+        var input = body?["tool_input"];
+        var file = (string?)input?["file_path"] ?? (string?)input?["notebook_path"];
+        if (string.IsNullOrEmpty(file)) return Results.NoContent();
+        // Tab from the hook URL (each tab's claude has its own settings); session_id as fallback.
+        var map = maps.ForHook(ctx.Request.Query["tab"].ToString(), (string?)body?["session_id"]);
+        if (!Path.IsPathRooted(file)) file = Path.Combine((string?)body?["cwd"] ?? opts.Project, file);
+        if (phase == "pre")
+        {
+            await ThinCopy.MaterializeAsync(opts.Project, file); // thin copy: bring the asset in before the tool runs
+            if ((string?)body?["tool_name"] != "Read") map.OnPreEdit(file);
+        }
+        else if (phase == "post") await map.OnPostEditAsync(file);
+    }
+    catch (Exception ex) { Console.Error.WriteLine($"hook {phase}: {ex.Message}"); }
+    return Results.NoContent();
+});
+
+// Focus pauses the background git status while it writes to the repository (jump, commit); answers once a running
+// git command has finished. ms=0 = go on; the pause also ends by itself.
+app.MapPost("/git-pause", async (int ms, ChangeMaps maps) => { await maps.PauseGitAsync(ms); return Results.Ok(); });
+app.MapGet("/tab-session", (string tab, ChangeMaps maps) => Results.Ok(new { session = maps.SessionOf(tab) }));
+
+app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
+{
+    if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
+    using WebSocket ws = await ctx.WebSockets.AcceptWebSocketAsync();
+    var tab = ctx.Request.Query["tab"].ToString();
+    if (string.IsNullOrWhiteSpace(tab)) tab = UiHub.DefaultTab;
+    maps.ListenToWindow();
+    var map = maps.Get(tab);
+    if (ctx.Request.Query["review"].ToString() == "1") map.Review = true; // review tab: only the reviewed branch's commits
+    if (ctx.Request.Query["doubt"].ToString() is { Length: > 0 } dm) map.DoubtMark = dm; // review mark names, user's language
+    if (ctx.Request.Query["issue"].ToString() is { Length: > 0 } im) map.IssueMark = im;
+    var parent = ctx.Request.Query["parent"].ToString();
+    if (!string.IsNullOrWhiteSpace(parent)) maps.Get(tab).Parent = parent; // branch parent for the "branch" diffs
+    var branch = ctx.Request.Query["branch"].ToString();
+    if (!string.IsNullOrWhiteSpace(branch)) maps.Get(tab).Branch = branch; // the folder may be switched to another branch
+    await maps.Get(tab).RestoreAsync(); // the tab's sheet from the last run
+    await hub.RunClientAsync(ws, tab, ctx.RequestAborted);
+});
+
+// Exit together with the window process (no orphaned servers).
+if (opts.ParentPid is int ppid)
+{
+    _ = Task.Run(async () =>
+    {
+        while (true)
+        {
+            await Task.Delay(1000);
+            try { using var p = Process.GetProcessById(ppid); if (p.HasExited) break; }
+            catch { break; }
+        }
+        Environment.Exit(0);
+    });
+}
+
+// Warm up the code index in background so the first query is fast.
+_ = Task.Run(async () =>
+{
+    try { await app.Services.GetRequiredService<CodeIndex>().EnsureLoadedAsync(); }
+    catch (Exception ex) { Console.Error.WriteLine("Code index failed: " + ex.Message); }
+});
+
+Console.WriteLine($"LENS_READY port={opts.Port}");
+app.Run();
+return 0;
+
+public sealed class ServerOptions
+{
+    public int Port { get; init; } = 47800;
+    public string Project { get; init; } = Directory.GetCurrentDirectory();
+    public int? ParentPid { get; init; }
+
+    public static ServerOptions Parse(string[] args)
+    {
+        int port = 47800; string project = Directory.GetCurrentDirectory(); int? parent = null;
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            switch (args[i])
+            {
+                case "--port": port = int.Parse(args[++i]); break;
+                case "--project": project = Path.GetFullPath(args[++i]); break;
+                case "--parent-pid": parent = int.Parse(args[++i]); break;
+            }
+        }
+        return new ServerOptions { Port = port, Project = project, ParentPid = parent };
+    }
+}

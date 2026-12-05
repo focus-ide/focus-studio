@@ -1,0 +1,79 @@
+﻿; Focus installer additions (electron-builder nsis.include):
+; - always "only for me" (no all-users page), into %LOCALAPPDATA%\Programs\Focus;
+; - own page "Branch work copies folder" (default D:\FocusWork, without a D: drive %LOCALAPPDATA%\Focus\work),
+;   the choice goes to HKCU\Software\Focus\WorkDir (the app reads it unless Settings say otherwise).
+; Silent updates (/S) show no pages and leave the value as it is.
+
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
+!ifndef BUILD_UNINSTALLER
+Var FocusWorkDir
+Var FocusWorkField
+
+!macro customPageAfterChangeDir
+  Page custom FocusWorkPagePre FocusWorkPageLeave
+
+  Function FocusWorkPagePre
+    ${if} ${isUpdated}
+      Abort
+    ${endif}
+    ${if} $FocusWorkDir == ""
+      ReadRegStr $FocusWorkDir HKCU "Software\Focus" "WorkDir"
+    ${endif}
+    ${if} $FocusWorkDir == ""
+      ${if} ${FileExists} "D:\*.*"
+        StrCpy $FocusWorkDir "D:\FocusWork"
+      ${else}
+        StrCpy $FocusWorkDir "$LOCALAPPDATA\Focus\work"
+      ${endif}
+    ${endif}
+    ${if} $LANGUAGE == 1049
+      !insertmacro MUI_HEADER_TEXT "Папка рабочих копий веток" "Где Focus будет держать копии веток"
+      StrCpy $1 "Здесь Focus держит тонкие копии веток; папку можно сменить в настройках."
+      StrCpy $2 "Обзор…"
+    ${else}
+      !insertmacro MUI_HEADER_TEXT "Branch work copies folder" "Where Focus keeps copies of branches"
+      StrCpy $1 "Focus keeps thin copies of branches here; you can change the folder in Settings."
+      StrCpy $2 "Browse…"
+    ${endif}
+    nsDialogs::Create 1018
+    Pop $0
+    ${if} $0 == error
+      Abort
+    ${endif}
+    ${NSD_CreateLabel} 0 0 100% 24u $1
+    Pop $0
+    ${NSD_CreateDirRequest} 0 30u 74% 13u $FocusWorkDir
+    Pop $FocusWorkField
+    ${NSD_CreateBrowseButton} 76% 29u 24% 15u $2
+    Pop $0
+    ${NSD_OnClick} $0 FocusWorkBrowse
+    nsDialogs::Show
+  FunctionEnd
+
+  Function FocusWorkBrowse
+    ${NSD_GetText} $FocusWorkField $0
+    nsDialogs::SelectFolderDialog "" $0
+    Pop $0
+    ${if} $0 != error
+      ${NSD_SetText} $FocusWorkField $0
+    ${endif}
+  FunctionEnd
+
+  Function FocusWorkPageLeave
+    ${NSD_GetText} $FocusWorkField $FocusWorkDir
+    ${if} $FocusWorkDir == ""
+      Abort
+    ${endif}
+  FunctionEnd
+!macroend
+
+!macro customInstall
+  ${ifNot} ${isUpdated}
+  ${andIf} $FocusWorkDir != ""
+    WriteRegStr HKCU "Software\Focus" "WorkDir" $FocusWorkDir
+  ${endif}
+!macroend
+!endif

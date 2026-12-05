@@ -1,0 +1,10 @@
+{
+  "name": "skin.lens",
+  "order": 0,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.png",
+    "panel": "panel.png",
+    "pattern": "pattern.png"
+  }
+}
