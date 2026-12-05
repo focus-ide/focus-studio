@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "module": "ES2022" },
-  "include": ["src/renderer.ts", "src/inputPanel.ts", "src/projectsDialog.ts", "src/repoDialogs.ts", "src/filesPanel.ts", "src/settings.ts", "src/i18n.ts", "src/skins.ts", "src/statusStrip.ts", "src/youtube.ts"]
+  "include": ["src/renderer.ts", "src/inputPanel.ts", "src/projectsDialog.ts", "src/repoDialogs.ts", "src/filesPanel.ts", "src/diffPeek.ts","src/settings.ts", "src/i18n.ts", "src/skins.ts", "src/statusStrip.ts", "src/youtube.ts"]
 }

@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld("lens", {
   onPanelsRefresh: (cb: (ids: string[]) => void) => ipcRenderer.on("panels-refresh", (_e, ids) => cb(ids)),
   rangeFiles: (id: string, rev: string, baseRev: string) => ipcRenderer.invoke("range-files", id, rev, baseRev),
   rangeDiff: (id: string, rev: string, baseRev: string, file: string) => ipcRenderer.invoke("range-diff", id, rev, baseRev, file),
+  fileDiff: (id: string, file: string, kind: string, rev?: string, baseRev?: string, untracked?: boolean) =>
+    ipcRenderer.invoke("file-diff", id, file, kind, rev, baseRev, untracked),
   fileAction: (id: string, action: string, section: string, files: unknown[]) => ipcRenderer.invoke("file-action", id, action, section, files),
   commit: (id: string, message: string) => ipcRenderer.invoke("git-commit", id, message),
   push: (id: string) => ipcRenderer.invoke("git-push", id),

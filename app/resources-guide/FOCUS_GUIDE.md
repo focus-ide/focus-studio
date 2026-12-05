@@ -323,6 +323,12 @@ File status letters: `M` modified, `A` added, `D` deleted (red), `R` renamed, `+
 Revert is a real revert and asks first ("Revert the changes in the file?"); new files are deleted.
 Clicking a file shows it on the change map (opens its card); a file of the second part that is not on the map opens in
 the diff window with the diff of the picked commit or range.
+Resting the mouse on a text file row for about a second (in any of the three file parts and in the revert
+confirmation list) shows a small bubble beside it with that file's diff instead of the tooltip: the path with +/−
+counts, then the changed lines with a few lines around them (unstaged changes, staged changes, or the picked commit or
+range). At most about 60 lines are seen at once; a longer diff scrolls inside the bubble (move the mouse into it). The
+bubble goes away when the mouse leaves the row, on a scroll, a click or when the window loses focus. Binary files, and
+files with nothing to show (or a diff too big), keep the plain tooltip.
 The tree is read from the tab's branch itself (its upstream, or `origin/<branch>` when it was pushed without `-u`) by
 the same poll as the rest of the panel, and is redrawn only when something changed. The panel of the shown tab is
 polled every 4 s while the window has focus; hidden tabs update on Claude's edits (hooks), after a background fetch and

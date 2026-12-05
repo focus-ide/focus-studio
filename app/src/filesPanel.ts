@@ -3,6 +3,7 @@
 
 import { chooseAccount, type AccountView } from "./settings.js";
 import { t } from "./i18n.js";
+import { diffPeek, dropPeekCache, type PeekApi, type PeekSource } from "./diffPeek.js";
 
 export interface FileEntry { path: string; status: string }
 /** A file of the part "Changes": +/- line counts. */
@@ -28,7 +29,7 @@ export interface Hunk { at: number; add: number; del: string[] }
 /** What "Changes" shows: baseRev..rev (pushed = it is on the server). */
 export interface PickedRange { rev: string; baseRev: string; pushed: boolean }
 
-export interface FilesApi {
+export interface FilesApi extends PeekApi {
   branchFiles(tabId: string): Promise<BranchParts>;
   /** Files of baseRev..rev with +/- counts; undefined = git is busy with a write. */
   rangeFiles(tabId: string, rev: string, baseRev: string): Promise<RangeFile[] | { error: string } | undefined>;
@@ -212,8 +213,8 @@ export function confirmYesNo(title: string, text: string): Promise<boolean> {
   });
 }
 
-/** Lens-style confirmation: list of files (new ones "будет удалён"), Да / Нет, Esc = Нет. */
-export function confirmRevert(title: string, files: FileEntry[]): Promise<boolean> {
+/** Lens-style confirmation: list of files (new ones "будет удалён"), Да / Нет, Esc = Нет; peek gives a row its diff popup. */
+export function confirmRevert(title: string, files: FileEntry[], peek?: (row: HTMLElement, f: FileEntry) => void): Promise<boolean> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back lens-confirm");
     const box = h("div", "dlg");
@@ -222,6 +223,7 @@ export function confirmRevert(title: string, files: FileEntry[]): Promise<boolea
     for (const f of files.slice(0, 400)) {
       const row = h("div", "confirm-row");
       row.append(h("span", "confirm-path", f.path));
+      peek?.(row, f);
       if (f.status === "?" || f.status === "A") row.append(h("span", "confirm-del", t("confirm.willDelete")));
       list.appendChild(row);
     }
@@ -520,6 +522,7 @@ export class FilesPanel {
     let f: BranchParts;
     try { f = await this.api.branchFiles(this.tabId); if (!f) return; } // undefined: git is busy with a write, keep the list
     catch (e) { f = { staged: [], unstaged: [], hasUpstream: false, error: String(e) }; }
+    dropPeekCache(this.tabId, "work"); // a changed file may change again without a new status: its hover diff is asked anew
     const sig = JSON.stringify(f);
     if (sig === this.sig) { if (this.pickedStale) void this.loadPicked(); return; }
     this.sig = sig;
@@ -530,6 +533,7 @@ export class FilesPanel {
   /** Draw the four parts (also from the cache of the previous run before git answers). */
   show(f: BranchParts) {
     this.onShow?.();
+    dropPeekCache(this.tabId);
     const tree = f.tree?.rows ? f.tree : undefined; // an old cache or an error: no tree
     this.isRoot = !!tree?.root;
     this.stack.classList.toggle("is-root", this.isRoot);
@@ -698,6 +702,11 @@ export class FilesPanel {
     if (counts) row.append(h("span", "fc-add", `+${counts.add}`), h("span", "fc-del", `−${counts.del}`));
     // The click also activates the part (bubbles); a file of "Changes" carries its range (for the diff window).
     row.addEventListener("click", () => this.onReveal?.(e.path, sec, counts ? this.pickedRange : undefined));
+    // Rest the mouse on the row: its diff in a bubble instead of the tooltip.
+    const src: PeekSource | undefined = part === "picked"
+      ? (this.pickedRange?.rev ? { kind: "range", rev: this.pickedRange.rev, baseRev: this.pickedRange.baseRev } : undefined)
+      : this.peekSource(part === "staged" ? "staged" : "unstaged", e);
+    if (src) diffPeek(row, this.api, this.tabId, e.path, src);
     const acts = h("span", "row-acts");
     row.appendChild(acts);
     const act = (icon: IconName, tip: string, fn: () => void, cls = "") => acts.appendChild(iconButton(icon, tip, fn, "row " + cls));
@@ -712,6 +721,11 @@ export class FilesPanel {
     return row;
   }
 
+  /** The diff a file of "Staged" / "Changes" stands for (a new untracked file: the whole file as added). */
+  private peekSource(section: "staged" | "unstaged", f: FileEntry): PeekSource {
+    return section === "staged" ? { kind: "staged" } : { kind: "unstaged", untracked: f.status === "?" };
+  }
+
   private act(action: "stage" | "unstage", section: string, files: FileEntry[]) {
     if (!files.length) return Promise.resolve();
     return this.run(() => this.api.fileAction(this.tabId, action, section, files));
@@ -722,7 +736,8 @@ export class FilesPanel {
     const title = section === "staged"
       ? (files.length === 1 ? t("git.confirmStagedOne") : t("git.confirmStagedMany", { n: files.length }))
       : (files.length === 1 ? t("git.confirmChangesOne") : t("git.confirmChangesMany", { n: files.length }));
-    if (!(await confirmRevert(title, files))) return;
+    const peek = (row: HTMLElement, f: FileEntry) => diffPeek(row, this.api, this.tabId, f.path, this.peekSource(section, f));
+    if (!(await confirmRevert(title, files, peek))) return;
     await this.run(() => this.api.fileAction(this.tabId, "revert", section, files));
   }
 

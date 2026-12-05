@@ -514,6 +514,27 @@ export async function rangeDiff(dir: string, rev: string, baseRev: string, file:
   return { rev, baseRev: b, hunks: parseHunks(d) };
 }
 
+/** Largest diff text the hover popup takes; a bigger one is not shown at all. */
+const PEEK_MAX = 256 * 1024;
+
+/**
+ * Unified diff of one file with a few context lines (the hover popup of file lists): working copy against the index,
+ * the index against HEAD, or baseRev..rev. "" = nothing to show (no change, binary, too big, git failed).
+ */
+export async function fileDiff(dir: string, file: string, kind: "unstaged" | "staged" | "range", rev = "", baseRev = "", untracked = false): Promise<string> {
+  const head = ["diff", "--no-color", "--no-ext-diff", "-U3"];
+  let r: GitResult;
+  if (kind === "range") r = await git(dir, [...head, baseRev || EMPTY_TREE, rev, "--", file]);
+  else if (kind === "staged") r = await git(dir, [...head, "--cached", "--", file]);
+  // A new file git does not track yet: the whole file as added (--no-index exits 1 when the files differ).
+  else if (untracked) r = await git(dir, [...head, "--no-index", "--", "/dev/null", file]);
+  else r = await git(dir, [...head, "--", file]);
+  if (r.code !== 0 && !(untracked && r.code === 1)) return "";
+  const out = r.out;
+  if (out.length > PEEK_MAX || !/^@@ /m.test(out)) return ""; // binary files have no hunks ("Binary files ... differ")
+  return out;
+}
+
 // ---------- file bytes at a revision (asset previews) ----------
 
 /** Largest file a preview reads (Git LFS objects included). */

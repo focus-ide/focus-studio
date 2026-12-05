@@ -75,6 +75,7 @@
   "git.allSubOriginRoot": "от общего коммита до origin · {n} коммит|от общего коммита до origin · {n} коммита|от общего коммита до origin · {n} коммитов",
   "git.branchedOff": "ответвилась от",
   "git.more": "… ещё {n}",
+  "peek.moreLines": "… ещё {n} строка|… ещё {n} строки|… ещё {n} строк",
   "time.now": "сейчас",
   "time.min": "{n} мин",
   "time.hour": "{n} ч",

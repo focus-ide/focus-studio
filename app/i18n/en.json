@@ -75,6 +75,7 @@
   "git.allSubOriginRoot": "from the common commit to origin · {n} commit|from the common commit to origin · {n} commits",
   "git.branchedOff": "branched off",
   "git.more": "… {n} more",
+  "peek.moreLines": "… {n} more line|… {n} more lines",
   "time.now": "now",
   "time.min": "{n} min",
   "time.hour": "{n} h",

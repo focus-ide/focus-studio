@@ -630,6 +630,23 @@ body.resizing .yt-layer { pointer-events: none; } /* dragging the column edge ac
   background: var(--tip-bg); border: 1px solid var(--tip-border); color: var(--text); font-size: 11.5px; white-space: nowrap; box-shadow: 0 4px 14px #0009;
   transition: opacity 120ms ease, transform 120ms ease; }
 .ic-tip.on { opacity: 1; transform: translate(-50%, 0); }
+/* hover diff of a file row (src/diffPeek.ts): a dark bubble beside the row, ~60 lines / 640 px at most, scrolls inside */
+.diff-peek { position: fixed; z-index: 200; display: flex; flex-direction: column; min-width: 240px; max-width: min(640px, calc(100vw - 16px));
+  max-height: min(calc(60 * 15px + 30px), calc(100vh - 16px)); box-sizing: border-box; border-radius: 6px; overflow: hidden;
+  background: var(--tip-bg); border: 1px solid var(--tip-border); color: var(--text); box-shadow: 0 6px 22px #000a;
+  opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity 120ms ease, transform 120ms ease, visibility 0s linear 120ms; }
+.diff-peek.on { opacity: 1; visibility: visible; transform: none; transition: opacity 120ms ease, transform 120ms ease; }
+.dp-head { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--tip-border); font-size: 11.5px; }
+.dp-path { flex: 1; min-width: 0; color: var(--text-mute); word-break: break-all; }
+.dp-add, .dp-del { flex: none; font: 11px var(--font-mono); }
+.dp-add { color: var(--view-diff-add, var(--ok)); } .dp-del { color: var(--view-diff-del, var(--danger)); }
+.dp-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 3px 0; }
+.dp-lines { display: inline-block; min-width: 100%; font: 11.5px/15px var(--font-mono); white-space: pre; tab-size: 4; }
+.dp-l { padding: 0 10px 0 8px; border-left: 2px solid transparent; }
+.dp-l.dp-a { background: var(--view-diff-add-bg, rgba(46, 190, 90, .18)); border-left-color: var(--view-diff-add, var(--ok)); color: var(--view-diff-add, var(--ok)); }
+.dp-l.dp-d { background: var(--view-diff-del-bg, rgba(235, 64, 64, .2)); border-left-color: var(--view-diff-del, var(--danger)); color: var(--view-diff-del, var(--danger)); }
+.dp-l.dp-h { color: var(--text-mute); opacity: .75; margin-top: 3px; }
+.dp-l.dp-h:first-child { margin-top: 0; }
 /* git column divider: the gap between the column and the terminal */
 .files-split { flex: 0 0 var(--gap); z-index: 2; cursor: col-resize; background: transparent; border-radius: 3px; }
 .files-split:hover, body.resizing .files-split { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 2px 60% no-repeat; }

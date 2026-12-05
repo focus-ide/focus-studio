@@ -2594,6 +2594,13 @@ async function main() {
     const t = tabOf(id);
     try { return await G.rangeDiff(t.project, rev, baseRev, file); } catch (e) { return { error: errText(e) }; }
   });
+  // Hover popup of a file row: the row's diff as text ("" = nothing to show).
+  ipcMain.handle("file-diff", async (_e, id: string, file: string, kind: string, rev?: string, baseRev?: string, untracked?: boolean) => {
+    const t = tabs.get(id);
+    if (!t || gitPausedFor(t) || typeof file !== "string" || /^-/.test(file) || /^-/.test(rev ?? "") || /^-/.test(baseRev ?? "")) return "";
+    if (kind !== "unstaged" && kind !== "staged" && kind !== "range") return "";
+    try { return await G.fileDiff(t.project, file, kind, rev ?? "", baseRev ?? "", !!untracked); } catch { return ""; }
+  });
   /**
    * Whole-file actions. Revert is a real revert everywhere: staged -> file back to the last commit (index and working
    * copy), a newly added file is deleted; unstaged -> back to the index, a new (untracked) file is deleted.
