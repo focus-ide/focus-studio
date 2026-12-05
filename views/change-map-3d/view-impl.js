@@ -1786,13 +1786,19 @@ function render(el, graph, studio) {
     const z = cam.z, P = TITLE_K, sig = Math.max(1.2, HALO_SIGMA * z);
     const ofx = Math.round(vw * HALO_OVER), ofy = Math.round(vh * HALO_OVER);
     if (zoomMap && haloCam) {                            // точка слоя L → L·k + t (см. выше): из камеры haloCam в нынешнюю
-      const k = z / haloCam.z, tx = snapPx(cam.x) + ofx - (ofx + snapPx(haloCam.x)) * k, ty = snapPx(cam.y) + ofy - (ofy + snapPx(haloCam.y)) * k;
+      const ox = haloCam.ox, oy = haloCam.oy;
+      const k = z / haloCam.z, tx = snapPx(cam.x) + ox - (ox + snapPx(haloCam.x)) * k, ty = snapPx(cam.y) + oy - (oy + snapPx(haloCam.y)) * k;
       halosEl.style.transform = `translate(${tx.toFixed(2)}px,${ty.toFixed(2)}px) scale(${k.toFixed(5)})`;
       halosEl.classList.add('live');
     } else {
       // облака — в координатах мира (слой задней плоскости начинается за краем окна); камера — целыми пикселями
       haloRoot.style.transform = `translate(${(snapPx(cam.x) + ofx).toFixed(2)}px,${(snapPx(cam.y) + ofy).toFixed(2)}px) scale(${z.toFixed(4)})`;
-      haloCam = { x: cam.x, y: cam.y, z };
+      haloCam = { x: cam.x, y: cam.y, z, ox: ofx, oy: ofy };
+      // начало слоя облаков — тем же числом, что в сдвиге выше, а не долей окна в CSS: при ресайзе облака стоят до
+      // перерисовки, а не съезжают на долю прироста окна
+      const sl = -ofx + 'px', st = -ofy + 'px';
+      if (shineEl.style.left !== sl) shineEl.style.left = sl;
+      if (shineEl.style.top !== st) shineEl.style.top = st;
       if (halosEl.style.transform) { halosEl.style.transform = ''; halosEl.classList.remove('live'); }
     }
     const sw = sig / z, GW = 256;
@@ -3444,10 +3450,15 @@ function render(el, graph, studio) {
     legend.classList.toggle('min', !legendOpen);
   });
   on(stage, 'contextmenu', e => { if (!inLiveCode(e.target)) e.preventDefault(); });
+  // Выделенный где-то в окне текст: нажатие на карте внутри него начинало родное перетаскивание браузера — за мышью
+  // ехал снимок всей карты, а камера стояла. Перетаскивание с карты — только своё; текст тащится лишь из живого кода.
+  on(stage, 'dragstart', e => { if (!inLiveCode(e.target)) e.preventDefault(); });
   const stagePt = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   on(stage, 'pointerdown', e => {
     if (e.target.closest('.lcm-legend, .lcm-pop, .lcm-ghosts') || inLiveCode(e.target)) return;
     if (e.target.classList && e.target.classList.contains('lcm-pls') && e.offsetX >= e.target.clientWidth) return;   // полоса прокрутки пачки
+    const sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed) sel.removeAllRanges();     // нажатие на карте снимает выделение текста, как везде
     const host = e.button === 0 && !e.target.closest('.lcm-ask, .lcm-file') && e.target.closest('.lcm-items [data-id]');
     const it = host ? S.items.get(host.dataset.id) : null, p = stagePt(e);
     let grab = null;
@@ -3680,8 +3691,8 @@ function render(el, graph, studio) {
     if (w === vw && h === vh) return;
     vw = w || 1; vh = h || 1;
     linesDirty = true; storyDirty = true;
-    clearTimeout(resizeT);
-    resizeT = setTimeout(() => { if (!destroyed) { dirty(); kick(); } }, 160);
+    // облака — не на каждый пиксель ресайза, а не чаще раза в 120 мс и раз после него
+    if (!resizeT) resizeT = setTimeout(() => { resizeT = 0; if (!destroyed) { dirty(); kick(); } }, 120);
     kick();
   });
   ro.observe(stage);
