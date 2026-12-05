@@ -721,7 +721,14 @@ body.resizing { cursor: col-resize; user-select: none; }
    and its ends are cut along the card's slant (3 px * tan 14deg = .75 px) by clip-path, which keeps the long edges sharp. */
 .tab[data-cl="busy"]::after, .tab[data-cl="wait"]::after, .tab[data-cl="done"]::after { left: var(--card-l); right: calc(var(--card-r) - .75px); height: 3px; opacity: 1; transform: none; border-radius: 0;
   clip-path: polygon(0 100%, .75px 0, 100% 0, calc(100% - .75px) 100%); }
-.tab[data-cl="busy"]::after { background: linear-gradient(90deg, color-mix(in srgb, var(--cl-busy) 30%, transparent) 0 35%, var(--cl-busy) 44%, #fff 50%, var(--cl-busy) 56%, color-mix(in srgb, var(--cl-busy) 30%, transparent) 65% 100%);
+/* the light fades into the bar softly (bell-like ramp with in-between stops): a straight ramp shows a kink where it starts */
+.tab[data-cl="busy"]::after { background: linear-gradient(90deg, color-mix(in srgb, var(--cl-busy) 30%, transparent) 0 18%,
+    color-mix(in srgb, var(--cl-busy) 34%, transparent) 26%, color-mix(in srgb, var(--cl-busy) 46%, transparent) 33%,
+    color-mix(in srgb, var(--cl-busy) 68%, transparent) 39%, color-mix(in srgb, var(--cl-busy) 90%, transparent) 44%,
+    color-mix(in srgb, var(--cl-busy) 70%, #fff) 48%, #fff 50%, color-mix(in srgb, var(--cl-busy) 70%, #fff) 52%,
+    color-mix(in srgb, var(--cl-busy) 90%, transparent) 56%, color-mix(in srgb, var(--cl-busy) 68%, transparent) 61%,
+    color-mix(in srgb, var(--cl-busy) 46%, transparent) 67%, color-mix(in srgb, var(--cl-busy) 34%, transparent) 74%,
+    color-mix(in srgb, var(--cl-busy) 30%, transparent) 82% 100%);
   background-size: 300% 100%; animation: cl-run 1.8s linear infinite; will-change: transform; }
 /* will-change above (and on the closing wave below): an animated background-position is repainted every frame, and
    without a layer of its own that repaint takes the whole window with it - 25-40% GPU for a 3 px light. */
