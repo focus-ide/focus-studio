@@ -82,8 +82,9 @@ class Frame {
     const name = h("span", "yt-name", t("yt.title"));
     head.append(name, this.title, this.play, this.toggle);
     head.addEventListener("click", (e) => { if (!(e.target as HTMLElement).closest("button")) p.setOn(!p.state.on); });
-    this.play.addEventListener("click", () => p.playPause());
-    this.toggle.addEventListener("click", () => p.setOn(!p.state.on));
+    // stopPropagation: draw() replaces the button's svg, so the head would see a detached target and toggle back.
+    this.play.addEventListener("click", (e) => { e.stopPropagation(); p.playPause(); });
+    this.toggle.addEventListener("click", (e) => { e.stopPropagation(); p.setOn(!p.state.on); });
     this.input.type = "text";
     this.input.spellcheck = false;
     this.input.placeholder = t("yt.urlPh");

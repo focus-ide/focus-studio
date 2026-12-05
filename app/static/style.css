@@ -479,6 +479,8 @@ body.map-left .page > .right { order: 2; } body.map-left .page > .left { order: 
 .gp-commit-box .commit-msg { height: 64px; }
 .gp-commit { all: unset; cursor: pointer; align-self: flex-start; padding: 4px 16px; border-radius: var(--btn-radius); background: var(--btn-primary); color: var(--btn-primary-text); border: 1px solid var(--btn-primary-border); box-shadow: var(--btn-primary-glow); font-size: 12px; }
 .gp-commit:hover { background: var(--btn-primary-hi); }
+.gp-commit:disabled { opacity: .4; cursor: default; box-shadow: none; }
+.gp-commit:disabled:hover { background: var(--btn-primary); }
 @keyframes gp-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .files > .files-note { display: none; padding: 6px 10px; }
 .files > .files-note.show { display: block; flex: none; }

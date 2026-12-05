@@ -340,6 +340,9 @@ export class FilesPanel {
   private readonly prBtn: HTMLElement;
   private readonly pushBtn: HTMLElement;
   private readonly msg = h("textarea", "commit-msg") as HTMLTextAreaElement;
+  private readonly commitBtn = h("button", "gp-commit", t("git.commit")) as HTMLButtonElement;
+  /** Commit is off until something is staged and the message has text. */
+  private updateCommit() { this.commitBtn.disabled = !this.files.staged.files.length || !this.msg.value.trim(); }
   private readonly note = h("div", "files-note");
   /** Bottom of the column: a fixed-height frame (the YouTube mini-player, src/youtube.ts); not one of the parts. */
   readonly bottom = h("div", "files-bottom");
@@ -391,15 +394,16 @@ export class FilesPanel {
 
     // Commit box lives at the bottom of "Застейджено"; shown only while that part is active (text is kept).
     this.msg.placeholder = t("git.commitPh");
-    this.msg.addEventListener("input", () => this.onChange?.());
+    this.msg.addEventListener("input", () => { this.updateCommit(); this.onChange?.(); });
     this.msg.addEventListener("click", (e) => e.stopPropagation());
-    const commit = h("button", "gp-commit", t("git.commit"));
-    commit.addEventListener("click", (e) => {
+    this.commitBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      void this.run(() => this.api.commit(this.tabId, this.msg.value), () => { this.msg.value = ""; this.onChange?.(); });
+      if (this.commitBtn.disabled) return;
+      void this.run(() => this.api.commit(this.tabId, this.msg.value), () => { this.msg.value = ""; this.updateCommit(); this.onChange?.(); });
     });
+    this.updateCommit();
     const box = h("div", "gp-commit-box");
-    box.append(this.msg, commit);
+    box.append(this.msg, this.commitBtn);
     P.staged.el.appendChild(box);
 
     this.rootPlate.title = t("git.rootTip");
@@ -532,6 +536,7 @@ export class FilesPanel {
     this.showTree(tree);
     this.files.staged.set(sortFiles(f.staged ?? []));
     this.files.unstaged.set(sortFiles(f.unstaged ?? []));
+    this.updateCommit();
     this.mainHere = !!f.mainHere;
     this.updateJump();
     if (f.error) this.say(f.error, true);
