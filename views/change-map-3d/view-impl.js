@@ -147,6 +147,12 @@ function hlLines(text, code) {
 }
 const rowHTML = (cls, num, sign, html) =>
   `<div class="lcm-r ${cls}"><span class="lcm-n">${num}</span><span class="lcm-s">${sign}</span><span class="lcm-t">${html || ' '}</span></div>`;
+// Строки окна кода: list — HTML строк, nums — номер строки файла у каждой ('' у удалённых), wch — ширина самой длинной
+// (в символах, таб — 4): карточка держит в DOM только окно строк (см. paintRows), а html — весь текст разом.
+function rowsOut(list, nums, wch, from, to, blocks) {
+  return { list, nums, wch, from, to, rows: list.length, blocks, get html() { return list.join(''); } };
+}
+const textW = t => { let n = 0; for (let i = 0; i < t.length; i++) n += t.charCodeAt(i) === 9 ? 4 : 1; return n; };
 
 // Полный файл + правка: удалённые строки — перед строкой at, добавленные — at..at+add-1; range — подсветка куска без дифа.
 // blocks — номера первых строк окна у каждого сплошного куска изменений (для «‹ предыдущее | следующее ›»).
@@ -159,27 +165,30 @@ function buildFileRows(text, hunks, range, code) {
     for (let i = 0; i < (h.add || 0); i++) add.add(h.at + i);
     if (h.del && h.del.length) del.set(h.at, (del.get(h.at) || []).concat(h.del));
   }
-  const out = [], blocks = [];
-  let from = -1, to = -1, prev = false;
+  const out = [], nums = [], blocks = [];
+  let from = -1, to = -1, prev = false, wch = 0;
   const mark = () => { if (from < 0) from = out.length; to = out.length; if (!prev) blocks.push(out.length); prev = true; };
   for (let i = 1; i <= lines.length + 1; i++) {
-    for (const t of del.get(i) || []) { mark(); out.push(rowHTML('od', '', '−', hlLines(t, code)[0])); }
+    for (const t of del.get(i) || []) { mark(); out.push(rowHTML('od', '', '−', hlLines(t, code)[0])); nums.push(''); wch = Math.max(wch, textW(t)); }
     if (i > lines.length) break;
     if (add.has(i)) { mark(); out.push(rowHTML('oa', i, '+', hl[i - 1])); }
     else if (range && i >= range[0] && i <= range[1]) { mark(); out.push(rowHTML('oh', i, '', hl[i - 1])); }
     else { prev = false; out.push(rowHTML('ok', i, '', hl[i - 1])); }
+    nums.push(i); wch = Math.max(wch, textW(lines[i - 1]));
   }
-  return { html: out.join(''), from, to, rows: out.length, blocks };
+  return rowsOut(out, nums, wch, from, to, blocks);
 }
 function buildSnippetRows(sn, code) {
-  const out = [], blocks = [];
-  let from = -1, to = -1, prev = false;
+  const out = [], nums = [], blocks = [];
+  let from = -1, to = -1, prev = false, wch = 0;
   for (const r of sn) {
     const op = r.op === '+' ? 'oa' : r.op === '-' ? 'od' : 'ok';
     if (op !== 'ok') { if (from < 0) from = out.length; to = out.length; if (!prev) blocks.push(out.length); prev = true; } else prev = false;
-    out.push(rowHTML(op, op === 'od' || r.n == null ? '' : r.n, op === 'oa' ? '+' : op === 'od' ? '−' : '', hlLines(r.text || '', code)[0]));
+    const n = op === 'od' || r.n == null ? '' : r.n;
+    out.push(rowHTML(op, n, op === 'oa' ? '+' : op === 'od' ? '−' : '', hlLines(r.text || '', code)[0]));
+    nums.push(n === '' ? '' : +n); wch = Math.max(wch, textW(r.text || ''));
   }
-  return { html: out.join(''), from, to, rows: out.length, blocks };
+  return rowsOut(out, nums, wch, from, to, blocks);
 }
 // Какой диф показывать: diffs[section] → свой hunks/rev → первый из diffs.
 function diffOf(d, section) {
@@ -207,7 +216,7 @@ function buildDeletedRows(text, code) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
   const hl = hlLines(lines.join('\n'), code);
-  return { html: hl.map(h => rowHTML('od', '', '−', h)).join(''), from: 0, to: lines.length - 1, rows: lines.length, blocks: [0] };
+  return rowsOut(hl.map(h => rowHTML('od', '', '−', h)), lines.map(() => ''), lines.reduce((m, t) => Math.max(m, textW(t)), 0), 0, lines.length - 1, [0]);
 }
 
 // ---- стили ----
@@ -230,17 +239,24 @@ const CSS = `
 .lcm-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .lcm-world>div,.lcm-world>svg{position:absolute;left:0;top:0}
 .lcm-back{position:absolute;inset:0;pointer-events:none;will-change:transform}
-.lcm-shine{position:absolute;left:-20%;top:-20%;width:140%;height:140%;pointer-events:none;opacity:.6;-webkit-mask-size:200% 100%;mask-size:200% 100%;-webkit-mask-repeat:repeat-x;mask-repeat:repeat-x;
+.lcm-shine{position:absolute;left:-20%;top:-20%;width:140%;height:140%;pointer-events:none;opacity:.6;
  --lcm-run:linear-gradient(105deg,rgba(0,0,0,.6) 0%,rgba(0,0,0,.6) 19%,rgba(0,0,0,.82) 23%,#000 25%,rgba(0,0,0,.82) 27%,rgba(0,0,0,.6) 31%,rgba(0,0,0,.6) 69%,rgba(0,0,0,.82) 73%,#000 75%,rgba(0,0,0,.82) 77%,rgba(0,0,0,.6) 81%,rgba(0,0,0,.6) 100%);
  }
 /* блик — один проход, когда на карте появилась новая группа (shineOnce); в покое облака ровно приглушены (.6 = фон маски).
-   Бесконечный блик перерисовывал весь слой в каждом кадре и держал видеокарту занятой. */
-.lcm-shine.run{opacity:1;-webkit-mask-image:var(--lcm-run);mask-image:var(--lcm-run);animation:lcm-sh 9s ease-in-out 1 both}
+   Бесконечный блик перерисовывал весь слой в каждом кадре и держал видеокарту занятой. Маска не едет сама (mask-position
+   — перерисовка в каждом кадре, ~10 к/с на больших картах): её носитель .lcm-sh-m шириной в три окна сдвигается
+   transform-ом, а слой облаков .lcm-sh-c — обратно на столько же; обе анимации — у композитора, облака стоят. */
+.lcm-sh-m{position:absolute;left:-100%;top:0;width:300%;height:100%;-webkit-mask-size:66.6667% 100%;mask-size:66.6667% 100%;-webkit-mask-repeat:repeat-x;mask-repeat:repeat-x;-webkit-mask-position:50% 0;mask-position:50% 0}
+.lcm-sh-c{position:absolute;left:33.3333%;top:0;width:33.3333%;height:100%}
+.lcm-shine.run{opacity:1}
+.lcm-shine.run .lcm-sh-m{-webkit-mask-image:var(--lcm-run);mask-image:var(--lcm-run);animation:lcm-sh 9s ease-in-out 1 both}
+.lcm-shine.run .lcm-sh-c{animation:lcm-sh-c 9s ease-in-out 1 both}
 .lcm-halos{position:absolute;inset:0}
 .lcm-hroot{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .lcm-hs{position:absolute;left:0;top:0;overflow:visible;will-change:opacity}
-.lcm-root.still .lcm-shine{animation-play-state:paused}
-@keyframes lcm-sh{from{-webkit-mask-position:50% 0;mask-position:50% 0}to{-webkit-mask-position:-50% 0;mask-position:-50% 0}}
+.lcm-root.still .lcm-sh-m,.lcm-root.still .lcm-sh-c{animation-play-state:paused}
+@keyframes lcm-sh{from{transform:translateX(0)}to{transform:translateX(33.3333%)}}
+@keyframes lcm-sh-c{from{transform:translateX(0)}to{transform:translateX(-100%)}}
 .lcm-hs{opacity:.85;transition:opacity .25s}
 .lcm-hs.hot{opacity:1}
 .lcm-hs.outer{opacity:.45}
@@ -332,8 +348,11 @@ const CSS = `
  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 0 26px color-mix(in srgb,var(--c) 45%,transparent),0 14px 34px rgba(3,5,20,.55)}
 .lcm-card.exp{border-color:#fff;border-top-color:var(--c);box-shadow:0 0 0 2px #fff,0 0 44px color-mix(in srgb,var(--c) 75%,transparent),0 18px 40px rgba(3,5,20,.6);cursor:default}
 .lcm-card.sel:not(.exp){border-color:#fff;border-top-color:var(--c)}
-.lcm-card.born{animation:lcm-born 1.3s ease-out 2}
-@keyframes lcm-born{0%{box-shadow:0 0 0 3px #fff,0 0 80px 14px var(--c)}100%{box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 0 26px color-mix(in srgb,var(--c) 45%,transparent),0 14px 34px rgba(3,5,20,.55)}}
+/* вспышка новой карточки: яркое кольцо и свечение — на слое ::before, гаснет прозрачностью (композитор); анимация самой
+   тени перерисовывала каждую новую карточку в каждом кадре */
+.lcm-card.born::before{content:'';position:absolute;inset:-7px -2px -2px;border-radius:inherit;pointer-events:none;z-index:-1;
+ box-shadow:0 0 0 3px #fff,0 0 80px 14px var(--c);opacity:0;animation:lcm-born 1.3s ease-out 2}
+@keyframes lcm-born{0%{opacity:1}100%{opacity:0}}
 .lcm-card.st-proposed{border-style:dashed}
 .lcm-card.st-code .lcm-badge{background:#5a6290;color:#fff}
 .lcm-card.st-past .lcm-badge{background:#6d6a80;color:#fff}
@@ -528,7 +547,7 @@ const TEMPLATE = () => `
   <button class="lcm-ib lcm-fit" title="${T('mv.fit')}">${ICON.target}</button>
 </div>
 <div class="lcm-stage">
-  <div class="lcm-back"><div class="lcm-shine"><div class="lcm-halos"><div class="lcm-hroot"></div></div></div><div class="lcm-htitles"></div></div>
+  <div class="lcm-back"><div class="lcm-shine"><div class="lcm-sh-m"><div class="lcm-sh-c"><div class="lcm-halos"><div class="lcm-hroot"></div></div></div></div></div><div class="lcm-htitles"></div></div>
   <div class="lcm-world">
     <svg class="lcm-lines"><g class="lcm-gs"></g><g class="lcm-ge"></g></svg>
     <div class="lcm-items"></div>
@@ -558,7 +577,10 @@ function render(el, graph, studio) {
   const shineEl = $('.lcm-shine');
   let haloSig = '';
   shineEl.addEventListener('animationend', () => shineEl.classList.remove('run'));
-  function shineOnce() { shineEl.classList.remove('run'); void shineEl.offsetWidth; shineEl.classList.add('run'); }
+  function shineOnce() {                                     // идёт — с начала (без чтения раскладки), нет — запустить
+    if (shineEl.classList.contains('run')) { for (const a of shineEl.getAnimations({ subtree: true })) a.currentTime = 0; return; }
+    shineEl.classList.add('run');
+  }
   const svg = $('.lcm-lines'), gS = $('.lcm-gs'), gE = $('.lcm-ge');
   const tip = $('.lcm-tip'), legend = $('.lcm-legend'), subEl = $('.lcm-sub'), titleEl = $('.lcm-title');
   const pop = $('.lcm-pop'), popCode = pop.querySelector('.lcm-code'), popCt = pop.querySelector('.ct');
@@ -1150,12 +1172,16 @@ function render(el, graph, studio) {
     const keep = it.codeKey === key && box.querySelector('.lcm-rows') ? { t: box.scrollTop, l: box.scrollLeft } : null;
     const put = r => {
       if (it.codeTok !== tok) return;
-      box.innerHTML = `<div class="lcm-rows">${r.html}</div>`;
+      mountRows(box, r, it);
       it.focus = r; it.codeKey = key;
-      const go = it.goLine && rowOf(box, it.goLine);                // переход сюда от призрака — к строке метода
+      const gi = it.goLine ? r.nums.indexOf(+it.goLine) : -1;      // переход сюда от призрака — к строке метода
       it.goLine = null;
-      if (go) { box.scrollTop = rowTop(box, go); flashRow(go); }
-      else if (keep) { box.scrollTop = keep.t; box.scrollLeft = keep.l; } else centerCode(box, r);
+      if (gi >= 0) {
+        const t = Math.max(0, gi * ROW_H + 4 - (boxH(box) - ROW_H) / 2);
+        paintRows(box, t); box.scrollTop = t;
+        const go = rowAt(box, gi);
+        if (go) flashRow(go);
+      } else if (keep) { paintRows(box, keep.t); box.scrollTop = keep.t; box.scrollLeft = keep.l; } else centerCode(box, r);
       cardNavUpdate(it);
     };
     const fallback = why => {
@@ -1179,9 +1205,50 @@ function render(el, graph, studio) {
     } else fallback(T('mv.noCode'));
   }
   function centerCode(box, r) {
-    if (!r || r.from < 0) return;
-    const vis = (box.clientHeight || CODE_ROWS * ROW_H) - 8, span = (r.to - r.from + 1) * ROW_H;
-    box.scrollTop = span <= vis - 2 * ROW_H ? Math.max(0, r.from * ROW_H + span / 2 - vis / 2) : Math.max(0, (r.from - 2) * ROW_H);
+    if (!r || r.from < 0) { paintRows(box, 0); return; }
+    const vis = boxH(box) - 8, span = (r.to - r.from + 1) * ROW_H;
+    const t = span <= vis - 2 * ROW_H ? Math.max(0, r.from * ROW_H + span / 2 - vis / 2) : Math.max(0, (r.from - 2) * ROW_H);
+    paintRows(box, t);
+    box.scrollTop = t;
+  }
+  // ---------- строки кода карточки: в DOM — только окно у видимой части ----------
+  // Код карточки — весь файл: тысячи строк на карточку, сотни тысяч узлов на карте, и каждая раскладка, пересчёт стилей
+  // и отрисовка при масштабе шли по всем. Строки одной высоты, поэтому в DOM — только окно строк у видимой части;
+  // высота и ширина .lcm-rows — как у всего файла, прокрутка та же. У раскрытой карточки окно только растёт (прокрутка,
+  // переход к строке) — строки, к которым привязаны призраки, не пропадают; схлопнулась — окно снова узкое.
+  const boxH = box => parseFloat(box.style.height) || box.clientHeight || CODE_ROWS * ROW_H + 22;
+  function mountRows(box, r, it) {
+    box.innerHTML = `<div class="lcm-rows" style="box-sizing:border-box;height:${r.rows * ROW_H}px;min-width:max(100%,calc(78px + ${r.wch || 0}ch))"></div>`;
+    box._v = { r, el: box.firstChild, a: 0, b: 0, it };
+  }
+  // top — прокрутка, под которую нужно окно (нет — нынешняя); need — строка, которая должна быть в окне.
+  function paintRows(box, top, need) {
+    const v = box && box._v;
+    if (!v || !v.el.isConnected) return;
+    const n = v.r.rows, grow = !!(v.it && v.it.exp), M = grow ? 40 : 4;
+    if (top == null) top = box.scrollTop;
+    let na = clamp(Math.floor((top - 4) / ROW_H) - M, 0, n), nb = clamp(Math.ceil((top + boxH(box)) / ROW_H) + M, 0, n);
+    if (need != null) { na = Math.min(na, Math.max(0, need - 5)); nb = Math.max(nb, Math.min(n, need + 6)); }
+    if (grow && v.b > v.a) { na = Math.min(na, v.a); nb = Math.max(nb, v.b); }
+    if (na === v.a && nb === v.b) return;
+    const L = v.r.list, el = v.el, rows = el.querySelectorAll(':scope > .lcm-r');
+    if (nb <= v.a || na >= v.b) {                        // не пересекаются — окно заново (призраки у такой карточки уже закрыты)
+      for (const r of rows) r.remove();
+      el.insertAdjacentHTML('afterbegin', L.slice(na, nb).join(''));
+    } else {                                             // края: лишнее — убрать, недостающее — дописать; середина остаётся
+      for (let i = v.a; i < na; i++) rows[i - v.a].remove();
+      for (let i = nb; i < v.b; i++) rows[i - v.a].remove();
+      const first = rows[Math.max(0, na - v.a)], last = rows[Math.min(v.b, nb) - 1 - v.a];
+      if (na < v.a) first.insertAdjacentHTML('beforebegin', L.slice(na, v.a).join(''));
+      if (nb > v.b) last.insertAdjacentHTML('afterend', L.slice(v.b, nb).join(''));
+    }
+    el.style.paddingTop = na * ROW_H + 'px';
+    v.a = na; v.b = nb;
+  }
+  function rowAt(box, i) {
+    const v = box && box._v;
+    if (!v || i < v.a || i >= v.b) return null;
+    return v.el.querySelectorAll(':scope > .lcm-r')[i - v.a] || null;
   }
 
   function measure(it) {
@@ -2092,7 +2159,12 @@ function render(el, graph, studio) {
     reveal2(it, it.expS);
     kick();
   }
-  function collapse(it) { it.exp = false; it.el.classList.remove('exp'); if (G && G.host === it) closeGhosts(); kick(); }
+  function collapse(it) {
+    it.exp = false; it.el.classList.remove('exp');
+    if (G && G.host === it) closeGhosts();
+    paintRows(it.el.querySelector('.lcm-code'));       // окно строк — снова у видимой части
+    kick();
+  }
   function collapseAll() { for (const it of S.items.values()) if (it.exp) collapse(it); }
 
   // Окно дифа: у ассета на карте (рядом с ним) или без блока (openDiff — закоммиченные, запушенные файлы).
@@ -2418,7 +2490,7 @@ function render(el, graph, studio) {
   // Стрелки ‹ ›: цель — ближайший кусок правок выше / ниже видимой части кода (и при одной правке: отскроллился —
   // вернуться к ней). Стрелка гаснет, только когда её цели за краем нет — всё уже на экране.
   function navTargets(box, blocks) {
-    const top = (box.scrollTop - 4) / ROW_H, bot = (box.scrollTop + box.clientHeight - 4) / ROW_H;
+    const top = (box.scrollTop - 4) / ROW_H, bot = (box.scrollTop + boxH(box) - 4) / ROW_H;
     let pv = -1, nx = -1;
     for (let i = 0; i < (blocks || []).length; i++) {
       if (blocks[i] < top - 0.5) pv = i;
@@ -2437,7 +2509,7 @@ function render(el, graph, studio) {
     const box = it.el.querySelector('.lcm-code'), blocks = it.focus && it.focus.blocks;
     if (!box || !blocks || !blocks.length) return;
     const t = navTargets(box, blocks), i = dir < 0 ? t.pv : t.nx;
-    if (i >= 0) box.scrollTop = Math.max(0, (blocks[i] - 3) * ROW_H);
+    if (i >= 0) { const top = Math.max(0, (blocks[i] - 3) * ROW_H); paintRows(box, top); box.scrollTop = top; }
     cardNavUpdate(it);
   }
   function syncIdx() {
@@ -2477,6 +2549,8 @@ function render(el, graph, studio) {
 
   // Строка кода с номером line в окне кода (null — нет такой), её прокрутка «по центру», вспышка.
   function rowOf(box, line) {
+    const v = box && box._v;
+    if (v && v.el.isConnected) { const i = v.r.nums.indexOf(+line); if (i < 0) return null; paintRows(box, null, i); return rowAt(box, i); }
     const rows = box && box.querySelector('.lcm-rows'), want = String(line);
     if (!rows) return null;
     for (const r of rows.children) { const n = r.firstChild; if (n && n.className === 'lcm-n' && n.textContent === want) return r; }
@@ -2903,6 +2977,7 @@ function render(el, graph, studio) {
   // прокрутка кода раскрытой карточки — стрелки ‹ › гаснут / зажигаются по тому, что на экране
   on(itemsL, 'scroll', e => {
     const host = e.target.closest && e.target.closest('.lcm-items [data-id]'), it = host && S.items.get(host.dataset.id);
+    if (e.target._v) paintRows(e.target);
     if (it && it.exp) cardNavUpdate(it);
     if (G && G.host === it) placeGhosts();
   }, { capture: true, passive: true });
@@ -3107,7 +3182,7 @@ function render(el, graph, studio) {
         const src = p && p !== it && p.o > 0.02 ? p : null;
         it.x = src ? src.x : it.hx; it.y = src ? src.y : it.hy; it.px = it.x; it.py = it.y;
         it.s = 0.05; it.o = 0;
-        if (it.kind === 'code') { it.el.classList.remove('born'); void it.el.offsetWidth; it.el.classList.add('born'); setTimeout(() => it.el.classList.remove('born'), 2800); }
+        if (it.kind === 'code') { it.el.classList.add('born'); setTimeout(() => it.el.classList.remove('born'), 2800); }   // новая карточка — новый элемент: перезапуск не нужен
       }
       kick();
     },
