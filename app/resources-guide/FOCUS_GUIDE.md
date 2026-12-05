@@ -117,7 +117,8 @@ The list shows each project (name and path) with:
 - a skin picker (each project can have its own look);
 - `×` — "Remove from the list (the folder stays)";
 - "Account:" — which hosting account the project works under ("none (git as it is)" = Focus does not touch git access);
-  "+ New account" creates one filled from this repository.
+  "+ New account" creates one filled from this repository;
+- "Review instructions" — what else Claude assesses when it reviews a branch of this project (see "Branch review tab").
 
 Three ways to get a project (buttons under the list):
 - **"Add from disk"** — pick a folder that is a git repository. Focus detects the account: the one already bound,
@@ -240,8 +241,25 @@ Claude finds it (`git branch -a`, `git fetch` if needed; asks if several fit) an
 Claude then reads the changes with git (`git diff <merge-base> <ref>`, `git show <ref>:<file>`, `git log`) and puts
 every doubt and issue on the card of its place with `annotate_change(..., kind)`: a chip **"Doubt"** (orange) — not
 sure it is right, or **"Issue"** (red) — it is wrong and should be fixed, with a short plain-words note: what bothers
-it and why. It may draw a scheme on the Canvas view when a picture explains better. At the end it writes a short
-summary in the chat. The review tab, its branch and its notes are restored after a restart.
+it and why. It may draw a scheme on the Canvas view when a picture explains better. The review tab, its branch and its
+notes are restored after a restart.
+
+**Verdict card.** At the end of the review Claude calls `review_verdict`, and a card appears at the top of the git
+column, above the "Review" plate. Its first line is "Merge: YES" (green) or "Merge: NO" (red) with Claude's confidence
+in percent. Below come the impact rows, if any: a name of 1–3 words, an effect "worse" (red), "better" (green) or
+"none" (grey), and a confidence. Every row fits on one line; a long name is cut with "…" and shows in full on hover.
+Percents are never coloured, so a low confidence does not look like a bad verdict. Last comes "Recommendations" for the
+PR author: problem + fix pairs. The copy icon of an item puts "problem — fix" on the clipboard; the icon in the block
+head copies all items in that form, one per line; the icon turns into a check mark for a moment. Claude also ends its
+chat reply with the same verdict in a few plain lines. The card is kept with the tab across restarts. Reviewing another
+branch in the same tab clears it.
+
+**Review instructions** (projects window, under a project's account line, collapsed by default; a dot shows they are
+set): free text such as "what else to assess in a review, e.g. the impact on performance". Focus adds it to the
+instructions of the project's review tabs, and it also comes with every `review_branch` answer, so an edit counts
+without reopening the tab. The impact rows of the verdict card come from it. Empty (default): the card shows only the
+merge line and the recommendations. It is kept in Focus's own data (`projects.json`, key `reviewInstructions`), never
+in the project folder.
 
 ### Jump (button in the git panel head)
 
@@ -582,6 +600,9 @@ Git:
   base (default: merge-base with the main branch); the branch may be only on origin (fetched if not found); the folder
   is not touched; the tab is renamed "Review: <branch>". Returns the ref, the base, the merge-base and the number of
   changed files, or the error as text.
+- `review_verdict(merge, merge_confidence, impacts?, recommendations?)` — only in a branch review tab, once at the end
+  of the review: the verdict card at the top of the git column (merge yes/no, impact rows `{name, effect, confidence}`
+  named by the project's review instructions, recommendations `{problem, fix}`). Calling it again replaces the card.
 
 So the user can simply ask Claude in a tab: "show me where this is called", "show what you plan to change before
 changing it", "show the last commit on the map", "draw how these classes are linked", "prepare a commit message",

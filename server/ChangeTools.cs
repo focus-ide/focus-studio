@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Serialization;
 using ModelContextProtocol.Server;
 
 namespace Focus.Server;
@@ -28,7 +29,8 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "be local or only on origin (Focus fetches origin if it is not found). base defaults to the merge-base with the " +
         "project's main branch (origin/master, main or develop). The tab is renamed 'Review: <branch>'. Returns the " +
         "resolved ref, base and merge-base commit, and the number of changed files; then read the changes with git " +
-        "(git diff <merge-base> <ref>, git show <ref>:<file>) and put each doubt and issue on the map with annotate_change.")]
+        "(git diff <merge-base> <ref>, git show <ref>:<file>) and put each doubt and issue on the map with annotate_change; " +
+        "finish with review_verdict. A new branch clears the previous verdict card.")]
     public async Task<string> ReviewBranch(UiHub hub,
         [Description("Branch name or ref, e.g. feature/login-form or origin/feature/login-form.")] string branch,
         [Description("Optional base branch or commit to compare with (default: the project's main branch).")] string? @base = null)
@@ -41,6 +43,68 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         var map = maps.Get(ctx.Tab);
         if (map.Review && !string.IsNullOrEmpty(map.Branch)) await map.SyncNowAsync(); // the cards exist when this returns
         return answer;
+    }
+
+    public sealed class ReviewImpact
+    {
+        [JsonPropertyName("name"), Description("Row name in 1-3 words, in the user's language (taken from the project's review instructions).")]
+        public string Name { get; set; } = "";
+        [JsonPropertyName("effect"), Description("'worse', 'better' or 'none'.")]
+        public string Effect { get; set; } = "none";
+        [JsonPropertyName("confidence"), Description("How sure you are, 0-100.")]
+        public int Confidence { get; set; }
+    }
+
+    public sealed class ReviewRecommendation
+    {
+        [JsonPropertyName("problem"), Description("The problem: one short sentence, in the user's language.")]
+        public string Problem { get; set; } = "";
+        [JsonPropertyName("fix"), Description("The fix: one short sentence, in the user's language.")]
+        public string Fix { get; set; } = "";
+    }
+
+    [McpServerTool(Name = "review_verdict"), Description(
+        "Focus review tab only: the verdict of the review, shown as a card at the top of the tab's left panel and kept " +
+        "with the tab. Call it ONCE, at the very end of the review, after all annotate_change notes (calling again " +
+        "replaces the card). merge: can the branch be merged as it is; merge_confidence: how sure you are, 0-100. " +
+        "impacts: one row per area the project's review instructions ask to assess, none if they ask for nothing; name " +
+        "each row in 1-3 words, in the user's language; effect 'worse', 'better' or 'none'; confidence 0-100. " +
+        "recommendations: what the PR author should fix, each a problem and its fix, one short sentence each, in the " +
+        "user's language; only what is worth fixing. Then end your chat reply with the same verdict as three or more " +
+        "short plain lines: merge yes/no with the percent, one line per impact row, the main recommendations.")]
+    public async Task<string> ReviewVerdict(UiHub hub,
+        [Description("Can the branch be merged as it is.")] bool merge,
+        [Description("Confidence in the merge answer, 0-100.")] int merge_confidence,
+        [Description("Impact rows asked by the project's review instructions; empty if none.")] ReviewImpact[]? impacts = null,
+        [Description("Problem + fix pairs for the PR author; empty if nothing to fix.")] ReviewRecommendation[]? recommendations = null)
+    {
+        static int Pct(int v) => Math.Clamp(v, 0, 100);
+        static string Short(string? s, int max) { s = (s ?? "").Trim(); return s.Length > max ? s[..max] : s; }
+        var rows = new System.Text.Json.Nodes.JsonArray();
+        foreach (var i in impacts ?? [])
+        {
+            var name = Short(i.Name, 60);
+            if (name.Length == 0) continue;
+            var effect = i.Effect?.Trim().ToLowerInvariant() switch { "worse" => "worse", "better" => "better", _ => "none" };
+            rows.Add(new System.Text.Json.Nodes.JsonObject { ["name"] = name, ["effect"] = effect, ["confidence"] = Pct(i.Confidence) });
+        }
+        var recs = new System.Text.Json.Nodes.JsonArray();
+        foreach (var r in recommendations ?? [])
+        {
+            var problem = Short(r.Problem, 400);
+            var fix = Short(r.Fix, 400);
+            if (problem.Length == 0 && fix.Length == 0) continue;
+            recs.Add(new System.Text.Json.Nodes.JsonObject { ["problem"] = problem, ["fix"] = fix });
+        }
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "review_verdict",
+            ["verdict"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["merge"] = merge, ["confidence"] = Pct(merge_confidence), ["impacts"] = rows, ["recommendations"] = recs,
+            },
+        }, TimeSpan.FromSeconds(10));
+        return answer ?? "The Focus window did not answer.";
     }
 
     [McpServerTool(Name = "new_sheet"), Description(

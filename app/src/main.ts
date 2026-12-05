@@ -356,6 +356,12 @@ function skinOf(repo: string | undefined): string {
   return loadProjects().find((p) => projectKey(p.path) === projectKey(repo))?.skin ?? "";
 }
 
+/** The project's review instructions (projects window): what else Claude assesses in a review; "" if none. */
+function reviewNotesOf(repo: string | undefined): string {
+  if (!repo) return "";
+  return (loadProjects().find((p) => projectKey(p.path) === projectKey(repo))?.reviewInstructions ?? "").trim();
+}
+
 /** Read a project file for views; refuses paths outside the project. */
 /** File text at a git revision (":" = index); path stays inside the project. */
 function readFileAtRev(project: string, file: string, rev: string): Promise<string> {
@@ -686,6 +692,7 @@ interface SavedTab {
   key: string; project: string; title: string; sessionId?: string; draft?: string; leftPct?: number; inputH?: number;
   repo?: string; branch?: string; parent?: string; find?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
+  verdict?: unknown; // review tab: Claude's last review_verdict (the window owns its format)
 }
 interface WinBounds { x: number; y: number; width: number; height: number; maximized?: boolean }
 interface UiState {
@@ -877,7 +884,17 @@ const reviewPrompt =
   "should be fixed, 'doubt' when you are not sure; line is the line in the file at the branch tip; why is short and " +
   "human, in the user's language: what bothers you and why. Several remarks about one place go into one note. Do not " +
   "annotate places that are fine. A scheme on the Canvas view (mcp__lens__canvas_draw) is welcome when a picture " +
-  "explains a problem better than words. At the end write a short summary in the chat: the verdict and the main issues.";
+  "explains a problem better than words. At the very end, after all notes, call mcp__lens__review_verdict ONCE: merge " +
+  "yes/no with your confidence 0-100; impact rows only for the areas the project's review instructions ask to assess " +
+  "(none if there are none), each named in 1-3 words, effect worse/better/none with a confidence; recommendations for " +
+  "the PR author as problem + fix pairs, one short sentence each. Focus shows it as a card in this tab. Then end your " +
+  "reply with the same verdict as three or more short plain lines: merge yes/no and its percent, one line per impact " +
+  "row, the main recommendations.";
+
+/** The project's review instructions as said to Claude: they name the impact rows of review_verdict. */
+const reviewNotesPrompt = (notes: string) =>
+  "THE PROJECT'S REVIEW INSTRUCTIONS (set by the user in Focus; the impact rows of review_verdict come from them, " +
+  `each named in 1-3 words): ${notes.replace(/\s+/g, " ")}`;
 
 function promptFor(tab: Tab): string {
   let p = lensPrompt;
@@ -887,6 +904,8 @@ function promptFor(tab: Tab): string {
   if (tab.review) {
     p += " " + reviewPrompt;
     if (tab.reviewBranch) p += ` The branch under review now: '${tab.reviewBranch}' (${tab.reviewRef}, base ${tab.reviewBase}).`;
+    const notes = reviewNotesOf(tab.repo);
+    if (notes) p += " " + reviewNotesPrompt(notes);
   }
   if (tab.branch) p += ` This tab is git branch '${tab.branch}' (parent ${tab.parent ?? "origin/master"}).`;
   if (tab.thin)
@@ -967,7 +986,8 @@ interface CreateOpts {
 
 // ---------- projects and branch tabs ----------
 
-interface Project { id: string; name: string; path: string; account?: string; skin?: string } // account: for pull requests
+// account: for pull requests; reviewInstructions: added to a review tab's prompt (what else to assess, impact rows)
+interface Project { id: string; name: string; path: string; account?: string; skin?: string; reviewInstructions?: string }
 
 const projectsFile = () => path.join(app.getPath("userData"), "projects.json");
 
@@ -1987,8 +2007,11 @@ async function reviewBranch(id: string, name: string, base?: string):
   const title = tr("review.titleOf", { branch });
   Object.assign(x, { reviewBranch: branch, reviewRef: ref, reviewBase: parent, title });
   log(`review branch [${x.id}]: ${ref} vs ${parent} (${mbSha.slice(0, 8)}), ${files} files`);
+  // The instructions as they are now: an edit in the projects window counts without restarting the tab's Claude.
+  const notes = reviewNotesOf(repo);
   return {
-    text: tr("main.reviewDone", { branch, ref, base: parent, mb: mbSha.slice(0, 10), files: String(files) }),
+    text: tr("main.reviewDone", { branch, ref, base: parent, mb: mbSha.slice(0, 10), files: String(files) }) +
+      (notes ? "\n" + reviewNotesPrompt(notes) : ""),
     branch, ref, base: parent, title,
   };
 }
@@ -2659,6 +2682,11 @@ async function main() {
   ipcMain.handle("accounts-list", () => loadAccounts().map(viewOf));
   ipcMain.handle("account-save", (_e, a: Partial<Account> & { host: Host }) => saveAccount(a));
   ipcMain.handle("account-delete", (_e, id: string) => deleteAccount(id));
+  // Review instructions of a project (projects window): kept in projects.json, never in the project folder.
+  ipcMain.handle("project-set-review", (_e, projectId: string, text: string) => {
+    const v = String(text ?? "").trim().slice(0, 4000);
+    saveProjects(loadProjects().map((p) => (p.id === projectId ? { ...p, reviewInstructions: v || undefined } : p)));
+  });
   ipcMain.handle("project-set-account", (_e, projectId: string, accountId: string | null) => {
     const p = loadProjects().find((x) => x.id === projectId);
     return p ? setProjectAccount(p.path, accountId) : undefined;

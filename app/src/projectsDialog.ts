@@ -5,7 +5,7 @@ import { showClone, showCreate, type RepoApi } from "./repoDialogs.js";
 
 // Projects window and branch chooser: a new tab = project + branch (existing or new from origin/<default>).
 
-export interface Project { id: string; name: string; path: string; account?: string; skin?: string }
+export interface Project { id: string; name: string; path: string; account?: string; skin?: string; reviewInstructions?: string }
 export interface BranchList { local: string[]; remote: string[]; current?: string; default?: string; parent?: string; error?: string }
 
 export interface ProjectsApi extends RepoApi, AccountFormApi {
@@ -18,6 +18,8 @@ export interface ProjectsApi extends RepoApi, AccountFormApi {
   projectSetAccount(projectId: string, accountId: string | null): Promise<string | undefined>;
   /** Returns the skin of every open tab (tabs of that project change at once). */
   projectSetSkin(projectId: string, skin: string | null): Promise<Record<string, string>>;
+  /** What else Claude assesses in a review of this project (kept in Focus's data, not in the project). */
+  projectSetReview(projectId: string, text: string): Promise<void>;
 }
 
 /** find: a branch search tab of the project (Claude finds the branch by the user's description). */
@@ -49,6 +51,29 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
       if ("error" in d && typeof d.error === "string") return d.error;
       const id = await newAccountDialog(api, d as AccountDraft);
       return id ? api.projectSetAccount(projectId, id) : undefined;
+    }
+
+    /** The project's review instructions: added to its review tabs' prompt; they name the verdict card's impact rows. */
+    function reviewNotes(p: Project): HTMLElement {
+      const box = h("details", "dlg-review") as HTMLDetailsElement;
+      const sum = h("summary", "", t("proj.reviewLabel"));
+      const ta = h("textarea") as HTMLTextAreaElement;
+      ta.rows = 3;
+      ta.placeholder = t("proj.reviewPh");
+      ta.value = p.reviewInstructions ?? "";
+      box.classList.toggle("set", !!ta.value.trim());
+      let timer = 0, saved = ta.value;
+      const save = () => {
+        clearTimeout(timer);
+        if (ta.value === saved) return;
+        saved = ta.value;
+        box.classList.toggle("set", !!saved.trim());
+        void api.projectSetReview(p.id, saved);
+      };
+      ta.addEventListener("input", () => { clearTimeout(timer); timer = window.setTimeout(save, 600); });
+      ta.addEventListener("change", save);
+      box.append(sum, ta);
+      return box;
     }
 
     async function showProjects(note?: string) {
@@ -89,6 +114,7 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
         plus.addEventListener("click", async (e) => { e.preventDefault(); void showProjects(await newAccount(p.id)); });
         pick.appendChild(plus);
         list.appendChild(pick);
+        list.appendChild(reviewNotes(p));
       }
       if (!list.children.length) list.appendChild(h("p", "dlg-note", t("proj.none")));
       // Three ways to get a project: a folder on disk, a new repository, a clone of the account's repository.

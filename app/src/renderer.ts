@@ -12,6 +12,7 @@ import { StatusStrip, setLimits, type Limits } from "./statusStrip.js";
 import { openSettings, type SettingsApi, type UpdateStatus } from "./settings.js";
 import { initSkins, resolveSkin, skinAccent, terminalTheme, themeOf, onTabSkins, contrastReport, skinList, skinMenuAt, tabSkinsChanged, applyBackdrop, DEFAULT_SKIN, type SkinInfo } from "./skins.js";
 import { MiniPlayer, type YtState } from "./youtube.js";
+import { VerdictCard, toVerdict, type Verdict } from "./reviewVerdict.js";
 
 interface ViewInfo {
   id: string; name: string; data: string[]; url: string; strings?: Record<string, string>;
@@ -28,6 +29,8 @@ interface SavedTab {
   key: string; project: string; title: string; sessionId?: string; draft?: string; leftPct?: number; inputH?: number;
   repo?: string; branch?: string; parent?: string; filesCollapsed?: boolean; commitMsg?: string; find?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string; topic?: string;
+  /** Review tab: Claude's last review_verdict (cleared when another branch is reviewed). */
+  verdict?: Verdict;
 }
 interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; termFont?: number; yt?: YtState }
 interface CreateOpts {
@@ -209,6 +212,8 @@ class TabPage {
   /** Under the input panel: context, account limits, voice. */
   readonly strip: StatusStrip;
   readonly files: FilesPanel;
+  /** Review tab: Claude's verdict above the git column's plate (review_verdict). */
+  private verdict?: VerdictCard;
   private readonly left: HTMLElement;
   private leftPct?: number;
   skin = DEFAULT_SKIN;
@@ -223,6 +228,7 @@ class TabPage {
       review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
       filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
       leftPct: this.leftPct, inputH: h ? parseFloat(h) : undefined, topic: this.topicEl.textContent || undefined,
+      verdict: this.verdict?.verdict,
     };
   }
 
@@ -233,6 +239,8 @@ class TabPage {
     if (s.filesCollapsed) this.files.setCollapsed(true);
     if (s.commitMsg) this.files.message = s.commitMsg;
     if (s.topic) this.topicEl.textContent = s.topic;
+    const v = this.info.review ? toVerdict(s.verdict) : undefined;
+    if (v && (!v.ref || v.ref === this.info.reviewRef)) this.verdict?.set(v);
   }
 
   constructor(public info: TabInfo) {
@@ -439,6 +447,7 @@ class TabPage {
     const files = cacheGet(`files.${info.id}`);
     if (files) this.files.show(files as any);
     if (info.find || info.review) this.files.setFind(true, !!info.review);
+    if (info.review) { this.verdict = new VerdictCard(); this.files.mountTop(this.verdict.root); }
   }
 
   start() {
@@ -909,6 +918,7 @@ class TabPage {
           if (ws.readyState !== WebSocket.OPEN) return;
           if (r.ref && r.title) {
             // The map of this tab now shows that branch: the server first, then Claude's answer (the server waits for the cards).
+            if (r.ref !== this.info.reviewRef) this.verdict?.set(undefined); // another branch: the old verdict is not its
             this.info = { ...this.info, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title };
             this.nameEl.textContent = r.title;
             this.describe();
@@ -917,6 +927,15 @@ class TabPage {
           }
           ws.send(JSON.stringify({ type: "response", id: msg.id, text: r.text }));
         });
+      }
+      if (msg.type === "request" && msg.action === "review_verdict") {
+        const v = this.info.review && this.info.reviewRef ? toVerdict(msg.verdict, this.info.reviewRef) : undefined;
+        if (v) { this.verdict?.set(v); if (this.files.collapsed) this.files.setCollapsed(false); saveSoon(); }
+        const text = !this.info.review ? "review_verdict works only in a Focus review tab."
+          : !this.info.reviewRef ? "Call review_branch first: the verdict belongs to the reviewed branch."
+          : !v ? "The verdict was not understood: merge (true/false) is required."
+          : "The verdict card is shown at the top of the tab's left panel. Now end your reply with the same verdict as short plain lines.";
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text }));
       }
       if (msg.type === "commit-message") { this.files.message = String(msg.text ?? ""); if (this.files.collapsed) this.files.setCollapsed(false); this.files.activate("staged"); saveSoon(); }
     };

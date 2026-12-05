@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld("lens", {
   projectClone: (o: unknown) => ipcRenderer.invoke("project-clone", o),
   projectSetAccount: (projectId: string, accountId: string | null) => ipcRenderer.invoke("project-set-account", projectId, accountId),
   projectSetSkin: (projectId: string, skin: string | null) => ipcRenderer.invoke("project-set-skin", projectId, skin),
+  projectSetReview: (projectId: string, text: string) => ipcRenderer.invoke("project-set-review", projectId, text),
   tabSetAccount: (tabId: string, accountId: string) => ipcRenderer.invoke("tab-set-account", tabId, accountId),
   tabSetSkin: (tabId: string, skin: string | null) => ipcRenderer.invoke("tab-set-skin", tabId, skin),
   skinsRescan: () => ipcRenderer.invoke("skins-rescan"),

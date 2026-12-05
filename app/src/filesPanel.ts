@@ -431,6 +431,9 @@ export class FilesPanel {
     this.setCollapsed(collapsed);
   }
 
+  /** A card above the parts (review tab: Claude's verdict, src/reviewVerdict.ts). */
+  mountTop(card: HTMLElement) { this.root.insertBefore(card, this.stack); }
+
   private allParts(): Part<any>[] { return [this.tree, this.picked, this.files.staged, this.files.unstaged]; }
 
   /** Handle under the branch tree: its height is a share of the stack (default 25 %, 15-50 %), one for all tabs. */
