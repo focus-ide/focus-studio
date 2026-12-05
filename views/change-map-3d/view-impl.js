@@ -1664,6 +1664,11 @@ function render(el, graph, studio) {
     }
     // шапка облака при отдалении мельчает медленнее карты: видимый размер — как корень из масштаба, подскейл не больше ×2
     const zb = z * P, ts = zb * clamp(Math.sqrt(P / zb), 1, 2), e = sig * 0.9;
+    // Видимая часть мира с запасом (HALO_OVER и хвост размытия), по сетке GW: фильтр облака считается только в ней.
+    // Цена фильтра — по его площади, а на близком масштабе облако бывает во много экранов: за краем окна — не рисовать.
+    const vmx = vw * HALO_OVER / z + 3 * sw, vmy = vh * HALO_OVER / z + 3 * sw;
+    const vx0 = Math.floor((-cam.x / z - vmx) / GW) * GW, vy0 = Math.floor((-cam.y / z - vmy) / GW) * GW;
+    const vx1 = Math.ceil(((vw - cam.x) / z + vmx) / GW) * GW, vy1 = Math.ceil(((vh - cam.y) / z + vmy) / GW) * GW;
     for (const H of S.halo.values()) {
       const rs = [], seen = new Set(), wr = [];
       let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity;
@@ -1699,16 +1704,24 @@ function render(el, graph, studio) {
         const good = fit && fit.res * z <= 0.5 && Math.abs(fit.ax - 1) <= 0.2 && Math.abs(fit.ay - 1) <= 0.2;
         // не подгоняется — перерисовка каждый кадр (рост за лупой — плавный); реже (раз в HALO_STEP) — только у облака
         // больше HALO_LIVE_PX пикселей экрана, а между перерисовками оно стоит, как нарисовано
-        const mz = sw * 3 + 24 / z, small = (wx1 - wx0 + 2 * mz) * (wy1 - wy0 + 2 * mz) * z * z <= HALO_LIVE_PX;
-        const draw = need && (!Q || exact || (!good && (redraw || (small && !zoomMap))));   // первая — сразу; в кадрах масштаба — по шагу
+        // область фильтра: пятна с полем размытия, обрезанные видимой частью мира; обрезанный край стоит на сетке
+        // окна — сменился (камера ушла далеко) — перерисовать
+        const m = sw * 3 + 24 / z;
+        const rx0 = Math.max(Math.floor(wx0 - m), vx0), ry0 = Math.max(Math.floor(wy0 - m), vy0);
+        const rx1 = Math.min(Math.ceil(wx1 + m), vx1), ry1 = Math.min(Math.ceil(wy1 + m), vy1);
+        const clip = [wx0 - m < vx0 ? vx0 : '', wy0 - m < vy0 ? vy0 : '', wx1 + m > vx1 ? vx1 : '', wy1 + m > vy1 ? vy1 : ''].join(',');
+        const reclip = !!Q && H.clip !== clip && !zoomMap;
+        const small = Math.max(0, rx1 - rx0) * Math.max(0, ry1 - ry0) * z * z <= HALO_LIVE_PX;
+        const draw = reclip || (need && (!Q || exact || (!good && (redraw || (small && !zoomMap)))));   // первая — сразу; в кадрах масштаба — по шагу
         if (need && !draw) stale = true;
         if (draw) {
           // svg облака — по сетке мира (GW): размер и начало не меняются, пока кусок едет внутри клетки
-          const m = sw * 3 + 24 / z, ox = Math.floor((wx0 - m) / GW) * GW, oy = Math.floor((wy0 - m) / GW) * GW;
+          const ox = Math.floor((wx0 - m) / GW) * GW, oy = Math.floor((wy0 - m) / GW) * GW;
           const W = Math.ceil((wx1 + m) / GW) * GW - ox, Hh = Math.ceil((wy1 + m) / GW) * GW - oy;
           setA(H.svg, 'width', String(W)); setA(H.svg, 'height', String(Hh));
-          H.ox = ox; H.oy = oy;
-          setA(H.filt, 'x', '0'); setA(H.filt, 'y', '0'); setA(H.filt, 'width', String(W)); setA(H.filt, 'height', String(Hh));
+          H.ox = ox; H.oy = oy; H.clip = clip;
+          setA(H.filt, 'x', String(rx0 - ox)); setA(H.filt, 'y', String(ry0 - oy));
+          setA(H.filt, 'width', String(Math.max(1, rx1 - rx0))); setA(H.filt, 'height', String(Math.max(1, ry1 - ry0)));
           setA(H.grad, 'x1', String(Math.round(W * 0.25))); setA(H.grad, 'y1', String(Math.round(wy0 - oy)));
           setA(H.grad, 'x2', String(Math.round(W * 0.6))); setA(H.grad, 'y2', String(Math.round(wy1 - oy)));
           for (const [x0, y0, x1, y1, rr, op, id] of wr) {
