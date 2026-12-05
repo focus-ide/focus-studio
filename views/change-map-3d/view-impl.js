@@ -288,15 +288,16 @@ const CSS = `
  background:var(--view-title,#fff);border:2px solid var(--c,var(--st,#8b7bff));box-shadow:0 0 6px rgba(0,0,0,.5)}
 .lcm-items>.lcm-card.pinned::after{left:-16px;top:-16px;width:24px;height:24px;border-width:6px}
 .lcm-lines{overflow:visible;width:1px;height:1px;pointer-events:none}
-.lcm-lines path{fill:none;stroke-linecap:round;vector-effect:non-scaling-stroke}
-.lcm-lines .glow{stroke:var(--ec);stroke-width:7;stroke-opacity:.18}
-.lcm-lines .core{stroke:var(--ec);stroke-width:1.8}
-.lcm-lines .hit{stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:help}
-.lcm-e.hover .core,.lcm-e.hot .core{stroke-width:3}
-.lcm-e.hover .glow,.lcm-e.hot .glow{stroke-opacity:.42;stroke-width:11}
+/* толщина линий — в пикселях экрана, при приближении растёт слабо (--sw ставит камера) */
+.lcm-lines path{fill:none;stroke-linecap:round}
+.lcm-lines .glow{stroke:var(--ec);stroke-width:calc(7px * var(--sw,1));stroke-opacity:.18}
+.lcm-lines .core{stroke:var(--ec);stroke-width:calc(1.8px * var(--sw,1))}
+.lcm-lines .hit{stroke:transparent;stroke-width:calc(14px * var(--sw,1));pointer-events:stroke;cursor:help}
+.lcm-e.hover .core,.lcm-e.hot .core{stroke-width:calc(3px * var(--sw,1))}
+.lcm-e.hover .glow,.lcm-e.hot .glow{stroke-opacity:.42;stroke-width:calc(11px * var(--sw,1))}
 .lcm-lines.dim .lcm-e:not(.hot){opacity:.3}
-.lcm-stem .core{stroke-width:1.3;stroke-opacity:.7}
-.lcm-stem .glow{stroke-width:5;stroke-opacity:.12}
+.lcm-stem .core{stroke-width:calc(1.3px * var(--sw,1));stroke-opacity:.7}
+.lcm-stem .glow{stroke-width:calc(5px * var(--sw,1));stroke-opacity:.12}
 .lcm-chip{display:flex;align-items:center;gap:8px;white-space:nowrap;padding:7px 14px 7px 10px;border-radius:9px;font-size:15px;font-weight:500;color:var(--view-chip-text,#eef0ff);cursor:pointer;
  background:var(--view-chip-bg,linear-gradient(180deg,rgba(60,68,136,.96),rgba(30,35,80,.96)));border:1px solid var(--view-chip-border,rgba(155,165,255,.55));box-shadow:0 0 18px var(--view-chip-glow,rgba(100,112,255,.25))}
 .lcm-chip .lcm-i{width:18px;height:18px;color:var(--view-icon,#c6ccff)}
@@ -460,12 +461,12 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
  color:var(--view-btn-text,#d6dbff);background:var(--view-btn-bg,rgba(60,68,136,.6));border:1px solid var(--view-btn-border,rgba(140,150,255,.3));letter-spacing:0}
 .lcm-lh .ty .cl:hover{color:#fff;border-color:var(--view-chip-border,rgba(160,150,255,.6))}
 .lcm-lh{pointer-events:auto;cursor:grab}
-.lcm-agg .core{stroke-width:var(--w,1.2);stroke-opacity:.5}
-.lcm-agg .glow{stroke-width:calc(var(--w,1.8) * 3);stroke-opacity:.12}
+.lcm-agg .core{stroke-width:calc(var(--w,1.2) * 1px * var(--sw,1));stroke-opacity:.5}
+.lcm-agg .glow{stroke-width:calc(var(--w,1.8) * 3px * var(--sw,1));stroke-opacity:.12}
 .lcm-agg .n{font:600 13px var(--font-ui,"Segoe UI",sans-serif);fill:var(--view-title,#e8ebff);paint-order:stroke;stroke:var(--view-bg-solid,#0b0e1b);stroke-width:4px;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
 .lcm-lines.many .glow{display:none}
-.lcm-lines.many .lcm-e:not(.hot) .core{stroke-width:1;stroke-opacity:.38}
-.lcm-lines.many .lcm-agg:not(.hot) .core{stroke-width:var(--w,1.2);stroke-opacity:.45}
+.lcm-lines.many .lcm-e:not(.hot) .core{stroke-width:calc(1px * var(--sw,1));stroke-opacity:.38}
+.lcm-lines.many .lcm-agg:not(.hot) .core{stroke-width:calc(var(--w,1.2) * 1px * var(--sw,1));stroke-opacity:.45}
 .lcm-cnav{margin-left:0;display:none}
 .lcm-card.exp .lcm-cnav{display:flex}
 .lcm-hg.grab{opacity:1}
@@ -537,24 +538,24 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-gp .lcm-i{width:15px;height:15px}
 .lcm-gp.up .lcm-i{transform:rotate(180deg)}
 .lcm-gp:hover{color:var(--view-title,#fff);border-color:color-mix(in srgb,var(--view-text,#dfe4ff) 70%,transparent)}
-/* рассказ: главы, связи рассказа (скобки у строк кода, кривые с подписями), заметки; при связях рассказа остальные линии
-   карты отходят на второй план (автосвязи — еле видны, полностью — у карточки под курсором или выбранной) */
-.lcm-lines.story .lcm-stem{display:none}
-.lcm-lines.story .lcm-e:not(.hot){opacity:.07!important}
-.lcm-lines.story .lcm-e .glow{display:none}
+/* рассказ: главы, связи рассказа (скобки у строк кода, кривые с подписями), заметки; при связях рассказа автосвязи
+   карты не рисуются. Раскрытая карточка — над слоем рассказа, над ней — только её связи и заметки (слой .top). */
+.lcm-lines.story{display:none}
 .lcm-world>.lcm-sl{z-index:5500;overflow:visible;width:1px;height:1px;pointer-events:none}
 .lcm-world>.lcm-sx{z-index:5600;width:0;height:0;pointer-events:none}
+.lcm-world>.lcm-sl.top{z-index:5900}
+.lcm-world>.lcm-sx.top{z-index:5950}
 .lcm-sl path{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.lcm-sl .cs{stroke:rgba(0,0,0,.5);stroke-width:4.6px;vector-effect:non-scaling-stroke}
-.lcm-sl .co{stroke:var(--view-story,#ffd25a);stroke-width:2.1px;vector-effect:non-scaling-stroke}
-.lcm-sl .gl{stroke:var(--view-story,#ffd25a);stroke-opacity:.22;stroke-width:9px;vector-effect:non-scaling-stroke}
-.lcm-sl .nc{stroke:var(--view-story,#ffd25a);stroke-width:1.3px;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
-.lcm-sl .ah{fill:var(--view-story,#ffd25a);stroke:rgba(0,0,0,.5);stroke-width:1px;vector-effect:non-scaling-stroke}
-.lcm-sl .dt{fill:var(--view-story,#ffd25a);stroke:rgba(0,0,0,.55);stroke-width:1px;vector-effect:non-scaling-stroke}
+.lcm-sl .cs{stroke:rgba(0,0,0,.5);stroke-width:calc(3.6px * var(--sw,1))}
+.lcm-sl .co{stroke:var(--view-story,#ffd25a);stroke-width:calc(1.6px * var(--sw,1))}
+.lcm-sl .gl{stroke:var(--view-story,#ffd25a);stroke-opacity:.2;stroke-width:calc(7px * var(--sw,1))}
+.lcm-sl .nc{stroke:var(--view-story,#ffd25a);stroke-width:calc(1.1px * var(--sw,1));stroke-dasharray:calc(3px * var(--sw,1)) calc(3px * var(--sw,1))}
+.lcm-sl .ah{fill:var(--view-story,#ffd25a);stroke:rgba(0,0,0,.5);stroke-width:calc(.8px * var(--sw,1))}
+.lcm-sl .dt{fill:var(--view-story,#ffd25a);stroke:rgba(0,0,0,.55);stroke-width:calc(.8px * var(--sw,1))}
 .lcm-sl .flow{opacity:.2}
 .lcm-sl .flow path{stroke:var(--view-title,#e8ebff)}
 .lcm-sl .flow .hd{fill:var(--view-title,#e8ebff);stroke:none}
-.lcm-sl .fl{stroke:var(--view-title,#e8ebff);stroke-opacity:.5;stroke-width:1.6px;vector-effect:non-scaling-stroke;stroke-dasharray:1 7}
+.lcm-sl .fl{stroke:var(--view-title,#e8ebff);stroke-opacity:.5;stroke-width:calc(1.3px * var(--sw,1));stroke-dasharray:calc(1px * var(--sw,1)) calc(7px * var(--sw,1))}
 .lcm-sx>*{position:absolute;left:0;top:0;transform-origin:0 0;box-sizing:border-box;font:600 12.5px/1.3 var(--font-ui,"Segoe UI",system-ui,sans-serif)}
 .lcm-sp{padding:3px 10px 4px 9px;border-radius:999px;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis;color:var(--view-title,#f3f4ff);
  background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 90%,transparent);border:1.5px solid var(--view-story,#ffd25a);box-shadow:0 2px 10px rgba(0,0,0,.35)}
@@ -589,6 +590,8 @@ const TEMPLATE = () => `
     <div class="lcm-items"></div>
     <svg class="lcm-sl"></svg>
     <div class="lcm-sx"></div>
+    <svg class="lcm-sl top"></svg>
+    <div class="lcm-sx top"></div>
     <svg class="lcm-glines"></svg>
     <div class="lcm-ghosts"></div>
   </div>
@@ -1561,8 +1564,9 @@ function render(el, graph, studio) {
   // ---------- физика ----------
   // Лупа — только у передних карточек: растут одна-две у курсора (по расстоянию до центра карточки), плавно.
   // Над легендой, окном дифа, кнопками и т.п. лупы нет (mouse = null).
-  // Близость — по расстоянию от курсора до прямоугольника пузыря (в покое, без лупы): под курсором — полная лупа,
-  // ближайший сосед — чуть-чуть (NEIGHBOR_MAG), остальные не растут.
+  // Близость — по расстоянию от курсора до прямоугольника пузыря в его нынешнем размере (выросший держит курсор до
+  // своего края): под курсором — полная лупа, ближайший сосед — чуть-чуть (NEIGHBOR_MAG), остальные не растут.
+  // Курсор над двумя сразу (выросший накрыл соседа) — лупа у того, что сверху (сильнее увеличен).
   function targets() {
     const m = mouse && !(drag && drag.moved) ? mouse : null;
     const raw = new Map();
@@ -1570,13 +1574,13 @@ function render(el, graph, studio) {
       const R = MAG_REACH;
       for (const it of S.items.values()) {
         if (it.dying || !it.vis || it.exp || it.held || it.kind === 'pile') continue;   // пачка большая — без лупы
-        const b = baseS(it), hw = it.w * b * cam.z / 2, hh = it.h * b * cam.z / 2;
+        const hw = it.w * it.s * cam.z / 2, hh = it.h * it.s * cam.z / 2;
         const sx = it.x * cam.z + cam.x, sy = it.y * cam.z + cam.y;
         const d = Math.hypot(Math.max(0, Math.abs(m.x - sx) - hw), Math.max(0, Math.abs(m.y - sy) - hh));
         if (d < 3 * R) raw.set(it, Math.exp(-(d / R) * (d / R)));
       }
     }
-    const rank = [...raw].sort((a, b) => b[1] - a[1]);
+    const rank = [...raw].sort((a, b) => b[1] - a[1] || b[0].s / baseS(b[0]) - a[0].s / baseS(a[0]));
     const fOf = new Map(rank.slice(0, 2).map(([it, f], i) => [it, i ? f * NEIGHBOR_MAG : f]));
     for (const it of S.items.values()) {
       if (it.dying || !it.vis) { it.oT = 0; continue; }
@@ -1705,6 +1709,9 @@ function render(el, graph, studio) {
   const snapPx = v => { const d = window.devicePixelRatio || 1; return Math.round(v * d) / d; };
   function applyWorld() {
     world.style.transform = `translate(${snapPx(cam.x).toFixed(2)}px,${snapPx(cam.y).toFixed(2)}px) scale(${cam.z.toFixed(4)})`;
+    // линии — в слое мира (масштаб камеры их утолщает): толщина в мире = пиксели экрана × z^0.3 / z
+    const sw = (Math.pow(cam.z, 0.3) / cam.z).toFixed(4);
+    if (sw !== world._sw) { world._sw = sw; for (const e of world.querySelectorAll('.lcm-lines,.lcm-sl')) e.style.setProperty('--sw', sw); }
   }
   // live — карточки двигаются (лупа, бросок): та, что только едет (масштаб тот же), на это время — своим слоем
   // композитора, сдвиг не перерастеризует её текст (иначе каждый кадр — заново все сдвинутые карточки), место —
@@ -1723,7 +1730,7 @@ function render(el, graph, studio) {
       st.transform = `translate(${x.toFixed(lay ? 3 : 1)}px,${y.toFixed(lay ? 3 : 1)}px) scale(${it.s.toFixed(4)})`;
       st.opacity = it.o >= 0.995 ? '' : it.o.toFixed(3);
       // выше — кто сильнее увеличен относительно своего размера: карточка под лупой — над плашками классов и соседями
-      st.zIndex = String(it.held || it.fling ? 6000 : it.exp ? 5000 : Math.min(4900, Math.round(it.s / baseS(it) * 1000)));
+      st.zIndex = String(it.held || it.fling ? 6000 : it.exp ? 5800 : Math.min(4900, Math.round(it.s / baseS(it) * 1000)));
       if (it.kind === "code" && !it.codeReq) {         // код миниатюры — лениво, когда карточка показалась в окне
         const z = cam.z, sx = cam.x + it.x * z, sy = cam.y + it.y * z, hw = it.w * it.s * z / 2 + 40, hh = it.h * it.s * z / 2 + 40;
         if (sx + hw > 0 && sx - hw < vw && sy + hh > 0 && sy - hh < vh) { it.codeReq = true; loadCode(it); }
@@ -2045,7 +2052,7 @@ function render(el, graph, studio) {
   // до последней строки куска, прижата к краям окна; кусок целиком за краем — короткая черта у края, несколько таких —
   // стопкой наружу (ближняя по тексту — у угла). Нос — посередине видимой части. Перекрывающиеся куски — по дорожкам:
   // короче — ближе к коду.
-  const storySvg = $('.lcm-sl'), storyX = $('.lcm-sx'), storyEls = new Map();
+  const storySvg = $('.lcm-sl:not(.top)'), storyX = $('.lcm-sx:not(.top)'), storyTop = $('.lcm-sl.top'), storyXTop = $('.lcm-sx.top'), storyEls = new Map();
   let storyDirty = true, storyZ = 0;
   // Окно кода карточки в её px (без масштаба): верх/лево внутренней части, ширина, видимая высота; кэш до смены раскрытия.
   function codeGeo(it) {
@@ -2064,10 +2071,12 @@ function render(el, graph, studio) {
     if (ib == null) { ib = -1; for (let i = N.length - 1; i >= 0; i--) if (N[i] !== '' && N[i] <= b) { ib = i; break; } }
     return ia >= 0 && ib >= ia ? [ia, ib] : null;
   }
-  function storyEl(key, cls, text, used) {
+  function storyEl(key, cls, text, used, top) {
     used.add(key);
     let e = storyEls.get(key);
-    if (!e) { e = document.createElement('div'); storyX.appendChild(e); storyEls.set(key, e); }
+    const host = top ? storyXTop : storyX;              // у раскрытой карточки — над ней
+    if (!e) { e = document.createElement('div'); host.appendChild(e); storyEls.set(key, e); }
+    else if (e.parentNode !== host) host.appendChild(e);
     if (e._t !== text || e._c !== cls) { e.className = cls; e.textContent = text; e._t = text; e._c = cls; e._w = e.offsetWidth; e._h = e.offsetHeight; }
     return e;
   }
@@ -2080,13 +2089,18 @@ function render(el, graph, studio) {
     const used = new Set();
     if (!S.storyOn) {
       if (storySvg.firstChild) storySvg.innerHTML = '';
+      if (storyTop.firstChild) { storyTop.innerHTML = ''; storyTop._h = ''; }
       for (const e of storyEls.values()) e.remove();
       storyEls.clear();
       return;
     }
-    const z = cam.z, k = clamp(1 / Math.sqrt(z), 1, 2.2), f = v => v.toFixed(1);
+    // u — мировых единиц на пиксель экрана, растущий при приближении слабо (как толщина линий); подписи — так же
+    const z = cam.z, u = Math.pow(z, 0.3) / z, k = z > 1 ? u : clamp(1 / Math.sqrt(z), 1, 2.2), f = v => v.toFixed(1);
     const live = it => !!it && !it.dying && it.o > 0.02;
-    let br = '', ln = '', nc = '', ah = '', dt = '', flow = '', flowHd = '', flowLn = '';
+    // слой 0 — под раскрытыми карточками, 1 — над ними: связи, скобки и заметки раскрытых
+    const LY = [0, 1].map(t => ({ top: !!t, br: '', ln: '', nc: '', ah: '', dt: '' }));
+    let flow = '', flowHd = '', flowLn = '';
+    const R = 2.4 * u, dot = (x, y) => `M${f(x - R)},${f(y)}a${f(R)},${f(R)} 0 1,0 ${f(2 * R)},0a${f(R)},${f(R)} 0 1,0 ${f(-2 * R)},0`;
     const pills = [], obst = [];                         // подписи связей ставятся последними — в обход выносок и друг друга
     const head =(x, y, ux, uy, len, wd) => `M${f(x)},${f(y)}L${f(x - ux * len - uy * wd)},${f(y - uy * len + ux * wd)}L${f(x - ux * len + uy * wd)},${f(y - uy * len - ux * wd)}Z`;
     // 1. концы связей и заметок → скобки (одна на кусок и сторону)
@@ -2105,20 +2119,20 @@ function render(el, graph, studio) {
     const links = [];
     for (const l of S.links) {
       const A = repOf(l.from.id), B = repOf(l.to.id);
-      if (!live(A) || !live(B) || (A === B && !(l.from.lines && l.to.lines))) continue;
+      if (!live(A) || !live(B) || (A === B && (A.kind === 'plate' || !(l.from.lines && l.to.lines)))) continue;   // оба конца в свёрнутом облаке — не рисуется
       const sA = A === B || B.x >= A.x ? 'R' : 'L', sB = A === B || A.x >= B.x ? 'R' : 'L';
       links.push({ l, A, B, ba: want(A, l.from.id, l.from.lines, sA), bb: want(B, l.to.id, l.to.lines, sB) });
     }
     const notes = [];
     for (const n of S.notes) {
       const it = repOf(n.card);
-      if (!live(it)) continue;
+      if (!live(it) || it.kind === 'plate') continue;                 // карточка в свёрнутом облаке — заметка ждёт раскрытия
       const s = sides.get(it.id), side = s && s.R.size > s.L.size ? 'L' : 'R';
       notes.push({ n, it, side, b: want(it, n.card, n.lines, side) });
     }
     // 2. скобки: дорожки, прижатие к краям окна, стопки свёрнутых
     for (const s of sides.values()) {
-      const { it, g } = s, sc = it.s, st = g.box.scrollTop;
+      const { it, g } = s, sc = it.s, st = g.box.scrollTop, Q = LY[it.exp ? 1 : 0];
       const X0 = it.x - it.w * sc / 2, Y0 = it.y - it.h * sc / 2;
       const vt = st - 4, vb = st - 4 + g.h, ly = y => Y0 + (g.top + 4 + y - st) * sc;
       const D = Math.max(7 * sc, 5 / z), LW = Math.max(11 * sc, 8 / z), STK = Math.max(4 * sc, 3.5 / z), GX = Math.max(3 * sc, 2.5 / z);
@@ -2139,7 +2153,7 @@ function render(el, graph, studio) {
           const y0 = ly(Math.max(ct, vt)), y1 = ly(Math.min(cb, vb)), x = edge + dir * (GX + b.lane * LW), h = dir * D, hx = x + h / 2;
           const ym = (y0 + y1) / 2, r = Math.min(D / 2, (y1 - y0) / 4), cutT = ct < vt, cutB = cb > vb;
           b.nx = x + h; b.ny = ym;
-          br += (cutT ? `M${f(hx)},${f(y0)}` : `M${f(x)},${f(y0)}Q${f(hx)},${f(y0)} ${f(hx)},${f(y0 + r)}`) +
+          Q.br += (cutT ? `M${f(hx)},${f(y0)}` : `M${f(x)},${f(y0)}Q${f(hx)},${f(y0)} ${f(hx)},${f(y0 + r)}`) +
             `L${f(hx)},${f(ym - r)}Q${f(hx)},${f(ym)} ${f(b.nx)},${f(ym)}Q${f(hx)},${f(ym)} ${f(hx)},${f(ym + r)}` +
             (cutB ? `L${f(hx)},${f(y1)}` : `L${f(hx)},${f(y1 - r)}Q${f(hx)},${f(y1)} ${f(x)},${f(y1)}`);
           outer = dir > 0 ? Math.max(outer, b.nx) : Math.min(outer, b.nx);
@@ -2147,7 +2161,7 @@ function render(el, graph, studio) {
         up.sort((a, b) => b.ib - a.ib);
         down.sort((a, b) => a.ia - b.ia);
         const x = edge + dir * GX;
-        const tick = (b, y) => { b.nx = x + dir * D; b.ny = y; br += `M${f(x)},${f(y)}L${f(b.nx)},${f(y)}`; };
+        const tick = (b, y) => { b.nx = x + dir * D; b.ny = y; Q.br += `M${f(x)},${f(y)}L${f(b.nx)},${f(y)}`; };
         up.forEach((b, j) => tick(b, ly(vt) - j * STK));
         down.forEach((b, j) => tick(b, ly(vb) + j * STK));
         s['o' + side] = outer;
@@ -2160,40 +2174,43 @@ function render(el, graph, studio) {
       return Math.abs(Math.abs(p.x - it.x) - hw) < 0.5 ? { x: p.x, y: p.y, ux: Math.sign(p.x - it.x) || 1, uy: 0 } : { x: p.x, y: p.y, ux: 0, uy: Math.sign(p.y - it.y) || 1 };
     };
     for (const L of links) {
+      const Q = LY[L.A.exp || L.B.exp ? 1 : 0];
       const pa = endOf(L.ba, L.A, L.bb && L.bb.nx != null ? { x: L.bb.nx, y: L.bb.ny } : L.B);
       const pb = endOf(L.bb, L.B, { x: pa.x, y: pa.y });
       const dist = Math.hypot(pb.x - pa.x, pb.y - pa.y), kk = clamp(dist * 0.45, 26 / z, 420);
       const c1x = pa.x + pa.ux * kk, c1y = pa.y + pa.uy * kk, c2x = pb.x + pb.ux * kk, c2y = pb.y + pb.uy * kk;
-      const hl = 11 / z, ex = pb.x + pb.ux * hl * 0.6, ey = pb.y + pb.uy * hl * 0.6;   // кривая кончается у основания стрелки
-      ln += `M${f(pa.x)},${f(pa.y)}C${f(c1x)},${f(c1y)} ${f(c2x)},${f(c2y)} ${f(ex)},${f(ey)}`;
-      ah += head(pb.x, pb.y, -pb.ux, -pb.uy, hl, 5 / z);
-      dt += `M${f(pa.x)},${f(pa.y)}m${f(-2.6 / z)},0a${f(2.6 / z)},${f(2.6 / z)} 0 1,0 ${f(5.2 / z)},0a${f(2.6 / z)},${f(2.6 / z)} 0 1,0 ${f(-5.2 / z)},0`;
+      const hl = 10 * u, ex = pb.x + pb.ux * hl * 0.6, ey = pb.y + pb.uy * hl * 0.6;   // кривая кончается у основания стрелки
+      Q.ln += `M${f(pa.x)},${f(pa.y)}C${f(c1x)},${f(c1y)} ${f(c2x)},${f(c2y)} ${f(ex)},${f(ey)}`;
+      Q.ah += head(pb.x, pb.y, -pb.ux, -pb.uy, hl, 4.5 * u);
+      Q.dt += dot(pa.x, pa.y);
       if (L.l.label) {
         const mx = (pa.x + 3 * c1x + 3 * c2x + ex) / 8, my = (pa.y + 3 * c1y + 3 * c2y + ey) / 8;
-        pills.push({ e: storyEl('l:' + L.l.id, 'lcm-sp', L.l.label, used), x: mx, y: my });
+        pills.push({ e: storyEl('l:' + L.l.id, 'lcm-sp', L.l.label, used, Q.top), x: mx, y: my });
       }
     }
     // 4. заметки: выноска сбоку на стороне скобки, короткая линия к носу; несколько у карточки — стопкой без наложения
     const byCard = new Map();
     for (const N of notes) { const key = N.it.id + N.side; if (!byCard.has(key)) byCard.set(key, []); byCard.get(key).push(N); }
     for (const list of byCard.values()) {
-      const it = list[0].it, side = list[0].side, dir = side === 'R' ? 1 : -1, s = sides.get(it.id);
+      const it = list[0].it, side = list[0].side, dir = side === 'R' ? 1 : -1, s = sides.get(it.id), Q = LY[it.exp ? 1 : 0];
       const outer = s && s['o' + side] != null ? s['o' + side] : it.x + dir * it.w * it.s / 2;
       for (const N of list) N.a = N.b && N.b.nx != null ? { x: N.b.nx, y: N.b.ny } : { x: it.x + dir * it.w * it.s / 2, y: it.y };
       list.sort((a, b) => a.a.y - b.a.y);
       let low = -Infinity;
       for (const N of list) {
-        const e = storyEl('n:' + N.n.id, 'lcm-sn', N.n.text, used), w = e._w * k, h = e._h * k;
+        const e = storyEl('n:' + N.n.id, 'lcm-sn', N.n.text, used, Q.top), w = e._w * k, h = e._h * k;
         const top = Math.max(N.a.y - h / 2, low + 8 * k), x = dir > 0 ? outer + 18 * k : outer - 18 * k - w;
         low = top + h;
         storyPut(e, x, top, k, false);
         obst.push([x, top, x + w, top + h]);
         const cx = dir > 0 ? x : x + w, cy = clamp(N.a.y, top + 10 * k, top + h - 10 * k);
-        nc += `M${f(N.a.x)},${f(N.a.y)}L${f(cx)},${f(cy)}`;
-        dt += `M${f(N.a.x)},${f(N.a.y)}m${f(-2.6 / z)},0a${f(2.6 / z)},${f(2.6 / z)} 0 1,0 ${f(5.2 / z)},0a${f(2.6 / z)},${f(2.6 / z)} 0 1,0 ${f(-5.2 / z)},0`;
+        Q.nc += `M${f(N.a.x)},${f(N.a.y)}L${f(cx)},${f(cy)}`;
+        Q.dt += dot(N.a.x, N.a.y);
       }
     }
-    // 5. порядок чтения: широкая мягкая стрелка от главы к следующей, на ней — подпись next
+    // 5. порядок чтения: широкая мягкая стрелка от главы к следующей, на ней — подпись next. Целится в шапку следующей
+    // главы (она — над верхним левым пузырём главы, как её рисует облако), выходит из ближайшего к шапке пузыря своей:
+    // углы общей рамки облака бывают пустыми.
     const chs = S.roots.filter(c => c.kind === 'chapter' && !c.rest);
     if (chs.length > 1) {
       const R = new Map();
@@ -2202,35 +2219,47 @@ function render(el, graph, studio) {
         let c = it.cl;
         for (let n = 0; c.parent && n < 64; n++) c = c.parent;
         if (c.kind !== 'chapter') continue;
-        const hw = it.w * it.s / 2, hh = it.h * it.s / 2;
+        const hw = it.w * it.s / 2, hh = it.h * it.s / 2, rc = [it.x - hw, it.y - hh, it.x + hw, it.y + hh];
         let r = R.get(c);
-        if (!r) R.set(c, r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
-        r.x0 = Math.min(r.x0, it.x - hw); r.x1 = Math.max(r.x1, it.x + hw); r.y0 = Math.min(r.y0, it.y - hh); r.y1 = Math.max(r.y1, it.y + hh);
+        if (!r) R.set(c, r = { rs: [], top: null, plate: null });
+        r.rs.push(rc);
+        if (it.kind === 'plate' && !it.fold && it.cl === c) { r.plate = rc; continue; }   // свёрнутая глава: плашка — она же шапка
+        // облако главы вокруг пузыря (как его рисует renderHalos): поле растёт с вложенностью, сверху — шапки вложенных групп
+        const kk = it.chain ? Math.max(0, it.chain.length - 1 - it.chain.indexOf('c:' + c.id)) : 0;
+        const pad = HALO_PAD - HALO_GROW + kk * HALO_NEST, hr = [rc[0] - pad, rc[1] - pad - kk * LAYER_TITLE];
+        if (!r.top || hr[1] < r.top[1] - 30 || (hr[1] < r.top[1] + 30 && hr[0] < r.top[0])) r.top = hr;
       }
-      for (const [c, r] of R) { r.x0 -= LAYER_PAD; r.x1 += LAYER_PAD; r.y1 += LAYER_PAD; r.y0 -= LAYER_PAD + (c.titleH || LAYER_TITLE); }
-      const bw = Math.max(16, 7 / z), hw2 = bw * 1.25, hl = bw * 1.6;
+      const bw = Math.max(14 * u, 7 / z), hw2 = bw * 1.25, hl = bw * 1.6;
+      const near = (rs, x, y) => { let b = null, bd = Infinity; for (const q of rs) { const d = Math.hypot(Math.max(0, q[0] - x, x - q[2]), Math.max(0, q[1] - y, y - q[3])); if (d < bd) { bd = d; b = q; } } return b; };
       for (let i = 0; i + 1 < chs.length; i++) {
         const a = R.get(chs[i]), b = R.get(chs[i + 1]), next = chs[i].ch && chs[i].ch.next;
         if (!a || !b) continue;
+        if (!b.plate && !b.top) continue;
+        const th = chs[i + 1].titleH || LAYER_TITLE;
+        const hx0 = b.plate ? b.plate[0] : b.top[0] + 22, hy1 = b.plate ? b.plate[3] : b.top[1] + 8, hy0 = b.plate ? b.plate[1] : hy1 - th;
+        // ближний к шапке пузырь своей главы — с полем облака
+        const q = near(a.rs, hx0, (hy0 + hy1) / 2), P2 = HALO_PAD * 0.8, s0 = [q[0] - P2, q[1] - P2, q[2] + P2, q[3] + P2];
         let d, mx, my, tip, ux, uy;
-        if (b.x0 >= a.x1 - 20 && b.y0 < a.y1 && a.y0 < b.y1) {          // справа: от конца шапки к началу шапки следующей
-          const ya = a.y0 + 40, yb = b.y0 + 40, sx = a.x1 - 6, ex = b.x0 + 6, cx = (ex - sx) * 0.5;
-          tip = { x: ex, y: yb }; ux = 1; uy = 0;
-          d = `M${f(sx)},${f(ya)}C${f(sx + cx)},${f(ya)} ${f(ex - hl - cx)},${f(yb)} ${f(ex - hl)},${f(yb)}`;
-          mx = (sx + ex) / 2; my = (ya + yb) / 2;
-        } else if (b.y0 >= a.y1 - 20) {                                   // ниже (перенос ряда): вниз, по промежутку рядов, вниз в шапку
-          const sx = (a.x0 + a.x1) / 2, sy = a.y1 - 6, ex = Math.min(b.x0 + 70, (b.x0 + b.x1) / 2), ey = b.y0 + 6;
-          const mid = Math.max(sy + 30, ey - STORY_GAP * 0.5), sg = ex < sx ? -1 : 1, rr = Math.min(60, Math.abs(ex - sx) / 2, (mid - sy) * 0.8, (ey - mid) * 0.8);
+        if (s0[3] <= hy0 - 30) {                                          // шапка ниже: вниз, по промежутку, вниз в шапку сверху
+          const ex = hx0 + 34, ey = hy0 - 4, sx = clamp(ex, s0[0] + 24, s0[2] - 24), sy = s0[3];
+          const mid = Math.max(sy + 26, ey - Math.min(STORY_GAP * 0.5, (ey - sy) / 2)), sg = ex < sx ? -1 : 1;
+          const rr = Math.min(60, Math.abs(ex - sx) / 2, (mid - sy) * 0.8, (ey - mid) * 0.8);
           tip = { x: ex, y: ey }; ux = 0; uy = 1;
-          d = `M${f(sx)},${f(sy)}L${f(sx)},${f(mid - rr)}Q${f(sx)},${f(mid)} ${f(sx + sg * rr)},${f(mid)}L${f(ex - sg * rr)},${f(mid)}Q${f(ex)},${f(mid)} ${f(ex)},${f(mid + rr)}L${f(ex)},${f(ey - hl)}`;
+          d = Math.abs(ex - sx) < 2 ? `M${f(sx)},${f(sy)}L${f(ex)},${f(ey - hl)}`
+            : `M${f(sx)},${f(sy)}L${f(sx)},${f(mid - rr)}Q${f(sx)},${f(mid)} ${f(sx + sg * rr)},${f(mid)}L${f(ex - sg * rr)},${f(mid)}Q${f(ex)},${f(mid)} ${f(ex)},${f(mid + rr)}L${f(ex)},${f(ey - hl)}`;
           mx = (sx + ex) / 2; my = mid;
-        } else {                                                          // как-то иначе (облака растащили): прямая между краями
-          const ca = { x: (a.x0 + a.x1) / 2, y: (a.y0 + a.y1) / 2 }, cb = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
-          const box = (r, to) => { const hw = (r.x1 - r.x0) / 2, hh = (r.y1 - r.y0) / 2, cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2, dx = to.x - cx, dy = to.y - cy, s2 = Math.min(hw / Math.abs(dx || 1e-9), hh / Math.abs(dy || 1e-9)); return { x: cx + dx * s2, y: cy + dy * s2 }; };
-          const p = box(a, cb), q = box(b, ca), L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-          ux = (q.x - p.x) / L; uy = (q.y - p.y) / L; tip = q;
-          d = `M${f(p.x)},${f(p.y)}L${f(q.x - ux * hl)},${f(q.y - uy * hl)}`;
-          mx = (p.x + q.x) / 2; my = (p.y + q.y) / 2;
+        } else {                                                          // иначе — к началу шапки слева, мягкой кривой
+          const ex = hx0 - 6, ey = (hy0 + hy1) / 2;
+          let sx, sy, sux = 0, suy = 0;
+          if (ex >= s0[2]) { sx = s0[2]; sy = clamp(ey, s0[1] + 20, s0[3] - 20); sux = 1; }
+          else if (ey >= s0[3]) { sx = clamp(ex, s0[0] + 20, s0[2] - 20); sy = s0[3]; suy = 1; }
+          else if (ex <= s0[0]) { sx = s0[0]; sy = clamp(ey, s0[1] + 20, s0[3] - 20); sux = -1; }
+          else { sx = clamp(ex, s0[0] + 20, s0[2] - 20); sy = s0[1]; suy = -1; }
+          const kk = clamp(Math.hypot(ex - sx, ey - sy) * 0.45, 40, 360), bx = ex - hl;
+          const c1x = sx + sux * kk, c1y = sy + suy * kk, c2x = bx - kk, c2y = ey;
+          tip = { x: ex, y: ey }; ux = 1; uy = 0;
+          d = `M${f(sx)},${f(sy)}C${f(c1x)},${f(c1y)} ${f(c2x)},${f(c2y)} ${f(bx)},${f(ey)}`;
+          mx = (sx + 3 * c1x + 3 * c2x + bx) / 8; my = (sy + 3 * c1y + 3 * c2y + ey) / 8;
         }
         flow += d;
         flowLn += d;
@@ -2249,10 +2278,12 @@ function render(el, graph, studio) {
       obst.push([P.x - w / 2, y - h / 2, P.x + w / 2, y + h / 2]);
       storyPut(P.e, P.x, y, k, true);
     }
-    storySvg.innerHTML = flow +
-      (ln ? `<path class="gl" d="${ln}"/>` : '') +
-      (br || ln || nc ? `<path class="cs" d="${br}${ln}"/><path class="co" d="${br}${ln}"/>` : '') +
-      (nc ? `<path class="nc" d="${nc}"/>` : '') + (ah ? `<path class="ah" d="${ah}"/>` : '') + (dt ? `<path class="dt" d="${dt}"/>` : '');
+    const paths = q => (q.ln ? `<path class="gl" d="${q.ln}"/>` : '') +
+      (q.br || q.ln ? `<path class="cs" d="${q.br}${q.ln}"/><path class="co" d="${q.br}${q.ln}"/>` : '') +
+      (q.nc ? `<path class="nc" d="${q.nc}"/>` : '') + (q.ah ? `<path class="ah" d="${q.ah}"/>` : '') + (q.dt ? `<path class="dt" d="${q.dt}"/>` : '');
+    storySvg.innerHTML = flow + paths(LY[0]);
+    const top = paths(LY[1]);
+    if (top !== storyTop._h) { storyTop._h = top; storyTop.innerHTML = top; }
     for (const [key, e] of storyEls) if (!used.has(key)) { e.remove(); storyEls.delete(key); }
   }
   function placePop() {
@@ -2313,7 +2344,7 @@ function render(el, graph, studio) {
     // текст не перерастеризуется); при масштабе — без него, чтобы текст перерисовывался чётко
     const camOnly = cam.zT === cam.z;
     if (camOnly !== !!world._wc) { world._wc = camOnly; world.style.willChange = camOnly ? 'transform' : ''; }
-    if (S.storyOn ? itemsMoving || linesDirty || storyDirty || storyZ !== cam.z : storyEls.size || storySvg.firstChild) drawStory();
+    if (S.storyOn ? itemsMoving || linesDirty || storyDirty || storyZ !== cam.z : storyEls.size || storySvg.firstChild || storyTop.firstChild) drawStory();
     if (itemsMoving || linesDirty) { drawLines(); linesDirty = false; }
     placePop();
     if (S.dropCheck && !S.dropCheck.items.some(i => i.fling || i.held)) { const dc = S.dropCheck; S.dropCheck = null; mergeDrop(dc); moving = true; }
@@ -2424,6 +2455,34 @@ function render(el, graph, studio) {
     if (x1 - x0 > A.r - A.l || x0 + tx < A.l) tx = A.l - x0; else if (x1 + tx > A.r) tx = A.r - x1;
     if (y1 - y0 > A.b - A.t || y0 + ty < A.t) ty = A.t - y0; else if (y1 + ty > A.b) ty = A.b - y1;
     cam.tx = tx; cam.ty = ty;
+    kick();
+  }
+
+  // Камера — на все раскрытые карточки разом (с Ctrl их несколько), там, где они встанут. Не влезают в окно — камера
+  // плавно отъезжает (ближе не подъезжает); влезают — сдвигается ровно настолько, чтобы были видны все.
+  function revealExp() {
+    const list = [...S.items.values()].filter(i => i.exp && !i.dying);
+    if (!list.length) return;
+    if (cam.zT !== cam.z) { cam.z = cam.zT; cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z; }
+    cam.vx = cam.vy = 0;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const it of list) {
+      const p = settledAt(it), hw = it.w * it.expS / 2, hh = it.h * it.expS / 2;
+      x0 = Math.min(x0, p.x - hw); x1 = Math.max(x1, p.x + hw); y0 = Math.min(y0, p.y - hh); y1 = Math.max(y1, p.y + hh);
+    }
+    const A = area(), z = cam.z, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const z2 = Math.max(0.08, Math.min(z, 0.97 * Math.min((A.r - A.l) / (x1 - x0), (A.b - A.t) / (y1 - y0))));
+    // отъезд — вокруг центра рамки (он остаётся на экране, где был), потом сдвиг, чтобы рамка целиком вошла в окно
+    let tx = (cam.tx ?? cam.x) + cx * (z - z2), ty = (cam.ty ?? cam.y) + cy * (z - z2);
+    const X0 = x0 * z2 + tx, X1 = x1 * z2 + tx, Y0 = y0 * z2 + ty, Y1 = y1 * z2 + ty;
+    if (X0 < A.l) tx += A.l - X0; else if (X1 > A.r) tx -= X1 - A.r;
+    if (Y0 < A.t) ty += A.t - Y0; else if (Y1 > A.b) ty -= Y1 - A.b;
+    if (z - z2 < 1e-4) { cam.tx = tx; cam.ty = ty; kick(); return; }
+    // масштаб и сдвиг одним ходом: неподвижная на экране точка мира, пока z → z2, приводит камеру ровно в (tx, ty)
+    const wx = (tx - cam.x) / (z - z2), wy = (ty - cam.y) / (z - z2);
+    cam.tx = cam.ty = null;
+    cam.wx = wx; cam.wy = wy; cam.ax = cam.x + wx * z; cam.ay = cam.y + wy * z;
+    cam.zT = z2;
     kick();
   }
 
@@ -2654,11 +2713,13 @@ function render(el, graph, studio) {
     it.expS = clamp(0.95 / cam.zT, 0.85, 2.4);
     it.el.classList.add('exp');
     cardNavUpdate(it);
-    reveal2(it, it.expS);
+    storyDirty = true;
+    revealExp();
     kick();
   }
   function collapse(it) {
     it.exp = false; it.el.classList.remove('exp');
+    storyDirty = true;
     if (G && G.host === it) closeGhosts();
     paintRows(it.el.querySelector('.lcm-code'));       // окно строк — снова у видимой части
     kick();
