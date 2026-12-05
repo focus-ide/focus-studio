@@ -39,7 +39,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         {
             ["action"] = "review_branch", ["branch"] = branch, ["base"] = @base,
         }, TimeSpan.FromSeconds(180));
-        if (answer == null) return "The Focus window did not answer.";
+        if (answer == null) return hub.NoAnswer(ctx.Tab);
         var map = maps.Get(ctx.Tab);
         if (map.Review && !string.IsNullOrEmpty(map.Branch)) await map.SyncNowAsync(); // the cards exist when this returns
         return answer;
@@ -105,7 +105,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
                 ["merge"] = merge, ["confidence"] = Pct(merge_confidence), ["impacts"] = rows, ["recommendations"] = recs,
             },
         }, TimeSpan.FromSeconds(10));
-        return answer ?? "The Focus window did not answer.";
+        return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "new_sheet"), Description(
@@ -170,7 +170,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         {
             ["action"] = "create_pr", ["title"] = title, ["description"] = description,
         }, TimeSpan.FromSeconds(90));
-        return answer ?? "The Lens window did not answer.";
+        return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "open_branch"), Description(
@@ -186,7 +186,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         {
             ["action"] = "open_branch", ["branch"] = branch,
         }, TimeSpan.FromSeconds(300));
-        return answer ?? "The Focus window did not answer.";
+        return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "jump_here"), Description(
@@ -200,7 +200,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "jump_here" },
             TimeSpan.FromSeconds(20));
-        return answer ?? "The Focus window did not answer.";
+        return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "set_tab_topic"), Description(
@@ -214,7 +214,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "set_topic", ["word"] = word },
             TimeSpan.FromSeconds(10));
-        return answer ?? "The Focus window did not answer.";
+        return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "map_clear"), Description("Lens 3D map: remove all cards from the current sheet (nothing is saved).")]

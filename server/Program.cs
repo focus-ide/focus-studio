@@ -87,8 +87,10 @@ app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
     if (!string.IsNullOrWhiteSpace(parent)) maps.Get(tab).Parent = parent; // branch parent for the "branch" diffs
     var branch = ctx.Request.Query["branch"].ToString();
     if (!string.IsNullOrWhiteSpace(branch)) maps.Get(tab).Branch = branch; // the folder may be switched to another branch
-    await maps.Get(tab).RestoreAsync(); // the tab's sheet from the last run
-    await hub.RunClientAsync(ws, tab, ctx.RequestAborted);
+    // the window is registered at once (requests from Claude reach it), then the tab's sheet from the last run comes
+    var run = hub.RunClientAsync(ws, tab, ctx.RequestAborted);
+    await maps.Get(tab).RestoreAsync();
+    await run;
 });
 
 // Exit together with the window process (no orphaned servers).

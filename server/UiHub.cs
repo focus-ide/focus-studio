@@ -84,12 +84,29 @@ public sealed class UiHub
         {
             msg["type"] = "request";
             msg["id"] = id;
-            if (await BroadcastAsync(tab, msg.ToJsonString()) == 0) return null;
+            var text = msg.ToJsonString();
+            // The tab's window may be starting or reconnecting (it reconnects every second): wait for it a little.
+            var until = DateTime.UtcNow + WindowWait;
+            while (await BroadcastAsync(tab, text) == 0)
+            {
+                if (DateTime.UtcNow >= until) { _miss[tab] = NoWindow; return null; }
+                await Task.Delay(300);
+            }
             var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout));
-            return done == tcs.Task ? tcs.Task.Result : null;
+            if (done == tcs.Task) return tcs.Task.Result;
+            _miss[tab] = $"The Focus window did not answer in {timeout.TotalSeconds:0} s.";
+            return null;
         }
         finally { _pending.TryRemove(id, out _); }
     }
+
+    private static readonly TimeSpan WindowWait = TimeSpan.FromSeconds(15);
+    private const string NoWindow = "No Focus window is connected to this tab right now (it may still be starting). " +
+        "Wait a few seconds and call again; if it repeats, tell the user to close and reopen the tab.";
+    private readonly ConcurrentDictionary<string, string> _miss = new();
+
+    /// <summary>Why the last request to the tab's window got no answer (for the tool's reply to Claude).</summary>
+    public string NoAnswer(string tab) => _miss.TryGetValue(tab, out var m) ? m : "The Focus window did not answer.";
 
     /// <summary>Any message for the tab's window (e.g. a commit message to put into the field).</summary>
     public Task<int> SendToTabAsync(string tab, JsonObject msg) => BroadcastAsync(tab, msg.ToJsonString());
@@ -103,7 +120,12 @@ public sealed class UiHub
             if (c.Tab != tab) continue;
             if (c.Ws.State != WebSocketState.Open) { _clients.TryRemove(id, out _); continue; }
             try { await SendAsync(c, bytes, CancellationToken.None); sent++; }
-            catch { _clients.TryRemove(id, out _); }
+            catch
+            {
+                // a broken socket is dropped for good: close it, so the window sees it and reconnects (else it stays deaf)
+                _clients.TryRemove(id, out _);
+                try { c.Ws.Abort(); } catch { /* already gone */ }
+            }
         }
         return sent;
     }
