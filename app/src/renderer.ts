@@ -142,10 +142,8 @@ const el = (tag: string, cls?: string, text?: string) => {
 const empty = (): AnyGraph => ({ nodes: [], edges: [] });
 const dataKey = (v: ViewInfo) => v.data[0] ?? "graph";
 
-// ---------- view switcher: the main view + the last used ones as buttons, the rest in a small menu ----------
+// ---------- view switcher: one view at a time, the others in a small menu ----------
 
-/** Buttons besides the main view's; with up to SHOW_ALL views every one is a button. */
-const RECENT_BUTTONS = 2, SHOW_ALL = 4;
 /** Last used views, newest first (one list for all tabs, remembered). */
 function recentViews(): string[] {
   try { const a = JSON.parse(localStorage.getItem("lens.views.recent") ?? "[]"); return Array.isArray(a) ? a.map(String) : []; } catch { return []; }
@@ -413,7 +411,8 @@ class TabPage {
       const b = el("button", "", v.name);
       b.dataset.id = v.id;
       b.title = v.name;
-      b.onclick = () => void this.showView(v.id);
+      // the active view's button opens the list too: views replace one another, they are not tabs
+      b.onclick = (e) => { if (v.id !== this.activeView) void this.showView(v.id); else { e.stopPropagation(); this.menu ? this.closeMenu() : this.openMenu(); } };
       this.switcher.appendChild(b);
       // host = the absolute frame the switcher shows/hides; mount = what the view gets. A view styling its root
       // (position: relative...) cannot pull its frame into the flow and push the other views out of the panel.
@@ -719,43 +718,24 @@ class TabPage {
   }
 
   /** Buttons: the main view, the active one and the last used; the rest wait in the "▾" menu (buttons keep their order). */
+  /** One view at a time: the switcher shows only the active view's button and "▾" with the list of all views. */
   private layoutSwitcher() {
-    const all = cfg.views, many = all.length > SHOW_ALL;
-    const keep = new Set<string>([all[0]?.id ?? "", this.activeView ?? ""]);
-    const fixed = keep.size;
-    for (const id of recentViews()) {
-      if (keep.size >= RECENT_BUTTONS + 2) break; // main + active + recent; the active one is usually the newest recent
-      if (this.views.has(id)) keep.add(id);
-    }
-    const apply = () => {
-      for (const [vid, v] of this.views) v.btn.hidden = many && !keep.has(vid);
-    };
-    apply();
-    // A narrow panel: recent buttons that do not fit at full width wait in the menu too (main and active stay).
-    const head = this.switcher.parentElement;
-    if (many && head && head.clientWidth) {
-      const cs = getComputedStyle(head), gap = parseFloat(cs.columnGap) || 0;
-      let room = head.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-      for (const c of Array.from(head.children)) if (c !== this.switcher) room -= (c as HTMLElement).offsetWidth + gap;
-      this.switcher.classList.add("measure");
-      while (keep.size > fixed && this.switcher.scrollWidth > room) {
-        keep.delete([...keep].pop()!);
-        apply();
-      }
-      this.switcher.classList.remove("measure");
-    }
+    const active = this.activeView ?? cfg.views[0]?.id;
     let freshHidden = false;
-    for (const v of this.views.values()) if (v.btn.hidden && v.btn.classList.contains("fresh")) freshHidden = true;
-    this.moreBtn.hidden = !many;
+    for (const [vid, v] of this.views) {
+      v.btn.hidden = vid !== active;
+      if (v.btn.hidden && v.btn.classList.contains("fresh")) freshHidden = true;
+    }
+    this.moreBtn.hidden = cfg.views.length < 2;
     this.moreBtn.classList.toggle("fresh", freshHidden);
   }
 
   private openMenu() {
     const menu = el("div", "views-menu");
     for (const [vid, v] of this.views) {
-      if (!v.btn.hidden) continue;
-      const b = el("button", v.btn.classList.contains("fresh") ? "fresh" : "", v.info.name);
-      b.onclick = () => void this.showView(vid);
+      const cls = [vid === this.activeView ? "on" : "", v.btn.classList.contains("fresh") ? "fresh" : ""].filter(Boolean).join(" ");
+      const b = el("button", cls, v.info.name);
+      b.onclick = () => { this.closeMenu(); if (vid !== this.activeView) void this.showView(vid); };
       menu.appendChild(b);
     }
     const r = this.moreBtn.getBoundingClientRect();

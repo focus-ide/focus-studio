@@ -250,8 +250,8 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .views-menu button.fresh::after { content: " *"; color: var(--accent-2); }
 /* Right click on a view: its variations, the current one checked. */
 .views-menu.variants .head { padding: 3px 8px 4px; font-size: .85em; color: var(--text-dim); border-bottom: 1px solid var(--divider); margin-bottom: 2px; }
-.views-menu.variants button { padding-left: 24px; position: relative; }
-.views-menu.variants button.on::before { content: ""; position: absolute; left: 9px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
+.views-menu button { padding-left: 24px; position: relative; }
+.views-menu button.on::before { content: ""; position: absolute; left: 9px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
 .views button:hover { background: var(--btn-hover); }
 .views button.on { color: var(--btn-primary-text); background: var(--btn-primary); border-color: var(--btn-primary-border); box-shadow: var(--btn-primary-glow); }
 .views button.fresh::after { content: " *"; color: var(--accent-2); }
