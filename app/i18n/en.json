@@ -131,6 +131,7 @@
   "proj.back": "← Projects",
   "proj.newFrom": "New branch from {parent}",
   "proj.create": "Create",
+  "proj.branchesLoading": "Reading branches…",
   "proj.find": "Find a branch…",
   "proj.inMain": "in the main folder",
   "proj.findWithClaude": "Find a branch with Claude",

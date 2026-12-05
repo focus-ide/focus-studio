@@ -147,13 +147,12 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
       backBtn.addEventListener("click", () => void showProjects());
       head.append(backBtn, h("h2", "", p.name));
       box.appendChild(head);
-      const b = await api.branches(p.path);
-      if (b.error) box.appendChild(h("p", "dlg-err", b.error));
+      // The page and its buttons are there at once; the branch list (git may take a while) fills in when it comes.
 
       // New branch from fresh origin/<default>.
       const nb = h("div", "dlg-new");
       const input = h("input") as HTMLInputElement;
-      input.placeholder = t("proj.newFrom", { parent: b.parent ?? "origin/" + (b.default ?? "master") });
+      input.placeholder = t("proj.newFrom", { parent: "origin/…" });
       const create = h("button", "dlg-primary", t("proj.create"));
       const go = () => { const n = input.value.trim(); if (n) done({ repo: p.path, branch: n, newBranch: true }); };
       create.addEventListener("click", go);
@@ -175,7 +174,14 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
       findRow.append(filter, ask, rev);
       box.appendChild(findRow);
       const list = h("div", "dlg-list");
+      list.appendChild(h("p", "dlg-note", t("proj.branchesLoading")));
       box.appendChild(list);
+      input.focus();
+
+      const b = await api.branches(p.path);
+      if (!list.isConnected) return; // the dialog moved on while the branches were read
+      input.placeholder = t("proj.newFrom", { parent: b.parent ?? "origin/" + (b.default ?? "master") });
+      if (b.error) list.before(h("p", "dlg-err", b.error));
       const all = [...b.local.map((n) => ({ n, remote: false })), ...b.remote.map((n) => ({ n, remote: true }))];
       const draw = () => {
         list.innerHTML = "";
@@ -189,7 +195,6 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
       };
       filter.addEventListener("input", draw);
       draw();
-      input.focus();
     }
 
     void (async () => {

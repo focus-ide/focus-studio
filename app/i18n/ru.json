@@ -131,6 +131,7 @@
   "proj.back": "← Проекты",
   "proj.newFrom": "Новая ветка от {parent}",
   "proj.create": "Создать",
+  "proj.branchesLoading": "Читаю ветки…",
   "proj.find": "Найти ветку…",
   "proj.inMain": "в основной папке",
   "proj.findWithClaude": "Найти ветку с Claude",
