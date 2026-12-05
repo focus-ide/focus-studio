@@ -34,6 +34,9 @@ public sealed partial class ChangeMap
     /// <summary>Commit of the reviewed branch tip and of its merge-base: the revisions the view reads file text at.</summary>
     private string? _branchRev, _baseRev;
 
+    /// <summary>Files the reviewed branch deletes or renames away (old paths): gone from its tip.</summary>
+    private HashSet<string> _branchGone = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Waits until a running git status has finished (Focus then writes safely).</summary>
     public async Task WaitGitIdleAsync() { await _syncGate.WaitAsync(); _syncGate.Release(); }
 
@@ -82,6 +85,7 @@ public sealed partial class ChangeMap
             var staged = onBranch ? ToMap(ParseUnifiedDiff((await GitAsync(new[] { "diff", "--cached" }.Concat(tail).ToArray())).output)) : none;
             var branch = new Dictionary<string, List<Hunk>>(StringComparer.OrdinalIgnoreCase);
             var branchNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var branchGone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var parent = Parent ?? "origin/master";
             var mb = idle ? (code: 1, output: "") : await GitAsync(new[] { "merge-base", parent, tip });
             if (mb.code == 0)
@@ -93,6 +97,7 @@ public sealed partial class ChangeMap
                 {
                     var p = l.TrimEnd('\r').Split('\t');
                     if (p.Length >= 2) branchNames[p[^1]] = p[0][..1];
+                    if (p.Length >= 2 && (p[0].StartsWith('D') || p[0].StartsWith('R') && p.Length >= 3)) branchGone.Add(p[1]);
                 }
             }
 
@@ -161,6 +166,7 @@ public sealed partial class ChangeMap
             lock (_lock)
             {
                 _gitFiles = files;
+                _branchGone = branchGone;
                 foreach (var rel in _byFile.Keys.ToList())
                     if (!cards.ContainsKey(rel)) { _byFile.Remove(rel); _order.Remove(rel); }
                 foreach (var (rel, list) in cards)

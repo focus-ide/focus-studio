@@ -214,21 +214,16 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
         try
         {
             var g = await index.EnsureLoadedAsync();
-            List<Change> all;
-            // Past revisions have other line numbers than the index: link only cards on the current code.
-            lock (_lock) all = _byFile.Values.SelectMany(x => x).Concat(_extra.Where(c => c.Rev == null)).ToList();
-
-            // change id -> Roslyn symbol id (match by file + identifier line)
-            var bySym = new Dictionary<string, string>();
-            var symOf = new Dictionary<string, string>();
-            foreach (var c in all)
+            List<Change> all, past;
+            string? branchRev;
+            HashSet<string> gone;
+            lock (_lock)
             {
-                if (c.SymbolLine is not int sl) continue;
-                var s = g.Symbols.Values.FirstOrDefault(x => x.File != null && x.Line == sl
-                        && string.Equals(x.File, c.File, StringComparison.OrdinalIgnoreCase) && x.Container != null);
-                if (s == null) continue;
-                symOf[c.Id] = s.Id;
-                bySym.TryAdd(s.Id, c.Id);
+                var cards = _byFile.Values.SelectMany(x => x).Concat(_extra).ToList();
+                all = cards.Where(c => c.Rev == null).ToList();
+                past = cards.Where(c => c.Rev != null).ToList(); // review cards and past commits: other text than the index
+                branchRev = _branchRev;
+                gone = new HashSet<string>(_branchGone, StringComparer.OrdinalIgnoreCase);
             }
 
             var edges = new List<JsonObject>();
@@ -242,31 +237,58 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
                 edges.Add(e);
             }
 
-            foreach (var (cid, sid) in symOf)
+            LinkCards(all, g, Add);
+            // Each past revision on its own text (a Roslyn fork of the folder's solution): links between its cards.
+            foreach (var rev in past.GroupBy(c => c.Rev!))
             {
-                if (!g.Out.TryGetValue(sid, out var outs)) continue;
-                foreach (var e in outs)
-                {
-                    if (e.Kind == "calls" && bySym.TryGetValue(e.To, out var other))
-                        Add(cid, other, "calls", null);
-                    if (e.Kind is "reads" or "writes")
-                    {
-                        var target = g.Symbols[e.To];
-                        var kind = target.Kind == "event" ? "event" : "field";
-                        // the field itself was edited
-                        if (bySym.TryGetValue(e.To, out var fieldChange)) Add(cid, fieldChange, kind, $"{target.Label}");
-                        // another edited member touches the same field; writer -> reader
-                        if (e.Kind == "writes" && g.In.TryGetValue(e.To, out var users))
-                            foreach (var u in users)
-                                if (u.Kind == "reads" && bySym.TryGetValue(u.From, out var reader))
-                                    Add(cid, reader, kind, null, target.Label);
-                    }
-                }
+                if (gen != _edgeGen) return; // a newer refresh runs
+                var rg = await RevisionGraphAsync(rev.Key, rev.ToList(), rev.Key == branchRev ? gone : null);
+                if (rg != null) LinkCards(rev.ToList(), rg, Add);
             }
+            if (gen != _edgeGen) return;
             lock (_lock) _edges = edges;
             await PushAsync();
         }
         catch (Exception ex) { log.LogWarning("change links failed: {Msg}", ex.Message); }
+    }
+
+    /// <summary>Calls and shared fields/events between the cards, from a graph of the text the cards' lines refer to.</summary>
+    private static void LinkCards(List<Change> cards, CodeGraph g, Action<string, string, string, string?, string?> add)
+    {
+        // change id -> Roslyn symbol id (match by file + identifier line)
+        var bySym = new Dictionary<string, string>();
+        var symOf = new Dictionary<string, string>();
+        foreach (var c in cards)
+        {
+            if (c.SymbolLine is not int sl) continue;
+            var s = g.Symbols.Values.FirstOrDefault(x => x.File != null && x.Line == sl
+                    && string.Equals(x.File, c.File, StringComparison.OrdinalIgnoreCase) && x.Container != null);
+            if (s == null) continue;
+            symOf[c.Id] = s.Id;
+            bySym.TryAdd(s.Id, c.Id);
+        }
+
+        foreach (var (cid, sid) in symOf)
+        {
+            if (!g.Out.TryGetValue(sid, out var outs)) continue;
+            foreach (var e in outs)
+            {
+                if (e.Kind == "calls" && bySym.TryGetValue(e.To, out var other))
+                    add(cid, other, "calls", null, null);
+                if (e.Kind is "reads" or "writes")
+                {
+                    var target = g.Symbols[e.To];
+                    var kind = target.Kind == "event" ? "event" : "field";
+                    // the field itself was edited
+                    if (bySym.TryGetValue(e.To, out var fieldChange)) add(cid, fieldChange, kind, $"{target.Label}", null);
+                    // another edited member touches the same field; writer -> reader
+                    if (e.Kind == "writes" && g.In.TryGetValue(e.To, out var users))
+                        foreach (var u in users)
+                            if (u.Kind == "reads" && bySym.TryGetValue(u.From, out var reader))
+                                add(cid, reader, kind, null, target.Label);
+                }
+            }
+        }
     }
 
     // ---------- diff and structure ----------
