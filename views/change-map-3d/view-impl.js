@@ -240,7 +240,9 @@ const CSS = `
 .lcm-stage.drag{cursor:grabbing}
 .lcm-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .lcm-world>div,.lcm-world>svg{position:absolute;left:0;top:0}
-.lcm-back{position:absolute;inset:0;pointer-events:none;will-change:transform}
+/* без will-change:transform: под ним Chromium не перерастеризует облака (свои слои) под новый масштаб — растягивает
+   старую картинку, край ступеньками */
+.lcm-back{position:absolute;inset:0;pointer-events:none}
 .lcm-shine{position:absolute;left:-20%;top:-20%;width:140%;height:140%;pointer-events:none;opacity:.6;
  --lcm-run:linear-gradient(105deg,rgba(0,0,0,.6) 0%,rgba(0,0,0,.6) 19%,rgba(0,0,0,.82) 23%,#000 25%,rgba(0,0,0,.82) 27%,rgba(0,0,0,.6) 31%,rgba(0,0,0,.6) 69%,rgba(0,0,0,.82) 73%,#000 75%,rgba(0,0,0,.82) 77%,rgba(0,0,0,.6) 81%,rgba(0,0,0,.6) 100%);
  }
@@ -3669,11 +3671,17 @@ function render(el, graph, studio) {
     tip.style.top = (e.clientY - r.top + 14) + 'px';
   });
   on(svg, 'pointerout', e => { const g = e.target.closest('.lcm-e'); if (g) g.classList.remove('hover'); tip.style.display = 'none'; });
+  // Размер окна меняется (тянут разделитель): камера та же — облака в мире на месте, слой облаков остаётся как есть;
+  // точная перерисовка (с новой видимой частью) — один раз, когда размер перестал меняться. Перерисовка облаков на
+  // каждом шаге разделителя — тяжёлый фильтр в каждом кадре: облака дёргаются.
+  let resizeT = 0;
   const ro = new ResizeObserver(() => {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (w === vw && h === vh) return;
     vw = w || 1; vh = h || 1;
-    dirty();
+    linesDirty = true; storyDirty = true;
+    clearTimeout(resizeT);
+    resizeT = setTimeout(() => { if (!destroyed) { dirty(); kick(); } }, 160);
     kick();
   });
   ro.observe(stage);
