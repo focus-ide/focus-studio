@@ -251,9 +251,11 @@ const CSS = `
 .lcm-shine.run{opacity:1}
 .lcm-shine.run .lcm-sh-m{-webkit-mask-image:var(--lcm-run);mask-image:var(--lcm-run);animation:lcm-sh 9s ease-in-out 1 both}
 .lcm-shine.run .lcm-sh-c{animation:lcm-sh-c 9s ease-in-out 1 both}
-.lcm-halos{position:absolute;inset:0}
+.lcm-halos{position:absolute;inset:0;transform-origin:0 0}
+/* кадры масштаба: слой облаков растянут (renderHalos zoomMap) — без перерастеризации фильтров под каждый масштаб */
+.lcm-halos.live .lcm-hs{will-change:transform,opacity}
 .lcm-hroot{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
-.lcm-hs{position:absolute;left:0;top:0;overflow:visible;will-change:opacity}
+.lcm-hs{position:absolute;left:0;top:0;overflow:visible;will-change:opacity;transform-origin:0 0}
 .lcm-root.still .lcm-sh-m,.lcm-root.still .lcm-sh-c{animation-play-state:paused}
 @keyframes lcm-sh{from{transform:translateX(0)}to{transform:translateX(33.3333%)}}
 @keyframes lcm-sh-c{from{transform:translateX(0)}to{transform:translateX(-100%)}}
@@ -572,7 +574,8 @@ function render(el, graph, studio) {
   el.innerHTML = TEMPLATE();
   const $ = s => el.querySelector(s);
   const stage = $('.lcm-stage'), world = $('.lcm-world'), itemsL = $('.lcm-items'), back = $('.lcm-back');
-  const haloRoot = $('.lcm-hroot'), haloTitles = $('.lcm-htitles');
+  const haloRoot = $('.lcm-hroot'), haloTitles = $('.lcm-htitles'), halosEl = $('.lcm-halos');
+  let haloCam = null;                                         // камера последней отрисовки облаков (renderHalos)
   // блик по облакам — один проход, когда появилась новая группа (не бесконечно: тот держал видеокарту занятой)
   const shineEl = $('.lcm-shine');
   let haloSig = '';
@@ -1570,12 +1573,21 @@ function render(el, graph, studio) {
   function applyWorld() {
     world.style.transform = `translate(${snapPx(cam.x).toFixed(2)}px,${snapPx(cam.y).toFixed(2)}px) scale(${cam.z.toFixed(4)})`;
   }
-  function applyItems() {
+  // live — карточки двигаются (лупа, бросок): та, что только едет (масштаб тот же), на это время — своим слоем
+  // композитора, сдвиг не перерастеризует её текст (иначе каждый кадр — заново все сдвинутые карточки), место —
+  // целыми пикселями устройства; в покое и когда меняется масштаб — снова в общем слое, чётко.
+  function applyItems(live = false) {
+    const dz = cam.z * (window.devicePixelRatio || 1);
     for (const it of S.items.values()) {
       const st = it.el.style, vis = it.o > 0.02;
       st.display = vis ? '' : 'none';
       if (!vis) continue;
-      st.transform = `translate(${(it.x - it.w * it.s / 2).toFixed(1)}px,${(it.y - it.h * it.s / 2).toFixed(1)}px) scale(${it.s.toFixed(4)})`;
+      const lay = live && !it.exp && it.s === it._ps && (it._lay || it.x !== it._px || it.y !== it._py);
+      if (lay !== !!it._lay) { it._lay = lay; st.willChange = lay ? 'transform' : ''; }
+      it._px = it.x; it._py = it.y; it._ps = it.s;
+      let x = it.x - it.w * it.s / 2, y = it.y - it.h * it.s / 2;
+      if (lay) { x = Math.round(x * dz) / dz; y = Math.round(y * dz) / dz; }
+      st.transform = `translate(${x.toFixed(lay ? 3 : 1)}px,${y.toFixed(lay ? 3 : 1)}px) scale(${it.s.toFixed(4)})`;
       st.opacity = it.o >= 0.995 ? '' : it.o.toFixed(3);
       // выше — кто сильнее увеличен относительно своего размера: карточка под лупой — над плашками классов и соседями
       st.zIndex = String(it.held || it.fling ? 6000 : it.exp ? 5000 : Math.min(4900, Math.round(it.s / baseS(it) * 1000)));
@@ -1588,7 +1600,39 @@ function render(el, graph, studio) {
   const setA = (e, k, v) => { if (e['_' + k] !== v) { e['_' + k] = v; e.setAttribute(k, v); } };
   // Ореолы в координатах экрана: ровно вокруг карточки (те же центр, размер и масштаб, что у неё на экране),
   // поле — одинаковое со всех сторон.
-  function renderHalos() {
+  // Каждая перерисовка облака — заново фильтр «жидкости» (два размытия, эрозия, смеси) по всей его площади в
+  // видеокарте: на большой карте десятки мс на кадр. Поэтому облако перерисовывается, только когда его пятна
+  // поменялись не одним общим сдвигом (раскрытие, лупа, кусок разъехался). Пока что-то движется (exact=false),
+  // облако, чьи пятна разъехались почти равномерно (лупа соседнего куска), не перерисовывается вовсе — его svg
+  // растягивается и сдвигается по пятнам (haloFit, композитор); остальные — не чаще раза в HALO_STEP мс
+  // (redraw=false — без перерисовок), между ними — тот же подгон. В покое — точно.
+  // zoomMap — кадр масштаба: облака не перерисовываются, их слой растягивается от камеры последней отрисовки до
+  // нынешней (заголовки — по нынешней камере); в конце масштаба — точная отрисовка.
+  // Подгон облака: сдвиг и растяжение по осям (МНК по краям пятен) от последней отрисовки до нынешних пятен;
+  // res — худшее отклонение края (мир). null — пятна поменялись не местом (прозрачность, скругление, состав).
+  function haloFit(Q, wr) {
+    let n = 0, px = 0, qx = 0, pxx = 0, pqx = 0, py = 0, qy = 0, pyy = 0, pqy = 0;
+    for (const q of wr) {
+      const p = Q.get(q[6]);
+      if (!p || q[4] !== p[4] || q[5] !== p[5]) return null;
+      for (let j = 0; j < 4; j += 2) {
+        const a = p[j], b = q[j], c = p[j + 1], d = q[j + 1];
+        px += a; qx += b; pxx += a * a; pqx += a * b;
+        py += c; qy += d; pyy += c * c; pqy += c * d; n++;
+      }
+    }
+    const vx = pxx - px * px / n, vy = pyy - py * py / n;
+    const ax = vx > 1 ? (pqx - px * qx / n) / vx : 1, ay = vy > 1 ? (pqy - py * qy / n) / vy : 1;
+    if (!(ax > 0.5 && ax < 2 && ay > 0.5 && ay < 2)) return null;
+    const bx = (qx - ax * px) / n, by = (qy - ay * py) / n;
+    let res = 0;
+    for (const q of wr) {
+      const p = Q.get(q[6]);
+      res = Math.max(res, Math.abs(ax * p[0] + bx - q[0]), Math.abs(ax * p[2] + bx - q[2]), Math.abs(ay * p[1] + by - q[1]), Math.abs(ay * p[3] + by - q[3]));
+    }
+    return { ax, bx, ay, by, res };
+  }
+  function renderHalos(redraw = true, zoomMap = false, exact = true) {
     const keys = [...S.halo.keys()], hsig = keys.join('\u0001');
     if (hsig !== haloSig) {
       const before = haloSig.split('\u0001');
@@ -1597,9 +1641,19 @@ function render(el, graph, studio) {
       if (grew) shineOnce();
     }
     const z = cam.z, P = TITLE_K, sig = Math.max(1.2, HALO_SIGMA * z);
-    // облака — в координатах мира (слой задней плоскости начинается за краем окна); камера — целыми пикселями
-    haloRoot.style.transform = `translate(${(snapPx(cam.x) + Math.round(vw * HALO_OVER)).toFixed(2)}px,${(snapPx(cam.y) + Math.round(vh * HALO_OVER)).toFixed(2)}px) scale(${z.toFixed(4)})`;
+    const ofx = Math.round(vw * HALO_OVER), ofy = Math.round(vh * HALO_OVER);
+    if (zoomMap && haloCam) {                            // точка слоя L → L·k + t (см. выше): из камеры haloCam в нынешнюю
+      const k = z / haloCam.z, tx = snapPx(cam.x) + ofx - (ofx + snapPx(haloCam.x)) * k, ty = snapPx(cam.y) + ofy - (ofy + snapPx(haloCam.y)) * k;
+      halosEl.style.transform = `translate(${tx.toFixed(2)}px,${ty.toFixed(2)}px) scale(${k.toFixed(5)})`;
+      halosEl.classList.add('live');
+    } else {
+      // облака — в координатах мира (слой задней плоскости начинается за краем окна); камера — целыми пикселями
+      haloRoot.style.transform = `translate(${(snapPx(cam.x) + ofx).toFixed(2)}px,${(snapPx(cam.y) + ofy).toFixed(2)}px) scale(${z.toFixed(4)})`;
+      haloCam = { x: cam.x, y: cam.y, z };
+      if (halosEl.style.transform) { halosEl.style.transform = ''; halosEl.classList.remove('live'); }
+    }
     const sw = sig / z, GW = 256;
+    let stale = zoomMap;                                     // остались облака, нарисованные приближённо
     for (const it of S.items.values()) {
       if (it.o <= 0.02 || !it.chain || (!it.vis && !it.dying)) { it.sr = null; continue; }
       const sx = cam.x + it.x * z, sy = cam.y + it.y * z;
@@ -1625,23 +1679,46 @@ function render(el, graph, studio) {
         wx0 = Math.min(wx0, q[0]); wy0 = Math.min(wy0, q[1]); wx1 = Math.max(wx1, q[2]); wy1 = Math.max(wy1, q[3]);
       }
       if (wr.length) {
-        // svg облака — по сетке мира (GW): размер и начало не меняются, пока кусок едет внутри клетки
-        const m = sw * 3 + 24 / z, ox = Math.floor((wx0 - m) / GW) * GW, oy = Math.floor((wy0 - m) / GW) * GW;
-        const W = Math.ceil((wx1 + m) / GW) * GW - ox, Hh = Math.ceil((wy1 + m) / GW) * GW - oy;
-        setA(H.svg, 'width', String(W)); setA(H.svg, 'height', String(Hh));
-        if (H.svg._t !== ox + ',' + oy) { H.svg._t = ox + ',' + oy; H.svg.style.transform = `translate(${ox}px,${oy}px)`; }
-        setA(H.filt, 'x', '0'); setA(H.filt, 'y', '0'); setA(H.filt, 'width', String(W)); setA(H.filt, 'height', String(Hh));
-        setA(H.grad, 'x1', String(Math.round(W * 0.25))); setA(H.grad, 'y1', String(Math.round(wy0 - oy)));
-        setA(H.grad, 'x2', String(Math.round(W * 0.6))); setA(H.grad, 'y2', String(Math.round(wy1 - oy)));
-        for (const [x0, y0, x1, y1, rr, op, id] of wr) {
-          let el = H.rects.get(id);
-          if (!el) { el = document.createElementNS(NSVG, 'rect'); H.g.appendChild(el); H.rects.set(id, el); }
-          setA(el, 'x', String(x0 - ox)); setA(el, 'y', String(y0 - oy));
-          setA(el, 'width', String(x1 - x0)); setA(el, 'height', String(y1 - y0));
-          setA(el, 'rx', String(rr)); setA(el, 'fill-opacity', op);
+        // общий сдвиг пятен с последней отрисовки облака (по центрам) и отличается ли от него хоть одно пятно
+        let mx = 0, my = 0;
+        for (const q of wr) { mx += q[0] + q[2]; my += q[1] + q[3]; }
+        mx /= 2 * wr.length; my /= 2 * wr.length;
+        const Q = H.q0, dx = Q ? mx - H.m0[0] : 0, dy = Q ? my - H.m0[1] : 0, tol = Math.max(1.5, 0.75 / z);
+        let need = !Q || Q.size !== wr.length || H.sw0 !== sw;
+        if (!need) for (const q of wr) {
+          const p = Q.get(q[6]);
+          if (!p || q[4] !== p[4] || q[5] !== p[5] || Math.abs(q[0] - p[0] - dx) > tol || Math.abs(q[1] - p[1] - dy) > tol
+            || Math.abs(q[2] - p[2] - dx) > tol || Math.abs(q[3] - p[3] - dy) > tol) { need = true; break; }
         }
+        // в ходе — подгон; хороший (края — в пределах нескольких px экрана, растяжение небольшое) заменяет перерисовку
+        const fit = need && Q && !exact && Q.size === wr.length && H.sw0 === sw ? haloFit(Q, wr) : null;
+        const good = fit && fit.res <= Math.max(4, 8 / z) && Math.abs(fit.ax - 1) <= 0.2 && Math.abs(fit.ay - 1) <= 0.2;
+        const draw = need && (!Q || (redraw && (exact || !good)));   // первая отрисовка облака — сразу
+        if (need && !draw) stale = true;
+        if (draw) {
+          // svg облака — по сетке мира (GW): размер и начало не меняются, пока кусок едет внутри клетки
+          const m = sw * 3 + 24 / z, ox = Math.floor((wx0 - m) / GW) * GW, oy = Math.floor((wy0 - m) / GW) * GW;
+          const W = Math.ceil((wx1 + m) / GW) * GW - ox, Hh = Math.ceil((wy1 + m) / GW) * GW - oy;
+          setA(H.svg, 'width', String(W)); setA(H.svg, 'height', String(Hh));
+          H.ox = ox; H.oy = oy;
+          setA(H.filt, 'x', '0'); setA(H.filt, 'y', '0'); setA(H.filt, 'width', String(W)); setA(H.filt, 'height', String(Hh));
+          setA(H.grad, 'x1', String(Math.round(W * 0.25))); setA(H.grad, 'y1', String(Math.round(wy0 - oy)));
+          setA(H.grad, 'x2', String(Math.round(W * 0.6))); setA(H.grad, 'y2', String(Math.round(wy1 - oy)));
+          for (const [x0, y0, x1, y1, rr, op, id] of wr) {
+            let el = H.rects.get(id);
+            if (!el) { el = document.createElementNS(NSVG, 'rect'); H.g.appendChild(el); H.rects.set(id, el); }
+            setA(el, 'x', String(x0 - ox)); setA(el, 'y', String(y0 - oy));
+            setA(el, 'width', String(x1 - x0)); setA(el, 'height', String(y1 - y0));
+            setA(el, 'rx', String(rr)); setA(el, 'fill-opacity', op);
+          }
+          for (const [id, el] of H.rects) if (!seen.has(id)) { el.remove(); H.rects.delete(id); }
+          H.q0 = new Map(wr.map(q => [q[6], q])); H.m0 = [mx, my]; H.sw0 = sw;
+        }
+        const t = draw ? `translate(${H.ox}px,${H.oy}px)`
+          : need && fit ? `translate(${(fit.ax * H.ox + fit.bx).toFixed(2)}px,${(fit.ay * H.oy + fit.by).toFixed(2)}px) scale(${fit.ax.toFixed(4)},${fit.ay.toFixed(4)})`
+          : `translate(${(H.ox + dx).toFixed(2)}px,${(H.oy + dy).toFixed(2)}px)`;
+        if (H.svg._t !== t) { H.svg._t = t; H.svg.style.transform = t; }
       }
-      for (const [id, el] of H.rects) if (!seen.has(id)) { el.remove(); H.rects.delete(id); }
       H.comps = [];
       if (!rs.length) { H.svg.style.display = 'none'; for (const t of H.titles) t.el.style.display = 'none'; continue; }
       H.svg.style.display = '';
@@ -1649,11 +1726,14 @@ function render(el, graph, studio) {
       for (const r of rs) { x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0); x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1); }
       // параметры фильтра — в единицах мира: кромка — постоянной ширины на экране, свечение — по миру (не раздувается при
       // отдалении), но не шире HALO_GLOW_MAX px; меняются только с масштабом
-      const kz = 40 * Math.max(1, z);
-      setA(H.blur, 'stdDeviation', sw.toFixed(3));
-      setA(H.thr, 'values', `1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 ${kz.toFixed(2)} ${(0.5 - kz * 0.367).toFixed(3)}`);
-      setA(H.ero, 'radius', (HALO_RIM / z).toFixed(3));
-      setA(H.soft, 'stdDeviation', Math.max(0.5 / z, Math.min(HALO_GLOW, HALO_GLOW_MAX / z)).toFixed(3));
+      if (!zoomMap && (redraw || !H.kz0)) {             // в кадрах масштаба — нет (слой растянут), в ходе — раз в HALO_STEP
+        const kz = 40 * Math.max(1, z);
+        H.kz0 = 1;
+        setA(H.blur, 'stdDeviation', sw.toFixed(3));
+        setA(H.thr, 'values', `1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 ${kz.toFixed(2)} ${(0.5 - kz * 0.367).toFixed(3)}`);
+        setA(H.ero, 'radius', (HALO_RIM / z).toFixed(3));
+        setA(H.soft, 'stdDeviation', Math.max(0.5 / z, Math.min(HALO_GLOW, HALO_GLOW_MAX / z)).toFixed(3));
+      }
       // слитые пятна группы (связные компоненты): заголовок — над большим, у остальных — маленькая подпись
       const root = r => { while (r.p) r = r.p; return r; };
       for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
@@ -1697,6 +1777,7 @@ function render(el, graph, studio) {
         st.transform = `translate(${(tr.x0 + Math.max(10, 22 * z)).toFixed(1)}px,${(tr.y0 + 8 * z - hCss).toFixed(1)}px) scale(${ts.toFixed(4)})`;
       }
     }
+    return stale;
   }
   const NSVG = 'http://www.w3.org/2000/svg';
   function take(key, parent, html, cls) {
@@ -1820,7 +1901,10 @@ function render(el, graph, studio) {
   function kick() { if (!raf && !destroyed) raf = requestAnimationFrame(frame); }
   // Ореолы и линии перерисовываются, только когда двигаются пузыри или меняется масштаб; при одном сдвиге камеры
   // задний слой просто едет вместе с картой (композитор, без перерисовки фильтров).
-  let hcam = null, linesDirty = true;
+  // Пока что-то движется (раскрытие, линза, масштаб), облака перерисовываются не чаще раза в HALO_STEP мс, между этим
+  // подгоняются растяжением (renderHalos); карточки, что только едут, — своими слоями (applyItems).
+  const HALO_STEP = 90;
+  let hcam = null, linesDirty = true, haloT = -1e9, haloStale = false;
   const dirty = () => { hcam = null; linesDirty = true; };
   function frame(t) {
     raf = 0;
@@ -1831,12 +1915,19 @@ function render(el, graph, studio) {
     const itemsMoving = physics(dt) > 0.25;
     if (itemsMoving) moving = true;
     applyWorld();
-    applyItems();
+    applyItems(itemsMoving);
     placeGhosts();
-    if (itemsMoving || !hcam || hcam.z !== cam.z || (!moving && (hcam.x !== cam.x || hcam.y !== cam.y))
+    if (itemsMoving || !hcam || hcam.z !== cam.z || (!moving && (haloStale || hcam.x !== cam.x || hcam.y !== cam.y))
       || Math.abs(cam.x - hcam.x) > vw * HALO_OVER * 0.8 || Math.abs(cam.y - hcam.y) > vh * HALO_OVER * 0.8) {
-      renderHalos();
-      hcam = { x: cam.x, y: cam.y, z: cam.z };
+      // в покое — точно; в ходе — перерисовка облаков не чаще раза в HALO_STEP, при масштабе слой облаков растянут от
+      // последней полной отрисовки, полная — когда масштаб или сдвиг ушли от неё далеко
+      const exact = !moving || !hcam, step = t - haloT >= HALO_STEP;
+      const far = !!hcam && (cam.z / hcam.z < 0.8 || cam.z / hcam.z > 1.25
+        || Math.abs(cam.x - hcam.x) > vw * HALO_OVER * 0.8 || Math.abs(cam.y - hcam.y) > vh * HALO_OVER * 0.8);
+      const zoomMap = !exact && hcam.z !== cam.z && !(far && step), redraw = exact || step;
+      if (redraw) haloT = t;
+      haloStale = renderHalos(redraw, zoomMap, exact);
+      if (!zoomMap) hcam = { x: cam.x, y: cam.y, z: cam.z };   // растянутый слой — от прежней камеры: в покое перерисуется
       back.style.transform = '';
     } else {
       back.style.transform = `translate(${(snapPx(cam.x) - snapPx(hcam.x)).toFixed(2)}px,${(snapPx(cam.y) - snapPx(hcam.y)).toFixed(2)}px)`;
