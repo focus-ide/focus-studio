@@ -770,6 +770,10 @@ function render(el, graph, studio) {
       .filter(n => n && n.card && n.text);
     S.chOn = S.story.length > 0;
     S.storyOn = S.chOn || S.links.length > 0 || S.notes.length > 0;
+    // главы сменились (Claude разложил рассказ заново) — карта раскладывается целиком, см. layoutHomes
+    const sig = S.story.length ? JSON.stringify(S.story.map(c => [c.id, c.cards])) : '';
+    if (S.storySig !== undefined && sig !== S.storySig) S.relayout = true;
+    S.storySig = sig;
   }
   // Свёрнута ли группа по умолчанию: много карточек — да (кроме глав рассказа и их кусков: они всегда раскрыты).
   const shutByDefault = cl => S.collapseOn && !cl.story;
@@ -1419,6 +1423,14 @@ function render(el, graph, studio) {
   // Группа (слой или папка) — блок из своей кучки и вложенных слоёв, с полями и полосой заголовка: карточки группы
   // стоят плотно (их ореолы сразу слиты), между группами — промежуток. Закреплённые карточки держат своё место.
   function layoutHomes(hint) {
+    // Claude разложил рассказ заново: прежние места (и закреплённые вручную) — от старой раскладки, по ним главы
+    // встали бы вперемешку. Всё раскладывается чисто, карточки плавно едут на новые места, камера — на всю карту.
+    if (S.relayout) {
+      S.relayout = false;
+      for (const i of S.items.values()) { if (i.pin) unpin(i); i.placed = false; }
+      for (const k of Object.keys(S.pins)) delete S.pins[k];
+      S.fitAfter = true;
+    }
     function leaf(list, wide, gap = GAP) {                   // строки (плашка / ряд карточек) переносим по ширине
       const rows = [], used = new Set();
       for (const c of list) if (c.kind === 'chip') {
@@ -2429,7 +2441,7 @@ function render(el, graph, studio) {
     for (const [id, p] of Object.entries(S.pins)) pins[id] = [Math.round(p[0]), Math.round(p[1])];
     const folds = {};
     for (const [fid, f] of Object.entries(S.folds)) folds[fid] = { cl: f.cl, ids: f.ids.slice(), rel: f.rel || {} };
-    return { pins, folds, shut: [...S.shut], open: [...S.open], seen: [...S.seen] };
+    return { pins, folds, shut: [...S.shut], open: [...S.open], seen: [...S.seen], story: S.storySig || '' };
   }
   function saveState() {
     const st = viewState();
@@ -3626,9 +3638,12 @@ function render(el, graph, studio) {
   S.g = graph || {};
   { const st = loadState(); S.pins = st.pins && typeof st.pins === 'object' ? Object.assign({}, st.pins) : {};
     if (st.folds && typeof st.folds === 'object') for (const [fid, f] of Object.entries(st.folds)) if (f && typeof f.cl === 'string' && Array.isArray(f.ids)) S.folds[fid] = { cl: f.cl, ids: f.ids.slice(), rel: f.rel && typeof f.rel === 'object' ? f.rel : {} };
-    for (const k of ['shut', 'open', 'seen']) if (Array.isArray(st[k])) S[k] = new Set(st[k].filter(x => typeof x === 'string')); }
+    for (const k of ['shut', 'open', 'seen']) if (Array.isArray(st[k])) S[k] = new Set(st[k].filter(x => typeof x === 'string'));
+    S.storySig = typeof st.story === 'string' ? st.story : '';   // места сохранены при других главах — раскладка заново
+  }
   ingest(graph || {}, false);
   layoutHomes();
+  if (S.fitAfter) { S.fitAfter = false; saveState(); }                  // камера и так встанет на всю карту ниже
   for (const it of S.items.values()) { it.x = it.hx; it.y = it.hy; it.s = it.sT = baseS(it); it.o = it.oT = it.vis ? 1 : 0; }
   targets(); physics();                                                  // первая картинка — уже устоявшаяся
   fit(true, false);
@@ -3662,6 +3677,7 @@ function render(el, graph, studio) {
       ingest(g, true);
       const fresh = [...S.items.values()].filter(i => i.born);
       layoutHomes();
+      if (S.fitAfter) { S.fitAfter = false; fit(false, true); saveState(); }
       // новое вылетает из своей плашки класса или из центра группы
       for (const it of fresh) {
         it.born = false;
