@@ -36,6 +36,7 @@ app.UseWebSockets();
 
 app.MapGet("/health", () => Results.Ok(new { ok = true, project = opts.Project }));
 app.MapMcp("/mcp");
+GhostCode.Map(app); // change map ghost cards: what a click on C# code points at, callers (GET /code/at, /code/callers)
 
 // Claude Code hooks (PreToolUse / PostToolUse on Edit|Write|MultiEdit) post their stdin JSON here.
 app.MapPost("/hook/{phase}", async (string phase, HttpContext ctx, ChangeMaps maps) =>

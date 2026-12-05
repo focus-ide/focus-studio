@@ -419,6 +419,19 @@ Layout:
   between clouds) are one line: a single link is drawn in its kind's color, several are one summary line with their
   number on it. Links inside one file are not drawn (it is one card): their number is a chip in the card header ("3 links inside"; hover — their kinds). The card under the mouse lights up its links,
   others dim; many lines get thinner and fainter.
+- **Ghost cards** (C#, from the code index): in an open `.cs` card a click on a name asks the index what it is; the answer
+  is a grey layer above the map (it pushes nothing, follows the card and its scrolling). A call of a method of another
+  class — a grey card with that method's code to the right of the card ("File.cs · Method()", a thin line from the
+  call; its title opens the file in the editor). A call of a method of the same class — no jump: a small bubble under
+  the call with its signature and "→", an arrow to the definition (a short curve to its line in the same card, a curve
+  to another card on the map); a click on the bubble scrolls there (another card opens, the camera glides to it), a
+  definition in a file not on the map opens as a grey card. An interface or virtual call with one implementation — the
+  grey card; with several — a list "IName (N)" of the implementing classes (a dot marks a class whose card is on the
+  map): the selected row (under the mouse) draws a curve to that card; a click jumps to it or opens a grey card. A
+  click on the method's own name (its declaration) — who calls it: grey snippets to the left (class, 2-3 lines with the
+  call highlighted), 4 at a time, lines joining into one point on the card; "⌄ N more" under them pages on, a click on
+  a snippet goes to that place (its card, else the editor). Esc, a click elsewhere in the code or on empty space, or
+  closing the card hides the ghosts; while the index is still loading a hint says so.
 - **Marks** — tags on edits: default Network (red), CPU (blue), GPU (green). A mark is shown as a chip in the card
   header and a thin stripe at its new lines (the card border is the file status, not the mark). The list is editable
   in `%APPDATA%\Focus\marks.json`; a project can have a shared team list in `<project>/.lens/marks.json` (it wins).

@@ -118,6 +118,27 @@ public sealed class CodeIndex : IDisposable
         return (await EnsureLoadedAsync(), null);
     }
 
+    /// <summary>
+    /// The current Roslyn solution for questions the graph cannot answer (a symbol under the cursor, call sites,
+    /// implementations). Pending edits are applied first. Null while the first load or the workspace is not ready in time.
+    /// </summary>
+    public async Task<Solution?> SolutionAsync(int waitMs = 15000)
+    {
+        Start();
+        var until = DateTime.UtcNow.AddMilliseconds(waitMs);
+        if (!_initial!.IsCompleted) await Task.WhenAny(_initial, Task.Delay(waitMs));
+        if (!_initial.IsCompleted) return null;
+        if (_cur?.Sol == null && _verify != null)
+        {
+            var left = until - DateTime.UtcNow;
+            if (left > TimeSpan.Zero) await Task.WhenAny(_verify, Task.Delay(left));
+        }
+        if (!_pending.IsEmpty) await FlushSafeAsync();
+        await _gate.WaitAsync();
+        try { return _cur?.Sol; }
+        finally { _gate.Release(); }
+    }
+
     /// <summary>Explicit signal (Claude Code edit hook): this file was just written.</summary>
     public void NotifyFileChanged(string path)
     {

@@ -61,6 +61,8 @@ const studio = {
     return Object.fromEntries(THEME.map((n) => [n, cs.getPropertyValue(n).trim()]));
   },
   t,
+  // No server here: a scene may answer code questions (ghost cards) by setting window.harnessCodeQuery(what, args).
+  codeQuery: (what, args) => (window.harnessCodeQuery ? Promise.resolve(window.harnessCodeQuery(what, args)) : Promise.resolve({ kind: 'none', reason: 'no server' })),
   viewState: () => viewState,
   saveViewState: (s) => { viewState = s; },
   // ?variant=<id>, else the first of view.json "variants" (read in main)

@@ -67,6 +67,7 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
   closeTab(id: string): Promise<void>;
   readFile(id: string, file: string, rev?: string): Promise<string>;
   readBytes(id: string, file: string, rev?: string, fetch?: boolean): Promise<FileBytes>;
+  codeQuery(id: string, what: string, args: Record<string, string | number>): Promise<unknown>;
   startPty(id: string, cols: number, rows: number): void;
   writePty(id: string, data: string): void;
   resizePty(id: string, cols: number, rows: number): void;
@@ -99,6 +100,8 @@ interface Studio {
   t(key: string, vars?: Record<string, string | number>): string;
   /** The chosen variation of this view (view.json "variants"), undefined for a view without them. */
   variant?(): string | undefined;
+  /** C# code questions for the tab's server ("at": what a click points at, "callers": call sites, paged). */
+  codeQuery?(what: string, args: Record<string, string | number>): Promise<unknown>;
 }
 interface ViewInstance {
   update(graph: AnyGraph): void; destroy(): void; select?(id: string): void;
@@ -401,6 +404,7 @@ class TabPage {
       ask: (text) => this.input.insert(text), // into the input panel, not sent
       readFile: (file, rev) => lens.readFile(info.id, file, rev),
       readBytes: (file, rev, fetch) => lens.readBytes(info.id, file, rev, fetch),
+      codeQuery: (what, args) => lens.codeQuery(info.id, what, args),
       t: (key: string, vars?: Record<string, string | number>) => t(key, vars), // UI strings for views (app/i18n)
       theme: () => themeOf(this.root),
     };

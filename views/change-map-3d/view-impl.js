@@ -448,6 +448,72 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-hg.grab{opacity:1}
 .lcm-hg.outer.grab{opacity:.85}
 .lcm-lh.grab{opacity:1;filter:brightness(1.3)}
+/* призраки: слой над картой (никого не толкают) — код вызванного метода, пузырёк вызова своего класса, вызывающие, реализации */
+.lcm-rows{position:relative}
+.lcm-card.exp.cs .lcm-t .tk-function{cursor:pointer}
+.lcm-card.exp.cs .lcm-t .tk-function:hover{text-decoration:underline;text-decoration-color:rgba(220,220,170,.5)}
+.lcm-gmark{position:absolute;pointer-events:none;border-radius:5px;border:1px solid color-mix(in srgb,var(--accent,#9b8cff) 75%,#fff);
+ background:color-mix(in srgb,var(--accent,#9b8cff) 22%,transparent);box-shadow:0 0 8px color-mix(in srgb,var(--accent,#9b8cff) 45%,transparent)}
+.lcm-r.gdef{background:rgba(200,205,230,.09);box-shadow:inset 3px 0 0 rgba(200,205,230,.45)}
+.lcm-r.gflash{animation:lcm-gf 1.5s ease-out 1}
+@keyframes lcm-gf{0%{background:rgba(230,232,255,.28)}100%{background:transparent}}
+.lcm-world>.lcm-glines{z-index:7000;overflow:visible;width:1px;height:1px;pointer-events:none}
+.lcm-world>.lcm-ghosts{z-index:7001;width:0;height:0}
+.lcm-glines path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round}
+.lcm-glines .cn{stroke:color-mix(in srgb,var(--view-text,#dfe4ff) 70%,transparent);stroke-width:1.3}
+.lcm-glines .bz{stroke:var(--accent,#9b8cff);stroke-width:2;filter:drop-shadow(0 0 3px var(--accent,#9b8cff))}
+.lcm-glines .ah{fill:var(--accent,#9b8cff);stroke:none}
+.lcm-glines .ah.cn{fill:color-mix(in srgb,var(--view-text,#dfe4ff) 80%,transparent)}
+.lcm-glines circle{fill:var(--view-title,#f3f4ff);stroke:var(--view-bg-solid,#0b0e1b);stroke-width:1px;vector-effect:non-scaling-stroke}
+.lcm-ghosts>*{position:absolute;left:0;top:0;transform-origin:0 0;box-sizing:border-box;cursor:default;color:var(--view-text,#dfe4ff);font:13px/1.35 var(--font-ui,"Segoe UI",system-ui,sans-serif)}
+.lcm-gh,.lcm-gb,.lcm-gm,.lcm-gc{background:color-mix(in srgb,var(--view-code-bg,#1e1e1e) 84%,#80869e);border:1px solid color-mix(in srgb,var(--view-text,#dfe4ff) 34%,transparent);
+ box-shadow:0 12px 30px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.25)}
+.lcm-gh{min-width:340px;max-width:640px;width:max-content;border-radius:12px;display:flex;flex-direction:column}
+.lcm-gh-h{display:flex;align-items:center;gap:8px;padding:8px 8px 7px 12px;font-size:13.5px;border-bottom:1px solid color-mix(in srgb,var(--view-text,#dfe4ff) 14%,transparent)}
+.lcm-gh-h .lcm-i{width:16px;height:16px;flex:none;color:var(--view-icon,#b6bdf0)}
+.lcm-gh-h .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--view-sub,#aab2dc);cursor:pointer}
+.lcm-gh-h .nm b{color:var(--view-title,#f3f4ff);font-weight:600}
+.lcm-gh-h .nm:hover b{text-decoration:underline}
+.lcm-gh-h .x{all:unset;cursor:pointer;margin-left:auto;flex:none;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;font-size:15px;line-height:1;
+ color:var(--view-btn-text,#c3c9f0);background:color-mix(in srgb,var(--view-text,#dfe4ff) 12%,transparent)}
+.lcm-gh-h .x:hover{color:var(--view-title,#fff);background:color-mix(in srgb,var(--view-text,#dfe4ff) 24%,transparent)}
+.lcm-gh .lcm-code{background:transparent;border:0;border-radius:0 0 11px 11px;max-height:${16 * ROW_H + 10}px;overflow:auto;cursor:default;user-select:text;-webkit-user-select:text}
+.lcm-gh .lcm-code::-webkit-scrollbar-track,.lcm-gh .lcm-code::-webkit-scrollbar-corner{background:transparent}
+.lcm-gh .lcm-code::-webkit-scrollbar-thumb{border-color:transparent;background-clip:padding-box}
+.lcm-gb{display:flex;align-items:center;gap:9px;padding:4px 7px 4px 10px;border-radius:8px;white-space:nowrap;cursor:pointer;font:12.5px "Cascadia Mono",Consolas,monospace}
+.lcm-gb::before{content:"";position:absolute;left:14px;top:-6px;width:10px;height:10px;transform:rotate(45deg);background:inherit;border-left:inherit;border-top:inherit}
+.lcm-gb .sg{color:var(--view-title,#f3f4ff)}
+.lcm-gb .ar{font-family:var(--font-ui,"Segoe UI",sans-serif);font-size:14px;color:var(--view-sub,#aab2dc)}
+.lcm-gb:hover{border-color:color-mix(in srgb,var(--view-text,#dfe4ff) 70%,transparent)}
+.lcm-gb:hover .ar{color:var(--view-title,#fff)}
+.lcm-gb.msg{cursor:default;font:12.5px var(--font-ui,"Segoe UI",sans-serif);color:var(--view-sub,#aab2dc)}
+.lcm-gm{min-width:180px;padding:4px;border-radius:10px}
+.lcm-gm .hd{display:flex;align-items:center;gap:7px;padding:5px 7px 6px;font-size:13px;cursor:pointer;color:var(--view-title,#f3f4ff)}
+.lcm-gm .hd span{color:var(--view-sub,#aab2dc)}
+.lcm-gm .hd .lcm-i{width:15px;height:15px;flex:none;color:var(--view-icon,#b6bdf0)}
+.lcm-gm .hd .lcm-i:last-child{margin-left:auto;width:14px;height:14px}
+.lcm-gm.shut .ro{display:none}
+.lcm-gm.shut .hd .lcm-i:last-child{transform:rotate(-90deg)}
+.lcm-gm .ro{display:flex;align-items:center;gap:8px;height:27px;padding:0 9px 0 8px;border-radius:7px;cursor:pointer;white-space:nowrap;font-size:13px}
+.lcm-gm .ro .lcm-i{width:15px;height:15px;flex:none;color:var(--view-icon,#b6bdf0)}
+.lcm-gm .ro i{margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--accent,#9b8cff);box-shadow:0 0 5px var(--accent,#9b8cff)}
+.lcm-gm .ro.on{background:color-mix(in srgb,var(--accent,#9b8cff) 30%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent,#9b8cff) 70%,transparent);color:var(--view-title,#fff)}
+.lcm-gcs{width:330px;display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.lcm-gc{position:relative;padding:6px 10px 7px 14px;border-radius:9px;cursor:pointer;overflow:hidden}
+.lcm-gc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--k)}
+.lcm-gc:hover{border-color:color-mix(in srgb,var(--view-text,#dfe4ff) 70%,transparent)}
+.lcm-gc .hd{display:flex;align-items:center;gap:7px;font-size:13px;white-space:nowrap;overflow:hidden}
+.lcm-gc .hd .lcm-i{width:15px;height:15px;flex:none;color:var(--k)}
+.lcm-gc .hd b{color:var(--view-title,#f3f4ff);font-weight:600}
+.lcm-gc .hd span{color:var(--view-sub,#aab2dc);overflow:hidden;text-overflow:ellipsis}
+.lcm-gc .cd{margin-top:4px;font:12px/17px "Cascadia Mono",Consolas,monospace;color:var(--view-text,#d4d4d4);white-space:pre;overflow:hidden}
+.lcm-gc .cd .lcm-t{padding:0}
+.lcm-gc .gcall{border-radius:4px;padding:0 2px;margin:0 -2px;background:color-mix(in srgb,var(--accent,#9b8cff) 28%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent,#9b8cff) 65%,transparent)}
+.lcm-gp{all:unset;align-self:center;cursor:pointer;display:flex;align-items:center;gap:6px;padding:5px 14px 5px 10px;border-radius:999px;font-size:13px;
+ color:var(--view-btn-text,#d6dbff);background:color-mix(in srgb,var(--view-code-bg,#1e1e1e) 84%,#80869e);border:1px solid color-mix(in srgb,var(--view-text,#dfe4ff) 34%,transparent)}
+.lcm-gp .lcm-i{width:15px;height:15px}
+.lcm-gp.up .lcm-i{transform:rotate(180deg)}
+.lcm-gp:hover{color:var(--view-title,#fff);border-color:color-mix(in srgb,var(--view-text,#dfe4ff) 70%,transparent)}
 `;
 function injectCss() {
   let st = document.getElementById('lcm-css');
@@ -466,6 +532,8 @@ const TEMPLATE = () => `
   <div class="lcm-world">
     <svg class="lcm-lines"><g class="lcm-gs"></g><g class="lcm-ge"></g></svg>
     <div class="lcm-items"></div>
+    <svg class="lcm-glines"></svg>
+    <div class="lcm-ghosts"></div>
   </div>
   <div class="lcm-pop" hidden>
     <div class="lcm-ph"><span class="sw"></span><b></b><span class="ty"></span>
@@ -516,6 +584,7 @@ function render(el, graph, studio) {
   let vw = stage.clientWidth || 1, vh = stage.clientHeight || 1;
   let raf = 0, lastT = 0, destroyed = false, drag = null, mouse = null, legendOpen = false, popItem = null, popTok = null, popBlocks = [], popIdx = 0;
   const pool = new Map();
+  let G = null, gSeq = 0;                                   // призраки: открытый набор (см. «призраки» ниже), счётчик запросов
   let used = null;
 
   // ---------- данные ----------
@@ -1057,6 +1126,7 @@ function render(el, graph, studio) {
     const codeH = (fileCode ? CODE_ROWS : Math.min(CODE_ROWS, sn.length)) * ROW_H + 22;
     // status: code — кусок кода, proposed — предложение (файл не тронут), past — правка из прошлой ревизии
     for (const s of ['code', 'proposed', 'past']) e.classList.toggle('st-' + s, st === s);
+    e.classList.toggle('cs', extOf(d.file) === 'cs');                // C#: клик по вызову / имени метода — призраки
     const badge = st === 'code' ? T('mv.badgeCode') : st === 'proposed' ? T('mv.badgeProposed')
       : st === 'past' ? T('mv.badgePast') + (d.rev ? ' · ' + String(d.rev).slice(0, 8) : '')
       : fs === 'new' ? T('mv.badgeNew') : fs === 'del' ? T('mv.badgeDeleted') : T('mv.badgeChanged');
@@ -1082,7 +1152,10 @@ function render(el, graph, studio) {
       if (it.codeTok !== tok) return;
       box.innerHTML = `<div class="lcm-rows">${r.html}</div>`;
       it.focus = r; it.codeKey = key;
-      if (keep) { box.scrollTop = keep.t; box.scrollLeft = keep.l; } else centerCode(box, r);
+      const go = it.goLine && rowOf(box, it.goLine);                // переход сюда от призрака — к строке метода
+      it.goLine = null;
+      if (go) { box.scrollTop = rowTop(box, go); flashRow(go); }
+      else if (keep) { box.scrollTop = keep.t; box.scrollLeft = keep.l; } else centerCode(box, r);
       cardNavUpdate(it);
     };
     const fallback = why => {
@@ -1146,7 +1219,8 @@ function render(el, graph, studio) {
       ${types.map(t => `<div class="lcm-lr"><span class="lcm-sq" style="--m:${t[1]}"></span>${esc(T(t[0]))}</div>`).join('')}
       <h5>${esc(T('mv.lgLinks'))} <small style="font-weight:400;color:#8a92c0">${esc(T('mv.lgLinksNote'))}</small></h5>
       ${Object.values(EDGE_KINDS).map(k => `<div class="lcm-lr"><span class="lcm-sw" style="--m:${k.color}"></span>${esc(T(k.label))}</div>`).join('')}
-      <div class="lcm-lg-hint">${esc(T('mv.hintMove'))}${S.collapseOn ? ' · ' + esc(T('mv.hintGroups', { limit: S.limit })) : ''}</div></div>`;
+      <div class="lcm-lg-hint">${esc(T('mv.hintMove'))}${S.collapseOn ? ' · ' + esc(T('mv.hintGroups', { limit: S.limit })) : ''}` +
+        `${typeof studio.codeQuery === 'function' ? '<br>C#: ' + esc(T('mv.hintGhost')) : ''}</div></div>`;
   }
 
   // ---------- размеры и раскладка «домой» ----------
@@ -1671,6 +1745,7 @@ function render(el, graph, studio) {
     if (itemsMoving) moving = true;
     applyWorld();
     applyItems();
+    placeGhosts();
     if (itemsMoving || !hcam || hcam.z !== cam.z || (!moving && (hcam.x !== cam.x || hcam.y !== cam.y))
       || Math.abs(cam.x - hcam.x) > vw * HALO_OVER * 0.8 || Math.abs(cam.y - hcam.y) > vh * HALO_OVER * 0.8) {
       renderHalos();
@@ -1702,6 +1777,9 @@ function render(el, graph, studio) {
   function camBounds() {
     const b = worldBox(true);
     if (!b) return null;
+    if (G) for (const e of G.els) if (e._s) {            // призраки — тоже содержимое: камера не отталкивает их за край
+      b.x0 = Math.min(b.x0, e._x); b.y0 = Math.min(b.y0, e._y); b.x1 = Math.max(b.x1, e._x + e._w * e._s); b.y1 = Math.max(b.y1, e._y + e._h * e._s);
+    }
     const z = cam.z;
     return { lx: vw * 0.3 - b.x1 * z, hx: vw * 0.7 - b.x0 * z, ly: vh * 0.3 - b.y1 * z, hy: vh * 0.7 - b.y0 * z };
   }
@@ -1976,7 +2054,7 @@ function render(el, graph, studio) {
     reveal2(it, it.expS);
     kick();
   }
-  function collapse(it) { it.exp = false; it.el.classList.remove('exp'); kick(); }
+  function collapse(it) { it.exp = false; it.el.classList.remove('exp'); if (G && G.host === it) closeGhosts(); kick(); }
   function collapseAll() { for (const it of S.items.values()) if (it.exp) collapse(it); }
 
   // Окно дифа: у ассета на карте (рядом с ним) или без блока (openDiff — закоммиченные, запушенные файлы).
@@ -2341,10 +2419,362 @@ function render(el, graph, studio) {
   pop.querySelector('.nx').addEventListener('click', () => { const t = navTargets(popCode, popBlocks); if (t.nx >= 0) goBlock(t.nx); });
   popCode.addEventListener('scroll', () => { if (!popCode._jump) syncIdx(); }, { passive: true });
 
+  // ---------- призраки (C#): код вызванного метода, вызов своего класса, вызывающие, реализации ----------
+  // Клик по имени в коде раскрытой карточки .cs — вопрос серверу вкладки (studio.codeQuery: индекс Roslyn), что там.
+  // Ответ — слой над картой (никого не толкает), в координатах мира и в масштабе карточки-хозяина; привязан к слову,
+  // по которому кликнули (едет с прокруткой кода). Один набор за раз: новый клик заменяет прежний; Esc, клик мимо,
+  // сворачивание хозяина — закрыть.
+  //  - вызов метода другого класса → серая карточка с его кодом справа от карточки, тонкая линия от вызова;
+  //  - вызов метода своего класса → пузырёк под вызовом (сигнатура и «→») и стрелка к определению: в этой же карточке —
+  //    короткая дуга к строке, в карточке на карте — кривая к ней; переход — только по клику на пузырёк;
+  //  - интерфейс / виртуальный: одна реализация — карточка; несколько — список «IName (N)»; кривая к реализации на карте
+  //    выходит из выбранной строки;
+  //  - имя самого метода (объявление) → вызывающие слева по CALLERS_PAGE, «⌄ ещё N» листает дальше.
+  const ghostL = $('.lcm-ghosts'), gLines = $('.lcm-glines');
+  const CALLERS_PAGE = 4;
+  const isWordCh = c => !!c && /[\p{L}\p{N}_]/u.test(c);
+  const sameFile = (a, b) => { const x = normPath(a), y = normPath(b); return !!x && !!y && (x === y || x.endsWith('/' + y) || y.endsWith('/' + x)); };
+  const kindIcon = k => k === 'interface' ? ICON.braces : ICON.cube;
+  const typeColor = name => { let h = 0; for (const c of String(name || '')) h = (h * 31 + c.charCodeAt(0)) | 0; return GROUP_COLORS[Math.abs(h) % GROUP_COLORS.length]; };
+
+  // Строка кода с номером line в окне кода (null — нет такой), её прокрутка «по центру», вспышка.
+  function rowOf(box, line) {
+    const rows = box && box.querySelector('.lcm-rows'), want = String(line);
+    if (!rows) return null;
+    for (const r of rows.children) { const n = r.firstChild; if (n && n.className === 'lcm-n' && n.textContent === want) return r; }
+    return null;
+  }
+  const rowTop = (box, row) => Math.max(0, row.offsetTop + 4 - (box.clientHeight - ROW_H) / 2);
+  function flashRow(row) { row.classList.remove('gflash'); void row.offsetWidth; row.classList.add('gflash'); setTimeout(() => row.classList.remove('gflash'), 1600); }
+  // Карточка кода этого файла, видная на карте (не в схлопнутой группе).
+  function cardOf(file) {
+    for (const it of S.items.values()) if (it.kind === 'code' && !it.dying && it.vis && it.d.file && sameFile(it.d.file, file)) return it;
+    return null;
+  }
+  // Позиция каретки под точкой экрана — смещение в тексте el; диапазон текста el по смещениям.
+  function caretOff(el, x, y) {
+    const c = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+    if (!c || !el.contains(c.startContainer)) return -1;
+    const pre = document.createRange();
+    pre.selectNodeContents(el);
+    pre.setEnd(c.startContainer, c.startOffset);
+    return pre.toString().length;
+  }
+  function textRange(el, a, b) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
+    let pos = 0, n, started = false;
+    while ((n = w.nextNode())) {
+      const L = n.data.length;
+      if (!started && a <= pos + L) { r.setStart(n, a - pos); started = true; }
+      if (started && b <= pos + L) { r.setEnd(n, b - pos); return r; }
+      pos += L;
+    }
+    return null;
+  }
+  // Точка содержимого окна кода (px строк, без прокрутки) карточки it → мир; прижата к видимой части окна.
+  function codePt(it, box, cx, cy) {
+    const s = it.s, top = box.scrollTop - 4;
+    const vx = clamp(cx, box.scrollLeft, box.scrollLeft + box.clientWidth), vy = clamp(cy, top, top + box.clientHeight);
+    const lx = it.el.clientLeft + box.offsetLeft + box.clientLeft + vx - box.scrollLeft;
+    const ly = it.el.clientTop + box.offsetTop + box.clientTop + 4 + vy - box.scrollTop;
+    return { x: it.x - it.w * s / 2 + lx * s, y: it.y - it.h * s / 2 + ly * s };
+  }
+  // Слово под кликом: прямоугольник в px строк (без прокрутки) — к нему привязан набор.
+  function anchorOf(it, row, rg) {
+    const box = row.closest('.lcm-code'), rows = row.parentElement, k = it.s * cam.z || 1;
+    const rr = rg.getBoundingClientRect(), rw = rows.getBoundingClientRect();
+    return { box, rows, x0: (rr.left - rw.left) / k, x1: (rr.right - rw.left) / k, y0: row.offsetTop, y1: row.offsetTop + ROW_H };
+  }
+  // x (px строк) имени метода в строке — туда упирается стрелка пузырька.
+  function nameX(row, name) {
+    const tEl = row.querySelector('.lcm-t'), s = tEl ? tEl.textContent : '';
+    let i = -1;
+    if (name) for (let j = s.indexOf(name); j >= 0; j = s.indexOf(name, j + 1)) if (!isWordCh(s[j - 1]) && !isWordCh(s[j + name.length])) { i = j; break; }
+    const rg = i >= 0 ? textRange(tEl, i, i + name.length) : null;
+    if (!rg) return 56;
+    return (rg.getBoundingClientRect().left - row.parentElement.getBoundingClientRect().left) / (G.host.s * cam.z || 1);
+  }
+
+  function gEl(cls, html) {
+    const e = document.createElement('div');
+    e.className = cls;
+    e.innerHTML = html;
+    ghostL.appendChild(e);
+    G.els.push(e);
+    return e;
+  }
+  const gSize = e => { e._w = e.offsetWidth; e._h = e.offsetHeight; };
+  const gPut = (e, x, y, s) => { e._x = x; e._y = y; e._s = s; e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(4)})`; };
+  function gDrop(e) { if (!e) return; e.remove(); if (G) G.els = G.els.filter(x => x !== e); }
+  function closeGhosts() {
+    if (!G) return;
+    clearTimeout(G.timer);
+    if (G.mark) G.mark.remove();
+    if (G.defRow) G.defRow.classList.remove('gdef');
+    for (const e of G.els) e.remove();
+    gLines.innerHTML = '';
+    G = null;
+  }
+  async function ask(what, args) {
+    try { const r = await studio.codeQuery(what, args); return r && typeof r === 'object' ? r : { kind: 'none' }; }
+    catch (e) { return { kind: 'none', reason: String((e && e.message) || e) }; }
+  }
+
+  // Клик в коде раскрытой карточки: имя под курсором → вопрос серверу. Не по имени — закрыть набор.
+  function ghostClick(it, row, e) {
+    const tEl = row.querySelector('.lcm-t'), nEl = row.querySelector('.lcm-n'), line = parseInt(nEl ? nEl.textContent : '', 10);
+    const off = tEl && line > 0 ? caretOff(tEl, e.clientX, e.clientY) : -1;
+    if (off < 0) return false;
+    const s = tEl.textContent;
+    let a = off, b = off;
+    while (a > 0 && isWordCh(s[a - 1])) a--;
+    while (b < s.length && isWordCh(s[b])) b++;
+    const word = s.slice(a, b);
+    if (!word || /^\p{N}/u.test(word) || KW.has(word)) return false;
+    const rg = textRange(tEl, a, b), rr = rg && rg.getBoundingClientRect();
+    if (!rr || e.clientX < rr.left - 2 || e.clientX > rr.right + 2) return false;
+    if (G && G.host === it && G.q.line === line && G.q.col === a) { closeGhosts(); return true; }   // второй клик по тому же слову
+    openGhosts(it, row, rg, { file: it.d.file, line, col: a, text: s, word });
+    return true;
+  }
+  async function openGhosts(it, row, rg, q) {
+    closeGhosts();
+    const tok = ++gSeq, a = anchorOf(it, row, rg);
+    G = { tok, host: it, a, q, els: [], mark: null, timer: 0, card: null, bubble: null, menu: null, callers: null, msg: null, defRow: null, port: null, revealed: true };
+    const m = document.createElement('div');
+    m.className = 'lcm-gmark';
+    m.style.cssText = `left:${(a.x0 - 3).toFixed(1)}px;top:${a.y0 + 1}px;width:${(a.x1 - a.x0 + 6).toFixed(1)}px;height:${ROW_H - 2}px`;
+    a.rows.appendChild(m);
+    G.mark = m;
+    const r = await ask('at', q);
+    if (!G || G.tok !== tok) return;
+    if (r.kind === 'decl') { showCallers(0); return; }
+    if (r.kind !== 'call') { if (r.reason === 'loading') showMsg(T('mv.ghostLoading')); else closeGhosts(); return; }
+    const defs = Array.isArray(r.defs) ? r.defs.filter(d => d && d.file) : [];
+    if (!defs.length) showMsg(T('mv.ghostExternal'));
+    else if (r.poly && defs.length > 1) showMenu(r, defs);
+    else if (r.same && !r.poly) showBubble(defs[0]);
+    else showCard(defs[0], -1);
+  }
+  function showMsg(text) {
+    const e = gEl('lcm-gb msg', esc(text)), tok = G.tok;
+    gSize(e);
+    G.msg = e;
+    G.timer = setTimeout(() => { if (G && G.tok === tok) closeGhosts(); }, 2600);
+    placeGhosts();
+  }
+  // Серая карточка с кодом метода; from — строка списка реализаций, от которой она открыта (-1 — от слова).
+  function showCard(def, from) {
+    if (G.card) gDrop(G.card.el);
+    const lines = String(def.code || '').split('\n'), hl = hlLines(lines.join('\n'), true);
+    const rows = lines.map((_, i) => rowHTML(def.line + i === def.nameLine ? 'ok gdef' : 'ok', def.line + i, '', hl[i])).join('') +
+      (def.cut ? rowHTML('ok', '', '', '<span class="tk-comment">…</span>') : '');
+    const e = gEl('lcm-gh', `<div class="lcm-gh-h">${kindIcon(def.typeKind)}<span class="nm" title="${esc(T('mv.ghostGo'))}"><b>${esc(basename(def.file))}</b> · ${esc(def.member || '')}()</span>` +
+      `<button class="x" title="${esc(T('mv.ghostClose'))}">×</button></div><div class="lcm-code"><div class="lcm-rows">${rows}</div></div>`);
+    gSize(e);
+    G.card = { el: e, def, from };
+    G.revealed = false;
+    placeGhosts();
+  }
+  // Вызов своего класса: пузырёк; куда ведёт — строка в этой же карточке, карточка на карте или (нет её) серая карточка.
+  function showBubble(def) {
+    const it = G.host, e = gEl('lcm-gb', `<span class="sg">${esc(def.sig || def.member || '')}</span><span class="ar">→</span>`);
+    gSize(e);
+    const B = { el: e, def, to: 'ghost', T: null, nx: 0 };
+    if (sameFile(def.file, it.d.file)) {
+      const row = rowOf(G.a.box, def.nameLine);
+      if (row) { B.to = 'self'; G.defRow = row; row.classList.add('gdef'); B.nx = nameX(row, def.member); }
+    }
+    if (B.to === 'ghost') { const T2 = cardOf(def.file); if (T2 && T2 !== it) { B.to = 'item'; B.T = T2; } }
+    e.title = B.to === 'ghost' ? (def.file + ':' + def.nameLine) : T('mv.ghostGo');
+    G.bubble = B;
+    G.revealed = false;
+    placeGhosts();
+  }
+  function bubbleGo() {
+    const B = G && G.bubble;
+    if (!B) return;
+    if (B.to === 'self') {
+      const row = G.defRow, box = G.a.box;
+      closeGhosts();
+      box.scrollTo({ top: rowTop(box, row), behavior: 'smooth' });
+      flashRow(row);
+      return;
+    }
+    if (B.to === 'item') { jumpTo(B.def.file, B.def.nameLine); return; }
+    gDrop(B.el);
+    G.bubble = null;
+    showCard(B.def, -1);
+  }
+  // Перейти к строке файла: карточка на карте — раскрыть, камера к ней, код к строке; нет карточки — открыть в редакторе.
+  function jumpTo(file, line) {
+    const T2 = cardOf(file);
+    closeGhosts();
+    if (!T2) { studio.open(file, line); return; }
+    select(T2.id);
+    if (T2.exp) reveal2(T2, T2.expS); else expand(T2, false);
+    const box = T2.el.querySelector('.lcm-code'), row = T2.focus && box ? rowOf(box, line) : null;
+    if (row) { box.scrollTo({ top: rowTop(box, row), behavior: 'smooth' }); flashRow(row); }
+    else if (!T2.focus) T2.goLine = line;
+  }
+  // Несколько реализаций: список «IName (N)», выбранная строка подсвечена; к реализации на карте — кривая из строки.
+  function showMenu(r, defs) {
+    const host = G.host;
+    const e = gEl('lcm-gm', `<div class="hd">${kindIcon(r.ifaceKind)}<b>${esc(r.iface || r.name || '')}</b><span>(${defs.length})</span>${ICON.chev}</div>` +
+      defs.map((d, i) => { const T2 = cardOf(d.file); return `<div class="ro${i ? '' : ' on'}" data-i="${i}" title="${esc(d.file + ':' + d.nameLine)}">${kindIcon(d.typeKind)}<span>${esc(d.type || '')}</span>${T2 && T2 !== host ? '<i></i>' : ''}</div>`; }).join(''));
+    gSize(e);
+    G.menu = { el: e, defs, sel: 0 };
+    G.revealed = false;
+    placeGhosts();
+  }
+  function menuSel(i) {
+    const M = G && G.menu;
+    if (!M || i === M.sel || !M.defs[i]) return;
+    M.sel = i;
+    for (const ro of M.el.querySelectorAll('.ro')) ro.classList.toggle('on', +ro.dataset.i === i);
+    G.port = null;
+    placeGhosts();
+  }
+  function menuPick(i) {
+    const M = G && G.menu, d = M && M.defs[i];
+    if (!d) return;
+    menuSel(i);
+    const T2 = cardOf(d.file);
+    if (T2 && T2 !== G.host) jumpTo(d.file, d.nameLine);
+    else showCard(d, i);
+  }
+  // Вызывающие: слева от карточки по CALLERS_PAGE, линии сходятся в одну точку на краю карточки; «⌄ ещё N» — дальше.
+  async function showCallers(skip) {
+    const tok = G.tok, r = await ask('callers', Object.assign({}, G.q, { skip, take: CALLERS_PAGE }));
+    if (!G || G.tok !== tok) return;
+    if (r.kind !== 'callers') { if (r.reason === 'loading') showMsg(T('mv.ghostLoading')); else closeGhosts(); return; }
+    if (!r.total) { showMsg(T('mv.ghostNoCallers')); return; }
+    const C = G.callers || { el: gEl('lcm-gcs', '') }, items = Array.isArray(r.items) ? r.items : [];
+    Object.assign(C, { items, total: r.total, skip: r.skip || 0 });
+    const left = C.total - C.skip - items.length;
+    C.el.innerHTML = items.map(callerHTML).join('') +
+      (left > 0 ? `<button class="lcm-gp">${ICON.chev}${esc(T('mv.ghostMore', { n: left }))}</button>`
+        : C.skip > 0 ? `<button class="lcm-gp up">${ICON.chev}${esc(T('mv.ghostFirst'))}</button>` : '');
+    gSize(C.el);
+    if (!G.callers) G.revealed = false;
+    G.callers = C;
+    placeGhosts();
+  }
+  function callerHTML(c, i) {
+    const hl = c.hl || {}, H = t => hlLines(t, true)[0] || '';
+    const lines = (c.lines || []).map((l, j) => {
+      const t = String(l.text || '');
+      if (j !== hl.row) return H(t) || ' ';
+      const a = clamp(hl.from | 0, 0, t.length), b = clamp(a + (hl.len | 0), a, t.length);
+      return H(t.slice(0, a)) + `<span class="gcall">${H(t.slice(a, b))}</span>` + H(t.slice(b));
+    });
+    return `<div class="lcm-gc" data-i="${i}" style="--k:${typeColor(c.type)}" title="${esc((c.file || '') + ':' + (c.line || ''))}">` +
+      `<div class="hd">${kindIcon(c.typeKind)}<b>${esc(c.type || '')}</b>${c.member && c.member !== c.type ? `<span>· ${esc(c.member)}</span>` : ''}</div>` +
+      `<div class="cd">${lines.map(h => `<div class="lcm-t">${h}</div>`).join('')}</div></div>`;
+  }
+  // Вход кривой в карточку T2: край со стороны fromX, по высоте — строка метода, если карточка раскрыта и строка видна.
+  function port(T2, line, fromX) {
+    const s2 = T2.s, right = fromX > T2.x;
+    let y = T2.y;
+    const box = T2.exp ? T2.el.querySelector('.lcm-code') : null;
+    if (box) {
+      if (!G.port || G.port.T !== T2 || G.port.line !== line || (G.port.row && !G.port.row.isConnected)) G.port = { T: T2, line, row: rowOf(box, line) };
+      if (G.port.row) y = codePt(T2, box, 0, G.port.row.offsetTop + ROW_H / 2).y;
+    }
+    return { x: right ? T2.x + T2.w * s2 / 2 : T2.x - T2.w * s2 / 2, y };
+  }
+
+  // Расстановка набора по хозяину и слову (каждый кадр, пока что-то движется, и при прокрутке кода) + линии.
+  function placeGhosts() {
+    if (!G) return;
+    const it = G.host, a = G.a;
+    if (!it || it.dying || !it.exp || it.o < 0.02 || !a.rows.isConnected) { closeGhosts(); return; }
+    const s = it.s, f2 = v => v.toFixed(1), out = [];
+    const ym = (a.y0 + a.y1) / 2, wA = codePt(it, a.box, a.x0, ym), wB = codePt(it, a.box, a.x1, ym), wBot = codePt(it, a.box, a.x0, a.y1), wTop = codePt(it, a.box, a.x0, a.y0);
+    const cL = it.x - it.w * s / 2, cR = it.x + it.w * s / 2, cT = it.y - it.h * s / 2, cB = it.y + it.h * s / 2;
+    const head = (cx, cy, x, y, cls) => {
+      let dx = x - cx, dy = y - cy;
+      const L = Math.hypot(dx, dy) || 1, len = 7 * s, wd = 3.6 * s;
+      dx /= L; dy /= L;
+      const bx = x - dx * len, by = y - dy * len;
+      out.push(`<path class="ah ${cls}" d="M${f2(x)},${f2(y)} L${f2(bx - dy * wd)},${f2(by + dx * wd)} L${f2(bx + dy * wd)},${f2(by - dx * wd)} Z"/>`);
+    };
+    const dot = (x, y) => out.push(`<circle cx="${f2(x)}" cy="${f2(y)}" r="${(3.2 * s).toFixed(2)}"/>`);
+    // кривая с горизонтальными концами (выходит и входит горизонтально)
+    const curve = (x1, y1, x2, y2, cls, arrow) => {
+      const d = Math.max(24 * s, Math.abs(x2 - x1) * 0.45), sd = x2 >= x1 ? 1 : -1, c1 = x1 + d * sd, c2 = x2 - d * sd;
+      out.push(`<path class="${cls}" d="M${f2(x1)},${f2(y1)} C${f2(c1)},${f2(y1)} ${f2(c2)},${f2(y2)} ${f2(x2)},${f2(y2)}"/>`);
+      if (arrow) head(c2, y2, x2, y2, cls);
+    };
+    // пузырёк / сообщение — под словом, хвостик вверх к нему
+    for (const e of [G.bubble && G.bubble.el, G.msg]) if (e) gPut(e, wA.x - 12 * s, wBot.y + 7 * s, s);
+    const B = G.bubble;
+    if (B && B.to === 'self' && G.defRow && G.defRow.isConnected) {      // дуга к определению в этой же карточке
+      const e = B.el, sx = e._x, sy = e._y + e._h * s / 2, end = codePt(it, a.box, B.nx - 4, G.defRow.offsetTop + ROW_H / 2);
+      const c = Math.min(sx, end.x) - 30 * s;
+      out.push(`<path class="cn" d="M${f2(sx)},${f2(sy)} C${f2(c)},${f2(sy)} ${f2(c)},${f2(end.y)} ${f2(end.x)},${f2(end.y)}"/>`);
+      head(c, end.y, end.x, end.y, 'cn');
+    } else if (B && B.to === 'item' && B.T && !B.T.dying) {                 // кривая к карточке на карте
+      const e = B.el, mid = e._x + e._w * s / 2, p = port(B.T, B.def.nameLine, mid);
+      curve(p.x > mid ? e._x + e._w * s : e._x, e._y + e._h * s / 2, p.x, p.y, 'bz', true);
+    }
+    // список реализаций — справа от слова, над кодом; кривая из выбранной строки к реализации на карте
+    const M = G.menu;
+    if (M) {
+      const e = M.el;
+      gPut(e, wB.x + 16 * s, wTop.y - 14 * s, s);
+      const d = M.defs[M.sel], T2 = d && cardOf(d.file), ro = e.querySelector(`.ro[data-i="${M.sel}"]`);
+      if (T2 && T2 !== it && ro && !e.classList.contains('shut') && !(G.card && G.card.from === M.sel)) {
+        const mid = e._x + e._w * s / 2, p = port(T2, d.nameLine, mid);
+        curve(p.x > mid ? e._x + e._w * s : e._x, e._y + (ro.offsetTop + ro.offsetHeight / 2) * s, p.x, p.y, 'bz', true);
+      }
+    }
+    // серая карточка — справа от карточки (или от списка), линия от слова (от строки списка)
+    if (G.card) {
+      const e = G.card.el, h = e._h * s;
+      let sx = wB.x + 2 * s, sy = wA.y, x = cR + 28 * s;
+      const ro = G.card.from >= 0 && M ? M.el.querySelector(`.ro[data-i="${G.card.from}"]`) : null;
+      if (ro) { sx = M.el._x + M.el._w * s; sy = M.el._y + (ro.offsetTop + ro.offsetHeight / 2) * s; x = Math.max(x, sx + 34 * s); }
+      const y = clamp(sy - 46 * s, cT, cB - h);
+      gPut(e, x, y, s);
+      const ey = clamp(sy, y + 18 * s, y + h - 18 * s);
+      curve(sx, sy, x, ey, 'cn', false);
+      dot(sx, sy); dot(x, ey);
+    }
+    // вызывающие — слева, по центру на строке объявления; линии сходятся в точку на левом краю карточки
+    if (G.callers) {
+      const e = G.callers.el, w = e._w * s, h = e._h * s, x = cL - 56 * s - w, y = wA.y - h / 2;
+      gPut(e, x, y, s);
+      const jx = cL - 16 * s;
+      for (const c of e.querySelectorAll('.lcm-gc')) curve(x + w, y + (c.offsetTop + c.offsetHeight / 2) * s, jx, wA.y, 'cn', false);
+      out.push(`<path class="cn" d="M${f2(jx)},${f2(wA.y)} L${f2(cL)},${f2(wA.y)}"/>`);
+      dot(cL, wA.y);
+    }
+    gLines.innerHTML = out.join('');
+    if (!G.revealed) {                                    // новое — в окно (вместе со словом, от которого оно)
+      G.revealed = true;
+      let x0 = wA.x - 30 * s, y0 = wTop.y - 20 * s, x1 = wB.x + 30 * s, y1 = wBot.y + 20 * s;
+      for (const e of G.els) if (e._s) { x0 = Math.min(x0, e._x); y0 = Math.min(y0, e._y); x1 = Math.max(x1, e._x + e._w * e._s); y1 = Math.max(y1, e._y + e._h * e._s); }
+      revealBox(x0, y0, x1, y1);
+    }
+  }
+  // Подвинуть камеру, чтобы прямоугольник мира оказался в окне (не влезает — его левый верх).
+  function revealBox(x0, y0, x1, y1) {
+    const A = area(), z = cam.zT;
+    if (cam.zT !== cam.z) { cam.z = cam.zT; cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z; }
+    const X0 = x0 * z, X1 = x1 * z, Y0 = y0 * z, Y1 = y1 * z, ox = cam.tx ?? cam.x, oy = cam.ty ?? cam.y;
+    let tx = ox, ty = oy;
+    if (X1 - X0 > A.r - A.l || X0 + tx < A.l) tx = A.l - X0; else if (X1 + tx > A.r) tx = A.r - X1;
+    if (Y1 - Y0 > A.b - A.t || Y0 + ty < A.t) ty = A.t - Y0; else if (Y1 + ty > A.b) ty = A.b - Y1;
+    if (Math.abs(tx - ox) < 1 && Math.abs(ty - oy) < 1) return;
+    cam.vx = cam.vy = 0; cam.tx = tx; cam.ty = ty;
+    kick();
+  }
+
   // ---------- ввод ----------
   const on = (t, ev, fn, o) => t.addEventListener(ev, fn, o);
-  const inLiveCode = t => { const c = t && t.closest && t.closest('.lcm-code'); return !!c && (!!c.closest('.lcm-pop') || !!c.closest('.lcm-card.exp') || !!c.closest('.lcm-pile')); };
-  const overUi = t => !!(t && t.closest && t.closest('.lcm-legend, .lcm-pop, .lcm-hint, .lcm-tip, button'));
+  const inLiveCode = t => { const c = t && t.closest && t.closest('.lcm-code'); return !!c && (!!c.closest('.lcm-pop') || !!c.closest('.lcm-card.exp') || !!c.closest('.lcm-pile') || !!c.closest('.lcm-gh')); };
+  const overUi = t => !!(t && t.closest && t.closest('.lcm-legend, .lcm-pop, .lcm-hint, .lcm-tip, .lcm-ghosts, button'));
   on($('.lcm-fit'), 'click', () => fit(false));
   on(legend, 'click', e => {
     const open = !!e.target.closest('.lcm-lg-open');
@@ -2355,7 +2785,7 @@ function render(el, graph, studio) {
   on(stage, 'contextmenu', e => { if (!inLiveCode(e.target)) e.preventDefault(); });
   const stagePt = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   on(stage, 'pointerdown', e => {
-    if (e.target.closest('.lcm-legend, .lcm-pop') || inLiveCode(e.target)) return;
+    if (e.target.closest('.lcm-legend, .lcm-pop, .lcm-ghosts') || inLiveCode(e.target)) return;
     if (e.target.classList && e.target.classList.contains('lcm-pls') && e.offsetX >= e.target.clientWidth) return;   // полоса прокрутки пачки
     const host = e.button === 0 && !e.target.closest('.lcm-ask, .lcm-file') && e.target.closest('.lcm-items [data-id]');
     const it = host ? S.items.get(host.dataset.id) : null, p = stagePt(e);
@@ -2425,10 +2855,10 @@ function render(el, graph, studio) {
   // Окно дифа закрывается кликом мимо (и вне карты) и по Esc.
   const outsideDown = e => { if (!pop.hidden && !stage.contains(e.target)) closePop(); };
   const escKey = e => {
-    if (e.key !== 'Escape' || pop.hidden) return;
+    if (e.key !== 'Escape' || (pop.hidden && !G)) return;
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
-    closePop();
+    if (G) closeGhosts(); else closePop();
   };
   document.addEventListener('pointerdown', outsideDown, true);
   document.addEventListener('keydown', escKey);
@@ -2436,10 +2866,37 @@ function render(el, graph, studio) {
   on(itemsL, 'scroll', e => {
     const host = e.target.closest && e.target.closest('.lcm-items [data-id]'), it = host && S.items.get(host.dataset.id);
     if (it && it.exp) cardNavUpdate(it);
+    if (G && G.host === it) placeGhosts();
   }, { capture: true, passive: true });
   const hoverOf =t => { const h = t && t.closest && t.closest('.lcm-items [data-id]'); return h ? h.dataset.id : null; };
   on(itemsL, 'pointerover', e => { const id = hoverOf(e.target); if (id !== S.hover) { S.hover = id; updateHot(); rebuildEdges(); kick(); } });
   on(itemsL, 'pointerout', e => { const id = hoverOf(e.relatedTarget); if (id !== S.hover) { S.hover = id; updateHot(); rebuildEdges(); kick(); } });
+  // клик по имени в коде раскрытой карточки .cs — призраки (выделение текста мышью — не клик)
+  on(itemsL, 'click', e => {
+    if (e.button !== 0 || e.detail > 1 || !e.target.closest || typeof studio.codeQuery !== 'function') return;
+    const row = e.target.closest('.lcm-r'), card = row && row.closest('.lcm-card.exp.cs'), it = card && S.items.get(card.dataset.id);
+    if (!it) return;
+    const sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    if (!(e.target.closest('.lcm-t') && ghostClick(it, row, e)) && G) closeGhosts();
+  });
+  on(ghostL, 'click', e => {
+    const t = e.target;
+    if (!G || !t.closest) return;
+    if (t.closest('.lcm-gh-h .x')) { closeGhosts(); return; }
+    const gh = t.closest('.lcm-gh-h .nm');
+    if (gh && G.card) { studio.open(G.card.def.file, G.card.def.nameLine || G.card.def.line); return; }
+    if (t.closest('.lcm-gb:not(.msg)')) { bubbleGo(); return; }
+    const ro = t.closest('.lcm-gm .ro');
+    if (ro) { menuPick(+ro.dataset.i); return; }
+    if (t.closest('.lcm-gm .hd') && G.menu) { G.menu.el.classList.toggle('shut'); gSize(G.menu.el); placeGhosts(); return; }
+    const gp = t.closest('.lcm-gp');
+    if (gp && G.callers) { showCallers(gp.classList.contains('up') ? 0 : G.callers.skip + G.callers.items.length); return; }
+    const gc = t.closest('.lcm-gc'), c = gc && G.callers && G.callers.items[+gc.dataset.i];
+    if (c) jumpTo(c.file, c.line);
+  });
+  on(ghostL, 'pointerover', e => { const ro = e.target.closest && e.target.closest('.lcm-gm .ro'); if (ro) menuSel(+ro.dataset.i); });
+  on(ghostL, 'scroll', () => { if (G) placeGhosts(); }, { capture: true, passive: true });
   const endDrag = e => {
     if (!drag) return;
     const d = drag;
@@ -2514,7 +2971,7 @@ function render(el, graph, studio) {
       if (it && it.pin && !e.target.closest('.lcm-cnav') && (it.kind === 'code' ? e.target.closest('.lcm-ch, .lcm-ct') : it.kind !== 'pile' || e.target.closest('.lcm-ph, .lcm-pd'))) unpin(it);
       return;
     }
-    if (!e.target.closest('.lcm-legend, .lcm-pop')) fit(false);
+    if (!e.target.closest('.lcm-legend, .lcm-pop, .lcm-ghosts')) fit(false);
   });
   on(stage, 'wheel', e => {
     const p = stagePt(e), dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
@@ -2646,6 +3103,7 @@ function render(el, graph, studio) {
     state() { return viewState(); },
     destroy() {
       destroyed = true;
+      closeGhosts();
       dropPopAp();
       for (const it of S.items.values()) if (it.kind === 'pile') dropPileAp(it);
       if (raf) cancelAnimationFrame(raf);

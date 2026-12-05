@@ -120,6 +120,7 @@ How the window calls you:
 | `t(key, vars?)` | UI string from `app/i18n` with `{name}` substitutions, plural forms by `vars.n`. |
 | `variant()` | the chosen variation id (view.json `variants`), `undefined` without them. |
 | `viewState()`, `saveViewState(s)` | optional: may be missing. Fall back to `localStorage` under your own prefix (`<id>.`), never `lcm.`. |
+| `codeQuery(what, args)` → `Promise<object>` | optional: C# questions to the tab's server (Roslyn index). `"at"` with `{ file, line, col, text, word }` (line 1-based, col 0-based, text = the line as shown) → `{ kind: "call", same, poly?, iface?, defs: [{ type, member, sig, file, line, nameLine, code }] }`, `{ kind: "decl" }` or `{ kind: "none", reason }` (`"loading"` while the index loads); `"callers"` with the same + `skip`, `take` → `{ kind: "callers", total, skip, items: [{ type, member, file, line, lines: [{ n, text }], hl: { row, from, len } }] }`. The change map draws ghost cards from it. |
 
 Treat every member except `select`, `open`, `ask`, `readFile`, `t` as optional (`typeof studio.x === 'function'`).
 Read files lazily (only cards on screen), cache by `file + rev`, never read all 300 files at once.

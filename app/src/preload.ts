@@ -64,6 +64,7 @@ contextBridge.exposeInMainWorld("lens", {
   closeTab: (id: string) => ipcRenderer.invoke("close-tab", id),
   readFile: (id: string, file: string, rev?: string) => ipcRenderer.invoke("read-file", id, file, rev),
   readBytes: (id: string, file: string, rev?: string, fetch?: boolean) => ipcRenderer.invoke("read-bytes", id, file, rev, fetch),
+  codeQuery: (id: string, what: string, args: unknown) => ipcRenderer.invoke("code-query", id, what, args),
   startPty: (id: string, cols: number, rows: number) => ipcRenderer.send("pty-start", id, cols, rows),
   writePty: (id: string, data: string) => ipcRenderer.send("pty-input", id, data),
   resizePty: (id: string, cols: number, rows: number) => ipcRenderer.send("pty-resize", id, cols, rows),

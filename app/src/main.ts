@@ -2730,6 +2730,19 @@ async function main() {
     if (!tab) throw new Error("no tab");
     return rev ? readFileAtRev(tab.project, file, rev) : readProjectFile(tab.project, file);
   });
+  // Ghost cards of the change map: what a click on C# code points at, callers of a method - the tab's server answers
+  // from its Roslyn index (GET /code/at, /code/callers). Asked here, not from the page: the server sends no CORS headers.
+  ipcMain.handle("code-query", async (_e, id: string, what: string, args: Record<string, string | number>) => {
+    const tab = tabs.get(id);
+    if (!tab || !tab.port) return { kind: "none", reason: "no server" };
+    if (what !== "at" && what !== "callers") return { kind: "none", reason: "unknown query" };
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(args ?? {})) if (v != null) q.set(k, String(v));
+    try {
+      const r = await fetch(`http://127.0.0.1:${tab.port}/code/${what}?${q}`, { signal: AbortSignal.timeout(30000) });
+      return await r.json();
+    } catch (e) { return { kind: "none", reason: String((e as Error)?.message ?? e) }; }
+  });
   // Asset previews: file bytes at a revision (no rev = the working copy); an LFS object is downloaded only with fetch.
   ipcMain.handle("read-bytes", async (_e, id: string, file: string, rev?: string, fetch?: boolean) => {
     const tab = tabs.get(id);
