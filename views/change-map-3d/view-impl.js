@@ -39,6 +39,8 @@ const ASSET_FOLD = 12;                                                          
 const PILE_MIN = 6, PILE_ROW = 21, PILE_ROWS = 8, PILE_DIFF_ROWS = 15, AP_H = 260;                                       // пачка: ассетов одного типа в папке не меньше; строка списка (px), видно строк
 const CARD_LIMIT = 30, PLATE_GAP = 28;                                                // карточек кода больше — группы схлопнуты
 const ZOOM_TAU = 45, PAN_TAU = 130, RUBBER_TAU = 85;                    // мс: догон масштаба, затухание инерции, возврат от края
+// Рассказ (story): главы — облака верхнего уровня в порядке чтения, промежуток между ними — под широкую стрелку с подписью.
+const STORY_GAP = 190, NOTE_W = 260;
 // Статус файла — цвет рамки карточки, прямоугольника ассета и окна дифа (переменные скина, ниже — значения по умолчанию).
 const STATE_COLOR = { new: 'var(--view-st-new,#3fcf6e)', mod: 'var(--view-st-mod,#f2c230)', del: 'var(--view-st-del,#f2554f)' };
 let instSeq = 0;
@@ -535,6 +537,38 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-gp .lcm-i{width:15px;height:15px}
 .lcm-gp.up .lcm-i{transform:rotate(180deg)}
 .lcm-gp:hover{color:var(--view-title,#fff);border-color:color-mix(in srgb,var(--view-text,#dfe4ff) 70%,transparent)}
+/* рассказ: главы, связи рассказа (скобки у строк кода, кривые с подписями), заметки; при связях рассказа остальные линии
+   карты отходят на второй план (автосвязи — еле видны, полностью — у карточки под курсором или выбранной) */
+.lcm-lines.story .lcm-stem{display:none}
+.lcm-lines.story .lcm-e:not(.hot){opacity:.07!important}
+.lcm-lines.story .lcm-e .glow{display:none}
+.lcm-world>.lcm-sl{z-index:5500;overflow:visible;width:1px;height:1px;pointer-events:none}
+.lcm-world>.lcm-sx{z-index:5600;width:0;height:0;pointer-events:none}
+.lcm-sl path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.lcm-sl .cs{stroke:rgba(0,0,0,.5);stroke-width:4.6px;vector-effect:non-scaling-stroke}
+.lcm-sl .co{stroke:var(--view-story,#ffd25a);stroke-width:2.1px;vector-effect:non-scaling-stroke}
+.lcm-sl .gl{stroke:var(--view-story,#ffd25a);stroke-opacity:.22;stroke-width:9px;vector-effect:non-scaling-stroke}
+.lcm-sl .nc{stroke:var(--view-story,#ffd25a);stroke-width:1.3px;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.lcm-sl .ah{fill:var(--view-story,#ffd25a);stroke:rgba(0,0,0,.5);stroke-width:1px;vector-effect:non-scaling-stroke}
+.lcm-sl .dt{fill:var(--view-story,#ffd25a);stroke:rgba(0,0,0,.55);stroke-width:1px;vector-effect:non-scaling-stroke}
+.lcm-sl .flow{opacity:.2}
+.lcm-sl .flow path{stroke:var(--view-title,#e8ebff)}
+.lcm-sl .flow .hd{fill:var(--view-title,#e8ebff);stroke:none}
+.lcm-sl .fl{stroke:var(--view-title,#e8ebff);stroke-opacity:.5;stroke-width:1.6px;vector-effect:non-scaling-stroke;stroke-dasharray:1 7}
+.lcm-sx>*{position:absolute;left:0;top:0;transform-origin:0 0;box-sizing:border-box;font:600 12.5px/1.3 var(--font-ui,"Segoe UI",system-ui,sans-serif)}
+.lcm-sp{padding:3px 10px 4px 9px;border-radius:999px;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis;color:var(--view-title,#f3f4ff);
+ background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 90%,transparent);border:1.5px solid var(--view-story,#ffd25a);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.lcm-sp::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 6px 1px 0;background:var(--view-story,#ffd25a);vertical-align:middle}
+.lcm-sp.next{font-size:15px;font-weight:600;padding:5px 15px 6px;border:1px solid color-mix(in srgb,var(--view-title,#e8ebff) 30%,transparent);
+ white-space:normal;width:max-content;max-width:240px;text-align:center;color:var(--view-title,#f3f4ff);background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 80%,transparent)}
+.lcm-sp.next::before{display:none}
+.lcm-sn{width:max-content;max-width:${NOTE_W}px;padding:7px 11px 8px 12px;border-radius:10px;white-space:normal;font-weight:500;font-size:13px;line-height:1.4;
+ color:var(--view-title,#f3f4ff);background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 93%,transparent);border:1px solid color-mix(in srgb,var(--view-story,#ffd25a) 55%,transparent);
+ box-shadow:inset 3px 0 0 var(--view-story,#ffd25a),0 6px 18px rgba(0,0,0,.4)}
+.lcm-lh .stp{flex:none;display:grid;place-items:center;min-width:28px;height:28px;padding:0 4px;box-sizing:border-box;border-radius:14px;font-size:16px;font-weight:800;letter-spacing:0;
+ color:#0b0e1b;background:color-mix(in srgb,var(--lg) 75%,#fff);box-shadow:0 0 14px color-mix(in srgb,var(--lg) 60%,transparent)}
+.lcm-lh .cap{flex:none;white-space:normal;font-size:17px;line-height:22px;margin-top:5px;color:var(--view-sub,#b4bce2);text-shadow:0 1px 3px rgba(0,0,0,.5)}
+.lcm-probe{visibility:hidden;pointer-events:none;height:auto!important}
 `;
 function injectCss() {
   let st = document.getElementById('lcm-css');
@@ -553,6 +587,8 @@ const TEMPLATE = () => `
   <div class="lcm-world">
     <svg class="lcm-lines"><g class="lcm-gs"></g><g class="lcm-ge"></g></svg>
     <div class="lcm-items"></div>
+    <svg class="lcm-sl"></svg>
+    <div class="lcm-sx"></div>
     <svg class="lcm-glines"></svg>
     <div class="lcm-ghosts"></div>
   </div>
@@ -600,7 +636,8 @@ function render(el, graph, studio) {
   const S = { g: null, nodes: new Map(), order: [], orderIx: new Map(), edges: [], marks: new Map(), items: new Map(), selected: null,
     layerRoots: [], hover: null, halo: new Map(), pins: {}, limit: limitOf(), collapseOn: false, open: new Set(), shut: new Set(),
     clusters: new Map(), roots: [], nodeCl: new Map(), kidsOf: new Map(), vedges: [], nCode: 0,
-    folds: {}, foldOf: new Map(), dropCheck: null, piles: new Map(), pileOf: new Map() };
+    folds: {}, foldOf: new Map(), dropCheck: null, piles: new Map(), pileOf: new Map(),
+    story: [], links: [], notes: [], chOn: false, storyOn: false, ali: x => x };
   let foldSeq = 0;
   S.seen = new Set();                                         // облака ассетов, уже показанные хоть раз
   // экран = мир * z + (x, y); tx/ty — плавный перелёт; zT — целевой масштаб колеса, (ax, ay) — его точка на экране,
@@ -636,6 +673,7 @@ function render(el, graph, studio) {
     S.nodes = new Map((g.nodes || []).filter(n => n && n.id != null).map(n => [n.id, n]));
     S.edges = (g.edges || []).slice();
     joinFiles();
+    readStory(g);
     S.order = [...S.nodes.keys()];
     S.orderIx = new Map(S.order.map((id, i) => [id, i]));
     buildClusters();
@@ -688,6 +726,7 @@ function render(el, graph, studio) {
       alias.set(d.id, host);
     }
     const ali = id => alias.get(id) || (kids.has(id) ? alias.get(kids.get(id)[0]) || kids.get(id)[0] : id);
+    S.ali = ali;
     for (const d of [...N.values()]) if (d.kind === 'group' && Array.isArray(d.children))
       N.set(d.id, Object.assign({}, d, { children: [...new Set(d.children.flatMap(c => kids.has(c) ? kids.get(c).map(ali) : [ali(c)]))] }));
     // Связи внутри одного файла (метод → метод того же файла) линией не нарисовать — их число пишется на карточке.
@@ -708,7 +747,33 @@ function render(el, graph, studio) {
     });
     for (const [id, v] of inner) { const d = N.get(id); if (d) N.set(id, Object.assign({}, d, { _inner: v })); }
   }
-  const isOpen = cl => S.collapseOn ? S.open.has(cl.id) : !S.shut.has(cl.id);
+  // Рассказ: главы (порядок чтения), связи рассказа и заметки. id правок — через склейку файлов (одна карточка на файл);
+  // карточка — не больше чем в одной главе (первая по порядку); глава без карточек на карте — не глава.
+  function readStory(g) {
+    const card = id => { const d = id != null && S.nodes.get(S.ali(id)); return d && d.kind === 'change' ? d.id : null; };
+    const lines = l => {
+      if (!Array.isArray(l) || l.length < 2) return null;
+      const a = Math.round(+l[0]), b = Math.round(+l[1]);
+      return isFinite(a) && isFinite(b) && a > 0 && b > 0 ? [Math.min(a, b), Math.max(a, b)] : null;
+    };
+    const seen = new Set();
+    S.story = (Array.isArray(g.story) ? g.story : []).filter(c => c && Array.isArray(c.cards))
+      .map((c, i) => ({ id: String(c.id != null ? c.id : 's:' + (i + 1)), step: isFinite(+c.step) && c.step != null ? +c.step : i + 1, title: String(c.title || ''),
+        caption: c.caption ? String(c.caption) : '', next: c.next ? String(c.next) : '', cards: c.cards.map(card).filter(Boolean) }))
+      .sort((a, b) => a.step - b.step);
+    for (const c of S.story) c.cards = c.cards.filter(id => !seen.has(id) && seen.add(id));
+    S.story = S.story.filter(c => c.cards.length);
+    const end = e => e && card(e.id) ? { id: card(e.id), lines: lines(e.lines) } : null;
+    S.links = (Array.isArray(g.links) ? g.links : []).map((l, i) => l && { id: String(l.id != null ? l.id : 'k' + i), from: end(l.from), to: end(l.to), label: l.label ? String(l.label) : '' })
+      .filter(l => l && l.from && l.to);
+    S.notes = (Array.isArray(g.notes) ? g.notes : []).map((n, i) => n && { id: String(n.id != null ? n.id : 'n' + i), card: card(n.card), lines: lines(n.lines), text: String(n.text || '') })
+      .filter(n => n && n.card && n.text);
+    S.chOn = S.story.length > 0;
+    S.storyOn = S.chOn || S.links.length > 0 || S.notes.length > 0;
+  }
+  // Свёрнута ли группа по умолчанию: много карточек — да (кроме глав рассказа и их кусков: они всегда раскрыты).
+  const shutByDefault = cl => S.collapseOn && !cl.story;
+  const isOpen = cl => shutByDefault(cl) ? S.open.has(cl.id) : !S.shut.has(cl.id);
 
   function buildClusters() {
     const N = S.nodes, changes = [];
@@ -720,7 +785,10 @@ function render(el, graph, studio) {
     }
     const nCode = changes.filter(d => !isAssetFile(d.file)).length;
     S.nCode = nCode;
-    S.collapseOn = nCode > S.limit;
+    // рассказ: карточки глав уходят из обычной раскладки; свёрнутость по лимиту — только у остальных
+    const chOf = new Map();
+    if (S.chOn) for (const ch of S.story) for (const id of ch.cards) chOf.set(id, ch);
+    S.collapseOn = (S.chOn ? changes.filter(d => !isAssetFile(d.file) && !chOf.has(d.id)).length : nCode) > S.limit;
     // группы Claude (узлы group): вложенность только через parent
     const LD = S.order.map(id => N.get(id)).filter(d => d.kind === 'group');
     const lids = new Set(LD.map(d => d.id)), upOf = new Map();
@@ -736,13 +804,14 @@ function render(el, graph, studio) {
       const ids = one && one.kind === 'change' ? [cid] : S.kidsOf.get(cid) || [];
       for (const id of ids) if (!layerOf.has(id) || isIn(d.id, layerOf.get(id))) layerOf.set(id, d.id);
     }
-    const C = new Map(), roots = [];
+    const C = new Map();
+    let roots = [];
     const mk = (id, o) => { const cl = Object.assign({ id, kids: [], nodes: [], parent: null }, o); C.set(id, cl); return cl; };
     let ci = 0;
     for (const d of LD) mk('l:' + d.id, { kind: 'layer', d, label: d.label || '', type: d.type, color: /^#[0-9a-f]{3,8}$/i.test(d.color || '') ? d.color : GROUP_COLORS[ci++ % GROUP_COLORS.length] });
     for (const d of LD) { const cl = C.get('l:' + d.id), up = upOf.get(d.id); if (up) { cl.parent = C.get('l:' + up); cl.parent.kids.push(cl); } else roots.push(cl); }
     const rest = [];
-    for (const d of changes) { const l = layerOf.get(d.id); if (l) C.get('l:' + l).nodes.push(d.id); else rest.push(d); }
+    for (const d of changes) { if (chOf.has(d.id)) continue; const l = layerOf.get(d.id); if (l) C.get('l:' + l).nodes.push(d.id); else rest.push(d); }
     const code = rest.filter(d => !isAssetFile(d.file)), assets = rest.filter(d => isAssetFile(d.file));
     const assetsByType = list => { const m = new Map(); for (const d of list) { const k = assetType(d.file)[0]; if (!m.has(k)) m.set(k, []); m.get(k).push(d.id); } return m; };
     // Пачки: ассеты одного типа из одной папки (не меньше PILE_MIN) — одна карточка со списком файлов. id — тип + папка.
@@ -818,6 +887,36 @@ function render(el, graph, studio) {
         roots.push(cl);
       }
     }
+    // Облако типа ассетов больше ASSET_FOLD карточек при первом показе свёрнуто; дальше — как оставил пользователь.
+    const assetFold = list => { for (const cl of list) if (cl.kind === 'assets' && !S.seen.has(cl.id)) { S.seen.add(cl.id); if (totOf(cl.nodes).n + cl.kids.reduce((s, k) => s + k.nodes.length, 0) > ASSET_FOLD) S.shut.add(cl.id); } };
+    assetFold(roots);
+    // Рассказ: верхний уровень — главы в порядке чтения; внутри главы — обычные куски (группа Claude, папка, тип
+    // ассетов), один кусок — без своего облака (его имя — пометкой у главы). Остальное — последним блоком «Прочее».
+    if (S.chOn) {
+      const prune = list => list.filter(cl => { cl.kids = prune(cl.kids); return cl.nodes.length || cl.kids.length; });
+      const restRoots = prune(roots);
+      roots = S.story.map((ch, i) => {
+        const cl = mk('ch:' + ch.id, { kind: 'chapter', story: true, ch, label: ch.title || '#' + ch.step, color: GROUP_COLORS[i % GROUP_COLORS.length] });
+        const subs = new Map();
+        for (const id of ch.cards) {
+          const d = N.get(id);
+          let key, o;
+          if (isAssetFile(d.file)) { const t = assetType(d.file); key = 'a:' + t[0]; o = { kind: 'assets', label: T(t[0]), color: t[1] }; }
+          else if (layerOf.has(id)) { const L = N.get(layerOf.get(id)), lc = C.get('l:' + L.id); key = 'l:' + L.id; o = { kind: 'layer', d: L, label: L.label || '', type: L.type, color: lc ? lc.color : FOLDER_HALO }; }
+          else { const m = moduleOf(id); key = 'm:' + (m ? m.id : '__loose'); o = { kind: 'module', label: m ? m.label : T('mv.other'), color: FOLDER_HALO }; }
+          if (!subs.has(key)) subs.set(key, { o, ids: [] });
+          subs.get(key).ids.push(id);
+        }
+        if (subs.size === 1) { const s = [...subs.values()][0]; cl.nodes = s.ids; cl.note = s.o.label; }
+        else for (const [key, s] of subs) { const sub = mk(cl.id + '/' + key, Object.assign({ story: true, parent: cl }, s.o)); sub.nodes = s.ids; cl.kids.push(sub); }
+        return cl;
+      });
+      if (restRoots.length) {
+        const rc = mk('ch:rest', { kind: 'chapter', story: true, rest: true, label: T('mv.other'), color: FOLDER_HALO });
+        for (const r of restRoots) { r.parent = rc; rc.kids.push(r); }
+        roots.push(rc);
+      }
+    }
     // глубина, итоги (файлы, +/−, статусы) — для плашек
     const sum = (cl, depth) => {
       cl.depth = depth;
@@ -831,9 +930,7 @@ function render(el, graph, studio) {
     for (const cl of roots) sum(cl, 0);
     S.clusters = C;
     S.roots = roots;
-    S.layerRoots = roots.filter(cl => cl.kind === 'layer');
-    // Облако типа ассетов больше ASSET_FOLD карточек при первом показе свёрнуто; дальше — как оставил пользователь.
-    for (const cl of roots) if (cl.kind === 'assets' && !S.seen.has(cl.id)) { S.seen.add(cl.id); if (cl.tot.n > ASSET_FOLD) S.shut.add(cl.id); }
+    S.layerRoots = [...C.values()].filter(cl => cl.kind === 'layer' && cl.tot && cl.tot.n);
   }
 
   // Итоги по правкам (файлы, +/−, статусы) — для плашек групп и свёрнутых кусков.
@@ -935,8 +1032,8 @@ function render(el, graph, studio) {
   }
   // Раскрыть / схлопнуть группу.
   function setOpen(cl, open, at) {
-    const set = S.collapseOn ? S.open : S.shut;
-    if (S.collapseOn === open) set.add(cl.id); else set.delete(cl.id);
+    const dflt = shutByDefault(cl), set = dflt ? S.open : S.shut;
+    if (dflt === open) set.add(cl.id); else set.delete(cl.id);
     const from = S.items.get('p:' + cl.id);
     const before = new Set(S.items.keys());
     // раскрытая группа встаёт на место своей плашки, схлопнутая плашка — на место карточек группы
@@ -965,7 +1062,7 @@ function render(el, graph, studio) {
     for (let cl = S.nodeCl.get(id), n = 0; cl && n < 64; cl = cl.parent, n++) if (!isOpen(cl)) {
       const p = S.items.get('p:' + cl.id);
       if (p && !p.dying && p.placed) hint = { x: p.hx, y: p.hy };
-      (S.collapseOn ? S.open.add(cl.id) : S.shut.delete(cl.id)); changed = true;
+      (shutByDefault(cl) ? S.open.add(cl.id) : S.shut.delete(cl.id)); changed = true;
     }
     const fid = S.foldOf.get(id);
     if (fid) { const p = S.items.get('f:' + fid); if (p && !p.dying) hint = { x: p.hx, y: p.hy }; delete S.folds[fid]; delete S.pins['f:' + fid]; changed = true; }
@@ -1027,7 +1124,7 @@ function render(el, graph, studio) {
       H.cl = cl;
       H.depth = cl.depth;
       H.color = cl.color;
-      H.fold = cl.kind !== 'layer';
+      H.fold = cl.kind !== 'layer' && cl.kind !== 'chapter';
       // цвет кромки — бирюза концепта с оттенком группы: сверху голубее, снизу зеленее
       if (H.grad._c !== H.color) {
         H.grad._c = H.color;
@@ -1049,6 +1146,12 @@ function render(el, graph, studio) {
     return `${icon}<span>${esc(n)}</span>${cl.kind === 'auto' || (cl.kind === 'assets' && S.collapseOn) ? `<em class="auto">${esc(T('mv.auto'))}</em>` : ''}`;
   };
   function haloTitleHTML(cl, tot = cl.tot) {
+    if (cl.kind === 'chapter') {                       // глава: номер, число правок, заголовок, подпись под ним
+      const ch = cl.ch, n = tot.code ? T('mv.edits', { n: tot.code }) : T('mv.files', { n: tot.n });
+      return `<div class="ty">${ch ? `<span class="stp">${esc(ch.step)}</span>` : ICON.stack}<span>${esc(n)}</span>${cl.note ? `<small>· ${esc(cl.note)}</small>` : ''}` +
+        `<b class="cl" data-collapse="${esc(cl.id)}" title="${esc(T('mv.collapseGroup'))}">−</b></div><div class="tt">${esc(cl.label)}</div>` +
+        (ch && ch.caption ? `<div class="cap">${esc(ch.caption)}</div>` : '');
+    }
     const note = cl.kind === 'layer' && cl.d.note ? `<small>· ${esc(cl.d.note)}</small>` : '';
     return `<div class="ty">${clTypeHTML(cl, tot)}${note}<b class="cl" data-collapse="${esc(cl.id)}" title="${esc(T('mv.collapseGroup'))}">−</b></div><div class="tt">${esc(cl.label)}</div>`;
   }
@@ -1177,6 +1280,7 @@ function render(el, graph, studio) {
       if (it.codeTok !== tok) return;
       mountRows(box, r, it);
       it.focus = r; it.codeKey = key;
+      if (S.storyOn) { storyDirty = true; kick(); }                              // строки на месте — скобки рассказа к ним
       const gi = it.goLine ? r.nums.indexOf(+it.goLine) : -1;      // переход сюда от призрака — к строке метода
       it.goLine = null;
       if (gi >= 0) {
@@ -1261,6 +1365,7 @@ function render(el, graph, studio) {
     it.h = it.el.offsetHeight;
     st.transform = tr;
     if (it.kind === 'pile' && !it.pdiff) { it.w0 = it.w; it.h0 = it.h; }   // размер без раскрытого файла — от него растёт линза
+    it._cg = null;                                       // окно кода (скобки рассказа) — перемерить
   }
 
   function updateHeader() {
@@ -1298,6 +1403,18 @@ function render(el, graph, studio) {
   const baseS = it => it.kind === 'code' ? BASE_S : 1;
   const visItems = () => [...S.items.values()].filter(i => i.vis && !(i.dying && i.o < 0.02));
 
+  // Шапка главы (мир): заголовок и подпись, перенесённая по ширине облака W; высоту подписи меряет скрытый образец шапки.
+  let probe = null;
+  function chapterTitle(cl, W) {
+    cl.capW = Math.max(160, W - 44);
+    const cap = cl.ch && cl.ch.caption;
+    if (!cap) return (cl.titleH = LAYER_TITLE);
+    if (!probe) { probe = document.createElement('div'); probe.className = 'lcm-lh lcm-probe'; probe.innerHTML = '<div class="cap"></div>'; haloTitles.appendChild(probe); }
+    const c = probe.firstChild;
+    c.style.width = (cl.capW / TITLE_K).toFixed(0) + 'px';
+    c.textContent = cap;
+    return (cl.titleH = LAYER_TITLE + Math.ceil((c.offsetHeight + 5) * TITLE_K));
+  }
   // Упаковка блоками: в кучке — плашка класса, под ней её карточки; кучки — полками, под пропорции окна.
   // Группа (слой или папка) — блок из своей кучки и вложенных слоёв, с полями и полосой заголовка: карточки группы
   // стоят плотно (их ореолы сразу слиты), между группами — промежуток. Закреплённые карточки держат своё место.
@@ -1362,13 +1479,15 @@ function render(el, graph, studio) {
       if (plates.length) parts.push(leafKeep(plates, 1.8));
       if (depth < 32) for (const k of cl.kids) if (isOpen(k)) { const b = clBlock(k, depth + 1); if (b) parts.push(b); }
       if (!parts.length) return null;
-      return framed(parts.length === 1 ? parts[0] : shelf(parts, LAYER_GAP, 1.6), cl.kind === 'layer' ? LAYER_TITLE : FOLDER_TITLE);
+      const b = parts.length === 1 ? parts[0] : shelf(parts, LAYER_GAP, 1.6);
+      return framed(b, cl.kind === 'chapter' ? chapterTitle(cl, b.w + 2 * LAYER_PAD) : cl.kind === 'layer' ? LAYER_TITLE : FOLDER_TITLE);
     }
+    // рассказ: главы — в порядке чтения слева направо, рядами под пропорции окна, свёрнутая глава — плашкой на своём месте
     const blocks = [], tops = [];
-    for (const cl of S.roots) { if (isOpen(cl)) { const b = clBlock(cl, 0); if (b) blocks.push(b); } else { const p = plateOf(cl); if (p) tops.push(p); } }
+    for (const cl of S.roots) { if (isOpen(cl)) { const b = clBlock(cl, 0); if (b) blocks.push(b); } else { const p = plateOf(cl); if (p) (S.chOn ? blocks.push(leafKeep([p], 1)) : tops.push(p)); } }
     if (tops.length) blocks.push(leafKeep(tops, 1.6, PLATE_GAP));
     const ideal = new Map();
-    if (blocks.length) for (const [i, x, y] of shelf(blocks, GROUP_GAP, (vw - 40) / Math.max(200, vh - 40)).pos) ideal.set(i, [x, y]);
+    if (blocks.length) for (const [i, x, y] of shelf(blocks, S.chOn ? STORY_GAP : GROUP_GAP, (vw - 40) / Math.max(200, vh - 40)).pos) ideal.set(i, [x, y]);
     for (const i of live) if (i.pin) { i.hx = i.pin[0]; i.hy = i.pin[1]; i.placed = true; }
     // Раскладка считается целиком только на старте: стоящие пузыри дальше не двигаются (перетащили один — остальные
     // на местах). Новые (правки Claude, раскрытая группа, откреплённая карточка) встают блоками своей группы на
@@ -1775,7 +1894,7 @@ function render(el, graph, studio) {
       H.comps = [...comps.values()];
       // заголовок — у кусков с карточками; кусок из одних свёрнутых плашек подписан самой плашкой
       const list = H.comps.filter(c => c.items.some(i => !i.fold)).sort((a, b) => b.area - a.area);
-      const fold = H.fold, hCss = (fold ? FOLDER_TITLE : LAYER_TITLE) / P;
+      const chap = H.cl.kind === 'chapter', fold = H.fold, hCss = (chap ? H.cl.titleH || LAYER_TITLE : fold ? FOLDER_TITLE : LAYER_TITLE) / P;
       for (let i = 0; i < Math.max(list.length, H.titles.length); i++) {
         let t = H.titles[i];
         if (i >= list.length) { if (t) t.el.style.display = 'none'; continue; }
@@ -1795,6 +1914,11 @@ function render(el, graph, studio) {
         st.zIndex = String(H.depth);
         const tr = c.top;
         st.maxWidth = (Math.max(200, (c.x1 - tr.x0) / ts + 40)).toFixed(0) + "px";
+        if (chap) {                                      // глава: высота шапки с подписью; подпись — по ширине облака (при отдалении шапка крупнее карты)
+          const h = hCss.toFixed(1) + 'px', cap = t.el.querySelector('.cap'), cw = Math.max(140, (H.cl.capW || 300) * z / ts).toFixed(0) + 'px';
+          if (st.height !== h) st.height = h;
+          if (cap && cap.style.width !== cw) cap.style.width = cw;
+        }
         st.transform = `translate(${(tr.x0 + Math.max(10, 22 * z)).toFixed(1)}px,${(tr.y0 + 8 * z - hCss).toFixed(1)}px) scale(${ts.toFixed(4)})`;
       }
     }
@@ -1851,6 +1975,7 @@ function render(el, graph, studio) {
     }
     for (const g of agg.values()) list.push(g.n === 1 && g.a.kind !== 'plate' && g.b.kind !== 'plate' ? g.one : g);
     S.vedges = list;
+    svg.classList.toggle('story', S.links.length > 0);
     svg.classList.toggle('many', S.vedges.length > 40);
     svg.classList.toggle('dim', !!focus && list.some(v => v.a.id === focus || v.b.id === focus));
     linesDirty = true;
@@ -1901,6 +2026,223 @@ function render(el, graph, studio) {
     }
     for (const [k, e] of pool) if (!used.has(k)) { e.remove(); pool.delete(k); }
   }
+  // ---------- рассказ: скобки у строк кода, связи рассказа, заметки, стрелки между главами ----------
+  // Слой над карточками, в координатах мира (сдвиг камеры его не трогает). Перерисовка — когда двигаются пузыри,
+  // прокручивается код карточки со скобками, меняется масштаб (подписи и скобки держат видимый размер) или состав карты.
+  // Скобка — слева или справа от окна кода, со стороны другого конца связи (у заметки — со свободной); тянется от первой
+  // до последней строки куска, прижата к краям окна; кусок целиком за краем — короткая черта у края, несколько таких —
+  // стопкой наружу (ближняя по тексту — у угла). Нос — посередине видимой части. Перекрывающиеся куски — по дорожкам:
+  // короче — ближе к коду.
+  const storySvg = $('.lcm-sl'), storyX = $('.lcm-sx'), storyEls = new Map();
+  let storyDirty = true, storyZ = 0;
+  // Окно кода карточки в её px (без масштаба): верх/лево внутренней части, ширина, видимая высота; кэш до смены раскрытия.
+  function codeGeo(it) {
+    let g = it._cg;
+    if (g && g.exp === it.exp && g.box.isConnected && g.box._v && g.box._v.el.isConnected) return g;
+    const box = it.el.querySelector('.lcm-code');
+    if (!box || !box._v || !box._v.el.isConnected) return (it._cg = null);
+    return (it._cg = { box, exp: it.exp, top: it.el.clientTop + box.offsetTop + box.clientTop, left: it.el.clientLeft + box.offsetLeft, w: box.offsetWidth, h: box.clientHeight });
+  }
+  // Строки файла a..b → строки окна [ia, ib]; номера, которых нет, — к ближайшим внутри куска.
+  function rowSpan(r, a, b) {
+    const N = r.nums;
+    if (!r._ix) { r._ix = new Map(); N.forEach((n, i) => { if (n !== '' && !r._ix.has(n)) r._ix.set(n, i); }); }
+    let ia = r._ix.get(a), ib = r._ix.get(b);
+    if (ia == null) ia = N.findIndex(n => n !== '' && n >= a);
+    if (ib == null) { ib = -1; for (let i = N.length - 1; i >= 0; i--) if (N[i] !== '' && N[i] <= b) { ib = i; break; } }
+    return ia >= 0 && ib >= ia ? [ia, ib] : null;
+  }
+  function storyEl(key, cls, text, used) {
+    used.add(key);
+    let e = storyEls.get(key);
+    if (!e) { e = document.createElement('div'); storyX.appendChild(e); storyEls.set(key, e); }
+    if (e._t !== text || e._c !== cls) { e.className = cls; e.textContent = text; e._t = text; e._c = cls; e._w = e.offsetWidth; e._h = e.offsetHeight; }
+    return e;
+  }
+  const storyPut = (e, x, y, k, center) => {
+    const t = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${k.toFixed(3)})${center ? ' translate(-50%,-50%)' : ''}`;
+    if (e._tr !== t) { e._tr = t; e.style.transform = t; }
+  };
+  function drawStory() {
+    storyDirty = false; storyZ = cam.z;
+    const used = new Set();
+    if (!S.storyOn) {
+      if (storySvg.firstChild) storySvg.innerHTML = '';
+      for (const e of storyEls.values()) e.remove();
+      storyEls.clear();
+      return;
+    }
+    const z = cam.z, k = clamp(1 / Math.sqrt(z), 1, 2.2), f = v => v.toFixed(1);
+    const live = it => !!it && !it.dying && it.o > 0.02;
+    let br = '', ln = '', nc = '', ah = '', dt = '', flow = '', flowHd = '', flowLn = '';
+    const pills = [], obst = [];                         // подписи связей ставятся последними — в обход выносок и друг друга
+    const head =(x, y, ux, uy, len, wd) => `M${f(x)},${f(y)}L${f(x - ux * len - uy * wd)},${f(y - uy * len + ux * wd)}L${f(x - ux * len + uy * wd)},${f(y - uy * len - ux * wd)}Z`;
+    // 1. концы связей и заметок → скобки (одна на кусок и сторону)
+    const sides = new Map();
+    const want = (it, id, lines, side) => {
+      if (!lines || it.kind !== 'code' || it.d.id !== id) return null;
+      const g = codeGeo(it), span = g && rowSpan(g.box._v.r, lines[0], lines[1]);
+      if (!span) return null;
+      let s = sides.get(it.id);
+      if (!s) sides.set(it.id, s = { it, g, L: new Map(), R: new Map() });
+      const key = span[0] + ':' + span[1];
+      let b = s[side].get(key);
+      if (!b) s[side].set(key, b = { ia: span[0], ib: span[1] });
+      return b;
+    };
+    const links = [];
+    for (const l of S.links) {
+      const A = repOf(l.from.id), B = repOf(l.to.id);
+      if (!live(A) || !live(B) || (A === B && !(l.from.lines && l.to.lines))) continue;
+      const sA = A === B || B.x >= A.x ? 'R' : 'L', sB = A === B || A.x >= B.x ? 'R' : 'L';
+      links.push({ l, A, B, ba: want(A, l.from.id, l.from.lines, sA), bb: want(B, l.to.id, l.to.lines, sB) });
+    }
+    const notes = [];
+    for (const n of S.notes) {
+      const it = repOf(n.card);
+      if (!live(it)) continue;
+      const s = sides.get(it.id), side = s && s.R.size > s.L.size ? 'L' : 'R';
+      notes.push({ n, it, side, b: want(it, n.card, n.lines, side) });
+    }
+    // 2. скобки: дорожки, прижатие к краям окна, стопки свёрнутых
+    for (const s of sides.values()) {
+      const { it, g } = s, sc = it.s, st = g.box.scrollTop;
+      const X0 = it.x - it.w * sc / 2, Y0 = it.y - it.h * sc / 2;
+      const vt = st - 4, vb = st - 4 + g.h, ly = y => Y0 + (g.top + 4 + y - st) * sc;
+      const D = Math.max(7 * sc, 5 / z), LW = Math.max(11 * sc, 8 / z), STK = Math.max(4 * sc, 3.5 / z), GX = Math.max(3 * sc, 2.5 / z);
+      for (const side of ['L', 'R']) {
+        const list = [...s[side].values()];
+        if (!list.length) continue;
+        const dir = side === 'R' ? 1 : -1, edge = X0 + (side === 'R' ? g.left + g.w : g.left) * sc;
+        list.sort((a, b) => (a.ib - a.ia) - (b.ib - b.ia) || a.ia - b.ia);
+        const placed = [];
+        for (const b of list) { let lane = 0; while (placed.some(p => p.lane === lane && p.ia <= b.ib && b.ia <= p.ib)) lane++; b.lane = lane; placed.push(b); }
+        const up = [], down = [];
+        let outer = it.x + dir * it.w * sc / 2;
+        for (const b of list) {
+          b.dir = dir;
+          const ct = b.ia * ROW_H, cb = (b.ib + 1) * ROW_H;
+          if (cb <= vt) { up.push(b); continue; }
+          if (ct >= vb) { down.push(b); continue; }
+          const y0 = ly(Math.max(ct, vt)), y1 = ly(Math.min(cb, vb)), x = edge + dir * (GX + b.lane * LW), h = dir * D, hx = x + h / 2;
+          const ym = (y0 + y1) / 2, r = Math.min(D / 2, (y1 - y0) / 4), cutT = ct < vt, cutB = cb > vb;
+          b.nx = x + h; b.ny = ym;
+          br += (cutT ? `M${f(hx)},${f(y0)}` : `M${f(x)},${f(y0)}Q${f(hx)},${f(y0)} ${f(hx)},${f(y0 + r)}`) +
+            `L${f(hx)},${f(ym - r)}Q${f(hx)},${f(ym)} ${f(b.nx)},${f(ym)}Q${f(hx)},${f(ym)} ${f(hx)},${f(ym + r)}` +
+            (cutB ? `L${f(hx)},${f(y1)}` : `L${f(hx)},${f(y1 - r)}Q${f(hx)},${f(y1)} ${f(x)},${f(y1)}`);
+          outer = dir > 0 ? Math.max(outer, b.nx) : Math.min(outer, b.nx);
+        }
+        up.sort((a, b) => b.ib - a.ib);
+        down.sort((a, b) => a.ia - b.ia);
+        const x = edge + dir * GX;
+        const tick = (b, y) => { b.nx = x + dir * D; b.ny = y; br += `M${f(x)},${f(y)}L${f(b.nx)},${f(y)}`; };
+        up.forEach((b, j) => tick(b, ly(vt) - j * STK));
+        down.forEach((b, j) => tick(b, ly(vb) + j * STK));
+        s['o' + side] = outer;
+      }
+    }
+    // 3. связи: кривая от носа к носу (или к краю карточки), выходит и входит поперёк края; стрелка — у «куда»
+    const endOf = (b, it, to) => {
+      if (b && b.nx != null) return { x: b.nx, y: b.ny, ux: b.dir, uy: 0 };
+      const p = edgePoint(it, to), hw = it.w * it.s / 2;
+      return Math.abs(Math.abs(p.x - it.x) - hw) < 0.5 ? { x: p.x, y: p.y, ux: Math.sign(p.x - it.x) || 1, uy: 0 } : { x: p.x, y: p.y, ux: 0, uy: Math.sign(p.y - it.y) || 1 };
+    };
+    for (const L of links) {
+      const pa = endOf(L.ba, L.A, L.bb && L.bb.nx != null ? { x: L.bb.nx, y: L.bb.ny } : L.B);
+      const pb = endOf(L.bb, L.B, { x: pa.x, y: pa.y });
+      const dist = Math.hypot(pb.x - pa.x, pb.y - pa.y), kk = clamp(dist * 0.45, 26 / z, 420);
+      const c1x = pa.x + pa.ux * kk, c1y = pa.y + pa.uy * kk, c2x = pb.x + pb.ux * kk, c2y = pb.y + pb.uy * kk;
+      const hl = 11 / z, ex = pb.x + pb.ux * hl * 0.6, ey = pb.y + pb.uy * hl * 0.6;   // кривая кончается у основания стрелки
+      ln += `M${f(pa.x)},${f(pa.y)}C${f(c1x)},${f(c1y)} ${f(c2x)},${f(c2y)} ${f(ex)},${f(ey)}`;
+      ah += head(pb.x, pb.y, -pb.ux, -pb.uy, hl, 5 / z);
+      dt += `M${f(pa.x)},${f(pa.y)}m${f(-2.6 / z)},0a${f(2.6 / z)},${f(2.6 / z)} 0 1,0 ${f(5.2 / z)},0a${f(2.6 / z)},${f(2.6 / z)} 0 1,0 ${f(-5.2 / z)},0`;
+      if (L.l.label) {
+        const mx = (pa.x + 3 * c1x + 3 * c2x + ex) / 8, my = (pa.y + 3 * c1y + 3 * c2y + ey) / 8;
+        pills.push({ e: storyEl('l:' + L.l.id, 'lcm-sp', L.l.label, used), x: mx, y: my });
+      }
+    }
+    // 4. заметки: выноска сбоку на стороне скобки, короткая линия к носу; несколько у карточки — стопкой без наложения
+    const byCard = new Map();
+    for (const N of notes) { const key = N.it.id + N.side; if (!byCard.has(key)) byCard.set(key, []); byCard.get(key).push(N); }
+    for (const list of byCard.values()) {
+      const it = list[0].it, side = list[0].side, dir = side === 'R' ? 1 : -1, s = sides.get(it.id);
+      const outer = s && s['o' + side] != null ? s['o' + side] : it.x + dir * it.w * it.s / 2;
+      for (const N of list) N.a = N.b && N.b.nx != null ? { x: N.b.nx, y: N.b.ny } : { x: it.x + dir * it.w * it.s / 2, y: it.y };
+      list.sort((a, b) => a.a.y - b.a.y);
+      let low = -Infinity;
+      for (const N of list) {
+        const e = storyEl('n:' + N.n.id, 'lcm-sn', N.n.text, used), w = e._w * k, h = e._h * k;
+        const top = Math.max(N.a.y - h / 2, low + 8 * k), x = dir > 0 ? outer + 18 * k : outer - 18 * k - w;
+        low = top + h;
+        storyPut(e, x, top, k, false);
+        obst.push([x, top, x + w, top + h]);
+        const cx = dir > 0 ? x : x + w, cy = clamp(N.a.y, top + 10 * k, top + h - 10 * k);
+        nc += `M${f(N.a.x)},${f(N.a.y)}L${f(cx)},${f(cy)}`;
+        dt += `M${f(N.a.x)},${f(N.a.y)}m${f(-2.6 / z)},0a${f(2.6 / z)},${f(2.6 / z)} 0 1,0 ${f(5.2 / z)},0a${f(2.6 / z)},${f(2.6 / z)} 0 1,0 ${f(-5.2 / z)},0`;
+      }
+    }
+    // 5. порядок чтения: широкая мягкая стрелка от главы к следующей, на ней — подпись next
+    const chs = S.roots.filter(c => c.kind === 'chapter' && !c.rest);
+    if (chs.length > 1) {
+      const R = new Map();
+      for (const it of S.items.values()) {
+        if (!live(it) || !it.cl) continue;
+        let c = it.cl;
+        for (let n = 0; c.parent && n < 64; n++) c = c.parent;
+        if (c.kind !== 'chapter') continue;
+        const hw = it.w * it.s / 2, hh = it.h * it.s / 2;
+        let r = R.get(c);
+        if (!r) R.set(c, r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+        r.x0 = Math.min(r.x0, it.x - hw); r.x1 = Math.max(r.x1, it.x + hw); r.y0 = Math.min(r.y0, it.y - hh); r.y1 = Math.max(r.y1, it.y + hh);
+      }
+      for (const [c, r] of R) { r.x0 -= LAYER_PAD; r.x1 += LAYER_PAD; r.y1 += LAYER_PAD; r.y0 -= LAYER_PAD + (c.titleH || LAYER_TITLE); }
+      const bw = Math.max(16, 7 / z), hw2 = bw * 1.25, hl = bw * 1.6;
+      for (let i = 0; i + 1 < chs.length; i++) {
+        const a = R.get(chs[i]), b = R.get(chs[i + 1]), next = chs[i].ch && chs[i].ch.next;
+        if (!a || !b) continue;
+        let d, mx, my, tip, ux, uy;
+        if (b.x0 >= a.x1 - 20 && b.y0 < a.y1 && a.y0 < b.y1) {          // справа: от конца шапки к началу шапки следующей
+          const ya = a.y0 + 40, yb = b.y0 + 40, sx = a.x1 - 6, ex = b.x0 + 6, cx = (ex - sx) * 0.5;
+          tip = { x: ex, y: yb }; ux = 1; uy = 0;
+          d = `M${f(sx)},${f(ya)}C${f(sx + cx)},${f(ya)} ${f(ex - hl - cx)},${f(yb)} ${f(ex - hl)},${f(yb)}`;
+          mx = (sx + ex) / 2; my = (ya + yb) / 2;
+        } else if (b.y0 >= a.y1 - 20) {                                   // ниже (перенос ряда): вниз, по промежутку рядов, вниз в шапку
+          const sx = (a.x0 + a.x1) / 2, sy = a.y1 - 6, ex = Math.min(b.x0 + 70, (b.x0 + b.x1) / 2), ey = b.y0 + 6;
+          const mid = Math.max(sy + 30, ey - STORY_GAP * 0.5), sg = ex < sx ? -1 : 1, rr = Math.min(60, Math.abs(ex - sx) / 2, (mid - sy) * 0.8, (ey - mid) * 0.8);
+          tip = { x: ex, y: ey }; ux = 0; uy = 1;
+          d = `M${f(sx)},${f(sy)}L${f(sx)},${f(mid - rr)}Q${f(sx)},${f(mid)} ${f(sx + sg * rr)},${f(mid)}L${f(ex - sg * rr)},${f(mid)}Q${f(ex)},${f(mid)} ${f(ex)},${f(mid + rr)}L${f(ex)},${f(ey - hl)}`;
+          mx = (sx + ex) / 2; my = mid;
+        } else {                                                          // как-то иначе (облака растащили): прямая между краями
+          const ca = { x: (a.x0 + a.x1) / 2, y: (a.y0 + a.y1) / 2 }, cb = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+          const box = (r, to) => { const hw = (r.x1 - r.x0) / 2, hh = (r.y1 - r.y0) / 2, cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2, dx = to.x - cx, dy = to.y - cy, s2 = Math.min(hw / Math.abs(dx || 1e-9), hh / Math.abs(dy || 1e-9)); return { x: cx + dx * s2, y: cy + dy * s2 }; };
+          const p = box(a, cb), q = box(b, ca), L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+          ux = (q.x - p.x) / L; uy = (q.y - p.y) / L; tip = q;
+          d = `M${f(p.x)},${f(p.y)}L${f(q.x - ux * hl)},${f(q.y - uy * hl)}`;
+          mx = (p.x + q.x) / 2; my = (p.y + q.y) / 2;
+        }
+        flow += d;
+        flowLn += d;
+        flowHd += head(tip.x, tip.y, ux, uy, hl, hw2);
+        if (next) { const e = storyEl('c:' + chs[i].id, 'lcm-sp next', next, used); storyPut(e, mx, my, k, true); obst.push([mx - e._w * k / 2, my - e._h * k / 2, mx + e._w * k / 2, my + e._h * k / 2]); }
+      }
+      if (flow) flow = `<g class="flow"><path d="${flow}" style="stroke-width:${f(bw)}px"/><path class="hd" d="${flowHd}"/></g><path class="fl" d="${flowLn}"/>`;
+    }
+    // подпись связи — у середины кривой; занято (выноска, другая подпись) — чуть выше или ниже, ближайшее свободное место
+    for (const P of pills) {
+      const w = P.e._w * k + 6 * k, h = P.e._h * k + 4 * k;
+      const hit = (x, y) => obst.some(r => x - w / 2 < r[2] && r[0] < x + w / 2 && y - h / 2 < r[3] && r[1] < y + h / 2);
+      let y = P.y;
+      for (let i = 1; i < 12 && hit(P.x, y); i++) y = P.y + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * h * 0.6;
+      if (hit(P.x, y)) y = P.y;
+      obst.push([P.x - w / 2, y - h / 2, P.x + w / 2, y + h / 2]);
+      storyPut(P.e, P.x, y, k, true);
+    }
+    storySvg.innerHTML = flow +
+      (ln ? `<path class="gl" d="${ln}"/>` : '') +
+      (br || ln || nc ? `<path class="cs" d="${br}${ln}"/><path class="co" d="${br}${ln}"/>` : '') +
+      (nc ? `<path class="nc" d="${nc}"/>` : '') + (ah ? `<path class="ah" d="${ah}"/>` : '') + (dt ? `<path class="dt" d="${dt}"/>` : '');
+    for (const [key, e] of storyEls) if (!used.has(key)) { e.remove(); storyEls.delete(key); }
+  }
   function placePop() {
     if (pop.hidden) return;
     const pw = pop.offsetWidth || 640, ph = pop.offsetHeight || 450;
@@ -1928,7 +2270,7 @@ function render(el, graph, studio) {
   // своими слоями (applyItems).
   const HALO_STEP = 90, HALO_LIVE_PX = 400000;
   let hcam = null, linesDirty = true, haloT = -1e9, haloStale = false;
-  const dirty = () => { hcam = null; linesDirty = true; };
+  const dirty = () => { hcam = null; linesDirty = true; storyDirty = true; };
   function frame(t) {
     raf = 0;
     const dt = lastT ? clamp(t - lastT, 1, 50) : 16.7;
@@ -1959,6 +2301,7 @@ function render(el, graph, studio) {
     // текст не перерастеризуется); при масштабе — без него, чтобы текст перерисовывался чётко
     const camOnly = cam.zT === cam.z;
     if (camOnly !== !!world._wc) { world._wc = camOnly; world.style.willChange = camOnly ? 'transform' : ''; }
+    if (S.storyOn ? itemsMoving || linesDirty || storyDirty || storyZ !== cam.z : storyEls.size || storySvg.firstChild) drawStory();
     if (itemsMoving || linesDirty) { drawLines(); linesDirty = false; }
     placePop();
     if (S.dropCheck && !S.dropCheck.items.some(i => i.fling || i.held)) { const dc = S.dropCheck; S.dropCheck = null; mergeDrop(dc); moving = true; }
@@ -3122,6 +3465,7 @@ function render(el, graph, studio) {
     const host = e.target.closest && e.target.closest('.lcm-items [data-id]'), it = host && S.items.get(host.dataset.id);
     if (e.target._v) paintRows(e.target);
     if (it && it.exp) cardNavUpdate(it);
+    if (S.storyOn && it && it.kind === 'code') { storyDirty = true; kick(); }   // скобки рассказа едут с кодом в том же кадре
     if (G && G.host === it) placeGhosts();
   }, { capture: true, passive: true });
   const hoverOf =t => { const h = t && t.closest && t.closest('.lcm-items [data-id]'); return h ? h.dataset.id : null; };
@@ -3288,7 +3632,7 @@ function render(el, graph, studio) {
   for (const it of S.items.values()) { it.x = it.hx; it.y = it.hy; it.s = it.sT = baseS(it); it.o = it.oT = it.vis ? 1 : 0; }
   targets(); physics();                                                  // первая картинка — уже устоявшаяся
   fit(true, false);
-  applyWorld(); applyItems(); renderHalos(); drawLines();
+  applyWorld(); applyItems(); renderHalos(); drawLines(); drawStory();
 
   // Блок файла: на карте — сам пузырь; в схлопнутой группе — раскрыть группы на пути к нему.
   function findByFile(file) {
