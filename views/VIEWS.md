@@ -30,7 +30,9 @@ app/node_modules/.bin/electron tools/view-harness/shot.js --view <id> --sample m
 - On a remote Linux box with Chromium: `FOCUS_SHOT_HOST=<ssh host> bash tools/view-harness/remote-shot.sh <id> medium skin-9 out.png 1200x800 "update=1&rest=1"`
   — `rest=1` turns on reduced motion, so the shot shows the end state instead of an animation mid-flight.
 - Hover, click, selection for a shot: a scene `tools/view-harness/scenes/<name>.js` exporting
-  `run({ el, view, graph, studio, q, act })`, called with `scene=<name>`. `act.click / dblclick / hover / wheel / key`
+  `run({ el, view, graph, studio, q, act })`, called with `scene=<name>` (`--scene <name>`; its own parameters go
+  through `--query "k=v&k2=v2"`, e.g. `--scene change-map-3d-story --query story=exp` — the story on the change map,
+  one card expanded and scrolled so braces clamp and stack). `act.click / dblclick / hover / wheel / key`
   fire real DOM events at an element, a selector inside the mount or `{x, y}`. Keep such code there, never in the view.
 
 Look at the PNG (and at 0 / 5 / 300 cards) before you call a view done.
