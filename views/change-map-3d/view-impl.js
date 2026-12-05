@@ -2179,9 +2179,29 @@ function render(el, graph, studio) {
     saveState();
     kick();
   }
+  // Кусок, влитый в раскрытое облако: форма куска та же, но весь он встаёт вплотную к ближайшей карточке облака
+  // (обычный зазор группы) — со стороны, откуда его принесли; иначе развернулся бы на прежних местах и остался оторван.
+  function hugInto(list, targets) {
+    const box = arr => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const i of arr) { const hw = i.w * baseS(i) / 2, hh = i.h * baseS(i) / 2; x0 = Math.min(x0, i.hx - hw); y0 = Math.min(y0, i.hy - hh); x1 = Math.max(x1, i.hx + hw); y1 = Math.max(y1, i.hy + hh); }
+      return { x0, y0, x1, y1 };
+    };
+    const B = box(list);
+    let T = null, td = Infinity;
+    for (const t of targets) { const b = box([t]), d = Math.max(b.x0 - B.x1, B.x0 - b.x1, b.y0 - B.y1, B.y0 - b.y1); if (d < td) { td = d; T = b; } }
+    if (!T) return;
+    const sepX = Math.max(T.x0 - B.x1, B.x0 - T.x1), sepY = Math.max(T.y0 - B.y1, B.y0 - T.y1);
+    const side = (b0, b1, t0, t1) => (b0 + b1) / 2 < (t0 + t1) / 2 ? t0 - GAP - b1 : t1 + GAP - b0;   // вплотную сбоку
+    const span = (b0, b1, t0, t1) => b1 < t0 ? t0 - b0 : b0 > t1 ? t1 - b1 : 0;                          // поперёк — хоть краем напротив
+    const dx = sepX >= sepY ? side(B.x0, B.x1, T.x0, T.x1) : span(B.x0, B.x1, T.x0, T.x1);
+    const dy = sepX >= sepY ? span(B.y0, B.y1, T.y0, T.y1) : side(B.y0, B.y1, T.y0, T.y1);
+    for (const i of list) { i.hx += dx; i.hy += dy; }
+  }
   // Развернуть свёрнутый кусок: карточки — ровно на свои места (относительно плашки, если её двигали); место занято —
-  // ближайшее свободное; без запомненного места — у плашки. Стоящие не двигаются.
-  function unfold(fid, hint, pinNew) {
+  // ближайшее свободное; без запомненного места — у плашки. Стоящие не двигаются. into — карточки раскрытого облака,
+  // в которое кусок влили: он встаёт вплотную к нему (hugInto).
+  function unfold(fid, hint, pinNew, into) {
     const from = S.items.get('f:' + fid), f = S.folds[fid];
     const abs = from && !from.dying ? absOfFold(f, from) : {};
     delete S.folds[fid];
@@ -2191,6 +2211,7 @@ function render(el, graph, studio) {
     const fresh = [...S.items.values()].filter(it => !it.dying && !before.has(it.id));
     const back = fresh.filter(it => abs[it.id]);
     for (const it of back) { it.hx = abs[it.id][0]; it.hy = abs[it.id][1]; }
+    if (into && into.length && back.length) hugInto(back, into);
     settleFree(back);
     layoutHomes(hint);
     for (const it of fresh) {
@@ -2217,7 +2238,7 @@ function render(el, graph, studio) {
     if (!hits.length) return;
     const X = items.length === 1 && items[0].fold ? items[0] : null;
     if (X) {
-      if (hits.some(o => !o.fold)) { unfold(X.fold, { x: X.hx, y: X.hy }, true); return; }
+      if (hits.some(o => !o.fold)) { unfold(X.fold, { x: X.hx, y: X.hy }, true, hits.filter(o => !o.fold)); return; }
       const tgt = hits[0], into = S.folds[tgt.fold], f = S.folds[X.fold];
       into.ids.push(...f.ids);
       into.rel = Object.assign(into.rel || {}, relTo(absOfFold(f, X), tgt));
