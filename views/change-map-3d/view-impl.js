@@ -374,7 +374,7 @@ const CSS = `
 .lcm-ct .lcm-pl{font-weight:500;color:var(--view-card-why,#373c63)}
 .lcm-meta{flex:none;font:600 11px "Cascadia Mono",Consolas,monospace;padding:1px 6px;border-radius:5px;cursor:pointer;color:#c9cff5;background:rgba(138,146,192,.28);border:1px solid rgba(138,146,192,.55)}
 .lcm-card .lcm-meta{color:#3d4370;background:rgba(138,146,192,.2)}
-.lcm-inl{flex:none;font:600 11px var(--font-ui,"Segoe UI",sans-serif);padding:1px 7px;border-radius:5px;white-space:nowrap;cursor:help;color:#4b3fa8;background:rgba(155,140,255,.16);border:1px solid rgba(155,140,255,.5)}
+.lcm-inl{flex:none;font:600 11px var(--font-ui,"Segoe UI",sans-serif);padding:1px 7px;border-radius:5px;white-space:nowrap;cursor:help;color:#fff;background:#6a5ad8;border:1px solid #8f82f2}
 .lcm-meta:hover{border-color:#fff}
 .lcm-why{font-size:14.5px;line-height:1.4;color:var(--view-card-why,#373c63);margin-bottom:9px}
 .lcm-code{box-sizing:border-box;overflow:hidden;overscroll-behavior:contain;background:var(--view-code-bg,#1e1e1e);border-radius:8px;border:1px solid var(--view-code-border,#0b0d1a);padding:4px 0;
@@ -1480,23 +1480,25 @@ function render(el, graph, studio) {
   // раскрытие, поэтому соседи едут синхронно с ростом.
   const LENS_RIGID = 1.5, LENS_FALL = 3.5;
   // Линза пузыря по его месту без линз (bx, by): центр, полуразмеры до роста, рост по осям; не растёт — null.
-  function lensOf(it) {
+  // fin — какой она станет, когда раскрытия доедут (место hx, hy и итоговый размер), а не какая сейчас.
+  function lensOf(it, fin) {
     let bw, bh, cw, ch;
     if (it.kind === 'code') {
-      const b = baseS(it), l = it.ls || b;
+      const b = baseS(it), l = fin ? (it.exp ? it.expS : b) : (it.ls || b);
       if (l <= b * 1.002) return null;
       bw = it.w * b / 2; bh = it.h * b / 2; cw = it.w * l / 2; ch = it.h * l / 2;
-    } else if (it.kind === 'pile' && it.lw) {
-      bw = (it.w0 || it.w) / 2; bh = (it.h0 || it.h) / 2; cw = Math.max(bw, it.lw / 2); ch = Math.max(bh, it.lh / 2);
+    } else if (it.kind === 'pile' && (fin ? it.pdiff : it.lw)) {
+      const lw = fin ? it.w : it.lw, lh = fin ? it.h : it.lh;
+      bw = (it.w0 || it.w) / 2; bh = (it.h0 || it.h) / 2; cw = Math.max(bw, lw / 2); ch = Math.max(bh, lh / 2);
       if (cw - bw < 0.5 && ch - bh < 0.5) return null;
     } else return null;
     if (bw < 1 || bh < 1) return null;
-    return { it, cx: it.bx, cy: it.by, bw, bh, kx: cw / bw, ky: ch / bh };
+    return { it, cx: fin ? it.hx : it.bx, cy: fin ? it.hy : it.by, bw, bh, kx: cw / bw, ky: ch / bh };
   }
-  // Сдвиг пузыря it (место без линз: bx, by) от линзы F.
-  function lensShift(F, it, out) {
-    const s = it.kind === 'code' ? (it.ls || baseS(it)) : 1, hw = it.w * s / 2, hh = it.h * s / 2;
-    const dx = it.bx - F.cx, dy = it.by - F.cy;
+  // Сдвиг пузыря it (место без линз: bx, by) от линзы F; fin — по итоговым месту и размеру пузыря.
+  function lensShift(F, it, out, fin) {
+    const s = it.kind === 'code' ? (fin ? (it.exp ? it.expS : baseS(it)) : (it.ls || baseS(it))) : 1, hw = it.w * s / 2, hh = it.h * s / 2;
+    const dx = (fin ? it.hx : it.bx) - F.cx, dy = (fin ? it.hy : it.by) - F.cy;
     // ближняя к центру линзы точка прямоугольника пузыря (в мере ρ она же — точка с наименьшим ρ)
     const qx = Math.max(0, Math.abs(dx) - hw), qy = Math.max(0, Math.abs(dy) - hh);
     const ax = qx / F.bw, ay = qy / F.bh, rho = Math.max(ax, ay);
@@ -2028,12 +2030,20 @@ function render(el, graph, studio) {
     if (immediate) { cam.x = x; cam.y = y; cam.tx = cam.ty = null; } else { cam.tx = x; cam.ty = y; }
     kick();
   }
-  // Подвинуть камеру, чтобы прямоугольник пузыря размера s оказался в окне.
+  // Где пузырь встанет, когда раскрытия доедут: его место плюс сдвиг от линз итогового размера. Пока соседняя
+  // раскрытая карточка сворачивается, пузырь ещё едет назад — камера целится туда, куда он приедет.
+  function settledAt(it) {
+    if (it.held || it.fling || it.hx == null) return { x: it.x, y: it.y };
+    const out = { x: 0, y: 0 };
+    for (const o of visItems()) if (o !== it && !o.held && !o.fling && o.hx != null) { const F = lensOf(o, true); if (F) lensShift(F, it, out, true); }
+    return { x: it.hx + out.x, y: it.hy + out.y };
+  }
+  // Подвинуть камеру, чтобы прямоугольник пузыря размера s оказался в окне (там, где пузырь встанет).
   function reveal2(it, s) {
-    const z = cam.zT, A = area();
+    const z = cam.zT, A = area(), p = settledAt(it);
     if (cam.zT !== cam.z) { cam.z = cam.zT; cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z; }
     cam.vx = cam.vy = 0;
-    const x0 = (it.x - it.w * s / 2) * z, x1 = (it.x + it.w * s / 2) * z, y0 = (it.y - it.h * s / 2) * z, y1 = (it.y + it.h * s / 2) * z;
+    const x0 = (p.x - it.w * s / 2) * z, x1 = (p.x + it.w * s / 2) * z, y0 = (p.y - it.h * s / 2) * z, y1 = (p.y + it.h * s / 2) * z;
     let tx = cam.tx ?? cam.x, ty = cam.ty ?? cam.y;
     if (x1 - x0 > A.r - A.l || x0 + tx < A.l) tx = A.l - x0; else if (x1 + tx > A.r) tx = A.r - x1;
     if (y1 - y0 > A.b - A.t || y0 + ty < A.t) ty = A.t - y0; else if (y1 + ty > A.b) ty = A.b - y1;
