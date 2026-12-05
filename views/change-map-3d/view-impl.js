@@ -2958,6 +2958,7 @@ function render(el, graph, studio) {
       return;
     }
     if (!pop.hidden && it !== popItem) closePop();     // клик в любое другое место — окно дифа схлопывается
+    for (const p of S.items.values()) if (p.kind === 'pile' && p.pdId) closePileDiff(p);   // и раскрытый файл пачки
     if (!it) { collapseAll(); select(null); return; }
     if (it.kind === 'plate') { if (it.fold) unfold(it.fold, { x: it.hx, y: it.hy }, !!it.pin); else setOpen(it.cl, true); return; }   // клик по плашке — раскрыть
     select(it.id);
