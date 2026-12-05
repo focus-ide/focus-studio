@@ -139,7 +139,7 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
         lock (_lock)
         {
             saved = SaveSheetLocked();
-            _baseline.Clear(); _byFile.Clear(); _notes.Clear(); _order.Clear(); _extra.Clear(); _groups.Clear(); _edges = new();
+            _baseline.Clear(); _byFile.Clear(); _notes.Clear(); _order.Clear(); _extra.Clear(); _groups.Clear(); ClearStoryLocked(); _edges = new();
             _sheetTitle = title ?? "";
             _sheetStarted = DateTimeOffset.UtcNow;
         }
@@ -188,7 +188,7 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
             foreach (var g in GroupNodesLocked(AllCardsLocked())) Node(g); // bubbles of the back plane
             var edges = new JsonArray(_edges.Where(e => seen.Contains((string)e["from"]!) && seen.Contains((string)e["to"]!))
                                             .Select(e => (JsonNode)e.DeepClone()).ToArray());
-            return new JsonObject
+            var graph = new JsonObject
             {
                 ["subtitle"] = _sheetTitle,
                 ["started"] = _sheetStarted.ToString("O"),
@@ -196,6 +196,8 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
                 ["nodes"] = nodes,
                 ["edges"] = edges,
             };
+            AddStoryLocked(graph, AllCardsLocked()); // chapters, links and notes Claude told the work with
+            return graph;
         }
     }
 

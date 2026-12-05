@@ -30,7 +30,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "project's main branch (origin/master, main or develop). The tab is renamed 'Review: <branch>'. Returns the " +
         "resolved ref, base and merge-base commit, and the number of changed files; then read the changes with git " +
         "(git diff <merge-base> <ref>, git show <ref>:<file>) and put each doubt and issue on the map with annotate_change; " +
-        "finish with review_verdict. A new branch clears the previous verdict card.")]
+        "then tell the story of the PR on the map (map_chapter, map_link, map_note); finish with review_verdict. A new branch clears the previous verdict card.")]
     public async Task<string> ReviewBranch(UiHub hub,
         [Description("Branch name or ref, e.g. feature/login-form or origin/feature/login-form.")] string branch,
         [Description("Optional base branch or commit to compare with (default: the project's main branch).")] string? @base = null)
@@ -65,7 +65,8 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
 
     [McpServerTool(Name = "review_verdict"), Description(
         "Focus review tab only: the verdict of the review, shown as a card at the top of the tab's left panel and kept " +
-        "with the tab. Call it ONCE, at the very end of the review, after all annotate_change notes (calling again " +
+        "with the tab. Call it ONCE, at the very end of the review, after all annotate_change notes and the story on " +
+        "the map (map_chapter, map_link, map_note) (calling again " +
         "replaces the card). merge: can the branch be merged as it is; merge_confidence: how sure you are, 0-100. " +
         "impacts: one row per area the project's review instructions ask to assess, none if they ask for nothing; name " +
         "each row in 1-3 words, in the user's language; effect 'worse', 'better' or 'none'; confidence 0-100. " +

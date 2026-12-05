@@ -1,0 +1,301 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Focus.Server;
+
+/// <summary>A chapter of the story on the map: a step in reading order and the cards it is about.</summary>
+public sealed class StoryChapter
+{
+    public int Step { get; set; }
+    public string Title { get; set; } = "";
+    public string? Caption { get; set; }
+    public string? Next { get; set; }                   // label of the arrow to the next chapter
+    public List<string> Members { get; set; } = new();  // file, file#Member, card id or file:line; resolved on every build
+    public long Seq { get; set; }                       // a card claimed by several chapters stays in the latest one
+}
+
+/// <summary>One end of a story link or the place of a note: a card and, optionally, lines in the text it shows.</summary>
+public sealed class StoryPlace
+{
+    public string Card { get; set; } = "";              // card id resolved when the link/note was made
+    public string File { get; set; } = "";              // to find the card again if its id changes
+    public int[]? Lines { get; set; }
+}
+
+public sealed class StoryLink
+{
+    public string Id { get; set; } = "";
+    public StoryPlace From { get; set; } = new();
+    public StoryPlace To { get; set; } = new();
+    public string Label { get; set; } = "";
+}
+
+public sealed class StoryNote
+{
+    public string Id { get; set; } = "";
+    public StoryPlace At { get; set; } = new();
+    public string Text { get; set; } = "";
+}
+
+/// <summary>The story of the work on the change map: chapters, links between fragments and notes on lines (map_chapter ...).</summary>
+public sealed partial class ChangeMap
+{
+    private readonly List<StoryChapter> _chapters = new();
+    private readonly List<StoryLink> _links = new();
+    private readonly List<StoryNote> _storyNotes = new();
+    private long _storySeq;
+
+    private void ClearStoryLocked() { _chapters.Clear(); _links.Clear(); _storyNotes.Clear(); }
+
+    private static readonly Regex FileLine = new(@"^(.+?):(\d+)(?:\s*-\s*(\d+))?$", RegexOptions.Compiled);
+
+    // ---------- tools ----------
+
+    public string Chapter(int step, string title, string[] members, string? caption, string? next)
+    {
+        title = (title ?? "").Trim();
+        if (step < 1) return "step starts at 1.";
+        if (title.Length == 0) return "Give the chapter a title.";
+        var specs = (members ?? Array.Empty<string>()).Where(m => !string.IsNullOrWhiteSpace(m)).Select(NormalizeStorySpec).Distinct().ToList();
+        string report;
+        lock (_lock)
+        {
+            var ch = _chapters.FirstOrDefault(x => x.Step == step);
+            if (ch == null) _chapters.Add(ch = new StoryChapter { Step = step });
+            ch.Title = title;
+            ch.Caption = Trimmed(caption);
+            ch.Next = Trimmed(next);
+            ch.Members = specs;
+            ch.Seq = ++_storySeq;
+            _chapters.Sort((a, b) => a.Step.CompareTo(b.Step));
+
+            var cards = AllCardsLocked();
+            var mine = specs.ToDictionary(s => s, s => cards.Where(c => StoryMatches(s, c, cards)).Select(c => c.Label).Distinct().ToList());
+            var resolved = mine.Where(kv => kv.Value.Count > 0).Select(kv => $"{kv.Key} -> {string.Join(", ", kv.Value)}").ToList();
+            var missing = mine.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList();
+            report = $"Chapter s:{step} '{title}': {ChapterCardsLocked(cards)[step].Count} card(s).";
+            if (resolved.Count > 0) report += $" Resolved: {string.Join("; ", resolved)}.";
+            if (missing.Count > 0) report += $" Not on the map (they join when their cards appear): {string.Join(", ", missing)}.";
+        }
+        _ = PushAsync();
+        return report;
+    }
+
+    public string Link(string fromFile, string? fromLines, string toFile, string? toLines, string label)
+    {
+        label = (label ?? "").Trim();
+        if (label.Length == 0) return "Give the link a short label (1-3 words).";
+        string id;
+        lock (_lock)
+        {
+            var cards = AllCardsLocked();
+            var (from, e1) = PlaceLocked(cards, fromFile, fromLines);
+            if (from == null) return "from: " + e1;
+            var (to, e2) = PlaceLocked(cards, toFile, toLines);
+            if (to == null) return "to: " + e2;
+            id = "l:" + (++_storySeq);
+            _links.Add(new StoryLink { Id = id, From = from, To = to, Label = label });
+        }
+        _ = PushAsync();
+        return $"Link {id} added.";
+    }
+
+    public string Note(string file, string? lines, string text)
+    {
+        text = (text ?? "").Trim();
+        if (text.Length == 0) return "Give the note a text.";
+        string id;
+        lock (_lock)
+        {
+            var (at, err) = PlaceLocked(AllCardsLocked(), file, lines);
+            if (at == null) return err!;
+            id = "n:" + (++_storySeq);
+            _storyNotes.Add(new StoryNote { Id = id, At = at, Text = text });
+        }
+        _ = PushAsync();
+        return $"Note {id} added.";
+    }
+
+    public string StoryRemove(string id)
+    {
+        id = (id ?? "").Trim();
+        lock (_lock)
+        {
+            if (id.Equals("all", StringComparison.OrdinalIgnoreCase)) ClearStoryLocked();
+            else
+            {
+                int n = 0;
+                if (id.StartsWith("s:") && int.TryParse(id[2..], out var step)) n = _chapters.RemoveAll(c => c.Step == step);
+                else if (id.StartsWith("l:")) n = _links.RemoveAll(l => l.Id == id);
+                else if (id.StartsWith("n:")) n = _storyNotes.RemoveAll(x => x.Id == id);
+                if (n == 0) return $"Nothing with id '{id}'. Call map_story to see the ids.";
+            }
+        }
+        _ = PushAsync();
+        return id.Equals("all", StringComparison.OrdinalIgnoreCase) ? "The story is cleared; the cards stay." : $"Removed {id}.";
+    }
+
+    public string Story()
+    {
+        lock (_lock)
+        {
+            if (_chapters.Count == 0 && _links.Count == 0 && _storyNotes.Count == 0) return "No story on the map.";
+            var cards = AllCardsLocked();
+            var byId = cards.ToDictionary(c => c.Id, c => c);
+            var chapterCards = ChapterCardsLocked(cards);
+            string Lbl(string cid) => byId.TryGetValue(cid, out var c) ? c.Label : cid;
+            string Where(StoryPlace p) => (FindCardLocked(cards, p) is { } c ? $"{c.Label} ({c.File})" : $"{p.File} (not on the map)") +
+                                          (p.Lines != null ? $" lines {p.Lines[0]}-{p.Lines[1]}" : "");
+            var lines = new List<string>();
+            foreach (var ch in _chapters)
+                lines.Add($"s:{ch.Step} | '{ch.Title}'" + (ch.Caption != null ? $" | caption: {ch.Caption}" : "") +
+                          (ch.Next != null ? $" | next: {ch.Next}" : "") +
+                          $" | cards: {string.Join(", ", chapterCards[ch.Step].Select(Lbl))}" +
+                          $" | members: {string.Join(", ", ch.Members)}");
+            foreach (var l in _links) lines.Add($"{l.Id} | {Where(l.From)} -> {Where(l.To)} | '{l.Label}'");
+            foreach (var n in _storyNotes) lines.Add($"{n.Id} | {Where(n.At)} | {n.Text}");
+            return string.Join("\n", lines);
+        }
+    }
+
+    // ---------- resolve ----------
+
+    private static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>A member spec as given; "file:line" keeps its line part, the file part is normalized like map_group.</summary>
+    private string NormalizeStorySpec(string spec)
+    {
+        spec = spec.Trim();
+        var m = FileLine.Match(spec);
+        if (m.Success && !m.Groups[1].Value.Contains('#'))
+            return NormalizeMember(m.Groups[1].Value) + spec[m.Groups[1].Length..].Replace(" ", "");
+        return NormalizeMember(spec);
+    }
+
+    /// <summary>Does a chapter member (card id, file, file#Member or file:line) name this card?</summary>
+    private static bool StoryMatches(string spec, Change c, List<Change> cards)
+    {
+        if (string.Equals(spec, c.Id, StringComparison.Ordinal)) return true;
+        var m = FileLine.Match(spec);
+        if (m.Success && !m.Groups[1].Value.Contains('#'))
+        {
+            var file = m.Groups[1].Value;
+            if (!SameFile(file, c.File)) return false;
+            int a = int.Parse(m.Groups[2].Value), b = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : a;
+            var cands = cards.Where(x => SameFile(file, x.File)).ToList();
+            return ByLines(cands, Math.Min(a, b), Math.Max(a, b))?.Id == c.Id;
+        }
+        return MemberMatches(spec, c);
+    }
+
+    private static bool SameFile(string spec, string file) =>
+        string.Equals(file, spec, StringComparison.OrdinalIgnoreCase) || file.EndsWith("/" + spec, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Line spans of the text a card shows: hunks, the highlighted range, or the numbered lines of a proposal.</summary>
+    private static List<(int a, int b)> Spans(Change c)
+    {
+        var s = new List<(int, int)>();
+        if (c.Range != null) s.Add((c.Range[0], c.Range[1]));
+        foreach (var h in c.Hunks) s.Add((h.At, h.At + Math.Max(h.Add, 1) - 1));
+        if (c.Snippet != null)
+        {
+            var ns = c.Snippet.Select(r => (int?)r?["n"]).Where(n => n != null).Select(n => n!.Value).ToList();
+            if (ns.Count > 0) s.Add((ns.Min(), ns.Max()));
+        }
+        if (s.Count == 0) s.Add((c.Line, c.Line));
+        return s;
+    }
+
+    /// <summary>The card of one file whose text holds lines a..b (or is nearest to them).</summary>
+    private static Change? ByLines(List<Change> cands, int a, int b)
+    {
+        static int Dist((int a, int b) s, int a, int b) => b < s.a ? s.a - b : a > s.b ? a - s.b : 0;
+        return cands.OrderBy(c => Spans(c).Min(s => Dist(s, a, b))).FirstOrDefault();
+    }
+
+    private static int[]? ParseLines(string? lines, out string? error)
+    {
+        error = null;
+        lines = (lines ?? "").Trim();
+        if (lines.Length == 0) return null;
+        var m = Regex.Match(lines, @"^(\d+)(?:\s*-\s*(\d+))?$");
+        if (!m.Success) { error = $"Lines '{lines}': use 'a-b' or one line number."; return null; }
+        int a = int.Parse(m.Groups[1].Value), b = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : a;
+        return new[] { Math.Min(a, b), Math.Max(a, b) };
+    }
+
+    /// <summary>A place on the map: file (or file#Member, or a card id) plus optional lines, resolved to one card.</summary>
+    private (StoryPlace? place, string? error) PlaceLocked(List<Change> cards, string file, string? lines)
+    {
+        var spec = NormalizeMember((file ?? "").Trim());
+        if (spec.Length == 0) return (null, "Name a file.");
+        var range = ParseLines(lines, out var err);
+        if (err != null) return (null, err);
+        var cands = cards.Where(c => c.Id == spec).ToList();
+        if (cands.Count == 0) cands = cards.Where(c => MemberMatches(spec, c)).ToList();
+        if (cands.Count == 0)
+            return (null, $"'{file}' is not on the map. Put it there first (map_show_code, map_show_git) or check the path with map_story / map_groups.");
+        var card = range != null ? ByLines(cands, range[0], range[1])! : cands[0];
+        return (new StoryPlace { Card = card.Id, File = card.File, Lines = range }, null);
+    }
+
+    /// <summary>The card of a place: by its id, else again by its file and lines (cards are rebuilt from git).</summary>
+    private static Change? FindCardLocked(List<Change> cards, StoryPlace p)
+    {
+        var c = cards.FirstOrDefault(x => x.Id == p.Card);
+        if (c != null) return c;
+        var same = cards.Where(x => string.Equals(x.File, p.File, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (same.Count == 0) return null;
+        return p.Lines != null ? ByLines(same, p.Lines[0], p.Lines[1]) : same[0];
+    }
+
+    /// <summary>Step -> card ids; a card claimed by several chapters stays in the one set last.</summary>
+    private Dictionary<int, List<string>> ChapterCardsLocked(List<Change> cards)
+    {
+        var result = _chapters.ToDictionary(c => c.Step, _ => new List<string>());
+        foreach (var c in cards)
+        {
+            var owner = _chapters.Where(ch => ch.Members.Any(s => StoryMatches(s, c, cards))).OrderByDescending(ch => ch.Seq).FirstOrDefault();
+            if (owner != null && !result[owner.Step].Contains(c.Id)) result[owner.Step].Add(c.Id);
+        }
+        return result;
+    }
+
+    /// <summary>story / links / notes of the graph (see the change map FORMAT.md); nothing when there is no story.</summary>
+    private void AddStoryLocked(JsonObject graph, List<Change> cards)
+    {
+        static JsonNode? Lines(int[]? l) => l == null ? null : new JsonArray(l[0], l[1]);
+        if (_chapters.Count > 0)
+        {
+            var chapterCards = ChapterCardsLocked(cards);
+            graph["story"] = new JsonArray(_chapters.Select(ch => (JsonNode)new JsonObject
+            {
+                ["id"] = $"s:{ch.Step}", ["step"] = ch.Step, ["title"] = ch.Title, ["caption"] = ch.Caption, ["next"] = ch.Next,
+                ["cards"] = new JsonArray(chapterCards[ch.Step].Select(x => (JsonNode)x).ToArray()),
+            }).ToArray());
+        }
+        var links = new JsonArray();
+        foreach (var l in _links)
+        {
+            var a = FindCardLocked(cards, l.From);
+            var b = FindCardLocked(cards, l.To);
+            if (a == null || b == null) continue;
+            links.Add(new JsonObject
+            {
+                ["id"] = l.Id,
+                ["from"] = new JsonObject { ["id"] = a.Id, ["lines"] = Lines(l.From.Lines) },
+                ["to"] = new JsonObject { ["id"] = b.Id, ["lines"] = Lines(l.To.Lines) },
+                ["label"] = l.Label,
+            });
+        }
+        if (links.Count > 0) graph["links"] = links;
+        var notes = new JsonArray();
+        foreach (var n in _storyNotes)
+        {
+            var c = FindCardLocked(cards, n.At);
+            if (c == null) continue;
+            notes.Add(new JsonObject { ["id"] = n.Id, ["card"] = c.Id, ["lines"] = Lines(n.At.Lines), ["text"] = n.Text });
+        }
+        if (notes.Count > 0) graph["notes"] = notes;
+    }
+}

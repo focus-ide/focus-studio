@@ -820,6 +820,9 @@ const lensPrompt =
   "is about a concrete object, group its scripts under THAT GameObject; edits in two unrelated " +
   "ends of the project are two areas. Ask mcp__lens__unity_where_used / godot_where_used only when it matters which object a " +
   "script sits on; if it sits in dozens of places, draw no object bubble - just show the script. " +
+  "When the user asks to explain the changes or tell their story, tell it on the map: chapters in reading order " +
+  "(mcp__lens__map_chapter), a few labelled arrows between the fragments that explain each other (mcp__lens__map_link) and " +
+  "notes on the key lines (mcp__lens__map_note); don't link everything. " +
   "Use mcp__lens__show_graph, find_links, path_between (the second view of the panel) only for general graphs of links. " +
   "Branches and folders belong to Focus: when the user asks to jump / switch to this branch in the project's main folder " +
   "(to run or debug it in an IDE), call mcp__lens__jump_here. Never checkout or switch branches in the main folder, and " +
@@ -884,7 +887,12 @@ const reviewPrompt =
   "should be fixed, 'doubt' when you are not sure; line is the line in the file at the branch tip; why is short and " +
   "human, in the user's language: what bothers you and why. Several remarks about one place go into one note. Do not " +
   "annotate places that are fine. A scheme on the Canvas view (mcp__lens__canvas_draw) is welcome when a picture " +
-  "explains a problem better than words. At the very end, after all notes, call mcp__lens__review_verdict ONCE: merge " +
+  "explains a problem better than words. After the notes, tell the story of the PR on the map, so a reader follows it " +
+  "by reading alone: 3-7 chapters in reading order with mcp__lens__map_chapter (e.g. what was wrong -> the cause -> the " +
+  "fix -> the checks -> the risks), each with a one-line caption and a next label saying why it leads to the next; " +
+  "mcp__lens__map_link only for links that explain (calls, fixes, because of, replaces, checks...), labels of 1-3 words " +
+  "in the user's language, at most about 12; mcp__lens__map_note on the few lines a reader must not miss. Don't link " +
+  "everything. At the very end, after the notes and the story, call mcp__lens__review_verdict ONCE: merge " +
   "yes/no with your confidence 0-100; impact rows only for the areas the project's review instructions ask to assess " +
   "(none if there are none), each named in 1-3 words, effect worse/better/none with a confidence; recommendations for " +
   "the PR author as problem + fix pairs, one short sentence each. Focus shows it as a card in this tab. Then end your " +

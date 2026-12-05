@@ -117,7 +117,7 @@ public sealed partial class ChangeMap
     {
         lock (_lock)
         {
-            _baseline.Clear(); _byFile.Clear(); _notes.Clear(); _order.Clear(); _extra.Clear(); _groups.Clear(); _edges = new();
+            _baseline.Clear(); _byFile.Clear(); _notes.Clear(); _order.Clear(); _extra.Clear(); _groups.Clear(); ClearStoryLocked(); _edges = new();
         }
         _ = PushAsync();
         return "The map is cleared.";
@@ -241,6 +241,10 @@ public sealed partial class ChangeMap
         public List<string> Order { get; set; } = new();
         public List<Change> Extra { get; set; } = new();
         public List<MapGroupData> Groups { get; set; } = new();
+        public List<StoryChapter> Chapters { get; set; } = new();
+        public List<StoryLink> Links { get; set; } = new();
+        public List<StoryNote> StoryNotes { get; set; } = new();
+        public long StorySeq { get; set; }
         public string Title { get; set; } = "";
         public DateTimeOffset Started { get; set; }
     }
@@ -265,6 +269,10 @@ public sealed partial class ChangeMap
                     _order.AddRange(s.Order);
                     _extra.AddRange(s.Extra);
                     if (s.Groups != null) _groups.AddRange(s.Groups);
+                    if (s.Chapters != null) _chapters.AddRange(s.Chapters.OrderBy(c => c.Step));
+                    if (s.Links != null) _links.AddRange(s.Links);
+                    if (s.StoryNotes != null) _storyNotes.AddRange(s.StoryNotes);
+                    _storySeq = s.StorySeq;
                     _sheetTitle = s.Title;
                     _sheetStarted = s.Started;
                 }
@@ -291,7 +299,8 @@ public sealed partial class ChangeMap
                     json = JsonSerializer.Serialize(new SavedSheet
                     {
                         Baseline = new(_baseline), ByFile = new(_byFile), Notes = new(_notes), Order = new(_order),
-                        Extra = new(_extra), Groups = _groups.ToList(), Title = _sheetTitle, Started = _sheetStarted,
+                        Extra = new(_extra), Groups = _groups.ToList(),
+                        Chapters = _chapters.ToList(), Links = _links.ToList(), StoryNotes = _storyNotes.ToList(), StorySeq = _storySeq, Title = _sheetTitle, Started = _sheetStarted,
                     }, UiHub.Json);
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);

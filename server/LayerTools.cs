@@ -38,6 +38,63 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
     [McpServerTool(Name = "map_groups"), Description("Lens change map, layers: list the group bubbles: id, kind, title, outer group, cards on the map, members.")]
     public string MapGroups() => maps.Get(ctx.Tab).Groups();
 
+    // ---------- the story on the map ----------
+
+    private const string StoryIntro =
+        "Lens change map, story: tell the work as a story the reader follows on the map without any 'next' button - " +
+        "chapters in reading order (map_chapter), links that explain how fragments relate (map_link), notes on the few " +
+        "lines a reader must not miss (map_note). Text in the user's language, short. ";
+
+    [McpServerTool(Name = "map_chapter"), Description(StoryIntro +
+        "Put a chapter on the map: a numbered step with a title, a one-line caption and the cards it is about. Use 3-7 " +
+        "chapters in reading order, e.g. what was wrong -> the cause -> the fix -> the checks -> the risks. " +
+        "members: cards on the map, as for map_group - 'path/File.cs' (all its cards), 'File.cs#Method', a card id, or " +
+        "'File.cs:120' / 'File.cs:120-140' (the card whose text holds those lines). A card is in at most one chapter: " +
+        "naming it here moves it out of any other. Calling again with the same step replaces that chapter. " +
+        "next: why this chapter leads to the next one, 1-3 words (the label of the arrow between them); omit on the last. " +
+        "Returns what was resolved and what is not on the map.")]
+    public string MapChapter(
+        [Description("Chapter number in reading order, from 1.")] int step,
+        [Description("Chapter title, a few words.")] string title,
+        [Description("Cards of the chapter: 'path/File.cs', 'File.cs#Method', a card id, or 'File.cs:120-140'.")] string[] members,
+        [Description("Optional caption: one or two short sentences about this step.")] string? caption = null,
+        [Description("Optional label of the arrow to the next chapter, 1-3 words: why it leads there.")] string? next = null)
+        => maps.Get(ctx.Tab).Chapter(step, title, members, caption, next);
+
+    [McpServerTool(Name = "map_link"), Description(StoryIntro +
+        "Draw a labelled arrow from a code fragment on one card to a fragment on another (or the same file). Only links " +
+        "that explain: calls, fixes, because of, replaces, checks, breaks, feeds... - not every call; at most about 12 per " +
+        "story. label: a verb phrase of 1-3 words in the user's language. *_file: the file ('path/File.cs'), " +
+        "'File.cs#Method' or a card id; *_lines: 'a-b' or one line, real line numbers of the text the card shows (the " +
+        "branch tip in a review, the revision of a past card, the current file otherwise); they pick the card whose text " +
+        "holds them. Empty to_lines = the whole target card. Both sides must already be on the map. Returns the link id.")]
+    public string MapLink(
+        [Description("Source file, 'File.cs#Method' or card id.")] string from_file,
+        [Description("Source lines: 'a-b' or one line.")] string from_lines,
+        [Description("Target file, 'File.cs#Method' or card id.")] string to_file,
+        [Description("Target lines: 'a-b' or one line; empty = the whole card.")] string to_lines,
+        [Description("Arrow label: 1-3 words, a verb phrase in the user's language.")] string label)
+        => maps.Get(ctx.Tab).Link(from_file, from_lines, to_file, to_lines, label);
+
+    [McpServerTool(Name = "map_note"), Description(StoryIntro +
+        "Pin a short note to key lines of a card: only the few lines a reader must not miss (the actual bug, the line " +
+        "that fixes it, a hidden risk). lines: 'a-b' or one line, as in map_link; empty = the card as a whole. " +
+        "Returns the note id.")]
+    public string MapNote(
+        [Description("File, 'File.cs#Method' or card id.")] string file,
+        [Description("Lines: 'a-b' or one line; empty = the whole card.")] string lines,
+        [Description("The note: one short sentence in the user's language.")] string text)
+        => maps.Get(ctx.Tab).Note(file, lines, text);
+
+    [McpServerTool(Name = "map_story_remove"), Description(
+        "Lens change map, story: remove one chapter ('s:<step>'), link ('l:<n>') or note ('n:<n>') by id, or 'all' to clear " +
+        "the whole story. The cards stay.")]
+    public string MapStoryRemove([Description("Id from map_story ('s:2', 'l:5', 'n:3') or 'all'.")] string id)
+        => maps.Get(ctx.Tab).StoryRemove(id);
+
+    [McpServerTool(Name = "map_story"), Description("Lens change map, story: list the chapters, links and notes on the map with their ids.")]
+    public string MapStory() => maps.Get(ctx.Tab).Story();
+
     [McpServerTool(Name = "unity_where_used"), Description(
         "Unity: on which GameObjects in which prefabs/scenes (and ScriptableObject assets) a MonoBehaviour script is attached " +
         "(by the script guid from its .meta). Ask it ONLY when it matters for the change which object the script is on - " +

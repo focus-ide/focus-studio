@@ -503,6 +503,17 @@ scripts of one game object under that GameObject; edits in two unrelated parts o
 attached to dozens of objects is shown as a plain card. Groups are part of the sheet and survive restarts. To get
 groups, ask Claude ("group the edits by object"). Cards outside groups are grouped by folder (neutral color).
 
+### The story on the map
+
+Claude can lay the map out as a story of the work, so it reads without any "next" button: **chapters** in reading
+order (a numbered step with a title, a one-line caption, its cards, and a labelled arrow to the next chapter — e.g.
+what was wrong → the cause → the fix → the checks → the risks), **links** between code fragments with short labels
+("calls", "fixes", "because of", "replaces"), and **notes** pinned to key lines. Line numbers are those of the text
+the card shows (the branch tip in a review, the revision of a past card, the current file otherwise). In a branch
+review tab Claude tells the story of the PR on its own, after the review notes and before the verdict; in other tabs
+ask it ("explain the changes", "tell the story of this work"). The story is part of the sheet: it survives restarts,
+and a new sheet starts without one.
+
 ### Big maps (collapsed groups)
 
 With more than 30 code cards, all groups start **collapsed**: a group is one plate (kind, name, "auto" for automatic
@@ -569,6 +580,12 @@ Change map:
 - `map_clear()` — remove all cards from the current sheet.
 - `map_group(title, kind, members, parent?, note?)` — a bubble behind cards (kind: gameobject | prefab | scene | area |
   namespace; members: `path/File.cs`, `File.cs#Method` or card ids). `map_ungroup(id)`, `map_groups()` — remove / list.
+- `map_chapter(step, title, members, caption?, next?)` — a chapter of the story (members as for `map_group`, or
+  `File.cs:120-140`; a card is in one chapter at most; the same step replaces the chapter).
+- `map_link(from_file, from_lines, to_file, to_lines, label)` — a labelled arrow between fragments of two cards
+  (`lines`: `a-b` or one line; empty `to_lines` = the whole card). `map_note(file, lines, text)` — a note on key lines.
+- `map_story()` — list chapters, links and notes with their ids; `map_story_remove(id)` — remove one (`s:2`, `l:5`,
+  `n:3`) or `all`.
 
 Game engines:
 - `unity_where_used(script)` — on which GameObjects in which prefabs/scenes (and ScriptableObject assets) a MonoBehaviour
