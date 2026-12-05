@@ -55,6 +55,9 @@ foreach ($f in @($exe, "$exe.blockmap", 'latest.yml')) {
   if (-not (Test-Path (Join-Path $build $f))) { throw "no $f in $build" }
 }
 if (-not (Select-String -Path (Join-Path $build 'latest.yml') -Pattern "version: $ver" -SimpleMatch -Quiet)) { throw "latest.yml is not for $ver" }
+# The update URL baked into the build must be the real one: a wrong one cuts installed copies off from later updates.
+$aup = Join-Path $build 'win-unpacked\resources\app-update.yml'
+if (-not (Select-String -Path $aup -Pattern "url: $url" -SimpleMatch -Quiet)) { throw "app-update.yml does not point at $url" }
 
 # Installer first, latest.yml last (uploaded under another name, then renamed): clients never see a version before its file.
 Write-Host "== upload $exe"
