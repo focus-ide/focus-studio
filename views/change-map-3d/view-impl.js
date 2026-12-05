@@ -1190,6 +1190,7 @@ function render(el, graph, studio) {
     it.w = it.el.offsetWidth;
     it.h = it.el.offsetHeight;
     st.transform = tr;
+    if (it.kind === 'pile' && !it.pdiff) { it.w0 = it.w; it.h0 = it.h; }   // размер без раскрытого файла — от него растёт линза
   }
 
   function updateHeader() {
@@ -1397,77 +1398,96 @@ function render(el, graph, studio) {
     const pb = c < B.length ? HALO_PAD + (B.length - 1 - c) * HALO_NEST : 0;
     return pa + pb + HALO_MARGIN;
   }
-  // Растёт ли карточка «по-настоящему» (раскрыта или у пачки раскрыт файл) — такие раздвигают соседей.
-  const grown = it => !!it.exp || (it.kind === 'pile' && !!it.pdiff);
-  // Твёрдый размер для раздвигания: лупа (наведение) не в счёт, раскрытая — уже в итоговом размере.
-  const solidS = it => (it.kind === 'code' && it.exp ? it.expS : baseS(it));
-  // Места соседей — одним решением, вне кадров: от своих мест раздвигаем наложения до сходимости, потом все сдвинутые
-  // плывут к итогу одним плавным ходом (physics). Решение пересчитывается, только когда меняется что-то твёрдое:
-  // места, размеры, раскрытие, закрепление (подпись solveSig).
-  function solvePush(L) {
-    const R = L.filter(i => !i.held && !i.fling);
-    for (const i of R) { i.tx = i.hx; i.ty = i.hy; i.sw = i.w * solidS(i) / 2; i.sh = i.h * solidS(i) / 2; i.off = false;
-      i.m = grown(i) ? Infinity : i.w * i.h * (i.pin ? 30 : 1) + 1; }
-    for (let pass = 0; pass < 400; pass++) {
-      let worst = 0;
-      for (let i = 0; i < R.length; i++) {
-        const a = R[i];
-        for (let j = i + 1; j < R.length; j++) {
-          const b = R[j];
-          if (a.m === Infinity && b.m === Infinity) continue;
-          const chain = !grown(a) && !grown(b);
-          // закреплённые на своих местах не толкаются, пока цепь не сдвинула одного из пары
-          if (chain && (a.pin || b.pin) && !a.off && !b.off) continue;
-          // по цепи (не от самой раскрытой карточки) соседям можно немного наложиться — на четверть меньшего пузыря
-          const gap = gapOf(a, b), dx = b.tx - a.tx, dy = b.ty - a.ty, soft = chain && (a.off || b.off);
-          const ox = a.sw + b.sw + gap - Math.abs(dx) - (soft ? gap + 0.5 * Math.min(a.sw, b.sw) : 0);
-          if (ox <= 0.5) continue;
-          const oy = a.sh + b.sh + gap - Math.abs(dy) - (soft ? gap + 0.5 * Math.min(a.sh, b.sh) : 0);
-          if (oy <= 0.5) continue;
-          const ta = a.m === Infinity ? 0 : b.m === Infinity ? 1 : b.m / (a.m + b.m), tb = 1 - ta;
-          if (ox < oy) { const s = (dx >= 0 ? 1 : -1) * ox; a.tx -= s * ta; b.tx += s * tb; worst = Math.max(worst, ox); }
-          else { const s = (dy >= 0 ? 1 : -1) * oy; a.ty -= s * ta; b.ty += s * tb; worst = Math.max(worst, oy); }
-          if (ta) a.off = true;
-          if (tb) b.off = true;
-        }
-      }
-      if (worst < 0.5) break;
-    }
+  // Линза: раскрытая карточка (и пачка с раскрытым файлом) раздвигает соседей, как лупа над газетой. Сдвиг карточки —
+  // функция только её своего места (прямоугольника) относительно линзы и того, насколько линза выросла сейчас: без
+  // попарных проверок между соседями и без итераций, поэтому никто никого не толкает и не ищет свободного места.
+  // Поле радиальное от центра линзы в «прямоугольной» мере ρ = max(|x|/bw, |y|/bh) (bw, bh — полуразмеры линзы до
+  // роста, ρ = 1 — её прежний край): ближняя точка карточки с ρ уходит на R(ρ). Внутри прежнего края — растяжение
+  // вместе с линзой (R = ρk), ближнее кольцо (до LENS_RIGID) — сдвиг целиком на рост (R = ρ + k − 1: зазор до линзы
+  // прежний), дальше сдвиг плавно затухает до нуля за LENS_FALL·(k − 1). R растёт монотонно (наклон не меньше ~0.57) —
+  // порядок карточек вдоль луча не меняется; R ≥ k — под линзу никто не заходит; на периферии возможно лёгкое
+  // наложение. Несколько линз — поля складываются. Размер линзы (ls, lw/lh) догоняет итоговый тем же ease-out, что и
+  // раскрытие, поэтому соседи едут синхронно с ростом.
+  const LENS_RIGID = 1.5, LENS_FALL = 3.5;
+  // Линза пузыря по его месту без линз (bx, by): центр, полуразмеры до роста, рост по осям; не растёт — null.
+  function lensOf(it) {
+    let bw, bh, cw, ch;
+    if (it.kind === 'code') {
+      const b = baseS(it), l = it.ls || b;
+      if (l <= b * 1.002) return null;
+      bw = it.w * b / 2; bh = it.h * b / 2; cw = it.w * l / 2; ch = it.h * l / 2;
+    } else if (it.kind === 'pile' && it.lw) {
+      bw = (it.w0 || it.w) / 2; bh = (it.h0 || it.h) / 2; cw = Math.max(bw, it.lw / 2); ch = Math.max(bh, it.lh / 2);
+      if (cw - bw < 0.5 && ch - bh < 0.5) return null;
+    } else return null;
+    if (bw < 1 || bh < 1) return null;
+    return { it, cx: it.bx, cy: it.by, bw, bh, kx: cw / bw, ky: ch / bh };
   }
-  function solveSig(L) {
-    let sig = '';
-    for (const i of L) sig += i.held || i.fling ? i.id + '~|' : `${i.id}:${Math.round(i.hx)},${Math.round(i.hy)},${i.w},${i.h},${solidS(i).toFixed(3)},${i.pin ? 1 : 0},${grown(i) ? 1 : 0}|`;
-    return sig;
+  // Сдвиг пузыря it (место без линз: bx, by) от линзы F.
+  function lensShift(F, it, out) {
+    const s = it.kind === 'code' ? (it.ls || baseS(it)) : 1, hw = it.w * s / 2, hh = it.h * s / 2;
+    const dx = it.bx - F.cx, dy = it.by - F.cy;
+    // ближняя к центру линзы точка прямоугольника пузыря (в мере ρ она же — точка с наименьшим ρ)
+    const qx = Math.max(0, Math.abs(dx) - hw), qy = Math.max(0, Math.abs(dy) - hh);
+    const ax = qx / F.bw, ay = qy / F.bh, rho = Math.max(ax, ay);
+    // рост по оси, к которой пузырь ближе (у карточки кода он одинаков); у диагонали — плавный переход
+    const t = ax + ay > 0 ? clamp((ax / (ax + ay) - 0.4) / 0.2, 0, 1) : 0.5, wx = t * t * (3 - 2 * t);
+    const k = F.kx * wx + F.ky * (1 - wx), g = k - 1;
+    if (g <= 0) return;
+    if (rho < 1e-6) { out.x += dx * g; out.y += dy * g; return; }   // пузырь накрывает центр линзы — растягивается с ней
+    let R;
+    if (rho < 1) R = rho * k;
+    else { const u = clamp((rho - LENS_RIGID) / Math.max(3, LENS_FALL * g), 0, 1); R = rho + g * (1 - u * u * (3 - 2 * u)); }
+    const f = R / rho - 1;
+    out.x += Math.sign(dx) * qx * f; out.y += Math.sign(dy) * qy * f;
   }
-  // Ход к итоговому месту — ease-out без отскоков: ~250 мс у раздвигания, мягче у пружины к своему месту.
+  // Ход раскрытия (и линзы вместе с ним) — ease-out без отскоков, ~250 мс; к своему месту — пружиной.
   const PUSH_TAU = 70;
   function physics(dt = 16.7) {
     let moved = 0;
     const ks = 1 - Math.exp(-dt / PUSH_TAU);
     for (const it of S.items.values()) {
       const ds = it.sT - it.s;
-      if (Math.abs(ds) > 0.002) { it.s += ds * (it.exp || it.s > baseS(it) * (1 + MAG) + 0.01 ? ks : 0.22); moved = Math.max(moved, 1); } else it.s = it.sT;   // раскрытие — тем же ходом, что и соседи
+      if (Math.abs(ds) > 0.002) { it.s += ds * (it.exp || it.s > baseS(it) * (1 + MAG) + 0.01 ? ks : 0.22); moved = Math.max(moved, 1); } else it.s = it.sT;
       const dO = it.oT - it.o;
       if (Math.abs(dO) > 0.01) { it.o += dO * 0.25; moved = Math.max(moved, 1); } else it.o = it.oT;
+      // размер линзы: у карточки кода — масштаб раскрытия без лупы наведения; у пачки — размер с раскрытым файлом
+      if (it.kind === 'code') {
+        const b = baseS(it), lt = it.exp ? it.expS : b, l = it.ls || b;
+        if (Math.abs(lt - l) > 0.001) { it.ls = l + (lt - l) * ks; moved = Math.max(moved, 1); } else it.ls = lt;
+      } else if (it.kind === 'pile') {
+        const tw = it.pdiff ? it.w : (it.w0 || it.w), th = it.pdiff ? it.h : (it.h0 || it.h), lw = it.lw || tw, lh = it.lh || th;
+        if (Math.abs(tw - lw) > 0.5 || Math.abs(th - lh) > 0.5) { it.lw = lw + (tw - lw) * ks; it.lh = lh + (th - lh) * ks; moved = Math.max(moved, 1); }
+        else { it.lw = tw; it.lh = th; }
+      }
     }
     const L = visItems();
-    const sig = solveSig(L);
-    if (sig !== S.solveSig) { S.solveSig = sig; solvePush(L); }
     const kh = 1 - Math.pow(1 - K_HOME, dt / 16.7);
+    // место без линз (bx, by): у взятой — у мыши, у брошенной — инерция, у остальных — пружина к своему месту;
+    // показанное место — оно же плюс сдвиг линз (lx, ly)
     for (const it of L) {
       if (it.held) { /* позицию задаёт мышь */ }
       else if (it.fling) {                                // бросок: лёгкая инерция, потом карточка остаётся, где упала
         it.x += it.vx; it.y += it.vy; it.vx *= 0.84; it.vy *= 0.84;
         if (Math.hypot(it.vx, it.vy) < 0.08) { it.fling = false; pinAt(it); }
         moved = Math.max(moved, 1);
-      } else {
-        const tx = it.tx ?? it.hx, ty = it.ty ?? it.hy;
-        // сдвинутый соседом (или возвращающийся на место после сдвига) — быстрым ease-out; к своему месту — пружиной
-        const k = it.off || it.wasOff ? ks : kh;
-        it.x += (tx - it.x) * k; it.y += (ty - it.y) * k;
-        if (Math.abs(tx - it.x) < 0.3 && Math.abs(ty - it.y) < 0.3) { it.x = tx; it.y = ty; it.wasOff = it.off; }
-        else { moved = Math.max(moved, 1); if (it.off) it.wasOff = true; }   // дойти до места, не застрять в долях пикселя
       }
+      if (it.held || it.fling) { it.lx = it.ly = 0; it.bx = it.x; it.by = it.y; continue; }
+      let bx = it.x - (it.lx || 0), by = it.y - (it.ly || 0);
+      bx += (it.hx - bx) * kh; by += (it.hy - by) * kh;
+      if (Math.abs(it.hx - bx) < 0.3 && Math.abs(it.hy - by) < 0.3) { bx = it.hx; by = it.hy; }
+      else moved = Math.max(moved, 1);                    // дойти до места, не застрять в долях пикселя
+      it.bx = bx; it.by = by;
+    }
+    const lenses = [];
+    for (const it of L) { const F = lensOf(it); if (F) lenses.push(F); }
+    const off = { x: 0, y: 0 };
+    for (const it of L) {
+      if (it.held || it.fling) continue;
+      off.x = off.y = 0;
+      for (const F of lenses) if (F.it !== it) lensShift(F, it, off);
+      it.lx = off.x; it.ly = off.y;
+      it.x = it.bx + off.x; it.y = it.by + off.y;
     }
     for (const it of L) {
       const d = Math.hypot(it.x - (it.px ?? it.x), it.y - (it.py ?? it.y));
@@ -1886,8 +1906,26 @@ function render(el, graph, studio) {
       else localStorage.setItem(stateKey(), JSON.stringify(st));
     } catch (_) { /* нет хранилища — закрепление живёт до закрытия */ }
   }
+  // Место без линз для показанного места пузыря (отпустили у раскрытой карточки): обратное поле — простым
+  // повторением b = p − сдвиг(b) (сдвиг вне прежнего края линзы меняется медленнее места, повторение сходится).
+  function unlens(it) {
+    const lenses = [];
+    for (const o of S.items.values()) if (o !== it && !o.dying && o.vis && o.bx != null) { const F = lensOf(o); if (F) lenses.push(F); }
+    const px = it.x, py = it.y, off = { x: 0, y: 0 };
+    it.bx = px; it.by = py; it.lx = it.ly = 0;
+    if (!lenses.length) return;
+    for (let i = 0; i < 16; i++) {
+      off.x = off.y = 0;
+      for (const F of lenses) lensShift(F, it, off);
+      const nx = px - off.x, ny = py - off.y, d = Math.abs(nx - it.bx) + Math.abs(ny - it.by);
+      it.bx = nx; it.by = ny;
+      if (d < 0.1) { it.lx = off.x; it.ly = off.y; return; }
+    }
+    it.bx = px; it.by = py;                              // не сошлось (отпустили на саму линзу) — место как есть
+  }
   function pinAt(it) {
-    it.pin = [it.x, it.y]; it.hx = it.x; it.hy = it.y;
+    unlens(it);
+    it.pin = [it.bx, it.by]; it.hx = it.bx; it.hy = it.by;
     S.pins[it.id] = it.pin;
     it.placed = true;
     it.el.classList.add('pinned');
@@ -3031,7 +3069,6 @@ function render(el, graph, studio) {
   layoutHomes();
   for (const it of S.items.values()) { it.x = it.hx; it.y = it.hy; it.s = it.sT = baseS(it); it.o = it.oT = it.vis ? 1 : 0; }
   targets(); physics();                                                  // первая картинка — уже устоявшаяся
-  for (const it of S.items.values()) if (it.tx != null) { it.x = it.px = it.tx; it.y = it.py = it.ty; }
   fit(true, false);
   applyWorld(); applyItems(); renderHalos(); drawLines();
 
