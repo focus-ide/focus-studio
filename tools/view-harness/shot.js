@@ -1,5 +1,5 @@
 // Offscreen shot of a view: no window on screen. Run with the app's Electron from the repo root:
-//   app/node_modules/.bin/electron tools/view-harness/shot.js --view change-map-3d --sample medium --skin skin-9 --size 1200x800 --out shot.png [--update] [--scene name] [--lang ru] [--wait 1500] [--timeout 20000] [--gpu]
+//   app/node_modules/.bin/electron tools/view-harness/shot.js --view change-map-3d --sample medium --skin skin-9 --size 1200x800 --out shot.png [--update] [--scene name] [--query "k=v&k2=v2"] [--lang ru] [--wait 1500] [--timeout 20000] [--gpu]
 // Prints the page console; exit code 0 = no console errors, 1 = errors, 2 = timeout / load failure.
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
@@ -51,6 +51,7 @@ app.whenReady().then(async () => {
   if (flag('update')) query.update = '1';
   if (opt('scene')) query.scene = opt('scene'); // tools/view-harness/scenes/<name>.js
   if (opt('variant')) query.variant = opt('variant'); // view.json "variants" id
+  if (opt('query')) for (const [k, v] of new URLSearchParams(opt('query'))) query[k] = v; // scene parameters: --query "story=exp"
   await win.loadFile(path.join(__dirname, 'index.html'), { query });
   while (!(await wc.executeJavaScript('window.harnessDone === true'))) await new Promise((r) => setTimeout(r, 100));
   await new Promise((r) => setTimeout(r, wait));
