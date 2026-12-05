@@ -945,6 +945,9 @@ class TabPage {
 // ---------- tab bar ----------
 
 const pages = new Map<string, TabPage>();
+// "tab-ready" can come before create-tab's answer (the project's server already runs, so the tab is ready at once):
+// kept here until the tab's page exists, else the tab would wait in "starting" forever, its map never connected.
+const earlyReady = new Map<string, TabInfo>();
 let current: TabPage | undefined;
 
 function activate(t: TabPage) {
@@ -1064,6 +1067,8 @@ async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>) {
   pages.set(info.id, t);
   activate(t);
   t.start();
+  const early = earlyReady.get(info.id);
+  if (early) { earlyReady.delete(info.id); t.tabReady(early); }
   void showEmpty();
   saveSoon();
   return t;
@@ -1179,7 +1184,7 @@ lens.onPtyData((id, d) => pages.get(id)?.write(d));
 lens.onTabMoved((info) => pages.get(info.id)?.moved(info));
 // A background fetch or Claude's git moved refs: panels of that repository's tabs re-read git (hidden ones too).
 lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
-lens.onTabReady((info) => pages.get(info.id)?.tabReady(info));
+lens.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
 lens.onTabStatus((id, text) => pages.get(id)?.note(text));
 lens.onTabClaude((id, state) => pages.get(id)?.setClaude(state));
 lens.onTabLine((id, ctx) => pages.get(id)?.strip.setContext(ctx));
