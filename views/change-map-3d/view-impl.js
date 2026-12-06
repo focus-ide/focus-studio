@@ -16,8 +16,8 @@
 
 const CODE_ROWS = 20, ROW_H = 19;
 const BASE_S = 0.32;                 // миниатюра карточки кода
-const MAG = 0.45;                    // лупа: до ×(1+MAG) у курсора, спад — за одну-две карточки
-const ASSET_MAG = 0.22, CHIP_MAG = 0.18;
+const MAG = 0.22;                    // лупа: до ×(1+MAG) у курсора, спад — за одну-две карточки
+const ASSET_MAG = 0.11, CHIP_MAG = 0.09;
 const MAG_REACH = 26, NEIGHBOR_MAG = 0.25;          // лупа: спад за пределами пузыря (px экрана), доля ближайшего соседа
 const GAP = 16, GROUP_GAP = 46, LABEL_H = 30;
 const K_HOME = 0.11;                 // пружина к своему месту
@@ -566,6 +566,7 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
  white-space:normal;width:max-content;max-width:240px;text-align:center;color:var(--view-title,#f3f4ff);background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 80%,transparent)}
 .lcm-sp.next::before{display:none}
 .lcm-sn{width:max-content;max-width:${NOTE_W}px;padding:7px 11px 8px 12px;border-radius:10px;white-space:normal;font-weight:500;font-size:13px;line-height:1.4;
+.lcm-world>.lcm-sx .lcm-sn{pointer-events:auto;cursor:pointer}
  color:var(--view-title,#f3f4ff);background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 93%,transparent);border:1px solid color-mix(in srgb,var(--view-story,#ffd25a) 55%,transparent);
  box-shadow:inset 3px 0 0 var(--view-story,#ffd25a),0 6px 18px rgba(0,0,0,.4)}
 .lcm-lh .stp{flex:none;display:grid;place-items:center;min-width:28px;height:28px;padding:0 4px;box-sizing:border-box;border-radius:14px;font-size:16px;font-weight:800;letter-spacing:0;
@@ -1584,6 +1585,9 @@ function render(el, graph, studio) {
     }
     const rank = [...raw].sort((a, b) => b[1] - a[1] || b[0].s / baseS(b[0]) - a[0].s / baseS(a[0]));
     const fOf = new Map(rank.slice(0, 2).map(([it, f], i) => [it, i ? f * NEIGHBOR_MAG : f]));
+    // карточка под лупой — над стрелками и сносками соседей (их она и накрывает), её собственные — над ней
+    const hot = rank.length && rank[0][1] > 0.5 && rank[0][0].kind === 'code' ? rank[0][0] : null;
+    if (hot !== lupaIt) { lupaIt = hot; storyDirty = true; }
     for (const it of S.items.values()) {
       if (it.dying || !it.vis) { it.oT = 0; continue; }
       const b = baseS(it);
@@ -1732,7 +1736,7 @@ function render(el, graph, studio) {
       st.transform = `translate(${x.toFixed(lay ? 3 : 1)}px,${y.toFixed(lay ? 3 : 1)}px) scale(${it.s.toFixed(4)})`;
       st.opacity = it.o >= 0.995 ? '' : it.o.toFixed(3);
       // выше — кто сильнее увеличен относительно своего размера: карточка под лупой — над плашками классов и соседями
-      st.zIndex = String(it.held || it.fling ? 6000 : it.exp ? 5800 : Math.min(4900, Math.round(it.s / baseS(it) * 1000)));
+      st.zIndex = String(it.held || it.fling ? 6000 : it.exp ? 5800 : it === lupaIt ? 5700 : Math.min(4900, Math.round(it.s / baseS(it) * 1000)));
       if (it.kind === "code" && !it.codeReq) {         // код миниатюры — лениво, когда карточка показалась в окне
         const z = cam.z, sx = cam.x + it.x * z, sy = cam.y + it.y * z, hw = it.w * it.s * z / 2 + 40, hh = it.h * it.s * z / 2 + 40;
         if (sx + hw > 0 && sx - hw < vw && sy + hh > 0 && sy - hh < vh) { it.codeReq = true; loadCode(it); }
@@ -1807,6 +1811,9 @@ function render(el, graph, studio) {
       if (it.o <= 0.02 || !it.chain || (!it.vis && !it.dying)) { it.sr = null; continue; }
       const sx = cam.x + it.x * z, sy = cam.y + it.y * z;
       it.sr = [sx, sy, it.w * it.s * z / 2, it.h * it.s * z / 2];
+      // размер без лупы наведения (раскрытие — да): по нему шапка облака ищет своё место и не скачет от наведения
+      const sa = it.kind === 'code' ? (it.ls || baseS(it)) : it.kind === 'pile' ? it.s : baseS(it);
+      it.sa = [it.w * sa * z / 2, it.h * sa * z / 2];
     }
     // шапка облака при отдалении мельчает медленнее карты: видимый размер — как корень из масштаба, подскейл не больше ×2
     const zb = z * P, ts = zb * clamp(Math.sqrt(P / zb), 1, 2), e = sig * 0.9;
@@ -1823,7 +1830,9 @@ function render(el, graph, studio) {
         if (ix < 0) continue;
         const k = it.chain.length - 1 - ix, pad = (HALO_PAD - HALO_GROW + k * HALO_NEST) * z, top = k * LAYER_TITLE * z;
         const [cx, cy, hw, hh] = it.sr;
-        const r = { x0: cx - hw - pad, y0: cy - hh - pad - top, x1: cx + hw + pad, y1: cy + hh + pad, p: null, it };
+        const [aw, ah] = it.sa;
+        const r = { x0: cx - hw - pad, y0: cy - hh - pad - top, x1: cx + hw + pad, y1: cy + hh + pad, p: null, it,
+          a0: cx - aw - pad, b0: cy - ah - pad - top, a1: cx + aw + pad, b1: cy + ah + pad };   // a/b — без лупы
         rs.push(r);
         seen.add(it.id);
         // прямоугольник в мире, целыми единицами: при сдвиге камеры не меняется вовсе
@@ -1905,18 +1914,18 @@ function render(el, graph, studio) {
       const root = r => { while (r.p) r = r.p; return r; };
       for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
         const a = rs[i], b = rs[j];
-        if (a.x0 - e < b.x1 + e && b.x0 - e < a.x1 + e && a.y0 - e < b.y1 + e && b.y0 - e < a.y1 + e) { const ra = root(a), rb = root(b); if (ra !== rb) rb.p = ra; }
+        if (a.a0 - e < b.a1 + e && b.a0 - e < a.a1 + e && a.b0 - e < b.b1 + e && b.b0 - e < a.b1 + e) { const ra = root(a), rb = root(b); if (ra !== rb) rb.p = ra; }
       }
       const comps = new Map();
       for (const r of rs) {
         const c0 = root(r);
         let c = comps.get(c0);
-        if (!c) comps.set(c0, c = { x0: r.x0, y0: r.y0, x1: r.x1, area: 0, items: [], rects: [], top: r });
+        if (!c) comps.set(c0, c = { x0: r.a0, y0: r.b0, x1: r.a1, area: 0, items: [], rects: [], top: r });
         c.items.push(r.it); c.rects.push(r);
-        // шапка — на самом облаке: над верхним левым ореолом куска, а не в углу общей рамки
-        if (r.y0 < c.top.y0 - 30 * z || (r.y0 < c.top.y0 + 30 * z && r.x0 < c.top.x0)) c.top = r;
-        c.x0 = Math.min(c.x0, r.x0); c.y0 = Math.min(c.y0, r.y0); c.x1 = Math.max(c.x1, r.x1);
-        c.area += (r.x1 - r.x0) * (r.y1 - r.y0);
+        // шапка — на самом облаке: над верхним левым ореолом куска, а не в углу общей рамки (всё — по размерам без лупы)
+        if (r.b0 < c.top.b0 - 30 * z || (r.b0 < c.top.b0 + 30 * z && r.a0 < c.top.a0)) c.top = r;
+        c.x0 = Math.min(c.x0, r.a0); c.y0 = Math.min(c.y0, r.b0); c.x1 = Math.max(c.x1, r.a1);
+        c.area += (r.a1 - r.a0) * (r.b1 - r.b0);
       }
       H.comps = [...comps.values()];
       // заголовок — у кусков с карточками; кусок из одних свёрнутых плашек подписан самой плашкой
@@ -1937,19 +1946,52 @@ function render(el, graph, studio) {
         t.el._comp = c; t.el._H = H;
         const tot = pieceTot(c.items), key = tot.n + '|' + tot.code + '|' + H.html;   // число файлов — этого куска
         if (t.key !== key) { t.key = key; t.el.innerHTML = haloTitleHTML(H.cl, tot); }
+        const shown = st.display !== 'none';
         st.display = '';
         st.zIndex = String(H.depth);
         const tr = c.top;
-        st.maxWidth = (Math.max(200, (c.x1 - tr.x0) / ts + 40)).toFixed(0) + "px";
+        st.maxWidth = (Math.max(200, (c.x1 - tr.a0) / ts + 40)).toFixed(0) + "px";
         if (chap) {                                      // глава: высота шапки с подписью; подпись — по ширине облака (при отдалении шапка крупнее карты)
           const h = hCss.toFixed(1) + 'px', cap = t.el.querySelector('.cap'), cw = Math.max(140, (H.cl.capW || 300) * z / ts).toFixed(0) + 'px';
           if (st.height !== h) st.height = h;
           if (cap && cap.style.width !== cw) cap.style.width = cw;
         }
-        st.transform = `translate(${(tr.x0 + Math.max(10, 22 * z)).toFixed(1)}px,${(tr.y0 + 8 * z - hCss).toFixed(1)}px) scale(${ts.toFixed(4)})`;
+        // место шапки — угол куска в мире; встала над другой карточкой (раскладка переставилась) — переезд с замедлением,
+        // а ход своей карточки (пружина, перетаскивание облака) — следом без задержки (placeTitles)
+        const wx = (tr.a0 - cam.x) / z, wy = (tr.b0 - cam.y) / z;
+        if (t.wx == null || !shown) { t.ox = t.oy = 0; t.t0 = 0; }
+        else if (t.aid !== tr.it.id && Math.hypot(wx - t.wx, wy - t.wy) * z > 4) {
+          const now = performance.now(), k = titleEase(t, now);
+          t.ox = t.ox * k + t.wx - wx; t.oy = t.oy * k + t.wy - wy; t.t0 = now;
+        }
+        t.aid = tr.it.id; t.wx = wx; t.wy = wy; t.dx = Math.max(10, 22 * z); t.dy = 8 * z - hCss; t.ts = ts;
       }
     }
+    titleCam = { x: cam.x, y: cam.y, z };
+    placeTitles();
     return stale;
+  }
+  // Шапки облаков: место — из renderHalos (мир), переезд после скачка — ease-out TITLE_MOVE мс; камера — та, с которой
+  // нарисованы облака (при одном сдвиге камеры задний слой едет целиком).
+  const TITLE_MOVE = 260;
+  let titleCam = null, titleAnim = false;
+  function titleEase(t, now) {                           // какая доля отступа после скачка ещё осталась
+    if (!t.t0) return 0;
+    const p = clamp((now - t.t0) / TITLE_MOVE, 0, 1);
+    return (1 - p) * (1 - p) * (1 - p);
+  }
+  function placeTitles() {
+    if (!titleCam) return;
+    const now = performance.now(), Z = titleCam.z;
+    titleAnim = false;
+    for (const H of S.halo.values()) for (const t of H.titles) {
+      if (t.wx == null || t.el.style.display === 'none') continue;
+      const k = titleEase(t, now);
+      if (k > 0) titleAnim = true; else t.t0 = 0;
+      const x = (t.wx + t.ox * k) * Z + titleCam.x + t.dx, y = (t.wy + t.oy * k) * Z + titleCam.y + t.dy;
+      const tr = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${t.ts.toFixed(4)})`;
+      if (t.tr !== tr) { t.tr = tr; t.el.style.transform = tr; }
+    }
   }
   const NSVG = 'http://www.w3.org/2000/svg';
   function take(key, parent, html, cls) {
@@ -2079,6 +2121,8 @@ function render(el, graph, studio) {
     if (ib == null) { ib = -1; for (let i = N.length - 1; i >= 0; i--) if (N[i] !== '' && N[i] <= b) { ib = i; break; } }
     return ia >= 0 && ib >= ia ? [ia, ib] : null;
   }
+  // верхний слой истории — у раскрытых и у карточки под лупой: она над соседями и их стрелками, свои — поверх неё
+  const upper = it => !!it && (it.exp || it === lupaIt);
   function storyEl(key, cls, text, used, top) {
     used.add(key);
     let e = storyEls.get(key);
@@ -2140,7 +2184,7 @@ function render(el, graph, studio) {
     }
     // 2. скобки: дорожки, прижатие к краям окна, стопки свёрнутых
     for (const s of sides.values()) {
-      const { it, g } = s, sc = it.s, st = g.box.scrollTop, Q = LY[it.exp ? 1 : 0];
+      const { it, g } = s, sc = it.s, st = g.box.scrollTop, Q = LY[upper(it) ? 1 : 0];
       const X0 = it.x - it.w * sc / 2, Y0 = it.y - it.h * sc / 2;
       const vt = st - 4, vb = st - 4 + g.h, ly = y => Y0 + (g.top + 4 + y - st) * sc;
       const D = Math.max(7 * sc, 5 / z), LW = Math.max(11 * sc, 8 / z), STK = Math.max(4 * sc, 3.5 / z), GX = Math.max(3 * sc, 2.5 / z);
@@ -2182,7 +2226,7 @@ function render(el, graph, studio) {
       return Math.abs(Math.abs(p.x - it.x) - hw) < 0.5 ? { x: p.x, y: p.y, ux: Math.sign(p.x - it.x) || 1, uy: 0 } : { x: p.x, y: p.y, ux: 0, uy: Math.sign(p.y - it.y) || 1 };
     };
     for (const L of links) {
-      const Q = LY[L.A.exp || L.B.exp ? 1 : 0];
+      const Q = LY[upper(L.A) || upper(L.B) ? 1 : 0];
       const pa = endOf(L.ba, L.A, L.bb && L.bb.nx != null ? { x: L.bb.nx, y: L.bb.ny } : L.B);
       const pb = endOf(L.bb, L.B, { x: pa.x, y: pa.y });
       const dist = Math.hypot(pb.x - pa.x, pb.y - pa.y), kk = clamp(dist * 0.45, 26 / z, 420);
@@ -2200,13 +2244,14 @@ function render(el, graph, studio) {
     const byCard = new Map();
     for (const N of notes) { const key = N.it.id + N.side; if (!byCard.has(key)) byCard.set(key, []); byCard.get(key).push(N); }
     for (const list of byCard.values()) {
-      const it = list[0].it, side = list[0].side, dir = side === 'R' ? 1 : -1, s = sides.get(it.id), Q = LY[it.exp ? 1 : 0];
+      const it = list[0].it, side = list[0].side, dir = side === 'R' ? 1 : -1, s = sides.get(it.id), Q = LY[upper(it) ? 1 : 0];
       const outer = s && s['o' + side] != null ? s['o' + side] : it.x + dir * it.w * it.s / 2;
       for (const N of list) N.a = N.b && N.b.nx != null ? { x: N.b.nx, y: N.b.ny } : { x: it.x + dir * it.w * it.s / 2, y: it.y };
       list.sort((a, b) => a.a.y - b.a.y);
       let low = -Infinity;
       for (const N of list) {
         const e = storyEl('n:' + N.n.id, 'lcm-sn', N.n.text, used, Q.top), w = e._w * k, h = e._h * k;
+        e._note = N.n;
         const top = Math.max(N.a.y - h / 2, low + 8 * k), x = dir > 0 ? outer + 18 * k : outer - 18 * k - w;
         low = top + h;
         storyPut(e, x, top, k, false);
@@ -2320,6 +2365,7 @@ function render(el, graph, studio) {
   // больше HALO_LIVE_PX пикселей экрана — не чаще раза в HALO_STEP мс (renderHalos); карточки, что только едут, —
   // своими слоями (applyItems).
   const HALO_STEP = 90, HALO_LIVE_PX = 400000;
+  let lupaIt = null;                                       // карточка под лупой (targets)
   let hcam = null, linesDirty = true, haloT = -1e9, haloStale = false;
   const dirty = () => { hcam = null; linesDirty = true; storyDirty = true; };
   function frame(t) {
@@ -2348,6 +2394,8 @@ function render(el, graph, studio) {
     } else {
       back.style.transform = `translate(${(snapPx(cam.x) - snapPx(hcam.x)).toFixed(2)}px,${(snapPx(cam.y) - snapPx(hcam.y)).toFixed(2)}px)`;
     }
+    let titlesMoving = false;
+    if (titleAnim) { placeTitles(); titlesMoving = titleAnim; }     // шапка облака доезжает после скачка
     // передний слой — отдельным слоем композитора (сдвиг без перерисовки карточек; в конце инерции слой не снимается,
     // текст не перерастеризуется); при масштабе — без него, чтобы текст перерисовывался чётко
     const camOnly = cam.zT === cam.z;
@@ -2356,7 +2404,7 @@ function render(el, graph, studio) {
     if (itemsMoving || linesDirty) { drawLines(); linesDirty = false; }
     placePop();
     if (S.dropCheck && !S.dropCheck.items.some(i => i.fling || i.held)) { const dc = S.dropCheck; S.dropCheck = null; mergeDrop(dc); moving = true; }
-    if (moving) kick(); else { lastT = 0; reap(); }
+    if (moving || titlesMoving) kick(); else { lastT = 0; reap(); }
   }
   function reap() {
     for (const [id, it] of S.items) if (it.dying && it.o <= 0.02) { if (it.kind === 'pile') dropPileAp(it); it.el.remove(); S.items.delete(id); }
@@ -3462,7 +3510,7 @@ function render(el, graph, studio) {
     const host = e.button === 0 && !e.target.closest('.lcm-ask, .lcm-file') && e.target.closest('.lcm-items [data-id]');
     const it = host ? S.items.get(host.dataset.id) : null, p = stagePt(e);
     let grab = null;
-    if (!it && e.button === 0 && !e.target.closest('[data-collapse]')) {
+    if (!it && e.button === 0 && !e.target.closest('[data-collapse], .lcm-sn')) {   // со сноски — двигается камера
       const tEl = e.target.closest('.lcm-lh');
       grab = tEl && tEl._comp ? { H: tEl._H, c: tEl._comp } : haloAt(p);
     }
@@ -3599,7 +3647,26 @@ function render(el, graph, studio) {
   };
   on(stage, 'pointerup', endDrag);
   on(stage, 'pointercancel', endDrag);
+  // Сноска: её карточка — как от клика по ней; описанные строки не в окне кода — прокрутка к ним.
+  function noteGo(n, ctrl) {
+    const it = repOf(n.card);
+    if (!it || !it.el) return;
+    onClick(it.el, ctrl, { x: it.x, y: it.y });
+    if (it.kind !== 'code' || !n.lines) return;
+    requestAnimationFrame(() => {
+      const box = !destroyed && it.el.querySelector('.lcm-code');
+      if (!box) return;
+      if (!it.focus) { it.goLine = n.lines[0]; return; }  // код ещё грузится — встанет на строку сам
+      const sp = rowSpan(it.focus, n.lines[0], n.lines[1]);
+      if (!sp) return;
+      const h = boxH(box), y0 = sp[0] * ROW_H + 4, y1 = (sp[1] + 1) * ROW_H + 4, st = box.scrollTop;
+      if (y0 >= st && y1 <= st + h) return;
+      box.scrollTo({ top: Math.max(0, y1 - y0 > h ? y0 - ROW_H : (y0 + y1 - h) / 2), behavior: 'smooth' });
+    });
+  }
   function onClick(t, ctrl, at) {
+    const sn = t.closest && t.closest('.lcm-sn');
+    if (sn && sn._note) { noteGo(sn._note, ctrl); return; }
     const cb = t.closest && t.closest('[data-collapse]');
     if (cb) {                                            // «−» у заголовка куска — свернуть только этот кусок, плашка — под мышь
       const tEl = cb.closest('.lcm-lh'), cl = S.clusters.get(cb.dataset.collapse);
