@@ -893,7 +893,9 @@ const reviewPrompt =
   "fix -> the checks -> the risks), each with a title of 2-3 words, a caption of one short phrase (or none) and a " +
   "next label saying why it leads to the next - the map is read at a glance, details belong in your reply; " +
   "mcp__lens__map_link only for links that explain (calls, fixes, because of, replaces, checks...), labels of 1-3 words " +
-  "in the user's language, at most about 12; mcp__lens__map_note on the few lines a reader must not miss. Don't link " +
+  "in the user's language, at most about 12; mcp__lens__map_note on the few lines a reader must not miss. Line numbers " +
+  "are the file's own at the branch tip (number them from the file, not from diff output); give the anchor (the first " +
+  "line's code) with every link end and note, and check the line the tool says it landed on. Don't link " +
   "everything. At the very end, after the notes and the story, call mcp__lens__review_verdict ONCE: merge " +
   "yes/no with your confidence 0-100; impact rows: EXACTLY the areas the project's review instructions list, one row " +
   "each, in their order, named as there in 1-2 words - never add other areas (other concerns go into the " +

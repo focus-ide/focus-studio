@@ -68,26 +68,31 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         "Draw a labelled arrow from a code fragment on one card to a fragment on another (or the same file). Only links " +
         "that explain: calls, fixes, because of, replaces, checks, breaks, feeds... - not every call; at most about 12 per " +
         "story. label: a verb phrase of 1-3 words in the user's language. *_file: the file ('path/File.cs'), " +
-        "'File.cs#Method' or a card id; *_lines: 'a-b' or one line, real line numbers of the text the card shows (the " +
-        "branch tip in a review, the revision of a past card, the current file otherwise); they pick the card whose text " +
-        "holds them. Empty to_lines = the whole target card. Both sides must already be on the map. Returns the link id.")]
+        "'File.cs#Method' or a card id; *_lines: 'a-b' or one line, the file's own line numbers in the text the card shows " +
+        "(the branch tip in a review, the revision of a past card, the current file otherwise) - not positions in a diff " +
+        "output; they pick the card whose text holds them. *_anchor: the code of the first of those lines, copied as is " +
+        "(a distinctive part is enough): numbers that slipped are moved to where it is. Empty to_lines = the whole target " +
+        "card. Both sides must already be on the map. Returns the link id and what the lines start with - check it.")]
     public string MapLink(
         [Description("Source file, 'File.cs#Method' or card id.")] string from_file,
         [Description("Source lines: 'a-b' or one line.")] string from_lines,
         [Description("Target file, 'File.cs#Method' or card id.")] string to_file,
         [Description("Target lines: 'a-b' or one line; empty = the whole card.")] string to_lines,
-        [Description("Arrow label: 1-3 words (at most 22 characters), a verb phrase in the user's language.")] string label)
-        => maps.Get(ctx.Tab).Link(from_file, from_lines, to_file, to_lines, label);
+        [Description("Arrow label: 1-3 words (at most 22 characters), a verb phrase in the user's language.")] string label,
+        [Description("Code of the first source line, as is (a distinctive part is enough).")] string from_anchor = "",
+        [Description("Code of the first target line, as is; empty with empty to_lines.")] string to_anchor = "")
+        => maps.Get(ctx.Tab).Link(from_file, from_lines, to_file, to_lines, label, from_anchor, to_anchor);
 
     [McpServerTool(Name = "map_note"), Description(StoryIntro +
         "Pin a short note to key lines of a card: only the few lines a reader must not miss (the actual bug, the line " +
-        "that fixes it, a hidden risk). lines: 'a-b' or one line, as in map_link; empty = the card as a whole. " +
-        "Returns the note id.")]
+        "that fixes it, a hidden risk). lines: 'a-b' or one line, as in map_link; empty = the card as a whole. anchor: " +
+        "the code of the first of those lines, as in map_link. Returns the note id and what the lines start with - check it.")]
     public string MapNote(
         [Description("File, 'File.cs#Method' or card id.")] string file,
         [Description("Lines: 'a-b' or one line; empty = the whole card.")] string lines,
-        [Description("The note: one short sentence in the user's language, at most 90 characters.")] string text)
-        => maps.Get(ctx.Tab).Note(file, lines, text);
+        [Description("The note: one short sentence in the user's language, at most 90 characters.")] string text,
+        [Description("Code of the first of the lines, as is (a distinctive part is enough).")] string anchor = "")
+        => maps.Get(ctx.Tab).Note(file, lines, text, anchor);
 
     [McpServerTool(Name = "map_story_remove"), Description(
         "Lens change map, story: remove one chapter ('s:<step>'), link ('l:<n>') or note ('n:<n>') by id, or 'all' to clear " +

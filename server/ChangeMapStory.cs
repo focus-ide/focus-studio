@@ -84,41 +84,45 @@ public sealed partial class ChangeMap
         return report;
     }
 
-    public string Link(string fromFile, string? fromLines, string toFile, string? toLines, string label)
+    public string Link(string fromFile, string? fromLines, string toFile, string? toLines, string label,
+        string? fromAnchor = null, string? toAnchor = null)
     {
         label = (label ?? "").Trim();
         if (label.Length == 0) return "Give the link a short label (1-3 words).";
         if (TooLong("label", label, MaxLabel) is { } tl) return tl;
-        string id;
+        string id, info;
         lock (_lock)
         {
             var cards = AllCardsLocked();
-            var (from, e1) = PlaceLocked(cards, fromFile, fromLines);
+            var (from, e1, i1) = PlaceLocked(cards, fromFile, fromLines, fromAnchor);
             if (from == null) return "from: " + e1;
-            var (to, e2) = PlaceLocked(cards, toFile, toLines);
+            var (to, e2, i2) = PlaceLocked(cards, toFile, toLines, toAnchor);
             if (to == null) return "to: " + e2;
             id = "l:" + (++_storySeq);
             _links.Add(new StoryLink { Id = id, From = from, To = to, Label = label });
+            info = (i1 != null ? " From " + i1 : "") + (i2 != null ? " To " + i2 : "");
         }
         _ = PushAsync();
-        return $"Link {id} added.";
+        return $"Link {id} added.{info}";
     }
 
-    public string Note(string file, string? lines, string text)
+    public string Note(string file, string? lines, string text, string? anchor = null)
     {
         text = (text ?? "").Trim();
         if (text.Length == 0) return "Give the note a text.";
         if (TooLong("text", text, MaxNote) is { } tn) return tn;
         string id;
+        string? info;
         lock (_lock)
         {
-            var (at, err) = PlaceLocked(AllCardsLocked(), file, lines);
+            var (at, err, i) = PlaceLocked(AllCardsLocked(), file, lines, anchor);
             if (at == null) return err!;
             id = "n:" + (++_storySeq);
             _storyNotes.Add(new StoryNote { Id = id, At = at, Text = text });
+            info = i;
         }
         _ = PushAsync();
-        return $"Note {id} added.";
+        return $"Note {id} added." + (info != null ? " " + info : "");
     }
 
     public string StoryRemove(string id)
@@ -239,19 +243,66 @@ public sealed partial class ChangeMap
         return new[] { Math.Min(a, b), Math.Max(a, b) };
     }
 
-    /// <summary>A place on the map: file (or file#Member, or a card id) plus optional lines, resolved to one card.</summary>
-    private (StoryPlace? place, string? error) PlaceLocked(List<Change> cards, string file, string? lines)
+    /// <summary>A place on the map: file (or file#Member, or a card id) plus optional lines, resolved to one card.
+    /// anchor — the code of the first line as Claude sees it: line numbers that slipped (counted in a diff, not in the
+    /// file) are moved to where that code really is, nearest first. info — what the lines now start with, so Claude
+    /// can see the place is right.</summary>
+    private (StoryPlace? place, string? error, string? info) PlaceLocked(List<Change> cards, string file, string? lines, string? anchor = null)
     {
         var spec = NormalizeMember((file ?? "").Trim());
-        if (spec.Length == 0) return (null, "Name a file.");
+        if (spec.Length == 0) return (null, "Name a file.", null);
         var range = ParseLines(lines, out var err);
-        if (err != null) return (null, err);
+        if (err != null) return (null, err, null);
         var cands = cards.Where(c => c.Id == spec).ToList();
         if (cands.Count == 0) cands = cards.Where(c => MemberMatches(spec, c)).ToList();
         if (cands.Count == 0)
-            return (null, $"'{file}' is not on the map. Put it there first (map_show_code, map_show_git) or check the path with map_story / map_groups.");
+            return (null, $"'{file}' is not on the map. Put it there first (map_show_code, map_show_git) or check the path with map_story / map_groups.", null);
         var card = range != null ? ByLines(cands, range[0], range[1])! : cands[0];
-        return (new StoryPlace { Card = card.Id, File = card.File, Lines = range }, null);
+        string? info = null;
+        if (range != null && CardLines(card) is { } text)
+        {
+            var key = Squash(anchor);
+            if (key.Length > 0 && !LineHas(text, range[0], key))
+            {
+                int shift = 0;
+                for (int d = 1; d <= AnchorReach && shift == 0; d++)
+                    if (LineHas(text, range[0] - d, key)) shift = -d; else if (LineHas(text, range[0] + d, key)) shift = d;
+                if (shift != 0)
+                {
+                    info = $"lines {range[0]}-{range[1]} moved to {range[0] + shift}-{range[1] + shift}, where the anchor is;";
+                    range = new[] { range[0] + shift, range[1] + shift };
+                    card = ByLines(cands, range[0], range[1])!;
+                }
+                else info = $"the anchor is not within {AnchorReach} lines of {range[0]}: check the numbers (the file's own, not a diff's);";
+            }
+            var first = range[0] >= 1 && range[0] <= text.Length ? text[range[0] - 1].Trim() : "";
+            if (first.Length > 60) first = first[..60] + "…";
+            info = (info != null ? info + " " : "") + $"line {range[0]} reads: `{first}`.";
+        }
+        return (new StoryPlace { Card = card.Id, File = card.File, Lines = range }, null, info);
+    }
+
+    private const int AnchorReach = 40;
+    private static string Squash(string? s) => Regex.Replace(s ?? "", @"\s+", "");
+    private static bool LineHas(string[] text, int line, string key) =>
+        line >= 1 && line <= text.Length && Squash(text[line - 1]).Contains(key, StringComparison.Ordinal);
+
+    /// <summary>Lines of the text a card shows: the file at the card's revision (branch tip in a review, the index for
+    /// ':'), or the working file.</summary>
+    private string[]? CardLines(Change c)
+    {
+        string? text;
+        if (c.Rev == null)
+        {
+            var abs = Path.Combine(opts.Project, c.File);
+            text = File.Exists(abs) ? ReadText(abs) : null;
+        }
+        else
+        {
+            var (code, output) = Git(new[] { "show", $"{(c.Rev == ":" ? "" : c.Rev)}:./{c.File}" });
+            text = code == 0 ? output : null;
+        }
+        return text == null || text.Contains('\0') ? null : text.Replace("\r\n", "\n").Split('\n');
     }
 
     /// <summary>The card of a place: by its id, else again by its file and lines (cards are rebuilt from git).</summary>
