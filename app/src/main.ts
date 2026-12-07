@@ -608,6 +608,7 @@ interface Tab {
   serverError?: string;
   output: string; // recent raw pty output (self-test checks)
   claude?: ClaudeState; // from Claude Code hooks: working / waiting for the user / finished
+  spinnerAt?: number; // when claude's output last drew "esc to interrupt" (its working spinner)
 }
 
 // ---------- claude state from its hooks (tab icon, header summary, "is it working" before a jump) ----------
@@ -986,6 +987,7 @@ function startClaude(tab: Tab, cols: number, rows: number) {
     if (firstData) { firstData = false; mark(`claude first output ${tab.id}`); }
     win?.webContents.send("pty-data", tab.id, d);
     tab.output = (tab.output + d).slice(-20000);
+    if (/esc to interrupt/i.test(d)) tab.spinnerAt = Date.now();
     // Esc in the middle of a task: Claude Code runs no Stop hook then, its output says so.
     if (isBusy(tab) && /Interrupted/.test(plain(d))) setClaudeState(tab, "done");
   });
@@ -1745,8 +1747,10 @@ async function jumpTo(id: string): Promise<JumpResult> {
     return { message: tr("main.jumpNotStarted", { why: tr("main.mainSwitched", { branch: mainBranch, own: live.branch, title: live.title }) }) };
 
   // Never interrupt a working claude: offer to jump when both tabs are free.
-  // Working = by Claude Code hooks (prompt / tool use until Stop); the spinner text is only a second hint.
-  const busyTab = () => [x, live].find((t) => t && (isBusy(t) || /esc to interrupt/i.test(plain(t.output.slice(-3000)))));
+  // Working = by Claude Code hooks (prompt / tool use until Stop); the spinner is only a second hint, and only a fresh
+  // one: an erased spinner stays in the output's tail long after Stop, and the jump waited for a claude long done.
+  const spinning = (t: Tab) => Date.now() - (t.spinnerAt ?? 0) < 4000;
+  const busyTab = () => [x, live].find((t) => t && (isBusy(t) || spinning(t)));
   const b = busyTab();
   if (b) {
     log(`jump: claude in "${b.title}" is working (${b.claude ?? "spinner"})`);
