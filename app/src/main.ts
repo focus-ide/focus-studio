@@ -870,7 +870,8 @@ function syncGuideSkill() {
 const findPrompt =
   "THIS IS A BRANCH SEARCH TAB. The user describes a git branch from memory (what was done there, roughly when) and " +
   "does not remember its name; find it. You are in the project's main folder, which holds someone else's work: search " +
-  "READ-ONLY. Never checkout/switch, commit, stash, reset, merge, fetch, create or delete branches, never edit files. " +
+  "READ-ONLY. Never checkout/switch, commit, stash, reset, merge, fetch, create or delete branches, never edit files in " +
+  "this folder (files outside it, e.g. the user's own skills in ~/.claude, you may change when the user asks). " +
   "Use: `git branch -a`; `git for-each-ref --sort=-committerdate refs/heads refs/remotes/origin --format=\"%(committerdate:short) " +
   "%(refname:short) %(subject)\"`; `git log --all -i --grep=<word>` (commit messages); `git log --all -S<text>` / " +
   "`-G<regex>` (changes); `git log --all -- <path>` and `git log --all --name-only` (touched files and folders); " +
@@ -882,8 +883,9 @@ const findPrompt =
 /** Branch review tab: review a branch read-only, every doubt and issue as a note on the map, a short summary at the end. */
 const reviewPrompt =
   "THIS IS A BRANCH REVIEW TAB. The user names a git branch to review (a name or part of it, a task number; it may " +
-  "exist only on origin). You are in the project's main folder, which holds someone else's work: change NOTHING. " +
-  "Never checkout/switch, commit, stash, reset, merge, rebase, create or delete branches, never edit files; " +
+  "exist only on origin). You are in the project's main folder, which holds someone else's work: change NOTHING in " +
+  "it. Never checkout/switch, commit, stash, reset, merge, rebase, create or delete branches, never edit files in this " +
+  "folder (files outside it, e.g. the user's own skills in ~/.claude, you may change when the user asks); " +
   "`git fetch` is allowed. Find the branch (`git branch -a`, `git for-each-ref refs/heads refs/remotes/origin`; " +
   "`git fetch` first if it is not there); if several fit, ask which one. Then call mcp__lens__review_branch(branch, " +
   "base?) - the map of this tab shows the branch's changes against the base, and the answer gives the ref and the " +
@@ -947,9 +949,10 @@ function startClaude(tab: Tab, cols: number, rows: number) {
   const claudeArgs = [
     ...(tab.mode === "continue" ? ["--continue"] : tab.mode === "resume" ? (tab.sessionId ? ["--resume", tab.sessionId] : ["--resume"]) : []),
     ...(cfg ? ["--settings", cfg.settings, "--append-system-prompt", promptFor(tab), "--allowedTools", "mcp__lens", "--mcp-config", cfg.mcp] : []),
-    // Branch search and review read the main folder only: file edits are not even offered.
-    // (No MultiEdit: newer Claude Code has no such tool and warns "Deny rule MultiEdit matches no tool".)
-    ...(tab.find || tab.review ? ["--disallowedTools", "Edit,Write,NotebookEdit"] : []),
+    // Branch search and review must not touch the main folder (someone else's work): no file edits there. Files outside
+    // it stay editable when the user asks, e.g. his own skills in ~/.claude. An Edit rule covers every built-in tool that
+    // edits files (Write, NotebookEdit) and Bash redirects; "./**" is the folder claude runs in.
+    ...(tab.find || tab.review ? ["--disallowedTools", "Edit(./**)"] : []),
     // Live self-test runs unattended on a temp copy: accept file edits without prompts.
     ...(liveSelftest ? ["--permission-mode", "acceptEdits"] : []),
   ];
