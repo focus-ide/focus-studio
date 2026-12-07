@@ -994,10 +994,9 @@ tabStrip.onReorder = () => {
   }
   saveSoon();
 };
-// Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+→ / Ctrl+←: the next / previous tab in the bar's order, round. Caught before
-// the terminal and text fields (Ctrl+arrows no longer jump by words there).
+// Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown / Ctrl+PageUp: the next / previous tab in the bar's order, round.
+// Caught before the terminal and text fields; Ctrl+arrows stay theirs (a word left / right in the text being typed).
 function stepTab(dir: 1 | -1) {
-  const all = [...pages.values()];
   const order = barOrder();
   if (order.length < 2) return;
   const i = current ? order.indexOf(current) : -1;
@@ -1006,7 +1005,7 @@ function stepTab(dir: 1 | -1) {
 window.addEventListener("keydown", (e) => {
   if (!e.ctrlKey || e.altKey || e.metaKey) return;
   const dir = e.key === "Tab" ? (e.shiftKey ? -1 : 1)
-    : !e.shiftKey && e.key === "ArrowRight" ? 1 : !e.shiftKey && e.key === "ArrowLeft" ? -1 : 0;
+    : !e.shiftKey && e.key === "PageDown" ? 1 : !e.shiftKey && e.key === "PageUp" ? -1 : 0;
   if (!dir) return;
   e.preventDefault();
   e.stopPropagation();
