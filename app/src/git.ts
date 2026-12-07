@@ -188,21 +188,30 @@ export async function removeThinCopy(repo: string, dir: string): Promise<void> {
 
 // ---------- stash helpers (jump between tabs) ----------
 
+// Submodules left out: git stash does not take them and a checkout does not touch them, so a dirty submodule must not
+// count as work to carry (the jump stopped with "stash did not record the changes").
+const STATUS = ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"];
+
 export async function isDirty(dir: string): Promise<boolean> {
-  return (await git(dir, ["status", "--porcelain", "--untracked-files=all"])).out.trim().length > 0;
+  return (await git(dir, STATUS)).out.trim().length > 0;
 }
 
 export async function dirtyFiles(dir: string): Promise<string[]> {
-  return (await git(dir, ["status", "--porcelain", "--untracked-files=all"])).out.split(/\r?\n/).filter(Boolean);
+  return (await git(dir, STATUS)).out.split(/\r?\n/).filter(Boolean);
 }
 
 /** Stash everything (incl. untracked); returns the stash commit or undefined when clean. Stays in the stash list. */
 export async function stashPush(dir: string, message: string): Promise<string | undefined> {
-  if (!(await isDirty(dir))) return undefined;
+  const dirty = await dirtyFiles(dir);
+  if (!dirty.length) return undefined;
   const before = (await git(dir, ["rev-parse", "-q", "--verify", "refs/stash"])).out.trim();
-  await gitOk(dir, ["stash", "push", "--include-untracked", "-m", message], lfsOff);
+  const out = await gitOk(dir, ["stash", "push", "--include-untracked", "-m", message], lfsOff);
   const after = (await git(dir, ["rev-parse", "-q", "--verify", "refs/stash"])).out.trim();
-  if (!after || after === before) throw new Error("stash did not record the changes");
+  if (!after || after === before) {
+    // git status sees changes that git stash does not take: name them, so it is clear what holds the folder.
+    const list = dirty.slice(0, 12).join("\n") + (dirty.length > 12 ? `\n... +${dirty.length - 12}` : "");
+    throw new Error(`stash did not record the changes in ${dir}:\n${list}\n${out.trim()}`);
+  }
   return after;
 }
 
