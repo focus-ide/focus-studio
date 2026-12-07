@@ -47,7 +47,7 @@ contextBridge.exposeInMainWorld("lens", {
   onTabReady: (cb: (info: unknown) => void) => ipcRenderer.on("tab-ready", (_e, info) => cb(info)),
   onTabStatus: (cb: (id: string, text: string) => void) => ipcRenderer.on("tab-status", (_e, id, text) => cb(id, text)),
   onTabClaude: (cb: (id: string, state: string) => void) => ipcRenderer.on("tab-claude", (_e, id, state) => cb(id, state)),
-  onTabLine: (cb: (id: string, ctx: number | null) => void) => ipcRenderer.on("tab-line", (_e, id, ctx) => cb(id, ctx)),
+  onTabLine: (cb: (id: string, ctx: number | null, model: unknown) => void) => ipcRenderer.on("tab-line", (_e, id, ctx, model) => cb(id, ctx, model)),
   onLimits: (cb: (l: unknown) => void) => ipcRenderer.on("limits", (_e, l) => cb(l)),
   limitsGet: () => ipcRenderer.invoke("limits-get"),
   branchFiles: (id: string) => ipcRenderer.invoke("branch-files", id),

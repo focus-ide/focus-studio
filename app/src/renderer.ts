@@ -8,7 +8,7 @@ import { t, format, setStrings, translatePage } from "./i18n.js";
 import { chooseBranch, type ProjectsApi } from "./projectsDialog.js";
 import { FilesPanel, confirmYesNo, showError, type FilesApi, type Hunk } from "./filesPanel.js";
 import { addLoader } from "./loading.js";
-import { StatusStrip, setLimits, type Limits } from "./statusStrip.js";
+import { StatusStrip, setLimits, type Limits, type ModelInfo } from "./statusStrip.js";
 import { openSettings, type SettingsApi, type UpdateStatus } from "./settings.js";
 import { initSkins, resolveSkin, skinAccent, terminalTheme, themeOf, onTabSkins, contrastReport, skinList, skinMenuAt, tabSkinsChanged, applyBackdrop, DEFAULT_SKIN, type SkinInfo } from "./skins.js";
 import { MiniPlayer, type YtState } from "./youtube.js";
@@ -62,7 +62,7 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
   /** Claude's state from its hooks: "busy" | "wait" | "done" | "" (nothing yet). */
   onTabClaude(cb: (id: string, state: string) => void): void;
   /** Context share of a tab from Claude's status line (null: no messages yet). */
-  onTabLine(cb: (id: string, ctx: number | null) => void): void;
+  onTabLine(cb: (id: string, ctx: number | null, model: ModelInfo | null) => void): void;
   /** Account limits (5 hours, week): one snapshot for the whole app. */
   onLimits(cb: (l: Limits) => void): void;
   limitsGet(): Promise<Limits | null>;
@@ -394,6 +394,13 @@ class TabPage {
     }, { capture: true, passive: false });
     this.term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
       if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
+      // Ctrl+C (and Ctrl+Shift+C) with text selected: copy it; without a selection Ctrl+C goes to Claude (interrupt)
+      if (e.code === "KeyC" && this.term.hasSelection()) {
+        const text = this.term.getSelection();
+        void navigator.clipboard.writeText(text).catch(() => undefined);
+        this.term.clearSelection();
+        return false;
+      }
       if (e.code === "Equal" || e.code === "NumpadAdd") { setTermFont(termFont + 1); return false; }
       if (e.code === "Minus" || e.code === "NumpadSubtract") { setTermFont(termFont - 1); return false; }
       if (e.code === "Digit0" || e.code === "Numpad0") { setTermFont(TERM_FONT_DEFAULT); return false; }
@@ -961,6 +968,24 @@ function activate(t: TabPage) {
   setWindowSkin(t.skin);
   player.show(t.files.bottom.firstElementChild as HTMLElement | null);
 }
+// Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+→ / Ctrl+←: the next / previous tab in the bar's order, round. Caught before
+// the terminal and text fields (Ctrl+arrows no longer jump by words there).
+function stepTab(dir: 1 | -1) {
+  const all = [...pages.values()];
+  const order = Array.from(document.getElementById("tabs")!.children).map((n) => all.find((p) => p.tabEl === n)).filter((p): p is TabPage => !!p);
+  if (order.length < 2) return;
+  const i = current ? order.indexOf(current) : -1;
+  activate(order[(i + dir + order.length) % order.length]);
+}
+window.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return;
+  const dir = e.key === "Tab" ? (e.shiftKey ? -1 : 1)
+    : !e.shiftKey && e.key === "ArrowRight" ? 1 : !e.shiftKey && e.key === "ArrowLeft" ? -1 : 0;
+  if (!dir) return;
+  e.preventDefault();
+  e.stopPropagation();
+  stepTab(dir);
+}, true);
 // The projects window changed a project's skin: its open tabs follow at once.
 onTabSkins((map) => { for (const [id, s] of Object.entries(map)) pages.get(id)?.setSkin(s); });
 // A user skin changed on disk: reload the skins and wear them again, no restart.
@@ -1187,7 +1212,7 @@ lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.
 lens.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
 lens.onTabStatus((id, text) => pages.get(id)?.note(text));
 lens.onTabClaude((id, state) => pages.get(id)?.setClaude(state));
-lens.onTabLine((id, ctx) => pages.get(id)?.strip.setContext(ctx));
+lens.onTabLine((id, ctx, model) => { const p = pages.get(id); p?.strip.setContext(ctx); p?.strip.setModel(model); });
 lens.onLimits((l) => setLimits(l));
 void lens.limitsGet().then((l) => setLimits(l));
 

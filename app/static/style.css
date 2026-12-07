@@ -277,6 +277,17 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .strip .b.ctx .bar i { background: var(--accent); }
 .strip .bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--text-strong); box-shadow: 0 0 4px color-mix(in srgb, var(--text-strong) 50%, transparent); }
 .strip .b.empty .val, .strip .b.empty .lbl { opacity: .6; }
+/* model · effort of the session; click — a menu that types /model or /effort into Claude */
+.strip .mdl { all: unset; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; padding: 1px 8px; border-radius: 9px; cursor: pointer; color: var(--text); background: color-mix(in srgb, var(--text-mute) 16%, transparent); }
+.strip .mdl:hover { background: var(--btn-hover); }
+.strip .mdl[hidden] { display: none; }
+.mdl-menu { position: fixed; z-index: 1000; padding: 8px 10px 10px; border-radius: 10px; background: var(--tip-bg); border: 1px solid var(--tip-border); box-shadow: 0 8px 24px rgba(0,0,0,.35); font: 12px var(--font-ui); color: var(--text); }
+.mdl-menu .hd { color: var(--text-mute); margin: 2px 0 5px; }
+.mdl-menu .hd + .row + .hd { margin-top: 9px; }
+.mdl-menu .row { display: flex; gap: 4px; }
+.mdl-menu button { all: unset; padding: 3px 9px; border-radius: 7px; cursor: pointer; background: var(--btn-bg); color: var(--btn-text); }
+.mdl-menu button:hover { background: var(--btn-hover); }
+.mdl-menu button.on { background: var(--btn-primary); color: var(--btn-primary-text); }
 /* the voice slot is always as wide as the recording controls (dot, time, level, stop, send): starting a recording moves nothing */
 .strip .voice { position: relative; flex: none; width: 132px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .strip .ib { all: unset; flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--btn-bg); color: var(--btn-text); cursor: pointer; }

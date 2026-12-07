@@ -639,7 +639,12 @@ function takeStatusLine(tab: Tab, body: string) {
   let j: any;
   try { j = JSON.parse(body); } catch { return; }
   const ctx = j?.context_window?.used_percentage;
-  win?.webContents.send("tab-line", tab.id, typeof ctx === "number" ? ctx : null);
+  // model and effort of the session (the strip shows them, its menu switches them with /model and /effort)
+  const m = j?.model, eff = j?.effort?.level;
+  const model = m && (m.display_name || m.id)
+    ? { name: String(m.display_name || m.id), id: String(m.id || ""), effort: typeof eff === "string" ? eff : null, fast: j?.fast_mode === true }
+    : null;
+  win?.webContents.send("tab-line", tab.id, typeof ctx === "number" ? ctx : null, model);
   const five = limitWin(j?.rate_limits?.five_hour), week = limitWin(j?.rate_limits?.seven_day);
   if (!five && !week) return; // before the first API answer, or no plan limits
   // A week window without a 5-hour one: the plan has no 5-hour limit (the strip hides it), an old one is not kept.

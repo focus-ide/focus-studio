@@ -8,6 +8,11 @@ import { t, lang } from "./i18n.js";
 /** One limit window: used percent (0-100+) and the reset moment (unix seconds). */
 export interface LimitWin { pct: number; resets: number }
 export interface Limits { five?: LimitWin; week?: LimitWin; at: number }
+/** Model of the tab's Claude session from its status line: name, id, effort level (null: the model has none), fast mode. */
+export interface ModelInfo { name: string; id: string; effort: string | null; fast: boolean }
+
+const MODELS = ["opus", "sonnet", "haiku", "fable"];               // /model aliases
+const EFFORTS = ["low", "medium", "high", "xhigh", "max", "auto"]; // /effort levels ("auto" = the default)
 
 const FIVE_H = 5 * 3600, WEEK = 7 * 24 * 3600;
 const REPEAT_MS = 30;      // space "auto-repeat"; Claude sees a release after 120 ms without one
@@ -81,6 +86,12 @@ export class StatusStrip {
   private five = new Meter("lim", t("strip.five"), true);
   private week = new Meter("lim", t("strip.week"), true);
   private voice = h("span", "voice");
+  private mdl = h("button", "mdl");
+  private model?: ModelInfo;
+  private menu?: HTMLElement;
+  private menuOff = (e: Event) => {
+    if (e instanceof KeyboardEvent ? e.key === "Escape" : !this.menu?.contains(e.target as Node) && e.target !== this.mdl) this.closeMenu();
+  };
   // voice
   private rec = false;
   private repeat?: number;
@@ -100,7 +111,10 @@ export class StatusStrip {
     this.ctx.tip = this.ctx.root.title = t("strip.contextTip");
     this.five.tip = this.five.root.title = t("strip.fiveTip");
     this.week.tip = this.week.root.title = t("strip.weekTip");
-    this.root.append(this.ctx.root, this.five.root, this.week.root, this.voice);
+    this.mdl.hidden = true;
+    this.mdl.title = t("strip.modelTip");
+    this.mdl.addEventListener("click", () => (this.menu ? this.closeMenu() : this.openMenu()));
+    this.root.append(this.mdl, this.ctx.root, this.five.root, this.week.root, this.voice);
     for (let i = 0; i < 6; i++) this.waveEl.append(h("s"));
     this.drawVoice();
     this.drawLimits();
@@ -111,6 +125,55 @@ export class StatusStrip {
 
   /** Context share of this tab (null: no messages yet). */
   setContext(pct: number | null) { this.ctx.set(pct); }
+
+  /** Model and effort of the tab's session (status line; null: not known yet). */
+  setModel(m: ModelInfo | null | undefined) {
+    if (!m) return;
+    const text = m.name + (m.effort ? ` · ${m.effort}` : "") + (m.fast ? " ⚡" : "");
+    this.model = m;
+    this.mdl.hidden = false;
+    if (this.mdl.textContent !== text) this.mdl.textContent = text;
+    if (this.menu) this.fillMenu();
+  }
+
+  /** Menu over the model chip: models and effort levels; a pick types /model or /effort into Claude. */
+  private openMenu() {
+    this.menu = h("div", "mdl-menu");
+    document.body.appendChild(this.menu);
+    this.fillMenu();
+    const r = this.mdl.getBoundingClientRect(), mh = this.menu.offsetHeight;
+    this.menu.style.left = `${Math.max(6, Math.min(r.left, window.innerWidth - this.menu.offsetWidth - 6))}px`;
+    this.menu.style.top = `${Math.max(6, r.top - mh - 6)}px`;
+    document.addEventListener("pointerdown", this.menuOff, true);
+    document.addEventListener("keydown", this.menuOff, true);
+  }
+  private fillMenu() {
+    const menu = this.menu!, m = this.model, id = (m?.id ?? "").toLowerCase();
+    menu.replaceChildren();
+    const row = (title: string, items: string[], on: (v: string) => boolean, cmd: (v: string) => string) => {
+      menu.append(h("div", "hd", title));
+      const r = h("div", "row");
+      for (const v of items) {
+        const b = h("button", on(v) ? "on" : "", v);
+        b.addEventListener("click", () => { this.closeMenu(); this.send(cmd(v)); });
+        r.append(b);
+      }
+      menu.append(r);
+    };
+    row(t("strip.model"), MODELS, (v) => id.includes(v), (v) => `/model ${v}`);
+    row(t("strip.effort"), EFFORTS, (v) => m?.effort === v, (v) => `/effort ${v}`);
+  }
+  private closeMenu() {
+    this.menu?.remove();
+    this.menu = undefined;
+    document.removeEventListener("pointerdown", this.menuOff, true);
+    document.removeEventListener("keydown", this.menuOff, true);
+  }
+  /** A slash command into Claude's prompt, as the input panel sends text: pasted, then Enter. */
+  private send(cmd: string) {
+    this.write(`\x1b[200~${cmd}\x1b[201~`);
+    window.setTimeout(() => this.write("\r"), 150);
+  }
 
   drawLimits() {
     const now = Date.now() / 1000;
@@ -152,6 +215,7 @@ export class StatusStrip {
   }
 
   dispose() {
+    this.closeMenu();
     if (this.rec) this.stop(false);
     this.endAfter();
     strips.delete(this);
