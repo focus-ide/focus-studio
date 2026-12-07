@@ -1,7 +1,6 @@
 // Left git panel: four independent parts (branch tree / changes of the picked commit or range / staged / unstaged),
 // each with its own scroll and a virtual list. Click a part to make it active: the others smoothly shrink to a few rows.
 
-import { chooseAccount, type AccountView } from "./settings.js";
 import { t } from "./i18n.js";
 import { diffPeek, dropPeekCache, type PeekApi, type PeekSource } from "./diffPeek.js";
 
@@ -38,8 +37,7 @@ export interface FilesApi extends PeekApi {
   fileAction(tabId: string, action: "stage" | "unstage" | "revert", section: string, files: FileEntry[]): Promise<string | undefined>;
   commit(tabId: string, message: string): Promise<string | undefined>;
   push(tabId: string): Promise<string | undefined>;
-  createPr(tabId: string, title?: string, description?: string): Promise<{ link?: string; error?: string; needAccount?: AccountView[]; host?: string }>;
-  tabSetAccount(tabId: string, accountId: string): Promise<void>;
+  prPage(tabId: string, title?: string, description?: string): Promise<{ link?: string; error?: string }>;
   openExternal(url: string): Promise<void>;
 }
 
@@ -744,32 +742,19 @@ export class FilesPanel {
     await this.run(() => this.api.fileAction(this.tabId, "revert", section, files));
   }
 
-  /** Create a PR; also used when Claude asks (create_pr). Returns the link or the error text. */
+  /** The hosting's page for a new pull request of this branch, prefilled, in the browser: the user creates it there.
+   *  Also when Claude asks (create_pr). Returns what happened, for Claude. */
   async pr(title?: string, description?: string): Promise<string> {
-    if (this.prBtn.classList.contains("busy")) return "Busy: a pull request is being created.";
-    this.prBtn.classList.add("busy"); // the button shows the request is on its way
-    try { return await this.prNow(title, description); } finally { this.prBtn.classList.remove("busy"); }
-  }
-
-  private async prNow(title?: string, description?: string): Promise<string> {
-    this.say(t("pr.creating"));
-    let r = await this.api.createPr(this.tabId, title, description);
-    if (r.needAccount) {
-      // Several accounts fit (or none by owner): ask once, remember for the project, try again.
-      const id = await chooseAccount(r.needAccount, r.host ?? "");
-      if (!id) { this.say(t("pr.cancelled")); return "Cancelled: no account chosen."; }
-      await this.api.tabSetAccount(this.tabId, id);
-      r = await this.api.createPr(this.tabId, title, description);
-    }
+    const r = await this.api.prPage(this.tabId, title, description);
     if (r.error) { this.say(r.error, true); return `Error: ${r.error}`; }
     this.note.replaceChildren();
     const a = h("a", "pr-link", r.link) as HTMLAnchorElement;
     a.href = "#";
     a.addEventListener("click", (e) => { e.preventDefault(); if (r.link) void this.api.openExternal(r.link); });
-    this.note.append("PR: ", a);
+    this.note.append(t("pr.opened") + " ", a);
     this.note.classList.remove("err");
     this.note.classList.add("show");
-    return `PR created: ${r.link}`;
+    return `The page for a new pull request is open in the user's browser (${r.link}); the user creates it there.`;
   }
 
   private say(text: string, err = false) {

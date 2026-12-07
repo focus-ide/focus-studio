@@ -160,8 +160,10 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "create_pr"), Description(
-        "Create a pull request of this tab's branch into its parent (GitHub or Bitbucket, by origin URL) with the credentials " +
-        "stored in Lens. The branch must be pushed. Returns the PR link. Title defaults to the last commit message.")]
+        "Open the page for a new pull request of this tab's branch into its parent on the project's hosting (GitHub, " +
+        "Bitbucket, GitLab - by origin URL), prefilled, in the user's browser. The USER looks it over and creates the PR " +
+        "there; nothing is created by this call. The branch must be pushed. Returns the page link. GitHub takes the title " +
+        "and description into the page; elsewhere give them in your reply for the user to paste.")]
     public async Task<string> CreatePr(UiHub hub,
         [Description("PR title (optional).")] string? title = null,
         [Description("PR description (optional).")] string? description = null)

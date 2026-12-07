@@ -1514,6 +1514,33 @@ async function createPr(id: string, title?: string, description?: string): Promi
   return link ?? tr("main.noLink");
 }
 
+/** The hosting's page for a new pull request of the tab's branch into its parent, prefilled, opened in the browser:
+ *  the user looks it over and creates it himself (Focus does not create pull requests on its own). GitHub, Bitbucket
+ *  and GitLab get their "new pull request" page; another host - the repository's page. */
+async function prPage(id: string, title?: string, description?: string): Promise<string> {
+  const t = tabs.get(id);
+  if (!t) throw new Error(tr("main.noTab"));
+  const branch = t.branch ?? (await G.currentBranch(t.project));
+  if (!branch) throw new Error(tr("main.notOnBranch"));
+  const url = (await G.git(t.project, ["config", "--get", "remote.origin.url"])).out;
+  const r = await A.parseRemoteUrl(url);
+  if (!r) throw new Error(tr("main.unknownHost", { url: url.trim() || "-" }));
+  if ((await G.git(t.project, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])).code !== 0)
+    throw new Error(tr("main.notPushed"));
+  const base = (t.parent ?? await G.parentRef(t.repo ?? t.project)).replace(/^origin\//, "");
+  const web = `https://${r.realHost.replace(/:\d+$/, "")}/${r.owner}/${r.repo}`;
+  const q = encodeURIComponent;
+  const host = r.kind ?? (/gitlab/.test(r.realHost) ? "gitlab" : undefined);
+  const link = host === "github"
+    ? `${web}/compare/${encodeURI(base)}...${encodeURI(branch)}?expand=1` + (title ? `&title=${q(title)}` : "") + (description ? `&body=${q(description)}` : "")
+    : host === "bitbucket" ? `${web}/pull-requests/new?source=${q(branch)}&t=1&dest=${q(base)}`
+    : host === "gitlab" ? `${web}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${q(branch)}&merge_request%5Btarget_branch%5D=${q(base)}`
+    : web;
+  await shell.openExternal(link);
+  log(`PR page opened: ${link}`);
+  return link;
+}
+
 // ---------- jump: a tab moves into the main folder, the live one into its thin copy ----------
 
 type ForeignChoice = "take" | "stash" | "discard";
@@ -2776,6 +2803,9 @@ async function main() {
       if (e instanceof NeedAccount) return { needAccount: e.choices, host: e.hostName };
       return { error: e instanceof Error ? e.message : String(e) };
     }
+  });
+  ipcMain.handle("pr-page", async (_e, id: string, title?: string, description?: string) => {
+    try { return { link: await prPage(id, title, description) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
   });
   ipcMain.handle("open-external", (_e, url: string) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url); });
   ipcMain.handle("projects-list", () => loadProjects());

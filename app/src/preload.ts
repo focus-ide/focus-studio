@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld("lens", {
   skinsOpenFolder: () => ipcRenderer.invoke("skins-open-folder"),
   onSkinsChanged: (cb: (list: unknown) => void) => ipcRenderer.on("skins-changed", (_e, list) => cb(list)),
   createPr: (id: string, title?: string, description?: string) => ipcRenderer.invoke("create-pr", id, title, description),
+  prPage: (id: string, title?: string, description?: string) => ipcRenderer.invoke("pr-page", id, title, description),
   openExternal: (url: string) => ipcRenderer.invoke("open-external", url),
   onTabMoved: (cb: (info: unknown) => void) => ipcRenderer.on("tab-moved", (_e, info) => cb(info)),
   onTabReady: (cb: (info: unknown) => void) => ipcRenderer.on("tab-ready", (_e, info) => cb(info)),
