@@ -33,6 +33,8 @@ interface SavedTab {
   verdict?: Verdict;
   /** The tab's own skin ("" = default). */
   skin?: string;
+  /** In the right set of tabs. */
+  right?: boolean;
 }
 interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; termFont?: number; yt?: YtState }
 interface CreateOpts {
@@ -231,7 +233,7 @@ class TabPage {
       review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
       filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
       leftPct: this.leftPct, inputH: h ? parseFloat(h) : undefined, topic: this.topicEl.textContent || undefined,
-      verdict: this.verdict?.verdict, skin: this.skinWanted ?? "",
+      verdict: this.verdict?.verdict, skin: this.skinWanted ?? "", right: this.tabEl.parentElement?.id === "tabs-r" || undefined,
     };
   }
 
@@ -971,11 +973,17 @@ function activate(t: TabPage) {
   setWindowSkin(t.skin);
   player.show(t.files.bottom.firstElementChild as HTMLElement | null);
 }
+/** Tabs as the bar shows them: the left set, then the right one. */
+function barOrder(): TabPage[] {
+  const all = [...pages.values()];
+  return ["tabs", "tabs-r"].flatMap((id) => Array.from(document.getElementById(id)!.children))
+    .map((n) => all.find((p) => p.tabEl === n)).filter((p): p is TabPage => !!p);
+}
 // Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+→ / Ctrl+←: the next / previous tab in the bar's order, round. Caught before
 // the terminal and text fields (Ctrl+arrows no longer jump by words there).
 function stepTab(dir: 1 | -1) {
   const all = [...pages.values()];
-  const order = Array.from(document.getElementById("tabs")!.children).map((n) => all.find((p) => p.tabEl === n)).filter((p): p is TabPage => !!p);
+  const order = barOrder();
   if (order.length < 2) return;
   const i = current ? order.indexOf(current) : -1;
   activate(order[(i + dir + order.length) % order.length]);
@@ -1003,11 +1011,13 @@ lens.onSkinsChanged((list) => void initSkins(list).then(() => {
  * order is kept (window state, Ctrl+Tab order).
  */
 function startTabDrag(t: TabPage, e: MouseEvent) {
-  const bar = document.getElementById("tabs")!, el = t.tabEl;
+  const left = document.getElementById("tabs")!, right = document.getElementById("tabs-r")!, plus = document.getElementById("plus-group")!;
+  const el = t.tabEl;
+  let bar = el.parentElement === right ? right : left;
   const at = (ev: MouseEvent) => ev.clientX - bar.getBoundingClientRect().left + bar.scrollLeft; // in the bar's content
   const grab = at(e) - el.offsetLeft;
   const x0 = e.clientX;
-  let dragging = false;
+  let dragging = false, crossed = false;
   const slide = (n: HTMLElement, change: () => void) => {
     const before = n.offsetLeft;
     change();
@@ -1023,6 +1033,29 @@ function startTabDrag(t: TabPage, e: MouseEvent) {
       dragging = true;
       el.classList.add("dragging");
       document.body.classList.add("tab-dragging");
+    }
+    // across the middle of the gap between "+" and the right set: the tab goes over to the other set, into the place
+    // under the mouse (the sets move by the tab's width, so the middle moves away from the mouse: no flicker)
+    const mid = (plus.getBoundingClientRect().right + right.getBoundingClientRect().left) / 2;
+    const to = ev.clientX > mid ? right : left;
+    if (to !== bar) {
+      const before = (Array.from(to.children) as HTMLElement[]).find((c) => { const r = c.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2; });
+      // both sets and the "+" shift by the tab's width: everyone glides from where they were on screen
+      const others = [...Array.from(left.children), ...Array.from(right.children), plus].filter((c) => c !== el) as HTMLElement[];
+      const was = new Map(others.map((n) => [n, n.getBoundingClientRect().left]));
+      el.style.transition = "none";
+      to.insertBefore(el, before ?? null);
+      bar = to;
+      crossed = true;
+      for (const n of others) {
+        const d = was.get(n)! - n.getBoundingClientRect().left;
+        if (!d) continue;
+        n.style.transition = "none";
+        n.style.transform = `translateX(${d}px)`;
+        void n.offsetWidth;
+        n.style.transition = "transform 150ms ease";
+        n.style.transform = "";
+      }
     }
     const want = at(ev) - grab, w = el.offsetWidth;
     for (let n = 0; n < 50; n++) {
@@ -1047,12 +1080,12 @@ function startTabDrag(t: TabPage, e: MouseEvent) {
     window.setTimeout(() => { el.classList.remove("dragging"); el.style.transition = ""; }, 160);
     // The pages follow the bar's order (saved state, switching by keys, the next tab after a close).
     const keyOf = new Map([...pages].map(([k, p]) => [p, k] as const));
-    const order = Array.from(bar.children).map((c) => [...pages.values()].find((p) => p.tabEl === c)).filter((p): p is TabPage => !!p);
+    const order = barOrder();
     if (order.length === pages.size && order.some((p, i) => [...pages.values()][i] !== p)) {
       pages.clear();
       for (const p of order) pages.set(keyOf.get(p)!, p);
       saveSoon();
-    }
+    } else if (crossed) saveSoon();
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
@@ -1095,6 +1128,7 @@ async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>) {
   if (info.error) { alert(info.error); return undefined; }
   const t = new TabPage(info);
   if (restore) t.restore(restore);
+  if (restore?.right) document.getElementById("tabs-r")!.appendChild(t.tabEl);
   pages.set(info.id, t);
   activate(t);
   t.start();

@@ -141,7 +141,11 @@ body { display: flex; flex-direction: column; }
 #tabbar { flex: 0 0 32px; display: flex; align-items: stretch; background-color: var(--bar-bg); background-image: var(--bar-art); border-bottom: 1px solid var(--bar-border); user-select: none;
   transition: background-color 200ms ease, border-color 200ms ease; }
 /* padding-right: the last card's slanted top runs 6 px past its tab - inside the padding it makes no scroll */
-#tabs { position: relative; display: flex; gap: 0; min-width: 0; overflow-x: auto; padding: 0 8px 0 4px; }
+#tabs, #tabs-r { position: relative; display: flex; gap: 0; min-width: 0; flex: 0 1 auto; overflow-x: auto; padding: 0 8px 0 4px; }
+/* two sets of tabs share the bar: the left one with "+" after it, the right one pressed to the right; between them a
+   gap that gives way first, then both sets shrink and scroll, never over each other */
+#tabs-gap { flex: 1 1 0; min-width: 8px; }
+#tabs-r:empty { padding: 0; }
 /* dragging a tab along the bar (src/renderer.ts startTabDrag): it rides above its neighbours */
 .tab.dragging { z-index: 3; }
 body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
