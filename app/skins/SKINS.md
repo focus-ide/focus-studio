@@ -19,7 +19,7 @@ skin changes at once, without a restart. A broken `skin.json` (invalid JSON) hid
 ## Quick start
 
 1. Copy a built-in skin folder that is close to what you want (for example `skin-9`, a dark skin with a window
-   picture, or `skin-4`, a light one) into your skins folder and rename it, e.g. `my-skin`.
+   picture) into your skins folder and rename it, e.g. `my-skin`.
 2. Open `skin.json` and set `"name": "My skin"`.
 3. Pick the skin for a project (right click on one of its tabs), then edit `skin.css` and watch it change.
 
@@ -109,7 +109,7 @@ CSS background value: colors, gradients, `url()`, several layers separated by co
 | `--term-bg` | Terminal background color. Its alpha sets how much the window picture shows through (see "Glass"). |
 | `--term-deco` | Background layer over the terminal fill (e.g. a corner mark); `none` by default. |
 | `--term-fg`, `--term-cursor`, `--term-sel` | Terminal text, cursor, selection. |
-| `--term-black`, `--term-red`, `--term-green`, `--term-yellow`, `--term-blue`, `--term-magenta`, `--term-cyan`, `--term-white` and `--term-bright-<same>` | Optional terminal ANSI palette (needed for a light skin; see `skin-4`). |
+| `--term-black`, `--term-red`, `--term-green`, `--term-yellow`, `--term-blue`, `--term-magenta`, `--term-cyan`, `--term-white` and `--term-bright-<same>` | Optional terminal ANSI palette (needed for a light skin). |
 
 ### Text and accent
 

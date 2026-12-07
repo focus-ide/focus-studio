@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-jellyfish",
-  "order": 44,
+  "order": 45,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

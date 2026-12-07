@@ -145,7 +145,7 @@ the background, text or cards. Defaults are in `app/static/style.css` `:root`; e
   give a fallback, e.g. `var(--view-st-mod, #e8c14a)`).
 - Window: `--font-ui`, `--font-mono`, `--font-size`, `--accent`, `--accent-2`, `--text`, `--text-dim`, `--text-mute`.
 
-Check at least one dark skin (`skin-9`) and the light one (`skin-4`) in the harness.
+Check at least one dark skin (`skin-9`) and one photo skin (`photo-jellyfish`) in the harness.
 
 ## Hard rules
 

@@ -48,7 +48,7 @@ const REAL = [
   ['app/scripts/set-exe-icon.ps1', 124, 'Set-ExeIcon', 'Icon of the packed exe'],
   ['tools/release.ps1', 62, 'Publish', 'Release notes from the changelog'],
   ['app/skins/skin-9/skin.css', 101, '[data-skin="skin-9"]', 'Cyan rims for the view cards'],
-  ['app/skins/skin-4/skin.css', 146, '[data-skin="skin-4"]', 'Light skin: darker diff colors'],
+  ['app/skins/photo-jellyfish/skin.css', 2, '[data-skin="photo-jellyfish"]', 'Photo skin: colors picked from its picture'],
   ['app/skins/style-5/skin.css', 116, '[data-skin="style-5"]', 'Panel glass'],
 ];
 

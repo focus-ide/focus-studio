@@ -35,5 +35,5 @@ with a dot on each row. Rows never overlap and links never cross a label, so the
 - Canvas 2D, drawn only on a change or an interaction (no animation loop). The only animation is a 1.4 s fade on rows
   that arrive with `update()`; then it stops.
 - `update()` keeps the camera, the selection and the zoom. `reveal(file)` selects the file's first row and scrolls
-  to it. `theme()` rereads the skin's `--view-*` variables (dark skins and the light `skin-4`).
+  to it. `theme()` rereads the skin's `--view-*` variables.
 - Files: `view.js` (drawing, interaction), `fabric-layout.js` (graph to rows, bands and columns), `strings.json`.
