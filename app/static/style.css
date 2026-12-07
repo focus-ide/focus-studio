@@ -563,6 +563,15 @@ body.map-left .page > .right { order: 2; } body.map-left .page > .left { order: 
 .yt-layer { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 4; visibility: hidden; border-radius: 4px; overflow: hidden; }
 .yt-frame { display: block; width: 100%; height: 100%; border: 0; }
 body.resizing .yt-layer { pointer-events: none; } /* dragging the column edge across the video */
+/* the list of recently played compositions at the header button (fixed: the column clips overflow) */
+.yt-recent-menu { position: fixed; z-index: 70; width: 280px; max-width: calc(100vw - 8px); max-height: 60vh; overflow: auto; padding: 4px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: 8px; box-shadow: var(--pop-shadow); }
+.yt-recent-row { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+.yt-recent-row:hover { background: var(--sel); }
+.yt-recent-name { all: unset; flex: 1 1 0; min-width: 0; cursor: pointer; padding: 5px 8px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yt-recent-row:hover .yt-recent-name { color: var(--sel-text); }
+.yt-recent-row.on .yt-recent-name { box-shadow: inset 2px 0 0 var(--accent); }
+.yt-recent-del { flex: none; color: var(--danger); }
+.yt-recent-empty { padding: 5px 8px; color: var(--text-mute); font-size: 11.5px; }
 
 /* Lens-style confirmation */
 .dlg-back.lens-confirm { opacity: 0; transition: opacity 160ms ease; align-items: center; padding-top: 0; }
