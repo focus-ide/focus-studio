@@ -401,22 +401,36 @@ body.map-left .page > .right { order: 2; } body.map-left .page > .left { order: 
 .skin-btn:hover, .skin-btn.open { background: var(--hover); color: var(--text-strong); }
 .skin-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skin-btn::after { content: "▾"; color: var(--text-mute); }
-.skin-menu { position: fixed; z-index: 70; min-width: 230px; max-height: 60vh; overflow: auto; padding: 4px; display: flex; flex-direction: column; gap: 2px; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: 8px; box-shadow: var(--pop-shadow);
+/* skin chooser: tiles in three columns, the name above the picture */
+.skin-menu { position: fixed; z-index: 70; max-height: 80vh; overflow: auto; padding: 8px; display: grid; grid-template-columns: repeat(3, 116px); gap: 6px; align-content: start;
+  background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: 10px; box-shadow: var(--pop-shadow);
   animation: gp-rise 160ms cubic-bezier(.2, .8, .2, 1); }
-.skin-menu button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; color: var(--text); white-space: nowrap; }
-.skin-menu button:hover { background: var(--sel); color: var(--sel-text); }
-.skin-menu-title { padding: 4px 8px 6px; color: var(--text-mute); font-size: 11.5px; white-space: nowrap; }
-.skin-menu button.on { box-shadow: inset 0 0 0 1px var(--accent); }
-.skin-menu button.first-user, .skin-menu .skin-folder { margin-top: 4px; border-top: 1px solid var(--divider); border-radius: 0 0 6px 6px; padding-top: 7px; }
-.skin-menu .skin-folder { color: var(--text-dim); font-size: 12px; }
-.skin-sw { position: relative; flex: none; display: block; width: 40px; height: 24px; border-radius: 4px; overflow: hidden; box-sizing: border-box; border: 1px solid #ffffff22;
+.skin-menu button { all: unset; cursor: pointer; box-sizing: border-box; color: var(--text); }
+.skin-menu-title, .skin-menu-sep, .skin-menu .skin-folder { grid-column: 1 / -1; }
+.skin-menu-title { padding: 0 2px 2px; color: var(--text-mute); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skin-menu-sep { height: 1px; margin: 2px 0; background: var(--divider); }
+.skin-menu .skin-tile { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 5px 6px 6px; border: 1px solid var(--divider); border-radius: 8px; background: rgba(255, 255, 255, .025);
+  transition: border-color 120ms, background 120ms; }
+.skin-menu .skin-tile > span:first-child { display: block; text-align: center; font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skin-menu .skin-tile:hover { background: var(--hover); border-color: var(--pop-border); color: var(--text-strong); }
+.skin-menu .skin-tile.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 12px var(--accent-soft); }
+.skin-tile .skin-sw { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 5px; }
+.skin-menu .skin-folder { margin-top: 2px; padding: 7px 4px 2px; border-top: 1px solid var(--divider); color: var(--text-dim); font-size: 12px; }
+.skin-menu .skin-folder:hover { color: var(--text-strong); }
+/* a skin's preview: its picture with a strip of its main colors along the bottom edge */
+.skin-sw { position: relative; flex: none; display: block; width: 40px; height: 24px; border-radius: 4px; overflow: hidden; box-sizing: border-box; border: 1px solid #ffffff22; background: var(--bg); }
+.skin-sw img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+/* no picture of its own: the skin's window background laid out at a window's size and shrunk, so its art keeps proportion */
+.skin-sw .sw-art { position: absolute; left: 0; top: 0; width: 2000%; height: 2000%; transform: scale(.05); transform-origin: 0 0;
   background: var(--tex-window), var(--win-art), var(--bg); }
-.skin-sw i { position: absolute; box-sizing: border-box; border-radius: 2px; background: var(--card-fill); border: 1px solid var(--card-border); }
-.skin-sw .sw-a { left: 3px; top: 3px; bottom: 3px; width: 9px; }
-.skin-sw .sw-b { left: 14px; top: 3px; right: 3px; height: 10px; background: var(--term-bg); }
-.skin-sw .sw-c { left: 14px; bottom: 3px; width: 14px; height: 5px; border: 0; background: var(--btn-primary); }
-.skin-sw .sw-d { right: 3px; bottom: 3px; width: 6px; height: 5px; border: 0; background: var(--accent); }
-.skin-sw img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.skin-sw .sw-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 2px; padding: 2px; background: rgba(0, 0, 0, .55); }
+.skin-sw .sw-bar i { flex: 1; height: 3px; border-radius: 1px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+.skin-tile .sw-bar { gap: 3px; padding: 3px 4px; }
+.skin-tile .sw-bar i { height: 6px; border-radius: 2px; }
+.skin-sw .sw-c1 { background: var(--btn-primary); }
+.skin-sw .sw-c2 { background: var(--accent); }
+.skin-sw .sw-c3 { background: var(--accent-text); }
+.skin-sw .sw-c4 { background: var(--card-active); }
 /* left edge: files of the branch — a column of cards */
 .files { flex: 0 0 var(--files-w, 270px); display: flex; flex-direction: column; gap: var(--gap); background: transparent; min-width: 0; }
 .files.collapsed { flex-basis: 26px; }

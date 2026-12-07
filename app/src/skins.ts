@@ -274,7 +274,8 @@ export function themeOf(el: Element): Record<string, string> {
 
 // ---------- preview and chooser ----------
 
-/** Small live preview: window art, a git card, the terminal, a primary button — drawn by the skin's own variables. */
+/** Small preview: the skin's picture (its preview, else its own window background in miniature) with a strip of its
+ *  main colors along the bottom edge — the primary button, the accent, the accent text, the active card. */
 export function skinSwatch(id: string): HTMLElement {
   const s = skins.find((x) => x.id === id);
   const w = document.createElement("span");
@@ -286,8 +287,14 @@ export function skinSwatch(id: string): HTMLElement {
     img.alt = "";
     w.appendChild(img);
   } else {
-    for (const c of ["sw-a", "sw-b", "sw-c", "sw-d"]) { const i = document.createElement("i"); i.className = c; w.appendChild(i); }
+    const art = document.createElement("i");
+    art.className = "sw-art";
+    w.appendChild(art);
   }
+  const bar = document.createElement("span");
+  bar.className = "sw-bar";
+  for (let k = 1; k <= 4; k++) { const c = document.createElement("i"); c.className = `sw-c${k}`; bar.appendChild(c); }
+  w.appendChild(bar);
   return w;
 }
 
@@ -321,20 +328,28 @@ export function skinPicker(current: string | undefined, onPick: (id: string) => 
   return btn;
 }
 
-/** The list of skins with previews (shown at once; the caller places it). Picking the current one only closes it. */
+/** The skins as tiles in three columns, the name above the picture (shown at once; the caller places it). Picking the
+ *  current one only closes it. */
 function buildMenu(value: string, onPick: (id: string) => void): HTMLElement {
   const menu = document.createElement("div");
   menu.className = "skin-menu";
   const api = (window as any).lens;
   void api?.skinsRescan?.(); // a user skin edited meanwhile comes with a new list (main: skins-changed)
+  let userLine = false;
   for (const s of skins) {
+    if (s.user && !userLine) { // a line across the grid above the user's own skins
+      userLine = true;
+      const sep = document.createElement("div");
+      sep.className = "skin-menu-sep";
+      menu.appendChild(sep);
+    }
     const it = document.createElement("button");
+    it.className = "skin-tile";
     if (s.id === value) it.classList.add("on");
-    if (s.user && !menu.querySelector(".user")) it.classList.add("user", "first-user"); // a line above the user's own skins
-    else if (s.user) it.classList.add("user");
     const name = document.createElement("span");
     name.textContent = skinName(s.id);
-    it.append(skinSwatch(s.id), name);
+    it.title = name.textContent;
+    it.append(name, skinSwatch(s.id));
     it.addEventListener("click", (ev) => {
       ev.stopPropagation();
       closeMenu();
