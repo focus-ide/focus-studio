@@ -80,7 +80,7 @@ let stringsCache: Record<string, string> | undefined;
 
 /** Language chosen in Settings → General: "system" | "ru" | "en" (userData/settings.json). */
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-interface Settings { lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string }
+interface Settings { lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string; lastSkin?: string }
 function loadSettings(): Settings {
   try { return JSON.parse(fs.readFileSync(settingsFile(), "utf8").replace(/^﻿/, "")); } catch { return {}; }
 }
@@ -583,6 +583,8 @@ interface Tab {
   id: string;
   project: string;
   title: string;
+  /** The tab's own skin ("" = default): set on it alone; a new tab takes the last skin set anywhere. */
+  skin?: string;
   port: number;
   pty?: IPty;
   tmpDir?: string;
@@ -1000,6 +1002,8 @@ interface CreateOpts {
   project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
   repo?: string; branch?: string; newBranch?: boolean; parent?: string; live?: boolean; find?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
+  /** A restored tab: its saved skin (none saved — its project's, as before per-tab skins). */
+  restored?: boolean; skin?: string;
 }
 
 // ---------- projects and branch tabs ----------
@@ -1226,6 +1230,7 @@ async function createTab(project: string, opts: CreateOpts) {
     : `${path.basename(project)} ${sameFolder + 1}`;
   const tab: Tab = {
     id, project, mode, port: 0, output: "", sessionId: opts.sessionId, title: opts.title || defTitle,
+    skin: opts.restored ? opts.skin ?? skinOf(repo ?? project) : loadSettings().lastSkin ?? skinOf(repo ?? project),
     repo, branch, parent, thin, starting: true, placed: !repo || find || review, find,
     review: review || undefined,
     ...(review ? { reviewBranch: opts.reviewBranch, reviewRef: opts.reviewRef, reviewBase: opts.reviewBase } : {}),
@@ -1276,7 +1281,7 @@ function tabInfo(tab: Tab) {
     id: tab.id, project: tab.project, title: tab.title, port: tab.port, serverError: tab.serverError,
     repo: tab.repo, branch: tab.branch, parent: tab.parent, thin: tab.thin, starting: !!tab.starting, find: !!tab.find,
     review: !!tab.review, reviewBranch: tab.reviewBranch, reviewRef: tab.reviewRef, reviewBase: tab.reviewBase,
-    skin: skinOf(tab.repo ?? tab.project),
+    skin: tab.skin ?? "",
   };
 }
 
@@ -2732,17 +2737,17 @@ async function main() {
   ipcMain.handle("project-clone", (_e, o: Parameters<typeof cloneProject>[0]) => wrap(() => cloneProject(o)));
   ipcMain.handle("project-set-skin", (_e, projectId: string, skin: string | null) => {
     saveProjects(loadProjects().map((p) => (p.id === projectId ? { ...p, skin: skin || undefined } : p)));
-    // Open tabs of that project change their look at once.
-    return Object.fromEntries([...tabs.values()].map((t) => [t.id, skinOf(t.repo ?? t.project)]));
+    // Open tabs keep their own skins; the next new tab takes this one.
+    saveSettings({ lastSkin: skin || "" });
+    return {};
   });
-  // Right click on a tab -> the skin of its project (the same setting as in the projects window).
+  // Right click on a tab -> the skin of this tab alone; the next new tab takes it too.
   ipcMain.handle("tab-set-skin", (_e, tabId: string, skin: string | null) => {
-    const t = tabs.get(tabId), repo = t?.repo ?? t?.project;
-    if (!repo) return {};
-    const list = loadProjects(), k = projectKey(repo);
-    if (!list.some((p) => projectKey(p.path) === k)) return {};
-    saveProjects(list.map((p) => (projectKey(p.path) === k ? { ...p, skin: skin || undefined } : p)));
-    return Object.fromEntries([...tabs.values()].map((x) => [x.id, skinOf(x.repo ?? x.project)]));
+    const t = tabs.get(tabId);
+    if (!t) return {};
+    t.skin = skin || "";
+    saveSettings({ lastSkin: t.skin });
+    return { [tabId]: t.skin };
   });
   ipcMain.handle("tab-set-account", (_e, tabId: string, accountId: string) => {
     const t = tabs.get(tabId);

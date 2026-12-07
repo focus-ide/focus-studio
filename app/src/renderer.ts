@@ -31,12 +31,15 @@ interface SavedTab {
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string; topic?: string;
   /** Review tab: Claude's last review_verdict (cleared when another branch is reviewed). */
   verdict?: Verdict;
+  /** The tab's own skin ("" = default). */
+  skin?: string;
 }
 interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; termFont?: number; yt?: YtState }
 interface CreateOpts {
   project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
   repo?: string; branch?: string; newBranch?: boolean; parent?: string; find?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
+  restored?: boolean; skin?: string;
 }
 
 interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
@@ -228,7 +231,7 @@ class TabPage {
       review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
       filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
       leftPct: this.leftPct, inputH: h ? parseFloat(h) : undefined, topic: this.topicEl.textContent || undefined,
-      verdict: this.verdict?.verdict,
+      verdict: this.verdict?.verdict, skin: this.skinWanted ?? "",
     };
   }
 
@@ -343,11 +346,11 @@ class TabPage {
       if (!(e.target as HTMLElement).closest(".close, .rename")) startTabDrag(this, e);
     });
     this.tabEl.addEventListener("auxclick", (e) => { if (e.button === 1) this.askClose(); });
-    // Right click: the skin of this tab's project (all its tabs change at once).
+    // Right click: the skin of this tab alone (a new tab takes the last one set).
     this.tabEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       const name = (this.info.repo ?? this.info.project).split(/[\\/]/).filter(Boolean).pop() ?? "";
-      skinMenuAt(e.clientX, e.clientY, this.skin, t("skin.ofProject", { name }),
+      skinMenuAt(e.clientX, e.clientY, this.skin, t("skin.ofTab", { name }),
         (id) => void lens.tabSetSkin(this.info.id, id === DEFAULT_SKIN ? null : id).then(tabSkinsChanged));
     });
     x.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -1028,7 +1031,10 @@ function startTabDrag(t: TabPage, e: MouseEvent) {
       else if (next?.classList.contains("tab") && want + w > next.offsetLeft + next.offsetWidth / 2) slide(next, () => bar.insertBefore(next, el));
       else break;
     }
-    const min = 0, max = bar.scrollWidth - w;
+    // up to the last tab's own slot (offsetLeft ignores transforms): measured by scrollWidth the dragged tab widened
+    // the bar it was moved in, and a scroll bar came up under it
+    const tabsNow = Array.from(bar.children).filter((c) => c.classList.contains("tab")) as HTMLElement[], last = tabsNow[tabsNow.length - 1];
+    const min = 0, max = last ? last.offsetLeft + last.offsetWidth - w : 0;
     el.style.transform = `translateX(${Math.min(max, Math.max(min, want)) - el.offsetLeft}px)`;
   };
   const up = () => {
@@ -1306,12 +1312,12 @@ if (start.state) {
   if (start.state.termFont) setTermFont(start.state.termFont, false);
   (lens as any).mark?.("restoring tabs");
   for (const s of start.state.tabs)
-    await openTab(s.repo && s.branch
+    await openTab({ restored: true, skin: s.skin, ...(s.repo && s.branch
       ? { repo: s.repo, branch: s.branch, parent: s.parent, key: s.key, title: s.title, sessionId: s.sessionId }
       : s.repo && s.find ? { repo: s.repo, find: true, key: s.key, title: s.title, sessionId: s.sessionId }
       : s.repo && s.review ? { repo: s.repo, review: true, reviewBranch: s.reviewBranch, reviewRef: s.reviewRef, reviewBase: s.reviewBase,
         key: s.key, title: s.title, sessionId: s.sessionId }
-      : { project: s.project, key: s.key, title: s.title, sessionId: s.sessionId }, s);
+      : { project: s.project, key: s.key, title: s.title, sessionId: s.sessionId }) }, s);
   const list = [...pages.values()];
   const act = list[start.state.active ?? 0];
   if (act) activate(act);
