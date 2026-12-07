@@ -16,8 +16,8 @@
 
 const CODE_ROWS = 20, ROW_H = 19;
 const BASE_S = 0.32;                 // миниатюра карточки кода
-const MAG = 0.22;                    // лупа: до ×(1+MAG) у курсора, спад — за одну-две карточки
-const ASSET_MAG = 0.11, CHIP_MAG = 0.09;
+const MAG = 0.11;                    // лупа: до ×(1+MAG) у курсора, спад — за одну-две карточки
+const ASSET_MAG = 0.055, CHIP_MAG = 0.045;
 const MAG_REACH = 26, NEIGHBOR_MAG = 0.25;          // лупа: спад за пределами пузыря (px экрана), доля ближайшего соседа
 const GAP = 16, GROUP_GAP = 46, LABEL_H = 30;
 const K_HOME = 0.11;                 // пружина к своему месту
@@ -407,9 +407,13 @@ const CSS = `
 .lcm-t .tk-class-name{color:#4ec9b0}.lcm-t .tk-string,.lcm-t .tk-char,.lcm-t .tk-interpolation-string{color:#ce9178}
 .lcm-t .tk-comment{color:#6a9955}.lcm-t .tk-number{color:#b5cea8}.lcm-t .tk-function{color:#dcdcaa}
 .lcm-t .tk-preprocessor{color:#9b9b9b}.lcm-t .tk-operator,.lcm-t .tk-punctuation{color:#d4d4d4}
-.lcm-pop{position:absolute;z-index:5;width:640px;max-width:calc(100% - 40px);display:flex;flex-direction:column;border-radius:13px;cursor:default;
+.lcm-pop{position:absolute;z-index:7;width:640px;max-width:calc(100% - 40px);max-height:calc(100% - 40px);display:flex;flex-direction:column;border-radius:13px;cursor:default;
  background:var(--view-pop-bg,rgba(18,22,46,.98));border:1.5px solid var(--st);border-top-width:6px;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 20px 50px rgba(0,0,0,.6),0 0 30px color-mix(in srgb,var(--st) 30%,transparent)}
 .lcm-pop[hidden]{display:none}
+/* окно дифа — всегда по центру, остальная карта под лёгким затемнением; щелчок по нему закрывает окно */
+.lcm-pop-dim{position:absolute;inset:0;z-index:6;background:rgba(0,0,0,.32);animation:lcm-dim-in .15s ease-out}
+.lcm-pop-dim[hidden]{display:none}
+@keyframes lcm-dim-in{from{opacity:0}}
 .lcm-ph{display:flex;align-items:center;gap:9px;padding:9px 12px 8px 14px;border-bottom:1px solid var(--view-line,rgba(140,150,255,.16))}
 .lcm-ph .sw{width:10px;height:10px;border-radius:3px;background:var(--st);box-shadow:0 0 0 2px color-mix(in srgb,var(--t) 70%,transparent);flex:none}
 .lcm-ph b{font-size:14px;color:var(--view-title,#f0f2ff);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -419,7 +423,7 @@ const CSS = `
 .lcm-nav button:hover{background:rgba(90,98,180,.8)}
 .lcm-nav button:disabled{opacity:.35;cursor:default}
 .lcm-nav span{font-size:12.5px;color:var(--view-btn-text,#c3c9f0);min-width:64px;text-align:center}
-.lcm-pop .lcm-code{border-radius:0 0 12px 12px;border:0;height:400px}
+.lcm-pop .lcm-code{border-radius:0 0 12px 12px;border:0;height:400px;min-height:0}
 .lcm-legend{position:absolute;top:14px;right:14px;width:236px;box-sizing:border-box;padding:14px 16px 12px;border-radius:14px;z-index:4;cursor:default;
  background:var(--view-panel-bg,linear-gradient(180deg,rgba(24,29,60,.97),rgba(15,19,42,.97)));border:1px solid var(--view-btn-border,rgba(140,150,255,.24));box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:12.5px;color:var(--view-text,#cfd5f5)}
 .lcm-legend.min{width:auto;padding:0;background:none;border:none;box-shadow:none}
@@ -598,6 +602,7 @@ const TEMPLATE = () => `
     <svg class="lcm-glines"></svg>
     <div class="lcm-ghosts"></div>
   </div>
+  <div class="lcm-pop-dim" hidden></div>
   <div class="lcm-pop" hidden>
     <div class="lcm-ph"><span class="sw"></span><b></b><span class="ty"></span>
       <div class="lcm-nav"><button class="pv" title="${T('mv.prev')}">‹</button><span class="ct"></span><button class="nx" title="${T('mv.next')}">›</button></div></div>
@@ -628,7 +633,7 @@ function render(el, graph, studio) {
   }
   const svg = $('.lcm-lines'), gS = $('.lcm-gs'), gE = $('.lcm-ge');
   const tip = $('.lcm-tip'), legend = $('.lcm-legend'), subEl = $('.lcm-sub'), titleEl = $('.lcm-title');
-  const pop = $('.lcm-pop'), popCode = pop.querySelector('.lcm-code'), popCt = pop.querySelector('.ct');
+  const popDim = $('.lcm-pop-dim'), pop = $('.lcm-pop'), popCode = pop.querySelector('.lcm-code'), popCt = pop.querySelector('.ct');
   const UID = 'lcm' + (++instSeq);                          // id фильтров — свои у каждого экземпляра вида
   const warnEl = $('.lcm-warn');
   // Лимит карточек кода: больше — группы схлопнуты. Окно может передать свой (настройка), иначе 30.
@@ -2339,22 +2344,12 @@ function render(el, graph, studio) {
     if (top !== storyTop._h) { storyTop._h = top; storyTop.innerHTML = top; }
     for (const [key, e] of storyEls) if (!used.has(key)) { e.remove(); storyEls.delete(key); }
   }
+  // Окно дифа всегда по центру карты, что бы ни двигалось под ним (камера, сам блок).
   function placePop() {
     if (pop.hidden) return;
     const pw = pop.offsetWidth || 640, ph = pop.offsetHeight || 450;
-    if (!popItem) {                                      // окно без блока на карте (openDiff) — справа сверху
-      pop.style.left = Math.max(10, vw - pw - (legendOpen ? LEGEND_W : 20)).toFixed(0) + 'px';
-      pop.style.top = '60px';
-      return;
-    }
-    const it = popItem, z = cam.z;
-    const r = { x0: (it.x - it.w * it.s / 2) * z + cam.x, x1: (it.x + it.w * it.s / 2) * z + cam.x, y0: (it.y - it.h * it.s / 2) * z + cam.y };
-    let x = r.x1 + 14;
-    if (x + pw > vw - 10) x = r.x0 - pw - 14;
-    if (x < 10) x = clamp((vw - pw) / 2, 10, vw - pw - 10);
-    const y = clamp(r.y0 - 20, 10, Math.max(10, vh - ph - 10));
-    pop.style.left = x.toFixed(0) + 'px';
-    pop.style.top = y.toFixed(0) + 'px';
+    pop.style.left = Math.max(10, (vw - pw) / 2).toFixed(0) + 'px';
+    pop.style.top = Math.max(10, (vh - ph) / 2).toFixed(0) + 'px';
   }
 
   function kick() { if (!raf && !destroyed) raf = requestAnimationFrame(frame); }
@@ -2853,6 +2848,7 @@ function render(el, graph, studio) {
     const setTy = (na, nr) => { pop.querySelector('.ty').textContent = `${T(ty)} · +${na} −${nr}${o.section ? ' · ' + T(SECTION_LABEL[o.section] || o.section) : ''}`; };
     setTy(a, r);
     pop.hidden = false;
+    popDim.hidden = false;
     popCode.innerHTML = `<div class="lcm-load">${esc(T('mv.loading', { name: basename(file) || T('mv.code') }))}</div>`;
     popBlocks = []; popIdx = 0; navUpdate();
     placePop();
@@ -3094,6 +3090,7 @@ function render(el, graph, studio) {
     popItem = null;
     popTok = null;
     pop.hidden = true;
+    popDim.hidden = true;
   }
   function goBlock(i) {
     if (!popBlocks.length) return;
@@ -3498,6 +3495,10 @@ function render(el, graph, studio) {
     legend.classList.toggle('min', !legendOpen);
   });
   on(stage, 'contextmenu', e => { if (!inLiveCode(e.target)) e.preventDefault(); });
+  // Затемнение под окном дифа: нажатие по нему закрывает окно и до карты не доходит; колесо карту не крутит.
+  on(popDim, 'pointerdown', e => { e.stopPropagation(); e.preventDefault(); closePop(); });
+  for (const ev of ['click', 'dblclick', 'contextmenu']) on(popDim, ev, e => { e.stopPropagation(); e.preventDefault(); });
+  on(popDim, 'wheel', e => { e.stopPropagation(); e.preventDefault(); }, { passive: false });
   // Выделенный где-то в окне текст: нажатие на карте внутри него начинало родное перетаскивание браузера — за мышью
   // ехал снимок всей карты, а камера стояла. Перетаскивание с карты — только своё; текст тащится лишь из живого кода.
   on(stage, 'dragstart', e => { if (!inLiveCode(e.target)) e.preventDefault(); });
