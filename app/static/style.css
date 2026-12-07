@@ -140,14 +140,20 @@ body { display: flex; flex-direction: column; }
 /* tab bar: the window skin = skin of the active tab; colors fade with it */
 #tabbar { flex: 0 0 32px; display: flex; align-items: stretch; background-color: var(--bar-bg); background-image: var(--bar-art); border-bottom: 1px solid var(--bar-border); user-select: none;
   transition: background-color 200ms ease, border-color 200ms ease; }
-/* padding-right: the last card's slanted top runs 6 px past its tab - inside the padding it makes no scroll */
-#tabs, #tabs-r { position: relative; display: flex; gap: 0; min-width: 0; flex: 0 1 auto; overflow-x: auto; padding: 0 8px 0 4px; }
-/* two sets of tabs share the bar: the left one with "+" after it, the right one pressed to the right; between them a
-   gap that gives way first, then both sets shrink and scroll, never over each other */
-#tabs-gap { flex: 1 1 0; min-width: 8px; }
-#tabs-r:empty { padding: 0; }
-/* dragging a tab along the bar (src/renderer.ts startTabDrag): it rides above its neighbours */
-.tab.dragging { z-index: 3; }
+/* the tab bar's own layout (src/tabStrip.ts): every tab and "+" stand where it puts them (translateX + width) and glide
+   from place to place; no flow, no scroll. Two sets: the left one with "+" after it, the right one pressed right. */
+#tabs { position: relative; flex: 1 1 0; min-width: 0; }
+#tabs > .tab { position: absolute; top: 0; bottom: 0; left: 0; box-sizing: border-box; min-width: 0; max-width: none;
+  transition: transform .25s cubic-bezier(.25, .8, .25, 1), width .25s cubic-bezier(.25, .8, .25, 1), color 200ms ease; }
+/* z-index: its menu drops over the pages below the bar */
+#tabs > #plus-group { position: absolute; top: 0; bottom: 0; left: 0; z-index: 4; transition: transform .25s cubic-bezier(.25, .8, .25, 1); }
+/* copies of tabs are measured here for their natural width */
+.tab-meas { position: absolute; left: 0; top: 0; display: flex; width: max-content; visibility: hidden; pointer-events: none; }
+/* squeezed tabs: the topic gives its room to the name; narrower still, an inactive tab hides its cross */
+#tabs > .tab.narrow .topic { display: none; }
+#tabs > .tab.tiny:not(.on) .close { display: none; }
+/* dragging a tab along the bar (src/tabStrip.ts): it rides above its neighbours and "+" */
+.tab.dragging { z-index: 5; }
 body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 /* A tab is a slanted card: the shape is drawn by ::before (skewed), the text stays upright.
    The card is skewed about its bottom edge, so that edge lies exactly at --card-l .. --card-r from the tab's sides:
@@ -160,9 +166,9 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
   background: color-mix(in srgb, var(--tab-text) 7%, transparent); transition: background-color 200ms ease, box-shadow 200ms ease; }
 /* every tab carries its project's skin accent: tabs of different projects differ at a glance (centred under the card) */
 .tab::after { content: ""; position: absolute; left: calc(var(--card-l) + 8px); right: calc(var(--card-r) + 8px); bottom: 0; height: 2px; border-radius: 2px 2px 0 0; transform-origin: 0 100%; transform: skewX(-14deg); background: var(--tab-accent, var(--accent)); opacity: .7; pointer-events: none; }
-.tab:first-child { --card-l: -8px; padding-left: 12px; clip-path: rect(4px calc(100% + 8px) 100% 0 round 5px 0 0 0); }
-.tab:first-child::after { left: 8px; }
-.tab.on:first-child::after, .tab:first-child[data-cl]::after, .tab.closing:first-child::after { left: 0; }
+.tab.edge { --card-l: -8px; padding-left: 12px; clip-path: rect(4px calc(100% + 8px) 100% 0 round 5px 0 0 0); }
+.tab.edge::after { left: 8px; }
+.tab.on.edge::after, .tab.edge[data-cl]::after, .tab.closing.edge::after { left: 0; }
 .tab:hover::before { background: var(--tab-hover); }
 /* inactive tab under the mouse: a little brighter than the bar's hover, text towards the active one */
 .tab:not(.on):hover::before { background: color-mix(in srgb, var(--tab-hover), var(--text-strong) 9%); }

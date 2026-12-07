@@ -13,6 +13,10 @@ import { openSettings, type SettingsApi, type UpdateStatus } from "./settings.js
 import { initSkins, resolveSkin, skinAccent, terminalTheme, themeOf, onTabSkins, contrastReport, skinList, skinMenuAt, tabSkinsChanged, applyBackdrop, DEFAULT_SKIN, type SkinInfo } from "./skins.js";
 import { MiniPlayer, type YtState } from "./youtube.js";
 import { VerdictCard, toVerdict, type Verdict } from "./reviewVerdict.js";
+import { TabStrip } from "./tabStrip.js";
+
+/** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
+const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!);
 
 interface ViewInfo {
   id: string; name: string; data: string[]; url: string; strings?: Record<string, string>;
@@ -133,7 +137,7 @@ setStrings(cfg.strings);
 translatePage();
 await initSkins(cfg.skins);
 /** Window skin (tab bar, dialogs) = skin of the active tab. */
-function setWindowSkin(id: string) { document.documentElement.dataset.skin = id; }
+function setWindowSkin(id: string) { document.documentElement.dataset.skin = id; tabStrip.refresh(); }
 // A new window size: every page gets its blurred picture for that size (once the resizing has settled).
 let backdropTimer = 0;
 window.addEventListener("resize", () => {
@@ -233,7 +237,7 @@ class TabPage {
       review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
       filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
       leftPct: this.leftPct, inputH: h ? parseFloat(h) : undefined, topic: this.topicEl.textContent || undefined,
-      verdict: this.verdict?.verdict, skin: this.skinWanted ?? "", right: this.tabEl.parentElement?.id === "tabs-r" || undefined,
+      verdict: this.verdict?.verdict, skin: this.skinWanted ?? "", right: tabStrip.isRight(this.tabEl) || undefined,
     };
   }
 
@@ -339,13 +343,13 @@ class TabPage {
     x.innerHTML = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.8 1.8l6.4 6.4M8.2 1.8 1.8 8.2"/></svg>';
     // marks: .mark = this tab's kind (worktree / review / starting), .new = new changes; drawn by CSS from the tab's classes
     this.tabEl.append(this.claudeEl, el("span", "mark"), this.nameEl, el("span", "new"), this.topicEl, x);
-    document.getElementById("tabs")!.appendChild(this.tabEl);
+    tabStrip.add(this.tabEl);
     this.tabEl.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       // A click on a tab that is about to close keeps it (and does nothing else).
       if (this.closeTimer) { e.preventDefault(); this.cancelClose(); return; }
       activate(this);
-      if (!(e.target as HTMLElement).closest(".close, .rename")) startTabDrag(this, e);
+      if (!(e.target as HTMLElement).closest(".close, .rename")) tabStrip.startDrag(this.tabEl, e);
     });
     this.tabEl.addEventListener("auxclick", (e) => { if (e.button === 1) this.askClose(); });
     // Right click: the skin of this tab alone (a new tab takes the last one set).
@@ -654,7 +658,7 @@ class TabPage {
     for (const v of this.views.values()) { try { v.inst?.destroy(); } catch { /* ignore */ } }
     this.term.dispose();
     this.root.remove();
-    keepPlusPut(() => this.tabEl.remove());
+    tabStrip.remove(this.tabEl);
     removeTab(this);
     await lens.closeTab(this.info.id);
   }
@@ -976,9 +980,20 @@ function activate(t: TabPage) {
 /** Tabs as the bar shows them: the left set, then the right one. */
 function barOrder(): TabPage[] {
   const all = [...pages.values()];
-  return ["tabs", "tabs-r"].flatMap((id) => Array.from(document.getElementById(id)!.children))
+  return tabStrip.order()
     .map((n) => all.find((p) => p.tabEl === n)).filter((p): p is TabPage => !!p);
 }
+// A tab dragged to a new place: the pages follow the bar's order (saved state, switching by keys, the next tab after
+// a close); a move between the sets is saved even when the order stays.
+tabStrip.onReorder = () => {
+  const keyOf = new Map([...pages].map(([k, p]) => [p, k] as const));
+  const order = barOrder();
+  if (order.length === pages.size) {
+    pages.clear();
+    for (const p of order) pages.set(keyOf.get(p)!, p);
+  }
+  saveSoon();
+};
 // Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+→ / Ctrl+←: the next / previous tab in the bar's order, round. Caught before
 // the terminal and text fields (Ctrl+arrows no longer jump by words there).
 function stepTab(dir: 1 | -1) {
@@ -1005,113 +1020,6 @@ lens.onSkinsChanged((list) => void initSkins(list).then(() => {
   setWindowSkin(current?.skin ?? DEFAULT_SKIN);
 }));
 
-/**
- * Tabs change places by dragging along the bar, as in Chrome (never torn off into a window of their own): past the
- * middle of a neighbour the two swap, the neighbour slides over; on release the tab settles into its slot and the
- * order is kept (window state, Ctrl+Tab order).
- */
-function startTabDrag(t: TabPage, e: MouseEvent) {
-  const left = document.getElementById("tabs")!, right = document.getElementById("tabs-r")!, plus = document.getElementById("plus-group")!;
-  const el = t.tabEl;
-  let bar = el.parentElement === right ? right : left;
-  const at = (ev: MouseEvent) => ev.clientX - bar.getBoundingClientRect().left + bar.scrollLeft; // in the bar's content
-  const grab = at(e) - el.offsetLeft;
-  const x0 = e.clientX;
-  let dragging = false, crossed = false;
-  const slide = (n: HTMLElement, change: () => void) => {
-    const before = n.offsetLeft;
-    change();
-    n.style.transition = "none";
-    n.style.transform = `translateX(${before - n.offsetLeft}px)`;
-    void n.offsetWidth;
-    n.style.transition = "transform 150ms ease";
-    n.style.transform = "";
-  };
-  const move = (ev: MouseEvent) => {
-    if (!dragging) {
-      if (Math.abs(ev.clientX - x0) < 6) return;
-      dragging = true;
-      el.classList.add("dragging");
-      document.body.classList.add("tab-dragging");
-    }
-    // across the middle of the gap between "+" and the right set: the tab goes over to the other set, into the place
-    // under the mouse (the sets move by the tab's width, so the middle moves away from the mouse: no flicker)
-    const mid = (plus.getBoundingClientRect().right + right.getBoundingClientRect().left) / 2;
-    const to = ev.clientX > mid ? right : left;
-    if (to !== bar) {
-      const before = (Array.from(to.children) as HTMLElement[]).find((c) => { const r = c.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2; });
-      // both sets and the "+" shift by the tab's width: everyone glides from where they were on screen
-      const others = [...Array.from(left.children), ...Array.from(right.children), plus].filter((c) => c !== el) as HTMLElement[];
-      const was = new Map(others.map((n) => [n, n.getBoundingClientRect().left]));
-      el.style.transition = "none";
-      to.insertBefore(el, before ?? null);
-      bar = to;
-      crossed = true;
-      for (const n of others) {
-        const d = was.get(n)! - n.getBoundingClientRect().left;
-        if (!d) continue;
-        n.style.transition = "none";
-        n.style.transform = `translateX(${d}px)`;
-        void n.offsetWidth;
-        n.style.transition = "transform 150ms ease";
-        n.style.transform = "";
-      }
-    }
-    const want = at(ev) - grab, w = el.offsetWidth;
-    for (let n = 0; n < 50; n++) {
-      const prev = el.previousElementSibling as HTMLElement | null, next = el.nextElementSibling as HTMLElement | null;
-      if (prev?.classList.contains("tab") && want < prev.offsetLeft + prev.offsetWidth / 2) slide(prev, () => bar.insertBefore(el, prev));
-      else if (next?.classList.contains("tab") && want + w > next.offsetLeft + next.offsetWidth / 2) slide(next, () => bar.insertBefore(next, el));
-      else break;
-    }
-    // up to the last tab's own slot (offsetLeft ignores transforms): measured by scrollWidth the dragged tab widened
-    // the bar it was moved in, and a scroll bar came up under it
-    const tabsNow = Array.from(bar.children).filter((c) => c.classList.contains("tab")) as HTMLElement[], last = tabsNow[tabsNow.length - 1];
-    const min = 0, max = last ? last.offsetLeft + last.offsetWidth - w : 0;
-    el.style.transform = `translateX(${Math.min(max, Math.max(min, want)) - el.offsetLeft}px)`;
-  };
-  const up = () => {
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
-    if (!dragging) return;
-    document.body.classList.remove("tab-dragging");
-    el.style.transition = "transform 150ms ease";
-    el.style.transform = "";
-    window.setTimeout(() => { el.classList.remove("dragging"); el.style.transition = ""; }, 160);
-    // The pages follow the bar's order (saved state, switching by keys, the next tab after a close).
-    const keyOf = new Map([...pages].map(([k, p]) => [p, k] as const));
-    const order = barOrder();
-    if (order.length === pages.size && order.some((p, i) => [...pages.values()][i] !== p)) {
-      pages.clear();
-      for (const p of order) pages.set(keyOf.get(p)!, p);
-      saveSoon();
-    } else if (crossed) saveSoon();
-  };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
-}
-
-/** A tab leaves the bar: the "+" and "▾" right of the tabs stay put for half a second, then glide left. The next
- *  click right after a close lands where the user aimed, not on a button that jumped under the mouse. A close during
- *  the wait or the glide holds them again from where they are on screen. */
-let plusHold = 0;
-function keepPlusPut(remove: () => void) {
-  const g = document.getElementById("plus-group");
-  if (!g) { remove(); return; }
-  const before = g.getBoundingClientRect().left; // on screen, with a running hold or glide
-  remove();
-  g.style.transition = "none";
-  g.style.transform = "";
-  const dx = before - g.getBoundingClientRect().left;
-  if (dx <= 0.5) return; // did not move left: nothing to hold
-  g.style.transform = `translateX(${dx}px)`;
-  clearTimeout(plusHold);
-  plusHold = window.setTimeout(() => {
-    g.style.transition = "transform .32s cubic-bezier(.25,.8,.25,1)";
-    g.style.transform = "";
-  }, 500);
-}
-
 function removeTab(t: TabPage) {
   pages.delete(t.info.id);
   if (current === t) {
@@ -1128,7 +1036,7 @@ async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>) {
   if (info.error) { alert(info.error); return undefined; }
   const t = new TabPage(info);
   if (restore) t.restore(restore);
-  if (restore?.right) document.getElementById("tabs-r")!.appendChild(t.tabEl);
+  if (restore?.right) tabStrip.setRight(t.tabEl);
   pages.set(info.id, t);
   activate(t);
   t.start();
