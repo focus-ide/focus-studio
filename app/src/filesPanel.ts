@@ -746,6 +746,12 @@ export class FilesPanel {
 
   /** Create a PR; also used when Claude asks (create_pr). Returns the link or the error text. */
   async pr(title?: string, description?: string): Promise<string> {
+    if (this.prBtn.classList.contains("busy")) return "Busy: a pull request is being created.";
+    this.prBtn.classList.add("busy"); // the button shows the request is on its way
+    try { return await this.prNow(title, description); } finally { this.prBtn.classList.remove("busy"); }
+  }
+
+  private async prNow(title?: string, description?: string): Promise<string> {
     this.say(t("pr.creating"));
     let r = await this.api.createPr(this.tabId, title, description);
     if (r.needAccount) {

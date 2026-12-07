@@ -1479,21 +1479,31 @@ async function createPr(id: string, title?: string, description?: string): Promi
   const base = (t.parent ?? await G.parentRef(t.repo ?? t.project)).replace(/^origin\//, "");
   title ||= (await G.git(t.project, ["log", "-1", "--format=%s"])).out.trim() || branch;
 
+  // No answer in 30 s (a network that holds the request): say so, the button must not just stay silent.
+  const signal = AbortSignal.timeout(30_000);
   let res: Response;
-  if (remote.host === "github") {
-    const api = process.env.LENS_GITHUB_API ?? "https://api.github.com";
-    res = await fetch(`${api}/repos/${remote.owner}/${remote.repo}/pulls`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${acc.token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "Focus" },
-      body: JSON.stringify({ title, head: branch, base, body: description ?? "" }),
-    });
-  } else {
-    const api = process.env.LENS_BITBUCKET_API ?? "https://api.bitbucket.org";
-    res = await fetch(`${api}/2.0/repositories/${remote.owner}/${remote.repo}/pullrequests`, {
-      method: "POST",
-      headers: { ...A.authHeaders(acc), "Content-Type": "application/json" },
-      body: JSON.stringify({ title, description: description ?? "", source: { branch: { name: branch } }, destination: { branch: { name: base } } }),
-    });
+  try {
+    if (remote.host === "github") {
+      const api = process.env.LENS_GITHUB_API ?? "https://api.github.com";
+      res = await fetch(`${api}/repos/${remote.owner}/${remote.repo}/pulls`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${acc.token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "Focus" },
+        body: JSON.stringify({ title, head: branch, base, body: description ?? "" }),
+        signal,
+      });
+    } else {
+      const api = process.env.LENS_BITBUCKET_API ?? "https://api.bitbucket.org";
+      res = await fetch(`${api}/2.0/repositories/${remote.owner}/${remote.repo}/pullrequests`, {
+        method: "POST",
+        headers: { ...A.authHeaders(acc), "Content-Type": "application/json" },
+        body: JSON.stringify({ title, description: description ?? "", source: { branch: { name: branch } }, destination: { branch: { name: base } } }),
+        signal,
+      });
+    }
+  } catch (e) {
+    log(`PR request failed: ${e}`);
+    if ((e as Error)?.name === "TimeoutError") throw new Error(tr("main.prTimeout", { host: hostName }));
+    throw new Error(tr("main.prNoAnswer", { host: hostName, why: String((e as Error)?.message ?? e) }));
   }
   const text = await res.text();
   let body: any = {};

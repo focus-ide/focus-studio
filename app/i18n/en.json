@@ -422,6 +422,8 @@
   "main.noTab": "No such tab.",
   "main.notOnBranch": "The tab is not on a branch.",
   "main.noLink": "(no link in the answer)",
+  "main.prTimeout": "{host} did not answer in 30 s — check the network or VPN.",
+  "main.prNoAnswer": "{host} cannot be reached: {why}",
   "main.stashTab": "lens: {branch} (tab “{title}”), jump {stamp}",
   "main.stashForeignLabel": "lens: set aside before jumping to {branch}, {stamp}",
   "graph.title": "Diagram",

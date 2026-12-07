@@ -422,6 +422,8 @@
   "main.noTab": "Нет вкладки.",
   "main.notOnBranch": "Вкладка не на ветке.",
   "main.noLink": "(ссылки нет в ответе)",
+  "main.prTimeout": "{host} не ответил за 30 с — проверь сеть или VPN.",
+  "main.prNoAnswer": "{host} недоступен: {why}",
   "main.stashTab": "lens: {branch} (вкладка «{title}»), прыжок {stamp}",
   "main.stashForeignLabel": "lens: отложено перед прыжком на {branch}, {stamp}",
   "graph.title": "Схема",
