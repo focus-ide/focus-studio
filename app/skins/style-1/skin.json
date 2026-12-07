@@ -1,6 +1,6 @@
 {
   "name": "skin.style-1",
-  "order": 1,
+  "order": 31,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg",

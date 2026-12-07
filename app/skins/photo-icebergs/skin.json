@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-icebergs",
-  "order": 48,
+  "order": 12,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

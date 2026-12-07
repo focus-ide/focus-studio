@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-saturn",
-  "order": 32,
+  "order": 18,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

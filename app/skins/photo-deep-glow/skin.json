@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-deep-glow",
-  "order": 30,
+  "order": 38,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

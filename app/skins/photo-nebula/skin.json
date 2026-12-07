@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-nebula",
-  "order": 27,
+  "order": 36,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

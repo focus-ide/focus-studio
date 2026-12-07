@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-mars-canyon",
-  "order": 36,
+  "order": 2,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

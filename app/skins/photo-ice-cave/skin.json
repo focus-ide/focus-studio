@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-ice-cave",
-  "order": 33,
+  "order": 42,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

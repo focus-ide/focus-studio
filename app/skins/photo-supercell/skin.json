@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-supercell",
-  "order": 43,
+  "order": 11,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

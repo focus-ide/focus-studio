@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-bamboo",
-  "order": 35,
+  "order": 26,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-europa",
-  "order": 53,
+  "order": 41,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

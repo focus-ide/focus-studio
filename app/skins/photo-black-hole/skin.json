@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-black-hole",
-  "order": 26,
+  "order": 14,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

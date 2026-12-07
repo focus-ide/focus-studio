@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-galaxy",
-  "order": 38,
+  "order": 10,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

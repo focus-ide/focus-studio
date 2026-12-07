@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-coral-reef",
-  "order": 31,
+  "order": 33,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

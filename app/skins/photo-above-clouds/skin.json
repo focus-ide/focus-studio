@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-above-clouds",
-  "order": 50,
+  "order": 4,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

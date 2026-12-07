@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-amethyst",
-  "order": 49,
+  "order": 54,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

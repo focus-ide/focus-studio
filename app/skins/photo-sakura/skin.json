@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-sakura",
-  "order": 54,
+  "order": 55,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

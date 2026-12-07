@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-mountain-lake",
-  "order": 42,
+  "order": 7,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"

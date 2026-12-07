@@ -1,6 +1,6 @@
 {
   "name": "skin.photo-waterfall",
-  "order": 40,
+  "order": 30,
   "preview": "preview.png",
   "textures": {
     "window": "bg.jpg"
