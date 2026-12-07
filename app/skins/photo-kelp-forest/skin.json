@@ -1,0 +1,8 @@
+{
+  "name": "skin.photo-kelp-forest",
+  "order": 37,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

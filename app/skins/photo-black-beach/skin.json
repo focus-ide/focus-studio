@@ -1,0 +1,8 @@
+{
+  "name": "skin.photo-black-beach",
+  "order": 34,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

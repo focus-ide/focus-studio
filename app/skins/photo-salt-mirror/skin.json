@@ -1,0 +1,8 @@
+{
+  "name": "skin.photo-salt-mirror",
+  "order": 45,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

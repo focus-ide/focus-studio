@@ -1,0 +1,8 @@
+{
+  "name": "skin.photo-karst",
+  "order": 23,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

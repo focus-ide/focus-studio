@@ -1,0 +1,8 @@
+{
+  "name": "skin.photo-mercury",
+  "order": 25,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "skin.photo-supernova",
+  "order": 39,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

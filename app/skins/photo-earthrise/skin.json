@@ -1,0 +1,8 @@
+{
+  "name": "skin.photo-earthrise",
+  "order": 51,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

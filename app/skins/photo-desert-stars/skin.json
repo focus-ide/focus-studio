@@ -1,0 +1,8 @@
+{
+  "name": "skin.photo-desert-stars",
+  "order": 56,
+  "preview": "preview.png",
+  "textures": {
+    "window": "bg.jpg"
+  }
+}
