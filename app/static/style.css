@@ -173,6 +173,8 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 /* inactive tab under the mouse: a little brighter than the bar's hover, text towards the active one */
 .tab:not(.on):hover::before { background: color-mix(in srgb, var(--tab-hover), var(--text-strong) 9%); }
 .tab:not(.on):hover { color: color-mix(in srgb, var(--tab-text), var(--tab-on-text) 55%); }
+/* every tab wears its own tab's skin (data-skin on the tab): colors through the variables, the font set here */
+.tab[data-skin] { font: var(--font-size) var(--font-ui); }
 .tab .name { overflow: hidden; text-overflow: ellipsis; }
 .tab.on { color: var(--tab-on-text); }
 .tab.on::before { background: color-mix(in srgb, var(--tab-accent, var(--accent)) 16%, var(--tab-on-bg)); box-shadow: inset 0 2px 0 var(--tab-accent, var(--accent)); }
@@ -226,7 +228,7 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
   background: var(--tex-panel), var(--card-deco), var(--card-fill); }
 .gp::before { opacity: var(--glass-card, 1); }
 .right::before { opacity: var(--glass-under, 1); }
-.left { flex: 0 0 55%; min-width: 200px; display: flex; flex-direction: column; }
+.left { flex: 0 0 var(--left-pct, 55%); min-width: 200px; display: flex; flex-direction: column; }
 .term { flex: 1; padding: 6px 4px 4px 8px; min-width: 0; min-height: 60px; background: var(--tex-panel), var(--term-deco), linear-gradient(var(--term-bg), var(--term-bg)) var(--card-backdrop-layer,); box-sizing: content-box; }
 .splitter { flex: 0 0 var(--gap); background: transparent; cursor: col-resize; border-radius: 3px; }
 .splitter:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 2px 60% no-repeat; }
@@ -322,7 +324,7 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 @keyframes strip-blink { 50% { opacity: .45; } }
 .hsplit { flex: 0 0 var(--gap); background: transparent; cursor: row-resize; }
 .hsplit:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 60% 2px no-repeat; }
-.input-panel { flex: 0 0 auto; height: 138px; position: relative; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; box-sizing: border-box; }
+.input-panel { flex: 0 0 auto; height: var(--input-h, 138px); position: relative; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; box-sizing: border-box; }
 .input-panel .prompt { flex: 1; min-height: 40px; resize: none; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font: 13px/1.45 var(--font-mono); outline: none; }
 .input-panel .prompt:focus { border-color: var(--accent); }
 .input-panel .prompt::placeholder { color: var(--placeholder); }

@@ -30,6 +30,7 @@ interface TabInfo {
 }
 type StartMode = "new" | "continue" | "resume";
 interface SavedTab {
+  /** leftPct, inputH: older saves kept the frame sizes per tab; now they are one for the window (UiState). */
   key: string; project: string; title: string; sessionId?: string; draft?: string; leftPct?: number; inputH?: number;
   repo?: string; branch?: string; parent?: string; filesCollapsed?: boolean; commitMsg?: string; find?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string; topic?: string;
@@ -40,7 +41,7 @@ interface SavedTab {
   /** In the right set of tabs. */
   right?: boolean;
 }
-interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; termFont?: number; yt?: YtState }
+interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; leftPct?: number; inputH?: number; termFont?: number; yt?: YtState }
 interface CreateOpts {
   project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
   repo?: string; branch?: string; newBranch?: boolean; parent?: string; find?: boolean;
@@ -223,28 +224,23 @@ class TabPage {
   readonly files: FilesPanel;
   /** Review tab: Claude's verdict above the git column's plate (review_verdict). */
   private verdict?: VerdictCard;
-  private readonly left: HTMLElement;
-  private leftPct?: number;
   skin = DEFAULT_SKIN;
   private skinWanted?: string; // the project's skin id, even while it is missing (a user skin folder being edited)
 
   /** What the window remembers about this tab between runs. */
   saved(): SavedTab {
-    const h = this.input.root.style.height;
     return {
       key: this.info.id, project: this.info.project, title: this.title, draft: this.input.value,
       repo: this.info.repo, branch: this.info.branch, parent: this.info.parent, find: this.info.find || undefined,
       review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
       filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
-      leftPct: this.leftPct, inputH: h ? parseFloat(h) : undefined, topic: this.topicEl.textContent || undefined,
+      topic: this.topicEl.textContent || undefined,
       verdict: this.verdict?.verdict, skin: this.skinWanted ?? "", right: tabStrip.isRight(this.tabEl) || undefined,
     };
   }
 
   restore(s: Partial<SavedTab>) {
     if (s.draft) this.input.value = s.draft;
-    if (s.leftPct) { this.leftPct = s.leftPct; this.left.style.flexBasis = s.leftPct + "%"; }
-    if (s.inputH) this.input.root.style.height = s.inputH + "px";
     if (s.filesCollapsed) this.files.setCollapsed(true);
     if (s.commitMsg) this.files.message = s.commitMsg;
     if (s.topic) this.topicEl.textContent = s.topic;
@@ -256,6 +252,7 @@ class TabPage {
     this.skinWanted = info.skin;
     this.skin = resolveSkin(info.skin);
     this.root.dataset.skin = this.skin;
+    this.tabEl.dataset.skin = this.skin; // the tab's own card in the bar wears its skin too (the bar wears the active one)
     this.tabEl.style.setProperty("--tab-accent", skinAccent(this.skin));
     // Layout: terminal | splitter | panel.
     // Left column: terminal (output, still live for dialogs) | splitter | input panel.
@@ -265,15 +262,13 @@ class TabPage {
     this.input = new InputPanel({ tabId: info.id, write: (d) => lens.writePty(info.id, d) }, lens);
     this.input.onChange = saveSoon;
     this.strip = new StatusStrip((d) => lens.writePty(info.id, d));
-    this.left = left;
     left.append(termBox, hsplit, this.input.root, this.strip.root); // the status strip sits under the input field
     hsplit.addEventListener("mousedown", (e) => {
       e.preventDefault();
       const startY = e.clientY;
       const startH = this.input.root.getBoundingClientRect().height;
       const move = (ev: MouseEvent) => {
-        const h = Math.min(window.innerHeight * 0.7, Math.max(70, startH + (startY - ev.clientY)));
-        this.input.root.style.height = h + "px";
+        setInputH(Math.min(window.innerHeight * 0.7, Math.max(70, startH + (startY - ev.clientY))));
       };
       const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); saveSoon(); };
       window.addEventListener("mousemove", move);
@@ -373,8 +368,7 @@ class TabPage {
       const move = (ev: MouseEvent) => {
         // The terminal column is on the right of the divider when the map is on the left: dragging right shrinks it.
         const w = w0 + (mapLeft ? x0 - ev.clientX : ev.clientX - x0);
-        this.leftPct = Math.min(85, Math.max(15, (w / page) * 100));
-        left.style.flexBasis = this.leftPct + "%";
+        setLeftPct(Math.min(85, Math.max(15, (w / page) * 100)));
       };
       const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); saveSoon(); };
       window.addEventListener("mousemove", move);
@@ -580,6 +574,8 @@ class TabPage {
     if (s === this.skin) return;
     this.skin = s;
     this.root.dataset.skin = s;
+    this.tabEl.dataset.skin = s;
+    tabStrip.refresh(); // its font may differ: the width too
     this.refreshBackdrop();
     this.tabEl.style.setProperty("--tab-accent", skinAccent(s));
     try { this.term.options.theme = terminalTheme(this.root); } catch { /* disposed */ }
@@ -1064,11 +1060,22 @@ function setFilesWidth(w: number) {
   filesW = Math.round(w);
   document.body.style.setProperty("--files-w", filesW + "px");
 }
+// The terminal column's share and the input field's height: one for all tabs, as the git column's width (dragged in
+// any tab, every tab follows).
+let leftPct: number | undefined, inputH: number | undefined;
+function setLeftPct(p: number) {
+  leftPct = Math.round(p * 100) / 100;
+  document.body.style.setProperty("--left-pct", leftPct + "%");
+}
+function setInputH(h: number) {
+  inputH = Math.round(h);
+  document.body.style.setProperty("--input-h", inputH + "px");
+}
 let saveTimer: number | undefined;
 
 function uiState(): UiState {
   const list = [...pages.values()];
-  return { mapLeft, filesW, termFont, yt: player.state, active: current ? list.indexOf(current) : 0, tabs: list.map((p) => p.saved()) };
+  return { mapLeft, filesW, leftPct, inputH, termFont, yt: player.state, active: current ? list.indexOf(current) : 0, tabs: list.map((p) => p.saved()) };
 }
 
 function saveSoon() {
@@ -1250,6 +1257,11 @@ if (start.state) {
   setMapLeft(!!start.state.mapLeft);
   player.restore(start.state.yt);
   if (start.state.filesW) setFilesWidth(start.state.filesW);
+  // older saves: the sizes of the tab that was active
+  const was = start.state.tabs[start.state.active ?? 0] ?? start.state.tabs[0];
+  const lp = start.state.leftPct ?? was?.leftPct, ih = start.state.inputH ?? was?.inputH;
+  if (lp) setLeftPct(lp);
+  if (ih) setInputH(ih);
   if (start.state.termFont) setTermFont(start.state.termFont, false);
   (lens as any).mark?.("restoring tabs");
   for (const s of start.state.tabs)
