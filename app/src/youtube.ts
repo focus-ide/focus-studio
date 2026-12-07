@@ -5,7 +5,11 @@
 
 import { t } from "./i18n.js";
 
-export interface YtState { on: boolean; url?: string; title?: string }
+/** A composition that really started playing: video id, the link to open it again, its title. */
+export interface YtRecent { id: string; url: string; title?: string }
+export interface YtState { on: boolean; url?: string; title?: string; recent?: YtRecent[] }
+
+const RECENT_MAX = 15;
 
 const EMBED = "https://www.youtube-nocookie.com";
 const VIDEO = /^[A-Za-z0-9_-]{11}$/;
@@ -64,6 +68,8 @@ const ICON = {
   play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/>',
   chevron: '<path d="M4 6l4 4 4-4"/>',
+  recent: '<path d="M2.5 4h7M2.5 8h5M2.5 12h4"/><circle cx="11.5" cy="11" r="2.8"/><path d="M11.5 9.7V11l.9.7"/>',
+  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .8h3.8a1 1 0 0 0 1-.8l.6-8.2M7 7v4M9 7v4"/>',
 };
 const svg = (name: keyof typeof ICON) =>
   `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
@@ -74,15 +80,17 @@ class Frame {
   readonly slot = h("div", "yt-slot");
   readonly title = h("span", "yt-title");
   readonly play = h("button", "ic yt-play") as HTMLButtonElement;
+  readonly recent = h("button", "ic yt-recent") as HTMLButtonElement;
   readonly toggle = h("button", "ic yt-toggle") as HTMLButtonElement;
   readonly input = h("input", "yt-url") as HTMLInputElement;
 
   constructor(p: MiniPlayer) {
     const head = h("div", "yt-head");
     const name = h("span", "yt-name", t("yt.title"));
-    head.append(name, this.title, this.play, this.toggle);
+    head.append(name, this.title, this.play, this.recent, this.toggle);
     head.addEventListener("click", (e) => { if (!(e.target as HTMLElement).closest("button")) p.setOn(!p.state.on); });
     this.play.addEventListener("click", () => p.playPause());
+    this.recent.addEventListener("click", () => p.toggleRecent(this));
     this.toggle.addEventListener("click", () => p.setOn(!p.state.on));
     this.input.type = "text";
     this.input.spellcheck = false;
@@ -120,7 +128,12 @@ export class MiniPlayer {
 
   restore(s?: YtState) {
     if (!s) return;
-    this.state = { on: !!s.on, url: s.url, title: s.title };
+    // Older saved state has no list; keep only well-formed entries.
+    const recent = Array.isArray(s.recent)
+      ? s.recent.filter((r) => r && typeof r.id === "string" && typeof r.url === "string").slice(0, RECENT_MAX)
+        .map((r) => ({ id: r.id, url: r.url, title: typeof r.title === "string" ? r.title : undefined }))
+      : [];
+    this.state = { on: !!s.on, url: s.url, title: s.title, recent };
     this.draw();
   }
 
@@ -162,6 +175,91 @@ export class MiniPlayer {
     this.onChange?.();
   }
 
+  /** Opens / closes the list of recently played compositions at a frame's header button. */
+  toggleRecent(f: Frame) {
+    const was = this.menu?.anchor === f.recent;
+    this.closeRecent();
+    if (!was) this.openRecent(f);
+  }
+
+  private menu?: { el: HTMLElement; anchor: HTMLElement; off: (e: Event) => void };
+
+  private openRecent(f: Frame) {
+    const el = h("div", "yt-recent-menu");
+    (f.el.closest(".page") ?? document.body).appendChild(el); // inside the tab: wears its skin
+    const off = (e: Event) => {
+      const tg = e.target as Node;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !el.contains(tg) && !f.recent.contains(tg)) this.closeRecent();
+    };
+    this.menu = { el, anchor: f.recent, off };
+    document.addEventListener("mousedown", off, true);
+    document.addEventListener("keydown", off, true);
+    this.fillRecent();
+  }
+
+  private closeRecent() {
+    if (!this.menu) return;
+    document.removeEventListener("mousedown", this.menu.off, true);
+    document.removeEventListener("keydown", this.menu.off, true);
+    this.menu.el.remove();
+    this.menu = undefined;
+  }
+
+  /** Rows of the open list; it opens above the button (the player sits low), below if there is no room. */
+  private fillRecent() {
+    const m = this.menu;
+    if (!m) return;
+    m.el.replaceChildren();
+    const list = this.state.recent ?? [];
+    if (!list.length) m.el.appendChild(h("div", "yt-recent-empty", t("yt.recentEmpty")));
+    for (const r of list) {
+      const row = h("div", "yt-recent-row" + (r.url === this.state.url ? " on" : ""));
+      const name = h("button", "yt-recent-name", r.title || r.url);
+      name.title = r.url;
+      name.addEventListener("click", () => {
+        this.closeRecent();
+        if (this.iframe && r.url === this.state.url) { if (!this.playing) this.playPause(); } // the loaded one: just play
+        else this.open(r.url);
+      });
+      const del = h("button", "ic danger yt-recent-del") as HTMLButtonElement;
+      del.innerHTML = svg("trash");
+      del.title = t("yt.recentRemove");
+      del.setAttribute("aria-label", del.title);
+      del.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.state.recent = (this.state.recent ?? []).filter((x) => x.id !== r.id);
+        this.onChange?.();
+        this.fillRecent();
+      });
+      row.append(name, del);
+      m.el.appendChild(row);
+    }
+    const a = m.anchor.getBoundingClientRect(), b = m.el.getBoundingClientRect();
+    let top = a.top - b.height - 4;
+    if (top < 4) top = Math.min(a.bottom + 4, innerHeight - b.height - 4);
+    m.el.style.left = `${Math.max(4, Math.min(a.right - b.width, innerWidth - b.width - 4))}px`;
+    m.el.style.top = `${Math.max(4, top)}px`;
+  }
+
+  /** The playing video goes to the top of the recent list (distinct by id, at most RECENT_MAX). */
+  private remember() {
+    const id = this.video;
+    if (!id || !this.state.url) return;
+    const own = parseYoutube(this.state.url)?.video === id; // else a later video of a playlist
+    const url = own ? this.state.url : `https://www.youtube.com/watch?v=${id}`;
+    const list = this.state.recent ?? [];
+    const title = (own ? this.state.title : this.videoTitle) || list.find((x) => x.id === id)?.title;
+    this.recorded = id;
+    const top = list[0];
+    if (top?.id === id && top.url === url && top.title === title) return;
+    this.state.recent = [{ id, url, title }, ...list.filter((x) => x.id !== id)].slice(0, RECENT_MAX);
+    this.onChange?.();
+    if (this.menu) this.fillRecent();
+  }
+  private video?: string;
+  private videoTitle?: string;
+  private recorded?: string;
+
   playPause() {
     if (!this.iframe) { if (this.state.url) { this.load(this.state.url, true); this.draw(); } return; }
     this.command(this.playing ? "pauseVideo" : "playVideo");
@@ -184,6 +282,9 @@ export class MiniPlayer {
     this.heard = false;
     this.ready = false;
     this.pending = undefined;
+    this.video = parseYoutube(url)?.video;
+    this.videoTitle = undefined;
+    this.recorded = undefined;
     this.iframe?.remove();
     const f = document.createElement("iframe");
     f.className = "yt-frame";
@@ -250,8 +351,14 @@ export class MiniPlayer {
         if (on && this.error) this.error = "";
         if (on !== this.playing) { this.playing = on; dirty = true; }
       }
+      const vid = info.videoData?.video_id;
+      if (typeof vid === "string" && VIDEO.test(vid) && vid !== this.video) { this.video = vid; this.videoTitle = undefined; this.recorded = undefined; }
       const title = info.videoData?.title;
+      if (typeof title === "string" && title) this.videoTitle = title;
       if (typeof title === "string" && title && title !== this.state.title) { this.state.title = title; dirty = true; this.onChange?.(); }
+      // Recorded once the video really plays (not a link that failed); a title that comes later updates the entry.
+      if (this.lastState === 1 && this.video !== this.recorded) this.remember();
+      else if (this.recorded && this.recorded === this.video && typeof title === "string" && title) this.remember();
     }
     if (dirty) this.draw();
   }
@@ -271,6 +378,9 @@ export class MiniPlayer {
     f.play.innerHTML = svg(this.playing ? "pause" : "play");
     f.play.title = t(this.playing ? "yt.pause" : "yt.play");
     f.play.setAttribute("aria-label", f.play.title);
+    f.recent.innerHTML = svg("recent");
+    f.recent.title = t("yt.recent");
+    f.recent.setAttribute("aria-label", f.recent.title);
     f.toggle.innerHTML = svg("chevron");
     f.toggle.title = t(on ? "yt.collapse" : "yt.expand");
     f.toggle.setAttribute("aria-label", f.toggle.title);
