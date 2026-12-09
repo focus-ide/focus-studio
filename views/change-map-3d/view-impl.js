@@ -1506,11 +1506,20 @@ function render(el, graph, studio) {
       return framed(b, cl.kind === 'chapter' ? chapterTitle(cl, b.w + 2 * LAYER_PAD) : cl.kind === 'layer' ? LAYER_TITLE : FOLDER_TITLE);
     }
     // рассказ: главы — в порядке чтения слева направо, рядами под пропорции окна, свёрнутая глава — плашкой на своём месте
+    // «Прочее» (всё вне глав) — не в общем ряду, а в стороне: справа от рассказа, через двойной промежуток
     const blocks = [], tops = [];
-    for (const cl of S.roots) { if (isOpen(cl)) { const b = clBlock(cl, 0); if (b) blocks.push(b); } else { const p = plateOf(cl); if (p) (S.chOn ? blocks.push(leafKeep([p], 1)) : tops.push(p)); } }
+    let rest = null;
+    for (const cl of S.roots) {
+      let b = null;
+      if (isOpen(cl)) b = clBlock(cl, 0);
+      else { const p = plateOf(cl); if (p) { if (S.chOn) b = leafKeep([p], 1); else tops.push(p); } }
+      if (b) { if (S.chOn && cl.rest) rest = b; else blocks.push(b); }
+    }
     if (tops.length) blocks.push(leafKeep(tops, 1.6, PLATE_GAP));
     const ideal = new Map();
-    if (blocks.length) for (const [i, x, y] of shelf(blocks, S.chOn ? STORY_GAP : GROUP_GAP, (vw - 40) / Math.max(200, vh - 40)).pos) ideal.set(i, [x, y]);
+    const main = blocks.length ? shelf(blocks, S.chOn ? STORY_GAP : GROUP_GAP, (vw - 40) / Math.max(200, vh - 40)) : null;
+    if (main) for (const [i, x, y] of main.pos) ideal.set(i, [x, y]);
+    if (rest) for (const [i, x, y] of rest.pos) ideal.set(i, [x + (main ? main.w + 2 * STORY_GAP : 0), y]);
     for (const i of live) if (i.pin) { i.hx = i.pin[0]; i.hy = i.pin[1]; i.placed = true; }
     // Раскладка считается целиком только на старте: стоящие пузыри дальше не двигаются (перетащили один — остальные
     // на местах). Новые (правки Claude, раскрытая группа, откреплённая карточка) встают блоками своей группы на

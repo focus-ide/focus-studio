@@ -539,8 +539,8 @@ what was wrong → the cause → the fix → the checks → the risks), **links*
 ("calls", "fixes", "because of", "replaces"), and **notes** pinned to key lines. Line numbers are those of the text
 the card shows (the branch tip in a review, the revision of a past card, the current file otherwise). In a branch
 review tab Claude tells the story of the PR on its own, after the review notes and before the verdict; in other tabs
-ask it ("explain the changes", "tell the story of this work"). The story is part of the sheet: it survives restarts,
-and a new sheet starts without one.
+ask it ("explain the changes", "tell the story of this work"). Cards outside the chapters stand aside, in an "Other"
+block to the right of the story. The story is part of the sheet: it survives restarts, and a new sheet starts without one.
 
 ### Big maps (collapsed groups)
 
