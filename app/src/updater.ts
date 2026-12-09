@@ -52,10 +52,26 @@ function ensure() {
   return updater;
 }
 
+/**
+ * The updater cache keeps the blockmap of the last DOWNLOAD next to installer.exe of the last INSTALL (the NSIS
+ * installer copies itself there, also when run by hand). After a manual install, or a download not installed yet, they
+ * belong to different versions: the differential download fails its checksum and the whole installer is downloaded
+ * again (the progress runs to 100% twice). Without the cached blockmap electron-updater fetches the installed version's
+ * blockmap from the server, which matches installer.exe.
+ */
+function dropCachedBlockmap() {
+  try {
+    const yml = fs.readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8");
+    const dir = /^updaterCacheDirName:\s*(\S+)/m.exec(yml)?.[1];
+    if (dir && process.env.LOCALAPPDATA) fs.rmSync(path.join(process.env.LOCALAPPDATA, dir, "current.blockmap"), { force: true });
+  } catch (e) { log(`update: cached blockmap: ${(e as Error)?.message ?? e}`); }
+}
+
 export function checkNow() {
   const u = ensure();
   if (!u) { set({ state: "unsupported" }); return; }
   if (status.state === "ready" || status.state === "downloading") { set(status); return; }
+  dropCachedBlockmap();
   u.checkForUpdates().catch((e) => log(`update check: ${e?.message ?? e}`));
 }
 
@@ -85,6 +101,7 @@ export async function freshen(): Promise<void> {
   if (!u || status.state !== "ready") return;
   const ready = status;
   try {
+    dropCachedBlockmap(); // the finished download just put the NEW version's blockmap there, installer.exe is still the old one
     await Promise.race([u.checkForUpdates(), new Promise((res) => setTimeout(res, 10_000))]);
     // Found (the same version comes from the cache at once): wait for its download, the strip shows the progress.
     const end = Date.now() + 15 * 60_000;
