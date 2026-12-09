@@ -15,13 +15,19 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "In a Focus review tab (after review_branch) it puts a review note on the card of the branch's change: pass " +
         "kind 'doubt' (not sure it is right, worth checking) or 'issue' (it is wrong, should be fixed); line is the " +
         "line in the file at the branch tip. One note per card: put several remarks about one place into one note.")]
-    public string AnnotateChange(
+    public async Task<string> AnnotateChange(
         [Description("Edited file (path relative to the project or absolute).")] string file,
         [Description("A line inside the edited place (1-based).")] int line,
         [Description("Why: one short phrase (a review note: what is wrong or doubtful and why, in plain words).")] string why,
         [Description("Mark names, e.g. [\"Network\"]; empty if none apply.")] string[]? marks = null,
         [Description("Review note kind: 'doubt' or 'issue' (different colors on the map); omit for a plain note.")] string? kind = null)
-        => maps.Get(ctx.Tab).Annotate(file, line, why, marks, kind);
+    {
+        var map = maps.Get(ctx.Tab);
+        // review: the branch's cards may still be building (a big branch); the note waits for them, within limits
+        if (map.Review && !await map.WaitGitIdleAsync(TimeSpan.FromSeconds(20)))
+            return "The map is still being built (a big branch): call annotate_change again in a minute.";
+        return map.Annotate(file, line, why, marks, kind);
+    }
 
     [McpServerTool(Name = "review_branch"), Description(
         "Focus review or talk tab only (a talk tab becomes the branch's review tab): point THIS tab's change map at a " +
@@ -42,7 +48,10 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         }, TimeSpan.FromSeconds(180));
         if (answer == null) return hub.NoAnswer(ctx.Tab);
         var map = maps.Get(ctx.Tab);
-        if (map.Review && !string.IsNullOrEmpty(map.Branch)) await map.SyncNowAsync(); // the cards exist when this returns
+        // The cards exist when this returns; a big branch's map may take longer: then it goes on building and
+        // annotate_change waits for it (the call must not outlive the client's patience).
+        if (map.Review && !string.IsNullOrEmpty(map.Branch) && !await map.SyncNowAsync(TimeSpan.FromSeconds(20)))
+            answer += "\nThe map is still being built (a big branch): go on reading the diff; annotate_change waits for the cards.";
         return answer;
     }
 

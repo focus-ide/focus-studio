@@ -46,12 +46,28 @@ public sealed partial class ChangeMap
     /// <summary>Waits until a running git status has finished (Focus then writes safely).</summary>
     public async Task WaitGitIdleAsync() { await _syncGate.WaitAsync(); _syncGate.Release(); }
 
-    /// <summary>Rebuild from git now and return when it is done (review_branch: notes go on the new cards right away).</summary>
-    public async Task SyncNowAsync()
+    /// <summary>Waits for a running git rebuild, at most <paramref name="max"/>; false if it still runs.</summary>
+    public async Task<bool> WaitGitIdleAsync(TimeSpan max)
     {
-        await WaitGitIdleAsync();
-        await SyncGitAsync(force: true);
-        await WaitGitIdleAsync();
+        if (!await _syncGate.WaitAsync(max)) return false;
+        _syncGate.Release();
+        return true;
+    }
+
+    /// <summary>
+    /// Bring the map up to date with git (review_branch: notes go on the new cards right away). A rebuild already running
+    /// for the same branch tip is waited for, not repeated. Waits at most <paramref name="max"/>; false = the rebuild goes
+    /// on in the background (a big branch).
+    /// </summary>
+    public async Task<bool> SyncNowAsync(TimeSpan max)
+    {
+        var run = Task.Run(async () =>
+        {
+            await WaitGitIdleAsync();
+            await SyncGitAsync(); // nothing to do if the finished rebuild was for this branch tip already
+            await WaitGitIdleAsync();
+        });
+        return await Task.WhenAny(run, Task.Delay(max)) == run;
     }
 
     /// <summary>Ref of a branch that is not checked out: a full ref as is, else the local branch, else origin's.</summary>
@@ -127,6 +143,12 @@ public sealed partial class ChangeMap
             foreach (var (rel, st) in branchNames)
                 if (!files.ContainsKey(rel)) files[rel] = new FileDiffs(st, false, null, null, branch.GetValueOrDefault(rel));
 
+            // Review: the texts at the branch tip in one git process (a process per file costs ~80 ms: minutes on a big
+            // branch). A file without text hunks (binary asset, pure rename) is not read at all.
+            var tipTexts = Review && tipSha != null
+                ? await Task.Run(() => GitTexts(tipSha, files.Where(f => f.Value.Status != "D" && f.Value.Branch != null).Select(f => f.Key).ToList()))
+                : null;
+
             // Cards: working tree vs HEAD, grouped by member (same ids as hook cards, so notes stay).
             var cards = new Dictionary<string, List<Change>>(StringComparer.OrdinalIgnoreCase);
             foreach (var (rel, fd) in files.ToList())
@@ -140,8 +162,8 @@ public sealed partial class ChangeMap
                         if (hunks != null) cards[rel] = new() { DeletedCard(rel, hunks) };
                         continue;
                     }
-                    var text = tipSha == null ? null : (await GitAsync(new[] { "show", $"{tipSha}:./{rel}" })).output;
-                    if (hunks == null || text == null || text.Contains('\0'))
+                    var text = hunks == null ? null : tipTexts?.GetValueOrDefault(rel);
+                    if (hunks == null || text == null)
                     {
                         files[rel] = fd with { Binary = true };
                         cards[rel] = new() { BinaryCard(rel) };
@@ -185,7 +207,11 @@ public sealed partial class ChangeMap
             await PushAsync();
             _ = Task.Run(RefreshEdgesAsync);
         }
-        catch (Exception ex) { log.LogWarning("git sync failed: {Msg}", ex.Message); }
+        catch (Exception ex)
+        {
+            _gitStamp = ""; // a broken rebuild is not "up to date": the next tick tries again
+            log.LogWarning("git sync failed: {Msg}", ex.Message);
+        }
         finally { _syncGate.Release(); }
     }
 

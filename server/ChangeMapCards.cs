@@ -175,10 +175,86 @@ public sealed partial class ChangeMap
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
-            p.WaitForExit(30_000);
+            if (!p.WaitForExit(30_000))
+            {
+                try { p.Kill(entireProcessTree: true); } catch { }
+                return (-1, $"git {string.Join(' ', args)}: no answer in 30 s");
+            }
             return (p.ExitCode, p.ExitCode == 0 ? stdout.Result : stderr.Result + stdout.Result);
         }
         catch (Exception ex) { return (-1, ex.Message); }
+    }
+
+    /// <summary>
+    /// Texts of many files at one revision through one `git cat-file --batch` (a process per file costs ~80 ms). Paths
+    /// are relative to the project folder. A missing file or a binary one (a NUL inside) is null.
+    /// </summary>
+    private Dictionary<string, string?> GitTexts(string rev, IReadOnlyList<string> rels)
+    {
+        var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (rels.Count == 0) return result;
+        Process? p = null;
+        try
+        {
+            var psi = new ProcessStartInfo("git")
+            {
+                WorkingDirectory = opts.Project, RedirectStandardInput = true, RedirectStandardOutput = true,
+                RedirectStandardError = true, UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("cat-file");
+            psi.ArgumentList.Add("--batch");
+            p = Process.Start(psi)!;
+            _ = p.StandardError.ReadToEndAsync();
+            var proc = p;
+            // Questions go from another task: git answers while they are still written (both pipes would fill up).
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    using var w = new StreamWriter(proc.StandardInput.BaseStream, new UTF8Encoding(false)) { NewLine = "\n" };
+                    foreach (var rel in rels) w.WriteLine($"{rev}:./{rel}");
+                }
+                catch { } // git gone: the reader stops too
+            });
+            var o = p.StandardOutput.BaseStream;
+            var utf8 = new UTF8Encoding(false);
+            foreach (var rel in rels)
+            {
+                // "<oid> blob <size>\n<content>\n", or "<name> missing\n"
+                var head = ReadLine(o);
+                if (head == null) break;
+                var parts = head.Split(' ');
+                if (parts.Length != 3 || !long.TryParse(parts[2], out var size)) { result[rel] = null; continue; }
+                var data = new byte[size];
+                o.ReadExactly(data);
+                o.ReadByte(); // the newline after the content
+                var skip = size >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF ? 3 : 0; // BOM, as File.ReadAllText
+                result[rel] = Array.IndexOf(data, (byte)0) >= 0 ? null : utf8.GetString(data, skip, data.Length - skip);
+            }
+        }
+        catch (Exception ex) { log.LogWarning("git cat-file failed: {Msg}", ex.Message); }
+        finally
+        {
+            if (p != null)
+            {
+                try { if (!p.WaitForExit(5_000)) p.Kill(entireProcessTree: true); } catch { }
+                p.Dispose();
+            }
+        }
+        return result;
+    }
+
+    /// <summary>One "\n"-ended ASCII line from a stream (no newline); null at the end.</summary>
+    private static string? ReadLine(Stream s)
+    {
+        var sb = new StringBuilder();
+        while (true)
+        {
+            var b = s.ReadByte();
+            if (b < 0) return sb.Length > 0 ? sb.ToString() : null;
+            if (b == '\n') return sb.ToString();
+            sb.Append((char)b);
+        }
     }
 
     // ---------- helpers ----------
