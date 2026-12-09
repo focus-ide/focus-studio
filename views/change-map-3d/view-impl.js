@@ -1289,16 +1289,19 @@ function render(el, graph, studio) {
     const d = it.d, box = it.el.querySelector('.lcm-code');
     if (!box) return;
     const tok = it.codeTok = {};
+    it.codeBusy = true;
     const df = diffOf(d, it.section), key = (df.section || '') + '|' + JSON.stringify(df.hunks) + '|' + (df.rev || '');
     const keep = it.codeKey === key && box.querySelector('.lcm-rows') ? { t: box.scrollTop, l: box.scrollLeft } : null;
     const put = r => {
       if (it.codeTok !== tok) return;
       mountRows(box, r, it);
-      it.focus = r; it.codeKey = key;
+      it.focus = r; it.codeKey = key; it.codeBusy = false;
       if (S.storyOn) { storyDirty = true; kick(); }                              // строки на месте — скобки рассказа к ним
       const gi = it.goLine ? r.nums.indexOf(+it.goLine) : -1;      // переход сюда от призрака — к строке метода
-      it.goLine = null;
-      if (gi >= 0) {
+      const gs = it.goLines && rowSpan(r, it.goLines[0], it.goLines[1]);   // клик по сноске, пока код грузился
+      it.goLine = it.goLines = null;
+      if (gs) { const t = spanTop(box, gs); paintRows(box, t); box.scrollTop = t; }
+      else if (gi >= 0) {
         const t = Math.max(0, gi * ROW_H + 4 - (boxH(box) - ROW_H) / 2);
         paintRows(box, t); box.scrollTop = t;
         const go = rowAt(box, gi);
@@ -1309,7 +1312,7 @@ function render(el, graph, studio) {
     const fallback = why => {
       if (it.codeTok !== tok) return;
       if (d.snippet && d.snippet.length) put(buildSnippetRows(d.snippet, true));
-      else box.innerHTML = `<div class="lcm-load">${esc(why)}</div>`;
+      else { it.codeBusy = false; it.goLines = null; box.innerHTML = `<div class="lcm-load">${esc(why)}</div>`; }
     };
     const hasRange = Array.isArray(d.range);
     if (d.status !== 'code' && fileStateOf(d, df) === 'del') {      // удалённый файл: всё — как удалённые строки
@@ -3658,21 +3661,37 @@ function render(el, graph, studio) {
   on(stage, 'pointerup', endDrag);
   on(stage, 'pointercancel', endDrag);
   // Сноска: её карточка — как от клика по ней; описанные строки не в окне кода — прокрутка к ним.
+  // Код грузится (первый раз или заново) — строки сноски ждут его (loadCode ставит окно к ним сам); иначе окно кода
+  // едет к ним своей анимацией: каждый кадр — прямо scrollTop, так что прокрутку не сбивает ничто между кадрами.
+  // Видны целиком и не у самого края — окно стоит.
   function noteGo(n, ctrl) {
     const it = repOf(n.card);
     if (!it || !it.el) return;
     onClick(it.el, ctrl, { x: it.x, y: it.y });
     if (it.kind !== 'code' || !n.lines) return;
-    requestAnimationFrame(() => {
-      const box = !destroyed && it.el.querySelector('.lcm-code');
-      if (!box) return;
-      if (!it.focus) { it.goLine = n.lines[0]; return; }  // код ещё грузится — встанет на строку сам
-      const sp = rowSpan(it.focus, n.lines[0], n.lines[1]);
-      if (!sp) return;
-      const h = boxH(box), y0 = sp[0] * ROW_H + 4, y1 = (sp[1] + 1) * ROW_H + 4, st = box.scrollTop;
-      if (y0 >= st && y1 <= st + h) return;
-      box.scrollTo({ top: Math.max(0, y1 - y0 > h ? y0 - ROW_H : (y0 + y1 - h) / 2), behavior: 'smooth' });
-    });
+    const box = it.el.querySelector('.lcm-code');
+    if (!box) return;
+    if (it.codeBusy || !it.focus || !box._v) { it.goLines = n.lines; return; }
+    const sp = rowSpan(box._v.r, n.lines[0], n.lines[1]);
+    if (!sp) return;
+    const h = box.clientHeight || boxH(box), y0 = sp[0] * ROW_H + 4, y1 = (sp[1] + 1) * ROW_H + 4, st = box.scrollTop;
+    if (y0 >= st + ROW_H && y1 <= st + h - ROW_H) return;
+    glideCode(box, spanTop(box, sp));
+  }
+  // Верх окна кода, при котором строки окна sp — посередине (длиннее окна — с первой, строкой выше).
+  function spanTop(box, sp) {
+    const h = box.clientHeight || boxH(box), y0 = sp[0] * ROW_H + 4, y1 = (sp[1] + 1) * ROW_H + 4;
+    return Math.max(0, Math.min(y1 - y0 > h - 2 * ROW_H ? y0 - ROW_H : (y0 + y1 - h) / 2, box.scrollHeight - h));
+  }
+  function glideCode(box, top) {
+    const from = box.scrollTop, t0 = performance.now(), D = 280, id = box._glide = (box._glide || 0) + 1;
+    const step = now => {
+      if (destroyed || box._glide !== id || !box.isConnected) return;
+      const k = Math.min(1, (now - t0) / D), y = from + (top - from) * (1 - Math.pow(1 - k, 3));
+      paintRows(box, y); box.scrollTop = y;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
   function onClick(t, ctrl, at) {
     const sn = t.closest && t.closest('.lcm-sn');

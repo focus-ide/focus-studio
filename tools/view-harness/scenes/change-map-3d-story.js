@@ -2,6 +2,7 @@
 // links between code fragments, notes and overlapping fragments on one card. Use with sample=empty: the scene puts
 // its own sheet. ?story=map (default) - the whole map; ?story=exp - the card with many braces expanded and scrolled so
 // one brace is clamped at the window's top edge and two fragments above it are collapsed into a stack.
+// ?story=note - a click on a note scrolls the code of its expanded card; ?story=review - the same on a review card.
 const card = (id, file, at, add, why) => ({ id, kind: 'change', parent: 'm:' + file.slice(0, file.lastIndexOf('/')), file, line: at,
   label: file.split('/').pop(), why, fileState: 'modified', hunks: [].concat(at).map((a, i) => ({ at: a, add: [].concat(add)[i], del: '' })) });
 
@@ -48,10 +49,12 @@ const SHEET = {
 };
 
 export async function run({ el, view, q, act }) {
+  if (q.get('story') === 'review') return review({ el, view, act });
   view.update(SHEET);
   await act.wait(250);
   act.click('.lcm-fit');                                  // fit the new sheet
   await act.wait(900);                                    // the cards load their code, braces settle
+  if (q.get('story') === 'note') return noteClick(el, act);
   if (q.get('story') !== 'exp') return;
   const c = el.querySelector('.lcm-card[data-id="e"]');
   act.click(c.querySelector('.lcm-ct'));
@@ -60,4 +63,56 @@ export async function run({ el, view, q, act }) {
   const box = c.querySelector('.lcm-code');               // no deleted rows: row of line L is L - 1, 19 px each
   box.scrollTop = (2026 - 1 + 8) * 19;
   await act.wait(400);
+}
+
+// ?story=note - the card with the note n1 expanded and scrolled to its top; a click on the note scrolls its code to
+// the note's lines (2034..2045): the page console tells where the code window stands before and after.
+async function noteClick(el, act) {
+  const c = el.querySelector('.lcm-card[data-id="e"]');
+  act.click(c.querySelector('.lcm-ct'));
+  await act.wait(900);
+  const box = c.querySelector('.lcm-code');
+  box.scrollTop = 0;
+  await act.wait(400);
+  const sn = [...el.querySelectorAll('.lcm-sn')].find((e) => e.textContent.startsWith('Line numbers'));
+  console.log(`[note] before: scrollTop=${box.scrollTop}, note ${sn ? 'found' : 'missing'}`);
+  act.click(sn);
+  await act.wait(1500);
+  console.log(`[note] after: scrollTop=${box.scrollTop}, rows of 2034..2045 start at ${(2034 - 1) * 19}`);
+}
+
+// ?story=review - close to a review card: one file with several changed members joined into one card, read at a
+// revision, with deleted rows above the note; the card is expanded and selected, its code stands where it opened,
+// the note's lines (323..328) are below the window; a click on the note must bring them into the window.
+const RF = 'views/change-map-3d/view-impl.js', REV = 'HEAD';
+const member = (id, label, at, add, del) => ({ id, kind: 'change', parent: 'c:View', file: RF, line: at, label, rev: REV, status: 'past',
+  fileState: 'modified', hunks: [{ at, add, del: Array.from({ length: del }, (_, i) => `// removed ${i}`) }] });
+const REVIEW = {
+  title: 'Review', subtitle: 'scene',
+  nodes: [
+    { id: 'm:views', kind: 'module', label: 'views' }, { id: 'c:View', kind: 'class', label: 'View', parent: 'm:views' },
+    member('r1', 'view.js', 2, 3, 2), member('r2', 'View.Start', 40, 4, 3), member('r3', 'View.Draw', 120, 2, 1),
+    { id: 'o', kind: 'change', parent: 'm:views', file: 'server/ChangeMap.cs', line: 10, label: 'ChangeMap.cs', fileState: 'modified', hunks: [{ at: 10, add: 3, del: '' }] },
+  ],
+  edges: [{ from: 'r2', to: 'o', kind: 'calls' }],
+  links: [{ id: 'l1', from: { id: 'r3', lines: [120, 124] }, to: { id: 'o', lines: [10, 12] }, label: 'calls' }],
+  notes: [
+    { id: 'n1', card: 'r3', lines: [323, 328], text: 'Far below the window.' },
+    { id: 'n2', card: 'r2', lines: [40, 42], text: 'Near the top.' },
+  ],
+};
+async function review({ el, view, act }) {
+  view.update(REVIEW);
+  await act.wait(250);
+  act.click('.lcm-fit');
+  await act.wait(900);
+  const c = el.querySelector('.lcm-card[data-id="r1"]');
+  act.click(c.querySelector('.lcm-ct'));                  // selected and expanded before the note is clicked
+  await act.wait(1200);
+  const box = c.querySelector('.lcm-code'), sn = [...el.querySelectorAll('.lcm-sn')].find((e) => e.textContent.startsWith('Far'));
+  console.log(`[note] title=${c.querySelector('.lcm-ct').textContent} before: scrollTop=${box.scrollTop} note ${sn ? 'found' : 'missing'}`);
+  act.click(sn);
+  await act.wait(1500);
+  const r = box._v && box._v.r, i = r ? r.nums.indexOf(323) : -1;
+  console.log(`[note] after: scrollTop=${box.scrollTop}, row of 323 is ${i} (top ${i * 19}), window ${box.clientHeight}`);
 }
