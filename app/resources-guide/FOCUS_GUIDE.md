@@ -500,6 +500,8 @@ Layout:
   than the map when zooming out, so it stays readable.
 - **Pieces of a group**: a group pulled apart becomes separate pieces (each connected blob has its own title and "−").
   The title shows that piece's number of files. "−" collapses only that piece into a plate (right where the piece was) with the same number; other pieces stay as they are.
+  "−" on the last piece with cards collapses the whole group into its usual plate (no cloud around it); pieces collapsed
+  before go back into the group, so it expands whole.
   Click a piece plate — expand it: its cards return exactly where they were (relative
   to the plate if it was moved; a taken spot — the nearest free one), nothing else moves. Dropping pieces of one group next to each other merges them like liquid:
   two collapsed plates become one plate (total count); a collapsed plate dropped on an expanded cloud expands into it (the cloud stays, the new cards take the nearest free

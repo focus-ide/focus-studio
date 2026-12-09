@@ -3671,7 +3671,15 @@ function render(el, graph, studio) {
     const cb = t.closest && t.closest('[data-collapse]');
     if (cb) {                                            // «−» у заголовка куска — свернуть только этот кусок, плашка — под мышь
       const tEl = cb.closest('.lcm-lh'), cl = S.clusters.get(cb.dataset.collapse);
-      if (tEl && tEl._comp && tEl._H) foldPiece(tEl._comp.items, tEl._H.cl, at); else if (cl) setOpen(cl, false, at);
+      if (tEl && tEl._comp && tEl._H) {
+        // последний кусок с карточками — сворачивается вся группа в свою плашку (иначе облако вокруг одной её же
+        // плашки: «облако в облаке»); свёрнутые раньше куски — обратно в группу, раскроется целиком
+        const g = tEl._H.cl, piece = new Set(tEl._comp.items);
+        const rest = [...S.items.values()].some(i => !i.dying && !piece.has(i) && i.chain && i.chain.includes('c:' + g.id) &&
+          !(i.fold && S.folds[i.fold] && S.folds[i.fold].cl === g.id));
+        if (rest) foldPiece(tEl._comp.items, g, at);
+        else { for (const [fid, f] of Object.entries(S.folds)) if (f.cl === g.id) { delete S.folds[fid]; delete S.pins['f:' + fid]; } setOpen(g, false, at); }
+      } else if (cl) setOpen(cl, false, at);
       return;
     }
     const host = t.closest('.lcm-items [data-id]');
