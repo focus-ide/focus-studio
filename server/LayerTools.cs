@@ -112,7 +112,7 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
     public async Task<string> UnityWhereUsed([Description("The script: path to the .cs file (relative or absolute) or its file name.")] string script)
     {
         var cs = FindFile(script, ".cs");
-        if (cs == null) return $"Script '{script}' not found in the project.";
+        if (cs == null) return WithReview($"Script '{script}' not found in the project.", script, notFound: true);
         var meta = cs + ".meta";
         if (!File.Exists(meta)) return $"No {Rel(meta)}: is this a Unity project?";
         var m = Regex.Match(File.ReadAllText(meta), @"^guid:\s*([0-9a-fA-F]{32})", RegexOptions.Multiline);
@@ -120,7 +120,7 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         var guid = m.Groups[1].Value.ToLowerInvariant();
         var places = await WhereUsedIndex.For(opts.Project, "unity").FindAsync(guid);
         static int Order(string f) => f.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) ? 0 : f.EndsWith(".unity", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
-        return Report(Rel(cs), places.OrderBy(p => Order(p.File)).ThenBy(p => p.File, StringComparer.OrdinalIgnoreCase).ToList());
+        return WithReview(Report(Rel(cs), places.OrderBy(p => Order(p.File)).ThenBy(p => p.File, StringComparer.OrdinalIgnoreCase).ToList()), script, notFound: false);
     }
 
     [McpServerTool(Name = "godot_where_used"), Description(
@@ -130,14 +130,21 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
     public async Task<string> GodotWhereUsed([Description("The script: path to the .gd/.cs file (relative or absolute) or its file name.")] string script)
     {
         var file = FindFile(script, ".gd") ?? FindFile(script, ".cs");
-        if (file == null) return $"Script '{script}' not found in the project.";
+        if (file == null) return WithReview($"Script '{script}' not found in the project.", script, notFound: true);
         // Godot root: the nearest folder with project.godot above the script.
         var dir = Path.GetDirectoryName(file);
         while (dir != null && !File.Exists(Path.Combine(dir, "project.godot"))) dir = Path.GetDirectoryName(dir);
         if (dir == null) return $"No project.godot above {Rel(file)}: is this a Godot project?";
         var res = "res://" + Path.GetRelativePath(dir, file).Replace('\\', '/');
         var places = await WhereUsedIndex.For(dir, "godot").FindAsync(res);
-        return Report(Rel(file), places.OrderBy(p => p.File, StringComparer.OrdinalIgnoreCase).ToList());
+        return WithReview(Report(Rel(file), places.OrderBy(p => p.File, StringComparer.OrdinalIgnoreCase).ToList()), script, notFound: false);
+    }
+
+    /// <summary>Review tab: these lookups read the working folder, not the reviewed branch - one line on top says so.</summary>
+    private string WithReview(string answer, string script, bool notFound)
+    {
+        var name = Path.GetFileNameWithoutExtension(script.Trim().Trim('"'));
+        return maps.Find(ctx.Tab)?.LookupNote(name, notFound) is { } note ? note + "\n" + answer : answer;
     }
 
     private static string Report(string script, List<WhereUsedIndex.Place> places)

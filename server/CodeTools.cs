@@ -6,7 +6,7 @@ using ModelContextProtocol.Server;
 namespace Focus.Server;
 
 [McpServerToolType]
-public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx)
+public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx, ChangeMaps maps, ServerOptions opts)
 {
     private const int MaxMatches = 5;
 
@@ -14,6 +14,8 @@ public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx)
         "C# code map (Roslyn) of the open project: links around a symbol for N steps - who calls/reads/writes it, " +
         "what it calls/reads/writes, inheritance, overrides, field types. For a class, its members are included. " +
         "Symbol: 'Type', 'Type.Member', 'Namespace.Type.Member' or a simple member name. " +
+        "Code under #if blocks inactive in the project configuration is not compiled, so not indexed: its name matches " +
+        "come separately as 'possibleInInactiveCode'. " +
         "Returns nodes/edges JSON; by default also draws it in the Lens panel.")]
     public async Task<string> FindLinks(
         [Description("Symbol name: 'Type', 'Type.Member', 'Namespace.Type.Member' or a simple member name.")] string symbol,
@@ -25,7 +27,7 @@ public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx)
         var (g, wait) = await index.TryGetAsync();
         if (g == null) return wait!;
         var matches = Resolve(g, symbol);
-        if (matches.Count == 0) return NotFound(g, symbol);
+        if (matches.Count == 0) return await NotFoundAsync(g, symbol);
 
         depth = Math.Clamp(depth, 1, 4);
         bool goOut = direction is "out" or "both", goIn = direction is "in" or "both";
@@ -72,6 +74,8 @@ public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx)
         graph["matched"] = new JsonArray(matches.Take(MaxMatches).Select(m => (JsonNode)m).ToArray());
         if (matches.Count > MaxMatches) graph["moreMatches"] = matches.Count - MaxMatches;
         if (truncated) graph["truncated"] = true;
+        if (goIn) await InactiveCode.AddToAsync(graph, index, opts.Project, symbol);
+        AddReviewNote(graph, symbol, notFound: false);
 
         if (show) await hub.ShowGraphAsync(ctx.Tab, (JsonObject)graph.DeepClone());
         return graph.ToJsonString();
@@ -91,15 +95,19 @@ public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx)
         var (g, wait) = await index.TryGetAsync();
         if (g == null) return wait!;
         var a = Resolve(g, from);
-        if (a.Count == 0) return NotFound(g, from);
+        if (a.Count == 0) return await NotFoundAsync(g, from);
         var b = Resolve(g, to);
-        if (b.Count == 0) return NotFound(g, to);
+        if (b.Count == 0) return await NotFoundAsync(g, to);
 
         string mode = "directed";
         var path = Bfs(g, a, b.ToHashSet(), maxSteps, directed: true);
         if (path == null) { mode = "undirected"; path = Bfs(g, a, b.ToHashSet(), maxSteps, directed: false); }
         if (path == null)
-            return JsonSerializer.Serialize(new { found = false, from = a, to = b, maxSteps, source = g.Source, links = LinksNote(g) }, UiHub.Json);
+        {
+            var none = JsonSerializer.SerializeToNode(new { found = false, from = a, to = b, maxSteps, source = g.Source, links = LinksNote(g) }, UiHub.Json)!.AsObject();
+            AddReviewNote(none, null, notFound: false);
+            return none.ToJsonString();
+        }
 
         var nodes = new HashSet<string>(path.SelectMany(s => new[] { s.Edge.From, s.Edge.To }));
         var edges = path.Select(s => s.Edge).ToHashSet();
@@ -119,6 +127,7 @@ public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx)
             ["to"] = g.Symbols[s.Edge.To].Label,
             ["against"] = s.Reversed ? true : null,
         }).ToArray());
+        AddReviewNote(graph, null, notFound: false);
         graph["classes"] = new JsonArray(path.SelectMany(s => new[] { s.Start, s.End })
             .Select(id => TypeOf(g, id)).Where(t => t != null).Distinct()
             .Select(t => (JsonNode)g.Symbols[t!].Label).ToArray());
@@ -215,17 +224,27 @@ public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx)
         return new JsonObject { ["title"] = title, ["nodes"] = jn, ["edges"] = je };
     }
 
-    private static string NotFound(CodeGraph g, string q)
+    /// <summary>Review tab: the index reads the working folder, not the reviewed branch - say so in the answer.</summary>
+    private void AddReviewNote(JsonObject answer, string? name, bool notFound)
+    {
+        if (maps.Find(ctx.Tab)?.LookupNote(name, notFound) is { } note) answer["review"] = note;
+    }
+
+    private async Task<string> NotFoundAsync(CodeGraph g, string q)
     {
         var tail = q.Split('.').Last();
         var similar = g.Symbols.Values
             .Where(s => s.Label.Contains(tail, StringComparison.OrdinalIgnoreCase))
             .Take(15).Select(s => s.Label).ToList();
-        return JsonSerializer.Serialize(new
+        var answer = JsonSerializer.SerializeToNode(new
         {
             found = false, query = q, source = g.Source, symbols = g.Symbols.Count, similar,
             warnings = g.Warnings.Take(5),
-        }, UiHub.Json);
+        }, UiHub.Json)!.AsObject();
+        // A symbol declared only under an inactive #if is not in the index: its text there is the answer.
+        await InactiveCode.AddToAsync(answer, index, opts.Project, q);
+        AddReviewNote(answer, q.Split('.').Last(), notFound: true);
+        return answer.ToJsonString(UiHub.Json);
     }
 
     /// <summary>Match by id, full name, 'Type.Member', simple name; then case-insensitive.</summary>

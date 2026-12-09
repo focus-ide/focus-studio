@@ -855,12 +855,13 @@ public sealed class CodeIndex : IDisposable
 
     public static async Task<int> SelfTestAsync(string[] args)
     {
-        string project = Directory.GetCurrentDirectory(), probe = "";
+        string project = Directory.GetCurrentDirectory(), probe = "", inactive = "";
         bool fresh = args.Contains("--fresh");
         for (int i = 0; i < args.Length - 1; i++)
         {
             if (args[i] == "--project") project = Path.GetFullPath(args[++i]);
             else if (args[i] == "--index-selftest") probe = args[++i];
+            else if (args[i] == "--inactive") inactive = args[++i];
         }
         using var lf = LoggerFactory.Create(b => b.AddSimpleConsole(o => o.SingleLine = true).SetMinimumLevel(LogLevel.Information));
         using var index = new CodeIndex(new ServerOptions { Project = project }, lf.CreateLogger<CodeIndex>(), readOnly: true);
@@ -923,6 +924,12 @@ public sealed class CodeIndex : IDisposable
         var probeEdges = probeSym != null && g2.Out.TryGetValue(probeSym.Id, out var pe) ? string.Join(", ", pe.Select(e => $"{e.Kind} {g2.Symbols[e.To].Label}")) : "";
         Console.WriteLine($"selftest: in-memory update of {probe}: {updMs} ms; probe symbol {(probeSym != null ? "found" : "MISSING")} ({probeSym?.Id}); links: {probeEdges}");
         Console.WriteLine($"selftest: memory after update {MemoryLine()}");
+        if (inactive.Length > 0)
+        {
+            sw.Restart();
+            var hits = await InactiveCode.FindAsync(index, project, inactive);
+            Console.WriteLine($"selftest: '{inactive}' in inactive #if code: {sw.ElapsedMilliseconds} ms, {hits?.ToJsonString() ?? "workspace not ready"}");
+        }
         return probeSym != null ? 0 : 1;
     }
 

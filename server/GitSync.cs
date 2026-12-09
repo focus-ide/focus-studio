@@ -70,6 +70,27 @@ public sealed partial class ChangeMap
         return await Task.WhenAny(run, Task.Delay(max)) == run;
     }
 
+    private string? _folderBranch, _reviewRef;
+
+    private static string ShortRef(string r) =>
+        r.StartsWith("refs/heads/", StringComparison.Ordinal) ? r["refs/heads/".Length..]
+        : r.StartsWith("refs/remotes/", StringComparison.Ordinal) ? r["refs/remotes/".Length..] : r;
+
+    /// <summary>
+    /// Review tab: one line for code-index / asset lookups, which read the working folder, not the reviewed branch.
+    /// Null outside a review (or before a branch is chosen). <paramref name="notFound"/> adds how to read the branch.
+    /// </summary>
+    public string? LookupNote(string? name, bool notFound)
+    {
+        if (!Review || string.IsNullOrEmpty(Branch)) return null;
+        var rev = _reviewRef ?? Branch;
+        var folder = string.IsNullOrEmpty(_folderBranch) ? "its current commit" : $"branch '{_folderBranch}'";
+        var note = $"Review tab: searched the working folder at {folder}, not the reviewed branch '{rev}'";
+        if (!notFound) return note + $"; code changed in '{rev}' may differ (read it with `git show {rev}:<path>`).";
+        var grep = string.IsNullOrWhiteSpace(name) ? "<name>" : name.Trim();
+        return note + $"; if it exists only there, read it with `git show {rev}:<path>` / `git grep -n {grep} {rev}`.";
+    }
+
     /// <summary>Ref of a branch that is not checked out: a full ref as is, else the local branch, else origin's.</summary>
     private async Task<string> BranchRefAsync(string name)
     {
@@ -93,6 +114,8 @@ public sealed partial class ChangeMap
             var onBranch = !idle && !Review && (string.IsNullOrEmpty(Branch) || current == Branch);
             var tip = onBranch ? "HEAD" : idle ? "HEAD" : await BranchRefAsync(Branch!);
             var status = onBranch ? await GitAsync(new[] { "status", "--porcelain", "--untracked-files=all" }) : (code: 0, output: "");
+            _folderBranch = current;
+            if (Review && !idle) _reviewRef = ShortRef(tip);
             var head = await GitAsync(new[] { "rev-parse", tip });
             var stamp = current + "|" + tip + "|" + head.output + "|" + Parent + "|" + status.output + "|" + Review + "|" + idle;
             if (!force && stamp == _gitStamp) return;

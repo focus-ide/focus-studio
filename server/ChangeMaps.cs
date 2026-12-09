@@ -6,6 +6,9 @@ namespace Focus.Server;
 public sealed class ChangeMaps(ServerOptions opts, UiHub hub, CodeIndex index, ILoggerFactory logs)
 {
     private readonly ConcurrentDictionary<string, ChangeMap> _maps = new();
+
+    /// <summary>The tab's map if it exists (lookups ask without creating one).</summary>
+    public ChangeMap? Find(string tab) => _maps.TryGetValue(tab, out var m) ? m : null;
     private readonly ConcurrentDictionary<string, string> _sessionTab = new();
 
     public ChangeMap Get(string tab) =>
