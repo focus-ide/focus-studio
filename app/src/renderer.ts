@@ -902,11 +902,12 @@ class TabPage {
 
   private connect() {
     if (!this.info.port || this.closed) return;
-    // A review tab's map follows the reviewed branch (its ref and base), never the folder's own work. A talk tab may
-    // become one: it gets the review mark names too.
+    // A review tab's map follows the reviewed branch (its ref and base), never the folder's own work. A talk or branch
+    // search tab has no work of its own (main=1): an empty map until it becomes a review or a branch tab. A talk tab
+    // may become a review: it gets the review mark names too.
     const i = this.info, rv = !!i.review;
     const q = `tab=${encodeURIComponent(i.id)}&parent=${encodeURIComponent((rv ? i.reviewBase : i.parent) ?? "")}` +
-      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` + (rv ? "&review=1" : "") +
+      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` + (rv ? "&review=1" : readsMain(i) ? "&main=1" : "") +
       (rv || i.talk ? `&doubt=${encodeURIComponent(t("review.markDoubt"))}&issue=${encodeURIComponent(t("review.markIssue"))}` : "");
     const ws = new WebSocket(`ws://127.0.0.1:${i.port}/ws?${q}`);
     this.ws = ws;

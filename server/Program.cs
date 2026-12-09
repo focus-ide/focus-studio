@@ -84,7 +84,11 @@ app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
     // sets the mode, so a review tab turned into a branch tab (open_branch) is one no more; a view's short connection
     // (tab only) leaves it.
     var review = ctx.Request.Query["review"].ToString() == "1";
-    if (review || ctx.Request.Query.ContainsKey("branch")) map.Review = review;
+    if (review || ctx.Request.Query.ContainsKey("branch"))
+    {
+        map.Review = review;
+        map.ReadsMain = ctx.Request.Query["main"].ToString() == "1"; // talk or branch search tab: no work of its own
+    }
     if (ctx.Request.Query["doubt"].ToString() is { Length: > 0 } dm) map.DoubtMark = dm; // review mark names, user's language
     if (ctx.Request.Query["issue"].ToString() is { Length: > 0 } im) map.IssueMark = im;
     var parent = ctx.Request.Query["parent"].ToString();

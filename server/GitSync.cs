@@ -31,6 +31,12 @@ public sealed partial class ChangeMap
     /// </summary>
     public bool Review { get; set; }
 
+    /// <summary>
+    /// Talk or branch search tab (set by the window): claude sits in the main folder, but the folder's work is not this
+    /// tab's: the map stays empty until the tab becomes a review (review_branch) or a branch tab (open_branch).
+    /// </summary>
+    public bool ReadsMain { get; set; }
+
     /// <summary>Commit of the reviewed branch tip and of its merge-base: the revisions the view reads file text at.</summary>
     private string? _branchRev, _baseRev;
 
@@ -66,12 +72,13 @@ public sealed partial class ChangeMap
             _isRepo ??= (await GitAsync(new[] { "rev-parse", "--is-inside-work-tree" })).output.Trim() == "true";
             if (_isRepo != true) return;
             var current = (await GitAsync(new[] { "symbolic-ref", "--quiet", "--short", "HEAD" })).output.Trim();
-            var idle = Review && string.IsNullOrEmpty(Branch); // review tab before review_branch: nothing to show
-            var onBranch = !Review && (string.IsNullOrEmpty(Branch) || current == Branch);
+            // review tab before review_branch, talk or branch search tab: nothing to show
+            var idle = (Review || ReadsMain) && string.IsNullOrEmpty(Branch);
+            var onBranch = !idle && !Review && (string.IsNullOrEmpty(Branch) || current == Branch);
             var tip = onBranch ? "HEAD" : idle ? "HEAD" : await BranchRefAsync(Branch!);
             var status = onBranch ? await GitAsync(new[] { "status", "--porcelain", "--untracked-files=all" }) : (code: 0, output: "");
             var head = await GitAsync(new[] { "rev-parse", tip });
-            var stamp = current + "|" + tip + "|" + head.output + "|" + Parent + "|" + status.output + "|" + Review;
+            var stamp = current + "|" + tip + "|" + head.output + "|" + Parent + "|" + status.output + "|" + Review + "|" + idle;
             if (!force && stamp == _gitStamp) return;
             _gitStamp = stamp;
             var tipSha = head.code == 0 ? head.output.Trim() : null;
