@@ -35,9 +35,11 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "as cards per changed member (like 'git diff base...branch'). The working folder is not touched: the branch may " +
         "be local or only on origin (Focus fetches origin if it is not found). base defaults to the merge-base with the " +
         "project's main branch (origin/master, main or develop). The tab is renamed 'Review: <branch>'. Returns the " +
-        "resolved ref, base and merge-base commit, and the number of changed files; then read the changes with git " +
+        "resolved ref, base and merge-base commit, the number of changed files and a summary (code / asset / .meta / " +
+        "other files, the top 5 folders by changed files) to plan the review by; then read the changes with git " +
         "(git diff <merge-base> <ref>, git show <ref>:<file>) and put each doubt and issue on the map with annotate_change; " +
-        "then tell the story of the PR on the map (map_chapter, map_link, map_note); finish with review_verdict. A new branch clears the previous verdict card.")]
+        "then tell the story of the PR on the map (map_story_set, or map_chapter, map_link, map_note); finish with " +
+        "review_verdict. A new branch clears the previous verdict card.")]
     public async Task<string> ReviewBranch(UiHub hub,
         [Description("Branch name or ref, e.g. feature/login-form or origin/feature/login-form.")] string branch,
         [Description("Optional base branch or commit to compare with (default: the project's main branch).")] string? @base = null)
@@ -48,10 +50,13 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         }, TimeSpan.FromSeconds(180));
         if (answer == null) return hub.NoAnswer(ctx.Tab);
         var map = maps.Get(ctx.Tab);
+        if (!map.Review || string.IsNullOrEmpty(map.Branch)) return answer;
+        var summary = map.BranchSummaryAsync(); // from git name-status alone, alongside the cards
         // The cards exist when this returns; a big branch's map may take longer: then it goes on building and
         // annotate_change waits for it (the call must not outlive the client's patience).
-        if (map.Review && !string.IsNullOrEmpty(map.Branch) && !await map.SyncNowAsync(TimeSpan.FromSeconds(20)))
-            answer += "\nThe map is still being built (a big branch): go on reading the diff; annotate_change waits for the cards.";
+        var built = await map.SyncNowAsync(TimeSpan.FromSeconds(20));
+        if (await summary is { } s) answer = answer.TrimEnd() + "\n" + s;
+        if (!built) answer += "\nThe map is still being built (a big branch): go on reading the diff; annotate_change waits for the cards.";
         return answer;
     }
 

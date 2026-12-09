@@ -18,15 +18,16 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
     [McpServerTool(Name = "map_group"), Description(
         "Lens change map, layers: put a bubble on the back plane behind the cards it describes, with a clear title. " + LayerRule + " " +
         "kind: gameobject | prefab | scene (a concrete object/asset of the game), area | namespace (a separate part of the code). " +
-        "members: files or cards as on the map - 'path/File.cs' (all its cards), 'File.cs#Method' (one method), or a card id. " +
+        "members: files or cards as on the map - 'path/File.cs' (all its cards), 'File.cs#Method' (one method), a card id, " +
+        "a folder ('src/Data' or 'src/Data/': every card under it) or a glob ('*', '**', '?': 'src/**/*.json', '*.png'). " +
         "Members that are not on the map yet join the bubble when their cards appear. A card can be in two groups only if one is " +
         "inside the other: pass parent (the id of an area) to put a GameObject bubble inside it. The only nesting is " +
         "area/namespace around gameobject/prefab/scene, one level deep. Calling again with the same " +
-        "title and kind updates the group. Returns the group id.")]
+        "title and kind updates the group. Returns the group id and how many cards each member matched.")]
     public string MapGroup(
         [Description("Title shown on the bubble: the GameObject name, the area name...")] string title,
         [Description("gameobject | prefab | scene | area | namespace")] string kind,
-        [Description("Files or card ids: 'path/File.cs', 'File.cs#Method', or a card id.")] string[] members,
+        [Description("Files, folders, globs or card ids: 'path/File.cs', 'File.cs#Method', 'src/Data/', 'src/**/*.json', or a card id.")] string[] members,
         [Description("Optional id of the outer group (an area around this GameObject).")] string? parent = null,
         [Description("Optional short note under the title.")] string? note = null)
         => maps.Get(ctx.Tab).Group(title, kind, members, parent, note);
@@ -51,15 +52,18 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         "2-3 words, at most 24 characters ('Симптом', 'Причина: память', 'Фикс загрузчика'); caption: one short phrase, " +
         "at most 70 characters, or none. Longer text is refused. Use 3-7 " +
         "chapters in reading order, e.g. what was wrong -> the cause -> the fix -> the checks -> the risks. " +
-        "members: cards on the map, as for map_group - 'path/File.cs' (all its cards), 'File.cs#Method', a card id, or " +
-        "'File.cs:120' / 'File.cs:120-140' (the card whose text holds those lines). A card is in at most one chapter: " +
-        "naming it here moves it out of any other. Calling again with the same step replaces that chapter. " +
-        "next: why this chapter leads to the next one, 1-3 words (the label of the arrow between them); omit on the last. " +
-        "Returns what was resolved and what is not on the map.")]
+        "members: cards on the map, as for map_group - 'path/File.cs' (all its cards), 'File.cs#Method', a card id, a " +
+        "folder or glob ('src/Data/', 'src/**/*.json'), or 'File.cs:120' / 'File.cs:120-140' (the card whose text holds " +
+        "those lines). For a big file give line ranges ('File.cs:120-140') of the key places, not the whole file: a " +
+        "chapter of more than 12 cards is applied but the answer asks to narrow it. " +
+        "A card is in at most one chapter: naming it here moves it out of any other. Calling again with the same step " +
+        "replaces that chapter. next: why this chapter leads to the next one, 1-3 words (the label of the arrow between " +
+        "them); omit on the last. Returns how many cards each member matched (or that it matched none). For a whole " +
+        "story at once use map_story_set.")]
     public string MapChapter(
         [Description("Chapter number in reading order, from 1.")] int step,
         [Description("Chapter title: 2-3 words, at most 24 characters.")] string title,
-        [Description("Cards of the chapter: 'path/File.cs', 'File.cs#Method', a card id, or 'File.cs:120-140'.")] string[] members,
+        [Description("Cards of the chapter: 'path/File.cs', 'File.cs#Method', a card id, a folder or glob, or 'File.cs:120-140'.")] string[] members,
         [Description("Optional caption: one short phrase, at most 70 characters.")] string? caption = null,
         [Description("Optional label of the arrow to the next chapter, 1-3 words (at most 22 characters): why it leads there.")] string? next = null)
         => maps.Get(ctx.Tab).Chapter(step, title, members, caption, next);
@@ -71,28 +75,46 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         "'File.cs#Method' or a card id; *_lines: 'a-b' or one line, the file's own line numbers in the text the card shows " +
         "(the branch tip in a review, the revision of a past card, the current file otherwise) - not positions in a diff " +
         "output; they pick the card whose text holds them. *_anchor: the code of the first of those lines, copied as is " +
-        "(a distinctive part is enough): numbers that slipped are moved to where it is. Empty to_lines = the whole target " +
-        "card. Both sides must already be on the map. Returns the link id and what the lines start with - check it.")]
+        "(a distinctive part is enough): numbers that slipped are moved to where it is. The anchor alone, without " +
+        "*_lines, is enough: the line is found by its code in the file (the branch tip in a review, the current file " +
+        "otherwise); *_count = how many lines from it (default 1); if the code is on several lines the answer lists " +
+        "them - give the number or a longer anchor. Empty to_lines and to_anchor = the whole target card. Both sides " +
+        "must already be on the map. Returns the link id and what the lines start with - check it.")]
     public string MapLink(
         [Description("Source file, 'File.cs#Method' or card id.")] string from_file,
-        [Description("Source lines: 'a-b' or one line.")] string from_lines,
+        [Description("Source lines: 'a-b' or one line; empty when from_anchor finds the line.")] string from_lines,
         [Description("Target file, 'File.cs#Method' or card id.")] string to_file,
-        [Description("Target lines: 'a-b' or one line; empty = the whole card.")] string to_lines,
+        [Description("Target lines: 'a-b' or one line; empty when to_anchor finds the line; both empty = the whole card.")] string to_lines,
         [Description("Arrow label: 1-3 words (at most 22 characters), a verb phrase in the user's language.")] string label,
         [Description("Code of the first source line, as is (a distinctive part is enough).")] string from_anchor = "",
-        [Description("Code of the first target line, as is; empty with empty to_lines.")] string to_anchor = "")
-        => maps.Get(ctx.Tab).Link(from_file, from_lines, to_file, to_lines, label, from_anchor, to_anchor);
+        [Description("Code of the first target line, as is; empty with empty to_lines = the whole card.")] string to_anchor = "",
+        [Description("Only with from_anchor and no from_lines: how many lines from the anchor line (default 1).")] int from_count = 0,
+        [Description("Only with to_anchor and no to_lines: how many lines from the anchor line (default 1).")] int to_count = 0)
+        => maps.Get(ctx.Tab).Link(from_file, from_lines, to_file, to_lines, label, from_anchor, to_anchor, from_count, to_count);
 
     [McpServerTool(Name = "map_note"), Description(StoryIntro +
         "Pin a short note to key lines of a card: only the few lines a reader must not miss (the actual bug, the line " +
-        "that fixes it, a hidden risk). lines: 'a-b' or one line, as in map_link; empty = the card as a whole. anchor: " +
-        "the code of the first of those lines, as in map_link. Returns the note id and what the lines start with - check it.")]
+        "that fixes it, a hidden risk). lines: 'a-b' or one line, as in map_link. anchor: the code of the first of those " +
+        "lines, as in map_link; the anchor alone (no lines) finds the line by its code, count = how many lines from it. " +
+        "No lines and no anchor = the card as a whole. Returns the note id and what the lines start with - check it.")]
     public string MapNote(
         [Description("File, 'File.cs#Method' or card id.")] string file,
-        [Description("Lines: 'a-b' or one line; empty = the whole card.")] string lines,
+        [Description("Lines: 'a-b' or one line; empty when anchor finds the line; both empty = the whole card.")] string lines,
         [Description("The note: one short sentence in the user's language, at most 90 characters.")] string text,
-        [Description("Code of the first of the lines, as is (a distinctive part is enough).")] string anchor = "")
-        => maps.Get(ctx.Tab).Note(file, lines, text, anchor);
+        [Description("Code of the first of the lines, as is (a distinctive part is enough).")] string anchor = "",
+        [Description("Only with anchor and no lines: how many lines from the anchor line (default 1).")] int count = 0)
+        => maps.Get(ctx.Tab).Note(file, lines, text, anchor, count);
+
+    [McpServerTool(Name = "map_story_set"), Description(StoryIntro +
+        "The whole story (or a part of it) in ONE call, shown on the map at once instead of piece by piece: chapters, " +
+        "links and notes with the same fields and rules as map_chapter, map_link and map_note (anchors without line " +
+        "numbers included). Items are applied in order: chapters, then links, then notes; a refused item does not stop " +
+        "the others. Returns one short line per item: what was resolved or why it was refused.")]
+    public string MapStorySet(
+        [Description("Chapters: {step, title, members, caption?, next?} as in map_chapter.")] StoryChapterIn[]? chapters = null,
+        [Description("Links: {from_file, from_lines?, from_anchor?, from_count?, to_file, to_lines?, to_anchor?, to_count?, label} as in map_link.")] StoryLinkIn[]? links = null,
+        [Description("Notes: {file, lines?, anchor?, count?, text} as in map_note.")] StoryNoteIn[]? notes = null)
+        => maps.Get(ctx.Tab).StorySet(chapters, links, notes);
 
     [McpServerTool(Name = "map_story_remove"), Description(
         "Lens change map, story: remove one chapter ('s:<step>'), link ('l:<n>') or note ('n:<n>') by id, or 'all' to clear " +

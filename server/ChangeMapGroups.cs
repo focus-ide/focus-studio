@@ -59,7 +59,7 @@ public sealed partial class ChangeMap
             int n = mine.Values.SelectMany(x => x).Distinct().Count(x => !dropped.Contains((id, x)));
             var missing = mine.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList();
             var lost = dropped.Where(d => d.group == id).Select(d => cards.First(c => c.Id == d.card).Label).Distinct().ToList();
-            report = $"Group {id}: {n} card(s) on the map now.";
+            report = $"Group {id}: {n} card(s) on the map now. Members: {MemberCounts(mine)}.";
             if (missing.Count > 0) report += $" Not on the map yet (they join when they appear): {string.Join(", ", missing)}.";
             if (lost.Count > 0)
                 report += $" Left out, already in another group that is not nested with this one: {string.Join(", ", lost)}." +
@@ -133,7 +133,8 @@ public sealed partial class ChangeMap
         if (file.Length > 0)
         {
             var same = string.Equals(c.File, file, StringComparison.OrdinalIgnoreCase)
-                       || c.File.EndsWith("/" + file, StringComparison.OrdinalIgnoreCase);
+                       || c.File.EndsWith("/" + file, StringComparison.OrdinalIgnoreCase)
+                       || InFolderOrGlob(file, c.File);
             if (!same) return false;
         }
         else if (string.IsNullOrEmpty(member)) return false;
@@ -145,6 +146,48 @@ public sealed partial class ChangeMap
                || label.EndsWith("." + m, StringComparison.OrdinalIgnoreCase)
                || string.Equals(c.ClassLabel, m, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Text.RegularExpressions.Regex> GlobCache = new();
+
+    /// <summary>A folder ('Assets/Data', 'Data/' — everything under it, also as a path tail) or a glob ('*', '**', '?':
+    /// 'Assets/**/*.asset', '*.prefab'; a glob may also name a folder) that holds this file.</summary>
+    private static bool InFolderOrGlob(string spec, string file)
+    {
+        if (spec.IndexOfAny(new[] { '*', '?' }) < 0)
+        {
+            var dir = spec.TrimEnd('/');
+            if (dir.Length == 0) return false;
+            return file.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase)
+                   || file.Contains("/" + dir + "/", StringComparison.OrdinalIgnoreCase);
+        }
+        var rx = GlobCache.GetOrAdd(spec, s =>
+        {
+            var p = s.TrimEnd('/');
+            var sb = new System.Text.StringBuilder(p.StartsWith('/') ? "^" : "^(?:.*/)?");
+            p = p.TrimStart('/');
+            for (int i = 0; i < p.Length; i++)
+            {
+                var ch = p[i];
+                if (ch == '*' && i + 1 < p.Length && p[i + 1] == '*')
+                {
+                    var slash = i + 2 < p.Length && p[i + 2] == '/';
+                    sb.Append(slash ? "(?:.*/)?" : ".*");
+                    i += slash ? 2 : 1;
+                }
+                else if (ch == '*') sb.Append("[^/]*");
+                else if (ch == '?') sb.Append("[^/]");
+                else sb.Append(System.Text.RegularExpressions.Regex.Escape(ch.ToString()));
+            }
+            sb.Append("(?:/.*)?$"); // a glob of a folder takes everything under it
+            return new System.Text.RegularExpressions.Regex(sb.ToString(),
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        });
+        return rx.IsMatch(file);
+    }
+
+    /// <summary>"spec -> N card(s)" per member, "matched none" for the empty ones (map_group / map_chapter answers).</summary>
+    private static string MemberCounts(Dictionary<string, List<string>> mine) =>
+        string.Join("; ", mine.Select(kv => kv.Value.Count == 0 ? $"{kv.Key} -> matched none" : $"{kv.Key} -> {kv.Value.Count} card(s)"));
 
     private bool IsInside(string inner, string outer)
     {

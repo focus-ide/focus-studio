@@ -91,6 +91,56 @@ public sealed partial class ChangeMap
         return note + $"; if it exists only there, read it with `git show {rev}:<path>` / `git grep -n {grep} {rev}`.";
     }
 
+    private static readonly HashSet<string> CodeExts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".cs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".gd", ".c", ".cc", ".cpp", ".h", ".hpp", ".java", ".kt", ".go",
+        ".rs", ".swift", ".m", ".mm", ".lua", ".shader", ".hlsl", ".cginc", ".compute", ".glsl", ".gdshader", ".sql", ".sh",
+        ".ps1", ".css", ".scss", ".html", ".vue", ".php", ".rb", ".fs", ".vb",
+    };
+
+    private static readonly HashSet<string> AssetExts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".asset", ".prefab", ".unity", ".mat", ".anim", ".controller", ".overrideController", ".physicMaterial", ".mask",
+        ".playable", ".signal", ".spriteatlas", ".terrainlayer", ".lighting", ".mixer", ".renderTexture", ".cubemap",
+        ".flare", ".guiskin", ".fontsettings", ".shadergraph", ".shadersubgraph", ".vfx", ".tscn", ".tres", ".scn", ".res",
+        ".png", ".jpg", ".jpeg", ".tga", ".psd", ".exr", ".hdr", ".gif", ".bmp", ".svg", ".fbx", ".obj", ".blend", ".gltf",
+        ".glb", ".wav", ".mp3", ".ogg", ".ttf", ".otf", ".uasset", ".umap",
+    };
+
+    /// <summary>review_branch: the reviewed branch's changed files by kind (code / asset / .meta / other) and the top 5
+    /// folders, from git diff --name-status merge-base..tip (cheap, does not wait for the cards).</summary>
+    public async Task<string?> BranchSummaryAsync()
+    {
+        if (!Review || string.IsNullOrEmpty(Branch)) return null;
+        var tip = await BranchRefAsync(Branch);
+        var mb = await GitAsync(new[] { "merge-base", Parent ?? "origin/master", tip });
+        if (mb.code != 0) return null;
+        var diff = await GitAsync(new[] { "diff", "--name-status", "--relative", "--no-renames", mb.output.Trim(), tip });
+        if (diff.code != 0) return null;
+        int code = 0, asset = 0, meta = 0, other = 0;
+        var folders = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var l in diff.output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = l.TrimEnd('\r').Split('\t');
+            if (p.Length < 2) continue;
+            var rel = p[^1].Trim('"');
+            var ext = Path.GetExtension(rel);
+            if (ext.Equals(".meta", StringComparison.OrdinalIgnoreCase)) meta++;
+            else if (CodeExts.Contains(ext)) code++;
+            else if (AssetExts.Contains(ext)) asset++;
+            else other++;
+            // a folder at most 3 levels deep, so a thousand files spread over sub-folders still add up
+            var dir = string.Join('/', rel.Split('/').SkipLast(1).Take(3));
+            if (dir.Length == 0) dir = "(root)";
+            folders[dir] = folders.GetValueOrDefault(dir) + 1;
+        }
+        var total = code + asset + meta + other;
+        var top = folders.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Take(5)
+            .Select(kv => $"{kv.Key} ({kv.Value})");
+        return $"Summary: {total} changed file(s): {code} code, {asset} asset, {meta} .meta, {other} other. " +
+               $"Top folders: {string.Join(", ", top)}.";
+    }
+
     /// <summary>Ref of a branch that is not checked out: a full ref as is, else the local branch, else origin's.</summary>
     private async Task<string> BranchRefAsync(string name)
     {

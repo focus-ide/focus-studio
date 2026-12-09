@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Focus.Server;
@@ -37,6 +39,40 @@ public sealed class StoryNote
     public string Text { get; set; } = "";
 }
 
+/// <summary>A chapter in map_story_set: the fields of map_chapter.</summary>
+public sealed class StoryChapterIn
+{
+    [JsonPropertyName("step"), Description("Chapter number in reading order, from 1.")] public int Step { get; set; }
+    [JsonPropertyName("title"), Description("Chapter title: 2-3 words, at most 24 characters.")] public string Title { get; set; } = "";
+    [JsonPropertyName("members"), Description("Cards of the chapter, as in map_chapter.")] public string[]? Members { get; set; }
+    [JsonPropertyName("caption"), Description("Optional caption: one short phrase, at most 70 characters.")] public string? Caption { get; set; }
+    [JsonPropertyName("next"), Description("Optional label of the arrow to the next chapter, 1-3 words.")] public string? Next { get; set; }
+}
+
+/// <summary>A link in map_story_set: the fields of map_link.</summary>
+public sealed class StoryLinkIn
+{
+    [JsonPropertyName("from_file"), Description("Source file, 'File.cs#Method' or card id.")] public string FromFile { get; set; } = "";
+    [JsonPropertyName("from_lines"), Description("Source lines 'a-b' or one line; omit when from_anchor finds the line.")] public string? FromLines { get; set; }
+    [JsonPropertyName("from_anchor"), Description("Code of the first source line, as is.")] public string? FromAnchor { get; set; }
+    [JsonPropertyName("from_count"), Description("With from_anchor and no from_lines: how many lines from the anchor line (default 1).")] public int FromCount { get; set; }
+    [JsonPropertyName("to_file"), Description("Target file, 'File.cs#Method' or card id.")] public string ToFile { get; set; } = "";
+    [JsonPropertyName("to_lines"), Description("Target lines; omit together with to_anchor for the whole card.")] public string? ToLines { get; set; }
+    [JsonPropertyName("to_anchor"), Description("Code of the first target line, as is.")] public string? ToAnchor { get; set; }
+    [JsonPropertyName("to_count"), Description("With to_anchor and no to_lines: how many lines from the anchor line (default 1).")] public int ToCount { get; set; }
+    [JsonPropertyName("label"), Description("Arrow label: 1-3 words, at most 22 characters.")] public string Label { get; set; } = "";
+}
+
+/// <summary>A note in map_story_set: the fields of map_note.</summary>
+public sealed class StoryNoteIn
+{
+    [JsonPropertyName("file"), Description("File, 'File.cs#Method' or card id.")] public string File { get; set; } = "";
+    [JsonPropertyName("lines"), Description("Lines 'a-b' or one line; omit when anchor finds the line, or for the whole card.")] public string? Lines { get; set; }
+    [JsonPropertyName("anchor"), Description("Code of the first of the lines, as is.")] public string? Anchor { get; set; }
+    [JsonPropertyName("count"), Description("With anchor and no lines: how many lines from the anchor line (default 1).")] public int Count { get; set; }
+    [JsonPropertyName("text"), Description("The note: one short sentence, at most 90 characters.")] public string Text { get; set; } = "";
+}
+
 /// <summary>The story of the work on the change map: chapters, links between fragments and notes on lines (map_chapter ...).</summary>
 public sealed partial class ChangeMap
 {
@@ -52,6 +88,16 @@ public sealed partial class ChangeMap
     // ---------- tools ----------
 
     public string Chapter(int step, string title, string[] members, string? caption, string? next)
+    {
+        var report = ChapterCore(step, title, members, caption, next);
+        _ = PushAsync();
+        return report;
+    }
+
+    /// <summary>Cards a chapter may hold before the answer suggests narrowing it to line ranges.</summary>
+    public const int ChapterCardsHint = 12;
+
+    private string ChapterCore(int step, string title, string[] members, string? caption, string? next)
     {
         title = (title ?? "").Trim();
         if (step < 1) return "step starts at 1.";
@@ -74,18 +120,30 @@ public sealed partial class ChangeMap
 
             var cards = AllCardsLocked();
             var mine = specs.ToDictionary(s => s, s => cards.Where(c => StoryMatches(s, c, cards)).Select(c => c.Label).Distinct().ToList());
-            var resolved = mine.Where(kv => kv.Value.Count > 0).Select(kv => $"{kv.Key} -> {string.Join(", ", kv.Value)}").ToList();
+            static string Few(List<string> l) => string.Join(", ", l.Take(5)) + (l.Count > 5 ? $" +{l.Count - 5} more" : "");
+            var resolved = mine.Where(kv => kv.Value.Count > 0).Select(kv => $"{kv.Key} -> {kv.Value.Count}: {Few(kv.Value)}").ToList();
             var missing = mine.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList();
-            report = $"Chapter s:{step} '{title}': {ChapterCardsLocked(cards)[step].Count} card(s).";
+            var count = ChapterCardsLocked(cards)[step].Count;
+            report = $"Chapter s:{step} '{title}': {count} card(s).";
             if (resolved.Count > 0) report += $" Resolved: {string.Join("; ", resolved)}.";
-            if (missing.Count > 0) report += $" Not on the map (they join when their cards appear): {string.Join(", ", missing)}.";
+            if (missing.Count > 0) report += $" Matched none (they join when their cards appear): {string.Join(", ", missing)}.";
+            if (count > ChapterCardsHint)
+                report += $" Applied, but {count} cards is a lot for one chapter: narrow it to the key places - line ranges " +
+                          "('File.cs:120-140'), 'File.cs#Method', or fewer files.";
         }
-        _ = PushAsync();
         return report;
     }
 
     public string Link(string fromFile, string? fromLines, string toFile, string? toLines, string label,
-        string? fromAnchor = null, string? toAnchor = null)
+        string? fromAnchor = null, string? toAnchor = null, int fromCount = 0, int toCount = 0)
+    {
+        var report = LinkCore(fromFile, fromLines, toFile, toLines, label, fromAnchor, toAnchor, fromCount, toCount);
+        if (report.StartsWith("Link ", StringComparison.Ordinal)) _ = PushAsync();
+        return report;
+    }
+
+    private string LinkCore(string fromFile, string? fromLines, string toFile, string? toLines, string label,
+        string? fromAnchor, string? toAnchor, int fromCount, int toCount)
     {
         label = (label ?? "").Trim();
         if (label.Length == 0) return "Give the link a short label (1-3 words).";
@@ -94,19 +152,25 @@ public sealed partial class ChangeMap
         lock (_lock)
         {
             var cards = AllCardsLocked();
-            var (from, e1, i1) = PlaceLocked(cards, fromFile, fromLines, fromAnchor);
+            var (from, e1, i1) = PlaceLocked(cards, fromFile, fromLines, fromAnchor, fromCount);
             if (from == null) return "from: " + e1;
-            var (to, e2, i2) = PlaceLocked(cards, toFile, toLines, toAnchor);
+            var (to, e2, i2) = PlaceLocked(cards, toFile, toLines, toAnchor, toCount);
             if (to == null) return "to: " + e2;
             id = "l:" + (++_storySeq);
             _links.Add(new StoryLink { Id = id, From = from, To = to, Label = label });
             info = (i1 != null ? " From " + i1 : "") + (i2 != null ? " To " + i2 : "");
         }
-        _ = PushAsync();
         return $"Link {id} added.{info}";
     }
 
-    public string Note(string file, string? lines, string text, string? anchor = null)
+    public string Note(string file, string? lines, string text, string? anchor = null, int count = 0)
+    {
+        var report = NoteCore(file, lines, text, anchor, count);
+        if (report.StartsWith("Note ", StringComparison.Ordinal)) _ = PushAsync();
+        return report;
+    }
+
+    private string NoteCore(string file, string? lines, string text, string? anchor, int count)
     {
         text = (text ?? "").Trim();
         if (text.Length == 0) return "Give the note a text.";
@@ -115,14 +179,34 @@ public sealed partial class ChangeMap
         string? info;
         lock (_lock)
         {
-            var (at, err, i) = PlaceLocked(AllCardsLocked(), file, lines, anchor);
+            var (at, err, i) = PlaceLocked(AllCardsLocked(), file, lines, anchor, count);
             if (at == null) return err!;
             id = "n:" + (++_storySeq);
             _storyNotes.Add(new StoryNote { Id = id, At = at, Text = text });
             info = i;
         }
-        _ = PushAsync();
         return $"Note {id} added." + (info != null ? " " + info : "");
+    }
+
+    /// <summary>map_story_set: chapters, links and notes applied under one lock and sent to the window in ONE push,
+    /// so the story does not appear piece by piece. One line per item: what was resolved or why it was refused.</summary>
+    public string StorySet(IList<StoryChapterIn>? chapters, IList<StoryLinkIn>? links, IList<StoryNoteIn>? notes)
+    {
+        var lines = new List<string>();
+        lock (_lock)
+        {
+            foreach (var c in chapters ?? Array.Empty<StoryChapterIn>())
+                lines.Add($"chapter {c.Step}: " + ChapterCore(c.Step, c.Title, c.Members ?? Array.Empty<string>(), c.Caption, c.Next));
+            int n = 0;
+            foreach (var l in links ?? Array.Empty<StoryLinkIn>())
+                lines.Add($"link {++n}: " + LinkCore(l.FromFile, l.FromLines, l.ToFile, l.ToLines, l.Label, l.FromAnchor, l.ToAnchor, l.FromCount, l.ToCount));
+            n = 0;
+            foreach (var x in notes ?? Array.Empty<StoryNoteIn>())
+                lines.Add($"note {++n}: " + NoteCore(x.File, x.Lines, x.Text, x.Anchor, x.Count));
+        }
+        if (lines.Count == 0) return "Nothing given: pass chapters, links and/or notes.";
+        _ = PushAsync();
+        return string.Join("\n", lines);
     }
 
     public string StoryRemove(string id)
@@ -247,7 +331,7 @@ public sealed partial class ChangeMap
     /// anchor — the code of the first line as Claude sees it: line numbers that slipped (counted in a diff, not in the
     /// file) are moved to where that code really is, nearest first. info — what the lines now start with, so Claude
     /// can see the place is right.</summary>
-    private (StoryPlace? place, string? error, string? info) PlaceLocked(List<Change> cards, string file, string? lines, string? anchor = null)
+    private (StoryPlace? place, string? error, string? info) PlaceLocked(List<Change> cards, string file, string? lines, string? anchor = null, int count = 0)
     {
         var spec = NormalizeMember((file ?? "").Trim());
         if (spec.Length == 0) return (null, "Name a file.", null);
@@ -257,8 +341,30 @@ public sealed partial class ChangeMap
         if (cands.Count == 0) cands = cards.Where(c => MemberMatches(spec, c)).ToList();
         if (cands.Count == 0)
             return (null, $"'{file}' is not on the map. Put it there first (map_show_code, map_show_git) or check the path with map_story / map_groups.", null);
+        string? found = null;
+        if (range == null && Squash(anchor).Length > 0)
+        {
+            // only the anchor: find its line in the file (the reviewed branch tip in a review, else the card's text)
+            var key = Squash(anchor);
+            var whole = AnchorLines(cands[0]);
+            if (whole == null) return (null, $"Cannot read the text of '{file}' to look for the anchor: give line numbers.", null);
+            var hits = Enumerable.Range(1, whole.Length).Where(i => LineHas(whole, i, key)).ToList();
+            if (hits.Count == 0)
+                return (null, $"The anchor `{Clip(anchor)}` is not in {cands[0].File}: copy the line's code as is, or give line numbers.", null);
+            var inCards = hits.Where(h => cands.Any(c => Spans(c).Any(s => h >= s.a && h <= s.b))).ToList();
+            if (hits.Count > 1 && inCards.Count == 1)
+            {
+                found = $"the anchor is also on lines {string.Join(", ", hits.Where(h => h != inCards[0]).Take(10))} outside the cards; took {inCards[0]};";
+                hits = inCards;
+            }
+            if (hits.Count > 1)
+                return (null, $"The anchor `{Clip(anchor)}` is on several lines of {cands[0].File}: {string.Join(", ", hits.Take(20))}" +
+                              (hits.Count > 20 ? $" (+{hits.Count - 20} more)" : "") + ". Give the line number or a longer anchor.", null);
+            range = new[] { hits[0], hits[0] + Math.Max(count, 1) - 1 };
+            anchor = null; // the line holds the anchor: nothing to move below
+        }
         var card = range != null ? ByLines(cands, range[0], range[1])! : cands[0];
-        string? info = null;
+        string? info = found;
         if (range != null && CardLines(card) is { } text)
         {
             var key = Squash(anchor);
@@ -277,9 +383,19 @@ public sealed partial class ChangeMap
             }
             var first = range[0] >= 1 && range[0] <= text.Length ? text[range[0] - 1].Trim() : "";
             if (first.Length > 60) first = first[..60] + "…";
-            info = (info != null ? info + " " : "") + $"line {range[0]} reads: `{first}`.";
+            info = (info != null ? info + " " : "") + $"lines {range[0]}-{range[1]}; line {range[0]} reads: `{first}`.";
         }
         return (new StoryPlace { Card = card.Id, File = card.File, Lines = range }, null, info);
+    }
+
+    private static string Clip(string? s) { s = (s ?? "").Trim(); return s.Length > 60 ? s[..60] + "…" : s; }
+
+    /// <summary>The text an anchor is looked up in: the reviewed branch tip in a review tab, else the text the card shows.</summary>
+    private string[]? AnchorLines(Change c)
+    {
+        if (!Review || _branchRev == null) return CardLines(c);
+        var (code, output) = Git(new[] { "show", $"{_branchRev}:./{c.File}" });
+        return code != 0 || output.Contains('\0') ? null : output.Replace("\r\n", "\n").Split('\n');
     }
 
     private const int AnchorReach = 40;

@@ -607,11 +607,18 @@ Change map:
 - `map_show_git(range)` — show git changes as cards: `uncommitted`, `staged`, a commit, or `a..b`.
 - `map_clear()` — remove all cards from the current sheet.
 - `map_group(title, kind, members, parent?, note?)` — a bubble behind cards (kind: gameobject | prefab | scene | area |
-  namespace; members: `path/File.cs`, `File.cs#Method` or card ids). `map_ungroup(id)`, `map_groups()` — remove / list.
+  namespace; members: `path/File.cs`, `File.cs#Method`, card ids, a folder `src/Data/` or a glob `src/**/*.json`; the
+  answer says how many cards each member matched). `map_ungroup(id)`, `map_groups()` — remove / list.
 - `map_chapter(step, title, members, caption?, next?)` — a chapter of the story (members as for `map_group`, or
-  `File.cs:120-140`; a card is in one chapter at most; the same step replaces the chapter).
-- `map_link(from_file, from_lines, to_file, to_lines, label)` — a labelled arrow between fragments of two cards
-  (`lines`: `a-b` or one line; empty `to_lines` = the whole card). `map_note(file, lines, text)` — a note on key lines.
+  `File.cs:120-140` — line ranges are the way for big files; a card is in one chapter at most; the same step replaces
+  the chapter; over 12 cards the chapter is applied and the answer asks to narrow it).
+- `map_link(from_file, from_lines, to_file, to_lines, label, from_anchor?, to_anchor?)` — a labelled arrow between
+  fragments of two cards (`lines`: `a-b` or one line; empty `to_lines` and `to_anchor` = the whole card).
+  `map_note(file, lines, text, anchor?)` — a note on key lines. The anchor (the code of the first line) alone is enough:
+  the line is found by its code in the file (at the branch tip in a review tab), `count` lines from it; a code found
+  on several lines is refused with their numbers.
+- `map_story_set(chapters, links, notes)` — the whole story in one call, shown on the map at once; one answer line per
+  item.
 - `map_story()` — list chapters, links and notes with their ids; `map_story_remove(id)` — remove one (`s:2`, `l:5`,
   `n:3`) or `all`.
 
@@ -644,7 +651,8 @@ Git:
   new branch from `base` (default: the project's main branch) first; returns the result or the error as text.
 - `review_branch(branch, base?)` — only in a branch review or talk tab (a talk tab becomes the review tab): the tab's map shows the branch's changes against the
   base (default: merge-base with the main branch); the branch may be only on origin (fetched if not found); the folder
-  is not touched; the tab is renamed "Review: <branch>". Returns the ref, the base, the merge-base and the number of
+  is not touched; the tab is renamed "Review: <branch>". Returns the ref, the base, the merge-base, a summary (code /
+  asset / .meta / other files, the top 5 folders by changed files) and the number of
   changed files, or the error as text.
 - `review_verdict(merge, merge_confidence, impacts?, recommendations?)` — only in a branch review tab, once at the end
   of the review: the verdict card at the top of the git column (merge yes/no, impact rows `{name, effect, confidence}`

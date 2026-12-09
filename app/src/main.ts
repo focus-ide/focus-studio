@@ -834,7 +834,9 @@ const lensPrompt =
   "script sits on; if it sits in dozens of places, draw no object bubble - just show the script. " +
   "When the user asks to explain the changes or tell their story, tell it on the map: chapters in reading order " +
   "(mcp__lens__map_chapter), a few labelled arrows between the fragments that explain each other (mcp__lens__map_link) and " +
-  "notes on the key lines (mcp__lens__map_note); don't link everything. " +
+  "notes on the key lines (mcp__lens__map_note); don't link everything. A whole story fits in one " +
+  "mcp__lens__map_story_set call (shown at once). Members of groups and chapters may be folders or globs " +
+  "('src/Data/', 'src/**/*.json'); for big files give chapters line ranges ('File.cs:120-140'). " +
   "Use mcp__lens__show_graph, find_links, path_between (the second view of the panel) only for general graphs of links. " +
   "Branches and folders belong to Focus: when the user asks to jump / switch to this branch in the project's main folder " +
   "(to run or debug it in an IDE), call mcp__lens__jump_here. Never checkout or switch branches in the main folder, and " +
@@ -904,8 +906,8 @@ const reviewSteps =
   "folder (files outside it, e.g. the user's own skills in ~/.claude, you may change when the user asks); " +
   "`git fetch` is allowed. Find the branch (`git branch -a`, `git for-each-ref refs/heads refs/remotes/origin`; " +
   "`git fetch` first if it is not there); if several fit, ask which one. Then call mcp__lens__review_branch(branch, " +
-  "base?) - the map of this tab shows the branch's changes against the base, and the answer gives the ref and the " +
-  "merge-base. Read the changes with git only: `git diff <merge-base> <ref> --stat`, `git diff <merge-base> <ref> -- " +
+  "base?) - the map of this tab shows the branch's changes against the base, and the answer gives the ref, the " +
+  "merge-base and a summary of the changed files (code / asset / .meta / other, top folders). Read the changes with git only: `git diff <merge-base> <ref> --stat`, `git diff <merge-base> <ref> -- " +
   "<file>`, `git show <ref>:<file>` for the whole file at the branch tip, `git log <merge-base>..<ref>` for the commits " +
   "(the working folder is NOT that branch: never read its files as the branch's code). Work by the branch's exact " +
   "commit: fetch it into its own ref (`git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>`; never rely " +
@@ -960,9 +962,12 @@ const reviewSteps =
   "fix -> the checks -> the risks), each with a title of 2-3 words, a caption of one short phrase (or none) and a " +
   "next label saying why it leads to the next - the map is read at a glance, details belong in your reply; " +
   "mcp__lens__map_link only for links that explain (calls, fixes, because of, replaces, checks...), labels of 1-3 words " +
-  "in the user's language, at most about 12; mcp__lens__map_note on the few lines a reader must not miss. Line numbers " +
-  "are the file's own at the branch tip (number them from the file, not from diff output); give the anchor (the first " +
-  "line's code) with every link end and note, and check the line the tool says it landed on. Don't link " +
+  "in the user's language, at most about 12; mcp__lens__map_note on the few lines a reader must not miss. Put the " +
+  "whole story in one mcp__lens__map_story_set call when you can, so it appears at once. Give the anchor (the first " +
+  "line's code) with every link end and note - the anchor alone is enough, the line is found by it in the file at " +
+  "the branch tip; line numbers, if you give them, are the file's own at the branch tip (not from diff output); check " +
+  "the line the tool says it landed on. A chapter is a few key places: for big files give line ranges " +
+  "('File.cs:120-140'), for many assets a folder or a glob ('Assets/Data/', '**/*.prefab'). Don't link " +
   "everything. At the very end, after the notes and the story, call mcp__lens__review_verdict ONCE: merge " +
   "yes/no with your confidence 0-100; impact rows: EXACTLY the areas the project's review instructions list, one row " +
   "each, in their order, named as there in 1-2 words - never add other areas (other concerns go into the " +
