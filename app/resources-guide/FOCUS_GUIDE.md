@@ -264,9 +264,10 @@ Claude finds it (`git branch -a`, `git fetch` if needed; asks if several fit) an
   deleted"); the folder's own uncommitted work is never shown in this tab. A new branch starts a new sheet.
 
 Claude then reads the changes with git (`git diff <merge-base> <ref>`, `git show <ref>:<file>`, `git log`) and puts
-every doubt and issue on the card of its place with `annotate_change(..., kind)`: a chip **"Doubt"** (orange) — not
-sure it is right, or **"Issue"** (red) — it is wrong and should be fixed, with a short plain-words note: what bothers
-it and why. It may draw a scheme on the Canvas view when a picture explains better. The review tab, its branch and its
+every doubt and issue as one note on the lines of its place (`map_note(..., kind)`): a bubble in the colour of its kind,
+**"Doubt"** (orange) — not sure it is right, or **"Issue"** (red) — it is wrong and should be fixed, with a short
+plain-words text: what bothers it and why. The card under the note gets the same chip; the text lives in the bubble
+only. Removing the note removes the chip it brought. It may draw a scheme on the Canvas view when a picture explains better. The review tab, its branch and its
 notes are restored after a restart. When the user then wants to fix the branch (or work on another one), Claude asks
 and, on a clear "yes", calls `open_branch`: the tab becomes that branch's tab, as in a talk tab.
 
@@ -598,8 +599,8 @@ Focus does not have them.
 
 Change map:
 - `annotate_change(file, line, why, marks?, kind?)` — after every edit: the short "why" and marks for the edited place.
-  In a branch review tab: a review note on the card of the branch's change, `kind` "doubt" or "issue" (the first chip,
-  orange or red); one note per card.
+  With `kind` "doubt" or "issue": a review remark about a card as a whole (the first chip, orange or red); a remark
+  about lines goes as one `map_note` with `kind` instead, never both on the same place.
 - `new_sheet(title?)` — save the current sheet and start a new one for a new task.
 - `map_show_code(file, startLine, endLine, title?, why?, marks?)` — show a piece of code as a "Code" card.
 - `map_show_proposed(file, startLine, endLine, newText, title?, why?, marks?)` — show a proposed edit as a diff without
@@ -614,7 +615,8 @@ Change map:
   the chapter; over 12 cards the chapter is applied and the answer asks to narrow it).
 - `map_link(from_file, from_lines, to_file, to_lines, label, from_anchor?, to_anchor?)` — a labelled arrow between
   fragments of two cards (`lines`: `a-b` or one line; empty `to_lines` and `to_anchor` = the whole card).
-  `map_note(file, lines, text, anchor?)` — a note on key lines. The anchor (the code of the first line) alone is enough:
+  `map_note(file, lines, text, anchor?, kind?)` — a note on key lines; `kind` "issue" or "doubt" makes it a review
+  remark (the bubble in the kind's colour with its name, the card gets that chip). The anchor (the code of the first line) alone is enough:
   the line is found by its code in the file (at the branch tip in a review tab), `count` lines from it; a code found
   on several lines is refused with their numbers.
 - `map_story_set(chapters, links, notes)` — the whole story in one call, shown on the map at once; one answer line per

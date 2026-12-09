@@ -96,14 +96,19 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         "Pin a short note to key lines of a card: only the few lines a reader must not miss (the actual bug, the line " +
         "that fixes it, a hidden risk). lines: 'a-b' or one line, as in map_link. anchor: the code of the first of those " +
         "lines, as in map_link; the anchor alone (no lines) finds the line by its code, count = how many lines from it. " +
-        "No lines and no anchor = the card as a whole. Returns the note id and what the lines start with - check it.")]
+        "No lines and no anchor = the card as a whole. Returns the note id and what the lines start with - check it. " +
+        "kind 'issue' (wrong, should be fixed) or 'doubt' (not sure, worth checking) makes it a REVIEW REMARK: the " +
+        "bubble takes the kind's colour and label, and the card gets that review mark (counted in the review like any " +
+        "review note; the text stays in the bubble only). A review remark is ONE map_note with kind - never also " +
+        "annotate_change on the same place. Removing the note removes the mark it brought.")]
     public string MapNote(
         [Description("File, 'File.cs#Method' or card id.")] string file,
         [Description("Lines: 'a-b' or one line; empty when anchor finds the line; both empty = the whole card.")] string lines,
         [Description("The note: one short sentence in the user's language, at most 90 characters.")] string text,
         [Description("Code of the first of the lines, as is (a distinctive part is enough).")] string anchor = "",
-        [Description("Only with anchor and no lines: how many lines from the anchor line (default 1).")] int count = 0)
-        => maps.Get(ctx.Tab).Note(file, lines, text, anchor, count);
+        [Description("Only with anchor and no lines: how many lines from the anchor line (default 1).")] int count = 0,
+        [Description("Review remark kind: 'issue' or 'doubt'; omit for a plain note.")] string? kind = null)
+        => maps.Get(ctx.Tab).Note(file, lines, text, anchor, count, kind);
 
     [McpServerTool(Name = "map_story_set"), Description(StoryIntro +
         "The whole story (or a part of it) in ONE call, shown on the map at once instead of piece by piece: chapters, " +
@@ -113,7 +118,7 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
     public string MapStorySet(
         [Description("Chapters: {step, title, members, caption?, next?} as in map_chapter.")] StoryChapterIn[]? chapters = null,
         [Description("Links: {from_file, from_lines?, from_anchor?, from_count?, to_file, to_lines?, to_anchor?, to_count?, label} as in map_link.")] StoryLinkIn[]? links = null,
-        [Description("Notes: {file, lines?, anchor?, count?, text} as in map_note.")] StoryNoteIn[]? notes = null)
+        [Description("Notes: {file, lines?, anchor?, count?, text, kind?} as in map_note (kind 'issue'/'doubt' = a review remark).")] StoryNoteIn[]? notes = null)
         => maps.Get(ctx.Tab).StorySet(chapters, links, notes);
 
     [McpServerTool(Name = "map_story_remove"), Description(

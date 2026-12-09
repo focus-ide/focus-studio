@@ -12,9 +12,10 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "(one phrase, in the user's language) and marks. Available marks are listed by the Lens marks file " +
         "(default: Network, CPU, GPU) - add a mark ONLY if the change really affects it, otherwise pass none. " +
         "The edit itself is recorded automatically; this only adds the explanation to its card. " +
-        "In a Focus review tab (after review_branch) it puts a review note on the card of the branch's change: pass " +
-        "kind 'doubt' (not sure it is right, worth checking) or 'issue' (it is wrong, should be fixed); line is the " +
-        "line in the file at the branch tip. One note per card: put several remarks about one place into one note.")]
+        "In a review, put a remark as ONE map_note with kind 'issue'/'doubt' (lines + text): the bubble on the lines " +
+        "and the review mark on the card come together - never both annotate_change and map_note on the same place. " +
+        "annotate_change with kind 'doubt' (not sure it is right) or 'issue' (it is wrong) is only for a remark about a " +
+        "card as a whole, with no lines to point at; line is the line in the file at the branch tip.")]
     public async Task<string> AnnotateChange(
         [Description("Edited file (path relative to the project or absolute).")] string file,
         [Description("A line inside the edited place (1-based).")] int line,
@@ -37,7 +38,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "project's main branch (origin/master, main or develop). The tab is renamed 'Review: <branch>'. Returns the " +
         "resolved ref, base and merge-base commit, the number of changed files and a summary (code / asset / .meta / " +
         "other files, the top 5 folders by changed files) to plan the review by; then read the changes with git " +
-        "(git diff <merge-base> <ref>, git show <ref>:<file>) and put each doubt and issue on the map with annotate_change; " +
+        "(git diff <merge-base> <ref>, git show <ref>:<file>) and put each doubt and issue on the map as ONE map_note with kind 'doubt'/'issue' (lines + text); " +
         "then tell the story of the PR on the map (map_story_set, or map_chapter, map_link, map_note); finish with " +
         "review_verdict. A new branch clears the previous verdict card.")]
     public async Task<string> ReviewBranch(UiHub hub,

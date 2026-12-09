@@ -158,6 +158,7 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
             void Node(JsonObject o) { if (seen.Add((string)o["id"]!)) nodes.Add(o); }
 
             var cards = _order.SelectMany(rel => _byFile.TryGetValue(rel, out var l) ? l : new List<Change>()).Concat(_extra);
+            var noteKinds = NoteKindsLocked(AllCardsLocked());
             {
                 foreach (var c in cards)
                 {
@@ -176,12 +177,14 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
                     if (c.Range != null) n["range"] = new JsonArray(c.Range[0], c.Range[1]);
                     if (c.Snippet != null) n["snippet"] = c.Snippet.DeepClone();
                     if (c.Status == null) AddGitFields(n, c.File); // diffs by git section for the files panel
-                    if (_notes.TryGetValue(c.Id, out var note))
-                    {
-                        if (note.Why != null) n["why"] = note.Why;
-                        var names = (KindMark(note.Kind) is { } km ? new[] { km } : Array.Empty<string>()).Concat(note.Marks).ToList();
-                        if (names.Count > 0) n["marks"] = new JsonArray(names.Select(m => (JsonNode)m).ToArray());
-                    }
+                    _notes.TryGetValue(c.Id, out var note);
+                    if (note?.Why != null) n["why"] = note.Why;
+                    // review marks: the card's own review note and the review notes pinned to its lines (map_note kind)
+                    var kinds = new List<string>();
+                    if (note?.Kind != null) kinds.Add(note.Kind);
+                    if (noteKinds.TryGetValue(c.Id, out var nk)) kinds.AddRange(nk);
+                    var names = kinds.Distinct().Select(k => KindMark(k)!).Concat(note?.Marks ?? new List<string>()).Distinct().ToList();
+                    if (names.Count > 0) n["marks"] = new JsonArray(names.Select(m => (JsonNode)m).ToArray());
                     Node(n);
                 }
             }
@@ -499,7 +502,7 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
     private JsonArray MarksForGraphLocked()
     {
         var arr = LoadMarks();
-        if (Review || _notes.Values.Any(n => n.Kind != null))
+        if (Review || _notes.Values.Any(n => n.Kind != null) || _storyNotes.Any(n => n.Kind != null))
         {
             arr.Add(new JsonObject { ["name"] = DoubtMark, ["color"] = "#ffa53a", ["title"] = "review: doubt" });
             arr.Add(new JsonObject { ["name"] = IssueMark, ["color"] = "#ff3b3b", ["title"] = "review: issue" });

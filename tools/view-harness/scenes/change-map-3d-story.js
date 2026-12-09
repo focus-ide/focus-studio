@@ -43,7 +43,7 @@ const SHEET = {
   ],
   notes: [
     { id: 'n1', card: 'e', lines: [2034, 2045], text: 'Line numbers are the file\'s own: the same numbers the code rows show.' },
-    { id: 'n2', card: 'e', lines: [760, 765], text: 'A card sits in one chapter at most.' },
+    { id: 'n2', card: 'e', lines: [760, 765], text: 'A card sits in one chapter at most.', kind: 'issue', mark: 'Issue' },
     { id: 'n3', card: 'a', lines: null, text: 'Nothing else changes in the card format.' },
   ],
 };

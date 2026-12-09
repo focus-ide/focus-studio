@@ -37,6 +37,8 @@ public sealed class StoryNote
     public string Id { get; set; } = "";
     public StoryPlace At { get; set; } = new();
     public string Text { get; set; } = "";
+    /// <summary>Review remark: "doubt" or "issue" (the bubble in its colour, the card gets that review mark); null for a plain note.</summary>
+    public string? Kind { get; set; }
 }
 
 /// <summary>A chapter in map_story_set: the fields of map_chapter.</summary>
@@ -71,6 +73,7 @@ public sealed class StoryNoteIn
     [JsonPropertyName("anchor"), Description("Code of the first of the lines, as is.")] public string? Anchor { get; set; }
     [JsonPropertyName("count"), Description("With anchor and no lines: how many lines from the anchor line (default 1).")] public int Count { get; set; }
     [JsonPropertyName("text"), Description("The note: one short sentence, at most 90 characters.")] public string Text { get; set; } = "";
+    [JsonPropertyName("kind"), Description("Review remark kind: 'issue' or 'doubt'; omit for a plain note.")] public string? Kind { get; set; }
 }
 
 /// <summary>The story of the work on the change map: chapters, links between fragments and notes on lines (map_chapter ...).</summary>
@@ -163,18 +166,20 @@ public sealed partial class ChangeMap
         return $"Link {id} added.{info}";
     }
 
-    public string Note(string file, string? lines, string text, string? anchor = null, int count = 0)
+    public string Note(string file, string? lines, string text, string? anchor = null, int count = 0, string? kind = null)
     {
-        var report = NoteCore(file, lines, text, anchor, count);
+        var report = NoteCore(file, lines, text, anchor, count, kind);
         if (report.StartsWith("Note ", StringComparison.Ordinal)) _ = PushAsync();
         return report;
     }
 
-    private string NoteCore(string file, string? lines, string text, string? anchor, int count)
+    private string NoteCore(string file, string? lines, string text, string? anchor, int count, string? kind)
     {
         text = (text ?? "").Trim();
         if (text.Length == 0) return "Give the note a text.";
         if (TooLong("text", text, MaxNote) is { } tn) return tn;
+        kind = Trimmed(kind)?.ToLowerInvariant();
+        if (kind != null && kind is not ("issue" or "doubt")) return $"Nothing saved: kind '{kind}' is unknown; use 'issue', 'doubt' or none.";
         string id;
         string? info;
         lock (_lock)
@@ -182,10 +187,10 @@ public sealed partial class ChangeMap
             var (at, err, i) = PlaceLocked(AllCardsLocked(), file, lines, anchor, count);
             if (at == null) return err!;
             id = "n:" + (++_storySeq);
-            _storyNotes.Add(new StoryNote { Id = id, At = at, Text = text });
+            _storyNotes.Add(new StoryNote { Id = id, At = at, Text = text, Kind = kind });
             info = i;
         }
-        return $"Note {id} added." + (info != null ? " " + info : "");
+        return $"Note {id}{(kind != null ? $" ({kind})" : "")} added." + (info != null ? " " + info : "");
     }
 
     /// <summary>map_story_set: chapters, links and notes applied under one lock and sent to the window in ONE push,
@@ -202,7 +207,7 @@ public sealed partial class ChangeMap
                 lines.Add($"link {++n}: " + LinkCore(l.FromFile, l.FromLines, l.ToFile, l.ToLines, l.Label, l.FromAnchor, l.ToAnchor, l.FromCount, l.ToCount));
             n = 0;
             foreach (var x in notes ?? Array.Empty<StoryNoteIn>())
-                lines.Add($"note {++n}: " + NoteCore(x.File, x.Lines, x.Text, x.Anchor, x.Count));
+                lines.Add($"note {++n}: " + NoteCore(x.File, x.Lines, x.Text, x.Anchor, x.Count, x.Kind));
         }
         if (lines.Count == 0) return "Nothing given: pass chapters, links and/or notes.";
         _ = PushAsync();
@@ -246,7 +251,7 @@ public sealed partial class ChangeMap
                           $" | cards: {string.Join(", ", chapterCards[ch.Step].Select(Lbl))}" +
                           $" | members: {string.Join(", ", ch.Members)}");
             foreach (var l in _links) lines.Add($"{l.Id} | {Where(l.From)} -> {Where(l.To)} | '{l.Label}'");
-            foreach (var n in _storyNotes) lines.Add($"{n.Id} | {Where(n.At)} | {n.Text}");
+            foreach (var n in _storyNotes) lines.Add($"{n.Id} | {Where(n.At)} | {(n.Kind != null ? n.Kind + ": " : "")}{n.Text}");
             return string.Join("\n", lines);
         }
     }
@@ -476,8 +481,24 @@ public sealed partial class ChangeMap
         {
             var c = FindCardLocked(cards, n.At);
             if (c == null) continue;
-            notes.Add(new JsonObject { ["id"] = n.Id, ["card"] = c.Id, ["lines"] = Lines(n.At.Lines), ["text"] = n.Text });
+            var o = new JsonObject { ["id"] = n.Id, ["card"] = c.Id, ["lines"] = Lines(n.At.Lines), ["text"] = n.Text };
+            if (n.Kind != null) { o["kind"] = n.Kind; o["mark"] = KindMark(n.Kind); } // mark: its name in graph.marks (colour, label)
+            notes.Add(o);
         }
         if (notes.Count > 0) graph["notes"] = notes;
+    }
+
+    /// <summary>Card id -> kinds ("issue", "doubt") of the review notes pinned to its lines: the card shows those review
+    /// marks while the notes are there (the text stays in the bubble, not in the card's "why").</summary>
+    private Dictionary<string, List<string>> NoteKindsLocked(List<Change> cards)
+    {
+        var result = new Dictionary<string, List<string>>();
+        foreach (var n in _storyNotes)
+        {
+            if (n.Kind == null || FindCardLocked(cards, n.At) is not { } c) continue;
+            if (!result.TryGetValue(c.Id, out var l)) result[c.Id] = l = new List<string>();
+            if (!l.Contains(n.Kind)) l.Add(n.Kind);
+        }
+        return result;
     }
 }

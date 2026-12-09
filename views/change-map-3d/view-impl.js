@@ -570,9 +570,12 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
  white-space:normal;width:max-content;max-width:240px;text-align:center;color:var(--view-title,#f3f4ff);background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 80%,transparent)}
 .lcm-sp.next::before{display:none}
 .lcm-sn{width:max-content;max-width:${NOTE_W}px;padding:7px 11px 8px 12px;border-radius:10px;white-space:normal;font-weight:500;font-size:13px;line-height:1.4;
-.lcm-world>.lcm-sx .lcm-sn{pointer-events:auto;cursor:pointer}
  color:var(--view-title,#f3f4ff);background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 93%,transparent);border:1px solid color-mix(in srgb,var(--view-story,#ffd25a) 55%,transparent);
  box-shadow:inset 3px 0 0 var(--view-story,#ffd25a),0 6px 18px rgba(0,0,0,.4)}
+.lcm-world>.lcm-sx .lcm-sn{pointer-events:auto;cursor:pointer}
+.lcm-sn.k{border-color:color-mix(in srgb,var(--nk) 70%,transparent);background:color-mix(in srgb,var(--nk) 14%,color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 93%,transparent));
+ box-shadow:inset 3px 0 0 var(--nk),0 6px 18px rgba(0,0,0,.4)}
+.lcm-sn.k::before{content:attr(data-k);display:block;margin-bottom:2px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--nk)}
 .lcm-lh .stp{flex:none;display:grid;place-items:center;min-width:28px;height:28px;padding:0 4px;box-sizing:border-box;border-radius:14px;font-size:16px;font-weight:800;letter-spacing:0;
  color:#0b0e1b;background:color-mix(in srgb,var(--lg) 75%,#fff);box-shadow:0 0 14px color-mix(in srgb,var(--lg) 60%,transparent)}
 .lcm-lh .cap{flex:none;white-space:normal;font-size:17px;line-height:22px;margin-top:5px;color:var(--view-sub,#b4bce2);text-shadow:0 1px 3px rgba(0,0,0,.5)}
@@ -777,7 +780,8 @@ function render(el, graph, studio) {
     const end = e => e && card(e.id) ? { id: card(e.id), lines: lines(e.lines) } : null;
     S.links = (Array.isArray(g.links) ? g.links : []).map((l, i) => l && { id: String(l.id != null ? l.id : 'k' + i), from: end(l.from), to: end(l.to), label: l.label ? String(l.label) : '' })
       .filter(l => l && l.from && l.to);
-    S.notes = (Array.isArray(g.notes) ? g.notes : []).map((n, i) => n && { id: String(n.id != null ? n.id : 'n' + i), card: card(n.card), lines: lines(n.lines), text: String(n.text || '') })
+    S.notes = (Array.isArray(g.notes) ? g.notes : []).map((n, i) => n && { id: String(n.id != null ? n.id : 'n' + i), card: card(n.card), lines: lines(n.lines), text: String(n.text || ''),
+                                                                         kind: n.kind === 'issue' || n.kind === 'doubt' ? n.kind : null, mark: n.mark ? String(n.mark) : null })
       .filter(n => n && n.card && n.text);
     S.chOn = S.story.length > 0;
     S.storyOn = S.chOn || S.links.length > 0 || S.notes.length > 0;
@@ -2140,15 +2144,26 @@ function render(el, graph, studio) {
   }
   // верхний слой истории — у раскрытых и у карточки под лупой: она над соседями и их стрелками, свои — поверх неё
   const upper = it => !!it && (it.exp || it === lupaIt);
-  function storyEl(key, cls, text, used, top) {
+  // mk — пометка ревью у заметки с kind ({ name, color }): пузырь её цвета и её имя строкой над текстом
+  function storyEl(key, cls, text, used, top, mk) {
     used.add(key);
     let e = storyEls.get(key);
     const host = top ? storyXTop : storyX;              // у раскрытой карточки — над ней
     if (!e) { e = document.createElement('div'); host.appendChild(e); storyEls.set(key, e); }
     else if (e.parentNode !== host) host.appendChild(e);
-    if (e._t !== text || e._c !== cls) { e.className = cls; e.textContent = text; e._t = text; e._c = cls; e._w = e.offsetWidth; e._h = e.offsetHeight; }
+    const m = mk ? mk.name + '|' + mk.color : '';
+    if (e._t !== text || e._c !== cls || e._m !== m) {
+      e.className = mk ? cls + ' k' : cls; e.textContent = text; e._t = text; e._c = cls; e._m = m;
+      if (mk) { e.dataset.k = mk.name; e.style.setProperty('--nk', mk.color); }
+      else { delete e.dataset.k; e.style.removeProperty('--nk'); }
+      e._w = e.offsetWidth; e._h = e.offsetHeight;
+    }
     return e;
   }
+  // цвет и имя пометки ревью для заметки с kind: из списка пометок графа (имя — на языке окна), иначе — свои по виду
+  const noteMark = n => !n.kind ? null
+    : n.mark && S.marks.has(n.mark) ? markOf(n.mark)
+    : { name: n.mark || n.kind, color: n.kind === 'issue' ? '#ff3b3b' : '#ffa53a' };
   const storyPut = (e, x, y, k, center) => {
     const t = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${k.toFixed(3)})${center ? ' translate(-50%,-50%)' : ''}`;
     if (e._tr !== t) { e._tr = t; e.style.transform = t; }
@@ -2267,7 +2282,7 @@ function render(el, graph, studio) {
       list.sort((a, b) => a.a.y - b.a.y);
       let low = -Infinity;
       for (const N of list) {
-        const e = storyEl('n:' + N.n.id, 'lcm-sn', N.n.text, used, Q.top), w = e._w * k, h = e._h * k;
+        const e = storyEl('n:' + N.n.id, 'lcm-sn', N.n.text, used, Q.top, noteMark(N.n)), w = e._w * k, h = e._h * k;
         e._note = N.n;
         const top = Math.max(N.a.y - h / 2, low + 8 * k), x = dir > 0 ? outer + 18 * k : outer - 18 * k - w;
         low = top + h;
