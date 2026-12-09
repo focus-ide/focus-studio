@@ -24,7 +24,8 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         => maps.Get(ctx.Tab).Annotate(file, line, why, marks, kind);
 
     [McpServerTool(Name = "review_branch"), Description(
-        "Focus review tab only: point THIS tab's change map at a git branch to review - its commits against a base, " +
+        "Focus review or talk tab only (a talk tab becomes the branch's review tab): point THIS tab's change map at a " +
+        "git branch to review - its commits against a base, " +
         "as cards per changed member (like 'git diff base...branch'). The working folder is not touched: the branch may " +
         "be local or only on origin (Focus fetches origin if it is not found). base defaults to the merge-base with the " +
         "project's main branch (origin/master, main or develop). The tab is renamed 'Review: <branch>'. Returns the " +
@@ -176,17 +177,21 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "open_branch"), Description(
-        "Focus branch search tab only: turn THIS tab into the tab of the found git branch. Call it only after the user " +
-        "confirmed that this is the branch. Focus places the branch (the project's main folder if it is checked out there " +
-        "and no tab holds it, else a thin copy; a branch that is only on origin gets a local branch first) and resumes " +
-        "this conversation there once your answer ends. If a tab of that branch is already open, Focus switches to it " +
-        "and says so. Returns the result or the error as text.")]
+        "Focus talk, branch search or review tab only: turn THIS tab into the tab of a git branch, an existing one or a " +
+        "NEW one (create=true). Call it only after the user's clear yes to your question: \"open branch X?\", or for a " +
+        "new branch \"create branch Y from Z?\" naming the new branch and its base. Focus places the branch (the " +
+        "project's main folder if it is checked out there and no tab holds it, else a thin copy; a branch that is only " +
+        "on origin gets a local branch first; a new branch grows from base, by default from the project's main branch) " +
+        "and resumes this conversation there once your answer ends; files may be edited there. If a tab of that branch " +
+        "is already open, Focus switches to it and says so. Returns the result or the error as text.")]
     public async Task<string> OpenBranch(UiHub hub,
-        [Description("Branch name, e.g. feature/login-form (an 'origin/' prefix is fine).")] string branch)
+        [Description("Branch name, e.g. feature/login-form (an 'origin/' prefix is fine for an existing one).")] string branch,
+        [Description("true: create this NEW branch (it must not exist yet) from base.")] bool create = false,
+        [Description("Only with create: the branch or commit the new branch starts from (default: the project's main branch, e.g. origin/master).")] string? @base = null)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "open_branch", ["branch"] = branch,
+            ["action"] = "open_branch", ["branch"] = branch, ["create"] = create, ["base"] = @base,
         }, TimeSpan.FromSeconds(300));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }

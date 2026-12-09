@@ -496,13 +496,13 @@ export class FilesPanel {
     if (on && !was && this.timer) void this.refresh();
   }
 
-  /** Branch search tab: the plate "Branch search" instead of the parts, no git polling; off = the found branch's parts. */
-  setFind(on: boolean, review = false) {
+  /** Talk, branch search and review tabs: a plate instead of the parts, no git polling; off = the branch's parts. */
+  setFind(on: boolean, kind: "find" | "review" | "talk" = "find") {
     this.find = on;
     this.stack.classList.toggle("find", on);
     if (!on) return;
-    // A review tab has the same plate with its own words.
-    this.findPlate.replaceChildren(h("b", "", t(review ? "review.title" : "find.title")), h("small", "", t(review ? "review.plateNote" : "find.plateNote")));
+    // each kind has the same plate with its own words
+    this.findPlate.replaceChildren(h("b", "", t(`${kind}.title`)), h("small", "", t(`${kind}.plateNote`)));
     this.stop();
     this.activate(undefined);
     this.onShow?.();

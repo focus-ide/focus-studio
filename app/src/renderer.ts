@@ -26,13 +26,17 @@ interface ViewInfo {
 interface TabInfo {
   id: string; project: string; title: string; port: number; serverError?: string;
   repo?: string; branch?: string; parent?: string; thin?: boolean; starting?: boolean; skin?: string; find?: boolean;
+  /** Talk tab ("+"): a conversation in the main folder; review_branch makes it a review tab, open_branch a branch tab. */
+  talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
 }
+/** Talk, branch search and review tabs: Claude reads the main folder; the tab owns no branch (a plate instead of the git parts). */
+const readsMain = (i: TabInfo) => !!(i.talk || i.find || i.review);
 type StartMode = "new" | "continue" | "resume";
 interface SavedTab {
   /** leftPct, inputH: older saves kept the frame sizes per tab; now they are one for the window (UiState). */
   key: string; project: string; title: string; sessionId?: string; draft?: string; leftPct?: number; inputH?: number;
-  repo?: string; branch?: string; parent?: string; filesCollapsed?: boolean; commitMsg?: string; find?: boolean;
+  repo?: string; branch?: string; parent?: string; filesCollapsed?: boolean; commitMsg?: string; find?: boolean; talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string; topic?: string;
   /** Review tab: Claude's last review_verdict (cleared when another branch is reviewed). */
   verdict?: Verdict;
@@ -44,7 +48,7 @@ interface SavedTab {
 interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; leftPct?: number; inputH?: number; termFont?: number; yt?: YtState }
 interface CreateOpts {
   project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
-  repo?: string; branch?: string; newBranch?: boolean; parent?: string; find?: boolean;
+  repo?: string; branch?: string; newBranch?: boolean; parent?: string; find?: boolean; talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
   restored?: boolean; skin?: string;
 }
@@ -56,13 +60,14 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
   saveStateSync(s: UiState): void;
   getRecent(): Promise<string[]>;
   jumpTab(id: string): Promise<{ message: string; details?: string } | undefined>;
-  /** Claude's open_branch in a branch search tab: the answer for Claude, and a tab to switch to if the branch is open. */
-  openBranch(id: string, branch: string): Promise<{ text: string; activate?: string }>;
+  /** Claude's open_branch in a talk, branch search or review tab (create: a new branch from base): the answer for Claude,
+   *  and a tab to switch to if the branch is open. */
+  openBranch(id: string, branch: string, create?: boolean, base?: string): Promise<{ text: string; activate?: string }>;
   /** Right click on a tab: its project's skin; returns the skin of every open tab. */
   tabSetSkin(tabId: string, skin: string | null): Promise<Record<string, string>>;
   /** The skins changed on disk (a user skin edited, added or removed): the new list. */
   onSkinsChanged(cb: (list: SkinInfo[]) => void): void;
-  /** Claude's review_branch in a review tab: the answer for Claude and, on success, the resolved branch for the map. */
+  /** Claude's review_branch in a review or talk tab: the answer for Claude and, on success, the resolved branch for the map. */
   reviewBranch(id: string, branch: string, base?: string): Promise<{ text: string; branch?: string; ref?: string; base?: string; title?: string }>;
   onTabMoved(cb: (info: TabInfo) => void): void;
   tabShown(id: string): void;
@@ -232,7 +237,7 @@ class TabPage {
     return {
       key: this.info.id, project: this.info.project, title: this.title, draft: this.input.value,
       repo: this.info.repo, branch: this.info.branch, parent: this.info.parent, find: this.info.find || undefined,
-      review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
+      talk: this.info.talk || undefined, review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
       filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
       topic: this.topicEl.textContent || undefined,
       verdict: this.verdict?.verdict, skin: this.skinWanted ?? "", right: tabStrip.isRight(this.tabEl) || undefined,
@@ -456,8 +461,15 @@ class TabPage {
     if (map) this.data.changes = map as AnyGraph;
     const files = cacheGet(`files.${info.id}`);
     if (files) this.files.show(files as any);
-    if (info.find || info.review) this.files.setFind(true, !!info.review);
-    if (info.review) { this.verdict = new VerdictCard(); this.files.mountTop(this.verdict.root); }
+    if (readsMain(info)) this.files.setFind(true, info.review ? "review" : info.talk ? "talk" : "find");
+    if (info.review) this.mountVerdict();
+  }
+
+  /** Review tab: the verdict card above the git column's plate. */
+  private mountVerdict() {
+    if (this.verdict) return;
+    this.verdict = new VerdictCard();
+    this.files.mountTop(this.verdict.root);
   }
 
   start() {
@@ -471,7 +483,7 @@ class TabPage {
       return;
     }
     this.connect();
-    if (!this.info.find && !this.info.review) this.files.start();
+    if (!readsMain(this.info)) this.files.start();
   }
 
   /** Folder, server and claude of the tab are up (they start in the background). */
@@ -482,7 +494,7 @@ class TabPage {
     this.tabEl.classList.remove("starting");
     if (info.serverError) this.term.write(`\x1b[31mFocus: ${info.serverError}\x1b[0m\r\n`);
     this.connect();
-    if (!this.info.find && !this.info.review) this.files.start(); // a branch search or review tab has no branch of its own: a plate instead of the parts
+    if (!readsMain(this.info)) this.files.start(); // a talk, branch search or review tab has no branch of its own: a plate instead of the parts
     saveSoon();
   }
 
@@ -491,7 +503,7 @@ class TabPage {
   private describe() {
     const i = this.info;
     this.tabEl.classList.toggle("review", !!i.review);
-    this.tabEl.title = i.find ? t("find.tip", { path: i.project })
+    this.tabEl.title = i.find ? t("find.tip", { path: i.project }) : i.talk ? t("talk.tip", { path: i.project })
       : i.review ? t(i.reviewBranch ? "review.tipOf" : "review.tip", { branch: i.reviewBranch ?? "", path: i.project })
       : i.branch ? t(i.thin ? "tab.tipThin" : "tab.tipMain", { branch: i.branch, path: i.project }) : i.project;
     this.tabEl.classList.toggle("thin", !!i.thin);
@@ -540,15 +552,17 @@ class TabPage {
 
   /** After a jump: new folder and server; claude restarts there with --resume. */
   moved(info: TabInfo) {
-    const wasFind = !!this.info.find;
+    const wasReader = readsMain(this.info);
     this.info = { ...this.info, ...info };
     this.setSkin(info.skin);
     this.describe();
     this.term.write(`\r\n\x1b[90m[${t(info.thin ? "tab.movedThin" : "tab.movedMain", { path: info.project })}]\x1b[0m\r\n`);
     this.ws?.close(); // reconnects to the new port
-    if (wasFind && !info.find) {
-      // A branch search tab became the found branch's tab (open_branch): its name and its git panel.
+    if (wasReader && !readsMain(info)) {
+      // A talk, branch search or review tab became a branch's tab (open_branch): its name and its git panel.
       this.nameEl.textContent = info.title;
+      this.verdict?.root.remove();
+      this.verdict = undefined;
       this.files.setFind(false);
       this.files.start();
     } else void this.files.refresh();
@@ -888,11 +902,12 @@ class TabPage {
 
   private connect() {
     if (!this.info.port || this.closed) return;
-    // A review tab's map follows the reviewed branch (its ref and base), never the folder's own work.
+    // A review tab's map follows the reviewed branch (its ref and base), never the folder's own work. A talk tab may
+    // become one: it gets the review mark names too.
     const i = this.info, rv = !!i.review;
     const q = `tab=${encodeURIComponent(i.id)}&parent=${encodeURIComponent((rv ? i.reviewBase : i.parent) ?? "")}` +
-      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` +
-      (rv ? `&review=1&doubt=${encodeURIComponent(t("review.markDoubt"))}&issue=${encodeURIComponent(t("review.markIssue"))}` : "");
+      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` + (rv ? "&review=1" : "") +
+      (rv || i.talk ? `&doubt=${encodeURIComponent(t("review.markDoubt"))}&issue=${encodeURIComponent(t("review.markIssue"))}` : "");
     const ws = new WebSocket(`ws://127.0.0.1:${i.port}/ws?${q}`);
     this.ws = ws;
     ws.onopen = () => { this.status("connected"); this.mark("ws"); };
@@ -907,7 +922,7 @@ class TabPage {
           .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
       }
       if (msg.type === "request" && msg.action === "open_branch") {
-        void lens.openBranch(this.info.id, String(msg.branch ?? "")).then((r) => {
+        void lens.openBranch(this.info.id, String(msg.branch ?? ""), msg.create === true, msg.base ? String(msg.base) : undefined).then((r) => {
           const open = r.activate ? pages.get(r.activate) : undefined;
           if (open) activate(open);
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text: r.text }));
@@ -931,7 +946,9 @@ class TabPage {
           if (r.ref && r.title) {
             // The map of this tab now shows that branch: the server first, then Claude's answer (the server waits for the cards).
             if (r.ref !== this.info.reviewRef) this.verdict?.set(undefined); // another branch: the old verdict is not its
-            this.info = { ...this.info, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title };
+            // a talk tab becomes this branch's review tab: its plate, its verdict card
+            if (this.info.talk) { this.files.setFind(true, "review"); this.mountVerdict(); }
+            this.info = { ...this.info, talk: false, review: true, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title };
             this.nameEl.textContent = r.title;
             this.describe();
             ws.send(JSON.stringify({ type: "review", branch: r.ref, parent: r.base, title: r.title }));
@@ -1195,7 +1212,7 @@ function claudeSummary() {
 }
 lens.onPtyExit((id, code) => pages.get(id)?.exited(code));
 
-// "+" = new session in the current folder; the arrow opens the menu.
+// "+" = a talk tab of the current tab's project (no project yet: the projects window); the arrow opens the menu.
 const menu = document.getElementById("plus-menu")!;
 const curProject = () => current?.info.project;
 /** New tab = project + branch (the current tab's project first). */
@@ -1205,7 +1222,11 @@ async function newBranchTab(startRepo?: string, firstRun = false) {
   else if (pick?.review) await openTab({ repo: pick.repo, review: true, title: t("review.title") });
   else if (pick) await openTab({ repo: pick.repo, branch: pick.branch, newBranch: pick.newBranch });
 }
-document.getElementById("plus")!.addEventListener("click", () => void newBranchTab(current?.info.repo));
+document.getElementById("plus")!.addEventListener("click", () => {
+  const repo = current?.info.repo; // the project's main folder, also for a tab in a thin copy
+  if (repo) void openTab({ repo, talk: true, title: t("talk.title") });
+  else void newBranchTab(undefined);
+});
 document.getElementById("plus-more")!.addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
 document.addEventListener("click", () => (menu.hidden = true));
 for (const b of Array.from(menu.querySelectorAll("button"))) {
@@ -1268,6 +1289,7 @@ if (start.state) {
     await openTab({ restored: true, skin: s.skin, ...(s.repo && s.branch
       ? { repo: s.repo, branch: s.branch, parent: s.parent, key: s.key, title: s.title, sessionId: s.sessionId }
       : s.repo && s.find ? { repo: s.repo, find: true, key: s.key, title: s.title, sessionId: s.sessionId }
+      : s.repo && s.talk ? { repo: s.repo, talk: true, key: s.key, title: s.title, sessionId: s.sessionId }
       : s.repo && s.review ? { repo: s.repo, review: true, reviewBranch: s.reviewBranch, reviewRef: s.reviewRef, reviewBase: s.reviewBase,
         key: s.key, title: s.title, sessionId: s.sessionId }
       : { project: s.project, key: s.key, title: s.title, sessionId: s.sessionId }) }, s);

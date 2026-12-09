@@ -55,7 +55,7 @@ With no tabs open, an empty screen shows "Open project" and "Recent folders".
 
 ### Tabs
 
-- Tab title = branch name (or folder name for a plain folder tab). Double-click the title to rename it.
+- Tab title = branch name (or folder name for a plain folder tab; "Chat" for a talk tab). Double-click the title to rename it.
 - After the name, a dimmer word: what the work in the tab is about, named by Claude once it understood it (`set_tab_topic`); it is kept between runs.
 - Tooltip shows the branch and where it works: "thin copy: <path>" or "main folder: <path>".
 - `×` or middle click closes the tab after a 5-second red wave over it; a click on the tab during the wave (the `×` too) keeps it. The `×` sits at the tab's right edge. Drag a tab along the bar to change the order (as in Chrome; a tab is never torn off into a window); the order is kept. **Jump** is a button in the git panel head (see below).
@@ -73,8 +73,10 @@ With no tabs open, an empty screen shows "Open project" and "Recent folders".
 
 ### The `+` button and its menu
 
-- `+` — opens the projects window to pick a project and branch (the current tab's project first).
-- Arrow menu: "New session in this folder" (another Claude session in the current tab's folder), "Projects…",
+- `+` — opens a talk tab of the current tab's project at once (see "Talk tab" below). With no project tab open (first
+  run, no tabs, a plain folder tab) it opens the projects window instead.
+- Arrow menu: "New session in this folder" (another Claude session in the current tab's folder), "Projects…" (the
+  projects window: another project, a branch from the list, a branch search or review tab),
   "Another folder…" (any folder, not necessarily a git project), "Continue the last conversation"
   (`claude --continue`), "Pick a conversation…" (`claude --resume`), "Map on the left" / "Map on the right".
 
@@ -111,7 +113,8 @@ With no tabs open, an empty screen shows "Open project" and "Recent folders".
 
 ## Projects
 
-Open with `+` or "Projects…". On first run the projects window opens by itself.
+Open with "Projects…" in the `+` menu (or `+` when no project tab is open). On first run the projects window opens by
+itself.
 
 The list shows each project (name and path) with:
 - a skin picker (each project can have its own look);
@@ -203,6 +206,27 @@ repository comes from a Focus account: start Focus and try again." SSH access do
   Otherwise Focus asks: "Keep the copy" / "Delete the copy" (the kept copy is reused when the branch is opened again).
   The branch itself is never deleted.
 
+### Talk tab
+
+Opened by `+`: a plain conversation with Claude about the current tab's project, no question asked. Tab title "Chat";
+Claude names the topic with `set_tab_topic` once it is clear. Its Claude runs in the project's main folder (even when
+the current tab works in a thin copy) and reads the code for reference, but the tab owns no branch: the main folder is
+not switched or changed (`git fetch` is allowed), Jump is inactive, the git panel shows a plate "Chat" ("Just a
+conversation. Claude opens a review or a branch by itself once you agree on it."), and file edit tools are off for
+this folder. Closing the tab deletes nothing.
+
+Over the conversation Claude itself turns the tab into what it needs:
+- the user wants a review of a branch → Claude calls `review_branch` and this tab becomes that branch's review tab
+  (see "Branch review tab": title "Review: <branch>", the map, the notes, the verdict card);
+- the user wants to work on a branch (fix, code, continue it) or start a new one → Claude asks "open branch X?" or
+  "create branch Y from Z?" (Z: the project's main branch unless the user names another) and only after a clear "yes"
+  calls `open_branch` (with `create` and `base` for a new branch); Focus creates the new branch if asked, places it as
+  for an existing branch, and this same tab becomes the branch's tab, where files may be edited; the conversation
+  continues there once Claude's answer ends;
+- otherwise it stays a conversation.
+
+A talk tab, and the review or branch tab it became, is restored after a restart with its conversation.
+
 ### Branch search tab
 
 Opened by "Find a branch with Claude" in the projects window. Tab title "Branch search". Its Claude runs in the project's
@@ -223,7 +247,8 @@ folders, origin branches included. It shows candidates with the date and the gis
 
 ### Branch review tab
 
-Opened by "Review a branch with Claude" in the projects window. Tab title "Review", with a yellow magnifier icon before the
+Opened by "Review a branch with Claude" in the projects window, or a talk tab becomes one when Claude calls
+`review_branch` there. Tab title "Review", with a yellow magnifier icon before the
 name; after Claude picks the branch the title becomes "Review: <branch>". Like the branch search tab, its Claude runs in
 the project's main folder but the tab owns no branch: the main folder is not switched or changed, no thin copy is made,
 Jump is inactive, the git panel shows a plate "Review" instead of the four parts, and file edit tools are off. Closing
@@ -242,7 +267,8 @@ Claude then reads the changes with git (`git diff <merge-base> <ref>`, `git show
 every doubt and issue on the card of its place with `annotate_change(..., kind)`: a chip **"Doubt"** (orange) — not
 sure it is right, or **"Issue"** (red) — it is wrong and should be fixed, with a short plain-words note: what bothers
 it and why. It may draw a scheme on the Canvas view when a picture explains better. The review tab, its branch and its
-notes are restored after a restart.
+notes are restored after a restart. When the user then wants to fix the branch (or work on another one), Claude asks
+and, on a clear "yes", calls `open_branch`: the tab becomes that branch's tab, as in a talk tab.
 
 **Verdict card.** At the end of the review Claude calls `review_verdict`, and a card appears at the top of the git
 column, above the "Review" plate. Its first line is "Merge: YES" (green) or "Merge: NO" (red) with Claude's confidence
@@ -611,9 +637,10 @@ Git:
   of the main folder or of Focus copies with git itself (the instructions Focus gives Claude say so).
 - `set_tab_topic(word)` — one word, in the user's language, about what the work in this tab is about; shown on the tab after the
   branch name. Not at the start: once Claude understood the task (after reading the code or the PR); again only if the meaning changed.
-- `open_branch(branch)` — only in a branch search tab, after the user confirmed the branch: this tab becomes the tab of
-  that branch (main folder or thin copy) and the conversation continues there; returns the result or the error as text.
-- `review_branch(branch, base?)` — only in a branch review tab: the tab's map shows the branch's changes against the
+- `open_branch(branch, create?, base?)` — only in a talk, branch search or review tab, after the user's clear "yes": this
+  tab becomes the tab of that branch (main folder or thin copy) and the conversation continues there; `create` makes a
+  new branch from `base` (default: the project's main branch) first; returns the result or the error as text.
+- `review_branch(branch, base?)` — only in a branch review or talk tab (a talk tab becomes the review tab): the tab's map shows the branch's changes against the
   base (default: merge-base with the main branch); the branch may be only on origin (fetched if not found); the folder
   is not touched; the tab is renamed "Review: <branch>". Returns the ref, the base, the merge-base and the number of
   changed files, or the error as text.

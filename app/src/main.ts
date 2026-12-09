@@ -594,8 +594,9 @@ interface Tab {
   branch?: string;
   parent?: string;    // branch the work started from (origin/master...)
   thin: boolean;      // works in a thin copy, not in the main folder
+  talk?: boolean;     // conversation ("+"): claude in the main folder, read-only; becomes a review (review_branch) or branch tab (open_branch)
   find?: boolean;     // branch search: claude in the main folder, the tab owns no branch until open_branch
-  moving?: string;    // open_branch: the branch this search tab becomes once claude's turn ends
+  moving?: string;    // open_branch: the branch this talk / search / review tab becomes once claude's turn ends
   review?: boolean;   // branch review: claude in the main folder, read-only; the map shows the reviewed branch's commits
   reviewBranch?: string; // review_branch: the reviewed branch name, its ref (refs/heads/... or refs/remotes/origin/...)
   reviewRef?: string;    // and the base it is compared with (merge-base taken by the server)
@@ -694,12 +695,14 @@ function statusHook(tab: string, e: string): string {
   return `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/claude?tab=${tab}&e=${e}"`;
 }
 const isBusy = (t?: Tab) => !!t && (t.claude === "busy" || t.claude === "wait");
+/** Talk, branch search and review tabs: claude reads the main folder and owns neither its branch nor its changes. */
+const readsMain = (t: Tab) => !!(t.talk || t.find || t.review);
 
 // ---------- window state: tabs, sides, drafts survive restarts (userData/state.json) ----------
 
 interface SavedTab {
   key: string; project: string; title: string; sessionId?: string; draft?: string; leftPct?: number; inputH?: number;
-  repo?: string; branch?: string; parent?: string; find?: boolean;
+  repo?: string; branch?: string; parent?: string; find?: boolean; talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
   verdict?: unknown; // review tab: Claude's last review_verdict (the window owns its format)
 }
@@ -867,23 +870,35 @@ function syncGuideSkill() {
   } catch (e) { log(`guide skill: ${e}`); }
 }
 
+/** How to find a branch by what was done there (branch search and talk tabs). */
+const findHints =
+  "`git branch -a`; `git for-each-ref --sort=-committerdate refs/heads refs/remotes/origin --format=\"%(committerdate:short) " +
+  "%(refname:short) %(subject)\"`; `git log --all -i --grep=<word>` (commit messages); `git log --all -S<text>` / " +
+  "`-G<regex>` (changes); `git log --all -- <path>` and `git log --all --name-only` (touched files and folders); " +
+  "`git branch -a --contains <commit>` (which branches hold a commit). Branches only on origin count too. Try the " +
+  "user's words in both languages and as code names.";
+
 /** Branch search tab: find a branch the user remembers only by its content, read-only, then open_branch on "yes". */
 const findPrompt =
   "THIS IS A BRANCH SEARCH TAB. The user describes a git branch from memory (what was done there, roughly when) and " +
   "does not remember its name; find it. You are in the project's main folder, which holds someone else's work: search " +
   "READ-ONLY. Never checkout/switch, commit, stash, reset, merge, fetch, create or delete branches, never edit files in " +
   "this folder (files outside it, e.g. the user's own skills in ~/.claude, you may change when the user asks). " +
-  "Use: `git branch -a`; `git for-each-ref --sort=-committerdate refs/heads refs/remotes/origin --format=\"%(committerdate:short) " +
-  "%(refname:short) %(subject)\"`; `git log --all -i --grep=<word>` (commit messages); `git log --all -S<text>` / " +
-  "`-G<regex>` (changes); `git log --all -- <path>` and `git log --all --name-only` (touched files and folders); " +
-  "`git branch -a --contains <commit>` (which branches hold a commit). Branches only on origin count too. Try the " +
-  "user's words in both languages and as code names. Show the candidates: branch, date of its last commit, the gist in " +
+  `Use: ${findHints} Show the candidates: branch, date of its last commit, the gist in ` +
   "one line; then ask \"this one?\". Only after the user's clear yes call mcp__lens__open_branch(branch): Focus turns " +
   "this tab into that branch's tab and resumes this conversation there. Then tell its result in one short line and stop.";
 
-/** Branch review tab: review a branch read-only, every doubt and issue as a note on the map, a short summary at the end. */
-const reviewPrompt =
-  "THIS IS A BRANCH REVIEW TAB. The user names a git branch to review (a name or part of it, a task number; it may " +
+/** Talk and review tabs: work on a branch (an existing one or a new one) moves the tab there, on the user's "yes" only. */
+const openAsk =
+  "If the user wants to work on a branch (fix, code, continue it) or to start a NEW branch: find an existing one if " +
+  "needed, then ask \"open branch X?\" - for a new one \"create branch Y from Z?\" (Z: the project's main branch unless " +
+  "the user names another) - and only after the user's clear yes call mcp__lens__open_branch(branch; for a new one " +
+  "create=true and base): Focus turns this tab into that branch's tab, where files may be edited, and resumes this " +
+  "conversation there. Then tell its result in one short line and stop; never start that work in this tab.";
+
+/** Branch review steps: review a branch read-only, every doubt and issue as a note on the map, a short summary at the end. */
+const reviewSteps =
+  "The user names a git branch to review (a name or part of it, a task number; it may " +
   "exist only on origin). You are in the project's main folder, which holds someone else's work: change NOTHING in " +
   "it. Never checkout/switch, commit, stash, reset, merge, rebase, create or delete branches, never edit files in this " +
   "folder (files outside it, e.g. the user's own skills in ~/.claude, you may change when the user asks); " +
@@ -914,6 +929,19 @@ const reviewPrompt =
   "reply with the same verdict as three or more short plain lines: merge yes/no and its percent, one line per impact " +
   "row, the main recommendations.";
 
+/** Branch review tab. */
+const reviewPrompt = "THIS IS A BRANCH REVIEW TAB. " + reviewSteps;
+
+/** Talk tab ("+"): a plain conversation, read-only; it becomes a review tab or a branch tab when the user wants that. */
+const talkPrompt =
+  "THIS IS A TALK TAB: a plain conversation with the user - discuss, explain, answer, plan. You are in the project's " +
+  "main folder, which holds someone else's work: use its code for reference READ-ONLY. Never checkout/switch, commit, " +
+  "stash, reset, merge, rebase, create or delete branches, never edit files in this folder (files outside it, e.g. the " +
+  "user's own skills in ~/.claude, you may change when the user asks); `git fetch` is allowed. The tab turns into what " +
+  "the conversation needs. IF THE USER ASKS FOR A REVIEW of a branch (a PR, someone's work), this tab becomes its review " +
+  "tab: " + reviewSteps + " " + openAsk + ` To find a branch: ${findHints} If none of this is asked, it stays a ` +
+  "conversation: once its topic is clear (not at the start), name it with mcp__lens__set_tab_topic.";
+
 /** The project's review instructions as said to Claude: they name the impact rows of review_verdict. */
 const reviewNotesPrompt = (notes: string) =>
   "THE PROJECT'S REVIEW INSTRUCTIONS (set by the user in Focus; the impact rows of review_verdict are exactly the " +
@@ -924,8 +952,9 @@ function promptFor(tab: Tab): string {
   const guide = path.join(guideDir(), "FOCUS_GUIDE.md");
   if (fs.existsSync(guide)) p += ` When the user asks about Focus itself (what it is, how to use it), read its guide first: ${guide}`;
   if (tab.find) p += " " + findPrompt;
+  if (tab.talk) p += " " + talkPrompt;
   if (tab.review) {
-    p += " " + reviewPrompt;
+    p += " " + reviewPrompt + " " + openAsk;
     if (tab.reviewBranch) p += ` The branch under review now: '${tab.reviewBranch}' (${tab.reviewRef}, base ${tab.reviewBase}).`;
     const notes = reviewNotesOf(tab.repo);
     if (notes) p += " " + reviewNotesPrompt(notes);
@@ -950,10 +979,10 @@ function startClaude(tab: Tab, cols: number, rows: number) {
   const claudeArgs = [
     ...(tab.mode === "continue" ? ["--continue"] : tab.mode === "resume" ? (tab.sessionId ? ["--resume", tab.sessionId] : ["--resume"]) : []),
     ...(cfg ? ["--settings", cfg.settings, "--append-system-prompt", promptFor(tab), "--allowedTools", "mcp__lens", "--mcp-config", cfg.mcp] : []),
-    // Branch search and review must not touch the main folder (someone else's work): no file edits there. Files outside
-    // it stay editable when the user asks, e.g. his own skills in ~/.claude. An Edit rule covers every built-in tool that
-    // edits files (Write, NotebookEdit) and Bash redirects; "./**" is the folder claude runs in.
-    ...(tab.find || tab.review ? ["--disallowedTools", "Edit(./**)"] : []),
+    // Talk, branch search and review must not touch the main folder (someone else's work): no file edits there. Files
+    // outside it stay editable when the user asks, e.g. his own skills in ~/.claude. An Edit rule covers every built-in
+    // tool that edits files (Write, NotebookEdit) and Bash redirects; "./**" is the folder claude runs in.
+    ...(readsMain(tab) ? ["--disallowedTools", "Edit(./**)"] : []),
     // Live self-test runs unattended on a temp copy: accept file edits without prompts.
     ...(liveSelftest ? ["--permission-mode", "acceptEdits"] : []),
   ];
@@ -1005,7 +1034,7 @@ async function pickFolder(): Promise<string | undefined> {
 
 interface CreateOpts {
   project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
-  repo?: string; branch?: string; newBranch?: boolean; parent?: string; live?: boolean; find?: boolean;
+  repo?: string; branch?: string; newBranch?: boolean; parent?: string; live?: boolean; find?: boolean; talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
   /** A restored tab: its saved skin (none saved — its project's, as before per-tab skins). */
   restored?: boolean; skin?: string;
@@ -1190,7 +1219,7 @@ async function releaseCopyBranch(repo: string, branch: string) {
 /** Where a branch tab works: the main folder if the branch is checked out there and free, else its thin copy. */
 async function placeBranch(repo: string, branch: string, wantLive: boolean, self?: Tab): Promise<{ folder: string; thin: boolean }> {
   const cur = await G.currentBranch(repo);
-  const live = [...tabs.values()].find((t) => t !== self && t.placed && t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !t.find && !t.review);
+  const live = [...tabs.values()].find((t) => t !== self && t.placed && t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !readsMain(t));
   if (cur === branch) {
     if (live) throw new Error(tr("main.branchOpen", { branch, title: live.title }));
     await releaseCopyBranch(repo, branch);
@@ -1221,23 +1250,24 @@ async function createTab(project: string, opts: CreateOpts) {
     const saved = opts.project && fs.existsSync(opts.project) ? path.resolve(opts.project) : undefined;
     project = saved ?? repo;
     thin = !!saved && projectKey(saved) !== projectKey(repo);
-  } else if (opts.repo && (opts.find || opts.review)) {
-    // Branch search / review: claude reads git in the main folder; the tab owns neither the folder's branch nor its changes.
+  } else if (opts.repo && (opts.find || opts.review || opts.talk)) {
+    // Talk / branch search / review: claude reads git in the main folder; the tab owns neither the folder's branch nor its changes.
     repo = path.resolve(opts.repo);
     project = repo;
   }
   const review = !branch && !!repo && !!opts.review;
-  const find = !branch && !!repo && !review;
+  const talk = !branch && !!repo && !review && !!opts.talk;
+  const find = !branch && !!repo && !review && !talk;
   const sameFolder = [...tabs.values()].filter((t) => projectKey(t.project) === projectKey(project)).length;
   const mode: StartMode = opts.sessionId ? "resume" : opts.mode ?? "new";
-  const defTitle = branch ? branch : find ? tr("find.title")
+  const defTitle = branch ? branch : find ? tr("find.title") : talk ? tr("talk.title")
     : review ? (opts.reviewBranch ? tr("review.titleOf", { branch: opts.reviewBranch }) : tr("review.title"))
     : `${path.basename(project)} ${sameFolder + 1}`;
   const tab: Tab = {
     id, project, mode, port: 0, output: "", sessionId: opts.sessionId, title: opts.title || defTitle,
     skin: opts.restored ? opts.skin ?? skinOf(repo ?? project) : loadSettings().lastSkin ?? skinOf(repo ?? project),
-    repo, branch, parent, thin, starting: true, placed: !repo || find || review, find,
-    review: review || undefined,
+    repo, branch, parent, thin, starting: true, placed: !repo || find || review || talk, find,
+    talk: talk || undefined, review: review || undefined,
     ...(review ? { reviewBranch: opts.reviewBranch, reviewRef: opts.reviewRef, reviewBase: opts.reviewBase } : {}),
   };
   tabs.set(id, tab);
@@ -1285,7 +1315,7 @@ function tabInfo(tab: Tab) {
   return {
     id: tab.id, project: tab.project, title: tab.title, port: tab.port, serverError: tab.serverError,
     repo: tab.repo, branch: tab.branch, parent: tab.parent, thin: tab.thin, starting: !!tab.starting, find: !!tab.find,
-    review: !!tab.review, reviewBranch: tab.reviewBranch, reviewRef: tab.reviewRef, reviewBase: tab.reviewBase,
+    talk: !!tab.talk, review: !!tab.review, reviewBranch: tab.reviewBranch, reviewRef: tab.reviewRef, reviewBase: tab.reviewBase,
     skin: tab.skin ?? "",
   };
 }
@@ -1311,7 +1341,7 @@ async function closeTab(id: string, atQuit = false) {
   lastParts.delete(id);
   treeCache.delete(id);
   stopTab(tab);
-  if (atQuit || !tab.repo || tab.find || tab.review) return;
+  if (atQuit || !tab.repo || readsMain(tab)) return;
   if (!tab.thin) {
     // A tab that lived in the main folder may have left a detached copy from a jump: tidy it up.
     const old = await thinDirFor(tab.repo, tab.branch!);
@@ -1773,7 +1803,7 @@ async function jumpTo(id: string): Promise<JumpResult> {
   if (!x || !x.repo || !x.branch) return { message: tr("main.notBranchTab") };
   if (!x.thin) return undefined; // already in the main folder
   const repo = x.repo;
-  const live = [...tabs.values()].find((t) => t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !t.find && !t.review);
+  const live = [...tabs.values()].find((t) => t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !readsMain(t));
   const mainBranch = await G.currentBranch(repo);
   if (!mainBranch) return { message: tr("main.detached") };
   // Switched outside Focus: the main folder already has this branch (by Claude, Visual Studio...) - then the jump only
@@ -2002,31 +2032,48 @@ async function restartTab(t: Tab) {
 }
 
 /**
- * Claude's open_branch in a branch search tab: the found branch gets its place (the main folder when it is checked out
- * there and free, else a thin copy; an origin-only branch gets a local one first) and the tab becomes that branch's tab.
- * Claude gets the answer at once; the tab moves when Claude's turn is over and resumes the same conversation there.
+ * Claude's open_branch in a talk, branch search or review tab: the branch gets its place (the main folder when it is
+ * checked out there and free, else a thin copy; an origin-only branch gets a local one first) and the tab becomes that
+ * branch's tab. create: a new branch from base (default: the project's main branch). Claude gets the answer at once;
+ * the tab moves when Claude's turn is over and resumes the same conversation there.
  */
-async function openBranch(id: string, name: string): Promise<{ text: string; activate?: string }> {
+async function openBranch(id: string, name: string, create = false, base?: string): Promise<{ text: string; activate?: string }> {
   const x = tabs.get(id);
-  if (!x?.find || !x.repo) return { text: tr("main.openNotFind") };
+  if (!x || !readsMain(x) || !x.repo) return { text: tr("main.openNotFind") };
   const repo = x.repo;
   const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
   let branch = name.trim().replace(/^refs\/(heads|remotes)\//, "");
   if (branch.startsWith("origin/") && !(await has(`refs/heads/${branch}`))) branch = branch.slice(7);
-  if (!branch || (!(await has(`refs/heads/${branch}`)) && !(await has(`refs/remotes/origin/${branch}`))))
-    return { text: tr("main.openNoBranch", { branch: name }) };
+  if (!branch || branch.startsWith("-")) return { text: tr("main.openNoBranch", { branch: name }) };
+  const exists = async () => (await has(`refs/heads/${branch}`)) || (await has(`refs/remotes/origin/${branch}`));
+  if (!create && !(await exists())) return { text: tr("main.openNoBranch", { branch: name }) };
+  if (create && (await exists())) return { text: tr("main.openExists", { branch }) };
   if (x.moving) return { text: tr("main.openBusy", { branch: x.moving }) };
-  const open = [...tabs.values()].find((t) => t !== x && !t.find && t.repo && projectKey(t.repo) === projectKey(repo) && t.branch === branch);
+  const open = [...tabs.values()].find((t) => t !== x && !readsMain(t) && t.repo && projectKey(t.repo) === projectKey(repo) && t.branch === branch);
   if (open) return { text: tr("main.openAlready", { title: open.title }), activate: open.id };
+  // a new branch starts from the given base (origin's one when it is there: fresh after the fetch), else from the main branch
+  let from: string | undefined;
+  const b = base?.trim().replace(/^refs\/(heads|remotes)\//, "");
+  if (create && b) {
+    if (b.startsWith("-")) return { text: tr("main.reviewNoBase", { base: b }) };
+    const resolveBase = async () => {
+      const remote = b.startsWith("origin/") ? b : `origin/${b}`;
+      return (await has(`${remote}^{commit}`)) ? remote : (await has(`${b}^{commit}`)) ? b : undefined;
+    };
+    from = await resolveBase();
+    if (!from && (await G.hasOrigin(repo))) { await G.git(repo, ["fetch", "-q", "origin"], A.noPrompt); from = await resolveBase(); }
+    if (!from) return { text: tr("main.reviewNoBase", { base: b }) };
+  }
   x.moving = branch;
   try {
-    await G.ensureLocalBranch(repo, branch);
-    const parent = await G.parentRef(repo);
+    let parent: string;
+    if (create) parent = await G.createBranch(repo, branch, from);
+    else { await G.ensureLocalBranch(repo, branch); parent = await G.parentRef(repo); }
     const place = await withRepoLock(repo, () => placeBranch(repo, branch, false, x));
     log(`open branch [${x.id}]: ${branch} -> ${place.folder}`);
     void moveSearchTab(x, branch, parent, place);
     const where = tr(place.thin ? "main.openWhereThin" : "main.openWhereMain", { path: place.folder });
-    return { text: tr("main.openDone", { branch, where }) };
+    return { text: (create ? tr("main.openCreated", { branch, base: parent }) + " " : "") + tr("main.openDone", { branch, where }) };
   } catch (e) {
     x.moving = undefined;
     return { text: tr("main.openFailed", { branch, why: e instanceof Error ? e.message : String(e) }) };
@@ -2034,14 +2081,16 @@ async function openBranch(id: string, name: string): Promise<{ text: string; act
 }
 
 /**
- * Claude's review_branch in a review tab: resolve the branch (local or origin-only; origin is fetched if it is not
- * found), and the base (given, or the project's main branch). The window then points the tab's map at it; the
- * working folder is not touched. Returns the answer for Claude and the resolved branch for the window.
+ * Claude's review_branch in a review or talk tab: resolve the branch (local or origin-only; origin is fetched if it is
+ * not found), and the base (given, or the project's main branch). A talk tab becomes a review tab. The window then
+ * points the tab's map at it; the working folder is not touched. Returns the answer for Claude and the resolved branch
+ * for the window.
  */
 async function reviewBranch(id: string, name: string, base?: string):
   Promise<{ text: string; branch?: string; ref?: string; base?: string; title?: string }> {
   const x = tabs.get(id);
-  if (!x?.review || !x.repo) return { text: tr("main.reviewNotReview") };
+  if (!(x?.review || x?.talk) || !x.repo) return { text: tr("main.reviewNotReview") };
+  if (x.moving) return { text: tr("main.openBusy", { branch: x.moving }) };
   const repo = x.repo;
   const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).code === 0;
   let branch = name.trim().replace(/^refs\/(heads|remotes)\//, "");
@@ -2072,7 +2121,7 @@ async function reviewBranch(id: string, name: string, base?: string):
   const mbSha = mb.out.trim();
   const files = (await G.git(repo, ["diff", "--name-only", mbSha, ref])).out.split(/\r?\n/).filter(Boolean).length;
   const title = tr("review.titleOf", { branch });
-  Object.assign(x, { reviewBranch: branch, reviewRef: ref, reviewBase: parent, title });
+  Object.assign(x, { talk: undefined, review: true, reviewBranch: branch, reviewRef: ref, reviewBase: parent, title });
   log(`review branch [${x.id}]: ${ref} vs ${parent} (${mbSha.slice(0, 8)}), ${files} files`);
   // The instructions as they are now: an edit in the projects window counts without restarting the tab's Claude.
   const notes = reviewNotesOf(repo);
@@ -2083,7 +2132,7 @@ async function reviewBranch(id: string, name: string, base?: string):
   };
 }
 
-/** The search tab becomes the branch's tab once claude is idle (its turn with open_branch has ended). */
+/** The talk / search / review tab becomes the branch's tab once claude is idle (its turn with open_branch has ended). */
 async function moveSearchTab(x: Tab, branch: string, parent: string, place: { folder: string; thin: boolean }) {
   win?.webContents.send("tab-status", x.id, tr("main.openWaiting"));
   let quiet = 0;
@@ -2101,7 +2150,10 @@ async function moveSearchTab(x: Tab, branch: string, parent: string, place: { fo
   stopTab(x);
   await waitGone(pids, 8000);
   if (!tabs.has(x.id)) return;
-  Object.assign(x, { find: false, moving: undefined, branch, parent, project: place.folder, thin: place.thin, title: branch });
+  Object.assign(x, {
+    find: false, talk: undefined, review: undefined, reviewBranch: undefined, reviewRef: undefined, reviewBase: undefined,
+    moving: undefined, branch, parent, project: place.folder, thin: place.thin, title: branch,
+  });
   await restartTab(x);
   writeState();
 }
@@ -2606,7 +2658,7 @@ async function main() {
     mark(`create tab ${opts.key ?? opts.branch ?? ""}`);
     log(`create tab: ${opts.repo ?? opts.project ?? "?"} ${opts.branch ?? ""}`);
     try {
-      if (opts.repo && (opts.branch || opts.find || opts.review)) return await createTab(opts.repo, opts);
+      if (opts.repo && (opts.branch || opts.find || opts.review || opts.talk)) return await createTab(opts.repo, opts);
       let dir = opts.project;
       if (opts.pick || !dir) dir = await pickFolder();
       if (!dir) return undefined;
@@ -2744,7 +2796,7 @@ async function main() {
     } catch (e) { return errText(e); }
   });
   ipcMain.handle("jump-tab", (_e, id: string) => jumpTo(id));
-  ipcMain.handle("open-branch", (_e, id: string, branch: string) => openBranch(id, branch));
+  ipcMain.handle("open-branch", (_e, id: string, branch: string, create?: boolean, base?: string) => openBranch(id, branch, !!create, base));
   ipcMain.handle("review-branch", (_e, id: string, branch: string, base?: string) => reviewBranch(id, branch, base));
   ipcMain.handle("accounts-list", () => loadAccounts().map(viewOf));
   ipcMain.handle("account-save", (_e, a: Partial<Account> & { host: Host }) => saveAccount(a));

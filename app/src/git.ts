@@ -86,11 +86,13 @@ export async function listBranches(repo: string): Promise<{ local: string[]; rem
   return { local, remote: remote.filter((r) => !local.includes(r)), current: await currentBranch(repo) };
 }
 
-/** Fresh branch from origin/<default> (fetch first; no merges, so no conflicts); from the local default without a remote. Returns the parent ref. */
-export async function createBranch(repo: string, name: string): Promise<string> {
-  const def = await defaultBranch(repo);
-  const parent = await parentRef(repo);
-  if (parent.startsWith("origin/")) await gitOk(repo, ["fetch", "origin", def]);
+/**
+ * Fresh branch from base, by default from origin/<default> (an origin base is fetched first; no merges, so no
+ * conflicts); from the local default without a remote. Returns the parent ref.
+ */
+export async function createBranch(repo: string, name: string, base?: string): Promise<string> {
+  const parent = base || (await parentRef(repo));
+  if (parent.startsWith("origin/")) await gitOk(repo, ["fetch", "origin", parent.slice("origin/".length)]);
   await gitOk(repo, ["branch", "--no-track", name, parent]);
   return parent;
 }

@@ -80,7 +80,11 @@ app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
     if (string.IsNullOrWhiteSpace(tab)) tab = UiHub.DefaultTab;
     maps.ListenToWindow();
     var map = maps.Get(tab);
-    if (ctx.Request.Query["review"].ToString() == "1") map.Review = true; // review tab: only the reviewed branch's commits
+    // review tab: only the reviewed branch's commits. The tab's own connection (it always names the branch, maybe empty)
+    // sets the mode, so a review tab turned into a branch tab (open_branch) is one no more; a view's short connection
+    // (tab only) leaves it.
+    var review = ctx.Request.Query["review"].ToString() == "1";
+    if (review || ctx.Request.Query.ContainsKey("branch")) map.Review = review;
     if (ctx.Request.Query["doubt"].ToString() is { Length: > 0 } dm) map.DoubtMark = dm; // review mark names, user's language
     if (ctx.Request.Query["issue"].ToString() is { Length: > 0 } im) map.IssueMark = im;
     var parent = ctx.Request.Query["parent"].ToString();
