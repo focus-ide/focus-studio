@@ -321,6 +321,9 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
         SyntaxNode? root = rel.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
             ? CSharpSyntaxTree.ParseText(after).GetRoot() : null;
         var lineStarts = root?.SyntaxTree.GetText().Lines;
+        // The same text parsed with the symbols of its #if directives defined, on first need: code under an inactive
+        // #if is disabled text in the plain parse and would stick to the next active member.
+        List<SyntaxNode>? variants = null;
 
         foreach (var h in hunks)
         {
@@ -328,12 +331,19 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
             int? symLine = null;
             if (root != null && lineStarts != null && lineStarts.Count > 0)
             {
-                int li = Math.Clamp(h.At - 1, 0, lineStarts.Count - 1);
+                int li = ContentLine(h, lineStarts);
                 // first non-blank position of the hunk line
                 var line = lineStarts[li];
                 var text = line.ToString();
                 int pos = line.Start + Math.Max(0, text.Length - text.TrimStart().Length);
-                var tok = root.FindToken(Math.Min(pos, Math.Max(0, root.FullSpan.End - 1)));
+                pos = Math.Min(pos, Math.Max(0, root.FullSpan.End - 1));
+                var r = root;
+                if (IsDisabled(root, pos))
+                {
+                    variants ??= ParseVariants(after);
+                    r = variants.FirstOrDefault(v => !IsDisabled(v, pos)) ?? root;
+                }
+                var tok = r.FindToken(pos);
                 var node = tok.Parent;
                 var member = node?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>()
                     .FirstOrDefault(m => m is not BaseTypeDeclarationSyntax and not BaseNamespaceDeclarationSyntax);
@@ -367,6 +377,49 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
             ch.Line = Math.Min(ch.Line, h.At);
         }
         return result.Values.ToList();
+    }
+
+    /// <summary>The hunk line that names its member: the first added line with real content. Blank lines, directives,
+    /// lines of braces only and lines whose only change is trailing punctuation (`A` -> `A,` before a new enum value)
+    /// are skipped; with nothing else left, the first non-blank line, then the hunk start.</summary>
+    private static int ContentLine(Hunk h, Microsoft.CodeAnalysis.Text.TextLineCollection lines)
+    {
+        int first = Math.Clamp(h.At - 1, 0, lines.Count - 1);
+        if (h.Add <= 0) return first;
+        static string Bare(string s) => s.Trim().TrimEnd(',', ';').TrimEnd();
+        var del = new HashSet<string>(h.Del.Select(Bare), StringComparer.Ordinal);
+        int? fallback = null;
+        for (int i = first, end = Math.Min(lines.Count, h.At - 1 + h.Add); i < end; i++)
+        {
+            var t = lines[i].ToString().Trim();
+            if (t.Length == 0 || t[0] == '#') continue;
+            fallback ??= i;
+            if (!t.Any(char.IsLetterOrDigit) || del.Contains(Bare(t))) continue;
+            return i;
+        }
+        return fallback ?? first;
+    }
+
+    private static bool IsDisabled(SyntaxNode root, int pos) => root.FindTrivia(pos).IsKind(SyntaxKind.DisabledTextTrivia);
+
+    private static readonly System.Text.RegularExpressions.Regex IfDirective =
+        new(@"^[ \t]*#[ \t]*(?:if|elif)\b(.*)$", System.Text.RegularExpressions.RegexOptions.Multiline);
+    private static readonly System.Text.RegularExpressions.Regex Word = new(@"[A-Za-z_]\w*");
+
+    /// <summary>Parses of <paramref name="text"/> with each symbol of its #if/#elif conditions defined alone, then all
+    /// at once: each branch of `#if X ... #else ... #endif` is active code in the plain parse or in one of these.</summary>
+    private static List<SyntaxNode> ParseVariants(string text)
+    {
+        var syms = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (System.Text.RegularExpressions.Match m in IfDirective.Matches(text))
+            foreach (System.Text.RegularExpressions.Match w in Word.Matches(m.Groups[1].Value))
+                if (w.Value is not "true" and not "false") syms.Add(w.Value);
+        var list = new List<SyntaxNode>();
+        foreach (var s in syms.Take(32))
+            list.Add(CSharpSyntaxTree.ParseText(text, CSharpParseOptions.Default.WithPreprocessorSymbols(s)).GetRoot());
+        if (syms.Count > 1)
+            list.Add(CSharpSyntaxTree.ParseText(text, CSharpParseOptions.Default.WithPreprocessorSymbols(syms)).GetRoot());
+        return list;
     }
 
     private static (string name, int identLine) MemberName(MemberDeclarationSyntax m)
