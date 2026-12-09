@@ -1062,7 +1062,7 @@ async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>) {
 
 // ---------- window state (tabs, sides, drafts) ----------
 
-let mapLeft = false;
+let mapLeft = true;
 /** YouTube mini-player under the git column: one for the window (src/youtube.ts); on/off, link and title are kept. */
 const player = new MiniPlayer();
 player.onChange = () => saveSoon();
@@ -1102,12 +1102,12 @@ function saveSoon() {
 }
 window.addEventListener("beforeunload", () => lens.saveStateSync(uiState()));
 
-function setMapLeft(on: boolean) {
+function setMapLeft(on: boolean, save = true) {
   mapLeft = on;
   document.body.classList.toggle("map-left", on);
   const b = menu.querySelector('button[data-act="side"]');
   if (b) b.textContent = t(on ? "menu.mapRight" : "menu.mapLeft");
-  saveSoon();
+  if (save) saveSoon();
 }
 
 // Settings window (⚙ in the tab bar).
@@ -1275,8 +1275,8 @@ document.addEventListener("drop", (e) => e.preventDefault());
 
 // Start-up: restore the saved tabs, or open the folder from --project / the first-run dialog.
 const start = await lens.startup();
+setMapLeft(start.state?.mapLeft ?? true, false); // first start: the map on the left, Claude on the right; a saved window keeps its side
 if (start.state) {
-  setMapLeft(!!start.state.mapLeft);
   player.restore(start.state.yt);
   if (start.state.filesW) setFilesWidth(start.state.filesW);
   // older saves: the sizes of the tab that was active

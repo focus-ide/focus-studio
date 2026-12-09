@@ -39,17 +39,18 @@ Top: **tab bar** — one tab per branch/session; `+` button; a small arrow next 
 Settings; an update strip appears here when a new version is available. "Restart and update" first asks the server
 again and, if an even newer version appeared after the download, fetches it before the restart.
 
-Each tab page, left to right (the map and terminal sides can be swapped):
+Each tab page, left to right (on the first start; the view panel and the terminal column can be swapped, the side is
+kept):
 
 1. **Branch files** (git panel) — a narrow column on the far left; width is dragged by its edge and shared by all tabs;
    can be collapsed ("Collapse / expand"). At its bottom — the **YouTube** mini-player frame (see below).
-2. **Terminal column** — Claude Code's terminal, under it the **input panel**
-   (message box with buttons "Stop", "⇧Tab", "Send"), at the bottom the **status strip** (see below). The border between terminal and input panel can be dragged. Terminal text size:
-   Ctrl+wheel over the terminal, or Ctrl+= / Ctrl+- (Ctrl+0 — default 15 px); one size for all tabs, kept between runs.
-3. **Splitter** — drag to change the width of the terminal vs the view panel.
-4. **View panel** — header with view buttons ("Change map", the other views of the same changes, "Canvas"; in a narrow
+2. **View panel** — header with view buttons ("Change map", the other views of the same changes, "Canvas"; in a narrow
    panel the main, the active and the last used views stay as buttons, the rest are in "▾"), the `⇄` button ("Swap Claude and the view")
    and a status line; below it the active view; under it a line "Selected: …" / "Nothing selected".
+3. **Splitter** — drag to change the width of the terminal vs the view panel.
+4. **Terminal column** — Claude Code's terminal, under it the **input panel**
+   (message box with buttons "Stop", "⇧Tab", "Send"), at the bottom the **status strip** (see below). The border between terminal and input panel can be dragged. Terminal text size:
+   Ctrl+wheel over the terminal, or Ctrl+= / Ctrl+- (Ctrl+0 — default 15 px); one size for all tabs, kept between runs.
 
 With no tabs open, an empty screen shows "Open project" and "Recent folders".
 
