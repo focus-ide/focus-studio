@@ -2666,10 +2666,12 @@ async function main() {
     if (!r.canceled && r.filePaths[0]) saveSettings({ workDir: r.filePaths[0] });
     return workRoot();
   });
+  // "Download and install": "changed" = another version is on the server now (the strip shows it, the next click is
+  // awaited); "failed" = no answer or a broken download; "ok" = the installer starts.
   ipcMain.handle("update-install", async () => {
-    await U.freshen(); // a newer version appeared after the download: it is fetched first, the click gets the newest
+    const got = await U.fetchPromised(); // the tabs keep working while it downloads
+    if (got !== "ready") return got;
     if (uiState) writeState();
-    if (U.updateStatus().state !== "ready") return false;
     // The installer first removes the old program folder: our servers (resources/server) and terminals must be gone,
     // or the removal fails ("Failed to uninstall old application files"). Tabs come back from the saved state.
     const pids = [...[...servers.values()].map((s) => s.proc.pid), ...[...tabs.values()].map((t) => t.pty?.pid)].filter((p): p is number => !!p);
@@ -2683,7 +2685,7 @@ async function main() {
     while (Date.now() < end && pids.some(alive)) await sleep(200);
     await sleep(1000); // console hosts of the terminals close after them
     log(`update: children stopped (${pids.filter(alive).length} still alive)`);
-    return U.installNow();
+    return U.installNow() ? "ok" : "failed";
   });
   // Start-up: --project opens just that folder; otherwise restore the saved tabs; the very first run asks for a folder.
   const saved = loadState();

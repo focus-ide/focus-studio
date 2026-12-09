@@ -26,7 +26,7 @@ export interface SettingsApi {
   updateGet(): Promise<{ version: string; auto: boolean; status: UpdateStatus }>;
   updateSetAuto(on: boolean): Promise<void>;
   updateCheck(): Promise<void>;
-  updateInstall(): Promise<boolean>;
+  updateInstall(): Promise<"ok" | "changed" | "failed">;
 }
 
 export interface UpdateStatus { state: string; version?: string; percent?: number; error?: string }
@@ -37,7 +37,8 @@ export function updateText(s: UpdateStatus): string {
   switch (s.state) {
     case "checking": return t("upd.checking");
     case "none": return t("upd.none");
-    case "available": case "downloading": return t("upd.downloading", v);
+    case "available": return t("upd.available", v);
+    case "downloading": return t("upd.downloading", v);
     case "ready": return t("upd.ready", v);
     case "error": return t("upd.error", v);
     case "unsupported": return t("upd.unsupported");
@@ -157,22 +158,20 @@ export function openSettings(api: SettingsApi) {
     const state = h("p", "dlg-note upd-state");
     const show = (s: UpdateStatus) => {
       state.textContent = updateText(s);
-      install.hidden = s.state !== "ready";
-      check.hidden = s.state === "ready" || s.state === "unsupported";
+      install.hidden = s.state !== "available";
+      check.hidden = s.state === "available" || s.state === "downloading" || s.state === "ready" || s.state === "unsupported";
     };
     check.addEventListener("click", () => void api.updateCheck());
     install.addEventListener("click", () => window.dispatchEvent(new CustomEvent("lens-update-install")));
     window.addEventListener("lens-update-installing", () => {
       (install as HTMLButtonElement).disabled = true;
       check.hidden = true;
-      state.textContent = t("upd.restarting");
+      state.textContent = t("upd.checking");
       state.classList.add("installing");
     });
-    window.addEventListener("lens-update-install-failed", () => {
-      (install as HTMLButtonElement).disabled = false;
-      state.classList.remove("installing");
-      state.textContent = t("upd.installFailed");
-    });
+    const back = () => { (install as HTMLButtonElement).disabled = false; state.classList.remove("installing"); };
+    window.addEventListener("lens-update-install-back", back); // another version now: shown, the next click is awaited
+    window.addEventListener("lens-update-install-failed", () => { back(); state.textContent = t("upd.installFailed"); });
     bar.append(check, install);
     body.append(auto, ver, bar, state);
     show(u.status);

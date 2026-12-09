@@ -36,8 +36,7 @@ tools (MCP server `lens`), hooks that record edits, and a short system note abou
 ## Window layout
 
 Top: **tab bar** — one tab per branch/session; `+` button; a small arrow next to it opens the `+` menu; `⚙` opens
-Settings; an update strip appears here when a new version is available. "Restart and update" first asks the server
-again and, if an even newer version appeared after the download, fetches it before the restart.
+Settings; an update strip appears here when a new version is available (see "Updates").
 
 Each tab page, left to right (on the first start; the view panel and the terminal column can be swapped, the side is
 kept):
@@ -689,17 +688,21 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
   - "Work copies folder" — where new thin copies go.
   - "Focus guide for Claude Code": on — Focus puts this guide as the skill `focus` into `~/.claude/skills/focus`, so any
     Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
-  - "Updates": "Check for updates automatically", "Check now", "Restart and update", current version.
+  - "Updates": "Check for updates automatically", "Check now", "Download and install", current version.
 - **Accounts** — see above.
 
 ## Updates
 
 The installed Windows app checks for updates about 10 seconds after start and every 6 hours (can be turned off in
-Settings). When a version is found, the tab bar shows "Version X is available", then download progress, then
-"Restart and update": the button goes inactive at once and the strip says "Closing the tabs and installing the update…"
-with a spinner (the same button in Settings → Updates dims too and shows the same line) (closing the terminals and servers takes a few seconds); tabs are saved, the update installs silently,
-Focus starts again and tabs and conversations come back. If the installer could not be started, the strip says "The
-update did not start — try again" and the button works again. "Check now" checks immediately. A build that was not installed with the installer (unpacked folder, run from
+Settings). When a version is found, the tab bar shows "Version X is available" and the button "Download and install";
+nothing is downloaded before the click (several releases in a row are not downloaded one by one). The click goes
+inactive at once ("Checking for updates…", with a spinner; the same button in Settings → Updates dims too) and asks the
+server again: if another version is there now (or none), only the strip changes ("Version Y is available") and the
+next click is awaited. The same version: download progress ("Version X: downloading N%"; the tabs keep working), then
+"Closing the tabs and installing the update…" (closing the terminals and servers takes a few seconds); tabs are saved,
+the update installs silently, Focus starts again and tabs and conversations come back. If there was no answer, the
+download broke or the installer could not be started, the strip says "The update did not start — try again" and the
+button works again. "Check now" checks immediately. A build that was not installed with the installer (unpacked folder, run from
 sources, macOS) does not update itself ("This build does not update itself: install Focus with the installer").
 
 ## Installation and data

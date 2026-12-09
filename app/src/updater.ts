@@ -1,6 +1,8 @@
 // Auto-update (Windows, NSIS install): electron-updater against our own server (publish: generic, see docs/release.md).
 // No code signing: the download is checked by the sha512 from latest.yml (no publisherName -> no signature check).
-// Found -> downloads in the background -> the renderer shows "Restart and update" -> state saved -> silent install + relaunch.
+// Found -> the renderer shows "Version X is available" and "Download and install" (nothing is downloaded before the
+// click: ten releases would be ten downloads) -> the click checks again: a different version now -> only the text
+// changes and the click is awaited again; the same -> download -> state saved -> silent install + relaunch.
 
 import { app, BrowserWindow } from "electron";
 import * as fs from "fs";
@@ -35,19 +37,20 @@ function ensure() {
   // Loaded lazily: keeps it off the start-up path.
   const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
   updater = autoUpdater;
-  autoUpdater.autoDownload = true;
+  autoUpdater.autoDownload = false; // only by the button
   autoUpdater.autoInstallOnAppQuit = false; // only by the button: the state is saved first
   autoUpdater.disableWebInstaller = true;
   autoUpdater.logger = { info: (m: unknown) => log(`update: ${m}`), warn: (m: unknown) => log(`update warn: ${m}`), error: (m: unknown) => log(`update error: ${m}`), debug: () => {} } as any;
-  autoUpdater.on("checking-for-update", () => { if (status.state !== "downloading" && status.state !== "ready") set({ state: "checking" }); });
+  // A periodic check keeps the strip of a found version on screen (no "checking" flicker, a failed check hides nothing).
+  const holds = () => status.state === "available" || status.state === "downloading" || status.state === "ready";
+  autoUpdater.on("checking-for-update", () => { if (!holds()) set({ state: "checking" }); });
   autoUpdater.on("update-not-available", () => set({ state: "none" }));
-  autoUpdater.on("update-available", (i) => set({ state: "available", version: i.version, percent: 0 }));
+  autoUpdater.on("update-available", (i) => { if (status.state !== "downloading") set({ state: "available", version: i.version, percent: 0 }); });
   autoUpdater.on("download-progress", (p) => set({ state: "downloading", version: status.version, percent: Math.floor(p.percent) }));
   autoUpdater.on("update-downloaded", (i) => set({ state: "ready", version: i.version }));
   autoUpdater.on("error", (e) => {
     log(`update: ${e?.message ?? e}`);
-    // A failed periodic check must not hide an update that is already downloaded.
-    if (status.state !== "ready") set({ state: "error", error: String(e?.message ?? e).split("\n")[0].slice(0, 200) });
+    if (!holds()) set({ state: "error", error: String(e?.message ?? e).split("\n")[0].slice(0, 200) });
   });
   return updater;
 }
@@ -71,7 +74,6 @@ export function checkNow() {
   const u = ensure();
   if (!u) { set({ state: "unsupported" }); return; }
   if (status.state === "ready" || status.state === "downloading") { set(status); return; }
-  dropCachedBlockmap();
   u.checkForUpdates().catch((e) => log(`update check: ${e?.message ?? e}`));
 }
 
@@ -94,21 +96,31 @@ export function initUpdater(opts: { win: () => BrowserWindow | undefined; log: (
 
 export function updateStatus(): UpdateStatus { return status; }
 
-/** Before the install: a newer version may have appeared on the server since the download (checks are not repeated
- *  once one is ready) - fetch it first, so the click always installs the newest. No answer in 10 s: the downloaded one. */
-export async function freshen(): Promise<void> {
+/**
+ * "Download and install": check again first. Another version on the server now (or none): only the shown version
+ * changes ("changed") and the next click is awaited. The same: download it (the strip shows the progress); "ready" =
+ * downloaded, the caller installs. "failed": no answer or the download broke, the button comes back.
+ */
+export async function fetchPromised(): Promise<"ready" | "changed" | "failed"> {
   const u = updater;
-  if (!u || status.state !== "ready") return;
-  const ready = status;
+  if (!u || status.state !== "available" || !status.version) return "failed";
+  const promised = status.version;
   try {
-    dropCachedBlockmap(); // the finished download just put the NEW version's blockmap there, installer.exe is still the old one
-    await Promise.race([u.checkForUpdates(), new Promise((res) => setTimeout(res, 10_000))]);
-    // Found (the same version comes from the cache at once): wait for its download, the strip shows the progress.
-    const end = Date.now() + 15 * 60_000;
-    const busy = () => { const st: UpdateState = status.state; return st === "available" || st === "downloading"; }; // events change it
-    while (busy() && Date.now() < end) await new Promise((res) => setTimeout(res, 300));
-  } catch (e) { log(`update freshen: ${(e as Error)?.message ?? e}`); }
-  if (status.state !== "ready") set(ready); // a failed re-check keeps the old download
+    const r = await Promise.race([u.checkForUpdates(), new Promise<null>((res) => setTimeout(() => res(null), 15_000))]);
+    if (!r) { set({ state: "available", version: promised }); return "failed"; }
+    if (!r.isUpdateAvailable || r.updateInfo.version !== promised) {
+      if (r.isUpdateAvailable) set({ state: "available", version: r.updateInfo.version, percent: 0 });
+      return "changed";
+    }
+    dropCachedBlockmap();
+    set({ state: "downloading", version: promised, percent: 0 });
+    await u.downloadUpdate();
+    return updateStatus().state === "ready" ? "ready" : "failed"; // events changed it meanwhile
+  } catch (e) {
+    log(`update download: ${(e as Error)?.message ?? e}`);
+    set({ state: "available", version: promised }); // the button comes back
+    return "failed";
+  }
 }
 
 /** Silent install, Lens starts again afterwards. The caller saves the window state first. */
