@@ -80,6 +80,7 @@ let T = (k) => k;
 
 const svgI = d => `<svg class="lcm-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${d}"/></svg>`;
 const ICON = {
+  back: svgI('M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11'),
   folder: svgI('M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z'),
   cube: svgI('M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9'),
   stack: svgI('M12 3.5l9 4.8-9 4.8-9-4.8zM3 12.3l9 4.8 9-4.8M3 16.2l9 4.8 9-4.8'),
@@ -496,10 +497,14 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-card.exp.cs .lcm-t .tk-function:hover{text-decoration:underline;text-decoration-color:rgba(220,220,170,.5)}
 .lcm-gmark{position:absolute;pointer-events:none;border-radius:5px;border:1px solid color-mix(in srgb,var(--accent,#9b8cff) 75%,#fff);
  background:color-mix(in srgb,var(--accent,#9b8cff) 22%,transparent);box-shadow:0 0 8px color-mix(in srgb,var(--accent,#9b8cff) 45%,transparent)}
-.lcm-gback{position:absolute;z-index:2;padding:0;border-radius:5px;cursor:pointer;font:600 13px/1 system-ui,sans-serif;
- color:#fff;border:1px solid color-mix(in srgb,var(--accent,#9b8cff) 75%,#fff);background:color-mix(in srgb,var(--accent,#9b8cff) 55%,#1a1a22);
- box-shadow:0 0 8px color-mix(in srgb,var(--accent,#9b8cff) 45%,transparent)}
-.lcm-gback:hover{background:color-mix(in srgb,var(--accent,#9b8cff) 75%,#1a1a22)}
+.lcm-gback{position:absolute;z-index:2;display:flex;align-items:center;justify-content:center;padding:0;box-sizing:border-box;cursor:pointer;
+ border-radius:999px;color:#f4f2ff;border:1.5px solid color-mix(in srgb,var(--accent,#9b8cff) 85%,#fff);
+ background:color-mix(in srgb,var(--accent,#9b8cff) 16%,#12121c);
+ box-shadow:0 0 6px color-mix(in srgb,var(--accent,#9b8cff) 55%,transparent),inset 0 0 6px color-mix(in srgb,var(--accent,#9b8cff) 25%,transparent);
+ transition:background .12s ease,box-shadow .12s ease}
+.lcm-gback .lcm-i{width:14px;height:14px;stroke-width:2.1}
+.lcm-gback:hover{background:color-mix(in srgb,var(--accent,#9b8cff) 34%,#12121c);
+ box-shadow:0 0 10px color-mix(in srgb,var(--accent,#9b8cff) 75%,transparent),inset 0 0 6px color-mix(in srgb,var(--accent,#9b8cff) 35%,transparent)}
 .lcm-r.gdef{background:rgba(200,205,230,.09);box-shadow:inset 3px 0 0 rgba(200,205,230,.45)}
 .lcm-r.gflash{animation:lcm-gf 1.5s ease-out 1}
 @keyframes lcm-gf{0%{background:rgba(230,232,255,.28)}100%{background:transparent}}
@@ -3391,10 +3396,10 @@ function render(el, graph, studio) {
     const txt = tEl ? tEl.textContent : '', i = txt.search(/\S/);
     const rg = tEl && i >= 0 ? textRange(tEl, i, i + 1) : null;
     const x = rg ? (rg.getBoundingClientRect().left - rows.getBoundingClientRect().left) / k : (tEl ? tEl.offsetLeft : 0);
-    const e = document.createElement('button'), W = 26;
+    const e = document.createElement('button'), W = 34;
     e.className = 'lcm-gback';
     e.title = T('mv.ghostBack');
-    e.textContent = '←';
+    e.innerHTML = ICON.back;
     e.style.cssText = `left:${Math.max(0, x - W - 6).toFixed(1)}px;top:${row.offsetTop + 1}px;width:${W}px;height:${ROW_H - 2}px`;
     e.addEventListener('click', ev => {
       ev.stopPropagation();
