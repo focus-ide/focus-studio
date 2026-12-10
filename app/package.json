@@ -37,6 +37,9 @@
     "directories": {
       "output": "../build"
     },
+    "releaseInfo": {
+      "releaseNotesFile": "release-notes.json"
+    },
     "files": [
       "out/**",
       "static/**",

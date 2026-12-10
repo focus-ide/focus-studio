@@ -1,0 +1,52 @@
+[
+  {
+    "version": "0.1.55",
+    "ru": [
+      "Список изменений версии в настройках обновления.",
+      "Доработка отображения схем."
+    ],
+    "en": [
+      "Release notes in the update settings.",
+      "Change map display refinements."
+    ]
+  },
+  {
+    "version": "0.1.54",
+    "ru": [
+      "Обновление загружается только по команде пользователя.",
+      "Устранена повторная загрузка обновления.",
+      "Схема: учёт кода под условной компиляцией и значений перечислений.",
+      "Поиск по коду во вкладках ревью.",
+      "Доработка режима истории, заметок и групп на схеме."
+    ],
+    "en": [
+      "Updates download only on user request.",
+      "Fixed a repeated update download.",
+      "Change map: code under conditional compilation and enum values.",
+      "Code search in review tabs.",
+      "Story mode, notes and groups on the change map refined."
+    ]
+  },
+  {
+    "version": "0.1.53",
+    "ru": [
+      "Ускорено ревью больших веток.",
+      "Раскладка по умолчанию: схема слева.",
+      "Вкладки диалога и поиска: схема пуста до выбора ветки."
+    ],
+    "en": [
+      "Faster review of large branches.",
+      "Default layout: change map on the left.",
+      "Talk and search tabs: the change map stays empty until a branch is chosen."
+    ]
+  },
+  {
+    "version": "0.1.52",
+    "ru": [
+      "Расширены инструкции ревью."
+    ],
+    "en": [
+      "Extended review instructions."
+    ]
+  }
+]

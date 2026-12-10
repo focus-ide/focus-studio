@@ -38,6 +38,17 @@ function Invoke-Timed([string]$exe, [string[]]$a, [int]$sec) {
   if ($p.ExitCode -ne 0) { throw "$exe $($a -join ' ') failed ($($p.ExitCode))" }
 }
 
+# What's new: app/release-notes.json must have an entry for the version being released (it goes into latest.yml).
+$cur = [version](Get-Content (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version
+$next = switch ($Bump) {
+  'patch' { "$($cur.Major).$($cur.Minor).$($cur.Build + 1)" }
+  'minor' { "$($cur.Major).$($cur.Minor + 1).0" }
+  'major' { "$($cur.Major + 1).0.0" }
+  default { "$cur" }
+}
+$notes = Get-Content (Join-Path $app 'release-notes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if (-not ($notes | Where-Object { $_.version -eq $next })) { throw "app/release-notes.json has no entry for $next" }
+
 Push-Location $app
 try {
   if ($Bump -ne 'none') { Invoke-Npm @('version', $Bump, '--no-git-tag-version') }
@@ -55,6 +66,7 @@ foreach ($f in @($exe, "$exe.blockmap", 'latest.yml')) {
   if (-not (Test-Path (Join-Path $build $f))) { throw "no $f in $build" }
 }
 if (-not (Select-String -Path (Join-Path $build 'latest.yml') -Pattern "version: $ver" -SimpleMatch -Quiet)) { throw "latest.yml is not for $ver" }
+if (-not (Select-String -Path (Join-Path $build 'latest.yml') -Pattern 'releaseNotes:' -SimpleMatch -Quiet)) { throw 'latest.yml has no release notes' }
 # The update URL baked into the build must be the real one: a wrong one cuts installed copies off from later updates.
 $aup = Join-Path $build 'win-unpacked\resources\app-update.yml'
 if (-not (Select-String -Path $aup -Pattern "url: $url" -SimpleMatch -Quiet)) { throw "app-update.yml does not point at $url" }

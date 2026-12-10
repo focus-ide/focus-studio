@@ -632,6 +632,13 @@ body.resizing .yt-layer { pointer-events: none; } /* dragging the column edge ac
 .upd-auto { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .upd-bar { display: flex; gap: 8px; }
 .upd-bar [hidden] { display: none; }
+.upd-notes { max-height: 180px; overflow: auto; padding: 8px 12px; background: var(--field-bg); border: 1px solid var(--field-border); border-radius: 6px; font-size: 12px; }
+.upd-news { display: flex; flex-direction: column; gap: 4px; }
+.upd-news[hidden] { display: none; }
+.upd-notes h3 { margin: 6px 0 2px; font-size: 12px; font-weight: 600; color: var(--text-strong); }
+.upd-notes section:first-child h3 { margin-top: 0; }
+.upd-notes ul { margin: 0; padding-left: 18px; color: var(--text); }
+.upd-notes li { margin: 1px 0; }
 .settings-back { align-items: center; padding-top: 0; }
 .settings { position: relative; width: 760px; height: 70vh; display: flex; background: var(--tex-panel), var(--pop-bg); border: 1px solid var(--pop-border); border-radius: var(--pop-radius); box-shadow: var(--pop-shadow); overflow: hidden; color: var(--text);
   transform: translateY(10px) scale(.98); transition: transform 200ms cubic-bezier(.2, .8, .2, 1); }

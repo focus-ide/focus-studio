@@ -698,7 +698,8 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
   - "Work copies folder" — where new thin copies go.
   - "Focus guide for Claude Code": on — Focus puts this guide as the skill `focus` into `~/.claude/skills/focus`, so any
     Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
-  - "Updates": "Check for updates automatically", "Check now", "Download and install", current version.
+  - "Updates": "Check for updates automatically", "Check now", "Download and install", current version; when a
+    version is available, "What's new" lists the changes of every release between the installed version and it.
 - **Accounts** — see above.
 
 ## Updates

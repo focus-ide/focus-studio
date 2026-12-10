@@ -3,13 +3,16 @@
 // Found -> the renderer shows "Version X is available" and "Download and install" (nothing is downloaded before the
 // click: ten releases would be ten downloads) -> the click checks again: a different version now -> only the text
 // changes and the click is awaited again; the same -> download -> state saved -> silent install + relaunch.
+// What's new: latest.yml carries app/release-notes.json whole (build.releaseInfo); the status gets the entries between
+// the installed version and the offered one, so a jump over several releases lists all of them.
 
 import { app, BrowserWindow } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 
 export type UpdateState = "idle" | "checking" | "none" | "available" | "downloading" | "ready" | "error" | "unsupported";
-export interface UpdateStatus { state: UpdateState; version?: string; percent?: number; error?: string }
+export interface ReleaseNote { version: string; en?: string[]; ru?: string[] }
+export interface UpdateStatus { state: UpdateState; version?: string; percent?: number; error?: string; notes?: ReleaseNote[] }
 
 const FIRST_CHECK_MS = 10_000;
 const EVERY_MS = 6 * 60 * 60 * 1000;
@@ -20,6 +23,27 @@ let first: NodeJS.Timeout | undefined;
 let updater: import("electron-updater").AppUpdater | undefined;
 let getWin: () => BrowserWindow | undefined = () => undefined;
 let log: (m: string) => void = () => {};
+let notes: ReleaseNote[] = [];
+
+/** a > b for "x.y.z" versions. */
+function newer(a: string, b: string): boolean {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+
+/** Entries of the release notes after the installed version up to `to`, newest first. */
+function takeNotes(raw: unknown, to: string) {
+  notes = [];
+  if (typeof raw !== "string") return;
+  try {
+    const all = JSON.parse(raw);
+    if (!Array.isArray(all)) return;
+    const from = app.getVersion();
+    notes = all.filter((n): n is ReleaseNote => !!n && typeof n.version === "string" && newer(n.version, from) && !newer(n.version, to))
+      .sort((a, b) => (newer(a.version, b.version) ? -1 : 1));
+  } catch (e) { log(`update: release notes: ${(e as Error)?.message ?? e}`); }
+}
 
 /** Installed by the NSIS installer (resources/app-update.yml); a plain "dir" build cannot update itself. */
 function supported(): boolean {
@@ -28,6 +52,7 @@ function supported(): boolean {
 }
 
 function set(s: UpdateStatus) {
+  if (s.state === "available" || s.state === "downloading" || s.state === "ready") s.notes = notes;
   status = s;
   getWin()?.webContents.send("update-status", status);
 }
@@ -45,7 +70,11 @@ function ensure() {
   const holds = () => status.state === "available" || status.state === "downloading" || status.state === "ready";
   autoUpdater.on("checking-for-update", () => { if (!holds()) set({ state: "checking" }); });
   autoUpdater.on("update-not-available", () => set({ state: "none" }));
-  autoUpdater.on("update-available", (i) => { if (status.state !== "downloading") set({ state: "available", version: i.version, percent: 0 }); });
+  autoUpdater.on("update-available", (i) => {
+    if (status.state === "downloading") return;
+    takeNotes(i.releaseNotes, i.version);
+    set({ state: "available", version: i.version, percent: 0 });
+  });
   autoUpdater.on("download-progress", (p) => set({ state: "downloading", version: status.version, percent: Math.floor(p.percent) }));
   autoUpdater.on("update-downloaded", (i) => set({ state: "ready", version: i.version }));
   autoUpdater.on("error", (e) => {
@@ -109,7 +138,7 @@ export async function fetchPromised(): Promise<"ready" | "changed" | "failed"> {
     const r = await Promise.race([u.checkForUpdates(), new Promise<null>((res) => setTimeout(() => res(null), 15_000))]);
     if (!r) { set({ state: "available", version: promised }); return "failed"; }
     if (!r.isUpdateAvailable || r.updateInfo.version !== promised) {
-      if (r.isUpdateAvailable) set({ state: "available", version: r.updateInfo.version, percent: 0 });
+      if (r.isUpdateAvailable) { takeNotes(r.updateInfo.releaseNotes, r.updateInfo.version); set({ state: "available", version: r.updateInfo.version, percent: 0 }); }
       return "changed";
     }
     dropCachedBlockmap();

@@ -439,6 +439,7 @@
   "upd.version": "Версия Focus: {version}",
   "upd.check": "Проверить сейчас",
   "upd.install": "Скачать и поставить",
+  "upd.news": "Что нового",
   "upd.restarting": "Закрываю вкладки и ставлю обновление…",
   "upd.installFailed": "Обновление не запустилось — попробуй ещё раз",
   "upd.available": "Доступна версия {version}",

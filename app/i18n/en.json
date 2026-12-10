@@ -439,6 +439,7 @@
   "upd.version": "Focus version: {version}",
   "upd.check": "Check now",
   "upd.install": "Download and install",
+  "upd.news": "What's new",
   "upd.restarting": "Closing the tabs and installing the update…",
   "upd.installFailed": "The update did not start — try again",
   "upd.available": "Version {version} is available",

@@ -1,7 +1,7 @@
 // Settings window: tabs on the left (for now one: accounts for pull requests).
 
 import { confirmRevert } from "./filesPanel.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 export type Host = "github" | "bitbucket";
 export type Access = "https" | "ssh";
@@ -29,7 +29,8 @@ export interface SettingsApi {
   updateInstall(): Promise<"ok" | "changed" | "failed">;
 }
 
-export interface UpdateStatus { state: string; version?: string; percent?: number; error?: string }
+export interface ReleaseNote { version: string; en?: string[]; ru?: string[] }
+export interface UpdateStatus { state: string; version?: string; percent?: number; error?: string; notes?: ReleaseNote[] }
 
 /** Status line for Settings -> General (the tab-bar strip shows only available / downloading / ready). */
 export function updateText(s: UpdateStatus): string {
@@ -156,8 +157,21 @@ export function openSettings(api: SettingsApi) {
     const check = h("button", "dlg-secondary", t("upd.check"));
     const install = h("button", "dlg-primary", t("upd.install"));
     const state = h("p", "dlg-note upd-state");
+    // what's new: every release between the installed version and the offered one, newest first
+    const news = h("div", "upd-news"), notesBox = h("div", "upd-notes");
+    news.append(h("p", "dlg-note", t("upd.news")), notesBox);
     const show = (s: UpdateStatus) => {
       state.textContent = updateText(s);
+      const list = s.notes ?? [];
+      news.hidden = !list.length;
+      notesBox.replaceChildren(...list.map((n) => {
+        const sec = h("section");
+        const items = (lang() === "ru" ? n.ru : n.en) ?? n.en ?? n.ru ?? [];
+        const ul = h("ul");
+        ul.append(...items.map((x) => h("li", "", x)));
+        sec.append(h("h3", "", n.version), ul);
+        return sec;
+      }));
       install.hidden = s.state !== "available";
       check.hidden = s.state === "available" || s.state === "downloading" || s.state === "ready" || s.state === "unsupported";
     };
@@ -173,7 +187,7 @@ export function openSettings(api: SettingsApi) {
     window.addEventListener("lens-update-install-back", back); // another version now: shown, the next click is awaited
     window.addEventListener("lens-update-install-failed", () => { back(); state.textContent = t("upd.installFailed"); });
     bar.append(check, install);
-    body.append(auto, ver, bar, state);
+    body.append(auto, ver, bar, state, news);
     show(u.status);
     const on = (e: Event) => { if (!state.isConnected) window.removeEventListener("lens-update", on); else show((e as CustomEvent).detail); };
     window.addEventListener("lens-update", on);
