@@ -1853,7 +1853,8 @@ function render(el, graph, studio) {
         const [cx, cy, hw, hh] = it.sr;
         const [aw, ah] = it.sa;
         const r = { x0: cx - hw - pad, y0: cy - hh - pad - top, x1: cx + hw + pad, y1: cy + hh + pad, p: null, it,
-          a0: cx - aw - pad, b0: cy - ah - pad - top, a1: cx + aw + pad, b1: cy + ah + pad };   // a/b — без лупы
+          a0: cx - aw - pad, b0: cy - ah - pad - top, a1: cx + aw + pad, b1: cy + ah + pad,     // a/b — без лупы
+          ar: (2 * (aw + pad)) * (2 * (ah + pad) + top) };
         rs.push(r);
         seen.add(it.id);
         // прямоугольник в мире, целыми единицами: при сдвиге камеры не меняется вовсе
@@ -1944,9 +1945,11 @@ function render(el, graph, studio) {
         if (!c) comps.set(c0, c = { x0: r.a0, y0: r.b0, x1: r.a1, area: 0, items: [], rects: [], top: r });
         c.items.push(r.it); c.rects.push(r);
         // шапка — на самом облаке: над верхним левым ореолом куска, а не в углу общей рамки (всё — по размерам без лупы)
-        if (r.b0 < c.top.b0 - 30 * z || (r.b0 < c.top.b0 + 30 * z && r.a0 < c.top.a0)) c.top = r;
+        if (r.b0 < c.top.b0 - 30 * z || (r.b0 < c.top.b0 + 30 * z && r.a0 < c.top.a0 - 0.5)) c.top = r;
         c.x0 = Math.min(c.x0, r.a0); c.y0 = Math.min(c.y0, r.b0); c.x1 = Math.max(c.x1, r.a1);
-        c.area += (r.a1 - r.a0) * (r.b1 - r.b0);
+        // площадь — из размеров, не из разности краёв на экране: та зависит от места камеры в последних знаках, и у
+        // одинаковых кусков порядок (а с ним главная шапка) менялся при каждом сдвиге камеры или куска
+        c.area += r.ar;
       }
       H.comps = [...comps.values()];
       // заголовок — у кусков с карточками; кусок из одних свёрнутых плашек подписан самой плашкой
