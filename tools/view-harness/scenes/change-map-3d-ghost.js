@@ -1,5 +1,6 @@
 // Ghost cards of the change map: a small sheet of two C# cards (this repo's server files), expand one, click a method
-// call in its code. The code questions are answered here (no server in the harness): ghost=card | bubble | menu | callers.
+// call in its code. The code questions are answered here (no server in the harness): ghost=card | bubble | menu | callers
+// | back (the bubble's jump to the definition in the same card, then its "←").
 // Use with sample=empty: the scene puts its own sheet.
 const code = (name, args, body) => [`public int ${name}(${args})`, '{', ...body.map((l) => '    ' + l), '}'].join('\n');
 const SHEET = {
@@ -41,7 +42,7 @@ export async function run({ el, view, q, act }) {
         lines: [{ n: 19 + i, text: 'if (ready)' }, { n: 20 + i, text: `    total += ${args.word}(input, true);` }], hl: { row: 1, from: 13, len: args.word.length },
       })) };
     }
-    if (mode === 'bubble') return { kind: 'call', name: args.word, same: true, defs: [def('GhostCode', 'server/GhostCode.cs', args.word, Math.max(1, line - 6))] };
+    if (mode === 'bubble' || mode === 'back') return { kind: 'call', name: args.word, same: true, defs: [def('GhostCode', 'server/GhostCode.cs', args.word, Math.max(1, line - 6))] };
     if (mode === 'menu') return { kind: 'call', name: 'Save', same: false, poly: true, iface: 'IStore', ifaceKind: 'interface',
       defs: [def('FileStore', 'src/FileStore.cs', 'Save', 12), def('IndexStore', 'server/CodeIndex.cs', 'SolutionAsync', 125), def('CachedStore', 'src/CachedStore.cs', 'Save', 18), def('NullStore', 'src/NullStore.cs', 'Save', 9)] };
     return { kind: 'call', name: 'Parse', same: false, defs: [def('Parser', 'src/Parser.cs', 'Parse', 40)] };
@@ -59,6 +60,7 @@ export async function run({ el, view, q, act }) {
     await act.wait(250);
     if (m === 'menu') { act.hover(el.querySelector('.lcm-gm .ro[data-i="1"]')); await act.wait(100); }
     if (m === 'callers') { log(m); act.click(el.querySelector('.lcm-gp')); await act.wait(250); }
+    if (m === 'back') { act.click(el.querySelector('.lcm-gb')); await act.wait(900); console.log('[scene] back: ' + !!el.querySelector('.lcm-gback')); }
     log(m);
   }
   await act.wait(400);

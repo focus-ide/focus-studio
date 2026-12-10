@@ -496,10 +496,10 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-card.exp.cs .lcm-t .tk-function:hover{text-decoration:underline;text-decoration-color:rgba(220,220,170,.5)}
 .lcm-gmark{position:absolute;pointer-events:none;border-radius:5px;border:1px solid color-mix(in srgb,var(--accent,#9b8cff) 75%,#fff);
  background:color-mix(in srgb,var(--accent,#9b8cff) 22%,transparent);box-shadow:0 0 8px color-mix(in srgb,var(--accent,#9b8cff) 45%,transparent)}
-.lcm-back{position:absolute;z-index:2;padding:0;border-radius:5px;cursor:pointer;font:600 13px/1 system-ui,sans-serif;
+.lcm-gback{position:absolute;z-index:2;padding:0;border-radius:5px;cursor:pointer;font:600 13px/1 system-ui,sans-serif;
  color:#fff;border:1px solid color-mix(in srgb,var(--accent,#9b8cff) 75%,#fff);background:color-mix(in srgb,var(--accent,#9b8cff) 55%,#1a1a22);
  box-shadow:0 0 8px color-mix(in srgb,var(--accent,#9b8cff) 45%,transparent)}
-.lcm-back:hover{background:color-mix(in srgb,var(--accent,#9b8cff) 75%,#1a1a22)}
+.lcm-gback:hover{background:color-mix(in srgb,var(--accent,#9b8cff) 75%,#1a1a22)}
 .lcm-r.gdef{background:rgba(200,205,230,.09);box-shadow:inset 3px 0 0 rgba(200,205,230,.45)}
 .lcm-r.gflash{animation:lcm-gf 1.5s ease-out 1}
 @keyframes lcm-gf{0%{background:rgba(230,232,255,.28)}100%{background:transparent}}
@@ -677,6 +677,7 @@ function render(el, graph, studio) {
   let raf = 0, lastT = 0, destroyed = false, drag = null, mouse = null, legendOpen = false, popItem = null, popTok = null, popBlocks = [], popIdx = 0;
   const pool = new Map();
   let G = null, gSeq = 0;                                   // призраки: открытый набор (см. «призраки» ниже), счётчик запросов
+  let BK = null;                                            // «назад» после перехода к определению (showBack)
   let used = null;
 
   // ---------- данные ----------
@@ -3383,7 +3384,6 @@ function render(el, graph, studio) {
   }
   // «Назад» после перехода к определению в этой же карточке: стрелка левее объявления; клик — код обратно к вызову.
   // Гаснет по клику, при сворачивании карточки и когда выбрана другая (или никакая).
-  let BK = null;
   function dropBack() { if (BK) { BK.el.remove(); BK = null; } }
   function showBack(from, box, row) {
     dropBack();
@@ -3392,7 +3392,7 @@ function render(el, graph, studio) {
     const rg = tEl && i >= 0 ? textRange(tEl, i, i + 1) : null;
     const x = rg ? (rg.getBoundingClientRect().left - rows.getBoundingClientRect().left) / k : (tEl ? tEl.offsetLeft : 0);
     const e = document.createElement('button'), W = 26;
-    e.className = 'lcm-back';
+    e.className = 'lcm-gback';
     e.title = T('mv.ghostBack');
     e.textContent = '←';
     e.style.cssText = `left:${Math.max(0, x - W - 6).toFixed(1)}px;top:${row.offsetTop + 1}px;width:${W}px;height:${ROW_H - 2}px`;
