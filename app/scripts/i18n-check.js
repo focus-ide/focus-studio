@@ -57,7 +57,11 @@ for (const f of metas) {
   let meta;
   try { meta = JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, "")); } catch (e) { fail(`${rel}: ${e.message}`); continue; }
   const key = path.basename(f) === "skin.json" ? meta.name : meta.nameKey;
-  if (typeof key === "string") { if (!(key in ru) || !(key in en)) fail(`${rel}: key "${key}" is not in ru.json / en.json`); }
+  // a view's own strings.json ({ "en": {...}, "ru": {...} }) counts as well as the app's tables
+  let own = {};
+  try { own = JSON.parse(fs.readFileSync(path.join(path.dirname(f), "strings.json"), "utf8").replace(/^﻿/, "")); } catch { }
+  const has = (k) => (k in ru || k in (own.ru ?? {})) && (k in en || k in (own.en ?? {}));
+  if (typeof key === "string") { if (!has(key)) fail(`${rel}: key "${key}" is not in ru.json / en.json (nor the view's strings.json)`); }
   else if (path.basename(f) === "view.json" && CYR.test(String(meta.name ?? ""))) fail(`${rel}: name "${meta.name}" is not translated - give it a "nameKey"`);
   for (const [k, v] of Object.entries(meta)) if (k !== "name" && typeof v === "string" && CYR.test(v)) fail(`${rel}: "${k}" is Russian text outside app/i18n`);
 }
