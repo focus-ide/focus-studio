@@ -1047,6 +1047,9 @@ function startClaude(tab: Tab, cols: number, rows: number) {
   // Lens may be started from inside another Claude Code session: its markers would make our claude a "child"
   // session (no transcript saving, different behaviour). Each tab must be a normal top-level session.
   for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
+  // Claude's classic renderer: the conversation goes into the terminal's history (scrollbar, wheel back to the start).
+  // The full-screen one draws on the alternate screen, which has no history; the wheel goes to claude.
+  env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = "1";
 
   const claude = findExecutable("claude", commonBinDirs);
   let file: string;

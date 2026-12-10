@@ -50,6 +50,7 @@ kept):
 4. **Terminal column** — Claude Code's terminal, under it the **input panel**
    (message box with buttons "Stop", "⇧Tab", "Send"), at the bottom the **status strip** (see below). The border between terminal and input panel can be dragged. Terminal text size:
    Ctrl+wheel over the terminal, or Ctrl+= / Ctrl+- (Ctrl+0 — default 15 px); one size for all tabs, kept between runs.
+   The terminal keeps the whole session (up to 50,000 lines): the wheel and the scrollbar on its right go back to the start.
 
 With no tabs open, an empty screen shows "Open project" and "Recent folders".
 

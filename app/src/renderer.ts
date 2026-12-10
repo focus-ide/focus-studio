@@ -385,6 +385,7 @@ class TabPage {
       fontFamily: "Cascadia Mono, Menlo, Consolas, monospace",
       fontSize: termFont,
       cursorBlink: true,
+      scrollback: 50_000, // the whole session stays within reach of the scrollbar
       allowProposedApi: true,
       allowTransparency: true, // the terminal card's fill shows through
       minimumContrastRatio: 4.5, // readable in every skin, also Claude's own colors on a light skin
