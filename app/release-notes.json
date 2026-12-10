@@ -3,11 +3,13 @@
     "version": "0.1.56",
     "ru": [
       "Полная история сессии в терминале Claude, с полосой прокрутки.",
-      "Всплывающий просмотр изменений файла не исчезает при переходе к нему мышью."
+      "Всплывающий просмотр изменений файла не исчезает при переходе к нему мышью.",
+      "Переход к определению метода на схеме указывает на верную строку."
     ],
     "en": [
       "Full session history in the Claude terminal, with a scrollbar.",
-      "The file diff popup stays while the mouse moves to it."
+      "The file diff popup stays while the mouse moves to it.",
+      "Go to definition on the change map lands on the right line."
     ]
   },
   {

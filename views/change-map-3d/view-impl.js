@@ -151,8 +151,20 @@ const rowHTML = (cls, num, sign, html) =>
   `<div class="lcm-r ${cls}"><span class="lcm-n">${num}</span><span class="lcm-s">${sign}</span><span class="lcm-t">${html || ' '}</span></div>`;
 // Строки окна кода: list — HTML строк, nums — номер строки файла у каждой ('' у удалённых), wch — ширина самой длинной
 // (в символах, таб — 4): карточка держит в DOM только окно строк (см. paintRows), а html — весь текст разом.
-function rowsOut(list, nums, wch, from, to, blocks) {
-  return { list, nums, wch, from, to, rows: list.length, blocks, get html() { return list.join(''); } };
+function rowsOut(list, nums, wch, from, to, blocks, texts) {
+  return { list, nums, texts, wch, from, to, rows: list.length, blocks, get html() { return list.join(''); } };
+}
+// Строка line другой версии файла (индекс кода сервера) в окне r: ближайшая к ней строка с тем же текстом (want);
+// нет такой — line как есть.
+function fitLine(r, line, want) {
+  const w = String(want || '').trim();
+  if (!r || !r.texts || !w || !(line > 0)) return line;
+  const N = r.nums, X = r.texts;
+  let i0 = N.indexOf(+line);
+  if (i0 < 0) { i0 = 0; for (let i = 0; i < N.length; i++) if (N[i] !== '' && Math.abs(N[i] - line) < Math.abs((N[i0] || 0) - line)) i0 = i; }
+  const ok = i => i >= 0 && i < N.length && N[i] !== '' && X[i].trim() === w;
+  for (let d = 0; d <= 400; d++) { if (ok(i0 - d)) return N[i0 - d]; if (ok(i0 + d)) return N[i0 + d]; }
+  return line;
 }
 const textW = t => { let n = 0; for (let i = 0; i < t.length; i++) n += t.charCodeAt(i) === 9 ? 4 : 1; return n; };
 
@@ -167,30 +179,30 @@ function buildFileRows(text, hunks, range, code) {
     for (let i = 0; i < (h.add || 0); i++) add.add(h.at + i);
     if (h.del && h.del.length) del.set(h.at, (del.get(h.at) || []).concat(h.del));
   }
-  const out = [], nums = [], blocks = [];
+  const out = [], nums = [], blocks = [], texts = [];
   let from = -1, to = -1, prev = false, wch = 0;
   const mark = () => { if (from < 0) from = out.length; to = out.length; if (!prev) blocks.push(out.length); prev = true; };
   for (let i = 1; i <= lines.length + 1; i++) {
-    for (const t of del.get(i) || []) { mark(); out.push(rowHTML('od', '', '−', hlLines(t, code)[0])); nums.push(''); wch = Math.max(wch, textW(t)); }
+    for (const t of del.get(i) || []) { mark(); out.push(rowHTML('od', '', '−', hlLines(t, code)[0])); nums.push(''); texts.push(''); wch = Math.max(wch, textW(t)); }
     if (i > lines.length) break;
     if (add.has(i)) { mark(); out.push(rowHTML('oa', i, '+', hl[i - 1])); }
     else if (range && i >= range[0] && i <= range[1]) { mark(); out.push(rowHTML('oh', i, '', hl[i - 1])); }
     else { prev = false; out.push(rowHTML('ok', i, '', hl[i - 1])); }
-    nums.push(i); wch = Math.max(wch, textW(lines[i - 1]));
+    nums.push(i); texts.push(lines[i - 1]); wch = Math.max(wch, textW(lines[i - 1]));
   }
-  return rowsOut(out, nums, wch, from, to, blocks);
+  return rowsOut(out, nums, wch, from, to, blocks, texts);
 }
 function buildSnippetRows(sn, code) {
-  const out = [], nums = [], blocks = [];
+  const out = [], nums = [], blocks = [], texts = [];
   let from = -1, to = -1, prev = false, wch = 0;
   for (const r of sn) {
     const op = r.op === '+' ? 'oa' : r.op === '-' ? 'od' : 'ok';
     if (op !== 'ok') { if (from < 0) from = out.length; to = out.length; if (!prev) blocks.push(out.length); prev = true; } else prev = false;
     const n = op === 'od' || r.n == null ? '' : r.n;
     out.push(rowHTML(op, n, op === 'oa' ? '+' : op === 'od' ? '−' : '', hlLines(r.text || '', code)[0]));
-    nums.push(n === '' ? '' : +n); wch = Math.max(wch, textW(r.text || ''));
+    nums.push(n === '' ? '' : +n); texts.push(n === '' ? '' : r.text || ''); wch = Math.max(wch, textW(r.text || ''));
   }
-  return rowsOut(out, nums, wch, from, to, blocks);
+  return rowsOut(out, nums, wch, from, to, blocks, texts);
 }
 // Какой диф показывать: diffs[section] → свой hunks/rev → первый из diffs.
 function diffOf(d, section) {
@@ -1301,9 +1313,9 @@ function render(el, graph, studio) {
       mountRows(box, r, it);
       it.focus = r; it.codeKey = key; it.codeBusy = false;
       if (S.storyOn) { storyDirty = true; kick(); }                              // строки на месте — скобки рассказа к ним
-      const gi = it.goLine ? r.nums.indexOf(+it.goLine) : -1;      // переход сюда от призрака — к строке метода
+      const gi = it.goLine ? r.nums.indexOf(+fitLine(r, it.goLine, it.goText)) : -1;   // переход сюда от призрака — к строке метода
       const gs = it.goLines && rowSpan(r, it.goLines[0], it.goLines[1]);   // клик по сноске, пока код грузился
-      it.goLine = it.goLines = null;
+      it.goLine = it.goLines = it.goText = null;
       if (gs) { const t = spanTop(box, gs); paintRows(box, t); box.scrollTop = t; }
       else if (gi >= 0) {
         const t = Math.max(0, gi * ROW_H + 4 - (boxH(box) - ROW_H) / 2);
@@ -3301,6 +3313,7 @@ function render(el, graph, studio) {
     G.mark = m;
     const r = await ask('at', q);
     if (!G || G.tok !== tok) return;
+    G.shift = r.line > 0 ? q.line - r.line : 0;          // карточка может показывать другую версию файла, чем индекс
     if (r.kind === 'decl') { showCallers(0); return; }
     if (r.kind !== 'call') { if (r.reason === 'loading') showMsg(T('mv.ghostLoading')); else closeGhosts(); return; }
     const defs = Array.isArray(r.defs) ? r.defs.filter(d => d && d.file) : [];
@@ -3329,13 +3342,15 @@ function render(el, graph, studio) {
     G.revealed = false;
     placeGhosts();
   }
+  // Текст строки с именем определения (по нему строка ищется в карточке, если её версия файла другая, чем у индекса).
+  const nameText = def => String(def.code || '').split('\n')[def.nameLine - def.line] || '';
   // Вызов своего класса: пузырёк; куда ведёт — строка в этой же карточке, карточка на карте или (нет её) серая карточка.
   function showBubble(def) {
     const it = G.host, e = gEl('lcm-gb', `<span class="sg">${esc(def.sig || def.member || '')}</span><span class="ar">→</span>`);
     gSize(e);
     const B = { el: e, def, to: 'ghost', T: null, nx: 0 };
     if (sameFile(def.file, it.d.file)) {
-      const row = rowOf(G.a.box, def.nameLine);
+      const v = G.a.box && G.a.box._v, row = rowOf(G.a.box, fitLine(v && v.r, def.nameLine + (G.shift || 0), nameText(def)));
       if (row) { B.to = 'self'; G.defRow = row; row.classList.add('gdef'); B.nx = nameX(row, def.member); }
     }
     if (B.to === 'ghost') { const T2 = cardOf(def.file); if (T2 && T2 !== it) { B.to = 'item'; B.T = T2; } }
@@ -3354,21 +3369,22 @@ function render(el, graph, studio) {
       flashRow(row);
       return;
     }
-    if (B.to === 'item') { jumpTo(B.def.file, B.def.nameLine); return; }
+    if (B.to === 'item') { jumpTo(B.def.file, B.def.nameLine, nameText(B.def)); return; }
     gDrop(B.el);
     G.bubble = null;
     showCard(B.def, -1);
   }
   // Перейти к строке файла: карточка на карте — раскрыть, камера к ней, код к строке; нет карточки — открыть в редакторе.
-  function jumpTo(file, line) {
+  // line — по индексу кода; want — текст строки: карточка может показывать другую версию файла.
+  function jumpTo(file, line, want) {
     const T2 = cardOf(file);
     closeGhosts();
     if (!T2) { studio.open(file, line); return; }
     select(T2.id);
     if (T2.exp) reveal2(T2, T2.expS); else expand(T2, false);
-    const box = T2.el.querySelector('.lcm-code'), row = T2.focus && box ? rowOf(box, line) : null;
+    const box = T2.el.querySelector('.lcm-code'), row = T2.focus && box ? rowOf(box, fitLine(T2.focus, line, want)) : null;
     if (row) { box.scrollTo({ top: rowTop(box, row), behavior: 'smooth' }); flashRow(row); }
-    else if (!T2.focus) T2.goLine = line;
+    else if (!T2.focus) { T2.goLine = line; T2.goText = want; }
   }
   // Несколько реализаций: список «IName (N)», выбранная строка подсвечена; к реализации на карте — кривая из строки.
   function showMenu(r, defs) {
@@ -3393,7 +3409,7 @@ function render(el, graph, studio) {
     if (!d) return;
     menuSel(i);
     const T2 = cardOf(d.file);
-    if (T2 && T2 !== G.host) jumpTo(d.file, d.nameLine);
+    if (T2 && T2 !== G.host) jumpTo(d.file, d.nameLine, nameText(d));
     else showCard(d, i);
   }
   // Вызывающие: слева от карточки по CALLERS_PAGE, линии сходятся в одну точку на краю карточки; «⌄ ещё N» — дальше.
@@ -3646,7 +3662,7 @@ function render(el, graph, studio) {
     const gp = t.closest('.lcm-gp');
     if (gp && G.callers) { showCallers(gp.classList.contains('up') ? 0 : G.callers.skip + G.callers.items.length); return; }
     const gc = t.closest('.lcm-gc'), c = gc && G.callers && G.callers.items[+gc.dataset.i];
-    if (c) jumpTo(c.file, c.line);
+    if (c) jumpTo(c.file, c.line, ((c.lines || [])[(c.hl || {}).row] || {}).text);
   });
   on(ghostL, 'pointerover', e => { const ro = e.target.closest && e.target.closest('.lcm-gm .ro'); if (ro) menuSel(+ro.dataset.i); });
   on(ghostL, 'scroll', () => { if (G) placeGhosts(); }, { capture: true, passive: true });
