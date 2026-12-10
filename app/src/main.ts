@@ -610,6 +610,7 @@ interface Tab {
   output: string; // recent raw pty output (self-test checks)
   claude?: ClaudeState; // from Claude Code hooks: working / waiting for the user / finished
   spinnerAt?: number; // when claude's output last drew "esc to interrupt" (its working spinner)
+  stopAt?: number;    // when claude's last turn ended (its Stop hook)
   first?: string;     // open_chat: claude starts with this message from another tab as its first prompt
   inbox?: string[];   // send_to_tab: messages from other tabs waiting until this claude is up and free
   up?: boolean;       // claude has started (its SessionStart hook): its input takes typed messages
@@ -685,7 +686,7 @@ function startStatusServer(): Promise<void> {
       if (!tab || u.pathname !== "/claude") return;
       const e = u.searchParams.get("e");
       if (e === "prompt" || e === "tool") setClaudeState(tab, "busy");
-      else if (e === "stop") setClaudeState(tab, "done");
+      else if (e === "stop") { setClaudeState(tab, "done"); tab.stopAt = Date.now(); }
       else if (e === "notify") { if (tab.claude === "busy") setClaudeState(tab, "wait"); } // after Stop it is only "idle"
       else if (e === "start") { setClaudeState(tab, undefined); tab.up = true; }
       if (e === "bash" || e === "stop") afterClaudeGit(tab);
@@ -701,6 +702,15 @@ function statusHook(tab: string, e: string): string {
   return `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/claude?tab=${tab}&e=${e}"`;
 }
 const isBusy = (t?: Tab) => !!t && (t.claude === "busy" || t.claude === "wait");
+/**
+ * Claude's spinner drawn within the last `ms` - a second hint that it works, for when the hooks say nothing (Esc, hooks
+ * out of order). Claude's classic renderer redraws the spinner line every frame up to the very end of a turn, so the
+ * frames up to a second after its Stop hook belong to the turn that ended.
+ */
+const spinnerFresh = (t: Tab, ms: number) => {
+  const at = t.spinnerAt ?? 0;
+  return Date.now() - at < ms && at > (t.stopAt ?? 0) + 1000;
+};
 
 // ---------- messages between tabs (open_chat, send_to_tab) ----------
 
@@ -712,7 +722,7 @@ function flushInbox(tab: Tab) {
   if (!tab.inbox?.length || !tab.pty || !tab.up || isBusy(tab) || tab.moving || !tabs.has(tab.id)) return;
   // The last one typed in may not have reached its prompt hook yet: the next waits for that turn. A spinner drawn just
   // now means a turn is running even if the hooks came out of order (the start hook after the first prompt's).
-  const wait = Math.max((tab.sentAt ?? 0) + 4000, (tab.spinnerAt ?? 0) + 1500) - Date.now();
+  const wait = Math.max((tab.sentAt ?? 0) + 4000, spinnerFresh(tab, 1500) ? tab.spinnerAt! + 1500 : 0) - Date.now();
   if (wait > 0) { setTimeout(() => flushInbox(tab), wait); return; }
   const text = tab.inbox.shift()!, p = tab.pty;
   tab.sentAt = Date.now();
@@ -1903,7 +1913,8 @@ async function jumpCheck(x: Tab, live: Tab | undefined, repo: string, already = 
  * X's uncommitted work. Everything moves through stash commits that are dropped only after success; on failure the
  * steps are undone and the stash commits stay (their hashes are logged and shown).
  */
-async function jumpTo(id: string): Promise<JumpResult> {
+/** asked: Claude's jump_here on the user's word - a working claude is waited for without a question. */
+async function jumpTo(id: string, asked = false): Promise<JumpResult> {
   const x = tabs.get(id);
   if (!x || !x.repo || !x.branch) return { message: tr("main.notBranchTab") };
   if (!x.thin) return undefined; // already in the main folder
@@ -1918,15 +1929,14 @@ async function jumpTo(id: string): Promise<JumpResult> {
   if (!already && live?.branch && live.branch !== mainBranch)
     return { message: tr("main.jumpNotStarted", { why: tr("main.mainSwitched", { branch: mainBranch, own: live.branch, title: live.title }) }) };
 
-  // Never interrupt a working claude: offer to jump when both tabs are free.
+  // Never interrupt a working claude: offer to jump when both tabs are free (jump_here: just wait, it was asked for).
   // Working = by Claude Code hooks (prompt / tool use until Stop); the spinner is only a second hint, and only a fresh
-  // one: an erased spinner stays in the output's tail long after Stop, and the jump waited for a claude long done.
-  const spinning = (t: Tab) => Date.now() - (t.spinnerAt ?? 0) < 4000;
-  const busyTab = () => [x, live].find((t) => t && (isBusy(t) || spinning(t)));
+  // one drawn after the last Stop (spinnerFresh).
+  const busyTab = () => [x, live].find((t) => t && (isBusy(t) || spinnerFresh(t, 4000)));
   const b = busyTab();
   if (b) {
-    log(`jump: claude in "${b.title}" is working (${b.claude ?? "spinner"})`);
-    const answer = testAnswer("LENS_TEST_BUSY_ANSWER"); // "wait" | "cancel" in a test profile
+    log(`jump: claude in "${b.title}" is working (${b.claude ?? "spinner"})${asked ? ", waiting (jump_here)" : ""}`);
+    const answer = asked ? "wait" : testAnswer("LENS_TEST_BUSY_ANSWER"); // "wait" | "cancel" in a test profile
     const r = answer ? { response: answer === "wait" ? 0 : 1 } : await dialog.showMessageBox(win!, {
       type: "question", buttons: [tr("main.jumpWhenDone"), tr("common.cancel")], defaultId: 0, cancelId: 1,
       message: tr("main.busy", { title: b.title }),
@@ -2902,7 +2912,7 @@ async function main() {
       return undefined;
     } catch (e) { return errText(e); }
   });
-  ipcMain.handle("jump-tab", (_e, id: string) => jumpTo(id));
+  ipcMain.handle("jump-tab", (_e, id: string, asked?: boolean) => jumpTo(id, asked === true));
   ipcMain.handle("open-branch", (_e, id: string, branch: string, create?: boolean, base?: string) => openBranch(id, branch, !!create, base));
   ipcMain.handle("review-branch", (_e, id: string, branch: string, base?: string) => reviewBranch(id, branch, base));
   ipcMain.handle("accounts-list", () => loadAccounts().map(viewOf));

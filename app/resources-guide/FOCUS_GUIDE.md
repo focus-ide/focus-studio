@@ -312,7 +312,8 @@ the current branch goes to its working copy; the editor re-reads only the differ
 
 What happens after Yes:
 1. If Claude in either tab is working (by Claude Code hooks: from the prompt or a tool call until it stops), Focus asks:
-   "Jump when it finishes" waits until both are idle, or "Cancel". A working Claude is never interrupted.
+   "Jump when it finishes" waits until both are idle, or "Cancel". A working Claude is never interrupted. A jump Claude
+   asked for (`jump_here`) does not ask: it waits until both are idle, the tab's status says so.
 2. Checks that change nothing: the project's git is not locked (a lock taken for a moment by Unity, an IDE or
    SourceTree is waited for, about 10 s), no merge conflicts, git can put the work aside, the branch is not checked out
    in another folder, the copies are in order. Any problem: "The jump did not start: …. Nothing was touched, Claude

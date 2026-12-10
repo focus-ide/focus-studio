@@ -19,7 +19,7 @@ contextBridge.exposeInMainWorld("lens", {
   saveStateSync: (s: unknown) => ipcRenderer.sendSync("save-state-sync", s),
   getRecent: () => ipcRenderer.invoke("get-recent"),
   projectsList: () => ipcRenderer.invoke("projects-list"),
-  jumpTab: (id: string) => ipcRenderer.invoke("jump-tab", id),
+  jumpTab: (id: string, asked?: boolean) => ipcRenderer.invoke("jump-tab", id, asked),
   openBranch: (id: string, branch: string, create?: boolean, base?: string) => ipcRenderer.invoke("open-branch", id, branch, create, base),
   reviewBranch: (id: string, branch: string, base?: string) => ipcRenderer.invoke("review-branch", id, branch, base),
   accountsList: () => ipcRenderer.invoke("accounts-list"),

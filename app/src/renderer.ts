@@ -61,7 +61,8 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
   saveState(s: UiState): void;
   saveStateSync(s: UiState): void;
   getRecent(): Promise<string[]>;
-  jumpTab(id: string): Promise<{ message: string; details?: string } | undefined>;
+  /** asked: Claude's jump_here - a working Claude is waited for, no question. */
+  jumpTab(id: string, asked?: boolean): Promise<{ message: string; details?: string } | undefined>;
   /** Claude's open_branch in a talk, branch search or review tab (create: a new branch from base): the answer for Claude,
    *  and a tab to switch to if the branch is open. */
   openBranch(id: string, branch: string, create?: boolean, base?: string): Promise<{ text: string; activate?: string }>;
@@ -577,7 +578,7 @@ class TabPage {
       }
       if (!this.info.thin || !pages.has(this.info.id)) return;
       this.term.write(`\r\n\x1b[90m[${t("tab.jumping")}]\x1b[0m\r\n`);
-      const r = await lens.jumpTab(this.info.id);
+      const r = await lens.jumpTab(this.info.id, true);
       if (r) void showError(r.message, r.details);
     } finally { this.jumpQueued = false; }
   }
