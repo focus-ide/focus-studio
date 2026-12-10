@@ -17,7 +17,8 @@ export interface PeekApi {
 
 const SHOW_MS = 1000; // hover time before the bubble shows
 const FETCH_MS = 400; // the diff is asked for a bit earlier, so it is there by then
-const GRACE_MS = 500; // after the mouse leaves the row the bubble stays this long (over other rows too): time to reach it
+const GRACE_MS = 500; // the mouse left the row but is over its list (other rows): time to reach the bubble across them
+const AWAY_MS = 100; // the mouse is outside both the list and the bubble
 const MAX_LINES = 1500; // drawn lines; the rest is one "… N more lines" row
 
 // Files that are never text: they keep the plain tooltip without asking git (git's "Binary files differ" covers the rest).
@@ -48,11 +49,21 @@ export function dropPeekCache(tabId: string, what: "work" | "all" = "all") {
 }
 
 // ---- the one bubble, the row it shows, and the row the mouse rests on (its bubble not up yet) ----
-interface Hover { row: HTMLElement; key: string; file: string; tabId: string; src: PeekSource; api: PeekApi; title: string | null }
+interface Hover { row: HTMLElement; key: string; file: string; tabId: string; src: PeekSource; api: PeekApi; title: string | null; list?: HTMLElement }
 let shown: Hover | undefined;
 let wait: Hover | undefined;
 let bubble: HTMLElement | undefined;
 let fetchTimer = 0, showTimer = 0, hideTimer = 0;
+let hideAt = 0, leftAt = 0; // when the bubble goes; when the mouse left its row or the bubble
+
+/** The scrolling list the row is in: the mouse over it keeps the bubble GRACE_MS, elsewhere AWAY_MS. */
+function listOf(row: HTMLElement): HTMLElement {
+  for (let e = row.parentElement; e; e = e.parentElement) {
+    const o = getComputedStyle(e).overflowY;
+    if (o === "auto" || o === "scroll") return e;
+  }
+  return row.parentElement ?? row;
+}
 
 function load(h: Hover): Promise<string> {
   let p = pending.get(h.key);
@@ -79,8 +90,7 @@ function dropWait() {
 
 /** Hide the bubble and give its row the tooltip back. */
 function hide() {
-  clearTimeout(hideTimer);
-  hideTimer = 0;
+  keep();
   if (shown) giveTitle(shown);
   shown = undefined;
   bubble?.classList.remove("on");
@@ -88,9 +98,29 @@ function hide() {
 
 function end() { dropWait(); hide(); }
 
-function hideSoon() {
+/** The mouse is on the shown row or in the bubble. */
+function keep() {
   clearTimeout(hideTimer);
-  hideTimer = window.setTimeout(hide, GRACE_MS);
+  hideTimer = 0;
+}
+
+function hideAtTime(at: number) {
+  clearTimeout(hideTimer);
+  hideAt = at;
+  hideTimer = window.setTimeout(hide, Math.max(0, at - performance.now()));
+}
+
+/** The mouse left the shown row or the bubble: GRACE_MS, cut to AWAY_MS once it is outside the list (mousemove). */
+function hideSoon() {
+  leftAt = performance.now();
+  if (!hideTimer || leftAt + GRACE_MS < hideAt) hideAtTime(leftAt + GRACE_MS);
+}
+
+/** Where the mouse is decides how long the bubble stays after its row is left. */
+function away(outside: boolean) {
+  if (!shown || !hideTimer) return;
+  const at = outside ? Math.min(leftAt + GRACE_MS, performance.now() + AWAY_MS) : leftAt + GRACE_MS;
+  if (outside ? at < hideAt : at !== hideAt) hideAtTime(at);
 }
 
 function ensureBubble(): HTMLElement {
@@ -98,8 +128,13 @@ function ensureBubble(): HTMLElement {
   bubble = document.body.appendChild(document.createElement("div"));
   bubble.className = "diff-peek";
   // rows crossed on the way to the bubble do not count
-  bubble.addEventListener("mouseenter", () => { clearTimeout(hideTimer); dropWait(); });
+  bubble.addEventListener("mouseenter", () => { keep(); dropWait(); });
   bubble.addEventListener("mouseleave", () => { if (shown) hideSoon(); });
+  document.addEventListener("mousemove", (e) => {
+    const t = e.target as Node;
+    if (shown && hideTimer) away(!shown.list?.contains(t) && !bubble!.contains(t));
+  }, { capture: true, passive: true });
+  document.documentElement.addEventListener("mouseleave", () => { if (shown) { if (!hideTimer) hideSoon(); away(true); } });
   // Gone on a scroll of the list its row is in (other scrolls, the terminal's output among them, do not count), a click
   // outside it, window blur, Esc.
   document.addEventListener("scroll", (e) => {
@@ -178,8 +213,8 @@ async function tryShow(h: Hover) {
   }
   // the bubble moves to this row
   if (shown) giveTitle(shown);
-  clearTimeout(hideTimer);
-  hideTimer = 0;
+  keep();
+  h.list = listOf(h.row);
   shown = h;
   wait = undefined;
   const b = ensureBubble();
@@ -198,7 +233,7 @@ async function tryShow(h: Hover) {
 export function diffPeek(row: HTMLElement, api: PeekApi, tabId: string, file: string, src: PeekSource) {
   if (isBinary(file)) return;
   row.addEventListener("mouseenter", () => {
-    if (shown?.row === row) { clearTimeout(hideTimer); dropWait(); return; } // back on the shown row
+    if (shown?.row === row) { keep(); dropWait(); return; } // back on the shown row
     dropWait(); // the bubble of another row stays its GRACE_MS: the mouse may be on its way to it
     ensureBubble();
     const key = keyOf(tabId, file, src);
