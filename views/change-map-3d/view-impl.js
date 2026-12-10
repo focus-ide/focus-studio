@@ -3356,17 +3356,22 @@ function render(el, graph, studio) {
   }
   // Текст строки с именем определения (по нему строка ищется в карточке, если её версия файла другая, чем у индекса).
   const nameText = def => String(def.code || '').split('\n')[def.nameLine - def.line] || '';
-  // Вызов своего класса: пузырёк; куда ведёт — строка в этой же карточке, карточка на карте или (нет её) серая карточка.
+  // Вызов своего класса: пузырёк, если определение есть на виду — строка в этой же карточке или карточка на карте.
+  // Нет ни того, ни другого — пузырёк вёл бы лишь к серой карточке: она открывается сразу.
   function showBubble(def) {
-    const it = G.host, e = gEl('lcm-gb', `<span class="sg">${esc(def.sig || def.member || '')}</span><span class="ar">→</span>`);
-    gSize(e);
-    const B = { el: e, def, to: 'ghost', T: null, nx: 0 };
+    const it = G.host;
+    let row = null, T2 = null;
     if (sameFile(def.file, it.d.file)) {
-      const v = G.a.box && G.a.box._v, row = rowOf(G.a.box, fitLine(v && v.r, def.nameLine + (G.shift || 0), nameText(def)));
-      if (row) { B.to = 'self'; G.defRow = row; row.classList.add('gdef'); B.nx = nameX(row, def.member); }
+      const v = G.a.box && G.a.box._v;
+      row = rowOf(G.a.box, fitLine(v && v.r, def.nameLine + (G.shift || 0), nameText(def)));
     }
-    if (B.to === 'ghost') { const T2 = cardOf(def.file); if (T2 && T2 !== it) { B.to = 'item'; B.T = T2; } }
-    e.title = B.to === 'ghost' ? (def.file + ':' + def.nameLine) : T('mv.ghostGo');
+    if (!row) { T2 = cardOf(def.file); if (T2 === it) T2 = null; }
+    if (!row && !T2) { showCard(def, -1); return; }
+    const e = gEl('lcm-gb', `<span class="sg">${esc(def.sig || def.member || '')}</span><span class="ar">→</span>`);
+    gSize(e);
+    const B = { el: e, def, to: row ? 'self' : 'item', T: T2, nx: 0 };
+    if (row) { G.defRow = row; row.classList.add('gdef'); B.nx = nameX(row, def.member); }
+    e.title = T('mv.ghostGo');
     G.bubble = B;
     G.revealed = false;
     placeGhosts();
@@ -3382,10 +3387,7 @@ function render(el, graph, studio) {
       showBack(from, box, row);
       return;
     }
-    if (B.to === 'item') { jumpTo(B.def.file, B.def.nameLine, nameText(B.def)); return; }
-    gDrop(B.el);
-    G.bubble = null;
-    showCard(B.def, -1);
+    jumpTo(B.def.file, B.def.nameLine, nameText(B.def));   // 'item': карточка определения на карте
   }
   // «Назад» после перехода к определению в этой же карточке: стрелка левее объявления; клик — код обратно к вызову.
   // Гаснет по клику, при сворачивании карточки и когда выбрана другая (или никакая).
