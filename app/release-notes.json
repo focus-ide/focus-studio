@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.56",
+    "ru": [
+      "Полная история сессии в терминале Claude, с полосой прокрутки."
+    ],
+    "en": [
+      "Full session history in the Claude terminal, with a scrollbar."
+    ]
+  },
+  {
     "version": "0.1.55",
     "ru": [
       "Список изменений версии в настройках обновления.",
