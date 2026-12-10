@@ -277,7 +277,10 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 
 /* input panel under the terminal */
 /* strip under the terminal: context, 5-hour and weekly limits (flex), voice (fixed place on the right) */
-.strip { flex: 0 0 30px; display: flex; align-items: center; gap: 14px; padding: 0 8px 0 10px; box-sizing: border-box; min-width: 0; overflow: hidden; background: var(--head-bg); border-top: 1px solid var(--divider); font: 12px var(--font-ui); color: var(--text-dim); white-space: nowrap; container-type: inline-size; }
+/* its own card under the input panel, framed like the others (the collapsed YouTube card) */
+.strip { flex: 0 0 30px; margin-top: var(--gap); display: flex; align-items: center; gap: 14px; padding: 0 8px 0 10px; box-sizing: border-box; min-width: 0; overflow: hidden;
+  background: var(--tex-panel), var(--card-deco), var(--card-fill) var(--card-backdrop-layer,); border: 1px solid var(--card-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow);
+  font: 12px var(--font-ui); color: var(--text-dim); white-space: nowrap; container-type: inline-size; }
 .strip .b { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
 .strip .b[hidden] { display: none; }
 /* a narrow column: first the "until …" times go (they stay in the tooltip), then the bars - never one over another */

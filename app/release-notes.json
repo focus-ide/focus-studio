@@ -2,10 +2,12 @@
   {
     "version": "0.1.57",
     "ru": [
-      "Возврат к месту вызова после перехода к определению метода."
+      "Возврат к месту вызова после перехода к определению метода.",
+      "Доработка оформления панелей."
     ],
     "en": [
-      "Back to the call after going to a method's definition."
+      "Back to the call after going to a method's definition.",
+      "Panel styling refinements."
     ]
   },
   {
