@@ -516,6 +516,10 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-glines .ah{fill:var(--accent,#9b8cff);stroke:none}
 .lcm-glines .ah.cn{fill:color-mix(in srgb,var(--view-text,#dfe4ff) 80%,transparent)}
 .lcm-glines circle{fill:var(--view-title,#f3f4ff);stroke:var(--view-bg-solid,#0b0e1b);stroke-width:1px;vector-effect:non-scaling-stroke}
+.lcm-glines .gl{stroke:color-mix(in srgb,var(--accent,#9b8cff) 70%,#fff);stroke-width:1.6;filter:drop-shadow(0 0 3px color-mix(in srgb,var(--accent,#9b8cff) 60%,transparent))}
+.lcm-glines circle.gl{fill:color-mix(in srgb,var(--accent,#9b8cff) 70%,#fff);stroke:var(--view-bg-solid,#0b0e1b);stroke-width:1px}
+.lcm-grail{position:absolute;pointer-events:none;border-radius:0 4px 4px 0;
+ background:linear-gradient(90deg,color-mix(in srgb,var(--accent,#9b8cff) 28%,transparent),color-mix(in srgb,var(--accent,#9b8cff) 9%,transparent) 140px)}
 .lcm-ghosts>*{position:absolute;left:0;top:0;transform-origin:0 0;box-sizing:border-box;cursor:default;color:var(--view-text,#dfe4ff);font:13px/1.35 var(--font-ui,"Segoe UI",system-ui,sans-serif)}
 .lcm-gh,.lcm-gb,.lcm-gm,.lcm-gc{background:color-mix(in srgb,var(--view-code-bg,#1e1e1e) 84%,#80869e);border:1px solid color-mix(in srgb,var(--view-text,#dfe4ff) 34%,transparent);
  box-shadow:0 12px 30px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.25)}
@@ -3287,6 +3291,7 @@ function render(el, graph, studio) {
     if (!G) return;
     clearTimeout(G.timer);
     if (G.mark) G.mark.remove();
+    if (G.rail) G.rail.remove();
     if (G.defRow) G.defRow.classList.remove('gdef');
     for (const e of G.els) e.remove();
     gLines.innerHTML = '';
@@ -3317,7 +3322,7 @@ function render(el, graph, studio) {
   async function openGhosts(it, row, rg, q) {
     closeGhosts();
     const tok = ++gSeq, a = anchorOf(it, row, rg);
-    G = { tok, host: it, a, q, els: [], mark: null, timer: 0, card: null, bubble: null, menu: null, callers: null, msg: null, defRow: null, port: null, revealed: true };
+    G = { tok, host: it, a, q, els: [], mark: null, rail: null, timer: 0, card: null, bubble: null, menu: null, callers: null, msg: null, defRow: null, port: null, revealed: true };
     const m = document.createElement('div');
     m.className = 'lcm-gmark';
     m.style.cssText = `left:${(a.x0 - 3).toFixed(1)}px;top:${a.y0 + 1}px;width:${(a.x1 - a.x0 + 6).toFixed(1)}px;height:${ROW_H - 2}px`;
@@ -3507,7 +3512,7 @@ function render(el, graph, studio) {
       const bx = x - dx * len, by = y - dy * len;
       out.push(`<path class="ah ${cls}" d="M${f2(x)},${f2(y)} L${f2(bx - dy * wd)},${f2(by + dx * wd)} L${f2(bx + dy * wd)},${f2(by - dx * wd)} Z"/>`);
     };
-    const dot = (x, y) => out.push(`<circle cx="${f2(x)}" cy="${f2(y)}" r="${(3.2 * s).toFixed(2)}"/>`);
+    const dot = (x, y, cls = '') => out.push(`<circle class="${cls}" cx="${f2(x)}" cy="${f2(y)}" r="${(3.2 * s).toFixed(2)}"/>`);
     // кривая с горизонтальными концами (выходит и входит горизонтально)
     const curve = (x1, y1, x2, y2, cls, arrow) => {
       const d = Math.max(24 * s, Math.abs(x2 - x1) * 0.45), sd = x2 >= x1 ? 1 : -1, c1 = x1 + d * sd, c2 = x2 - d * sd;
@@ -3537,18 +3542,20 @@ function render(el, graph, studio) {
         curve(p.x > mid ? e._x + e._w * s : e._x, e._y + (ro.offsetTop + ro.offsetHeight / 2) * s, p.x, p.y, 'bz', true);
       }
     }
-    // серая карточка — справа от карточки (или от списка), линия от слова (от строки списка)
+    // серая карточка — справа от карточки (или от списка). От слова: полоса по его строке до края кода, линия — от рамки
+    // карточки на высоте строки (поверх кода ничего не ложится); от списка — линия из его строки.
     if (G.card) {
       const e = G.card.el, h = e._h * s;
-      let sx = wB.x + 2 * s, sy = wA.y, x = cR + 28 * s;
+      let sx = cR, sy = wA.y, x = cR + 28 * s, cls = 'gl';
       const ro = G.card.from >= 0 && M ? M.el.querySelector(`.ro[data-i="${G.card.from}"]`) : null;
-      if (ro) { sx = M.el._x + M.el._w * s; sy = M.el._y + (ro.offsetTop + ro.offsetHeight / 2) * s; x = Math.max(x, sx + 34 * s); }
+      if (ro) { sx = M.el._x + M.el._w * s; sy = M.el._y + (ro.offsetTop + ro.offsetHeight / 2) * s; x = Math.max(x, sx + 34 * s); cls = 'cn'; }
+      showRail(!ro);
       const y = clamp(sy - 46 * s, cT, cB - h);
       gPut(e, x, y, s);
       const ey = clamp(sy, y + 18 * s, y + h - 18 * s);
-      curve(sx, sy, x, ey, 'cn', false);
-      dot(sx, sy); dot(x, ey);
-    }
+      curve(sx, sy, x, ey, cls, false);
+      dot(sx, sy, cls); dot(x, ey, cls);
+    } else showRail(false);
     // вызывающие — слева, по центру на строке объявления; линии сходятся в точку на левом краю карточки
     if (G.callers) {
       const e = G.callers.el, w = e._w * s, h = e._h * s, x = cL - 56 * s - w, y = wA.y - h / 2;
@@ -3567,6 +3574,19 @@ function render(el, graph, studio) {
     }
   }
   function revealBox(x0, y0, x1, y1) { revealRect(x0, y0, x1, y1); }
+  // Полоса по строке слова — от его рамки до правого края кода: из этой строки выходит линия к серой карточке.
+  function showRail(on) {
+    if (!on) { if (G.rail) { G.rail.remove(); G.rail = null; } return; }
+    const a = G.a, left = a.x1 + 2;
+    if (!G.rail) {
+      G.rail = document.createElement('div');
+      G.rail.className = 'lcm-grail';
+      a.rows.insertBefore(G.rail, G.mark && G.mark.parentElement === a.rows ? G.mark : null);   // рамка слова — поверх
+    }
+    const w = Math.max(0, Math.max(a.rows.scrollWidth, a.box.scrollLeft + a.box.clientWidth) - left);
+    const css = `left:${left.toFixed(1)}px;top:${a.y0 + 1}px;width:${w.toFixed(1)}px;height:${ROW_H - 2}px`;
+    if (G.rail._css !== css) { G.rail._css = css; G.rail.style.cssText = css; }
+  }
 
   // ---------- ввод ----------
   const on = (t, ev, fn, o) => t.addEventListener(ev, fn, o);
