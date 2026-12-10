@@ -14,6 +14,7 @@ import { initSkins, resolveSkin, skinAccent, terminalTheme, themeOf, onTabSkins,
 import { MiniPlayer, type YtState } from "./youtube.js";
 import { VerdictCard, toVerdict, type Verdict } from "./reviewVerdict.js";
 import { TabStrip } from "./tabStrip.js";
+import { confirmReport } from "./reportDialog.js";
 
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
 const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!);
@@ -93,6 +94,11 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
   writePty(id: string, data: string): void;
   /** send_to_tab: typed into that tab's Claude now, or queued until it is up and its turn is over. */
   sendToTab(id: string, text: string): Promise<"sent" | "queued" | "gone">;
+  /** report_focus_problem: Focus cleans the text and keeps it until the person's answer; reportSend sends it, reportDrop forgets it. */
+  reportPrepare(text: string, kind: string, images: string[], extra: string[]):
+    Promise<{ error: string } | { token: string; text: string; cut: number; thumbs: string[]; skipped: number }>;
+  reportSend(token: string, withImages: boolean): Promise<string>;
+  reportDrop(token: string): void;
   resizePty(id: string, cols: number, rows: number): void;
   onPtyData(cb: (id: string, d: string) => void): void;
   onPtyExit(cb: (id: string, code: number) => void): void;
@@ -546,6 +552,18 @@ class TabPage {
       : `Tab "${p.label}" (${p.info.id}) is working or starting: the message waits and goes in when its Claude is free.`;
   }
 
+  /** Claude's report_focus_problem: cleaned by Focus, shown to the person as it will go; sent only on their yes. */
+  private async report(text: string, kind: string, images: string[]): Promise<string> {
+    const defaults = new Set(["talk.title", "find.title", "review.title"].map((k) => t(k)));
+    const extra = [...pages.values()].flatMap((p) => [p.title, p.topicEl.textContent ?? ""]).filter((w) => w && !defaults.has(w));
+    const r = await lens.reportPrepare(text, kind, images, extra);
+    if ("error" in r) return r.error;
+    const a = await confirmReport({ kind, tab: this.label, text: r.text, cut: r.cut, thumbs: r.thumbs, skipped: r.skipped });
+    if (a === "no") { lens.reportDrop(r.token); return "The person said no: nothing was sent. Do not offer this report again."; }
+    const sent = await lens.reportSend(r.token, a === "yes");
+    return a === "noShots" ? `${sent} The person chose to send it without the screenshots.` : sent;
+  }
+
   private describe() {
     const i = this.info;
     this.tabEl.classList.toggle("review", !!i.review);
@@ -980,6 +998,10 @@ class TabPage {
           ? this.openChat(String(msg.message ?? ""), String(msg.title ?? ""))
           : this.sendTo(String(msg.tab ?? ""), String(msg.message ?? ""));
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
+      }
+      if (msg.type === "request" && msg.action === "report_problem") {
+        void this.report(String(msg.text ?? ""), String(msg.kind ?? ""), Array.isArray(msg.images) ? msg.images.map(String) : [])
+          .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
       }
       if (msg.type === "request" && msg.action === "set_topic") {
         const w = this.setTopic(String(msg.word ?? ""));

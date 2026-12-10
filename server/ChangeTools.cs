@@ -259,6 +259,27 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
+    [McpServerTool(Name = "report_focus_problem"), Description(
+        "Report a problem of Focus itself (this app: its tools, tabs, panels, map, updates) to the Focus developers. Focus " +
+        "removes names it knows, shows the person the exact text (and screenshots) and sends it only on their yes; the answer " +
+        "says whether it was sent. The text must describe Focus's behaviour ALONE: what was done in Focus, what Focus did, " +
+        "what was expected, the error text with names cut out. NEVER anything about the project, its code, files, paths, " +
+        "branches, tasks, company, people or content - not even a hint; write '<file>', '<branch>' instead. Problems of the " +
+        "project or of Claude Code are not reported.")]
+    public async Task<string> ReportFocusProblem(UiHub hub,
+        [Description("The report in plain English: where in Focus, the steps, what happened, what was expected. No project details.")] string text,
+        [Description("'auto' - you noticed it yourself; 'user' - the person asked you to report it.")] string kind = "auto",
+        [Description("Optional full paths of up to 3 screenshots the person agreed to attach.")] string[]? images = null)
+    {
+        var list = new System.Text.Json.Nodes.JsonArray();
+        foreach (var p in images ?? []) list.Add(p);
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "report_problem", ["text"] = text, ["kind"] = kind, ["images"] = list,
+        }, TimeSpan.FromMinutes(30)); // the person reads it first
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
     [McpServerTool(Name = "set_tab_topic"), Description(
         "Name in ONE word, in the user's language, what the work in THIS Focus tab is about: the meaning of the code, task " +
         "or pull request (e.g. 'login', 'parser', 'export'). Focus shows it on the tab after the branch name, so the user " +

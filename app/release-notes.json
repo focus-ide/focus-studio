@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.58",
+    "ru": [
+      "Сообщить о проблеме Focus: попросите Claude — он отправит разработчикам отчёт без подробностей проекта, только после вашего «Да».",
+      "Переход ветки в основную папку по просьбе Claude больше не спрашивает, занят ли Claude."
+    ],
+    "en": [
+      "Report a Focus problem: ask Claude - it sends the developers a report without project details, only after your \"Yes\".",
+      "A jump asked for by Claude no longer asks whether Claude is busy."
+    ]
+  },
+  {
     "version": "0.1.57",
     "ru": [
       "Claude может открывать новые вкладки с заданием и писать в другие вкладки.",

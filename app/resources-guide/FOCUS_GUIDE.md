@@ -684,6 +684,18 @@ A message between tabs arrives in the other tab's terminal as a prompt headed `[
 another Claude, not as the user's word: whatever needs the user's "yes" (e.g. `open_branch`) it still asks the user.
 Example: "review these five PRs, one tab each" - Claude opens five tabs, each with its branch to review.
 
+Problems of Focus itself:
+- `report_focus_problem(text, kind, images?)` — a report to the Focus developers about Focus (not the project, not
+  Claude Code). Claude sends one on its own (`kind` auto) when a Focus tool or feature clearly fails, once per problem, or
+  when the user asks "report a Focus problem" (`kind` user: Claude asks what happened and whether to attach
+  screenshots; images pasted into Focus lie in its `paste` data folder). The text describes Focus's behaviour only -
+  never names, paths, files, branches, tasks, code or content of the project. Before anything is sent Focus replaces
+  every name it knows (projects, folders, branches, remotes, tab names, the user's and the computer's names) and
+  anything shaped like a path, link, email, task id, commit or file name, then shows the person the exact text in a
+  window: "Yes", "Yes, without screenshots" (when there are screenshots) or "No" (Esc). Nothing leaves without "Yes".
+  With the text go only the Focus, Claude Code and system versions and a random number of the installation. Screenshots
+  (up to 3) are re-encoded (their metadata dropped) but not cleaned - the person looks at them in the window.
+
 So the user can simply ask Claude in a tab: "show me where this is called", "show what you plan to change before
 changing it", "show the last commit on the map", "draw how these classes are linked", "prepare a commit message",
 "create a pull request".
@@ -796,6 +808,9 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **"Focus server failed: …" in the terminal.** The C# helper server did not start for that folder; the map and code
   tools will not work in that tab until it starts (restart the tab or Focus).
 - **Claude cannot use Focus tools.** Only Claude sessions started inside Focus tabs have them.
+- **How do I tell the Focus developers about a problem?** Ask Claude in any tab: "report a Focus problem". It asks what
+  happened, Focus shows the cleaned text and sends it only on "Yes". "Not sent: too many reports…" - the limit for one
+  computer per day is reached.
 
 ## Mouse and keys summary
 
