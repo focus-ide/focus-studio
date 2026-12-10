@@ -225,6 +225,40 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
+    [McpServerTool(Name = "open_chat"), Description(
+        "Open a NEW Focus tab with its own Claude (a chat in this project) and hand that Claude a message. Focus opens the " +
+        "tab in the background, starts its Claude and gives it the message as its first prompt: fire and forget, there is " +
+        "nothing to wait for. Write everything the other Claude needs: the task (e.g. which branch or PR to review) and " +
+        "whether to report back to you and how (it answers with send_to_tab to this tab; the message is headed with this " +
+        "tab's name and id). Usually no report is needed: the user sees the tabs. Use it when the user wants work done in " +
+        "other tabs, e.g. several reviews in parallel - one tab each. Returns the new tab's id.")]
+    public async Task<string> OpenChat(UiHub hub,
+        [Description("The message for the new tab's Claude: its task, and whether and how to report back.")] string message,
+        [Description("Optional short tab name, e.g. 'PR 123' (default: the usual chat name).")] string? title = null)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "open_chat", ["message"] = message, ["title"] = title,
+        }, TimeSpan.FromSeconds(60));
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
+    [McpServerTool(Name = "send_to_tab"), Description(
+        "Send a message to the Claude of another Focus tab. If that Claude is working or still starting, the message waits " +
+        "and goes in when its turn is over - it never interrupts. The message arrives headed with this tab's name and id, so " +
+        "the other Claude can answer with send_to_tab. Returns whether it was delivered or queued; an unknown tab gets the " +
+        "list of open tabs.")]
+    public async Task<string> SendToTab(UiHub hub,
+        [Description("The tab: its id (from a message header or open_chat's answer) or its name.")] string tab,
+        [Description("The message.")] string message)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "send_to_tab", ["tab"] = tab, ["message"] = message,
+        }, TimeSpan.FromSeconds(20));
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
     [McpServerTool(Name = "set_tab_topic"), Description(
         "Name in ONE word, in the user's language, what the work in THIS Focus tab is about: the meaning of the code, task " +
         "or pull request (e.g. 'login', 'parser', 'export'). Focus shows it on the tab after the branch name, so the user " +

@@ -24,6 +24,7 @@
   "tab.movedMain": "Focus: the tab now works in the main folder: {path}",
   "tab.closeBusy": "Claude in “{title}” is still working. Close?",
   "tab.closing": "The tab closes in 5 seconds. Click it to keep it",
+  "tabs.msgFrom": "[Focus] Message from tab “{title}” ({id}):",
   "menu.mapRight": "Map on the right",
   "menu.mapLeft": "Map on the left",
   "menu.newHere": "New session in this folder",

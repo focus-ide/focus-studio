@@ -24,6 +24,7 @@
   "tab.movedMain": "Focus: вкладка теперь в основной папке: {path}",
   "tab.closeBusy": "Claude во вкладке «{title}» ещё работает. Закрыть?",
   "tab.closing": "Вкладка закроется через 5 секунд. Нажми на неё, чтобы оставить",
+  "tabs.msgFrom": "[Focus] Сообщение из вкладки «{title}» ({id}):",
   "menu.mapRight": "Карта справа",
   "menu.mapLeft": "Карта слева",
   "menu.newHere": "Новая сессия в этой папке",

@@ -665,6 +665,20 @@ Git:
   of the review: the verdict card at the top of the git column (merge yes/no, impact rows `{name, effect, confidence}`
   named by the project's review instructions, recommendations `{problem, fix}`). Calling it again replaces the card.
 
+Other tabs:
+- `open_chat(message, title?)` — open a new chat tab of this project in the background (the current tab stays on screen)
+  with its own Claude, which starts with `message` as its first prompt; nothing to wait for. The message says what to do
+  and whether and how to report back. Returns the new tab's id. In a plain folder tab (no project) the new tab is a
+  plain tab of the same folder.
+- `send_to_tab(tab, message)` — a message to another tab's Claude, by its id or name. A working or starting Claude is
+  not interrupted: the message waits and goes in when its turn is over (one per turn, in order). An unknown name gets
+  the list of open tabs.
+
+A message between tabs arrives in the other tab's terminal as a prompt headed `[Focus] Message from tab "<name>" (<id>):`
+(in the app's language), so the user sees it and the Claude knows whom to answer. That Claude treats it as a task from
+another Claude, not as the user's word: whatever needs the user's "yes" (e.g. `open_branch`) it still asks the user.
+Example: "review these five PRs, one tab each" - Claude opens five tabs, each with its branch to review.
+
 So the user can simply ask Claude in a tab: "show me where this is called", "show what you plan to change before
 changing it", "show the last commit on the map", "draw how these classes are linked", "prepare a commit message",
 "create a pull request".

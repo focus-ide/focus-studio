@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld("lens", {
   codeQuery: (id: string, what: string, args: unknown) => ipcRenderer.invoke("code-query", id, what, args),
   startPty: (id: string, cols: number, rows: number) => ipcRenderer.send("pty-start", id, cols, rows),
   writePty: (id: string, data: string) => ipcRenderer.send("pty-input", id, data),
+  sendToTab: (id: string, text: string) => ipcRenderer.invoke("send-to-tab", id, text),
   resizePty: (id: string, cols: number, rows: number) => ipcRenderer.send("pty-resize", id, cols, rows),
   onPtyData: (cb: (id: string, d: string) => void) => ipcRenderer.on("pty-data", (_e, id, d) => cb(id, d)),
   onPtyExit: (cb: (id: string, code: number) => void) => ipcRenderer.on("pty-exit", (_e, id, c) => cb(id, c)),

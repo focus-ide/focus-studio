@@ -51,6 +51,8 @@ interface CreateOpts {
   repo?: string; branch?: string; newBranch?: boolean; parent?: string; find?: boolean; talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
   restored?: boolean; skin?: string;
+  /** open_chat: the message (headed with the sender tab) the new tab's Claude starts with. */
+  message?: string;
 }
 
 interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
@@ -88,6 +90,8 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
   codeQuery(id: string, what: string, args: Record<string, string | number>): Promise<unknown>;
   startPty(id: string, cols: number, rows: number): void;
   writePty(id: string, data: string): void;
+  /** send_to_tab: typed into that tab's Claude now, or queued until it is up and its turn is over. */
+  sendToTab(id: string, text: string): Promise<"sent" | "queued" | "gone">;
   resizePty(id: string, cols: number, rows: number): void;
   onPtyData(cb: (id: string, d: string) => void): void;
   onPtyExit(cb: (id: string, code: number) => void): void;
@@ -500,6 +504,46 @@ class TabPage {
   }
 
   get title() { return this.nameEl.textContent || ""; }
+
+  /** The name with Claude's topic word, as the tab shows them: messages from this tab are headed with it. */
+  get label() { const w = this.topicEl.textContent; return w ? `${this.title} · ${w}` : this.title; }
+
+  /** A tab opened in the background takes the shown terminal's size: a hidden one cannot measure itself. */
+  sizeLike(o: TabPage) { if (o.term.cols > 0 && o.term.rows > 0) this.term.resize(o.term.cols, o.term.rows); }
+
+  /** A message of this tab's Claude to another tab's: headed with this tab's name and id, so it can be answered. */
+  private letter(text: string) { return `${t("tabs.msgFrom", { title: this.label, id: this.info.id })}\n${text.trim()}`; }
+
+  /** Claude's open_chat: a new chat tab of this project opens in the background; its Claude starts with the message. */
+  private async openChat(message: string, title: string): Promise<string> {
+    if (!message.trim()) return "open_chat needs a message: the task for the new tab's Claude.";
+    const i = this.info, name = title.replace(/\s+/g, " ").trim().slice(0, 40);
+    const r = await openTab(i.repo
+      ? { repo: i.repo, talk: true, title: name || t("talk.title"), message: this.letter(message) }
+      : { project: i.project, title: name || undefined, message: this.letter(message) }, undefined, true);
+    if (!(r instanceof TabPage)) return `The tab was not opened${typeof r === "string" ? `: ${r}` : "."}`;
+    return `Tab "${r.title}" (id ${r.info.id}) is open in the background; its Claude starts with your message as its ` +
+      "first prompt - nothing to wait for. Its answers, if you asked for them, come here as messages headed with that id.";
+  }
+
+  /** Claude's send_to_tab: the target by its id or its name; typed in when that Claude is free. */
+  private async sendTo(to: string, message: string): Promise<string> {
+    if (!message.trim()) return "send_to_tab needs a message.";
+    const q = to.trim().toLowerCase(), others = [...pages.values()].filter((p) => p !== this);
+    if (q === this.info.id.toLowerCase()) return "That is this tab itself.";
+    let hit = others.filter((p) => p.info.id.toLowerCase() === q);
+    if (!hit.length && q) hit = others.filter((p) => p.label.toLowerCase() === q || p.title.toLowerCase() === q);
+    if (!hit.length && q) hit = others.filter((p) => p.label.toLowerCase().includes(q));
+    if (hit.length !== 1) {
+      const list = others.map((p) => `${p.info.id} - "${p.label}"${p.claudeState === "busy" ? " (working)" : ""}`).join("\n");
+      return (hit.length ? `"${to}" fits several tabs.` : `No tab "${to}".`) +
+        (list ? ` Give the id. Open tabs:\n${list}` : " No other tabs are open.");
+    }
+    const p = hit[0], r = await lens.sendToTab(p.info.id, this.letter(message));
+    return r === "gone" ? `Tab "${p.label}" is closed.`
+      : r === "sent" ? `Delivered to tab "${p.label}" (${p.info.id}).`
+      : `Tab "${p.label}" (${p.info.id}) is working or starting: the message waits and goes in when its Claude is free.`;
+  }
 
   private describe() {
     const i = this.info;
@@ -930,6 +974,12 @@ class TabPage {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text: r.text }));
         });
       }
+      if (msg.type === "request" && (msg.action === "open_chat" || msg.action === "send_to_tab")) {
+        const text = msg.action === "open_chat"
+          ? this.openChat(String(msg.message ?? ""), String(msg.title ?? ""))
+          : this.sendTo(String(msg.tab ?? ""), String(msg.message ?? ""));
+        void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
+      }
       if (msg.type === "request" && msg.action === "set_topic") {
         const w = this.setTopic(String(msg.word ?? ""));
         const text = w ? `Shown on the tab after its name: "${w}".` : "The tab's topic is cleared.";
@@ -1044,15 +1094,17 @@ function removeTab(t: TabPage) {
   saveSoon();
 }
 
-async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>) {
+/** background: Claude's open_chat - the tab comes up without taking the screen; an error is returned, not shown. */
+async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>, background = false): Promise<TabPage | string | undefined> {
   const info = await lens.createTab(opts);
   if (!info) return undefined;
-  if (info.error) { alert(info.error); return undefined; }
+  if (info.error) { if (background) return info.error; alert(info.error); return undefined; }
   const t = new TabPage(info);
   if (restore) t.restore(restore);
   if (restore?.right) tabStrip.setRight(t.tabEl);
   pages.set(info.id, t);
-  activate(t);
+  if (background && current) { t.sizeLike(current); t.tabEl.classList.add("fresh"); }
+  else activate(t);
   t.start();
   const early = earlyReady.get(info.id);
   if (early) { earlyReady.delete(info.id); t.tabReady(early); }

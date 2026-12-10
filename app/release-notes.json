@@ -2,10 +2,12 @@
   {
     "version": "0.1.57",
     "ru": [
+      "Claude может открывать новые вкладки с заданием и писать в другие вкладки.",
       "Возврат к месту вызова после перехода к определению метода.",
       "Доработка оформления панелей."
     ],
     "en": [
+      "Claude can open new tabs with a task and message other tabs.",
       "Back to the call after going to a method's definition.",
       "Panel styling refinements."
     ]

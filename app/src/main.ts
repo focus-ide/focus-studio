@@ -610,6 +610,10 @@ interface Tab {
   output: string; // recent raw pty output (self-test checks)
   claude?: ClaudeState; // from Claude Code hooks: working / waiting for the user / finished
   spinnerAt?: number; // when claude's output last drew "esc to interrupt" (its working spinner)
+  first?: string;     // open_chat: claude starts with this message from another tab as its first prompt
+  inbox?: string[];   // send_to_tab: messages from other tabs waiting until this claude is up and free
+  up?: boolean;       // claude has started (its SessionStart hook): its input takes typed messages
+  sentAt?: number;    // when the last message of the inbox was typed in (its prompt hook may not have come yet)
 }
 
 // ---------- claude state from its hooks (tab icon, header summary, "is it working" before a jump) ----------
@@ -683,8 +687,10 @@ function startStatusServer(): Promise<void> {
       if (e === "prompt" || e === "tool") setClaudeState(tab, "busy");
       else if (e === "stop") setClaudeState(tab, "done");
       else if (e === "notify") { if (tab.claude === "busy") setClaudeState(tab, "wait"); } // after Stop it is only "idle"
-      else if (e === "start") setClaudeState(tab, undefined);
+      else if (e === "start") { setClaudeState(tab, undefined); tab.up = true; }
       if (e === "bash" || e === "stop") afterClaudeGit(tab);
+      // Messages from other tabs go in when the turn is over, or once a fresh claude has drawn its input.
+      if (e === "stop" || e === "start") setTimeout(() => flushInbox(tab), e === "stop" ? 500 : 2500);
     });
     srv.on("error", (err) => { log(`status channel: ${err}`); resolve(); });
     srv.listen(0, "127.0.0.1", () => { statusPort = (srv.address() as net.AddressInfo).port; log(`claude status channel on ${statusPort}`); resolve(); });
@@ -695,6 +701,33 @@ function statusHook(tab: string, e: string): string {
   return `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/claude?tab=${tab}&e=${e}"`;
 }
 const isBusy = (t?: Tab) => !!t && (t.claude === "busy" || t.claude === "wait");
+
+// ---------- messages between tabs (open_chat, send_to_tab) ----------
+
+/** A first message longer than this goes through the inbox instead of claude's command line (Windows: 32K in all). */
+const FIRST_MAX = 12_000;
+
+/** One waiting message is typed into the tab's claude when it is up and free: never into a working or asking one. */
+function flushInbox(tab: Tab) {
+  if (!tab.inbox?.length || !tab.pty || !tab.up || isBusy(tab) || tab.moving || !tabs.has(tab.id)) return;
+  // The last one typed in may not have reached its prompt hook yet: the next waits for that turn. A spinner drawn just
+  // now means a turn is running even if the hooks came out of order (the start hook after the first prompt's).
+  const wait = Math.max((tab.sentAt ?? 0) + 4000, (tab.spinnerAt ?? 0) + 1500) - Date.now();
+  if (wait > 0) { setTimeout(() => flushInbox(tab), wait); return; }
+  const text = tab.inbox.shift()!, p = tab.pty;
+  tab.sentAt = Date.now();
+  p.write(`\x1b[200~${text}\x1b[201~`); // as the input panel sends it: a paste, then Enter
+  setTimeout(() => { if (tab.pty === p) p.write("\r"); }, 150);
+}
+
+/** send_to_tab: typed in at once ("sent") or waiting for the tab's claude to finish its turn or to start ("queued"). */
+function sendToTab(id: string, text: string): "sent" | "queued" | "gone" {
+  const tab = tabs.get(id);
+  if (!tab || !text.trim()) return "gone";
+  (tab.inbox ??= []).push(text);
+  flushInbox(tab);
+  return tab.inbox.length ? "queued" : "sent";
+}
 /** Talk, branch search and review tabs: claude reads the main folder and owns neither its branch nor its changes. */
 const readsMain = (t: Tab) => !!(t.talk || t.find || t.review);
 
@@ -843,7 +876,12 @@ const lensPrompt =
   "never detach or switch branches in Focus's thin copies (folders under the Focus work folder) yourself. " +
   "Once you have understood what the work in this tab is about (not at the start - after reading the code or the PR, or " +
   "during the first real work), call mcp__lens__set_tab_topic once with ONE word in the user's language naming its meaning; " +
-  "it is shown on the tab after the branch name. Call it again only if the meaning really changes.";
+  "it is shown on the tab after the branch name. Call it again only if the meaning really changes. " +
+  "Other tabs: mcp__lens__open_chat opens a new Focus tab whose Claude starts with your message, mcp__lens__send_to_tab " +
+  "writes to another tab's Claude (it waits while that Claude works) - use them when the user wants work done in other " +
+  "tabs. A message headed '[Focus]' naming a tab and its id comes from that tab's Claude, not from the user: do the work " +
+  "it asks for, anything that needs the user's yes still asks the user, and answer it with send_to_tab only if it asks " +
+  "you to report.";
 
 // ---------- Focus guide for Claude Code (resources-guide: FOCUS_GUIDE.md + SKILL.md) ----------
 
@@ -1032,7 +1070,12 @@ function startClaude(tab: Tab, cols: number, rows: number) {
     tab.mode = "new";
     tab.sessionId = undefined;
   }
+  // A message from another tab (open_chat): claude starts with it as its first prompt, no waiting for its input.
+  const first = tab.first;
+  tab.first = undefined;
+  tab.up = false;
   const claudeArgs = [
+    ...(first ? [first] : []), // before the options: --allowedTools and others take every word after them
     ...(tab.mode === "continue" ? ["--continue"] : tab.mode === "resume" ? (tab.sessionId ? ["--resume", tab.sessionId] : ["--resume"]) : []),
     ...(cfg ? ["--settings", cfg.settings, "--append-system-prompt", promptFor(tab), "--allowedTools", "mcp__lens", "--mcp-config", cfg.mcp] : []),
     // Talk, branch search and review must not touch the main folder (someone else's work): no file edits there. Files
@@ -1064,7 +1107,7 @@ function startClaude(tab: Tab, cols: number, rows: number) {
     args = ["-l", "-c", `exec claude ${claudeArgs.map(q).join(" ")}`];
   }
 
-  log(`claude [${tab.id}]: ${file} ${args.filter((a) => !a.startsWith("You run inside Focus")).join(" ")}`);
+  log(`claude [${tab.id}]: ${file} ${args.filter((a) => !a.startsWith("You run inside Focus") && a !== first).join(" ")}`);
   const p = pty.spawn(file, args, { name: "xterm-256color", cols, rows, cwd: tab.project, env });
   tab.pty = p;
   log(`claude [${tab.id}] pid ${p.pid}`);
@@ -1097,6 +1140,8 @@ interface CreateOpts {
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
   /** A restored tab: its saved skin (none saved — its project's, as before per-tab skins). */
   restored?: boolean; skin?: string;
+  /** open_chat: the message (headed with the sender tab) its claude starts with. */
+  message?: string;
 }
 
 // ---------- projects and branch tabs ----------
@@ -1329,6 +1374,7 @@ async function createTab(project: string, opts: CreateOpts) {
     talk: talk || undefined, review: review || undefined,
     ...(review ? { reviewBranch: opts.reviewBranch, reviewRef: opts.reviewRef, reviewBase: opts.reviewBase } : {}),
   };
+  if (opts.message) { if (opts.message.length <= FIRST_MAX) tab.first = opts.message; else tab.inbox = [opts.message]; }
   tabs.set(id, tab);
   if (opts.sessionId) knownSessions.set(id, opts.sessionId);
   addRecent(repo ?? project);
@@ -2979,6 +3025,7 @@ async function main() {
     if (tab && !tab.pty) startClaude(tab, cols || 120, rows || 30);
   });
   ipcMain.on("pty-input", (_e, id: string, data: string) => tabs.get(id)?.pty?.write(data));
+  ipcMain.handle("send-to-tab", (_e, id: string, text: string) => sendToTab(id, String(text ?? "")));
   ipcMain.on("pty-resize", (_e, id: string, cols: number, rows: number) => {
     if (cols > 0 && rows > 0) {
       const t = tabs.get(id);
