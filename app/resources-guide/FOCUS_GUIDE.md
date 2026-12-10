@@ -83,6 +83,10 @@ With no tabs open, an empty screen shows "Open project" and "Recent folders".
 
 ### Status strip (under the input panel)
 
+- The model chip on the left: the tab's model, effort and ⚡ for fast mode. A click opens its menu: the model (opus,
+  sonnet, haiku, fable, mythos - each its newest version), the version of the current model (e.g. Opus 5.5 … 4.5)
+  and the effort; a pick types `/model …` or `/effort …` into Claude. A model the account has no access to is refused
+  by Claude in the terminal.
 - "Context" — how much of this tab's context window is used.
 - "5 h" and "Week" — the account's Claude plan limits: used percent and the reset time ("until 16:20",
   "until Mon 09:00"). The white tick on the bar is how much of the window has passed; the bar is green while usage is

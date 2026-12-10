@@ -109,6 +109,7 @@
   "pr.opened": "Opened the page for a new pull request:",
   "input.placeholder": "Message to Claude · Enter — send, Shift+Enter — new line, @ — file, / — command",
   "strip.model": "Model",
+  "strip.version": "Version",
   "strip.effort": "Effort",
   "strip.modelTip": "Model and effort of Claude in this tab. Click to switch: Claude gets /model or /effort.",
   "strip.context": "Context",

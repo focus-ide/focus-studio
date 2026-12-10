@@ -11,7 +11,17 @@ export interface Limits { five?: LimitWin; week?: LimitWin; at: number }
 /** Model of the tab's Claude session from its status line: name, id, effort level (null: the model has none), fast mode. */
 export interface ModelInfo { name: string; id: string; effort: string | null; fast: boolean }
 
-const MODELS = ["opus", "sonnet", "haiku", "fable"];               // /model aliases
+/** /model aliases (each = the newest of its family) and the versions offered for each, newest first. */
+const VERSIONS: Record<string, string[]> = {
+  opus: ["5.5", "5", "4.8", "4.7", "4.6", "4.5"],
+  sonnet: ["5.5", "5", "4.6", "4.5"],
+  haiku: ["5.5", "4.5"],
+  fable: ["5.2", "5.1", "5"],
+  mythos: ["5.2", "5.1", "5"],
+};
+const MODELS = Object.keys(VERSIONS);
+/** A version's model id: claude-opus-4-7. */
+const versionId = (family: string, v: string) => `claude-${family}-${v.replace(".", "-")}`;
 const EFFORTS = ["low", "medium", "high", "xhigh", "max", "auto"]; // /effort levels ("auto" = the default)
 
 const FIVE_H = 5 * 3600, WEEK = 7 * 24 * 3600;
@@ -160,7 +170,13 @@ export class StatusStrip {
       }
       menu.append(r);
     };
-    row(t("strip.model"), MODELS, (v) => id.includes(v), (v) => `/model ${v}`);
+    const family = MODELS.find((f) => id.includes(f));
+    row(t("strip.model"), MODELS, (v) => v === family, (v) => `/model ${v}`);
+    // Versions of the current model's family; the id may carry a date or a context mark ("[1m]").
+    if (family) {
+      const base = id.replace(/\[.*$/, "").replace(/-\d{8}$/, "");
+      row(t("strip.version"), VERSIONS[family], (v) => base === versionId(family, v), (v) => `/model ${versionId(family, v)}`);
+    }
     row(t("strip.effort"), EFFORTS, (v) => m?.effort === v, (v) => `/effort ${v}`);
   }
   private closeMenu() {

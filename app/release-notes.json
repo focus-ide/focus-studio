@@ -3,12 +3,16 @@
     "version": "0.1.57",
     "ru": [
       "Claude может открывать новые вкладки с заданием и писать в другие вкладки.",
+      "Меню модели: Mythos и выбор версии.",
       "Возврат к месту вызова после перехода к определению метода.",
+      "Доработка навигации по коду на схеме.",
       "Доработка оформления панелей."
     ],
     "en": [
       "Claude can open new tabs with a task and message other tabs.",
+      "Model menu: Mythos and version choice.",
       "Back to the call after going to a method's definition.",
+      "Code navigation refinements on the map.",
       "Panel styling refinements."
     ]
   },

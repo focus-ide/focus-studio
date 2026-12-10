@@ -109,6 +109,7 @@
   "pr.opened": "Открыл страницу нового пулл-реквеста:",
   "input.placeholder": "Сообщение для Claude · Enter — отправить, Shift+Enter — новая строка, @ — файл, / — команда",
   "strip.model": "Модель",
+  "strip.version": "Версия",
   "strip.effort": "Эффорт",
   "strip.modelTip": "Модель и эффорт Claude в этой вкладке. Клик — сменить: Claude получит /model или /effort.",
   "strip.context": "Контекст",
