@@ -22,6 +22,28 @@ const VERSIONS: Record<string, string[]> = {
 const MODELS = Object.keys(VERSIONS);
 /** A version's model id: claude-opus-4-7. */
 const versionId = (family: string, v: string) => `claude-${family}-${v.replace(".", "-")}`;
+
+// A version this list does not know yet (a new release: "opus" already gives it) is learned from the status line of
+// any tab and kept for later runs: the version row offers it from then on.
+const SEEN_KEY = "focus.modelVersions";
+const seen: Record<string, string[]> = (() => {
+  try { const v = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+})();
+const newestFirst = (a: string, b: string) => {
+  const [a1, a2 = 0] = a.split(".").map(Number), [b1, b2 = 0] = b.split(".").map(Number);
+  return b1 - a1 || b2 - a2;
+};
+/** The versions offered for a family: the known ones and the ones met since, newest first. */
+const versionsOf = (family: string) => [...new Set([...(VERSIONS[family] ?? []), ...(seen[family] ?? [])])].sort(newestFirst);
+function learnVersion(id: string) {
+  // claude-opus-5-6, claude-opus-5-6[1m], claude-opus-4-20250514 (a date, not a minor version)
+  const m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id.toLowerCase());
+  if (!m || !VERSIONS[m[1]]) return;
+  const v = m[3] ? `${m[2]}.${m[3]}` : m[2];
+  if (versionsOf(m[1]).includes(v)) return;
+  (seen[m[1]] ??= []).push(v);
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* kept for this run */ }
+}
 const EFFORTS = ["low", "medium", "high", "xhigh", "max", "auto"]; // /effort levels ("auto" = the default)
 
 const FIVE_H = 5 * 3600, WEEK = 7 * 24 * 3600;
@@ -141,6 +163,7 @@ export class StatusStrip {
     if (!m) return;
     const text = m.name + (m.effort ? ` · ${m.effort}` : "") + (m.fast ? " ⚡" : "");
     this.model = m;
+    learnVersion(m.id);
     this.mdl.hidden = false;
     if (this.mdl.textContent !== text) this.mdl.textContent = text;
     if (this.menu) this.fillMenu();
@@ -175,7 +198,7 @@ export class StatusStrip {
     // Versions of the current model's family; the id may carry a date or a context mark ("[1m]").
     if (family) {
       const base = id.replace(/\[.*$/, "").replace(/-\d{8}$/, "");
-      row(t("strip.version"), VERSIONS[family], (v) => base === versionId(family, v), (v) => `/model ${versionId(family, v)}`);
+      row(t("strip.version"), versionsOf(family), (v) => base === versionId(family, v), (v) => `/model ${versionId(family, v)}`);
     }
     row(t("strip.effort"), EFFORTS, (v) => m?.effort === v, (v) => `/effort ${v}`);
   }
