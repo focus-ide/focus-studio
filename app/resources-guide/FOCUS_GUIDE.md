@@ -373,7 +373,8 @@ Resting the mouse on a text file row for about a second (in any of the three fil
 confirmation list) shows a small bubble beside it with that file's diff instead of the tooltip: the path with +/−
 counts, then the changed lines with a few lines around them (unstaged changes, staged changes, or the picked commit or
 range). At most about 60 lines are seen at once; a longer diff scrolls inside the bubble (move the mouse into it). The
-bubble goes away when the mouse leaves the row, on a scroll, a click or when the window loses focus. Binary files, and
+bubble stays while the mouse is over it and half a second after the mouse leaves its row (also over other rows: time to
+reach it); it goes away after that, on a scroll of the list, a click elsewhere or when the window loses focus. Binary files, and
 files with nothing to show (or a diff too big), keep the plain tooltip.
 The tree is read from the tab's branch itself (its upstream, or `origin/<branch>` when it was pushed without `-u`) by
 the same poll as the rest of the panel, and is redrawn only when something changed. The panel of the shown tab is

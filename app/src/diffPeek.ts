@@ -17,7 +17,7 @@ export interface PeekApi {
 
 const SHOW_MS = 1000; // hover time before the bubble shows
 const FETCH_MS = 400; // the diff is asked for a bit earlier, so it is there by then
-const GRACE_MS = 250; // the mouse may cross from the row into the bubble (to scroll it) in this time
+const GRACE_MS = 500; // after the mouse leaves the row the bubble stays this long (over other rows too): time to reach it
 const MAX_LINES = 1500; // drawn lines; the rest is one "… N more lines" row
 
 // Files that are never text: they keep the plain tooltip without asking git (git's "Binary files differ" covers the rest).
@@ -43,14 +43,15 @@ export function dropPeekCache(tabId: string, what: "work" | "all" = "all") {
     const [tab, kind] = k.split("\0");
     if (tab === tabId && (what === "all" || kind !== "range")) { pending.delete(k); known.delete(k); }
   }
-  if (cur && !cur.row.isConnected) end(); // the row under the bubble was redrawn away
+  if (wait && !wait.row.isConnected) dropWait(); // the row was redrawn away
+  if (shown && !shown.row.isConnected && !bubble?.matches(":hover")) hide(); // the mouse in the bubble keeps it
 }
 
-// ---- the one bubble and the row it belongs to ----
+// ---- the one bubble, the row it shows, and the row the mouse rests on (its bubble not up yet) ----
 interface Hover { row: HTMLElement; key: string; file: string; tabId: string; src: PeekSource; api: PeekApi; title: string | null }
-let cur: Hover | undefined;
+let shown: Hover | undefined;
+let wait: Hover | undefined;
 let bubble: HTMLElement | undefined;
-let shown = false;
 let fetchTimer = 0, showTimer = 0, hideTimer = 0;
 
 function load(h: Hover): Promise<string> {
@@ -66,35 +67,47 @@ function load(h: Hover): Promise<string> {
   return p;
 }
 
-function clearTimers() {
-  clearTimeout(fetchTimer); clearTimeout(showTimer); clearTimeout(hideTimer);
-  fetchTimer = showTimer = hideTimer = 0;
+const giveTitle = (h: Hover) => { if (h.title !== null && !h.row.hasAttribute("title")) h.row.setAttribute("title", h.title); };
+
+/** The mouse left the row it rested on before its bubble came up. */
+function dropWait() {
+  clearTimeout(fetchTimer); clearTimeout(showTimer);
+  fetchTimer = showTimer = 0;
+  if (wait) giveTitle(wait);
+  wait = undefined;
 }
 
-/** Hide the bubble and give the row its tooltip back. */
-function end() {
-  clearTimers();
-  if (cur && cur.title !== null && !cur.row.hasAttribute("title")) cur.row.setAttribute("title", cur.title);
-  cur = undefined;
-  shown = false;
+/** Hide the bubble and give its row the tooltip back. */
+function hide() {
+  clearTimeout(hideTimer);
+  hideTimer = 0;
+  if (shown) giveTitle(shown);
+  shown = undefined;
   bubble?.classList.remove("on");
 }
 
+function end() { dropWait(); hide(); }
+
 function hideSoon() {
   clearTimeout(hideTimer);
-  hideTimer = window.setTimeout(end, GRACE_MS);
+  hideTimer = window.setTimeout(hide, GRACE_MS);
 }
 
 function ensureBubble(): HTMLElement {
   if (bubble) return bubble;
   bubble = document.body.appendChild(document.createElement("div"));
   bubble.className = "diff-peek";
-  bubble.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+  // rows crossed on the way to the bubble do not count
+  bubble.addEventListener("mouseenter", () => { clearTimeout(hideTimer); dropWait(); });
   bubble.addEventListener("mouseleave", () => { if (shown) hideSoon(); });
-  // Gone on any scroll outside the bubble (the list), a click outside it, window blur, Esc.
-  document.addEventListener("scroll", (e) => { if (cur && !bubble!.contains(e.target as Node)) end(); }, true);
-  document.addEventListener("mousedown", (e) => { if (cur && !bubble!.contains(e.target as Node)) end(); }, true);
-  window.addEventListener("blur", () => { if (cur) end(); });
+  // Gone on a scroll of the list its row is in (other scrolls, the terminal's output among them, do not count), a click
+  // outside it, window blur, Esc.
+  document.addEventListener("scroll", (e) => {
+    const t = e.target as Node;
+    if ([shown, wait].some((h) => h && (t === document || t.contains?.(h.row)))) end();
+  }, true);
+  document.addEventListener("mousedown", (e) => { if ((shown || wait) && !bubble!.contains(e.target as Node)) end(); }, true);
+  window.addEventListener("blur", () => end());
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && shown) end(); }, true);
   return bubble;
 }
@@ -151,25 +164,30 @@ function place(b: HTMLElement, row: HTMLElement) {
 }
 
 async function tryShow(h: Hover) {
-  if (cur !== h) return;
-  if (!h.row.isConnected) { end(); return; }
+  if (wait !== h) return;
+  if (!h.row.isConnected) { dropWait(); return; }
   // The mouse rests on a row button (stage, revert): its own tip is up, wait until it moves off.
   if (h.row.querySelector("button:hover")) { showTimer = window.setTimeout(() => void tryShow(h), 300); return; }
   const diff = await load(h);
-  if (cur !== h) return;
+  if (wait !== h) return;
   if (!diff || !h.row.isConnected) {
     // Nothing to show: the plain tooltip again.
-    if (h.title !== null && !h.row.hasAttribute("title")) h.row.setAttribute("title", h.title);
+    giveTitle(h);
     h.title = null;
     return;
   }
+  // the bubble moves to this row
+  if (shown) giveTitle(shown);
+  clearTimeout(hideTimer);
+  hideTimer = 0;
+  shown = h;
+  wait = undefined;
   const b = ensureBubble();
   b.classList.remove("on");
   b.style.left = "-9999px";
   b.style.top = "0px";
   render(b, h.file, diff);
   place(b, h.row);
-  shown = true;
   b.classList.add("on");
 }
 
@@ -180,19 +198,19 @@ async function tryShow(h: Hover) {
 export function diffPeek(row: HTMLElement, api: PeekApi, tabId: string, file: string, src: PeekSource) {
   if (isBinary(file)) return;
   row.addEventListener("mouseenter", () => {
-    if (cur?.row === row) { clearTimeout(hideTimer); return; } // back from the bubble
-    if (cur) end();
+    if (shown?.row === row) { clearTimeout(hideTimer); dropWait(); return; } // back on the shown row
+    dropWait(); // the bubble of another row stays its GRACE_MS: the mouse may be on its way to it
     ensureBubble();
     const key = keyOf(tabId, file, src);
     if (known.get(key) === "") return; // known to have nothing to show: keep the tooltip
     const h: Hover = { row, key, file, tabId, src, api, title: row.getAttribute("title") };
-    cur = h;
+    wait = h;
     row.removeAttribute("title"); // the native tooltip must not come up over the bubble
     fetchTimer = window.setTimeout(() => void load(h), FETCH_MS);
     showTimer = window.setTimeout(() => void tryShow(h), SHOW_MS);
   });
   row.addEventListener("mouseleave", () => {
-    if (cur?.row !== row) return;
-    if (shown) hideSoon(); else end();
+    if (wait?.row === row) dropWait();
+    if (shown?.row === row) hideSoon();
   });
 }
