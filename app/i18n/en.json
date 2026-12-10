@@ -382,6 +382,7 @@
   "mv.ghostNoCallers": "Nobody calls it",
   "mv.ghostExternal": "Not in the project code",
   "mv.ghostGo": "Go to the definition",
+  "mv.ghostBack": "Back to the call",
   "mv.ghostClose": "Close (Esc)",
   "mv.hintGhost": "in an open card: click a method call - its code, click a method name - who calls it",
   "mv.ask": "Explain the change “{label}”{where}: why is it there and what does it affect?",

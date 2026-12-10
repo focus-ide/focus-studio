@@ -479,7 +479,9 @@ Layout:
   call; its title opens the file in the editor). A call of a method of the same class — no jump: a small bubble under
   the call with its signature and "→", an arrow to the definition (a short curve to its line in the same card, a curve
   to another card on the map); a click on the bubble scrolls there (another card opens, the camera glides to it), a
-  definition in a file not on the map opens as a grey card. An interface or virtual call with one implementation — the
+  definition in a file not on the map opens as a grey card. After a jump within the same card a "←" button stands left
+  of the definition: a click scrolls the code back to the call; it goes away on that click, when the card collapses or
+  another card (or none) is selected. An interface or virtual call with one implementation — the
   grey card; with several — a list "IName (N)" of the implementing classes (a dot marks a class whose card is on the
   map): the selected row (under the mouse) draws a curve to that card; a click jumps to it or opens a grey card. A
   click on the method's own name (its declaration) — who calls it: grey snippets to the left (class, 2-3 lines with the

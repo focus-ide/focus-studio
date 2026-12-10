@@ -496,6 +496,10 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-card.exp.cs .lcm-t .tk-function:hover{text-decoration:underline;text-decoration-color:rgba(220,220,170,.5)}
 .lcm-gmark{position:absolute;pointer-events:none;border-radius:5px;border:1px solid color-mix(in srgb,var(--accent,#9b8cff) 75%,#fff);
  background:color-mix(in srgb,var(--accent,#9b8cff) 22%,transparent);box-shadow:0 0 8px color-mix(in srgb,var(--accent,#9b8cff) 45%,transparent)}
+.lcm-back{position:absolute;z-index:2;padding:0;border-radius:5px;cursor:pointer;font:600 13px/1 system-ui,sans-serif;
+ color:#fff;border:1px solid color-mix(in srgb,var(--accent,#9b8cff) 75%,#fff);background:color-mix(in srgb,var(--accent,#9b8cff) 55%,#1a1a22);
+ box-shadow:0 0 8px color-mix(in srgb,var(--accent,#9b8cff) 45%,transparent)}
+.lcm-back:hover{background:color-mix(in srgb,var(--accent,#9b8cff) 75%,#1a1a22)}
 .lcm-r.gdef{background:rgba(200,205,230,.09);box-shadow:inset 3px 0 0 rgba(200,205,230,.45)}
 .lcm-r.gflash{animation:lcm-gf 1.5s ease-out 1}
 @keyframes lcm-gf{0%{background:rgba(230,232,255,.28)}100%{background:transparent}}
@@ -2791,6 +2795,7 @@ function render(el, graph, studio) {
   // ---------- действия ----------
   function select(id) {
     S.selected = id;
+    if (BK && BK.it.id !== id) dropBack();
     for (const it of S.items.values()) it.el.classList.toggle('sel', it.id === id);
     updateHot();
     rebuildEdges();
@@ -2811,6 +2816,7 @@ function render(el, graph, studio) {
   }
   function collapse(it) {
     it.exp = false; it.el.classList.remove('exp');
+    if (BK && BK.it === it) dropBack();
     storyDirty = true;
     if (G && G.host === it) closeGhosts();
     paintRows(it.el.querySelector('.lcm-code'));       // окно строк — снова у видимой части
@@ -3363,16 +3369,42 @@ function render(el, graph, studio) {
     const B = G && G.bubble;
     if (!B) return;
     if (B.to === 'self') {
-      const row = G.defRow, box = G.a.box;
+      const row = G.defRow, box = G.a.box, from = { it: G.host, top: box.scrollTop, line: G.q.line };
       closeGhosts();
       box.scrollTo({ top: rowTop(box, row), behavior: 'smooth' });
       flashRow(row);
+      showBack(from, box, row);
       return;
     }
     if (B.to === 'item') { jumpTo(B.def.file, B.def.nameLine, nameText(B.def)); return; }
     gDrop(B.el);
     G.bubble = null;
     showCard(B.def, -1);
+  }
+  // «Назад» после перехода к определению в этой же карточке: стрелка левее объявления; клик — код обратно к вызову.
+  // Гаснет по клику, при сворачивании карточки и когда выбрана другая (или никакая).
+  let BK = null;
+  function dropBack() { if (BK) { BK.el.remove(); BK = null; } }
+  function showBack(from, box, row) {
+    dropBack();
+    const rows = row.parentElement, tEl = row.querySelector('.lcm-t'), k = from.it.s * cam.z || 1;
+    const txt = tEl ? tEl.textContent : '', i = txt.search(/\S/);
+    const rg = tEl && i >= 0 ? textRange(tEl, i, i + 1) : null;
+    const x = rg ? (rg.getBoundingClientRect().left - rows.getBoundingClientRect().left) / k : (tEl ? tEl.offsetLeft : 0);
+    const e = document.createElement('button'), W = 26;
+    e.className = 'lcm-back';
+    e.title = T('mv.ghostBack');
+    e.textContent = '←';
+    e.style.cssText = `left:${Math.max(0, x - W - 6).toFixed(1)}px;top:${row.offsetTop + 1}px;width:${W}px;height:${ROW_H - 2}px`;
+    e.addEventListener('click', ev => {
+      ev.stopPropagation();
+      dropBack();
+      box.scrollTo({ top: from.top, behavior: 'smooth' });
+      const r = rowOf(box, from.line);
+      if (r) flashRow(r);
+    });
+    rows.appendChild(e);
+    BK = { el: e, it: from.it };
   }
   // Перейти к строке файла: карточка на карте — раскрыть, камера к ней, код к строке; нет карточки — открыть в редакторе.
   // line — по индексу кода; want — текст строки: карточка может показывать другую версию файла.
