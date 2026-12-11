@@ -56,6 +56,8 @@ export class InputPanel {
   private files?: { at: number; list: string[] };
   private slash?: Suggestion[];
   private sending = false;
+  /** Images sent from this panel, oldest first (claude sees them as [Image #N], without the file): a report can attach them. */
+  readonly sentImages: string[] = [];
 
   constructor(private readonly host: InputHost, private readonly api: InputApi) {
     this.root.className = "input-panel";
@@ -139,6 +141,8 @@ export class InputPanel {
     this.sending = true;
     try {
       if (text.trim()) this.history.push(text);
+      this.sentImages.push(...images);
+      this.sentImages.splice(0, Math.max(0, this.sentImages.length - 20));
       this.histIdx = this.history.length;
       this.draft = "";
       this.ta.value = "";

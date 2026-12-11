@@ -269,13 +269,14 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     public async Task<string> ReportFocusProblem(UiHub hub,
         [Description("The report in plain English: where in Focus, the steps, what happened, what was expected. No project details.")] string text,
         [Description("'auto' - you noticed it yourself; 'user' - the person asked you to report it.")] string kind = "auto",
-        [Description("Optional full paths of up to 3 screenshots the person agreed to attach.")] string[]? images = null)
+        [Description("How many of the latest images the person sent in this tab (you see them as [Image #N]) to attach, up to 3; 0 - none.")] int pasted_images = 0,
+        [Description("Optional full paths of other screenshot files the person agreed to attach (up to 3 in all).")] string[]? images = null)
     {
         var list = new System.Text.Json.Nodes.JsonArray();
         foreach (var p in images ?? []) list.Add(p);
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "report_problem", ["text"] = text, ["kind"] = kind, ["images"] = list,
+            ["action"] = "report_problem", ["text"] = text, ["kind"] = kind, ["pasted"] = pasted_images, ["images"] = list,
         }, TimeSpan.FromMinutes(30)); // the person reads it first
         return answer ?? hub.NoAnswer(ctx.Tab);
     }

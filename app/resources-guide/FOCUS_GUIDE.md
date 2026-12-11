@@ -688,14 +688,16 @@ another Claude, not as the user's word: whatever needs the user's "yes" (e.g. `o
 Example: "review these five PRs, one tab each" - Claude opens five tabs, each with its branch to review.
 
 Problems of Focus itself:
-- `report_focus_problem(text, kind, images?)` — a report to the Focus developers about Focus (not the project, not
-  Claude Code). Claude sends one on its own (`kind` auto) when a Focus tool or feature clearly fails, once per problem, or
-  when the user asks "report a Focus problem" (`kind` user: Claude asks what happened and whether to attach
-  screenshots; images pasted into Focus lie in its `paste` data folder). The text describes Focus's behaviour only -
+- `report_focus_problem(text, kind, pasted_images?, images?)` — a report to the Focus developers about Focus (not the
+  project, not Claude Code). Claude sends one on its own (`kind` auto) when a Focus tool or feature clearly fails, once
+  per problem, or when the user asks "report a Focus problem" (`kind` user: Claude asks what happened and whether to
+  attach screenshots). Images the user sent in the tab reach Claude as `[Image #N]`; `pasted_images` = how many of the
+  latest ones go along (Focus knows their files); `images` - paths of other image files. The text describes Focus's behaviour only -
   never names, paths, files, branches, tasks, code or content of the project. Before anything is sent Focus replaces
   every name it knows (projects, folders, branches, remotes, tab names, the user's and the computer's names) and
   anything shaped like a path, link, email, task id, commit or file name, then shows the person the exact text in a
-  window: "Yes", "Yes, without screenshots" (when there are screenshots) or "No" (Esc). Nothing leaves without "Yes".
+  window inside that tab (other tabs stay usable; the tab shows that it waits): "Yes", "Yes, without screenshots" (when
+  there are screenshots) or "No" (Esc). Nothing leaves without "Yes".
   With the text go only the Focus, Claude Code and system versions and a random number of the installation. Screenshots
   (up to 3) are re-encoded (their metadata dropped) but not cleaned - the person looks at them in the window.
 

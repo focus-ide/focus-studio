@@ -555,13 +555,18 @@ class TabPage {
       : `Tab "${p.label}" (${p.info.id}) is working or starting: the message waits and goes in when its Claude is free.`;
   }
 
-  /** Claude's report_focus_problem: cleaned by Focus, shown to the person as it will go; sent only on their yes. */
-  private async report(text: string, kind: string, images: string[]): Promise<string> {
+  /** Claude's report_focus_problem: cleaned by Focus, shown to the person as it will go; sent only on their yes. pasted:
+   *  how many of the latest images the person sent from this tab go along (Claude knows them only as [Image #N]). */
+  private async report(text: string, kind: string, images: string[], pasted: number): Promise<string> {
     const defaults = new Set(["talk.title", "find.title", "review.title"].map((k) => t(k)));
     const extra = [...pages.values()].flatMap((p) => [p.title, p.topicEl.textContent ?? ""]).filter((w) => w && !defaults.has(w));
-    const r = await lens.reportPrepare(text, kind, images, extra);
+    const shots = this.input.sentImages, n = Math.max(0, Math.min(3, Math.floor(pasted) || 0));
+    const r = await lens.reportPrepare(text, kind, [...(n ? shots.slice(-n) : []), ...images], extra);
     if ("error" in r) return r.error;
-    const a = await confirmReport({ kind, tab: this.label, text: r.text, cut: r.cut, thumbs: r.thumbs, skipped: r.skipped });
+    const was = this.claudeState;
+    this.setClaude("wait"); // the tab shows that it waits for the person
+    const a = await confirmReport({ kind, tab: this.label, text: r.text, cut: r.cut, thumbs: r.thumbs, skipped: r.skipped }, this.root);
+    this.setClaude(was);
     if (a === "no") { lens.reportDrop(r.token); return "The person said no: nothing was sent. Do not offer this report again."; }
     const sent = await lens.reportSend(r.token, a === "yes");
     return a === "noShots" ? `${sent} The person chose to send it without the screenshots.` : sent;
@@ -1018,7 +1023,7 @@ class TabPage {
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "report_problem") {
-        void this.report(String(msg.text ?? ""), String(msg.kind ?? ""), Array.isArray(msg.images) ? msg.images.map(String) : [])
+        void this.report(String(msg.text ?? ""), String(msg.kind ?? ""), Array.isArray(msg.images) ? msg.images.map(String) : [], Number(msg.pasted ?? 0))
           .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
       }
       if (msg.type === "request" && msg.action === "set_topic") {

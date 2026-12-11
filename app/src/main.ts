@@ -1060,11 +1060,12 @@ const lensPrompt =
   "you to report.";
 
 /** Problems of Focus itself go to its developers: on its own once per problem, or when the person asks; never a word of the project. */
-const reportPrompt = (pasteDir: string) =>
+const reportPrompt =
   "Problems of Focus itself: when a Focus tool (mcp__lens__*) or a Focus feature clearly fails, or behaves against its guide, " +
   "report it once per problem with mcp__lens__report_focus_problem (kind 'auto') and go on with the work. When the user asks " +
-  "to report a Focus problem, ask what happened (and whether to attach screenshots: images they pasted into Focus are in " +
-  `${pasteDir}), then report it (kind 'user'). Focus shows the person the text and sends it only on their yes. The report ` +
+  "to report a Focus problem, ask what happened and whether to attach screenshots, then report it (kind 'user'); images the " +
+  "user sent in this tab reach you as [Image #N] - attach them with pasted_images = how many of the latest ones. Focus shows " +
+  "the person the text and the screenshots and sends only on their yes. The report " +
   "describes Focus's behaviour ALONE: what was done in Focus, what it did, what was expected, error text - never any name, " +
   "path, file, branch, task, code, company, person or content of the project, not even a hint (write '<file>', '<branch>'). " +
   "Problems of the project or of Claude Code itself are not reported.";
@@ -1231,7 +1232,7 @@ function promptFor(tab: Tab): string {
   let p = lensPrompt;
   const guide = path.join(guideDir(), "FOCUS_GUIDE.md");
   if (fs.existsSync(guide)) p += ` When the user asks about Focus itself (what it is, how to use it), read its guide first: ${guide}`;
-  p += " " + reportPrompt(path.join(app.getPath("userData"), "paste"));
+  p += " " + reportPrompt;
   if (tab.find) p += " " + findPrompt;
   if (tab.talk) p += " " + talkPrompt;
   if (tab.review) {

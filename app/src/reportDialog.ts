@@ -1,5 +1,6 @@
 // The person's yes for a Focus problem report: the exact text that will go (already cleaned by Focus), what goes with
-// it, the screenshots; Да / Да, без скриншотов / Нет. Esc or a click outside = Нет.
+// it, the screenshots; Да / Да, без скриншотов / Нет. Esc = Нет. It lives in its tab's page, not
+// over the whole window: other tabs stay at hand and the question waits in its tab.
 import { t } from "./i18n.js";
 
 const h = (tag: string, cls?: string, text?: string) => {
@@ -12,9 +13,9 @@ const h = (tag: string, cls?: string, text?: string) => {
 export interface ReportView { kind: string; tab: string; text: string; cut: number; thumbs: string[]; skipped: number }
 export type ReportAnswer = "yes" | "noShots" | "no";
 
-export function confirmReport(r: ReportView): Promise<ReportAnswer> {
+export function confirmReport(r: ReportView, page: HTMLElement): Promise<ReportAnswer> {
   return new Promise((resolve) => {
-    const back = h("div", "dlg-back lens-confirm");
+    const back = h("div", "dlg-back lens-confirm in-page");
     const box = h("div", "dlg report-dlg");
     box.append(
       h("h2", "", t(r.kind === "user" ? "report.titleUser" : "report.titleAuto")),
@@ -35,7 +36,7 @@ export function confirmReport(r: ReportView): Promise<ReportAnswer> {
     bar.append(...[yes, plain, no].filter((b): b is HTMLElement => !!b));
     box.appendChild(bar);
     back.appendChild(box);
-    document.body.appendChild(back);
+    page.appendChild(back);
     requestAnimationFrame(() => back.classList.add("in"));
     const done = (v: ReportAnswer) => {
       document.removeEventListener("keydown", key, true);
@@ -43,12 +44,14 @@ export function confirmReport(r: ReportView): Promise<ReportAnswer> {
       setTimeout(() => back.remove(), 160);
       resolve(v);
     };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done("no"); } };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || getComputedStyle(back).visibility === "hidden") return; // its tab is not the shown one
+      e.preventDefault(); e.stopPropagation(); done("no");
+    };
     document.addEventListener("keydown", key, true);
     yes.addEventListener("click", () => done("yes"));
     plain?.addEventListener("click", () => done("noShots"));
     no.addEventListener("click", () => done("no"));
-    back.addEventListener("mousedown", (e) => { if (e.target === back) done("no"); });
     no.focus();
   });
 }
