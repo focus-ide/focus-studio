@@ -2,10 +2,12 @@
   {
     "version": "0.1.59",
     "ru": [
-      "Кнопка «Сброс» на панели ввода: Claude начинает с чистого листа."
+      "Кнопка «Сброс» на панели ввода: Claude начинает с чистого листа.",
+      "Отчёт о проблеме: окно подтверждения не закрывает другие вкладки, вложенные в разговор скриншоты прикладываются."
     ],
     "en": [
-      "\"Reset\" button in the input panel: Claude starts from a clean slate."
+      "\"Reset\" button in the input panel: Claude starts from a clean slate.",
+      "Problem report: the confirmation no longer blocks other tabs; screenshots sent in the conversation go along."
     ]
   },
   {
