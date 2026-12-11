@@ -683,7 +683,7 @@ function render(el, graph, studio) {
   // (wx, wy) — точка мира под ней; vx/vy — инерция сдвига (px/мс)
   const cam = { x: 0, y: 0, z: 1, zT: 1, tx: null, ty: null, vx: 0, vy: 0, ax: null, ay: null, wx: 0, wy: 0 };
   let vw = stage.clientWidth || 1, vh = stage.clientHeight || 1;
-  let raf = 0, lastT = 0, destroyed = false, drag = null, mouse = null, legendOpen = false, popItem = null, popTok = null, popBlocks = [], popIdx = 0;
+  let raf = 0, lastT = 0, destroyed = false, drag = null, mouse = null, overNote = false, noteIt = null, legendOpen = false, popItem = null, popTok = null, popBlocks = [], popIdx = 0;
   const pool = new Map();
   let G = null, gSeq = 0;                                   // призраки: открытый набор (см. «призраки» ниже), счётчик запросов
   let BK = null;                                            // «назад» после перехода к определению (showBack)
@@ -1620,7 +1620,10 @@ function render(el, graph, studio) {
   function targets() {
     const m = mouse && !(drag && drag.moved) ? mouse : null;
     const raw = new Map();
-    if (m) {
+    // Над сноской её карточка держит лупу, если уже была под ней; карточки, что лежат под сноской, не растут (иначе
+    // выросшая соседка накрывает сноску, и клик уходит в неё).
+    if (m && overNote) { if (noteIt && noteIt === lupaIt) raw.set(noteIt, 1); }
+    else if (m) {
       const R = MAG_REACH;
       for (const it of S.items.values()) {
         if (it.dying || !it.vis || it.exp || it.held || it.kind === 'pile') continue;   // пачка большая — без лупы
@@ -3592,6 +3595,12 @@ function render(el, graph, studio) {
   const on = (t, ev, fn, o) => t.addEventListener(ev, fn, o);
   const inLiveCode = t => { const c = t && t.closest && t.closest('.lcm-code'); return !!c && (!!c.closest('.lcm-pop') || !!c.closest('.lcm-card.exp') || !!c.closest('.lcm-pile') || !!c.closest('.lcm-gh')); };
   const overUi = t => !!(t && t.closest && t.closest('.lcm-legend, .lcm-pop, .lcm-hint, .lcm-tip, .lcm-ghosts, button'));
+  /** Курсор над сноской рассказа: запомнить её карточку (лупа — см. targets). */
+  const seeNote = t => {
+    const sn = t && t.closest && t.closest('.lcm-sn');
+    overNote = !!sn;
+    noteIt = sn && sn._note ? repOf(sn._note.card) || null : null;
+  };
   on($('.lcm-fit'), 'click', () => fit(false));
   on(legend, 'click', e => {
     const open = !!e.target.closest('.lcm-lg-open');
@@ -3629,6 +3638,7 @@ function render(el, graph, studio) {
   on(stage, 'pointermove', e => {
     const p = stagePt(e);
     mouse = overUi(e.target) ? null : p;
+    seeNote(e.target);
     if (!drag) {                                         // облако, которое можно утащить (за шапку или пустое поле), — ярче
       const tEl = e.target.closest && e.target.closest('.lcm-lh');
       const H = tEl && tEl._H ? tEl._H : !overUi(e.target) && !hoverOf(e.target) ? (haloAt(p) || {}).H : null;
@@ -3667,7 +3677,7 @@ function render(el, graph, studio) {
     }
     kick();
   });
-  on(stage, 'pointerleave', () => { if (!drag) { mouse = null; setGrabHot(null); kick(); } });
+  on(stage, 'pointerleave', () => { if (!drag) { mouse = null; overNote = false; setGrabHot(null); kick(); } });
   let grabHot = null;
   function setGrabHot(H) {
     if (H === grabHot) return;
@@ -3862,6 +3872,7 @@ function render(el, graph, studio) {
     cam.zT = clamp(cam.zT * Math.exp(-dy * 0.0024), 0.08, 4);
     setAnchor(p.x, p.y);
     mouse = overUi(e.target) ? null : p;
+    seeNote(e.target);
     kick();
   }, { passive: false });
   on(svg, 'pointerover', e => {
