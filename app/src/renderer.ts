@@ -64,6 +64,9 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
   getRecent(): Promise<string[]>;
   /** asked: Claude's jump_here - a working Claude is waited for, no question. */
   jumpTab(id: string, asked?: boolean): Promise<{ message: string; details?: string } | undefined>;
+  /** The reset button: the tab's Claude starts over with an empty conversation; onTabReset comes before its first output. */
+  resetClaude(id: string): Promise<boolean>;
+  onTabReset(cb: (id: string) => void): void;
   /** Claude's open_branch in a talk, branch search or review tab (create: a new branch from base): the answer for Claude,
    *  and a tab to switch to if the branch is open. */
   openBranch(id: string, branch: string, create?: boolean, base?: string): Promise<{ text: string; activate?: string }>;
@@ -275,7 +278,7 @@ class TabPage {
     const left = el("section", "left");
     const termBox = el("div", "term");
     const hsplit = el("div", "hsplit");
-    this.input = new InputPanel({ tabId: info.id, write: (d) => lens.writePty(info.id, d) }, lens);
+    this.input = new InputPanel({ tabId: info.id, write: (d) => lens.writePty(info.id, d), reset: () => void this.resetClaude() }, lens);
     this.input.onChange = saveSoon;
     this.strip = new StatusStrip((d) => lens.writePty(info.id, d));
     left.append(termBox, hsplit, this.input.root, this.strip.root); // the status strip sits under the input field
@@ -638,6 +641,21 @@ class TabPage {
     this.term.write(d);
     this.strip.feed(d);
     this.mark("pty");
+  }
+
+  /** The reset button: a working Claude is asked about first; the old conversation stays in Claude's history (/resume). */
+  private async resetClaude() {
+    if (this.claudeState === "busy" && !(await confirmYesNo(t("tab.resetTitle"), t("tab.resetBusy")))) return;
+    await lens.resetClaude(this.info.id);
+  }
+
+  /** Claude started over: a clean terminal, no topic, no state from the old conversation. */
+  wasReset() {
+    this.term.reset();
+    this.setTopic("");
+    this.setClaude("");
+    this.term.write(`\x1b[90m[${t("tab.wasReset")}]\x1b[0m\r\n`);
+    saveSoon();
   }
 
   exited(code: number) {
@@ -1293,6 +1311,7 @@ function claudeSummary() {
   claudeSum.replaceChildren(...(wait ? [waitChip] : []), ...(busy ? [busySum] : []));
 }
 lens.onPtyExit((id, code) => pages.get(id)?.exited(code));
+lens.onTabReset((id) => pages.get(id)?.wasReset());
 
 // "+" = a talk tab of the current tab's project (no project yet: the projects window); the arrow opens the menu.
 const menu = document.getElementById("plus-menu")!;

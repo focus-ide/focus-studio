@@ -13,6 +13,7 @@ export interface InputApi {
 export interface InputHost {
   tabId: string;
   write(data: string): void; // raw bytes to claude's pty
+  reset?(): void; // the "Reset" button: Claude starts over with an empty conversation
 }
 
 interface Attachment { path: string; url: string; el: HTMLElement }
@@ -78,6 +79,7 @@ export class InputPanel {
     };
     btn(t("input.stop"), t("input.stopTip"), () => this.host.write("\x1b"));
     btn("⇧Tab", t("input.modeTip"), () => this.host.write("\x1b[Z"));
+    if (host.reset) btn(t("input.reset"), t("input.resetTip"), () => host.reset?.());
     const spacer = document.createElement("span");
     spacer.className = "spacer";
     bar.appendChild(spacer);

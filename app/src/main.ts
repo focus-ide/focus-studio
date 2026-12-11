@@ -1311,7 +1311,7 @@ function startClaude(tab: Tab, cols: number, rows: number) {
   });
   p.onExit(({ exitCode }) => {
     log(`claude [${tab.id}] exited (${exitCode})`);
-    win?.webContents.send("pty-exit", tab.id, exitCode);
+    if (!quietExit.has(p)) win?.webContents.send("pty-exit", tab.id, exitCode);
     if (tab.pty === p) tab.pty = undefined;
   });
 }
@@ -1610,6 +1610,36 @@ function tabInfo(tab: Tab) {
     talk: !!tab.talk, review: !!tab.review, reviewBranch: tab.reviewBranch, reviewRef: tab.reviewRef, reviewBase: tab.reviewBase,
     skin: tab.skin ?? "",
   };
+}
+
+/** Claude processes stopped by the reset button: their exit is not shown in the tab. */
+const quietExit = new WeakSet<object>();
+
+/** The reset button: the tab's Claude stops and starts over with an empty conversation (the old one stays in Claude's
+ *  own history, /resume). Same folder, server and map. */
+async function resetClaude(id: string): Promise<boolean> {
+  const tab = tabs.get(id);
+  if (!tab || tab.moving) return false;
+  const p = tab.pty, pid = p?.pid;
+  if (p) quietExit.add(p);
+  tab.pty = undefined;
+  try { p?.kill(); } catch { /* gone */ }
+  killTree(pid);
+  if (pid) await waitGone([pid], 5000);
+  if (!tabs.has(id)) return false;
+  if (tab.tmpDir) {
+    try { fs.rmSync(tab.tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    tab.tmpDir = undefined;
+  }
+  Object.assign(tab, { mode: "new", sessionId: undefined, first: undefined, inbox: undefined, sentAt: undefined,
+    spinnerAt: undefined, stopAt: undefined, output: "" });
+  knownSessions.delete(id);
+  setClaudeState(tab, undefined);
+  log(`claude [${id}]: reset, a new conversation`);
+  win?.webContents.send("tab-reset", id); // before the new claude's first output: the terminal is cleared
+  startClaude(tab, tab.cols ?? 120, tab.rows ?? 30);
+  writeState();
+  return true;
 }
 
 /** Stop the tab's claude and release its server. */
@@ -3090,6 +3120,7 @@ async function main() {
     } catch (e) { return errText(e); }
   });
   ipcMain.handle("jump-tab", (_e, id: string, asked?: boolean) => jumpTo(id, asked === true));
+  ipcMain.handle("reset-claude", (_e, id: string) => resetClaude(String(id)));
   ipcMain.handle("open-branch", (_e, id: string, branch: string, create?: boolean, base?: string) => openBranch(id, branch, !!create, base));
   ipcMain.handle("review-branch", (_e, id: string, branch: string, base?: string) => reviewBranch(id, branch, base));
   ipcMain.handle("accounts-list", () => loadAccounts().map(viewOf));

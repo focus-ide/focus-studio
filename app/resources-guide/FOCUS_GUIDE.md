@@ -113,7 +113,10 @@ With no tabs open, an empty screen shows "Open project" and "Recent folders".
   commands, plus the project's and user's commands and skills).
 - Paste or drop images — they become attachments sent with the message; dropping other files inserts `@path`
   mentions. Files dropped anywhere on the tab go to the input box.
-- "Stop" interrupts Claude (sends Esc). "⇧Tab" switches Claude's mode: normal / accept edits / plan.
+- "Stop" interrupts Claude (sends Esc). "⇧Tab" switches Claude's mode: normal / accept edits / plan. "Reset" starts
+  the tab's Claude from a clean slate: the process restarts with a new, empty conversation, the terminal and the tab's
+  topic are cleared (the map stays). A working Claude is asked about first. The old conversation stays in Claude's
+  history (`/resume`).
 - One can also type directly in the terminal; it is the real Claude Code.
 
 ## Projects
