@@ -1122,6 +1122,11 @@ class TabPage {
           : lens.duoResultTool(this.info.id, agent === "codex" ? "codex" : "claude", String(op ?? ""), args);
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
+      if (msg.type === "request" && msg.action === "board") {
+        const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
+        const text = !this.duo ? Promise.resolve("The board exists only in a Focus Duo tab.") : this.duo.board.tool(String(op ?? ""), args);
+        void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
+      }
       if (msg.type === "request" && msg.action === "duo_title") {
         const text = !this.info.duo ? Promise.resolve("duo_title works only in a Focus Duo tab.") : lens.duoTitle(this.info.id, String(msg.text ?? ""));
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));

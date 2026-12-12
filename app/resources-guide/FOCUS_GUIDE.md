@@ -274,6 +274,14 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   is how a new Duo opens.
 - Name: the tab is named by the user's first message, shortened; an agent renames it with `duo_title` once the task is
   clear; the user renames it with a double click on the tab name.
+- Board: a whiteboard shared by the user and both agents (Excalidraw, built into Focus, works offline): dark, straight
+  lines and the normal font by default, Excalidraw's own toolbar (shapes, arrows, text, images, frames, the Mermaid
+  dialog among the extra tools), its menu (save as image, canvas colour, clear, help). The user draws and edits on it as
+  in Excalidraw; the agents put plans, flows and block diagrams, stories, references and outcomes of discussions on it
+  with the `board_*` tools (one frame per topic) and say so in the chat; they see the user's changes by looking
+  (`board_get`, `board_shot`), the user's edits send nothing to the chat. The board is saved with the Duo
+  (`.duo/board.excalidraw`, Excalidraw's own file: it opens on excalidraw.com too) a moment after each change and comes
+  back as it was when the Duo is opened again.
 
 - Chat: the user's messages ("You") go to both agents; an agent's message goes to its partner. Each message has a
   number and a time; "Reply" under a message answers it (a quoted line above the input; Esc cancels); Enter sends,
@@ -330,7 +338,9 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   "accepted" / "rework", that "done" passes the turn, to ask the user after two rounds of disagreement, to open the
   task's page in the Result and judge it by shots and frames (not by the code) and check its console after each change,
   that a marked frame from the user means "look at these spots", that a clip in a message is got with `chat_media`
-  (Claude: frames only, ask ChatGPT about the sound), to name the task with `duo_title` once it is clear, to read
+  (Claude: frames only, ask ChatGPT about the sound), to use the Board for what is easier to see than to read (one frame
+  per topic, diagrams with `board_flow`, look before building on it, say in the chat what was put there), to name the
+  task with `duo_title` once it is clear, to read
   `chat_history` first when the chat already has messages, and to post a summary when limits run low. They wait for a task
   from the user.
 - Working folder: each Duo has its own folder, `duo/<yyyy-mm-dd-hhmm>` in Focus's work folder (named by its start). Both
@@ -343,7 +353,7 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   (Codex gets the chat so far as its first prompt). After a restart of Focus an open Duo tab comes back the same way.
 - Codex is the `codex` in PATH, else the one inside the Codex app; without either its terminal says so. Its own
   settings and approvals apply; Focus only adds the rules, the `lens` tools (`chat_post`, `chat_history`,
-  `chat_media` and the `result_*` tools run without asking) and the model picked in the chat's strip.
+  `chat_media`, `duo_title`, the `result_*` and `board_*` tools run without asking) and the model picked in the chat's strip.
 
 ### Branch search tab
 
@@ -816,6 +826,24 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
   images (in order, one a second) and, for ChatGPT, the sound as audio (WAV). Claude gets the frames 12 at a time
   (`start` = the first frame of the next page, as the answer says) and a note that it cannot hear the sound.
 - `duo_title(text)` — names the task (a few words): the Duo's tab shows it and the list of Duos to continue.
+- `board_get()` — everything on the Board: frames with what they hold, then the loose items - id, kind (card, note,
+  rectangle, diamond, ellipse, text, image, frame, arrow), text, place and size in board pixels, colours, arrows as
+  `from -> to` with their labels.
+- `board_add(items)` — puts items on the Board in one go: `{type, text, x?, y?, width?, height?, color?, fill?, file?,
+  frame?, size?}` with type card (the default), note, rectangle, diamond, ellipse, text, image (`file` = a picture,
+  absolute or relative to the Duo folder) or frame. Items without x/y are laid out in rows below what is on the board;
+  items with `frame` go into that frame (an existing one by id or title, or one added in the same call by its text),
+  which grows to hold them. Returns the new ids with place and size.
+- `board_link(from, to, label?, color?)` — an arrow between two items (by id or exact text), attached to both.
+- `board_update(id, text?, x?, y?, width?, height?, color?, fill?, frame?)` — changes an item; a moved frame takes what
+  it holds, attached arrows follow; `frame` = a frame to put it in or `none` to take it out.
+- `board_remove(ids)` — removes items (a frame with what it holds, attached arrows with their items); Ctrl+Z on the
+  board brings them back.
+- `board_flow(mermaid, title?, frame?, x?, y?)` — a diagram from Mermaid text (flowchart without subgraphs, sequence,
+  class diagram; other kinds and subgraphs come as a picture), made of ordinary board items; `title` wraps it in a new
+  frame.
+- `board_shot(id?)` — a PNG of the whole board, or of one frame or item, returned as an image with its path (saved in
+  `.duo/shots`).
 - `result_open(path, device?)` — opens the task's page in the Result pane for the user and in both agents' copies: an
   .html file or its folder (absolute or relative to the Duo folder) or a local `http://127.0.0.1:<port>/` address;
   `device` = phone, phone-landscape or desktop, for everyone.

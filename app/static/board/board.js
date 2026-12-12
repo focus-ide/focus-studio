@@ -1,0 +1,592 @@
+// Focus Duo: the Board - a whiteboard shared by the user and both agents (Excalidraw), inside the Board panel's frame.
+// The user draws with Excalidraw's own tools; the agents work through Focus (the board_* tools): the panel passes each
+// call here as a message and gets the answer back. The scene is Excalidraw's own JSON, saved by Focus as the Duo's
+// .duo/board.excalidraw (a short while after each change).
+//
+// vendor/ is a prebuilt bundle (esbuild, once, outside the repository) of @excalidraw/excalidraw 0.18.1, React 19 and
+// @excalidraw/mermaid-to-excalidraw 2.2.2 (licenses: vendor/LICENSES.txt), made from this entry:
+//   export * from "@excalidraw/excalidraw";
+//   export { createElement } from "react";
+//   export { createRoot } from "react-dom/client";
+//   export const loadMermaid = () => import("@excalidraw/mermaid-to-excalidraw");
+//   import "@excalidraw/excalidraw/index.css";
+// with: esbuild entry.js --bundle --format=esm --minify --conditions=production --define:process.env.NODE_ENV="production"
+//   --legal-comments=none --loader:.woff2=file --asset-names=fonts/[name] --external:@excalidraw/mermaid-to-excalidraw
+//   --outfile=vendor/excalidraw.js
+// then the import of "@excalidraw/mermaid-to-excalidraw" in excalidraw.js pointed at "./mermaid.js" (the same build of
+// `export * from "@excalidraw/mermaid-to-excalidraw"`, loaded only for board_flow and Excalidraw's own Mermaid dialog),
+// the fonts' fallback address (ASSETS_FALLBACK_URL, a CDN) replaced by (window.EXCALIDRAW_ASSET_PATH||"./"), and
+// vendor/fonts/ = the package's dist/prod/fonts without the CJK font Xiaolai. Nothing is fetched from the network.
+
+window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/", location.href).href; // read when the fonts register: set first
+const X = await import("./vendor/excalidraw.js");
+const { Excalidraw, MainMenu, createElement: h, createRoot, convertToExcalidrawElements, exportToBlob, serializeAsJSON,
+  newElementWith, CaptureUpdateAction, FONT_FAMILY, getSceneVersion, getCommonBounds, loadMermaid } = X;
+
+const FONT = FONT_FAMILY.Nunito, fontName = "Nunito"; // "Normal" in Excalidraw's font menu (not the hand-written one)
+const GAP = 40, PAD = 30, PAD_TOP = 50, ARROW_GAP = 8, INK = "#1e1e1e";
+const STROKE = { black: INK, red: "#e03131", green: "#2f9e44", blue: "#1971c2", orange: "#f08c00", yellow: "#f08c00",
+  violet: "#6741d9", purple: "#6741d9", pink: "#c2255c", teal: "#0c8599", grey: "#868e96", gray: "#868e96" };
+const FILL = { red: "#ffc9c9", green: "#b2f2bb", blue: "#a5d8ff", yellow: "#ffec99", orange: "#ffd8a8", violet: "#d0bfff",
+  purple: "#d0bfff", pink: "#fcc2d7", teal: "#99e9f2", grey: "#e9ecef", gray: "#e9ecef", white: "#ffffff",
+  none: "transparent", transparent: "transparent" };
+const PREFIX = { card: "c", note: "n", rectangle: "r", diamond: "d", ellipse: "e", text: "t", image: "i", frame: "f", arrow: "a" };
+
+// The board's font, known to the page from the start: Excalidraw adds its fonts only once the scene uses them, and texts
+// the agents add are measured before that (too narrow: labels would stick out of their cards).
+const NUNITO = [
+  ["TQ3j6zbXWjgeg", "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, " +
+    "U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"],
+  ["To3j6zbXWjgevT5", "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, " +
+    "U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"],
+  ["TA3j6zbXWjgevT5", "U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"],
+];
+for (const [f, unicodeRange] of NUNITO) {
+  document.fonts.add(new FontFace(fontName, `url(./vendor/fonts/Nunito/Nunito-Regular-XRXI3I6Li01BKofiOc5wtlZ2di8HDIkhd${f}.woff2)`,
+    { weight: "500", unicodeRange }));
+}
+
+let api;
+let readyOk;
+const ready = new Promise((r) => { readyOk = r; });
+const up = window.parent;
+const post = (m, transfer = []) => up.postMessage(m, "*", transfer);
+
+window.addEventListener("message", (e) => {
+  if (e.source !== up || !e.data) return;
+  if (e.data.type === "init") start(e.data);
+  else if (e.data.type === "tool") void run(e.data);
+  else if (e.data.type === "flush") save();
+});
+window.addEventListener("pagehide", () => { if (saveTimer) save(); }); // the panel closed before the save was due
+// the user's own work: the agents' additions do not pull the view away while the user is busy here
+let touchedAt = 0;
+for (const ev of ["pointerdown", "keydown", "wheel"]) window.addEventListener(ev, () => { touchedAt = Date.now(); }, true);
+post({ type: "ready" });
+
+// ---------- the board ----------
+
+let started = false;
+function start({ scene, lang }) {
+  if (started) return;
+  started = true;
+  let data = null;
+  try { data = scene ? JSON.parse(scene) : null; } catch { data = null; }
+  const appState = { ...(data?.appState ?? {}) };
+  appState.currentItemRoughness ??= 0; // straight lines; the user can still pick another style per element
+  appState.currentItemFontFamily ??= FONT;
+  delete appState.collaborators;
+  createRoot(document.getElementById("app")).render(h(Excalidraw, {
+    excalidrawAPI: (a) => { if (a && !api) { api = a; readyOk(); } },
+    initialData: { elements: data?.elements ?? [], appState, files: data?.files ?? {}, scrollToContent: true },
+    theme: "dark",
+    langCode: lang === "ru" ? "ru-RU" : "en",
+    onChange: changed,
+    UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: null, export: false } },
+  }, h(MainMenu, null,
+    h(MainMenu.DefaultItems.SaveAsImage), h(MainMenu.DefaultItems.ChangeCanvasBackground),
+    h(MainMenu.DefaultItems.ClearCanvas), h(MainMenu.DefaultItems.Help))));
+}
+
+let lastVersion = "", saveTimer = 0;
+function changed(elements, _state, files) {
+  const v = `${getSceneVersion(elements)}:${Object.keys(files).length}`;
+  if (v === lastVersion) return;
+  const first = !lastVersion;
+  lastVersion = v;
+  if (first) return; // the scene as it was loaded
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 700);
+}
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  if (!api) return;
+  post({ type: "save", json: serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), "local") });
+}
+
+// ---------- the agents' tools ----------
+
+async function run(m) {
+  await ready;
+  // texts are measured in the board's font: it must be loaded first (Latin and Cyrillic), or labels come out too wide
+  await document.fonts.load(`20px ${fontName}`, "Aa Яя").catch(() => undefined);
+  let res;
+  try {
+    const fn = TOOLS[m.op];
+    res = fn ? await fn(m.args ?? {}) : { text: `Unknown board tool: ${m.op}.` };
+  } catch (e) {
+    res = { text: `board_${m.op} failed: ${e?.message ?? e}` };
+  }
+  post({ type: "reply", id: m.id, ...res }, res.png ? [res.png.buffer] : []);
+}
+
+const live = () => api.getSceneElements();
+const mapOf = (els) => new Map(els.map((e) => [e.id, e]));
+const isFrame = (e) => e.type === "frame" || e.type === "magicframe";
+const labelId = (e) => e.boundElements?.find((b) => b.type === "text")?.id;
+const r0 = Math.round;
+const colorOf = (v, table) => {
+  if (v == null || v === "") return undefined;
+  const s = String(v).trim().toLowerCase();
+  return table[s] ?? (/^#[0-9a-f]{3,8}$/.test(s) ? s : undefined);
+};
+const commit = (elements) => api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+function newId(prefix, taken) {
+  for (let i = 1; ; i++) { const id = `${prefix}${i}`; if (!taken.has(id)) { taken.add(id); return id; } }
+}
+const takenIds = () => new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id));
+
+function kindOf(e) {
+  if (e.customData?.kind) return e.customData.kind;
+  return e.type === "rectangle" && labelId(e) ? "card" : e.type;
+}
+function textOf(e, all) {
+  if (e.type === "text") return e.originalText ?? e.text ?? "";
+  if (isFrame(e)) return e.name ?? "";
+  const l = labelId(e), t = l && all.get(l);
+  return t ? (t.originalText ?? t.text ?? "") : "";
+}
+const quote = (s) => `"${String(s).replace(/\s+/g, " ").trim().slice(0, 300)}"`;
+
+/** An item by its id, or by its exact text when only one has it (a label's id means its container). */
+function resolve(all, ref) {
+  const s = String(ref ?? "").trim();
+  if (!s) return undefined;
+  let e = all.get(s);
+  if (!e) {
+    const low = s.toLowerCase();
+    const hits = [...all.values()].filter((x) => !x.containerId && textOf(x, all).trim().toLowerCase() === low);
+    if (hits.length === 1) e = hits[0];
+  }
+  if (e?.containerId) e = all.get(e.containerId) ?? e;
+  return e;
+}
+
+function describe(e, all) {
+  const out = [e.id, kindOf(e)];
+  const text = textOf(e, all);
+  if (text) out.push(quote(text));
+  if (e.type === "arrow" || e.type === "line") {
+    const from = e.startBinding?.elementId, to = e.endBinding?.elementId;
+    if (from || to) out.push(`${from ?? "(free end)"} -> ${to ?? "(free end)"}`);
+    const p = e.points.at(-1) ?? [0, 0];
+    out.push(`from ${r0(e.x)},${r0(e.y)} to ${r0(e.x + p[0])},${r0(e.y + p[1])}`);
+  } else out.push(`at ${r0(e.x)},${r0(e.y)} size ${r0(e.width)}x${r0(e.height)}`);
+  if (e.strokeColor && e.strokeColor !== INK && e.type !== "image" && !isFrame(e)) out.push(`color ${e.strokeColor}`);
+  if (e.backgroundColor && e.backgroundColor !== "transparent") out.push(`fill ${e.backgroundColor}`);
+  if (e.link) out.push(`link ${e.link}`);
+  return out.join(" ");
+}
+
+function get() {
+  const scene = live(), all = mapOf(scene);
+  const items = scene.filter((e) => !e.containerId);
+  if (!items.length) return { text: "The board is empty." };
+  const frames = items.filter(isFrame);
+  const out = [`Board: ${items.length} item(s); x grows right, y grows down (board pixels). Quotes: an item's text, ` +
+    "label or frame title. Refer to items by id."];
+  for (const f of frames) {
+    out.push(describe(f, all));
+    for (const e of items) if (e.frameId === f.id && e !== f) out.push(`  ${describe(e, all)}`);
+  }
+  const loose = items.filter((e) => !isFrame(e) && !(e.frameId && all.has(e.frameId)));
+  if (frames.length && loose.length) out.push("Outside frames:");
+  for (const e of loose) out.push(describe(e, all));
+  return { text: out.join("\n") };
+}
+
+// ---------- adding: each item is made at 0,0, then laid out as a block ----------
+
+/** Excalidraw's own elements of one item (a shape and its label, a text, an image). */
+async function makeItem(it, taken, files) {
+  const kind = String(it.type ?? "card").toLowerCase();
+  if (!(kind in PREFIX) || kind === "frame" || kind === "arrow") throw new Error(`unknown type '${it.type}'`);
+  const id = newId(PREFIX[kind], taken);
+  const text = it.text != null ? String(it.text) : "";
+  const stroke = colorOf(it.color, STROKE) ?? INK, fill = colorOf(it.fill, FILL);
+  const w = Number(it.width) > 0 ? Number(it.width) : undefined, hh = Number(it.height) > 0 ? Number(it.height) : undefined;
+  const label = (extra = {}) => (text ? { text, fontFamily: FONT, fontSize: 20, strokeColor: stroke, ...extra } : undefined);
+  const shape = { id, x: 0, y: 0, roughness: 0, strokeColor: stroke, strokeWidth: 2, fillStyle: "solid" };
+  let sk, minH = 0;
+  if (kind === "card") {
+    sk = { ...shape, type: "rectangle", width: w ?? (text.length > 14 ? 240 : 180), height: hh, roundness: { type: 3 },
+      backgroundColor: fill ?? "#a5d8ff", label: label(), customData: { kind } };
+    minH = 70;
+  } else if (kind === "note") {
+    sk = { ...shape, type: "rectangle", width: w ?? 220, height: hh, roundness: { type: 3 }, strokeWidth: 1,
+      backgroundColor: fill ?? "#ffec99", label: label({ textAlign: "left", verticalAlign: "top", fontSize: 18 }), customData: { kind } };
+    minH = 110;
+  } else if (kind === "rectangle" || kind === "diamond" || kind === "ellipse") {
+    sk = { ...shape, type: kind, width: w ?? (kind === "diamond" ? 180 : 160), height: hh ?? (kind === "diamond" ? 120 : 100),
+      backgroundColor: fill ?? "transparent", label: label(), ...(kind === "rectangle" ? { roundness: { type: 3 } } : {}) };
+  } else if (kind === "text") {
+    if (!text) throw new Error("a text item needs text");
+    sk = { type: "text", id, x: 0, y: 0, text, fontFamily: FONT, fontSize: Number(it.size) > 0 ? Number(it.size) : 20, strokeColor: stroke };
+  } else {
+    if (!it.dataURL) throw new Error(it.error || "an image item needs a file");
+    const img = new Image();
+    img.src = it.dataURL;
+    await img.decode();
+    const nw = img.naturalWidth || 200, nh = img.naturalHeight || 200;
+    const s = w ? w / nw : hh ? hh / nh : Math.min(1, 480 / Math.max(nw, nh));
+    files.push({ id, dataURL: it.dataURL, mimeType: it.mimeType || "image/png", created: Date.now() });
+    sk = { type: "image", id, x: 0, y: 0, width: nw * s, height: nh * s, fileId: id, status: "saved", roughness: 0, strokeColor: "transparent" };
+  }
+  const els = convertToExcalidrawElements([sk], { regenerateIds: false });
+  const main = els[0];
+  if (minH && main.height < minH) { // a card or a note keeps a card's height, its label in the middle (a note's on top)
+    const l = els.find((e) => e.containerId === main.id);
+    main.height = minH;
+    if (l && kind === "card") l.y = main.y + (minH - l.height) / 2;
+  }
+  return { els, main, kind, text, frame: it.frame, x: num(it.x), y: num(it.y) };
+}
+const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? undefined : Number(v));
+
+function bounds(b) {
+  const [x1, y1, x2, y2] = getCommonBounds(b.els);
+  Object.assign(b, { bx: x1, by: y1, w: x2 - x1, h: y2 - y1 });
+  return b;
+}
+/** Blocks left to right in rows within maxW, from (ox, oy); sets each block's px, py. */
+function flowAt(blocks, ox, oy, maxW) {
+  let x = ox, y = oy, rowH = 0, right = ox;
+  for (const b of blocks) {
+    if (x > ox && x + b.w > ox + maxW) { x = ox; y += rowH + GAP; rowH = 0; }
+    b.px = x; b.py = y;
+    x += b.w + GAP; rowH = Math.max(rowH, b.h); right = Math.max(right, b.px + b.w);
+  }
+  return { right, bottom: y + rowH };
+}
+function shift(b, px, py, frameId) {
+  const dx = px - b.bx, dy = py - b.by;
+  for (const e of b.els) { e.x += dx; e.y += dy; if (frameId !== undefined) e.frameId = frameId; }
+  b.bx = px; b.by = py;
+}
+
+/** Puts blocks on the board: into frames made in the same call, into existing frames (under what they hold, the frame
+ *  grows), at given points, or else in rows under everything on the board. */
+function placeAll(blocks, frameSpecs) {
+  const scene = live(), frames = scene.filter(isFrame);
+  const same = (a, s) => a && String(a).trim().toLowerCase() === s;
+  const findFrame = (ref) => {
+    const s = String(ref).trim().toLowerCase();
+    return frameSpecs.find((f) => same(f.id, s) || same(f.name, s)) ?? frames.find((f) => same(f.id, s) || same(f.name, s));
+  };
+  const notes = [], top = [], inOld = new Map();
+  for (const b of blocks) {
+    const f = b.frame != null && b.frame !== "" ? findFrame(b.frame) : undefined;
+    if (b.frame != null && b.frame !== "" && !f) notes.push(`no frame '${b.frame}': ${b.main?.id ?? "item"} placed outside`);
+    if (!f) top.push(b);
+    else if (frameSpecs.includes(f)) (f.kids ??= []).push(b);
+    else { if (!inOld.has(f)) inOld.set(f, []); inOld.get(f).push(b); }
+  }
+  for (const f of frameSpecs) {
+    const r = flowAt(f.kids ?? [], PAD, PAD_TOP, f.width ? f.width - 2 * PAD : 720);
+    f.w = Math.max(f.width ?? 0, r.right + PAD, 360);
+    f.h = Math.max(f.height ?? 0, r.bottom + PAD, 240);
+  }
+  const tops = [...top, ...frameSpecs.map((f) => ({ spec: f, w: f.w, h: f.h, x: f.x, y: f.y }))];
+  let ox = 0, oy = 0, maxW = 1000;
+  if (scene.length) {
+    const [x1, , x2, y2] = getCommonBounds(scene);
+    ox = x1; oy = y2 + 80; maxW = Math.max(1000, x2 - x1);
+  }
+  flowAt(tops.filter((b) => b.x === undefined || b.y === undefined), ox, oy, maxW);
+  for (const b of tops) if (b.x !== undefined && b.y !== undefined) { b.px = b.x; b.py = b.y; }
+  const made = [], replaced = new Map();
+  for (const b of tops) {
+    if (!b.spec) { shift(b, b.px, b.py, null); continue; }
+    const f = b.spec;
+    for (const k of f.kids ?? []) shift(k, b.px + k.px, b.py + k.py, f.id);
+    const [fr] = convertToExcalidrawElements([{ type: "frame", id: f.id, name: f.name, x: b.px, y: b.py, width: f.w, height: f.h,
+      children: [] }], { regenerateIds: false });
+    Object.assign(fr, { x: b.px, y: b.py, width: f.w, height: f.h }); // exactly where it was laid out
+    made.push(fr);
+    f.at = [b.px, b.py];
+  }
+  for (const [f, kids] of inOld) {
+    const inside = scene.filter((e) => e.frameId === f.id);
+    const below = inside.length ? getCommonBounds(inside)[3] + GAP : f.y + PAD_TOP;
+    const r = flowAt(kids, f.x + PAD, Math.max(f.y + PAD_TOP, below), Math.max(300, f.width - 2 * PAD));
+    for (const k of kids) shift(k, k.px, k.py, f.id);
+    replaced.set(f.id, newElementWith(f, { width: Math.max(f.width, r.right - f.x + PAD), height: Math.max(f.height, r.bottom - f.y + PAD) }));
+  }
+  const fresh = [...blocks.flatMap((b) => b.els), ...made];
+  commit([...scene.map((e) => replaced.get(e.id) ?? e), ...fresh]);
+  if (Date.now() - touchedAt > 5000) api.scrollToContent(fresh, { animate: true, fitToContent: false });
+  return notes;
+}
+
+async function add({ items }) {
+  const list = Array.isArray(items) ? items : items ? [items] : [];
+  if (!list.length) return { text: 'Nothing to add: give items, e.g. [{"type": "card", "text": "..."}].' };
+  const taken = takenIds(), files = [], blocks = [], specs = [], errors = [];
+  for (const it of list) {
+    if (String(it?.type ?? "").toLowerCase() !== "frame") continue;
+    specs.push({ id: newId("f", taken), name: String(it.text ?? it.title ?? "Frame"), x: num(it.x), y: num(it.y),
+      width: num(it.width), height: num(it.height) });
+  }
+  for (const it of list) {
+    if (String(it?.type ?? "").toLowerCase() === "frame") continue;
+    try { blocks.push(bounds(await makeItem(it ?? {}, taken, files))); }
+    catch (e) { errors.push(`${it?.type ?? "item"}${it?.text ? ` ${quote(it.text)}` : ""}: ${e?.message ?? e}`); }
+  }
+  if (!blocks.length && !specs.length) return { text: `Nothing added. ${errors.join("; ")}` };
+  if (files.length) api.addFiles(files);
+  const notes = placeAll(blocks, specs);
+
+  const lines = [
+    ...specs.map((f) => `${f.id} frame ${quote(f.name)} at ${r0(f.at[0])},${r0(f.at[1])} size ${r0(f.w)}x${r0(f.h)}`),
+    ...blocks.map((b) => `${b.main.id} ${b.kind}${b.text ? ` ${quote(b.text)}` : ""} at ${r0(b.main.x)},${r0(b.main.y)} ` +
+      `size ${r0(b.main.width)}x${r0(b.main.height)}${b.main.frameId ? ` in frame ${b.main.frameId}` : ""}`),
+  ];
+  return { text: `Added:\n${lines.join("\n")}${errors.length ? `\nNot added: ${errors.join("; ")}` : ""}${notes.length ? `\nNote: ${notes.join("; ")}` : ""}` };
+}
+
+// ---------- arrows ----------
+
+const center = (e) => [e.x + e.width / 2, e.y + e.height / 2];
+/** The point of e's outline toward a point, a small gap off it. */
+function edge(e, toward) {
+  const [cx, cy] = center(e);
+  let dx = toward[0] - cx, dy = toward[1] - cy;
+  const len = Math.hypot(dx, dy) || 1;
+  dx /= len; dy /= len;
+  const a = Math.max(1, e.width / 2), b = Math.max(1, e.height / 2);
+  const r = e.type === "ellipse" ? 1 / Math.sqrt((dx / a) ** 2 + (dy / b) ** 2)
+    : e.type === "diamond" ? 1 / (Math.abs(dx) / a + Math.abs(dy) / b)
+    : Math.min(Math.abs(dx) > 1e-9 ? a / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-9 ? b / Math.abs(dy) : Infinity);
+  return [cx + dx * (r + ARROW_GAP), cy + dy * (r + ARROW_GAP)];
+}
+const BINDABLE = new Set(["rectangle", "diamond", "ellipse", "text", "image", "frame", "magicframe", "embeddable", "iframe"]);
+const binding = (e) => (BINDABLE.has(e.type) ? { elementId: e.id, focus: 0, gap: ARROW_GAP } : null);
+
+/** A straight arrow from a's outline to b's, bound to both (it follows them when they move), with its label. */
+function makeArrow(id, a, b, text, color) {
+  const p1 = edge(a, center(b)), p2 = edge(b, center(a));
+  const els = convertToExcalidrawElements([{ type: "arrow", id, x: p1[0], y: p1[1], points: [[0, 0], [p2[0] - p1[0], p2[1] - p1[1]]],
+    roughness: 0, strokeWidth: 2, strokeColor: colorOf(color, STROKE) ?? INK, endArrowhead: "arrow",
+    label: text ? { text: String(text), fontFamily: FONT, fontSize: 16 } : undefined }], { regenerateIds: false });
+  const arrow = els[0];
+  arrow.startBinding = binding(a);
+  arrow.endBinding = binding(b);
+  const frameId = a.frameId && a.frameId === b.frameId ? a.frameId : null;
+  for (const e of els) e.frameId = frameId;
+  return els;
+}
+
+function link({ from, to, label, color }) {
+  const scene = live(), all = mapOf(scene);
+  const a = resolve(all, from), b = resolve(all, to);
+  if (!a || !b) return { text: `No item '${!a ? from : to}' on the board (board_get lists them).` };
+  if (a === b) return { text: "An arrow needs two different items." };
+  const id = newId("a", takenIds());
+  const els = makeArrow(id, a, b, label, color);
+  const tie = (e) => (binding(e) ? newElementWith(e, { boundElements: [...(e.boundElements ?? []), { id, type: "arrow" }] }) : e);
+  commit([...scene.map((e) => (e.id === a.id || e.id === b.id ? tie(e) : e)), ...els]);
+  return { text: `Arrow ${id}: ${a.id} -> ${b.id}${label ? ` ${quote(label)}` : ""}.` };
+}
+
+/** Arrows bound to moved items run straight between their items again (their labels in the middle). */
+function rearrow(arrows, get) {
+  const out = [];
+  for (const ar of arrows) {
+    const A = ar.startBinding && get(ar.startBinding.elementId), B = ar.endBinding && get(ar.endBinding.elementId);
+    const last = ar.points[ar.points.length - 1];
+    let p1 = [ar.x, ar.y], p2 = [ar.x + last[0], ar.y + last[1]];
+    const cA = A ? center(A) : p1, cB = B ? center(B) : p2;
+    if (A) p1 = edge(A, cB);
+    if (B) p2 = edge(B, cA);
+    out.push(newElementWith(ar, { x: p1[0], y: p1[1], points: [[0, 0], [p2[0] - p1[0], p2[1] - p1[1]]],
+      width: Math.abs(p2[0] - p1[0]), height: Math.abs(p2[1] - p1[1]) }));
+    const l = labelId(ar) && get(labelId(ar));
+    if (l) out.push(newElementWith(l, { x: (p1[0] + p2[0]) / 2 - l.width / 2, y: (p1[1] + p2[1]) / 2 - l.height / 2 }));
+  }
+  return out;
+}
+
+// ---------- changing and removing ----------
+
+/** A container's label made anew (wrapped to its width; the container grows to fit, never shrinks). */
+function relabel(c, text, all, color) {
+  const oldId = labelId(c), old = oldId ? all.get(oldId) : undefined;
+  const lab = text ? { text, fontFamily: old?.fontFamily ?? FONT, fontSize: old?.fontSize ?? (c.type === "arrow" ? 16 : 20),
+    textAlign: old?.textAlign, verticalAlign: old?.verticalAlign, strokeColor: color ?? old?.strokeColor ?? INK } : undefined;
+  const sk = c.type === "arrow"
+    ? { type: "arrow", id: c.id, x: c.x, y: c.y, points: c.points, label: lab }
+    : { type: c.type, id: c.id, x: c.x, y: c.y, width: c.width, height: c.height, label: lab };
+  const els = convertToExcalidrawElements([sk], { regenerateIds: false });
+  const nc = els[0], nl = els.find((e) => e.containerId === c.id);
+  if (nl) nl.frameId = c.frameId ?? null;
+  const container = newElementWith(c, { ...(c.type === "arrow" ? {} : { height: Math.max(c.height, nc.height) }),
+    boundElements: [...(c.boundElements ?? []).filter((b) => b.id !== oldId), ...(nl ? [{ id: nl.id, type: "text" }] : [])] });
+  return { container, label: nl, dead: old ? newElementWith(old, { isDeleted: true }) : undefined };
+}
+
+function update(a) {
+  const scene = live(), all = mapOf(scene);
+  const e = resolve(all, a.id);
+  if (!e) return { text: `No item '${a.id}' on the board (board_get lists them).` };
+  const next = new Map(), extra = [];
+  const cur = (id) => next.get(id) ?? all.get(id);
+  const set = (el, props) => next.set(el.id, newElementWith(cur(el.id), props));
+  const stroke = colorOf(a.color, STROKE), fill = colorOf(a.fill, FILL);
+  const done = [];
+  // where it goes: a point, or into a frame (under what the frame holds)
+  let target = num(a.x) !== undefined || num(a.y) !== undefined ? [num(a.x) ?? e.x, num(a.y) ?? e.y] : undefined;
+  let frameId;
+  if (a.frame != null && a.frame !== "") {
+    const s = String(a.frame).trim().toLowerCase();
+    if (s === "none") frameId = null;
+    else {
+      const f = scene.find((x) => isFrame(x) && (x.id.toLowerCase() === s || (x.name ?? "").toLowerCase() === s));
+      if (!f) return { text: `No frame '${a.frame}' on the board.` };
+      if (f.id === e.id) return { text: "A frame cannot go into itself." };
+      frameId = f.id;
+      if (!target) {
+        const inside = scene.filter((x) => x.frameId === f.id && x.id !== e.id && !x.containerId);
+        target = [f.x + PAD, inside.length ? getCommonBounds(inside)[3] + GAP : f.y + PAD_TOP];
+      }
+    }
+  }
+  // what moves with it: its label, a frame's contents
+  const group = [e, ...scene.filter((x) => x.containerId === e.id || (isFrame(e) && x.frameId === e.id))];
+  for (const x of [...group]) if (isFrame(e) && x.frameId === e.id) group.push(...scene.filter((y) => y.containerId === x.id));
+  if (target) {
+    const dx = target[0] - e.x, dy = target[1] - e.y;
+    for (const x of new Set(group)) set(x, { x: x.x + dx, y: x.y + dy });
+    done.push(`moved to ${r0(target[0])},${r0(target[1])}`);
+  }
+  if (frameId !== undefined) {
+    for (const x of group.filter((y) => y === e || y.containerId === e.id)) set(x, { frameId });
+    done.push(frameId ? `in frame ${frameId}` : "out of its frame");
+  }
+  const w = num(a.width), hh = num(a.height);
+  if ((w || hh) && e.type !== "arrow" && e.type !== "line") {
+    set(e, { width: w ?? e.width, height: hh ?? e.height });
+    done.push(`size ${r0(w ?? e.width)}x${r0(hh ?? e.height)}`);
+  }
+  if (stroke) { set(e, { strokeColor: stroke }); const l = labelId(e); if (l && all.get(l)) set(all.get(l), { strokeColor: stroke }); done.push(`color ${stroke}`); }
+  if (fill && e.type !== "text" && e.type !== "arrow") { set(e, { backgroundColor: fill, fillStyle: "solid" }); done.push(`fill ${fill}`); }
+  if (a.text != null) {
+    const text = String(a.text);
+    if (isFrame(e)) set(e, { name: text });
+    else if (e.type === "text") {
+      if (!text) return { text: "A text item cannot be empty: remove it with board_remove." };
+      const now = cur(e.id);
+      const [t] = convertToExcalidrawElements([{ type: "text", id: e.id, x: now.x, y: now.y, text, fontSize: e.fontSize,
+        fontFamily: e.fontFamily, textAlign: e.textAlign }], { regenerateIds: false });
+      set(e, { text: t.text, originalText: t.originalText, width: t.width, height: t.height });
+    } else if (["rectangle", "diamond", "ellipse", "arrow"].includes(e.type)) {
+      const r = relabel(cur(e.id), text, all, stroke);
+      next.set(e.id, r.container);
+      if (r.dead) next.set(r.dead.id, r.dead);
+      if (r.label) extra.push(r.label);
+    } else return { text: `A ${e.type} has no text.` };
+    done.push(`text ${quote(text)}`);
+  }
+  if (!done.length) return { text: "Nothing to change: give text, x/y, width/height, color, fill or frame." };
+  // its frame grows to hold it (a frame cuts off what sticks out of it)
+  const now = cur(e.id), fid = now.frameId && !isFrame(now) ? now.frameId : null, fr = fid && cur(fid);
+  if (fr) {
+    const [x1, y1, x2, y2] = getCommonBounds([now, ...group.filter((x) => x.containerId === e.id).map((x) => cur(x.id))]);
+    const nx = Math.min(fr.x, x1 - PAD), ny = Math.min(fr.y, y1 - PAD);
+    const nw = Math.max(fr.x + fr.width, x2 + PAD) - nx, nh = Math.max(fr.y + fr.height, y2 + PAD) - ny;
+    if (nx !== fr.x || ny !== fr.y || nw !== fr.width || nh !== fr.height) set(fr, { x: nx, y: ny, width: nw, height: nh });
+  }
+  // arrows bound to what moved or changed size follow it
+  const touched = new Set([...next.keys()]);
+  const arrows = scene.filter((x) => x.type === "arrow" && !touched.has(x.id) &&
+    (touched.has(x.startBinding?.elementId) || touched.has(x.endBinding?.elementId)));
+  for (const x of rearrow(arrows.map((x) => cur(x.id)), cur)) next.set(x.id, x);
+  commit([...scene.map((x) => next.get(x.id) ?? x), ...extra]);
+  return { text: `${e.id}: ${done.join(", ")}.` };
+}
+
+function remove({ ids }) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter((x) => x != null && x !== "").map(String);
+  if (!list.length) return { text: "Give the ids to remove (board_get lists them)." };
+  const scene = live(), all = mapOf(scene), gone = new Set(), missing = [];
+  for (const ref of list) { const e = resolve(all, ref); if (e) gone.add(e.id); else missing.push(ref); }
+  const asked = gone.size;
+  // a frame takes what it holds; arrows bound to a removed item go too; labels go with their items
+  for (const e of scene) if (e.frameId && gone.has(e.frameId)) gone.add(e.id);
+  for (const e of scene) if (e.type === "arrow" && (gone.has(e.startBinding?.elementId) || gone.has(e.endBinding?.elementId))) gone.add(e.id);
+  for (const e of scene) if (e.containerId && gone.has(e.containerId)) gone.add(e.id);
+  commit(scene.map((e) => gone.has(e.id) ? newElementWith(e, { isDeleted: true })
+    : e.boundElements?.some((b) => gone.has(b.id)) ? newElementWith(e, { boundElements: e.boundElements.filter((b) => !gone.has(b.id)) })
+    : e));
+  const visible = [...gone].filter((id) => !all.get(id)?.containerId);
+  return { text: `${asked ? `Removed ${visible.join(", ")}.` : "Nothing removed."}${missing.length ? ` Not on the board: ${missing.join(", ")}.` : ""}` };
+}
+
+// ---------- diagrams from Mermaid ----------
+
+async function flow({ mermaid, title, frame, x, y }) {
+  const def = String(mermaid ?? "").trim();
+  if (!def) return { text: "Give the diagram as Mermaid text, e.g. \"flowchart TD\\n A[Start] --> B{Ok?}\"." };
+  const { parseMermaidToExcalidraw } = await loadMermaid();
+  let parsed;
+  try { parsed = await parseMermaidToExcalidraw(def, { themeVariables: { fontSize: "18px" } }); }
+  catch (e) { return { text: `The Mermaid text did not parse: ${e?.message ?? e}` }; }
+  const sk = parsed.elements ?? [];
+  if (!sk.length) return { text: "The Mermaid text gave an empty diagram." };
+  for (const s of sk) { // the board's clean look: straight lines, the normal font
+    s.roughness = 0;
+    if (s.label) s.label.fontFamily = FONT;
+    if (s.type === "text") s.fontFamily = FONT;
+  }
+  // short ids like the board's own (c4, d2, a7), arrows' ends renamed along
+  const taken = takenIds(), specs = [], ids = new Map();
+  for (const s of sk) {
+    const kind = s.type === "rectangle" ? "card" : s.type;
+    const id = newId(PREFIX[kind] ?? (kind === "line" ? "l" : "x"), taken);
+    if (s.id) ids.set(s.id, id);
+    s.id = id;
+  }
+  for (const s of sk) {
+    for (const end of [s.start, s.end]) if (end?.id && ids.has(end.id)) end.id = ids.get(end.id);
+    if (Array.isArray(s.children)) s.children = s.children.map((c) => ids.get(c) ?? c);
+  }
+  const els = convertToExcalidrawElements(sk, { regenerateIds: false });
+  if (parsed.files) api.addFiles(Object.values(parsed.files));
+  const block = bounds({ els, main: els[0], frame, x: num(x), y: num(y) });
+  if (title && !frame) {
+    specs.push({ id: newId("f", taken), name: String(title) });
+    block.frame = specs[0].id;
+    block.x = block.y = undefined;
+    specs[0].x = num(x); specs[0].y = num(y);
+  }
+  const notes = placeAll([block], specs);
+  const shapes = els.filter((e) => !e.containerId && e.type !== "arrow").length, arrows = els.filter((e) => e.type === "arrow").length;
+  const where = specs.length ? ` in a new frame ${specs[0].id} ${quote(specs[0].name)}` : block.els[0].frameId ? ` in frame ${block.els[0].frameId}` : "";
+  if (els.length === 1 && els[0].type === "image") // Mermaid's own drawing: this diagram does not convert to board items
+    return { text: `This diagram came as a picture (${els[0].id}${where}, at ${r0(block.bx)},${r0(block.by)}), not as board items: ` +
+      "only flowcharts without subgraphs, sequence and class diagrams convert. For groups use frames (title, or board_add frames)." };
+  return { text: `Diagram placed${where} at ${r0(block.bx)},${r0(block.by)} size ${r0(block.w)}x${r0(block.h)}: ${shapes} shapes, ` +
+    `${arrows} arrows (board_get lists their ids).${notes.length ? ` Note: ${notes.join("; ")}` : ""}` };
+}
+
+// ---------- pictures ----------
+
+async function shot({ id }) {
+  const scene = live();
+  if (!scene.length) return { text: "The board is empty: nothing to picture." };
+  let elements = scene, frame = null, what = "the whole board";
+  if (id) {
+    const all = mapOf(scene), e = resolve(all, id);
+    if (!e) return { text: `No item '${id}' on the board (board_get lists them).` };
+    if (isFrame(e)) { frame = e; elements = scene.filter((x) => x.id === e.id || x.frameId === e.id); what = `frame ${e.id}`; }
+    else { const keep = new Set([e.id, labelId(e)]); elements = scene.filter((x) => keep.has(x.id)); what = e.id; }
+  }
+  const blob = await exportToBlob({
+    elements, files: api.getFiles(), exportingFrame: frame, mimeType: "image/png", exportPadding: 24,
+    appState: { exportBackground: true, viewBackgroundColor: api.getAppState().viewBackgroundColor, exportWithDarkMode: true },
+    getDimensions: (w, hh) => { const s = Math.min(2, 2000 / Math.max(w, hh, 1)); return { width: Math.round(w * s), height: Math.round(hh * s), scale: s }; },
+  });
+  return { text: `A picture of ${what}`, png: new Uint8Array(await blob.arrayBuffer()) };
+}
+
+const TOOLS = { get, add, link, update, remove, flow, shot };

@@ -1001,6 +1001,13 @@ function duoRules(me: "claude" | "codex", dir: string): string {
     "errors. Edits in the task folder reload the page everywhere by themselves. Shots are files: attach them to chat_post. " +
     "Your copy pauses after a minute without result_* calls and resumes with the next one. A user message with a frame " +
     "marked by red numbered rings means: look at those spots of the page.",
+    "BOARD: the Board panel is a whiteboard shared by you, your partner and the user, kept with the Duo. Put on it what is " +
+    "easier to see than to read: the plan and its stages, flows and block diagrams, a story or a structure, references, " +
+    "the outcome of a discussion. board_add puts cards, notes, shapes, texts, images (file paths) and frames; board_link " +
+    "draws an arrow between two items; board_flow turns Mermaid text into a diagram (the quick way to any flowchart or " +
+    "sequence); board_update and board_remove change and remove items. Keep it tidy: one frame per topic, short card " +
+    "texts. The user draws and edits on it too: board_get lists everything with ids, board_shot shows it as a picture - " +
+    "look before you build on what is there. When you put something on the board, say so in the chat in a line.",
     "LIMITS: when time or usage limits run low, post a summary in the chat: what is done and what is left.",
     "Until the user gives a task in the chat, wait.",
   ].join("\n");
@@ -1519,7 +1526,7 @@ async function duoCopyFrame(c: DuoCopy): Promise<Electron.NativeImage> {
   return s.width === d.w && s.height === d.h ? img : img.resize({ width: d.w, height: d.h, quality: "best" });
 }
 
-function duoShotName(id: string, agent: DuoAgent, suffix = ""): string {
+function duoShotName(id: string, agent: DuoAgent | "board", suffix = ""): string {
   const dir = duoShotsDir(id);
   fs.mkdirSync(dir, { recursive: true });
   const n = new Date(), p2 = (x: number, l = 2) => String(x).padStart(l, "0");
@@ -4504,6 +4511,37 @@ async function main() {
     duoState(String(id)).layout = layout;
     duoSave(String(id));
     saveSettings({ duoLayout: layout }); // the next new Duo opens the same way
+  });
+  // the Board: its scene (.duo/board.excalidraw), the pictures of board_shot, images the agents put on it
+  ipcMain.handle("duo-board-load", (_e, id: string) => {
+    const dir = duoDirOf(String(id));
+    if (!dir) return "";
+    try { return fs.readFileSync(path.join(duoOwn(dir), "board.excalidraw"), "utf8"); } catch { return ""; }
+  });
+  ipcMain.on("duo-board-save", (_e, id: string, json: string) => {
+    const dir = duoDirOf(String(id));
+    if (!dir || typeof json !== "string" || !json) return;
+    const file = path.join(duoOwn(dir), "board.excalidraw"), tmp = `${file}.tmp`;
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(tmp, json); fs.renameSync(tmp, file); }
+    catch (e) { console.error("[duo] board save failed:", e); }
+  });
+  ipcMain.handle("duo-board-shot", (_e, id: string, png: Uint8Array) => {
+    const file = duoShotName(String(id), "board");
+    fs.writeFileSync(file, Buffer.from(png));
+    return file;
+  });
+  ipcMain.handle("duo-board-image", (_e, id: string, file: string) => {
+    const dir = duoDirOf(String(id));
+    if (!dir) return { error: "no Duo folder" };
+    const full = path.resolve(dir, String(file ?? ""));
+    const mime = ({ ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+      ".webp": "image/webp", ".svg": "image/svg+xml" } as Record<string, string>)[path.extname(full).toLowerCase()];
+    if (!mime) return { error: `not an image (png, jpg, gif, webp, svg): ${file}` };
+    try {
+      const size = fs.statSync(full).size;
+      if (size > 15 * 1024 * 1024) return { error: `too big (${Math.round(size / 1048576)} MB; up to 15 MB): ${file}` };
+      return { dataURL: `data:${mime};base64,${fs.readFileSync(full).toString("base64")}`, mimeType: mime };
+    } catch { return { error: `no such file: ${full}` }; }
   });
   // the Duo result: the agents' result_* tools; the user's pane (its page, device, restart, the frame to mark)
   ipcMain.handle("duo-result-tool", (_e, id: string, agent: string, op: string, args: Record<string, unknown>) =>

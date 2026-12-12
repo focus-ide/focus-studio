@@ -10,6 +10,7 @@
       "Duo: «Кадр в чат» — снимите, что видите, отметьте место щелчком, добавьте подпись и отправьте обоим агентам.",
       "Duo: над чатом у каждого агента кнопка с полным названием модели и усилием (например, «GPT-6.3 Astra · xhigh», «Opus 5.5 · high») — по щелчку выбираются модель с версией и уровень усилия; выбор запоминается за вкладкой.",
       "Duo: в чат можно приложить звук (до 5 минут) и видео (до 2 минут) — вставкой, перетаскиванием или скрепкой; ChatGPT их слышит и видит кадры, Claude видит кадры.",
+      "Duo: «Доска» — общая доска для рисования (Excalidraw, работает без интернета): вы рисуете и правите на ней, а Claude и ChatGPT выкладывают план, схемы, блок-схемы из Mermaid, карточки, заметки и картинки и видят ваши правки. Доска хранится вместе с Duo.",
       "Duo: три панели рядом — «Доска», «Результат», «Чат»; панель перетаскивается за заголовок на место другой, ширины меняются разделителями. Терминалы спрятаны за полоской со стрелкой у правого края и выезжают по щелчку. Раскладка запоминается за Duo, а последняя — для новых.",
       "Duo: закрытие вкладки ничего не удаляет — у каждого Duo своя папка с чатом, доской и результатом. «+» → «Duo» показывает последние Duo: можно продолжить любой, агенты продолжают свои разговоры. Вкладка называется по задаче."
     ],
@@ -22,6 +23,7 @@
       "Duo: \"Frame to chat\" - grab what you see, click to mark a spot, add a note and send it to both agents.",
       "Duo: above the chat each agent has a button with the full model name and effort (e.g. \"GPT-6.3 Astra · xhigh\", \"Opus 5.5 · high\") - click to pick the model with its version and the effort level; the choice is kept with the tab.",
       "Duo: audio (up to 5 minutes) and video (up to 2 minutes) in the chat - paste, drop or use the paperclip; ChatGPT hears them and sees the frames, Claude sees the frames.",
+      "Duo: the \"Board\" - a shared whiteboard (Excalidraw, works offline): you draw and edit on it, Claude and ChatGPT put the plan, diagrams, flowcharts from Mermaid, cards, notes and pictures there and see your edits. The board is kept with the Duo.",
       "Duo: three panels side by side - \"Board\", \"Result\", \"Chat\"; drag a panel by its header onto another's place, the dividers set the widths. The terminals hide behind a strip with an arrow at the right edge and slide out on a click. The layout is kept with the Duo, and the last one is how new Duos open.",
       "Duo: closing the tab deletes nothing - each Duo has its own folder with its chat, board and result. \"+\" → \"Duo\" lists the last Duos: continue any of them, the agents pick up their conversations. The tab is named after the task."
     ]

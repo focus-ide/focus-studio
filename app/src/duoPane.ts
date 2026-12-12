@@ -7,7 +7,7 @@ import { terminalTheme } from "./skins.js";
 import { claudeModels, claudeModelName, CLAUDE_EFFORTS, type Limits, type ModelInfo } from "./statusStrip.js";
 import { DuoResult, type ResultApi } from "./duoResult.js";
 import { DuoPanels } from "./duoPanels.js";
-import { DuoBoard } from "./duoBoard.js";
+import { DuoBoard, type BoardApi } from "./duoBoard.js";
 
 declare const Terminal: any;
 declare const FitAddon: any;
@@ -28,7 +28,7 @@ export interface CodexInfo {
 /** A model Codex offers ("codex debug models"): slug, full name with version, its effort levels and default. */
 export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
 
-export interface DuoApi extends ResultApi {
+export interface DuoApi extends ResultApi, BoardApi {
   duoChat(id: string): Promise<DuoMsg[]>;
   duoPost(id: string, text: string, re?: number, images?: string[], media?: DuoMedia[]): Promise<unknown>;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
@@ -243,7 +243,7 @@ export class DuoPane {
       else if (e.key === "Escape" && this.replyTo != null) { e.preventDefault(); this.setReply(undefined); }
     });
     this.result = new DuoResult(id, page, api);
-    this.board = new DuoBoard(id);
+    this.board = new DuoBoard(id, api);
     this.panels = new DuoPanels(page, {
       board: { root: this.board.root, head: this.board.head },
       result: { root: this.result.root, head: this.result.head },
