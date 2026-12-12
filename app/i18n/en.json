@@ -566,7 +566,7 @@
   "duo.idle": "waiting",
   "duo.send": "Send",
   "duo.placeholder": "A task or an answer to both - Enter sends, Shift+Enter is a new line",
-  "duo.empty": "The shared chat of Claude and ChatGPT.\nWrite a task - they agree on a plan, split the roles and review each other's work. Click a message to reply to it.",
+  "duo.empty": "The shared chat of Claude and ChatGPT.\nWrite a task - they agree on a plan, split the roles and review each other's work. \"Reply\" under a message answers it; images are pasted into the input or dropped onto the chat.",
   "duo.codexExited": "ChatGPT (Codex) exited: {code}",
   "duo.like": "Like (the agent is told)",
   "duo.dislike": "Dislike (the agent is told)",
@@ -574,5 +574,7 @@
   "duo.cancelReply": "Cancel reply (Esc)",
   "duo.replyTo": "Your next message replies to #{n} ({who}):",
   "duo.reply": "Reply",
+  "duo.removeImage": "Remove the image",
+  "duo.closeImage": "Close (Esc)",
   "duo.noCodex": "Codex not found: no codex in PATH and no Codex app. Install the Codex CLI (npm i -g @openai/codex) or the Codex app and open Duo again."
 }

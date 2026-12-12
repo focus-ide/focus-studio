@@ -265,11 +265,16 @@ Codex CLI). Left part: Claude's terminal on top, Codex's terminal under it; both
 the shared chat. No git column, no input panel, no map.
 
 - Chat: the user's messages ("You") go to both agents; an agent's message goes to its partner. Each message has a
-  number and a time; click a message to reply to it (a quoted line above the input; Esc cancels); Enter sends,
+  number and a time; "Reply" under a message answers it (a quoted line above the input; Esc cancels); Enter sends,
   Shift+Enter is a new line. 👍 / 👎 on an agent's message: only that agent is told.
+- Images: the user pastes images into the input or drops image files onto the chat; they wait as thumbnails above the
+  input (× removes one) and go with the next message (a message may be images only). Agents attach image files with
+  `chat_post` (`images` = paths). Focus copies every attached image into `.focus-chat/<tab>` inside the Duo folder;
+  the chat shows them as thumbnails under the text, a click opens a large view inside the tab (a click or Esc closes it).
 - Delivery: Focus types each chat message into an agent's terminal when its turn is over, headed
-  `[Duo chat] #n <author> (reply to #m <author>): text`. The agents post with the `lens` tools `chat_post`
-  (`reply_to` = the number answered) and read it with `chat_history`.
+  `[Duo chat] #n <author> (reply to #m <author>): text`, with a line `[images: <path>, <path>]` when it has images (the
+  agents open those files before they answer about them). The agents post with the `lens` tools `chat_post`
+  (`reply_to` = the number answered, `images` = image files) and read it with `chat_history`.
 - Above the chat: each agent's state (a pulsing dot while it works), its account limits (Claude: 5 hours and week;
   Codex: its own windows) and the context used in this tab.
 - Rules: at start each agent is told who it is and who its partner is, that the user's word decides, that the chat is
@@ -747,8 +752,10 @@ another Claude, not as the user's word: whatever needs the user's "yes" (e.g. `o
 Example: "review these five PRs, one tab each" - Claude opens five tabs, each with its branch to review.
 
 Duo tab only (see "Duo tab"; Codex gets the same two tools):
-- `chat_post(text, reply_to?)` — a message into the tab's shared chat; the user sees it, the partner agent gets it typed
-  into its terminal when its turn is over. Returns the message's number.
+- `chat_post(text, reply_to?, images?)` — a message into the tab's shared chat; the user sees it, the partner agent gets
+  it typed into its terminal when its turn is over. `images` - up to 6 image files (png, jpg, gif, webp, bmp; absolute
+  paths or relative to the Duo folder), shown in the chat and passed to the partner as paths; `text` may be empty when
+  images are attached. Returns the message's number and names the files that were not attached.
 - `chat_history(last?)` — the last messages of the shared chat (30 by default), with the user's 👍 / 👎.
 
 Problems of Focus itself:

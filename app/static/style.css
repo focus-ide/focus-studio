@@ -845,7 +845,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .duo-win { padding: 1px 6px; border-radius: 4px; background: var(--btn-bg); border: 1px solid var(--btn-border); color: var(--text); white-space: nowrap; }
 .duo-list { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .duo-empty { margin: auto; color: var(--text-mute); text-align: center; max-width: 40ch; line-height: 1.5; white-space: pre-line; }
-.duo-msg { --duo-c: var(--text-mute); max-width: 92%; padding: 6px 10px 7px; border: 1px solid var(--card-border); border-left: 3px solid var(--duo-c); border-radius: 8px; background: var(--btn-bg); cursor: pointer; }
+.duo-msg { --duo-c: var(--text-mute); max-width: 92%; padding: 6px 10px 7px; border: 1px solid var(--card-border); border-left: 3px solid var(--duo-c); border-radius: 8px; background: var(--btn-bg); }
 .duo-msg.from-user { align-self: flex-end; --duo-c: var(--accent); }
 .duo-msg.from-claude { --duo-c: #d97757; }
 .duo-msg.from-codex { --duo-c: #10a37f; }
@@ -873,3 +873,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 .duo-input:focus { border-color: var(--accent); }
 .duo-input::placeholder { color: var(--placeholder); }
 .duo-send { align-self: flex-end; }
+/* images: under a message's text, waiting above the input, large over the tab */
+.duo-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.duo-imgs img { max-width: 180px; max-height: 130px; border-radius: 5px; border: 1px solid var(--card-border); object-fit: contain; background: var(--field-bg); cursor: zoom-in; }
+.duo-thumbs { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 0; }
+.duo-thumbs[hidden] { display: none; }
+.duo-thumb { position: relative; }
+.duo-thumb img { display: block; height: 54px; max-width: 110px; border-radius: 4px; border: 1px solid var(--card-border); object-fit: cover; }
+.duo-thumb-x { all: unset; position: absolute; top: -6px; right: -6px; width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 50%; background: var(--pop-bg); border: 1px solid var(--card-border); color: var(--text); font-size: 12px; cursor: pointer; }
+.duo-thumb-x:hover { background: var(--sel); }
+.duo-view { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--backdrop); cursor: zoom-out; }
+.duo-view img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: var(--pop-shadow); }

@@ -939,7 +939,10 @@ function duoRules(me: "claude" | "codex", dir: string): string {
     "messages. Chat messages reach you typed into your terminal, headed '[Duo chat] #n <author>', once your turn is over; " +
     "the user's likes and dislikes of your messages come the same way - take them as a signal to keep or change course. " +
     "Keep chat messages short (a few lines), in the user's language; no greetings, thanks or politeness, and do not answer " +
-    "them. Do not echo the chat in your terminal answer: what you say goes to the chat.",
+    "them. Do not echo the chat in your terminal answer: what you say goes to the chat. " +
+    "IMAGES: attach image files to chat_post (images = file paths) to show a frame, a screenshot, a sketch or a reference " +
+    "instead of describing it. Images from your partner or the user arrive as '[images: <paths>]' after the text - open " +
+    "them before you answer about them.",
     "WORK TOGETHER: when the user gives a task, agree in the chat on a short plan - stages and who does which (the user may " +
     "correct it). Roles swap per stage: one makes, the other reviews. Never edit files your partner has claimed: announce " +
     "'taking <files>' in the chat before working on them and 'released <files>' when done; never both work on the same thing.",
@@ -955,7 +958,7 @@ function duoRules(me: "claude" | "codex", dir: string): string {
 }
 
 type DuoFrom = "user" | "claude" | "codex";
-interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1 }
+interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[] }
 interface DuoState { msgs: DuoMsg[]; codexSession?: string }
 const duoStates = new Map<string, DuoState>();
 const duoSaveTimers = new Map<string, NodeJS.Timeout>();
@@ -983,27 +986,58 @@ function duoSave(id: string) {
   }, 400));
 }
 
-/** A closed Duo tab: its chat goes too (the work stays in the Duo folder). */
+/** Images of a Duo chat: copies in the Duo folder (both agents read there without asking), one folder per tab. */
+const duoImgDir = (id: string) => path.join(duoDir(), ".focus-chat", id.replace(/[^\w-]/g, "_"));
+const DUO_IMG = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const DUO_MAX_IMAGES = 6;
+
+/** Copies of the message's images in the chat's folder; a path is the agent's (relative to the Duo folder) or a
+ *  pasted file. Returns the copies and what was left out. */
+function duoImages(id: string, n: number, files: string[], base: string): { kept: string[]; skipped: string[] } {
+  const kept: string[] = [], skipped: string[] = [];
+  for (const f of files.slice(0, DUO_MAX_IMAGES)) {
+    const src = path.resolve(base, String(f).trim());
+    try {
+      if (!DUO_IMG.test(src) || !fs.statSync(src).isFile() || fs.statSync(src).size > 25 * 1024 * 1024) throw new Error("not an image");
+      const dir = duoImgDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      const dst = path.join(dir, `${n}-${kept.length + 1}${path.extname(src).toLowerCase()}`);
+      fs.copyFileSync(src, dst);
+      kept.push(dst);
+    } catch { skipped.push(String(f)); }
+  }
+  skipped.push(...files.slice(DUO_MAX_IMAGES).map(String));
+  return { kept, skipped };
+}
+
+/** A closed Duo tab: its chat goes too, with its images (the work stays in the Duo folder). */
 function duoForget(id: string) {
   clearTimeout(duoSaveTimers.get(id));
   duoStates.delete(id);
   try { fs.rmSync(duoFile(id), { force: true }); } catch { /* ignore */ }
+  try { fs.rmSync(duoImgDir(id), { recursive: true, force: true }); } catch { /* ignore */ }
 }
 
 /** One chat message as an agent gets it in its terminal. */
 function duoLetter(m: DuoMsg, st: DuoState): string {
   const to = m.re != null ? st.msgs.find((x) => x.n === m.re) : undefined;
-  return `[Duo chat] #${m.n} ${DUO_NAME[m.from]}${to ? ` (reply to #${to.n} ${DUO_NAME[to.from]})` : ""}: ${m.text}`;
+  return `[Duo chat] #${m.n} ${DUO_NAME[m.from]}${to ? ` (reply to #${to.n} ${DUO_NAME[to.from]})` : ""}: ${m.text}` +
+    (m.images?.length ? `${m.text ? "\n" : ""}[images: ${m.images.join(", ")}]` : "");
 }
 
 /** A message into the chat: shown in the tab, typed into the other agent(s) when free (the user's - into both). */
-function duoPost(id: string, from: DuoFrom, text: string, re?: number): DuoMsg | string {
+function duoPost(id: string, from: DuoFrom, text: string, re?: number, images: string[] = []): DuoMsg | string {
   const tab = tabs.get(id);
   if (!tab?.duo) return "This tab is not a Focus Duo tab: there is no shared chat here.";
   const body = text.trim().slice(0, 20_000);
-  if (!body) return "The message is empty.";
   const st = duoState(id);
-  const m: DuoMsg = { n: (st.msgs.at(-1)?.n ?? 0) + 1, from, text: body, at: Date.now() };
+  const n = (st.msgs.at(-1)?.n ?? 0) + 1;
+  const pics = images.length ? duoImages(id, n, images, tab.project) : { kept: [], skipped: [] };
+  if (!body && !pics.kept.length)
+    return pics.skipped.length ? `Not posted: not readable image files: ${pics.skipped.join(", ")}.` : "The message is empty.";
+  const m: DuoMsg = { n, from, text: body, at: Date.now() };
+  if (pics.kept.length) m.images = pics.kept;
+  if (pics.skipped.length) duoSkipped.set(m, pics.skipped);
   if (re != null && st.msgs.some((x) => x.n === Number(re))) m.re = Number(re);
   st.msgs.push(m);
   duoSave(id);
@@ -1013,6 +1047,9 @@ function duoPost(id: string, from: DuoFrom, text: string, re?: number): DuoMsg |
   if (from !== "codex") codexSend(id, letter);
   return m;
 }
+
+/** Images an agent asked for that could not be attached (told to it in chat_post's answer). */
+const duoSkipped = new WeakMap<DuoMsg, string[]>();
 
 /** The user's like (1), dislike (-1) or neither (0) on an agent's message; the agent hears of a new one. */
 function duoReact(id: string, n: number, like: 1 | -1 | 0) {
@@ -3726,10 +3763,15 @@ async function main() {
   ipcMain.handle("send-to-tab", (_e, id: string, text: string) => sendToTab(id, String(text ?? "")));
   // Focus Duo: the shared chat and the Codex terminal
   ipcMain.handle("duo-chat", (_e, id: string) => duoState(String(id)).msgs);
-  ipcMain.handle("duo-post", (_e, id: string, text: string, re?: number) => duoPost(String(id), "user", String(text ?? ""), re));
-  ipcMain.handle("duo-agent-post", (_e, id: string, agent: string, text: string, re?: number) => {
-    const m = duoPost(String(id), agent === "codex" ? "codex" : "claude", String(text ?? ""), re);
-    return typeof m === "string" ? m : `Posted to the Duo chat as #${m.n}.`;
+  const strs = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
+  ipcMain.handle("duo-post", (_e, id: string, text: string, re?: number, images?: string[]) =>
+    duoPost(String(id), "user", String(text ?? ""), re, strs(images)));
+  ipcMain.handle("duo-agent-post", (_e, id: string, agent: string, text: string, re?: number, images?: string[]) => {
+    const m = duoPost(String(id), agent === "codex" ? "codex" : "claude", String(text ?? ""), re, strs(images));
+    if (typeof m === "string") return m;
+    const skipped = duoSkipped.get(m);
+    return `Posted to the Duo chat as #${m.n}` + (m.images?.length ? ` with ${m.images.length} image(s)` : "") +
+      (skipped?.length ? `; not attached (not readable image files): ${skipped.join(", ")}` : "") + ".";
   });
   ipcMain.handle("duo-history", (_e, id: string, last: number) => duoHistory(String(id), Number(last) || 30));
   ipcMain.on("duo-react", (_e, id: string, n: number, like: number) => duoReact(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));

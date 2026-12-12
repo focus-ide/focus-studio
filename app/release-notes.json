@@ -3,11 +3,13 @@
     "version": "0.1.60",
     "ru": [
       "Чат открывается без выбора проекта: Claude переводит эту же вкладку в нужный проект и ветку по разговору.",
-      "Duo: ответ на сообщение — отдельной кнопкой «Ответить», щелчок по тексту больше не включает ответ."
+      "Duo: ответ на сообщение — отдельной кнопкой «Ответить», щелчок по тексту больше не включает ответ.",
+      "Duo: картинки в общем чате — вставьте или перетащите их в поле ввода; Claude и ChatGPT тоже прикладывают картинки и открывают присланные."
     ],
     "en": [
       "Chat opens without picking a project: Claude moves this same tab into the right project and branch by the conversation.",
-      "Duo: replying to a message is a separate \"Reply\" button; clicking the text no longer starts a reply."
+      "Duo: replying to a message is a separate \"Reply\" button; clicking the text no longer starts a reply.",
+      "Duo: images in the shared chat - paste or drop them into the input; Claude and ChatGPT attach images too and open the ones they get."
     ]
   },
   {

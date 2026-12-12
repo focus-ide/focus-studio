@@ -9,13 +9,14 @@ declare const Terminal: any;
 declare const FitAddon: any;
 
 export type DuoFrom = "user" | "claude" | "codex";
-export interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1 }
+export interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[] }
 /** Codex's own numbers from its session file: context used (%), limit windows, working or not. */
 export interface CodexInfo { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean }
 
 export interface DuoApi {
   duoChat(id: string): Promise<DuoMsg[]>;
-  duoPost(id: string, text: string, re?: number): Promise<unknown>;
+  duoPost(id: string, text: string, re?: number, images?: string[]): Promise<unknown>;
+  saveImage(bytes: Uint8Array, ext: string): Promise<string>;
   duoReact(id: string, n: number, like: 1 | -1 | 0): void;
   codexStart(id: string, cols: number, rows: number): void;
   codexInput(id: string, data: string): void;
@@ -30,6 +31,9 @@ const h = (tag: string, cls?: string, text?: string) => {
 };
 const who = (f: DuoFrom) => t(f === "user" ? "duo.you" : f === "claude" ? "duo.claude" : "duo.codex");
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
+/** A local image file as an address the page may show (file: is allowed for images). */
+const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 /** A limit window by its length: 5 hours, a week, else hours. */
 const winLabel = (minutes: number, pct: number) => {
   const n = Math.round(pct);
@@ -46,6 +50,9 @@ export class DuoPane {
   private readonly list = h("div", "duo-list");
   private readonly replyBar = h("div", "duo-reply");
   private readonly input = h("textarea", "duo-input") as HTMLTextAreaElement;
+  private readonly thumbs = h("div", "duo-thumbs");
+  /** Images waiting in the input: saved files, sent with the next message. */
+  private pending: { path: string; el: HTMLElement }[] = [];
   private readonly meterClaude = h("div", "duo-meter");
   private readonly meterCodex = h("div", "duo-meter");
   private readonly term: any;
@@ -87,7 +94,24 @@ export class DuoPane {
     this.input.rows = 3;
     box.append(this.input, send);
     this.replyBar.hidden = true;
-    this.chat.append(meters, this.list, this.replyBar, box);
+    this.thumbs.hidden = true;
+    this.chat.append(meters, this.list, this.replyBar, this.thumbs, box);
+    // images: pasted into the input or dropped anywhere on the chat go with the next message
+    this.input.addEventListener("paste", (e) => {
+      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/") || IMAGE_FILE.test(f.name));
+      if (!files.length) return;
+      e.preventDefault();
+      for (const f of files) void this.addImage(f);
+    });
+    this.chat.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
+    this.chat.addEventListener("drop", (e) => {
+      const files = Array.from(e.dataTransfer?.files ?? []).filter((f) => f.type.startsWith("image/") || IMAGE_FILE.test(f.name));
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      for (const f of files) void this.addImage(f);
+      this.input.focus();
+    });
     send.addEventListener("click", () => void this.send());
     this.input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void this.send(); }
@@ -164,7 +188,20 @@ export class DuoPane {
       re.addEventListener("click", (e) => { e.stopPropagation(); this.flash(m.re!); });
       meta.appendChild(re);
     }
-    el.append(meta, h("div", "duo-text", m.text));
+    el.append(meta);
+    if (m.text) el.appendChild(h("div", "duo-text", m.text));
+    if (m.images?.length) {
+      const imgs = h("div", "duo-imgs");
+      for (const p of m.images) {
+        const img = document.createElement("img");
+        img.src = fileUrl(p);
+        img.title = p;
+        img.loading = "lazy";
+        img.addEventListener("click", (e) => { e.stopPropagation(); this.view(p); });
+        imgs.appendChild(img);
+      }
+      el.appendChild(imgs);
+    }
     // answering a message is its own button: a click on the text only selects it (no reply by accident)
     const acts = h("div", "duo-acts");
     const reply = h("button", "duo-like duo-replybtn", `↩ ${t("duo.reply")}`);
@@ -210,12 +247,53 @@ export class DuoPane {
   }
 
   private async send() {
-    const text = this.input.value.trim();
-    if (!text) return;
+    const text = this.input.value.trim(), images = this.pending.map((x) => x.path);
+    if (!text && !images.length) return;
     this.input.value = "";
+    this.pending = [];
+    this.thumbs.replaceChildren();
+    this.thumbs.hidden = true;
     const re = this.replyTo;
     this.setReply(undefined);
-    await this.api.duoPost(this.id, text, re);
+    await this.api.duoPost(this.id, text, re, images);
+  }
+
+  /** A pasted or dropped image: saved by Focus, shown above the input with ×, sent with the next message. */
+  private async addImage(f: File) {
+    const ext = /\.([a-z0-9]+)$/i.exec(f.name)?.[1] || f.type.split("/")[1] || "png";
+    const saved = await this.api.saveImage(new Uint8Array(await f.arrayBuffer()), ext);
+    const el = h("div", "duo-thumb");
+    const img = document.createElement("img");
+    img.src = fileUrl(saved);
+    const x = h("button", "duo-thumb-x", "×");
+    x.title = t("duo.removeImage");
+    const item = { path: saved, el };
+    x.addEventListener("click", () => {
+      this.pending = this.pending.filter((p) => p !== item);
+      el.remove();
+      this.thumbs.hidden = !this.pending.length;
+    });
+    el.append(img, x);
+    this.thumbs.appendChild(el);
+    this.thumbs.hidden = false;
+    this.pending.push(item);
+  }
+
+  /** An image of the chat, large, over this tab (a click or Esc closes it). */
+  private view(p: string) {
+    const back = h("div", "duo-view");
+    const img = document.createElement("img");
+    img.src = fileUrl(p);
+    back.title = t("duo.closeImage");
+    back.appendChild(img);
+    const close = () => { document.removeEventListener("keydown", key, true); back.remove(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || getComputedStyle(back).visibility === "hidden") return;
+      e.preventDefault(); e.stopPropagation(); close();
+    };
+    back.addEventListener("click", close);
+    document.addEventListener("keydown", key, true);
+    this.page.appendChild(back);
   }
 
   private scrollEnd() { this.list.scrollTop = this.list.scrollHeight; }

@@ -79,8 +79,9 @@ contextBridge.exposeInMainWorld("lens", {
   writePty: (id: string, data: string) => ipcRenderer.send("pty-input", id, data),
   sendToTab: (id: string, text: string) => ipcRenderer.invoke("send-to-tab", id, text),
   duoChat: (id: string) => ipcRenderer.invoke("duo-chat", id),
-  duoPost: (id: string, text: string, re?: number) => ipcRenderer.invoke("duo-post", id, text, re),
-  duoAgentPost: (id: string, agent: string, text: string, re?: number) => ipcRenderer.invoke("duo-agent-post", id, agent, text, re),
+  duoPost: (id: string, text: string, re?: number, images?: string[]) => ipcRenderer.invoke("duo-post", id, text, re, images),
+  duoAgentPost: (id: string, agent: string, text: string, re?: number, images?: string[]) =>
+    ipcRenderer.invoke("duo-agent-post", id, agent, text, re, images),
   duoHistory: (id: string, last: number) => ipcRenderer.invoke("duo-history", id, last),
   duoReact: (id: string, n: number, like: number) => ipcRenderer.send("duo-react", id, n, like),
   codexStart: (id: string, cols: number, rows: number) => ipcRenderer.send("codex-start", id, cols, rows),

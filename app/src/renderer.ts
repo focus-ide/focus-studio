@@ -125,7 +125,7 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   onSelftestInput(cb: (msg: { tab: string; text: string; image?: string }) => void): void;
   onUpdateStatus(cb: (s: UpdateStatus) => void): void;
   /** Focus Duo: an agent's chat_post (the answer for the agent), chat_history, Codex's terminal and numbers, chat messages. */
-  duoAgentPost(id: string, agent: string, text: string, re?: number): Promise<string>;
+  duoAgentPost(id: string, agent: string, text: string, re?: number, images?: string[]): Promise<string>;
   duoHistory(id: string, last: number): Promise<string>;
   onCodexData(cb: (id: string, d: string) => void): void;
   onCodexExit(cb: (id: string, code: number) => void): void;
@@ -1081,7 +1081,8 @@ class TabPage {
         const agent = msg.agent === "codex" ? "codex" : "claude";
         const text = !this.info.duo ? Promise.resolve("The Duo chat exists only in a Focus Duo tab.")
           : msg.action === "chat_post"
-            ? lens.duoAgentPost(this.info.id, agent, String(msg.text ?? ""), typeof msg.reply_to === "number" ? msg.reply_to : undefined)
+            ? lens.duoAgentPost(this.info.id, agent, String(msg.text ?? ""), typeof msg.reply_to === "number" ? msg.reply_to : undefined,
+              Array.isArray(msg.images) ? msg.images.map(String) : [])
             : lens.duoHistory(this.info.id, Number(msg.last) || 30);
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
