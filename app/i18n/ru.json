@@ -570,8 +570,9 @@
   "duo.codexExited": "ChatGPT (Codex) завершился: {code}",
   "duo.like": "Нравится (агент узнает)",
   "duo.dislike": "Не нравится (агент узнает)",
-  "duo.replyTip": "Щелчок — ответить на это сообщение",
-  "duo.cancelReply": "Не отвечать (Esc)",
-  "duo.replyTo": "Ответ на #{n} ({who}):",
+  "duo.replyTip": "Ответить на это сообщение: следующая ваша реплика будет ответом именно на него",
+  "duo.cancelReply": "Отменить ответ (Esc)",
+  "duo.replyTo": "Следующая реплика — ответ на #{n} ({who}):",
+  "duo.reply": "Ответить",
   "duo.noCodex": "Codex не найден: нет ни codex в PATH, ни приложения Codex. Поставьте Codex CLI (npm i -g @openai/codex) или приложение Codex и откройте Duo заново."
 }

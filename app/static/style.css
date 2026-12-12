@@ -861,10 +861,13 @@ body.resizing { cursor: col-resize; user-select: none; }
 .duo-like { all: unset; cursor: pointer; padding: 0 5px; border-radius: 4px; filter: grayscale(1); }
 .duo-like:hover, .duo-like.on { filter: none; }
 .duo-like.on { background: var(--sel); }
-.duo-reply { flex: none; display: flex; gap: 8px; align-items: center; padding: 5px 10px; border-top: 1px solid var(--card-border); font-size: 12px; color: var(--text-mute); }
+.duo-reply { flex: none; display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-top: 2px solid var(--accent); background: var(--pop-bg); font-size: 12px; color: var(--text); }
 .duo-reply[hidden] { display: none; }
 .duo-quote { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.duo-unreply { all: unset; cursor: pointer; padding: 0 4px; }
+.duo-unreply { all: unset; flex: none; cursor: pointer; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--card-border); color: var(--text); }
+.duo-unreply:hover { background: var(--sel); }
+.duo-replybtn { filter: none; font-size: 11.5px; color: var(--text-mute); }
+.duo-replybtn:hover { color: var(--text); background: var(--sel); }
 .duo-compose { flex: none; display: flex; gap: 8px; align-items: flex-end; padding: 8px 10px; border-top: 1px solid var(--card-border); }
 .duo-input { flex: 1; min-height: 40px; max-height: 40vh; resize: vertical; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font-family: inherit; font-size: 13px; line-height: 1.45; outline: none; }
 .duo-input:focus { border-color: var(--accent); }

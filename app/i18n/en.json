@@ -570,8 +570,9 @@
   "duo.codexExited": "ChatGPT (Codex) exited: {code}",
   "duo.like": "Like (the agent is told)",
   "duo.dislike": "Dislike (the agent is told)",
-  "duo.replyTip": "Click to reply to this message",
-  "duo.cancelReply": "Do not reply (Esc)",
-  "duo.replyTo": "Reply to #{n} ({who}):",
+  "duo.replyTip": "Reply to this message: your next message answers exactly it",
+  "duo.cancelReply": "Cancel reply (Esc)",
+  "duo.replyTo": "Your next message replies to #{n} ({who}):",
+  "duo.reply": "Reply",
   "duo.noCodex": "Codex not found: no codex in PATH and no Codex app. Install the Codex CLI (npm i -g @openai/codex) or the Codex app and open Duo again."
 }

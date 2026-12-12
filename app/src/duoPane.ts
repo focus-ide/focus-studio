@@ -165,8 +165,14 @@ export class DuoPane {
       meta.appendChild(re);
     }
     el.append(meta, h("div", "duo-text", m.text));
+    // answering a message is its own button: a click on the text only selects it (no reply by accident)
+    const acts = h("div", "duo-acts");
+    const reply = h("button", "duo-like duo-replybtn", `↩ ${t("duo.reply")}`);
+    reply.title = t("duo.replyTip");
+    reply.addEventListener("click", (e) => { e.stopPropagation(); this.setReply(m.n); });
+    acts.appendChild(reply);
+    el.appendChild(acts);
     if (m.from !== "user") {
-      const acts = h("div", "duo-acts");
       const up = h("button", "duo-like" + (m.like === 1 ? " on" : ""), "👍");
       const down = h("button", "duo-like" + (m.like === -1 ? " on" : ""), "👎");
       up.title = t("duo.like");
@@ -174,10 +180,7 @@ export class DuoPane {
       up.addEventListener("click", (e) => { e.stopPropagation(); this.api.duoReact(this.id, m.n, m.like === 1 ? 0 : 1); });
       down.addEventListener("click", (e) => { e.stopPropagation(); this.api.duoReact(this.id, m.n, m.like === -1 ? 0 : -1); });
       acts.append(up, down);
-      el.appendChild(acts);
     }
-    el.title = t("duo.replyTip");
-    el.addEventListener("click", () => { if (!getSelection()?.toString()) this.setReply(m.n); });
     if (old) old.el.replaceWith(el); else this.list.appendChild(el);
     this.msgs.set(m.n, { m, el });
   }
@@ -198,8 +201,7 @@ export class DuoPane {
     this.replyBar.hidden = !m;
     if (m) {
       m.el.classList.add("replying");
-      const x = h("button", "duo-unreply", "✕");
-      x.title = t("duo.cancelReply");
+      const x = h("button", "duo-unreply", `✕ ${t("duo.cancelReply")}`);
       x.addEventListener("click", () => this.setReply(undefined));
       this.replyBar.replaceChildren(h("span", "", t("duo.replyTo", { n: m.m.n, who: who(m.m.from) })),
         h("span", "duo-quote", m.m.text.replace(/\s+/g, " ").slice(0, 120)), x);

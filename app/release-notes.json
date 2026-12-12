@@ -2,10 +2,12 @@
   {
     "version": "0.1.60",
     "ru": [
-      "Чат открывается без выбора проекта: Claude переводит эту же вкладку в нужный проект и ветку по разговору."
+      "Чат открывается без выбора проекта: Claude переводит эту же вкладку в нужный проект и ветку по разговору.",
+      "Duo: ответ на сообщение — отдельной кнопкой «Ответить», щелчок по тексту больше не включает ответ."
     ],
     "en": [
-      "Chat opens without picking a project: Claude moves this same tab into the right project and branch by the conversation."
+      "Chat opens without picking a project: Claude moves this same tab into the right project and branch by the conversation.",
+      "Duo: replying to a message is a separate \"Reply\" button; clicking the text no longer starts a reply."
     ]
   },
   {
