@@ -15,6 +15,7 @@ import { MiniPlayer, type YtState } from "./youtube.js";
 import { VerdictCard, toVerdict, type Verdict } from "./reviewVerdict.js";
 import { TabStrip } from "./tabStrip.js";
 import { confirmReport } from "./reportDialog.js";
+import { DuoPane, type DuoApi, type DuoMsg, type CodexInfo } from "./duoPane.js";
 
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
 const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!);
@@ -30,6 +31,8 @@ interface TabInfo {
   /** Talk tab ("+"): a conversation in the main folder; review_branch makes it a review tab, open_branch a branch tab. */
   talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
+  /** Focus Duo: Claude and Codex (ChatGPT) in one tab with a shared chat instead of the map. */
+  duo?: boolean;
 }
 /** Talk, branch search and review tabs: Claude reads the main folder; the tab owns no branch (a plate instead of the git parts). */
 const readsMain = (i: TabInfo) => !!(i.talk || i.find || i.review);
@@ -45,18 +48,19 @@ interface SavedTab {
   skin?: string;
   /** In the right set of tabs. */
   right?: boolean;
+  duo?: boolean;
 }
 interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; leftPct?: number; inputH?: number; termFont?: number; yt?: YtState }
 interface CreateOpts {
   project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
   repo?: string; branch?: string; newBranch?: boolean; parent?: string; find?: boolean; talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
-  restored?: boolean; skin?: string;
+  restored?: boolean; skin?: string; duo?: boolean;
   /** open_chat: the message (headed with the sender tab) the new tab's Claude starts with. */
   message?: string;
 }
 
-interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
+interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[] }>;
   startup(): Promise<{ project?: string; state?: UiState; recent: string[]; needProjects?: boolean }>;
   saveState(s: UiState): void;
@@ -111,6 +115,13 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi {
   signalReady(id: string): void;
   onSelftestInput(cb: (msg: { tab: string; text: string; image?: string }) => void): void;
   onUpdateStatus(cb: (s: UpdateStatus) => void): void;
+  /** Focus Duo: an agent's chat_post (the answer for the agent), chat_history, Codex's terminal and numbers, chat messages. */
+  duoAgentPost(id: string, agent: string, text: string, re?: number): Promise<string>;
+  duoHistory(id: string, last: number): Promise<string>;
+  onCodexData(cb: (id: string, d: string) => void): void;
+  onCodexExit(cb: (id: string, code: number) => void): void;
+  onCodexInfo(cb: (id: string, info: CodexInfo) => void): void;
+  onDuoMsg(cb: (id: string, m: DuoMsg) => void): void;
 }
 
 // Open format: only id is required here, everything else belongs to the view.
@@ -243,6 +254,8 @@ class TabPage {
   readonly files: FilesPanel;
   /** Review tab: Claude's verdict above the git column's plate (review_verdict). */
   private verdict?: VerdictCard;
+  /** Focus Duo tab: Codex's terminal under Claude's and the shared chat in place of the map. */
+  readonly duo?: DuoPane;
   skin = DEFAULT_SKIN;
   private skinWanted?: string; // the project's skin id, even while it is missing (a user skin folder being edited)
 
@@ -255,6 +268,7 @@ class TabPage {
       filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
       topic: this.topicEl.textContent || undefined,
       verdict: this.verdict?.verdict, skin: this.skinWanted ?? "", right: tabStrip.isRight(this.tabEl) || undefined,
+      duo: this.info.duo || undefined,
     };
   }
 
@@ -432,6 +446,14 @@ class TabPage {
     this.term.onData((d: string) => lens.writePty(info.id, d));
     this.term.onResize(({ cols, rows }: { cols: number; rows: number }) => lens.resizePty(info.id, cols, rows));
     new ResizeObserver(() => this.refit()).observe(termBox);
+    if (info.duo) {
+      // Duo: Claude's terminal on top, Codex's under it (both take typing); the chat with both agents' numbers on the right
+      this.root.classList.add("duo");
+      this.duo = new DuoPane(info.id, this.root, lens, termFont);
+      left.insertBefore(this.duo.claudeHead, termBox);
+      termBox.after(this.duo.codexHead, this.duo.codexBox);
+      right.replaceChildren(this.duo.chat);
+    }
     if (info.serverError) this.term.write(`\x1b[31mFocus server failed: ${info.serverError}\x1b[0m\r\n`);
 
     this.studio = {
@@ -490,7 +512,8 @@ class TabPage {
   start() {
     this.refit();
     lens.startPty(this.info.id, this.term.cols, this.term.rows); // main starts claude once the tab is ready
-    if (cfg.views.length) void this.showView(cfg.views[0].id);
+    if (this.duo) { this.loaded.view(); this.mark("view"); }
+    else if (cfg.views.length) void this.showView(cfg.views[0].id);
     else { this.viewHost.textContent = t("view.none"); this.loaded.view(); this.mark("view"); }
     if (this.info.starting) {
       this.tabEl.classList.add("starting");
@@ -498,7 +521,8 @@ class TabPage {
       return;
     }
     this.connect();
-    if (!readsMain(this.info)) this.files.start();
+    if (this.duo) this.duo.start();
+    else if (!readsMain(this.info)) this.files.start();
   }
 
   /** Folder, server and claude of the tab are up (they start in the background). */
@@ -509,7 +533,8 @@ class TabPage {
     this.tabEl.classList.remove("starting");
     if (info.serverError) this.term.write(`\x1b[31mFocus: ${info.serverError}\x1b[0m\r\n`);
     this.connect();
-    if (!readsMain(this.info)) this.files.start(); // a talk, branch search or review tab has no branch of its own: a plate instead of the parts
+    if (this.duo) this.duo.start();
+    else if (!readsMain(this.info)) this.files.start(); // a talk, branch search or review tab has no branch of its own: a plate instead of the parts
     saveSoon();
   }
 
@@ -616,6 +641,7 @@ class TabPage {
     this.claudeEl.className = "cl" + (state ? " cl-" + state : "");
     if (state) this.tabEl.dataset.cl = state; else delete this.tabEl.dataset.cl; // the tab's lower bar takes the state color
     this.claudeEl.title = state ? t("cl." + state) : "";
+    this.duo?.setClaudeBusy(state === "busy");
     claudeSummary();
   }
 
@@ -680,6 +706,7 @@ class TabPage {
     this.refreshBackdrop();
     this.tabEl.style.setProperty("--tab-accent", skinAccent(s));
     try { this.term.options.theme = terminalTheme(this.root); } catch { /* disposed */ }
+    this.duo?.setTheme();
     const th = themeOf(this.root);
     for (const v of this.views.values()) { try { v.inst?.theme?.(th); } catch (e) { console.error(e); } }
     if (current === this) setWindowSkin(s);
@@ -704,7 +731,7 @@ class TabPage {
     }
     this.files.setShown(on);
     if (on) {
-      requestAnimationFrame(() => { this.refit(); this.input.focus(); });
+      requestAnimationFrame(() => { this.refit(); if (this.duo) this.duo.focus(); else this.input.focus(); });
       lens.setTitle(`${this.title} — ${this.info.project}`);
       lens.tabShown(this.info.id);
     }
@@ -754,6 +781,7 @@ class TabPage {
     this.closeMenu();
     for (const v of this.views.values()) { try { v.inst?.destroy(); } catch { /* ignore */ } }
     this.term.dispose();
+    this.duo?.dispose();
     this.root.remove();
     tabStrip.remove(this.tabEl);
     removeTab(this);
@@ -790,10 +818,12 @@ class TabPage {
   private refit() {
     if (!this.root.classList.contains("on")) return; // hidden: keep size until shown again
     try { this.fit.fit(); } catch { /* not laid out */ }
+    this.duo?.refit();
   }
 
   /** Terminal text size; a hidden tab refits when it is shown. */
   setFont(px: number) {
+    this.duo?.setFont(px);
     if (this.term.options.fontSize === px) return;
     this.term.options.fontSize = px;
     this.refit();
@@ -994,7 +1024,7 @@ class TabPage {
     // may become a review: it gets the review mark names too.
     const i = this.info, rv = !!i.review;
     const q = `tab=${encodeURIComponent(i.id)}&parent=${encodeURIComponent((rv ? i.reviewBase : i.parent) ?? "")}` +
-      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` + (rv ? "&review=1" : readsMain(i) ? "&main=1" : "") +
+      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` + (rv ? "&review=1" : readsMain(i) || i.duo ? "&main=1" : "") +
       (rv || i.talk ? `&doubt=${encodeURIComponent(t("review.markDoubt"))}&issue=${encodeURIComponent(t("review.markIssue"))}` : "");
     const ws = new WebSocket(`ws://127.0.0.1:${i.port}/ws?${q}`);
     this.ws = ws;
@@ -1025,6 +1055,14 @@ class TabPage {
       if (msg.type === "request" && msg.action === "report_problem") {
         void this.report(String(msg.text ?? ""), String(msg.kind ?? ""), Array.isArray(msg.images) ? msg.images.map(String) : [], Number(msg.pasted ?? 0))
           .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
+      }
+      if (msg.type === "request" && (msg.action === "chat_post" || msg.action === "chat_history")) {
+        const agent = msg.agent === "codex" ? "codex" : "claude";
+        const text = !this.info.duo ? Promise.resolve("The Duo chat exists only in a Focus Duo tab.")
+          : msg.action === "chat_post"
+            ? lens.duoAgentPost(this.info.id, agent, String(msg.text ?? ""), typeof msg.reply_to === "number" ? msg.reply_to : undefined)
+            : lens.duoHistory(this.info.id, Number(msg.last) || 30);
+        void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "set_topic") {
         const w = this.setTopic(String(msg.word ?? ""));
@@ -1146,6 +1184,7 @@ async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>, background
   if (!info) return undefined;
   if (info.error) { if (background) return info.error; alert(info.error); return undefined; }
   const t = new TabPage(info);
+  if (t.duo && lastLimits) t.duo.setClaudeLimits(lastLimits);
   if (restore) t.restore(restore);
   if (restore?.right) tabStrip.setRight(t.tabEl);
   pages.set(info.id, t);
@@ -1288,9 +1327,21 @@ lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.
 lens.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
 lens.onTabStatus((id, text) => pages.get(id)?.note(text));
 lens.onTabClaude((id, state) => pages.get(id)?.setClaude(state));
-lens.onTabLine((id, ctx, model) => { const p = pages.get(id); p?.strip.setContext(ctx); p?.strip.setModel(model); });
-lens.onLimits((l) => setLimits(l));
-void lens.limitsGet().then((l) => setLimits(l));
+lens.onTabLine((id, ctx, model) => { const p = pages.get(id); p?.strip.setContext(ctx); p?.strip.setModel(model); p?.duo?.setClaudeCtx(ctx); });
+/** Claude's account limits: the status strips and every Duo chat (one snapshot for the app, kept for new Duo tabs). */
+let lastLimits: Limits | null = null;
+function gotLimits(l: Limits | null) {
+  lastLimits = l;
+  setLimits(l);
+  if (l) for (const p of pages.values()) p.duo?.setClaudeLimits(l);
+}
+lens.onLimits((l) => gotLimits(l));
+void lens.limitsGet().then((l) => gotLimits(l));
+// Focus Duo: Codex's terminal and numbers, the chat's messages
+lens.onCodexData((id, d) => pages.get(id)?.duo?.write(d));
+lens.onCodexExit((id, code) => pages.get(id)?.duo?.exited(code));
+lens.onCodexInfo((id, info) => pages.get(id)?.duo?.setCodex(info));
+lens.onDuoMsg((id, m) => pages.get(id)?.duo?.message(m));
 
 /** Header summary: a yellow chip "1 waiting" (click - the next tab that waits for you), grey "2 working"; empty when idle. */
 const claudeSum = document.createElement("div");
@@ -1328,13 +1379,24 @@ async function newBranchTab(startRepo?: string, firstRun = false) {
   else if (pick?.review) await openTab({ repo: pick.repo, review: true, title: t("review.title") });
   else if (pick) await openTab({ repo: pick.repo, branch: pick.branch, newBranch: pick.newBranch });
 }
-document.getElementById("plus")!.addEventListener("click", () => {
-  const repo = current?.info.repo; // the project's main folder, also for a tab in a thin copy
-  if (repo) void openTab({ repo, talk: true, title: t("talk.title") });
-  else void newBranchTab(undefined);
+// "+" asks what to open: a chat (a talk tab of the current project) or a Duo (Claude and ChatGPT with a shared chat).
+const pickMenu = document.getElementById("plus-pick")!;
+document.getElementById("plus")!.addEventListener("click", (e) => {
+  e.stopPropagation();
+  menu.hidden = true;
+  pickMenu.hidden = !pickMenu.hidden;
 });
-document.getElementById("plus-more")!.addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
-document.addEventListener("click", () => (menu.hidden = true));
+for (const b of Array.from(pickMenu.querySelectorAll("button"))) {
+  b.addEventListener("click", () => {
+    pickMenu.hidden = true;
+    if ((b as HTMLElement).dataset.act === "duo") { void openTab({ duo: true, title: "Duo" }); return; }
+    const repo = current?.info.repo; // the project's main folder, also for a tab in a thin copy
+    if (repo) void openTab({ repo, talk: true, title: t("talk.title") });
+    else void newBranchTab(undefined);
+  });
+}
+document.getElementById("plus-more")!.addEventListener("click", (e) => { e.stopPropagation(); pickMenu.hidden = true; menu.hidden = !menu.hidden; });
+document.addEventListener("click", () => { menu.hidden = true; pickMenu.hidden = true; });
 for (const b of Array.from(menu.querySelectorAll("button"))) {
   b.addEventListener("click", () => {
     const act = (b as HTMLElement).dataset.act;
@@ -1398,6 +1460,7 @@ if (start.state) {
       : s.repo && s.talk ? { repo: s.repo, talk: true, key: s.key, title: s.title, sessionId: s.sessionId }
       : s.repo && s.review ? { repo: s.repo, review: true, reviewBranch: s.reviewBranch, reviewRef: s.reviewRef, reviewBase: s.reviewBase,
         key: s.key, title: s.title, sessionId: s.sessionId }
+      : s.duo ? { duo: true, key: s.key, title: s.title, sessionId: s.sessionId }
       : { project: s.project, key: s.key, title: s.title, sessionId: s.sessionId }) }, s);
   const list = [...pages.values()];
   const act = list[start.state.active ?? 0];

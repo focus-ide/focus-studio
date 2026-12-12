@@ -4,12 +4,14 @@
     "ru": [
       "Кнопка «Сброс» на панели ввода: Claude начинает с чистого листа.",
       "Отчёт о проблеме: окно подтверждения не закрывает другие вкладки, вложенные в разговор скриншоты прикладываются.",
-      "Карта изменений: заметку к строке кода, лежащую на соседней карточке, снова можно нажать."
+      "Карта изменений: заметку к строке кода, лежащую на соседней карточке, снова можно нажать.",
+      "Duo: кнопка «+» открывает вкладку, где Claude и ChatGPT (Codex) работают вместе — два терминала и общий чат с лимитами и контекстом обоих."
     ],
     "en": [
       "\"Reset\" button in the input panel: Claude starts from a clean slate.",
       "Problem report: the confirmation no longer blocks other tabs; screenshots sent in the conversation go along.",
-      "Change map: a line note lying over a neighbouring card can be clicked again."
+      "Change map: a line note lying over a neighbouring card can be clicked again.",
+      "Duo: the \"+\" button opens a tab where Claude and ChatGPT (Codex) work together - two terminals and a shared chat with both agents' limits and context."
     ]
   },
   {

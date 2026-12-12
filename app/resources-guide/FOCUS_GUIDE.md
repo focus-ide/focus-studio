@@ -74,8 +74,8 @@ With no tabs open, an empty screen shows "Open project" and "Recent folders".
 
 ### The `+` button and its menu
 
-- `+` — opens a talk tab of the current tab's project at once (see "Talk tab" below). With no project tab open (first
-  run, no tabs, a plain folder tab) it opens the projects window instead.
+- `+` — a small menu: "Chat" opens a talk tab of the current tab's project (see "Talk tab" below; with no project tab
+  open — first run, no tabs, a plain folder tab — the projects window instead); "Duo" opens a Duo tab (see "Duo tab").
 - Arrow menu: "New session in this folder" (another Claude session in the current tab's folder), "Projects…" (the
   projects window: another project, a branch from the list, a branch search or review tab),
   "Another folder…" (any folder, not necessarily a git project), "Continue the last conversation"
@@ -234,6 +234,33 @@ Over the conversation Claude itself turns the tab into what it needs:
 - otherwise it stays a conversation.
 
 A talk tab, and the review or branch tab it became, is restored after a restart with its conversation.
+
+### Duo tab
+
+Opened by `+` → "Duo": two AI agents work in tandem with the user in one tab — Claude (Anthropic) and ChatGPT (OpenAI's
+Codex CLI). Left part: Claude's terminal on top, Codex's terminal under it; both take typing directly. In the map's place:
+the shared chat. No git column, no input panel, no map.
+
+- Chat: the user's messages ("You") go to both agents; an agent's message goes to its partner. Each message has a
+  number and a time; click a message to reply to it (a quoted line above the input; Esc cancels); Enter sends,
+  Shift+Enter is a new line. 👍 / 👎 on an agent's message: only that agent is told.
+- Delivery: Focus types each chat message into an agent's terminal when its turn is over, headed
+  `[Duo chat] #n <author> (reply to #m <author>): text`. The agents post with the `lens` tools `chat_post`
+  (`reply_to` = the number answered) and read it with `chat_history`.
+- Above the chat: each agent's state (a pulsing dot while it works), its account limits (Claude: 5 hours and week;
+  Codex: its own windows) and the context used in this tab.
+- Rules: at start each agent is told who it is and who its partner is, that the user's word decides, that the chat is
+  the only channel, to agree on a plan and split the roles (one makes, the other reviews; roles swap), to claim files
+  before editing them ("taking" / "released"), to review the actual result (screenshots, frames) with a verdict
+  "accepted" / "rework", that "done" passes the turn, to ask the user after two rounds of disagreement, and to post a
+  summary when limits run low. They wait for a task from the user.
+- Working folder: `duo` in Focus's work folder; for each task the agents make one subfolder there (their shared
+  workplace).
+- Codex is the `codex` in PATH, else the one inside the Codex app; without either its terminal says so. Its own
+  settings and approvals apply; Focus only adds the rules and the `lens` tools (`chat_post`, `chat_history` run without
+  asking).
+- After a restart the tab comes back with its chat; Claude resumes its conversation, Codex resumes its own (or starts
+  anew with the chat so far). Closing the tab deletes the chat; the work stays in the Duo folder.
 
 ### Branch search tab
 
@@ -686,6 +713,11 @@ A message between tabs arrives in the other tab's terminal as a prompt headed `[
 (in the app's language), so the user sees it and the Claude knows whom to answer. That Claude treats it as a task from
 another Claude, not as the user's word: whatever needs the user's "yes" (e.g. `open_branch`) it still asks the user.
 Example: "review these five PRs, one tab each" - Claude opens five tabs, each with its branch to review.
+
+Duo tab only (see "Duo tab"; Codex gets the same two tools):
+- `chat_post(text, reply_to?)` — a message into the tab's shared chat; the user sees it, the partner agent gets it typed
+  into its terminal when its turn is over. Returns the message's number.
+- `chat_history(last?)` — the last messages of the shared chat (30 by default), with the user's 👍 / 👎.
 
 Problems of Focus itself:
 - `report_focus_problem(text, kind, pasted_images?, images?)` — a report to the Focus developers about Focus (not the

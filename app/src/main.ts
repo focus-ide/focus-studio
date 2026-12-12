@@ -615,6 +615,8 @@ interface Tab {
   inbox?: string[];   // send_to_tab: messages from other tabs waiting until this claude is up and free
   up?: boolean;       // claude has started (its SessionStart hook): its input takes typed messages
   sentAt?: number;    // when the last message of the inbox was typed in (its prompt hook may not have come yet)
+  duo?: boolean;      // Focus Duo: this Claude and a Codex (ChatGPT) side by side with one shared chat
+  wantCodex?: boolean; // the window asked for Codex before the tab was ready
 }
 
 // ---------- claude state from its hooks (tab icon, header summary, "is it working" before a jump) ----------
@@ -904,6 +906,366 @@ function sendToTab(id: string, text: string): "sent" | "queued" | "gone" {
   flushInbox(tab);
   return tab.inbox.length ? "queued" : "sent";
 }
+
+// ---------- Focus Duo: Claude and Codex (ChatGPT) side by side in one tab, one shared chat with the user ----------
+
+/** Where Duo agents work: one folder in Focus's work folder; each task gets its own subfolder (the agents make it). */
+function duoDir(): string {
+  const d = path.join(workRoot(), "duo");
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
+/** The rules of the game for each agent of a Duo (Claude: appended system prompt; Codex: developer instructions). */
+function duoRules(me: "claude" | "codex", dir: string): string {
+  const self = me === "claude" ? "Claude (Anthropic, Opus)" : "ChatGPT (OpenAI, Codex)";
+  const other = me === "claude" ? "ChatGPT (OpenAI, Codex)" : "Claude (Anthropic, Opus)";
+  const tool = me === "claude" ? "mcp__lens__chat_post" : "the chat_post tool of the 'lens' MCP server";
+  return [
+    `You work in Focus Duo: two AI agents in tandem with one developer. You are ${self}; your partner is ${other}. ` +
+    "Each of you runs in its own terminal, side by side in one Focus tab; the user (the developer) watches and writes in " +
+    "the shared chat. The user's word decides, and the user's messages come first.",
+    `CHAT: the shared chat is the ONLY channel between you, your partner and the user - nobody reads your terminal, it is ` +
+    `your workbench. Post with ${tool} (reply_to = the number of the message you answer); chat_history shows the last ` +
+    "messages. Chat messages reach you typed into your terminal, headed '[Duo chat] #n <author>', once your turn is over; " +
+    "the user's likes and dislikes of your messages come the same way - take them as a signal to keep or change course. " +
+    "Keep chat messages short (a few lines), in the user's language; no greetings, thanks or politeness, and do not answer " +
+    "them. Do not echo the chat in your terminal answer: what you say goes to the chat.",
+    "WORK TOGETHER: when the user gives a task, agree in the chat on a short plan - stages and who does which (the user may " +
+    "correct it). Roles swap per stage: one makes, the other reviews. Never edit files your partner has claimed: announce " +
+    "'taking <files>' in the chat before working on them and 'released <files>' when done; never both work on the same thing.",
+    "REVIEW: judge the actual result - look at it (screenshots, rendered frames, several frames for anything that moves), " +
+    "not only at the code. A review is a list of concrete issues and a verdict: 'accepted' or 'rework'. Post 'done' when " +
+    "your part is ready: it passes the turn. After two rounds of disagreement ask the user to decide.",
+    `WORKPLACE: you both start in ${dir}. Once the task is understood and it is time to create files, ONE subfolder there ` +
+    "named after the task holds everything of it - your shared workplace (whoever starts first creates it and posts its " +
+    "name in the chat). Nothing of the task outside it.",
+    "LIMITS: when time or usage limits run low, post a summary in the chat: what is done and what is left.",
+    "Until the user gives a task in the chat, wait.",
+  ].join("\n");
+}
+
+type DuoFrom = "user" | "claude" | "codex";
+interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1 }
+interface DuoState { msgs: DuoMsg[]; codexSession?: string }
+const duoStates = new Map<string, DuoState>();
+const duoSaveTimers = new Map<string, NodeJS.Timeout>();
+const duoFile = (id: string) => path.join(app.getPath("userData"), "duo", `${id.replace(/[^\w-]/g, "_")}.json`);
+const DUO_NAME: Record<DuoFrom, string> = { user: "the user", claude: "Claude", codex: "ChatGPT" };
+
+/** The chat of a Duo tab (kept in userData, restored with the tab). */
+function duoState(id: string): DuoState {
+  let st = duoStates.get(id);
+  if (st) return st;
+  try { st = JSON.parse(fs.readFileSync(duoFile(id), "utf8")) as DuoState; } catch { /* a new chat */ }
+  if (!st || !Array.isArray(st.msgs)) st = { msgs: [] };
+  duoStates.set(id, st);
+  return st;
+}
+
+function duoSave(id: string) {
+  clearTimeout(duoSaveTimers.get(id));
+  duoSaveTimers.set(id, setTimeout(() => {
+    duoSaveTimers.delete(id);
+    const st = duoStates.get(id);
+    if (!st) return;
+    try { fs.mkdirSync(path.dirname(duoFile(id)), { recursive: true }); fs.writeFileSync(duoFile(id), JSON.stringify(st)); }
+    catch (e) { log(`duo chat save: ${e}`); }
+  }, 400));
+}
+
+/** A closed Duo tab: its chat goes too (the work stays in the Duo folder). */
+function duoForget(id: string) {
+  clearTimeout(duoSaveTimers.get(id));
+  duoStates.delete(id);
+  try { fs.rmSync(duoFile(id), { force: true }); } catch { /* ignore */ }
+}
+
+/** One chat message as an agent gets it in its terminal. */
+function duoLetter(m: DuoMsg, st: DuoState): string {
+  const to = m.re != null ? st.msgs.find((x) => x.n === m.re) : undefined;
+  return `[Duo chat] #${m.n} ${DUO_NAME[m.from]}${to ? ` (reply to #${to.n} ${DUO_NAME[to.from]})` : ""}: ${m.text}`;
+}
+
+/** A message into the chat: shown in the tab, typed into the other agent(s) when free (the user's - into both). */
+function duoPost(id: string, from: DuoFrom, text: string, re?: number): DuoMsg | string {
+  const tab = tabs.get(id);
+  if (!tab?.duo) return "This tab is not a Focus Duo tab: there is no shared chat here.";
+  const body = text.trim().slice(0, 20_000);
+  if (!body) return "The message is empty.";
+  const st = duoState(id);
+  const m: DuoMsg = { n: (st.msgs.at(-1)?.n ?? 0) + 1, from, text: body, at: Date.now() };
+  if (re != null && st.msgs.some((x) => x.n === Number(re))) m.re = Number(re);
+  st.msgs.push(m);
+  duoSave(id);
+  win?.webContents.send("duo-msg", id, m);
+  const letter = duoLetter(m, st);
+  if (from !== "claude") sendToTab(id, letter);
+  if (from !== "codex") codexSend(id, letter);
+  return m;
+}
+
+/** The user's like (1), dislike (-1) or neither (0) on an agent's message; the agent hears of a new one. */
+function duoReact(id: string, n: number, like: 1 | -1 | 0) {
+  const m = duoState(id).msgs.find((x) => x.n === n);
+  if (!m || m.from === "user" || (m.like ?? 0) === like) return;
+  if (like) m.like = like; else delete m.like;
+  duoSave(id);
+  win?.webContents.send("duo-msg", id, m);
+  if (!like) return;
+  const letter = `[Duo chat] the user ${like > 0 ? "👍 liked" : "👎 disliked"} your #${n}`;
+  if (m.from === "claude") sendToTab(id, letter); else codexSend(id, letter);
+}
+
+function duoHistory(id: string, last: number): string {
+  const st = duoState(id);
+  const list = st.msgs.slice(-Math.max(1, Math.min(200, last)));
+  if (!list.length) return "The Duo chat is empty.";
+  return list.map((m) => duoLetter(m, st).replace(/^\[Duo chat\] /, "") +
+    (m.like ? ` [the user ${m.like > 0 ? "👍" : "👎"}]` : "")).join("\n");
+}
+
+// Codex (ChatGPT) of a Duo tab: its own pty; working or not and its numbers come from its session file
+// (~/.codex/sessions/.../rollout-*.jsonl: task_started / task_complete, token_count with rate_limits).
+interface Codex {
+  id: string;
+  pty?: IPty;
+  cols: number;
+  rows: number;
+  up?: boolean;        // its input takes typed messages (started, no folder-trust question on screen)
+  busy?: boolean;      // a turn is running (its session file)
+  spinnerAt?: number;  // its output last drew "esc to interrupt"
+  sentAt?: number;
+  inbox: string[];
+  started: number;
+  recent: string;      // the last output, plain (the trust question)
+  upTimer?: NodeJS.Timeout;
+  flushTimer?: NodeJS.Timeout;
+  poll?: NodeJS.Timeout;
+  rollout?: string;
+  pos: number;
+  rest: string;
+  eventAt: number;
+  info: { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean };
+}
+const codexes = new Map<string, Codex>();
+const quietCodex = new WeakSet<object>();
+
+function codexOf(id: string): Codex {
+  let c = codexes.get(id);
+  if (!c) codexes.set(id, c = { id, cols: 120, rows: 30, inbox: [], started: 0, recent: "", pos: 0, rest: "", eventAt: 0, info: {} });
+  return c;
+}
+
+let codexExe: string | null | undefined;
+/** codex in PATH, else the one inside the Codex app (Windows Store; its folder carries the version). */
+function findCodex(): string | null {
+  if (codexExe !== undefined) return codexExe;
+  const found = findExecutable("codex", commonBinDirs);
+  if (found && !/\.(cmd|bat)$/i.test(found)) return (codexExe = found);
+  if (isWin) try {
+    const loc = (require("child_process").execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+      "(Get-AppxPackage OpenAI.Codex).InstallLocation"], { encoding: "utf8", windowsHide: true, timeout: 20_000 }) as string)
+      .split(/\r?\n/)[0].trim();
+    const exe = loc && path.join(loc, "app", "resources", "codex.exe");
+    if (exe && fs.existsSync(exe)) return (codexExe = exe);
+  } catch { /* no Codex app */ }
+  return (codexExe = found ?? null);
+}
+
+const codexHome = () => process.env.CODEX_HOME || path.join(home, ".codex");
+const codexBusy = (c: Codex) => !!c.busy || Date.now() - (c.spinnerAt ?? 0) < 1500;
+
+function codexSend(id: string, text: string) {
+  const tab = tabs.get(id);
+  if (!tab?.duo) return;
+  const c = codexOf(id);
+  c.inbox.push(text);
+  flushCodex(c);
+}
+
+/** One waiting chat message is typed into Codex when it is up and free (as a paste, then Enter). */
+function flushCodex(c: Codex) {
+  if (!c.inbox.length || !c.pty || !c.up || codexBusy(c)) return;
+  const wait = (c.sentAt ?? 0) + 4000 - Date.now();
+  if (wait > 0) { clearTimeout(c.flushTimer); c.flushTimer = setTimeout(() => flushCodex(c), wait); return; }
+  const text = c.inbox.shift()!, p = c.pty;
+  c.sentAt = Date.now();
+  if (c.rollout) c.busy = true; // its task_started follows; task_complete frees it
+  p.write(`\x1b[200~${text}\x1b[201~`);
+  setTimeout(() => { if (c.pty === p) p.write("\r"); }, 150);
+}
+
+/** The session file of this Codex: by its id (resume), else the newest one started in the Duo folder after it. */
+function findRollout(c: Codex, dir: string, session?: string): string | undefined {
+  const root = path.join(codexHome(), "sessions");
+  const taken = new Set([...codexes.values()].filter((x) => x !== c).map((x) => x.rollout));
+  const day = (d: Date) => path.join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"));
+  const now = new Date(), days = [day(now), day(new Date(now.getTime() - 86_400_000))];
+  if (session) {
+    const walk = (d: string, depth: number): string | undefined => {
+      let list: fs.Dirent[] = [];
+      try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return undefined; }
+      for (const e of list) {
+        const p = path.join(d, e.name);
+        if (e.isFile() && e.name.endsWith(`${session}.jsonl`)) return p;
+        if (e.isDirectory() && depth < 3) { const r = walk(p, depth + 1); if (r) return r; }
+      }
+      return undefined;
+    };
+    return walk(root, 0);
+  }
+  const want = path.resolve(dir).toLowerCase();
+  let best: { p: string; at: number } | undefined;
+  for (const d of days) {
+    let names: string[] = [];
+    try { names = fs.readdirSync(d).filter((n) => n.startsWith("rollout-") && n.endsWith(".jsonl")); } catch { continue; }
+    for (const n of names) {
+      const p = path.join(d, n);
+      if (taken.has(p)) continue;
+      let st: fs.Stats;
+      try { st = fs.statSync(p); } catch { continue; }
+      if (st.mtimeMs < c.started - 2000 || (best && st.mtimeMs <= best.at)) continue;
+      try {
+        const fd = fs.openSync(p, "r"), buf = Buffer.alloc(Math.min(st.size, 1 << 20));
+        fs.readSync(fd, buf, 0, buf.length, 0);
+        fs.closeSync(fd);
+        const line = buf.toString("utf8").split("\n")[0];
+        const meta = JSON.parse(line)?.payload;
+        if (meta?.cwd && path.resolve(String(meta.cwd)).toLowerCase() === want && Date.parse(meta.timestamp) >= c.started - 5000)
+          best = { p, at: st.mtimeMs };
+      } catch { /* not a session file or still being written */ }
+    }
+  }
+  return best?.p;
+}
+
+/** New lines of Codex's session file: working or not, context, limit windows. */
+function readRollout(c: Codex, tab: Tab) {
+  if (!c.rollout) {
+    const st = duoState(c.id);
+    c.rollout = findRollout(c, tab.project);
+    if (!c.rollout) return;
+    c.pos = 0; c.rest = "";
+    try {
+      const id = JSON.parse(fs.readFileSync(c.rollout, "utf8").split("\n")[0])?.payload?.id;
+      if (id && id !== st.codexSession) { st.codexSession = String(id); duoSave(c.id); }
+    } catch { /* read again later */ }
+  }
+  let size = 0;
+  try { size = fs.statSync(c.rollout).size; } catch { return; }
+  if (size < c.pos) { c.pos = 0; c.rest = ""; }
+  if (size === c.pos) return;
+  const fd = fs.openSync(c.rollout, "r"), buf = Buffer.alloc(size - c.pos);
+  fs.readSync(fd, buf, 0, buf.length, c.pos);
+  fs.closeSync(fd);
+  c.pos = size;
+  const lines = (c.rest + buf.toString("utf8")).split("\n");
+  c.rest = lines.pop() ?? "";
+  let changed = false;
+  for (const l of lines) {
+    let j: any;
+    try { j = JSON.parse(l); } catch { continue; }
+    if (j?.type !== "event_msg") continue;
+    const p = j.payload ?? {};
+    c.eventAt = Date.now();
+    if (p.type === "task_started") { c.busy = true; changed = true; }
+    else if (p.type === "task_complete" || p.type === "turn_aborted") { c.busy = false; changed = true; }
+    else if (p.type === "token_count") {
+      const used = p.info?.last_token_usage?.total_tokens, win_ = p.info?.model_context_window;
+      if (typeof used === "number" && typeof win_ === "number" && win_ > 0) c.info.ctx = Math.min(100, (used / win_) * 100);
+      const wins = [p.rate_limits?.primary, p.rate_limits?.secondary]
+        .filter((w) => w && typeof w.used_percent === "number")
+        .map((w) => ({ minutes: Number(w.window_minutes) || 0, pct: Number(w.used_percent), resets: Number(w.resets_at) || 0 }));
+      if (wins.length) c.info.wins = wins;
+      changed = true;
+    }
+  }
+  if (changed) {
+    c.info.busy = c.busy;
+    win?.webContents.send("codex-info", c.id, c.info);
+    if (!c.busy) flushCodex(c);
+  }
+}
+
+function startCodex(tab: Tab) {
+  tab.wantCodex = false;
+  const c = codexOf(tab.id);
+  if (c.pty) return;
+  const say = (text: string) => win?.webContents.send("codex-data", tab.id, `\x1b[33m${text}\x1b[0m\r\n`);
+  const exe = findCodex();
+  if (!exe) { say(tr("duo.noCodex")); return; }
+  if (!tab.port) { say(`Focus server failed: ${tab.serverError ?? "?"}`); return; }
+  const st = duoState(tab.id);
+  const resume = st.codexSession && findRollout(c, tab.project, st.codexSession) ? st.codexSession : undefined;
+  // Without its old conversation Codex starts with the chat so far (only then, and only as context).
+  const history = !resume && st.msgs.length
+    ? "[Duo chat] The chat so far (context; answer only what still needs you):\n" + duoHistory(tab.id, 40) : undefined;
+  const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
+  const args = [
+    ...(resume ? ["resume"] : []),
+    "--no-alt-screen", "-C", tab.project,
+    "-c", `developer_instructions=${toml(duoRules("codex", tab.project))}`,
+    "-c", `mcp_servers.lens.url=${toml(`http://127.0.0.1:${tab.port}/mcp`)}`,
+    "-c", `mcp_servers.lens.http_headers={"X-Lens-Tab"=${toml(tab.id)},"X-Lens-Agent"="codex"}`,
+    "-c", `mcp_servers.lens.default_tools_approval_mode="approve"`,
+    ...(resume ? [resume] : []),
+    ...(history ? [history] : []),
+  ];
+  const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
+  const env = { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" } as Record<string, string>;
+  delete env.ELECTRON_RUN_AS_NODE;
+  for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
+  log(`codex [${tab.id}]: ${exe} ${resume ? `resume ${resume}` : "new"}`);
+  const p = pty.spawn(exe, args, { name: "xterm-256color", cols: c.cols, rows: c.rows, cwd: tab.project, env });
+  Object.assign(c, { pty: p, up: false, busy: false, started: Date.now(), recent: "", rollout: undefined, pos: 0, rest: "", eventAt: 0 });
+  if (resume) c.rollout = findRollout(c, tab.project, resume);
+  if (c.rollout) { try { c.pos = fs.statSync(c.rollout).size; } catch { /* from the start */ } }
+  p.onData((d) => {
+    win?.webContents.send("codex-data", tab.id, d);
+    if (/esc to interrupt/i.test(d)) c.spinnerAt = Date.now();
+    if (c.up) return;
+    // up = output came and stood still a moment with no folder-trust question on screen (that one is the user's)
+    c.recent = (c.recent + plain(d)).slice(-3000);
+    clearTimeout(c.upTimer);
+    c.upTimer = setTimeout(() => {
+      if (c.pty !== p || /trust/i.test(c.recent)) return;
+      c.up = true;
+      flushCodex(c);
+    }, 2500);
+  });
+  p.onExit(({ exitCode }) => {
+    log(`codex [${tab.id}] exited (${exitCode})`);
+    if (c.pty !== p) return;
+    c.pty = undefined; c.up = false;
+    clearInterval(c.poll);
+    if (!quietCodex.has(p)) win?.webContents.send("codex-exit", tab.id, exitCode);
+  });
+  clearInterval(c.poll);
+  c.poll = setInterval(() => {
+    if (c.pty !== p) return;
+    try { readRollout(c, tab); } catch (e) { log(`codex session file: ${e}`); }
+    // no word from its session file for long and no spinner: not working (a lost task_complete)
+    if (c.busy && Date.now() - c.eventAt > 120_000 && Date.now() - (c.spinnerAt ?? 0) > 15_000) {
+      c.busy = false; c.info.busy = false;
+      win?.webContents.send("codex-info", c.id, c.info);
+    }
+    if (c.inbox.length) flushCodex(c);
+  }, 1000);
+}
+
+function stopCodex(id: string) {
+  const c = codexes.get(id);
+  if (!c) return;
+  clearInterval(c.poll); clearTimeout(c.upTimer); clearTimeout(c.flushTimer);
+  const p = c.pty, pid = p?.pid;
+  if (p) quietCodex.add(p);
+  c.pty = undefined;
+  try { p?.kill(); } catch { /* gone */ }
+  killTree(pid);
+  codexes.delete(id);
+}
+
 /** Talk, branch search and review tabs: claude reads the main folder and owns neither its branch nor its changes. */
 const readsMain = (t: Tab) => !!(t.talk || t.find || t.review);
 
@@ -1229,6 +1591,7 @@ const reviewNotesPrompt = (notes: string) =>
   `areas listed here, one row each, in this order, named in 1-2 words, no others): ${notes.replace(/\s+/g, " ")}`;
 
 function promptFor(tab: Tab): string {
+  if (tab.duo) return duoRules("claude", tab.project);
   let p = lensPrompt;
   const guide = path.join(guideDir(), "FOCUS_GUIDE.md");
   if (fs.existsSync(guide)) p += ` When the user asks about Focus itself (what it is, how to use it), read its guide first: ${guide}`;
@@ -1330,6 +1693,8 @@ interface CreateOpts {
   restored?: boolean; skin?: string;
   /** open_chat: the message (headed with the sender tab) its claude starts with. */
   message?: string;
+  /** Focus Duo: Claude and Codex in the shared Duo folder with one chat. */
+  duo?: boolean;
 }
 
 // ---------- projects and branch tabs ----------
@@ -1552,21 +1917,20 @@ async function createTab(project: string, opts: CreateOpts) {
   const find = !branch && !!repo && !review && !talk;
   const sameFolder = [...tabs.values()].filter((t) => projectKey(t.project) === projectKey(project)).length;
   const mode: StartMode = opts.sessionId ? "resume" : opts.mode ?? "new";
-  const defTitle = branch ? branch : find ? tr("find.title") : talk ? tr("talk.title")
+  const defTitle = opts.duo ? "Duo" : branch ? branch : find ? tr("find.title") : talk ? tr("talk.title")
     : review ? (opts.reviewBranch ? tr("review.titleOf", { branch: opts.reviewBranch }) : tr("review.title"))
     : `${path.basename(project)} ${sameFolder + 1}`;
   const tab: Tab = {
     id, project, mode, port: 0, output: "", sessionId: opts.sessionId, title: opts.title || defTitle,
     skin: opts.restored ? opts.skin ?? skinOf(repo ?? project) : loadSettings().lastSkin ?? skinOf(repo ?? project),
     repo, branch, parent, thin, starting: true, placed: !repo || find || review || talk, find,
-    talk: talk || undefined, review: review || undefined,
+    talk: talk || undefined, review: review || undefined, duo: opts.duo || undefined,
     ...(review ? { reviewBranch: opts.reviewBranch, reviewRef: opts.reviewRef, reviewBase: opts.reviewBase } : {}),
   };
   if (opts.message) { if (opts.message.length <= FIRST_MAX) tab.first = opts.message; else tab.inbox = [opts.message]; }
   tabs.set(id, tab);
   if (opts.sessionId) knownSessions.set(id, opts.sessionId);
-  addRecent(repo ?? project);
-  ensureProject(repo ?? project);
+  if (!opts.duo) { addRecent(repo ?? project); ensureProject(repo ?? project); } // the Duo folder is not a project
   // The window shows the tab at once; folder, server and claude come up in the background (all tabs in parallel).
   void prepareTab(tab, !!opts.newBranch);
   return tabInfo(tab);
@@ -1603,13 +1967,14 @@ async function prepareTab(tab: Tab, isNew: boolean) {
   mark(`tab ready ${tab.id}`);
   win?.webContents.send("tab-ready", tabInfo(tab));
   if (tab.wantPty && !tab.pty) startClaude(tab, tab.cols ?? 120, tab.rows ?? 30);
+  if (tab.wantCodex) startCodex(tab);
 }
 function tabInfo(tab: Tab) {
   return {
     id: tab.id, project: tab.project, title: tab.title, port: tab.port, serverError: tab.serverError,
     repo: tab.repo, branch: tab.branch, parent: tab.parent, thin: tab.thin, starting: !!tab.starting, find: !!tab.find,
     talk: !!tab.talk, review: !!tab.review, reviewBranch: tab.reviewBranch, reviewRef: tab.reviewRef, reviewBase: tab.reviewBase,
-    skin: tab.skin ?? "",
+    skin: tab.skin ?? "", duo: !!tab.duo,
   };
 }
 
@@ -1645,6 +2010,7 @@ async function resetClaude(id: string): Promise<boolean> {
 
 /** Stop the tab's claude and release its server. */
 function stopTab(tab: Tab) {
+  if (tab.duo) stopCodex(tab.id);
   const pid = tab.pty?.pid;
   try { tab.pty?.kill(); } catch { /* gone */ }
   killTree(pid);
@@ -1664,6 +2030,7 @@ async function closeTab(id: string, atQuit = false) {
   lastParts.delete(id);
   treeCache.delete(id);
   stopTab(tab);
+  if (tab.duo && !atQuit) duoForget(id); // a closed Duo takes its chat along
   if (atQuit || !tab.repo || readsMain(tab)) return;
   if (!tab.thin) {
     // A tab that lived in the main folder may have left a detached copy from a jump: tidy it up.
@@ -2984,6 +3351,7 @@ async function main() {
     log(`create tab: ${opts.repo ?? opts.project ?? "?"} ${opts.branch ?? ""}`);
     try {
       if (opts.repo && (opts.branch || opts.find || opts.review || opts.talk)) return await createTab(opts.repo, opts);
+      if (opts.duo) return await createTab(duoDir(), opts);
       let dir = opts.project;
       if (opts.pick || !dir) dir = await pickFolder();
       if (!dir) return undefined;
@@ -3245,6 +3613,34 @@ async function main() {
   });
   ipcMain.on("pty-input", (_e, id: string, data: string) => tabs.get(id)?.pty?.write(data));
   ipcMain.handle("send-to-tab", (_e, id: string, text: string) => sendToTab(id, String(text ?? "")));
+  // Focus Duo: the shared chat and the Codex terminal
+  ipcMain.handle("duo-chat", (_e, id: string) => duoState(String(id)).msgs);
+  ipcMain.handle("duo-post", (_e, id: string, text: string, re?: number) => duoPost(String(id), "user", String(text ?? ""), re));
+  ipcMain.handle("duo-agent-post", (_e, id: string, agent: string, text: string, re?: number) => {
+    const m = duoPost(String(id), agent === "codex" ? "codex" : "claude", String(text ?? ""), re);
+    return typeof m === "string" ? m : `Posted to the Duo chat as #${m.n}.`;
+  });
+  ipcMain.handle("duo-history", (_e, id: string, last: number) => duoHistory(String(id), Number(last) || 30));
+  ipcMain.on("duo-react", (_e, id: string, n: number, like: number) => duoReact(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
+  ipcMain.on("codex-start", (_e, id: string, cols: number, rows: number) => {
+    const tab = tabs.get(id);
+    if (!tab?.duo) return;
+    const c = codexOf(id);
+    c.cols = cols || 120; c.rows = rows || 30;
+    if (tab.starting) { tab.wantCodex = true; return; }
+    if (!c.pty) startCodex(tab);
+  });
+  ipcMain.on("codex-input", (_e, id: string, data: string) => {
+    const c = codexes.get(id);
+    if (c && !c.up) c.recent = ""; // the user answered its start question (folder trust): judge only what comes next
+    c?.pty?.write(data);
+  });
+  ipcMain.on("codex-resize", (_e, id: string, cols: number, rows: number) => {
+    const c = codexes.get(id);
+    if (!c || !(cols > 0 && rows > 0)) return;
+    c.cols = cols; c.rows = rows;
+    try { c.pty?.resize(cols, rows); } catch { /* exited */ }
+  });
   // report_focus_problem: cleaned and kept here until the person's answer in the window (yes / yes without screenshots / no)
   ipcMain.handle("report-prepare", (_e, text: string, kind: string, images: string[], extra: string[]) =>
     prepareReport(String(text ?? ""), String(kind ?? ""), Array.isArray(images) ? images.map(String) : [], Array.isArray(extra) ? extra.map(String) : []));
