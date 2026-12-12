@@ -94,6 +94,13 @@ contextBridge.exposeInMainWorld("lens", {
   duoSetTitle: (id: string, text: string) => ipcRenderer.send("duo-set-title", id, text),
   onDuoTitle: (cb: (id: string, title: string) => void) => ipcRenderer.on("duo-title", (_e, id, v) => cb(id, v)),
   duoRecent: () => ipcRenderer.invoke("duo-recent"),
+  duoSummary: (id: string, text: string) => ipcRenderer.invoke("duo-summary", id, text),
+  duoProjects: () => ipcRenderer.invoke("duo-projects"),
+  duoProjectSize: (dir: string) => ipcRenderer.invoke("duo-project-size", dir),
+  duoProjectRename: (dir: string, title: string) => ipcRenderer.invoke("duo-project-rename", dir, title),
+  duoProjectReveal: (dir: string) => ipcRenderer.invoke("duo-project-reveal", dir),
+  duoProjectMove: (dir: string) => ipcRenderer.invoke("duo-project-move", dir),
+  duoProjectDelete: (dir: string) => ipcRenderer.invoke("duo-project-delete", dir),
   duoLayout: (id: string) => ipcRenderer.invoke("duo-layout", id),
   duoSetLayout: (id: string, layout: unknown) => ipcRenderer.send("duo-set-layout", id, layout),
   duoBoardLoad: (id: string) => ipcRenderer.invoke("duo-board-load", id),
@@ -113,6 +120,14 @@ contextBridge.exposeInMainWorld("lens", {
   duoResultDevice: (id: string, device: string) => ipcRenderer.send("duo-result-device", id, device),
   duoResultRestart: (id: string) => ipcRenderer.invoke("duo-result-restart", id),
   duoResultGrab: (rect: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke("duo-result-grab", rect),
+  // Duo versions: the folder's local git (duo_version, the Result pane's Versions menu)
+  duoVersion: (id: string, agent: string, message: string, rect?: { x: number; y: number; width: number; height: number }) =>
+    ipcRenderer.invoke("duo-version", id, agent, message, rect),
+  duoHasGit: () => ipcRenderer.invoke("duo-has-git"),
+  duoVersions: (id: string) => ipcRenderer.invoke("duo-versions", id),
+  duoVersionView: (id: string, hash: string) => ipcRenderer.invoke("duo-version-view", id, hash),
+  duoVersionBack: (id: string) => ipcRenderer.invoke("duo-version-back", id),
+  duoVersionRestore: (id: string, hash: string) => ipcRenderer.invoke("duo-version-restore", id, hash),
   onDuoResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("duo-result", (_e, id, i) => cb(id, i)),
   onDuoResultReload: (cb: (id: string, files: string[]) => void) =>
     ipcRenderer.on("duo-result-reload", (_e, id, files) => cb(id, Array.isArray(files) ? files.map(String) : [])),

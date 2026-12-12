@@ -77,7 +77,8 @@ no tabs open, an empty screen shows "Open project" and "Recent folders".
 
 - `+` — a small menu: "Chat" opens a talk tab of the current tab's project (see "Talk tab" below; with no project tab
   open — no tabs, a plain folder tab, a chat without a project — a chat without a project instead); "Duo" opens a short list beside it:
-  "New Duo" or one of the last Duos to continue (see "Duo tab").
+  "New Duo", the 5 Duo projects worked on last (right click - the Duo project's menu) and "All Duo projects…" (see
+  "Duo tab" and "Duo projects").
 - Arrow menu: "New session in this folder" (another Claude session in the current tab's folder), "Projects…" (the
   projects window: another project, a branch from the list, a branch search or review tab),
   "Another folder…" (any folder, not necessarily a git project), "Continue the last conversation"
@@ -156,6 +157,24 @@ Claude"** opens a branch review tab of this project (see "Branch review tab" bel
 **Parent branch.** New branches grow from `origin/<default branch>` (fetched first); without a remote, from the local
 default branch (master/main/develop). The parent is where the branch tree starts ("branched off") and where pull requests
 go.
+
+### Duo projects
+
+Every Duo is a project of its own. The projects window lists them under the user's projects, in the section "Duo
+projects", newest first: a cover picture (`.duo/cover.jpg` when the Duo has one), the name, the badge "Duo", when it was
+last worked on (or "open") and the folder's size (counted in the background, it fills in a moment later). They are the
+Duo folders of Focus's work folder (`duo/` there) and the Duos moved out of it; a Duo opened and left without a message
+or a file is not listed. Duo projects are not in the git projects list: no account, skin or branches.
+- A click opens the Duo (an open one: its tab) with everything back: chat, board, Result, layout, model picks.
+- Right click on a Duo project (or its `⋯`), in the projects window and in `+` → "Duo": **Open**; **Open a Claude tab in
+  its folder** (a plain Claude tab, as in any folder: the change map and git panel of the Duo's folder, the Duo itself
+  does not open); **Rename…** (the Duo's name, the same as its tab's); **Open folder**; **Move to my projects…** (pick
+  the place, by default the folder where the user's projects are: the Duo's folder moves there, named by the Duo's
+  name; its chat images and the Result's page follow, Claude's conversation is found at the new place, and the Duo
+  stays in the list and keeps working from there); **Delete…** (asks, naming the project and its size; the folder goes
+  to the Recycle Bin). Move and Delete are refused while a tab works in its folder (the Duo's or a Claude tab).
+- `+` → "Duo" → "All Duo projects…" opens the projects window with just the Duo projects ("← All projects" shows
+  everything).
 
 ## Accounts
 
@@ -336,6 +355,25 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   - the agents keep drafts there) never reload it. "Auto" off pins the page here: instead of reloading, the toolbar
   shows "New version - reload" (its tip names the changed files); a click loads it. The page's sound plays; it cannot
   leave the pane (no navigating Focus away, no popups, no dialogs).
+- Versions: each Duo folder is a git repository of its own on this computer (no remote, never pushed), made when the
+  Duo is created or, for an older Duo without one, when it is opened: `git init`, a `.gitignore` with `.duo/`,
+  `.drafts/`, `node_modules/` and `*.log` (an existing `.gitignore` only gets `.duo/` added), the identity "Focus Duo"
+  set in the repository itself (no person's name or e-mail; commits work on a computer without git settings), and a
+  first version "Start" of what the folder has. The agents save a version with `duo_version` before each "done" of a
+  stage (author: the agent, message: its line prefixed with its name). Without git Duo works as before; the Result's
+  "Versions" button is greyed and its tooltip says git is not installed.
+  "Versions ▾" in the Result's bar lists them, newest first: time, author, message, files changed. "Show" opens that
+  version in the user's pane read-only: its files are checked out into `.duo/versions/<hash>` (a detached git worktree)
+  and served on a port of their own (its own storage), the page being the one the pane has now (else the version's
+  `index.html`); a banner "Version <time> - view only · Back to the current" stays above it, and the agents' changes do
+  not reload it. "Back to the current" shows the current page and removes the folders under `.duo/versions` (only them;
+  ones left by a tab closed meanwhile go at the Duo's next open). "Return" asks first, then saves what the folder has
+  as a version "Auto: before a rollback", makes the folder's tracked files the version's (files added since go; ignored
+  ones such as `node_modules` stay) and commits it as "Back to version <hash>" - history is never rewritten - and posts
+  a message from the user's side to the chat so both agents continue from that version. "Open changes" opens the Duo
+  folder as a normal Focus tab (change map, git panel; an open one is switched to).
+- Cover: each `duo_version` saves `.duo/cover.jpg` (480 px wide): the user's Result pane when it is on the screen and
+  shows the current page, else the calling agent's running copy of the page; no page open - no cover.
 - Agents' eyes and hands: each agent works on its own hidden copy of the page (never shown on screen, muted, its own
   storage), so its taps do not disturb the user's game or the partner's copy. With the `lens` tools it takes
   screenshots and frame series (returned to it as images; a series as one contact sheet with times), taps, swipes,
@@ -374,28 +412,39 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   the other reviews; roles swap), to claim files before editing them ("taking" / "released"), to review the actual
   result (screenshots, frames) with a verdict "accepted" / "rework" - and before "accepted" to try the product once as
   a newcomer (do what was not intended, visit every corner, read every word, own routes, not the author's
-  coordinates), that "done" passes the turn, to ask the user after two rounds of disagreement, to open the
+  coordinates), that "done" passes the turn and goes with `duo_version` first (never rewriting git history: only the
+  user rolls back, and a return to a version told in the chat is not undone), to ask the user after two rounds of
+  disagreement, to open the
   task's page in the Result and judge it by shots and frames (not by the code) and check its console after each change,
   that a marked frame from the user means "look at these spots", that a clip in a message is got with `chat_media`
   (Claude: frames only, ask ChatGPT about the sound), to use the Board for what is easier to see than to read (one frame
   per topic, diagrams with `board_flow`, look before building on it, say in the chat what was put there), to name the
-  task with `duo_title` once it is clear, to read
-  `chat_history(last=30)` first when the chat already has messages, and to post a summary when limits run low. They wait
+  task with `duo_title` once it is clear, to keep the Duo's summary current with `duo_summary` (after each stage and
+  before limits run out; when limits run low also to post in the chat what is done and what is left), and - an agent
+  starting fresh in a Duo worked on before - to read `.duo/summary.md` and `chat_history(last=30)` first. They wait
   for a task from the user.
 - Working folder: each Duo has its own folder, `duo/<yyyy-mm-dd-hhmm>` in Focus's work folder (named by its start). Both
   agents start in it and keep everything of the task there. Its hidden `.duo` subfolder holds the Duo itself: the chat
   (`state.json` with the messages, the agents' read cursors, the name, the model picks, both agents' conversation ids,
-  the Result's page and the layout; `chat/` with images, audio and video), the board and the shots.
+  the Result's page and the layout; `chat/` with images, audio and video), the summary (`summary.md`, written by the
+  agents with `duo_summary`), the board, the shots, the cover
+  (`cover.jpg`) and the folders of old versions on view (`versions/`). The folder itself is the Duo's own git
+  repository (see "Versions"); `.duo` stays out of it.
 - Each Duo has its own conversations: a new Duo starts both agents fresh (neither remembers another Duo), and Focus
   keeps the ids of this Duo's Claude and Codex conversations in its `state.json`.
-- Closing a Duo tab deletes nothing. `+` → "Duo" lists the last Duos (name and when last used; an open one is marked
-  "open" and a click switches to its tab): a click opens it again with its chat, board, Result and layout; Claude
-  resumes exactly this Duo's conversation and Codex its own when they still exist, otherwise they start anew and read
-  the chat first (Codex gets the chat so far as its first prompt). After a restart of Focus an open Duo tab comes back
-  the same way; a saved Duo tab whose folder is gone opens as a new Duo with fresh conversations.
+- Every Duo is a project of its own, a Duo project (see "Duo projects" under "Projects"). Closing a Duo tab deletes
+  nothing. `+` → "Duo" lists "New Duo", the 5 Duo projects worked on last (name and when last worked on; an open one is
+  marked "open" and a click switches to its tab; right click - the Duo project's menu) and "All Duo projects…" (the
+  projects window showing just them). A click opens a Duo again with its chat, board, Result, layout and model picks.
+- Each agent goes on with its conversation of this Duo only when it worked in it less than 24 hours ago and that
+  conversation still exists (Claude: exactly this Duo's conversation; Codex: its own session). Otherwise it starts fresh
+  - a long-closed conversation is never loaded again (it would cost its whole context) - and its rules tell it to read
+  `.duo/summary.md` and `chat_history(last=30)` before anything else; nothing of the chat is typed into it at its start.
+  After a restart of Focus an open Duo tab comes back the same way; a saved Duo tab whose folder is gone opens as a new
+  Duo with fresh conversations.
 - Codex is the `codex` in PATH, else the one inside the Codex app; without either its terminal says so. Its own
   settings and approvals apply; Focus only adds the rules, the `lens` tools (`chat_post`, `chat_history`,
-  `chat_media`, `duo_title`, the `result_*` and `board_*` tools run without asking) and the model picked in the chat's strip.
+  `chat_media`, `duo_title`, `duo_version`, the `result_*` and `board_*` tools run without asking) and the model picked in the chat's strip.
 
 ### Branch search tab
 
@@ -876,6 +925,13 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
 - Every Duo tool's answer ends with `New in chat: N (#33 the user, #34 ChatGPT)` when messages came for the agent, and
   the user's messages among them in full (those count as read).
 - `duo_title(text)` — names the task (a few words): the Duo's tab shows it and the list of Duos to continue.
+- `duo_summary(text)` — replaces the Duo's summary `.duo/summary.md` with this Markdown: what the task is, what is done,
+  the decisions, what is left, where things are. The rules ask to update it after each stage and before limits run
+  out, reading it first (it replaces the whole file); an agent starting fresh in this Duo later reads it first.
+- `duo_version(message)` — saves a version of the Duo folder: `git add -A` and a commit in the folder's own local
+  repository (author: the agent; message: its one line prefixed with its name). Returns the short hash and the number of
+  files changed, or that nothing changed; without git, that versions are unavailable. Also saves `.duo/cover.jpg` (see
+  "Versions" and "Cover" in "Duo tab"). Called before each "done" of a stage; history is never rewritten.
 - `board_get()` — everything on the Board: frames with what they hold, then the loose items - id, kind (card, note,
   rectangle, diamond, ellipse, text, image, frame, arrow), text, place and size in board pixels, colours, arrows as
   `from -> to` with their labels.

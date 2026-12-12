@@ -6,6 +6,7 @@ declare const FitAddon: any;
 import { InputPanel, type InputApi } from "./inputPanel.js";
 import { t, format, setStrings, translatePage } from "./i18n.js";
 import { chooseBranch, type ProjectsApi } from "./projectsDialog.js";
+import { duoProjectMenu, fmtWhen, type DuoProject, type DuoProjectHost } from "./duoProjects.js";
 import { FilesPanel, confirmYesNo, showError, type FilesApi, type Hunk } from "./filesPanel.js";
 import { addLoader } from "./loading.js";
 import { StatusStrip, setLimits, type Limits, type ModelInfo } from "./statusStrip.js";
@@ -145,7 +146,10 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   duoTitle(id: string, text: string): Promise<string>;
   duoSetTitle(id: string, text: string): void;
   onDuoTitle(cb: (id: string, title: string) => void): void;
-  duoRecent(): Promise<{ dir: string; title: string; at: number }[]>;
+  /** The 5 Duo projects worked on last. */
+  duoRecent(): Promise<DuoProject[]>;
+  /** duo_summary: the Duo's .duo/summary.md replaced (the answer for the agent). */
+  duoSummary(id: string, text: string): Promise<string>;
 }
 
 // Open format: only id is required here, everything else belongs to the view.
@@ -482,6 +486,12 @@ class TabPage {
       right.replaceChildren(this.duo.panels.root);
       this.root.append(this.duo.panels.strip); // the terminals' strip at the tab's right edge
       this.duo.panels.onTermsShown = () => this.refit();
+      // Versions → "Open changes": the Duo folder as a normal tab (change map, git panel); one already open is shown
+      this.duo.result.openChanges = () => {
+        const dir = this.info.project, open = [...pages.values()].find((p) => !p.info.duo && samePath(p.info.project, dir));
+        if (open) activate(open);
+        else void openTab({ project: dir, title: t("duo.verChangesTitle", { title: this.info.title || "Duo" }) });
+      };
     }
     if (info.serverError) this.term.write(`\x1b[31mFocus server failed: ${info.serverError}\x1b[0m\r\n`);
 
@@ -1138,6 +1148,16 @@ class TabPage {
         const text = !this.info.duo ? Promise.resolve("duo_title works only in a Focus Duo tab.") : lens.duoTitle(this.info.id, String(msg.text ?? ""));
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
+      if (msg.type === "request" && msg.action === "duo_summary") {
+        const text = !this.info.duo ? Promise.resolve("duo_summary works only in a Focus Duo tab.") : lens.duoSummary(this.info.id, String(msg.text ?? ""));
+        void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
+      }
+      if (msg.type === "request" && msg.action === "duo_version") {
+        // the user's Result pane goes with it for the Duo's cover (when it is on the screen)
+        const text = !this.info.duo ? Promise.resolve("duo_version works only in a Focus Duo tab.")
+          : lens.duoVersion(this.info.id, msg.agent === "codex" ? "codex" : "claude", String(msg.message ?? ""), this.duo?.result.coverRect());
+        void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
+      }
       if (msg.type === "request" && msg.action === "set_topic") {
         const w = this.setTopic(String(msg.word ?? ""));
         const text = w ? `Shown on the tab after its name: "${w}".` : "The tab's topic is cleared.";
@@ -1454,9 +1474,11 @@ lens.onTabReset((id) => pages.get(id)?.wasReset());
 const menu = document.getElementById("plus-menu")!;
 const curProject = () => current?.info.project;
 /** New tab = project + branch (the current tab's project first). */
-async function newBranchTab(startRepo?: string, firstRun = false) {
-  const pick = await chooseBranch(lens, startRepo, firstRun);
-  if (pick?.find) await openTab({ repo: pick.repo, find: true, title: t("find.title") });
+async function newBranchTab(startRepo?: string, firstRun = false, onlyDuo = false) {
+  const pick = await chooseBranch(lens, startRepo, firstRun, onlyDuo);
+  if (pick?.duo) openDuoProject(pick.duo, pick.title);
+  else if (pick?.folder) await openTab({ project: pick.folder }); // a plain Claude tab in a Duo project's folder
+  else if (pick?.find) await openTab({ repo: pick.repo, find: true, title: t("find.title") });
   else if (pick?.review) await openTab({ repo: pick.repo, review: true, title: t("review.title") });
   else if (pick) await openTab({ repo: pick.repo, branch: pick.branch, newBranch: pick.newBranch });
 }
@@ -1472,8 +1494,19 @@ document.getElementById("plus")!.addEventListener("click", (e) => {
 // result and layout come back; the agents resume their conversations when they can).
 const duoSub = document.getElementById("duo-sub")!;
 const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
+/** A Duo project: its tab when open, else it opens as a Duo (chat, board, result, layout and models come back). */
+function openDuoProject(dir: string, title?: string) {
+  const open = [...pages.values()].find((p) => p.info.duo && samePath(p.info.project, dir));
+  if (open) activate(open); else void openTab({ duo: true, project: dir, title: title || "Duo" });
+}
+/** The actions of a Duo project from the "+" list (right click): the same menu as in the projects window. */
+const duoHost: DuoProjectHost = {
+  open: (p) => openDuoProject(p.dir, p.title),
+  openClaude: (p) => void openTab({ project: p.dir }),
+  changed: () => { /* the list is read anew the next time it opens */ },
+};
 async function openDuoSub(anchor: HTMLElement) {
-  const list = await lens.duoRecent().catch(() => []);
+  const list = await lens.duoRecent().catch(() => [] as DuoProject[]);
   if (pickMenu.hidden) return;
   const item = (title: string, note: string, go: () => void) => {
     const b = el("button");
@@ -1482,18 +1515,23 @@ async function openDuoSub(anchor: HTMLElement) {
     b.addEventListener("click", () => { pickMenu.hidden = true; duoSub.hidden = true; go(); });
     return b;
   };
-  const when = (ms: number) => {
-    const d = new Date(ms);
-    return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`;
-  };
   duoSub.replaceChildren(item(t("menu.duoNew"), "", () => void openTab({ duo: true, title: "Duo" })));
   if (list.length) duoSub.append(el("div", "ds-head", t("menu.duoContinue")));
   for (const r of list) {
-    const open = [...pages.values()].find((p) => p.info.duo && samePath(p.info.project, r.dir));
-    duoSub.append(item(r.title, open ? t("menu.duoOpen") : when(r.at), () => {
-      if (open) activate(open); else void openTab({ duo: true, project: r.dir, title: r.title });
-    }));
+    const open = [...pages.values()].some((p) => p.info.duo && samePath(p.info.project, r.dir));
+    const b = item(r.title, open ? t("menu.duoOpen") : fmtWhen(r.at), () => openDuoProject(r.dir, r.title));
+    b.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      pickMenu.hidden = true;
+      duoSub.hidden = true;
+      duoProjectMenu(lens, { ...r, open }, e.clientX, e.clientY, duoHost);
+    });
+    duoSub.append(b);
   }
+  // every Duo project: the projects window showing just them
+  const all = item(t("menu.duoAll"), "", () => void newBranchTab(undefined, false, true));
+  all.classList.add("ds-all");
+  duoSub.append(all);
   duoSub.style.top = `${pickMenu.offsetTop + anchor.offsetTop}px`;
   duoSub.style.left = `${pickMenu.offsetLeft + pickMenu.offsetWidth + 2}px`;
   duoSub.hidden = false;

@@ -2,6 +2,11 @@
   {
     "version": "0.1.61",
     "ru": [
+      "Duo-проекты: каждый Duo — отдельный проект. В окне проектов они идут разделом «Duo-проекты» под вашими: обложка, название, когда работали в последний раз и размер папки. Щелчок открывает Duo со всем, что было: чатом, доской, результатом, раскладкой и моделями; открытый — переключает на его вкладку.",
+      "Duo-проекты: правый щелчок (или «⋯») — «Открыть», «Открыть вкладку Claude в его папке», «Переименовать», «Открыть папку», «Перенести в мои проекты» (Duo продолжит работать с нового места) и «Удалить» — в Корзину, после вопроса с названием и размером. Перенос и удаление — только при закрытой вкладке.",
+      "«+» → Duo: «Новый Duo», пять последних Duo-проектов (правый щелчок — то же меню) и «Все Duo-проекты…».",
+      "Duo: агенты продолжают свои разговоры, только если работали в этом Duo меньше суток назад; иначе начинают заново и первым делом читают сводку и последние 30 сообщений чата — старый длинный разговор не тянется обратно и не съедает лимиты.",
+      "Duo: агенты ведут сводку проекта (.duo/summary.md: задача, что сделано, решения, что осталось, где что лежит) и обновляют её после каждого этапа и перед концом лимитов.",
       "Duo: поле ввода чата во всю ширину, скрепка и «Отправить» — под ним.",
       "Duo: новые сообщения плавно въезжают в чат; пока агент работает, внизу видно «Claude пишет…» его цветом.",
       "Duo: у каждого сообщения значок «скопировать текст», у каждой картинки в чате — свой значок, копирующий саму картинку. «Ответить» — только у сообщений агентов.",
@@ -24,9 +29,19 @@
       "Результат: у копии каждого агента свой постоянный размер экрана, а нажатие по снимку другого размера не проходит — агент получает объяснение.",
       "Результат: агенты могут прижать палец и посмотреть экран, не отпуская (прицел, перетаскивание), сделать щипок двумя пальцами и покрутить колесо мыши.",
       "Результат: целая проверка одним вызовом — нажатия, ожидания, снимки и кадры по порядку, с одним листом кадров и консолью в ответе.",
-      "Результат: агент может закрепить свою копию от обновлений, выполнить в ней код и запустить её с чистыми сохранениями — ваши сохранения и копия напарника не затрагиваются; в консоли видно, какой файл вызвал обновление."
+      "Результат: агент может закрепить свою копию от обновлений, выполнить в ней код и запустить её с чистыми сохранениями — ваши сохранения и копия напарника не затрагиваются; в консоли видно, какой файл вызвал обновление.",
+      "Duo: у каждого Duo свои версии — папка Duo стала локальным git-хранилищем (без сервера, ничего никуда не отправляется). Агенты сохраняют версию перед каждым «готово».",
+      "Результат: меню «Версии ▾» — список версий (когда, кто, что, сколько файлов). «Показать» открывает старую версию у вас только для просмотра, «Вернуться к текущей» — обратно; «Вернуть» возвращает файлы к версии новой версией — то, что было, сохраняется, ничего не теряется, оба агента узнают об этом в чате.",
+      "Результат: «Открыть изменения» в меню «Версии» открывает папку Duo обычной вкладкой Focus с картой изменений и панелью git.",
+      "Duo: при каждой сохранённой версии Focus снимает обложку Duo — кадр результата.",
+      "Duo: без установленного git всё работает как раньше, только версий нет — об этом скажет подсказка у кнопки «Версии»."
     ],
     "en": [
+      "Duo projects: every Duo is a project of its own. The projects window lists them in the section \"Duo projects\" under yours: cover, name, when last worked on and the folder's size. A click opens the Duo with everything it had: chat, board, result, layout and models; an open one switches to its tab.",
+      "Duo projects: right click (or \"⋯\") - \"Open\", \"Open a Claude tab in its folder\", \"Rename\", \"Open folder\", \"Move to my projects\" (the Duo keeps working from the new place) and \"Delete\" - to the Recycle Bin, after a question naming the project and its size. Move and delete only while its tab is closed.",
+      "\"+\" → Duo: \"New Duo\", the five last Duo projects (right click - the same menu) and \"All Duo projects…\".",
+      "Duo: the agents go on with their conversations only when they worked in this Duo less than a day ago; otherwise they start fresh and first read the summary and the last 30 chat messages - a long old conversation is not dragged back to eat the limits.",
+      "Duo: the agents keep the project's summary (.duo/summary.md: the task, what is done, decisions, what is left, where things are) and update it after each stage and before the limits run out.",
       "Duo: the chat's input takes the whole width; the paperclip and \"Send\" are under it.",
       "Duo: new messages glide into the chat; while an agent works, \"Claude is typing…\" shows at the bottom in its colour.",
       "Duo: every message has a \"copy text\" icon, every image in the chat its own icon that copies the image itself. \"Reply\" only on the agents' messages.",
@@ -49,7 +64,12 @@
       "Result: each agent's copy keeps its own screen size, and a tap from a shot of another size does not go through - the agent gets told why.",
       "Result: the agents can hold a finger down and look at the screen before releasing (an aim, a drag), pinch with two fingers and turn the mouse wheel.",
       "Result: a whole check in one call - taps, waits, shots and frames in order, with one sheet of frames and the console in the answer.",
-      "Result: an agent can pin its copy against reloads, run code in it and start it with clean saves - your saves and the partner's copy are not touched; the console says which file caused a reload."
+      "Result: an agent can pin its copy against reloads, run code in it and start it with clean saves - your saves and the partner's copy are not touched; the console says which file caused a reload.",
+      "Duo: each Duo has its own versions - the Duo folder is now a local git repository (no server, nothing is sent anywhere). The agents save a version before each \"done\".",
+      "Result: the \"Versions ▾\" menu lists the versions (when, who, what, how many files). \"Show\" opens an old version in your pane, view only, \"Back to the current\" returns; \"Return\" brings the files back to a version as a new version - what was there is saved, nothing is lost, and both agents are told in the chat.",
+      "Result: \"Open changes\" in the Versions menu opens the Duo folder as a normal Focus tab with the change map and the git panel.",
+      "Duo: each saved version also takes the Duo's cover - a frame of the result.",
+      "Duo: without git installed everything works as before, only without versions - the tooltip of the \"Versions\" button says so."
     ]
   },
   {

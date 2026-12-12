@@ -88,6 +88,35 @@ public sealed class DuoTools(TabContext ctx)
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
+    [McpServerTool(Name = "duo_summary"), Description(
+        "Focus Duo: replace the Duo's summary (.duo/summary.md) with this text - Markdown: what the task is, what is " +
+        "done, the decisions made, what is left, where things are (files, folders, the page). A Duo opened again after " +
+        "a pause starts both agents fresh from it, so keep it current: update it when a stage is done and before the " +
+        "limits run out. It replaces the whole file: read it first and keep what still holds.")]
+    public async Task<string> DuoSummary(UiHub hub,
+        [Description("The whole summary, Markdown.")] string text)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new JsonObject { ["action"] = "duo_summary", ["text"] = text },
+            TimeSpan.FromSeconds(20));
+        return await DuoNews.Append(hub, ctx, answer);
+    }
+
+    [McpServerTool(Name = "duo_version"), Description(
+        "Focus Duo: save a version of the Duo folder - a commit of everything in it to the folder's own local git " +
+        "repository (no remote, never pushed; .duo, .drafts and node_modules stay out). Call it right before each 'done' " +
+        "of a stage, with one line saying what this version has; the user sees the versions in the Result pane and may " +
+        "look at an old one or return the folder to it. Never rewrite history (no reset, rebase, amend or force): only the " +
+        "user rolls back. Returns the version's short hash and how many files changed, or that nothing changed.")]
+    public async Task<string> DuoVersion(UiHub hub,
+        [Description("One line: what this version has (the user reads it in the versions list).")] string message)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
+        {
+            ["action"] = "duo_version", ["agent"] = ctx.Agent, ["message"] = message,
+        }, TimeSpan.FromSeconds(90));
+        return await DuoNews.Append(hub, ctx, answer);
+    }
+
     // ---------- the Board: a whiteboard shared by the user and both agents (Excalidraw), kept with the Duo ----------
 
     // Each call carries its own key (the window runs a call at most once) and a deadline: a change the window cannot

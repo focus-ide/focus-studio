@@ -207,6 +207,17 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 #duo-sub .ds-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #duo-sub .ds-note { flex: none; font-size: 11.5px; color: var(--text-mute); }
 #duo-sub .ds-head { padding: 6px 12px 3px; font-size: 11.5px; color: var(--text-mute); border-top: 1px solid var(--divider); margin-top: 3px; }
+#duo-sub button.ds-all { border-top: 1px solid var(--divider); margin-top: 3px; color: var(--text-dim); }
+/* Duo projects in the projects window: cover, title, last worked and size, the "Duo" badge; their menu */
+.dlg-sub { margin: 10px 0 0; font-size: 13px; color: var(--text-dim); font-weight: 500; }
+.dlg-item.duo-item { flex-direction: row; align-items: center; gap: 10px; padding: 5px 10px; }
+.duo-item .duo-cover { flex: none; width: 56px; height: 36px; border-radius: 5px; background: var(--btn-hover) center / cover no-repeat; border: 1px solid var(--divider); }
+.duo-item .duo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.duo-item .duo-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duo-item .duo-badge { flex: none; font-size: 10.5px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); }
+.duo-item:hover .duo-badge { color: var(--sel-text); border-color: var(--sel-text); }
+.views-menu.duo-menu .head { padding: 3px 8px 4px; font-size: .85em; color: var(--text-dim); border-bottom: 1px solid var(--divider); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.views-menu.duo-menu button { padding-left: 8px; }
 
 /* pages: one per tab, inactive ones hidden but alive; each page wears its own project's skin */
 #pages { flex: 1; min-height: 0; position: relative; }
@@ -995,6 +1006,28 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-rdev[hidden], .duo-rempty[hidden] { display: none; }
 .duo-rdev iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #fff; }
 .duo-rempty { color: var(--text-mute); text-align: center; max-width: 42ch; line-height: 1.5; white-space: pre-line; padding: 16px; }
+/* Duo versions: "Versions ▾" in the Result's bar, its menu, the banner over an old version shown read-only */
+.duo-rvers { color: var(--text); }
+.duo-rvers.off { color: var(--text-mute); opacity: .6; }
+.duo-rver { flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 10px; font-size: 12px; color: var(--text-strong); background: color-mix(in srgb, var(--warn, #d9a400) 22%, var(--head-bg)); border-bottom: 1px solid color-mix(in srgb, var(--warn, #d9a400) 55%, transparent); }
+.duo-rver[hidden] { display: none; }
+.duo-rver-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duo-rver-back { color: var(--text-strong); border-color: var(--btn-border); background: var(--btn-bg); }
+.duo-result.viewing .duo-rdev { box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn, #d9a400) 70%, transparent), 0 6px 24px #0006; }
+.duo-vmenu { width: min(440px, 92vw); padding: 8px 6px 6px; }
+.duo-vhead { display: flex; align-items: center; gap: 8px; padding: 0 4px 6px; }
+.duo-vhead .hd { flex: 1; margin: 0; }
+.duo-vlist { max-height: min(60vh, 520px); overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.duo-vnone { padding: 6px 8px; color: var(--text-mute); line-height: 1.45; }
+.duo-vrow { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 8px; padding: 5px 6px; border-radius: 7px; }
+.duo-vrow:hover { background: var(--sel); }
+.duo-vrow.on { box-shadow: inset 2px 0 0 var(--accent); }
+.duo-vmeta { display: flex; gap: 8px; align-items: baseline; color: var(--text-mute); font-size: 11px; min-width: 0; white-space: nowrap; }
+.duo-vwho { color: var(--text); }
+.duo-vlast { color: var(--accent); }
+.duo-vtext { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); }
+.duo-vacts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 4px; align-items: center; }
+.duo-vmenu .duo-vacts button, .duo-vmenu .duo-vchanges { padding: 2px 8px; }
 .duo-mark { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--backdrop); }
 .duo-mark-card { display: flex; flex-direction: column; gap: 8px; max-width: 100%; max-height: 100%; padding: 12px; border-radius: 10px; background: var(--pop-bg); box-shadow: var(--pop-shadow); }
 .duo-mark-pic { position: relative; flex: 1; min-height: 0; align-self: center; cursor: crosshair; line-height: 0; }

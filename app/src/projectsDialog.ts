@@ -2,13 +2,15 @@ import { t } from "./i18n.js";
 import { skinPicker, tabSkinsChanged, DEFAULT_SKIN } from "./skins.js";
 import { chooseAccount, newAccountDialog, type AccountDraft, type AccountFormApi, type AccountView } from "./settings.js";
 import { showClone, showCreate, type RepoApi } from "./repoDialogs.js";
+import { duoProjectRow, type DuoProject, type DuoProjectsApi } from "./duoProjects.js";
 
-// Projects window and branch chooser: a new tab = project + branch (existing or new from origin/<default>).
+// Projects window and branch chooser: a new tab = project + branch (existing or new from origin/<default>). Duo projects
+// are listed after the user's projects: a click opens the Duo, its menu has the rest.
 
 export interface Project { id: string; name: string; path: string; account?: string; skin?: string; reviewInstructions?: string }
 export interface BranchList { local: string[]; remote: string[]; current?: string; default?: string; parent?: string; error?: string }
 
-export interface ProjectsApi extends RepoApi, AccountFormApi {
+export interface ProjectsApi extends RepoApi, AccountFormApi, DuoProjectsApi {
   /** A new account filled from the project's repository. */
   accountDraft(projectId: string): Promise<AccountDraft | { error: string }>;
   projectsList(): Promise<Project[]>;
@@ -24,7 +26,8 @@ export interface ProjectsApi extends RepoApi, AccountFormApi {
 
 /** find: a branch search tab of the project (Claude finds the branch by the user's description). */
 /** review: a branch review tab of the project (Claude reviews the branch the user names, notes on the map). */
-export type Pick = { repo: string; branch: string; newBranch: boolean; find?: boolean; review?: boolean };
+/** duo: a Duo project's folder to open as a Duo (title: its name); folder: a plain Claude tab in that folder (a Duo's). */
+export type Pick = { repo: string; branch: string; newBranch: boolean; find?: boolean; review?: boolean; duo?: string; title?: string; folder?: string };
 
 const h = (tag: string, cls?: string, text?: string) => {
   const e = document.createElement(tag);
@@ -33,8 +36,9 @@ const h = (tag: string, cls?: string, text?: string) => {
   return e;
 };
 
-/** Modal: resolves with the chosen project+branch, or undefined when closed. */
-export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = false): Promise<Pick | undefined> {
+/** Modal: resolves with the chosen project+branch, or undefined when closed. onlyDuo: just the Duo projects ("+" -> Duo ->
+ *  "All Duo projects"), with a link to all of them. */
+export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = false, onlyDuo = false): Promise<Pick | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back");
     const box = h("div", "dlg");
@@ -76,8 +80,36 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
       return box;
     }
 
-    async function showProjects(note?: string) {
+    /** The Duo projects: a click opens the Duo (or its tab), right click or "⋯" - the rest of its actions. */
+    async function duoSection(only: boolean): Promise<HTMLElement> {
+      const sec = h("div", "dlg-duo");
+      const list = h("div", "dlg-list");
+      const host = {
+        open: (d: DuoProject) => done({ repo: "", branch: "", newBranch: false, duo: d.dir, title: d.title }),
+        openClaude: (d: DuoProject) => done({ repo: "", branch: "", newBranch: false, folder: d.dir }),
+        changed: () => void showProjects(undefined, only),
+      };
+      const all = await api.duoProjects().catch(() => [] as DuoProject[]);
+      for (const d of all) list.appendChild(duoProjectRow(api, d, host));
+      if (!all.length) list.appendChild(h("p", "dlg-note", t("proj.duoNone")));
+      if (!only) sec.appendChild(h("h3", "dlg-sub", t("proj.duoHead")));
+      sec.appendChild(list);
+      return sec;
+    }
+
+    async function showProjects(note?: string, only = false) {
       box.innerHTML = "";
+      if (only) {
+        // just the Duo projects, with the way to all projects
+        const head = h("div", "dlg-head");
+        const all = h("button", "dlg-link", t("proj.allProjects"));
+        all.addEventListener("click", () => void showProjects());
+        head.append(all, h("h2", "", t("proj.duoHead")));
+        box.appendChild(head);
+        if (note) box.appendChild(h("p", "dlg-err", note));
+        box.appendChild(await duoSection(true));
+        return;
+      }
       box.appendChild(h("h2", "", t("proj.title")));
       if (firstRun) box.appendChild(h("p", "dlg-note", t("proj.firstRun")));
       if (note) box.appendChild(h("p", "dlg-err", note));
@@ -137,7 +169,7 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
       const clone = h("button", "dlg-secondary", t("proj.clone"));
       clone.addEventListener("click", () => void showClone(box, api, () => void showProjects(), finish));
       bar.append(add, create, clone);
-      box.append(list, bar);
+      box.append(list, bar, await duoSection(false));
     }
 
     async function showBranches(p: Project) {
@@ -200,7 +232,8 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
     void (async () => {
       const list = await api.projectsList();
       const p = startRepo ? list.find((x) => x.path.toLowerCase() === startRepo.toLowerCase()) : undefined;
-      if (p) void showBranches(p);
+      if (onlyDuo) void showProjects(undefined, true);
+      else if (p) void showBranches(p);
       else void showProjects();
     })();
   });

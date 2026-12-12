@@ -4,11 +4,14 @@
 // its own hidden copy (result_* tools), so this one is the user's.
 // "Frame to chat": the result, an area or the whole window, with red numbered marks and a note, goes to the chat as the
 // user's message.
+// "Versions": the Duo folder's versions (duoVersions.ts); an old one is shown here read-only under a banner.
 import { t } from "./i18n.js";
+import { confirmYesNo, showError } from "./filesPanel.js";
+import { openVersionsMenu, versionTime, type VersionRow, type VersionsApi } from "./duoVersions.js";
 
 export type Device = "phone" | "phone-land" | "desktop";
 export interface ResultInfo { url?: string; file?: string; device: Device }
-export interface ResultApi {
+export interface ResultApi extends VersionsApi {
   duoResultState(id: string): Promise<ResultInfo>;
   duoResultDevice(id: string, device: string): void;
   duoResultRestart(id: string): Promise<unknown>;
@@ -55,6 +58,15 @@ export class DuoResult {
   private frame?: HTMLIFrameElement;
   private info: ResultInfo = { device: "phone" };
   private auto = true;
+  /** "Versions ▾" and its menu; an old version shown in the pane (read-only) under the banner. */
+  private readonly verBtn: HTMLButtonElement;
+  private readonly banner = h("div", "duo-rver");
+  private readonly bannerText = h("span", "duo-rver-text");
+  private verClose?: () => void;
+  private viewing?: { hash: string; short: string; at: number; page: string; url?: string };
+  private git = true;
+  /** "Open changes": the Duo folder as a normal Focus tab (change map, git panel) - set by the window. */
+  openChanges?: () => void;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: ResultApi) {
     const bar = this.head;
@@ -76,10 +88,22 @@ export class DuoResult {
     this.newBtn.addEventListener("click", () => this.load());
     const grab = btn(`📷 ${t("duo.frameToChat")}`, t("duo.frameToChatTip"), "duo-rgrab");
     grab.addEventListener("click", () => void this.mark());
-    bar.append(h("span", "duo-ptitle", t("duo.result")), devs, reload, restart, this.autoBtn, this.newBtn, this.fileEl, grab);
+    this.verBtn = btn(`${t("duo.versions")} ▾`, t("duo.versionsTip"), "duo-rvers");
+    this.verBtn.addEventListener("click", () => void this.versions());
+    void api.duoHasGit().then((ok) => {
+      this.git = ok;
+      if (ok) return;
+      this.verBtn.classList.add("off");
+      this.verBtn.title = this.head.title = t("duo.verNoGit"); // said once, in the pane's header
+    }).catch(() => undefined);
+    bar.append(h("span", "duo-ptitle", t("duo.result")), devs, reload, restart, this.autoBtn, this.newBtn, this.fileEl, this.verBtn, grab);
+    const backBtn = btn(t("duo.verBack"), t("duo.verBackTip"), "duo-rver-back");
+    backBtn.addEventListener("click", () => void this.back());
+    this.banner.append(this.bannerText, backBtn);
+    this.banner.hidden = true;
     this.hint.textContent = t("duo.resultEmpty");
     this.stage.append(this.frameBox, this.hint);
-    this.root.append(bar, this.stage);
+    this.root.append(bar, this.banner, this.stage);
     new ResizeObserver(() => this.fit()).observe(this.stage);
     this.draw();
     void api.duoResultState(id).then((i) => this.show(i)).catch(() => undefined);
@@ -89,13 +113,14 @@ export class DuoResult {
   show(info: ResultInfo) {
     const fresh = info.url !== this.info.url;
     this.info = { ...info };
-    if (fresh) this.load();
+    if (fresh && !this.viewing) this.load(); // an old version on view stays until "back to the current"
     this.draw();
   }
 
   /** Files the page loaded changed: the page anew - or, with "Auto" off, the badge "new version" (the user's game is
-   *  not cut short; a click on it reloads). */
+   *  not cut short; a click on it reloads). An old version on view is not touched. */
   reload(force = false, files: string[] = []) {
+    if (this.viewing && !force) return;
     if (force || this.auto) { this.load(); return; }
     if (!this.info.url) return;
     for (const f of files) this.changed.add(f);
@@ -104,7 +129,59 @@ export class DuoResult {
     this.newBtn.hidden = false;
   }
 
-  dispose() { this.frame?.remove(); this.frame = undefined; }
+  dispose() { this.verClose?.(); this.frame?.remove(); this.frame = undefined; }
+
+  /** The user's pane on the screen (window pixels) for the Duo's cover: only while it shows the current page. */
+  coverRect(): { x: number; y: number; width: number; height: number } | undefined {
+    if (this.viewing || !this.frame || !this.info.url || !this.page.classList.contains("on") || document.hidden) return undefined;
+    const b = this.frameBox.getBoundingClientRect();
+    return b.width >= 40 && b.height >= 40 ? { x: b.left, y: b.top, width: b.width, height: b.height } : undefined;
+  }
+
+  // ---------- versions ----------
+
+  private async versions() {
+    if (this.verClose) { this.verClose(); return; }
+    const rows = this.git ? await this.api.duoVersions(this.id).catch(() => [] as VersionRow[]) : [];
+    if (this.verClose) return;
+    this.verClose = openVersionsMenu(this.verBtn, rows, {
+      git: this.git, viewing: this.viewing?.hash,
+      show: (r) => void this.view(r), restore: (r) => void this.restore(r), changes: () => this.openChanges?.(),
+      closed: () => { this.verClose = undefined; },
+    });
+  }
+
+  /** An old version in the pane, read-only: its files from .duo/versions/<hash>, served apart from the current ones. */
+  private async view(r: VersionRow) {
+    const v = await this.api.duoVersionView(this.id, r.hash).catch((e) => ({ error: String(e) }));
+    if ("error" in v) { void showError(t("duo.verViewFailed"), v.error); return; }
+    this.viewing = { hash: r.hash, ...v };
+    this.bannerText.textContent = t("duo.verBanner", { when: versionTime(v.at) }) +
+      (v.url ? "" : ` · ${t("duo.verNoPage", { page: v.page || "index.html" })}`);
+    this.bannerText.title = `${r.short} · ${r.who} · ${r.text}`;
+    this.load();
+    this.draw();
+  }
+
+  /** "Back to the current": the current page again; the version folders go. */
+  private async back() {
+    if (!this.viewing) return;
+    this.viewing = undefined;
+    this.load();
+    this.draw();
+    await this.api.duoVersionBack(this.id).catch(() => undefined);
+  }
+
+  /** "Return this version": asked first; the folder's files become the version's as a new version (what is there now
+   *  is saved before), both agents are told in the chat. */
+  private async restore(r: VersionRow) {
+    const ok = await confirmYesNo(t("duo.verRestoreAsk", { when: versionTime(r.at) }), t("duo.verRestoreText"));
+    if (!ok) return;
+    if (this.viewing) await this.back();
+    const res = await this.api.duoVersionRestore(this.id, r.hash).catch((e) => ({ error: String(e) }));
+    if ("error" in res) void showError(t("duo.verRestoreFailed"), res.error);
+    else if (res.same) void showError(res.text);
+  }
 
   // ---------- internals ----------
 
@@ -113,12 +190,13 @@ export class DuoResult {
     this.newBtn.hidden = true;
     this.frame?.remove();
     this.frame = undefined;
-    if (!this.info.url) return;
+    const url = this.viewing ? this.viewing.url : this.info.url;
+    if (!url) return;
     const f = document.createElement("iframe");
     // its own origin (the tab's local server), and no way out of the pane: no top navigation, popups or dialogs
     f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-pointer-lock");
     f.setAttribute("allow", "autoplay; fullscreen; gamepad; xr-spatial-tracking; accelerometer; gyroscope");
-    f.src = this.info.url;
+    f.src = url;
     this.frame = f;
     this.frameBox.appendChild(f);
     this.fit();
@@ -142,8 +220,11 @@ export class DuoResult {
     const where = this.info.file ?? this.info.url ?? "";
     this.fileEl.textContent = where ? where.split(/[\\/]/).slice(-2).join("/") : "";
     this.fileEl.title = where;
-    this.hint.hidden = !!this.info.url;
-    this.frameBox.hidden = !this.info.url;
+    this.banner.hidden = !this.viewing;
+    this.root.classList.toggle("viewing", !!this.viewing);
+    const shown = this.viewing ? !!this.viewing.url : !!this.info.url;
+    this.hint.hidden = shown || !!this.viewing;
+    this.frameBox.hidden = !shown;
     this.fit();
   }
 

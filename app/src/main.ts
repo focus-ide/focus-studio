@@ -12,6 +12,7 @@ import * as G from "./git";
 import * as U from "./updater";
 import * as A from "./accounts";
 import { installYoutubeGuard } from "./ytGuard";
+import * as DG from "./duoGit";
 
 // ---------- command line ----------
 
@@ -946,11 +947,13 @@ function duoNewDir(): string {
   }
 }
 
-/** A Duo folder the window asked to open: one of the Duo root's own subfolders, else a new one. */
+/** A Duo folder the window asked to open: one of the Duo root's own subfolders or a Duo project moved elsewhere, else a
+ *  new one. */
 function duoDirFor(asked?: string): string {
   if (asked) {
     const d = path.resolve(asked);
     if (path.dirname(d).toLowerCase() === duoRoot().toLowerCase() && fs.existsSync(d)) return d;
+    if (isDuoProject(d)) return d;
   }
   return duoNewDir();
 }
@@ -1002,8 +1005,10 @@ function duoBoardNote(id: string, agent: "claude" | "codex"): string {
   return `The user changed the board - ${parts.join("; ")}. board_get or board_shot shows it.`;
 }
 
-/** The rules of the game for each agent of a Duo (Claude: appended system prompt; Codex: developer instructions). */
-function duoRules(me: "claude" | "codex", dir: string): string {
+/** The rules of the game for each agent of a Duo (Claude: appended system prompt; Codex: developer instructions).
+ *  goesOn: the Duo was worked on before and this agent starts with a fresh conversation (its old one is gone or older
+ *  than a day): it first reads the summary and the end of the chat. */
+function duoRules(me: "claude" | "codex", dir: string, goesOn = false): string {
   const self = me === "claude" ? "Claude (Anthropic, Opus)" : "ChatGPT (OpenAI, Codex)";
   const other = me === "claude" ? "ChatGPT (OpenAI, Codex)" : "Claude (Anthropic, Opus)";
   const tool = me === "claude" ? "mcp__lens__chat_post" : "the chat_post tool of the 'lens' MCP server";
@@ -1055,11 +1060,24 @@ function duoRules(me: "claude" | "codex", dir: string): string {
     "'accepted', try the product once as a newcomer would: do what was not intended, visit every corner, read every word " +
     "on the screen, take your own routes - not the author's coordinates or the steps it tested. Post 'done' when " +
     "your part is ready: it passes the turn. After two rounds of disagreement ask the user to decide.",
+    "VERSIONS: the Duo folder is a local git repository of its own (no remote, never pushed; .duo and .drafts stay out). " +
+    "Every 'done' of a stage goes with duo_version(message) first - one line saying what this version has; the user sees " +
+    "the versions in the Result pane, looks at an old one or returns the folder to it. Never rewrite history: no git " +
+    "reset, rebase, amend, force or deleting commits - rolling back is done only by the user, from the Versions menu. " +
+    "When the user returns the folder to a version, the chat says so: continue from that version and do not bring back " +
+    "what was undone unless the user asks.",
     `WORKPLACE: you both start in ${dir} - this Duo's own folder, your shared workplace. Everything of the task goes ` +
     "here and nothing outside it. Its hidden .duo subfolder is Focus's (the chat, the board): do not touch it. " +
     "Once the task is clear, name it with duo_title (a few words, the user's language): the tab shows it.",
-    "RESUMING: if the chat already has messages when you start, read chat_history(last=30) first and continue from where " +
-    "the work stopped.",
+    "SUMMARY: keep the Duo's summary current with duo_summary(text) - Markdown: what the task is, what is done, the " +
+    "decisions made, what is left, where things are (files, folders, the page). It replaces the whole of " +
+    ".duo/summary.md: read it first and keep what still holds. Update it whenever a stage is done and before the limits " +
+    "run out - the one who finished the stage does it. A Duo opened again after a pause starts you both fresh from it.",
+    ...(goesOn
+      ? ["THIS DUO GOES ON: it was worked on before, and your earlier conversation is not loaded (a fresh start costs " +
+        "far fewer tokens). Before anything else read .duo/summary.md (it may be missing in an old Duo) and " +
+        "chat_history(last=30); then continue from where the work stopped. Older messages: chat_history(after=n)."]
+      : []),
     "RESULT: once the task has a page to look at (a playable, a 3D scene, a site - HTML), open it with result_open " +
     "(the 'lens' result_* tools): it shows in the Result pane next to the chat for the user, and you and your partner each " +
     "get your own hidden copy of it - your taps never disturb the user's view or your partner's copy. Judge it by what it " +
@@ -1090,7 +1108,8 @@ function duoRules(me: "claude" | "codex", dir: string): string {
     "(a temporary file, like the result's shots) - look before you build on what is there; what the user changed on it comes with the chat as a line 'The user " +
     "changed the board - ...'. Never repeat a board call answered 'queued': it is done once, and its result " +
     "comes with your next board call. When you put something on the board, say so in the chat in a line (quiet=true).",
-    "LIMITS: when time or usage limits run low, post a summary in the chat: what is done and what is left.",
+    "LIMITS: when time or usage limits run low, update the summary (duo_summary) and post in the chat what is done and " +
+    "what is left.",
     "Until the user gives a task in the chat, wait.",
   ].join("\n");
 }
@@ -1174,19 +1193,211 @@ function duoTitleOf(text: string): string {
 }
 
 /** The Duos to continue: the Duo root's folders with a chat, newest first (title and when it was last touched). */
-function duoRecent(): { dir: string; title: string; at: number }[] {
-  const out: { dir: string; title: string; at: number }[] = [];
-  let names: string[] = [];
-  try { names = fs.readdirSync(duoRoot()); } catch { return out; }
-  for (const n of names) {
-    const dir = path.join(duoRoot(), n);
+function duoRecent(): DuoProject[] {
+  return duoProjects().slice(0, 5);
+}
+
+// ---------- Duo projects: every Duo is a project of its own (the projects window, "+" -> Duo) ----------
+
+/** A Duo project as the window shows it. at: when it was last worked on (its state's last save); cover: its picture
+ *  (.duo/cover.jpg) as a file URL; size: the folder's bytes when known (duoProjectSize computes it); moved: it lives
+ *  outside the Duo root (Move to my projects). */
+interface DuoProject { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
+
+/** Duo projects moved out of the Duo root: their folders (Focus's data, not the projects list - they are no git projects). */
+const duoPlacesFile = () => path.join(app.getPath("userData"), "duo-projects.json");
+function duoPlaces(): string[] {
+  try {
+    const v = JSON.parse(fs.readFileSync(duoPlacesFile(), "utf8").replace(/^﻿/, ""));
+    return Array.isArray(v?.places) ? v.places.filter((x: unknown) => typeof x === "string") : [];
+  } catch { return []; }
+}
+function saveDuoPlaces(list: string[]) {
+  const uniq = [...new Map(list.map((d) => [projectKey(d), path.resolve(d)])).values()];
+  try { fs.writeFileSync(duoPlacesFile(), JSON.stringify({ places: uniq }, null, 2)); } catch (e) { log(`duo places: ${e}`); }
+}
+/** A folder holding a Duo (its .duo/state.json). */
+const isDuoDir = (dir: string) => fs.existsSync(duoStateFile(dir));
+/** The Duo tab open on this folder, if any. */
+const duoTabOf = (dir: string) => [...tabs.values()].find((t) => t.duo && projectKey(t.project) === projectKey(dir));
+/** Some tab works in this folder (the Duo's own, a Claude tab opened in it): it can't move or go now. */
+const tabInDir = (dir: string) => [...tabs.values()].some((t) => {
+  const k = projectKey(t.project), d = projectKey(dir);
+  return k === d || k.startsWith(d + path.sep);
+});
+/** A folder is a Duo project Focus knows: one of the Duo root's folders or a moved one. */
+const isDuoProject = (dir: string) => isDuoDir(dir) &&
+  (projectKey(path.dirname(path.resolve(dir))) === projectKey(duoRoot()) || duoPlaces().some((p) => projectKey(p) === projectKey(dir)));
+
+/** The Duo projects, newest first: the Duo root's folders and the moved ones. A Duo opened and left without a word and
+ *  without files is not listed (nothing to continue). */
+function duoProjects(): DuoProject[] {
+  const dirs = new Map<string, { dir: string; moved: boolean }>();
+  try { for (const n of fs.readdirSync(duoRoot())) { const d = path.join(duoRoot(), n); dirs.set(projectKey(d), { dir: d, moved: false }); } }
+  catch { /* no Duo root yet */ }
+  for (const d of duoPlaces()) if (!dirs.has(projectKey(d))) dirs.set(projectKey(d), { dir: path.resolve(d), moved: true });
+  const out: DuoProject[] = [];
+  for (const { dir, moved } of dirs.values()) {
     let at = 0;
     try { at = fs.statSync(duoStateFile(dir)).mtimeMs; } catch { continue; }
     const st = duoReadState(dir);
     if (!st) continue;
-    out.push({ dir, title: st.title || duoTitleOf(st.msgs.find((m) => m.from === "user")?.text ?? "") || n, at });
+    if (!st.msgs.length && !st.title) {
+      let files: string[] = [];
+      try { files = fs.readdirSync(dir).filter((n) => n !== ".duo"); } catch { /* unreadable: skip */ }
+      if (!files.length) continue;
+    }
+    let cover: string | undefined;
+    try { const f = path.join(duoOwn(dir), "cover.jpg"); cover = `${pathToFileURL(f).href}?v=${Math.round(fs.statSync(f).mtimeMs)}`; }
+    catch { /* no cover yet */ }
+    const sz = duoSizes.get(projectKey(dir));
+    out.push({ dir, title: st.title || duoTitleOf(st.msgs.find((m) => m.from === "user")?.text ?? "") || path.basename(dir), at,
+      cover, size: sz && Date.now() - sz.at < DUO_SIZE_TTL ? sz.bytes : undefined, open: !!duoTabOf(dir), moved });
   }
-  return out.sort((a, b) => b.at - a.at).slice(0, 15);
+  return out.sort((a, b) => b.at - a.at);
+}
+
+/** Folder sizes of Duo projects, computed in the background and kept a while (a folder may hold node_modules). */
+const DUO_SIZE_TTL = 10 * 60_000;
+const duoSizes = new Map<string, { bytes: number; at: number }>();
+const duoSizing = new Map<string, Promise<number>>();
+async function dirBytes(dir: string): Promise<number> {
+  let sum = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop()!;
+    let list: fs.Dirent[] = [];
+    try { list = await fs.promises.readdir(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of list) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) stack.push(p);
+      else if (e.isFile()) { try { sum += (await fs.promises.stat(p)).size; } catch { /* gone meanwhile */ } }
+    }
+  }
+  return sum;
+}
+function duoProjectSize(dir: string): Promise<number> {
+  const k = projectKey(dir), sz = duoSizes.get(k);
+  if (sz && Date.now() - sz.at < DUO_SIZE_TTL) return Promise.resolve(sz.bytes);
+  let job = duoSizing.get(k);
+  if (!job) {
+    job = dirBytes(dir).then((bytes) => { duoSizes.set(k, { bytes, at: Date.now() }); return bytes; })
+      .finally(() => duoSizing.delete(k));
+    duoSizing.set(k, job);
+  }
+  return job;
+}
+
+/** Rename = the Duo's title (its tab shows it when open). */
+function duoProjectRename(dir: string, title: string): string | undefined {
+  const v = title.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!v) return undefined;
+  if (!isDuoProject(dir)) return tr("duo.projGone");
+  const t = duoTabOf(dir);
+  if (t) { duoSetTitle(t.id, v); return undefined; }
+  const st = duoReadState(dir);
+  if (!st) return tr("duo.projGone");
+  st.title = v;
+  try { fs.writeFileSync(duoStateFile(dir), JSON.stringify(st)); return undefined; }
+  catch (e) { return String(e instanceof Error ? e.message : e); }
+}
+
+/** The paths the Duo keeps (chat images, clips, the result's page) follow its folder to the new place. */
+function duoRebase(v: unknown, from: string, to: string): unknown {
+  if (typeof v === "string") {
+    if (v.length > 1000 || /[\r\n]/.test(v) || !path.isAbsolute(v)) return v;
+    const k = projectKey(v), f = projectKey(from);
+    return k === f ? to : k.startsWith(f + path.sep) ? to + path.resolve(v).slice(path.resolve(from).length) : v;
+  }
+  if (Array.isArray(v)) return v.map((x) => duoRebase(x, from, to));
+  if (v && typeof v === "object") // messages' own words stay as written
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "text" || k === "title" ? x : duoRebase(x, from, to)]));
+  return v;
+}
+
+/** A folder name for a moved Duo: its title without characters a folder can't have. */
+const duoFolderName = (title: string, fallback: string) =>
+  title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 60) || fallback;
+
+/** Move to my projects: the folder goes to a place the user picks (by default where their projects are); the Duo keeps
+ *  working from there and stays in the list. Never while its tab is open. */
+async function duoProjectMove(dir: string): Promise<{ dir?: string; error?: string }> {
+  const from = path.resolve(dir);
+  if (tabInDir(from)) return { error: tr("duo.projIsOpen") };
+  if (!isDuoProject(from)) return { error: tr("duo.projGone") };
+  const r = await dialog.showOpenDialog(win!, { title: tr("duo.moveTitle"), defaultPath: defaultParent(), properties: ["openDirectory", "createDirectory"] });
+  const parent = r.canceled ? undefined : r.filePaths[0];
+  if (!parent) return {};
+  const pk = projectKey(parent), fk = projectKey(from);
+  if (pk === fk || pk.startsWith(fk + path.sep)) return { error: tr("duo.moveInside") };
+  if (pk === projectKey(path.dirname(from))) return { dir: from }; // already there
+  const st = duoReadState(from);
+  const base = path.join(path.resolve(parent), duoFolderName(st?.title ?? "", path.basename(from)));
+  let to = base;
+  for (let i = 2; fs.existsSync(to); i++) to = `${base} ${i}`;
+  try { fs.renameSync(from, to); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") return { error: tr("duo.moveFailed", { error: String(e instanceof Error ? e.message : e) }) };
+    // another drive: copied whole first, the old folder goes only after the copy is complete
+    try { fs.cpSync(from, to, { recursive: true, errorOnExist: true, force: false }); }
+    catch (e2) {
+      try { fs.rmSync(to, { recursive: true, force: true }); } catch { /* partial copy stays */ }
+      return { error: tr("duo.moveFailed", { error: String(e2 instanceof Error ? e2.message : e2) }) };
+    }
+    try { fs.rmSync(from, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
+    catch (e3) { log(`duo move: the old folder stays: ${e3}`); }
+  }
+  // the chat's images and clips, the result's page: kept as full paths, they follow the folder
+  const moved = duoReadState(to);
+  if (moved) try { fs.writeFileSync(duoStateFile(to), JSON.stringify(duoRebase(moved, from, to))); } catch (e) { log(`duo move: state: ${e}`); }
+  const inRoot = projectKey(path.dirname(to)) === projectKey(duoRoot());
+  saveDuoPlaces([...duoPlaces().filter((p) => projectKey(p) !== fk), ...(inRoot ? [] : [to])]);
+  const sz = duoSizes.get(fk);
+  if (sz) { duoSizes.delete(fk); duoSizes.set(projectKey(to), sz); }
+  dropCopyData(from); // the code index of the old place
+  log(`duo moved: ${from} -> ${to}`);
+  return { dir: to };
+}
+
+/** Delete: the folder goes to the Recycle Bin (the window asked first). Never while its tab is open. */
+async function duoProjectDelete(dir: string): Promise<{ error?: string }> {
+  const d = path.resolve(dir);
+  if (tabInDir(d)) return { error: tr("duo.projIsOpen") };
+  if (!isDuoProject(d)) return { error: tr("duo.projGone") };
+  try { await shell.trashItem(d); }
+  catch (e) { return { error: tr("duo.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
+  saveDuoPlaces(duoPlaces().filter((p) => projectKey(p) !== projectKey(d)));
+  duoSizes.delete(projectKey(d));
+  dropCopyData(d);
+  log(`duo deleted (to the Recycle Bin): ${d}`);
+  return {};
+}
+
+/** When an agent last worked in its conversation (its session file was written), if that conversation still exists. */
+function claudeSessionAt(sessionId: string): number | undefined {
+  try {
+    const root = path.join(home, ".claude", "projects");
+    for (const d of fs.readdirSync(root)) {
+      try { return fs.statSync(path.join(root, d, `${sessionId}.jsonl`)).mtimeMs; } catch { /* not in this folder */ }
+    }
+  } catch { /* no claude data */ }
+  return undefined;
+}
+/** A Duo's agent resumes its conversation only within a day of its last work there; later it starts fresh and reads the
+ *  summary and the end of the chat (a long-closed conversation would cost its whole context again). */
+const DUO_RESUME_MS = 24 * 3600_000;
+const duoResumable = (at: number | undefined) => at !== undefined && Date.now() - at < DUO_RESUME_MS;
+
+/** duo_summary: the Duo's summary (.duo/summary.md) replaced whole. */
+function duoWriteSummary(id: string, text: string): string {
+  const dir = duoDirOf(id);
+  if (!dir || !tabs.get(id)?.duo) return "duo_summary works only in a Focus Duo tab.";
+  const body = String(text ?? "").replace(/\r\n/g, "\n").trim();
+  if (!body) return "Give the summary's text (Markdown): what the task is, what is done, decisions, what is left, where things are.";
+  const file = path.join(duoOwn(dir), "summary.md"), tmp = `${file}.tmp`;
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(tmp, body + "\n"); fs.renameSync(tmp, file); }
+  catch (e) { return `The summary was not saved: ${e instanceof Error ? e.message : e}`; }
+  return `Saved .duo/summary.md (${body.split("\n").length} lines).`;
 }
 
 /** Images of a Duo chat: copies in the Duo's .duo folder (both agents read there without asking). */
@@ -2757,12 +2968,14 @@ function startCodex(tab: Tab) {
   if (!exe) { say(tr("duo.noCodex")); return; }
   if (!tab.port) { say(`Focus server failed: ${tab.serverError ?? "?"}`); return; }
   const st = duoState(tab.id);
-  const resume = st.codexSession && findRollout(c, tab.project, st.codexSession) ? st.codexSession : undefined;
-  // Without its old conversation Codex starts with the chat so far (only then, and only as context).
-  const history = !resume && st.msgs.length
-    ? "[Duo chat] The chat so far (context; answer only what still needs you):\n" +
-      st.msgs.slice(-40).map((m) => duoLine(tab.id, m, st, "codex")).join("\n") : undefined;
-  if (history) duoReadAll(tab.id, "codex"); // all of it is in its first prompt: none of it is delivered again
+  // Its conversation of this Duo goes on only within a day of its last work there; otherwise it starts fresh and its
+  // rules send it to the summary and the end of the chat first (nothing of the chat is pushed into its first prompt).
+  const rollout = st.codexSession ? findRollout(c, tab.project, st.codexSession) : undefined;
+  let lastAt: number | undefined;
+  try { if (rollout) lastAt = fs.statSync(rollout).mtimeMs; } catch { /* gone */ }
+  const resume = rollout && duoResumable(lastAt) ? st.codexSession : undefined;
+  const goesOn = !resume && st.msgs.length > 0;
+  if (goesOn) duoReadAll(tab.id, "codex"); // it reads the end of the chat itself (chat_history): no backlog typed in at its start
   const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
   // the model the user picked for this tab: flags of this launch only (the user's Codex config is never written)
   const pick = st.models?.codex;
@@ -2775,12 +2988,11 @@ function startCodex(tab: Tab) {
     ...(resume ? ["resume"] : []),
     "--no-alt-screen", "-C", tab.project,
     ...(pick ? ["-m", pick.model, "-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
-    "-c", `developer_instructions=${toml(duoRules("codex", tab.project))}`,
+    "-c", `developer_instructions=${toml(duoRules("codex", tab.project, goesOn))}`,
     "-c", `mcp_servers.lens.url=${toml(`http://127.0.0.1:${tab.port}/mcp`)}`,
     "-c", `mcp_servers.lens.http_headers={"X-Lens-Tab"=${toml(tab.id)},"X-Lens-Agent"="codex"}`,
     "-c", `mcp_servers.lens.default_tools_approval_mode="approve"`,
     ...(resume ? [resume] : []),
-    ...(history ? [history] : []),
   ];
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   const env = { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" } as Record<string, string>;
@@ -3175,7 +3387,7 @@ const reviewNotesPrompt = (notes: string) =>
   `areas listed here, one row each, in this order, named in 1-2 words, no others): ${notes.replace(/\s+/g, " ")}`;
 
 function promptFor(tab: Tab): string {
-  if (tab.duo) return duoRules("claude", tab.project);
+  if (tab.duo) return duoRules("claude", tab.project, tab.mode !== "resume" && duoState(tab.id).msgs.length > 0);
   let p = lensPrompt;
   const guide = path.join(guideDir(), "FOCUS_GUIDE.md");
   if (fs.existsSync(guide)) p += ` When the user asks about Focus itself (what it is, how to use it), read its guide first: ${guide}`;
@@ -3351,6 +3563,7 @@ function saveProjects(list: Project[]) {
 function ensureProject(dir: string) {
   try {
     if (!fs.existsSync(path.join(dir, ".git"))) return;
+    if (isDuoDir(dir)) return; // a Duo project (a Claude tab opened in it): listed as a Duo, not as a git project
     const list = loadProjects();
     // Not read this time: adding to a stand-in could write over the real list - next tab will try again.
     if (!projectsReadOk || list.some((p) => projectKey(p.path) === projectKey(dir))) return;
@@ -3519,6 +3732,7 @@ async function createTab(project: string, opts: CreateOpts) {
   if (opts.message) { if (opts.message.length <= FIRST_MAX) tab.first = opts.message; else tab.inbox = [opts.message]; }
   tabs.set(id, tab);
   if (opts.duo) duoDirs.set(id, project);
+  if (opts.duo) DG.prepare(project, tr); // its versions: a local git repository from the first moment (none without git)
   if (opts.sessionId) knownSessions.set(id, opts.sessionId);
   if (!opts.duo && !opts.free) { addRecent(repo ?? project); ensureProject(repo ?? project); } // the Duo and chat folders are not projects
   // The window shows the tab at once; folder, server and claude come up in the background (all tabs in parallel).
@@ -3621,6 +3835,7 @@ async function closeTab(id: string, atQuit = false) {
   treeCache.delete(id);
   stopTab(tab);
   if (tab.duo) duoResultStop(id);
+  if (tab.duo) DG.forget(id); // an old version on view: its server goes (its folder at the Duo's next open)
   if (tab.duo) duoForget(id); // its chat is written; nothing of it is deleted (it can be opened again)
   if (atQuit || !tab.repo || readsMain(tab)) return;
   if (!tab.thin) {
@@ -5032,8 +5247,11 @@ async function main() {
         // Claude's conversation is the one kept with THIS Duo: a tab whose folder is gone (or never was a Duo's own) opens
         // a new Duo with a fresh conversation, never another Duo's
         const st = duoReadState(dir), own = !!opts.project && projectKey(path.resolve(opts.project)) === projectKey(dir);
-        return await createTab(dir, { ...opts, title: opts.title || st?.title || "Duo",
-          sessionId: st?.claudeSession ?? (own && st ? opts.sessionId : undefined) });
+        // ...and it goes on only within a day of Claude's last work in it; later Claude starts fresh from the summary
+        const sid = st?.claudeSession ?? (own && st ? opts.sessionId : undefined);
+        const resume = sid && duoResumable(claudeSessionAt(sid)) ? sid : undefined;
+        if (resume) ensureSessionIn(dir, resume); // a Duo moved to another folder: Claude finds its conversation there
+        return await createTab(dir, { ...opts, title: opts.title || st?.title || "Duo", sessionId: resume });
       }
       if (opts.free) return await createTab(chatDir(), opts);
       let dir = opts.project;
@@ -5348,6 +5566,14 @@ async function main() {
   });
   ipcMain.on("duo-set-title", (_e, id: string, text: string) => void duoSetTitle(String(id), String(text ?? ""), true));
   ipcMain.handle("duo-recent", () => duoRecent());
+  ipcMain.handle("duo-summary", (_e, id: string, text: string) => duoWriteSummary(String(id), String(text ?? "")));
+  // Duo projects: the list (projects window, "+" -> Duo), folder sizes, rename, the folder, move, delete
+  ipcMain.handle("duo-projects", () => duoProjects());
+  ipcMain.handle("duo-project-size", (_e, dir: string) => duoProjectSize(String(dir)).catch(() => -1));
+  ipcMain.handle("duo-project-rename", (_e, dir: string, title: string) => duoProjectRename(String(dir), String(title ?? "")));
+  ipcMain.handle("duo-project-reveal", async (_e, dir: string) => { if (isDuoProject(String(dir))) await shell.openPath(String(dir)); });
+  ipcMain.handle("duo-project-move", (_e, dir: string) => duoProjectMove(String(dir)));
+  ipcMain.handle("duo-project-delete", (_e, dir: string) => duoProjectDelete(String(dir)));
   ipcMain.handle("duo-layout", (_e, id: string) => duoState(String(id)).layout ?? loadSettings().duoLayout ?? null);
   ipcMain.on("duo-set-layout", (_e, id: string, layout: unknown) => {
     if (!layout || typeof layout !== "object" || !tabs.get(String(id))?.duo) return;
@@ -5405,6 +5631,17 @@ async function main() {
   ipcMain.handle("duo-result-restart", async (_e, id: string) => {
     const r = duoResults.get(String(id));
     if (r?.port) await session.defaultSession.clearStorageData({ origin: `http://127.0.0.1:${r.port}` }).catch(() => undefined);
+  });
+  // the Duo's versions (duoGit.ts): duo_version, the Result pane's Versions menu, the cover
+  DG.registerDuoGit({
+    dirOf: (id) => (tabs.get(id)?.duo ? duoDirOf(id) : undefined),
+    pageOf: (id) => { const r = duoResults.get(id); return r?.file ?? r?.url ?? (tabs.get(id)?.duo ? duoState(id).result?.target : undefined); },
+    post: (id, text) => void duoPost(id, "user", text),
+    tr, window: () => win, mime: DUO_MIME,
+    copyShot: async (id, agent) => {
+      const r = duoResults.get(id), c = r?.url ? r.copies.get(agent === "codex" ? "codex" : "claude") : undefined;
+      return c && !c.paused && !c.win.isDestroyed() ? await duoCopyFrame(c).catch(() => undefined) : undefined; // a paused copy gives no frame
+    },
   });
   ipcMain.handle("duo-result-grab", async (_e, rect: { x: number; y: number; width: number; height: number }) => {
     if (!win || !rect) return "";
