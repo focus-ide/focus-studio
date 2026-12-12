@@ -605,5 +605,13 @@
   "duo.modelTip": "Модель и усилие {who}. Нажмите, чтобы сменить",
   "duo.modelWait": "Смена модели: применится, когда агент закончит текущий ход",
   "duo.modelsLoading": "Спрашиваю у Codex список моделей…",
-  "duo.modelsNone": "Codex не дал список моделей"
+  "duo.modelsNone": "Codex не дал список моделей",
+  "duo.board": "Доска",
+  "duo.result": "Результат",
+  "duo.chat": "Чат",
+  "duo.moveTip": "Перетащите за заголовок на место другой панели",
+  "duo.alreadyOpen": "Этот Duo уже открыт во вкладке",
+  "menu.duoNew": "Новый Duo",
+  "menu.duoContinue": "Продолжить",
+  "menu.duoOpen": "открыт"
 }

@@ -80,7 +80,11 @@ let stringsCache: Record<string, string> | undefined;
 
 /** Language chosen in Settings → General: "system" | "ru" | "en" (userData/settings.json). */
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-interface Settings { lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string; lastSkin?: string }
+interface Settings {
+  lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string; lastSkin?: string;
+  /** The panels of the Duo tab arranged last: a new Duo opens with them. */
+  duoLayout?: unknown;
+}
 function loadSettings(): Settings {
   try { return JSON.parse(fs.readFileSync(settingsFile(), "utf8").replace(/^﻿/, "")); } catch { return {}; }
 }
@@ -918,12 +922,39 @@ function chatDir(): string {
   return d;
 }
 
-/** Where Duo agents work: one folder in Focus's work folder; each task gets its own subfolder (the agents make it). */
-function duoDir(): string {
+/** Where Duos live: one folder in Focus's work folder, a subfolder per Duo. */
+function duoRoot(): string {
   const d = path.join(workRoot(), "duo");
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
+
+/** A new Duo's own folder, named by its start: <root>/<yyyy-mm-dd-hhmm> (a second one in the same minute gets "-2"). */
+function duoNewDir(): string {
+  const n = new Date(), p2 = (x: number) => String(x).padStart(2, "0");
+  const base = path.join(duoRoot(), `${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(n.getDate())}-${p2(n.getHours())}${p2(n.getMinutes())}`);
+  for (let i = 1; ; i++) {
+    const d = i === 1 ? base : `${base}-${i}`;
+    if (fs.existsSync(d)) continue;
+    fs.mkdirSync(path.join(d, ".duo"), { recursive: true });
+    return d;
+  }
+}
+
+/** A Duo folder the window asked to open: one of the Duo root's own subfolders, else a new one. */
+function duoDirFor(asked?: string): string {
+  if (asked) {
+    const d = path.resolve(asked);
+    if (path.dirname(d).toLowerCase() === duoRoot().toLowerCase() && fs.existsSync(d)) return d;
+  }
+  return duoNewDir();
+}
+
+/** The folder of a Duo tab (kept after its tab is gone, so the last save still finds it). */
+const duoDirs = new Map<string, string>();
+const duoDirOf = (id: string): string | undefined => tabs.get(id)?.project ?? duoDirs.get(id);
+/** Focus's own files of a Duo: its chat, board, picks and layout (hidden from the agents' work). */
+const duoOwn = (dir: string) => path.join(dir, ".duo");
 
 /** The rules of the game for each agent of a Duo (Claude: appended system prompt; Codex: developer instructions). */
 function duoRules(me: "claude" | "codex", dir: string): string {
@@ -957,9 +988,11 @@ function duoRules(me: "claude" | "codex", dir: string): string {
     "REVIEW: judge the actual result - look at it (screenshots, rendered frames, several frames for anything that moves), " +
     "not only at the code. A review is a list of concrete issues and a verdict: 'accepted' or 'rework'. Post 'done' when " +
     "your part is ready: it passes the turn. After two rounds of disagreement ask the user to decide.",
-    `WORKPLACE: you both start in ${dir}. Once the task is understood and it is time to create files, ONE subfolder there ` +
-    "named after the task holds everything of it - your shared workplace (whoever starts first creates it and posts its " +
-    "name in the chat). Nothing of the task outside it.",
+    `WORKPLACE: you both start in ${dir} - this Duo's own folder, your shared workplace. Everything of the task goes ` +
+    "here and nothing outside it. Its hidden .duo subfolder is Focus's (the chat, the board): do not touch it. " +
+    "Once the task is clear, name it with duo_title (a few words, the user's language): the tab shows it.",
+    "RESUMING: if the chat already has messages when you start, read chat_history first and continue from where the " +
+    "work stopped.",
     "RESULT: once the task has a page to look at (a playable, a 3D scene, a site - HTML), open it with result_open " +
     "(the 'lens' result_* tools): it shows in the Result pane next to the chat for the user, and you and your partner each " +
     "get your own hidden copy of it - your taps never disturb the user's view or your partner's copy. Judge it by what it " +
@@ -982,35 +1015,84 @@ interface DuoModel { model: string; effort: string }
 interface DuoState {
   msgs: DuoMsg[]; codexSession?: string; result?: { target: string; device: DuoDevice };
   models?: { claude?: DuoModel; codex?: DuoModel };
+  /** The task's name: the user's first message, shortened, until an agent names it (duo_title) or the user renames the tab. */
+  title?: string;
+  /** Claude's conversation, to resume it when the Duo is opened again. */
+  claudeSession?: string;
+  /** The panels as the user left them (the window's own shape: order, widths, terminals shown). */
+  layout?: unknown;
 }
 const duoStates = new Map<string, DuoState>();
 const duoSaveTimers = new Map<string, NodeJS.Timeout>();
-const duoFile = (id: string) => path.join(app.getPath("userData"), "duo", `${id.replace(/[^\w-]/g, "_")}.json`);
+const duoStateFile = (dir: string) => path.join(duoOwn(dir), "state.json");
 const DUO_NAME: Record<DuoFrom, string> = { user: "the user", claude: "Claude", codex: "ChatGPT" };
 
-/** The chat of a Duo tab (kept in userData, restored with the tab). */
+function duoReadState(dir: string): DuoState | undefined {
+  try {
+    const st = JSON.parse(fs.readFileSync(duoStateFile(dir), "utf8")) as DuoState;
+    return st && Array.isArray(st.msgs) ? st : undefined;
+  } catch { return undefined; }
+}
+
+/** The chat, picks and layout of a Duo tab: kept in its folder's .duo, so the Duo can be opened again any time. */
 function duoState(id: string): DuoState {
   let st = duoStates.get(id);
   if (st) return st;
-  try { st = JSON.parse(fs.readFileSync(duoFile(id), "utf8")) as DuoState; } catch { /* a new chat */ }
-  if (!st || !Array.isArray(st.msgs)) st = { msgs: [] };
+  const dir = duoDirOf(id);
+  st = (dir && duoReadState(dir)) || { msgs: [] };
   duoStates.set(id, st);
   return st;
 }
 
-function duoSave(id: string) {
-  clearTimeout(duoSaveTimers.get(id));
-  duoSaveTimers.set(id, setTimeout(() => {
-    duoSaveTimers.delete(id);
-    const st = duoStates.get(id);
-    if (!st) return;
-    try { fs.mkdirSync(path.dirname(duoFile(id)), { recursive: true }); fs.writeFileSync(duoFile(id), JSON.stringify(st)); }
-    catch (e) { log(`duo chat save: ${e}`); }
-  }, 400));
+function duoWrite(id: string) {
+  const st = duoStates.get(id), dir = duoDirOf(id);
+  if (!st || !dir) return;
+  try { fs.mkdirSync(duoOwn(dir), { recursive: true }); fs.writeFileSync(duoStateFile(dir), JSON.stringify(st)); }
+  catch (e) { log(`duo chat save: ${e}`); }
 }
 
-/** Images of a Duo chat: copies in the Duo folder (both agents read there without asking), one folder per tab. */
-const duoImgDir = (id: string) => path.join(duoDir(), ".focus-chat", id.replace(/[^\w-]/g, "_"));
+function duoSave(id: string) {
+  clearTimeout(duoSaveTimers.get(id));
+  duoSaveTimers.set(id, setTimeout(() => { duoSaveTimers.delete(id); duoWrite(id); }, 400));
+}
+
+/** The task's name on its tab (and in the list of Duos to continue). */
+function duoSetTitle(id: string, text: string, fromWindow = false): string {
+  const v = text.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!v || !tabs.get(id)?.duo) return "";
+  const st = duoState(id);
+  st.title = v;
+  duoSave(id);
+  if (!fromWindow) win?.webContents.send("duo-title", id, v);
+  return v;
+}
+
+/** The first user message, shortened to a title: its first line, cut at a word within 40 characters. */
+function duoTitleOf(text: string): string {
+  const line = text.split(/\r?\n/).map((s) => s.trim()).find(Boolean) ?? "";
+  if (line.length <= 40) return line;
+  const cut = line.slice(0, 40), sp = cut.lastIndexOf(" ");
+  return (sp > 20 ? cut.slice(0, sp) : cut).replace(/[\s,.;:!?-]+$/, "") + "…";
+}
+
+/** The Duos to continue: the Duo root's folders with a chat, newest first (title and when it was last touched). */
+function duoRecent(): { dir: string; title: string; at: number }[] {
+  const out: { dir: string; title: string; at: number }[] = [];
+  let names: string[] = [];
+  try { names = fs.readdirSync(duoRoot()); } catch { return out; }
+  for (const n of names) {
+    const dir = path.join(duoRoot(), n);
+    let at = 0;
+    try { at = fs.statSync(duoStateFile(dir)).mtimeMs; } catch { continue; }
+    const st = duoReadState(dir);
+    if (!st) continue;
+    out.push({ dir, title: st.title || duoTitleOf(st.msgs.find((m) => m.from === "user")?.text ?? "") || n, at });
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, 15);
+}
+
+/** Images of a Duo chat: copies in the Duo's .duo folder (both agents read there without asking). */
+const duoImgDir = (id: string) => path.join(duoOwn(duoDirOf(id) ?? duoRoot()), "chat");
 const DUO_IMG = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const DUO_MAX_IMAGES = 6;
 
@@ -1104,12 +1186,11 @@ function duoMediaFor(id: string, agent: DuoAgent, n: number, start: number): str
   return JSON.stringify({ text: text.join("\n"), frames, audio });
 }
 
-/** A closed Duo tab: its chat goes too, with its images (the work stays in the Duo folder). */
+/** A closed Duo tab: its chat is written now and leaves memory; nothing is deleted (the Duo can be opened again). */
 function duoForget(id: string) {
-  clearTimeout(duoSaveTimers.get(id));
+  if (duoSaveTimers.has(id)) { clearTimeout(duoSaveTimers.get(id)); duoSaveTimers.delete(id); duoWrite(id); }
   duoStates.delete(id);
-  try { fs.rmSync(duoFile(id), { force: true }); } catch { /* ignore */ }
-  try { fs.rmSync(duoImgDir(id), { recursive: true, force: true }); } catch { /* ignore */ }
+  duoDirs.delete(id);
 }
 
 /** One chat message as an agent gets it in its terminal. */
@@ -1137,6 +1218,7 @@ function duoPost(id: string, from: DuoFrom, text: string, re?: number, images: s
   if (pics.skipped.length) duoSkipped.set(m, pics.skipped);
   if (re != null && st.msgs.some((x) => x.n === Number(re))) m.re = Number(re);
   st.msgs.push(m);
+  if (!st.title && from === "user" && body) duoSetTitle(id, duoTitleOf(body)); // the task is named by its first message
   duoSave(id);
   win?.webContents.send("duo-msg", id, m);
   if (from !== "claude") sendToTab(id, duoLetter(m, st, "claude"));
@@ -1262,14 +1344,13 @@ async function duoResultOpen(id: string, target: string, device?: DuoDevice): Pr
     Object.assign(r, { file: undefined, root: undefined, url: t });
   } else {
     if (/^file:/i.test(t)) { try { t = fileURLToPath(t); } catch { /* as a path */ } }
-    let file = path.resolve(duoDir(), t);
+    const dd = duoDirOf(id) ?? duoRoot();
+    let file = path.resolve(dd, t);
     try { if (fs.statSync(file).isDirectory()) file = path.join(file, "index.html"); } catch { /* checked below */ }
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return `No such file: ${file}`;
     if (!/\.html?$/i.test(file)) return `Not a web page (.html): ${file}`;
-    // the task folder is served: the first folder under the Duo folder (the page may sit deeper, in dist/ or build/)
-    const dd = duoDir(), parts = path.relative(dd, file).split(path.sep);
-    const inDuo = file.startsWith(dd + path.sep);
-    const root = inDuo ? (parts.length > 1 ? path.join(dd, parts[0]) : dd) : path.dirname(file);
+    // the task folder is served: this Duo's folder (the page may sit deeper, in dist/ or build/)
+    const root = file.startsWith(dd + path.sep) ? dd : path.dirname(file);
     const port = await duoServe(id, r);
     const rel = path.relative(root, file).split(path.sep).map(encodeURIComponent).join("/");
     Object.assign(r, { file, root, url: `http://127.0.0.1:${port}/${rel}` });
@@ -1281,7 +1362,7 @@ async function duoResultOpen(id: string, target: string, device?: DuoDevice): Pr
   win?.webContents.send("duo-result", id, duoResultInfo(r));
   for (const c of r.copies.values()) { duoCopySize(c, r.device); duoCopyLoad(c, r.url!, `--- opened ${r.url} ---`); }
   return `Opened ${r.file ?? r.url} (${r.device}, ${DUO_DEVICES[r.device].w}x${DUO_DEVICES[r.device].h}) in the Result pane ` +
-    `for the user; your own copy shows it too. Look at it with result_shot / result_frames; shots are saved in ${duoShotsDir(r)}.`;
+    `for the user; your own copy shows it too. Look at it with result_shot / result_frames; shots are saved in ${duoShotsDir(id)}.`;
 }
 
 /** Edits in the task folder reload the page everywhere (after a short quiet, so a burst of writes is one reload). */
@@ -1290,7 +1371,7 @@ function duoWatch(id: string, r: DuoResult) {
   if (!r.root) return;
   try {
     r.watch = fs.watch(r.root, { recursive: true }, (_ev, name) => {
-      if (/(^|[\\/])(\.duo-shots|\.focus-chat|\.git|node_modules)([\\/]|$)/.test(String(name ?? ""))) return;
+      if (/(^|[\\/])(\.duo|\.git|node_modules)([\\/]|$)/.test(String(name ?? ""))) return;
       clearTimeout(r.timer);
       r.timer = setTimeout(() => duoResultReload(id, "files changed"), 500);
     });
@@ -1320,8 +1401,9 @@ function duoResultStop(id: string) {
   try { r.server?.close(); } catch { /* closed */ }
 }
 
-function duoShotsDir(r: DuoResult): string {
-  return path.join(r.root ?? duoDir(), ".duo-shots");
+/** Shots of a Duo (the result's and the board's): in its .duo folder, out of the agents' work. */
+function duoShotsDir(id: string): string {
+  return path.join(duoOwn(duoDirOf(id) ?? duoRoot()), "shots");
 }
 
 function duoCopyLog(c: DuoCopy, line: string) {
@@ -1437,8 +1519,8 @@ async function duoCopyFrame(c: DuoCopy): Promise<Electron.NativeImage> {
   return s.width === d.w && s.height === d.h ? img : img.resize({ width: d.w, height: d.h, quality: "best" });
 }
 
-function duoShotName(r: DuoResult, agent: DuoAgent, suffix = ""): string {
-  const dir = duoShotsDir(r);
+function duoShotName(id: string, agent: DuoAgent, suffix = ""): string {
+  const dir = duoShotsDir(id);
   fs.mkdirSync(dir, { recursive: true });
   const n = new Date(), p2 = (x: number, l = 2) => String(x).padStart(l, "0");
   const stamp = `${p2(n.getHours())}${p2(n.getMinutes())}${p2(n.getSeconds())}-${p2(n.getMilliseconds(), 3)}`;
@@ -1533,13 +1615,13 @@ async function duoResultTool(id: string, agent: DuoAgent, op: string, a: Record<
     const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < d.w && y < d.h;
     switch (op) {
       case "shot": {
-        const file = duoShotName(r, agent);
+        const file = duoShotName(id, agent);
         fs.writeFileSync(file, (await duoCopyFrame(c)).toPNG());
         return `${file} (${size}; a point on it is the point for result_tap)`;
       }
       case "frames": {
         const count = Math.round(num(a.count, 2, 40, 8)), every = Math.round(num(a.interval_ms, 30, 5000, 100));
-        const base = duoShotName(r, agent).replace(/\.png$/, ""), out: string[] = [], t0 = Date.now();
+        const base = duoShotName(id, agent).replace(/\.png$/, ""), out: string[] = [], t0 = Date.now();
         for (let i = 0; i < count; i++) {
           const due = t0 + i * every;
           if (Date.now() < due) await sleep(due - Date.now());
@@ -1993,7 +2075,10 @@ async function pollSessions() {
     try {
       const r = await fetch(`http://127.0.0.1:${t.port}/tab-session?tab=${encodeURIComponent(t.id)}`);
       const j = (await r.json()) as { session?: string };
-      if (j.session && j.session !== t.sessionId) { t.sessionId = j.session; knownSessions.set(t.id, j.session); writeState(); }
+      if (j.session && j.session !== t.sessionId) {
+        t.sessionId = j.session; knownSessions.set(t.id, j.session); writeState();
+        if (t.duo) { duoState(t.id).claudeSession = j.session; duoSave(t.id); } // a Duo opened again resumes it
+      }
     } catch { /* server busy or gone */ }
   }
 }
@@ -2604,6 +2689,7 @@ async function createTab(project: string, opts: CreateOpts) {
   };
   if (opts.message) { if (opts.message.length <= FIRST_MAX) tab.first = opts.message; else tab.inbox = [opts.message]; }
   tabs.set(id, tab);
+  if (opts.duo) duoDirs.set(id, project);
   if (opts.sessionId) knownSessions.set(id, opts.sessionId);
   if (!opts.duo && !opts.free) { addRecent(repo ?? project); ensureProject(repo ?? project); } // the Duo and chat folders are not projects
   // The window shows the tab at once; folder, server and claude come up in the background (all tabs in parallel).
@@ -2706,7 +2792,7 @@ async function closeTab(id: string, atQuit = false) {
   treeCache.delete(id);
   stopTab(tab);
   if (tab.duo) duoResultStop(id);
-  if (tab.duo && !atQuit) duoForget(id); // a closed Duo takes its chat along
+  if (tab.duo) duoForget(id); // its chat is written; nothing of it is deleted (it can be opened again)
   if (atQuit || !tab.repo || readsMain(tab)) return;
   if (!tab.thin) {
     // A tab that lived in the main folder may have left a detached copy from a jump: tidy it up.
@@ -4110,7 +4196,13 @@ async function main() {
     log(`create tab: ${opts.repo ?? opts.project ?? "?"} ${opts.branch ?? ""}`);
     try {
       if (opts.repo && (opts.branch || opts.find || opts.review || opts.talk)) return await createTab(opts.repo, opts);
-      if (opts.duo) return await createTab(duoDir(), opts);
+      if (opts.duo) {
+        // a Duo's own folder: a new one, or one opened again (its chat, board and picks; Claude's conversation resumed)
+        const dir = duoDirFor(opts.project);
+        if ([...tabs.values()].some((t) => t.duo && projectKey(t.project) === projectKey(dir))) return { error: tr("duo.alreadyOpen") };
+        const st = duoReadState(dir);
+        return await createTab(dir, { ...opts, title: opts.title || st?.title || "Duo", sessionId: opts.sessionId ?? st?.claudeSession });
+      }
       if (opts.free) return await createTab(chatDir(), opts);
       let dir = opts.project;
       if (opts.pick || !dir) dir = await pickFolder();
@@ -4399,6 +4491,20 @@ async function main() {
   ipcMain.on("duo-set-model", (_e, id: string, agent: string, model: string, effort: string) =>
     duoSetModel(String(id), agent === "codex" ? "codex" : "claude", String(model ?? ""), String(effort ?? "")));
   ipcMain.on("duo-react", (_e, id: string, n: number, like: number) => duoReact(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
+  // the Duo's name (an agent's duo_title, the user renaming the tab), the Duos to continue, the panels' layout
+  ipcMain.handle("duo-title", (_e, id: string, text: string) => {
+    const v = duoSetTitle(String(id), String(text ?? ""));
+    return v ? `The tab is named "${v}".` : "Give a few words: the task's name.";
+  });
+  ipcMain.on("duo-set-title", (_e, id: string, text: string) => void duoSetTitle(String(id), String(text ?? ""), true));
+  ipcMain.handle("duo-recent", () => duoRecent());
+  ipcMain.handle("duo-layout", (_e, id: string) => duoState(String(id)).layout ?? loadSettings().duoLayout ?? null);
+  ipcMain.on("duo-set-layout", (_e, id: string, layout: unknown) => {
+    if (!layout || typeof layout !== "object" || !tabs.get(String(id))?.duo) return;
+    duoState(String(id)).layout = layout;
+    duoSave(String(id));
+    saveSettings({ duoLayout: layout }); // the next new Duo opens the same way
+  });
   // the Duo result: the agents' result_* tools; the user's pane (its page, device, restart, the frame to mark)
   ipcMain.handle("duo-result-tool", (_e, id: string, agent: string, op: string, args: Record<string, unknown>) =>
     duoResultTool(String(id), agent === "codex" ? "codex" : "claude", String(op), args && typeof args === "object" ? args : {}));

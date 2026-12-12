@@ -138,6 +138,11 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   duoResultTool(id: string, agent: string, op: string, args: Record<string, unknown>): Promise<string>;
   onDuoResult(cb: (id: string, info: ResultInfo) => void): void;
   onDuoResultReload(cb: (id: string) => void): void;
+  /** Focus Duo: an agent's duo_title (the answer for the agent), the user's rename, the name shown; the Duos to continue. */
+  duoTitle(id: string, text: string): Promise<string>;
+  duoSetTitle(id: string, text: string): void;
+  onDuoTitle(cb: (id: string, title: string) => void): void;
+  duoRecent(): Promise<{ dir: string; title: string; at: number }[]>;
 }
 
 // Open format: only id is required here, everything else belongs to the view.
@@ -419,9 +424,9 @@ class TabPage {
         // chat and the result come first): dragging right shrinks it. A Duo keeps its own share.
         const w = w0 + (mapLeft || this.duo ? x0 - ev.clientX : ev.clientX - x0);
         const pct = Math.min(85, Math.max(15, (w / page) * 100));
-        if (this.duo) DuoPane.termsPct(pct); else setLeftPct(pct);
+        if (this.duo) this.duo.panels.setTermsPct(pct); else setLeftPct(pct);
       };
-      const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); saveSoon(); };
+      const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); this.duo?.panels.save(); saveSoon(); };
       window.addEventListener("mousemove", move);
       window.addEventListener("mouseup", up);
     });
@@ -471,8 +476,9 @@ class TabPage {
       this.duo = new DuoPane(info.id, this.root, lens, termFont);
       left.insertBefore(this.duo.claudeHead, termBox);
       termBox.after(this.duo.codexHead, this.duo.codexBox);
-      right.replaceChildren(this.duo.chat, this.duo.rsplit, this.duo.result.root);
-      DuoPane.termsPct();
+      right.replaceChildren(this.duo.panels.root);
+      this.root.append(this.duo.panels.strip); // the terminals' strip at the tab's right edge
+      this.duo.panels.onTermsShown = () => this.refit();
     }
     if (info.serverError) this.term.write(`\x1b[31mFocus server failed: ${info.serverError}\x1b[0m\r\n`);
 
@@ -695,6 +701,7 @@ class TabPage {
   write(d: string) {
     this.loaded.term();
     this.term.write(d);
+    this.duo?.watchAsk(d);
     this.strip.feed(d);
     this.mark("pty");
   }
@@ -795,6 +802,15 @@ class TabPage {
     return w;
   }
 
+  /** A Duo's name (its first message, an agent's duo_title): the tab's name. */
+  setDuoTitle(title: string) {
+    if (!title || this.nameEl.isConnected === false) return;
+    this.nameEl.textContent = title;
+    if (current === this) lens.setTitle(`${this.title} — ${this.info.project}`);
+    tabStrip.refresh();
+    saveSoon();
+  }
+
   /** warned: the red wave already warned (askClose), no second question even if Claude is working. */
   async close(warned = false) {
     clearTimeout(this.closeTimer);
@@ -842,7 +858,7 @@ class TabPage {
 
   private refit() {
     if (!this.root.classList.contains("on")) return; // hidden: keep size until shown again
-    try { this.fit.fit(); } catch { /* not laid out */ }
+    if (!this.duo || DuoPane.termsOut(this.root)) { try { this.fit.fit(); } catch { /* not laid out */ } } // hidden terminals keep their size
     this.duo?.refit();
   }
 
@@ -865,6 +881,7 @@ class TabPage {
       if (finished) return;
       finished = true;
       if (save && input.value.trim()) this.nameEl.textContent = input.value.trim();
+      if (save && this.info.duo && input.value.trim()) lens.duoSetTitle(this.info.id, input.value.trim()); // the Duo's name too
       input.replaceWith(this.nameEl);
       if (current === this) lens.setTitle(`${this.title} — ${this.info.project}`);
       saveSoon();
@@ -1103,6 +1120,10 @@ class TabPage {
         const { type: _t, id: _i, action: _a, op, agent, ...args } = msg;
         const text = !this.info.duo ? Promise.resolve("The result exists only in a Focus Duo tab.")
           : lens.duoResultTool(this.info.id, agent === "codex" ? "codex" : "claude", String(op ?? ""), args);
+        void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
+      }
+      if (msg.type === "request" && msg.action === "duo_title") {
+        const text = !this.info.duo ? Promise.resolve("duo_title works only in a Focus Duo tab.") : lens.duoTitle(this.info.id, String(msg.text ?? ""));
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "set_topic") {
@@ -1389,6 +1410,7 @@ lens.onCodexInfo((id, info) => pages.get(id)?.duo?.setCodex(info));
 lens.onDuoMsg((id, m) => pages.get(id)?.duo?.message(m));
 lens.onDuoResult((id, info) => pages.get(id)?.duo?.result.show(info));
 lens.onDuoResultReload((id) => pages.get(id)?.duo?.result.reload());
+lens.onDuoTitle((id, title) => pages.get(id)?.setDuoTitle(title));
 
 /** Header summary: a yellow chip "1 waiting" (click - the next tab that waits for you), grey "2 working"; empty when idle. */
 const claudeSum = document.createElement("div");
@@ -1432,18 +1454,53 @@ document.getElementById("plus")!.addEventListener("click", (e) => {
   e.stopPropagation();
   menu.hidden = true;
   pickMenu.hidden = !pickMenu.hidden;
+  duoSub.hidden = true;
 });
+// "Duo" opens its own short list beside the menu: a new Duo, or one of the last Duos to continue (its chat, board,
+// result and layout come back; the agents resume their conversations when they can).
+const duoSub = document.getElementById("duo-sub")!;
+const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
+async function openDuoSub(anchor: HTMLElement) {
+  const list = await lens.duoRecent().catch(() => []);
+  if (pickMenu.hidden) return;
+  const item = (title: string, note: string, go: () => void) => {
+    const b = el("button");
+    b.append(el("span", "ds-title", title), ...(note ? [el("span", "ds-note", note)] : []));
+    b.title = title;
+    b.addEventListener("click", () => { pickMenu.hidden = true; duoSub.hidden = true; go(); });
+    return b;
+  };
+  const when = (ms: number) => {
+    const d = new Date(ms);
+    return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`;
+  };
+  duoSub.replaceChildren(item(t("menu.duoNew"), "", () => void openTab({ duo: true, title: "Duo" })));
+  if (list.length) duoSub.append(el("div", "ds-head", t("menu.duoContinue")));
+  for (const r of list) {
+    const open = [...pages.values()].find((p) => p.info.duo && samePath(p.info.project, r.dir));
+    duoSub.append(item(r.title, open ? t("menu.duoOpen") : when(r.at), () => {
+      if (open) activate(open); else void openTab({ duo: true, project: r.dir, title: r.title });
+    }));
+  }
+  duoSub.style.top = `${pickMenu.offsetTop + anchor.offsetTop}px`;
+  duoSub.style.left = `${pickMenu.offsetLeft + pickMenu.offsetWidth + 2}px`;
+  duoSub.hidden = false;
+}
+duoSub.addEventListener("click", (e) => e.stopPropagation());
 for (const b of Array.from(pickMenu.querySelectorAll("button"))) {
-  b.addEventListener("click", () => {
+  const duo = (b as HTMLElement).dataset.act === "duo";
+  b.addEventListener("mouseenter", () => { if (duo) void openDuoSub(b as HTMLElement); else duoSub.hidden = true; });
+  b.addEventListener("click", (e) => {
+    if (duo) { e.stopPropagation(); void openDuoSub(b as HTMLElement); return; }
     pickMenu.hidden = true;
-    if ((b as HTMLElement).dataset.act === "duo") { void openTab({ duo: true, title: "Duo" }); return; }
+    duoSub.hidden = true;
     const repo = current?.info.repo; // the project's main folder, also for a tab in a thin copy
     if (repo) void openTab({ repo, talk: true, title: t("talk.title") });
     else void openTab({ free: true, title: t("talk.title") }); // no project yet: Claude moves the chat into one by the talk
   });
 }
-document.getElementById("plus-more")!.addEventListener("click", (e) => { e.stopPropagation(); pickMenu.hidden = true; menu.hidden = !menu.hidden; });
-document.addEventListener("click", () => { menu.hidden = true; pickMenu.hidden = true; });
+document.getElementById("plus-more")!.addEventListener("click", (e) => { e.stopPropagation(); pickMenu.hidden = true; duoSub.hidden = true; menu.hidden = !menu.hidden; });
+document.addEventListener("click", () => { menu.hidden = true; pickMenu.hidden = true; duoSub.hidden = true; });
 for (const b of Array.from(menu.querySelectorAll("button"))) {
   b.addEventListener("click", () => {
     const act = (b as HTMLElement).dataset.act;
@@ -1507,7 +1564,7 @@ if (start.state) {
       : s.repo && s.talk ? { repo: s.repo, talk: true, key: s.key, title: s.title, sessionId: s.sessionId }
       : s.repo && s.review ? { repo: s.repo, review: true, reviewBranch: s.reviewBranch, reviewRef: s.reviewRef, reviewBase: s.reviewBase,
         key: s.key, title: s.title, sessionId: s.sessionId }
-      : s.duo ? { duo: true, key: s.key, title: s.title, sessionId: s.sessionId }
+      : s.duo ? { duo: true, project: s.project, key: s.key, title: s.title, sessionId: s.sessionId }
       : s.free ? { free: true, key: s.key, title: s.title, sessionId: s.sessionId }
       : { project: s.project, key: s.key, title: s.title, sessionId: s.sessionId }) }, s);
   const list = [...pages.values()];

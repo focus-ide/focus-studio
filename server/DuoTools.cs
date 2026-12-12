@@ -69,6 +69,17 @@ public sealed class DuoTools(TabContext ctx)
         return result;
     }
 
+    [McpServerTool(Name = "duo_title"), Description(
+        "Focus Duo: name the task (a few words in the user's language). The Duo's tab shows it, and the user finds the " +
+        "Duo by it to continue it later.")]
+    public async Task<string> DuoTitle(UiHub hub,
+        [Description("The task's name, a few words.")] string text)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new JsonObject { ["action"] = "duo_title", ["text"] = text },
+            TimeSpan.FromSeconds(20));
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
     [McpServerTool(Name = "chat_history"), Description(
         "Focus Duo: the last messages of the shared chat (number, author, reply target, the user's likes/dislikes).")]
     public async Task<string> ChatHistory(UiHub hub,

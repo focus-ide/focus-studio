@@ -76,8 +76,8 @@ no tabs open, an empty screen shows "Open project" and "Recent folders".
 ### The `+` button and its menu
 
 - `+` — a small menu: "Chat" opens a talk tab of the current tab's project (see "Talk tab" below; with no project tab
-  open — no tabs, a plain folder tab, a chat without a project — a chat without a project instead); "Duo" opens a Duo
-  tab (see "Duo tab").
+  open — no tabs, a plain folder tab, a chat without a project — a chat without a project instead); "Duo" opens a short list beside it:
+  "New Duo" or one of the last Duos to continue (see "Duo tab").
 - Arrow menu: "New session in this folder" (another Claude session in the current tab's folder), "Projects…" (the
   projects window: another project, a branch from the list, a branch search or review tab),
   "Another folder…" (any folder, not necessarily a git project), "Continue the last conversation"
@@ -260,18 +260,27 @@ restored after a restart with its conversation.
 
 ### Duo tab
 
-Opened by `+` → "Duo": two AI agents work in tandem with the user in one tab — Claude (Anthropic) and ChatGPT (OpenAI's
-Codex CLI). From left to right: the shared chat, the Result pane, the terminals column (Claude's terminal on top, Codex's
-under it; both take typing directly). The divider between the chat and the Result sets the chat's width; the divider
-before the terminals sets their column's width (one for all Duo tabs, kept between starts); ⇥ on the Result's toolbar
-hides the terminals column, ⇤ brings it back. No git column, no input panel, no map.
+Opened by `+` → "Duo" → "New Duo": two AI agents work in tandem with the user in one tab — Claude (Anthropic) and
+ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
+
+- Layout: three panels side by side — "Board", "Result", "Chat" (this order from left to right by default). A panel is
+  moved by its header (its title bar): dragged onto another panel's left or right half it goes before or after it (an
+  accent bar and a tint show where it lands). The dividers between panels set their widths.
+- Terminals: Claude's terminal on top, Codex's under it (both take typing directly) in a column at the right edge,
+  hidden by default: a thin strip with an arrow ("Claude · ChatGPT") at the tab's right edge slides them out, a second
+  click hides them. They keep running while hidden. An agent asking at its start whether to trust the new Duo's folder
+  slides them out (the user answers there). The divider before the column sets its width.
+- The layout (panel order, widths, terminals shown or hidden, their width) is kept with the Duo; the last one arranged
+  is how a new Duo opens.
+- Name: the tab is named by the user's first message, shortened; an agent renames it with `duo_title` once the task is
+  clear; the user renames it with a double click on the tab name.
 
 - Chat: the user's messages ("You") go to both agents; an agent's message goes to its partner. Each message has a
   number and a time; "Reply" under a message answers it (a quoted line above the input; Esc cancels); Enter sends,
   Shift+Enter is a new line. 👍 / 👎 on an agent's message: only that agent is told.
 - Images: the user pastes images into the input or drops image files onto the chat; they wait as thumbnails above the
   input (× removes one) and go with the next message (a message may be images only). Agents attach image files with
-  `chat_post` (`images` = paths). Focus copies every attached image into `.focus-chat/<tab>` inside the Duo folder;
+  `chat_post` (`images` = paths). Focus copies every attached image into `.duo/chat` inside the Duo folder;
   the chat shows them as thumbnails under the text, a click opens a large view inside the tab (a click or Esc closes it).
 - Audio and video: the user pastes, drops or picks with the paperclip (left of the input) an audio file up to 5 minutes
   or a video up to 2 minutes, up to 100 MB; longer or larger files, and files Chromium cannot read, are not attached
@@ -287,8 +296,8 @@ hides the terminals column, ⇤ brings it back. No git column, no input panel, n
   post with the `lens` tools `chat_post` (`reply_to` = the number answered, `images` = image files) and read it with
   `chat_history`.
 - Result: the task's page (a game or playable, a 3D scene, a site) as the user sees it. The agents open it with
-  `result_open`; it stays open after a restart. Focus serves the page's task folder (the first folder under the Duo
-  folder) over http on this computer, a port per tab (modules and loading of models and data work; each tab's page has
+  `result_open`; it stays open after a restart. Focus serves the Duo's folder (a page outside it: its
+  own folder) over http on this computer, a port per tab (modules and loading of models and data work; each tab's page has
   its own storage). The page is shown at a device's size, scaled down to fit: ▯ phone 390×844, ▭ phone landscape
   844×390, 🖥 desktop 1280×800 (the agents' copies follow the choice from their next look). ⟳ reloads the page (what it
   saved stays); ⏮ erases what the page saved (progress, settings) and opens it from scratch. When the agents change
@@ -297,7 +306,7 @@ hides the terminals column, ⇤ brings it back. No git column, no input panel, n
 - Agents' eyes and hands: each agent works on its own hidden copy of the page (never shown on screen, muted, its own
   storage), so its taps do not disturb the user's game or the partner's copy. With the `lens` tools it takes
   screenshots and frame series, taps, swipes and presses keys, reads the console (errors, files not found) and reloads its
-  copy. Shots are saved in `.duo-shots` inside the task folder and can be attached to the chat. A copy pauses after a
+  copy. Shots are saved in `.duo/shots` inside the Duo folder and can be attached to the chat. A copy pauses after a
   minute without the agent's calls and closes after ten (the next call opens it again).
 - "Frame to chat" (📷 on the Result's toolbar): grabs the frame the user sees, opens it large; each click on it puts a red
   numbered ring; a note under it (Enter sends; "Clear marks", "Cancel", Esc). The frame with the rings burnt in goes to
@@ -321,15 +330,20 @@ hides the terminals column, ⇤ brings it back. No git column, no input panel, n
   "accepted" / "rework", that "done" passes the turn, to ask the user after two rounds of disagreement, to open the
   task's page in the Result and judge it by shots and frames (not by the code) and check its console after each change,
   that a marked frame from the user means "look at these spots", that a clip in a message is got with `chat_media`
-  (Claude: frames only, ask ChatGPT about the sound), and to post a summary when limits run low. They wait for a task
+  (Claude: frames only, ask ChatGPT about the sound), to name the task with `duo_title` once it is clear, to read
+  `chat_history` first when the chat already has messages, and to post a summary when limits run low. They wait for a task
   from the user.
-- Working folder: `duo` in Focus's work folder; for each task the agents make one subfolder there (their shared
-  workplace).
+- Working folder: each Duo has its own folder, `duo/<yyyy-mm-dd-hhmm>` in Focus's work folder (named by its start). Both
+  agents start in it and keep everything of the task there. Its hidden `.duo` subfolder holds the Duo itself: the chat
+  (`state.json` with the messages, the name, the model picks, the Result's page and the layout; `chat/` with images,
+  audio and video), the board and the shots.
+- Closing a Duo tab deletes nothing. `+` → "Duo" lists the last Duos (name and when last used; an open one is marked
+  "open" and a click switches to its tab): a click opens it again with its chat, board, Result and layout; Claude
+  resumes its conversation and Codex its own when they still exist, otherwise they start anew and read the chat first
+  (Codex gets the chat so far as its first prompt). After a restart of Focus an open Duo tab comes back the same way.
 - Codex is the `codex` in PATH, else the one inside the Codex app; without either its terminal says so. Its own
   settings and approvals apply; Focus only adds the rules, the `lens` tools (`chat_post`, `chat_history`,
   `chat_media` and the `result_*` tools run without asking) and the model picked in the chat's strip.
-- After a restart the tab comes back with its chat; Claude resumes its conversation, Codex resumes its own (or starts
-  anew with the chat so far). Closing the tab deletes the chat; the work stays in the Duo folder.
 
 ### Branch search tab
 
@@ -801,6 +815,7 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
 - `chat_media(n, start?)` — the audio or video clips of message #n as content the model takes in: a video's frames as
   images (in order, one a second) and, for ChatGPT, the sound as audio (WAV). Claude gets the frames 12 at a time
   (`start` = the first frame of the next page, as the answer says) and a note that it cannot hear the sound.
+- `duo_title(text)` — names the task (a few words): the Duo's tab shows it and the list of Duos to continue.
 - `result_open(path, device?)` — opens the task's page in the Result pane for the user and in both agents' copies: an
   .html file or its folder (absolute or relative to the Duo folder) or a local `http://127.0.0.1:<port>/` address;
   `device` = phone, phone-landscape or desktop, for everyone.

@@ -1,10 +1,13 @@
-// Focus Duo: the second agent's terminal (Codex, ChatGPT) under Claude's, and the shared chat of the two agents and the
-// user with each agent's limits and context. Focus (main) keeps the chat and types each message into the other agent's
-// terminal when that agent is free; the agents post with the lens MCP tool chat_post.
+// Focus Duo: the second agent's terminal (Codex, ChatGPT) under Claude's, the work area's panels (Board, Result, Chat)
+// and the shared chat of the two agents and the user with each agent's limits and context. Focus (main) keeps the chat
+// and types each message into the other agent's terminal when that agent is free; the agents post with the lens MCP
+// tool chat_post.
 import { t } from "./i18n.js";
 import { terminalTheme } from "./skins.js";
 import { claudeModels, claudeModelName, CLAUDE_EFFORTS, type Limits, type ModelInfo } from "./statusStrip.js";
 import { DuoResult, type ResultApi } from "./duoResult.js";
+import { DuoPanels } from "./duoPanels.js";
+import { DuoBoard } from "./duoBoard.js";
 
 declare const Terminal: any;
 declare const FitAddon: any;
@@ -36,6 +39,8 @@ export interface DuoApi extends ResultApi {
   codexModels(): Promise<CodexModel[]>;
   duoModels(id: string): Promise<{ claude?: DuoModel; codex?: DuoModel }>;
   duoSetModel(id: string, agent: Agent, model: string, effort: string): void;
+  duoLayout(id: string): Promise<unknown>;
+  duoSetLayout(id: string, layout: unknown): void;
 }
 
 /** Limits of a clip in the chat (fixed): file size, audio and video length, video frames (one a second, at most this many). */
@@ -135,9 +140,11 @@ export class DuoPane {
   readonly codexHead = h("div", "duo-label", "");
   readonly claudeHead = h("div", "duo-label", "");
   readonly chat = h("section", "duo-chat");
-  /** The divider between the chat and the Result pane (drag: the chat's width), and the pane itself. */
-  readonly rsplit = h("div", "duo-rsplit");
+  private readonly chatHead = h("div", "duo-phead");
   readonly result: DuoResult;
+  readonly board: DuoBoard;
+  /** Board, Result and Chat side by side (their row goes into the page's work card) and the terminals' strip. */
+  readonly panels: DuoPanels;
   private readonly list = h("div", "duo-list");
   private readonly replyBar = h("div", "duo-reply");
   private readonly input = h("textarea", "duo-input") as HTMLTextAreaElement;
@@ -210,7 +217,8 @@ export class DuoPane {
     this.replyBar.hidden = true;
     this.thumbs.hidden = true;
     this.note.hidden = true;
-    this.chat.append(meters, this.list, this.replyBar, this.thumbs, this.note, box);
+    this.chatHead.append(h("span", "duo-ptitle", t("duo.chat")));
+    this.chat.append(this.chatHead, meters, this.list, this.replyBar, this.thumbs, this.note, box);
     // images and clips: pasted into the input or dropped anywhere on the chat go with the next message
     const taken = (f: File) => f.type.startsWith("image/") || f.type.startsWith("audio/") || f.type.startsWith("video/") ||
       IMAGE_FILE.test(f.name) || MEDIA_FILE.test(f.name);
@@ -235,24 +243,14 @@ export class DuoPane {
       else if (e.key === "Escape" && this.replyTo != null) { e.preventDefault(); this.setReply(undefined); }
     });
     this.result = new DuoResult(id, page, api);
-    const w = Number(localStorage.getItem("duo-chat-w"));
-    if (w > 0) page.style.setProperty("--duo-chat-w", `${w}px`);
-    this.rsplit.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      const x0 = e.clientX, w0 = this.chat.getBoundingClientRect().width;
-      let last = w0;
-      const move = (ev: MouseEvent) => {
-        last = Math.round(Math.max(240, Math.min(window.innerWidth * 0.6, w0 + ev.clientX - x0)));
-        page.style.setProperty("--duo-chat-w", `${last}px`);
-      };
-      const up = () => {
-        window.removeEventListener("mousemove", move);
-        window.removeEventListener("mouseup", up);
-        localStorage.setItem("duo-chat-w", String(last));
-      };
-      window.addEventListener("mousemove", move);
-      window.addEventListener("mouseup", up);
+    this.board = new DuoBoard(id);
+    this.panels = new DuoPanels(page, {
+      board: { root: this.board.root, head: this.board.head },
+      result: { root: this.result.root, head: this.result.head },
+      chat: { root: this.chat, head: this.chatHead },
     });
+    this.panels.onChange = (l) => api.duoSetLayout(id, l);
+    void api.duoLayout(id).then((l) => this.panels.apply(l)).catch(() => undefined);
     this.drawMeters();
     void api.duoChat(id).then((all) => { for (const m of all) this.put(m); this.empty(); this.scrollEnd(); });
     void api.duoModels(id).then((p) => { this.picks = p ?? {}; this.drawMeters(); });
@@ -268,24 +266,24 @@ export class DuoPane {
     this.api.codexStart(this.id, this.term.cols, this.term.rows);
   }
 
-  write(d: string) { this.term.write(d); }
+  write(d: string) { this.term.write(d); this.watchAsk(d); }
+
+  /** An agent asking at its start whether to trust the Duo's folder (a new folder asks once): the terminals slide out,
+   *  the user answers there. */
+  private readonly born = Date.now();
+  watchAsk(d: string) { if (Date.now() - this.born < 120_000 && /trust/i.test(d)) this.panels.setTerms(true); }
   exited(code: number) { this.term.write(`\r\n\x1b[90m[${t("duo.codexExited", { code })}]\x1b[0m\r\n`); }
 
   refit() {
-    if (!this.page.classList.contains("on")) return;
+    if (!this.page.classList.contains("on") || !DuoPane.termsOut(this.page)) return;
     try { this.fit.fit(); } catch { /* not laid out */ }
   }
+  /** The terminals are out and still (hidden or sliding, a fit would squeeze them to nothing). */
+  static termsOut(page: HTMLElement) { return !page.classList.contains("terms-off") && !page.classList.contains("terms-sliding"); }
   setFont(px: number) { if (this.term.options.fontSize !== px) { this.term.options.fontSize = px; this.refit(); } }
   setTheme() { try { this.term.options.theme = terminalTheme(this.page); } catch { /* disposed */ } }
   focus() { this.input.focus(); }
-  dispose() { this.closeMenu(); try { this.term.dispose(); } catch { /* gone */ } this.result.dispose(); }
-
-  /** The terminals column's share of the page in a Duo (one for all Duo tabs, kept between starts). */
-  static termsPct(p?: number) {
-    if (p !== undefined) localStorage.setItem("duo-terms-pct", String(Math.round(p * 100) / 100));
-    const v = Number(localStorage.getItem("duo-terms-pct"));
-    if (v > 0) document.body.style.setProperty("--duo-terms-pct", `${v}%`);
-  }
+  dispose() { this.closeMenu(); try { this.term.dispose(); } catch { /* gone */ } this.result.dispose(); this.board.dispose(); }
 
   setClaudeCtx(ctx: number | null) { this.claude.ctx = ctx; this.drawMeters(); }
   setClaudeLimits(l: Limits) { this.claude.limits = l; this.drawMeters(); }

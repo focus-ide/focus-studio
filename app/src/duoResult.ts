@@ -41,13 +41,14 @@ export class DuoResult {
   private readonly fileEl = h("span", "duo-rfile", "");
   private readonly devBtns = new Map<Device, HTMLButtonElement>();
   private readonly autoBtn: HTMLButtonElement;
-  private readonly termsBtn: HTMLButtonElement;
+  /** The pane's bar: its title (the handle to move the pane) and its buttons. */
+  readonly head = h("div", "duo-rbar");
   private frame?: HTMLIFrameElement;
   private info: ResultInfo = { device: "phone" };
   private auto = true;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: ResultApi) {
-    const bar = h("div", "duo-rbar");
+    const bar = this.head;
     const devs = h("div", "duo-rdevs");
     for (const d of Object.keys(DEVICES) as Device[]) {
       const b = btn(DEVICES[d].icon, t(DEVICES[d].key));
@@ -63,9 +64,7 @@ export class DuoResult {
     this.autoBtn.addEventListener("click", () => { this.auto = !this.auto; this.autoBtn.classList.toggle("on", this.auto); });
     const grab = btn(`📷 ${t("duo.frameToChat")}`, t("duo.frameToChatTip"), "duo-rgrab");
     grab.addEventListener("click", () => void this.mark());
-    this.termsBtn = btn("⇥", t("duo.termsHide"));
-    this.termsBtn.addEventListener("click", () => this.toggleTerms());
-    bar.append(devs, reload, restart, this.autoBtn, this.fileEl, grab, this.termsBtn);
+    bar.append(h("span", "duo-ptitle", t("duo.result")), devs, reload, restart, this.autoBtn, this.fileEl, grab);
     this.hint.textContent = t("duo.resultEmpty");
     this.stage.append(this.frameBox, this.hint);
     this.root.append(bar, this.stage);
@@ -125,8 +124,6 @@ export class DuoResult {
     this.fileEl.title = where;
     this.hint.hidden = !!this.info.url;
     this.frameBox.hidden = !this.info.url;
-    this.termsBtn.textContent = this.page.classList.contains("terms-off") ? "⇤" : "⇥";
-    this.termsBtn.title = t(this.page.classList.contains("terms-off") ? "duo.termsShow" : "duo.termsHide");
     this.fit();
   }
 
@@ -143,11 +140,6 @@ export class DuoResult {
       this.frame.style.height = `${d.h}px`;
       this.frame.style.transform = `scale(${s})`;
     }
-  }
-
-  private toggleTerms() {
-    this.page.classList.toggle("terms-off");
-    this.draw();
   }
 
   /** "Frame to chat": the user's frame, marks where they click, a note - posted as the user's message with the image. */

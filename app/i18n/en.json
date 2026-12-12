@@ -605,5 +605,13 @@
   "duo.modelTip": "Model and effort of {who}. Click to switch",
   "duo.modelWait": "Switching: it applies when the agent finishes its current turn",
   "duo.modelsLoading": "Asking Codex for its models…",
-  "duo.modelsNone": "Codex gave no list of models"
+  "duo.modelsNone": "Codex gave no list of models",
+  "duo.board": "Board",
+  "duo.result": "Result",
+  "duo.chat": "Chat",
+  "duo.moveTip": "Drag by the header onto another panel's place",
+  "duo.alreadyOpen": "This Duo is already open in a tab",
+  "menu.duoNew": "New Duo",
+  "menu.duoContinue": "Continue",
+  "menu.duoOpen": "open"
 }
