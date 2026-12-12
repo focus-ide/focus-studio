@@ -261,8 +261,10 @@ restored after a restart with its conversation.
 ### Duo tab
 
 Opened by `+` → "Duo": two AI agents work in tandem with the user in one tab — Claude (Anthropic) and ChatGPT (OpenAI's
-Codex CLI). Left part: Claude's terminal on top, Codex's terminal under it; both take typing directly. In the map's place:
-the shared chat. No git column, no input panel, no map.
+Codex CLI). From left to right: the shared chat, the Result pane, the terminals column (Claude's terminal on top, Codex's
+under it; both take typing directly). The divider between the chat and the Result sets the chat's width; the divider
+before the terminals sets their column's width (one for all Duo tabs, kept between starts); ⇥ on the Result's toolbar
+hides the terminals column, ⇤ brings it back. No git column, no input panel, no map.
 
 - Chat: the user's messages ("You") go to both agents; an agent's message goes to its partner. Each message has a
   number and a time; "Reply" under a message answers it (a quoted line above the input; Esc cancels); Enter sends,
@@ -275,18 +277,36 @@ the shared chat. No git column, no input panel, no map.
   `[Duo chat] #n <author> (reply to #m <author>): text`, with a line `[images: <path>, <path>]` when it has images (the
   agents open those files before they answer about them). The agents post with the `lens` tools `chat_post`
   (`reply_to` = the number answered, `images` = image files) and read it with `chat_history`.
+- Result: the task's page (a game or playable, a 3D scene, a site) as the user sees it. The agents open it with
+  `result_open`; it stays open after a restart. Focus serves the page's task folder (the first folder under the Duo
+  folder) over http on this computer, a port per tab (modules and loading of models and data work; each tab's page has
+  its own storage). The page is shown at a device's size, scaled down to fit: ▯ phone 390×844, ▭ phone landscape
+  844×390, 🖥 desktop 1280×800 (the agents' copies follow the choice from their next look). ⟳ reloads the page (what it
+  saved stays); ⏮ erases what the page saved (progress, settings) and opens it from scratch. When the agents change
+  files of the task folder the page reloads by itself; "Auto" off keeps it here (the agents' copies reload anyway). The
+  page's sound plays; it cannot leave the pane (no navigating Focus away, no popups, no dialogs).
+- Agents' eyes and hands: each agent works on its own hidden copy of the page (never shown on screen, muted, its own
+  storage), so its taps do not disturb the user's game or the partner's copy. With the `lens` tools it takes
+  screenshots and frame series, taps, swipes and presses keys, reads the console (errors, files not found) and reloads its
+  copy. Shots are saved in `.duo-shots` inside the task folder and can be attached to the chat. A copy pauses after a
+  minute without the agent's calls and closes after ten (the next call opens it again).
+- "Frame to chat" (📷 on the Result's toolbar): grabs the frame the user sees, opens it large; each click on it puts a red
+  numbered ring; a note under it (Enter sends; "Clear marks", "Cancel", Esc). The frame with the rings burnt in goes to
+  the chat as the user's message with that image - both agents get it and look at the marked spots.
 - Above the chat: each agent's state (a pulsing dot while it works), its account limits (Claude: 5 hours and week;
   Codex: its own windows) and the context used in this tab.
 - Rules: at start each agent is told who it is and who its partner is, that the user's word decides, that the chat is
   the only channel, to agree on a plan and split the roles (one makes, the other reviews; roles swap), to claim files
   before editing them ("taking" / "released"), to review the actual result (screenshots, frames) with a verdict
-  "accepted" / "rework", that "done" passes the turn, to ask the user after two rounds of disagreement, and to post a
-  summary when limits run low. They wait for a task from the user.
+  "accepted" / "rework", that "done" passes the turn, to ask the user after two rounds of disagreement, to open the
+  task's page in the Result and judge it by shots and frames (not by the code) and check its console after each change,
+  that a marked frame from the user means "look at these spots", and to post a summary when limits run low. They wait
+  for a task from the user.
 - Working folder: `duo` in Focus's work folder; for each task the agents make one subfolder there (their shared
   workplace).
 - Codex is the `codex` in PATH, else the one inside the Codex app; without either its terminal says so. Its own
-  settings and approvals apply; Focus only adds the rules and the `lens` tools (`chat_post`, `chat_history` run without
-  asking).
+  settings and approvals apply; Focus only adds the rules and the `lens` tools (`chat_post`, `chat_history` and the
+  `result_*` tools run without asking).
 - After a restart the tab comes back with its chat; Claude resumes its conversation, Codex resumes its own (or starts
   anew with the chat so far). Closing the tab deletes the chat; the work stays in the Duo folder.
 
@@ -751,12 +771,26 @@ A message between tabs arrives in the other tab's terminal as a prompt headed `[
 another Claude, not as the user's word: whatever needs the user's "yes" (e.g. `open_branch`) it still asks the user.
 Example: "review these five PRs, one tab each" - Claude opens five tabs, each with its branch to review.
 
-Duo tab only (see "Duo tab"; Codex gets the same two tools):
+Duo tab only (see "Duo tab"; Codex gets the same tools):
 - `chat_post(text, reply_to?, images?)` — a message into the tab's shared chat; the user sees it, the partner agent gets
   it typed into its terminal when its turn is over. `images` - up to 6 image files (png, jpg, gif, webp, bmp; absolute
   paths or relative to the Duo folder), shown in the chat and passed to the partner as paths; `text` may be empty when
   images are attached. Returns the message's number and names the files that were not attached.
 - `chat_history(last?)` — the last messages of the shared chat (30 by default), with the user's 👍 / 👎.
+- `result_open(path, device?)` — opens the task's page in the Result pane for the user and in both agents' copies: an
+  .html file or its folder (absolute or relative to the Duo folder) or a local `http://127.0.0.1:<port>/` address;
+  `device` = phone, phone-landscape or desktop, for everyone.
+- `result_shot(device?)` — a PNG of the calling agent's own copy; returns its path and size. The shot's pixels are the
+  page's coordinates for taps. `device` resizes only that agent's copy.
+- `result_frames(count?, interval_ms?, device?)` — a series of PNGs of the agent's copy (2..40 frames, 30..5000 ms
+  apart; 8 × 100 ms by default), with their times.
+- `result_tap(x, y, hold_ms?)`, `result_swipe(x, y, x2, y2, duration_ms?)` — a touch (phone devices) or a mouse press
+  (desktop) in the agent's copy, in page pixels.
+- `result_key(key, hold_ms?)` — a key in the agent's copy (arrows, Space, Enter, Escape, Tab, Backspace, Shift, letters,
+  digits, F1..F12).
+- `result_console()` — the copy's console since the last call: errors (uncaught exceptions, files not found), warnings,
+  logs and its reloads.
+- `result_reload()` — reloads the agent's own copy.
 
 Problems of Focus itself:
 - `report_focus_problem(text, kind, pasted_images?, images?)` — a report to the Focus developers about Focus (not the

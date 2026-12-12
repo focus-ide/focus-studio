@@ -30,7 +30,8 @@ builder.Services
     .WithTools<CanvasTools>()
     .WithTools<ChangeTools>()
     .WithTools<LayerTools>()
-    .WithTools<DuoTools>();
+    .WithTools<DuoTools>()
+    .WithTools<ResultTools>();
 
 var app = builder.Build();
 app.UseWebSockets();

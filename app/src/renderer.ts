@@ -16,6 +16,7 @@ import { VerdictCard, toVerdict, type Verdict } from "./reviewVerdict.js";
 import { TabStrip } from "./tabStrip.js";
 import { confirmReport } from "./reportDialog.js";
 import { DuoPane, type DuoApi, type DuoMsg, type CodexInfo } from "./duoPane.js";
+import type { ResultInfo } from "./duoResult.js";
 
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
 const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!);
@@ -131,6 +132,10 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   onCodexExit(cb: (id: string, code: number) => void): void;
   onCodexInfo(cb: (id: string, info: CodexInfo) => void): void;
   onDuoMsg(cb: (id: string, m: DuoMsg) => void): void;
+  /** The Duo result: an agent's result_* tool (the answer for the agent); the page opened or changed on disk. */
+  duoResultTool(id: string, agent: string, op: string, args: Record<string, unknown>): Promise<string>;
+  onDuoResult(cb: (id: string, info: ResultInfo) => void): void;
+  onDuoResultReload(cb: (id: string) => void): void;
 }
 
 // Open format: only id is required here, everything else belongs to the view.
@@ -408,9 +413,11 @@ class TabPage {
       const x0 = e.clientX, w0 = left.getBoundingClientRect().width;
       const page = this.root.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const move = (ev: MouseEvent) => {
-        // The terminal column is on the right of the divider when the map is on the left: dragging right shrinks it.
-        const w = w0 + (mapLeft ? x0 - ev.clientX : ev.clientX - x0);
-        setLeftPct(Math.min(85, Math.max(15, (w / page) * 100)));
+        // The terminal column is on the right of the divider when the map is on the left (always in a Duo, where the
+        // chat and the result come first): dragging right shrinks it. A Duo keeps its own share.
+        const w = w0 + (mapLeft || this.duo ? x0 - ev.clientX : ev.clientX - x0);
+        const pct = Math.min(85, Math.max(15, (w / page) * 100));
+        if (this.duo) DuoPane.termsPct(pct); else setLeftPct(pct);
       };
       const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); saveSoon(); };
       window.addEventListener("mousemove", move);
@@ -456,12 +463,14 @@ class TabPage {
     this.term.onResize(({ cols, rows }: { cols: number; rows: number }) => lens.resizePty(info.id, cols, rows));
     new ResizeObserver(() => this.refit()).observe(termBox);
     if (info.duo) {
-      // Duo: Claude's terminal on top, Codex's under it (both take typing); the chat with both agents' numbers on the right
+      // Duo: the chat with both agents' numbers | the Result pane | the terminals column: Claude's on top, Codex's under
+      // it (both take typing; the column narrows with its divider or hides with the pane's ⇥)
       this.root.classList.add("duo");
       this.duo = new DuoPane(info.id, this.root, lens, termFont);
       left.insertBefore(this.duo.claudeHead, termBox);
       termBox.after(this.duo.codexHead, this.duo.codexBox);
-      right.replaceChildren(this.duo.chat);
+      right.replaceChildren(this.duo.chat, this.duo.rsplit, this.duo.result.root);
+      DuoPane.termsPct();
     }
     if (info.serverError) this.term.write(`\x1b[31mFocus server failed: ${info.serverError}\x1b[0m\r\n`);
 
@@ -1086,6 +1095,12 @@ class TabPage {
             : lens.duoHistory(this.info.id, Number(msg.last) || 30);
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
+      if (msg.type === "request" && msg.action === "result") {
+        const { type: _t, id: _i, action: _a, op, agent, ...args } = msg;
+        const text = !this.info.duo ? Promise.resolve("The result exists only in a Focus Duo tab.")
+          : lens.duoResultTool(this.info.id, agent === "codex" ? "codex" : "claude", String(op ?? ""), args);
+        void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
+      }
       if (msg.type === "request" && msg.action === "set_topic") {
         const w = this.setTopic(String(msg.word ?? ""));
         const text = w ? `Shown on the tab after its name: "${w}".` : "The tab's topic is cleared.";
@@ -1364,6 +1379,8 @@ lens.onCodexData((id, d) => pages.get(id)?.duo?.write(d));
 lens.onCodexExit((id, code) => pages.get(id)?.duo?.exited(code));
 lens.onCodexInfo((id, info) => pages.get(id)?.duo?.setCodex(info));
 lens.onDuoMsg((id, m) => pages.get(id)?.duo?.message(m));
+lens.onDuoResult((id, info) => pages.get(id)?.duo?.result.show(info));
+lens.onDuoResultReload((id) => pages.get(id)?.duo?.result.reload());
 
 /** Header summary: a yellow chip "1 waiting" (click - the next tab that waits for you), grey "2 working"; empty when idle. */
 const claudeSum = document.createElement("div");

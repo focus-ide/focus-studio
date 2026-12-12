@@ -4,6 +4,7 @@
 import { t } from "./i18n.js";
 import { terminalTheme } from "./skins.js";
 import type { Limits } from "./statusStrip.js";
+import { DuoResult, type ResultApi } from "./duoResult.js";
 
 declare const Terminal: any;
 declare const FitAddon: any;
@@ -13,7 +14,7 @@ export interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re
 /** Codex's own numbers from its session file: context used (%), limit windows, working or not. */
 export interface CodexInfo { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean }
 
-export interface DuoApi {
+export interface DuoApi extends ResultApi {
   duoChat(id: string): Promise<DuoMsg[]>;
   duoPost(id: string, text: string, re?: number, images?: string[]): Promise<unknown>;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
@@ -47,6 +48,9 @@ export class DuoPane {
   readonly codexHead = h("div", "duo-label", "");
   readonly claudeHead = h("div", "duo-label", "");
   readonly chat = h("section", "duo-chat");
+  /** The divider between the chat and the Result pane (drag: the chat's width), and the pane itself. */
+  readonly rsplit = h("div", "duo-rsplit");
+  readonly result: DuoResult;
   private readonly list = h("div", "duo-list");
   private readonly replyBar = h("div", "duo-reply");
   private readonly input = h("textarea", "duo-input") as HTMLTextAreaElement;
@@ -117,6 +121,25 @@ export class DuoPane {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void this.send(); }
       else if (e.key === "Escape" && this.replyTo != null) { e.preventDefault(); this.setReply(undefined); }
     });
+    this.result = new DuoResult(id, page, api);
+    const w = Number(localStorage.getItem("duo-chat-w"));
+    if (w > 0) page.style.setProperty("--duo-chat-w", `${w}px`);
+    this.rsplit.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const x0 = e.clientX, w0 = this.chat.getBoundingClientRect().width;
+      let last = w0;
+      const move = (ev: MouseEvent) => {
+        last = Math.round(Math.max(240, Math.min(window.innerWidth * 0.6, w0 + ev.clientX - x0)));
+        page.style.setProperty("--duo-chat-w", `${last}px`);
+      };
+      const up = () => {
+        window.removeEventListener("mousemove", move);
+        window.removeEventListener("mouseup", up);
+        localStorage.setItem("duo-chat-w", String(last));
+      };
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", up);
+    });
     this.drawMeters();
     void api.duoChat(id).then((all) => { for (const m of all) this.put(m); this.empty(); this.scrollEnd(); });
   }
@@ -139,7 +162,14 @@ export class DuoPane {
   setFont(px: number) { if (this.term.options.fontSize !== px) { this.term.options.fontSize = px; this.refit(); } }
   setTheme() { try { this.term.options.theme = terminalTheme(this.page); } catch { /* disposed */ } }
   focus() { this.input.focus(); }
-  dispose() { try { this.term.dispose(); } catch { /* gone */ } }
+  dispose() { try { this.term.dispose(); } catch { /* gone */ } this.result.dispose(); }
+
+  /** The terminals column's share of the page in a Duo (one for all Duo tabs, kept between starts). */
+  static termsPct(p?: number) {
+    if (p !== undefined) localStorage.setItem("duo-terms-pct", String(Math.round(p * 100) / 100));
+    const v = Number(localStorage.getItem("duo-terms-pct"));
+    if (v > 0) document.body.style.setProperty("--duo-terms-pct", `${v}%`);
+  }
 
   setClaudeCtx(ctx: number | null) { this.claude.ctx = ctx; this.drawMeters(); }
   setClaudeLimits(l: Limits) { this.claude.limits = l; this.drawMeters(); }

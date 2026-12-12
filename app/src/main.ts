@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, screen, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, screen, session, shell } from "electron";
 import { spawn, ChildProcess, exec, execFile } from "child_process";
 import * as crypto from "crypto";
 import * as fs from "fs";
@@ -6,7 +6,7 @@ import * as http from "http";
 import * as net from "net";
 import * as os from "os";
 import * as path from "path";
-import { pathToFileURL } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import type { IPty } from "@lydell/node-pty";
 import * as G from "./git";
 import * as U from "./updater";
@@ -952,6 +952,14 @@ function duoRules(me: "claude" | "codex", dir: string): string {
     `WORKPLACE: you both start in ${dir}. Once the task is understood and it is time to create files, ONE subfolder there ` +
     "named after the task holds everything of it - your shared workplace (whoever starts first creates it and posts its " +
     "name in the chat). Nothing of the task outside it.",
+    "RESULT: once the task has a page to look at (a playable, a 3D scene, a site - HTML), open it with result_open " +
+    "(the 'lens' result_* tools): it shows in the Result pane next to the chat for the user, and you and your partner each " +
+    "get your own hidden copy of it - your taps never disturb the user's view or your partner's copy. Judge it by what it " +
+    "shows, not by the code: result_shot, and result_frames for anything that moves (frame by frame); act on it with " +
+    "result_tap, result_swipe and result_key (points in the shot's pixels); after every change check result_console for " +
+    "errors. Edits in the task folder reload the page everywhere by themselves. Shots are files: attach them to chat_post. " +
+    "Your copy pauses after a minute without result_* calls and resumes with the next one. A user message with a frame " +
+    "marked by red numbered rings means: look at those spots of the page.",
     "LIMITS: when time or usage limits run low, post a summary in the chat: what is done and what is left.",
     "Until the user gives a task in the chat, wait.",
   ].join("\n");
@@ -959,7 +967,7 @@ function duoRules(me: "claude" | "codex", dir: string): string {
 
 type DuoFrom = "user" | "claude" | "codex";
 interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[] }
-interface DuoState { msgs: DuoMsg[]; codexSession?: string }
+interface DuoState { msgs: DuoMsg[]; codexSession?: string; result?: { target: string; device: DuoDevice } }
 const duoStates = new Map<string, DuoState>();
 const duoSaveTimers = new Map<string, NodeJS.Timeout>();
 const duoFile = (id: string) => path.join(app.getPath("userData"), "duo", `${id.replace(/[^\w-]/g, "_")}.json`);
@@ -1069,6 +1077,421 @@ function duoHistory(id: string, last: number): string {
   if (!list.length) return "The Duo chat is empty.";
   return list.map((m) => duoLetter(m, st).replace(/^\[Duo chat\] /, "") +
     (m.like ? ` [the user ${m.like > 0 ? "👍" : "👎"}]` : "")).join("\n");
+}
+
+// ---------- Duo result: the task's page next to the chat; each agent's eyes and hands work on its own hidden copy ----------
+
+type DuoAgent = "claude" | "codex";
+type DuoDevice = "phone" | "phone-land" | "desktop";
+const DUO_DEVICES: Record<DuoDevice, { w: number; h: number; mobile: boolean }> = {
+  phone: { w: 390, h: 844, mobile: true },
+  "phone-land": { w: 844, h: 390, mobile: true },
+  desktop: { w: 1280, h: 800, mobile: false },
+};
+function duoDevice(d: unknown): DuoDevice | undefined {
+  const s = String(d ?? "").toLowerCase().replace(/[\s_]+/g, "-");
+  return s === "phone" || s === "portrait" || s === "phone-portrait" ? "phone"
+    : s === "phone-land" || s === "landscape" || s === "phone-landscape" ? "phone-land"
+    : s === "desktop" || s === "pc" ? "desktop" : undefined;
+}
+
+/** An agent's own copy of the page: an offscreen window, never shown, muted, with its own storage; it runs while the
+ *  agent works with it (paused after a minute of quiet, closed after ten). */
+interface DuoCopy {
+  win: BrowserWindow; device: DuoDevice; log: string[]; loaded: Promise<unknown>; dbg: boolean; paused: boolean;
+  /** A page to load once it wakes (a frozen page would not load). */
+  pending?: string;
+  idle?: NodeJS.Timeout; close?: NodeJS.Timeout;
+}
+interface DuoResult {
+  /** The opened page: a local file served from its task folder (root), or a local dev server's address. */
+  file?: string; root?: string; url?: string;
+  device: DuoDevice;
+  server?: http.Server; port?: number;
+  watch?: fs.FSWatcher; timer?: NodeJS.Timeout;
+  copies: Map<DuoAgent, DuoCopy>;
+}
+const duoResults = new Map<string, DuoResult>();
+function duoResult(id: string): DuoResult {
+  let r = duoResults.get(id);
+  if (!r) duoResults.set(id, (r = { device: duoState(id).result?.device ?? "phone", copies: new Map() }));
+  return r;
+}
+const DUO_COPY_PAUSE = 60_000, DUO_COPY_CLOSE = 10 * 60_000, DUO_LOG_MAX = 300;
+const DUO_MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",
+  ".css": "text/css", ".json": "application/json", ".map": "application/json", ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+  ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".ktx2": "image/ktx2",
+  ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".wasm": "application/wasm", ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".mp4": "video/mp4", ".webm": "video/webm",
+  ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
+};
+
+/** The tab's own little web server for its result: the task folder over http (modules, fetch of models and data work,
+ *  as they do not from file:), on this computer only, a port per tab (so each tab's page has its own storage). */
+function duoServe(id: string, r: DuoResult): Promise<number> {
+  if (r.server && r.port) return Promise.resolve(r.port);
+  return new Promise((resolve, reject) => {
+    const srv = http.createServer((req, res) => {
+      const root = duoResults.get(id)?.root;
+      let rel = "";
+      try { rel = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname); } catch { /* a bad address: 404 */ }
+      let file = root ? path.resolve(root, "." + rel) : "";
+      if (!root || !rel || (file !== root && !file.startsWith(root + path.sep)) || (req.method !== "GET" && req.method !== "HEAD")) {
+        res.writeHead(404).end();
+        return;
+      }
+      try { if (fs.statSync(file).isDirectory()) file = path.join(file, "index.html"); } catch { /* missing: 404 below */ }
+      fs.stat(file, (err, st) => {
+        if (err || !st.isFile()) {
+          // a missing file is the page's error too: its copies hear of it in result_console
+          for (const c of duoResults.get(id)?.copies.values() ?? []) duoCopyLog(c, `error: 404 not found: ${rel}`);
+          res.writeHead(404, { "Content-Type": "text/plain" }).end("not found");
+          return;
+        }
+        res.writeHead(200, { "Content-Type": DUO_MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream",
+          "Content-Length": st.size, "Cache-Control": "no-store" });
+        if (req.method === "HEAD") res.end(); else fs.createReadStream(file).on("error", () => res.destroy()).pipe(res);
+      });
+    });
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => { r.server = srv; r.port = (srv.address() as net.AddressInfo).port; resolve(r.port); });
+  });
+}
+
+const duoResultInfo = (r: DuoResult) => ({ url: r.url, file: r.file, device: r.device });
+
+/** Opens a page in the result for everyone: the user's pane and both agents' copies. A file (absolute, or relative to
+ *  the Duo folder; a folder means its index.html) or a local dev server's address. */
+async function duoResultOpen(id: string, target: string, device?: DuoDevice): Promise<string> {
+  const r = duoResult(id);
+  let t = target.trim().replace(/^["']|["']$/g, "");
+  if (!t) return "Give the page: a path to an .html file (or its folder), or a local http://127.0.0.1:<port>/ address.";
+  if (device) r.device = device;
+  if (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(t)) {
+    duoUnwatch(r);
+    Object.assign(r, { file: undefined, root: undefined, url: t });
+  } else {
+    if (/^file:/i.test(t)) { try { t = fileURLToPath(t); } catch { /* as a path */ } }
+    let file = path.resolve(duoDir(), t);
+    try { if (fs.statSync(file).isDirectory()) file = path.join(file, "index.html"); } catch { /* checked below */ }
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return `No such file: ${file}`;
+    if (!/\.html?$/i.test(file)) return `Not a web page (.html): ${file}`;
+    // the task folder is served: the first folder under the Duo folder (the page may sit deeper, in dist/ or build/)
+    const dd = duoDir(), parts = path.relative(dd, file).split(path.sep);
+    const inDuo = file.startsWith(dd + path.sep);
+    const root = inDuo ? (parts.length > 1 ? path.join(dd, parts[0]) : dd) : path.dirname(file);
+    const port = await duoServe(id, r);
+    const rel = path.relative(root, file).split(path.sep).map(encodeURIComponent).join("/");
+    Object.assign(r, { file, root, url: `http://127.0.0.1:${port}/${rel}` });
+    duoWatch(id, r);
+  }
+  const st = duoState(id);
+  st.result = { target: r.file ?? r.url!, device: r.device };
+  duoSave(id);
+  win?.webContents.send("duo-result", id, duoResultInfo(r));
+  for (const c of r.copies.values()) { duoCopySize(c, r.device); duoCopyLoad(c, r.url!, `--- opened ${r.url} ---`); }
+  return `Opened ${r.file ?? r.url} (${r.device}, ${DUO_DEVICES[r.device].w}x${DUO_DEVICES[r.device].h}) in the Result pane ` +
+    `for the user; your own copy shows it too. Look at it with result_shot / result_frames; shots are saved in ${duoShotsDir(r)}.`;
+}
+
+/** Edits in the task folder reload the page everywhere (after a short quiet, so a burst of writes is one reload). */
+function duoWatch(id: string, r: DuoResult) {
+  duoUnwatch(r);
+  if (!r.root) return;
+  try {
+    r.watch = fs.watch(r.root, { recursive: true }, (_ev, name) => {
+      if (/(^|[\\/])(\.duo-shots|\.focus-chat|\.git|node_modules)([\\/]|$)/.test(String(name ?? ""))) return;
+      clearTimeout(r.timer);
+      r.timer = setTimeout(() => duoResultReload(id, "files changed"), 500);
+    });
+    r.watch.on("error", () => duoUnwatch(r));
+  } catch { /* no watching: the reload button and result_reload still work */ }
+}
+function duoUnwatch(r: DuoResult) {
+  clearTimeout(r.timer);
+  try { r.watch?.close(); } catch { /* closed */ }
+  r.watch = undefined;
+}
+
+function duoResultReload(id: string, why: string) {
+  const r = duoResults.get(id);
+  if (!r?.url) return;
+  win?.webContents.send("duo-result-reload", id);
+  for (const c of r.copies.values()) duoCopyLoad(c, r.url, `--- reloaded (${why}) ---`);
+}
+
+/** A closed Duo tab: its server, watcher and copies go. */
+function duoResultStop(id: string) {
+  const r = duoResults.get(id);
+  if (!r) return;
+  duoResults.delete(id);
+  duoUnwatch(r);
+  for (const a of [...r.copies.keys()]) duoCopyClose(r, a);
+  try { r.server?.close(); } catch { /* closed */ }
+}
+
+function duoShotsDir(r: DuoResult): string {
+  return path.join(r.root ?? duoDir(), ".duo-shots");
+}
+
+function duoCopyLog(c: DuoCopy, line: string) {
+  c.log.push(line.length > 600 ? line.slice(0, 600) + "…" : line);
+  if (c.log.length > DUO_LOG_MAX) c.log.splice(0, c.log.length - DUO_LOG_MAX);
+}
+
+function duoCopyLoad(c: DuoCopy, url: string, note?: string) {
+  if (c.win.isDestroyed()) return;
+  if (note) duoCopyLog(c, note);
+  if (c.paused) { c.pending = url; return; }
+  c.pending = undefined;
+  c.loaded = Promise.race([
+    c.win.loadURL(url).catch((e: Error) => { if (!/ERR_ABORTED/.test(String(e?.message))) duoCopyLog(c, `error: page not loaded: ${e?.message ?? e}`); }),
+    sleep(15_000),
+  ]).then(() => sleep(400)); // its first frames
+}
+
+/** The copy's touch (phones) and focus: through the page's debugger, which also lets it pause and take keys unfocused. */
+async function duoCopyEmulate(c: DuoCopy) {
+  if (!c.dbg || c.win.isDestroyed()) return;
+  const mobile = DUO_DEVICES[c.device].mobile, dbg = c.win.webContents.debugger;
+  await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined);
+  await dbg.sendCommand("Emulation.setTouchEmulationEnabled", { enabled: mobile, maxTouchPoints: mobile ? 5 : 1 }).catch(() => undefined);
+}
+
+function duoCopySize(c: DuoCopy, device: DuoDevice) {
+  if (c.device === device || c.win.isDestroyed()) return;
+  const d = DUO_DEVICES[device];
+  c.device = device;
+  c.win.setContentSize(d.w, d.h);
+  void duoCopyEmulate(c);
+  c.loaded = c.loaded.then(() => sleep(300)); // the page lays itself out anew
+}
+
+function duoCopyClose(r: DuoResult, agent: DuoAgent) {
+  const c = r.copies.get(agent);
+  if (!c) return;
+  r.copies.delete(agent);
+  clearTimeout(c.idle);
+  clearTimeout(c.close);
+  try { if (!c.win.isDestroyed()) c.win.destroy(); } catch { /* gone */ }
+}
+
+/** The agent's copy, made on its first use, at the asked (or the shared) device; awake and loaded. */
+async function duoCopyReady(id: string, agent: DuoAgent, device?: DuoDevice): Promise<DuoCopy | string> {
+  const r = duoResults.get(id);
+  if (!r?.url) return "No page is open in the result yet: open it with result_open(path) first.";
+  const want = device ?? r.device;
+  let c = r.copies.get(agent);
+  if (c && c.win.isDestroyed()) { duoCopyClose(r, agent); c = undefined; }
+  if (!c) {
+    const d = DUO_DEVICES[want];
+    const w = new BrowserWindow({
+      show: false, width: d.w, height: d.h, useContentSize: true, frame: false, skipTaskbar: true, focusable: false,
+      webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
+        partition: `duo-result-${id.replace(/[^\w-]/g, "_")}-${agent}` },
+    });
+    const copy: DuoCopy = { win: w, device: want, log: [], loaded: Promise.resolve(), dbg: false, paused: false };
+    c = copy;
+    r.copies.set(agent, copy);
+    w.webContents.setAudioMuted(true);
+    w.webContents.setFrameRate(30);
+    w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    w.webContents.on("console-message", (e) => {
+      const m = e as unknown as { level?: string; message?: string; lineNumber?: number; sourceId?: string };
+      const lvl = m.level === "warning" ? "warn" : m.level ?? "info";
+      const src = m.sourceId ? ` (${String(m.sourceId).split(/[\\/]/).pop()}:${m.lineNumber ?? 0})` : "";
+      duoCopyLog(copy, `${lvl}: ${m.message ?? ""}${src}`);
+    });
+    w.webContents.on("render-process-gone", (_e, d2) => duoCopyLog(copy, `error: the page crashed (${d2.reason})`));
+    w.webContents.on("unresponsive", () => duoCopyLog(copy, "error: the page hangs (not responding)"));
+    try { w.webContents.debugger.attach("1.3"); copy.dbg = true; } catch { /* plain mouse and keys then */ }
+    await duoCopyEmulate(copy);
+    duoCopyLoad(copy, r.url, `--- opened ${r.url} ---`);
+  }
+  duoCopySize(c, want);
+  duoCopyWake(r, agent, c);
+  if (c.pending) duoCopyLoad(c, c.pending);
+  await c.loaded;
+  return c;
+}
+
+/** Each use keeps the copy running a minute more; then it pauses (frozen, not painted), after ten minutes it closes. */
+function duoCopyWake(r: DuoResult, agent: DuoAgent, c: DuoCopy) {
+  clearTimeout(c.idle);
+  clearTimeout(c.close);
+  const wc = c.win.webContents;
+  if (c.paused) {
+    c.paused = false;
+    wc.startPainting();
+    if (c.dbg) void wc.debugger.sendCommand("Page.setWebLifecycleState", { state: "active" }).catch(() => undefined);
+  }
+  c.idle = setTimeout(() => {
+    if (c.win.isDestroyed()) return;
+    c.paused = true;
+    if (c.dbg) void wc.debugger.sendCommand("Page.setWebLifecycleState", { state: "frozen" }).catch(() => undefined);
+    wc.stopPainting();
+  }, DUO_COPY_PAUSE);
+  c.close = setTimeout(() => duoCopyClose(r, agent), DUO_COPY_CLOSE);
+}
+
+/** The copy's frame at its device's size in CSS pixels (so a point on the shot is the point to tap). */
+async function duoCopyFrame(c: DuoCopy): Promise<Electron.NativeImage> {
+  const wc = c.win.webContents;
+  let img = await wc.capturePage().catch(() => undefined);
+  if ((!img || img.isEmpty()) && c.dbg) {
+    const res = await wc.debugger.sendCommand("Page.captureScreenshot", { format: "png" }).catch(() => undefined) as { data?: string } | undefined;
+    if (res?.data) img = nativeImage.createFromBuffer(Buffer.from(res.data, "base64"));
+  }
+  if (!img || img.isEmpty()) throw new Error("the copy gave no frame");
+  const d = DUO_DEVICES[c.device], s = img.getSize();
+  return s.width === d.w && s.height === d.h ? img : img.resize({ width: d.w, height: d.h, quality: "best" });
+}
+
+function duoShotName(r: DuoResult, agent: DuoAgent, suffix = ""): string {
+  const dir = duoShotsDir(r);
+  fs.mkdirSync(dir, { recursive: true });
+  const n = new Date(), p2 = (x: number, l = 2) => String(x).padStart(l, "0");
+  const stamp = `${p2(n.getHours())}${p2(n.getMinutes())}${p2(n.getSeconds())}-${p2(n.getMilliseconds(), 3)}`;
+  return path.join(dir, `${agent}-${stamp}${suffix}.png`);
+}
+
+/** A key as the page sees it: key, code and Windows key code ("ArrowLeft", "Space", "a", "Enter"...). */
+function duoKeyOf(k: string): { key: string; code: string; vk: number; text?: string } {
+  const named: Record<string, [string, string, number]> = {
+    left: ["ArrowLeft", "ArrowLeft", 37], arrowleft: ["ArrowLeft", "ArrowLeft", 37], up: ["ArrowUp", "ArrowUp", 38],
+    arrowup: ["ArrowUp", "ArrowUp", 38], right: ["ArrowRight", "ArrowRight", 39], arrowright: ["ArrowRight", "ArrowRight", 39],
+    down: ["ArrowDown", "ArrowDown", 40], arrowdown: ["ArrowDown", "ArrowDown", 40], enter: ["Enter", "Enter", 13],
+    return: ["Enter", "Enter", 13], escape: ["Escape", "Escape", 27], esc: ["Escape", "Escape", 27], " ": [" ", "Space", 32],
+    space: [" ", "Space", 32], spacebar: [" ", "Space", 32], tab: ["Tab", "Tab", 9], backspace: ["Backspace", "Backspace", 8],
+    shift: ["Shift", "ShiftLeft", 16], control: ["Control", "ControlLeft", 17], ctrl: ["Control", "ControlLeft", 17],
+    alt: ["Alt", "AltLeft", 18], delete: ["Delete", "Delete", 46],
+  };
+  const n = named[k.toLowerCase()] ?? (k === " " ? named[" "] : undefined);
+  if (n) return { key: n[0], code: n[1], vk: n[2], text: n[0] === " " ? " " : n[0] === "Enter" ? "\r" : undefined };
+  if (k.length === 1) {
+    const up = k.toUpperCase();
+    if (/[A-Z]/.test(up)) return { key: k, code: "Key" + up, vk: up.charCodeAt(0), text: k };
+    if (/[0-9]/.test(k)) return { key: k, code: "Digit" + k, vk: k.charCodeAt(0), text: k };
+    return { key: k, code: "", vk: 0, text: k };
+  }
+  const f = /^f(\d{1,2})$/i.exec(k);
+  return f ? { key: "F" + f[1], code: "F" + f[1], vk: 111 + Number(f[1]) } : { key: k, code: k, vk: 0 };
+}
+
+/** A touch (phones) or a mouse press (desktop) on the copy: down at the first point, along the path, up at the last. */
+async function duoCopyPointer(c: DuoCopy, pts: { x: number; y: number }[], ms: number) {
+  const wc = c.win.webContents, touch = c.dbg && DUO_DEVICES[c.device].mobile;
+  const steps = pts.length > 1 ? Math.max(6, Math.round(ms / 16)) : 0;
+  const at = (i: number) => {
+    if (pts.length < 2) return pts[0];
+    const t = i / steps, a = pts[0], b = pts[pts.length - 1];
+    return { x: Math.round(a.x + (b.x - a.x) * t), y: Math.round(a.y + (b.y - a.y) * t) };
+  };
+  const p0 = pts[0];
+  if (touch) {
+    const send = (type: string, p?: { x: number; y: number }) =>
+      wc.debugger.sendCommand("Input.dispatchTouchEvent", { type, touchPoints: p ? [{ x: p.x, y: p.y }] : [] });
+    await send("touchStart", p0);
+    if (!steps) await sleep(ms);
+    for (let i = 1; i <= steps; i++) { await sleep(ms / steps); await send("touchMove", at(i)); }
+    await send("touchEnd");
+  } else {
+    wc.sendInputEvent({ type: "mouseMove", x: p0.x, y: p0.y });
+    wc.sendInputEvent({ type: "mouseDown", x: p0.x, y: p0.y, button: "left", clickCount: 1 });
+    if (!steps) await sleep(ms);
+    for (let i = 1; i <= steps; i++) {
+      await sleep(ms / steps);
+      const p = at(i);
+      wc.sendInputEvent({ type: "mouseMove", x: p.x, y: p.y, modifiers: ["leftbuttondown"] });
+    }
+    const pe = at(steps);
+    wc.sendInputEvent({ type: "mouseUp", x: pe.x, y: pe.y, button: "left", clickCount: 1 });
+  }
+}
+
+async function duoCopyKey(c: DuoCopy, key: string, ms: number) {
+  const k = duoKeyOf(key), wc = c.win.webContents;
+  if (c.dbg) {
+    const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk };
+    await wc.debugger.sendCommand("Input.dispatchKeyEvent", k.text ? { type: "keyDown", ...base, text: k.text } : { type: "rawKeyDown", ...base });
+    await sleep(ms);
+    await wc.debugger.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  } else {
+    const code = k.key === " " ? "Space" : k.key.replace(/^Arrow/, "");
+    wc.sendInputEvent({ type: "keyDown", keyCode: code });
+    if (k.text) wc.sendInputEvent({ type: "char", keyCode: k.text });
+    await sleep(ms);
+    wc.sendInputEvent({ type: "keyUp", keyCode: code });
+  }
+}
+
+/** The result_* tools of an agent: all but result_open act on its own copy only. */
+async function duoResultTool(id: string, agent: DuoAgent, op: string, a: Record<string, unknown>): Promise<string> {
+  if (!tabs.get(id)?.duo) return "The result exists only in a Focus Duo tab.";
+  const num = (v: unknown, lo: number, hi: number, def: number) => {
+    const n = v == null || v === "" ? NaN : Number(v);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+  };
+  try {
+    const device = duoDevice(a.device);
+    if (a.device != null && String(a.device) !== "" && !device) return `Unknown device '${a.device}': phone, phone-landscape or desktop.`;
+    if (op === "open") return await duoResultOpen(id, String(a.path ?? ""), device);
+    const c = await duoCopyReady(id, agent, device);
+    if (typeof c === "string") return c;
+    const r = duoResults.get(id)!, d = DUO_DEVICES[c.device];
+    const size = `${c.device} ${d.w}x${d.h}`;
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < d.w && y < d.h;
+    switch (op) {
+      case "shot": {
+        const file = duoShotName(r, agent);
+        fs.writeFileSync(file, (await duoCopyFrame(c)).toPNG());
+        return `${file} (${size}; a point on it is the point for result_tap)`;
+      }
+      case "frames": {
+        const count = Math.round(num(a.count, 2, 40, 8)), every = Math.round(num(a.interval_ms, 30, 5000, 100));
+        const base = duoShotName(r, agent).replace(/\.png$/, ""), out: string[] = [], t0 = Date.now();
+        for (let i = 0; i < count; i++) {
+          const due = t0 + i * every;
+          if (Date.now() < due) await sleep(due - Date.now());
+          const at = Date.now() - t0, file = `${base}-f${String(i + 1).padStart(2, "0")}.png`;
+          fs.writeFileSync(file, (await duoCopyFrame(c)).toPNG());
+          out.push(`+${at}ms ${file}`);
+        }
+        return `${count} frames, every ${every} ms (${size}):\n${out.join("\n")}`;
+      }
+      case "tap": case "swipe": {
+        const x = Math.round(num(a.x, -1e6, 1e6, -1)), y = Math.round(num(a.y, -1e6, 1e6, -1));
+        const pts = [{ x, y }];
+        if (op === "swipe") pts.push({ x: Math.round(num(a.x2, -1e6, 1e6, -1)), y: Math.round(num(a.y2, -1e6, 1e6, -1)) });
+        if (!pts.every((p) => inside(p.x, p.y))) return `Out of the page: points are in its pixels, 0..${d.w - 1} x 0..${d.h - 1} (${size}).`;
+        const ms = Math.round(num(a.hold_ms ?? a.duration_ms, 0, 10_000, op === "swipe" ? 300 : 60));
+        await duoCopyPointer(c, pts, ms);
+        await sleep(50);
+        return op === "tap" ? `Tapped (${x}, ${y}) in your copy (${size}).` : `Swiped (${x}, ${y}) -> (${pts[1].x}, ${pts[1].y}) in ${ms} ms in your copy (${size}).`;
+      }
+      case "key": {
+        const key = String(a.key ?? "");
+        if (!key) return "Give the key: ArrowLeft, Space, Enter, Escape, a letter...";
+        const ms = Math.round(num(a.hold_ms, 0, 10_000, 50));
+        await duoCopyKey(c, key, ms);
+        return `Pressed ${duoKeyOf(key).key === " " ? "Space" : duoKeyOf(key).key}${ms > 50 ? ` for ${ms} ms` : ""} in your copy.`;
+      }
+      case "console": {
+        const lines = c.log.splice(0);
+        return lines.length ? lines.join("\n") : "Nothing in the console since the last look.";
+      }
+      case "reload": {
+        duoCopyLoad(c, r.url!, "--- reloaded (result_reload) ---");
+        await c.loaded;
+        return `Reloaded your copy of ${r.file ?? r.url} (${size}).`;
+      }
+    }
+    return `Unknown result action: ${op}`;
+  } catch (e) {
+    return `result_${op} failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
 }
 
 // Codex (ChatGPT) of a Duo tab: its own pty; working or not and its numbers come from its session file
@@ -2090,6 +2513,7 @@ async function closeTab(id: string, atQuit = false) {
   lastParts.delete(id);
   treeCache.delete(id);
   stopTab(tab);
+  if (tab.duo) duoResultStop(id);
   if (tab.duo && !atQuit) duoForget(id); // a closed Duo takes its chat along
   if (atQuit || !tab.repo || readsMain(tab)) return;
   if (!tab.thin) {
@@ -3415,7 +3839,7 @@ async function main() {
   installYoutubeGuard(win); // mini-player under the git column: Referer for the embed, its links in the browser
   if (place?.maximized) win.maximize();
   trackWindowBounds(win);
-  win.on("closed", () => (win = undefined));
+  win.on("closed", () => { win = undefined; for (const id of [...duoResults.keys()]) duoResultStop(id); }); // hidden copies would keep the app alive
   // Renderer errors go to the log (otherwise a broken view or module fails silently).
   win.webContents.on("console-message", (e: any, level: any, message: any, line: any, source: any) => {
     const lv = e?.level ?? level, msg = e?.message ?? message;
@@ -3775,6 +4199,32 @@ async function main() {
   });
   ipcMain.handle("duo-history", (_e, id: string, last: number) => duoHistory(String(id), Number(last) || 30));
   ipcMain.on("duo-react", (_e, id: string, n: number, like: number) => duoReact(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
+  // the Duo result: the agents' result_* tools; the user's pane (its page, device, restart, the frame to mark)
+  ipcMain.handle("duo-result-tool", (_e, id: string, agent: string, op: string, args: Record<string, unknown>) =>
+    duoResultTool(String(id), agent === "codex" ? "codex" : "claude", String(op), args && typeof args === "object" ? args : {}));
+  ipcMain.handle("duo-result-state", async (_e, id: string) => {
+    const r = duoResult(String(id)), saved = duoState(String(id)).result;
+    if (!r.url && saved?.target && tabs.get(String(id))?.duo) await duoResultOpen(String(id), saved.target, saved.device).catch(() => undefined);
+    return duoResultInfo(r);
+  });
+  ipcMain.on("duo-result-device", (_e, id: string, device: string) => {
+    const d = duoDevice(device);
+    if (!d || !tabs.get(String(id))?.duo) return;
+    duoResult(String(id)).device = d; // the copies follow at the agents' next look
+    const st = duoState(String(id));
+    if (st.result) { st.result.device = d; duoSave(String(id)); }
+  });
+  ipcMain.handle("duo-result-restart", async (_e, id: string) => {
+    const r = duoResults.get(String(id));
+    if (r?.port) await session.defaultSession.clearStorageData({ origin: `http://127.0.0.1:${r.port}` }).catch(() => undefined);
+  });
+  ipcMain.handle("duo-result-grab", async (_e, rect: { x: number; y: number; width: number; height: number }) => {
+    if (!win || !rect) return "";
+    const z = win.webContents.getZoomFactor() || 1;
+    const img = await win.webContents.capturePage({ x: Math.round(rect.x * z), y: Math.round(rect.y * z),
+      width: Math.max(1, Math.round(rect.width * z)), height: Math.max(1, Math.round(rect.height * z)) }).catch(() => undefined);
+    return img && !img.isEmpty() ? img.toDataURL() : "";
+  });
   ipcMain.on("codex-start", (_e, id: string, cols: number, rows: number) => {
     const tab = tabs.get(id);
     if (!tab?.duo) return;
