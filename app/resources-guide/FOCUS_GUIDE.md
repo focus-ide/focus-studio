@@ -355,7 +355,9 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   - the agents keep drafts there) never reload it. "Auto" off pins the page here: instead of reloading, the toolbar
   shows "New version - reload" (its tip names the changed files); a click loads it. The page's sound plays; it cannot
   leave the pane (no navigating Focus away, no popups, no dialogs).
-- Versions: each Duo folder is a git repository of its own on this computer (no remote, never pushed), made when the
+- Versions (off by default; Settings -> General -> "Duo versions" turns them on for Duos created or opened from then
+  on - while off there is no repository, no `duo_version` rule and no "Versions" button): each Duo folder is a git
+  repository of its own on this computer (no remote, never pushed), made when the
   Duo is created or, for an older Duo without one, when it is opened: `git init`, a `.gitignore` with `.duo/`,
   `.drafts/`, `node_modules/` and `*.log` (an existing `.gitignore` only gets `.duo/` added), the identity "Focus Duo"
   set in the repository itself (no person's name or e-mail; commits work on a computer without git settings), and a
@@ -372,8 +374,9 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   ones such as `node_modules` stay) and commits it as "Back to version <hash>" - history is never rewritten - and posts
   a message from the user's side to the chat so both agents continue from that version. "Open changes" opens the Duo
   folder as a normal Focus tab (change map, git panel; an open one is switched to).
-- Cover: each `duo_version` saves `.duo/cover.jpg` (480 px wide): the user's Result pane when it is on the screen and
-  shows the current page, else the calling agent's running copy of the page; no page open - no cover.
+- Cover: each `duo_version` and each `duo_summary` saves `.duo/cover.jpg` (480 px wide): the user's Result pane when it
+  is on the screen and shows the current page (duo_version), else an agent's running copy of the page; no page open -
+  no cover.
 - Agents' eyes and hands: each agent works on its own hidden copy of the page (never shown on screen, muted, its own
   storage), so its taps do not disturb the user's game or the partner's copy. With the `lens` tools it takes
   screenshots and frame series (returned to it as images; a series as one contact sheet with times), taps, swipes,
@@ -412,8 +415,8 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   the other reviews; roles swap), to claim files before editing them ("taking" / "released"), to review the actual
   result (screenshots, frames) with a verdict "accepted" / "rework" - and before "accepted" to try the product once as
   a newcomer (do what was not intended, visit every corner, read every word, own routes, not the author's
-  coordinates), that "done" passes the turn and goes with `duo_version` first (never rewriting git history: only the
-  user rolls back, and a return to a version told in the chat is not undone), to ask the user after two rounds of
+  coordinates), that "done" passes the turn (with versions on it goes with `duo_version` first, never rewriting git history: only
+  the user rolls back, and a return to a version told in the chat is not undone), to ask the user after two rounds of
   disagreement, to open the
   task's page in the Result and judge it by shots and frames (not by the code) and check its console after each change,
   that a marked frame from the user means "look at these spots", that a clip in a message is got with `chat_media`

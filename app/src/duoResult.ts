@@ -90,7 +90,10 @@ export class DuoResult {
     grab.addEventListener("click", () => void this.mark());
     this.verBtn = btn(`${t("duo.versions")} ▾`, t("duo.versionsTip"), "duo-rvers");
     this.verBtn.addEventListener("click", () => void this.versions());
+    this.verBtn.hidden = true; // shown when versions are on in the settings
     void api.duoHasGit().then((ok) => {
+      if (ok === null) return;
+      this.verBtn.hidden = false;
       this.git = ok;
       if (ok) return;
       this.verBtn.classList.add("off");

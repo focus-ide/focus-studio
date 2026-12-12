@@ -83,12 +83,16 @@ let stringsCache: Record<string, string> | undefined;
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 interface Settings {
   lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string; lastSkin?: string;
+  /** Duo versions: each Duo folder a local git repository with a version per finished stage (off unless turned on). */
+  duoVersions?: boolean;
   /** The panels of the Duo tab arranged last: a new Duo opens with them. */
   duoLayout?: unknown;
 }
 function loadSettings(): Settings {
   try { return JSON.parse(fs.readFileSync(settingsFile(), "utf8").replace(/^﻿/, "")); } catch { return {}; }
 }
+/** Duo versions (git in each Duo folder) are off unless the user turned them on in the settings. */
+const duoVersionsOn = () => loadSettings().duoVersions === true;
 function saveSettings(s: Settings) {
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify({ ...loadSettings(), ...s }, null, 2));
@@ -1060,12 +1064,12 @@ function duoRules(me: "claude" | "codex", dir: string, goesOn = false): string {
     "'accepted', try the product once as a newcomer would: do what was not intended, visit every corner, read every word " +
     "on the screen, take your own routes - not the author's coordinates or the steps it tested. Post 'done' when " +
     "your part is ready: it passes the turn. After two rounds of disagreement ask the user to decide.",
-    "VERSIONS: the Duo folder is a local git repository of its own (no remote, never pushed; .duo and .drafts stay out). " +
+    ...(!duoVersionsOn() ? [] : ["VERSIONS: the Duo folder is a local git repository of its own (no remote, never pushed; .duo and .drafts stay out). " +
     "Every 'done' of a stage goes with duo_version(message) first - one line saying what this version has; the user sees " +
     "the versions in the Result pane, looks at an old one or returns the folder to it. Never rewrite history: no git " +
     "reset, rebase, amend, force or deleting commits - rolling back is done only by the user, from the Versions menu. " +
     "When the user returns the folder to a version, the chat says so: continue from that version and do not bring back " +
-    "what was undone unless the user asks.",
+    "what was undone unless the user asks."]),
     `WORKPLACE: you both start in ${dir} - this Duo's own folder, your shared workplace. Everything of the task goes ` +
     "here and nothing outside it. Its hidden .duo subfolder is Focus's (the chat, the board): do not touch it. " +
     "Once the task is clear, name it with duo_title (a few words, the user's language): the tab shows it.",
@@ -1397,8 +1401,10 @@ function duoWriteSummary(id: string, text: string): string {
   const file = path.join(duoOwn(dir), "summary.md"), tmp = `${file}.tmp`;
   try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(tmp, body + "\n"); fs.renameSync(tmp, file); }
   catch (e) { return `The summary was not saved: ${e instanceof Error ? e.message : e}`; }
+  if (duoGitHost) void DG.coverNow(duoGitHost, id, dir).catch(() => undefined); // the projects list's picture of it
   return `Saved .duo/summary.md (${body.split("\n").length} lines).`;
 }
+let duoGitHost: DG.DuoGitHost | undefined;
 
 /** Images of a Duo chat: copies in the Duo's .duo folder (both agents read there without asking). */
 const duoImgDir = (id: string) => path.join(duoOwn(duoDirOf(id) ?? duoRoot()), "chat");
@@ -3732,7 +3738,7 @@ async function createTab(project: string, opts: CreateOpts) {
   if (opts.message) { if (opts.message.length <= FIRST_MAX) tab.first = opts.message; else tab.inbox = [opts.message]; }
   tabs.set(id, tab);
   if (opts.duo) duoDirs.set(id, project);
-  if (opts.duo) DG.prepare(project, tr); // its versions: a local git repository from the first moment (none without git)
+  if (opts.duo && duoVersionsOn()) DG.prepare(project, tr); // its versions (when turned on in the settings): a local git repository from the first moment (none without git)
   if (opts.sessionId) knownSessions.set(id, opts.sessionId);
   if (!opts.duo && !opts.free) { addRecent(repo ?? project); ensureProject(repo ?? project); } // the Duo and chat folders are not projects
   // The window shows the tab at once; folder, server and claude come up in the background (all tabs in parallel).
@@ -5177,6 +5183,8 @@ async function main() {
   syncGuideSkill();
   ipcMain.handle("guide-get", () => loadSettings().claudeGuide !== false);
   ipcMain.handle("guide-set", (_e, on: boolean) => { saveSettings({ claudeGuide: !!on }); syncGuideSkill(); });
+  ipcMain.handle("duo-versions-get", () => duoVersionsOn());
+  ipcMain.handle("duo-versions-set", (_e, on: boolean) => { saveSettings({ duoVersions: !!on }); });
   ipcMain.handle("get-config", () => ({ views: listViews(), strings: loadStrings(), skins: listSkins() }));
   watchUserSkins();
   // A skin menu opened: rescan (the watcher may have missed an edit or lost a deleted folder).
@@ -5633,7 +5641,8 @@ async function main() {
     if (r?.port) await session.defaultSession.clearStorageData({ origin: `http://127.0.0.1:${r.port}` }).catch(() => undefined);
   });
   // the Duo's versions (duoGit.ts): duo_version, the Result pane's Versions menu, the cover
-  DG.registerDuoGit({
+  DG.registerDuoGit(duoGitHost = {
+    on: duoVersionsOn,
     dirOf: (id) => (tabs.get(id)?.duo ? duoDirOf(id) : undefined),
     pageOf: (id) => { const r = duoResults.get(id); return r?.file ?? r?.url ?? (tabs.get(id)?.duo ? duoState(id).result?.target : undefined); },
     post: (id, text) => void duoPost(id, "user", text),

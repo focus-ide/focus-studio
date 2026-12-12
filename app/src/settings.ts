@@ -21,6 +21,8 @@ export interface SettingsApi {
   relaunch(): Promise<void>;
   guideGet(): Promise<boolean>;
   guideSet(on: boolean): Promise<void>;
+  duoVersionsGet(): Promise<boolean>;
+  duoVersionsSet(on: boolean): Promise<void>;
   workDirGet(): Promise<string>;
   workDirPick(): Promise<string>;
   updateGet(): Promise<{ version: string; auto: boolean; status: UpdateStatus }>;
@@ -114,6 +116,7 @@ export function openSettings(api: SettingsApi) {
     body.append(wrap, note, restart);
     await workDir();
     await guide();
+    await duoVersions();
     await updates();
   }
 
@@ -127,6 +130,19 @@ export function openSettings(api: SettingsApi) {
     box.addEventListener("change", () => void api.guideSet(box.checked));
     row.append(box, h("span", "", t("set.claudeGuide")));
     field.append(row, h("p", "dlg-note", t("set.claudeGuideNote")));
+    body.appendChild(field);
+  }
+
+  /** General -> Duo versions: each Duo folder a local git repository with a version per finished stage (off by default). */
+  async function duoVersions() {
+    const field = h("div", "dlg-field");
+    const row = h("label", "upd-auto");
+    const box = h("input") as HTMLInputElement;
+    box.type = "checkbox";
+    box.checked = await api.duoVersionsGet();
+    box.addEventListener("change", () => void api.duoVersionsSet(box.checked));
+    row.append(box, h("span", "", t("set.duoVersions")));
+    field.append(row, h("p", "dlg-note", t("set.duoVersionsNote")));
     body.appendChild(field);
   }
 

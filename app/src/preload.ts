@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("lens", {
   relaunch: () => ipcRenderer.invoke("relaunch"),
   guideGet: () => ipcRenderer.invoke("guide-get"),
   guideSet: (on: boolean) => ipcRenderer.invoke("guide-set", on),
+  duoVersionsGet: () => ipcRenderer.invoke("duo-versions-get"),
+  duoVersionsSet: (on: boolean) => ipcRenderer.invoke("duo-versions-set", on),
   workDirGet: () => ipcRenderer.invoke("work-dir-get"),
   workDirPick: () => ipcRenderer.invoke("work-dir-pick"),
   updateGet: () => ipcRenderer.invoke("update-get"),

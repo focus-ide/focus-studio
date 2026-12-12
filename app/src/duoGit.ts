@@ -198,6 +198,8 @@ export function forget(id: string) { stopView(id); }
 // ---------- the window's side ----------
 
 export interface DuoGitHost {
+  /** Versions turned on in the settings (off by default): no repository, no duo_version, no Versions menu. */
+  on(): boolean;
   /** The folder of a Duo tab; undefined: not a Duo tab. */
   dirOf(id: string): string | undefined;
   /** The page open in the Result pane: a file (absolute) or an address; undefined: none. */
@@ -227,7 +229,8 @@ async function cover(h: DuoGitHost, id: string, dir: string, agent: string, rect
     img = await w.webContents.capturePage({ x: Math.round(rect.x * z), y: Math.round(rect.y * z),
       width: Math.max(1, Math.round(rect.width * z)), height: Math.max(1, Math.round(rect.height * z)) }).catch(() => undefined);
   }
-  if (!img || img.isEmpty()) img = await Promise.race([h.copyShot(id, agent), new Promise<undefined>((r) => setTimeout(r, 8000))]);
+  for (const a of [agent, agent === "codex" ? "claude" : "codex"]) // the agent's copy, else its partner's
+    if (!img || img.isEmpty()) img = await Promise.race([h.copyShot(id, a), new Promise<undefined>((r) => setTimeout(r, 8000))]);
   if (!img || img.isEmpty()) return;
   const s = img.getSize(), cw = Math.min(480, s.width);
   const small = cw < s.width ? img.resize({ width: cw, height: Math.max(1, Math.round((s.height * cw) / s.width)), quality: "best" }) : img;
@@ -235,6 +238,9 @@ async function cover(h: DuoGitHost, id: string, dir: string, agent: string, rect
   try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(tmp, small.toJPEG(82)); fs.renameSync(tmp, file); }
   catch { try { fs.rmSync(tmp, { force: true }); } catch { /* gone */ } }
 }
+
+/** The cover now (a stage is done: the summary was updated), from an agent's running copy of the page. */
+export function coverNow(h: DuoGitHost, id: string, dir: string) { return cover(h, id, dir, "claude"); }
 
 export function registerDuoGit(h: DuoGitHost) {
   const first = () => h.tr("duo.verFirst");
@@ -246,6 +252,7 @@ export function registerDuoGit(h: DuoGitHost) {
     const who = NAMES[String(agent)] ?? "Claude";
     const line = String(message ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
     if (!line) return "Give the version a message: one line saying what it has.";
+    if (!h.on()) return "Versions are turned off in this Focus: nothing was saved. Just post 'done' in the chat.";
     if (!(await hasGit())) return "Versions are unavailable: git is not installed on this computer. Go on without them.";
     const r = await save(dir, who, `${who}: ${line}`, first());
     const ok = rect && typeof rect === "object" ? { x: Number(rect.x) || 0, y: Number(rect.y) || 0, width: Number(rect.width) || 0, height: Number(rect.height) || 0 } : undefined;
@@ -255,7 +262,8 @@ export function registerDuoGit(h: DuoGitHost) {
     return `Saved version ${r.hash} (${r.files} file${r.files === 1 ? "" : "s"} changed). The user sees it in the Result pane's ` +
       "Versions menu and may look at it or return the folder to it.";
   });
-  ipcMain.handle("duo-has-git", () => hasGit());
+  // null: versions are off (the menu is not shown at all); false: on, but git is not installed
+  ipcMain.handle("duo-has-git", async () => (h.on() ? hasGit() : null));
   ipcMain.handle("duo-versions", async (_e, id: string) => {
     const dir = h.dirOf(String(id));
     return dir && (await hasGit()) ? list(dir) : [];

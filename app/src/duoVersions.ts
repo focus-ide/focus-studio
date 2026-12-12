@@ -8,7 +8,7 @@ export interface VersionRow { hash: string; short: string; at: number; who: stri
 export interface VersionView { short: string; at: number; page: string; url?: string }
 export interface VersionsApi {
   /** Whether git is installed (without it there are no versions). */
-  duoHasGit(): Promise<boolean>;
+  duoHasGit(): Promise<boolean | null>;
   duoVersions(id: string): Promise<VersionRow[]>;
   duoVersionView(id: string, hash: string): Promise<VersionView | { error: string }>;
   duoVersionBack(id: string): Promise<void>;

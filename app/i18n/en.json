@@ -473,6 +473,8 @@
   "set.workDirNote": "Focus puts copies of branches here. A change applies to new copies only; existing ones stay where they are.",
   "set.claudeGuide": "Focus guide for Claude Code",
   "set.claudeGuideNote": "Focus puts its guide as a skill into ~/.claude/skills/focus, so any Claude Code on this computer can tell what Focus is and how to use it. Turn off to remove the folder.",
+  "set.duoVersions": "Duo versions (git in each Duo folder)",
+  "set.duoVersionsNote": "Each Duo becomes a local git repository: every \"done\" of the agents is saved as a version, and the Result pane gets a Versions menu to look at an old one or return the files to it. Applies to Duos created or opened from now on.",
   "proj.addDisk": "Add from disk",
   "proj.createNew": "Create new",
   "proj.clone": "Clone",
