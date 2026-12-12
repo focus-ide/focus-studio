@@ -943,6 +943,14 @@ function duoRules(me: "claude" | "codex", dir: string): string {
     "IMAGES: attach image files to chat_post (images = file paths) to show a frame, a screenshot, a sketch or a reference " +
     "instead of describing it. Images from your partner or the user arrive as '[images: <paths>]' after the text - open " +
     "them before you answer about them.",
+    me === "codex"
+      ? "AUDIO AND VIDEO: a message with '[audio ...]' or '[video ...]' after the text carries a clip from the user. " +
+        "chat_media(n) gives you message #n's clip itself: you hear the audio, and a video comes as its frames (about one " +
+        "per second) plus its sound track. Listen and look before you answer about it; Claude cannot hear, so tell it what " +
+        "is said or heard when that matters for the work."
+      : "AUDIO AND VIDEO: a message with '[audio ...]' or '[video ...]' after the text carries a clip from the user. " +
+        "mcp__lens__chat_media(n) gives you a video's frames (about one per second, a page at a time). You cannot hear: " +
+        "ChatGPT hears the sound of audio and video, so ask it in the chat what is said or heard when that matters.",
     "WORK TOGETHER: when the user gives a task, agree in the chat on a short plan - stages and who does which (the user may " +
     "correct it). Roles swap per stage: one makes, the other reviews. Never edit files your partner has claimed: announce " +
     "'taking <files>' in the chat before working on them and 'released <files>' when done; never both work on the same thing.",
@@ -966,8 +974,15 @@ function duoRules(me: "claude" | "codex", dir: string): string {
 }
 
 type DuoFrom = "user" | "claude" | "codex";
-interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[] }
-interface DuoState { msgs: DuoMsg[]; codexSession?: string; result?: { target: string; device: DuoDevice } }
+/** An audio or video clip of a chat message: the original file, its sound as 16 kHz mono WAV, a video's frames (JPEG). */
+interface DuoMedia { kind: "audio" | "video"; file: string; sec: number; audio?: string; frames?: string[] }
+interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; media?: DuoMedia[] }
+/** The model and effort the user picked for an agent of the tab (applied at its start and on the fly). */
+interface DuoModel { model: string; effort: string }
+interface DuoState {
+  msgs: DuoMsg[]; codexSession?: string; result?: { target: string; device: DuoDevice };
+  models?: { claude?: DuoModel; codex?: DuoModel };
+}
 const duoStates = new Map<string, DuoState>();
 const duoSaveTimers = new Map<string, NodeJS.Timeout>();
 const duoFile = (id: string) => path.join(app.getPath("userData"), "duo", `${id.replace(/[^\w-]/g, "_")}.json`);
@@ -1018,6 +1033,77 @@ function duoImages(id: string, n: number, files: string[], base: string): { kept
   return { kept, skipped };
 }
 
+const DUO_MAX_MEDIA = 4;
+/** Clips the user attached (the window prepared them in Focus's paste folder: original, WAV, frames): moved into the
+ *  chat's folder next to its images. */
+function duoMediaKeep(id: string, n: number, list: DuoMedia[]): DuoMedia[] {
+  const dir = duoImgDir(id), paste = path.join(app.getPath("userData"), "paste") + path.sep, kept: DuoMedia[] = [];
+  const move = (src: string | undefined, dst: string): string | undefined => {
+    if (!src || !path.resolve(src).startsWith(paste)) return undefined; // only what the window prepared
+    try {
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      try { fs.renameSync(src, dst); } catch { fs.copyFileSync(src, dst); fs.rmSync(src, { force: true }); }
+      return dst;
+    } catch { return undefined; }
+  };
+  for (const m of list.slice(0, DUO_MAX_MEDIA)) {
+    const k = `${n}-${m.kind === "video" ? "v" : "a"}${kept.length + 1}`;
+    const file = move(String(m.file ?? ""), path.join(dir, `${k}${path.extname(String(m.file ?? "")).toLowerCase()}`));
+    if (!file) continue;
+    const out: DuoMedia = { kind: m.kind === "video" ? "video" : "audio", file, sec: Math.max(0, Number(m.sec) || 0) };
+    const wav = move(m.audio, path.join(dir, `${k}-sound.wav`));
+    if (wav) out.audio = wav;
+    const frames = (Array.isArray(m.frames) ? m.frames : []).map((f, i) =>
+      move(String(f), path.join(dir, `${k}-frames`, `${String(i + 1).padStart(3, "0")}.jpg`))).filter((f): f is string => !!f);
+    if (frames.length) out.frames = frames;
+    kept.push(out);
+  }
+  return kept;
+}
+
+const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
+/** The line about a message's clips as an agent gets it: what there is and how to get it. */
+function duoMediaNote(m: DuoMsg, agent: DuoAgent): string {
+  return (m.media ?? []).map((x) => {
+    const what = x.kind === "video"
+      ? `video ${mmss(x.sec)}, ${x.frames?.length ?? 0} frames${x.audio ? ", with sound" : ", no sound"}`
+      : `audio ${mmss(x.sec)}`;
+    const how = agent === "codex"
+      ? (x.kind === "video" ? `chat_media(${m.n}) shows its frames and plays its sound` : `chat_media(${m.n}) plays it to you`)
+      : x.kind === "video" ? `mcp__lens__chat_media(${m.n}) shows its frames${x.audio ? "; you cannot hear its sound, ChatGPT can" : ""}`
+        : "you cannot hear it; ChatGPT can (chat_media)";
+    return `[${what}: ${x.file} - ${how}]`;
+  }).join("\n");
+}
+
+const DUO_CLAUDE_FRAMES = 12; // frames per chat_media call for Claude (its tool answers have a size cap)
+/** chat_media for an agent: JSON for the server - text, frame files (Claude: a page of them), the WAV (ChatGPT only). */
+function duoMediaFor(id: string, agent: DuoAgent, n: number, start: number): string {
+  const m = duoState(id).msgs.find((x) => x.n === n);
+  if (!m) return JSON.stringify({ text: `There is no message #${n} in the Duo chat.` });
+  if (!m.media?.length) return JSON.stringify({ text: `Message #${n} has no audio or video${m.images?.length ? ` (its images: ${m.images.join(", ")})` : ""}.` });
+  const text: string[] = [], frames: string[] = [], audio: string[] = [];
+  m.media.forEach((x, i) => {
+    const head = `Clip ${i + 1} of #${n}: ${x.kind} ${mmss(x.sec)}, file ${x.file}`;
+    const all = x.frames ?? [];
+    if (agent === "codex") {
+      text.push(`${head}.` + (all.length ? ` ${all.length} frames follow, one every ${(x.sec / all.length).toFixed(1)} s, in order.` : "") +
+        (x.audio ? " Its sound follows as audio." : x.kind === "video" ? " It has no sound." : ""));
+      frames.push(...all);
+      if (x.audio) audio.push(x.audio);
+      return;
+    }
+    if (x.kind === "audio") { text.push(`${head}. Audio only: you cannot hear it - ask ChatGPT in the chat what it says.`); return; }
+    const from = Math.max(0, Math.min(start, all.length)), page = all.slice(from, from + DUO_CLAUDE_FRAMES);
+    text.push(`${head}. Frames ${page.length ? `${from + 1}-${from + page.length}` : "none"} of ${all.length}, one every ` +
+      `${(x.sec / Math.max(1, all.length)).toFixed(1)} s, follow in order.` +
+      (from + page.length < all.length ? ` Next: chat_media(${n}, start=${from + page.length}).` : "") +
+      (x.audio ? " It has sound you cannot hear: ask ChatGPT in the chat what is said or heard." : " It has no sound."));
+    frames.push(...page);
+  });
+  return JSON.stringify({ text: text.join("\n"), frames, audio });
+}
+
 /** A closed Duo tab: its chat goes too, with its images (the work stays in the Duo folder). */
 function duoForget(id: string) {
   clearTimeout(duoSaveTimers.get(id));
@@ -1027,32 +1113,34 @@ function duoForget(id: string) {
 }
 
 /** One chat message as an agent gets it in its terminal. */
-function duoLetter(m: DuoMsg, st: DuoState): string {
+function duoLetter(m: DuoMsg, st: DuoState, agent: DuoAgent): string {
   const to = m.re != null ? st.msgs.find((x) => x.n === m.re) : undefined;
+  const extra = [...(m.images?.length ? [`[images: ${m.images.join(", ")}]`] : []), ...(m.media?.length ? [duoMediaNote(m, agent)] : [])];
   return `[Duo chat] #${m.n} ${DUO_NAME[m.from]}${to ? ` (reply to #${to.n} ${DUO_NAME[to.from]})` : ""}: ${m.text}` +
-    (m.images?.length ? `${m.text ? "\n" : ""}[images: ${m.images.join(", ")}]` : "");
+    (extra.length ? `${m.text ? "\n" : ""}${extra.join("\n")}` : "");
 }
 
 /** A message into the chat: shown in the tab, typed into the other agent(s) when free (the user's - into both). */
-function duoPost(id: string, from: DuoFrom, text: string, re?: number, images: string[] = []): DuoMsg | string {
+function duoPost(id: string, from: DuoFrom, text: string, re?: number, images: string[] = [], media: DuoMedia[] = []): DuoMsg | string {
   const tab = tabs.get(id);
   if (!tab?.duo) return "This tab is not a Focus Duo tab: there is no shared chat here.";
   const body = text.trim().slice(0, 20_000);
   const st = duoState(id);
   const n = (st.msgs.at(-1)?.n ?? 0) + 1;
   const pics = images.length ? duoImages(id, n, images, tab.project) : { kept: [], skipped: [] };
-  if (!body && !pics.kept.length)
+  const clips = media.length && from === "user" ? duoMediaKeep(id, n, media) : [];
+  if (!body && !pics.kept.length && !clips.length)
     return pics.skipped.length ? `Not posted: not readable image files: ${pics.skipped.join(", ")}.` : "The message is empty.";
   const m: DuoMsg = { n, from, text: body, at: Date.now() };
   if (pics.kept.length) m.images = pics.kept;
+  if (clips.length) m.media = clips;
   if (pics.skipped.length) duoSkipped.set(m, pics.skipped);
   if (re != null && st.msgs.some((x) => x.n === Number(re))) m.re = Number(re);
   st.msgs.push(m);
   duoSave(id);
   win?.webContents.send("duo-msg", id, m);
-  const letter = duoLetter(m, st);
-  if (from !== "claude") sendToTab(id, letter);
-  if (from !== "codex") codexSend(id, letter);
+  if (from !== "claude") sendToTab(id, duoLetter(m, st, "claude"));
+  if (from !== "codex") codexSend(id, duoLetter(m, st, "codex"));
   return m;
 }
 
@@ -1071,11 +1159,11 @@ function duoReact(id: string, n: number, like: 1 | -1 | 0) {
   if (m.from === "claude") sendToTab(id, letter); else codexSend(id, letter);
 }
 
-function duoHistory(id: string, last: number): string {
+function duoHistory(id: string, last: number, agent: DuoAgent): string {
   const st = duoState(id);
   const list = st.msgs.slice(-Math.max(1, Math.min(200, last)));
   if (!list.length) return "The Duo chat is empty.";
-  return list.map((m) => duoLetter(m, st).replace(/^\[Duo chat\] /, "") +
+  return list.map((m) => duoLetter(m, st, agent).replace(/^\[Duo chat\] /, "") +
     (m.like ? ` [the user ${m.like > 0 ? "👍" : "👎"}]` : "")).join("\n");
 }
 
@@ -1505,6 +1593,7 @@ interface Codex {
   busy?: boolean;      // a turn is running (its session file)
   spinnerAt?: number;  // its output last drew "esc to interrupt"
   sentAt?: number;
+  sentCmd?: boolean;   // the last thing typed was a slash command (no turn follows it)
   inbox: string[];
   started: number;
   recent: string;      // the last output, plain (the trust question)
@@ -1515,7 +1604,9 @@ interface Codex {
   pos: number;
   rest: string;
   eventAt: number;
-  info: { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean };
+  /** A model switch waiting for Codex to be free ("/model <slug> --reasoning=<level>"; Codex refuses /model mid-turn). */
+  switchTo?: DuoModel;
+  info: { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean; model?: string; effort?: string; next?: DuoModel };
 }
 const codexes = new Map<string, Codex>();
 const quietCodex = new WeakSet<object>();
@@ -1543,6 +1634,73 @@ function findCodex(): string | null {
 }
 
 const codexHome = () => process.env.CODEX_HOME || path.join(home, ".codex");
+
+/** The model and effort of the user's own Codex config (read only, never written): what Codex runs without our flags. */
+function codexConfigModel(): { model?: string; effort?: string } {
+  try {
+    const top = fs.readFileSync(path.join(codexHome(), "config.toml"), "utf8").split(/^\s*\[/m)[0]; // before any [table]
+    const val = (k: string) => new RegExp(`^\\s*${k}\\s*=\\s*["']([^"'\\r\\n]+)["']`, "m").exec(top)?.[1];
+    return { model: val("model"), effort: val("model_reasoning_effort") };
+  } catch { return {}; }
+}
+
+/** A model Codex offers: slug, full name with version, effort levels, the default level, what it takes in. */
+interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
+let codexModelList: Promise<CodexModel[]> | undefined;
+/** The models of the Duo's codex ("codex debug models"), asked once per app start. */
+function codexModels(): Promise<CodexModel[]> {
+  return (codexModelList ??= new Promise<CodexModel[]>((resolve) => {
+    const exe = findCodex();
+    if (!exe) { resolve([]); return; }
+    require("child_process").execFile(exe, ["debug", "models"], { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 << 20 },
+      (err: Error | null, out: string) => {
+        let list: CodexModel[] = [];
+        try {
+          const j = JSON.parse(out), all: any[] = Array.isArray(j) ? j : Array.isArray(j?.models) ? j.models : [];
+          // a readable full name: "GPT-6.3-Astra" -> "GPT-6.3 Astra"; from the slug when there is no display name
+          const nice = (s: string) => s.replace(/^gpt-/i, "GPT-").replace(/^(GPT-[\d.]+)-(?=[a-z])/i, "$1 ")
+            .replace(/(^|[\s-])([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
+          list = all.filter((m) => m && typeof m.slug === "string" && m.visibility !== "hide").map((m) => ({
+            slug: m.slug,
+            name: nice(String(m.display_name || m.slug)),
+            efforts: (Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [])
+              .map((x: any) => String(x?.effort ?? "")).filter(Boolean),
+            def: typeof m.default_reasoning_level === "string" ? m.default_reasoning_level : undefined,
+            input: Array.isArray(m.input_modalities) ? m.input_modalities.map(String) : [],
+          }));
+        } catch { if (err) log(`codex debug models: ${err.message}`); }
+        if (!list.length) codexModelList = undefined; // asked again next time
+        resolve(list);
+      });
+  }));
+}
+
+/** A Duo's Claude starts with the model and effort picked for it (launch flags; "auto" effort is Claude's default). */
+function duoClaudeFlags(tab: Tab): string[] {
+  const m = tab.duo ? duoState(tab.id).models?.claude : undefined;
+  return m ? ["--model", m.model, ...(m.effort === "auto" ? [] : ["--effort", m.effort])] : [];
+}
+
+/** The user picked a model and effort for an agent of a Duo tab: kept with the tab, applied now (or once it is free). */
+function duoSetModel(id: string, agent: DuoAgent, model: string, effort: string) {
+  const tab = tabs.get(id);
+  model = model.trim(); effort = effort.trim();
+  if (!tab?.duo || !/^[\w.\-\[\]]+$/.test(model) || !/^\w+$/.test(effort)) return;
+  const st = duoState(id), was = st.models?.[agent];
+  (st.models ??= {})[agent] = { model, effort };
+  duoSave(id);
+  if (agent === "claude") {
+    // Claude takes them between turns (its inbox waits for a free moment), as the tab's model menu does
+    if (was?.model !== model || !was) sendToTab(id, `/model ${model}`);
+    if (was?.effort !== effort || !was) sendToTab(id, `/effort ${effort}`);
+    return;
+  }
+  const c = codexOf(id);
+  c.switchTo = { model, effort };
+  flushCodex(c);
+  c.info.next = c.switchTo; // still waiting: Codex is working (or starting); shown on its button until it is typed
+  win?.webContents.send("codex-info", id, c.info);
+}
 const codexBusy = (c: Codex) => !!c.busy || Date.now() - (c.spinnerAt ?? 0) < 1500;
 
 function codexSend(id: string, text: string) {
@@ -1553,13 +1711,28 @@ function codexSend(id: string, text: string) {
   flushCodex(c);
 }
 
-/** One waiting chat message is typed into Codex when it is up and free (as a paste, then Enter). */
+/** One waiting chat message is typed into Codex when it is up and free (as a paste, then Enter); a model switch the
+ *  user picked goes first (a slash command starts no turn: nothing to wait for after it but a moment). */
 function flushCodex(c: Codex) {
-  if (!c.inbox.length || !c.pty || !c.up || codexBusy(c)) return;
-  const wait = (c.sentAt ?? 0) + 4000 - Date.now();
+  if ((!c.inbox.length && !c.switchTo) || !c.pty || !c.up || codexBusy(c)) return;
+  const wait = (c.sentAt ?? 0) + (c.sentCmd ? 1500 : 4000) - Date.now();
   if (wait > 0) { clearTimeout(c.flushTimer); c.flushTimer = setTimeout(() => flushCodex(c), wait); return; }
-  const text = c.inbox.shift()!, p = c.pty;
+  const p = c.pty;
   c.sentAt = Date.now();
+  let text: string;
+  if (c.switchTo) {
+    text = `/model ${c.switchTo.model} --reasoning=${c.switchTo.effort}`;
+    c.info.model = c.switchTo.model; c.info.effort = c.switchTo.effort;
+    c.switchTo = c.info.next = undefined;
+    c.sentCmd = true;
+    win?.webContents.send("codex-info", c.id, c.info);
+    p.write(text); // typed as keys, as a person would; Codex answers "Model changed to ..."
+    setTimeout(() => { if (c.pty === p) p.write("\r"); }, 150);
+    if (c.inbox.length) { clearTimeout(c.flushTimer); c.flushTimer = setTimeout(() => flushCodex(c), 1600); }
+    return;
+  }
+  text = c.inbox.shift()!;
+  c.sentCmd = false;
   if (c.rollout) c.busy = true; // its task_started follows; task_complete frees it
   p.write(`\x1b[200~${text}\x1b[201~`);
   setTimeout(() => { if (c.pty === p) p.write("\r"); }, 150);
@@ -1635,6 +1808,15 @@ function readRollout(c: Codex, tab: Tab) {
   for (const l of lines) {
     let j: any;
     try { j = JSON.parse(l); } catch { continue; }
+    // each turn's context names the model and effort Codex really runs
+    if (j?.type === "turn_context" && typeof j.payload?.model === "string") {
+      if (c.info.model !== j.payload.model || (typeof j.payload.effort === "string" && c.info.effort !== j.payload.effort)) {
+        c.info.model = j.payload.model;
+        if (typeof j.payload.effort === "string") c.info.effort = j.payload.effort;
+        changed = true;
+      }
+      continue;
+    }
     if (j?.type !== "event_msg") continue;
     const p = j.payload ?? {};
     c.eventAt = Date.now();
@@ -1669,11 +1851,19 @@ function startCodex(tab: Tab) {
   const resume = st.codexSession && findRollout(c, tab.project, st.codexSession) ? st.codexSession : undefined;
   // Without its old conversation Codex starts with the chat so far (only then, and only as context).
   const history = !resume && st.msgs.length
-    ? "[Duo chat] The chat so far (context; answer only what still needs you):\n" + duoHistory(tab.id, 40) : undefined;
+    ? "[Duo chat] The chat so far (context; answer only what still needs you):\n" + duoHistory(tab.id, 40, "codex") : undefined;
   const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
+  // the model the user picked for this tab: flags of this launch only (the user's Codex config is never written)
+  const pick = st.models?.codex;
+  c.switchTo = c.info.next = undefined;
+  const own = codexConfigModel();
+  c.info.model = pick?.model ?? c.info.model ?? own.model;
+  c.info.effort = pick?.effort ?? c.info.effort ?? own.effort;
+  win?.webContents.send("codex-info", c.id, c.info);
   const args = [
     ...(resume ? ["resume"] : []),
     "--no-alt-screen", "-C", tab.project,
+    ...(pick ? ["-m", pick.model, "-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
     "-c", `developer_instructions=${toml(duoRules("codex", tab.project))}`,
     "-c", `mcp_servers.lens.url=${toml(`http://127.0.0.1:${tab.port}/mcp`)}`,
     "-c", `mcp_servers.lens.http_headers={"X-Lens-Tab"=${toml(tab.id)},"X-Lens-Agent"="codex"}`,
@@ -1719,7 +1909,7 @@ function startCodex(tab: Tab) {
       c.busy = false; c.info.busy = false;
       win?.webContents.send("codex-info", c.id, c.info);
     }
-    if (c.inbox.length) flushCodex(c);
+    if (c.inbox.length || c.switchTo) flushCodex(c);
   }, 1000);
 }
 
@@ -2114,6 +2304,8 @@ function startClaude(tab: Tab, cols: number, rows: number) {
     // outside it stay editable when the user asks, e.g. his own skills in ~/.claude. An Edit rule covers every built-in
     // tool that edits files (Write, NotebookEdit) and Bash redirects; "./**" is the folder claude runs in.
     ...(readsMain(tab) ? ["--disallowedTools", "Edit(./**)"] : []),
+    // a Duo's Claude starts with the model and effort the user picked for it in the chat's strip
+    ...duoClaudeFlags(tab),
     // Live self-test runs unattended on a temp copy: accept file edits without prompts.
     ...(liveSelftest ? ["--permission-mode", "acceptEdits"] : []),
   ];
@@ -4188,8 +4380,8 @@ async function main() {
   // Focus Duo: the shared chat and the Codex terminal
   ipcMain.handle("duo-chat", (_e, id: string) => duoState(String(id)).msgs);
   const strs = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
-  ipcMain.handle("duo-post", (_e, id: string, text: string, re?: number, images?: string[]) =>
-    duoPost(String(id), "user", String(text ?? ""), re, strs(images)));
+  ipcMain.handle("duo-post", (_e, id: string, text: string, re?: number, images?: string[], media?: DuoMedia[]) =>
+    duoPost(String(id), "user", String(text ?? ""), re, strs(images), Array.isArray(media) ? media.filter((m) => m && typeof m === "object") : []));
   ipcMain.handle("duo-agent-post", (_e, id: string, agent: string, text: string, re?: number, images?: string[]) => {
     const m = duoPost(String(id), agent === "codex" ? "codex" : "claude", String(text ?? ""), re, strs(images));
     if (typeof m === "string") return m;
@@ -4197,7 +4389,15 @@ async function main() {
     return `Posted to the Duo chat as #${m.n}` + (m.images?.length ? ` with ${m.images.length} image(s)` : "") +
       (skipped?.length ? `; not attached (not readable image files): ${skipped.join(", ")}` : "") + ".";
   });
-  ipcMain.handle("duo-history", (_e, id: string, last: number) => duoHistory(String(id), Number(last) || 30));
+  ipcMain.handle("duo-history", (_e, id: string, last: number, agent?: string) =>
+    duoHistory(String(id), Number(last) || 30, agent === "codex" ? "codex" : "claude"));
+  ipcMain.handle("duo-media", (_e, id: string, agent: string, n: number, start?: number) =>
+    duoMediaFor(String(id), agent === "codex" ? "codex" : "claude", Number(n), Math.max(0, Number(start) || 0)));
+  // the model menus of the chat's strip: Codex's models (asked once per start), the picks kept with the tab
+  ipcMain.handle("codex-models", () => codexModels());
+  ipcMain.handle("duo-models", (_e, id: string) => duoState(String(id)).models ?? {});
+  ipcMain.on("duo-set-model", (_e, id: string, agent: string, model: string, effort: string) =>
+    duoSetModel(String(id), agent === "codex" ? "codex" : "claude", String(model ?? ""), String(effort ?? "")));
   ipcMain.on("duo-react", (_e, id: string, n: number, like: number) => duoReact(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
   // the Duo result: the agents' result_* tools; the user's pane (its page, device, restart, the frame to mark)
   ipcMain.handle("duo-result-tool", (_e, id: string, agent: string, op: string, args: Record<string, unknown>) =>

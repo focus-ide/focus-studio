@@ -890,6 +890,27 @@ body .page.duo > .left { order: 2; flex-basis: var(--duo-terms-pct, 30%); }
 .duo-thumb img { display: block; height: 54px; max-width: 110px; border-radius: 4px; border: 1px solid var(--card-border); object-fit: cover; }
 .duo-thumb-x { all: unset; position: absolute; top: -6px; right: -6px; width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 50%; background: var(--pop-bg); border: 1px solid var(--card-border); color: var(--text); font-size: 12px; cursor: pointer; }
 .duo-thumb-x:hover { background: var(--sel); }
+.duo-thumb-clip { display: flex; align-items: center; gap: 6px; min-height: 54px; padding-right: 8px; border-radius: 4px; border: 1px solid var(--card-border); background: var(--field-bg); }
+.duo-thumb-clip img { border: none; border-radius: 4px 0 0 4px; }
+.duo-clip-label { padding-left: 8px; font-size: 12px; color: var(--text); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.duo-thumb-clip img + .duo-clip-label { padding-left: 0; }
+.duo-note { flex: none; padding: 5px 10px 0; font-size: 12px; color: var(--danger, #e06c6c); }
+.duo-note[hidden] { display: none; }
+.duo-clip { all: unset; flex: none; align-self: flex-end; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: var(--btn-radius); color: var(--text-mute); cursor: pointer; }
+.duo-clip:hover { background: var(--btn-hover); color: var(--text); }
+.duo-clip svg { width: 17px; height: 17px; }
+.duo-media { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.duo-media video { max-width: 100%; max-height: 220px; border-radius: 5px; border: 1px solid var(--card-border); background: #000; }
+.duo-media audio { max-width: 100%; height: 34px; }
+.duo-media-len { font-size: 11px; color: var(--text-mute); white-space: nowrap; }
+.duo-mdl { all: unset; flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: 9px; cursor: pointer; color: var(--text); background: color-mix(in srgb, var(--text-mute) 16%, transparent); }
+.duo-mdl:hover { background: var(--btn-hover); }
+.duo-mdl.wait { font-style: italic; }
+.duo-mdl-menu { max-width: min(460px, 90vw); }
+.duo-mdl-menu .row { flex-wrap: wrap; }
+.duo-mdl-menu .row + .row { margin-top: 4px; }
+.duo-mdl-menu .row + .hd { margin-top: 9px; }
+.duo-mdl-none { color: var(--text-mute); margin-bottom: 4px; }
 .duo-view { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--backdrop); cursor: zoom-out; }
 .duo-view img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: var(--pop-shadow); }
 

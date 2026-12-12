@@ -45,6 +45,19 @@ function learnVersion(id: string) {
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* kept for this run */ }
 }
 const EFFORTS = ["low", "medium", "high", "xhigh", "max", "auto"]; // /effort levels ("auto" = the default)
+export const CLAUDE_EFFORTS = EFFORTS;
+
+/** Every Claude model with its version as a full name ("Opus 5.5") and its id (claude-opus-5-5), newest first per family. */
+export function claudeModels(): { id: string; name: string; family: string }[] {
+  return MODELS.flatMap((f) => versionsOf(f).map((v) => ({ id: versionId(f, v), name: `${f[0].toUpperCase()}${f.slice(1)} ${v}`, family: f })));
+}
+/** The full name of a Claude model id (claude-opus-5-5[1m] -> "Opus 5.5"); undefined for an id of no known family. */
+export function claudeModelName(id: string): string | undefined {
+  const m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id.toLowerCase());
+  if (!m || !VERSIONS[m[1]]) return undefined;
+  learnVersion(id);
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[3] ? `${m[2]}.${m[3]}` : m[2]}`;
+}
 
 const FIVE_H = 5 * 3600, WEEK = 7 * 24 * 3600;
 const REPEAT_MS = 30;      // space "auto-repeat"; Claude sees a release after 120 ms without one

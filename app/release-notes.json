@@ -7,7 +7,9 @@
       "Duo: картинки в общем чате — вставьте или перетащите их в поле ввода; Claude и ChatGPT тоже прикладывают картинки и открывают присланные.",
       "Duo: панель «Результат» рядом с чатом — страница задачи (игра, 3D-сцена, сайт) в размере телефона, телефона боком или компьютера; кнопки «Обновить» и «Заново»; страница сама обновляется, когда агенты меняют её файлы. Колонку терминалов можно сузить или спрятать.",
       "Duo: у каждого агента своя невидимая копия страницы — он делает снимки и серии кадров, нажимает, листает и читает ошибки, не мешая вам играть.",
-      "Duo: «Кадр в чат» — снимите, что видите, отметьте место щелчком, добавьте подпись и отправьте обоим агентам."
+      "Duo: «Кадр в чат» — снимите, что видите, отметьте место щелчком, добавьте подпись и отправьте обоим агентам.",
+      "Duo: над чатом у каждого агента кнопка с полным названием модели и усилием (например, «GPT-6.3 Astra · xhigh», «Opus 5.5 · high») — по щелчку выбираются модель с версией и уровень усилия; выбор запоминается за вкладкой.",
+      "Duo: в чат можно приложить звук (до 5 минут) и видео (до 2 минут) — вставкой, перетаскиванием или скрепкой; ChatGPT их слышит и видит кадры, Claude видит кадры."
     ],
     "en": [
       "Chat opens without picking a project: Claude moves this same tab into the right project and branch by the conversation.",
@@ -15,7 +17,9 @@
       "Duo: images in the shared chat - paste or drop them into the input; Claude and ChatGPT attach images too and open the ones they get.",
       "Duo: a \"Result\" pane next to the chat - the task's page (a game, a 3D scene, a site) at a phone's, a landscape phone's or a desktop's size; \"Reload\" and \"Restart\" buttons; the page reloads by itself when the agents change its files. The terminals column can be narrowed or hidden.",
       "Duo: each agent has its own hidden copy of the page - it takes shots and frame series, taps, swipes and reads errors without getting in your way.",
-      "Duo: \"Frame to chat\" - grab what you see, click to mark a spot, add a note and send it to both agents."
+      "Duo: \"Frame to chat\" - grab what you see, click to mark a spot, add a note and send it to both agents.",
+      "Duo: above the chat each agent has a button with the full model name and effort (e.g. \"GPT-6.3 Astra · xhigh\", \"Opus 5.5 · high\") - click to pick the model with its version and the effort level; the choice is kept with the tab.",
+      "Duo: audio (up to 5 minutes) and video (up to 2 minutes) in the chat - paste, drop or use the paperclip; ChatGPT hears them and sees the frames, Claude sees the frames."
     ]
   },
   {

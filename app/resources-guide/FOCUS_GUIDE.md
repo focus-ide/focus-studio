@@ -273,10 +273,19 @@ hides the terminals column, ⇤ brings it back. No git column, no input panel, n
   input (× removes one) and go with the next message (a message may be images only). Agents attach image files with
   `chat_post` (`images` = paths). Focus copies every attached image into `.focus-chat/<tab>` inside the Duo folder;
   the chat shows them as thumbnails under the text, a click opens a large view inside the tab (a click or Esc closes it).
+- Audio and video: the user pastes, drops or picks with the paperclip (left of the input) an audio file up to 5 minutes
+  or a video up to 2 minutes, up to 100 MB; longer or larger files, and files Chromium cannot read, are not attached
+  (a line above the input says why). Focus prepares each clip inside the app: its sound as 16 kHz mono WAV, and for a
+  video one frame a second (at most 90, spread evenly; 384 px wide JPEG). The clip waits as a thumbnail (× removes it);
+  the message goes once it is ready. In the chat it plays with its own controls. The original, the WAV and the frames
+  are kept next to the chat's images. ChatGPT hears the sound and sees the frames; Claude sees the frames only and is
+  told the clip has sound it cannot hear.
 - Delivery: Focus types each chat message into an agent's terminal when its turn is over, headed
   `[Duo chat] #n <author> (reply to #m <author>): text`, with a line `[images: <path>, <path>]` when it has images (the
-  agents open those files before they answer about them). The agents post with the `lens` tools `chat_post`
-  (`reply_to` = the number answered, `images` = image files) and read it with `chat_history`.
+  agents open those files before they answer about them), and a line `[audio m:ss: <file> - ...]` or
+  `[video m:ss, N frames, with sound: <file> - ...]` per clip that tells the agent to call `chat_media(n)`. The agents
+  post with the `lens` tools `chat_post` (`reply_to` = the number answered, `images` = image files) and read it with
+  `chat_history`.
 - Result: the task's page (a game or playable, a 3D scene, a site) as the user sees it. The agents open it with
   `result_open`; it stays open after a restart. Focus serves the page's task folder (the first folder under the Duo
   folder) over http on this computer, a port per tab (modules and loading of models and data work; each tab's page has
@@ -293,20 +302,32 @@ hides the terminals column, ⇤ brings it back. No git column, no input panel, n
 - "Frame to chat" (📷 on the Result's toolbar): grabs the frame the user sees, opens it large; each click on it puts a red
   numbered ring; a note under it (Enter sends; "Clear marks", "Cancel", Esc). The frame with the rings burnt in goes to
   the chat as the user's message with that image - both agents get it and look at the marked spots.
-- Above the chat: each agent's state (a pulsing dot while it works), its account limits (Claude: 5 hours and week;
-  Codex: its own windows) and the context used in this tab.
+- Above the chat: each agent's state (a pulsing dot while it works), its model button, its account limits (Claude: 5
+  hours and week; Codex: its own windows) and the context used in this tab.
+- Model and effort: each agent's button shows the full model name with its version and the effort level (e.g.
+  "GPT-6.3 Astra · xhigh", "Opus 5.5 · high"). A click opens the menu: the models by full name with the version
+  (Claude: every known version of each family; ChatGPT: the models the Duo's `codex debug models` lists, asked once per
+  app start, hidden ones left out) and the effort levels the chosen model supports. Picking a model switches at once with
+  the effort it had (or the model's default) and leaves the menu open for the effort; picking an effort switches and
+  closes it. Claude gets `/model <id>` and `/effort <level>` typed between its turns; Codex gets
+  `/model <slug> --reasoning=<level>` once it is free (Codex refuses `/model` during a turn), the button shows "…"
+  until then. The pick is kept with the tab: after a restart Claude starts with `--model`/`--effort` and Codex with
+  `-m <slug> -c model_reasoning_effort=<level>`. Without a pick the button shows what the agent runs: Claude's status
+  line; Codex's session (each turn names its model), before its first turn the model of the user's Codex config. The
+  user's Codex config is only read, never written.
 - Rules: at start each agent is told who it is and who its partner is, that the user's word decides, that the chat is
   the only channel, to agree on a plan and split the roles (one makes, the other reviews; roles swap), to claim files
   before editing them ("taking" / "released"), to review the actual result (screenshots, frames) with a verdict
   "accepted" / "rework", that "done" passes the turn, to ask the user after two rounds of disagreement, to open the
   task's page in the Result and judge it by shots and frames (not by the code) and check its console after each change,
-  that a marked frame from the user means "look at these spots", and to post a summary when limits run low. They wait
-  for a task from the user.
+  that a marked frame from the user means "look at these spots", that a clip in a message is got with `chat_media`
+  (Claude: frames only, ask ChatGPT about the sound), and to post a summary when limits run low. They wait for a task
+  from the user.
 - Working folder: `duo` in Focus's work folder; for each task the agents make one subfolder there (their shared
   workplace).
 - Codex is the `codex` in PATH, else the one inside the Codex app; without either its terminal says so. Its own
-  settings and approvals apply; Focus only adds the rules and the `lens` tools (`chat_post`, `chat_history` and the
-  `result_*` tools run without asking).
+  settings and approvals apply; Focus only adds the rules, the `lens` tools (`chat_post`, `chat_history`,
+  `chat_media` and the `result_*` tools run without asking) and the model picked in the chat's strip.
 - After a restart the tab comes back with its chat; Claude resumes its conversation, Codex resumes its own (or starts
   anew with the chat so far). Closing the tab deletes the chat; the work stays in the Duo folder.
 
@@ -777,6 +798,9 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
   paths or relative to the Duo folder), shown in the chat and passed to the partner as paths; `text` may be empty when
   images are attached. Returns the message's number and names the files that were not attached.
 - `chat_history(last?)` — the last messages of the shared chat (30 by default), with the user's 👍 / 👎.
+- `chat_media(n, start?)` — the audio or video clips of message #n as content the model takes in: a video's frames as
+  images (in order, one a second) and, for ChatGPT, the sound as audio (WAV). Claude gets the frames 12 at a time
+  (`start` = the first frame of the next page, as the answer says) and a note that it cannot hear the sound.
 - `result_open(path, device?)` — opens the task's page in the Result pane for the user and in both agents' copies: an
   .html file or its folder (absolute or relative to the Duo folder) or a local `http://127.0.0.1:<port>/` address;
   `device` = phone, phone-landscape or desktop, for everyone.

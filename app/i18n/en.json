@@ -566,7 +566,7 @@
   "duo.idle": "waiting",
   "duo.send": "Send",
   "duo.placeholder": "A task or an answer to both - Enter sends, Shift+Enter is a new line",
-  "duo.empty": "The shared chat of Claude and ChatGPT.\nWrite a task - they agree on a plan, split the roles and review each other's work. \"Reply\" under a message answers it; images are pasted into the input or dropped onto the chat.",
+  "duo.empty": "The shared chat of Claude and ChatGPT.\nWrite a task - they agree on a plan, split the roles and review each other's work. \"Reply\" under a message answers it; images, audio and video are pasted into the input, dropped onto the chat or picked with the paperclip.",
   "duo.codexExited": "ChatGPT (Codex) exited: {code}",
   "duo.like": "Like (the agent is told)",
   "duo.dislike": "Dislike (the agent is told)",
@@ -594,5 +594,16 @@
   "duo.markClear": "Clear marks",
   "duo.markCancel": "Cancel",
   "duo.markSend": "Send to chat",
-  "duo.markDefault": "Look at the marked spot"
+  "duo.markDefault": "Look at the marked spot",
+  "duo.attach": "Attach an image, audio (up to 5 min) or video (up to 2 min)",
+  "duo.removeClip": "Remove the clip",
+  "duo.preparing": "Preparing the clip - the message goes once it is ready",
+  "duo.tooBig": "{name}: larger than 100 MB - not attached",
+  "duo.tooLongAudio": "{name}: audio longer than 5 minutes ({len}) - not attached",
+  "duo.tooLongVideo": "{name}: video longer than 2 minutes ({len}) - not attached",
+  "duo.badMedia": "{name}: this file cannot be read as audio or video - not attached",
+  "duo.modelTip": "Model and effort of {who}. Click to switch",
+  "duo.modelWait": "Switching: it applies when the agent finishes its current turn",
+  "duo.modelsLoading": "Asking Codex for its models…",
+  "duo.modelsNone": "Codex gave no list of models"
 }

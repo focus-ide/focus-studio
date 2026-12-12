@@ -127,7 +127,9 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   onUpdateStatus(cb: (s: UpdateStatus) => void): void;
   /** Focus Duo: an agent's chat_post (the answer for the agent), chat_history, Codex's terminal and numbers, chat messages. */
   duoAgentPost(id: string, agent: string, text: string, re?: number, images?: string[]): Promise<string>;
-  duoHistory(id: string, last: number): Promise<string>;
+  duoHistory(id: string, last: number, agent?: string): Promise<string>;
+  /** chat_media: a message's clips for an agent, as JSON for the server (text, frame files, sound files). */
+  duoMedia(id: string, agent: string, n: number, start?: number): Promise<string>;
   onCodexData(cb: (id: string, d: string) => void): void;
   onCodexExit(cb: (id: string, code: number) => void): void;
   onCodexInfo(cb: (id: string, info: CodexInfo) => void): void;
@@ -1086,13 +1088,15 @@ class TabPage {
         void this.report(String(msg.text ?? ""), String(msg.kind ?? ""), Array.isArray(msg.images) ? msg.images.map(String) : [], Number(msg.pasted ?? 0))
           .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
       }
-      if (msg.type === "request" && (msg.action === "chat_post" || msg.action === "chat_history")) {
+      if (msg.type === "request" && (msg.action === "chat_post" || msg.action === "chat_history" || msg.action === "chat_media")) {
         const agent = msg.agent === "codex" ? "codex" : "claude";
         const text = !this.info.duo ? Promise.resolve("The Duo chat exists only in a Focus Duo tab.")
           : msg.action === "chat_post"
             ? lens.duoAgentPost(this.info.id, agent, String(msg.text ?? ""), typeof msg.reply_to === "number" ? msg.reply_to : undefined,
               Array.isArray(msg.images) ? msg.images.map(String) : [])
-            : lens.duoHistory(this.info.id, Number(msg.last) || 30);
+            : msg.action === "chat_media"
+              ? lens.duoMedia(this.info.id, agent, Number(msg.n), Number(msg.start) || 0)
+              : lens.duoHistory(this.info.id, Number(msg.last) || 30, agent);
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "result") {
@@ -1364,7 +1368,11 @@ lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.
 lens.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
 lens.onTabStatus((id, text) => pages.get(id)?.note(text));
 lens.onTabClaude((id, state) => pages.get(id)?.setClaude(state));
-lens.onTabLine((id, ctx, model) => { const p = pages.get(id); p?.strip.setContext(ctx); p?.strip.setModel(model); p?.duo?.setClaudeCtx(ctx); });
+lens.onTabLine((id, ctx, model) => {
+  const p = pages.get(id);
+  p?.strip.setContext(ctx); p?.strip.setModel(model); p?.duo?.setClaudeCtx(ctx);
+  if (model) p?.duo?.setClaudeModel(model);
+});
 /** Claude's account limits: the status strips and every Duo chat (one snapshot for the app, kept for new Duo tabs). */
 let lastLimits: Limits | null = null;
 function gotLimits(l: Limits | null) {

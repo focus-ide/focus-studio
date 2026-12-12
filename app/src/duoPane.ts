@@ -3,25 +3,112 @@
 // terminal when that agent is free; the agents post with the lens MCP tool chat_post.
 import { t } from "./i18n.js";
 import { terminalTheme } from "./skins.js";
-import type { Limits } from "./statusStrip.js";
+import { claudeModels, claudeModelName, CLAUDE_EFFORTS, type Limits, type ModelInfo } from "./statusStrip.js";
 import { DuoResult, type ResultApi } from "./duoResult.js";
 
 declare const Terminal: any;
 declare const FitAddon: any;
 
 export type DuoFrom = "user" | "claude" | "codex";
-export interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[] }
-/** Codex's own numbers from its session file: context used (%), limit windows, working or not. */
-export interface CodexInfo { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean }
+type Agent = "claude" | "codex";
+/** An audio or video clip of a message: the original file, its sound (16 kHz mono WAV), a video's frames (JPEG). */
+export interface DuoMedia { kind: "audio" | "video"; file: string; sec: number; audio?: string; frames?: string[] }
+export interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; media?: DuoMedia[] }
+/** A model and effort level picked for an agent. */
+export interface DuoModel { model: string; effort: string }
+/** Codex's own numbers from its session file: context used (%), limit windows, working or not, its model and effort
+ *  (next: a switch the user picked that waits for Codex to be free). */
+export interface CodexInfo {
+  ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean;
+  model?: string; effort?: string; next?: DuoModel | null;
+}
+/** A model Codex offers ("codex debug models"): slug, full name with version, its effort levels and default. */
+export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
 
 export interface DuoApi extends ResultApi {
   duoChat(id: string): Promise<DuoMsg[]>;
-  duoPost(id: string, text: string, re?: number, images?: string[]): Promise<unknown>;
+  duoPost(id: string, text: string, re?: number, images?: string[], media?: DuoMedia[]): Promise<unknown>;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
   duoReact(id: string, n: number, like: 1 | -1 | 0): void;
   codexStart(id: string, cols: number, rows: number): void;
   codexInput(id: string, data: string): void;
   codexResize(id: string, cols: number, rows: number): void;
+  codexModels(): Promise<CodexModel[]>;
+  duoModels(id: string): Promise<{ claude?: DuoModel; codex?: DuoModel }>;
+  duoSetModel(id: string, agent: Agent, model: string, effort: string): void;
+}
+
+/** Limits of a clip in the chat (fixed): file size, audio and video length, video frames (one a second, at most this many). */
+const MAX_BYTES = 100 * 1024 * 1024, MAX_AUDIO_SEC = 300, MAX_VIDEO_SEC = 120, MAX_FRAMES = 90, FRAME_W = 384;
+const MEDIA_FILE = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm|mp4|m4v|mov|mkv|ogv|avi)$/i;
+const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
+const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
+/** "gpt-6.3-astra" -> "GPT-6.3 Astra" (a model Codex's list does not name). */
+const niceSlug = (s: string) => s.replace(/^gpt-/i, "GPT-").replace(/^(GPT-[\d.]+)-(?=[a-z])/i, "$1 ")
+  .replace(/(^|[\s-])([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
+let codexModelsOnce: Promise<CodexModel[]> | undefined;
+
+/** A clip's sound: decoded by Chromium (audio files and video containers alike), mixed to mono 16 kHz, as 16-bit WAV. */
+async function toWav(buf: ArrayBuffer): Promise<{ wav: Uint8Array; sec: number }> {
+  const ac = new AudioContext();
+  let ab: AudioBuffer;
+  try { ab = await ac.decodeAudioData(buf); } finally { void ac.close(); }
+  const rate = 16_000, len = Math.max(1, Math.ceil(ab.duration * rate));
+  const off = new OfflineAudioContext(1, len, rate);
+  const src = off.createBufferSource();
+  src.buffer = ab;
+  src.connect(off.destination); // a mono destination mixes the channels down
+  src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE");
+  str(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  str(36, "data"); dv.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  return { wav: new Uint8Array(dv.buffer), sec: ab.duration };
+}
+
+/** Waits for one event of a media element (or its error, or the time running out). */
+const once = (el: HTMLMediaElement, ev: string, ms: number) => new Promise<boolean>((resolve) => {
+  const done = (ok: boolean) => { clearTimeout(timer); el.removeEventListener(ev, yes); el.removeEventListener("error", no); resolve(ok); };
+  const yes = () => done(true), no = () => done(false);
+  const timer = setTimeout(() => done(false), ms);
+  el.addEventListener(ev, yes);
+  el.addEventListener("error", no);
+});
+
+/** A media file in a hidden video element: its length and picture size; null when Chromium cannot read it. */
+async function probe(url: string): Promise<{ v: HTMLVideoElement; sec: number } | null> {
+  const v = document.createElement("video");
+  v.muted = true; v.preload = "auto"; v.src = url;
+  if (!(await once(v, "loadedmetadata", 15_000))) return null;
+  let sec = v.duration;
+  if (!Number.isFinite(sec)) { // a recorded webm knows its length only once read to the end
+    v.currentTime = 1e9;
+    await once(v, "seeked", 5000);
+    sec = v.duration;
+    v.currentTime = 0;
+  }
+  return { v, sec: Number.isFinite(sec) ? sec : 0 };
+}
+
+/** Frames of a video: one a second, at most MAX_FRAMES spread evenly, FRAME_W wide, as JPEG. */
+async function grabFrames(v: HTMLVideoElement, sec: number): Promise<Blob[]> {
+  const n = Math.min(MAX_FRAMES, Math.max(1, Math.floor(sec))), out: Blob[] = [];
+  const w = Math.min(FRAME_W, v.videoWidth), hh = Math.max(1, Math.round((v.videoHeight * w) / v.videoWidth));
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = hh;
+  const g = cv.getContext("2d")!;
+  for (let i = 0; i < n; i++) {
+    v.currentTime = Math.min(Math.max(0, sec - 0.05), ((i + 0.5) * sec) / n);
+    if (!(await once(v, "seeked", 8000))) continue;
+    g.drawImage(v, 0, 0, w, hh);
+    const b = await new Promise<Blob | null>((r) => cv.toBlob(r, "image/jpeg", 0.75));
+    if (b) out.push(b);
+  }
+  return out;
 }
 
 const h = (tag: string, cls?: string, text?: string) => {
@@ -55,16 +142,30 @@ export class DuoPane {
   private readonly replyBar = h("div", "duo-reply");
   private readonly input = h("textarea", "duo-input") as HTMLTextAreaElement;
   private readonly thumbs = h("div", "duo-thumbs");
-  /** Images waiting in the input: saved files, sent with the next message. */
-  private pending: { path: string; el: HTMLElement }[] = [];
+  /** A word about an attachment that was not taken (too long, too big, unreadable), above the input for a while. */
+  private readonly note = h("div", "duo-note");
+  private noteTimer?: number;
+  /** Images and clips waiting in the input: saved files, sent with the next message. */
+  private pending: { path: string; el: HTMLElement; media?: DuoMedia }[] = [];
+  /** Clips still being prepared (frames, sound): the message waits for them. */
+  private preparing = new Set<Promise<unknown>>();
   private readonly meterClaude = h("div", "duo-meter");
   private readonly meterCodex = h("div", "duo-meter");
   private readonly term: any;
   private readonly fit: any;
   private readonly msgs = new Map<number, { m: DuoMsg; el: HTMLElement }>();
   private replyTo?: number;
-  private claude = { ctx: null as number | null, limits: undefined as Limits | undefined, busy: false };
+  private claude = { ctx: null as number | null, limits: undefined as Limits | undefined, busy: false, model: undefined as ModelInfo | undefined };
   private codex: CodexInfo = {};
+  /** The user's picks per agent (kept with the tab); Claude's waits shown until its status line reports it. */
+  private picks: { claude?: DuoModel; codex?: DuoModel } = {};
+  private claudeNext?: DuoModel & { at: number };
+  private codexModels: CodexModel[] = [];
+  private menu?: { el: HTMLElement; agent: Agent; btn: HTMLElement; model?: string };
+  private readonly menuOff = (e: Event) => {
+    if (!this.menu) return;
+    if (e instanceof KeyboardEvent ? e.key === "Escape" : !this.menu.el.contains(e.target as Node) && !this.menu.btn.contains(e.target as Node)) this.closeMenu();
+  };
   private started = false;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: DuoApi, font: number) {
@@ -96,24 +197,36 @@ export class DuoPane {
     const send = h("button", "dlg-primary duo-send", t("duo.send"));
     this.input.placeholder = t("duo.placeholder");
     this.input.rows = 3;
-    box.append(this.input, send);
+    // the paperclip: images, audio and video from a file dialog
+    const clip = h("button", "duo-clip");
+    clip.innerHTML = CLIP;
+    clip.title = t("duo.attach");
+    const pick = document.createElement("input");
+    pick.type = "file"; pick.multiple = true; pick.hidden = true;
+    pick.accept = "image/*,audio/*,video/*";
+    clip.addEventListener("click", () => pick.click());
+    pick.addEventListener("change", () => { this.addFiles(Array.from(pick.files ?? [])); pick.value = ""; this.input.focus(); });
+    box.append(clip, pick, this.input, send);
     this.replyBar.hidden = true;
     this.thumbs.hidden = true;
-    this.chat.append(meters, this.list, this.replyBar, this.thumbs, box);
-    // images: pasted into the input or dropped anywhere on the chat go with the next message
+    this.note.hidden = true;
+    this.chat.append(meters, this.list, this.replyBar, this.thumbs, this.note, box);
+    // images and clips: pasted into the input or dropped anywhere on the chat go with the next message
+    const taken = (f: File) => f.type.startsWith("image/") || f.type.startsWith("audio/") || f.type.startsWith("video/") ||
+      IMAGE_FILE.test(f.name) || MEDIA_FILE.test(f.name);
     this.input.addEventListener("paste", (e) => {
-      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/") || IMAGE_FILE.test(f.name));
+      const files = Array.from(e.clipboardData?.files ?? []).filter(taken);
       if (!files.length) return;
       e.preventDefault();
-      for (const f of files) void this.addImage(f);
+      this.addFiles(files);
     });
     this.chat.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
     this.chat.addEventListener("drop", (e) => {
-      const files = Array.from(e.dataTransfer?.files ?? []).filter((f) => f.type.startsWith("image/") || IMAGE_FILE.test(f.name));
+      const files = Array.from(e.dataTransfer?.files ?? []).filter(taken);
       if (!files.length) return;
       e.preventDefault();
       e.stopPropagation();
-      for (const f of files) void this.addImage(f);
+      this.addFiles(files);
       this.input.focus();
     });
     send.addEventListener("click", () => void this.send());
@@ -142,6 +255,9 @@ export class DuoPane {
     });
     this.drawMeters();
     void api.duoChat(id).then((all) => { for (const m of all) this.put(m); this.empty(); this.scrollEnd(); });
+    void api.duoModels(id).then((p) => { this.picks = p ?? {}; this.drawMeters(); });
+    void (codexModelsOnce ??= api.codexModels().then((l) => { if (!l.length) codexModelsOnce = undefined; return l; }))
+      .then((l) => { this.codexModels = l; this.drawMeters(); if (this.menu?.agent === "codex") this.fillMenu(); });
   }
 
   /** Starts Codex once the tab's folder and server are up. */
@@ -162,7 +278,7 @@ export class DuoPane {
   setFont(px: number) { if (this.term.options.fontSize !== px) { this.term.options.fontSize = px; this.refit(); } }
   setTheme() { try { this.term.options.theme = terminalTheme(this.page); } catch { /* disposed */ } }
   focus() { this.input.focus(); }
-  dispose() { try { this.term.dispose(); } catch { /* gone */ } this.result.dispose(); }
+  dispose() { this.closeMenu(); try { this.term.dispose(); } catch { /* gone */ } this.result.dispose(); }
 
   /** The terminals column's share of the page in a Duo (one for all Duo tabs, kept between starts). */
   static termsPct(p?: number) {
@@ -174,7 +290,25 @@ export class DuoPane {
   setClaudeCtx(ctx: number | null) { this.claude.ctx = ctx; this.drawMeters(); }
   setClaudeLimits(l: Limits) { this.claude.limits = l; this.drawMeters(); }
   setClaudeBusy(busy: boolean) { this.claude.busy = busy; this.drawMeters(); }
-  setCodex(info: CodexInfo) { this.codex = { ...this.codex, ...info }; this.drawMeters(); }
+  setCodex(info: CodexInfo) {
+    this.codex = { ...this.codex, ...info };
+    if (!("next" in info)) this.codex.next = undefined;
+    this.drawMeters();
+    if (this.menu?.agent === "codex") this.fillMenu();
+  }
+  /** Claude's model and effort from its status line; a switch the user picked is done once the line shows it (or
+   *  Claude, free again, kept something else for a while: then the line is the truth). */
+  setClaudeModel(m: ModelInfo) {
+    const was = this.claude.model;
+    this.claude.model = m;
+    const n = this.claudeNext;
+    if (n && ((m.id.toLowerCase().replace(/\[.*$/, "") === n.model && (n.effort === "auto" || m.effort === n.effort)) ||
+      (!this.claude.busy && Date.now() - n.at > 45_000))) this.claudeNext = undefined;
+    if (was?.id !== m.id || was?.effort !== m.effort || !n !== !this.claudeNext) {
+      this.drawMeters();
+      if (this.menu?.agent === "claude") this.fillMenu();
+    }
+  }
 
   /** A message came (new, or its like changed). */
   message(m: DuoMsg) {
@@ -187,17 +321,120 @@ export class DuoPane {
   // ---------- internals ----------
 
   private drawMeters() {
-    const row = (el: HTMLElement, name: string, busy: boolean, ctx: number | null | undefined, wins: string[]) => {
-      el.replaceChildren(h("span", "duo-dot" + (busy ? " busy" : ""), ""), h("b", "", name),
+    const row = (el: HTMLElement, agent: Agent, busy: boolean, ctx: number | null | undefined, wins: string[]) => {
+      const name = h("b", "", t(agent === "claude" ? "duo.claude" : "duo.codex"));
+      name.title = busy ? t("duo.working") : t("duo.idle");
+      // the model button: the full model name with its version and the effort; a switch still waiting ends with "…"
+      const cur = this.current(agent), wait = agent === "claude" ? !!this.claudeNext : !!this.codex.next;
+      const mdl = h("button", "duo-mdl" + (wait ? " wait" : ""),
+        cur ? `${this.modelName(agent, cur.model)}${cur.effort ? ` · ${cur.effort}` : ""}${wait ? " …" : ""}` : "…");
+      mdl.title = t("duo.modelTip", { who: t(agent === "claude" ? "duo.claude" : "duo.codex") }) + (wait ? "\n" + t("duo.modelWait") : "");
+      mdl.addEventListener("click", () => (this.menu?.agent === agent ? this.closeMenu() : this.openMenu(agent, mdl)));
+      if (this.menu?.agent === agent) this.menu.btn = mdl;
+      el.replaceChildren(h("span", "duo-dot" + (busy ? " busy" : ""), ""), name, mdl,
         ...wins.map((w) => h("span", "duo-win", w)),
         ...(typeof ctx === "number" ? [h("span", "duo-win", t("duo.ctx", { n: Math.round(ctx) }))] : []));
-      el.title = busy ? t("duo.working") : t("duo.idle");
     };
     const l = this.claude.limits;
-    row(this.meterClaude, t("duo.claude"), this.claude.busy, this.claude.ctx,
+    row(this.meterClaude, "claude", this.claude.busy, this.claude.ctx,
       [...(l?.five ? [winLabel(300, l.five.pct)] : []), ...(l?.week ? [winLabel(10080, l.week.pct)] : [])]);
-    row(this.meterCodex, t("duo.codex"), !!this.codex.busy, this.codex.ctx,
+    row(this.meterCodex, "codex", !!this.codex.busy, this.codex.ctx,
       (this.codex.wins ?? []).map((w) => winLabel(w.minutes, w.pct)));
+  }
+
+  /** What the agent runs (or is switching to): model id/slug and effort. */
+  private current(agent: Agent): DuoModel | undefined {
+    if (agent === "codex") {
+      const x = this.codex.next ?? (this.codex.model ? { model: this.codex.model, effort: this.codex.effort ?? "" } : this.picks.codex);
+      return x ?? undefined;
+    }
+    if (this.claudeNext) return this.claudeNext;
+    const m = this.claude.model;
+    return m ? { model: m.id.toLowerCase().replace(/\[.*$/, "") || m.name, effort: m.effort ?? "" } : this.picks.claude;
+  }
+
+  private modelName(agent: Agent, id: string): string {
+    if (agent === "codex") return this.codexModels.find((m) => m.slug === id)?.name ?? niceSlug(id);
+    return claudeModelName(id) ?? (this.claude.model && !this.claudeNext ? this.claude.model.name : id);
+  }
+
+  /** The model menu of an agent: its models by full name with the version, then the effort levels the chosen one has. */
+  private openMenu(agent: Agent, btn: HTMLElement) {
+    this.closeMenu();
+    const el = h("div", "mdl-menu duo-mdl-menu");
+    this.menu = { el, agent, btn };
+    document.body.appendChild(el);
+    this.fillMenu();
+    const r = btn.getBoundingClientRect();
+    el.style.left = `${Math.max(6, Math.min(r.left, window.innerWidth - el.offsetWidth - 6))}px`;
+    el.style.top = `${Math.min(r.bottom + 4, window.innerHeight - el.offsetHeight - 6)}px`;
+    document.addEventListener("pointerdown", this.menuOff, true);
+    document.addEventListener("keydown", this.menuOff, true);
+  }
+
+  private fillMenu() {
+    const menu = this.menu;
+    if (!menu) return;
+    const agent = menu.agent, cur = this.current(agent);
+    const model = menu.model ?? cur?.model;
+    menu.el.replaceChildren();
+    const button = (text: string, on: boolean, click: () => void) => {
+      const b = h("button", on ? "on" : "", text);
+      b.addEventListener("click", click);
+      return b;
+    };
+    let efforts: string[], def: string | undefined;
+    menu.el.append(h("div", "hd", t("strip.model")));
+    if (agent === "codex") {
+      if (!this.codexModels.length) menu.el.append(h("div", "duo-mdl-none", t(codexModelsOnce ? "duo.modelsLoading" : "duo.modelsNone")));
+      const r = h("div", "row");
+      for (const m of this.codexModels) r.append(button(m.name, m.slug === model, () => this.pickModel(m.slug, m.efforts, m.def)));
+      menu.el.append(r);
+      const m = this.codexModels.find((x) => x.slug === model);
+      efforts = m?.efforts ?? (cur?.effort ? [cur.effort] : []);
+      def = m?.def;
+    } else {
+      // one row per family, newest first: every button names the version ("Opus 5.5")
+      const all = claudeModels();
+      for (const f of [...new Set(all.map((m) => m.family))]) {
+        const r = h("div", "row");
+        for (const m of all.filter((x) => x.family === f)) r.append(button(m.name, m.id === model, () => this.pickModel(m.id, CLAUDE_EFFORTS)));
+        menu.el.append(r);
+      }
+      efforts = CLAUDE_EFFORTS;
+    }
+    if (!efforts.length || !model) return;
+    menu.el.append(h("div", "hd", t("strip.effort")));
+    const r = h("div", "row");
+    const effort = cur && cur.model === model ? cur.effort : def;
+    for (const e of efforts) r.append(button(e, e === effort, () => { this.apply(agent, model, e); this.closeMenu(); }));
+    menu.el.append(r);
+  }
+
+  /** A model chosen in the menu: switched to at once with the effort it had (or the model's own default when it lacks
+   *  it); the menu stays open for the effort. */
+  private pickModel(model: string, efforts: string[], def?: string) {
+    const agent = this.menu!.agent, cur = this.current(agent);
+    const effort = cur?.effort && efforts.includes(cur.effort) ? cur.effort : def && efforts.includes(def) ? def : efforts.includes("high") ? "high" : efforts[0];
+    if (!effort) return;
+    this.apply(agent, model, effort);
+    this.menu!.model = model;
+    this.fillMenu();
+  }
+
+  private apply(agent: Agent, model: string, effort: string) {
+    this.picks[agent] = { model, effort };
+    if (agent === "claude") this.claudeNext = { model, effort, at: Date.now() };
+    else this.codex.next = { model, effort };
+    this.api.duoSetModel(this.id, agent, model, effort);
+    this.drawMeters();
+  }
+
+  private closeMenu() {
+    this.menu?.el.remove();
+    this.menu = undefined;
+    document.removeEventListener("pointerdown", this.menuOff, true);
+    document.removeEventListener("keydown", this.menuOff, true);
   }
 
   private empty() {
@@ -231,6 +468,18 @@ export class DuoPane {
         imgs.appendChild(img);
       }
       el.appendChild(imgs);
+    }
+    // audio and video clips play from the chat's copy of the original file
+    for (const x of m.media ?? []) {
+      const box = h("div", "duo-media");
+      const player = document.createElement(x.kind === "video" ? "video" : "audio");
+      player.controls = true;
+      player.preload = "metadata";
+      player.src = fileUrl(x.file);
+      player.title = x.file;
+      player.addEventListener("click", (e) => e.stopPropagation());
+      box.append(player, h("span", "duo-media-len", `${x.kind === "video" ? "▶" : "♪"} ${mmss(x.sec)}`));
+      el.appendChild(box);
     }
     // answering a message is its own button: a click on the text only selects it (no reply by accident)
     const acts = h("div", "duo-acts");
@@ -277,15 +526,110 @@ export class DuoPane {
   }
 
   private async send() {
-    const text = this.input.value.trim(), images = this.pending.map((x) => x.path);
-    if (!text && !images.length) return;
+    if (this.preparing.size) { // clips still being prepared: the message goes once they are ready
+      this.say(t("duo.preparing"));
+      await Promise.allSettled([...this.preparing]);
+    }
+    const text = this.input.value.trim();
+    const images = this.pending.filter((x) => !x.media).map((x) => x.path);
+    const media = this.pending.flatMap((x) => (x.media ? [x.media] : []));
+    if (!text && !images.length && !media.length) return;
     this.input.value = "";
     this.pending = [];
     this.thumbs.replaceChildren();
     this.thumbs.hidden = true;
     const re = this.replyTo;
     this.setReply(undefined);
-    await this.api.duoPost(this.id, text, re, images);
+    await this.api.duoPost(this.id, text, re, images, media);
+  }
+
+  /** Files pasted, dropped or picked with the paperclip: images as they are, audio and video prepared for the agents. */
+  private addFiles(files: File[]) {
+    for (const f of files) {
+      if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) void this.addImage(f);
+      else {
+        const job = this.addClip(f).catch(() => this.say(t("duo.badMedia", { name: f.name })));
+        this.preparing.add(job);
+        void job.finally(() => this.preparing.delete(job));
+      }
+    }
+  }
+
+  /** A word under the attachments for a while (a clip not taken and why). */
+  private say(text: string) {
+    this.note.textContent = text;
+    this.note.hidden = false;
+    clearTimeout(this.noteTimer);
+    this.noteTimer = window.setTimeout(() => { this.note.hidden = true; }, 9000);
+  }
+
+  /** An item waiting in the input: its thumbnail with × (removes it). */
+  private addPending(item: { path: string; el: HTMLElement; media?: DuoMedia }, tip: string) {
+    const x = h("button", "duo-thumb-x", "×");
+    x.title = tip;
+    x.addEventListener("click", () => {
+      this.pending = this.pending.filter((p) => p !== item);
+      item.el.remove();
+      this.thumbs.hidden = !this.pending.length && !this.thumbs.childElementCount;
+    });
+    item.el.appendChild(x);
+    this.pending.push(item);
+  }
+
+  /** An audio or video clip: checked against the limits, its sound made into WAV, a video's frames taken; all saved by
+   *  Focus and sent with the next message (the agents get them with chat_media). Over a limit: a word, nothing kept. */
+  private async addClip(f: File) {
+    const name = f.name || "clip";
+    if (f.size > MAX_BYTES) { this.say(t("duo.tooBig", { name })); return; }
+    const el = h("div", "duo-thumb duo-thumb-clip");
+    const label = h("span", "duo-clip-label", `${name} …`);
+    el.append(label);
+    this.thumbs.appendChild(el);
+    this.thumbs.hidden = false;
+    const drop = (msg?: string) => { el.remove(); this.thumbs.hidden = !this.thumbs.childElementCount; if (msg) this.say(msg); };
+    const url = URL.createObjectURL(f);
+    try {
+      const p = await probe(url);
+      if (!p) { drop(t("duo.badMedia", { name })); return; }
+      const isVideo = p.v.videoWidth > 0 && !f.type.startsWith("audio/");
+      let sec = p.sec;
+      if (sec > (isVideo ? MAX_VIDEO_SEC : MAX_AUDIO_SEC)) {
+        drop(t(isVideo ? "duo.tooLongVideo" : "duo.tooLongAudio", { name, len: mmss(sec) }));
+        return;
+      }
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      let sound: { wav: Uint8Array; sec: number } | undefined;
+      try { sound = await toWav(bytes.slice().buffer); } catch { /* a video without sound */ }
+      if (!isVideo && !sound) { drop(t("duo.badMedia", { name })); return; }
+      if (!sec && sound) sec = sound.sec;
+      if (sec > (isVideo ? MAX_VIDEO_SEC : MAX_AUDIO_SEC)) {
+        drop(t(isVideo ? "duo.tooLongVideo" : "duo.tooLongAudio", { name, len: mmss(sec) }));
+        return;
+      }
+      const frames = isVideo ? await grabFrames(p.v, sec) : [];
+      if (isVideo && !frames.length) { drop(t("duo.badMedia", { name })); return; }
+      p.v.removeAttribute("src");
+      const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1] || f.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || (isVideo ? "mp4" : "mp3");
+      const file = await this.api.saveImage(bytes, ext);
+      const audio = sound ? await this.api.saveImage(sound.wav, "wav") : undefined;
+      const shots: string[] = [];
+      for (const b of frames) shots.push(await this.api.saveImage(new Uint8Array(await b.arrayBuffer()), "jpg"));
+      if (!el.isConnected) return; // removed while it was being prepared
+      const media: DuoMedia = { kind: isVideo ? "video" : "audio", file, sec, ...(audio ? { audio } : {}), ...(shots.length ? { frames: shots } : {}) };
+      label.textContent = `${isVideo ? "▶" : "♪"} ${mmss(sec)}`;
+      label.title = name;
+      if (shots[0]) {
+        const img = document.createElement("img");
+        img.src = fileUrl(shots[0]);
+        el.prepend(img);
+      }
+      this.addPending({ path: file, el, media }, t("duo.removeClip"));
+    } catch (e) {
+      drop();
+      throw e;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
 
   /** A pasted or dropped image: saved by Focus, shown above the input with ×, sent with the next message. */
@@ -295,18 +639,10 @@ export class DuoPane {
     const el = h("div", "duo-thumb");
     const img = document.createElement("img");
     img.src = fileUrl(saved);
-    const x = h("button", "duo-thumb-x", "×");
-    x.title = t("duo.removeImage");
-    const item = { path: saved, el };
-    x.addEventListener("click", () => {
-      this.pending = this.pending.filter((p) => p !== item);
-      el.remove();
-      this.thumbs.hidden = !this.pending.length;
-    });
-    el.append(img, x);
+    el.append(img);
     this.thumbs.appendChild(el);
     this.thumbs.hidden = false;
-    this.pending.push(item);
+    this.addPending({ path: saved, el }, t("duo.removeImage"));
   }
 
   /** An image of the chat, large, over this tab (a click or Esc closes it). */
