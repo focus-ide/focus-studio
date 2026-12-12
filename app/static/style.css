@@ -845,10 +845,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 .duo-win { padding: 1px 6px; border-radius: 4px; background: var(--btn-bg); border: 1px solid var(--btn-border); color: var(--text); white-space: nowrap; }
 .duo-list { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .duo-empty { margin: auto; color: var(--text-mute); text-align: center; max-width: 40ch; line-height: 1.5; white-space: pre-line; }
-.duo-msg { --duo-c: var(--text-mute); max-width: 92%; padding: 6px 10px 7px; border: 1px solid var(--card-border); border-left: 3px solid var(--duo-c); border-radius: 8px; background: var(--btn-bg); }
-.duo-msg.from-user { align-self: flex-end; --duo-c: var(--accent); }
-.duo-msg.from-claude { --duo-c: #d97757; }
-.duo-msg.from-codex { --duo-c: #10a37f; }
+/* each author's bubble in its own colour, the whole frame and a tinted fill: who wrote it is seen at a glance */
+.duo-msg { --duo-c: var(--text-mute); max-width: 92%; padding: 6px 10px 7px; border-radius: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--duo-c) 80%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--duo-c) 24%, var(--pop-bg)), color-mix(in srgb, var(--duo-c) 9%, var(--pop-bg)));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--duo-c) 22%, transparent); }
+.duo-msg.from-user { align-self: flex-end; --duo-c: #3d8bfd; }
+.duo-msg.from-claude { --duo-c: #e2804f; }
+.duo-msg.from-codex { --duo-c: #16e0c8; }
 .duo-msg.replying { outline: 2px solid var(--accent); outline-offset: 1px; }
 .duo-msg.flash { animation: duo-flash 1.1s ease; }
 @keyframes duo-flash { 30% { box-shadow: 0 0 0 3px var(--accent); } }
