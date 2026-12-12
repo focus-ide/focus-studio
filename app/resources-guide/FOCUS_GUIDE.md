@@ -52,7 +52,8 @@ kept):
    Ctrl+wheel over the terminal, or Ctrl+= / Ctrl+- (Ctrl+0 — default 15 px); one size for all tabs, kept between runs.
    The terminal keeps the whole session (up to 50,000 lines): the wheel and the scrollbar on its right go back to the start.
 
-With no tabs open, an empty screen shows "Open project" and "Recent folders".
+The first start, and a start with no saved tabs, opens a chat without a project (see "Chat without a project"). With
+no tabs open, an empty screen shows "Open project" and "Recent folders".
 
 ### Tabs
 
@@ -75,7 +76,8 @@ With no tabs open, an empty screen shows "Open project" and "Recent folders".
 ### The `+` button and its menu
 
 - `+` — a small menu: "Chat" opens a talk tab of the current tab's project (see "Talk tab" below; with no project tab
-  open — first run, no tabs, a plain folder tab — the projects window instead); "Duo" opens a Duo tab (see "Duo tab").
+  open — no tabs, a plain folder tab, a chat without a project — a chat without a project instead); "Duo" opens a Duo
+  tab (see "Duo tab").
 - Arrow menu: "New session in this folder" (another Claude session in the current tab's folder), "Projects…" (the
   projects window: another project, a branch from the list, a branch search or review tab),
   "Another folder…" (any folder, not necessarily a git project), "Continue the last conversation"
@@ -121,8 +123,8 @@ With no tabs open, an empty screen shows "Open project" and "Recent folders".
 
 ## Projects
 
-Open with "Projects…" in the `+` menu (or `+` when no project tab is open). On first run the projects window opens by
-itself.
+Open with "Projects…" in the arrow menu next to `+`, or "Open project" on the empty screen. A chat without a project
+does not need it: Claude finds the project by the conversation.
 
 The list shows each project (name and path) with:
 - a skin picker (each project can have its own look);
@@ -233,7 +235,28 @@ Over the conversation Claude itself turns the tab into what it needs:
   continues there once Claude's answer ends;
 - otherwise it stays a conversation.
 
+In a talk tab Claude can also move it to another Focus project when the user wants one (`use_project`), the same
+way as a chat without a project.
+
 A talk tab, and the review or branch tab it became, is restored after a restart with its conversation.
+
+### Chat without a project
+
+Opened on the first start, on a start with no saved tabs, and by `+` → "Chat" when the current tab has no project.
+Tab title "Chat"; the git panel shows a plate "Chat without a project" ("Tell Claude the project, branch and task: this
+same tab moves there and the conversation goes on."). Its Claude runs in an empty folder of Focus's own (`chat` in
+Focus's work folder) and creates no files there.
+
+The user just says what to work on. Claude looks at the projects Focus knows (`focus_projects`) and moves THIS tab
+(`use_project`); no other tab is opened:
+- a project → the tab becomes that project's talk tab (see "Talk tab");
+- a project and a branch → Claude asks "open branch X?" or "create branch Y from Z?" and after a clear "yes" the tab
+  becomes that branch's tab, as `open_branch` does in a talk tab; a branch already open in another tab is named, and
+  this tab stays as it is;
+- a repository Focus does not know yet → on the user's word Claude adds it (`add_project(path)`), or clones it first.
+
+The move happens once Claude's answer ends; the conversation goes on in the new place. A chat without a project is
+restored after a restart with its conversation.
 
 ### Duo tab
 
@@ -699,6 +722,15 @@ Git:
 - `review_verdict(merge, merge_confidence, impacts?, recommendations?)` — only in a branch review tab, once at the end
   of the review: the verdict card at the top of the git column (merge yes/no, impact rows `{name, effect, confidence}`
   named by the project's review instructions, recommendations `{problem, fix}`). Calling it again replaces the card.
+
+- `focus_projects()` — only in a chat without a project or a talk tab: the projects Focus knows (name, path, main
+  branch, open tabs).
+- `use_project(project, branch?, create?, base?)` — only in a chat without a project or a talk tab, after the user named
+  the project (for a branch: after a clear "yes"): THIS tab moves there once Claude's answer ends — without a branch it
+  becomes the project's talk tab, with a branch it does what `open_branch` does; `project` is a name or path from
+  `focus_projects`. A branch already open in another tab is only named.
+- `add_project(path)` — only in a chat without a project or a talk tab, on the user's word: adds a git repository on disk
+  to Focus's projects (its hosting account is found by origin, as in the projects window).
 
 Other tabs:
 - `open_chat(message, title?)` — open a new chat tab of this project in the background (the current tab stays on screen)

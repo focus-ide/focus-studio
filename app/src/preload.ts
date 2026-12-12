@@ -21,6 +21,10 @@ contextBridge.exposeInMainWorld("lens", {
   projectsList: () => ipcRenderer.invoke("projects-list"),
   jumpTab: (id: string, asked?: boolean) => ipcRenderer.invoke("jump-tab", id, asked),
   resetClaude: (id: string) => ipcRenderer.invoke("reset-claude", id),
+  focusProjects: (id: string) => ipcRenderer.invoke("focus-projects", id),
+  useProject: (id: string, project: string, branch?: string, create?: boolean, base?: string) =>
+    ipcRenderer.invoke("use-project", id, project, branch, create, base),
+  addProjectAt: (id: string, dir: string) => ipcRenderer.invoke("add-project-at", id, dir),
   onTabReset: (cb: (id: string) => void) => ipcRenderer.on("tab-reset", (_e, id) => cb(id)),
   openBranch: (id: string, branch: string, create?: boolean, base?: string) => ipcRenderer.invoke("open-branch", id, branch, create, base),
   reviewBranch: (id: string, branch: string, base?: string) => ipcRenderer.invoke("review-branch", id, branch, base),

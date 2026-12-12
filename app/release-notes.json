@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.60",
+    "ru": [
+      "Чат открывается без выбора проекта: Claude переводит эту же вкладку в нужный проект и ветку по разговору."
+    ],
+    "en": [
+      "Chat opens without picking a project: Claude moves this same tab into the right project and branch by the conversation."
+    ]
+  },
+  {
     "version": "0.1.59",
     "ru": [
       "Кнопка «Сброс» на панели ввода: Claude начинает с чистого листа.",

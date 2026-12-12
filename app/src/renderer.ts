@@ -33,9 +33,13 @@ interface TabInfo {
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
   /** Focus Duo: Claude and Codex (ChatGPT) in one tab with a shared chat instead of the map. */
   duo?: boolean;
+  /** A chat not in a project yet: Claude moves this same tab into a project (use_project). */
+  free?: boolean;
 }
 /** Talk, branch search and review tabs: Claude reads the main folder; the tab owns no branch (a plate instead of the git parts). */
 const readsMain = (i: TabInfo) => !!(i.talk || i.find || i.review);
+/** Tabs without git parts of their own: a plate in the git column (a chat without a project has no git at all). */
+const plated = (i: TabInfo) => readsMain(i) || !!i.free;
 type StartMode = "new" | "continue" | "resume";
 interface SavedTab {
   /** leftPct, inputH: older saves kept the frame sizes per tab; now they are one for the window (UiState). */
@@ -49,13 +53,14 @@ interface SavedTab {
   /** In the right set of tabs. */
   right?: boolean;
   duo?: boolean;
+  free?: boolean;
 }
 interface UiState { mapLeft?: boolean; active?: number; tabs: SavedTab[]; filesW?: number; leftPct?: number; inputH?: number; termFont?: number; yt?: YtState }
 interface CreateOpts {
   project?: string; pick?: boolean; mode?: StartMode; key?: string; title?: string; sessionId?: string;
   repo?: string; branch?: string; newBranch?: boolean; parent?: string; find?: boolean; talk?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
-  restored?: boolean; skin?: string; duo?: boolean;
+  restored?: boolean; skin?: string; duo?: boolean; free?: boolean;
   /** open_chat: the message (headed with the sender tab) the new tab's Claude starts with. */
   message?: string;
 }
@@ -70,6 +75,10 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   jumpTab(id: string, asked?: boolean): Promise<{ message: string; details?: string } | undefined>;
   /** The reset button: the tab's Claude starts over with an empty conversation; onTabReset comes before its first output. */
   resetClaude(id: string): Promise<boolean>;
+  /** A chat without a project: the projects for Claude, moving this tab into one, adding a repository from disk. */
+  focusProjects(id: string): Promise<string>;
+  useProject(id: string, project: string, branch?: string, create?: boolean, base?: string): Promise<string>;
+  addProjectAt(id: string, dir: string): Promise<string>;
   onTabReset(cb: (id: string) => void): void;
   /** Claude's open_branch in a talk, branch search or review tab (create: a new branch from base): the answer for Claude,
    *  and a tab to switch to if the branch is open. */
@@ -264,7 +273,7 @@ class TabPage {
     return {
       key: this.info.id, project: this.info.project, title: this.title, draft: this.input.value,
       repo: this.info.repo, branch: this.info.branch, parent: this.info.parent, find: this.info.find || undefined,
-      talk: this.info.talk || undefined, review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
+      talk: this.info.talk || undefined, free: this.info.free || undefined, review: this.info.review || undefined, reviewBranch: this.info.reviewBranch, reviewRef: this.info.reviewRef, reviewBase: this.info.reviewBase,
       filesCollapsed: this.files.collapsed, commitMsg: this.files.message || undefined,
       topic: this.topicEl.textContent || undefined,
       verdict: this.verdict?.verdict, skin: this.skinWanted ?? "", right: tabStrip.isRight(this.tabEl) || undefined,
@@ -498,7 +507,7 @@ class TabPage {
     if (map) this.data.changes = map as AnyGraph;
     const files = cacheGet(`files.${info.id}`);
     if (files) this.files.show(files as any);
-    if (readsMain(info)) this.files.setFind(true, info.review ? "review" : info.talk ? "talk" : "find");
+    if (plated(info)) this.files.setFind(true, info.free ? "free" : info.review ? "review" : info.talk ? "talk" : "find");
     if (info.review) this.mountVerdict();
   }
 
@@ -522,7 +531,7 @@ class TabPage {
     }
     this.connect();
     if (this.duo) this.duo.start();
-    else if (!readsMain(this.info)) this.files.start();
+    else if (!plated(this.info)) this.files.start();
   }
 
   /** Folder, server and claude of the tab are up (they start in the background). */
@@ -534,7 +543,7 @@ class TabPage {
     if (info.serverError) this.term.write(`\x1b[31mFocus: ${info.serverError}\x1b[0m\r\n`);
     this.connect();
     if (this.duo) this.duo.start();
-    else if (!readsMain(this.info)) this.files.start(); // a talk, branch search or review tab has no branch of its own: a plate instead of the parts
+    else if (!plated(this.info)) this.files.start(); // a talk, branch search or review tab has no branch of its own: a plate instead of the parts
     saveSoon();
   }
 
@@ -555,6 +564,7 @@ class TabPage {
     const i = this.info, name = title.replace(/\s+/g, " ").trim().slice(0, 40);
     const r = await openTab(i.repo
       ? { repo: i.repo, talk: true, title: name || t("talk.title"), message: this.letter(message) }
+      : i.free ? { free: true, title: name || t("talk.title"), message: this.letter(message) }
       : { project: i.project, title: name || undefined, message: this.letter(message) }, undefined, true);
     if (!(r instanceof TabPage)) return `The tab was not opened${typeof r === "string" ? `: ${r}` : "."}`;
     return `Tab "${r.title}" (id ${r.info.id}) is open in the background; its Claude starts with your message as its ` +
@@ -600,7 +610,7 @@ class TabPage {
   private describe() {
     const i = this.info;
     this.tabEl.classList.toggle("review", !!i.review);
-    this.tabEl.title = i.find ? t("find.tip", { path: i.project }) : i.talk ? t("talk.tip", { path: i.project })
+    this.tabEl.title = i.free ? t("free.tip") : i.find ? t("find.tip", { path: i.project }) : i.talk ? t("talk.tip", { path: i.project })
       : i.review ? t(i.reviewBranch ? "review.tipOf" : "review.tip", { branch: i.reviewBranch ?? "", path: i.project })
       : i.branch ? t(i.thin ? "tab.tipThin" : "tab.tipMain", { branch: i.branch, path: i.project }) : i.project;
     this.tabEl.classList.toggle("thin", !!i.thin);
@@ -650,13 +660,17 @@ class TabPage {
 
   /** After a jump: new folder and server; claude restarts there with --resume. */
   moved(info: TabInfo) {
-    const wasReader = readsMain(this.info);
+    const wasReader = readsMain(this.info), wasFree = !!this.info.free;
     this.info = { ...this.info, ...info };
     this.setSkin(info.skin);
     this.describe();
     this.term.write(`\r\n\x1b[90m[${t(info.thin ? "tab.movedThin" : "tab.movedMain", { path: info.project })}]\x1b[0m\r\n`);
     this.ws?.close(); // reconnects to the new port
-    if (wasReader && !readsMain(info)) {
+    if (wasFree && readsMain(info)) {
+      // A chat without a project became a project's chat (use_project): its plate says so now.
+      this.nameEl.textContent = info.title;
+      this.files.setFind(true, "talk");
+    } else if ((wasReader || wasFree) && !readsMain(info)) {
       // A talk, branch search or review tab became a branch's tab (open_branch): its name and its git panel.
       this.nameEl.textContent = info.title;
       this.verdict?.root.remove();
@@ -1024,7 +1038,7 @@ class TabPage {
     // may become a review: it gets the review mark names too.
     const i = this.info, rv = !!i.review;
     const q = `tab=${encodeURIComponent(i.id)}&parent=${encodeURIComponent((rv ? i.reviewBase : i.parent) ?? "")}` +
-      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` + (rv ? "&review=1" : readsMain(i) || i.duo ? "&main=1" : "") +
+      `&branch=${encodeURIComponent((rv ? i.reviewRef : i.branch) ?? "")}` + (rv ? "&review=1" : readsMain(i) || i.duo || i.free ? "&main=1" : "") +
       (rv || i.talk ? `&doubt=${encodeURIComponent(t("review.markDoubt"))}&issue=${encodeURIComponent(t("review.markIssue"))}` : "");
     const ws = new WebSocket(`ws://127.0.0.1:${i.port}/ws?${q}`);
     this.ws = ws;
@@ -1038,6 +1052,13 @@ class TabPage {
       if (msg.type === "request" && msg.action === "create_pr") {
         void this.files.pr(msg.title ?? undefined, msg.description ?? undefined)
           .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
+      }
+      if (msg.type === "request" && (msg.action === "focus_projects" || msg.action === "use_project" || msg.action === "add_project")) {
+        const id = this.info.id;
+        const text = msg.action === "focus_projects" ? lens.focusProjects(id)
+          : msg.action === "add_project" ? lens.addProjectAt(id, String(msg.path ?? ""))
+          : lens.useProject(id, String(msg.project ?? ""), msg.branch ? String(msg.branch) : undefined, msg.create === true, msg.base ? String(msg.base) : undefined);
+        void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "open_branch") {
         void lens.openBranch(this.info.id, String(msg.branch ?? ""), msg.create === true, msg.base ? String(msg.base) : undefined).then((r) => {
@@ -1369,7 +1390,7 @@ function claudeSummary() {
 lens.onPtyExit((id, code) => pages.get(id)?.exited(code));
 lens.onTabReset((id) => pages.get(id)?.wasReset());
 
-// "+" = a talk tab of the current tab's project (no project yet: the projects window); the arrow opens the menu.
+// "+" = a talk tab of the current tab's project (no project yet: a chat that Claude moves into one); the arrow opens the menu.
 const menu = document.getElementById("plus-menu")!;
 const curProject = () => current?.info.project;
 /** New tab = project + branch (the current tab's project first). */
@@ -1392,7 +1413,7 @@ for (const b of Array.from(pickMenu.querySelectorAll("button"))) {
     if ((b as HTMLElement).dataset.act === "duo") { void openTab({ duo: true, title: "Duo" }); return; }
     const repo = current?.info.repo; // the project's main folder, also for a tab in a thin copy
     if (repo) void openTab({ repo, talk: true, title: t("talk.title") });
-    else void newBranchTab(undefined);
+    else void openTab({ free: true, title: t("talk.title") }); // no project yet: Claude moves the chat into one by the talk
   });
 }
 document.getElementById("plus-more")!.addEventListener("click", (e) => { e.stopPropagation(); pickMenu.hidden = true; menu.hidden = !menu.hidden; });
@@ -1461,14 +1482,16 @@ if (start.state) {
       : s.repo && s.review ? { repo: s.repo, review: true, reviewBranch: s.reviewBranch, reviewRef: s.reviewRef, reviewBase: s.reviewBase,
         key: s.key, title: s.title, sessionId: s.sessionId }
       : s.duo ? { duo: true, key: s.key, title: s.title, sessionId: s.sessionId }
+      : s.free ? { free: true, key: s.key, title: s.title, sessionId: s.sessionId }
       : { project: s.project, key: s.key, title: s.title, sessionId: s.sessionId }) }, s);
   const list = [...pages.values()];
   const act = list[start.state.active ?? 0];
   if (act) activate(act);
+  else await openTab({ free: true, title: t("talk.title") }); // no tabs saved: a chat, the project is agreed with Claude
 } else if (start.project) {
   await openTab({ project: start.project });
 } else if (start.needProjects) {
-  await newBranchTab(undefined, true);
+  await openTab({ free: true, title: t("talk.title") }); // first start: a chat; the project is agreed with Claude
 }
 await showEmpty();
 (lens as any).mark?.("all tabs created");

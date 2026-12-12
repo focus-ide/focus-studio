@@ -616,6 +616,7 @@ interface Tab {
   up?: boolean;       // claude has started (its SessionStart hook): its input takes typed messages
   sentAt?: number;    // when the last message of the inbox was typed in (its prompt hook may not have come yet)
   duo?: boolean;      // Focus Duo: this Claude and a Codex (ChatGPT) side by side with one shared chat
+  free?: boolean;     // a chat not in a project yet (Focus's empty chat folder): use_project moves this tab into one
   wantCodex?: boolean; // the window asked for Codex before the tab was ready
 }
 
@@ -908,6 +909,14 @@ function sendToTab(id: string, text: string): "sent" | "queued" | "gone" {
 }
 
 // ---------- Focus Duo: Claude and Codex (ChatGPT) side by side in one tab, one shared chat with the user ----------
+
+/** A chat not in a project yet runs in this empty folder of Focus's work folder (the home folder would make the tab's
+ *  server walk the whole disk for code to index). */
+function chatDir(): string {
+  const d = path.join(workRoot(), "chat");
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
 
 /** Where Duo agents work: one folder in Focus's work folder; each task gets its own subfolder (the agents make it). */
 function duoDir(): string {
@@ -1273,7 +1282,7 @@ const readsMain = (t: Tab) => !!(t.talk || t.find || t.review);
 
 interface SavedTab {
   key: string; project: string; title: string; sessionId?: string; draft?: string; leftPct?: number; inputH?: number;
-  repo?: string; branch?: string; parent?: string; find?: boolean; talk?: boolean;
+  repo?: string; branch?: string; parent?: string; find?: boolean; talk?: boolean; free?: boolean;
   review?: boolean; reviewBranch?: string; reviewRef?: string; reviewBase?: string;
   verdict?: unknown; // review tab: Claude's last review_verdict (the window owns its format)
 }
@@ -1576,6 +1585,16 @@ const reviewSteps =
 const reviewPrompt = "THIS IS A BRANCH REVIEW TAB. " + reviewSteps;
 
 /** Talk tab ("+"): a plain conversation, read-only; it becomes a review tab or a branch tab when the user wants that. */
+const freePrompt =
+  "THIS CHAT IS NOT IN A PROJECT YET: it runs in an empty Focus folder (create no files here). Talk with the user about " +
+  "what to do. When the user names the project (and maybe the branch and the task), call mcp__lens__focus_projects to " +
+  "find it, then mcp__lens__use_project(project, branch?): THIS same tab moves there once your answer ends and the " +
+  "conversation continues - as the project's chat without a branch (its main folder, read-only), or as that branch's tab " +
+  "with a branch (files may be edited there). Ask before a branch: \"open branch X?\" - for a new one \"create branch Y " +
+  "from Z?\" (create=true, base) - and call it only after the user's clear yes. NEVER open other tabs for this " +
+  "(no open_chat). A folder on disk becomes a Focus project with mcp__lens__add_project only when the user asks; a " +
+  "clone only when the user asks, into a folder the user agrees to, then add_project.";
+
 const talkPrompt =
   "THIS IS A TALK TAB: a plain conversation with the user - discuss, explain, answer, plan. You are in the project's " +
   "main folder, which holds someone else's work: use its code for reference READ-ONLY. Never checkout/switch, commit, " +
@@ -1583,7 +1602,8 @@ const talkPrompt =
   "user's own skills in ~/.claude, you may change when the user asks); `git fetch` is allowed. The tab turns into what " +
   "the conversation needs. IF THE USER ASKS FOR A REVIEW of a branch (a PR, someone's work), this tab becomes its review " +
   "tab: " + reviewSteps + " " + openAsk + ` To find a branch: ${findHints} If none of this is asked, it stays a ` +
-  "conversation: once its topic is clear (not at the start), name it with mcp__lens__set_tab_topic.";
+  "conversation: once its topic is clear (not at the start), name it with mcp__lens__set_tab_topic. If the user wants " +
+  "another Focus project, mcp__lens__focus_projects and mcp__lens__use_project move THIS tab there (no new tabs).";
 
 /** The project's review instructions as said to Claude: they name the impact rows of review_verdict. */
 const reviewNotesPrompt = (notes: string) =>
@@ -1596,6 +1616,7 @@ function promptFor(tab: Tab): string {
   const guide = path.join(guideDir(), "FOCUS_GUIDE.md");
   if (fs.existsSync(guide)) p += ` When the user asks about Focus itself (what it is, how to use it), read its guide first: ${guide}`;
   p += " " + reportPrompt;
+  if (tab.free) p += " " + freePrompt;
   if (tab.find) p += " " + findPrompt;
   if (tab.talk) p += " " + talkPrompt;
   if (tab.review) {
@@ -1695,6 +1716,8 @@ interface CreateOpts {
   message?: string;
   /** Focus Duo: Claude and Codex in the shared Duo folder with one chat. */
   duo?: boolean;
+  /** A chat not in a project yet: Focus's empty chat folder; Claude moves the tab into a project (use_project). */
+  free?: boolean;
 }
 
 // ---------- projects and branch tabs ----------
@@ -1917,20 +1940,20 @@ async function createTab(project: string, opts: CreateOpts) {
   const find = !branch && !!repo && !review && !talk;
   const sameFolder = [...tabs.values()].filter((t) => projectKey(t.project) === projectKey(project)).length;
   const mode: StartMode = opts.sessionId ? "resume" : opts.mode ?? "new";
-  const defTitle = opts.duo ? "Duo" : branch ? branch : find ? tr("find.title") : talk ? tr("talk.title")
+  const defTitle = opts.duo ? "Duo" : opts.free ? tr("talk.title") : branch ? branch : find ? tr("find.title") : talk ? tr("talk.title")
     : review ? (opts.reviewBranch ? tr("review.titleOf", { branch: opts.reviewBranch }) : tr("review.title"))
     : `${path.basename(project)} ${sameFolder + 1}`;
   const tab: Tab = {
     id, project, mode, port: 0, output: "", sessionId: opts.sessionId, title: opts.title || defTitle,
     skin: opts.restored ? opts.skin ?? skinOf(repo ?? project) : loadSettings().lastSkin ?? skinOf(repo ?? project),
     repo, branch, parent, thin, starting: true, placed: !repo || find || review || talk, find,
-    talk: talk || undefined, review: review || undefined, duo: opts.duo || undefined,
+    talk: talk || undefined, review: review || undefined, duo: opts.duo || undefined, free: (opts.free && !repo) || undefined,
     ...(review ? { reviewBranch: opts.reviewBranch, reviewRef: opts.reviewRef, reviewBase: opts.reviewBase } : {}),
   };
   if (opts.message) { if (opts.message.length <= FIRST_MAX) tab.first = opts.message; else tab.inbox = [opts.message]; }
   tabs.set(id, tab);
   if (opts.sessionId) knownSessions.set(id, opts.sessionId);
-  if (!opts.duo) { addRecent(repo ?? project); ensureProject(repo ?? project); } // the Duo folder is not a project
+  if (!opts.duo && !opts.free) { addRecent(repo ?? project); ensureProject(repo ?? project); } // the Duo and chat folders are not projects
   // The window shows the tab at once; folder, server and claude come up in the background (all tabs in parallel).
   void prepareTab(tab, !!opts.newBranch);
   return tabInfo(tab);
@@ -1974,7 +1997,7 @@ function tabInfo(tab: Tab) {
     id: tab.id, project: tab.project, title: tab.title, port: tab.port, serverError: tab.serverError,
     repo: tab.repo, branch: tab.branch, parent: tab.parent, thin: tab.thin, starting: !!tab.starting, find: !!tab.find,
     talk: !!tab.talk, review: !!tab.review, reviewBranch: tab.reviewBranch, reviewRef: tab.reviewRef, reviewBase: tab.reviewBase,
-    skin: tab.skin ?? "", duo: !!tab.duo,
+    skin: tab.skin ?? "", duo: !!tab.duo, free: !!tab.free,
   };
 }
 
@@ -2727,10 +2750,11 @@ async function restartTab(t: Tab) {
  * branch's tab. create: a new branch from base (default: the project's main branch). Claude gets the answer at once;
  * the tab moves when Claude's turn is over and resumes the same conversation there.
  */
-async function openBranch(id: string, name: string, create = false, base?: string): Promise<{ text: string; activate?: string }> {
+async function openBranch(id: string, name: string, create = false, base?: string, toRepo?: string): Promise<{ text: string; activate?: string }> {
   const x = tabs.get(id);
-  if (!x || !readsMain(x) || !x.repo) return { text: tr("main.openNotFind") };
-  const repo = x.repo;
+  const repo = toRepo ?? x?.repo; // use_project: a branch of another project (the tab is a chat without a project or of another one)
+  if (x?.free && !repo) return { text: "This chat is not in a project yet: call mcp__lens__use_project(project, branch) instead." };
+  if (!x || !repo || !(readsMain(x) || x.free)) return { text: tr("main.openNotFind") };
   const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
   let branch = name.trim().replace(/^refs\/(heads|remotes)\//, "");
   if (branch.startsWith("origin/") && !(await has(`refs/heads/${branch}`))) branch = branch.slice(7);
@@ -2761,7 +2785,10 @@ async function openBranch(id: string, name: string, create = false, base?: strin
     else { await G.ensureLocalBranch(repo, branch); parent = await G.parentRef(repo); }
     const place = await withRepoLock(repo, () => placeBranch(repo, branch, false, x));
     log(`open branch [${x.id}]: ${branch} -> ${place.folder}`);
-    void moveSearchTab(x, branch, parent, place);
+    void moveTabWhenIdle(x, {
+      free: undefined, find: false, talk: undefined, review: undefined, reviewBranch: undefined, reviewRef: undefined, reviewBase: undefined,
+      repo, branch, parent, project: place.folder, thin: place.thin, title: branch,
+    });
     const where = tr(place.thin ? "main.openWhereThin" : "main.openWhereMain", { path: place.folder });
     return { text: (create ? tr("main.openCreated", { branch, base: parent }) + " " : "") + tr("main.openDone", { branch, where }) };
   } catch (e) {
@@ -2822,8 +2849,9 @@ async function reviewBranch(id: string, name: string, base?: string):
   };
 }
 
-/** The talk / search / review tab becomes the branch's tab once claude is idle (its turn with open_branch has ended). */
-async function moveSearchTab(x: Tab, branch: string, parent: string, place: { folder: string; thin: boolean }) {
+/** The tab becomes what `to` says (a branch's tab, a project's chat) once claude is idle (its turn with open_branch or
+ *  use_project has ended): claude and the server stop, the tab moves, the same conversation resumes in the new folder. */
+async function moveTabWhenIdle(x: Tab, to: Partial<Tab>) {
   win?.webContents.send("tab-status", x.id, tr("main.openWaiting"));
   let quiet = 0;
   while (quiet < 2) { // two calm seconds in a row (by Claude Code hooks)
@@ -2840,12 +2868,90 @@ async function moveSearchTab(x: Tab, branch: string, parent: string, place: { fo
   stopTab(x);
   await waitGone(pids, 8000);
   if (!tabs.has(x.id)) return;
-  Object.assign(x, {
-    find: false, talk: undefined, review: undefined, reviewBranch: undefined, reviewRef: undefined, reviewBase: undefined,
-    moving: undefined, branch, parent, project: place.folder, thin: place.thin, title: branch,
-  });
+  Object.assign(x, to, { moving: undefined });
+  if (x.repo) addRecent(x.repo);
   await restartTab(x);
   writeState();
+}
+
+// ---------- a chat without a project moves into one (focus_projects, use_project, add_project) ----------
+
+/** Only a chat without a project, or a project's chat (to switch the project), moves this way. */
+const canMoveProject = (x: Tab | undefined) => !!x && (!!x.free || !!x.talk);
+const NOT_MOVABLE = "Only a chat that is not in a project yet, or a project's chat tab, moves into a project this way. " +
+  "This tab already has its branch, review or search: it stays as it is.";
+
+/** focus_projects: the projects Focus knows, so Claude can match what the user names. */
+async function focusProjects(id: string): Promise<string> {
+  const list = loadProjects().filter((p) => fs.existsSync(p.path));
+  if (!list.length)
+    return "Focus has no projects yet. A git repository on disk becomes one with add_project(path); to clone, clone it " +
+      "with git into a folder the user agrees to, then add_project.";
+  const lines = await Promise.all(list.map(async (p) => {
+    let main = "";
+    try { main = await G.defaultBranch(p.path); } catch { /* not readable now */ }
+    const open = [...tabs.values()].filter((t) => t.id !== id && t.repo && projectKey(t.repo) === projectKey(p.path))
+      .map((t) => t.branch ?? (t.talk ? "chat" : t.review ? "review" : "branch search"));
+    return `- ${p.name}: ${p.path}${main ? `, main branch ${main}` : ""}${open.length ? `; open in tabs: ${[...new Set(open)].join(", ")}` : ""}`;
+  }));
+  return `Focus projects:\n${lines.join("\n")}\nMove THIS tab into one with use_project(project, branch?).`;
+}
+
+/** The project the user named: by name or folder, then by part of them; several or none - a sentence for Claude. */
+function findProject(name: string): Project | string {
+  const q = name.trim(), lc = q.toLowerCase();
+  const list = loadProjects().filter((p) => fs.existsSync(p.path));
+  if (!q) return "use_project needs the project: its name or folder from focus_projects.";
+  let hit = list.filter((p) => p.name.toLowerCase() === lc || p.path.toLowerCase() === lc || path.basename(p.path).toLowerCase() === lc);
+  if (!hit.length) hit = list.filter((p) => p.name.toLowerCase().includes(lc) || p.path.toLowerCase().includes(lc));
+  if (hit.length === 1) return hit[0];
+  const show = (l: Project[]) => l.map((p) => `${p.name} (${p.path})`).join("; ");
+  return hit.length ? `"${q}" fits several projects: ${show(hit)}. Ask the user which one.`
+    : `No Focus project "${q}". Projects: ${show(list) || "none"}. A git repository on disk becomes a project with add_project(path).`;
+}
+
+/** use_project: THIS tab moves into the project (its chat) or straight into a branch of it; the conversation goes on there. */
+async function useProject(id: string, name: string, branch?: string, create = false, base?: string): Promise<string> {
+  const x = tabs.get(id);
+  if (!canMoveProject(x)) return NOT_MOVABLE;
+  if (x!.moving) return tr("main.openBusy", { branch: x!.moving });
+  const p = findProject(name);
+  if (typeof p === "string") return p;
+  const repo = path.resolve(p.path);
+  if (!(await G.isRepo(repo))) return `The folder of project ${p.name} (${repo}) is not a git repository any more.`;
+  if (branch?.trim()) {
+    const r = await openBranch(id, branch, create, base, repo);
+    return r.activate ? `${r.text} This tab stays as it is; the user can switch to that tab.` : r.text;
+  }
+  if (x!.talk && x!.repo && projectKey(x!.repo) === projectKey(repo)) return `This tab is already the chat of ${p.name}.`;
+  x!.moving = p.name;
+  void moveTabWhenIdle(x!, {
+    free: undefined, talk: true, find: false, review: undefined, reviewBranch: undefined, reviewRef: undefined, reviewBase: undefined,
+    repo, branch: undefined, parent: undefined, project: repo, thin: false, title: tr("talk.title"),
+  });
+  log(`use project [${id}]: ${repo}`);
+  return `This tab moves into project ${p.name} (${repo}) once your answer ends; the conversation continues there as the ` +
+    "project's chat (its main folder, read-only). To work on a branch, call use_project again with the branch (or " +
+    "open_branch there) after the user's yes. End your answer now.";
+}
+
+/** add_project: a git repository on disk joins Focus's projects (as "Add from disk" in the projects window). */
+async function addProjectAt(id: string, dir: string): Promise<string> {
+  if (!canMoveProject(tabs.get(id))) return NOT_MOVABLE;
+  const raw = dir.trim().replace(/^["']|["']$/g, "");
+  if (!raw) return "add_project needs the folder of a git repository.";
+  const d = path.resolve(raw.replace(/^~(?=$|[\\/])/, os.homedir()));
+  if (!fs.existsSync(d)) return `No folder ${d}.`;
+  if (!(await G.isRepo(d))) return `${d} is not a git repository: Focus projects are git repositories (clone or init one first, with the user's yes).`;
+  const known = loadProjects().find((p) => projectKey(p.path) === projectKey(d));
+  if (known) return `Already a Focus project: ${known.name} (${known.path}). Move this tab into it with use_project.`;
+  const found = await A.detectAccount(d);
+  const p = addProject(d);
+  const err = found.account ? await setProjectAccount(d, found.account.id) : undefined;
+  log(`add project (Claude) [${id}]: ${d}`);
+  return `Added to Focus projects: ${p.name} (${p.path})` +
+    (found.account ? `, account "${found.account.label}"${err ? ` (not applied: ${err})` : ""}` : "; no Focus account fits its origin yet (pull requests need one: Settings, Accounts)") +
+    ". Move this tab into it with use_project.";
 }
 
 // ---------- self-test for --screenshot ----------
@@ -3329,7 +3435,7 @@ async function main() {
     log(`update: children stopped (${pids.filter(alive).length} still alive)`);
     return U.installNow() ? "ok" : "failed";
   });
-  // Start-up: --project opens just that folder; otherwise restore the saved tabs; the very first run asks for a folder.
+  // Start-up: --project opens just that folder; otherwise restore the saved tabs; the very first run opens a chat without a project.
   const saved = loadState();
   recent = saved?.recent ?? [];
   win.once("ready-to-show", () => mark("window ready-to-show"));
@@ -3339,11 +3445,11 @@ async function main() {
     log("startup");
     if (project && fs.existsSync(project)) return { project, recent };
     if (saved) {
-      const tabsHere = saved.tabs.filter((t) => fs.existsSync(t.repo ?? t.project));
+      const tabsHere = saved.tabs.filter((t) => t.free || fs.existsSync(t.repo ?? t.project));
       setTimeout(() => void pullMissingAccounts(tabsHere.map((t) => t.repo ?? t.project)), 3000);
       return { state: { ...saved, tabs: tabsHere }, recent };
     }
-    // First run: the projects window instead of a folder dialog.
+    // First run: a chat without a project (the renderer opens it); Claude moves it into a project by the talk.
     return { recent, needProjects: true };
   });
   ipcMain.handle("create-tab", async (_e, opts: CreateOpts) => {
@@ -3352,6 +3458,7 @@ async function main() {
     try {
       if (opts.repo && (opts.branch || opts.find || opts.review || opts.talk)) return await createTab(opts.repo, opts);
       if (opts.duo) return await createTab(duoDir(), opts);
+      if (opts.free) return await createTab(chatDir(), opts);
       let dir = opts.project;
       if (opts.pick || !dir) dir = await pickFolder();
       if (!dir) return undefined;
@@ -3490,6 +3597,10 @@ async function main() {
   });
   ipcMain.handle("jump-tab", (_e, id: string, asked?: boolean) => jumpTo(id, asked === true));
   ipcMain.handle("reset-claude", (_e, id: string) => resetClaude(String(id)));
+  ipcMain.handle("focus-projects", (_e, id: string) => focusProjects(String(id)));
+  ipcMain.handle("use-project", (_e, id: string, name: string, branch?: string, create?: boolean, base?: string) =>
+    useProject(String(id), String(name ?? ""), branch ? String(branch) : undefined, create === true, base ? String(base) : undefined));
+  ipcMain.handle("add-project-at", (_e, id: string, dir: string) => addProjectAt(String(id), String(dir ?? "")));
   ipcMain.handle("open-branch", (_e, id: string, branch: string, create?: boolean, base?: string) => openBranch(id, branch, !!create, base));
   ipcMain.handle("review-branch", (_e, id: string, branch: string, base?: string) => reviewBranch(id, branch, base));
   ipcMain.handle("accounts-list", () => loadAccounts().map(viewOf));

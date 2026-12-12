@@ -496,8 +496,8 @@ export class FilesPanel {
     if (on && !was && this.timer) void this.refresh();
   }
 
-  /** Talk, branch search and review tabs: a plate instead of the parts, no git polling; off = the branch's parts. */
-  setFind(on: boolean, kind: "find" | "review" | "talk" = "find") {
+  /** Talk, branch search, review tabs and a chat without a project: a plate instead of the parts, no git polling; off = the branch's parts. */
+  setFind(on: boolean, kind: "find" | "review" | "talk" | "free" = "find") {
     this.find = on;
     this.stack.classList.toggle("find", on);
     if (!on) return;

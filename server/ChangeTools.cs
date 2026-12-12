@@ -211,6 +211,46 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
+    [McpServerTool(Name = "focus_projects"), Description(
+        "The projects Focus knows: name, folder, main branch, branches open in tabs. Use it in a chat that is not in a " +
+        "project yet (or a project's chat) to find the project the user names before use_project.")]
+    public async Task<string> FocusProjects(UiHub hub)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "focus_projects" },
+            TimeSpan.FromSeconds(30));
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
+    [McpServerTool(Name = "use_project"), Description(
+        "Chat without a project (or a project's chat tab) only: move THIS tab into a Focus project - no new tab. Without " +
+        "branch the tab becomes the project's chat (its main folder, read-only); with branch it becomes that branch's tab " +
+        "exactly as open_branch (create=true + base for a new branch - only after the user's clear yes). Focus moves the " +
+        "tab once your answer ends and resumes this conversation there. Returns the result or why not as text.")]
+    public async Task<string> UseProject(UiHub hub,
+        [Description("The project: its name or folder from focus_projects.")] string project,
+        [Description("Optional branch to open in it, e.g. feature/login-form.")] string? branch = null,
+        [Description("true: create this NEW branch from base (only after the user's yes).")] bool create = false,
+        [Description("Only with create: the branch or commit the new branch starts from (default: the project's main branch).")] string? @base = null)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "use_project", ["project"] = project, ["branch"] = branch, ["create"] = create, ["base"] = @base,
+        }, TimeSpan.FromSeconds(300));
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
+    [McpServerTool(Name = "add_project"), Description(
+        "Only when the user asks: add a git repository on disk to Focus's projects (as 'Add from disk' in the projects " +
+        "window); its account is found by origin. To clone, clone with git into a folder the user agrees to, then add it. " +
+        "Then use_project moves this tab into it.")]
+    public async Task<string> AddProject(UiHub hub,
+        [Description("Full path of the repository folder.")] string path)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "add_project", ["path"] = path },
+            TimeSpan.FromSeconds(60));
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
     [McpServerTool(Name = "jump_here"), Description(
         "Move THIS tab's branch into the project's main folder (Focus 'Jump'). Call it when the user asks to jump / switch " +
         "to this branch in the main folder, e.g. to run or debug it in an IDE. Focus does it once your answer ends: the " +
