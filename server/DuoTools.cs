@@ -14,24 +14,28 @@ public sealed class DuoTools(TabContext ctx)
     [McpServerTool(Name = "chat_post"), Description(
         "Focus Duo: post a message to the shared chat (the user and your partner see it; it reaches the partner when its " +
         "turn is over). The ONLY way to talk to your partner. Keep it short; reply_to answers a specific message by its " +
-        "number; images attaches image files (a frame, a screenshot, a sketch, a reference) shown in the chat. Returns the " +
-        "new message's number.")]
+        "number; images attaches image files (a frame, a screenshot, a sketch, a reference) shown in the chat; quiet=true " +
+        "for a message only for the record ('released files', 'put it on the board'): shown, but it does not wake your " +
+        "partner - it gets it with the next ordinary message. Returns the new message's number.")]
     public async Task<string> ChatPost(UiHub hub,
         [Description("The message text (may be empty when images are attached).")] string text,
         [Description("Optional number of the message this answers (#n).")] int? reply_to = null,
-        [Description("Optional image file paths (png, jpg, gif, webp; absolute or relative to the Duo folder), up to 6.")] string[]? images = null)
+        [Description("Optional image file paths (png, jpg, gif, webp; absolute or relative to the Duo folder), or '#54/2' = the 2nd image of message #54; up to 6.")] string[]? images = null,
+        [Description("Optional: true = for the record only, it does not wake your partner.")] bool quiet = false)
     {
         var list = new JsonArray();
         foreach (var p in images ?? []) list.Add(p);
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
         {
             ["action"] = "chat_post", ["agent"] = ctx.Agent, ["text"] = text, ["reply_to"] = reply_to, ["images"] = list,
+            ["quiet"] = quiet,
         }, TimeSpan.FromSeconds(30));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "chat_media"), Description(
-        "Focus Duo: the audio or video clip of chat message #n (shown in the chat as '[audio ...]' or '[video ...]'). " +
+        "Focus Duo: the images and the audio or video clip of chat message #n (listed after its text as '[images ...]', " +
+        "'[audio ...]' or '[video ...]'). Images come as pictures. " +
         "A video comes as its frames (about one per second, in order) and, to an agent that can hear, its sound; audio " +
         "comes as sound. An agent that cannot hear gets the frames and a note instead; long videos come a page of " +
         "frames at a time (start = the first frame of the next page, as the answer says).")]
@@ -56,7 +60,10 @@ public sealed class DuoTools(TabContext ctx)
             try
             {
                 var p = f!.GetValue<string>();
-                var mime = p.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
+                var mime = Path.GetExtension(p).ToLowerInvariant() switch
+                {
+                    ".png" => "image/png", ".gif" => "image/gif", ".webp" => "image/webp", _ => "image/jpeg",
+                };
                 result.Content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(p), mime));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { missing++; }
@@ -83,12 +90,23 @@ public sealed class DuoTools(TabContext ctx)
 
     // ---------- the Board: a whiteboard shared by the user and both agents (Excalidraw), kept with the Duo ----------
 
-    async Task<string> Board(UiHub hub, string op, JsonObject args, int seconds = 40)
+    // Each call carries its own key (the window runs a call at most once) and a deadline: a change the window cannot
+    // finish quickly is answered "queued" and done exactly once, its result told with the agent's next board call; a call
+    // the window has not started by the deadline is cancelled there, never done after this side gave up.
+    /// <summary>The board's answer with the "new in chat" line (and the user's board edits) after it.</summary>
+    async Task<string> Board(UiHub hub, string op, JsonObject args, int seconds = 40) =>
+        await DuoNews.Append(hub, ctx, await BoardRaw(hub, op, args, seconds));
+
+    async Task<string> BoardRaw(UiHub hub, string op, JsonObject args, int seconds = 40)
     {
         args["action"] = "board";
         args["op"] = op;
         args["agent"] = ctx.Agent;
-        return await hub.RequestAsync(ctx.Tab, args, TimeSpan.FromSeconds(seconds)) ?? hub.NoAnswer(ctx.Tab);
+        args["key"] = Guid.NewGuid().ToString("N")[..6];
+        args["deadline"] = DateTimeOffset.UtcNow.AddSeconds(seconds).ToUnixTimeMilliseconds();
+        return await hub.RequestAsync(ctx.Tab, args, TimeSpan.FromSeconds(seconds + 5)) ??
+            hub.NoAnswer(ctx.Tab) + " A board call the window had not started by then is cancelled, not done later: " +
+            "board_get shows the board as it is before you repeat it.";
     }
 
     [McpServerTool(Name = "board_get"), Description(
@@ -98,9 +116,12 @@ public sealed class DuoTools(TabContext ctx)
     public Task<string> BoardGet(UiHub hub) => Board(hub, "get", new JsonObject());
 
     [McpServerTool(Name = "board_add"), Description(
-        "Focus Duo: put items on the Board in one go. Items without x/y are laid out in rows below what is on the board, " +
-        "never on top of it; items with frame go inside that frame (an existing one by id or title, or a frame added in " +
-        "the same call by its text) - the frame grows to hold them. Returns each new item's id, place and size.")]
+        "Focus Duo: put items on the Board in one go. An item with x and y goes exactly there (board pixels, also inside a " +
+        "frame); only items without them are placed automatically: in rows below what is on the board, never on top of " +
+        "it, or - with frame - inside that frame (an existing one by id or title, or a frame added in the same call by its " +
+        "text) under what it holds. A frame grows to hold its items; a new frame without x/y wraps its items that have " +
+        "them. Returns each new item's id, place and size. If the board is busy the answer says 'queued': it will be " +
+        "done once - do not repeat it; the new ids come with your next board call.")]
     public Task<string> BoardAdd(UiHub hub,
         [Description("The items to add, in order.")] BoardItem[] items)
     {
@@ -170,33 +191,77 @@ public sealed class DuoTools(TabContext ctx)
 
     [McpServerTool(Name = "board_shot"), Description(
         "Focus Duo: a picture of the Board as it looks - the whole board, or one frame or item. Returns the image and its " +
-        "PNG path (attach it to chat_post images to show it).")]
+        "PNG path (attach it to chat_post images to show it). The file is temporary (gone after 30 minutes): attach it " +
+        "to the chat or copy it into the task folder to keep it.")]
     public async Task<CallToolResult> BoardShot(UiHub hub,
         [Description("Optional frame or item id (or its exact text); the whole board when omitted.")] string? id = null)
     {
         var result = new CallToolResult { Content = [] };
         void Say(string text) => result.Content.Add(new TextContentBlock { Text = text });
-        var answer = await Board(hub, "shot", new JsonObject { ["id"] = id }, 60);
+        var answer = await BoardRaw(hub, "shot", new JsonObject { ["id"] = id }, 60);
         JsonObject? o = null;
         try { o = JsonNode.Parse(answer) as JsonObject; } catch (System.Text.Json.JsonException) { /* a plain answer */ }
         var image = o?["image"]?.GetValue<string>();
-        if (o == null || image == null) { Say(answer); return result; }
-        Say($"{o["text"]?.GetValue<string>() ?? "The board"}: {image}");
-        try { result.Content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(image), "image/png")); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("The picture could not be read."); }
+        if (o == null || image == null) Say(answer);
+        else
+        {
+            Say($"{o["text"]?.GetValue<string>() ?? "The board"}: {image}");
+            try { result.Content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(image), "image/png")); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("The picture could not be read."); }
+        }
+        await DuoNews.Append(hub, ctx, result);
         return result;
     }
 
     [McpServerTool(Name = "chat_history"), Description(
-        "Focus Duo: the last messages of the shared chat (number, author, reply target, the user's likes/dislikes).")]
+        "Focus Duo: messages of the shared chat (number, author set by Focus, reply target, the user's likes/dislikes; " +
+        "a message's further lines are indented). With no arguments: the messages you have not read yet - what it " +
+        "returns counts as read and is never delivered to you again. after = the messages following #after; last = the " +
+        "latest N (for context, e.g. when you resume); neither skips what you have not read.")]
     public async Task<string> ChatHistory(UiHub hub,
-        [Description("How many of the latest messages (default 30).")] int last = 30)
+        [Description("Optional: show the messages after this message number.")] int? after = null,
+        [Description("Optional: show the latest N messages instead.")] int? last = null)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
         {
-            ["action"] = "chat_history", ["agent"] = ctx.Agent, ["last"] = last,
+            ["action"] = "chat_history", ["agent"] = ctx.Agent, ["after"] = after, ["last"] = last,
         }, TimeSpan.FromSeconds(20));
         return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+}
+
+/// <summary>The "New in chat" line every Duo tool's answer ends with: how many messages came for this agent and whose,
+/// and each message of the user in full (so a working agent sees the user's word mid-turn). Focus makes the line; the
+/// chat tools get it from Focus with their answer, other Duo tools (board_*, result_*) add it with
+/// <see cref="Append(UiHub, TabContext, string?)"/> or <see cref="Append(UiHub, TabContext, CallToolResult)"/>.</summary>
+public static class DuoNews
+{
+    static readonly TimeSpan Wait = TimeSpan.FromSeconds(4);
+
+    /// <summary>The line, or "" when nothing is new for the agent (or the window is not there).</summary>
+    public static async Task<string> Line(UiHub hub, TabContext ctx)
+    {
+        try
+        {
+            var a = await hub.RequestAsync(ctx.Tab, new JsonObject { ["action"] = "chat_news", ["agent"] = ctx.Agent }, Wait);
+            return string.IsNullOrWhiteSpace(a) ? "" : a.Trim();
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Net.WebSockets.WebSocketException) { return ""; }
+    }
+
+    /// <summary>A tool's answer with the line after it; no answer from the window stays as it was (no second wait).</summary>
+    public static async Task<string> Append(UiHub hub, TabContext ctx, string? answer)
+    {
+        if (answer == null) return hub.NoAnswer(ctx.Tab);
+        var line = await Line(hub, ctx);
+        return line.Length == 0 ? answer : $"{answer}\n\n{line}";
+    }
+
+    /// <summary>The line as the last text block of a tool's answer with pictures.</summary>
+    public static async Task Append(UiHub hub, TabContext ctx, CallToolResult result)
+    {
+        var line = await Line(hub, ctx);
+        if (line.Length > 0) result.Content.Add(new TextContentBlock { Text = line });
     }
 }
 
@@ -207,9 +272,9 @@ public sealed class BoardItem
     public string? Type { get; set; }
     [JsonPropertyName("text"), Description("The text: a card's or shape's label, a note's text, a frame's title.")]
     public string? Text { get; set; }
-    [JsonPropertyName("x"), Description("Optional left edge in board pixels; omit to have it placed.")]
+    [JsonPropertyName("x"), Description("Optional left edge in board pixels; with y the item goes exactly there (in a frame too). Omit both to have it placed.")]
     public double? X { get; set; }
-    [JsonPropertyName("y"), Description("Optional top edge in board pixels.")]
+    [JsonPropertyName("y"), Description("Optional top edge in board pixels (used together with x).")]
     public double? Y { get; set; }
     [JsonPropertyName("width"), Description("Optional width.")]
     public double? Width { get; set; }

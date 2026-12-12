@@ -17,6 +17,13 @@
 // `export * from "@excalidraw/mermaid-to-excalidraw"`, loaded only for board_flow and Excalidraw's own Mermaid dialog),
 // the fonts' fallback address (ASSETS_FALLBACK_URL, a CDN) replaced by (window.EXCALIDRAW_ASSET_PATH||"./"), and
 // vendor/fonts/ = the package's dist/prod/fonts without the CJK font Xiaolai. Nothing is fetched from the network.
+// Two more edits in excalidraw.js: pictures keep their own colours in the dark theme (Excalidraw turns SVG pictures
+// negative there: the conditions `...?.mimeType!==FA.svg` of the image filter and `w.mimeType!==FA.svg&&` of the SVG
+// export are gone), and a frame's title on screen is cut to the frame's width at the current zoom (the title's
+// maxWidth `${I.width}px` became `${I.width*this.state.zoom.value}px`; it already ends with an ellipsis).
+//
+// The agents' calls run one at a time, in order (each sees what the previous one made); their short ids (c4, f2, i7)
+// come from counters kept in the board file ("focus": {"ids": ...}), never handed out twice.
 
 window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/", location.href).href; // read when the fonts register: set first
 const X = await import("./vendor/excalidraw.js");
@@ -47,16 +54,18 @@ for (const [f, unicodeRange] of NUNITO) {
 }
 
 let api;
-let readyOk;
-const ready = new Promise((r) => { readyOk = r; });
+let loadedOk;
+/** The scene is loaded (Excalidraw takes its initial data a moment after it is up): the agents' calls wait for it. */
+const loaded = new Promise((r) => { loadedOk = r; });
 const up = window.parent;
 const post = (m, transfer = []) => up.postMessage(m, "*", transfer);
 
+let queue = Promise.resolve(); // the agents' calls, one at a time
 window.addEventListener("message", (e) => {
   if (e.source !== up || !e.data) return;
   if (e.data.type === "init") start(e.data);
-  else if (e.data.type === "tool") void run(e.data);
-  else if (e.data.type === "flush") save();
+  else if (e.data.type === "tool") { const m = e.data; queue = queue.then(() => run(m)); }
+  else if (e.data.type === "flush") { userEdits(); save(); }
 });
 window.addEventListener("pagehide", () => { if (saveTimer) save(); }); // the panel closed before the save was due
 // the user's own work: the agents' additions do not pull the view away while the user is busy here
@@ -66,19 +75,28 @@ post({ type: "ready" });
 
 // ---------- the board ----------
 
-let started = false;
+let started = false, fixedOnLoad = false;
 function start({ scene, lang }) {
   if (started) return;
   started = true;
   let data = null;
   try { data = scene ? JSON.parse(scene) : null; } catch { data = null; }
+  const elements = Array.isArray(data?.elements) ? data.elements : [];
+  for (const [k, v] of Object.entries(data?.focus?.ids ?? {})) if (/^[a-z]+$/.test(k) && Number(v) > 0) nextNum[k] = Number(v);
+  seedIds(elements.map((e) => e.id));
+  const renamed = dedupe(elements);
+  if (renamed.length) {
+    fixedOnLoad = true;
+    post({ type: "notice", text: `The board had items sharing one id; each copy now has an id of its own (nothing was ` +
+      `removed, pictures kept): ${renamed.join("; ")}. Use the new ids (board_get).` });
+  }
   const appState = { ...(data?.appState ?? {}) };
   appState.currentItemRoughness ??= 0; // straight lines; the user can still pick another style per element
   appState.currentItemFontFamily ??= FONT;
   delete appState.collaborators;
   createRoot(document.getElementById("app")).render(h(Excalidraw, {
-    excalidrawAPI: (a) => { if (a && !api) { api = a; readyOk(); } },
-    initialData: { elements: data?.elements ?? [], appState, files: data?.files ?? {}, scrollToContent: true },
+    excalidrawAPI: (a) => { if (a && !api) { api = a; setTimeout(() => loadedOk(), 5000); } }, // the first change says it sooner
+    initialData: { elements, appState, files: data?.files ?? {}, scrollToContent: true },
     theme: "dark",
     langCode: lang === "ru" ? "ru-RU" : "en",
     onChange: changed,
@@ -94,21 +112,29 @@ function changed(elements, _state, files) {
   if (v === lastVersion) return;
   const first = !lastVersion;
   lastVersion = v;
-  if (first) return; // the scene as it was loaded
+  if (first) { // the scene as it was loaded
+    base = snap();
+    loadedOk();
+    if (!fixedOnLoad) return; // ids given to copies on load are saved at once
+  }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 700);
+  clearTimeout(editTimer);
+  editTimer = setTimeout(userEdits, 1500);
 }
 function save() {
   clearTimeout(saveTimer);
   saveTimer = 0;
   if (!api) return;
-  post({ type: "save", json: serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), "local") });
+  const json = serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), "local");
+  // the id counters go with the scene (Excalidraw's own reader skips the field)
+  post({ type: "save", json: json.replace("{", `{\n  "focus": ${JSON.stringify({ ids: nextNum })},`) });
 }
 
 // ---------- the agents' tools ----------
 
 async function run(m) {
-  await ready;
+  await loaded;
   // texts are measured in the board's font: it must be loaded first (Latin and Cyrillic), or labels come out too wide
   await document.fonts.load(`20px ${fontName}`, "Aa Яя").catch(() => undefined);
   let res;
@@ -121,6 +147,109 @@ async function run(m) {
   post({ type: "reply", id: m.id, ...res }, res.png ? [res.png.buffer] : []);
 }
 
+// ---------- short ids ----------
+
+/** The last number handed out per prefix (c, n, f, i, ...): kept with the board, only ever grows. */
+const nextNum = {};
+const ID_RE = /^([a-z]+)(\d+)$/;
+function seedIds(ids) {
+  for (const id of ids) {
+    const m = ID_RE.exec(String(id ?? ""));
+    if (m) nextNum[m[1]] = Math.max(nextNum[m[1]] ?? 0, Number(m[2]));
+  }
+}
+/** A fresh short id: past every id the board ever had and every one in `taken` (taken gets it too). */
+function newId(prefix, taken) {
+  let n = nextNum[prefix] ?? 0, id;
+  do id = `${prefix}${++n}`; while (taken.has(id));
+  nextNum[prefix] = n;
+  taken.add(id);
+  return id;
+}
+const takenIds = () => new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id));
+
+/** A board saved with one id on several items (two calls once ran side by side): every copy after the first gets an id
+ *  of its own. Nothing is removed and pictures keep their files; a copy's label follows it, and what a frame holds goes
+ *  to the copy whose area holds it (the smallest one). Returns "f5 -> f13, f14" per shared id. */
+function dedupe(elements) {
+  const byId = new Map();
+  for (const e of elements) if (e?.id) { if (byId.has(e.id)) byId.get(e.id).push(e); else byId.set(e.id, [e]); }
+  const taken = new Set(byId.keys()), out = [];
+  const inside = (x, f) => {
+    const cx = x.x + (x.width ?? 0) / 2, cy = x.y + (x.height ?? 0) / 2;
+    return cx >= f.x && cx <= f.x + f.width && cy >= f.y && cy <= f.y + f.height;
+  };
+  for (const [id, list] of byId) {
+    if (list.length < 2) continue;
+    const m = ID_RE.exec(id), copies = list.slice(1);
+    for (const c of copies) {
+      c.id = newId(m ? m[1] : "x", taken);
+      for (const b of c.boundElements ?? []) { // its own label (labels have ids of their own)
+        if (b.type !== "text") continue;
+        const lab = elements.find((x) => x.id === b.id && x.containerId === id);
+        if (lab) lab.containerId = c.id;
+      }
+    }
+    if (list.some(isFrame)) {
+      for (const x of elements) {
+        if (x.frameId !== id) continue;
+        const homes = list.filter((f) => isFrame(f) && inside(x, f)).sort((a, b) => a.width * a.height - b.width * b.height);
+        if (homes[0]) x.frameId = homes[0].id;
+      }
+    }
+    out.push(`${id} -> ${copies.map((c) => c.id).join(", ")}`);
+  }
+  return out;
+}
+
+// ---------- the user's edits: a short account of them goes to the agents ----------
+
+let base = null, editTimer = 0;
+/** What the agents care about of each item (labels folded into their containers). */
+function snap() {
+  const els = api.getSceneElementsIncludingDeleted(), all = mapOf(els), m = new Map();
+  for (const e of els) {
+    if (e.containerId) continue;
+    m.set(e.id, { kind: kindOf(e), type: e.type, x: e.x, y: e.y, w: e.width, h: e.height, text: textOf(e, all),
+      stroke: e.strokeColor, fill: e.backgroundColor, frame: e.frameId ?? null, gone: !!e.isDeleted });
+  }
+  return m;
+}
+/** The user's changes since the last look, as {frame, title, what, id} (the frame an item is in: null outside frames;
+ *  a frame's own changes count under it), posted to Focus; the look moves on. */
+function userEdits() {
+  clearTimeout(editTimer);
+  editTimer = 0;
+  if (!api || !base) return;
+  const now = snap(), out = [];
+  const titleOf = (fid) => (fid ? (now.get(fid)?.text ?? base.get(fid)?.text ?? "") : "");
+  const note = (s, id, what) => {
+    const fid = s.kind === "frame" ? id : s.frame;
+    out.push({ frame: fid, title: titleOf(fid), what, id, kind: s.kind });
+  };
+  const shiftOf = new Map(); // frames moved: what they hold moved along with them, not by itself
+  for (const [id, n] of now) {
+    const b = base.get(id);
+    if (n.kind === "frame" && b && !n.gone && !b.gone) shiftOf.set(id, [n.x - b.x, n.y - b.y]);
+  }
+  const far = (a, b) => Math.abs(a - b) > 1;
+  for (const [id, n] of now) {
+    const b = base.get(id), was = b && !b.gone;
+    if (!n.gone && !was) { note(n, id, "added"); continue; }
+    if (n.gone) { if (was) note(b, id, "removed"); continue; }
+    const line = n.type === "arrow" || n.type === "line"; // they follow what they are attached to
+    const fs = shiftOf.get(n.frame), dx = n.x - b.x, dy = n.y - b.y;
+    const along = fs && !far(fs[0], dx) && !far(fs[1], dy);
+    if (n.frame !== b.frame || (!line && !along && (far(dx, 0) || far(dy, 0)))) note(n, id, "moved");
+    if (!line && n.type !== "text" && (far(n.w, b.w) || far(n.h, b.h))) note(n, id, "resized");
+    if (n.text !== b.text) note(n, id, n.kind === "frame" ? "renamed" : "edited");
+    if (n.stroke !== b.stroke || n.fill !== b.fill) note(n, id, "recoloured");
+  }
+  for (const [id, b] of base) if (!now.has(id) && !b.gone) note(b, id, "removed");
+  base = now;
+  if (out.length) post({ type: "edited", changes: out });
+}
+
 const live = () => api.getSceneElements();
 const mapOf = (els) => new Map(els.map((e) => [e.id, e]));
 const isFrame = (e) => e.type === "frame" || e.type === "magicframe";
@@ -131,11 +260,12 @@ const colorOf = (v, table) => {
   const s = String(v).trim().toLowerCase();
   return table[s] ?? (/^#[0-9a-f]{3,8}$/.test(s) ? s : undefined);
 };
-const commit = (elements) => api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-function newId(prefix, taken) {
-  for (let i = 1; ; i++) { const id = `${prefix}${i}`; if (!taken.has(id)) { taken.add(id); return id; } }
-}
-const takenIds = () => new Set(api.getSceneElementsIncludingDeleted().map((e) => e.id));
+/** An agent's change: the user's edits before it are told first; the agent's own change is not the user's. */
+const commit = (elements) => {
+  userEdits();
+  api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  base = snap();
+};
 
 function kindOf(e) {
   if (e.customData?.kind) return e.customData.kind;
@@ -225,13 +355,21 @@ async function makeItem(it, taken, files) {
     sk = { type: "text", id, x: 0, y: 0, text, fontFamily: FONT, fontSize: Number(it.size) > 0 ? Number(it.size) : 20, strokeColor: stroke };
   } else {
     if (!it.dataURL) throw new Error(it.error || "an image item needs a file");
+    // its size from the load event, not decode(): decode waits for the page to be painted, and a board in a hidden tab
+    // or a minimized window is not painted - the call would hang until the user looks
     const img = new Image();
-    img.src = it.dataURL;
-    await img.decode();
+    await new Promise((ok, bad) => {
+      const t = setTimeout(ok, 10000); // no size in time: the default one below
+      img.onload = () => { clearTimeout(t); ok(); };
+      img.onerror = () => { clearTimeout(t); bad(new Error(`not a picture the board can show: ${it.file ?? ""}`)); };
+      img.src = it.dataURL;
+    });
     const nw = img.naturalWidth || 200, nh = img.naturalHeight || 200;
     const s = w ? w / nw : hh ? hh / nh : Math.min(1, 480 / Math.max(nw, nh));
-    files.push({ id, dataURL: it.dataURL, mimeType: it.mimeType || "image/png", created: Date.now() });
-    sk = { type: "image", id, x: 0, y: 0, width: nw * s, height: nh * s, fileId: id, status: "saved", roughness: 0, strokeColor: "transparent" };
+    // the file's id comes from its content (Excalidraw's way): two pictures never share one, the same picture is kept once
+    const fileId = await contentId(it.dataURL);
+    files.push({ id: fileId, dataURL: it.dataURL, mimeType: it.mimeType || "image/png", created: Date.now() });
+    sk = { type: "image", id, x: 0, y: 0, width: nw * s, height: nh * s, fileId, status: "saved", roughness: 0, strokeColor: "transparent" };
   }
   const els = convertToExcalidrawElements([sk], { regenerateIds: false });
   const main = els[0];
@@ -243,6 +381,17 @@ async function makeItem(it, taken, files) {
   return { els, main, kind, text, frame: it.frame, x: num(it.x), y: num(it.y) };
 }
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? undefined : Number(v));
+async function contentId(dataURL) {
+  try {
+    const d = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(dataURL));
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`; }
+}
+/** Pictures for the scene: one the board already has is not added again. */
+function addFiles(files) {
+  const have = api.getFiles(), fresh = files.filter((f) => !have[f.id]);
+  if (fresh.length) api.addFiles(fresh);
+}
 
 function bounds(b) {
   const [x1, y1, x2, y2] = getCommonBounds(b.els);
@@ -265,8 +414,24 @@ function shift(b, px, py, frameId) {
   b.bx = px; b.by = py;
 }
 
-/** Puts blocks on the board: into frames made in the same call, into existing frames (under what they hold, the frame
- *  grows), at given points, or else in rows under everything on the board. */
+const exact = (b) => b.x !== undefined && b.y !== undefined;
+/** A frame's new items: those with x and y exactly there (board pixels), the others in rows from the frame's left edge,
+ *  under what it holds (`below`: the bottom of what it held before). Returns the frame's box grown to hold them all. */
+function fillFrame(kids, fx, fy, fw, fh, below, rowW) {
+  let bottom = below;
+  for (const k of kids) if (exact(k)) { k.px = k.x; k.py = k.y; bottom = Math.max(bottom ?? -Infinity, k.y + k.h); }
+  flowAt(kids.filter((k) => !exact(k)), fx + PAD, bottom === undefined ? fy + PAD_TOP : Math.max(fy + PAD_TOP, bottom + GAP), rowW);
+  let x1 = fx, y1 = fy, x2 = fx + fw, y2 = fy + fh;
+  for (const k of kids) {
+    x1 = Math.min(x1, k.px - PAD); y1 = Math.min(y1, k.py - PAD);
+    x2 = Math.max(x2, k.px + k.w + PAD); y2 = Math.max(y2, k.py + k.h + PAD);
+  }
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+}
+
+/** Puts blocks on the board. Given x and y are kept exactly, in a frame or not; the rest is laid out: in a frame under
+ *  what it holds (the frame grows), or else in rows under everything on the board. A new frame goes where asked, else
+ *  around its items that have x and y, else in those rows. */
 function placeAll(blocks, frameSpecs) {
   const scene = live(), frames = scene.filter(isFrame);
   const same = (a, s) => a && String(a).trim().toLowerCase() === s;
@@ -283,35 +448,42 @@ function placeAll(blocks, frameSpecs) {
     else { if (!inOld.has(f)) inOld.set(f, []); inOld.get(f).push(b); }
   }
   for (const f of frameSpecs) {
-    const r = flowAt(f.kids ?? [], PAD, PAD_TOP, f.width ? f.width - 2 * PAD : 720);
-    f.w = Math.max(f.width ?? 0, r.right + PAD, 360);
-    f.h = Math.max(f.height ?? 0, r.bottom + PAD, 240);
+    const kids = f.kids ?? [], fixed = kids.filter(exact);
+    let fx = f.x, fy = f.y;
+    if ((fx === undefined || fy === undefined) && fixed.length) { // around its items that have their places
+      fx ??= Math.min(...fixed.map((k) => k.x)) - PAD;
+      fy ??= Math.min(...fixed.map((k) => k.y)) - PAD_TOP;
+    }
+    f.placed = fx !== undefined && fy !== undefined; // else laid out at 0,0 and moved with its items to its place
+    const box = fillFrame(kids, fx ?? 0, fy ?? 0, f.width ?? 0, f.height ?? 0, undefined, f.width ? f.width - 2 * PAD : 720);
+    f.box = { ...box, w: Math.max(box.w, 360), h: Math.max(box.h, 240) };
   }
-  const tops = [...top, ...frameSpecs.map((f) => ({ spec: f, w: f.w, h: f.h, x: f.x, y: f.y }))];
+  const tops = [...top, ...frameSpecs.map((f) => ({ spec: f, w: f.box.w, h: f.box.h,
+    x: f.placed ? f.box.x : undefined, y: f.placed ? f.box.y : undefined }))];
   let ox = 0, oy = 0, maxW = 1000;
   if (scene.length) {
     const [x1, , x2, y2] = getCommonBounds(scene);
     ox = x1; oy = y2 + 80; maxW = Math.max(1000, x2 - x1);
   }
-  flowAt(tops.filter((b) => b.x === undefined || b.y === undefined), ox, oy, maxW);
-  for (const b of tops) if (b.x !== undefined && b.y !== undefined) { b.px = b.x; b.py = b.y; }
+  flowAt(tops.filter((b) => !exact(b)), ox, oy, maxW);
+  for (const b of tops) if (exact(b)) { b.px = b.x; b.py = b.y; }
   const made = [], replaced = new Map();
   for (const b of tops) {
     if (!b.spec) { shift(b, b.px, b.py, null); continue; }
-    const f = b.spec;
-    for (const k of f.kids ?? []) shift(k, b.px + k.px, b.py + k.py, f.id);
+    const f = b.spec, dx = b.px - f.box.x, dy = b.py - f.box.y;
+    for (const k of f.kids ?? []) shift(k, k.px + dx, k.py + dy, f.id);
+    f.at = [b.px, b.py]; f.w = f.box.w; f.h = f.box.h;
     const [fr] = convertToExcalidrawElements([{ type: "frame", id: f.id, name: f.name, x: b.px, y: b.py, width: f.w, height: f.h,
       children: [] }], { regenerateIds: false });
     Object.assign(fr, { x: b.px, y: b.py, width: f.w, height: f.h }); // exactly where it was laid out
     made.push(fr);
-    f.at = [b.px, b.py];
   }
   for (const [f, kids] of inOld) {
     const inside = scene.filter((e) => e.frameId === f.id);
-    const below = inside.length ? getCommonBounds(inside)[3] + GAP : f.y + PAD_TOP;
-    const r = flowAt(kids, f.x + PAD, Math.max(f.y + PAD_TOP, below), Math.max(300, f.width - 2 * PAD));
+    const box = fillFrame(kids, f.x, f.y, f.width, f.height, inside.length ? getCommonBounds(inside)[3] : undefined,
+      Math.max(300, f.width - 2 * PAD));
     for (const k of kids) shift(k, k.px, k.py, f.id);
-    replaced.set(f.id, newElementWith(f, { width: Math.max(f.width, r.right - f.x + PAD), height: Math.max(f.height, r.bottom - f.y + PAD) }));
+    replaced.set(f.id, newElementWith(f, { x: box.x, y: box.y, width: box.w, height: box.h }));
   }
   const fresh = [...blocks.flatMap((b) => b.els), ...made];
   commit([...scene.map((e) => replaced.get(e.id) ?? e), ...fresh]);
@@ -334,7 +506,7 @@ async function add({ items }) {
     catch (e) { errors.push(`${it?.type ?? "item"}${it?.text ? ` ${quote(it.text)}` : ""}: ${e?.message ?? e}`); }
   }
   if (!blocks.length && !specs.length) return { text: `Nothing added. ${errors.join("; ")}` };
-  if (files.length) api.addFiles(files);
+  if (files.length) addFiles(files);
   const notes = placeAll(blocks, specs);
 
   const lines = [
@@ -551,7 +723,7 @@ async function flow({ mermaid, title, frame, x, y }) {
     if (Array.isArray(s.children)) s.children = s.children.map((c) => ids.get(c) ?? c);
   }
   const els = convertToExcalidrawElements(sk, { regenerateIds: false });
-  if (parsed.files) api.addFiles(Object.values(parsed.files));
+  if (parsed.files) addFiles(Object.values(parsed.files));
   const block = bounds({ els, main: els[0], frame, x: num(x), y: num(y) });
   if (title && !frame) {
     specs.push({ id: newId("f", taken), name: String(title) });

@@ -126,8 +126,11 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   onSelftestInput(cb: (msg: { tab: string; text: string; image?: string }) => void): void;
   onUpdateStatus(cb: (s: UpdateStatus) => void): void;
   /** Focus Duo: an agent's chat_post (the answer for the agent), chat_history, Codex's terminal and numbers, chat messages. */
-  duoAgentPost(id: string, agent: string, text: string, re?: number, images?: string[]): Promise<string>;
-  duoHistory(id: string, last: number, agent?: string): Promise<string>;
+  duoAgentPost(id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean): Promise<string>;
+  /** chat_history: after = a message number, last = the latest N; neither = what the agent has not read. */
+  duoHistory(id: string, agent: string, after?: number, last?: number): Promise<string>;
+  /** The "New in chat" line every Duo tool's answer ends with ("" when nothing is new for the agent). */
+  duoNews(id: string, agent: string): Promise<string>;
   /** chat_media: a message's clips for an agent, as JSON for the server (text, frame files, sound files). */
   duoMedia(id: string, agent: string, n: number, start?: number): Promise<string>;
   onCodexData(cb: (id: string, d: string) => void): void;
@@ -137,7 +140,7 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   /** The Duo result: an agent's result_* tool (the answer for the agent); the page opened or changed on disk. */
   duoResultTool(id: string, agent: string, op: string, args: Record<string, unknown>): Promise<string>;
   onDuoResult(cb: (id: string, info: ResultInfo) => void): void;
-  onDuoResultReload(cb: (id: string) => void): void;
+  onDuoResultReload(cb: (id: string, files: string[]) => void): void;
   /** Focus Duo: an agent's duo_title (the answer for the agent), the user's rename, the name shown; the Duos to continue. */
   duoTitle(id: string, text: string): Promise<string>;
   duoSetTitle(id: string, text: string): void;
@@ -1105,15 +1108,18 @@ class TabPage {
         void this.report(String(msg.text ?? ""), String(msg.kind ?? ""), Array.isArray(msg.images) ? msg.images.map(String) : [], Number(msg.pasted ?? 0))
           .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
       }
-      if (msg.type === "request" && (msg.action === "chat_post" || msg.action === "chat_history" || msg.action === "chat_media")) {
+      if (msg.type === "request" && (msg.action === "chat_post" || msg.action === "chat_history" || msg.action === "chat_media" || msg.action === "chat_news")) {
         const agent = msg.agent === "codex" ? "codex" : "claude";
-        const text = !this.info.duo ? Promise.resolve("The Duo chat exists only in a Focus Duo tab.")
+        const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+        const text = !this.info.duo ? Promise.resolve(msg.action === "chat_news" ? "" : "The Duo chat exists only in a Focus Duo tab.")
           : msg.action === "chat_post"
             ? lens.duoAgentPost(this.info.id, agent, String(msg.text ?? ""), typeof msg.reply_to === "number" ? msg.reply_to : undefined,
-              Array.isArray(msg.images) ? msg.images.map(String) : [])
+              Array.isArray(msg.images) ? msg.images.map(String) : [], msg.quiet === true)
             : msg.action === "chat_media"
               ? lens.duoMedia(this.info.id, agent, Number(msg.n), Number(msg.start) || 0)
-              : lens.duoHistory(this.info.id, Number(msg.last) || 30, agent);
+              : msg.action === "chat_news"
+                ? lens.duoNews(this.info.id, agent)
+                : lens.duoHistory(this.info.id, agent, num(msg.after), num(msg.last));
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "result") {
@@ -1123,8 +1129,9 @@ class TabPage {
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "board") {
-        const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
-        const text = !this.duo ? Promise.resolve("The board exists only in a Focus Duo tab.") : this.duo.board.tool(String(op ?? ""), args);
+        const { type: _t, id: _i, action: _a, op, agent, ...args } = msg;
+        const text = !this.duo ? Promise.resolve("The board exists only in a Focus Duo tab.")
+          : this.duo.board.tool(String(op ?? ""), args, agent === "codex" ? "codex" : "claude");
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "duo_title") {
@@ -1414,7 +1421,7 @@ lens.onCodexExit((id, code) => pages.get(id)?.duo?.exited(code));
 lens.onCodexInfo((id, info) => pages.get(id)?.duo?.setCodex(info));
 lens.onDuoMsg((id, m) => pages.get(id)?.duo?.message(m));
 lens.onDuoResult((id, info) => pages.get(id)?.duo?.result.show(info));
-lens.onDuoResultReload((id) => pages.get(id)?.duo?.result.reload());
+lens.onDuoResultReload((id, files) => pages.get(id)?.duo?.result.reload(false, files));
 lens.onDuoTitle((id, title) => pages.get(id)?.setDuoTitle(title));
 
 /** Header summary: a yellow chip "1 waiting" (click - the next tab that waits for you), grey "2 working"; empty when idle. */

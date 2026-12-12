@@ -278,49 +278,84 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   lines and the normal font by default, Excalidraw's own toolbar (shapes, arrows, text, images, frames, the Mermaid
   dialog among the extra tools), its menu (save as image, canvas colour, clear, help). The user draws and edits on it as
   in Excalidraw; the agents put plans, flows and block diagrams, stories, references and outcomes of discussions on it
-  with the `board_*` tools (one frame per topic) and say so in the chat; they see the user's changes by looking
-  (`board_get`, `board_shot`), the user's edits send nothing to the chat. The board is saved with the Duo
-  (`.duo/board.excalidraw`, Excalidraw's own file: it opens on excalidraw.com too) a moment after each change and comes
-  back as it was when the Duo is opened again.
+  with the `board_*` tools (one frame per topic) and say so in the chat. The user's edits on the board reach both
+  agents as a short line with their next chat delivery, without waking them ("The user changed the board - frame f2
+  «02 · Mill»: moved 2 (c3, c4), edited 1 (t2)"); `board_get` and `board_shot` show the board itself. Pictures keep
+  their own colours on the dark board (SVG too). A frame's title is cut with "…" to the frame's width at any zoom.
+  The agents' board calls run one at a time and work whether the Board is on screen or not (another tab, a minimized
+  window). The board is saved with the Duo (`.duo/board.excalidraw`, Excalidraw's own file: it opens on excalidraw.com
+  too; Focus adds a field with its id counters) a moment after each change and comes back as it was when the Duo is
+  opened again. A board where several items share one id (left by older versions) is mended on opening: each copy
+  gets an id of its own, nothing is removed, and the agents are told the new ids with their next board call.
 
 - Chat: the user's messages ("You") go to both agents; an agent's message goes to its partner. Each message has a
-  number and a time; "Reply" under a message answers it (a quoted line above the input; Esc cancels); Enter sends,
-  Shift+Enter is a new line. 👍 / 👎 on an agent's message: only that agent is told.
+  number and a time. Under an agent's message: "Reply" answers it (a quoted line above the input; Esc cancels), 👍 / 👎
+  (only that agent is told). Every message has a copy icon (the text only); every image in the chat has its own copy
+  icon on its corner (the picture itself goes to the clipboard); the icons show on hover, "copied" for a moment after a
+  click. The input takes the chat's whole width; under it the paperclip (left) and "Send" (right); Enter sends,
+  Shift+Enter is a new line. A new message glides in: the list slides up and the bubble fades in, rising a little
+  (the history shown when the chat opens comes without it; none of it with the system's "reduce motion"). While an
+  agent works, a small bubble in its colour at the end of the list says "Claude is typing" with running dots (both
+  when both work); it goes when the agent is free or its message comes.
 - Images: the user pastes images into the input or drops image files onto the chat; they wait as thumbnails above the
   input (× removes one) and go with the next message (a message may be images only). Agents attach image files with
-  `chat_post` (`images` = paths). Focus copies every attached image into `.duo/chat` inside the Duo folder;
-  the chat shows them as thumbnails under the text, a click opens a large view inside the tab (a click or Esc closes it).
-- Audio and video: the user pastes, drops or picks with the paperclip (left of the input) an audio file up to 5 minutes
+  `chat_post` (`images` = paths, or `#54/2` = the 2nd image of message #54). Focus copies every attached image into
+  `.duo/chat` inside the Duo folder, compressed: the long side at most 1600 px (never enlarged), as JPEG (quality 85),
+  or PNG when it has real transparency; GIFs, files Focus cannot decode (WebP, BMP) and images that would not get
+  smaller are copied as they are. These copies are the Duo's history and are never deleted. The chat shows them as
+  thumbnails under the text, a click opens a large view inside the tab (a click or Esc closes it).
+- Audio and video: the user pastes, drops or picks with the paperclip (under the input) an audio file up to 5 minutes
   or a video up to 2 minutes, up to 100 MB; longer or larger files, and files Chromium cannot read, are not attached
   (a line above the input says why). Focus prepares each clip inside the app: its sound as 16 kHz mono WAV, and for a
   video one frame a second (at most 90, spread evenly; 384 px wide JPEG). The clip waits as a thumbnail (× removes it);
   the message goes once it is ready. In the chat it plays with its own controls. The original, the WAV and the frames
   are kept next to the chat's images. ChatGPT hears the sound and sees the frames; Claude sees the frames only and is
   told the clip has sound it cannot hear.
-- Delivery: Focus types each chat message into an agent's terminal when its turn is over, headed
-  `[Duo chat] #n <author> (reply to #m <author>): text`, with a line `[images: <path>, <path>]` when it has images (the
-  agents open those files before they answer about them), and a line `[audio m:ss: <file> - ...]` or
-  `[video m:ss, N frames, with sound: <file> - ...]` per clip that tells the agent to call `chat_media(n)`. The agents
-  post with the `lens` tools `chat_post` (`reply_to` = the number answered, `images` = image files) and read it with
-  `chat_history`.
+- Delivery: Focus keeps a read cursor per agent (in the Duo's `state.json`): every message up to it the agent has, and
+  none of them is delivered to it again. Messages that come while an agent works wait; when its turn is over they go
+  into its terminal in ONE go, the user's messages first. Claude gets one short line,
+  `[Duo chat] new: #61 the user, #62 ChatGPT - read them with chat_history` (a short one-line message of the user alone
+  comes whole: `[Duo chat] #61 the user: text`), and reads the messages with `chat_history`, where Focus sets the
+  authors - nothing typed into its terminal passes for the user's word. Codex gets the messages themselves in one batch.
+  A message is `#n <author> (reply to #m <author>): text`; its further lines are indented under it, with
+  `[images: .duo/chat/54-1.png, ... - chat_media(54) shows them]` (paths relative to the Duo folder) and
+  `[audio m:ss: <file> - ...]` / `[video m:ss, N frames, with sound: <file> - ...]` per clip. What an agent reads with
+  `chat_history` moves its cursor. Every answer of a Duo tool ends with `New in chat: 2 (#33 the user, #34 ChatGPT)`
+  when something came for the agent, and each message of the user in full, so a working agent sees the user's word
+  mid-turn (that message counts as read). An agent posts a message only for the record ("released files", "put it on
+  the board") with `quiet=true`: it shows in the chat but wakes nobody and goes to the partner with the next ordinary
+  message. The user's 👍 / 👎 reach the agent as a line `[Duo chat] the user 👍 liked your #n`.
 - Result: the task's page (a game or playable, a 3D scene, a site) as the user sees it. The agents open it with
   `result_open`; it stays open after a restart. Focus serves the Duo's folder (a page outside it: its
   own folder) over http on this computer, a port per tab (modules and loading of models and data work; each tab's page has
   its own storage). The page is shown at a device's size, scaled down to fit: ▯ phone 390×844, ▭ phone landscape
-  844×390, 🖥 desktop 1280×800 (the agents' copies follow the choice from their next look). ⟳ reloads the page (what it
-  saved stays); ⏮ erases what the page saved (progress, settings) and opens it from scratch. When the agents change
-  files of the task folder the page reloads by itself; "Auto" off keeps it here (the agents' copies reload anyway). The
-  page's sound plays; it cannot leave the pane (no navigating Focus away, no popups, no dialogs).
+  844×390, 🖥 desktop 1280×800 (the agents' copies without a size of their own follow the choice from their next look).
+  ⟳ reloads the page (what it saved stays); ⏮ erases what the page saved (progress, settings) and opens it from scratch.
+  The page reloads by itself only when a file it loaded (its HTML, scripts, models, data) changes, once, a second after
+  the last write of a burst; other files of the folder (reports, temp files) and dot-folders (`.duo`, `.git`, `.drafts`
+  - the agents keep drafts there) never reload it. "Auto" off pins the page here: instead of reloading, the toolbar
+  shows "New version - reload" (its tip names the changed files); a click loads it. The page's sound plays; it cannot
+  leave the pane (no navigating Focus away, no popups, no dialogs).
 - Agents' eyes and hands: each agent works on its own hidden copy of the page (never shown on screen, muted, its own
   storage), so its taps do not disturb the user's game or the partner's copy. With the `lens` tools it takes
-  screenshots and frame series, taps, swipes and presses keys, reads the console (errors, files not found) and reloads its
-  copy. Shots are saved in `.duo/shots` inside the Duo folder and can be attached to the chat. A copy pauses after a
+  screenshots and frame series (returned to it as images; a series as one contact sheet with times), taps, swipes,
+  holds a finger (press, drag, release separately, with shots in between), pinches, turns the mouse wheel, presses keys,
+  runs a whole check in one call (a script of steps), runs JavaScript in its own copy, reads the console (errors, files
+  not found, reloads with the files that caused them) and reloads its copy. Each copy keeps its own size and can be
+  pinned (no reloads during a long check) or started with empty storage; the user's pane and the partner's copy keep
+  theirs. Shots and frames are JPEG files in `.duo/tmp` inside the Duo folder; each is deleted 30 minutes after it was
+  made (after a Focus restart every one gets its 30 minutes anew; files outside `.duo/tmp` are never touched). A shot
+  attached to the chat or put on the board stays (the chat and the board keep their own copy). A copy pauses after a
   minute without the agent's calls and closes after ten (the next call opens it again).
-- "Frame to chat" (📷 on the Result's toolbar): grabs the frame the user sees, opens it large; each click on it puts a red
-  numbered ring; a note under it (Enter sends; "Clear marks", "Cancel", Esc). The frame with the rings burnt in goes to
-  the chat as the user's message with that image - both agents get it and look at the marked spots.
-- Above the chat: each agent's state (a pulsing dot while it works), its model button, its account limits (Claude: 5
-  hours and week; Codex: its own windows) and the context used in this tab.
+- "Frame to chat" (📷 on the Result's toolbar): grabs the window and opens it large with a choice on top: "Result only"
+  (the page), "Area" (drag to outline a part) or "Whole window" (the chat and the terminals go in too); the size of
+  what goes is shown. Each click on the picture puts a red numbered ring (rings keep their places when the choice
+  changes; only those inside what goes are sent); a note under it (Enter sends; "Clear marks", "Cancel", Esc). The
+  picture with the rings burnt in goes to the chat as the user's message with that image - both agents get it and look
+  at the marked spots.
+- Above the chat: each agent's state (a pulsing dot while it works), its model button, how much of its account limits
+  is used ("week: 50% used"; Claude: 5 hours and week; Codex: its own windows; the tooltip tells when the limit resets)
+  and the context used in this tab.
 - Model and effort: each agent's button shows the full model name with its version and the effort level (e.g.
   "GPT-6.3 Astra · xhigh", "Opus 5.5 · high"). A click opens the menu: the models by full name with the version
   (Claude: every known version of each family; ChatGPT: the models the Duo's `codex debug models` lists, asked once per
@@ -333,24 +368,31 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   line; Codex's session (each turn names its model), before its first turn the model of the user's Codex config. The
   user's Codex config is only read, never written.
 - Rules: at start each agent is told who it is and who its partner is, that the user's word decides, that the chat is
-  the only channel, to agree on a plan and split the roles (one makes, the other reviews; roles swap), to claim files
-  before editing them ("taking" / "released"), to review the actual result (screenshots, frames) with a verdict
-  "accepted" / "rework", that "done" passes the turn, to ask the user after two rounds of disagreement, to open the
+  the only channel, how chat messages reach it and that only `chat_history` and the tools' answers tell who wrote what,
+  that one answers the user's question and the other adds only what is new (ideas and opinions: two proposals are
+  welcome), to post messages only for the record with `quiet=true`, to agree on a plan and split the roles (one makes,
+  the other reviews; roles swap), to claim files before editing them ("taking" / "released"), to review the actual
+  result (screenshots, frames) with a verdict "accepted" / "rework" - and before "accepted" to try the product once as
+  a newcomer (do what was not intended, visit every corner, read every word, own routes, not the author's
+  coordinates), that "done" passes the turn, to ask the user after two rounds of disagreement, to open the
   task's page in the Result and judge it by shots and frames (not by the code) and check its console after each change,
   that a marked frame from the user means "look at these spots", that a clip in a message is got with `chat_media`
   (Claude: frames only, ask ChatGPT about the sound), to use the Board for what is easier to see than to read (one frame
   per topic, diagrams with `board_flow`, look before building on it, say in the chat what was put there), to name the
   task with `duo_title` once it is clear, to read
-  `chat_history` first when the chat already has messages, and to post a summary when limits run low. They wait for a task
-  from the user.
+  `chat_history(last=30)` first when the chat already has messages, and to post a summary when limits run low. They wait
+  for a task from the user.
 - Working folder: each Duo has its own folder, `duo/<yyyy-mm-dd-hhmm>` in Focus's work folder (named by its start). Both
   agents start in it and keep everything of the task there. Its hidden `.duo` subfolder holds the Duo itself: the chat
-  (`state.json` with the messages, the name, the model picks, the Result's page and the layout; `chat/` with images,
-  audio and video), the board and the shots.
+  (`state.json` with the messages, the agents' read cursors, the name, the model picks, both agents' conversation ids,
+  the Result's page and the layout; `chat/` with images, audio and video), the board and the shots.
+- Each Duo has its own conversations: a new Duo starts both agents fresh (neither remembers another Duo), and Focus
+  keeps the ids of this Duo's Claude and Codex conversations in its `state.json`.
 - Closing a Duo tab deletes nothing. `+` → "Duo" lists the last Duos (name and when last used; an open one is marked
   "open" and a click switches to its tab): a click opens it again with its chat, board, Result and layout; Claude
-  resumes its conversation and Codex its own when they still exist, otherwise they start anew and read the chat first
-  (Codex gets the chat so far as its first prompt). After a restart of Focus an open Duo tab comes back the same way.
+  resumes exactly this Duo's conversation and Codex its own when they still exist, otherwise they start anew and read
+  the chat first (Codex gets the chat so far as its first prompt). After a restart of Focus an open Duo tab comes back
+  the same way; a saved Duo tab whose folder is gone opens as a new Duo with fresh conversations.
 - Codex is the `codex` in PATH, else the one inside the Codex app; without either its terminal says so. Its own
   settings and approvals apply; Focus only adds the rules, the `lens` tools (`chat_post`, `chat_history`,
   `chat_media`, `duo_title`, the `result_*` and `board_*` tools run without asking) and the model picked in the chat's strip.
@@ -817,23 +859,37 @@ another Claude, not as the user's word: whatever needs the user's "yes" (e.g. `o
 Example: "review these five PRs, one tab each" - Claude opens five tabs, each with its branch to review.
 
 Duo tab only (see "Duo tab"; Codex gets the same tools):
-- `chat_post(text, reply_to?, images?)` — a message into the tab's shared chat; the user sees it, the partner agent gets
-  it typed into its terminal when its turn is over. `images` - up to 6 image files (png, jpg, gif, webp, bmp; absolute
-  paths or relative to the Duo folder), shown in the chat and passed to the partner as paths; `text` may be empty when
-  images are attached. Returns the message's number and names the files that were not attached.
-- `chat_history(last?)` — the last messages of the shared chat (30 by default), with the user's 👍 / 👎.
-- `chat_media(n, start?)` — the audio or video clips of message #n as content the model takes in: a video's frames as
-  images (in order, one a second) and, for ChatGPT, the sound as audio (WAV). Claude gets the frames 12 at a time
-  (`start` = the first frame of the next page, as the answer says) and a note that it cannot hear the sound.
+- `chat_post(text, reply_to?, images?, quiet?)` — a message into the tab's shared chat; the user sees it, the partner
+  agent gets it when its turn is over. `images` - up to 6 image files (png, jpg, gif, webp, bmp; absolute paths or
+  relative to the Duo folder, or `#54/2` = the 2nd image of message #54), shown in the chat and passed to the partner
+  as paths relative to the Duo folder; `text` may be empty when images are attached. `quiet=true` - only for the
+  record: shown, but it does not wake the partner (it goes with the next ordinary message). Returns the message's
+  number and names the files that were not attached.
+- `chat_history(after?, last?)` — messages of the shared chat with the user's 👍 / 👎. Without arguments: what the agent
+  has not read yet (up to 60; "call again" when more remain); `after` = the messages after that number; `last` = the
+  latest N for context. What it returns counts as read (never delivered again); viewing the latest never skips the
+  unread ones before them (the answer's "New in chat" line names them).
+- `chat_media(n, start?)` — the images and the audio or video clips of message #n as content the model takes in: the
+  images as pictures, a video's frames as images (in order, one a second) and, for ChatGPT, the sound as audio (WAV).
+  Claude gets the frames 12 at a time (`start` = the first frame of the next page, as the answer says) and a note that
+  it cannot hear the sound.
+- Every Duo tool's answer ends with `New in chat: N (#33 the user, #34 ChatGPT)` when messages came for the agent, and
+  the user's messages among them in full (those count as read).
 - `duo_title(text)` — names the task (a few words): the Duo's tab shows it and the list of Duos to continue.
 - `board_get()` — everything on the Board: frames with what they hold, then the loose items - id, kind (card, note,
   rectangle, diamond, ellipse, text, image, frame, arrow), text, place and size in board pixels, colours, arrows as
   `from -> to` with their labels.
 - `board_add(items)` — puts items on the Board in one go: `{type, text, x?, y?, width?, height?, color?, fill?, file?,
   frame?, size?}` with type card (the default), note, rectangle, diamond, ellipse, text, image (`file` = a picture,
-  absolute or relative to the Duo folder) or frame. Items without x/y are laid out in rows below what is on the board;
-  items with `frame` go into that frame (an existing one by id or title, or one added in the same call by its text),
-  which grows to hold them. Returns the new ids with place and size.
+  absolute or relative to the Duo folder) or frame. An item with x and y goes exactly there (board pixels, in a frame
+  too); only items without them are laid out: in rows below what is on the board, or, with `frame`, inside that frame
+  (an existing one by id or title, or one added in the same call by its text) under what it holds. A frame grows to
+  hold its items; a new frame without x/y wraps its items that have them. Returns the new ids with place and size.
+  Short ids (c4, f2, i7) are never handed out twice, not even after a removal.
+- Every `board_*` call runs once. When the board cannot finish a change within about 12 s, the answer is "queued":
+  the change is done exactly once, and its result (the new ids) comes first in the answer of that agent's next board
+  call. A call Focus could not even start before the tool's own wait ran out is cancelled, never done later; a look
+  (`board_get`, `board_shot`) on a busy board answers "busy, ask again".
 - `board_link(from, to, label?, color?)` — an arrow between two items (by id or exact text), attached to both.
 - `board_update(id, text?, x?, y?, width?, height?, color?, fill?, frame?)` — changes an item; a moved frame takes what
   it holds, attached arrows follow; `frame` = a frame to put it in or `none` to take it out.
@@ -843,21 +899,43 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
   class diagram; other kinds and subgraphs come as a picture), made of ordinary board items; `title` wraps it in a new
   frame.
 - `board_shot(id?)` — a PNG of the whole board, or of one frame or item, returned as an image with its path (saved in
-  `.duo/shots`).
-- `result_open(path, device?)` — opens the task's page in the Result pane for the user and in both agents' copies: an
-  .html file or its folder (absolute or relative to the Duo folder) or a local `http://127.0.0.1:<port>/` address;
-  `device` = phone, phone-landscape or desktop, for everyone.
-- `result_shot(device?)` — a PNG of the calling agent's own copy; returns its path and size. The shot's pixels are the
-  page's coordinates for taps. `device` resizes only that agent's copy.
-- `result_frames(count?, interval_ms?, device?)` — a series of PNGs of the agent's copy (2..40 frames, 30..5000 ms
-  apart; 8 × 100 ms by default), with their times.
-- `result_tap(x, y, hold_ms?)`, `result_swipe(x, y, x2, y2, duration_ms?)` — a touch (phone devices) or a mouse press
-  (desktop) in the agent's copy, in page pixels.
+  `.duo/tmp`, deleted 30 minutes after it was made).
+- `result_open(path, device?, clean?)` — opens the task's page in the Result pane for the user and in both agents'
+  copies: an .html file or its folder (absolute or relative to the Duo folder) or a local `http://127.0.0.1:<port>/`
+  address; `device` = phone, phone-landscape or desktop, the size the page is made for, for everyone. Opening the same
+  page again reloads only the calling agent's copy. `clean` gives that agent's copy new empty storage (localStorage,
+  IndexedDB) of its own; the user's pane and the partner's copy keep their saves.
+- `result_device(device)` — the size of the calling agent's copy, kept until changed (`shared` follows the user's pane
+  again); never changes the user's pane or the partner's copy.
+- `result_pin(on?)` — pins the agent's copy: edits of the page's files no longer reload it, and the answers of the
+  `result_*` tools say that a new version exists (with the changed files); `on=false` loads it and follows edits again.
+- `result_shot(device?, png?)` — a screenshot of the agent's own copy, returned as the image with its id (`s7`), size and
+  path relative to the Duo folder (`.duo/tmp/...`, JPEG unless `png`). Its pixels are the page's coordinates for taps at
+  that size; `device` is for that one shot only.
+- `result_frames(count?, interval_ms?, device?, png?)` — a series of the agent's copy (2..40 frames, 30..5000 ms apart;
+  8 × 100 ms by default), returned as one contact sheet with each frame's number and time; the frames stay as files.
+- `result_tap(x, y, hold_ms?, shot?)`, `result_swipe(x, y, x2, y2, duration_ms?, shot?)` — a touch (phone devices) or a
+  mouse press (desktop) in the agent's copy, in page pixels. Points from a shot of another size than the copy's are
+  refused with an explanation (`shot` names the shot they come from; without it the agent's latest shot is checked) -
+  the same for every action with points.
+- `result_touch(phase, x?, y?, id?, duration_ms?, shot?)` — one phase of a held touch: `down`, `move` (gliding over
+  `duration_ms`), `up` or `cancel`; shots between the phases show the page with the finger held. `id` tells fingers
+  apart; on desktop it is the mouse button.
+- `result_pinch(x, y, from, to, duration_ms?)` — two fingers around a point from `from` to `to` px apart (Ctrl + wheel
+  on desktop); `result_wheel(x, y, dy, dx?, ctrl?)` — the mouse wheel.
 - `result_key(key, hold_ms?)` — a key in the agent's copy (arrows, Space, Enter, Escape, Tab, Backspace, Shift, letters,
   digits, F1..F12).
+- `result_script(steps, shot?, png?)` — a whole check in one call: steps `tap`, `swipe`, `down`, `move`, `up`, `cancel`,
+  `pinch`, `wheel`, `key`, `wait` (ms), `wait_for` (a console line with `text` or a visible element by `selector`, with
+  `timeout_ms`), `shot`, `frames` (count, interval_ms) run in order with no pause between them. Returns one contact sheet
+  of its shots and frames with times from its start, the steps' times and the new console lines. A failed step stops it
+  and cancels every touch still held.
+- `result_eval(js, timeout_ms?)` — runs JavaScript in the agent's own copy only and returns the value as JSON (or the
+  error); with `await`, a function body that returns the value.
 - `result_console()` — the copy's console since the last call: errors (uncaught exceptions, files not found), warnings,
-  logs and its reloads.
-- `result_reload()` — reloads the agent's own copy.
+  logs and its reloads with the changed files that caused them ("reload interrupted" when a newer reload cut one short).
+- `result_reload(clean?)` — reloads the agent's own copy (a pinned copy gets the new version); `clean` as in
+  `result_open`.
 
 Problems of Focus itself:
 - `report_focus_problem(text, kind, pasted_images?, images?)` — a report to the Focus developers about Focus (not the

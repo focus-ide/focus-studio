@@ -1,7 +1,9 @@
 // Focus Duo: the Result pane next to the chat - the task's page (a playable, a 3D scene, a site) as the user sees it, at
 // a phone's or a desktop's size. Focus (main) serves the task folder over http on this computer and reloads the page
-// when its files change; each agent looks and taps at its own hidden copy (result_* tools), so this one is the user's.
-// "Frame to chat": the user's frame with red numbered marks and a note goes to the chat as the user's message.
+// when a file it loaded changes; with "Auto" off a badge offers the new version instead. Each agent looks and taps at
+// its own hidden copy (result_* tools), so this one is the user's.
+// "Frame to chat": the result, an area or the whole window, with red numbered marks and a note, goes to the chat as the
+// user's message.
 import { t } from "./i18n.js";
 
 export type Device = "phone" | "phone-land" | "desktop";
@@ -33,6 +35,10 @@ const btn = (text: string, tip: string, cls = "") => {
   return b;
 };
 
+/** A rectangle in the window grab's pixels. */
+interface Box { x: number; y: number; w: number; h: number }
+type GrabMode = "result" | "area" | "window";
+
 export class DuoResult {
   readonly root = h("section", "duo-result");
   private readonly stage = h("div", "duo-rstage");
@@ -41,6 +47,9 @@ export class DuoResult {
   private readonly fileEl = h("span", "duo-rfile", "");
   private readonly devBtns = new Map<Device, HTMLButtonElement>();
   private readonly autoBtn: HTMLButtonElement;
+  /** "New version - reload": files the page loaded changed while "Auto" is off. */
+  private readonly newBtn: HTMLButtonElement;
+  private readonly changed = new Set<string>();
   /** The pane's bar: its title (the handle to move the pane) and its buttons. */
   readonly head = h("div", "duo-rbar");
   private frame?: HTMLIFrameElement;
@@ -62,9 +71,12 @@ export class DuoResult {
     restart.addEventListener("click", () => void this.restart());
     this.autoBtn = btn(t("duo.auto"), t("duo.autoTip"), "on");
     this.autoBtn.addEventListener("click", () => { this.auto = !this.auto; this.autoBtn.classList.toggle("on", this.auto); });
+    this.newBtn = btn(t("duo.newVersion"), "", "duo-rnew");
+    this.newBtn.hidden = true;
+    this.newBtn.addEventListener("click", () => this.load());
     const grab = btn(`📷 ${t("duo.frameToChat")}`, t("duo.frameToChatTip"), "duo-rgrab");
     grab.addEventListener("click", () => void this.mark());
-    bar.append(h("span", "duo-ptitle", t("duo.result")), devs, reload, restart, this.autoBtn, this.fileEl, grab);
+    bar.append(h("span", "duo-ptitle", t("duo.result")), devs, reload, restart, this.autoBtn, this.newBtn, this.fileEl, grab);
     this.hint.textContent = t("duo.resultEmpty");
     this.stage.append(this.frameBox, this.hint);
     this.root.append(bar, this.stage);
@@ -81,9 +93,15 @@ export class DuoResult {
     this.draw();
   }
 
-  /** Its files changed: the page anew (unless the user turned auto-reload off for this pane). */
-  reload(force = false) {
-    if (force || this.auto) this.load();
+  /** Files the page loaded changed: the page anew - or, with "Auto" off, the badge "new version" (the user's game is
+   *  not cut short; a click on it reloads). */
+  reload(force = false, files: string[] = []) {
+    if (force || this.auto) { this.load(); return; }
+    if (!this.info.url) return;
+    for (const f of files) this.changed.add(f);
+    const list = [...this.changed];
+    this.newBtn.title = t("duo.newVersionTip", { files: list.length > 6 ? `${list.slice(0, 6).join(", ")}…` : list.join(", ") || "—" });
+    this.newBtn.hidden = false;
   }
 
   dispose() { this.frame?.remove(); this.frame = undefined; }
@@ -91,6 +109,8 @@ export class DuoResult {
   // ---------- internals ----------
 
   private load() {
+    this.changed.clear();
+    this.newBtn.hidden = true;
     this.frame?.remove();
     this.frame = undefined;
     if (!this.info.url) return;
@@ -109,7 +129,7 @@ export class DuoResult {
     this.load();
   }
 
-  /** The user's choice: this pane and, from their next look, the agents' copies. */
+  /** The user's choice: this pane and, from their next look, the agents' copies that have no size of their own. */
   private setDevice(d: Device) {
     if (this.info.device === d) return;
     this.info.device = d;
@@ -142,40 +162,122 @@ export class DuoResult {
     }
   }
 
-  /** "Frame to chat": the user's frame, marks where they click, a note - posted as the user's message with the image. */
+  /** "Frame to chat": the whole window is grabbed once; the user sends only the result, an area of it or all of it,
+   *  marks where they click (they keep their places when the choice changes), adds a note - posted as the user's
+   *  message with the image. */
   private async mark() {
     if (!this.frame || !this.info.url) return;
-    const r = this.frame.getBoundingClientRect();
-    const data = await this.api.duoResultGrab({ x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => "");
+    const fr = this.frame.getBoundingClientRect();
+    const data = await this.api.duoResultGrab({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }).catch(() => "");
     if (!data) return;
+    const full = new Image();
+    full.src = data;
+    await full.decode().catch(() => undefined);
+    if (!full.naturalWidth) return;
+    const k = full.naturalWidth / window.innerWidth, FW = full.naturalWidth, FH = full.naturalHeight;
+    const clip = (b: Box): Box => {
+      const x = Math.max(0, Math.min(FW - 1, b.x)), y = Math.max(0, Math.min(FH - 1, b.y));
+      return { x, y, w: Math.max(1, Math.min(FW - x, b.w - (x - b.x))), h: Math.max(1, Math.min(FH - y, b.h - (y - b.y))) };
+    };
+    const whole: Box = { x: 0, y: 0, w: FW, h: FH };
+    const result = clip({ x: fr.left * k, y: fr.top * k, w: fr.width * k, h: fr.height * k });
+    let mode: GrabMode = "result", crop = result, area: Box | undefined;
+    /** Marks in the grab's pixels: a mark outside the chosen part is not shown and not sent. */
+    const marks: { x: number; y: number }[] = [];
+
     const back = h("div", "duo-mark");
     const card = h("div", "duo-mark-card");
+    const modes = h("div", "duo-mark-modes");
+    const modeBtns = new Map<GrabMode, HTMLButtonElement>();
+    for (const [m, key] of [["result", "duo.grabResult"], ["area", "duo.grabArea"], ["window", "duo.grabWindow"]] as [GrabMode, string][]) {
+      const b = h("button", "", t(key)) as HTMLButtonElement;
+      b.addEventListener("click", () => setMode(m));
+      modeBtns.set(m, b);
+      modes.appendChild(b);
+    }
+    const sizeEl = h("span", "duo-mark-size");
+    modes.appendChild(sizeEl);
     const pic = h("div", "duo-mark-pic");
-    const img = document.createElement("img");
-    img.src = data;
-    pic.appendChild(img);
-    const marks: { x: number; y: number; el: HTMLElement }[] = [];
-    pic.addEventListener("click", (e) => {
-      const b = img.getBoundingClientRect();
-      const x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height;
-      if (x < 0 || y < 0 || x > 1 || y > 1) return;
-      const el = h("span", "duo-mark-dot");
-      el.dataset.n = String(marks.length + 1);
-      el.style.left = `${x * 100}%`;
-      el.style.top = `${y * 100}%`;
-      pic.appendChild(el);
-      marks.push({ x, y, el });
-      note.focus();
-    });
+    const view = document.createElement("canvas");
+    const sel = h("div", "duo-mark-sel");
+    sel.hidden = true;
+    pic.append(view, sel);
     const note = h("input", "duo-mark-note") as HTMLInputElement;
     note.placeholder = t("duo.markNote");
     const row = h("div", "duo-mark-row");
+    const hintEl = h("span", "duo-mark-hint", t("duo.markHint"));
     const clear = h("button", "", t("duo.markClear"));
     const cancel = h("button", "", t("duo.markCancel"));
     const send = h("button", "dlg-primary", t("duo.markSend")) as HTMLButtonElement;
-    row.append(h("span", "duo-mark-hint", t("duo.markHint")), clear, cancel, send);
-    card.append(pic, note, row);
+    row.append(hintEl, clear, cancel, send);
+    card.append(modes, pic, note, row);
     back.appendChild(card);
+
+    const picking = () => mode === "area" && !area; // drawing the area, not marking yet
+    const inCrop = (m: { x: number; y: number }) => m.x >= crop.x && m.y >= crop.y && m.x < crop.x + crop.w && m.y < crop.y + crop.h;
+    const render = () => {
+      view.width = Math.round(crop.w);
+      view.height = Math.round(crop.h);
+      view.getContext("2d")!.drawImage(full, crop.x, crop.y, crop.w, crop.h, 0, 0, view.width, view.height);
+      for (const d of Array.from(pic.querySelectorAll(".duo-mark-dot"))) d.remove();
+      marks.filter(inCrop).forEach((m, i) => {
+        const el = h("span", "duo-mark-dot");
+        el.dataset.n = String(i + 1);
+        el.style.left = `${((m.x - crop.x) / crop.w) * 100}%`;
+        el.style.top = `${((m.y - crop.y) / crop.h) * 100}%`;
+        pic.appendChild(el);
+      });
+      for (const [m, b] of modeBtns) b.classList.toggle("on", m === mode);
+      sizeEl.textContent = `${Math.round(crop.w)}×${Math.round(crop.h)}${mode === "window" ? " · " + t("duo.grabWindowNote") : ""}`;
+      hintEl.textContent = picking() ? t("duo.grabAreaHint") : t("duo.markHint");
+      pic.classList.toggle("picking", picking());
+      send.disabled = picking();
+    };
+    const setMode = (m: GrabMode) => {
+      mode = m;
+      if (m === "area") area = undefined;
+      crop = m === "result" ? result : m === "area" ? whole : whole;
+      render();
+    };
+    /** A point of the event in the grab's pixels. */
+    const at = (e: MouseEvent) => {
+      const b = view.getBoundingClientRect();
+      return { x: crop.x + ((e.clientX - b.left) / b.width) * crop.w, y: crop.y + ((e.clientY - b.top) / b.height) * crop.h };
+    };
+    let drag: { x: number; y: number } | undefined, dragged = false;
+    const box = (a: { x: number; y: number }, b: { x: number; y: number }): Box =>
+      ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+    const showSel = (b: Box) => {
+      sel.style.left = `${((b.x - crop.x) / crop.w) * 100}%`;
+      sel.style.top = `${((b.y - crop.y) / crop.h) * 100}%`;
+      sel.style.width = `${(b.w / crop.w) * 100}%`;
+      sel.style.height = `${(b.h / crop.h) * 100}%`;
+    };
+    pic.addEventListener("pointerdown", (e) => {
+      if (!picking()) return;
+      drag = at(e);
+      showSel({ ...drag, w: 0, h: 0 });
+      sel.hidden = false;
+      pic.setPointerCapture(e.pointerId);
+    });
+    pic.addEventListener("pointermove", (e) => { if (drag) showSel(box(drag, at(e))); });
+    pic.addEventListener("pointerup", (e) => {
+      if (!drag) return;
+      const b = clip(box(drag, at(e)));
+      drag = undefined;
+      sel.hidden = true;
+      dragged = true;
+      if (b.w >= 8 * k && b.h >= 8 * k) { area = b; crop = b; render(); }
+    });
+    pic.addEventListener("click", (e) => {
+      if (dragged) { dragged = false; return; } // the end of drawing the area, not a mark
+      if (picking()) return;
+      const p = at(e);
+      if (!inCrop(p)) return;
+      marks.push(p);
+      render();
+      note.focus();
+    });
     const close = () => { document.removeEventListener("keydown", key, true); back.remove(); };
     const key = (e: KeyboardEvent) => {
       if (getComputedStyle(back).visibility === "hidden") return;
@@ -183,34 +285,36 @@ export class DuoResult {
       else if (e.key === "Enter" && document.activeElement === note) { e.preventDefault(); void go(); }
     };
     const go = async () => {
+      if (picking()) return;
       send.disabled = true;
       try {
-        const path = await this.api.saveImage(await burn(img, marks), "png");
+        const shown = marks.filter(inCrop).map((m) => ({ x: m.x - crop.x, y: m.y - crop.y }));
+        const path = await this.api.saveImage(await burn(full, crop, shown), "png");
         await this.api.duoPost(this.id, note.value.trim() || t("duo.markDefault"), undefined, [path]);
         close();
       } catch { send.disabled = false; }
     };
-    clear.addEventListener("click", () => { for (const m of marks) m.el.remove(); marks.length = 0; note.focus(); });
+    clear.addEventListener("click", () => { marks.length = 0; render(); note.focus(); });
     cancel.addEventListener("click", close);
     send.addEventListener("click", () => void go());
     back.addEventListener("click", (e) => { if (e.target === back) close(); });
     document.addEventListener("keydown", key, true);
     this.page.appendChild(back);
+    render();
     note.focus();
   }
 }
 
-/** The frame with its marks burnt in: a red ring with a white edge and its number at each spot. */
-async function burn(img: HTMLImageElement, marks: { x: number; y: number }[]): Promise<Uint8Array> {
-  if (!img.complete) await new Promise((r) => { img.onload = r; img.onerror = r; });
+/** The chosen part of the grab with its marks burnt in: a red ring with a white edge and its number at each spot. */
+async function burn(img: HTMLImageElement, crop: Box, marks: { x: number; y: number }[]): Promise<Uint8Array> {
   const c = document.createElement("canvas");
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
+  c.width = Math.round(crop.w);
+  c.height = Math.round(crop.h);
   const g = c.getContext("2d")!;
-  g.drawImage(img, 0, 0);
+  g.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height);
   const R = Math.max(14, Math.round(Math.min(c.width, c.height) * 0.045));
   marks.forEach((m, i) => {
-    const x = m.x * c.width, y = m.y * c.height;
+    const x = m.x, y = m.y;
     g.lineWidth = Math.max(3, R / 4);
     g.strokeStyle = "#fff";
     g.beginPath(); g.arc(x, y, R + g.lineWidth / 2, 0, Math.PI * 2); g.stroke();

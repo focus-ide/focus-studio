@@ -1,7 +1,7 @@
 // Focus Duo: the second agent's terminal (Codex, ChatGPT) under Claude's, the work area's panels (Board, Result, Chat)
 // and the shared chat of the two agents and the user with each agent's limits and context. Focus (main) keeps the chat
-// and types each message into the other agent's terminal when that agent is free; the agents post with the lens MCP
-// tool chat_post.
+// and each agent's read cursor; what came while an agent worked goes into its terminal in one go when its turn is over;
+// the agents post with the lens MCP tool chat_post and read with chat_history.
 import { t } from "./i18n.js";
 import { terminalTheme } from "./skins.js";
 import { claudeModels, claudeModelName, CLAUDE_EFFORTS, type Limits, type ModelInfo } from "./statusStrip.js";
@@ -32,6 +32,8 @@ export interface DuoApi extends ResultApi, BoardApi {
   duoChat(id: string): Promise<DuoMsg[]>;
   duoPost(id: string, text: string, re?: number, images?: string[], media?: DuoMedia[]): Promise<unknown>;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
+  /** A chat image onto the clipboard as an image. */
+  duoCopyImage(file: string): Promise<boolean>;
   duoReact(id: string, n: number, like: 1 | -1 | 0): void;
   codexStart(id: string, cols: number, rows: number): void;
   codexInput(id: string, data: string): void;
@@ -47,6 +49,11 @@ export interface DuoApi extends ResultApi, BoardApi {
 const MAX_BYTES = 100 * 1024 * 1024, MAX_AUDIO_SEC = 300, MAX_VIDEO_SEC = 120, MAX_FRAMES = 90, FRAME_W = 384;
 const MEDIA_FILE = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm|mp4|m4v|mov|mkv|ogv|avi)$/i;
 const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
+const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.6"/><path d="M10.5 3.2V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.3"/></svg>';
+const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>';
+/** New messages and the typing bubbles move this way: quick start, soft landing. */
+const EASE = "cubic-bezier(.2,.8,.2,1)";
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 /** "gpt-6.3-astra" -> "GPT-6.3 Astra" (a model Codex's list does not name). */
 const niceSlug = (s: string) => s.replace(/^gpt-/i, "GPT-").replace(/^(GPT-[\d.]+)-(?=[a-z])/i, "$1 ")
@@ -127,11 +134,17 @@ const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 /** A local image file as an address the page may show (file: is allowed for images). */
 const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
-/** A limit window by its length: 5 hours, a week, else hours. */
-const winLabel = (minutes: number, pct: number) => {
-  const n = Math.round(pct);
-  return minutes <= 360 && minutes >= 240 ? t("duo.h5", { n }) : minutes >= 6 * 1440 ? t("duo.week", { n })
-    : t("duo.win", { h: Math.round(minutes / 60), n });
+/** A limit window by its length (5 hours, a week, else hours) and how much of it is used; its reset time in the
+ *  tooltip when known (unix seconds; a window already reset shows 0 until new numbers come). */
+const winLabel = (minutes: number, pct: number, resets?: number) => {
+  const gone = !!resets && resets * 1000 <= Date.now(), n = gone ? 0 : Math.round(pct);
+  const el = h("span", "duo-win", minutes <= 360 && minutes >= 240 ? t("duo.h5", { n }) : minutes >= 6 * 1440 ? t("duo.week", { n })
+    : t("duo.win", { h: Math.round(minutes / 60), n }));
+  if (resets && !gone) {
+    const d = new Date(resets * 1000), today = d.toDateString() === new Date().toDateString();
+    el.title = t("duo.resets", { when: today ? hhmm(d.getTime()) : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) });
+  }
+  return el;
 };
 
 export class DuoPane {
@@ -146,6 +159,10 @@ export class DuoPane {
   /** Board, Result and Chat side by side (their row goes into the page's work card) and the terminals' strip. */
   readonly panels: DuoPanels;
   private readonly list = h("div", "duo-list");
+  /** The agents' "typing…" bubbles: always the list's last child. */
+  private readonly typing = h("div", "duo-typing");
+  /** Until when an agent's bubble stays hidden: its message just came. */
+  private readonly typingHold: Record<Agent, number> = { claude: 0, codex: 0 };
   private readonly replyBar = h("div", "duo-reply");
   private readonly input = h("textarea", "duo-input") as HTMLTextAreaElement;
   private readonly thumbs = h("div", "duo-thumbs");
@@ -213,7 +230,12 @@ export class DuoPane {
     pick.accept = "image/*,audio/*,video/*";
     clip.addEventListener("click", () => pick.click());
     pick.addEventListener("change", () => { this.addFiles(Array.from(pick.files ?? [])); pick.value = ""; this.input.focus(); });
-    box.append(clip, pick, this.input, send);
+    // the input takes the whole width; the paperclip and Send go under it
+    const bar = h("div", "duo-cbar");
+    bar.append(clip, pick, send);
+    box.append(this.input, bar);
+    this.typing.hidden = true;
+    this.list.append(this.typing);
     this.replyBar.hidden = true;
     this.thumbs.hidden = true;
     this.note.hidden = true;
@@ -308,18 +330,48 @@ export class DuoPane {
     }
   }
 
-  /** A message came (new, or its like changed). */
+  /** A message came (new, or its like changed). A new one glides in: the list slides up and the bubble fades in,
+   *  rising a little (the history shown at the start comes without it). */
   message(m: DuoMsg) {
-    const atEnd = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
-    this.put(m);
+    const atEnd = this.atEnd(), fresh = !this.msgs.has(m.n);
+    const before = fresh && !still() && this.list.offsetParent ? this.snap() : undefined;
+    const el = this.put(m);
     this.empty();
+    if (fresh && m.from !== "user") { // its message takes the place of its "typing…" bubble for a moment
+      this.typingHold[m.from] = Date.now() + 3500;
+      setTimeout(() => this.drawTyping(), 3600);
+    }
+    this.drawTyping();
     if (atEnd || m.from === "user") this.scrollEnd();
+    if (before) this.glide(before, el);
+  }
+
+  /** Where the list's last items are on screen (before a change). */
+  private snap(): Map<Element, number> {
+    const out = new Map<Element, number>();
+    for (const k of Array.from(this.list.children).slice(-30)) out.set(k, k.getBoundingClientRect().top);
+    return out;
+  }
+
+  /** After a change: what moved slides from its old place to the new one; the new bubble fades in rising. */
+  private glide(before: Map<Element, number>, el: HTMLElement) {
+    const o = { duration: 280, easing: EASE };
+    const view = this.list.getBoundingClientRect();
+    for (const [k, top] of before) {
+      if (k === el || !k.isConnected) continue;
+      const now = k.getBoundingClientRect();
+      const d = top - now.top;
+      if (Math.abs(d) < 0.5 || now.bottom + Math.abs(d) < view.top || now.top - Math.abs(d) > view.bottom) continue;
+      k.animate([{ transform: `translateY(${d}px)` }, { transform: "none" }], o);
+    }
+    el.animate([{ opacity: 0, transform: "translateY(14px) scale(.98)" }, { opacity: 1, transform: "none" }],
+      { ...o, duration: 300, delay: 30, fill: "backwards" });
   }
 
   // ---------- internals ----------
 
   private drawMeters() {
-    const row = (el: HTMLElement, agent: Agent, busy: boolean, ctx: number | null | undefined, wins: string[]) => {
+    const row = (el: HTMLElement, agent: Agent, busy: boolean, ctx: number | null | undefined, wins: HTMLElement[]) => {
       const name = h("b", "", t(agent === "claude" ? "duo.claude" : "duo.codex"));
       name.title = busy ? t("duo.working") : t("duo.idle");
       // the model button: the full model name with its version and the effort; a switch still waiting ends with "…"
@@ -329,16 +381,39 @@ export class DuoPane {
       mdl.title = t("duo.modelTip", { who: t(agent === "claude" ? "duo.claude" : "duo.codex") }) + (wait ? "\n" + t("duo.modelWait") : "");
       mdl.addEventListener("click", () => (this.menu?.agent === agent ? this.closeMenu() : this.openMenu(agent, mdl)));
       if (this.menu?.agent === agent) this.menu.btn = mdl;
-      el.replaceChildren(h("span", "duo-dot" + (busy ? " busy" : ""), ""), name, mdl,
-        ...wins.map((w) => h("span", "duo-win", w)),
+      el.replaceChildren(h("span", "duo-dot" + (busy ? " busy" : ""), ""), name, mdl, ...wins,
         ...(typeof ctx === "number" ? [h("span", "duo-win", t("duo.ctx", { n: Math.round(ctx) }))] : []));
     };
     const l = this.claude.limits;
     row(this.meterClaude, "claude", this.claude.busy, this.claude.ctx,
-      [...(l?.five ? [winLabel(300, l.five.pct)] : []), ...(l?.week ? [winLabel(10080, l.week.pct)] : [])]);
+      [...(l?.five ? [winLabel(300, l.five.pct, l.five.resets)] : []), ...(l?.week ? [winLabel(10080, l.week.pct, l.week.resets)] : [])]);
     row(this.meterCodex, "codex", !!this.codex.busy, this.codex.ctx,
-      (this.codex.wins ?? []).map((w) => winLabel(w.minutes, w.pct)));
+      (this.codex.wins ?? []).map((w) => winLabel(w.minutes, w.pct, w.resets || undefined)));
+    this.drawTyping();
   }
+
+  /** "Claude пишет…" bubbles at the end of the list, in the agent's colour, while it works: both when both do. A message
+   *  of it that just came hides its bubble for a moment (the message took its place). */
+  private drawTyping() {
+    const atEnd = this.atEnd(), now = Date.now();
+    let changed = false;
+    for (const a of ["claude", "codex"] as Agent[]) {
+      const on = (a === "claude" ? this.claude.busy : !!this.codex.busy) && now >= this.typingHold[a];
+      const was = this.typing.querySelector<HTMLElement>(`.from-${a}`);
+      if (on && !was) {
+        const b = h("div", `duo-tbub from-${a}`);
+        const dots = h("span", "duo-dots");
+        dots.append(h("i"), h("i"), h("i"));
+        b.append(h("span", "", t("duo.typing", { who: who(a) })), dots);
+        if (a === "claude") this.typing.prepend(b); else this.typing.append(b);
+        changed = true;
+      } else if (!on && was) { was.remove(); changed = true; }
+    }
+    this.typing.hidden = !this.typing.childElementCount;
+    if (changed && atEnd) this.scrollEnd();
+  }
+
+  private atEnd() { return this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40; }
 
   /** What the agent runs (or is switching to): model id/slug and effort. */
   private current(agent: Agent): DuoModel | undefined {
@@ -438,11 +513,11 @@ export class DuoPane {
   private empty() {
     const none = !this.msgs.size;
     let hint = this.list.querySelector(".duo-empty");
-    if (none && !hint) { hint = h("div", "duo-empty", t("duo.empty")); this.list.appendChild(hint); }
+    if (none && !hint) { hint = h("div", "duo-empty", t("duo.empty")); this.list.insertBefore(hint, this.typing); }
     if (!none) hint?.remove();
   }
 
-  private put(m: DuoMsg) {
+  private put(m: DuoMsg): HTMLElement {
     const old = this.msgs.get(m.n);
     const el = h("div", `duo-msg from-${m.from}`);
     const meta = h("div", "duo-meta");
@@ -463,7 +538,11 @@ export class DuoPane {
         img.title = p;
         img.loading = "lazy";
         img.addEventListener("click", (e) => { e.stopPropagation(); this.view(p); });
-        imgs.appendChild(img);
+        // each image has its own copy icon: the picture itself onto the clipboard
+        const cell = h("span", "duo-img");
+        const copy = this.copyBtn("duo-imgcopy", t("duo.copyImage"), () => this.api.duoCopyImage(p));
+        cell.append(img, copy);
+        imgs.appendChild(cell);
       }
       el.appendChild(imgs);
     }
@@ -479,14 +558,19 @@ export class DuoPane {
       box.append(player, h("span", "duo-media-len", `${x.kind === "video" ? "▶" : "♪"} ${mmss(x.sec)}`));
       el.appendChild(box);
     }
-    // answering a message is its own button: a click on the text only selects it (no reply by accident)
+    // copying the text, and answering a message (an agent's: one's own needs no answer) are their own buttons - a
+    // click on the text only selects it (no reply by accident)
     const acts = h("div", "duo-acts");
-    const reply = h("button", "duo-like duo-replybtn", `↩ ${t("duo.reply")}`);
-    reply.title = t("duo.replyTip");
-    reply.addEventListener("click", (e) => { e.stopPropagation(); this.setReply(m.n); });
-    acts.appendChild(reply);
+    if (m.text) acts.appendChild(this.copyBtn("duo-like duo-copy", t("duo.copyText"), async () => {
+      await navigator.clipboard.writeText(m.text);
+      return true;
+    }));
     el.appendChild(acts);
     if (m.from !== "user") {
+      const reply = h("button", "duo-like duo-replybtn", `↩ ${t("duo.reply")}`);
+      reply.title = t("duo.replyTip");
+      reply.addEventListener("click", (e) => { e.stopPropagation(); this.setReply(m.n); });
+      acts.appendChild(reply);
       const up = h("button", "duo-like" + (m.like === 1 ? " on" : ""), "👍");
       const down = h("button", "duo-like" + (m.like === -1 ? " on" : ""), "👎");
       up.title = t("duo.like");
@@ -495,8 +579,30 @@ export class DuoPane {
       down.addEventListener("click", (e) => { e.stopPropagation(); this.api.duoReact(this.id, m.n, m.like === -1 ? 0 : -1); });
       acts.append(up, down);
     }
-    if (old) old.el.replaceWith(el); else this.list.appendChild(el);
+    if (!acts.childElementCount) acts.remove(); // the user's images alone: each image has its own copy icon
+    if (old) old.el.replaceWith(el); else this.list.insertBefore(el, this.typing);
     this.msgs.set(m.n, { m, el });
+    return el;
+  }
+
+  /** A small copy icon; after a copy it says so for a moment. */
+  private copyBtn(cls: string, tip: string, copy: () => Promise<boolean>): HTMLElement {
+    const b = h("button", cls);
+    b.innerHTML = COPY;
+    b.title = tip;
+    let timer: number | undefined;
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void copy().catch(() => false).then((ok) => {
+        if (!ok) return;
+        b.classList.add("done");
+        b.innerHTML = CHECK;
+        b.appendChild(h("span", "duo-copied", t("duo.copied")));
+        clearTimeout(timer);
+        timer = window.setTimeout(() => { b.classList.remove("done"); b.innerHTML = COPY; }, 1400);
+      });
+    });
+    return b;
   }
 
   private flash(n: number) {

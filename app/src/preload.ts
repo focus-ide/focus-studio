@@ -80,9 +80,11 @@ contextBridge.exposeInMainWorld("lens", {
   sendToTab: (id: string, text: string) => ipcRenderer.invoke("send-to-tab", id, text),
   duoChat: (id: string) => ipcRenderer.invoke("duo-chat", id),
   duoPost: (id: string, text: string, re?: number, images?: string[], media?: unknown[]) => ipcRenderer.invoke("duo-post", id, text, re, images, media),
-  duoAgentPost: (id: string, agent: string, text: string, re?: number, images?: string[]) =>
-    ipcRenderer.invoke("duo-agent-post", id, agent, text, re, images),
-  duoHistory: (id: string, last: number, agent?: string) => ipcRenderer.invoke("duo-history", id, last, agent),
+  duoAgentPost: (id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean) =>
+    ipcRenderer.invoke("duo-agent-post", id, agent, text, re, images, quiet),
+  duoHistory: (id: string, agent: string, after?: number, last?: number) => ipcRenderer.invoke("duo-history", id, agent, after, last),
+  duoNews: (id: string, agent: string) => ipcRenderer.invoke("duo-news", id, agent),
+  duoCopyImage: (file: string) => ipcRenderer.invoke("duo-copy-image", file),
   duoMedia: (id: string, agent: string, n: number, start?: number) => ipcRenderer.invoke("duo-media", id, agent, n, start),
   codexModels: () => ipcRenderer.invoke("codex-models"),
   duoModels: (id: string) => ipcRenderer.invoke("duo-models", id),
@@ -98,6 +100,7 @@ contextBridge.exposeInMainWorld("lens", {
   duoBoardSave: (id: string, json: string) => ipcRenderer.send("duo-board-save", id, json),
   duoBoardShot: (id: string, png: Uint8Array) => ipcRenderer.invoke("duo-board-shot", id, png),
   duoBoardImage: (id: string, file: string) => ipcRenderer.invoke("duo-board-image", id, file),
+  duoBoardEdited: (id: string, changes: unknown[]) => ipcRenderer.send("duo-board-edited", id, changes),
   codexStart: (id: string, cols: number, rows: number) => ipcRenderer.send("codex-start", id, cols, rows),
   codexInput: (id: string, data: string) => ipcRenderer.send("codex-input", id, data),
   codexResize: (id: string, cols: number, rows: number) => ipcRenderer.send("codex-resize", id, cols, rows),
@@ -111,7 +114,8 @@ contextBridge.exposeInMainWorld("lens", {
   duoResultRestart: (id: string) => ipcRenderer.invoke("duo-result-restart", id),
   duoResultGrab: (rect: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke("duo-result-grab", rect),
   onDuoResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("duo-result", (_e, id, i) => cb(id, i)),
-  onDuoResultReload: (cb: (id: string) => void) => ipcRenderer.on("duo-result-reload", (_e, id) => cb(id)),
+  onDuoResultReload: (cb: (id: string, files: string[]) => void) =>
+    ipcRenderer.on("duo-result-reload", (_e, id, files) => cb(id, Array.isArray(files) ? files.map(String) : [])),
   reportPrepare: (text: string, kind: string, images: string[], extra: string[]) => ipcRenderer.invoke("report-prepare", text, kind, images, extra),
   reportSend: (token: string, withImages: boolean) => ipcRenderer.invoke("report-send", token, withImages),
   reportDrop: (token: string) => ipcRenderer.send("report-drop", token),
