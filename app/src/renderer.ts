@@ -6,7 +6,7 @@ declare const FitAddon: any;
 import { InputPanel, type InputApi } from "./inputPanel.js";
 import { t, format, setStrings, translatePage } from "./i18n.js";
 import { chooseBranch, type ProjectsApi } from "./projectsDialog.js";
-import { duoProjectMenu, fmtWhen, type DuoProject, type DuoProjectHost } from "./duoProjects.js";
+import { duoProjectMenu, fmtWhen, importDuo, type DuoProject, type DuoProjectHost } from "./duoProjects.js";
 import { FilesPanel, confirmYesNo, showError, type FilesApi, type Hunk } from "./filesPanel.js";
 import { addLoader } from "./loading.js";
 import { StatusStrip, setLimits, type Limits, type ModelInfo } from "./statusStrip.js";
@@ -1555,7 +1555,10 @@ async function openDuoSub(anchor: HTMLElement) {
   // every Duo project: the projects window showing just them
   const all = item(t("menu.duoAll"), "", () => void newBranchTab(undefined, false, true));
   all.classList.add("ds-all");
-  duoSub.append(all);
+  // a Duo exported on another computer: unpacked as a new one, then it opens
+  const imp = item(t("duo.import"), "", () => void importDuo(lens, duoHost));
+  imp.title = t("duo.importTip");
+  duoSub.append(all, imp);
   duoSub.style.top = `${pickMenu.offsetTop + anchor.offsetTop}px`;
   duoSub.style.left = `${pickMenu.offsetLeft + pickMenu.offsetWidth + 2}px`;
   duoSub.hidden = false;

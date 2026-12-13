@@ -2,7 +2,7 @@ import { t } from "./i18n.js";
 import { skinPicker, tabSkinsChanged, DEFAULT_SKIN } from "./skins.js";
 import { chooseAccount, newAccountDialog, type AccountDraft, type AccountFormApi, type AccountView } from "./settings.js";
 import { showClone, showCreate, type RepoApi } from "./repoDialogs.js";
-import { duoProjectRow, type DuoProject, type DuoProjectsApi } from "./duoProjects.js";
+import { duoProjectRow, importDuo, type DuoProject, type DuoProjectsApi } from "./duoProjects.js";
 
 // Projects window and branch chooser: a new tab = project + branch (existing or new from origin/<default>). Duo projects
 // are listed after the user's projects: a click opens the Duo, its menu has the rest.
@@ -93,7 +93,13 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
       for (const d of all) list.appendChild(duoProjectRow(api, d, host));
       if (!all.length) list.appendChild(h("p", "dlg-note", t("proj.duoNone")));
       if (!only) sec.appendChild(h("h3", "dlg-sub", t("proj.duoHead")));
-      sec.appendChild(list);
+      // a Duo exported on another computer (Export… in a Duo's menu): unpacked as a new one, then it opens
+      const bar = h("div", "dlg-actions");
+      const imp = h("button", "dlg-secondary", t("duo.import"));
+      imp.title = t("duo.importTip");
+      imp.addEventListener("click", () => void importDuo(api, host));
+      bar.appendChild(imp);
+      sec.append(list, bar);
       return sec;
     }
 

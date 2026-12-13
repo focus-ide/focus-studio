@@ -16,6 +16,15 @@ export interface DuoProjectsApi {
   /** Asks for the place itself; {} = cancelled. */
   duoProjectMove(dir: string): Promise<{ dir?: string; error?: string }>;
   duoProjectDelete(dir: string): Promise<{ error?: string }>;
+  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), each agent's memory there. */
+  duoProjectExportInfo(dir: string): Promise<{ bytes?: number; files?: number; claude?: boolean; codex?: boolean; error?: string }>;
+  /** Asks for the place itself; {} = cancelled. job: the progress events' id. */
+  duoProjectExport(dir: string, withMemory: boolean, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
+  /** Asks for the .zip and reads it (not unpacked); {} = cancelled. */
+  duoImportPick(): Promise<{ file?: string; title?: string; bytes?: number; memory?: boolean; error?: string }>;
+  duoImport(file: string, job: string): Promise<{ dir?: string; title?: string; notes?: string[]; error?: string }>;
+  duoTransferReveal(file: string): Promise<void>;
+  onDuoTransfer(cb: (job: string, pct: number) => void): void;
 }
 
 /** What the menu's items do where it is shown. */
@@ -115,7 +124,8 @@ export function duoProjectMenu(api: DuoProjectsApi, p: DuoProject, x: number, y:
     const r = await api.duoProjectMove(p.dir);
     if (r.error) await showError(r.error);
     if (r.dir) host.changed();
-  })(), t("duo.moveTip"));
+  })(), t("duo.projMoveTip"));
+  item(t("duo.export"), () => void exportDuo(api, p), t("duo.exportTip"));
   item(t("duo.delete"), () => void (async () => {
     if (p.open) return refuseOpen();
     const size = p.size ?? (await api.duoProjectSize(p.dir));
@@ -170,4 +180,122 @@ function askText(title: string, value: string): Promise<string | undefined> {
     input.focus();
     input.select();
   });
+}
+
+// ---------- export / import: a Duo in one .zip, to go on with it on another computer ----------
+
+/** Above this an export or import asks first (it takes a while and a lot of disk). */
+const BIG = 2 * 1024 * 1024 * 1024;
+
+/** The export's question: what goes in, with or without both agents' memory. true / false = go, undefined = cancelled. */
+function askExport(p: DuoProject, info: { bytes?: number; files?: number; claude?: boolean; codex?: boolean }): Promise<boolean | undefined> {
+  return new Promise((resolve) => {
+    const back = h("div", "dlg-back lens-confirm");
+    const box = h("div", "dlg");
+    box.append(h("h2", "", t("duo.exportQ", { title: p.title })),
+      h("p", "dlg-note", t("duo.exportWhat", { size: fmtBytes(info.bytes), n: info.files ?? 0 })));
+    if ((info.bytes ?? 0) > BIG) box.appendChild(h("p", "dlg-err", t("duo.exportBig")));
+    const row = h("label", "upd-auto");
+    const mem = h("input") as HTMLInputElement;
+    mem.type = "checkbox";
+    const has = !!(info.claude || info.codex);
+    mem.checked = has;
+    mem.disabled = !has;
+    row.append(mem, h("span", "", t("duo.exportMemory")));
+    const note = !has ? t("duo.exportNoMemory") : !info.claude ? t("duo.exportOnlyCodex") : !info.codex ? t("duo.exportOnlyClaude") : "";
+    box.append(row, h("p", "dlg-note", t("duo.exportMemoryNote") + (note ? " " + note : "")));
+    const bar = h("div", "confirm-bar");
+    const ok = h("button", "dlg-primary", t("duo.exportSave"));
+    const no = h("button", "dlg-secondary", t("common.cancel"));
+    bar.append(ok, no);
+    box.appendChild(bar);
+    back.appendChild(box);
+    document.body.appendChild(back);
+    requestAnimationFrame(() => back.classList.add("in"));
+    const done = (v?: boolean) => {
+      document.removeEventListener("keydown", key, true);
+      back.classList.remove("in");
+      setTimeout(() => back.remove(), 160);
+      resolve(v);
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } };
+    document.addEventListener("keydown", key, true);
+    ok.addEventListener("click", () => done(mem.checked));
+    no.addEventListener("click", () => done());
+    back.addEventListener("mousedown", (e) => { if (e.target === back) done(); });
+    ok.focus();
+  });
+}
+
+/** A transfer's card in the window's corner: "Export… 40%" with a bar, then the result ("Show in folder") or the error. */
+const cards = new Map<string, { label: HTMLElement; fill: HTMLElement; what: string }>();
+let listening = false;
+function transferCard(api: DuoProjectsApi, what: string) {
+  if (!listening) {
+    listening = true;
+    api.onDuoTransfer((job, pct) => {
+      const c = cards.get(job);
+      if (!c) return;
+      c.label.textContent = `${c.what} ${pct}%`;
+      c.fill.style.width = `${pct}%`;
+    });
+  }
+  const job = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const el = h("div", "duo-xfer");
+  const label = h("div", "duo-xfer-text", `${what} 0%`);
+  const track = h("div", "duo-xfer-bar"), fill = h("i");
+  track.appendChild(fill);
+  el.append(label, track);
+  const host = document.getElementById("duo-xfers") ?? document.body.appendChild(Object.assign(h("div"), { id: "duo-xfers" }));
+  host.appendChild(el);
+  cards.set(job, { label, fill, what });
+  const close = () => { cards.delete(job); el.remove(); };
+  /** The end: its text, notes under it, "Show in folder" for a file; it stays until closed (an error) or a while. */
+  const end = (text: string, opts: { notes?: string[]; file?: string; error?: boolean } = {}) => {
+    cards.delete(job);
+    el.classList.toggle("err", !!opts.error);
+    label.textContent = text;
+    track.remove();
+    for (const n of opts.notes ?? []) el.appendChild(h("div", "duo-xfer-note", n));
+    const bar = h("div", "duo-xfer-acts");
+    if (opts.file) {
+      const show = h("button", "dlg-secondary small", t("duo.xferReveal"));
+      show.addEventListener("click", () => void api.duoTransferReveal(opts.file!));
+      bar.appendChild(show);
+    }
+    const x = h("button", "dlg-secondary small", t("common.ok"));
+    x.addEventListener("click", close);
+    bar.appendChild(x);
+    el.appendChild(bar);
+    if (!opts.error && !opts.notes?.length) setTimeout(close, 20_000);
+  };
+  return { job, end };
+}
+
+/** Export: what goes (the dialog), where (the system's Save), then the card with its progress and result. */
+export async function exportDuo(api: DuoProjectsApi, p: DuoProject) {
+  const info = await api.duoProjectExportInfo(p.dir);
+  if (info.error) return void showError(info.error);
+  const withMemory = await askExport(p, info);
+  if (withMemory === undefined) return;
+  const card = transferCard(api, t("duo.exporting", { title: p.title }));
+  const r = await api.duoProjectExport(p.dir, withMemory, card.job);
+  if (r.error) card.end(r.error, { error: true });
+  else if (!r.file) card.end(t("duo.xferCancelled"));
+  else card.end(t("duo.exported", { title: p.title, size: fmtBytes(r.bytes) }), { notes: r.notes, file: r.file });
+}
+
+/** Import: the .zip (the system's Open), a question when it is big, then it unpacks as a new Duo and opens. */
+export async function importDuo(api: DuoProjectsApi, host: DuoProjectHost) {
+  const pick = await api.duoImportPick();
+  if (pick.error) return void showError(pick.error);
+  if (!pick.file) return;
+  if ((pick.bytes ?? 0) > BIG &&
+    !(await confirmYesNo(t("duo.importBigQ", { title: pick.title ?? "" }), t("duo.importBigText", { size: fmtBytes(pick.bytes) })))) return;
+  const card = transferCard(api, t("duo.importing", { title: pick.title ?? "" }));
+  const r = await api.duoImport(pick.file, card.job);
+  if (r.error || !r.dir) return card.end(r.error ?? "?", { error: true });
+  card.end(t("duo.imported", { title: r.title ?? "" }), { notes: r.notes, file: r.dir });
+  host.changed();
+  host.open({ dir: r.dir, title: r.title ?? "Duo", at: Date.now(), open: false, moved: false });
 }

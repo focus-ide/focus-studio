@@ -172,9 +172,25 @@ or a file is not listed. Duo projects are not in the git projects list: no accou
   the place, by default the folder where the user's projects are: the Duo's folder moves there, named by the Duo's
   name; its chat images and the Result's page follow, Claude's conversation is found at the new place, and the Duo
   stays in the list and keeps working from there); **Delete…** (asks, naming the project and its size; the folder goes
-  to the Recycle Bin). Move and Delete are refused while a tab works in its folder (the Duo's or a Claude tab).
+  to the Recycle Bin); **Export…** (see below). Move and Delete are refused while a tab works in its folder (the Duo's or
+  a Claude tab).
 - `+` → "Duo" → "All Duo projects…" opens the projects window with just the Duo projects ("← All projects" shows
   everything).
+- **Export…** (in the Duo project's menu; also for an open Duo - its chat is saved first, nothing is closed) puts the
+  Duo into one `.zip` to go on with it on another computer. A small dialog shows what goes (the Duo's folder with its
+  chat, board, Result and summary, and `.git` if there is one; `node_modules`, temporary shots and version views stay
+  out; above 2 GB it warns) and the checkbox "With Claude's and ChatGPT's memory" (on by default): both agents'
+  conversations of this Duo go in too - the file then holds the whole conversation, keep it private. Then the system's
+  Save dialog (Downloads, "<name> — Duo.zip"); a card in the window's corner shows the progress and then the size with
+  "Show in folder".
+- **Import Duo…** (in the projects window's "Duo projects" section and in `+` → "Duo") picks such a `.zip`: it unpacks
+  as a new Duo project in the Duo folder of Focus's work folder (named as the original folder; an existing one is never
+  written over - the new one gets " 2"), its chat images and Result follow the new place, and it opens. With memory,
+  Claude's and ChatGPT's conversations go where each agent finds them for the new folder, with the time of their last
+  work kept: an agent that worked in the Duo less than a day before goes on with its conversation, otherwise it starts
+  fresh from the summary and the chat, as on the old computer. A conversation that is already on this computer is kept
+  as it is (the card says so). Archives from a newer Focus, archives with paths leading outside the Duo's folder and
+  encrypted ones are refused; a big one (over 2 GB unpacked) asks first, and a disk without room for it is named.
 
 ## Accounts
 

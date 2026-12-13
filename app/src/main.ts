@@ -13,6 +13,7 @@ import * as U from "./updater";
 import * as A from "./accounts";
 import { installYoutubeGuard } from "./ytGuard";
 import * as DG from "./duoGit";
+import * as DT from "./duoTransfer";
 
 // ---------- command line ----------
 
@@ -1237,7 +1238,13 @@ const isDuoProject = (dir: string) => isDuoDir(dir) &&
  *  without files is not listed (nothing to continue). */
 function duoProjects(): DuoProject[] {
   const dirs = new Map<string, { dir: string; moved: boolean }>();
-  try { for (const n of fs.readdirSync(duoRoot())) { const d = path.join(duoRoot(), n); dirs.set(projectKey(d), { dir: d, moved: false }); } }
+  try {
+    for (const n of fs.readdirSync(duoRoot())) {
+      if (n.startsWith(".")) continue; // an import being unpacked
+      const d = path.join(duoRoot(), n);
+      dirs.set(projectKey(d), { dir: d, moved: false });
+    }
+  }
   catch { /* no Duo root yet */ }
   for (const d of duoPlaces()) if (!dirs.has(projectKey(d))) dirs.set(projectKey(d), { dir: path.resolve(d), moved: true });
   const out: DuoProject[] = [];
@@ -1375,6 +1382,102 @@ async function duoProjectDelete(dir: string): Promise<{ error?: string }> {
   dropCopyData(d);
   log(`duo deleted (to the Recycle Bin): ${d}`);
   return {};
+}
+
+// ---------- Duo export / import: a Duo in one .zip, to go on with it on another computer (duoTransfer.ts) ----------
+
+const agentHomes = (): DT.AgentHomes => ({ claudeProjects: path.join(home, ".claude", "projects"), codexHome: codexHome() });
+/** Files an export or import made: "Show in folder" reveals only these. */
+const duoTransferFiles = new Set<string>();
+/** A transfer's progress to the window (job: the window's own id for it), at most a few times a second. */
+function duoTransferProgress(job: string) {
+  let sent = -1, at = 0;
+  return (done: number, total: number) => {
+    const pct = total > 0 ? Math.min(99, Math.floor((done / total) * 100)) : 0;
+    if (pct === sent || Date.now() - at < 200) return;
+    sent = pct; at = Date.now();
+    win?.webContents.send("duo-transfer", job, pct);
+  };
+}
+const gb = (n: number) => (n / 1073741824).toFixed(1);
+function duoTransferError(e: unknown): string {
+  if (e instanceof DT.TransferError) {
+    const v = e.code === "noSpace" ? { need: gb(Number(e.vars.need)), free: gb(Number(e.vars.free)) } : e.vars;
+    return tr(`duo.xfer.${e.code}`, v);
+  }
+  return tr("duo.xfer.failed", { error: String(e instanceof Error ? e.message : e) });
+}
+/** An open Duo's chat and picks go to its folder now (its next save would come only after a pause). */
+function duoFlush(dir: string) {
+  const t = duoTabOf(dir);
+  if (!t || !duoStates.has(t.id)) return;
+  clearTimeout(duoSaveTimers.get(t.id));
+  duoSaveTimers.delete(t.id);
+  duoWrite(t.id);
+}
+
+/** What an export takes (shown in its dialog before the place is asked). */
+async function duoProjectExportInfo(dir: string): Promise<{ bytes?: number; files?: number; claude?: boolean; codex?: boolean; error?: string }> {
+  const d = path.resolve(dir);
+  if (!isDuoProject(d)) return { error: tr("duo.projGone") };
+  duoFlush(d);
+  try { return await DT.exportInfo(d, agentHomes()); } catch (e) { return { error: duoTransferError(e) }; }
+}
+
+/** Export: the place is asked (Downloads, "<title> — Duo.zip"), then the Duo goes into it; an open Duo too (it is only
+ *  read). {} = cancelled. */
+async function duoProjectExport(dir: string, withMemory: boolean, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }> {
+  const d = path.resolve(dir);
+  if (!isDuoProject(d)) return { error: tr("duo.projGone") };
+  duoFlush(d);
+  const st = duoReadState(d);
+  const title = st?.title || duoTitleOf(st?.msgs.find((m) => m.from === "user")?.text ?? "") || path.basename(d);
+  const r = await dialog.showSaveDialog(win!, {
+    title: tr("duo.exportTitle"), defaultPath: path.join(app.getPath("downloads"), `${duoFolderName(title, "Duo")} — Duo.zip`),
+    filters: [{ name: "Zip", extensions: ["zip"] }],
+  });
+  if (r.canceled || !r.filePath) return {};
+  const out = /\.zip$/i.test(r.filePath) ? r.filePath : `${r.filePath}.zip`;
+  if (projectKey(out).startsWith(projectKey(d) + path.sep)) return { error: tr("duo.exportInside") };
+  duoFlush(d);
+  try {
+    const x = await DT.exportDuo({ dir: d, out, title, withMemory, homes: agentHomes(), focusVersion: app.getVersion(), onProgress: duoTransferProgress(job) });
+    duoTransferFiles.add(out);
+    const notes: string[] = [];
+    if (x.skipped) notes.push(tr("duo.xfer.skipped", { n: x.skipped }));
+    if (withMemory && (!x.claude || !x.codex)) notes.push(tr(!x.claude && !x.codex ? "duo.xfer.noMemory" : !x.claude ? "duo.xfer.noClaude" : "duo.xfer.noCodex"));
+    log(`duo exported: ${d} -> ${out} (${x.bytes} bytes, ${x.files} files${withMemory ? `, memory: claude ${x.claude}, codex ${x.codex}` : ""})`);
+    return { file: out, bytes: x.bytes, notes };
+  } catch (e) {
+    log(`duo export failed: ${e}`);
+    return { error: duoTransferError(e) };
+  }
+}
+
+/** Import, step 1: the .zip is asked and read (not unpacked yet): its title, size, whether memory is in it. {} = cancelled. */
+async function duoImportPick(): Promise<{ file?: string; title?: string; bytes?: number; memory?: boolean; error?: string }> {
+  const r = await dialog.showOpenDialog(win!, {
+    title: tr("duo.importTitle"), defaultPath: app.getPath("downloads"),
+    filters: [{ name: "Duo (.zip)", extensions: ["zip"] }], properties: ["openFile"],
+  });
+  const file = r.canceled ? undefined : r.filePaths[0];
+  if (!file) return {};
+  try { const p = await DT.peekDuo(file); return { file, title: p.title, bytes: p.bytes, memory: p.memory }; }
+  catch (e) { return { error: duoTransferError(e) }; }
+}
+
+/** Import, step 2: unpacked as a new Duo in the Duo root (never over an existing one); the agents' conversations go
+ *  where they find them for its folder. */
+async function duoImport(file: string, job: string): Promise<{ dir?: string; title?: string; notes?: string[]; error?: string }> {
+  try {
+    const r = await DT.importDuo({ zip: path.resolve(file), duoRoot: duoRoot(), homes: agentHomes(), onProgress: duoTransferProgress(job) });
+    duoTransferFiles.add(r.dir);
+    log(`duo imported: ${file} -> ${r.dir}${r.notes.length ? ` (${r.notes.map((n) => n.code).join(", ")})` : ""}`);
+    return { dir: r.dir, title: r.title, notes: r.notes.map((n) => tr(`duo.xfer.${n.code}`, n.vars)) };
+  } catch (e) {
+    log(`duo import failed: ${e}`);
+    return { error: duoTransferError(e) };
+  }
 }
 
 /** When an agent last worked in its conversation (its session file was written), if that conversation still exists. */
@@ -2899,19 +3002,7 @@ function findRollout(c: Codex, dir: string, session?: string): string | undefine
   const taken = new Set([...codexes.values()].filter((x) => x !== c).map((x) => x.rollout));
   const day = (d: Date) => path.join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"));
   const now = new Date(), days = [day(now), day(new Date(now.getTime() - 86_400_000))];
-  if (session) {
-    const walk = (d: string, depth: number): string | undefined => {
-      let list: fs.Dirent[] = [];
-      try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return undefined; }
-      for (const e of list) {
-        const p = path.join(d, e.name);
-        if (e.isFile() && e.name.endsWith(`${session}.jsonl`)) return p;
-        if (e.isDirectory() && depth < 3) { const r = walk(p, depth + 1); if (r) return r; }
-      }
-      return undefined;
-    };
-    return walk(root, 0);
-  }
+  if (session) return DT.findCodexRollout(codexHome(), session);
   const want = path.resolve(dir).toLowerCase();
   let best: { p: string; at: number } | undefined;
   for (const d of days) {
@@ -4547,7 +4638,7 @@ function sessionExists(sessionId: string): boolean {
 function ensureSessionIn(folder: string, sessionId: string) {
   try {
     const root = path.join(home, ".claude", "projects");
-    const target = path.join(root, path.resolve(folder).replace(/[^a-zA-Z0-9]/g, "-"));
+    const target = DT.claudeProjectDir(root, folder);
     if (fs.existsSync(path.join(target, `${sessionId}.jsonl`))) return;
     const src = fs.readdirSync(root).map((d) => path.join(root, d)).find((d) => fs.existsSync(path.join(d, `${sessionId}.jsonl`)));
     if (!src) { log(`resume: conversation ${sessionId} not found`); return; }
@@ -5619,6 +5710,11 @@ async function main() {
   ipcMain.handle("duo-project-reveal", async (_e, dir: string) => { if (isDuoProject(String(dir))) await shell.openPath(String(dir)); });
   ipcMain.handle("duo-project-move", (_e, dir: string) => duoProjectMove(String(dir)));
   ipcMain.handle("duo-project-delete", (_e, dir: string) => duoProjectDelete(String(dir)));
+  ipcMain.handle("duo-project-export-info", (_e, dir: string) => duoProjectExportInfo(String(dir)));
+  ipcMain.handle("duo-project-export", (_e, dir: string, withMemory: boolean, job: string) => duoProjectExport(String(dir), !!withMemory, String(job)));
+  ipcMain.handle("duo-import-pick", () => duoImportPick());
+  ipcMain.handle("duo-import", (_e, file: string, job: string) => duoImport(String(file), String(job)));
+  ipcMain.handle("duo-transfer-reveal", (_e, file: string) => { if (duoTransferFiles.has(String(file))) shell.showItemInFolder(String(file)); });
   ipcMain.handle("duo-layout", (_e, id: string) => duoState(String(id)).layout ?? loadSettings().duoLayout ?? null);
   ipcMain.on("duo-set-layout", (_e, id: string, layout: unknown) => {
     if (!layout || typeof layout !== "object" || !tabs.get(String(id))?.duo) return;
