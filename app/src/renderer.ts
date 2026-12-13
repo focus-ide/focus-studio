@@ -481,6 +481,8 @@ class TabPage {
       // it (both take typing; the column narrows with its divider or hides with the pane's ⇥)
       this.root.classList.add("duo");
       this.duo = new DuoPane(info.id, this.root, lens, termFont);
+      this.duo.watchClaude(this.term); // Claude's menus (permission prompts, questions) become cards in the chat
+      this.duo.onWait = (who, fresh) => this.duoWait(who, fresh);
       left.insertBefore(this.duo.claudeHead, termBox);
       termBox.after(this.duo.codexHead, this.duo.codexBox);
       right.replaceChildren(this.duo.panels.root);
@@ -678,11 +680,33 @@ class TabPage {
   setClaude(state: string) {
     if (state === "done" && current === this) state = "";
     this.claudeState = state;
+    this.duo?.setClaudeBusy(state === "busy");
+    this.duo?.setClaudeWait(state === "wait");
+    this.drawState();
+  }
+
+  /** A Duo's agents waiting for the person in their terminals (Claude or ChatGPT): the tab looks as a waiting Claude's. */
+  private duoWaits: string[] = [];
+  /** The state the tab shows: Claude's, or "wait" while an agent of a Duo waits for the person. */
+  shownState() { return this.duoWaits.length ? "wait" : this.claudeState; }
+  private drawState() {
+    const state = this.shownState();
     this.claudeEl.className = "cl" + (state ? " cl-" + state : "");
     if (state) this.tabEl.dataset.cl = state; else delete this.tabEl.dataset.cl; // the tab's lower bar takes the state color
-    this.claudeEl.title = state ? t("cl." + state) : "";
-    this.duo?.setClaudeBusy(state === "busy");
+    this.claudeEl.title = this.duoWaits.length ? this.duoWaits.map((a) => t("duo.waitsYou", { who: t(a === "claude" ? "duo.claude" : "duo.codex") })).join("\n")
+      : state ? t("cl." + state) : "";
     claudeSummary();
+  }
+  /** A Duo agent began or stopped waiting; a new question with the window not in focus: a system notification. */
+  private duoWait(who: string[], fresh?: { agent: string; text: string }) {
+    this.duoWaits = who;
+    this.drawState();
+    if (!fresh || document.hasFocus()) return;
+    try {
+      const n = new Notification(t("duo.waitNotify", { who: t(fresh.agent === "claude" ? "duo.claude" : "duo.codex"), title: this.title || "Duo" }),
+        { body: fresh.text, silent: false });
+      n.onclick = () => { window.focus(); activate(this); };
+    } catch { /* no notifications here */ }
   }
 
   /** Short status next to the view switcher (e.g. a jump waiting for claude). */
@@ -1452,7 +1476,7 @@ const waitChip = document.createElement("button");
 waitChip.className = "cs-wait";
 waitChip.title = t("cl.goWait");
 waitChip.addEventListener("click", () => {
-  const all = [...pages.values()], waiting = all.filter((p) => p.claudeState === "wait");
+  const all = [...pages.values()], waiting = all.filter((p) => p.shownState() === "wait");
   if (!waiting.length) return;
   // the next waiting tab after the current one (in tab order), so repeated clicks walk through all of them
   const from = current ? all.indexOf(current) : -1;
@@ -1462,7 +1486,7 @@ waitChip.addEventListener("click", () => {
 const busySum = document.createElement("span");
 function claudeSummary() {
   const all = [...pages.values()];
-  const busy = all.filter((p) => p.claudeState === "busy").length, wait = all.filter((p) => p.claudeState === "wait").length;
+  const busy = all.filter((p) => p.shownState() === "busy").length, wait = all.filter((p) => p.shownState() === "wait").length;
   waitChip.textContent = wait ? t("cl.sumWait", { n: wait }) : "";
   busySum.textContent = busy ? t("cl.sumBusy", { n: busy }) : "";
   claudeSum.replaceChildren(...(wait ? [waitChip] : []), ...(busy ? [busySum] : []));

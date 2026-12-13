@@ -315,7 +315,30 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   Shift+Enter is a new line. A new message glides in: the list slides up and the bubble fades in, rising a little
   (the history shown when the chat opens comes without it; none of it with the system's "reduce motion"). While an
   agent works, a small bubble in its colour at the end of the list says "Claude is typing" with running dots (both
-  when both work); it goes when the agent is free or its message comes.
+  when both work); it goes when the agent is free or its message comes. Its "Stop" button (tooltip "Stop Claude" /
+  "Stop ChatGPT") interrupts that agent's current turn at once, without a question: Esc into its terminal, as the
+  tab's Stop does for Claude and as Codex's own hint "esc to interrupt" says; the bubble goes once the agent is free.
+- An agent waiting for the user in its terminal (a permission or approval prompt, a question with options, checkboxes,
+  a folder-trust question) shows a card in place of its bubble, in its colour: "ChatGPT is waiting for you", the
+  question, what it is about (the command, the file, the reason; long text folded, "show all" unfolds it) and the
+  options as the terminal shows them, as buttons (the terminal's current choice outlined). A click types into that
+  agent's terminal what the CLI itself expects: Codex's key shown at the option ("(y)", "(p)", Esc for "(esc)"), else the
+  option's number, in a menu without numbers the arrow keys and Enter; nothing is ever answered without the click. A
+  "No" or "Type something" option has a text field: the words go into the menu's own text option, or after the "No" as
+  the agent's next message. Checkboxes are ticked in the card and sent with "Done": the arrow keys and Space for each
+  change (Enter where Space does not tick), each checked on the screen, then the menu's "Submit"; what the screen does
+  not confirm is left to the terminals, which slide out. After a click the card says "answered: …" until the screen
+  moves on (back to the card when nothing moved for 4 seconds). "terminal" on the card slides the terminals out. The
+  card follows the screen (read again on every change, at most every 150 ms) and goes when the prompt is gone. A wait
+  Focus sees but cannot read as a menu shows "Waiting for an answer in the terminal" with "Open the terminals".
+  How a wait is seen: Claude - its Notification hook and its screen (the menu at the bottom of its terminal, read even
+  while the terminals are hidden); Codex - its own terminal state ("blocked", which Codex writes into its output), its
+  notification text (turned on for this launch only: `tui.notifications` for approvals and questions, sent as terminal
+  notifications; the user's Codex config and its `notify` program are not touched) and its screen. Nothing of the chat
+  is typed into Codex while it waits. While an agent waits, its dot in the numbers above the chat is amber, the Duo's
+  tab looks as a tab whose Claude waits (its tooltip names who waits) and counts in the "waiting" chip; a new question
+  while Focus's window is not in focus gives one system notification "ChatGPT is waiting for you in Duo «name»" (a
+  click shows the tab).
 - Images: the user pastes images into the input or drops image files onto the chat; they wait as thumbnails above the
   input (× removes one) and go with the next message (a message may be images only). Agents attach image files with
   `chat_post` (`images` = paths, or `#54/2` = the 2nd image of message #54). Focus copies every attached image into

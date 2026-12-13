@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.63",
+    "ru": [
+      "Duo: когда Claude или ChatGPT ждёт тебя в своём терминале (разрешение на команду, вопрос с вариантами, галочки), в чате вместо «пишет…» появляется карточка «ChatGPT ждёт тебя»: вопрос, команда или файл, о которых речь, и варианты кнопками — как в терминале. Щелчок отвечает агенту прямо оттуда; у «Нет» и «Свой ответ» есть поле, чтобы сказать, что сделать вместо. Терминалы открывать не нужно.",
+      "Duo: пока агент ждёт, его точка над чатом жёлтая, вкладка Duo выглядит как ждущая, а если окно Focus не в фокусе — приходит системное уведомление «ChatGPT ждёт тебя в Duo «…»».",
+      "Duo: в пузырьке «пишет…» появилась кнопка «Стоп» — она сразу прерывает текущую работу этого агента."
+    ],
+    "en": [
+      "Duo: when Claude or ChatGPT waits for you in its terminal (permission for a command, a question with options, checkboxes), the chat shows a card \"ChatGPT is waiting for you\" in place of \"typing…\": the question, the command or file it is about, and the options as buttons, as the terminal shows them. A click answers the agent from there; \"No\" and \"Your own answer\" have a field to say what to do instead. No need to open the terminals.",
+      "Duo: while an agent waits, its dot above the chat is amber, the Duo tab looks as a waiting one, and with Focus's window not in focus a system notification \"ChatGPT is waiting for you in Duo «…»\" comes.",
+      "Duo: the \"typing…\" bubble has a \"Stop\" button - it interrupts that agent's current work at once."
+    ]
+  },
+  {
     "version": "0.1.62",
     "ru": [
       "Duo: версии на git теперь выключены по умолчанию — Дуо больше не заводит git в своей папке. Включить: Настройки → Общие → «Версии Дуо»."

@@ -8,6 +8,7 @@ import { claudeModels, claudeModelName, CLAUDE_EFFORTS, type Limits, type ModelI
 import { DuoResult, type ResultApi } from "./duoResult.js";
 import { DuoPanels } from "./duoPanels.js";
 import { DuoBoard, type BoardApi } from "./duoBoard.js";
+import { parsePrompt, type CliPrompt, type PromptOption } from "./cliPrompt.js";
 
 declare const Terminal: any;
 declare const FitAddon: any;
@@ -24,7 +25,29 @@ export interface DuoModel { model: string; effort: string }
 export interface CodexInfo {
   ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean;
   model?: string; effort?: string; next?: DuoModel | null;
+  /** Codex waits for the person in its terminal (its own terminal state "blocked"); ask: its words about it. */
+  blocked?: boolean; ask?: string;
 }
+
+/** What an agent's CLI waits for: the menu read off its screen (null: a wait the screen does not show as a menu);
+ *  answered: the person's click, shown until the screen moves on. */
+interface AskState {
+  prompt: CliPrompt | null;
+  flag: boolean;
+  timer?: number;
+  answered?: { text: string; sig: string; at: number };
+  busy?: boolean;
+  /** Waiting as last drawn. */
+  on?: boolean;
+  hold?: number;
+  /** The ticks the person set on a checkbox menu (by option index), kept while the same menu shows. */
+  picks?: { sig: string; on: Set<number> };
+  el?: HTMLElement;
+  key?: string;
+  notified?: string;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const UP = "\x1b[A", DOWN = "\x1b[B";
 /** A model Codex offers ("codex debug models"): slug, full name with version, its effort levels and default. */
 export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
 
@@ -37,6 +60,8 @@ export interface DuoApi extends ResultApi, BoardApi {
   duoReact(id: string, n: number, like: 1 | -1 | 0): void;
   codexStart(id: string, cols: number, rows: number): void;
   codexInput(id: string, data: string): void;
+  /** Keys into the tab's Claude (its terminal's input). */
+  writePty(id: string, data: string): void;
   codexResize(id: string, cols: number, rows: number): void;
   codexModels(): Promise<CodexModel[]>;
   duoModels(id: string): Promise<{ claude?: DuoModel; codex?: DuoModel }>;
@@ -191,6 +216,12 @@ export class DuoPane {
     if (e instanceof KeyboardEvent ? e.key === "Escape" : !this.menu.el.contains(e.target as Node) && !this.menu.btn.contains(e.target as Node)) this.closeMenu();
   };
   private started = false;
+  /** Each agent's CLI waiting for the person: its menu as a card in the chat. */
+  private readonly asks: Record<Agent, AskState> = { claude: { prompt: null, flag: false }, codex: { prompt: null, flag: false } };
+  private claudeTerm?: any;
+  private waitingWas = "";
+  /** Who waits for the person changed (the tab's look), or a new question came (fresh: a system notification). */
+  onWait?: (who: Agent[], fresh?: { agent: Agent; text: string }) => void;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: DuoApi, font: number) {
     this.claudeHead.textContent = t("duo.claude");
@@ -212,6 +243,7 @@ export class DuoPane {
     });
     this.term.onData((d: string) => api.codexInput(id, d));
     this.term.onResize(({ cols, rows }: { cols: number; rows: number }) => api.codexResize(id, cols, rows));
+    this.term.onWriteParsed(() => this.scanSoon("codex"));
     new ResizeObserver(() => this.refit()).observe(this.codexBox);
 
     // chat column: both agents' numbers, the messages, the reply line, the input
@@ -305,14 +337,32 @@ export class DuoPane {
   setFont(px: number) { if (this.term.options.fontSize !== px) { this.term.options.fontSize = px; this.refit(); } }
   setTheme() { try { this.term.options.theme = terminalTheme(this.page); } catch { /* disposed */ } }
   focus() { this.input.focus(); }
-  dispose() { this.closeMenu(); try { this.term.dispose(); } catch { /* gone */ } this.result.dispose(); this.board.dispose(); }
+  dispose() {
+    this.closeMenu();
+    for (const s of Object.values(this.asks)) { clearTimeout(s.timer); clearTimeout(s.hold); }
+    try { this.term.dispose(); } catch { /* gone */ }
+    this.result.dispose(); this.board.dispose();
+  }
 
   setClaudeCtx(ctx: number | null) { this.claude.ctx = ctx; this.drawMeters(); }
   setClaudeLimits(l: Limits) { this.claude.limits = l; this.drawMeters(); }
   setClaudeBusy(busy: boolean) { this.claude.busy = busy; this.drawMeters(); }
+  /** Claude's Notification hook: it waits for the person (a permission prompt, a question). */
+  setClaudeWait(on: boolean) {
+    if (this.asks.claude.flag === on) return;
+    this.asks.claude.flag = on;
+    this.scan("claude");
+  }
+  /** Claude's terminal: its screen is read for a menu on every change (a little later, at most every 150 ms). */
+  watchClaude(term: any) {
+    this.claudeTerm = term;
+    term.onWriteParsed(() => this.scanSoon("claude"));
+  }
   setCodex(info: CodexInfo) {
     this.codex = { ...this.codex, ...info };
     if (!("next" in info)) this.codex.next = undefined;
+    this.asks.codex.flag = !!this.codex.blocked;
+    this.scan("codex", false);
     this.drawMeters();
     if (this.menu?.agent === "codex") this.fillMenu();
   }
@@ -381,7 +431,9 @@ export class DuoPane {
       mdl.title = t("duo.modelTip", { who: t(agent === "claude" ? "duo.claude" : "duo.codex") }) + (wait ? "\n" + t("duo.modelWait") : "");
       mdl.addEventListener("click", () => (this.menu?.agent === agent ? this.closeMenu() : this.openMenu(agent, mdl)));
       if (this.menu?.agent === agent) this.menu.btn = mdl;
-      el.replaceChildren(h("span", "duo-dot" + (busy ? " busy" : ""), ""), name, mdl, ...wins,
+      const waits = this.waiting(agent);
+      if (waits) name.title = t("duo.waitsYou", { who: who(agent) });
+      el.replaceChildren(h("span", "duo-dot" + (waits ? " wait" : busy ? " busy" : ""), ""), name, mdl, ...wins,
         ...(typeof ctx === "number" ? [h("span", "duo-win", t("duo.ctx", { n: Math.round(ctx) }))] : []));
     };
     const l = this.claude.limits;
@@ -398,13 +450,25 @@ export class DuoPane {
     const atEnd = this.atEnd(), now = Date.now();
     let changed = false;
     for (const a of ["claude", "codex"] as Agent[]) {
+      // an agent waiting for the person: its card in place of "typing…"
+      const card = this.askCard(a);
+      if (card) {
+        if (this.typing.querySelector(`.duo-tbub.from-${a}`)) this.typing.querySelector(`.duo-tbub.from-${a}`)!.remove();
+        if (!card.isConnected) { if (a === "claude") this.typing.prepend(card); else this.typing.append(card); changed = true; }
+        continue;
+      }
       const on = (a === "claude" ? this.claude.busy : !!this.codex.busy) && now >= this.typingHold[a];
-      const was = this.typing.querySelector<HTMLElement>(`.from-${a}`);
+      const was = this.typing.querySelector<HTMLElement>(`.duo-tbub.from-${a}`);
       if (on && !was) {
         const b = h("div", `duo-tbub from-${a}`);
         const dots = h("span", "duo-dots");
         dots.append(h("i"), h("i"), h("i"));
-        b.append(h("span", "", t("duo.typing", { who: who(a) })), dots);
+        // "Стоп" interrupts this agent's turn: Esc, as the tab's Stop does for Claude and as Codex's "esc to interrupt"
+        // says (the bubble goes once the agent is free: Claude's "Interrupted", Codex's turn_aborted)
+        const stop = h("button", "duo-tstop", t("duo.stop"));
+        stop.title = t("duo.stopTip", { who: who(a) });
+        stop.addEventListener("click", (e) => { e.stopPropagation(); this.keys(a, "\x1b"); });
+        b.append(h("span", "", t("duo.typing", { who: who(a) })), dots, stop);
         if (a === "claude") this.typing.prepend(b); else this.typing.append(b);
         changed = true;
       } else if (!on && was) { was.remove(); changed = true; }
@@ -414,6 +478,286 @@ export class DuoPane {
   }
 
   private atEnd() { return this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40; }
+
+  // ---------- an agent waiting for the person in its CLI: its menu as a card, answered with the CLI's own keys ----------
+
+  /** Waits for the person: a menu on its screen, or its own signal (Claude's Notification hook, Codex's "blocked"). */
+  private waiting(a: Agent) { const s = this.asks[a]; return !!s.prompt || s.flag; }
+
+  private scanSoon(a: Agent) {
+    const s = this.asks[a];
+    if (s.timer !== undefined) return;
+    s.timer = window.setTimeout(() => { s.timer = undefined; this.scan(a); }, 150);
+  }
+
+  /** The bottom screen of an agent's terminal (hidden terminals keep their buffer and size). */
+  private screen(a: Agent): string[] {
+    const term = a === "codex" ? this.term : this.claudeTerm;
+    if (!term) return [];
+    const b = term.buffer.active, out: string[] = [];
+    for (let y = 0; y < term.rows; y++) out.push(b.getLine(b.baseY + y)?.translateToString(true) ?? "");
+    return out;
+  }
+
+  private read(a: Agent): CliPrompt | null {
+    try { return parsePrompt(this.screen(a)); } catch { return null; }
+  }
+
+  /** The screen changed: the menu read again; the card, the dot and the tab follow it. */
+  private scan(a: Agent, draw = true) {
+    const s = this.asks[a];
+    const was = s.prompt?.sig ?? "";
+    s.prompt = this.read(a);
+    const now = s.prompt?.sig ?? "", on = this.waiting(a);
+    if (was === now && s.on === on && !s.answered) {
+      if (s.prompt && s.el && !s.busy) this.markCursor(s);
+      return;
+    }
+    s.on = on;
+    if (draw) this.drawMeters(); else this.drawTyping();
+    this.tellWait(a);
+  }
+
+  /** The tab hears who waits; a new question (not one already told) goes out once as a notification. */
+  private tellWait(a: Agent) {
+    const who_ = (["claude", "codex"] as Agent[]).filter((x) => this.waiting(x));
+    const key = who_.join(",");
+    const s = this.asks[a];
+    let fresh: { agent: Agent; text: string } | undefined;
+    // once per question: the wait's first sign, then only a different menu after one already told ("*": told by the
+    // hook or Codex's own signal before its menu was read)
+    if (this.waiting(a)) {
+      const q = s.prompt?.sig;
+      if (s.notified === undefined || (q && s.notified !== "*" && s.notified !== q)) {
+        fresh = { agent: a, text: s.prompt?.title || (a === "codex" ? this.codex.ask ?? "" : "") };
+      }
+      s.notified = q ?? (s.notified || "*");
+    } else s.notified = undefined;
+    if (key === this.waitingWas && !fresh) return;
+    this.waitingWas = key;
+    this.onWait?.(who_, fresh);
+  }
+
+  /** The card of an agent that waits (or was just answered); null when it does not wait. Built anew only when the
+   *  question changes, so a word being typed into its field stays. */
+  private askCard(a: Agent): HTMLElement | null {
+    const s = this.asks[a], p = s.prompt, now = Date.now();
+    // after a click: "answered: …" until the screen moves on (at least a moment; back to the card if nothing moved)
+    if (s.answered) {
+      const same = p?.sig === s.answered.sig;
+      if ((same && now - s.answered.at < 4000) || now - s.answered.at < 1200) {
+        const key = `ans:${s.answered.at}`;
+        if (s.key !== key) {
+          s.el?.remove();
+          s.el = h("div", `duo-ask from-${a} answered`);
+          s.el.append(h("div", "duo-ask-head", t("duo.askAnswered", { what: s.answered.text })));
+          s.key = key;
+        }
+        clearTimeout(s.hold);
+        s.hold = window.setTimeout(() => this.drawTyping(), (same ? 4050 : 1250) - (now - s.answered.at));
+        return s.el ?? null;
+      }
+      s.answered = undefined;
+    }
+    if (!this.waiting(a)) { s.el?.remove(); s.el = undefined; s.key = undefined; return null; }
+    const key = p ? `p:${p.sig}` : `w:${a === "codex" ? this.codex.ask ?? "" : ""}`;
+    if (s.key === key && s.el) return s.el;
+    s.el?.remove();
+    s.key = key;
+    s.el = p ? this.promptCard(a, p) : this.plainCard(a);
+    return s.el;
+  }
+
+  /** A wait the screen does not show as a menu: it says so and opens the terminals. */
+  private plainCard(a: Agent): HTMLElement {
+    const el = h("div", `duo-ask from-${a}`);
+    el.append(this.askHead(a));
+    const ask = a === "codex" ? this.codex.ask : undefined;
+    if (ask) el.append(h("div", "duo-ask-q", ask));
+    el.append(h("div", "duo-ask-note", t("duo.askInTerm")));
+    const open = h("button", "duo-ask-opt", t("duo.askOpenTerms"));
+    open.addEventListener("click", () => this.panels.setTerms(true));
+    const row = h("div", "duo-ask-opts");
+    row.append(open);
+    el.append(row);
+    return el;
+  }
+
+  private askHead(a: Agent): HTMLElement {
+    const head = h("div", "duo-ask-head");
+    head.append(h("span", "duo-ask-dot"), h("b", "", t("duo.waitsYou", { who: who(a) })));
+    const term = h("button", "duo-ask-term", t("duo.askTerm"));
+    term.title = t("duo.askTermTip");
+    term.addEventListener("click", () => this.panels.setTerms(true));
+    head.append(term);
+    return head;
+  }
+
+  /** The menu as the CLI shows it: the question, what it is about, its options as buttons (checkboxes and "Done" for
+   *  several), a field for words when an option takes them. */
+  private promptCard(a: Agent, p: CliPrompt): HTMLElement {
+    const s = this.asks[a];
+    const el = h("div", `duo-ask from-${a}`);
+    el.append(this.askHead(a));
+    if (p.title) el.append(h("div", "duo-ask-q", p.title));
+    if (p.about.trim()) {
+      const pre = h("pre", "duo-ask-about", p.about);
+      el.append(pre);
+      if (p.about.split("\n").length > 6 || p.about.length > 420) {
+        pre.classList.add("cut");
+        const more = h("button", "duo-ask-more", t("duo.askMore"));
+        more.addEventListener("click", () => { const cut = pre.classList.toggle("cut"); more.textContent = t(cut ? "duo.askMore" : "duo.askLess"); });
+        el.append(more);
+      }
+    }
+    const opts = h("div", "duo-ask-opts" + (p.multi ? " multi" : ""));
+    const wordsFor = p.options.find((o) => o.free && !o.no) ?? p.options.find((o) => o.free) ?? p.options.find((o) => o.no);
+    if (p.multi) {
+      if (s.picks?.sig !== p.sig) s.picks = { sig: p.sig, on: new Set(p.options.filter((o) => o.checked).map((o) => o.index)) };
+      const picks = s.picks;
+      for (const o of p.options.filter((x) => x.checked !== undefined)) {
+        const lab = h("label", "duo-ask-check");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = picks.on.has(o.index);
+        box.addEventListener("change", () => { if (box.checked) picks.on.add(o.index); else picks.on.delete(o.index); });
+        lab.append(box, h("span", "", o.label));
+        if (o.hint) lab.title = o.hint;
+        opts.append(lab);
+      }
+      const done = h("button", "duo-ask-opt def", t("duo.askDone"));
+      done.addEventListener("click", () => void this.answerMulti(a, p, words()));
+      opts.append(done);
+    } else {
+      for (const o of p.options) {
+        const b = h("button", "duo-ask-opt" + (o.index === p.cursor ? " def" : ""), o.label);
+        b.dataset.i = String(o.index);
+        if (o.hint) b.title = o.hint;
+        b.addEventListener("click", () => {
+          if (o === wordsFor && o.free && !o.no && !words()) { field?.focus(); return; } // "Type something": the words first
+          void this.answer(a, p, o, o === wordsFor ? words() : "");
+        });
+        opts.append(b);
+      }
+    }
+    el.append(opts);
+    // words: for "Type something", or a "No" that goes on with what to do instead
+    let field: HTMLInputElement | undefined;
+    const words = () => field?.value.trim() ?? "";
+    if (wordsFor) {
+      const row = h("div", "duo-ask-words");
+      field = document.createElement("input");
+      field.type = "text";
+      field.placeholder = t(wordsFor.no ? "duo.askInstead" : "duo.askOwn");
+      const go = h("button", "duo-ask-opt", t(wordsFor.no ? "duo.askNoSay" : "duo.send"));
+      const send = () => { if (words()) void (p.multi ? this.answerMulti(a, p, words()) : this.answer(a, p, wordsFor, words())); };
+      go.addEventListener("click", send);
+      field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
+      row.append(field, go);
+      el.append(row);
+    }
+    if (p.footer) el.append(h("div", "duo-ask-foot", p.footer));
+    return el;
+  }
+
+  /** The CLI's cursor moved (the person used the terminal): the card's default follows it. */
+  private markCursor(s: AskState) {
+    const c = s.prompt?.cursor;
+    for (const b of Array.from(s.el?.querySelectorAll<HTMLElement>(".duo-ask-opt[data-i]") ?? [])) b.classList.toggle("def", Number(b.dataset.i) === c);
+  }
+
+  private keys(a: Agent, d: string) { if (a === "codex") this.api.codexInput(this.id, d); else this.api.writePty(this.id, d); }
+
+  /** The same menu is still on the screen (a click on a card the CLI has already left does nothing). */
+  private stillShown(a: Agent, p: CliPrompt): CliPrompt | null {
+    const now = this.read(a);
+    return now && now.sig === p.sig ? now : null;
+  }
+
+  /** The cursor onto an option with the arrow keys, one key at a time, checked on the screen. */
+  private async moveTo(a: Agent, p: CliPrompt, i: number): Promise<boolean> {
+    for (let tries = 0; tries < 3; tries++) {
+      const now = this.stillShown(a, p);
+      if (!now) return false;
+      const d = i - now.cursor;
+      if (!d) return true;
+      for (let k = 0; k < Math.abs(d); k++) { this.keys(a, d > 0 ? DOWN : UP); await sleep(45); }
+      await sleep(220);
+    }
+    return this.stillShown(a, p)?.cursor === i;
+  }
+
+  /** Words typed into the agent's input as a paste, then Enter. */
+  private async typeWords(a: Agent, text: string) {
+    this.keys(a, `\x1b[200~${text}\x1b[201~`);
+    await sleep(150);
+    this.keys(a, "\r");
+  }
+
+  /** One option clicked: its own key as the CLI shows it (Codex: "(y)", "(p)", "(esc)"; else its number; an unnumbered
+   *  menu: the arrows and Enter). Words go along: into "Type something" itself, or after a "No" as the next message. */
+  private async answer(a: Agent, p: CliPrompt, o: PromptOption, text: string) {
+    const s = this.asks[a];
+    if (s.busy) return;
+    const now = this.stillShown(a, p);
+    if (!now) { this.scan(a); return; }
+    s.busy = true;
+    try {
+      s.answered = { text: o.label + (text ? ` — ${text}` : ""), sig: p.sig, at: Date.now() };
+      this.drawTyping();
+      if (o.free && !o.no && text) { // the option is a text field of the menu: go onto it and type
+        if (await this.moveTo(a, now, o.index)) { await sleep(150); await this.typeWords(a, text); }
+        return;
+      }
+      const k = o.key && a === "codex" ? (o.key === "esc" ? "\x1b" : /^[a-z]$/.test(o.key) ? o.key : "") : "";
+      if (k) this.keys(a, k);
+      else if (o.num !== undefined && o.num <= 9) this.keys(a, String(o.num));
+      else if (await this.moveTo(a, now, o.index)) this.keys(a, "\r");
+      else return;
+      if (text) { await sleep(900); await this.typeWords(a, text); } // after a no: what to do instead, as its next message
+    } finally {
+      s.busy = false;
+      window.setTimeout(() => this.scan(a), 300);
+    }
+  }
+
+  /** Checkboxes: each one to change gets the cursor and Space (Enter when Space did not tick it), each checked on the
+   *  screen; then its "Submit" option. Anything the screen does not confirm: the terminals open for the rest. */
+  private async answerMulti(a: Agent, p: CliPrompt, text: string) {
+    const s = this.asks[a], picks = s.picks;
+    if (s.busy || !picks || !this.stillShown(a, p)) { this.scan(a); return; }
+    s.busy = true;
+    let ok = true;
+    try {
+      for (const o of p.options.filter((x) => x.checked !== undefined)) {
+        const want = picks.on.has(o.index), cur = this.stillShown(a, p)?.options[o.index]?.checked;
+        if (cur === undefined) { ok = false; break; }
+        if (cur === want) continue;
+        if (!(await this.moveTo(a, p, o.index))) { ok = false; break; }
+        let flipped = false;
+        for (const key of [" ", "\r"]) {
+          this.keys(a, key);
+          await sleep(260);
+          if (this.stillShown(a, p)?.options[o.index]?.checked === want) { flipped = true; break; }
+        }
+        if (!flipped) { ok = false; break; }
+      }
+      const free = p.options.find((x) => x.free);
+      if (ok && text && free) {
+        ok = await this.moveTo(a, p, free.index);
+        if (ok) { this.keys(a, `\x1b[200~${text}\x1b[201~`); await sleep(200); }
+      }
+      const submit = p.options.find((x) => x.submit);
+      if (ok && submit && (await this.moveTo(a, p, submit.index))) {
+        s.answered = { text: p.options.filter((o) => picks.on.has(o.index)).map((o) => o.label).join(", ") || t("duo.askNone"), sig: p.sig, at: Date.now() };
+        this.keys(a, "\r");
+      } else ok = false;
+    } finally {
+      s.busy = false;
+      if (!ok) this.panels.setTerms(true); // the rest by hand, in the terminal
+      window.setTimeout(() => this.scan(a), 300);
+    }
+  }
 
   /** What the agent runs (or is switching to): model id/slug and effort. */
   private current(agent: Agent): DuoModel | undefined {

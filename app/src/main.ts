@@ -2715,6 +2715,8 @@ interface Codex {
   up?: boolean;        // its input takes typed messages (started, no folder-trust question on screen)
   busy?: boolean;      // a turn is running (its session file)
   spinnerAt?: number;  // its output last drew "esc to interrupt"
+  blocked?: boolean;   // it waits for the person in its terminal (an approval, a question): nothing is typed into it
+  oscRest?: string;    // the start of a terminal-state sequence cut between two chunks of its output
   sentAt?: number;
   sentCmd?: boolean;   // the last thing typed was a slash command (no turn follows it)
   inbox: string[];
@@ -2729,7 +2731,34 @@ interface Codex {
   eventAt: number;
   /** A model switch waiting for Codex to be free ("/model <slug> --reasoning=<level>"; Codex refuses /model mid-turn). */
   switchTo?: DuoModel;
-  info: { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean; model?: string; effort?: string; next?: DuoModel };
+  info: { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean; model?: string; effort?: string; next?: DuoModel; blocked?: boolean; ask?: string };
+}
+
+/** Codex's own terminal signals in its output: its state (OSC 7501 "state=idle|working|blocked|done", blocked = it
+ *  waits for the person) and its notifications (OSC 9 "Approval requested: <command>", turned on for this launch). */
+function codexSignals(c: Codex, d: string) {
+  const s = (c.oscRest ?? "") + d;
+  c.oscRest = undefined;
+  let changed = false;
+  for (const m of s.matchAll(/\x1b\](7501|9);([^\x07\x1b]*)(?:\x07|\x1b\\)/g)) {
+    if (m[1] === "7501") {
+      const st = /(?:^|:)state=([a-z]+)/.exec(m[2])?.[1];
+      if (!st) continue;
+      const on = st === "blocked";
+      if (on !== !!c.blocked) { c.blocked = on; changed = true; }
+      if (!on && c.info.ask) { c.info.ask = undefined; changed = true; }
+    } else if (!/^\d+;/.test(m[2])) { // OSC 9;4;… is a progress bar, not a notification
+      c.info.ask = m[2].slice(0, 500);
+      changed = true;
+    }
+  }
+  // an unfinished sequence at the end waits for the next chunk
+  const cut = s.lastIndexOf("\x1b]");
+  if (cut >= 0 && s.length - cut < 600 && !/\x07|\x1b\\/.test(s.slice(cut))) c.oscRest = s.slice(cut);
+  if (!changed) return;
+  c.info.blocked = c.blocked;
+  win?.webContents.send("codex-info", c.id, c.info);
+  if (!c.blocked) flushCodex(c);
 }
 const codexes = new Map<string, Codex>();
 const quietCodex = new WeakSet<object>();
@@ -2824,7 +2853,7 @@ function duoSetModel(id: string, agent: DuoAgent, model: string, effort: string)
   c.info.next = c.switchTo; // still waiting: Codex is working (or starting); shown on its button until it is typed
   win?.webContents.send("codex-info", id, c.info);
 }
-const codexBusy = (c: Codex) => !!c.busy || Date.now() - (c.spinnerAt ?? 0) < 1500;
+const codexBusy = (c: Codex) => !!c.busy || !!c.blocked || Date.now() - (c.spinnerAt ?? 0) < 1500;
 
 function codexSend(id: string, text: string) {
   const tab = tabs.get(id);
@@ -2998,6 +3027,10 @@ function startCodex(tab: Tab) {
     "-c", `mcp_servers.lens.url=${toml(`http://127.0.0.1:${tab.port}/mcp`)}`,
     "-c", `mcp_servers.lens.http_headers={"X-Lens-Tab"=${toml(tab.id)},"X-Lens-Agent"="codex"}`,
     "-c", `mcp_servers.lens.default_tools_approval_mode="approve"`,
+    // its terminal notifications for this launch: a question or an approval it waits for comes as OSC 9 (its words
+    // for the chat's card and the system notification); the user's own `notify` program is left as it is
+    "-c", `tui.notifications=["approval-requested","plan-mode-prompt","async-question"]`,
+    "-c", `tui.notification_method="osc9"`, "-c", `tui.notification_condition="always"`,
     ...(resume ? [resume] : []),
   ];
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
@@ -3006,12 +3039,14 @@ function startCodex(tab: Tab) {
   for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
   log(`codex [${tab.id}]: ${exe} ${resume ? `resume ${resume}` : "new"}`);
   const p = pty.spawn(exe, args, { name: "xterm-256color", cols: c.cols, rows: c.rows, cwd: tab.project, env });
-  Object.assign(c, { pty: p, up: false, busy: false, started: Date.now(), recent: "", rollout: undefined, pos: 0, rest: "", eventAt: 0 });
+  Object.assign(c, { pty: p, up: false, busy: false, blocked: false, oscRest: undefined, started: Date.now(), recent: "", rollout: undefined, pos: 0, rest: "", eventAt: 0 });
+  c.info.blocked = false; c.info.ask = undefined;
   if (resume) c.rollout = findRollout(c, tab.project, resume);
   if (c.rollout) { try { c.pos = fs.statSync(c.rollout).size; } catch { /* from the start */ } }
   p.onData((d) => {
     win?.webContents.send("codex-data", tab.id, d);
     if (/esc to interrupt/i.test(d)) c.spinnerAt = Date.now();
+    if (d.includes("\x1b]") || c.oscRest) codexSignals(c, d);
     if (c.up) return;
     // up = output came and stood still a moment with no folder-trust question on screen (that one is the user's)
     c.recent = (c.recent + plain(d)).slice(-3000);
@@ -3026,6 +3061,7 @@ function startCodex(tab: Tab) {
     log(`codex [${tab.id}] exited (${exitCode})`);
     if (c.pty !== p) return;
     c.pty = undefined; c.up = false;
+    if (c.blocked) { c.blocked = c.info.blocked = false; c.info.ask = undefined; win?.webContents.send("codex-info", c.id, c.info); }
     clearInterval(c.poll);
     if (!quietCodex.has(p)) win?.webContents.send("codex-exit", tab.id, exitCode);
   });
@@ -3034,7 +3070,8 @@ function startCodex(tab: Tab) {
     if (c.pty !== p) return;
     try { readRollout(c, tab); } catch (e) { log(`codex session file: ${e}`); }
     // no word from its session file for long and no spinner: not working (a lost task_complete)
-    if (c.busy && Date.now() - c.eventAt > 120_000 && Date.now() - (c.spinnerAt ?? 0) > 15_000) {
+    // (waiting for the person is not a lost turn: it goes on once answered)
+    if (c.busy && !c.blocked && Date.now() - c.eventAt > 120_000 && Date.now() - (c.spinnerAt ?? 0) > 15_000) {
       c.busy = false; c.info.busy = false;
       win?.webContents.send("codex-info", c.id, c.info);
     }
