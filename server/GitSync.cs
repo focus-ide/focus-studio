@@ -72,6 +72,49 @@ public sealed partial class ChangeMap
 
     private string? _folderBranch, _reviewRef;
 
+    /// <summary>
+    /// A branch tab whose folder is not on the tab's branch (switched outside Focus), as the git tick last saw it: the
+    /// branch the folder is on, "HEAD" when detached. Null when the folder is on the tab's branch, before the first tick,
+    /// and for review, talk and branch search tabs.
+    /// </summary>
+    public string? FolderElsewhere =>
+        Review || ReadsMain || string.IsNullOrEmpty(Branch) || _folderBranch == null || _folderBranch == Branch ? null
+        : _folderBranch.Length == 0 ? "HEAD" : _folderBranch;
+
+    /// <summary>The folder state last told to the window ("" = on the tab's branch); null = tell it on the next tick.</summary>
+    private string? _folderSaid;
+
+    /// <summary>The tab's window connected anew: the next git tick tells it the folder state again.</summary>
+    public void TellFolderAgain() => _folderSaid = null;
+
+    /// <summary>The window marks a branch tab whose folder is on another branch (message "folder": own, branch or null).</summary>
+    private async Task TellFolderAsync()
+    {
+        var now = FolderElsewhere ?? "";
+        if (now == _folderSaid) return;
+        var n = await hub.SendToTabAsync(tab, new JsonObject { ["type"] = "folder", ["own"] = Branch, ["branch"] = now.Length == 0 ? null : now });
+        if (n > 0) _folderSaid = now; // no window yet: told on a later tick
+    }
+
+    /// <summary>
+    /// The warning every Focus tool answer of a branch tab ends with while its folder is on another branch (Program.cs,
+    /// the call-tool filter); null when all is in order.
+    /// </summary>
+    public string? FolderNote()
+    {
+        if (FolderElsewhere is not { } at) return null;
+        var own = Branch;
+        return at == "HEAD"
+            ? $"FOCUS WARNING: this tab is branch '{own}', but its folder ({opts.Project}) is detached from it (detached HEAD): " +
+              $"it was switched outside Focus. Do not edit, commit or run git for '{own}' here. Tell the user and ask what to do: " +
+              $"if '{own}' is checked out in the project's main folder now, jump_here moves this tab there; otherwise, on the " +
+              $"user's yes, open_branch('{own}') puts this tab back on '{own}'."
+            : $"FOCUS WARNING: this tab is branch '{own}', but its folder ({opts.Project}) is now on branch '{at}': it was " +
+              $"switched outside Focus. Files, git status and commands here are branch '{at}''s, not '{own}''s: do not edit, " +
+              $"commit or run git for '{own}' here. Tell the user and ask what to do; on the user's yes, open_branch('{own}') " +
+              $"puts this tab back on '{own}' (the folder stays on '{at}'), open_branch('{at}') makes it the tab of '{at}'.";
+    }
+
     private static string ShortRef(string r) =>
         r.StartsWith("refs/heads/", StringComparison.Ordinal) ? r["refs/heads/".Length..]
         : r.StartsWith("refs/remotes/", StringComparison.Ordinal) ? r["refs/remotes/".Length..] : r;
@@ -159,12 +202,13 @@ public sealed partial class ChangeMap
             _isRepo ??= (await GitAsync(new[] { "rev-parse", "--is-inside-work-tree" })).output.Trim() == "true";
             if (_isRepo != true) return;
             var current = (await GitAsync(new[] { "symbolic-ref", "--quiet", "--short", "HEAD" })).output.Trim();
+            _folderBranch = current;
+            await TellFolderAsync();
             // review tab before review_branch, talk or branch search tab: nothing to show
             var idle = (Review || ReadsMain) && string.IsNullOrEmpty(Branch);
             var onBranch = !idle && !Review && (string.IsNullOrEmpty(Branch) || current == Branch);
             var tip = onBranch ? "HEAD" : idle ? "HEAD" : await BranchRefAsync(Branch!);
             var status = onBranch ? await GitAsync(new[] { "status", "--porcelain", "--untracked-files=all" }) : (code: 0, output: "");
-            _folderBranch = current;
             if (Review && !idle) _reviewRef = ShortRef(tip);
             var head = await GitAsync(new[] { "rev-parse", tip });
             var stamp = current + "|" + tip + "|" + head.output + "|" + Parent + "|" + status.output + "|" + Review + "|" + idle;

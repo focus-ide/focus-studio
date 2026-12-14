@@ -424,6 +424,14 @@ body.map-left .page > .right { order: 2; } body.map-left .page > .left { order: 
 /* branch review tab: a magnifier before the name ("Review: <branch>") */
 .tab.review { --tab-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='4.2' cy='4.2' r='3' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3Cpath d='M6.4 6.4 9 9' stroke='%23000' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E"); }
 .tab.review .mark { background: #f5c542; }
+/* branch tab whose folder is on another branch (switched outside Focus): a warning sign before the name, the name in
+   the warning colour; a line above the terminal says the rest (.elsewhere-bar) */
+.tab.elsewhere { --tab-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill-rule='evenodd' d='M5 .5 9.8 9.4H.2ZM4.4 3.4h1.2v3.2H4.4ZM4.4 7.3h1.2v1.2H4.4Z'/%3E%3C/svg%3E"); }
+.tab.elsewhere .mark { display: block; background: var(--warn); }
+.tab.elsewhere .name { color: var(--warn); }
+.elsewhere-bar { display: none; flex: none; margin-bottom: var(--gap); padding: 6px 10px; border-radius: var(--card-radius); font-size: 12px; line-height: 1.4;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--term-bg)); border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); }
+.elsewhere-bar.show { display: block; }
 /* skin chooser in the projects window: a small live preview of each skin */
 .skin-btn { all: unset; cursor: pointer; flex: none; align-self: center; display: flex; align-items: center; gap: 7px; padding: 4px 6px 4px 5px; border-radius: 6px; color: var(--text-dim); font-size: 12px; max-width: 190px; }
 .skin-btn:hover, .skin-btn.open { background: var(--hover); color: var(--text-strong); }

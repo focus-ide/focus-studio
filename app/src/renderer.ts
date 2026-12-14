@@ -82,8 +82,8 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   useProject(id: string, project: string, branch?: string, create?: boolean, base?: string): Promise<string>;
   addProjectAt(id: string, dir: string): Promise<string>;
   onTabReset(cb: (id: string) => void): void;
-  /** Claude's open_branch in a talk, branch search or review tab (create: a new branch from base): the answer for Claude,
-   *  and a tab to switch to if the branch is open. */
+  /** Claude's open_branch in a project's tab - branch, talk, branch search or review (create: a new branch from base):
+   *  the answer for Claude, and a tab to switch to if the branch is open. */
   openBranch(id: string, branch: string, create?: boolean, base?: string): Promise<{ text: string; activate?: string }>;
   /** Right click on a tab: its project's skin; returns the skin of every open tab. */
   tabSetSkin(tabId: string, skin: string | null): Promise<Record<string, string>>;
@@ -257,6 +257,10 @@ class TabPage {
   private readonly viewHost = el("div", "view");
   private readonly switcher = el("nav", "views");
   private readonly statusEl = el("span", "status");
+  /** Above the terminal: the branch tab's folder is on another branch (switched outside Focus). */
+  private readonly elsewhereEl = el("div", "elsewhere-bar");
+  /** That other branch as the server's git tick saw it ("HEAD" = detached); undefined = the folder is on the tab's branch. */
+  private elsewhere?: string;
   private readonly selectionEl = el("footer", "selection", t("sel.none"));
   private readonly data: Record<string, AnyGraph | undefined> = {};
   /** seen = the graph object the view last got: showing it again with the same graph does not call update. */
@@ -323,7 +327,7 @@ class TabPage {
     this.input = new InputPanel({ tabId: info.id, write: (d) => lens.writePty(info.id, d), reset: () => void this.resetClaude() }, lens);
     this.input.onChange = saveSoon;
     this.strip = new StatusStrip((d) => lens.writePty(info.id, d));
-    left.append(termBox, hsplit, this.input.root, this.strip.root); // the status strip sits under the input field
+    left.append(this.elsewhereEl, termBox, hsplit, this.input.root, this.strip.root); // the status strip sits under the input field
     hsplit.addEventListener("mousedown", (e) => {
       e.preventDefault();
       const startY = e.clientY;
@@ -647,8 +651,23 @@ class TabPage {
     this.tabEl.title = i.free ? t("free.tip") : i.find ? t("find.tip", { path: i.project }) : i.talk ? t("talk.tip", { path: i.project })
       : i.review ? t(i.reviewBranch ? "review.tipOf" : "review.tip", { branch: i.reviewBranch ?? "", path: i.project })
       : i.branch ? t(i.thin ? "tab.tipThin" : "tab.tipMain", { branch: i.branch, path: i.project }) : i.project;
+    if (this.elsewhereEl.textContent) this.tabEl.title += "\n" + this.elsewhereEl.textContent;
     this.tabEl.classList.toggle("thin", !!i.thin);
     this.files.setJumpEnabled(!!i.thin);
+  }
+
+  /** The server's git tick: a branch tab's folder is on another branch ("HEAD" = detached; undefined = in order). The
+   *  tab gets a warning mark, the tooltip and a line above the terminal say what happened and the way out. */
+  private setElsewhere(at: string | undefined) {
+    if (at === this.elsewhere) return;
+    this.elsewhere = at;
+    const own = this.info.branch ?? "";
+    const text = at === undefined || !own ? "" : at === "HEAD" ? t("tab.elsewhereDetached", { own }) : t("tab.elsewhere", { own, branch: at });
+    this.elsewhereEl.textContent = text;
+    this.elsewhereEl.classList.toggle("show", !!text);
+    this.tabEl.classList.toggle("elsewhere", !!text);
+    this.describe();
+    void this.files.refresh(); // its parts follow (a hidden tab's panel too)
   }
 
   private async jump() {
@@ -723,13 +742,16 @@ class TabPage {
   /** Short status next to the view switcher (e.g. a jump waiting for claude). */
   note(text: string) { this.status(text || "connected"); }
 
-  /** After a jump: new folder and server; claude restarts there with --resume. */
+  /** After a jump, open_branch or use_project: new folder and server; claude restarts there with --resume. */
   moved(info: TabInfo) {
     const wasReader = readsMain(this.info), wasFree = !!this.info.free;
+    const other = !!info.branch && !readsMain(info) && info.branch !== this.info.branch; // another branch (open_branch)
     this.info = { ...this.info, ...info };
     this.setSkin(info.skin);
+    this.setElsewhere(undefined); // the server of the new place tells it again
     this.describe();
-    this.term.write(`\r\n\x1b[90m[${t(info.thin ? "tab.movedThin" : "tab.movedMain", { path: info.project })}]\x1b[0m\r\n`);
+    const where = other ? (info.thin ? "tab.branchThin" : "tab.branchMain") : info.thin ? "tab.movedThin" : "tab.movedMain";
+    this.term.write(`\r\n\x1b[90m[${t(where, { branch: info.branch ?? "", path: info.project })}]\x1b[0m\r\n`);
     this.ws?.close(); // reconnects to the new port
     if (wasFree && readsMain(info)) {
       // A chat without a project became a project's chat (use_project): its plate says so now.
@@ -742,7 +764,10 @@ class TabPage {
       this.verdict = undefined;
       this.files.setFind(false);
       this.files.start();
-    } else void this.files.refresh();
+    } else {
+      if (other) this.nameEl.textContent = info.title; // a branch tab became another branch's tab: its name follows
+      void this.files.refresh();
+    }
     saveSoon();
   }
 
@@ -1125,6 +1150,9 @@ class TabPage {
       if (msg.type === "graph" || msg.type === "changes")
         void this.mounting.then(() => this.onData(msg.type, msg.graph, !!msg.replay));
       if (msg.type === "changes") void this.files.refresh(); // edits arrive by hooks: the file list follows
+      // the server's git tick: is the folder still on this tab's branch? (a message for the branch it had before a move is old)
+      if (msg.type === "folder" && msg.own === (this.info.branch ?? null) && !readsMain(this.info))
+        this.setElsewhere(typeof msg.branch === "string" ? msg.branch : undefined);
       if (msg.type === "request" && msg.action === "create_pr") {
         void this.files.pr(msg.title ?? undefined, msg.description ?? undefined)
           .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));

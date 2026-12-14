@@ -2,10 +2,14 @@
   {
     "version": "0.1.65",
     "ru": [
-      "Duo: экспорт и остальные действия с проектом теперь прямо в открытом Duo — правый клик по его вкладке или «⋯» справа в шапке чата."
+      "Duo: экспорт и остальные действия с проектом теперь прямо в открытом Duo — правый клик по его вкладке или «⋯» справа в шапке чата.",
+      "Вкладку ветки можно перевести на другую ветку, не открывая новой: скажи Claude «поработаем в основной ветке», «переключи вкладку на ветку X» или «заведи новую ветку» — он спросит и после твоего «да» перенесёт вкладку, разговор продолжится там. Прежняя ветка ничего не теряет: её папка и незакоммиченные правки остаются как были.",
+      "Если папку вкладки ветки переключили на другую ветку вне Focus, вкладка желтеет со знаком предупреждения, над терминалом жёлтая строка говорит, на какой ветке папка; Claude видит то же предупреждение в ответах инструментов Focus и спрашивает, вернуть ли вкладку на её ветку."
     ],
     "en": [
-      "Duo: export and the rest of the project's actions are now right in an open Duo - right click on its tab or \"⋯\" at the right of the chat's header."
+      "Duo: export and the rest of the project's actions are now right in an open Duo - right click on its tab or \"⋯\" at the right of the chat's header.",
+      "A branch tab can move to another branch without a new tab: tell Claude \"let's work on the main branch for a while\", \"switch this tab to branch X\" or \"start a new branch\" - it asks, and on your yes the tab moves and the conversation goes on there. The branch it leaves loses nothing: its folder and uncommitted work stay as they were.",
+      "When a branch tab's folder is switched to another branch outside Focus, the tab turns yellow with a warning sign and a yellow line above the terminal names the branch the folder is on; Claude sees the same warning in Focus's tool answers and asks whether to put the tab back on its branch."
     ]
   },
   {

@@ -606,7 +606,7 @@ interface Tab {
   thin: boolean;      // works in a thin copy, not in the main folder
   talk?: boolean;     // conversation ("+"): claude in the main folder, read-only; becomes a review (review_branch) or branch tab (open_branch)
   find?: boolean;     // branch search: claude in the main folder, the tab owns no branch until open_branch
-  moving?: string;    // open_branch: the branch this talk / search / review tab becomes once claude's turn ends
+  moving?: string;    // open_branch / use_project: the branch (project) this tab becomes once claude's turn ends
   review?: boolean;   // branch review: claude in the main folder, read-only; the map shows the reviewed branch's commits
   reviewBranch?: string; // review_branch: the reviewed branch name, its ref (refs/heads/... or refs/remotes/origin/...)
   reviewRef?: string;    // and the base it is compared with (merge-base taken by the server)
@@ -3404,6 +3404,16 @@ const openAsk =
   "create=true and base): Focus turns this tab into that branch's tab, where files may be edited, and resumes this " +
   "conversation there. Then tell its result in one short line and stop; never start that work in this tab.";
 
+/** Branch tabs: another branch (an existing one, the main branch, a new one) moves this tab there, on the user's "yes" only. */
+const branchAsk =
+  "To work on ANOTHER branch in this same tab (another existing branch, the project's main branch, or a new one), ask " +
+  "\"switch this tab to branch X?\" - for a new one \"create branch Y from Z?\" (Z: the project's main branch unless the " +
+  "user names another) - and only after the user's clear yes call mcp__lens__open_branch(branch; for a new one " +
+  "create=true and base): the tab moves there once your answer ends and this conversation continues; this branch keeps " +
+  "its folder and uncommitted work exactly as they are (commit them first or say so if they matter). Never switch " +
+  "branches with git for it. If a Focus tool answer warns that this tab's folder is on another branch, stop editing and " +
+  "committing, tell the user and ask what to do.";
+
 /** Branch review steps: review a branch read-only, every doubt and issue as a note on the map, a short summary at the end. */
 const reviewSteps =
   "The user names a git branch to review (a name or part of it, a task number; it may " +
@@ -3535,7 +3545,7 @@ function promptFor(tab: Tab): string {
     const notes = reviewNotesOf(tab.repo);
     if (notes) p += " " + reviewNotesPrompt(notes);
   }
-  if (tab.branch) p += ` This tab is git branch '${tab.branch}' (parent ${tab.parent ?? "origin/master"}).`;
+  if (tab.branch) p += ` This tab is git branch '${tab.branch}' (parent ${tab.parent ?? "origin/master"}). ` + branchAsk;
   if (tab.thin)
     p += " This folder is a THIN COPY of the branch: all code is here, but assets (prefab, asset, unity, png...) are checked out " +
       "only when you Read or Edit them. To search assets use git: `git grep <text> HEAD -- '*.prefab'`, list them with `git ls-files`.";
@@ -3814,7 +3824,9 @@ async function placeBranch(repo: string, branch: string, wantLive: boolean, self
   const cur = await G.currentBranch(repo);
   const live = [...tabs.values()].find((t) => t !== self && t.placed && t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !readsMain(t));
   if (cur === branch) {
-    if (live) throw new Error(tr("main.branchOpen", { branch, title: live.title }));
+    // the tab there may be bound to another branch (the folder was switched outside Focus): it still holds the folder
+    if (live) throw new Error(live.branch === branch ? tr("main.branchOpen", { branch, title: live.title })
+      : tr("main.mainHeld", { branch, title: live.title, own: live.branch ?? "" }));
     await releaseCopyBranch(repo, branch);
     return { folder: repo, thin: false };
   }
@@ -4137,6 +4149,7 @@ async function createPr(id: string, title?: string, description?: string): Promi
   }
   if (!acc.token) throw new Error(tr("main.noToken", { name: acc.label || acc.login }));
   const base = (t.parent ?? await G.parentRef(t.repo ?? t.project)).replace(/^origin\//, "");
+  if (base === branch) throw new Error(tr("main.prOnMain", { branch })); // a tab of the main branch itself
   title ||= (await G.git(t.project, ["log", "-1", "--format=%s"])).out.trim() || branch;
 
   // No answer in 30 s (a network that holds the request): say so, the button must not just stay silent.
@@ -4188,6 +4201,7 @@ async function prPage(id: string, title?: string, description?: string): Promise
   if ((await G.git(t.project, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])).code !== 0)
     throw new Error(tr("main.notPushed"));
   const base = (t.parent ?? await G.parentRef(t.repo ?? t.project)).replace(/^origin\//, "");
+  if (base === branch) throw new Error(tr("main.prOnMain", { branch })); // a tab of the main branch itself
   const web = `https://${r.realHost.replace(/:\d+$/, "")}/${r.owner}/${r.repo}`;
   const q = encodeURIComponent;
   const host = r.kind ?? (/gitlab/.test(r.realHost) ? "gitlab" : undefined);
@@ -4432,6 +4446,7 @@ async function jumpCheck(x: Tab, live: Tab | undefined, repo: string, already = 
 async function jumpTo(id: string, asked = false): Promise<JumpResult> {
   const x = tabs.get(id);
   if (!x || !x.repo || !x.branch) return { message: tr("main.notBranchTab") };
+  if (x.moving) return { message: tr("main.openBusy", { branch: x.moving }) }; // open_branch moves it after Claude's answer
   if (!x.thin) return undefined; // already in the main folder
   const repo = x.repo;
   const live = [...tabs.values()].find((t) => t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !readsMain(t));
@@ -4662,16 +4677,30 @@ async function restartTab(t: Tab) {
 }
 
 /**
- * Claude's open_branch in a talk, branch search or review tab: the branch gets its place (the main folder when it is
- * checked out there and free, else a thin copy; an origin-only branch gets a local one first) and the tab becomes that
- * branch's tab. create: a new branch from base (default: the project's main branch). Claude gets the answer at once;
- * the tab moves when Claude's turn is over and resumes the same conversation there.
+ * A branch tab's folder on another branch than the tab's (switched outside Focus): that branch, "" when detached;
+ * undefined when it is on the tab's branch (or the tab is no branch tab, or not placed yet). One git call.
+ */
+async function folderElsewhere(t: Tab): Promise<string | undefined> {
+  if (!t.branch || readsMain(t) || !t.placed || t.starting) return undefined;
+  const at = await G.currentBranch(t.project);
+  return at === t.branch ? undefined : at ?? "";
+}
+
+/**
+ * Claude's open_branch in a project's tab (branch, talk, branch search or review tab): the branch gets its place (the
+ * main folder when it is checked out there and free, else a thin copy; an origin-only branch gets a local one first)
+ * and the tab becomes that branch's tab. create: a new branch from base (default: the project's main branch). A branch
+ * tab leaves its branch as it is (folder, uncommitted work); its own branch again puts it back on it after its folder
+ * was switched to another branch outside Focus. Claude gets the answer at once; the tab moves when Claude's turn is
+ * over and resumes the same conversation there.
  */
 async function openBranch(id: string, name: string, create = false, base?: string, toRepo?: string): Promise<{ text: string; activate?: string }> {
   const x = tabs.get(id);
   const repo = toRepo ?? x?.repo; // use_project: a branch of another project (the tab is a chat without a project or of another one)
   if (x?.free && !repo) return { text: "This chat is not in a project yet: call mcp__lens__use_project(project, branch) instead." };
-  if (!x || !repo || !(readsMain(x) || x.free)) return { text: tr("main.openNotFind") };
+  const own = x && !toRepo && !readsMain(x) ? x.branch : undefined; // a branch tab: the branch it leaves
+  if (!x || !repo || !(readsMain(x) || x.free || own)) return { text: tr("main.openNotFind") };
+  if (x.moving) return { text: tr("main.openBusy", { branch: x.moving }) };
   const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
   let branch = name.trim().replace(/^refs\/(heads|remotes)\//, "");
   if (branch.startsWith("origin/") && !(await has(`refs/heads/${branch}`))) branch = branch.slice(7);
@@ -4679,7 +4708,8 @@ async function openBranch(id: string, name: string, create = false, base?: strin
   const exists = async () => (await has(`refs/heads/${branch}`)) || (await has(`refs/remotes/origin/${branch}`));
   if (!create && !(await exists())) return { text: tr("main.openNoBranch", { branch: name }) };
   if (create && (await exists())) return { text: tr("main.openExists", { branch }) };
-  if (x.moving) return { text: tr("main.openBusy", { branch: x.moving }) };
+  const elsewhere = own ? await folderElsewhere(x) : undefined; // the tab's folder was switched to another branch outside Focus
+  if (own === branch && elsewhere === undefined) return { text: tr("main.openSame", { branch }) };
   const open = [...tabs.values()].find((t) => t !== x && !readsMain(t) && t.repo && projectKey(t.repo) === projectKey(repo) && t.branch === branch);
   if (open) return { text: tr("main.openAlready", { title: open.title }), activate: open.id };
   // a new branch starts from the given base (origin's one when it is there: fresh after the fetch), else from the main branch
@@ -4701,13 +4731,17 @@ async function openBranch(id: string, name: string, create = false, base?: strin
     if (create) parent = await G.createBranch(repo, branch, from);
     else { await G.ensureLocalBranch(repo, branch); parent = await G.parentRef(repo); }
     const place = await withRepoLock(repo, () => placeBranch(repo, branch, false, x));
-    log(`open branch [${x.id}]: ${branch} -> ${place.folder}`);
+    log(`open branch [${x.id}]: ${own ? `${own} -> ` : ""}${branch} -> ${place.folder}`);
+    // A branch tab's old folder and its uncommitted work stay as they are: the answer says where (unless the tab stays in it).
+    const left = !own || projectKey(place.folder) === projectKey(x.project) ? ""
+      : elsewhere !== undefined ? " " + tr("main.openFolderStays", { path: x.project, branch: elsewhere || "detached HEAD" })
+      : " " + tr("main.openLeaves", { branch: own, where: tr(x.thin ? "main.openWhereThin" : "main.openWhereMain", { path: x.project }) });
     void moveTabWhenIdle(x, {
       free: undefined, find: false, talk: undefined, review: undefined, reviewBranch: undefined, reviewRef: undefined, reviewBase: undefined,
       repo, branch, parent, project: place.folder, thin: place.thin, title: branch,
     });
     const where = tr(place.thin ? "main.openWhereThin" : "main.openWhereMain", { path: place.folder });
-    return { text: (create ? tr("main.openCreated", { branch, base: parent }) + " " : "") + tr("main.openDone", { branch, where }) };
+    return { text: (create ? tr("main.openCreated", { branch, base: parent }) + " " : "") + tr("main.openDone", { branch, where }) + left };
   } catch (e) {
     x.moving = undefined;
     return { text: tr("main.openFailed", { branch, why: e instanceof Error ? e.message : String(e) }) };
@@ -4796,10 +4830,12 @@ async function moveTabWhenIdle(x: Tab, to: Partial<Tab>) {
 /** Only a chat without a project, or a project's chat (to switch the project), moves this way. */
 const canMoveProject = (x: Tab | undefined) => !!x && (!!x.free || !!x.talk);
 const NOT_MOVABLE = "Only a chat that is not in a project yet, or a project's chat tab, moves into a project this way. " +
-  "This tab already has its branch, review or search: it stays as it is.";
+  "This tab already has its branch, review or search: it stays in its project (another branch of it: open_branch, after the user's yes).";
 
-/** focus_projects: the projects Focus knows, so Claude can match what the user names. */
+/** focus_projects: the projects Focus knows, so Claude can match what the user names; the open tabs as they really are
+ *  (this tab too; a branch tab whose folder was switched to another branch outside Focus says so). */
 async function focusProjects(id: string): Promise<string> {
+  const x = tabs.get(id);
   const list = loadProjects().filter((p) => fs.existsSync(p.path));
   if (!list.length)
     return "Focus has no projects yet. A git repository on disk becomes one with add_project(path); to clone, clone it " +
@@ -4807,11 +4843,18 @@ async function focusProjects(id: string): Promise<string> {
   const lines = await Promise.all(list.map(async (p) => {
     let main = "";
     try { main = await G.defaultBranch(p.path); } catch { /* not readable now */ }
-    const open = [...tabs.values()].filter((t) => t.id !== id && t.repo && projectKey(t.repo) === projectKey(p.path))
-      .map((t) => t.branch ?? (t.talk ? "chat" : t.review ? "review" : "branch search"));
+    const open = await Promise.all([...tabs.values()].filter((t) => t.repo && projectKey(t.repo) === projectKey(p.path)).map(async (t) => {
+      const at = await folderElsewhere(t);
+      const what = t.branch && !readsMain(t)
+        ? t.branch + (at === undefined ? "" : ` (its folder ${t.project} is now on ${at || "detached HEAD"}, switched outside Focus)`)
+        : t.talk ? "chat" : t.review ? "review" : "branch search";
+      return what + (t.id === id ? " - this tab" : "");
+    }));
     return `- ${p.name}: ${p.path}${main ? `, main branch ${main}` : ""}${open.length ? `; open in tabs: ${[...new Set(open)].join(", ")}` : ""}`;
   }));
-  return `Focus projects:\n${lines.join("\n")}\nMove THIS tab into one with use_project(project, branch?).`;
+  const how = canMoveProject(x) ? "Move THIS tab into one with use_project(project, branch?)."
+    : x?.branch && !readsMain(x) ? "THIS tab switches to another branch of its project with open_branch(branch), after the user's yes." : "";
+  return `Focus projects:\n${lines.join("\n")}${how ? "\n" + how : ""}`;
 }
 
 /** The project the user named: by name or folder, then by part of them; several or none - a sentence for Claude. */

@@ -192,13 +192,17 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "open_branch"), Description(
-        "Focus talk, branch search or review tab only: turn THIS tab into the tab of a git branch, an existing one or a " +
-        "NEW one (create=true). Call it only after the user's clear yes to your question: \"open branch X?\", or for a " +
-        "new branch \"create branch Y from Z?\" naming the new branch and its base. Focus places the branch (the " +
+        "Any Focus tab of a project (a branch, talk, branch search or review tab): turn THIS tab into the tab of a git " +
+        "branch - another existing one, the project's main branch, or a NEW one (create=true). Call it only after the " +
+        "user's clear yes to your question: \"open branch X?\" (in a branch tab \"switch this tab to branch X?\"), or for " +
+        "a new branch \"create branch Y from Z?\" naming the new branch and its base. Focus places the branch (the " +
         "project's main folder if it is checked out there and no tab holds it, else a thin copy; a branch that is only " +
         "on origin gets a local branch first; a new branch grows from base, by default from the project's main branch) " +
-        "and resumes this conversation there once your answer ends; files may be edited there. If a tab of that branch " +
-        "is already open, Focus switches to it and says so. Returns the result or the error as text.")]
+        "and resumes this conversation there once your answer ends; files may be edited there. In a branch tab the " +
+        "branch it leaves keeps its folder and uncommitted work exactly as they are - nothing is carried over or " +
+        "discarded (commit or mention that work first if it matters). The tab's own branch again puts the tab back on it " +
+        "when its folder was switched to another branch outside Focus. If a tab of that branch is already open, Focus " +
+        "switches to it and says so. Never switch branches with git for this. Returns the result or the error as text.")]
     public async Task<string> OpenBranch(UiHub hub,
         [Description("Branch name, e.g. feature/login-form (an 'origin/' prefix is fine for an existing one).")] string branch,
         [Description("true: create this NEW branch (it must not exist yet) from base.")] bool create = false,
@@ -212,8 +216,9 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "focus_projects"), Description(
-        "The projects Focus knows: name, folder, main branch, branches open in tabs. Use it in a chat that is not in a " +
-        "project yet (or a project's chat) to find the project the user names before use_project.")]
+        "The projects Focus knows: name, folder, main branch, the tabs open in each (this tab marked; a branch tab whose " +
+        "folder was switched to another branch outside Focus says which). Use it in a chat that is not in a project yet " +
+        "(or a project's chat) to find the project the user names before use_project, or to see the open branch tabs.")]
     public async Task<string> FocusProjects(UiHub hub)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "focus_projects" },

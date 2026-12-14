@@ -31,7 +31,18 @@ builder.Services
     .WithTools<ChangeTools>()
     .WithTools<LayerTools>()
     .WithTools<DuoTools>()
-    .WithTools<ResultTools>();
+    .WithTools<ResultTools>()
+    // A branch tab whose folder was switched to another branch outside Focus: every tool answer ends with the warning
+    // (open_branch and jump_here are the ways out, their answers say what happens).
+    .WithRequestFilters(f => f.AddCallToolFilter(next => async (request, ct) =>
+    {
+        var result = await next(request, ct);
+        if (request.Params?.Name is "open_branch" or "jump_here" || request.Services is not { } sp) return result;
+        var tab = sp.GetService<IHttpContextAccessor>() is { } http ? new TabContext(http).Tab : null;
+        if (tab != null && sp.GetService<ChangeMaps>()?.Find(tab)?.FolderNote() is { } note)
+            result.Content.Add(new ModelContextProtocol.Protocol.TextContentBlock { Text = note });
+        return result;
+    }));
 
 var app = builder.Build();
 app.UseWebSockets();
@@ -99,6 +110,8 @@ app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
     if (!string.IsNullOrWhiteSpace(branch)) maps.Get(tab).Branch = branch; // the folder may be switched to another branch
     // the window is registered at once (requests from Claude reach it), then the tab's sheet from the last run comes
     var run = hub.RunClientAsync(ws, tab, ctx.RequestAborted);
+    // the tab's own connection: whether its folder is on its branch is told on the next git tick
+    if (review || ctx.Request.Query.ContainsKey("branch")) map.TellFolderAgain();
     await maps.Get(tab).RestoreAsync();
     await run;
 });

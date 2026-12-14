@@ -60,6 +60,8 @@ no tabs open, an empty screen shows "Open project" and "Recent folders".
 - Tab title = branch name (or folder name for a plain folder tab; "Chat" for a talk tab). Double-click the title to rename it.
 - After the name, a dimmer word: what the work in the tab is about, named by Claude once it understood it (`set_tab_topic`); it is kept between runs.
 - Tooltip shows the branch and where it works: "thin copy: <path>" or "main folder: <path>".
+- A yellow warning sign before a yellow name: the tab's folder is on another branch than the tab's (switched outside
+  Focus; see "Folder switched outside Focus").
 - `×` or middle click closes the tab after a 5-second red wave over it; a click on the tab during the wave (the `×` too) keeps it. The `×` sits at the tab's right edge. Drag a tab along the bar to change the order (as in Chrome; a tab is never torn off into a window); the order is kept. **Jump** is a button in the git panel head (see below).
 - A tab whose map got new edits while you were elsewhere is highlighted.
 - Claude's state on the tab (from Claude Code hooks): an icon before the name and the tab's lower bar in the state
@@ -251,6 +253,43 @@ repository comes from a Focus account: start Focus and try again." SSH access do
 - **Closing a tab** in a thin copy deletes the copy if the branch has nothing uncommitted and no unpushed commits.
   Otherwise Focus asks: "Keep the copy" / "Delete the copy" (the kept copy is reused when the branch is opened again).
   The branch itself is never deleted.
+
+### Another branch in the same tab
+
+A branch tab can become another branch's tab without opening a new tab: another existing branch, the project's main
+branch, or a new one. The user just tells Claude ("let's work on the main branch for a while", "switch this tab to
+feature X", "start a new branch for this"); Claude asks "switch this tab to branch X?" or "create branch Y from Z?"
+(Z: the project's main branch unless the user names another) and only after a clear "yes" calls `open_branch`. The tab
+moves once Claude's answer ends and the same conversation goes on there; the terminal prints "Focus: the tab is now
+branch <branch>, in the main folder / in a thin copy: <path>", the tab takes the branch's name, and the git panel and the
+map show the new branch.
+- The new branch is placed as any opened branch: the main folder if it is checked out there and no tab holds it,
+  otherwise a thin copy. The main folder is never switched for it.
+- The branch the tab leaves loses nothing: its folder (the main folder or its thin copy) and its uncommitted work stay
+  exactly as they are, nothing is carried over or discarded. Claude's answer says where it stays. A thin copy left this
+  way stays on disk and is used again when that branch is opened again.
+- The project's main branch works as any branch: its tab has no pull request button (the main branch is its own
+  parent) and `create_pr` answers "Branch <branch> is the project's main branch: there is no branch to merge it into."
+- A branch that already has a tab is not opened twice: Focus switches to that tab and Claude says so.
+
+### Folder switched outside Focus
+
+A branch tab is bound to its branch, but its folder can be switched to another branch outside Focus (an IDE, a
+terminal, SourceTree). Focus watches every tab's folder (the same check that keeps the map up to date, every few
+seconds) and, while the folder is not on the tab's branch:
+- the tab shows a yellow warning sign before its name, and the name turns yellow;
+- a yellow line above the terminal (also in the tab's tooltip) says "This tab is branch <X>, but its folder is now on
+  branch <Y>: it was switched outside Focus. Claude's edits and commands here act on <Y>. Ask Claude to put the tab
+  back on <X>, or to make it the tab of <Y>." (a detached folder: "… is detached from it (detached HEAD) …; if <X> is
+  in the main folder now, the jump button moves the tab there");
+- the git panel's "Staged" and "Changes" stay empty with the note "The folder is now on branch <Y> …";
+- every answer of a Focus tool to Claude in that tab ends with the same warning, so Claude stops editing and committing
+  there and asks the user;
+- `focus_projects` lists the tab as "<X> (its folder <path> is now on <Y>, switched outside Focus)".
+
+The way out is Claude's `open_branch`, after the user's "yes": `open_branch(<X>)` puts the tab back on its own branch
+(a thin copy when the main folder keeps <Y>; the folder that was switched stays as it is), `open_branch(<Y>)` makes the
+tab <Y>'s tab where it is. The warning goes away by itself when the folder is back on the tab's branch.
 
 ### Talk tab
 
@@ -649,7 +688,8 @@ the shown tab's repository when it is shown and then every minute, for the other
 so origin's orange line and the "pushed" dots appear without a manual fetch. No prompts or windows: a failure only goes
 to the log; no fetch while Focus writes to that repository or when there is no `origin`.
 If the tab's folder is now on another branch (switched outside Focus), "Staged" and "Changes" stay empty
-— the folder's local changes are not this branch's — and a note says "The folder is now on branch <X> …".
+— the folder's local changes are not this branch's — and a note says "The folder is now on branch <X> …"; the tab
+itself is marked too (see "Folder switched outside Focus").
 
 **Pull request** (button in "Branch", or Claude's `create_pr`): the branch must be pushed ("The branch is not pushed
 yet — push first."). Hosting is taken from origin (GitHub or Bitbucket). The account is the project's; if several fit,
@@ -915,9 +955,12 @@ Git:
   of the main folder or of Focus copies with git itself (the instructions Focus gives Claude say so).
 - `set_tab_topic(word)` — one word, in the user's language, about what the work in this tab is about; shown on the tab after the
   branch name. Not at the start: once Claude understood the task (after reading the code or the PR); again only if the meaning changed.
-- `open_branch(branch, create?, base?)` — only in a talk, branch search or review tab, after the user's clear "yes": this
-  tab becomes the tab of that branch (main folder or thin copy) and the conversation continues there; `create` makes a
-  new branch from `base` (default: the project's main branch) first; returns the result or the error as text.
+- `open_branch(branch, create?, base?)` — in any tab of a project (a branch, talk, branch search or review tab), after
+  the user's clear "yes": this tab becomes the tab of that branch (main folder or thin copy; the project's main branch
+  too) and the conversation continues there; `create` makes a new branch from `base` (default: the project's main
+  branch) first. In a branch tab the branch it leaves keeps its folder and uncommitted work as they are; the tab's own
+  branch again puts the tab back on it after its folder was switched outside Focus. Returns the result or the error as
+  text.
 - `review_branch(branch, base?)` — only in a branch review or talk tab (a talk tab becomes the review tab): the tab's map shows the branch's changes against the
   base (default: merge-base with the main branch); the branch may be only on origin (fetched if not found); the folder
   is not touched; the tab is renamed "Review: <branch>". Returns the ref, the base, the merge-base, a summary (code /
@@ -927,8 +970,9 @@ Git:
   of the review: the verdict card at the top of the git column (merge yes/no, impact rows `{name, effect, confidence}`
   named by the project's review instructions, recommendations `{problem, fix}`). Calling it again replaces the card.
 
-- `focus_projects()` — only in a chat without a project or a talk tab: the projects Focus knows (name, path, main
-  branch, open tabs).
+- `focus_projects()` — the projects Focus knows (name, path, main branch, open tabs; this tab is marked, and a branch
+  tab whose folder was switched to another branch outside Focus says so). Mostly for a chat without a project or a talk
+  tab, before `use_project`.
 - `use_project(project, branch?, create?, base?)` — only in a chat without a project or a talk tab, after the user named
   the project (for a branch: after a clear "yes"): THIS tab moves there once Claude's answer ends — without a branch it
   becomes the project's talk tab, with a branch it does what `open_branch` does; `project` is a name or path from
@@ -1139,6 +1183,13 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **"Unknown hosting for origin".** Pull requests and accounts support GitHub and Bitbucket only.
 - **"This repository's account was deleted in Focus".** Choose another account for the project in the projects window.
 - **"Branch X is already open in "…"".** That branch already has a tab in the main folder; use that tab.
+- **"The main folder is on branch X, but tab "…" works there as branch Y".** The main folder was switched to X
+  outside Focus while that tab still works in it. Put that tab back on its branch (ask its Claude: `open_branch(Y)`)
+  or close it, then open X again.
+- **A tab is yellow with a warning sign.** Its folder is on another branch than the tab's (switched outside Focus): see
+  "Folder switched outside Focus".
+- **Where did the old branch's work go after switching a tab to another branch?** Nowhere: it stays in that branch's
+  folder (the main folder or its thin copy), uncommitted work included; opening that branch again finds it there.
 - **"The branch is not pushed yet — push first."** Push from "Branch", then create the pull request.
 - **"Nothing to commit: stage files first."** Stage files in "Changes" first.
 - **"Write a commit message."** The commit field is empty (Claude can fill it: "prepare a commit message").
