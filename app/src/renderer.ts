@@ -251,6 +251,8 @@ class TabPage {
   readonly root = el("div", "page");
   readonly tabEl = el("div", "tab");
   private readonly nameEl = el("span", "name");
+  /** The ticket number at the name's start (ABC-123 and what is before it): it never gives way, the rest of the name does. */
+  private readonly tkEl = el("span", "tk");
   private readonly topicEl = el("span", "topic");
   private readonly term: any;
   private readonly fit: any;
@@ -397,12 +399,12 @@ class TabPage {
     applyBackdrop(this.root, this.skin); // the blurred picture under the cards (made once per skin and window size)
 
     // Tab header: name (double click renames), Claude's one-word topic (set_tab_topic), close cross on the right.
-    this.nameEl.textContent = info.title;
+    this.setName(info.title);
     this.describe();
     const x = el("button", "close");
     x.innerHTML = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.8 1.8l6.4 6.4M8.2 1.8 1.8 8.2"/></svg>';
     // marks: .mark = this tab's kind (worktree / review / starting), .new = new changes; drawn by CSS from the tab's classes
-    this.tabEl.append(this.claudeEl, el("span", "mark"), this.nameEl, el("span", "new"), this.topicEl, x);
+    this.tabEl.append(this.claudeEl, el("span", "mark"), this.tkEl, this.nameEl, el("span", "new"), this.topicEl, x);
     tabStrip.add(this.tabEl);
     this.tabEl.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
@@ -423,6 +425,7 @@ class TabPage {
     x.addEventListener("mousedown", (e) => e.stopPropagation());
     x.addEventListener("click", () => this.askClose());
     this.nameEl.addEventListener("dblclick", () => this.rename());
+    this.tkEl.addEventListener("dblclick", () => this.rename());
 
     splitter.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -585,7 +588,13 @@ class TabPage {
     saveSoon();
   }
 
-  get title() { return this.nameEl.textContent || ""; }
+  get title() { return (this.tkEl.textContent ?? "") + (this.nameEl.textContent ?? ""); }
+  /** The tab's name: a ticket number in it (ABC-123) stands apart and is never cut; the rest shortens with "…". */
+  private setName(text: string) {
+    const m = /\b[A-Z][A-Z0-9]{1,9}-\d+/.exec(text), cut = m ? m.index + m[0].length : 0;
+    this.tkEl.textContent = text.slice(0, cut);
+    this.nameEl.textContent = text.slice(cut);
+  }
 
   /** The name with Claude's topic word, as the tab shows them: messages from this tab are headed with it. */
   get label() { const w = this.topicEl.textContent; return w ? `${this.title} · ${w}` : this.title; }
@@ -755,17 +764,17 @@ class TabPage {
     this.ws?.close(); // reconnects to the new port
     if (wasFree && readsMain(info)) {
       // A chat without a project became a project's chat (use_project): its plate says so now.
-      this.nameEl.textContent = info.title;
+      this.setName(info.title);
       this.files.setFind(true, "talk");
     } else if ((wasReader || wasFree) && !readsMain(info)) {
       // A talk, branch search or review tab became a branch's tab (open_branch): its name and its git panel.
-      this.nameEl.textContent = info.title;
+      this.setName(info.title);
       this.verdict?.root.remove();
       this.verdict = undefined;
       this.files.setFind(false);
       this.files.start();
     } else {
-      if (other) this.nameEl.textContent = info.title; // a branch tab became another branch's tab: its name follows
+      if (other) this.setName(info.title); // a branch tab became another branch's tab: its name follows
       void this.files.refresh();
     }
     saveSoon();
@@ -878,7 +887,7 @@ class TabPage {
   /** A Duo's name (its first message, an agent's duo_title): the tab's name. */
   setDuoTitle(title: string) {
     if (!title || this.nameEl.isConnected === false) return;
-    this.nameEl.textContent = title;
+    this.setName(title);
     if (current === this) lens.setTitle(`${this.title} — ${this.info.project}`);
     tabStrip.refresh();
     saveSoon();
@@ -946,6 +955,7 @@ class TabPage {
   private rename() {
     const input = el("input", "rename") as HTMLInputElement;
     input.value = this.title;
+    this.tkEl.hidden = true;
     this.nameEl.replaceWith(input);
     input.focus();
     input.select();
@@ -953,9 +963,10 @@ class TabPage {
     const done = (save: boolean) => {
       if (finished) return;
       finished = true;
-      if (save && input.value.trim()) this.nameEl.textContent = input.value.trim();
+      if (save && input.value.trim()) this.setName(input.value.trim());
       if (save && this.info.duo && input.value.trim()) lens.duoSetTitle(this.info.id, input.value.trim()); // the Duo's name too
       input.replaceWith(this.nameEl);
+      this.tkEl.hidden = false;
       if (current === this) lens.setTitle(`${this.title} — ${this.info.project}`);
       saveSoon();
     };
@@ -1242,7 +1253,7 @@ class TabPage {
             // a talk tab becomes this branch's review tab: its plate, its verdict card
             if (this.info.talk) { this.files.setFind(true, "review"); this.mountVerdict(); }
             this.info = { ...this.info, talk: false, review: true, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title };
-            this.nameEl.textContent = r.title;
+            this.setName(r.title);
             this.describe();
             ws.send(JSON.stringify({ type: "review", branch: r.ref, parent: r.base, title: r.title }));
             saveSoon();
