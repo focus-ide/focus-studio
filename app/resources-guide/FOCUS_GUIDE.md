@@ -166,7 +166,8 @@ last worked on (or "open") and the folder's size (counted in the background, it 
 Duo folders of Focus's work folder (`duo/` there) and the Duos moved out of it; a Duo opened and left without a message
 or a file is not listed. Duo projects are not in the git projects list: no account, skin or branches.
 - A click opens the Duo (an open one: its tab) with everything back: chat, board, Result, layout, model picks.
-- Right click on a Duo project (or its `⋯`), in the projects window and in `+` → "Duo": **Open**; **Open a Claude tab in
+- Right click on a Duo project (or its `⋯`), in the projects window and in `+` → "Duo", and in an open Duo: right click
+  on its tab or `⋯` at the right of the Chat panel's header: **Open**; **Open a Claude tab in
   its folder** (a plain Claude tab, as in any folder: the change map and git panel of the Duo's folder, the Duo itself
   does not open); **Rename…** (the Duo's name, the same as its tab's); **Open folder**; **Move to my projects…** (pick
   the place, by default the folder where the user's projects are: the Duo's folder moves there, named by the Duo's

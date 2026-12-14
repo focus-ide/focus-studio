@@ -411,6 +411,7 @@ class TabPage {
     // Right click: the skin of this tab alone (a new tab takes the last one set).
     this.tabEl.addEventListener("contextmenu", (e) => {
       e.preventDefault();
+      if (this.duo) return void this.duoMenu(e.clientX, e.clientY); // a Duo tab: its project's actions (export…)
       const name = (this.info.repo ?? this.info.project).split(/[\\/]/).filter(Boolean).pop() ?? "";
       skinMenuAt(e.clientX, e.clientY, this.skin, t("skin.ofTab", { name }),
         (id) => void lens.tabSetSkin(this.info.id, id === DEFAULT_SKIN ? null : id).then(tabSkinsChanged));
@@ -483,6 +484,7 @@ class TabPage {
       this.duo = new DuoPane(info.id, this.root, lens, termFont);
       this.duo.watchClaude(this.term); // Claude's menus (permission prompts, questions) become cards in the chat
       this.duo.onWait = (who, fresh) => this.duoWait(who, fresh);
+      this.duo.onMenu = (x, y) => void this.duoMenu(x, y);
       left.insertBefore(this.duo.claudeHead, termBox);
       termBox.after(this.duo.codexHead, this.duo.codexBox);
       right.replaceChildren(this.duo.panels.root);
@@ -696,6 +698,15 @@ class TabPage {
     this.claudeEl.title = this.duoWaits.length ? this.duoWaits.map((a) => t("duo.waitsYou", { who: t(a === "claude" ? "duo.claude" : "duo.codex") })).join("\n")
       : state ? t("cl." + state) : "";
     claudeSummary();
+  }
+  /** This Duo's project actions at (x, y): export, rename, folder… (the same menu as in the projects window). */
+  private async duoMenu(x: number, y: number) {
+    const dir = this.info.project;
+    const all = await lens.duoProjects().catch(() => [] as DuoProject[]);
+    const found = all.find((d) => samePath(d.dir, dir));
+    const p: DuoProject = found ? { ...found, open: true }
+      : { dir, title: this.info.title || "Duo", at: Date.now(), open: true, moved: false };
+    duoProjectMenu(lens, p, x, y, duoHost);
   }
   /** A Duo agent began or stopped waiting; a new question with the window not in focus: a system notification. */
   private duoWait(who: string[], fresh?: { agent: string; text: string }) {

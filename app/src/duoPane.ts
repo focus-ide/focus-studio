@@ -179,6 +179,8 @@ export class DuoPane {
   readonly claudeHead = h("div", "duo-label", "");
   readonly chat = h("section", "duo-chat");
   private readonly chatHead = h("div", "duo-phead");
+  /** The Duo project's actions at (x, y) - the tab sets it. */
+  onMenu?: (x: number, y: number) => void;
   readonly result: DuoResult;
   readonly board: DuoBoard;
   /** Board, Result and Chat side by side (their row goes into the page's work card) and the terminals' strip. */
@@ -271,7 +273,16 @@ export class DuoPane {
     this.replyBar.hidden = true;
     this.thumbs.hidden = true;
     this.note.hidden = true;
-    this.chatHead.append(h("span", "duo-ptitle", t("duo.chat")));
+    // "⋯" at the chat header's right: the Duo project's actions (export, rename, folder…), the same as the tab's right click
+    const more = h("button", "duo-pmore", "⋯");
+    more.title = t("duo.actions");
+    more.addEventListener("mousedown", (e) => e.stopPropagation()); // the header drags the panel; the button does not
+    more.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const r = more.getBoundingClientRect();
+      this.onMenu?.(r.left, r.bottom + 2);
+    });
+    this.chatHead.append(h("span", "duo-ptitle", t("duo.chat")), more);
     this.chat.append(this.chatHead, meters, this.list, this.replyBar, this.thumbs, this.note, box);
     // images and clips: pasted into the input or dropped anywhere on the chat go with the next message
     const taken = (f: File) => f.type.startsWith("image/") || f.type.startsWith("audio/") || f.type.startsWith("video/") ||

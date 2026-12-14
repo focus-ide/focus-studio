@@ -881,6 +881,9 @@ body .page.duo > .duo-tstrip { order: 3; }
 .duo-phead { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--head-bg); border-bottom: 1px solid var(--card-border); font-size: 12px; }
 .duo-grip { cursor: grab; user-select: none; }
 .duo-ptitle { font-weight: 600; color: var(--text-strong); margin-right: 4px; white-space: nowrap; }
+.duo-pmore { margin-left: auto; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text-dim);
+  font-size: 16px; line-height: 20px; cursor: pointer; }
+.duo-pmore:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text-strong); }
 .duo-drop { position: absolute; top: 0; bottom: 0; z-index: 5; pointer-events: none; box-sizing: border-box;
   background: color-mix(in srgb, var(--accent) 16%, transparent); border-left: 4px solid var(--accent); }
 .duo-drop.after { border-left: 0; border-right: 4px solid var(--accent); }
