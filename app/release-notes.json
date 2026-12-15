@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.68",
+    "ru": [
+      "«New MCP server found in this project» на новой ветке: Focus берёт уже данный ответ и оттуда, где его хранят новые версии Claude Code (файл настроек самой папки), — ответить достаточно один раз на проект."
+    ],
+    "en": [
+      "\"New MCP server found in this project\" on a new branch: Focus also takes the answer from where newer Claude Code keeps it (the folder's own settings file) - one answer per project is enough."
+    ]
+  },
+  {
     "version": "0.1.67",
     "ru": [
       "Переход вкладки на другую ветку (Claude: «создал ветку, вкладка переезжает») больше не зависает молча: опрос других вкладок не держит переезд, ожидание ограничено 30 минутами, а если переход не удался — окно с причиной.",

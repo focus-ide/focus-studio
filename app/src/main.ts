@@ -3331,14 +3331,19 @@ function writeClaudeConfig(tab: Tab): { mcp: string; settings: string } {
 function mcpDecisionsFor(tab: Tab): Record<string, unknown> {
   const repo = tab.repo;
   if (!repo || projectKey(tab.project) === projectKey(repo)) return {};
-  let projects: Record<string, Record<string, unknown>>;
-  try { projects = JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8")).projects ?? {}; } catch { return {}; }
+  const read = (f: string): Record<string, unknown> | undefined => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return undefined; } };
   const prefix = G.sanitize(loadProjects().find((p) => projectKey(p.path) === projectKey(repo))?.name ?? path.basename(repo)).toLowerCase() + "-";
   const copies = projectKey(workRoot());
   const isMain = (k: string) => projectKey(k) === projectKey(repo);
-  const entries = Object.entries(projects)
-    .filter(([k]) => isMain(k) || (projectKey(path.dirname(path.resolve(k))) === copies && path.basename(k).toLowerCase().startsWith(prefix)))
-    .sort(([a], [b]) => Number(isMain(b)) - Number(isMain(a))); // the main folder's word first
+  const ofProject = (k: string) => isMain(k) || (projectKey(path.dirname(path.resolve(k))) === copies && path.basename(k).toLowerCase().startsWith(prefix));
+  // Claude Code keeps the answer in the folder's .claude/settings.local.json, older versions in ~/.claude.json
+  let folders: string[] = [repo];
+  try { folders.push(...fs.readdirSync(workRoot()).map((d) => path.join(workRoot(), d)).filter(ofProject)); } catch { /* no copies */ }
+  folders = folders.filter((d) => projectKey(d) !== projectKey(tab.project));
+  const entries: [string, Record<string, unknown>][] = [
+    ...folders.flatMap((d) => { const v = read(path.join(d, ".claude", "settings.local.json")); return v ? [[d, v] as [string, Record<string, unknown>]] : []; }),
+    ...Object.entries((read(path.join(home, ".claude.json"))?.projects ?? {}) as Record<string, Record<string, unknown>>).filter(([k]) => ofProject(k)),
+  ].sort(([a], [b]) => Number(isMain(b)) - Number(isMain(a))); // the main folder's word first
   const on = new Set<string>(), off = new Set<string>();
   let all = false;
   const names = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : []);
