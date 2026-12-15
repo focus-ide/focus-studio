@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.67",
+    "ru": [
+      "Переход вкладки на другую ветку (Claude: «создал ветку, вкладка переезжает») больше не зависает молча: опрос других вкладок не держит переезд, ожидание ограничено 30 минутами, а если переход не удался — окно с причиной.",
+      "Новая ветка больше не спрашивает заново «New MCP server found in this project»: решение, принятое в основной папке проекта, действует и в его копиях веток.",
+      "Focus пишет журнал в файл focus.log в своей папке данных — по нему видно, что и почему не случилось."
+    ],
+    "en": [
+      "Moving a tab to another branch (Claude: \"created the branch, this tab moves\") no longer hangs silently: polling other tabs does not hold the move up, the wait is limited to 30 minutes, and a move that fails shows why.",
+      "A new branch no longer asks \"New MCP server found in this project\" again: the decision made in the project's main folder holds in its branch copies too.",
+      "Focus writes its log to focus.log in its data folder: what did not happen and why is there."
+    ]
+  },
+  {
     "version": "0.1.66",
     "ru": [
       "Вкладки: номер тикета в имени ветки (например, ABC-123) больше не съедается нехваткой места — сокращается остальная часть имени.",

@@ -204,6 +204,8 @@
   "main.openWhereMain": "основная папка: {path}",
   "main.openWhereThin": "тонкая копия: {path}",
   "main.openWaiting": "переход на ветку — после ответа Claude",
+  "main.moveTooLong": "Claude так и не освободился за 30 минут, переход на «{branch}» отменён",
+  "main.moveFailed": "Вкладка не перешла на «{branch}»: {why}. Она осталась, где была; попроси Claude ещё раз или открой ветку сам.",
   "proj.reviewWithClaude": "Ревью ветки с Claude",
   "proj.reviewWithClaudeTip": "Скажи Claude, какую ветку посмотреть (имя, его часть, номер задачи): он прочитает правки, ничего не переключая, и поставит свои сомнения и претензии на карту",
   "review.title": "Ревью",

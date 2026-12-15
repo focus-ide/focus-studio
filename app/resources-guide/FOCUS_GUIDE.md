@@ -1190,6 +1190,13 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 
 ## Typical questions and problems
 
+- **Something Focus promised did not happen (a move, a jump) or happened oddly.** Focus's log is `focus.log` in its data
+  folder (on Windows `%APPDATA%\Focus\focus.log`, the previous one `focus.old.log`): read its end - each step and why
+  one did not happen are there, with times. Quote only the needed lines in a report (report_focus_problem).
+- **"New MCP server found in this project" in a branch's copy.** The project's own MCP servers (`.mcp.json` in the
+  repository) are approved per folder by Claude Code. Focus carries the decision made in the project's main folder
+  (and its other copies) into each tab's settings; with no decision yet the question comes once, in the folder where it
+  is answered.
 - **"Do you trust this folder?" in the terminal when a tab opens.** This is Claude Code's own safety question. Focus
   never answers it; the user answers it in the terminal (once per folder; thin copies are new folders, so it may be
   asked for them too).

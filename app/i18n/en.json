@@ -204,6 +204,8 @@
   "main.openWhereMain": "main folder: {path}",
   "main.openWhereThin": "thin copy: {path}",
   "main.openWaiting": "moving to the branch - after Claude's answer",
+  "main.moveTooLong": "Claude did not get free within 30 minutes, the move to \"{branch}\" is cancelled",
+  "main.moveFailed": "The tab did not move to \"{branch}\": {why}. It stays where it was; ask Claude again or open the branch yourself.",
   "proj.reviewWithClaude": "Review a branch with Claude",
   "proj.reviewWithClaudeTip": "Tell Claude which branch to look at (a name, a part of it, a task number): it reads the changes without switching anything and puts its doubts and issues on the map",
   "review.title": "Review",

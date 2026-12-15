@@ -71,9 +71,17 @@ let quitting = false;
 const T0 = Date.now() - Math.round(process.uptime() * 1000);
 function mark(what: string) { log(`t+${Date.now() - T0} ms ${what}`); }
 
+/** Focus's log: stdout and always a file in the app's data folder (focus.log, the previous one focus.old.log past 5 MB),
+ *  so a step that did not happen leaves a trace on the person's computer; LENS_LOG puts it elsewhere. */
+let logFile: string | undefined, logWrites = 0;
 function log(msg: string) {
   process.stdout.write(`[lens] ${msg}\n`);
-  if (process.env.LENS_LOG) try { fs.appendFileSync(process.env.LENS_LOG, `[lens] ${msg}\n`); } catch { /* ignore */ }
+  try {
+    logFile ??= process.env.LENS_LOG || path.join(app.getPath("userData"), "focus.log");
+    if (++logWrites % 200 === 1 && !process.env.LENS_LOG && fs.existsSync(logFile) && fs.statSync(logFile).size > 5 * 1048576)
+      fs.renameSync(logFile, logFile.replace(/\.log$/, ".old.log"));
+    fs.appendFileSync(logFile, `${new Date().toISOString()} ${msg}\n`);
+  } catch { /* no log file: stdout only */ }
 }
 
 // ---------- UI strings (app/i18n/<lang>.json; system language, Russian by default) ----------
@@ -3249,18 +3257,20 @@ function writeState() {
 }
 
 /** Ask the servers which claude session each tab runs (set by the SessionStart hook). */
-async function pollSessions() {
-  for (const t of tabs.values()) {
-    if (!t.port) continue;
+/** The tabs' conversation ids from their servers (all tabs, or the given ones); a server that does not answer in 3 s is
+ *  skipped: a busy or stuck server of one tab must not hold up another tab's move. */
+async function pollSessions(only?: Tab[]) {
+  await Promise.all([...(only ?? tabs.values())].map(async (t) => {
+    if (!t.port) return;
     try {
-      const r = await fetch(`http://127.0.0.1:${t.port}/tab-session?tab=${encodeURIComponent(t.id)}`);
+      const r = await fetch(`http://127.0.0.1:${t.port}/tab-session?tab=${encodeURIComponent(t.id)}`, { signal: AbortSignal.timeout(3000) });
       const j = (await r.json()) as { session?: string };
       if (j.session && j.session !== t.sessionId) {
         t.sessionId = j.session; knownSessions.set(t.id, j.session); writeState();
         if (t.duo) { duoState(t.id).claudeSession = j.session; duoSave(t.id); } // a Duo opened again resumes it
       }
     } catch { /* server busy or gone */ }
-  }
+  }));
 }
 
 const tabs = new Map<string, Tab>();
@@ -3307,8 +3317,41 @@ function writeClaudeConfig(tab: Tab): { mcp: string; settings: string } {
     // Voice buttons of the strip hold Claude's push-to-talk key (space) for it.
     voiceEnabled: true,
     voice: { enabled: true, mode: "hold", autoSubmit: false },
+    ...mcpDecisionsFor(tab),
   }, null, 2));
   return { mcp, settings };
+}
+
+/**
+ * The project's own MCP servers (.mcp.json in the repository) as the person has already decided for this project. Claude
+ * asks per folder, and every thin copy or moved tab is a new folder to it: the "New MCP server found" question came back
+ * on each new branch. The decision made in the main folder (and in the project's other copies) goes along in the tab's
+ * settings; with no decision yet claude asks as usual.
+ */
+function mcpDecisionsFor(tab: Tab): Record<string, unknown> {
+  const repo = tab.repo;
+  if (!repo || projectKey(tab.project) === projectKey(repo)) return {};
+  let projects: Record<string, Record<string, unknown>>;
+  try { projects = JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8")).projects ?? {}; } catch { return {}; }
+  const prefix = G.sanitize(loadProjects().find((p) => projectKey(p.path) === projectKey(repo))?.name ?? path.basename(repo)).toLowerCase() + "-";
+  const copies = projectKey(workRoot());
+  const isMain = (k: string) => projectKey(k) === projectKey(repo);
+  const entries = Object.entries(projects)
+    .filter(([k]) => isMain(k) || (projectKey(path.dirname(path.resolve(k))) === copies && path.basename(k).toLowerCase().startsWith(prefix)))
+    .sort(([a], [b]) => Number(isMain(b)) - Number(isMain(a))); // the main folder's word first
+  const on = new Set<string>(), off = new Set<string>();
+  let all = false;
+  const names = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : []);
+  for (const [, v] of entries) {
+    for (const s of names(v.enabledMcpjsonServers)) if (!off.has(s)) on.add(s);
+    for (const s of names(v.disabledMcpjsonServers)) if (!on.has(s)) off.add(s);
+    if (v.enableAllProjectMcpServers === true) all = true;
+  }
+  return {
+    ...(all ? { enableAllProjectMcpServers: true } : {}),
+    ...(on.size ? { enabledMcpjsonServers: [...on] } : {}),
+    ...(off.size ? { disabledMcpjsonServers: [...off] } : {}),
+  };
 }
 
 const lensPrompt =
@@ -5000,26 +5043,40 @@ async function reviewBranch(id: string, name: string, base?: string):
 /** The tab becomes what `to` says (a branch's tab, a project's chat) once claude is idle (its turn with open_branch or
  *  use_project has ended): claude and the server stop, the tab moves, the same conversation resumes in the new folder. */
 async function moveTabWhenIdle(x: Tab, to: Partial<Tab>) {
-  win?.webContents.send("tab-status", x.id, tr("main.openWaiting"));
-  let quiet = 0;
-  while (quiet < 2) { // two calm seconds in a row (by Claude Code hooks)
-    await sleep(1000);
+  const where = to.branch ?? to.title ?? to.project ?? "";
+  try {
+    win?.webContents.send("tab-status", x.id, tr("main.openWaiting"));
+    log(`move [${x.id}] waits for claude to finish (${x.claude ?? "no state"}), then -> ${to.project}`);
+    let quiet = 0;
+    const until = Date.now() + 30 * 60_000;
+    while (quiet < 2) { // two calm seconds in a row (by Claude Code hooks; a tab without a running claude is calm)
+      await sleep(1000);
+      if (!tabs.has(x.id)) return;
+      if (Date.now() > until) throw new Error(tr("main.moveTooLong", { branch: where }));
+      quiet = isBusy(x) && x.pty ? 0 : quiet + 1;
+    }
+    win?.webContents.send("tab-status", x.id, "");
+    await pollSessions([x]); // the conversation id to resume
+    const pids: number[] = [];
+    if (x.pty?.pid) pids.push(x.pty.pid);
+    const s = servers.get(projectKey(x.project));
+    if (s?.proc.pid && s.users <= 1) pids.push(s.proc.pid);
+    log(`move [${x.id}]: stopping claude, moving to ${to.project}`);
+    stopTab(x);
+    await waitGone(pids, 8000);
     if (!tabs.has(x.id)) return;
-    quiet = isBusy(x) ? 0 : quiet + 1;
+    Object.assign(x, to, { moving: undefined });
+    if (x.repo) addRecent(x.repo);
+    await restartTab(x);
+    writeState();
+  } catch (e) {
+    // never silently: the tab stays where it is, the person sees why (and Claude, by the open_branch answer next time)
+    x.moving = undefined;
+    const message = tr("main.moveFailed", { branch: where, why: e instanceof Error ? e.message : String(e) });
+    log(`move [${x.id}] did not happen: ${message}`);
+    win?.webContents.send("tab-status", x.id, "");
+    win?.webContents.send("tab-jump", x.id, "", "", { message });
   }
-  win?.webContents.send("tab-status", x.id, "");
-  await pollSessions(); // the conversation id to resume
-  const pids: number[] = [];
-  if (x.pty?.pid) pids.push(x.pty.pid);
-  const s = servers.get(projectKey(x.project));
-  if (s?.proc.pid && s.users <= 1) pids.push(s.proc.pid);
-  stopTab(x);
-  await waitGone(pids, 8000);
-  if (!tabs.has(x.id)) return;
-  Object.assign(x, to, { moving: undefined });
-  if (x.repo) addRecent(x.repo);
-  await restartTab(x);
-  writeState();
 }
 
 // ---------- a chat without a project moves into one (focus_projects, use_project, add_project) ----------
