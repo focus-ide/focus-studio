@@ -607,6 +607,8 @@ interface Tab {
   talk?: boolean;     // conversation ("+"): claude in the main folder, read-only; becomes a review (review_branch) or branch tab (open_branch)
   find?: boolean;     // branch search: claude in the main folder, the tab owns no branch until open_branch
   moving?: string;    // open_branch / use_project: the branch (project) this tab becomes once claude's turn ends
+  jumpWait?: JumpWait; // a jump of this tab waiting for the end of Claude's answer (jump_here, or the jump button)
+  jumpFailed?: string; // why a jump Claude asked for did not happen: told to Claude on its next prompt
   review?: boolean;   // branch review: claude in the main folder, read-only; the map shows the reviewed branch's commits
   reviewBranch?: string; // review_branch: the reviewed branch name, its ref (refs/heads/... or refs/remotes/origin/...)
   reviewRef?: string;    // and the base it is compared with (merge-base taken by the server)
@@ -695,12 +697,15 @@ function startStatusServer(): Promise<void> {
         return;
       }
       req.resume();
-      res.writeHead(204).end(); // no body: a UserPromptSubmit hook's output would go into Claude's context
       const tab = tabs.get(u.searchParams.get("tab") ?? "");
-      if (!tab || u.pathname !== "/claude") return;
       const e = u.searchParams.get("e");
+      // A UserPromptSubmit hook's output goes into Claude's context: empty, except Focus's word about a jump of this tab.
+      const note = tab && u.pathname === "/claude" && e === "prompt" ? jumpNoteFor(tab) : "";
+      if (note) res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(note);
+      else res.writeHead(204).end();
+      if (!tab || u.pathname !== "/claude") return;
       if (e === "prompt" || e === "tool") setClaudeState(tab, "busy");
-      else if (e === "stop") { setClaudeState(tab, "done"); tab.stopAt = Date.now(); }
+      else if (e === "stop") { setClaudeState(tab, "done"); tab.stopAt = Date.now(); jumpAfterStop(tab); }
       else if (e === "notify") { if (tab.claude === "busy") setClaudeState(tab, "wait"); } // after Stop it is only "idle"
       else if (e === "start") { setClaudeState(tab, undefined); tab.up = true; }
       if (e === "bash" || e === "stop") afterClaudeGit(tab);
@@ -3346,7 +3351,7 @@ const reportPrompt =
   "report it once per problem with mcp__lens__report_focus_problem (kind 'auto') and go on with the work. When the user asks " +
   "to report a Focus problem, ask what happened and whether to attach screenshots, then report it (kind 'user'); images the " +
   "user sent in this tab reach you as [Image #N] - attach them with pasted_images = how many of the latest ones. Focus shows " +
-  "the person the text and the screenshots and sends only on their yes. The report " +
+  "the person your summary (one plain sentence in their language), the text and the screenshots and sends only on their yes. The report " +
   "describes Focus's behaviour ALONE: what was done in Focus, what it did, what was expected, error text - never any name, " +
   "path, file, branch, task, code, company, person or content of the project, not even a hint (write '<file>', '<branch>'). " +
   "Problems of the project or of Claude Code itself are not reported.";
@@ -4232,23 +4237,6 @@ async function thinDirFor(repo: string, branch: string): Promise<string> {
   return found ?? path.join(workRoot(), base);
 }
 
-/** Ask about changes in the main folder that belong to no tab. Undefined = cancel. */
-async function askForeign(files: string[], target: Tab): Promise<ForeignChoice | undefined> {
-  const list = files.slice(0, 25).join("\n") + (files.length > 25 ? "\n" + tr("confirm.more", { n: files.length - 25 }) : "");
-  const r = await dialog.showMessageBox(win!, {
-    type: "question",
-    buttons: [tr("main.foreignTake", { title: target.title }), tr("main.foreignStash"), tr("main.foreignDiscard"), tr("common.cancel")],
-    defaultId: 1, cancelId: 3,
-    message: tr("main.foreignTitle"),
-    detail: list,
-  });
-  if (r.response === 2) {
-    const sure = await dialog.showMessageBox(win!, { type: "warning", buttons: [tr("main.foreignDiscard"), tr("common.cancel")], defaultId: 1, cancelId: 1, message: tr("main.discardSure") });
-    if (sure.response !== 0) return undefined;
-  }
-  return (["take", "stash", "discard"] as const)[r.response];
-}
-
 // ---------- git writes: background reads paused, index.lock waited for, a stale one offered to remove ----------
 
 const gitPause = new Map<string, number>(); // repository -> writes in progress
@@ -4409,7 +4397,8 @@ async function checkStaleLocks() {
 const testAnswer = (name: string) => (process.env.LENS_USER_DATA ? process.env[name] : undefined);
 
 /** A jump error for the window: a plain sentence, git's own words under "Details". */
-type JumpResult = { message: string; details?: string } | undefined;
+type JumpError = { message: string; details?: string };
+type JumpResult = JumpError | undefined;
 
 /**
  * Checks without side effects before anything is stopped: index locks, merge conflicts, whether git can stash the
@@ -4437,19 +4426,26 @@ async function jumpCheck(x: Tab, live: Tab | undefined, repo: string, already = 
   return undefined;
 }
 
+/** The tab in the main folder of X's project: it moves into its thin copy when X jumps. */
+const liveOf = (x: Tab) => (x.repo ? [...tabs.values()].find((t) => t.repo && projectKey(t.repo) === projectKey(x.repo!) && !t.thin && !readsMain(t)) : undefined);
+
 /**
- * Jump to tab X: uncommitted work of the live tab goes to its thin copy, the main folder checks out X's branch and gets
- * X's uncommitted work. Everything moves through stash commits that are dropped only after success; on failure the
- * steps are undone and the stash commits stay (their hashes are logged and shown).
+ * Claude working in X or in the main folder's tab: a jump never interrupts it. Working = by Claude Code hooks (prompt /
+ * tool use until Stop); the spinner is only a second hint, and only a fresh one drawn after the last Stop (spinnerFresh).
+ * A tab whose claude is not running (exited, not started) works on nothing.
  */
-/** asked: Claude's jump_here on the user's word - a working claude is waited for without a question. */
-async function jumpTo(id: string, asked = false): Promise<JumpResult> {
-  const x = tabs.get(id);
+const jumpBusy = (x: Tab, spinMs = 1500) =>
+  [x, liveOf(x)].find((t): t is Tab => !!t && !!t.pty && (isBusy(t) || spinnerFresh(t, spinMs)));
+
+/** Where a jump of X goes: the main folder, its tab and branch, whether X's branch is already there. */
+type JumpPlace = { repo: string; live?: Tab; mainBranch: string; already: boolean };
+
+/** Checked before any wait and again when the jump starts (things change meanwhile): where it goes, or why it cannot. */
+async function jumpPlace(x: Tab | undefined): Promise<JumpPlace | JumpError> {
   if (!x || !x.repo || !x.branch) return { message: tr("main.notBranchTab") };
   if (x.moving) return { message: tr("main.openBusy", { branch: x.moving }) }; // open_branch moves it after Claude's answer
-  if (!x.thin) return undefined; // already in the main folder
-  const repo = x.repo;
-  const live = [...tabs.values()].find((t) => t.repo && projectKey(t.repo) === projectKey(repo) && !t.thin && !readsMain(t));
+  if (!x.thin) return { message: tr("main.jumpInMain") };
+  const repo = x.repo, live = liveOf(x);
   const mainBranch = await G.currentBranch(repo);
   if (!mainBranch) return { message: tr("main.detached") };
   // Switched outside Focus: the main folder already has this branch (by Claude, Visual Studio...) - then the jump only
@@ -4458,58 +4454,252 @@ async function jumpTo(id: string, asked = false): Promise<JumpResult> {
   const already = mainBranch === x.branch;
   if (!already && live?.branch && live.branch !== mainBranch)
     return { message: tr("main.jumpNotStarted", { why: tr("main.mainSwitched", { branch: mainBranch, own: live.branch, title: live.title }) }) };
+  return { repo, live, mainBranch, already };
+}
+const jumpBlocked = (p: JumpPlace | JumpError): p is JumpError => "message" in p;
 
-  // Never interrupt a working claude: offer to jump when both tabs are free (jump_here: just wait, it was asked for).
-  // Working = by Claude Code hooks (prompt / tool use until Stop); the spinner is only a second hint, and only a fresh
-  // one drawn after the last Stop (spinnerFresh).
-  const busyTab = () => [x, live].find((t) => t && (isBusy(t) || spinnerFresh(t, 4000)));
-  const b = busyTab();
+/**
+ * The jump button (after the person's yes in the window). A working Claude (in X or in the main folder's tab) is not
+ * asked about: the jump waits for the end of the answers (waitJump), the tab's bar says so and has Cancel.
+ * Undefined: jumped, or waiting.
+ */
+async function jumpTo(id: string): Promise<JumpResult> {
+  const x = tabs.get(id);
+  const place = await jumpPlace(x);
+  if (jumpBlocked(place)) { log(`jump [${id}] not started: ${place.message}`); return place; }
+  if (x!.jumpWait) return undefined; // already waiting: its bar says so
+  const b = jumpBusy(x!, 4000);
   if (b) {
-    log(`jump: claude in "${b.title}" is working (${b.claude ?? "spinner"})${asked ? ", waiting (jump_here)" : ""}`);
-    const answer = asked ? "wait" : testAnswer("LENS_TEST_BUSY_ANSWER"); // "wait" | "cancel" in a test profile
-    const r = answer ? { response: answer === "wait" ? 0 : 1 } : await dialog.showMessageBox(win!, {
-      type: "question", buttons: [tr("main.jumpWhenDone"), tr("common.cancel")], defaultId: 0, cancelId: 1,
-      message: tr("main.busy", { title: b.title }),
-      detail: tr("main.busyDetail"),
-    });
-    if (r.response !== 0) return { message: tr("main.jumpCancelled") };
-    win?.webContents.send("tab-status", x.id, tr("main.jumpWaiting"));
-    let quiet = 0;
-    while (quiet < 3) { // three calm seconds in a row
-      await sleep(1000);
-      if (!tabs.has(x.id)) return { message: tr("main.tabClosedJump") };
-      quiet = busyTab() ? 0 : quiet + 1;
-    }
-    win?.webContents.send("tab-status", x.id, "");
+    log(`jump [${id}]: claude in "${b.title}" is working (${b.claude ?? "spinner"}) - the jump waits`);
+    waitJump(x!, false);
+    return undefined;
   }
+  const r = await runJump(x!);
+  if (r === "busy") { waitJump(x!, false); return undefined; }
+  win?.webContents.send("tab-jump", x!.id, "", "", null); // over; the error, if any, is this call's answer
+  return r;
+}
+
+// ---------- a jump that waits for Claude (jump_here, the jump button): it starts as soon as the answer ends ----------
+
+/** A waiting jump: since when, whether Claude asked for it (jump_here), calm checks in a row, the tab it waits for. */
+interface JumpWait { at: number; asked: boolean; calm: number; running?: boolean; who?: string }
+
+/** How long a jump waits for working Claudes; then it gives up and says so. */
+const JUMP_WAIT_MS = 30 * 60_000;
+let jumpTimer: ReturnType<typeof setInterval> | undefined;
+
+/**
+ * The jump of X waits for the end of Claude's answer (in X and in the main folder's tab): the tab shows a bar with
+ * Cancel, Claude hears of it at the start of its next turn. Claude's Stop hook starts it (jumpAfterStop); a check every
+ * second covers a missed hook and the time limit.
+ */
+function waitJump(x: Tab, asked: boolean) {
+  x.jumpWait ??= { at: Date.now(), asked, calm: 0 };
+  Object.assign(x.jumpWait, { asked: x.jumpWait.asked || asked, calm: 0, running: false });
+  x.jumpFailed = undefined;
+  log(`jump [${x.id}]: waits for the end of Claude's answer${asked ? " (jump_here)" : ""}`);
+  showJumpWait(x);
+  jumpTimer ??= setInterval(jumpTick, 1000);
+}
+
+/** The tab's bar: whom the jump waits for ("" = this tab's own Claude). */
+function showJumpWait(x: Tab) {
+  const b = jumpBusy(x);
+  const who = b && b !== x ? b.title : "";
+  if (x.jumpWait) x.jumpWait.who = who;
+  win?.webContents.send("tab-jump", x.id, "wait", who, null);
+}
+
+/**
+ * A waiting jump is over: done (no err), did not happen (the person sees why, the log too) or cancelled by the person.
+ * A Claude that asked for it hears why at the start of its next turn.
+ */
+function endJumpWait(x: Tab, err?: JumpError, cancelled = false) {
+  const asked = !!x.jumpWait?.asked;
+  x.jumpWait = undefined;
+  if (err) log(`jump [${x.id}] did not happen: ${err.message} ${err.details ?? ""}`);
+  x.jumpFailed = !asked ? undefined : cancelled ? "the person cancelled it on the bar above the terminal." : err?.message;
+  win?.webContents.send("tab-jump", x.id, "", "", err ?? null);
+  stopJumpTimer();
+}
+
+function stopJumpTimer() {
+  if (jumpTimer && ![...tabs.values()].some((t) => t.jumpWait)) { clearInterval(jumpTimer); jumpTimer = undefined; }
+}
+
+/** The person's Cancel on the bar: a jump that has not started yet does not happen. */
+function cancelJump(id: string): boolean {
+  const x = tabs.get(id);
+  if (!x?.jumpWait || x.jumpWait.running) return false;
+  log(`jump [${id}]: cancelled by the person`);
+  endJumpWait(x, undefined, true);
+  return true;
+}
+
+/**
+ * Claude in tab T ended its answer (Stop hook): a jump waiting for T - its own, or that of a tab jumping into T's main
+ * folder - starts now. The short pause lets a message typed meanwhile start the next turn first (the jump then waits
+ * on), and lets a spinner still drawn after the Stop (other Stop hooks of the user still running) count as working.
+ */
+function jumpAfterStop(t: Tab) {
+  for (const x of tabs.values())
+    if (x.jumpWait && (x === t || liveOf(x) === t)) setTimeout(() => void startJump(x, true), 1500);
+}
+
+/** Every second while a jump waits: three calm checks in a row start it (a missed Stop hook); after JUMP_WAIT_MS it gives up. */
+function jumpTick() {
+  for (const x of tabs.values()) {
+    const w = x.jumpWait;
+    if (!w || w.running) continue;
+    if (Date.now() - w.at > JUMP_WAIT_MS)
+      endJumpWait(x, { message: tr("main.jumpWaitTooLong", { title: (jumpBusy(x) ?? x).title, min: String(JUMP_WAIT_MS / 60_000) }) });
+    else void startJump(x, false);
+  }
+  stopJumpTimer();
+}
+
+/**
+ * A waiting jump starts when no Claude works: right after a Stop hook, else after three calm checks. One jump of a
+ * project at a time. A Claude that started working again before anything was touched: the jump waits on.
+ */
+async function startJump(x: Tab, stopped: boolean) {
+  const w = x.jumpWait;
+  if (!w || w.running || !tabs.has(x.id)) return;
+  const b = jumpBusy(x);
+  if (b) {
+    w.calm = 0;
+    if ((b !== x ? b.title : "") !== w.who) showJumpWait(x);
+    return;
+  }
+  if (!stopped && ++w.calm < 3) return;
+  if ([...tabs.values()].some((t) => t !== x && t.jumpWait?.running && t.repo && projectKey(t.repo) === projectKey(x.repo ?? ""))) return;
+  w.running = true;
+  let r: JumpResult | "busy";
+  try { r = await runJump(x); }
+  catch (e) { r = { message: tr("main.jumpNotStarted", { why: e instanceof Error ? e.message : String(e) }) }; }
+  if (x.jumpWait !== w) return;
+  if (r === "busy") { w.running = false; w.calm = 0; showJumpWait(x); return; }
+  endJumpWait(x, r);
+}
+
+/**
+ * Claude's jump_here (on the user's word): the jump waits for the end of this answer - Claude is working, its tool call
+ * is part of the turn - and starts without a question. The answer for Claude says what happens, or why it cannot (the
+ * person sees the same reason).
+ */
+async function askJump(id: string): Promise<{ text: string; error?: JumpError }> {
+  const x = tabs.get(id);
+  if (x?.repo && x.branch && !x.thin && !x.moving) return { text: "This tab already works in the project's main folder: nothing to jump." };
+  const place = await jumpPlace(x);
+  if (jumpBlocked(place)) {
+    log(`jump_here [${id}]: no jump: ${place.message}`);
+    return { text: `The jump cannot happen: ${place.message} Tell the user; Focus showed them the same message.`, error: place };
+  }
+  waitJump(x!, true);
+  const lv = place.live, lvBusy = !!lv?.pty && (isBusy(lv) || spinnerFresh(lv, 1500));
+  return {
+    text: "Focus starts the jump as soon as this answer ends: this branch goes into the project's main folder with its " +
+      "uncommitted work" + (lv ? `, tab "${lv.title}" (now in the main folder) moves into its thin copy with its work` : "") +
+      ", and this conversation continues in the main folder (Claude restarts there). " +
+      (lvBusy ? `Claude in tab "${lv!.title}" is working now: the jump also waits for its answer to end. ` : "") +
+      "Keep the rest of this answer short; do not touch git branches for it. If the user's next message comes first, " +
+      "the jump waits until that answer ends and Focus says so at its start. If the jump cannot happen, the person sees " +
+      "why and you hear it at the start of the next message.",
+  };
+}
+
+/**
+ * Focus's word to Claude at the start of its turn (the UserPromptSubmit hook's output): a jump of this tab still
+ * waiting, a jump into the main folder this tab works in, or why a jump Claude asked for did not happen (said once).
+ */
+function jumpNoteFor(t: Tab): string {
+  if (t.jumpWait && !t.jumpWait.running)
+    return `Focus: the jump of this tab into the project's main folder (${t.repo ?? ""})${t.jumpWait.asked ? ", asked with jump_here," : ""} ` +
+      `is still waiting: this message came before it started. It starts as soon as this answer ends; then Claude restarts ` +
+      `in the main folder and this conversation continues there. Until then this tab works in its thin copy (${t.project}). ` +
+      `If the user asks about the jump, say so; the bar above the terminal has Cancel.`;
+  const x = [...tabs.values()].find((o) => o.jumpWait && !o.jumpWait.running && liveOf(o) === t);
+  if (x)
+    return `Focus: tab "${x.title}" (branch ${x.branch ?? ""}) waits to jump into the project's main folder, where this tab ` +
+      `works now: when this answer ends, this tab moves into its thin copy with its uncommitted work and this conversation continues there.`;
+  if (!t.jumpFailed) return "";
+  const why = t.jumpFailed;
+  t.jumpFailed = undefined;
+  return `Focus: the jump into the project's main folder you asked for with jump_here did not happen: ${why} The person ` +
+    `saw the same message. This tab still works in its thin copy (${t.project}).`;
+}
+
+/**
+ * The jump itself, once no Claude works: the place again (it may have changed while the jump waited), the question about
+ * foreign changes, the checks, then the steps. "busy": a Claude started working meanwhile - nothing was touched.
+ *
+ * Jump to tab X: uncommitted work of the live tab goes to its thin copy, the main folder checks out X's branch and gets
+ * X's uncommitted work. Everything moves through stash commits that are dropped only after success; on failure the
+ * steps are undone and the stash commits stay (their hashes are logged and shown).
+ */
+async function runJump(x: Tab): Promise<JumpResult | "busy"> {
+  const place = await jumpPlace(x);
+  if (jumpBlocked(place)) { log(`jump [${x.id}] not started: ${place.message}`); return place; }
+  const { repo, live, mainBranch, already } = place;
+  win?.webContents.send("tab-jump", x.id, "run", "", null);
 
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const undo: { what: string; fn: () => Promise<unknown> }[] = [];
   const kept: string[] = []; // stash commits holding work until success
   const stopped: Tab[] = [];
 
-  // (a) changes in the main folder that no tab owns
-  let foreign: ForeignChoice | undefined;
-  if (!live && !already && (await G.isDirty(repo))) {
-    // Self-test answers the question itself (LENS_SELFTEST_FOREIGN=take|stash|discard).
-    foreign = screenshotPath && process.env.LENS_SELFTEST_FOREIGN
-      ? (process.env.LENS_SELFTEST_FOREIGN as ForeignChoice)
-      : await askForeign(await G.dirtyFiles(repo), x);
-    if (!foreign) return { message: tr("main.jumpCancelled") };
-  }
+  // (a) changes in the main folder that no tab owns (mostly an editor's own rewrites of its files): set aside in git
+  // stash without a question; then the tab says how many files and under what name, with "Take into this tab" and
+  // "Discard" (asideDo). Self-test picks the way itself (LENS_SELFTEST_FOREIGN=take|stash|discard).
+  let foreign: ForeignChoice | undefined, foreignFiles = 0;
+  if (!live && !already && (foreignFiles = (await G.dirtyFiles(repo)).length) > 0)
+    foreign = screenshotPath && process.env.LENS_SELFTEST_FOREIGN ? (process.env.LENS_SELFTEST_FOREIGN as ForeignChoice) : "stash";
 
   // Background git reads of the project pause first; then the checks; only when all is clear claude and the servers stop.
   await pauseGit(repo);
   try {
     const problem = await jumpCheck(x, live, repo, already);
     if (problem) { log(`jump not started: ${problem.message} ${problem.details ?? ""}`); return problem; }
-    if (busyTab()) return { message: tr("main.jumpBusyAgain") };
-    return await jumpSteps(x, live, repo, mainBranch, foreign, stamp, undo, kept, stopped, already);
+    // no await from here until claude is stopped: a hook cannot slip in between
+    if (jumpBusy(x)) { log(`jump [${x.id}]: claude started working again, nothing touched - the jump waits`); return "busy"; }
+    const aside: { sha?: string; label?: string } = {};
+    const r = await jumpSteps(x, live, repo, mainBranch, foreign, stamp, undo, kept, stopped, already, aside);
+    if (!r && aside.sha) {
+      log(`jump: ${foreignFiles} changed files of the main folder that no tab owns set aside in git stash ${aside.sha} "${aside.label}"`);
+      win?.webContents.send("tab-aside", x.id, { sha: aside.sha, label: aside.label ?? "", files: foreignFiles });
+    }
+    return r;
   } finally { resumeGit(repo); }
 }
 
+/**
+ * The tab's notice after a jump set aside the main folder's changes of no tab: "take" applies them in the main folder
+ * (the tab's folder now) and drops the stash entry, "drop" throws them away. Undefined = done, else why not.
+ */
+async function asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpResult> {
+  const x = tabs.get(id);
+  const repo = x?.repo;
+  if (!x || !repo || x.thin) return { message: tr("main.asideMoved") };
+  if (!/^[0-9a-f]{40}$/i.test(sha) || !(await G.git(repo, ["stash", "list", "--format=%H"])).out.split(/\r?\n/).includes(sha))
+    return { message: tr("main.asideGone") };
+  try {
+    await withGitPaused(repo, async () => {
+      if (how === "take") await G.stashApply(repo, sha);
+      await G.stashDrop(repo, sha);
+    });
+  } catch (e) {
+    log(`set-aside ${sha.slice(0, 8)} (${how}): ${e}`);
+    return { message: tr(how === "take" ? "main.asideTakeFailed" : "main.asideDropFailed"), details: e instanceof Error ? e.message : String(e) };
+  }
+  log(`set-aside ${sha.slice(0, 8)}: ${how === "take" ? `taken into the main folder (tab ${x.title})` : "dropped"}`);
+  refreshPanels([x.id]);
+  return undefined;
+}
+
 async function jumpSteps(x: Tab, live: Tab | undefined, repo: string, mainBranch: string, foreign: ForeignChoice | undefined,
-  stamp: string, undo: { what: string; fn: () => Promise<unknown> }[], kept: string[], stopped: Tab[], already = false): Promise<JumpResult> {
+  stamp: string, undo: { what: string; fn: () => Promise<unknown> }[], kept: string[], stopped: Tab[], already = false,
+  aside: { sha?: string; label?: string } = {}): Promise<JumpResult> {
   try {
     if (!x.branch) throw new Error("no branch");
     log("jump: checks passed, stopping claude and servers");
@@ -4537,6 +4727,7 @@ async function jumpSteps(x: Tab, live: Tab | undefined, repo: string, mainBranch
       if (mainSha) {
         kept.push(mainSha);
         undo.push({ what: "restore main folder changes", fn: () => G.stashApply(repo, mainSha!) });
+        if (foreign === "stash") Object.assign(aside, { sha: mainSha, label });
       }
     }
 
@@ -4650,17 +4841,23 @@ function sessionExists(sessionId: string): boolean {
   } catch { return false; }
 }
 
+/** The conversation's latest copy goes to the folder's place. A tab that moved before (a talk tab that became a branch's,
+ *  a jump there and back) left an older copy at that place: it is overwritten, else claude would resume the old one and
+ *  lose the last messages. */
 function ensureSessionIn(folder: string, sessionId: string) {
   try {
     const root = path.join(home, ".claude", "projects");
-    const target = DT.claudeProjectDir(root, folder);
-    if (fs.existsSync(path.join(target, `${sessionId}.jsonl`))) return;
-    const src = fs.readdirSync(root).map((d) => path.join(root, d)).find((d) => fs.existsSync(path.join(d, `${sessionId}.jsonl`)));
-    if (!src) { log(`resume: conversation ${sessionId} not found`); return; }
+    const target = DT.claudeProjectDir(root, folder), file = `${sessionId}.jsonl`;
+    const copies = fs.readdirSync(root).map((d) => path.join(root, d)).flatMap((d) => {
+      try { const s = fs.statSync(path.join(d, file)); return [{ d, at: s.mtimeMs, size: s.size }]; } catch { return []; }
+    });
+    if (!copies.length) { log(`resume: conversation ${sessionId} not found`); return; }
+    const src = copies.reduce((a, b) => (b.at > a.at || (b.at === a.at && b.size > a.size) ? b : a));
+    if (projectKey(src.d) === projectKey(target)) return; // the latest is there already
     fs.mkdirSync(target, { recursive: true });
-    fs.copyFileSync(path.join(src, `${sessionId}.jsonl`), path.join(target, `${sessionId}.jsonl`));
-    if (fs.existsSync(path.join(src, sessionId))) fs.cpSync(path.join(src, sessionId), path.join(target, sessionId), { recursive: true });
-    log(`resume: conversation ${sessionId} copied to ${target}`);
+    fs.copyFileSync(path.join(src.d, file), path.join(target, file));
+    if (fs.existsSync(path.join(src.d, sessionId))) fs.cpSync(path.join(src.d, sessionId), path.join(target, sessionId), { recursive: true, force: true });
+    log(`resume: conversation ${sessionId} copied to ${target} (from ${src.d}, ${src.size} bytes)`);
   } catch (e) { log(`resume: copy failed: ${e}`); }
 }
 
@@ -5569,7 +5766,17 @@ async function main() {
       return undefined;
     } catch (e) { return errText(e); }
   });
-  ipcMain.handle("jump-tab", (_e, id: string, asked?: boolean) => jumpTo(id, asked === true));
+  // A jump never ends in silence: an exception before its steps (nothing touched) comes back as the reason.
+  const jumpErr = (e: unknown): JumpError => ({ message: tr("main.jumpNotStarted", { why: e instanceof Error ? e.message : String(e) }) });
+  ipcMain.handle("jump-tab", (_e, id: string) => jumpTo(String(id)).catch((e) => { log(`jump [${id}]: ${e}`); return jumpErr(e); }));
+  ipcMain.handle("jump-ask", (_e, id: string) => askJump(String(id)).catch((e) => {
+    log(`jump_here [${id}]: ${e}`);
+    const error = jumpErr(e);
+    return { text: `The jump cannot happen: ${error.message}`, error };
+  }));
+  ipcMain.handle("jump-cancel", (_e, id: string) => cancelJump(String(id)));
+  ipcMain.handle("aside-do", (_e, id: string, sha: string, how: string) =>
+    asideDo(String(id), String(sha), how === "take" ? "take" : "drop").catch((e) => ({ message: String(e instanceof Error ? e.message : e) })));
   ipcMain.handle("reset-claude", (_e, id: string) => resetClaude(String(id)));
   ipcMain.handle("focus-projects", (_e, id: string) => focusProjects(String(id)));
   ipcMain.handle("use-project", (_e, id: string, name: string, branch?: string, create?: boolean, base?: string) =>

@@ -258,11 +258,14 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
 
     [McpServerTool(Name = "jump_here"), Description(
         "Move THIS tab's branch into the project's main folder (Focus 'Jump'). Call it when the user asks to jump / switch " +
-        "to this branch in the main folder, e.g. to run or debug it in an IDE. Focus does it once your answer ends: the " +
-        "main folder checks out this branch with this tab's uncommitted work, the tab that was there moves into its thin " +
-        "copy with its work, and this conversation continues in the main folder. NEVER do it yourself with git (checkout " +
-        "or switch in the main folder, detach or switch branches in Focus copies): Focus keeps every tab bound to its folder " +
-        "and a branch moved behind its back leaves tabs broken. Returns at once.")]
+        "to this branch in the main folder, e.g. to run or debug it in an IDE. Focus starts it as soon as your answer ends " +
+        "(and as soon as Claude in the main folder's tab is free): the main folder checks out this branch with this tab's " +
+        "uncommitted work, the tab that was there moves into its thin copy with its work, changes of the main folder that " +
+        "belong to no tab are set aside in git stash, and this conversation continues in the main folder. If the user's next " +
+        "message comes first, the jump waits until that answer ends; Focus says so at the start of that message. If the " +
+        "jump cannot happen, the answer (or the start of your next message) says why. NEVER do it yourself with git " +
+        "(checkout or switch in the main folder, detach or switch branches in Focus copies): Focus keeps every tab bound to " +
+        "its folder and a branch moved behind its back leaves tabs broken. Returns at once.")]
     public async Task<string> JumpHere(UiHub hub)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "jump_here" },
@@ -306,13 +309,17 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
 
     [McpServerTool(Name = "report_focus_problem"), Description(
         "Report a problem of Focus itself (this app: its tools, tabs, panels, map, updates) to the Focus developers. Focus " +
-        "removes names it knows, shows the person the exact text (and screenshots) and sends it only on their yes; the answer " +
-        "says whether it was sent. The text must describe Focus's behaviour ALONE: what was done in Focus, what Focus did, " +
+        "removes names it knows, shows the person your summary, the exact text (and screenshots) and sends it only on their " +
+        "yes; the answer says whether it was sent. Always fill summary: one plain sentence for the person, in the language " +
+        "you speak with them. The text must describe Focus's behaviour ALONE: what was done in Focus, what Focus did, " +
         "what was expected, the error text with names cut out. NEVER anything about the project, its code, files, paths, " +
         "branches, tasks, company, people or content - not even a hint; write '<file>', '<branch>' instead. Problems of the " +
         "project or of Claude Code are not reported.")]
     public async Task<string> ReportFocusProblem(UiHub hub,
         [Description("The report in plain English: where in Focus, the steps, what happened, what was expected. No project details.")] string text,
+        [Description("ONE short plain sentence for the person about what went wrong in Focus, in the language you speak with " +
+            "them (e.g. Russian if they write in Russian), no jargon, no names or paths. Shown at the top of the window that " +
+            "asks them; not sent.")] string summary = "",
         [Description("'auto' - you noticed it yourself; 'user' - the person asked you to report it.")] string kind = "auto",
         [Description("How many of the latest images the person sent in this tab (you see them as [Image #N]) to attach, up to 3; 0 - none.")] int pasted_images = 0,
         [Description("Optional full paths of other screenshot files the person agreed to attach (up to 3 in all).")] string[]? images = null)
@@ -321,7 +328,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         foreach (var p in images ?? []) list.Add(p);
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "report_problem", ["text"] = text, ["kind"] = kind, ["pasted"] = pasted_images, ["images"] = list,
+            ["action"] = "report_problem", ["text"] = text, ["summary"] = summary, ["kind"] = kind, ["pasted"] = pasted_images, ["images"] = list,
         }, TimeSpan.FromMinutes(30)); // the person reads it first
         return answer ?? hub.NoAnswer(ctx.Tab);
     }

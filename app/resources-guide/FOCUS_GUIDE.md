@@ -604,12 +604,19 @@ branch was moved to the main folder outside Focus. Press the jump button: the ta
 of Focus moves such a tab into the main folder too.
 
 First Focus asks "Jump to branch <branch>?": "The project's main folder switches to branch <branch>; uncommitted work of
-the current branch goes to its working copy; the editor re-reads only the differences." — Yes / No (Esc = No).
+the current branch goes to its working copy; changes of the main folder that belong to no tab are set aside in git
+stash; the editor re-reads only the differences. If Claude is working, the jump waits until its answer ends." — Yes /
+No (Esc = No). This is the jump's only question (a stale git lock file, below, is the one exception).
 
 What happens after Yes:
-1. If Claude in either tab is working (by Claude Code hooks: from the prompt or a tool call until it stops), Focus asks:
-   "Jump when it finishes" waits until both are idle, or "Cancel". A working Claude is never interrupted. A jump Claude
-   asked for (`jump_here`) does not ask: it waits until both are idle, the tab's status says so.
+1. If Claude in either tab (this one or the one in the main folder) is working (by Claude Code hooks: from the prompt
+   or a tool call until it stops; a Claude that is not running counts as free), the jump waits without a question. A
+   working Claude is never interrupted. A bar above the terminal says so: "The jump of <branch> into the main folder
+   waits for the end of Claude's answer in this tab / in tab "<tab>" and starts right after it.", with **Cancel**; the
+   tab's tooltip says the same. The jump starts as soon as Claude's answer ends (its Stop hook; about 1.5 s later);
+   if a new message starts the next answer first, the jump waits for that one too. If a Claude still works after 30
+   minutes, the jump gives up: "The jump did not happen: Claude in "<tab>" was still working after 30 minutes. Nothing
+   was touched. Press the jump button when it is free."
 2. Checks that change nothing: the project's git is not locked (a lock taken for a moment by Unity, an IDE or
    SourceTree is waited for, about 10 s), no merge conflicts, git can put the work aside, the branch is not checked out
    in another folder, the copies are in order. Any problem: "The jump did not start: …. Nothing was touched, Claude
@@ -622,9 +629,14 @@ What happens after Yes:
 6. Both tabs restart and continue the same Claude conversations in their new folders. The terminal prints
    "Focus: the tab now works in the main folder / a thin copy: <path>".
 
-Changes in the main folder that belong to no open tab: Focus asks "The main folder has changes that belong to no tab."
-— "Take into "<tab>"" (they go with the jumping branch), "Set aside (stash)" (kept in `git stash` with a label
-"lens: set aside before jumping to <branch>, <time>"), "Revert" (asks again; cannot be restored) or "Cancel".
+Changes in the main folder that belong to no open tab (often files a game editor open on the main folder rewrote by
+itself): no question — they are set aside in `git stash` with the label "lens: set aside before jumping to <branch>,
+<time>"; nothing is lost. After the jump the bar above the terminal says "The jump set aside the main folder's changes
+that belonged to no tab (files: N) in git stash: "<label>"." with **Take into this tab** (applied in the main folder,
+now the tab's folder, and removed from the stash; if they do not apply, they stay in the stash), **Discard** (the button
+asks "Discard for good?" on itself; a second click within 4 s removes the stash entry) and "×" (hides the notice; the
+changes stay in git stash).
+Every jump that does not happen says why in a window (and in Focus's log); a jump Claude asked for also tells Claude.
 
 Safety: all moves go through stash commits that are dropped only after success. If anything fails, every step is undone
 ("The jump failed - everything is back as it was, Claude continues the same conversation."; git's words under
@@ -951,8 +963,12 @@ Git:
 - `create_pr(title?, description?)` — create a pull request of the tab's branch into its parent with the project's
   account; returns the link.
 - `jump_here()` — the Jump of this tab, when the user asks Claude to jump / switch to the branch in the main folder (to
-  run or debug it in an IDE): it runs once Claude's answer ends, without the question. Claude never switches branches
-  of the main folder or of Focus copies with git itself (the instructions Focus gives Claude say so).
+  run or debug it in an IDE), without the question: it starts as soon as Claude's answer ends (and Claude in the main
+  folder's tab is free); meanwhile the tab shows the waiting bar with Cancel. If the user's next message comes first,
+  the jump waits until that answer ends, and Focus tells Claude so at the start of that message. A jump that cannot
+  happen says why: in the tool's answer when it is clear at once, else in a window and to Claude at the start of its
+  next message. Claude never switches branches of the main folder or of Focus copies with git itself (the instructions
+  Focus gives Claude say so).
 - `set_tab_topic(word)` — one word, in the user's language, about what the work in this tab is about; shown on the tab after the
   branch name. Not at the start: once Claude understood the task (after reading the code or the PR); again only if the meaning changed.
 - `open_branch(branch, create?, base?)` — in any tab of a project (a branch, talk, branch search or review tab), after
@@ -1081,16 +1097,22 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
   `result_open`.
 
 Problems of Focus itself:
-- `report_focus_problem(text, kind, pasted_images?, images?)` — a report to the Focus developers about Focus (not the
-  project, not Claude Code). Claude sends one on its own (`kind` auto) when a Focus tool or feature clearly fails, once
-  per problem, or when the user asks "report a Focus problem" (`kind` user: Claude asks what happened and whether to
-  attach screenshots). Images the user sent in the tab reach Claude as `[Image #N]`; `pasted_images` = how many of the
-  latest ones go along (Focus knows their files); `images` - paths of other image files. The text describes Focus's behaviour only -
-  never names, paths, files, branches, tasks, code or content of the project. Before anything is sent Focus replaces
-  every name it knows (projects, folders, branches, remotes, tab names, the user's and the computer's names) and
-  anything shaped like a path, link, email, task id, commit or file name, then shows the person the exact text in a
-  window inside that tab (other tabs stay usable; the tab shows that it waits): "Yes", "Yes, without screenshots" (when
-  there are screenshots) or "No" (Esc). Nothing leaves without "Yes".
+- `report_focus_problem(text, summary?, kind, pasted_images?, images?)` — a report to the Focus developers about Focus
+  (not the project, not Claude Code). Claude sends one on its own (`kind` auto) when a Focus tool or feature clearly
+  fails, once per problem, or when the user asks "report a Focus problem" (`kind` user: Claude asks what happened and
+  whether to attach screenshots). Images the user sent in the tab reach Claude as `[Image #N]`; `pasted_images` = how
+  many of the latest ones go along (Focus knows their files); `images` - paths of other image files. `text` is in
+  English and describes Focus's behaviour only - never names, paths, files, branches, tasks, code or content of the
+  project. `summary` - one plain sentence for the person about what went wrong, in the language Claude speaks with them;
+  it is shown in the window and never sent (without it the window shows the first sentence of the text). Before
+  anything is sent Focus replaces every name it knows (open projects, folders, branches, remotes, tab names, the user's
+  and the computer's names) and anything shaped like a path, link, email, task id, commit or file name, then asks the
+  person in a window inside that tab (other tabs stay usable; the tab shows that it waits). The window is a "Focus
+  problem report" with a warning-colored header and the tab's name; it says that Claude found a Focus failure (or that
+  the person asked to report one) and offers to send a report to the Focus developers, shows the summary under "What
+  went wrong", lists what goes (the English description and what was replaced in it, the screenshots with their
+  thumbnails, the versions) and keeps the exact text folded under "Exactly what goes". Buttons: "Send", "Send without
+  screenshots" (when there are screenshots), "Don't send" (Esc). Nothing leaves without a click on a Send button.
   With the text go only the Focus, Claude Code and system versions and a random number of the installation. Screenshots
   (up to 3) are re-encoded (their metadata dropped) but not cleaned - the person looks at them in the window.
 
@@ -1209,12 +1231,16 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   stage, revert).
 - **A jump failed after it started.** Every step is undone, both tabs come back with the same Claude conversations;
   the window says it in one sentence, git's own words are under "Details".
-- **Where did "Set aside" changes go?** Into `git stash` of the project, labeled "lens: set aside before jumping to …".
+- **Claude said it would jump, but the tab is still in its thin copy.** The jump waits for a working Claude in this tab
+  or in the main folder's tab: the bar above the terminal says for whom, and it starts as soon as that answer ends
+  (Cancel on the bar stops it). A jump that could not happen showed a window with the reason.
+- **Where did "Set aside" changes go?** Into `git stash` of the project, labeled "lens: set aside before jumping to …";
+  the notice after the jump has "Take into this tab" and "Discard" for them.
 - **"Focus server failed: …" in the terminal.** The C# helper server did not start for that folder; the map and code
   tools will not work in that tab until it starts (restart the tab or Focus).
 - **Claude cannot use Focus tools.** Only Claude sessions started inside Focus tabs have them.
 - **How do I tell the Focus developers about a problem?** Ask Claude in any tab: "report a Focus problem". It asks what
-  happened, Focus shows the cleaned text and sends it only on "Yes". "Not sent: too many reports…" - the limit for one
+  happened, Focus shows what goes and sends it only on "Send". "Not sent: too many reports…" - the limit for one
   computer per day is reached.
 
 ## Mouse and keys summary

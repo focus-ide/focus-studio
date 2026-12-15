@@ -38,6 +38,10 @@ interface TabInfo {
   /** A chat not in a project yet: Claude moves this same tab into a project (use_project). */
   free?: boolean;
 }
+/** A jump that did not happen: a plain sentence, git's own words under "Details". */
+interface JumpError { message: string; details?: string }
+/** The main folder's changes of no tab that a jump set aside in git stash: the stash commit, its label, how many files. */
+interface JumpAside { sha: string; label: string; files: number }
 /** Talk, branch search and review tabs: Claude reads the main folder; the tab owns no branch (a plate instead of the git parts). */
 const readsMain = (i: TabInfo) => !!(i.talk || i.find || i.review);
 /** Tabs without git parts of their own: a plate in the git column (a chat without a project has no git at all). */
@@ -73,8 +77,18 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   saveState(s: UiState): void;
   saveStateSync(s: UiState): void;
   getRecent(): Promise<string[]>;
-  /** asked: Claude's jump_here - a working Claude is waited for, no question. */
-  jumpTab(id: string, asked?: boolean): Promise<{ message: string; details?: string } | undefined>;
+  /** The jump button (after the yes): an error to show, or undefined - jumped, or waiting for Claude (onTabJump says so). */
+  jumpTab(id: string): Promise<JumpError | undefined>;
+  /** Claude's jump_here: the answer for Claude; error: the jump cannot happen (the person sees it too). */
+  jumpAsk(id: string): Promise<{ text: string; error?: JumpError }>;
+  /** Cancel on the bar of a waiting jump (false: it has started already). */
+  jumpCancel(id: string): Promise<boolean>;
+  /** The notice after a jump set aside the main folder's changes of no tab: take them into the tab, or drop them. */
+  asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpError | undefined>;
+  /** A jump of the tab: "wait" (who: the other tab's name, "" = this tab's Claude), "run", "" (over; error: why not). */
+  onTabJump(cb: (id: string, state: string, who: string, error: JumpError | null) => void): void;
+  /** A jump set aside the main folder's changes of no tab in git stash. */
+  onTabAside(cb: (id: string, aside: JumpAside) => void): void;
   /** The reset button: the tab's Claude starts over with an empty conversation; onTabReset comes before its first output. */
   resetClaude(id: string): Promise<boolean>;
   /** A chat without a project: the projects for Claude, moving this tab into one, adding a repository from disk. */
@@ -263,6 +277,11 @@ class TabPage {
   private readonly elsewhereEl = el("div", "elsewhere-bar");
   /** That other branch as the server's git tick saw it ("HEAD" = detached); undefined = the folder is on the tab's branch. */
   private elsewhere?: string;
+  /** Above the terminal: a jump waiting for Claude (with Cancel), or what a jump set aside in git stash (Take / Discard). */
+  private readonly jumpEl = el("div", "jump-bar");
+  /** The jump's state from Focus: "wait" (who: the other tab it waits for), "run" or "" - and the last set-aside notice. */
+  private jumpWait: { state: string; who: string } = { state: "", who: "" };
+  private aside?: JumpAside;
   private readonly selectionEl = el("footer", "selection", t("sel.none"));
   private readonly data: Record<string, AnyGraph | undefined> = {};
   /** seen = the graph object the view last got: showing it again with the same graph does not call update. */
@@ -329,7 +348,7 @@ class TabPage {
     this.input = new InputPanel({ tabId: info.id, write: (d) => lens.writePty(info.id, d), reset: () => void this.resetClaude() }, lens);
     this.input.onChange = saveSoon;
     this.strip = new StatusStrip((d) => lens.writePty(info.id, d));
-    left.append(this.elsewhereEl, termBox, hsplit, this.input.root, this.strip.root); // the status strip sits under the input field
+    left.append(this.elsewhereEl, this.jumpEl, termBox, hsplit, this.input.root, this.strip.root); // the status strip sits under the input field
     hsplit.addEventListener("mousedown", (e) => {
       e.preventDefault();
       const startY = e.clientY;
@@ -637,9 +656,10 @@ class TabPage {
       : `Tab "${p.label}" (${p.info.id}) is working or starting: the message waits and goes in when its Claude is free.`;
   }
 
-  /** Claude's report_focus_problem: cleaned by Focus, shown to the person as it will go; sent only on their yes. pasted:
-   *  how many of the latest images the person sent from this tab go along (Claude knows them only as [Image #N]). */
-  private async report(text: string, kind: string, images: string[], pasted: number): Promise<string> {
+  /** Claude's report_focus_problem: cleaned by Focus, shown to the person as it will go; sent only on their yes. summary:
+   *  Claude's one sentence for the person in their language (shown, never sent). pasted: how many of the latest images
+   *  the person sent from this tab go along (Claude knows them only as [Image #N]). */
+  private async report(text: string, summary: string, kind: string, images: string[], pasted: number): Promise<string> {
     const defaults = new Set(["talk.title", "find.title", "review.title"].map((k) => t(k)));
     const extra = [...pages.values()].flatMap((p) => [p.title, p.topicEl.textContent ?? ""]).filter((w) => w && !defaults.has(w));
     const shots = this.input.sentImages, n = Math.max(0, Math.min(3, Math.floor(pasted) || 0));
@@ -647,7 +667,7 @@ class TabPage {
     if ("error" in r) return r.error;
     const was = this.claudeState;
     this.setClaude("wait"); // the tab shows that it waits for the person
-    const a = await confirmReport({ kind, tab: this.label, text: r.text, cut: r.cut, thumbs: r.thumbs, skipped: r.skipped }, this.root);
+    const a = await confirmReport({ kind, tab: this.label, summary, text: r.text, cut: r.cut, thumbs: r.thumbs, skipped: r.skipped }, this.root);
     this.setClaude(was);
     if (a === "no") { lens.reportDrop(r.token); return "The person said no: nothing was sent. Do not offer this report again."; }
     const sent = await lens.reportSend(r.token, a === "yes");
@@ -661,6 +681,7 @@ class TabPage {
       : i.review ? t(i.reviewBranch ? "review.tipOf" : "review.tip", { branch: i.reviewBranch ?? "", path: i.project })
       : i.branch ? t(i.thin ? "tab.tipThin" : "tab.tipMain", { branch: i.branch, path: i.project }) : i.project;
     if (this.elsewhereEl.textContent) this.tabEl.title += "\n" + this.elsewhereEl.textContent;
+    if (this.jumpWait.state === "wait") this.tabEl.title += "\n" + this.jumpWaitText();
     this.tabEl.classList.toggle("thin", !!i.thin);
     this.files.setJumpEnabled(!!i.thin);
   }
@@ -683,27 +704,84 @@ class TabPage {
     if (!this.info.thin) return;
     const branch = this.info.branch ?? "";
     if (!(await confirmYesNo(t("tab.jumpTitle", { branch }), t("tab.jumpText", { branch })))) return;
-    this.term.write(`\r\n\x1b[90m[${t("tab.jumping")}]\x1b[0m\r\n`);
-    const r = await lens.jumpTab(this.info.id);
+    // A working Claude is not asked about: the jump waits for its answer (the bar says so); "run" prints the jump line.
+    const r = await lens.jumpTab(this.info.id).catch((e): JumpError => ({ message: String(e instanceof Error ? e.message : e) }));
     if (r) void showError(r.message, r.details);
   }
 
-  /** Claude asked for the jump (jump_here, on the user's word): it runs once Claude's answer has ended, without asking again. */
-  private jumpQueued = false;
-  private async jumpWhenIdle() {
-    if (this.jumpQueued) return;
-    this.jumpQueued = true;
-    try {
-      let calm = 0;
-      for (let i = 0; i < 900 && calm < 3; i++) { // three calm seconds in a row, up to 15 minutes
-        await new Promise((r) => setTimeout(r, 1000));
-        calm = this.claudeState === "busy" ? 0 : calm + 1;
-      }
-      if (!this.info.thin || !pages.has(this.info.id)) return;
-      this.term.write(`\r\n\x1b[90m[${t("tab.jumping")}]\x1b[0m\r\n`);
-      const r = await lens.jumpTab(this.info.id, true);
-      if (r) void showError(r.message, r.details);
-    } finally { this.jumpQueued = false; }
+  /** Claude's jump_here (on the user's word): Focus answers Claude at once - the jump waits for the end of this answer,
+   *  or why it cannot happen (the person sees that too). */
+  private async jumpAsked(): Promise<string> {
+    const r = await lens.jumpAsk(this.info.id).catch((e): { text: string; error?: JumpError } => {
+      const error = { message: String(e instanceof Error ? e.message : e) };
+      return { text: `The jump cannot happen: ${error.message}`, error };
+    });
+    if (r.error) void showError(r.error.message, r.error.details);
+    return r.text;
+  }
+
+  private jumpWaitText() {
+    const branch = this.info.branch ?? "";
+    return this.jumpWait.who ? t("tab.jumpWaitOther", { branch, who: this.jumpWait.who }) : t("tab.jumpWait", { branch });
+  }
+
+  /** Focus about this tab's jump: waiting for Claude (the bar with Cancel), starting (the terminal line), over (an error
+   *  says why it did not happen). */
+  jumpState(state: string, who: string, error: JumpError | null) {
+    if (state === "run" && this.jumpWait.state !== "run") this.term.write(`\r\n\x1b[90m[${t("tab.jumping")}]\x1b[0m\r\n`);
+    this.jumpWait = { state, who };
+    if (state === "wait") this.aside = undefined; // an older notice gives way
+    this.drawJumpBar();
+    this.describe();
+    if (error) void showError(error.message, error.details);
+  }
+
+  /** A jump set aside the main folder's changes of no tab: the bar says how many and the stash name, Take / Discard. */
+  setAside(a: JumpAside) {
+    this.aside = a;
+    this.drawJumpBar();
+  }
+
+  private drawJumpBar() {
+    const bar = this.jumpEl;
+    bar.replaceChildren();
+    bar.classList.remove("aside");
+    const button = (text: string, fn: (b: HTMLButtonElement) => void, cls = "gp-btn") => {
+      const b = el("button", cls, text) as HTMLButtonElement;
+      b.addEventListener("click", () => fn(b));
+      return b;
+    };
+    if (this.jumpWait.state === "wait") {
+      bar.append(el("span", "jump-text", this.jumpWaitText()), button(t("common.cancel"), (b) => {
+        b.disabled = true;
+        void lens.jumpCancel(this.info.id).then((ok) => { if (!ok) b.disabled = false; });
+      }));
+    } else if (this.aside && this.jumpWait.state !== "run") {
+      const a = this.aside;
+      bar.classList.add("aside");
+      const act = (how: "take" | "drop", b: HTMLButtonElement) => {
+        b.disabled = true;
+        void lens.asideDo(this.info.id, a.sha, how).then((r) => {
+          if (r) { b.disabled = false; void showError(r.message, r.details); return; }
+          if (this.aside === a) { this.aside = undefined; this.drawJumpBar(); }
+          void this.files.refresh();
+        });
+      };
+      // "Discard" asks once more on the button itself (no window): the changes would be gone for good
+      let armed = 0;
+      const hide = button("×", () => { this.aside = undefined; this.drawJumpBar(); }, "gp-btn jump-close");
+      hide.title = t("tab.asideHide");
+      bar.append(el("span", "jump-text", t("tab.asideText", { n: String(a.files), label: a.label })),
+        button(t("tab.asideTake"), (b) => act("take", b)),
+        button(t("tab.asideDrop"), (b) => {
+          if (Date.now() - armed < 4000) { act("drop", b); return; }
+          armed = Date.now();
+          b.textContent = t("tab.asideDropSure");
+          setTimeout(() => { if (b.isConnected && !b.disabled) b.textContent = t("tab.asideDrop"); }, 4000);
+        }),
+        hide);
+    }
+    bar.classList.toggle("show", bar.childElementCount > 0);
   }
 
   /** Claude's state from its hooks; "finished" goes away once the tab is looked at. */
@@ -1189,7 +1267,7 @@ class TabPage {
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "report_problem") {
-        void this.report(String(msg.text ?? ""), String(msg.kind ?? ""), Array.isArray(msg.images) ? msg.images.map(String) : [], Number(msg.pasted ?? 0))
+        void this.report(String(msg.text ?? ""), String(msg.summary ?? ""), String(msg.kind ?? ""), Array.isArray(msg.images) ? msg.images.map(String) : [], Number(msg.pasted ?? 0))
           .then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
       }
       if (msg.type === "request" && (msg.action === "chat_post" || msg.action === "chat_history" || msg.action === "chat_media" || msg.action === "chat_news")) {
@@ -1237,13 +1315,8 @@ class TabPage {
         const text = w ? `Shown on the tab after its name: "${w}".` : "The tab's topic is cleared.";
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text }));
       }
-      if (msg.type === "request" && msg.action === "jump_here") {
-        const text = this.info.thin
-          ? "Focus jumps once your answer ends: this branch goes into the main folder and the conversation continues there. Do not touch git branches for it."
-          : "This tab already works in the project's main folder: nothing to jump.";
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text }));
-        if (this.info.thin) void this.jumpWhenIdle();
-      }
+      if (msg.type === "request" && msg.action === "jump_here")
+        void this.jumpAsked().then((text) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text })));
       if (msg.type === "request" && msg.action === "review_branch") {
         void lens.reviewBranch(this.info.id, String(msg.branch ?? ""), msg.base ? String(msg.base) : undefined).then((r) => {
           if (ws.readyState !== WebSocket.OPEN) return;
@@ -1494,6 +1567,12 @@ lens.onTabMoved((info) => pages.get(info.id)?.moved(info));
 lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
 lens.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
 lens.onTabStatus((id, text) => pages.get(id)?.note(text));
+lens.onTabJump((id, state, who, error) => {
+  const p = pages.get(id);
+  if (p) p.jumpState(state, who, error);
+  else if (error) void showError(error.message, error.details); // the tab is gone: the reason still reaches the person
+});
+lens.onTabAside((id, a) => pages.get(id)?.setAside(a));
 lens.onTabClaude((id, state) => pages.get(id)?.setClaude(state));
 lens.onTabLine((id, ctx, model) => {
   const p = pages.get(id);

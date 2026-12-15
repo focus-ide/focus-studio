@@ -21,7 +21,13 @@ contextBridge.exposeInMainWorld("lens", {
   saveStateSync: (s: unknown) => ipcRenderer.sendSync("save-state-sync", s),
   getRecent: () => ipcRenderer.invoke("get-recent"),
   projectsList: () => ipcRenderer.invoke("projects-list"),
-  jumpTab: (id: string, asked?: boolean) => ipcRenderer.invoke("jump-tab", id, asked),
+  jumpTab: (id: string) => ipcRenderer.invoke("jump-tab", id),
+  jumpAsk: (id: string) => ipcRenderer.invoke("jump-ask", id),
+  jumpCancel: (id: string) => ipcRenderer.invoke("jump-cancel", id),
+  asideDo: (id: string, sha: string, how: string) => ipcRenderer.invoke("aside-do", id, sha, how),
+  onTabJump: (cb: (id: string, state: string, who: string, error: unknown) => void) =>
+    ipcRenderer.on("tab-jump", (_e, id, state, who, error) => cb(id, state, who, error)),
+  onTabAside: (cb: (id: string, aside: unknown) => void) => ipcRenderer.on("tab-aside", (_e, id, aside) => cb(id, aside)),
   resetClaude: (id: string) => ipcRenderer.invoke("reset-claude", id),
   focusProjects: (id: string) => ipcRenderer.invoke("focus-projects", id),
   useProject: (id: string, project: string, branch?: string, create?: boolean, base?: string) =>

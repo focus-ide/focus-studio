@@ -2,10 +2,16 @@
   {
     "version": "0.1.66",
     "ru": [
-      "Вкладки: номер тикета в имени ветки (например, ABC-123) больше не съедается нехваткой места — сокращается остальная часть имени."
+      "Вкладки: номер тикета в имени ветки (например, ABC-123) больше не съедается нехваткой места — сокращается остальная часть имени.",
+      "Окно отчёта о сбое Focus стало понятным с первого взгляда: заметная шапка «Отчёт о сбое в Focus» с вкладкой, откуда он пришёл, одна фраза на твоём языке о том, что случилось, список того, что уйдёт разработчикам и что Focus из текста убрал, и кнопки «Отправить», «Отправить без снимков», «Не отправлять». Сам английский текст свёрнут под «Что именно уйдёт».",
+      "Прыжок по просьбе Claude теперь начинается сразу, как закончился его ответ. Если ты успел написать следующее сообщение раньше, прыжок дождётся конца и этого ответа, и Claude об этом знает. Пока прыжок ждёт, над терминалом строка с кнопкой «Отмена». Если прыжок не получился, окно скажет почему.",
+      "Прыжок кнопкой больше не засыпает окнами. Если Claude работает, прыжок просто ждёт конца его ответа. Правки основной папки, которые не принадлежат ни одной вкладке (например, файлы, переписанные редактором Unity), без вопросов откладываются в git stash. Над терминалом потом видно, сколько файлов отложено и под каким именем, с кнопками «Забрать в эту вкладку» и «Выбросить»."
     ],
     "en": [
-      "Tabs: a ticket number in a branch's name (ABC-123, say) is no longer cut when room is short - the rest of the name shortens instead."
+      "Tabs: a ticket number in a branch's name (ABC-123, say) is no longer cut when room is short - the rest of the name shortens instead.",
+      "The Focus problem report window is clear at a glance: a distinct \"Focus problem report\" header with the tab it came from, one sentence in your language on what went wrong, a list of what goes to the developers and what Focus removed from the text, and the buttons \"Send\", \"Send without screenshots\", \"Don't send\". The English text itself is folded under \"Exactly what goes\".",
+      "A jump Claude asks for now starts as soon as its answer ends. If your next message came first, the jump waits for that answer too, and Claude knows it. While a jump waits, a line above the terminal says so, with Cancel. If a jump could not happen, a window says why.",
+      "The jump button no longer piles up windows. If Claude is working, the jump just waits for its answer to end. Main-folder changes that belong to no tab (files a Unity editor rewrote, say) are set aside in git stash without a question. A line above the terminal then shows how many files and under what name, with \"Take into this tab\" and \"Discard\"."
     ]
   },
   {
