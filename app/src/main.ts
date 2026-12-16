@@ -666,6 +666,15 @@ function loadLimits() {
 const limitWin = (w: any): LimitWin | undefined =>
   w && typeof w.used_percentage === "number" && typeof w.resets_at === "number" ? { pct: w.used_percentage, resets: w.resets_at } : undefined;
 
+/** Of two snapshots of one limit window the fresher: a later window wins; within the same window (the same reset
+ *  moment, give or take a minute) usage only grows, so the bigger number is the newer one. */
+function fresherWin(old: LimitWin | undefined, w: LimitWin | undefined): LimitWin | undefined {
+  if (!w) return old;
+  if (!old || w.resets > old.resets + 60) return w;
+  if (w.resets < old.resets - 60) return old;
+  return w.pct >= old.pct ? w : old;
+}
+
 /** The status line command's stdin: context goes to its tab, limits (account-wide) replace the app's one snapshot. */
 function takeStatusLine(tab: Tab, body: string) {
   let j: any;
@@ -680,8 +689,10 @@ function takeStatusLine(tab: Tab, body: string) {
   win?.webContents.send("tab-line", tab.id, typeof ctx === "number" ? ctx : null, model);
   const five = limitWin(j?.rate_limits?.five_hour), week = limitWin(j?.rate_limits?.seven_day);
   if (!five && !week) return; // before the first API answer, or no plan limits
-  // A week window without a 5-hour one: the plan has no 5-hour limit (the strip hides it), an old one is not kept.
-  const next: Limits = { five: five ?? (week ? undefined : limits?.five), week: week ?? limits?.week, at: Date.now() };
+  // Every tab reports the limits of its own last API answer: an idle tab's are old, and some answers carry no 5-hour
+  // window. The fresher one of each window is kept, so tabs do not take turns showing old and new numbers, and the
+  // 5-hour meter does not vanish (a plan without a 5-hour limit never sends one: the strip hides it).
+  const next: Limits = { five: fresherWin(limits?.five, five), week: fresherWin(limits?.week, week), at: Date.now() };
   const same = JSON.stringify({ ...limits, at: 0 }) === JSON.stringify({ ...next, at: 0 });
   limits = next;
   win?.webContents.send("limits", limits);
