@@ -23,6 +23,8 @@ export interface SettingsApi {
   guideSet(on: boolean): Promise<void>;
   duoVersionsGet(): Promise<boolean>;
   duoVersionsSet(on: boolean): Promise<void>;
+  crashReportsGet(): Promise<boolean>;
+  crashReportsSet(on: boolean): Promise<void>;
   workDirGet(): Promise<string>;
   workDirPick(): Promise<string>;
   updateGet(): Promise<{ version: string; auto: boolean; status: UpdateStatus }>;
@@ -117,7 +119,21 @@ export function openSettings(api: SettingsApi) {
     await workDir();
     await guide();
     await duoVersions();
+    await crashReports();
     await updates();
+  }
+
+  /** General -> Focus's own crashes sent to its developers without asking (on by default). */
+  async function crashReports() {
+    const field = h("div", "dlg-field");
+    const row = h("label", "upd-auto");
+    const box = h("input") as HTMLInputElement;
+    box.type = "checkbox";
+    box.checked = await api.crashReportsGet();
+    box.addEventListener("change", () => void api.crashReportsSet(box.checked));
+    row.append(box, h("span", "", t("set.crashReports")));
+    field.append(row, h("p", "dlg-note", t("set.crashReportsNote")));
+    body.appendChild(field);
   }
 
   /** General -> the Focus guide as a Claude Code skill in the user's ~/.claude/skills/focus (on by default). */

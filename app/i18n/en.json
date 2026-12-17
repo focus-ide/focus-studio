@@ -509,6 +509,8 @@
   "set.claudeGuideNote": "Focus puts its guide as a skill into ~/.claude/skills/focus, so any Claude Code on this computer can tell what Focus is and how to use it. Turn off to remove the folder.",
   "set.duoVersions": "Duo versions (git in each Duo folder)",
   "set.duoVersionsNote": "Each Duo becomes a local git repository: every \"done\" of the agents is saved as a version, and the Result pane gets a Versions menu to look at an old one or return the files to it. Applies to Duos created or opened from now on.",
+  "set.crashReports": "Send Focus crash details automatically",
+  "set.crashReportsNote": "When Focus itself crashes (not Claude, not your project), Focus sends the error and its call stack to the Focus developers on its own, without screenshots or memory dumps. Names, paths, links and file names are cut out first, as in problem reports. The same crash goes once per Focus version, at most 5 a day.",
   "proj.addDisk": "Add from disk",
   "proj.createNew": "Create new",
   "proj.clone": "Clone",

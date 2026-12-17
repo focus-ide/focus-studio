@@ -1167,6 +1167,11 @@ Problems of Focus itself:
   send the pill says for a few seconds whether it went. Nothing leaves without a click on a Send button.
   With the text go only the Focus, Claude Code and system versions and a random number of the installation. Screenshots
   (up to 3) are re-encoded (their metadata dropped) but not cleaned - the person looks at them in the window.
+- Crash reports: when Focus itself fails (its main process, window, GPU process or a project's C# server, or the
+  previous run ended without a normal exit), it sends the error, its call stack and the versions to the Focus developers
+  on its own, cleaned the same way, without screenshots or dumps; a line in focus.log says so. The same crash goes once
+  per Focus version, at most 5 a day; offline ones wait for the next start. Settings → General → "Send Focus crash
+  details automatically" (on by default) turns it off.
 
 So the user can simply ask Claude in a tab: "show me where this is called", "show what you plan to change before
 changing it", "show the last commit on the map", "draw how these classes are linked", "prepare a commit message",

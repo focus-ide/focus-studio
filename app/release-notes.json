@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.70",
+    "ru": [
+      "Падения Focus теперь отправляются разработчикам сами, без окна: где упало, текст ошибки и стек вызовов, версии — через ту же чистку имён и путей, без снимков и дампов памяти. Если Focus закрылся молча, об этом сообщит следующий запуск. Выключается в Настройках → Общие."
+    ],
+    "en": [
+      "Focus crashes are now sent to the developers on their own, without a window: where it failed, the error and call stack, versions - through the same cleaning of names and paths, no screenshots or memory dumps. If Focus closed silently, the next start reports it. Off in Settings → General."
+    ]
+  },
+  {
     "version": "0.1.69",
     "ru": [
       "Отчёт о сбое Focus больше не выскакивает поверх работы и не ловит клавиатуру: на вкладке появляется жёлтый жучок, в углу страницы — плашка «Отчёт о сбое Focus». Окно открывается только щелчком по ней; Esc, щелчок мимо и «Свернуть» лишь сворачивают его обратно. Решают только кнопки мышью. ИИ не ждёт ответа и работает дальше.",

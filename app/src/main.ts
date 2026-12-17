@@ -96,6 +96,8 @@ interface Settings {
   duoVersions?: boolean;
   /** The panels of the Duo tab arranged last: a new Duo opens with them. */
   duoLayout?: unknown;
+  /** Focus's own crashes sent to its developers on their own (on unless turned off). */
+  crashReports?: boolean;
 }
 function loadSettings(): Settings {
   try { return JSON.parse(fs.readFileSync(settingsFile(), "utf8").replace(/^﻿/, "")); } catch { return {}; }
@@ -555,9 +557,17 @@ async function acquireServer(project: string): Promise<Server> {
     process.stdout.write(`[server] ${d}`);
     if (/Code index/.test(String(d))) mark(`server ${path.basename(project)}: ${String(d).trim().slice(0, 120)}`);
   });
-  proc.stderr?.on("data", (d) => process.stderr.write(`[server] ${d}`));
-  proc.on("exit", (code) => {
+  // the last lines of its stderr: a .NET crash prints its stack there, kept for a crash report
+  const errTail: string[] = [];
+  proc.stderr?.on("data", (d) => {
+    process.stderr.write(`[server] ${d}`);
+    errTail.push(...String(d).split(/\r?\n/).filter((l) => l.trim()).map((l) => l.slice(0, 400)));
+    if (errTail.length > 40) errTail.splice(0, errTail.length - 40);
+  });
+  proc.on("exit", (code, signal) => {
     log(`server exited (${code}) ${project}`);
+    // still in the list = nobody stopped it (a closed tab or the quit takes it out first)
+    if (!quitting && servers.get(key)?.proc === proc) crashServer(code, signal, errTail);
     servers.delete(key);
     if (!quitting) win?.webContents.send("server-status", { project, ok: false, code });
   });
@@ -920,16 +930,11 @@ async function sendReport(token: string, withImages: boolean): Promise<string> {
     v: 1, install: installId(), kind: r.kind, focus: app.getVersion(), claude: claudeVersion.slice(0, 64),
     os: `${process.platform} ${os.release()}`.slice(0, 64), text: r.text, ...(images.length ? { images } : {}),
   }));
-  const ts = Date.now(), pow = await reportPow(crypto.createHash("sha256").update(body).digest("hex"), ts);
   try {
-    const res = await fetch(url, {
-      method: "POST", body, signal: AbortSignal.timeout(30_000),
-      headers: { "Content-Type": "application/json", "X-Focus-Ts": String(ts), "X-Focus-Pow": pow },
-    });
+    const res = await postReport(url, body);
     if (res.ok) {
-      const id = String(((await res.json()) as { id?: string }).id ?? "");
-      log(`problem report sent: ${id}`);
-      return `Sent to the Focus developers (report ${id}), ${images.length ? `with ${images.length} screenshot(s)` : "without screenshots"}.`;
+      log(`problem report sent: ${res.id}`);
+      return `Sent to the Focus developers (report ${res.id}), ${images.length ? `with ${images.length} screenshot(s)` : "without screenshots"}.`;
     }
     const why = res.status === 429 ? "too many reports from this computer today" : res.status === 507 ? "the report box on the server is full"
       : res.status === 413 ? "too big" : `the server refused it (${res.status})`;
@@ -937,6 +942,228 @@ async function sendReport(token: string, withImages: boolean): Promise<string> {
   } catch (e) {
     return `Not sent: the server did not answer (${e instanceof Error ? e.message : e}).`;
   }
+}
+
+/** One report to the server with its price paid; throws when the server does not answer. */
+async function postReport(url: string, body: Buffer<ArrayBuffer>): Promise<{ ok: boolean; status: number; id: string }> {
+  const ts = Date.now(), pow = await reportPow(crypto.createHash("sha256").update(body).digest("hex"), ts);
+  const res = await fetch(url, {
+    method: "POST", body, signal: AbortSignal.timeout(30_000),
+    headers: { "Content-Type": "application/json", "X-Focus-Ts": String(ts), "X-Focus-Pow": pow },
+  });
+  const id = res.ok ? String(((await res.json()) as { id?: string }).id ?? "") : "";
+  return { ok: res.ok, status: res.status, id };
+}
+
+// ---------- Focus crash reports: Focus's own failures, sent on their own (Settings -> General, on by default) ----------
+// Only what Focus itself does wrong goes: the error, its call stack and the versions - never screenshots, memory dumps or
+// other log lines. The text passes the same cleaner as the reports above; the frames keep only paths inside the app.
+
+const crashOn = () => loadSettings().crashReports !== false;
+const crashFile = () => path.join(app.getPath("userData"), "crash-reports.json");
+/** Present while Focus runs: found at a start = the previous run ended without a normal quit. */
+const runMarker = () => path.join(app.getPath("userData"), "running.json");
+interface CrashState { version?: string; sigs?: string[]; day?: string; count?: number; queue?: { text: string; at: number }[] }
+const CRASHES_PER_DAY = 5, CRASH_QUEUE = 10;
+const crashSeen = new Set<string>(); // this run: a repeated error stops here, before any work
+/** A start that failed quits at once, before a report could go: the marker stays and the next start reports it. */
+let keepRunMarker = false;
+let crashCaptures = 0, crashDepth = 0, crashFlushing = false;
+
+function loadCrashState(): CrashState {
+  try { return JSON.parse(fs.readFileSync(crashFile(), "utf8")) as CrashState; } catch { return {}; }
+}
+function saveCrashState(s: CrashState) {
+  try { fs.writeFileSync(crashFile(), JSON.stringify(s)); } catch { /* next time */ }
+}
+
+/** Paths of Focus's own files become "<app>/…" (public code, they say where it broke) and are kept from the cleaner,
+ *  which would cut them; returns the text with placeholders and a function that puts the app paths back. */
+function protectAppPaths(text: string): { text: string; restore: (s: string) => string } {
+  const kept: string[] = [];
+  let s = text;
+  const roots = [...new Set([app.getAppPath(), path.resolve(__dirname, ".."), process.resourcesPath, serverDir()])]
+    .filter((r) => r && r.length > 3).sort((a, b) => b.length - a.length);
+  const keep = (rest: string) => { kept.push(`<app>${rest.replace(/\\/g, "/")}`); return `\u0001${kept.length - 1}\u0001`; };
+  for (const r of roots) {
+    const fwd = r.replace(/\\/g, "/");
+    for (const v of [pathToFileURL(r).href, `file:///${fwd}`, r, fwd])
+      s = s.replace(new RegExp(`${escRx(v)}((?:[\\\\/][\\w.@-]+)*)`, "gi"), (_m, rest: string) => keep(rest));
+  }
+  // .NET frames carry the build machine's source paths: from the server folder on
+  s = s.replace(/(\bin )\S[^\r\n]*?[\\/]server((?:[\\/][\w.-]+)+\.cs)(?=:line \d)/g, (_m, pre: string, rest: string) => pre + keep(`/server${rest}`));
+  s = s.replace(/\bnode:[\w/]+/g, (m) => { kept.push(m); return `\u0001${kept.length - 1}\u0001`; });
+  return { text: s, restore: (t) => t.replace(/\u0001(\d+)\u0001/g, (_m, i: string) => kept[Number(i)] ?? "") };
+}
+
+/** Words of the last session's tabs and recent folders: a crash at a start (no tabs yet) may name them in the log. */
+function savedWords(): string[] {
+  const st = loadState(), out: string[] = [];
+  for (const t of st?.tabs ?? []) out.push(t.title, path.basename(t.project ?? ""), path.basename(t.repo ?? ""), t.branch ?? "", t.parent ?? "", t.reviewBranch ?? "");
+  for (const p of st?.recent ?? []) out.push(path.basename(p));
+  return out.filter(Boolean);
+}
+
+/** Focus crashed somewhere: a report is cleaned, queued in userData and sent - no window, only a line in focus.log.
+ *  Never throws: it runs inside the error handlers themselves. */
+function reportCrash(part: string, reason: string, message: string, stack: string, extra = "") {
+  try {
+    if (crashDepth > 0 || crashCaptures >= 20) return; // a failure of the reporter itself, or a storm: stop here
+    crashDepth++;
+    try {
+      // the signature: the message without its numbers and the top frames with app paths (the same on every computer)
+      const frames = stack.split(/\r?\n/).filter((l) => /^\s*at\s/.test(l)).slice(0, 4).map((l) => { const p = protectAppPaths(l.trim()); return p.restore(p.text); });
+      const sig = crypto.createHash("sha256").update([part, message.replace(/\d+/g, "#").slice(0, 300), ...frames].join("\n")).digest("hex").slice(0, 20);
+      if (crashSeen.has(sig)) return;
+      crashSeen.add(sig);
+      crashCaptures++;
+      log(`crash (${part}, ${reason}): ${message.slice(0, 300)}`);
+      if (!crashOn()) { log("crash report: not sent (turned off in the settings)"); return; }
+      if (!reportUrl()) return; // a development build: nowhere to send
+      const st = loadCrashState(), today = new Date().toISOString().slice(0, 10);
+      if (st.version !== app.getVersion()) { st.version = app.getVersion(); st.sigs = []; }
+      if (st.day !== today) { st.day = today; st.count = 0; }
+      if (st.sigs?.includes(sig)) { log("crash report: this crash was sent before for this version"); return; }
+      if ((st.count ?? 0) >= CRASHES_PER_DAY) { log(`crash report: not sent (${CRASHES_PER_DAY} today already)`); return; }
+      st.sigs = [...(st.sigs ?? []), sig].slice(-200);
+      st.count = (st.count ?? 0) + 1;
+      saveCrashState(st);
+      const up = Math.round(process.uptime());
+      const raw = [
+        `Focus crash: ${part} (${reason})`,
+        `Focus ${app.getVersion()}, Electron ${process.versions.electron}, Chromium ${process.versions.chrome}, Node ${process.versions.node}, ` +
+          `${process.platform} ${os.release()} ${process.arch}, up ${Math.floor(up / 3600)} h ${Math.floor((up % 3600) / 60)} min ${up % 60} s`,
+        // a JS stack starts with its message already
+        "", ...(stack.startsWith(message) ? [] : [message.slice(0, 2000), ""]), ...(stack ? [stack.slice(0, 8000)] : []),
+        ...(extra ? ["", extra.slice(0, 8000)] : []),
+      ].join("\n");
+      void (async () => {
+        try {
+          const p = protectAppPaths(raw);
+          const text = p.restore((await cleanReport(p.text, part === "previous run" ? savedWords() : [])).text).slice(0, 18_000);
+          const s2 = loadCrashState();
+          s2.queue = [...(s2.queue ?? []), { text, at: Date.now() }].slice(-CRASH_QUEUE);
+          saveCrashState(s2);
+          await flushCrashes();
+        } catch (e) { log(`crash report: not prepared (${e instanceof Error ? e.message : e})`); }
+      })();
+    } finally { crashDepth--; }
+  } catch { /* the reporter must never add a failure of its own */ }
+}
+
+/** Send what waits in the queue (also after a start: an offline crash goes next time); a week old is dropped. */
+async function flushCrashes() {
+  const url = reportUrl();
+  if (crashFlushing || !url || !crashOn()) return;
+  crashFlushing = true;
+  try {
+    for (;;) {
+      const st = loadCrashState();
+      st.queue = (st.queue ?? []).filter((q) => Date.now() - q.at < 7 * 86_400_000);
+      const next = st.queue[0];
+      if (!next) { saveCrashState(st); return; }
+      const body = Buffer.from(JSON.stringify({
+        v: 1, install: installId(), kind: "crash", focus: app.getVersion(), claude: claudeVersion.slice(0, 64),
+        os: `${process.platform} ${os.release()}`.slice(0, 64), text: next.text,
+      }));
+      let res: { ok: boolean; status: number; id: string };
+      try { res = await postReport(url, body); } catch (e) {
+        log(`crash report: not sent, kept for the next start (${e instanceof Error ? e.message : e})`);
+        return;
+      }
+      // busy or full: try again on the next start; refused as it is: it would be refused again
+      if (!res.ok && (res.status === 429 || res.status >= 500)) { log(`crash report: not sent (${res.status}), kept for the next start`); return; }
+      log(res.ok ? `crash report sent: ${res.id}` : `crash report: refused by the server (${res.status}), dropped`);
+      const now = loadCrashState();
+      now.queue = (now.queue ?? []).filter((q) => q.at !== next.at || q.text !== next.text);
+      saveCrashState(now);
+    }
+  } catch (e) {
+    log(`crash report: ${e instanceof Error ? e.message : e}`);
+  } finally { crashFlushing = false; }
+}
+
+const errText = (e: unknown) => (e instanceof Error ? { message: `${e.name}: ${e.message}`, stack: e.stack ?? "" } : { message: String(e), stack: "" });
+
+// Main process errors: caught as early as the module loads.
+process.on("uncaughtException", (e) => {
+  try { log(`uncaught exception: ${e instanceof Error ? e.stack ?? e.message : e}`); } catch { /* ignore */ }
+  const x = errText(e);
+  reportCrash("main process", "uncaught exception", x.message, x.stack);
+});
+let rejectionsLogged = 0;
+process.on("unhandledRejection", (r) => {
+  try { if (++rejectionsLogged <= 50) log(`unhandled rejection: ${r instanceof Error ? r.stack ?? r.message : r}`); } catch { /* ignore */ }
+  // only real errors with a call stack: a rejected plain value says nothing about where it went wrong
+  if (r instanceof Error && r.stack) reportCrash("main process", "unhandled rejection", `${r.name}: ${r.message}`, r.stack);
+});
+
+/** The project's C# server ended while its tab still used it: the exit code and the last lines of its stderr. */
+function crashServer(code: number | null, signal: string | null, errTail: string[]) {
+  const head = errTail.find((l) => /exception|error|fatal/i.test(l)) ?? `exit code ${code}`;
+  reportCrash("server", signal ? `ended by ${signal}` : `exit code ${code}`, head.trim(), errTail.filter((l) => /^\s+at\s/.test(l)).join("\n"),
+    `Last lines of its stderr:\n${errTail.join("\n")}`);
+}
+
+/** The previous run left its marker (no normal quit): one report with the error lines of its end of focus.log. */
+function checkPreviousRun() {
+  let prev: { started?: string; version?: string; pid?: number } | undefined;
+  try { prev = JSON.parse(fs.readFileSync(runMarker(), "utf8")); } catch { /* quit normally, or the first start */ }
+  try {
+    fs.writeFileSync(runMarker(), JSON.stringify({ started: new Date(T0).toISOString(), version: app.getVersion(), pid: process.pid }));
+  } catch { /* no marker: no report next time */ }
+  if (!prev?.started) return;
+  // its process still alive: another Focus is running, not a crash
+  try { if (prev.pid && prev.pid !== process.pid) { process.kill(prev.pid, 0); return; } } catch { /* gone: it did end */ }
+  try {
+    const file = logFile ?? path.join(app.getPath("userData"), "focus.log");
+    const fd = fs.openSync(file, "r"), size = fs.fstatSync(fd).size, len = Math.min(size, 512 * 1024), buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    fs.closeSync(fd);
+    const from = prev.started, to = new Date(T0).toISOString();
+    // the previous run's lines: from its start to this one (a line without a time belongs to the one above it)
+    const lines: string[] = [];
+    let inRun = false, last = "";
+    for (const l of buf.toString("utf8").split(/\r?\n/)) {
+      const ts = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) /.exec(l)?.[1];
+      if (ts) { inRun = ts >= from && ts < to; if (inRun) last = ts; }
+      if (inRun) lines.push(l);
+    }
+    const errs = lines.filter((l) => /error|exception|fatal|failed|crash|rejection|^\s+at\s/i.test(l)).slice(-40);
+    const ran = last ? Math.round((Date.parse(last) - Date.parse(from)) / 60_000) : 0;
+    reportCrash("previous run", "ended without a normal exit", `The previous run (Focus ${prev.version ?? "?"}, about ${ran} min) ended without a normal exit`,
+      "", errs.length ? `Error lines of its log:\n${errs.join("\n")}` : "No error lines in its log.");
+  } catch { /* no log: nothing to tell */ }
+}
+
+/** Crash watching of the window and Chromium's processes, and the start's checks (called once the window exists). */
+function initCrashReports(w: BrowserWindow) {
+  try {
+    ipcMain.handle("crash-reports-get", () => crashOn());
+    ipcMain.handle("crash-reports-set", (_e, on: boolean) => { saveSettings({ crashReports: !!on }); if (on) void flushCrashes(); });
+    if (screenshotPath || argValue("--selftest-repos")) return; // test runs report nothing
+    checkPreviousRun();
+    // a normal end, Windows shutting down included: no marker, no report next time
+    const unmark = () => { try { if (!keepRunMarker) fs.rmSync(runMarker(), { force: true }); } catch { /* ignore */ } };
+    app.on("quit", unmark);
+    w.on("session-end", unmark);
+    const bad = new Set(["crashed", "oom", "abnormal-exit", "launch-failed", "integrity-failure"]);
+    // the main window only: the Duo's hidden copies are the AI's pages, not Focus
+    w.webContents.on("render-process-gone", (_e, d) => {
+      if (bad.has(d.reason)) reportCrash("window", `render process ${d.reason}`, `The window's page process is gone: ${d.reason}, exit code ${d.exitCode}`, "");
+    });
+    app.on("child-process-gone", (_e, d) => {
+      if (bad.has(d.reason)) reportCrash(d.type === "GPU" ? "gpu" : `${d.type} process`, d.reason,
+        `${d.type} process${d.serviceName ? ` ${d.serviceName}` : ""}${d.name ? ` (${d.name})` : ""} is gone: ${d.reason}, exit code ${d.exitCode}`, "");
+    });
+    ipcMain.on("renderer-crash", (e, x: { message?: unknown; stack?: unknown; how?: unknown }) => {
+      if (e.sender !== w.webContents || !x) return;
+      const message = String(x.message ?? "").slice(0, 2000);
+      if (/^ResizeObserver loop/.test(message) || message === "Script error.") return; // harmless, or nothing to go by
+      reportCrash("window", String(x.how ?? "error").slice(0, 40), message, String(x.stack ?? "").slice(0, 8000));
+    });
+    setTimeout(() => void flushCrashes(), 20_000); // what an earlier run could not send, once the start has settled
+  } catch (e) { log(`crash reports: ${e}`); }
 }
 
 /** send_to_tab: typed in at once ("sent") or waiting for the tab's claude to finish its turn or to start ("queued"). */
@@ -5695,6 +5922,7 @@ async function main() {
     },
   });
   win.setMenuBarVisibility(false);
+  initCrashReports(win); // the window's crashes, the previous run's end, what is still to send
   installYoutubeGuard(win); // mini-player under the git column: Referer for the embed, its links in the browser
   if (place?.maximized) win.maximize();
   trackWindowBounds(win);
@@ -6288,7 +6516,8 @@ function cleanup() {
 app.on("before-quit", cleanup);
 app.on("window-all-closed", () => app.quit());
 app.whenReady().then(main).catch((e) => {
-  log(`fatal: ${e}`);
+  log(`fatal: ${e instanceof Error ? e.stack ?? e : e}`);
+  keepRunMarker = true;
   cleanup();
   app.quit();
 });

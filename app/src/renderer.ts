@@ -202,9 +202,17 @@ interface ViewInstance {
 }
 
 const lens = (window as any).lens as LensApi;
-// Uncaught renderer errors go to the main log.
-window.addEventListener("error", (e) => (lens as any).log?.(`error: ${e.message} at ${e.filename}:${e.lineno}`));
-window.addEventListener("unhandledrejection", (e) => (lens as any).log?.(`rejection: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`));
+// Uncaught renderer errors go to the main log, and to Focus's crash reports (main decides whether one is sent).
+window.addEventListener("error", (e) => {
+  (lens as any).log?.(`error: ${e.message} at ${e.filename}:${e.lineno}`);
+  const stack = e.error instanceof Error && e.error.stack ? e.error.stack : `${e.message}\n    at ${e.filename}:${e.lineno}:${e.colno}`;
+  (lens as any).crash?.({ message: String(e.message ?? ""), stack: String(stack), how: "uncaught error" });
+});
+window.addEventListener("unhandledrejection", (e) => {
+  (lens as any).log?.(`rejection: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`);
+  // only real errors with a call stack: a rejected plain value says nothing about where it went wrong
+  if (e.reason instanceof Error && e.reason.stack) (lens as any).crash?.({ message: e.reason.message, stack: e.reason.stack, how: "unhandled rejection" });
+});
 const cfg = await lens.getConfig();
 setStrings(cfg.strings);
 translatePage();
