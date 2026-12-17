@@ -425,7 +425,7 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   `chat_post` (`images` = paths, or `#54/2` = the 2nd image of message #54). Focus copies every attached image into
   `.duo/chat` inside the Duo folder, compressed: the long side at most 1600 px (never enlarged), as JPEG (quality 85),
   or PNG when it has real transparency; GIFs, files Focus cannot decode (WebP, BMP) and images that would not get
-  smaller are copied as they are. These copies are the Duo's history and are never deleted. The chat shows them as
+  smaller are copied as they are. These copies are the Duo's history: never deleted and read-only on disk (also the clips), so a picture an agent redraws cannot replace the one a talk was about - it is saved as a new file. The chat shows them as
   thumbnails under the text, a click opens a large view inside the tab (a click or Esc closes it).
 - Audio and video: the user pastes, drops or picks with the paperclip (under the input) an audio file up to 5 minutes
   or a video up to 2 minutes, up to 100 MB; longer or larger files, and files Chromium cannot read, are not attached

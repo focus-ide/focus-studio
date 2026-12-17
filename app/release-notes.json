@@ -2,10 +2,12 @@
   {
     "version": "0.1.70",
     "ru": [
-      "Падения Focus теперь отправляются разработчикам сами, без окна: где упало, текст ошибки и стек вызовов, версии — через ту же чистку имён и путей, без снимков и дампов памяти. Если Focus закрылся молча, об этом сообщит следующий запуск. Выключается в Настройках → Общие."
+      "Падения Focus теперь отправляются разработчикам сами, без окна: где упало, текст ошибки и стек вызовов, версии — через ту же чистку имён и путей, без снимков и дампов памяти. Если Focus закрылся молча, об этом сообщит следующий запуск. Выключается в Настройках → Общие.",
+      "Duo: картинки и ролики в чате теперь только для чтения на диске — ИИ, перерисовав картинку, сохраняет новый файл и не может подменить ту, что обсуждали в сообщении."
     ],
     "en": [
-      "Focus crashes are now sent to the developers on their own, without a window: where it failed, the error and call stack, versions - through the same cleaning of names and paths, no screenshots or memory dumps. If Focus closed silently, the next start reports it. Off in Settings → General."
+      "Focus crashes are now sent to the developers on their own, without a window: where it failed, the error and call stack, versions - through the same cleaning of names and paths, no screenshots or memory dumps. If Focus closed silently, the next start reports it. Off in Settings → General.",
+      "Duo: chat pictures and clips are read-only on disk - an AI that redraws a picture saves a new file and cannot replace the one a message discussed."
     ]
   },
   {

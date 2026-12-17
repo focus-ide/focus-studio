@@ -1300,7 +1300,8 @@ function duoRules(me: "claude" | "codex", dir: string, goesOn = false): string {
     "IMAGES: attach image files to chat_post (images = file paths, or '#54/2' = the 2nd image of message #54) to show a " +
     "frame, a screenshot, a sketch or a reference instead of describing it. Images in the chat are listed after a " +
     "message's text as '[images: <paths relative to the Duo folder>]'; chat_media(n) shows the images of message #n - " +
-    "look at them before you answer about them.",
+    "look at them before you answer about them. Those files are the chat's record of what was discussed: read-only, " +
+    "never write over them - to change a picture, save a new file (outside .duo/chat) and post or place that one.",
     me === "codex"
       ? "AUDIO AND VIDEO: a message with '[audio ...]' or '[video ...]' after the text carries a clip from the user. " +
         "chat_media(n) gives you message #n's clip itself: you hear the audio, and a video comes as its frames (about one " +
@@ -1418,6 +1419,7 @@ function duoState(id: string): DuoState {
   if (st) return st;
   const dir = duoDirOf(id);
   st = (dir && duoReadState(dir)) || { msgs: [] };
+  for (const m of st.msgs) for (const f of [...(m.images ?? []), ...(m.media ?? []).map((x) => x.file)]) if (f) duoLock(f); // kept before the lock
   // a chat kept before the read cursors: everything in it was delivered then
   if (!st.read && st.msgs.length) { const top = st.msgs.at(-1)!.n; st.read = { claude: top, codex: top }; }
   duoStates.set(id, st);
@@ -1797,6 +1799,17 @@ const DUO_IMG_SIDE = 1600;
  *  85, or PNG when it has real transparency. A GIF (it may move), a file the decoder here does not read (WebP, BMP) and
  *  an image that would not get smaller stay as they are. `base` is the copy's path without its extension. */
 function duoKeepImage(src: string, base: string): string {
+  return duoLock(duoKeepImageAs(src, base));
+}
+
+/** A chat file (image, clip) is the record of what was discussed under it: read-only on disk, so an agent that redraws
+ *  a picture cannot write over the one the talk was about (it saves a new file). Locked as kept and when a chat loads. */
+function duoLock(file: string): string {
+  try { if (fs.statSync(file).mode & 0o222) fs.chmodSync(file, 0o444); } catch { /* gone: shown as it is */ }
+  return file;
+}
+
+function duoKeepImageAs(src: string, base: string): string {
   const ext = path.extname(src).toLowerCase();
   const copy = () => { fs.copyFileSync(src, base + ext); return base + ext; };
   if (ext === ".gif") return copy();
@@ -1826,7 +1839,7 @@ function duoMediaKeep(id: string, n: number, list: DuoMedia[]): DuoMedia[] {
     try {
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       try { fs.renameSync(src, dst); } catch { fs.copyFileSync(src, dst); fs.rmSync(src, { force: true }); }
-      return dst;
+      return duoLock(dst);
     } catch { return undefined; }
   };
   for (const m of list.slice(0, DUO_MAX_MEDIA)) {
