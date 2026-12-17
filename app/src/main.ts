@@ -1138,7 +1138,10 @@ function duoRules(me: "claude" | "codex", dir: string, goesOn = false): string {
     "texts. The user draws and edits on it too: board_get lists everything with ids, board_shot shows it as a picture " +
     "(a temporary file, like the result's shots) - look before you build on what is there; what the user changed on it comes with the chat as a line 'The user " +
     "changed the board - ...'. Never repeat a board call answered 'queued': it is done once, and its result " +
-    "comes with your next board call. When you put something on the board, say so in the chat in a line (quiet=true).",
+    "comes with your next board call. When you put something on the board, say so in the chat in a line (quiet=true). " +
+    "A message may point at board items with a reference like [board: image «cat.png» #i7] or " +
+    "[доска: рамка «План» #f2 #c4] (the ids after #): look at those items yourself with board_shot(ids) or board_get, " + // i18n-ignore: the reference as a Russian chat writes it
+    "never ask for the picture; the same form in your own message shows the user a chip that brings the items into view.",
     "LIMITS: when time or usage limits run low, update the summary (duo_summary) and post in the chat what is done and " +
     "what is left.",
     "Until the user gives a task in the chat, wait.",

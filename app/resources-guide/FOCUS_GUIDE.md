@@ -357,6 +357,13 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   agents as a short line with their next chat delivery, without waking them ("The user changed the board - frame f2
   «02 · Mill»: moved 2 (c3, c4), edited 1 (t2)"); `board_get` and `board_shot` show the board itself. Pictures keep
   their own colours on the dark board (SVG too). A frame's title is cut with "…" to the frame's width at any zoom.
+  The right-click menu of an item starts with "Reference in message": it puts a reference to the clicked item - or to
+  the whole selection when the click is on it, or, on an empty spot inside a frame, to that frame - into the chat's
+  input at the caret and gives the input the focus (nothing is copied, nothing attached). A reference is a short text
+  the agents read: `[доска: картинка «cat.png» #i7]` (`[board: image «cat.png» #i7]` with the English interface;
+  several items: `[доска: рамка «Plan» и ещё 2 #f2 #c4 #i7]`) - the item's kind, its text (a card's label, a frame's
+  title, a picture's file name when an agent put it there; an item without one inside a frame: that frame's title)
+  and the ids. The agents look at those items with `board_shot(ids)` or `board_get` instead of asking for the picture.
   The agents' board calls run one at a time and work whether the Board is on screen or not (another tab, a minimized
   window). The board is saved with the Duo (`.duo/board.excalidraw`, Excalidraw's own file: it opens on excalidraw.com
   too; Focus adds a field with its id counters) a moment after each change and comes back as it was when the Duo is
@@ -371,7 +378,8 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   pan when it is partly in view, centred when it is out of view, zoomed out only when it does not fit, never zoomed
   in (the click itself brings a view zoomed out below 50% in to at most 100%). While an agent is followed only it
   moves the view: the other agent's `board_view` changes nothing and its answer says so. A second click on the icon,
-  or moving or zooming the board by hand, stops following; a click on the other icon follows that agent instead.
+  moving or zooming the board by hand, or a click on a board reference in the chat stops following; a click on the
+  other icon follows that agent instead.
   With nobody followed, either agent's `board_view` moves the view. A move due while the user is drawing, dragging or
   typing on the board, or while the Board is off the screen, waits until then; the user moving the view meanwhile
   cancels it.
@@ -380,7 +388,11 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   number and a time. Under an agent's message: "Reply" answers it (a quoted line above the input; Esc cancels), 👍 / 👎
   (only that agent is told). Every message has a copy icon (the text only); every image in the chat has its own copy
   icon on its corner (the picture itself goes to the clipboard); the icons show on hover, "copied" for a moment after a
-  click. The input takes the chat's whole width; under it the paperclip (left) and "Send" (right); Enter sends,
+  click. A board reference in a message (see "Board"; the user's or an agent's) shows as a chip: a small board mark,
+  the item's kind and text. A click on it brings those items into view on the board and selects them - the user's own
+  move, so it stops following an agent; a chip whose items are no longer on the board is dimmed with a dashed outline,
+  says so on hover and does nothing. The message's text stays the reference as written (the copy icon copies it so).
+  The input takes the chat's whole width; under it the paperclip (left) and "Send" (right); Enter sends,
   Shift+Enter is a new line. A new message glides in: the list slides up and the bubble fades in, rising a little
   (the history shown when the chat opens comes without it; none of it with the system's "reduce motion"). While an
   agent works, a small bubble in its colour at the end of the list says "Claude is typing" with running dots (both
@@ -514,7 +526,8 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   that a marked frame from the user means "look at these spots", that a clip in a message is got with `chat_media`
   (Claude: frames only, ask ChatGPT about the sound), to use the Board for what is easier to see than to read (one frame
   per topic, diagrams with `board_flow`, look before building on it, say in the chat what was put there, move the
-  user's view with `board_view` only to show a place), to name the
+  user's view with `board_view` only to show a place, look at board items a message references - `[доска: … #i7]` -
+  with `board_shot(ids)` instead of asking for the picture), to name the
   task with `duo_title` once it is clear, to keep the Duo's summary current with `duo_summary` (after each stage and
   before limits run out; when limits run low also to post in the chat what is done and what is left), and - an agent
   starting fresh in a Duo worked on before - to read `.duo/summary.md` and `chat_history(last=30)` first. They wait
@@ -1077,7 +1090,8 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
   100% (0.1–30), alone it keeps the middle; nothing = the whole board (at most 100%). Refused while the user follows
   the other agent; waits while the user is drawing or the Board is off the screen; answers what the view shows now
   and at what zoom. On a busy board it answers "busy, ask again" like the looks.
-- `board_shot(id?)` — a PNG of the whole board, or of one frame or item, returned as an image with its path (saved in
+- `board_shot(id?, ids?)` — a PNG of the whole board, of one frame or item, or of several items (`ids`: just them,
+  frames with what they hold, cropped to them - e.g. the ids of a reference in a message), returned as an image with its path (saved in
   `.duo/tmp`, deleted 30 minutes after it was made).
 - `result_open(path, device?, clean?)` — opens the task's page in the Result pane for the user and in both agents'
   copies: an .html file or its folder (absolute or relative to the Duo folder) or a local `http://127.0.0.1:<port>/`

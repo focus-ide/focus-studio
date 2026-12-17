@@ -21,6 +21,9 @@
 // negative there: the conditions `...?.mimeType!==FA.svg` of the image filter and `w.mimeType!==FA.svg&&` of the SVG
 // export are gone), and a frame's title on screen is cut to the frame's width at the current zoom (the title's
 // maxWidth `${I.width}px` became `${I.width*this.state.zoom.value}px`; it already ends with an ellipsis).
+// And Focus's own items open the right-click menu (commented `/*Focus: ...*/` there): getContextMenuItems puts
+// `...(window.focusMenu?.(i)??[])` and a separator first in the element's and the canvas's lists, and the menu shows an
+// item's `focusLabel` as it is (Excalidraw's labels are its own translation keys). See "references" below.
 //
 // The agents' calls run one at a time, in order (each sees what the previous one made); their short ids (c4, f2, i7)
 // come from counters kept in the board file ("focus": {"ids": ...}), never handed out twice.
@@ -31,7 +34,8 @@
 window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/", location.href).href; // read when the fonts register: set first
 const X = await import("./vendor/excalidraw.js");
 const { Excalidraw, MainMenu, createElement: h, createRoot, convertToExcalidrawElements, exportToBlob, serializeAsJSON,
-  newElementWith, CaptureUpdateAction, FONT_FAMILY, getSceneVersion, getCommonBounds, loadMermaid } = X;
+  newElementWith, CaptureUpdateAction, FONT_FAMILY, getSceneVersion, getCommonBounds, loadMermaid,
+  viewportCoordsToSceneCoords } = X;
 
 const FONT = FONT_FAMILY.Nunito, fontName = "Nunito"; // "Normal" in Excalidraw's font menu (not the hand-written one)
 const GAP = 40, PAD = 30, PAD_TOP = 50, ARROW_GAP = 8, INK = "#1e1e1e";
@@ -69,6 +73,7 @@ window.addEventListener("message", (e) => {
   if (e.data.type === "init") start(e.data);
   else if (e.data.type === "tool") { const m = e.data; queue = queue.then(() => run(m)); }
   else if (e.data.type === "follow") follow(e.data.agent);
+  else if (e.data.type === "show") void show(e.data.ids);
   else if (e.data.type === "flush") { userEdits(); save(); }
 });
 window.addEventListener("pagehide", () => { if (saveTimer) save(); }); // the panel closed before the save was due
@@ -77,9 +82,10 @@ post({ type: "ready" });
 // ---------- the board ----------
 
 let started = false, fixedOnLoad = false;
-function start({ scene, lang }) {
+function start({ scene, lang, labels }) {
   if (started) return;
   started = true;
+  if (labels?.ref) refLabel = String(labels.ref);
   let data = null;
   try { data = scene ? JSON.parse(scene) : null; } catch { data = null; }
   const elements = Array.isArray(data?.elements) ? data.elements : [];
@@ -108,12 +114,14 @@ function start({ scene, lang }) {
     h(MainMenu.DefaultItems.ClearCanvas), h(MainMenu.DefaultItems.Help))));
 }
 
-let lastVersion = "", saveTimer = 0;
+let lastVersion = "", saveTimer = 0, idsTimer = 0;
 function changed(elements, _state, files) {
   const v = `${getSceneVersion(elements)}:${Object.keys(files).length}`;
   if (v === lastVersion) return;
   const first = !lastVersion;
   lastVersion = v;
+  clearTimeout(idsTimer);
+  idsTimer = setTimeout(postIds, first ? 0 : 300);
   if (first) { // the scene as it was loaded
     base = snap();
     loadedOk();
@@ -375,7 +383,8 @@ async function makeItem(it, taken, files) {
     // the file's id comes from its content (Excalidraw's way): two pictures never share one, the same picture is kept once
     const fileId = await contentId(it.dataURL);
     files.push({ id: fileId, dataURL: it.dataURL, mimeType: it.mimeType || "image/png", created: Date.now() });
-    sk = { type: "image", id, x: 0, y: 0, width: nw * s, height: nh * s, fileId, status: "saved", roughness: 0, strokeColor: "transparent" };
+    sk = { type: "image", id, x: 0, y: 0, width: nw * s, height: nh * s, fileId, status: "saved", roughness: 0, strokeColor: "transparent",
+      customData: it.file ? { file: String(it.file).split(/[\\/]/).pop() } : undefined }; // its name, for references
   }
   const els = convertToExcalidrawElements([sk], { regenerateIds: false });
   const main = els[0];
@@ -752,22 +761,36 @@ async function flow({ mermaid, title, frame, x, y }) {
 
 // ---------- pictures ----------
 
-async function shot({ id }) {
+/** board_shot: the whole board, one frame (cut to it), or items (id, or ids: just them - frames with what they hold,
+ *  labels with their items - cropped to their bounds). */
+async function shot({ id, ids }) {
   const scene = live();
   if (!scene.length) return { text: "The board is empty: nothing to picture." };
-  let elements = scene, frame = null, what = "the whole board";
-  if (id) {
-    const all = mapOf(scene), e = resolve(all, id);
-    if (!e) return { text: `No item '${id}' on the board (board_get lists them).` };
-    if (isFrame(e)) { frame = e; elements = scene.filter((x) => x.id === e.id || x.frameId === e.id); what = `frame ${e.id}`; }
-    else { const keep = new Set([e.id, labelId(e)]); elements = scene.filter((x) => keep.has(x.id)); what = e.id; }
+  let elements = scene, frame = null, what = "the whole board", note = "";
+  const refs = [...(Array.isArray(ids) ? ids : ids != null ? [ids] : []), id].map((s) => String(s ?? "").trim()).filter(Boolean);
+  if (refs.length) {
+    const all = mapOf(scene), found = [], missing = [];
+    for (const r of refs) { const e = resolve(all, r); if (!e) missing.push(r); else if (!found.includes(e)) found.push(e); }
+    if (!found.length) return { text: `No item ${missing.map(quote).join(", ")} on the board (board_get lists them).` };
+    if (missing.length) note = ` (not on the board: ${missing.join(", ")})`;
+    if (found.length === 1 && isFrame(found[0])) {
+      frame = found[0];
+      elements = scene.filter((x) => x.id === frame.id || x.frameId === frame.id);
+      what = `frame ${frame.id}`;
+    } else {
+      const keep = new Set(found.map((e) => e.id));
+      for (const x of scene) if (x.frameId && keep.has(x.frameId) && isFrame(all.get(x.frameId))) keep.add(x.id);
+      for (const x of scene) if (x.containerId && keep.has(x.containerId)) keep.add(x.id);
+      elements = scene.filter((x) => keep.has(x.id));
+      what = found.map((e) => e.id).join(", ");
+    }
   }
   const blob = await exportToBlob({
     elements, files: api.getFiles(), exportingFrame: frame, mimeType: "image/png", exportPadding: 24,
     appState: { exportBackground: true, viewBackgroundColor: api.getAppState().viewBackgroundColor, exportWithDarkMode: true },
     getDimensions: (w, hh) => { const s = Math.min(2, 2000 / Math.max(w, hh, 1)); return { width: Math.round(w * s), height: Math.round(hh * s), scale: s }; },
   });
-  return { text: `A picture of ${what}`, png: new Uint8Array(await blob.arrayBuffer()) };
+  return { text: `A picture of ${what}${note}`, png: new Uint8Array(await blob.arrayBuffer()) };
 }
 
 // ---------- the view ----------
@@ -775,7 +798,8 @@ async function shot({ id }) {
 // click on an agent's icon in the panel's header makes the user follow that agent - the view goes to its last change,
 // then to each next one (only as far as needed: no move when it is in view, a pan when it is partly in view, a zoom out
 // only when it does not fit), and only that agent's board_view moves the view. Moving the view by hand ends following
-// (the panel is told and drops the icon's ring). With nobody followed, an agent's board_view moves the view. A move
+// (the panel is told and drops the icon's ring), and so does a click on a reference in the chat, which is the user's own
+// move (see "references"). With nobody followed, an agent's board_view moves the view. A move
 // due while the user is drawing or typing on the board, or while the board is off the screen, waits until then.
 
 const NAME = { claude: "Claude", codex: "ChatGPT" };
@@ -965,6 +989,79 @@ function view({ ids, x, y, zoom }, agent) {
     : !to ? `${what}: already in the user's view, it stays as it is.`
     : `The user's view now shows ${what} at zoom ${Math.round(to.z * 100)}%.`;
   return { text: text + note };
+}
+
+// ---------- references: the user points the chat at board items ----------
+// The right-click menu's first item ("Reference in message", its label from Focus with init) puts a reference to what
+// was clicked into the chat's input: the clicked item, or all of the selection when the click is on it (Excalidraw
+// selects what is right-clicked); on an empty spot inside a frame, that frame. The panel writes the reference's text
+// ([board: image «cat.png» #i7]); the agents look at those ids with board_shot or board_get. A click on a reference in
+// the chat brings its items into view here (show).
+
+let refLabel = "Reference in message";
+/** Where the last right-click was, in board px. */
+let menuAt = null;
+window.addEventListener("contextmenu", (e) => {
+  if (!api) return;
+  const p = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, api.getAppState());
+  menuAt = [p.x, p.y];
+}, true);
+/** The innermost frame at board point p, or undefined. */
+function frameAt(p) {
+  if (!p) return undefined;
+  return live().filter((f) => isFrame(f) && p[0] >= f.x && p[0] <= f.x + f.width && p[1] >= f.y && p[1] <= f.y + f.height)
+    .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+}
+/** Focus's items of the right-click menu (excalidraw.js asks, see the top): "element" - the selection, "canvas" - the
+ *  frame under the click, if any. An action Excalidraw runs as its own; false: nothing for Excalidraw to change. */
+window.focusMenu = (type) => {
+  if (!api) return [];
+  const item = (ids) => ({ name: "focusReference", focusLabel: refLabel, perform: (_els, st) => { refer(ids(st)); return false; } });
+  if (type === "element") return [item((st) => Object.keys(st.selectedElementIds ?? {}).filter((id) => st.selectedElementIds[id]))];
+  const f = frameAt(menuAt);
+  return f ? [item(() => [f.id])] : [];
+};
+
+/** Tells the panel what to reference: each item's id, kind, text (its label, a frame's title, a picture's file name)
+ *  and the title of the frame it is in. A label stands for its item; what a referenced frame holds goes with the frame.
+ *  Frames first, then pictures, then the rest, each in the board's order. */
+function refer(ids) {
+  const scene = live(), all = mapOf(scene), want = new Set(ids), list = [];
+  for (const x of scene) {
+    if (!want.has(x.id)) continue;
+    const e = x.containerId ? all.get(x.containerId) ?? x : x;
+    if (!list.includes(e)) list.push(e);
+  }
+  const frames = new Set(list.filter(isFrame).map((f) => f.id));
+  const rank = (e) => (isFrame(e) ? 0 : e.type === "image" ? 1 : 2);
+  const items = list.filter((e) => !frames.has(e.frameId)).sort((a, b) => rank(a) - rank(b));
+  if (!items.length) return;
+  post({ type: "ref", items: items.map((e) => {
+    const fr = e.frameId && all.get(e.frameId);
+    return { id: e.id, kind: kindOf(e), text: textOf(e, all) || e.customData?.file || "", frame: fr ? textOf(fr, all) : "" };
+  }) });
+}
+
+/** The panel's chat knows which items are on the board (a reference to removed ones says so). */
+function postIds() {
+  idsTimer = 0;
+  if (api) post({ type: "ids", ids: live().filter((e) => !e.containerId).map((e) => e.id) });
+}
+
+/** A reference clicked in the chat: the user's own move - following ends, the view goes to those items (as board_view
+ *  does: only as far as needed) and they are selected, to be seen among the rest. */
+async function show(ids) {
+  await loaded;
+  const all = mapOf(live()), keep = new Set();
+  for (const r of Array.isArray(ids) ? ids : []) { const e = resolve(all, r); if (e) keep.add(e.id); }
+  if (!keep.size) return;
+  if (followed) { followed = null; post({ type: "unfollow" }); }
+  moveTo(null, () => {
+    const els = live().filter((e) => keep.has(e.id));
+    if (!els.length) return null;
+    api.updateScene({ appState: { selectedElementIds: Object.fromEntries(els.map((e) => [e.id, true])), selectedGroupIds: {} } });
+    return aim(getCommonBounds(els), "go");
+  });
 }
 
 const TOOLS = { get, add, link, update, remove, flow, shot, view };

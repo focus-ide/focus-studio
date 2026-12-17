@@ -989,6 +989,15 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-meta b { color: var(--duo-c); }
 .duo-re { cursor: pointer; text-decoration: underline dotted; }
 .duo-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); line-height: 1.45; user-select: text; cursor: text; }
+/* a board reference in a message: a chip with the item's kind and text; a click shows the items on the board */
+.duo-ref { all: unset; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; box-sizing: border-box; margin: 0 1px; padding: 0 6px;
+  border-radius: 6px; vertical-align: 1px; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; color: var(--text-strong);
+  background: color-mix(in srgb, var(--accent) 22%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.duo-ref svg { width: 12px; height: 12px; flex: none; opacity: .85; }
+.duo-ref span { overflow: hidden; text-overflow: ellipsis; }
+.duo-ref:hover { background: color-mix(in srgb, var(--accent) 38%, transparent); }
+.duo-ref:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.duo-ref.gone { cursor: default; opacity: .6; border-style: dashed; background: transparent; }
 .duo-acts { display: flex; gap: 2px; margin-top: 3px; opacity: .4; }
 .duo-msg:hover .duo-acts, .duo-acts:has(.on), .duo-acts:has(.done) { opacity: 1; }
 /* copy icons: the text of a message (in its actions), each image (on its corner, on hover); "copied" for a moment */

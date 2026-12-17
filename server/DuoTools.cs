@@ -238,15 +238,19 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "board_shot"), Description(
-        "Focus Duo: a picture of the Board as it looks - the whole board, or one frame or item. Returns the image and its " +
-        "PNG path (attach it to chat_post images to show it). The file is temporary (gone after 30 minutes): attach it " +
-        "to the chat or copy it into the task folder to keep it.")]
+        "Focus Duo: a picture of the Board as it looks - the whole board, one frame or item, or several items (ids: just " +
+        "them, cropped to them - e.g. the ids of a '[board: ... #id]' reference in a user's message). Returns the image " +
+        "and its PNG path (attach it to chat_post images to show it). The file is temporary (gone after 30 minutes): " +
+        "attach it to the chat or copy it into the task folder to keep it.")]
     public async Task<CallToolResult> BoardShot(UiHub hub,
-        [Description("Optional frame or item id (or its exact text); the whole board when omitted.")] string? id = null)
+        [Description("Optional frame or item id (or its exact text); the whole board when omitted.")] string? id = null,
+        [Description("Optional several items (ids or exact texts): one picture of just them, a frame with what it holds.")] string[]? ids = null)
     {
         var result = new CallToolResult { Content = [] };
         void Say(string text) => result.Content.Add(new TextContentBlock { Text = text });
-        var answer = await BoardRaw(hub, "shot", new JsonObject { ["id"] = id }, 60);
+        var list = new JsonArray();
+        foreach (var i in ids ?? []) list.Add(i);
+        var answer = await BoardRaw(hub, "shot", new JsonObject { ["id"] = id, ["ids"] = list }, 60);
         JsonObject? o = null;
         try { o = JsonNode.Parse(answer) as JsonObject; } catch (System.Text.Json.JsonException) { /* a plain answer */ }
         var image = o?["image"]?.GetValue<string>();

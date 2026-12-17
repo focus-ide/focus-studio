@@ -11,6 +11,10 @@
 // dimmed otherwise. A click follows that agent (a ring on its icon, the board outlined in its colour): the board's view
 // goes to its last change and after its next ones, and only it may move the view (board_view). A second click, or the
 // user moving the view by hand (the board tells), stops following; a click on the other icon follows that one instead.
+//
+// References: the board's right-click menu starts with "Reference in message" (the board asks Excalidraw for it): the
+// items clicked come here (onRef) and the chat puts a reference to them into its input; a reference clicked in the chat
+// comes back (show) and brings them into view. The board tells which items it has (has()), for references to removed ones.
 import { t, lang } from "./i18n.js";
 
 const h = (tag: string, cls?: string, text?: string) => {
@@ -30,6 +34,9 @@ export interface BoardApi {
 }
 
 type Agent = "claude" | "codex";
+/** An item the user referenced on the board: its id, kind (image, card, frame...), text (its label, a frame's title, a
+ *  picture's file name) and the title of the frame it is in. */
+export interface BoardRef { id: string; kind: string; text: string; frame: string }
 interface Reply { text?: string; png?: Uint8Array }
 
 /** A change waiting or running longer than this is answered "queued" (the server waits 40 s and more). */
@@ -71,15 +78,20 @@ export class DuoBoard {
   private readonly byKey = new Map<string, Promise<string>>();
   /** What each agent hears with its next board call: changes done after a "queued" answer, notices of the board. */
   private readonly notes: Record<Agent, string[]> = { claude: [], codex: [] };
+  /** The items on the board (references to others say they are gone); null until the board tells. */
+  private ids: Set<string> | null = null;
+  /** The user picked "Reference in message" on the board: these items go into the chat's input. */
+  onRef?: (items: BoardRef[]) => void;
   /** Board answers that came after their call had stopped waiting: whose they are. */
   private readonly lateOf = new Map<number, { agent: Agent; label: string }>();
   private readonly onMessage = (e: MessageEvent) => {
     if (!e.source || (e.source !== this.frame.contentWindow && e.source !== this.win) || !e.data || typeof e.data !== "object") return;
     this.win = e.source;
-    const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; changes?: unknown[] };
+    const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; changes?: unknown[];
+      items?: BoardRef[]; ids?: string[] };
     if (m.type === "ready") {
       void this.api.duoBoardLoad(this.id).catch(() => "").then((scene) => {
-        this.frame.contentWindow?.postMessage({ type: "init", scene, lang: lang() }, "*");
+        this.frame.contentWindow?.postMessage({ type: "init", scene, lang: lang(), labels: { ref: t("duo.boardRef") } }, "*");
         // an icon clicked before the board was up
         if (this.followed) this.frame.contentWindow?.postMessage({ type: "follow", agent: this.followed }, "*");
         this.ready = true;
@@ -89,6 +101,8 @@ export class DuoBoard {
     else if (m.type === "edited" && Array.isArray(m.changes)) this.api.duoBoardEdited(this.id, m.changes);
     else if (m.type === "notice" && m.text) for (const a of AGENTS) this.notes[a].push(m.text);
     else if (m.type === "unfollow") this.follow(null, false); // the user moved the view by hand
+    else if (m.type === "ref" && Array.isArray(m.items) && m.items.length) this.onRef?.(m.items);
+    else if (m.type === "ids" && Array.isArray(m.ids)) this.ids = new Set(m.ids);
     else if (m.type === "reply" && typeof m.id === "number") {
       const done = this.calls.get(m.id);
       this.calls.delete(m.id);
@@ -165,6 +179,12 @@ export class DuoBoard {
     if (this.byKey.size > 100) this.byKey.delete(this.byKey.keys().next().value as string);
     return out;
   }
+
+  /** Which of these items are on the board: all of them while the board has not told yet. */
+  has(ids: string[]): string[] { return this.ids ? ids.filter((x) => this.ids!.has(x)) : ids; }
+
+  /** A reference clicked in the chat: the board's view goes to its items (the user's own move: following ends). */
+  show(ids: string[]) { this.frame.contentWindow?.postMessage({ type: "show", ids }, "*"); }
 
   /** The user follows this agent's changes (null: nobody); `tell`: the board is told (not when it told us). */
   private follow(a: Agent | null, tell = true) {

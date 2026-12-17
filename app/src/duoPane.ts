@@ -7,7 +7,7 @@ import { terminalTheme } from "./skins.js";
 import { claudeModels, claudeModelName, CLAUDE_EFFORTS, type Limits, type ModelInfo } from "./statusStrip.js";
 import { DuoResult, type ResultApi } from "./duoResult.js";
 import { DuoPanels } from "./duoPanels.js";
-import { DuoBoard, type BoardApi } from "./duoBoard.js";
+import { DuoBoard, type BoardApi, type BoardRef } from "./duoBoard.js";
 import { parsePrompt, type CliPrompt, type PromptOption } from "./cliPrompt.js";
 
 declare const Terminal: any;
@@ -159,6 +159,20 @@ const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 /** A local image file as an address the page may show (file: is allowed for images). */
 const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+/** A reference to board items in a message: [board: <what> #id #id] - "board" as the language of the chat had it then
+ *  (duo.refWord: both words are here), <what> for the person (kind and text), the ids for the agents and for the chip. */
+const REF = /\[(?:board|доска): ([^[\]#\n]*?)((?:[\s,]*#[\w-]+)+)\s*\]/gi; // i18n-ignore: the word in both languages
+/** A board item's kind as a reference names it. */
+const REF_KIND: Record<string, string> = { image: "duo.refImage", card: "duo.refCard", note: "duo.refNote", text: "duo.refText",
+  frame: "duo.refFrame", magicframe: "duo.refFrame", arrow: "duo.refArrow", line: "duo.refLine", rectangle: "duo.refShape",
+  diamond: "duo.refShape", ellipse: "duo.refShape", freedraw: "duo.refDrawing" };
+/** A text for a reference: one line, without the reference's own marks ([ ] # « »), at most 40 characters. */
+const refText = (s: string) => {
+  const x = s.replace(/[[\]#«»\s]+/g, " ").trim();
+  return x.length > 40 ? `${x.slice(0, 39).trimEnd()}…` : x;
+};
+/** The chip's mark: a small board. */
+const BOARD = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2" width="13" height="9.5" rx="1.5"/><path d="M4.5 8.5 7 6l2 2 2.5-2.5M6 14.5l2-3 2 3"/></svg>';
 /** A limit window by its length (5 hours, a week, else hours) and how much of it is used; its reset time in the
  *  tooltip when known (unix seconds; a window already reset shows 0 until new numbers come). */
 const winLabel = (minutes: number, pct: number, resets?: number) => {
@@ -309,6 +323,7 @@ export class DuoPane {
     });
     this.result = new DuoResult(id, page, api);
     this.board = new DuoBoard(id, api);
+    this.board.onRef = (items) => this.insertRef(items);
     this.panels = new DuoPanels(page, {
       board: { root: this.board.root, head: this.board.head },
       result: { root: this.result.root, head: this.result.head },
@@ -884,7 +899,7 @@ export class DuoPane {
       meta.appendChild(re);
     }
     el.append(meta);
-    if (m.text) el.appendChild(h("div", "duo-text", m.text));
+    if (m.text) el.appendChild(this.textOf(m.text));
     if (m.images?.length) {
       const imgs = h("div", "duo-imgs");
       for (const p of m.images) {
@@ -958,6 +973,56 @@ export class DuoPane {
       });
     });
     return b;
+  }
+
+  /** A message's text; its board references as chips (kind and text): a click brings the items into view on the board,
+   *  a reference to items no longer there says so on hover and does nothing. The text itself stays as written. */
+  private textOf(text: string): HTMLElement {
+    const el = h("div", "duo-text");
+    let at = 0;
+    for (const m of text.matchAll(REF)) {
+      const ids = m[2].match(/[\w-]+/g) ?? [], i = m.index ?? 0;
+      el.append(text.slice(at, i), this.refChip(m[1].trim() || ids.map((x) => `#${x}`).join(" "), ids));
+      at = i + m[0].length;
+    }
+    el.append(text.slice(at));
+    return el;
+  }
+
+  private refChip(label: string, ids: string[]): HTMLElement {
+    const b = h("button", "duo-ref");
+    b.innerHTML = BOARD;
+    b.append(h("span", "", label));
+    const look = () => { // what of it is on the board now
+      const there = this.board.has(ids), gone = ids.filter((x) => !there.includes(x));
+      b.classList.toggle("gone", !there.length);
+      b.title = !there.length ? t("duo.refGone")
+        : gone.length ? t("duo.refPart", { ids: gone.map((x) => `#${x}`).join(" ") }) : t("duo.refShow");
+      return there;
+    };
+    look();
+    b.addEventListener("mouseenter", look);
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const there = look();
+      if (there.length) this.board.show(there);
+    });
+    return b;
+  }
+
+  /** "Reference in message" on the board: a reference to the items goes into the input at the caret (a space around it
+   *  where needed) and the input gets the focus; nothing is copied or attached. */
+  private insertRef(items: BoardRef[]) {
+    const what = (r: BoardRef) => {
+      const kind = t(REF_KIND[r.kind] ?? "duo.refItem"), text = refText(r.text ?? ""), frame = refText(r.frame ?? "");
+      return text ? `${kind} «${text}»` : frame ? t("duo.refIn", { what: kind, frame }) : kind;
+    };
+    const head = items.length > 1 ? t("duo.refMore", { what: what(items[0]), n: items.length - 1 }) : what(items[0]);
+    const ref = `[${t("duo.refWord")}: ${head} ${items.map((r) => `#${r.id}`).join(" ")}]`;
+    const el = this.input, a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
+    const before = el.value.slice(0, a), after = el.value.slice(b);
+    el.focus();
+    el.setRangeText(`${before && !/\s$/.test(before) ? " " : ""}${ref}${/^\s/.test(after) ? "" : " "}`, a, b, "end");
   }
 
   private flash(n: number) {
