@@ -760,6 +760,8 @@
   "duo.board": "Board",
   "duo.result": "Result",
   "duo.chat": "Chat",
+  "duo.boardFollow": "{name}\nClick: go to its last change on the board and follow its changes",
+  "duo.boardFollowing": "{name} · you follow its changes: the view goes to each of them, and only it may move the view. Click to stop (moving or zooming the board yourself stops it too)",
   "duo.moveTip": "Drag by the header onto another panel's place",
   "duo.alreadyOpen": "This Duo is already open in a tab",
   "menu.duoNew": "New Duo",

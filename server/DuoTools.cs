@@ -218,6 +218,25 @@ public sealed class DuoTools(TabContext ctx)
         [Description("Optional y of its top-left corner.")] double? y = null) =>
         Board(hub, "flow", new JsonObject { ["mermaid"] = mermaid, ["title"] = title, ["frame"] = frame, ["x"] = x, ["y"] = y }, 60);
 
+    [McpServerTool(Name = "board_view"), Description(
+        "Focus Duo: move the user's view of the Board (scroll and zoom) to show them something. The view is the user's: " +
+        "your board changes never move it, so call this only when you want the user to look at a place ('see frame f2'), " +
+        "not after every change. ids: those items come into view (zoomed out only if they do not fit; a frame with what " +
+        "it holds); x and y: that board point goes to the middle; zoom: 1 = 100% (0.1-30), alone it keeps the middle; " +
+        "nothing: the whole board. While the user follows your partner (they clicked its icon on the board) only the " +
+        "partner moves the view: your call changes nothing and says so. While the user follows you, the view also goes " +
+        "to each of your changes by itself. While the user is drawing (or the Board is off the screen) the move waits.")]
+    public Task<string> BoardView(UiHub hub,
+        [Description("Optional items to show: ids (board_get), exact texts or frame titles.")] string[]? ids = null,
+        [Description("Optional x of the board point to put in the middle.")] double? x = null,
+        [Description("Optional y of that point.")] double? y = null,
+        [Description("Optional zoom: 1 = 100%, 0.5 = half, 2 = double.")] double? zoom = null)
+    {
+        var list = new JsonArray();
+        foreach (var i in ids ?? []) list.Add(i);
+        return Board(hub, "view", new JsonObject { ["ids"] = list, ["x"] = x, ["y"] = y, ["zoom"] = zoom });
+    }
+
     [McpServerTool(Name = "board_shot"), Description(
         "Focus Duo: a picture of the Board as it looks - the whole board, or one frame or item. Returns the image and its " +
         "PNG path (attach it to chat_post images to show it). The file is temporary (gone after 30 minutes): attach it " +

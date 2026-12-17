@@ -6,6 +6,11 @@
 // once; a change still waiting or running a short while in is answered "queued" and done exactly once, its result
 // going with the agent's next board call; a call whose caller has already been told "no answer" (the window could not
 // even start it in time) is cancelled, never done late.
+//
+// The header's right end has an icon per agent (Miro-like): bright while that agent changes the board and for 5 s after,
+// dimmed otherwise. A click follows that agent (a ring on its icon, the board outlined in its colour): the board's view
+// goes to its last change and after its next ones, and only it may move the view (board_view). A second click, or the
+// user moving the view by hand (the board tells), stops following; a click on the other icon follows that one instead.
 import { t, lang } from "./i18n.js";
 
 const h = (tag: string, cls?: string, text?: string) => {
@@ -29,13 +34,32 @@ interface Reply { text?: string; png?: Uint8Array }
 
 /** A change waiting or running longer than this is answered "queued" (the server waits 40 s and more). */
 const ACK_MS = 12000;
-const READS = new Set(["get", "shot"]);
+/** Calls that change nothing on the board: one answered "busy" is not done later (a late move of the view is no use). */
+const READS = new Set(["get", "shot", "view"]);
+const AGENTS: Agent[] = ["claude", "codex"];
+/** An agent's icon stays bright this long after its last change of the board. */
+const LIT_MS = 5000;
+/** The agents' marks on their icons: Claude's spark, ChatGPT's knot. */
+const GLYPH: Record<Agent, string> = {
+  claude: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">' +
+    '<path d="M8 1.6v4M8 10.4v4M1.6 8h4M10.4 8h4M3.5 3.5l2.8 2.8M9.7 9.7l2.8 2.8M12.5 3.5 9.7 6.3M6.3 9.7l-2.8 2.8"/></svg>',
+  codex: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">' +
+    '<rect x="5.3" y="1.6" width="5.4" height="12.8" rx="2.7"/>' +
+    '<rect x="5.3" y="1.6" width="5.4" height="12.8" rx="2.7" transform="rotate(60 8 8)"/>' +
+    '<rect x="5.3" y="1.6" width="5.4" height="12.8" rx="2.7" transform="rotate(120 8 8)"/></svg>',
+};
 
 export class DuoBoard {
   readonly root = h("section", "duo-board");
   readonly head = h("div", "duo-phead");
   private readonly body = h("div", "duo-bbody");
   private readonly frame = document.createElement("iframe");
+  /** The agents' icons at the header's right. */
+  private readonly who = h("div", "duo-who");
+  private readonly icons = {} as Record<Agent, HTMLButtonElement>;
+  private readonly litTimer: Record<Agent, number> = { claude: 0, codex: 0 };
+  /** The agent the user follows (the board's view goes with its changes), or null. */
+  private followed: Agent | null = null;
   private readonly calls = new Map<number, (r: Reply) => void>();
   private seq = 0;
   private ready = false;
@@ -56,12 +80,15 @@ export class DuoBoard {
     if (m.type === "ready") {
       void this.api.duoBoardLoad(this.id).catch(() => "").then((scene) => {
         this.frame.contentWindow?.postMessage({ type: "init", scene, lang: lang() }, "*");
+        // an icon clicked before the board was up
+        if (this.followed) this.frame.contentWindow?.postMessage({ type: "follow", agent: this.followed }, "*");
         this.ready = true;
         for (const w of this.waiters.splice(0)) w();
       });
     } else if (m.type === "save" && typeof m.json === "string") this.api.duoBoardSave(this.id, m.json);
     else if (m.type === "edited" && Array.isArray(m.changes)) this.api.duoBoardEdited(this.id, m.changes);
-    else if (m.type === "notice" && m.text) for (const a of ["claude", "codex"] as Agent[]) this.notes[a].push(m.text);
+    else if (m.type === "notice" && m.text) for (const a of AGENTS) this.notes[a].push(m.text);
+    else if (m.type === "unfollow") this.follow(null, false); // the user moved the view by hand
     else if (m.type === "reply" && typeof m.id === "number") {
       const done = this.calls.get(m.id);
       this.calls.delete(m.id);
@@ -75,7 +102,18 @@ export class DuoBoard {
   };
 
   constructor(private readonly id: string, private readonly api: BoardApi) {
-    this.head.append(h("span", "duo-ptitle", t("duo.board")));
+    for (const a of AGENTS) {
+      const b = h("button", `duo-whob from-${a}`) as HTMLButtonElement;
+      const disc = h("span", "duo-whoi");
+      disc.innerHTML = GLYPH[a];
+      b.append(disc);
+      b.addEventListener("mousedown", (e) => e.stopPropagation()); // the header drags the panel; the icons do not
+      b.addEventListener("click", (e) => { e.stopPropagation(); this.follow(this.followed === a ? null : a); });
+      this.icons[a] = b;
+      this.who.append(b);
+    }
+    this.drawWho();
+    this.head.append(h("span", "duo-ptitle", t("duo.board")), this.who);
     this.frame.className = "duo-bframe";
     this.frame.src = new URL("board/board.html", location.href).href;
     this.body.append(this.frame);
@@ -128,6 +166,31 @@ export class DuoBoard {
     return out;
   }
 
+  /** The user follows this agent's changes (null: nobody); `tell`: the board is told (not when it told us). */
+  private follow(a: Agent | null, tell = true) {
+    this.followed = a;
+    if (tell) this.frame.contentWindow?.postMessage({ type: "follow", agent: a }, "*");
+    this.drawWho();
+  }
+
+  private drawWho() {
+    for (const a of AGENTS) {
+      const b = this.icons[a], on = this.followed === a, name = t(`duo.${a}`);
+      b.classList.toggle("followed", on);
+      b.setAttribute("aria-pressed", String(on));
+      b.setAttribute("aria-label", name);
+      b.title = t(on ? "duo.boardFollowing" : "duo.boardFollow", { name });
+    }
+    for (const a of AGENTS) this.body.classList.toggle(`follow-${a}`, this.followed === a);
+  }
+
+  /** The agent is changing the board: its icon is bright until LIT_MS after the last change. */
+  private lit(a: Agent) {
+    this.icons[a].classList.add("on");
+    clearTimeout(this.litTimer[a]);
+    this.litTimer[a] = window.setTimeout(() => this.icons[a].classList.remove("on"), LIT_MS);
+  }
+
   /** The agent's notes waiting for it (late results, notices of the board) go before the answer. */
   private withNotes(agent: Agent, s: string): string {
     const notes = this.notes[agent].splice(0);
@@ -157,7 +220,8 @@ export class DuoBoard {
         return { ...it, ...r };
       })) };
     }
-    const n = ++this.seq;
+    const n = ++this.seq, change = !READS.has(op);
+    if (change) this.lit(agent);
     const reply = await new Promise<Reply>((res) => {
       const timer = setTimeout(() => { // the board itself is stuck: its answer, if it ever comes, is told later
         this.calls.delete(n);
@@ -165,8 +229,9 @@ export class DuoBoard {
         res({ text: `${label}: the board did not answer in 90 s; if it still does the change, your next board call says so.` });
       }, 90000);
       this.calls.set(n, (r) => { clearTimeout(timer); res(r); });
-      this.frame.contentWindow?.postMessage({ type: "tool", id: n, op, args }, "*");
+      this.frame.contentWindow?.postMessage({ type: "tool", id: n, op, args, agent }, "*");
     });
+    if (change) this.lit(agent);
     const text = reply.text ?? "";
     if (op === "shot" && reply.png) {
       const image = await this.api.duoBoardShot(this.id, reply.png).catch(() => "");
@@ -176,6 +241,7 @@ export class DuoBoard {
   }
 
   dispose() {
+    for (const a of AGENTS) clearTimeout(this.litTimer[a]);
     for (const done of this.calls.values()) done({ text: "The Duo tab was closed." });
     this.calls.clear();
     // the last changes are saved first: the frame answers the flush with a save

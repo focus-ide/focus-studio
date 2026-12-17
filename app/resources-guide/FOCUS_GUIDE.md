@@ -362,6 +362,19 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   too; Focus adds a field with its id counters) a moment after each change and comes back as it was when the Duo is
   opened again. A board where several items share one id (left by older versions) is mended on opening: each copy
   gets an id of its own, nothing is removed, and the agents are told the new ids with their next board call.
+- Board view and the agents' icons: the view (scroll and zoom) is the user's - the agents' changes never move it; an
+  agent moves it on purpose with `board_view` (to show a place). At the right end of the Board's header: an icon per
+  agent (Claude, ChatGPT; round, in each agent's colour), bright with a glow while that agent changes the board and
+  for 5 s after its last change, dimmed otherwise; the tooltip names the agent and whether it is followed. A click on
+  an icon follows that agent: the icon gets a ring in its colour, the board an outline in it, the view slides to the
+  agent's last change (if it made one) and then to each next one - no move when the change is in view, the least
+  pan when it is partly in view, centred when it is out of view, zoomed out only when it does not fit, never zoomed
+  in (the click itself brings a view zoomed out below 50% in to at most 100%). While an agent is followed only it
+  moves the view: the other agent's `board_view` changes nothing and its answer says so. A second click on the icon,
+  or moving or zooming the board by hand, stops following; a click on the other icon follows that agent instead.
+  With nobody followed, either agent's `board_view` moves the view. A move due while the user is drawing, dragging or
+  typing on the board, or while the Board is off the screen, waits until then; the user moving the view meanwhile
+  cancels it.
 
 - Chat: the user's messages ("You") go to both agents; an agent's message goes to its partner. Each message has a
   number and a time. Under an agent's message: "Reply" answers it (a quoted line above the input; Esc cancels), 👍 / 👎
@@ -500,7 +513,8 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   task's page in the Result and judge it by shots and frames (not by the code) and check its console after each change,
   that a marked frame from the user means "look at these spots", that a clip in a message is got with `chat_media`
   (Claude: frames only, ask ChatGPT about the sound), to use the Board for what is easier to see than to read (one frame
-  per topic, diagrams with `board_flow`, look before building on it, say in the chat what was put there), to name the
+  per topic, diagrams with `board_flow`, look before building on it, say in the chat what was put there, move the
+  user's view with `board_view` only to show a place), to name the
   task with `duo_title` once it is clear, to keep the Duo's summary current with `duo_summary` (after each stage and
   before limits run out; when limits run low also to post in the chat what is done and what is left), and - an agent
   starting fresh in a Duo worked on before - to read `.duo/summary.md` and `chat_history(last=30)` first. They wait
@@ -1057,6 +1071,12 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
 - `board_flow(mermaid, title?, frame?, x?, y?)` — a diagram from Mermaid text (flowchart without subgraphs, sequence,
   class diagram; other kinds and subgraphs come as a picture), made of ordinary board items; `title` wraps it in a new
   frame.
+- `board_view(ids?, x?, y?, zoom?)` — moves the user's view of the Board (see "Board view and the agents' icons" in
+  "Duo tab"): `ids` = items, exact texts or frame titles brought into view (zoomed out only if they do not fit; a
+  view zoomed out below 50% comes in to at most 100%); `x`, `y` = a board point put in the middle; `zoom` = 1 for
+  100% (0.1–30), alone it keeps the middle; nothing = the whole board (at most 100%). Refused while the user follows
+  the other agent; waits while the user is drawing or the Board is off the screen; answers what the view shows now
+  and at what zoom. On a busy board it answers "busy, ask again" like the looks.
 - `board_shot(id?)` — a PNG of the whole board, or of one frame or item, returned as an image with its path (saved in
   `.duo/tmp`, deleted 30 minutes after it was made).
 - `result_open(path, device?, clean?)` — opens the task's page in the Result pane for the user and in both agents'

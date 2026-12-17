@@ -24,6 +24,9 @@
 //
 // The agents' calls run one at a time, in order (each sees what the previous one made); their short ids (c4, f2, i7)
 // come from counters kept in the board file ("focus": {"ids": ...}), never handed out twice.
+//
+// The view (scroll and zoom) is the user's: the agents' changes never move it. The panel's header has an icon per agent;
+// a click there makes the user follow that agent (see "the view" below).
 
 window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/", location.href).href; // read when the fonts register: set first
 const X = await import("./vendor/excalidraw.js");
@@ -65,12 +68,10 @@ window.addEventListener("message", (e) => {
   if (e.source !== up || !e.data) return;
   if (e.data.type === "init") start(e.data);
   else if (e.data.type === "tool") { const m = e.data; queue = queue.then(() => run(m)); }
+  else if (e.data.type === "follow") follow(e.data.agent);
   else if (e.data.type === "flush") { userEdits(); save(); }
 });
 window.addEventListener("pagehide", () => { if (saveTimer) save(); }); // the panel closed before the save was due
-// the user's own work: the agents' additions do not pull the view away while the user is busy here
-let touchedAt = 0;
-for (const ev of ["pointerdown", "keydown", "wheel"]) window.addEventListener(ev, () => { touchedAt = Date.now(); }, true);
 post({ type: "ready" });
 
 // ---------- the board ----------
@@ -100,6 +101,7 @@ function start({ scene, lang }) {
     theme: "dark",
     langCode: lang === "ru" ? "ru-RU" : "en",
     onChange: changed,
+    onScrollChange: viewChanged,
     UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: null, export: false } },
   }, h(MainMenu, null,
     h(MainMenu.DefaultItems.SaveAsImage), h(MainMenu.DefaultItems.ChangeCanvasBackground),
@@ -137,13 +139,17 @@ async function run(m) {
   await loaded;
   // texts are measured in the board's font: it must be loaded first (Latin and Cyrillic), or labels come out too wide
   await document.fonts.load(`20px ${fontName}`, "Aa Яя").catch(() => undefined);
+  const agent = m.agent === "codex" ? "codex" : "claude";
   let res;
+  area = null;
   try {
     const fn = TOOLS[m.op];
-    res = fn ? await fn(m.args ?? {}) : { text: `Unknown board tool: ${m.op}.` };
+    res = fn ? await fn(m.args ?? {}, agent) : { text: `Unknown board tool: ${m.op}.` };
   } catch (e) {
     res = { text: `board_${m.op} failed: ${e?.message ?? e}` };
   }
+  if (area) edited(agent, area);
+  area = null;
   post({ type: "reply", id: m.id, ...res }, res.png ? [res.png.buffer] : []);
 }
 
@@ -487,7 +493,7 @@ function placeAll(blocks, frameSpecs) {
   }
   const fresh = [...blocks.flatMap((b) => b.els), ...made];
   commit([...scene.map((e) => replaced.get(e.id) ?? e), ...fresh]);
-  if (Date.now() - touchedAt > 5000) api.scrollToContent(fresh, { animate: true, fitToContent: false });
+  changedHere(fresh);
   return notes;
 }
 
@@ -558,6 +564,7 @@ function link({ from, to, label, color }) {
   const els = makeArrow(id, a, b, label, color);
   const tie = (e) => (binding(e) ? newElementWith(e, { boundElements: [...(e.boundElements ?? []), { id, type: "arrow" }] }) : e);
   commit([...scene.map((e) => (e.id === a.id || e.id === b.id ? tie(e) : e)), ...els]);
+  changedHere([a, b, ...els]);
   return { text: `Arrow ${id}: ${a.id} -> ${b.id}${label ? ` ${quote(label)}` : ""}.` };
 }
 
@@ -674,6 +681,7 @@ function update(a) {
     (touched.has(x.startBinding?.elementId) || touched.has(x.endBinding?.elementId)));
   for (const x of rearrow(arrows.map((x) => cur(x.id)), cur)) next.set(x.id, x);
   commit([...scene.map((x) => next.get(x.id) ?? x), ...extra]);
+  changedHere([cur(e.id), ...extra]);
   return { text: `${e.id}: ${done.join(", ")}.` };
 }
 
@@ -690,6 +698,7 @@ function remove({ ids }) {
   commit(scene.map((e) => gone.has(e.id) ? newElementWith(e, { isDeleted: true })
     : e.boundElements?.some((b) => gone.has(b.id)) ? newElementWith(e, { boundElements: e.boundElements.filter((b) => !gone.has(b.id)) })
     : e));
+  changedHere(scene.filter((e) => gone.has(e.id))); // where they were
   const visible = [...gone].filter((id) => !all.get(id)?.containerId);
   return { text: `${asked ? `Removed ${visible.join(", ")}.` : "Nothing removed."}${missing.length ? ` Not on the board: ${missing.join(", ")}.` : ""}` };
 }
@@ -761,4 +770,201 @@ async function shot({ id }) {
   return { text: `A picture of ${what}`, png: new Uint8Array(await blob.arrayBuffer()) };
 }
 
-const TOOLS = { get, add, link, update, remove, flow, shot };
+// ---------- the view ----------
+// The view (scroll and zoom) is the user's. The agents' changes never move it, with one exception the user chooses: a
+// click on an agent's icon in the panel's header makes the user follow that agent - the view goes to its last change,
+// then to each next one (only as far as needed: no move when it is in view, a pan when it is partly in view, a zoom out
+// only when it does not fit), and only that agent's board_view moves the view. Moving the view by hand ends following
+// (the panel is told and drops the icon's ring). With nobody followed, an agent's board_view moves the view. A move
+// due while the user is drawing or typing on the board, or while the board is off the screen, waits until then.
+
+const NAME = { claude: "Claude", codex: "ChatGPT" };
+const EDGE = { l: 24, r: 24, t: 72, b: 56 }; // screen px kept clear: the toolbar above, the zoom and undo buttons below
+const GLIDE_MS = 450;
+/** Each agent's last change on the board: its items' ids and where they were. */
+const lastEdit = { claude: null, codex: null };
+/** What the running agent call changed (set by changedHere()). */
+let area = null;
+let followed = null;
+/** The view as last set here: a scroll or zoom to anything else is the user's own. */
+let viewSet = null;
+let gliding = false, goal = null, glideFrame = 0, glideLate = 0, cacheHeld = false, later = null, laterTimer = 0;
+let pressedAt = 0; // a pointer held down on the board: when it last moved (0: none)
+for (const ev of ["pointerdown", "pointermove"]) window.addEventListener(ev, (e) => { pressedAt = e.buttons ? Date.now() : 0; }, true);
+for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => { pressedAt = 0; }, true);
+/** The user is drawing, dragging or typing on the board (a hold without a move for 10 s does not count). */
+const busy = () => (pressedAt > 0 && Date.now() - pressedAt < 10000) || !!api?.getAppState().editingTextElement;
+/** The Board is not on the screen (another tab, a hidden panel): its size is unknown, a move waits until it is back. */
+const away = () => !innerWidth || !innerHeight;
+
+/** The running agent call changed these elements (where they are now; removed ones where they were). */
+function changedHere(els) {
+  const list = els.filter(Boolean);
+  if (list.length) area = { ids: list.map((e) => e.id), box: getCommonBounds(list) };
+}
+/** An agent's change is done: it is that agent's last one, and the view goes to it while the user follows the agent. */
+function edited(agent, a) {
+  lastEdit[agent] = a;
+  if (followed === agent) moveTo(agent, () => aim(boxOf(a), "follow"));
+}
+/** Where a change's items are now (moved since, or gone: where they were). */
+function boxOf(a) {
+  const ids = new Set(a.ids), now = live().filter((e) => ids.has(e.id));
+  return now.length ? getCommonBounds(now) : a.box;
+}
+
+/** The panel: the user follows this agent now (null: nobody). The view goes to its last change, if it made one. */
+function follow(agent) {
+  followed = agent === "claude" || agent === "codex" ? agent : null;
+  later = null;
+  const last = followed && lastEdit[followed];
+  if (last && api) moveTo(followed, () => aim(boxOf(last), "go"));
+}
+
+/** The view changed (Excalidraw tells every scroll and zoom): one not set here is the user's - it stops a glide, drops a
+ *  move still waiting, and ends following. */
+function viewChanged(sx, sy, zoom) {
+  const v = viewSet;
+  if (v && Math.abs(sx - v.x) < 0.01 && Math.abs(sy - v.y) < 0.01 && Math.abs(zoom.value - v.z) < 1e-6) return;
+  viewSet = null;
+  stopGlide();
+  later = null;
+  if (followed) { followed = null; post({ type: "unfollow" }); }
+}
+
+const clampZoom = (z) => Math.min(30, Math.max(0.1, z));
+/** The view as {x, y, z} (scrollX, scrollY, zoom) - during a glide, the one it ends at - and the screen's free part
+ *  (without EDGE): w, h. */
+function viewNow() {
+  const st = api.getAppState();
+  const v = gliding && goal ? goal : { x: st.scrollX, y: st.scrollY, z: st.zoom.value };
+  return { ...v, w: Math.max(40, innerWidth - EDGE.l - EDGE.r), h: Math.max(40, innerHeight - EDGE.t - EDGE.b) };
+}
+/** The view with board point c in the middle of the free part at zoom z. */
+function centred(c, z) {
+  const { w, h } = viewNow();
+  return { x: (EDGE.l + w / 2) / z - c[0], y: (EDGE.t + h / 2) / z - c[1], z };
+}
+/** The board point in the middle of the free part. */
+function middle() {
+  const { x, y, z, w, h } = viewNow();
+  return [(EDGE.l + w / 2) / z - x, (EDGE.t + h / 2) / z - y];
+}
+/** The view that shows box [x1, y1, x2, y2], or null when the view can stay. "follow": no move when the box is in view,
+ *  the least pan when it is partly in view, centred when it is out of view, zoomed out only when it does not fit, never
+ *  zoomed in. "go": the same but centred, and a view zoomed out below 50% comes in to at most 100%. "fit": centred at the
+ *  zoom that fits it, at most 100%. zoom: centred at that zoom. */
+function aim(box, mode, zoom) {
+  const { x, y, z, w, h } = viewNow();
+  const [x1, y1, x2, y2] = box;
+  const fit = clampZoom(Math.min(w / Math.max(1, x2 - x1), h / Math.max(1, y2 - y1)));
+  const nz = zoom !== undefined ? clampZoom(zoom) : mode === "fit" ? Math.min(fit, 1)
+    : fit < z ? fit : mode === "go" && z < 0.5 ? Math.min(fit, 1) : z;
+  const v1 = EDGE.l / z - x, u1 = EDGE.t / z - y, v2 = v1 + w / z, u2 = u1 + h / z; // the free part in board px
+  const inView = x1 >= v1 && y1 >= u1 && x2 <= v2 && y2 <= u2;
+  if (zoom === undefined && mode !== "fit" && inView && nz === z) return null;
+  if (mode === "follow" && nz === z && x2 > v1 && x1 < v2 && y2 > u1 && y1 < u2) { // partly in view: the least pan
+    const dx = x1 < v1 ? v1 - x1 : x2 > v2 ? v2 - x2 : 0, dy = y1 < u1 ? u1 - y1 : y2 > u2 ? u2 - y2 : 0;
+    return { x: x + dx, y: y + dy, z };
+  }
+  return centred([(x1 + x2) / 2, (y1 + y2) / 2], nz);
+}
+
+/** Moves the view for `agent` to what aimFn gives (worked out when it moves): now, or once the user lets go of the board;
+ *  dropped when by then the user follows another agent or has moved the view. Returns the view it moves to now, "later",
+ *  or null when the view stays. */
+function moveTo(agent, aimFn) {
+  clearInterval(laterTimer);
+  laterTimer = 0;
+  later = { agent, aimFn };
+  const go = () => {
+    const l = later;
+    later = null;
+    if (!l || (followed && followed !== l.agent)) return null;
+    const to = l.aimFn();
+    if (to) glide(to);
+    return to;
+  };
+  if (!busy() && !away()) return go();
+  laterTimer = setInterval(() => {
+    if (busy() || away()) return;
+    clearInterval(laterTimer);
+    laterTimer = 0;
+    go();
+  }, 250);
+  return "later";
+}
+
+/** A short smooth move to view `to` ({x, y, z}: scrollX, scrollY, zoom): the board point in the middle of the screen
+ *  goes straight, the zoom changes evenly. A board that gets no frames (hidden) is put there at once a moment later. */
+function glide(to) {
+  stopGlide();
+  const st = api.getAppState(), W = innerWidth / 2, H = innerHeight / 2, z0 = st.zoom.value, z1 = to.z;
+  if (Math.abs(st.scrollX - to.x) < 0.5 && Math.abs(st.scrollY - to.y) < 0.5 && Math.abs(z0 - z1) < 1e-4) return;
+  const c0 = [W / z0 - st.scrollX, H / z0 - st.scrollY], c1 = [W / z1 - to.x, H / z1 - to.y];
+  const put = (v, hold) => {
+    viewSet = v;
+    api.updateScene({ appState: { scrollX: v.x, scrollY: v.y, zoom: { value: v.z }, shouldCacheIgnoreZoom: hold } });
+  };
+  const end = () => { stopGlide(); put({ ...to }, false); };
+  let t0 = 0; // the first frame's time (a frame's time can be a little before the call that asked for it)
+  const step = (now) => {
+    t0 ||= now;
+    const k = Math.min(1, Math.max(0, (now - t0) / GLIDE_MS)), e = 1 - (1 - k) ** 3;
+    if (k >= 1) return end();
+    const z = z0 * (z1 / z0) ** e, cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
+    glideFrame = requestAnimationFrame(step);
+    put({ x: W / z - cx, y: H / z - cy, z }, cacheHeld);
+  };
+  goal = to;
+  gliding = true;
+  cacheHeld = z0 !== z1; // elements are not redrawn for every zoom step on the way
+  glideFrame = requestAnimationFrame(step);
+  glideLate = setTimeout(end, GLIDE_MS + 600);
+}
+function stopGlide() {
+  cancelAnimationFrame(glideFrame);
+  clearTimeout(glideLate);
+  glideFrame = glideLate = 0;
+  gliding = false;
+  if (cacheHeld) { cacheHeld = false; api.updateScene({ appState: { shouldCacheIgnoreZoom: false } }); }
+}
+
+/** board_view: an agent moves the user's view - to items, a point, a zoom, or the whole board. */
+function view({ ids, x, y, zoom }, agent) {
+  if (followed && followed !== agent) {
+    return { text: `The view was not moved: the user is following ${NAME[followed]}'s changes on the board (its icon is ` +
+      `selected), and only ${NAME[followed]} moves the view meanwhile. Say in the chat what to look at instead.` };
+  }
+  const z = num(zoom), px = num(x), py = num(y);
+  if (z !== undefined && !(z > 0)) return { text: "zoom must be above 0 (1 = 100%)." };
+  const refs = (Array.isArray(ids) ? ids : ids != null ? [ids] : []).map((s) => String(s ?? "").trim()).filter(Boolean);
+  let aimFn, what, note = "";
+  if (refs.length) {
+    const all = mapOf(live()), found = [], missing = [];
+    for (const r of refs) { const e = resolve(all, r); if (e && !found.includes(e)) found.push(e); else if (!e) missing.push(r); }
+    if (!found.length) return { text: `No item ${missing.map(quote).join(", ")} on the board (board_get lists them).` };
+    const keep = new Set(found.map((e) => e.id));
+    aimFn = () => { const els = live().filter((e) => keep.has(e.id)); return els.length ? aim(getCommonBounds(els), "go", z) : null; };
+    what = found.map((e) => e.id).join(", ");
+    if (missing.length) note = ` Not on the board: ${missing.join(", ")}.`;
+  } else if (px !== undefined || py !== undefined) {
+    aimFn = () => { const m = middle(); return centred([px ?? m[0], py ?? m[1]], clampZoom(z ?? viewNow().z)); };
+    what = `the point ${r0(px ?? middle()[0])},${r0(py ?? middle()[1])}`;
+  } else if (z !== undefined) {
+    aimFn = () => centred(middle(), clampZoom(z));
+    what = "the same place";
+  } else {
+    if (!live().length) return { text: "The board is empty: nothing to show." };
+    aimFn = () => aim(getCommonBounds(live()), "fit");
+    what = "the whole board";
+  }
+  const to = moveTo(agent, aimFn);
+  const text = to === "later" ? (away() ? `The Board is not on the user's screen right now: the view goes to ${what} when it is.`
+    : `The user is drawing on the board right now: the view goes to ${what} as soon as they let go.`)
+    : !to ? `${what}: already in the user's view, it stays as it is.`
+    : `The user's view now shows ${what} at zoom ${Math.round(to.z * 100)}%.`;
+  return { text: text + note };
+}
+
+const TOOLS = { get, add, link, update, remove, flow, shot, view };

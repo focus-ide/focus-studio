@@ -3,11 +3,13 @@
     "version": "0.1.68",
     "ru": [
       "Полоса лимитов: индикатор 5 часов больше не пропадает и не скачет — каждая вкладка сообщает лимиты своего последнего ответа, и теперь берётся самый свежий снимок, а не последний пришедший.",
-      "«New MCP server found in this project» на новой ветке: Focus берёт уже данный ответ и оттуда, где его хранят новые версии Claude Code (файл настроек самой папки), — ответить достаточно один раз на проект."
+      "«New MCP server found in this project» на новой ветке: Focus берёт уже данный ответ и оттуда, где его хранят новые версии Claude Code (файл настроек самой папки), — ответить достаточно один раз на проект.",
+      "Duo, доска: вид доски больше не прыгает к каждой правке ИИ — двигаете его вы. Справа в заголовке доски — значки Claude и ChatGPT: значок ярче, пока ИИ правит доску, и тускнеет через 5 секунд без правок. Нажатие на значок — переход к последней правке этого ИИ и слежение за его правками (кольцо на значке, рамка вокруг доски); повторное нажатие или сдвиг доски вручную снимает слежение. ИИ может сам показать вам место на доске (board_view); пока вы следите за одним ИИ, вид двигает только он."
     ],
     "en": [
       "Limits strip: the 5-hour meter no longer vanishes or jumps - each tab reports the limits of its own last answer, and now the freshest snapshot is kept instead of the last one to arrive.",
-      "\"New MCP server found in this project\" on a new branch: Focus also takes the answer from where newer Claude Code keeps it (the folder's own settings file) - one answer per project is enough."
+      "\"New MCP server found in this project\" on a new branch: Focus also takes the answer from where newer Claude Code keeps it (the folder's own settings file) - one answer per project is enough.",
+      "Duo, Board: the view no longer jumps to every AI edit - you move it. At the right of the Board's header: icons of Claude and ChatGPT, bright while that AI is editing the board and dimmed after 5 seconds without edits. A click on an icon goes to that AI's last edit and follows its edits (a ring on the icon, an outline around the board); a second click or moving the board yourself stops following. An AI can show you a place on the board on purpose (board_view); while you follow one AI, only it moves the view."
     ]
   },
   {

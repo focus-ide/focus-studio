@@ -1131,7 +1131,9 @@ function duoRules(me: "claude" | "codex", dir: string, goesOn = false): string {
     "easier to see than to read: the plan and its stages, flows and block diagrams, a story or a structure, references, " +
     "the outcome of a discussion. board_add puts cards, notes, shapes, texts, images (file paths) and frames; board_link " +
     "draws an arrow between two items; board_flow turns Mermaid text into a diagram (the quick way to any flowchart or " +
-    "sequence); board_update and board_remove change and remove items. Items with x and y go exactly there (in a frame " +
+    "sequence); board_update and board_remove change and remove items. The user's view of the board (scroll and zoom) is " +
+    "theirs: your changes never move it; board_view moves it only when you want to show them a place - not after every " +
+    "change. Items with x and y go exactly there (in a frame " +
     "too); only items without them are laid out. Keep it tidy: one frame per topic, short card " +
     "texts. The user draws and edits on it too: board_get lists everything with ids, board_shot shows it as a picture " +
     "(a temporary file, like the result's shots) - look before you build on what is there; what the user changed on it comes with the chat as a line 'The user " +
