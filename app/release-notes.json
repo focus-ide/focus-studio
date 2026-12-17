@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.1.69",
+    "ru": [
+      "Отчёт о сбое Focus больше не выскакивает поверх работы и не ловит клавиатуру: на вкладке появляется жёлтый жучок, в углу страницы — плашка «Отчёт о сбое Focus». Окно открывается только щелчком по ней; Esc, щелчок мимо и «Свернуть» лишь сворачивают его обратно. Решают только кнопки мышью. ИИ не ждёт ответа и работает дальше.",
+      "Переход на ветку больше не оставляет файлы Git LFS пустыми указателями; если такие уже лежат в главной папке, Focus сам заменит их настоящими при открытии вкладки или следующем переходе.",
+      "Duo, доска: board_update снова работает (номер объекта не доходил до доски), board_shot снимает один объект или рамку, если указать id. board_update может заменить картинку на месте — тот же номер, место и стрелки. Новый board_batch вносит несколько правок разом, не двигая ваш вид.",
+      "Duo, результат: первый result_open больше не зависает на 40 секунд. Захват мыши (pointer lock) работает в скрытой копии ИИ и в панели «Результат» — щелчок в игре захватывает мышь, Esc отпускает. Касание двумя пальцами (result_touch с id) снова различает пальцы."
+    ],
+    "en": [
+      "A Focus problem report no longer pops up over your work or catches keys: the tab gets a yellow bug and the page a small \"Focus problem report\" pill. The report opens only on a click on it; Esc, a click outside and \"Fold\" only fold it back. Only mouse clicks on its buttons decide. The AI does not wait for the answer and goes on working.",
+      "A jump no longer leaves Git LFS files as bare pointers; pointers already left in the main folder are replaced with the real files when a tab opens it or on the next jump.",
+      "Duo board: board_update works again (the item id never reached the board), board_shot with id takes one item or frame. board_update can swap a picture in place - same id, place and arrows. New board_batch makes several changes at once without moving your view.",
+      "Duo result: the first result_open no longer hangs for 40 s. Pointer lock works in the AI copy and in the Result pane - a click in the game takes the mouse, Esc releases it. Two-finger result_touch tells fingers apart again."
+    ]
+  },
+  {
     "version": "0.1.68",
     "ru": [
       "Полоса лимитов: индикатор 5 часов больше не пропадает и не скачет — каждая вкладка сообщает лимиты своего последнего ответа, и теперь берётся самый свежий снимок, а не последний пришедший.",

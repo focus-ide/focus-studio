@@ -232,14 +232,7 @@ export class DuoBoard {
       });
       if (!ok) return "The board did not load: nothing was changed. Try again in a moment.";
     }
-    if (op === "add" && Array.isArray(args.items)) { // images are read from disk on this side
-      args = { ...args, items: await Promise.all((args.items as Record<string, unknown>[]).map(async (it) => {
-        if (String(it?.type ?? "").toLowerCase() !== "image") return it;
-        if (!it.file) return { ...it, error: "an image item needs a file" };
-        const r = await this.api.duoBoardImage(this.id, String(it.file)).catch((e) => ({ error: String(e) }));
-        return { ...it, ...r };
-      })) };
-    }
+    args = await this.pictures(op, args);
     const n = ++this.seq, change = !READS.has(op);
     if (change) this.lit(agent);
     const reply = await new Promise<Reply>((res) => {
@@ -258,6 +251,26 @@ export class DuoBoard {
       return image ? JSON.stringify({ text, image }) : `${text} (could not save the picture)`;
     }
     return text;
+  }
+
+  /** Images are read from disk on this side (the board's page cannot read files): an add's image items, an update's new
+   *  picture (file), and those of a batch's steps. Each gets dataURL and mimeType, or error. */
+  private async pictures(op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const read = async (file: unknown) =>
+      await this.api.duoBoardImage(this.id, String(file)).catch((e) => ({ error: String(e) }));
+    if (op === "add" && Array.isArray(args.items)) {
+      return { ...args, items: await Promise.all((args.items as Record<string, unknown>[]).map(async (it) => {
+        if (String(it?.type ?? "").toLowerCase() !== "image") return it;
+        if (!it.file) return { ...it, error: "an image item needs a file" };
+        return { ...it, ...(await read(it.file)) };
+      })) };
+    }
+    if (op === "update" && args.file) return { ...args, ...(await read(args.file)) };
+    if (op === "batch" && Array.isArray(args.steps)) {
+      return { ...args, steps: await Promise.all((args.steps as Record<string, unknown>[]).map(async (s) =>
+        s && typeof s === "object" ? await this.pictures(String(s.do ?? ""), s) : s)) };
+    }
+    return args;
   }
 
   dispose() {

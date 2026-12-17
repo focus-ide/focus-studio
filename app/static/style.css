@@ -691,6 +691,36 @@ body.resizing .yt-layer { pointer-events: none; } /* dragging the column edge ac
 .report-list small.report-warn { color: var(--warn); }
 .report-shots { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .report-shots img { max-width: 150px; max-height: 94px; border-radius: 4px; border: 1px solid var(--field-border); object-fit: contain; background: var(--field-bg); }
+/* «Свернуть» at the head's right: back to the pill, the report waits */
+.report-fold { all: unset; margin-left: auto; flex: none; display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 5px;
+  color: var(--text-mute); font-size: 12px; cursor: pointer; }
+.report-fold svg { width: 14px; height: 14px; }
+.report-fold:hover { background: var(--btn-hover); color: var(--text-strong); }
+/* A report waiting for the person: a small pill at the page's top right, over the terminal column's empty line ends -
+   away from the input fields at the bottom and from the panel headers' buttons; in a Duo it keeps clear of the
+   terminals' strip at the right edge. It never takes focus; a mouse click opens the view. */
+.report-pill { position: absolute; top: calc(var(--gap) + 2px); right: calc(var(--gap) + 6px); z-index: 6; display: flex; align-items: center; gap: 5px;
+  height: 22px; padding: 0 9px 0 7px; box-sizing: border-box; border-radius: 11px; cursor: pointer; user-select: none; white-space: nowrap;
+  font-size: 12px; color: var(--text-strong); background: color-mix(in srgb, var(--warn) 14%, var(--pop-bg));
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); box-shadow: 0 2px 10px #0008; animation: report-pill-in .25s ease both; }
+.page.duo > .report-pill { right: calc(var(--gap) + 26px); }
+.report-pill[hidden] { display: none; }
+.report-pill:hover { background: color-mix(in srgb, var(--warn) 24%, var(--pop-bg)); border-color: var(--warn); }
+.report-pill-i { display: flex; color: var(--warn); }
+.report-pill-i svg { width: 14px; height: 14px; }
+.report-pill-n { min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--warn); color: #1a1400;
+  font: 700 11px/16px system-ui, sans-serif; text-align: center; }
+.report-pill-n:empty { display: none; }
+.report-pill.ok, .report-pill.fail { cursor: default; }
+.report-pill.ok { border-color: color-mix(in srgb, var(--ok) 60%, transparent); background: color-mix(in srgb, var(--ok) 14%, var(--pop-bg)); }
+.report-pill.ok .report-pill-i { color: var(--ok); }
+@keyframes report-pill-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .report-pill { animation: none; } }
+/* the same on the tab: a bug in the warning color, with a count when several wait */
+.tab .report-tab { flex: none; display: flex; align-items: center; gap: 1px; margin-bottom: 2px; color: var(--warn); cursor: pointer; }
+.tab .report-tab[hidden] { display: none; }
+.tab .report-tab svg { width: 13px; height: 13px; }
+.tab .report-tab:not([data-n=""])::after { content: attr(data-n); font: 700 10px/1 system-ui, sans-serif; }
 .dlg-primary.danger { background: var(--danger-fill); color: #fff; border-color: transparent; box-shadow: none; }
 .dlg-primary.danger:hover { background: var(--danger-fill-hi); }
 .dlg-secondary { all: unset; cursor: pointer; padding: 6px 16px; border-radius: 6px; background: var(--btn-bg); color: var(--btn-text); border: 1px solid var(--btn-border); }

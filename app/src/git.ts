@@ -22,10 +22,18 @@ export async function git(cwd: string, args: string[], env?: Record<string, stri
   return r;
 }
 
+// GIT_LFS_SKIP_SMUDGE is never inherited from Focus's own environment: in the main folder it would leave Git LFS files
+// as bare pointers (the editor then breaks). Thin copies pass it explicitly (lfsOff).
+function gitEnv(env?: Record<string, string>): NodeJS.ProcessEnv {
+  const e = { ...process.env };
+  delete e.GIT_LFS_SKIP_SMUDGE;
+  return { ...e, ...env };
+}
+
 function gitOnce(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<GitResult> {
   return new Promise((resolve) => {
     const child = execFile("git", args, {
-      cwd, env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024, windowsHide: true, encoding: "utf8",
+      cwd, env: gitEnv(env), maxBuffer: 256 * 1024 * 1024, windowsHide: true, encoding: "utf8",
     }, (err, out, errOut) => resolve({ code: err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0, out: out ?? "", err: errOut ?? "" }));
     if (input !== undefined) child.stdin?.end(input);
   });
@@ -202,12 +210,18 @@ export async function dirtyFiles(dir: string): Promise<string[]> {
   return (await git(dir, STATUS)).out.split(/\r?\n/).filter(Boolean);
 }
 
+// LFS smudge is skipped only in thin copies: git stash resets the folder to HEAD (and apply writes files), so in the
+// main folder a skipped smudge leaves every touched LFS file as a bare pointer that git status shows clean.
+async function lfsFor(dir: string): Promise<Record<string, string> | undefined> {
+  return (await isThinCopy(dir)) ? lfsOff : undefined;
+}
+
 /** Stash everything (incl. untracked); returns the stash commit or undefined when clean. Stays in the stash list. */
 export async function stashPush(dir: string, message: string): Promise<string | undefined> {
   const dirty = await dirtyFiles(dir);
   if (!dirty.length) return undefined;
   const before = (await git(dir, ["rev-parse", "-q", "--verify", "refs/stash"])).out.trim();
-  const out = await gitOk(dir, ["stash", "push", "--include-untracked", "-m", message], lfsOff);
+  const out = await gitOk(dir, ["stash", "push", "--include-untracked", "-m", message], await lfsFor(dir));
   const after = (await git(dir, ["rev-parse", "-q", "--verify", "refs/stash"])).out.trim();
   if (!after || after === before) {
     // git status sees changes that git stash does not take: name them, so it is clear what holds the folder.
@@ -227,13 +241,14 @@ export async function stashPaths(dir: string, sha: string): Promise<string[]> {
 
 /** Apply a stash commit (index too). In a thin copy its paths are checked out first. */
 export async function stashApply(dir: string, sha: string): Promise<void> {
-  if (await isThinCopy(dir)) {
+  const thin = await isThinCopy(dir), env = thin ? lfsOff : undefined;
+  if (thin) {
     const paths = await stashPaths(dir, sha);
     if (paths.length) await gitOk(dir, ["sparse-checkout", "add", ...paths.map((p) => "/" + p.replace(/([*?[\]!#\\])/g, "\\$1"))], lfsOff);
   }
-  const r = await git(dir, ["stash", "apply", "--index", sha], lfsOff);
+  const r = await git(dir, ["stash", "apply", "--index", sha], env);
   if (r.code !== 0) {
-    const r2 = await git(dir, ["stash", "apply", sha], lfsOff); // index could not be restored: keep the content at least
+    const r2 = await git(dir, ["stash", "apply", sha], env); // index could not be restored: keep the content at least
     if (r2.code !== 0) throw new Error(`stash apply: ${(r.err || r.out).trim()}`);
   }
 }
@@ -610,4 +625,44 @@ export async function readFileBytes(root: string, rel: string, rev: string | und
     lfsFetches.set(oid, job);
   }
   return { data: await job };
+}
+
+// ---------- Git LFS pointers left in a full folder ----------
+
+/** Files of HEAD that are Git LFS files but sit on disk as bare pointers (git status shows them clean). */
+async function lfsPointerFiles(dir: string): Promise<string[]> {
+  const r = await git(dir, ["-c", "core.quotepath=off", "lfs", "ls-files"]);
+  if (r.code !== 0) throw new Error(`git lfs ls-files: ${(r.err || r.out).trim()}`);
+  const out: string[] = [];
+  for (const line of r.out.split(/\r?\n/)) {
+    const m = /^[0-9a-f]+ - (.+)$/.exec(line); // "-": the working file is a pointer, "*": the real content
+    if (!m) continue;
+    try {
+      const full = path.join(dir, m[1]);
+      if (fs.statSync(full).size < 1024 && LFS_POINTER.test(fs.readFileSync(full, "latin1"))) out.push(m[1]);
+    } catch { /* deleted or unreadable: not a pointer left on disk */ }
+  }
+  return out;
+}
+
+/**
+ * A full folder (the main one) must hold real LFS content: pointers left there (by a step that skipped smudge) are
+ * replaced from the local LFS store (`git lfs checkout`, no network), objects missing locally come with `git lfs pull`.
+ * undefined: not an LFS repository or git-lfs missing (nothing to do); else what was found and what is left.
+ */
+export async function lfsRepair(dir: string, noPrompt?: Record<string, string>): Promise<{ found: number; left: string[]; pulled: boolean } | undefined> {
+  let attrs = "";
+  try { attrs = fs.readFileSync(path.join(dir, ".gitattributes"), "utf8"); } catch { return undefined; }
+  if (!/filter=lfs/.test(attrs) || (await git(dir, ["lfs", "version"])).code !== 0) return undefined;
+  const found = await lfsPointerFiles(dir);
+  if (!found.length) return { found: 0, left: [], pulled: false };
+  await git(dir, ["lfs", "checkout"]);
+  let left = await lfsPointerFiles(dir), pulled = false;
+  if (left.length && (await hasOrigin(dir))) {
+    pulled = true;
+    const r = await git(dir, ["lfs", "pull"], noPrompt);
+    if (r.code !== 0) throw new Error(`git lfs pull: ${(r.err || r.out).trim()}`);
+    left = await lfsPointerFiles(dir);
+  }
+  return { found: found.length, left, pulled };
 }

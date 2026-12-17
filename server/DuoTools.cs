@@ -155,14 +155,15 @@ public sealed class DuoTools(TabContext ctx)
         [Description("The items to add, in order.")] BoardItem[] items)
     {
         var list = new JsonArray();
-        foreach (var it in items ?? [])
-            list.Add(new JsonObject
-            {
-                ["type"] = it.Type, ["text"] = it.Text, ["x"] = it.X, ["y"] = it.Y, ["width"] = it.Width, ["height"] = it.Height,
-                ["color"] = it.Color, ["fill"] = it.Fill, ["file"] = it.File, ["frame"] = it.Frame, ["size"] = it.Size,
-            });
+        foreach (var it in items ?? []) list.Add(ItemJson(it));
         return Board(hub, "add", new JsonObject { ["items"] = list });
     }
+
+    static JsonObject ItemJson(BoardItem it) => new()
+    {
+        ["type"] = it.Type, ["text"] = it.Text, ["x"] = it.X, ["y"] = it.Y, ["width"] = it.Width, ["height"] = it.Height,
+        ["color"] = it.Color, ["fill"] = it.Fill, ["file"] = it.File, ["frame"] = it.Frame, ["size"] = it.Size,
+    };
 
     [McpServerTool(Name = "board_link"), Description(
         "Focus Duo: an arrow on the Board from one item to another (by id, or by an item's exact text); it stays attached " +
@@ -174,9 +175,14 @@ public sealed class DuoTools(TabContext ctx)
         [Description("Optional colour: black, red, green, blue, orange, violet, pink, teal, grey or #rrggbb.")] string? color = null) =>
         Board(hub, "link", new JsonObject { ["from"] = from, ["to"] = to, ["label"] = label, ["color"] = color });
 
+    // The item's id goes to the window as "item": the request's own "id" is the hub's request number (UiHub.RequestAsync
+    // sets it), so an "id" of the tool's would be overwritten on the way and never reach the board.
     [McpServerTool(Name = "board_update"), Description(
-        "Focus Duo: change an item on the Board: its text (a frame's title), place, size, colours, or the frame it is in. " +
-        "A moved frame takes what it holds along; arrows stay attached.")]
+        "Focus Duo: change an item on the Board (id = the item's id from board_get, e.g. c4, or its exact text): its text " +
+        "(a frame's title), place (x, y), size (width, height), colours, the frame it is in, or - for an image - its " +
+        "picture (file: a new image file; the item keeps its id, place and arrows, and the new picture fits its old box " +
+        "unless width or height is given). Give only what changes. A moved frame takes what it holds along; arrows stay " +
+        "attached. Several changes at once: board_batch.")]
     public Task<string> BoardUpdate(UiHub hub,
         [Description("The item's id (board_get), or its exact text.")] string id,
         [Description("Optional new text.")] string? text = null,
@@ -186,12 +192,43 @@ public sealed class DuoTools(TabContext ctx)
         [Description("Optional new height.")] double? height = null,
         [Description("Optional line and text colour: black, red, green, blue, orange, violet, pink, teal, grey or #rrggbb.")] string? color = null,
         [Description("Optional fill: red, green, blue, yellow, orange, violet, pink, teal, grey, white, none or #rrggbb.")] string? fill = null,
-        [Description("Optional frame to put it in (id or title; placed under what the frame holds), or 'none' to take it out.")] string? frame = null) =>
+        [Description("Optional frame to put it in (id or title; placed under what the frame holds), or 'none' to take it out.")] string? frame = null,
+        [Description("Optional, an image item only: a new picture file (png, jpg, gif, webp, svg; absolute or relative to the Duo folder).")] string? file = null) =>
         Board(hub, "update", new JsonObject
         {
-            ["id"] = id, ["text"] = text, ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height,
-            ["color"] = color, ["fill"] = fill, ["frame"] = frame,
+            ["item"] = id, ["text"] = text, ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height,
+            ["color"] = color, ["fill"] = fill, ["frame"] = frame, ["file"] = file,
         });
+
+    [McpServerTool(Name = "board_batch"), Description(
+        "Focus Duo: several Board changes in one call, done in order (each step sees what the steps before made; a failed " +
+        "step does not stop the rest). Each step: do = add, update, link or remove, with that tool's fields - add: items; " +
+        "update: id and what changes (text, x, y, width, height, color, fill, frame, file); link: from, to, label?, " +
+        "color?; remove: ids. Like every board change it does not move the user's view (only while the user follows you " +
+        "does the view go to what the batch changed). Returns one line per step. If the board is busy the answer says " +
+        "'queued': it will be done once - do not repeat it.")]
+    public Task<string> BoardBatch(UiHub hub,
+        [Description("The steps, in order.")] BoardStep[] steps)
+    {
+        var list = new JsonArray();
+        foreach (var s in steps ?? [])
+        {
+            JsonArray? items = null, ids = null;
+            if (s.Items != null)
+            {
+                items = [];
+                foreach (var it in s.Items) items.Add(ItemJson(it));
+            }
+            if (s.Ids != null) { ids = []; foreach (var i in s.Ids) ids.Add(i); }
+            list.Add(new JsonObject
+            {
+                ["do"] = s.Do, ["item"] = s.Id, ["items"] = items, ["ids"] = ids, ["text"] = s.Text, ["x"] = s.X, ["y"] = s.Y,
+                ["width"] = s.Width, ["height"] = s.Height, ["color"] = s.Color, ["fill"] = s.Fill, ["frame"] = s.Frame,
+                ["file"] = s.File, ["from"] = s.From, ["to"] = s.To, ["label"] = s.Label,
+            });
+        }
+        return Board(hub, "batch", new JsonObject { ["steps"] = list }, 90);
+    }
 
     [McpServerTool(Name = "board_remove"), Description(
         "Focus Duo: remove items from the Board (by id or exact text). A frame goes with what it holds; arrows attached " +
@@ -238,19 +275,20 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "board_shot"), Description(
-        "Focus Duo: a picture of the Board as it looks - the whole board, one frame or item, or several items (ids: just " +
-        "them, cropped to them - e.g. the ids of a '[board: ... #id]' reference in a user's message). Returns the image " +
-        "and its PNG path (attach it to chat_post images to show it). The file is temporary (gone after 30 minutes): " +
-        "attach it to the chat or copy it into the task folder to keep it.")]
+        "Focus Duo: a picture of the Board as it looks - the whole board (no arguments), one frame or item (id: just it, " +
+        "cropped to it with a small margin; a frame with its title and what it holds), or several items (ids: one picture " +
+        "of just them - e.g. the ids of a '[board: ... #id]' reference in a user's message). Returns the image and its PNG " +
+        "path (attach it to chat_post images to show it). The file is temporary (gone after 30 minutes): attach it to the " +
+        "chat or copy it into the task folder to keep it.")]
     public async Task<CallToolResult> BoardShot(UiHub hub,
-        [Description("Optional frame or item id (or its exact text); the whole board when omitted.")] string? id = null,
+        [Description("Optional frame or item id, e.g. f7 (or its exact text); the whole board when omitted.")] string? id = null,
         [Description("Optional several items (ids or exact texts): one picture of just them, a frame with what it holds.")] string[]? ids = null)
     {
         var result = new CallToolResult { Content = [] };
         void Say(string text) => result.Content.Add(new TextContentBlock { Text = text });
         var list = new JsonArray();
         foreach (var i in ids ?? []) list.Add(i);
-        var answer = await BoardRaw(hub, "shot", new JsonObject { ["id"] = id, ["ids"] = list }, 60);
+        var answer = await BoardRaw(hub, "shot", new JsonObject { ["item"] = id, ["ids"] = list }, 60); // "item": see board_update
         JsonObject? o = null;
         try { o = JsonNode.Parse(answer) as JsonObject; } catch (System.Text.Json.JsonException) { /* a plain answer */ }
         var image = o?["image"]?.GetValue<string>();
@@ -342,4 +380,41 @@ public sealed class BoardItem
     public string? Frame { get; set; }
     [JsonPropertyName("size"), Description("Optional font size of a text item (default 20).")]
     public double? Size { get; set; }
+}
+
+/// <summary>One step of board_batch: a board_add, board_update, board_link or board_remove with its fields.</summary>
+public sealed class BoardStep
+{
+    [JsonPropertyName("do"), Description("add, update, link or remove.")]
+    public string? Do { get; set; }
+    [JsonPropertyName("id"), Description("update: the item's id (board_get) or exact text.")]
+    public string? Id { get; set; }
+    [JsonPropertyName("items"), Description("add: the items to add (as in board_add).")]
+    public BoardItem[]? Items { get; set; }
+    [JsonPropertyName("ids"), Description("remove: the ids of the items to remove.")]
+    public string[]? Ids { get; set; }
+    [JsonPropertyName("text"), Description("update: new text (a frame's title).")]
+    public string? Text { get; set; }
+    [JsonPropertyName("x"), Description("update: new x (left edge, board pixels).")]
+    public double? X { get; set; }
+    [JsonPropertyName("y"), Description("update: new y (top edge).")]
+    public double? Y { get; set; }
+    [JsonPropertyName("width"), Description("update: new width.")]
+    public double? Width { get; set; }
+    [JsonPropertyName("height"), Description("update: new height.")]
+    public double? Height { get; set; }
+    [JsonPropertyName("color"), Description("update, link: line and text colour: black, red, green, blue, orange, violet, pink, teal, grey or #rrggbb.")]
+    public string? Color { get; set; }
+    [JsonPropertyName("fill"), Description("update: fill: red, green, blue, yellow, orange, violet, pink, teal, grey, white, none or #rrggbb.")]
+    public string? Fill { get; set; }
+    [JsonPropertyName("frame"), Description("update: frame to put it in (id or title), or 'none' to take it out.")]
+    public string? Frame { get; set; }
+    [JsonPropertyName("file"), Description("update, an image item only: a new picture file (it keeps its id, place and arrows).")]
+    public string? File { get; set; }
+    [JsonPropertyName("from"), Description("link: the item the arrow starts at.")]
+    public string? From { get; set; }
+    [JsonPropertyName("to"), Description("link: the item the arrow points to.")]
+    public string? To { get; set; }
+    [JsonPropertyName("label"), Description("link: optional text on the arrow.")]
+    public string? Label { get; set; }
 }

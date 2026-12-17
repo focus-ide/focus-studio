@@ -368,23 +368,10 @@ async function makeItem(it, taken, files) {
     if (!text) throw new Error("a text item needs text");
     sk = { type: "text", id, x: 0, y: 0, text, fontFamily: FONT, fontSize: Number(it.size) > 0 ? Number(it.size) : 20, strokeColor: stroke };
   } else {
-    if (!it.dataURL) throw new Error(it.error || "an image item needs a file");
-    // its size from the load event, not decode(): decode waits for the page to be painted, and a board in a hidden tab
-    // or a minimized window is not painted - the call would hang until the user looks
-    const img = new Image();
-    await new Promise((ok, bad) => {
-      const t = setTimeout(ok, 10000); // no size in time: the default one below
-      img.onload = () => { clearTimeout(t); ok(); };
-      img.onerror = () => { clearTimeout(t); bad(new Error(`not a picture the board can show: ${it.file ?? ""}`)); };
-      img.src = it.dataURL;
-    });
-    const nw = img.naturalWidth || 200, nh = img.naturalHeight || 200;
+    const { nw, nh, fileId } = await picture(it, files);
     const s = w ? w / nw : hh ? hh / nh : Math.min(1, 480 / Math.max(nw, nh));
-    // the file's id comes from its content (Excalidraw's way): two pictures never share one, the same picture is kept once
-    const fileId = await contentId(it.dataURL);
-    files.push({ id: fileId, dataURL: it.dataURL, mimeType: it.mimeType || "image/png", created: Date.now() });
     sk = { type: "image", id, x: 0, y: 0, width: nw * s, height: nh * s, fileId, status: "saved", roughness: 0, strokeColor: "transparent",
-      customData: it.file ? { file: String(it.file).split(/[\\/]/).pop() } : undefined }; // its name, for references
+      customData: it.file ? { file: fileName(it.file) } : undefined }; // its name, for references
   }
   const els = convertToExcalidrawElements([sk], { regenerateIds: false });
   const main = els[0];
@@ -396,6 +383,25 @@ async function makeItem(it, taken, files) {
   return { els, main, kind, text, frame: it.frame, x: num(it.x), y: num(it.y) };
 }
 const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? undefined : Number(v));
+const fileName = (f) => String(f).split(/[\\/]/).pop();
+/** A picture read by the panel (it.dataURL, it.mimeType; it.error when it could not be read): its natural size and its
+ *  file id, the file pushed to `files` for the scene. */
+async function picture(it, files) {
+  if (!it.dataURL) throw new Error(it.error || "an image item needs a file");
+  // its size from the load event, not decode(): decode waits for the page to be painted, and a board in a hidden tab
+  // or a minimized window is not painted - the call would hang until the user looks
+  const img = new Image();
+  await new Promise((ok, bad) => {
+    const t = setTimeout(ok, 10000); // no size in time: the default one below
+    img.onload = () => { clearTimeout(t); ok(); };
+    img.onerror = () => { clearTimeout(t); bad(new Error(`not a picture the board can show: ${it.file ?? ""}`)); };
+    img.src = it.dataURL;
+  });
+  // the file's id comes from its content (Excalidraw's way): two pictures never share one, the same picture is kept once
+  const fileId = await contentId(it.dataURL);
+  files.push({ id: fileId, dataURL: it.dataURL, mimeType: it.mimeType || "image/png", created: Date.now() });
+  return { nw: img.naturalWidth || 200, nh: img.naturalHeight || 200, fileId };
+}
 async function contentId(dataURL) {
   try {
     const d = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(dataURL));
@@ -613,10 +619,21 @@ function relabel(c, text, all, color) {
   return { container, label: nl, dead: old ? newElementWith(old, { isDeleted: true }) : undefined };
 }
 
-function update(a) {
+// The item comes as `item`: the request's own "id" field is taken by the window's request number on the way here.
+async function update(a) {
+  const ref = a.item ?? a.id;
+  if (ref == null || String(ref).trim() === "") return { text: "Give the item: its id (board_get lists them) or exact text." };
+  const all0 = mapOf(live()), e0 = resolve(all0, ref);
+  if (!e0) return { text: `No item '${ref}' on the board (board_get lists them).` };
+  // a new picture is loaded first (it takes a moment); the scene is read after that, as it is then
+  let pic, files = [];
+  if (a.file != null && a.file !== "") {
+    if (e0.type !== "image") return { text: `${e0.id} is a ${kindOf(e0)}, not an image: only an image takes a new picture (file).` };
+    try { pic = await picture(a, files); } catch (err) { return { text: `${e0.id}: the picture was not changed - ${err?.message ?? err}` }; }
+  }
   const scene = live(), all = mapOf(scene);
-  const e = resolve(all, a.id);
-  if (!e) return { text: `No item '${a.id}' on the board (board_get lists them).` };
+  const e = all.get(e0.id);
+  if (!e) return { text: `${e0.id} is no longer on the board (board_get lists them).` };
   const next = new Map(), extra = [];
   const cur = (id) => next.get(id) ?? all.get(id);
   const set = (el, props) => next.set(el.id, newElementWith(cur(el.id), props));
@@ -652,7 +669,19 @@ function update(a) {
     done.push(frameId ? `in frame ${frameId}` : "out of its frame");
   }
   const w = num(a.width), hh = num(a.height);
-  if ((w || hh) && e.type !== "arrow" && e.type !== "line") {
+  if (pic) {
+    // the new picture keeps its own proportions: given a width or a height, the other follows; given neither, it fits
+    // the item's old box, centred in it (the same box when the proportions match) - nothing around it is covered
+    const now = cur(e.id), r = pic.nh / pic.nw;
+    let nw, nh;
+    if (w && hh) { nw = w; nh = hh; }
+    else if (w || hh) { nw = w ?? hh / r; nh = hh ?? w * r; }
+    else { const s = Math.min(now.width / pic.nw, now.height / pic.nh); nw = pic.nw * s; nh = pic.nh * s; }
+    const nx = w || hh ? now.x : now.x + (now.width - nw) / 2, ny = w || hh ? now.y : now.y + (now.height - nh) / 2;
+    set(e, { fileId: pic.fileId, status: "saved", x: nx, y: ny, width: nw, height: nh,
+      customData: { ...(e.customData ?? {}), file: fileName(a.file) } });
+    done.push(`picture ${quote(fileName(a.file))} at ${r0(nx)},${r0(ny)} size ${r0(nw)}x${r0(nh)}`);
+  } else if ((w || hh) && e.type !== "arrow" && e.type !== "line") {
     set(e, { width: w ?? e.width, height: hh ?? e.height });
     done.push(`size ${r0(w ?? e.width)}x${r0(hh ?? e.height)}`);
   }
@@ -675,7 +704,7 @@ function update(a) {
     } else return { text: `A ${e.type} has no text.` };
     done.push(`text ${quote(text)}`);
   }
-  if (!done.length) return { text: "Nothing to change: give text, x/y, width/height, color, fill or frame." };
+  if (!done.length) return { text: "Nothing to change: give text, x/y, width/height, color, fill, frame or (an image) file." };
   // its frame grows to hold it (a frame cuts off what sticks out of it)
   const now = cur(e.id), fid = now.frameId && !isFrame(now) ? now.frameId : null, fr = fid && cur(fid);
   if (fr) {
@@ -689,6 +718,7 @@ function update(a) {
   const arrows = scene.filter((x) => x.type === "arrow" && !touched.has(x.id) &&
     (touched.has(x.startBinding?.elementId) || touched.has(x.endBinding?.elementId)));
   for (const x of rearrow(arrows.map((x) => cur(x.id)), cur)) next.set(x.id, x);
+  if (files.length) addFiles(files);
   commit([...scene.map((x) => next.get(x.id) ?? x), ...extra]);
   changedHere([cur(e.id), ...extra]);
   return { text: `${e.id}: ${done.join(", ")}.` };
@@ -710,6 +740,29 @@ function remove({ ids }) {
   changedHere(scene.filter((e) => gone.has(e.id))); // where they were
   const visible = [...gone].filter((id) => !all.get(id)?.containerId);
   return { text: `${asked ? `Removed ${visible.join(", ")}.` : "Nothing removed."}${missing.length ? ` Not on the board: ${missing.join(", ")}.` : ""}` };
+}
+
+/** board_batch: several changes in one call, in order (each sees what the ones before made); a failed step does not stop
+ *  the rest. As every agent change, it never moves the user's view - unless the user follows this agent: then the view
+ *  goes once to all the batch changed (run() does it with `area`). */
+const STEPS = { add: (s) => add(s), update: (s) => update(s), link: (s) => link(s),
+  remove: (s) => remove({ ids: s.ids ?? s.item ?? s.id }) };
+async function batch({ steps }) {
+  const list = Array.isArray(steps) ? steps : [];
+  if (!list.length) return { text: 'Nothing to do: give steps, e.g. [{"do": "update", "item": "c4", "text": "..."}].' };
+  const out = [], boxes = [], ids = [];
+  for (const [i, s] of list.entries()) {
+    const op = String(s?.do ?? "").trim().toLowerCase(), fn = STEPS[op];
+    area = null;
+    let text;
+    try { text = fn ? (await fn(s ?? {})).text : `unknown step '${s?.do ?? ""}' (add, update, link or remove)`; }
+    catch (e) { text = `failed: ${e?.message ?? e}`; }
+    if (area) { boxes.push(area.box); ids.push(...area.ids); }
+    out.push(`${i + 1}. ${fn ? `${op}: ` : ""}${text}`);
+  }
+  area = boxes.length ? { ids, box: [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
+    Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))] } : null;
+  return { text: out.join("\n") };
 }
 
 // ---------- diagrams from Mermaid ----------
@@ -761,32 +814,30 @@ async function flow({ mermaid, title, frame, x, y }) {
 
 // ---------- pictures ----------
 
-/** board_shot: the whole board, one frame (cut to it), or items (id, or ids: just them - frames with what they hold,
- *  labels with their items - cropped to their bounds). */
-async function shot({ id, ids }) {
+/** board_shot: the whole board, or items (item / id, or ids: just them - frames with their titles and what they hold,
+ *  labels with their items - cropped to their bounds with a small margin). The item comes as `item`: the request's own
+ *  "id" field is taken by the window's request number on the way here. */
+async function shot({ item, id, ids }) {
   const scene = live();
   if (!scene.length) return { text: "The board is empty: nothing to picture." };
-  let elements = scene, frame = null, what = "the whole board", note = "";
-  const refs = [...(Array.isArray(ids) ? ids : ids != null ? [ids] : []), id].map((s) => String(s ?? "").trim()).filter(Boolean);
+  let elements = scene, what = "the whole board", note = "", crop = false;
+  const refs = [...(Array.isArray(ids) ? ids : ids != null ? [ids] : []), item ?? id].map((s) => String(s ?? "").trim()).filter(Boolean);
   if (refs.length) {
     const all = mapOf(scene), found = [], missing = [];
     for (const r of refs) { const e = resolve(all, r); if (!e) missing.push(r); else if (!found.includes(e)) found.push(e); }
     if (!found.length) return { text: `No item ${missing.map(quote).join(", ")} on the board (board_get lists them).` };
     if (missing.length) note = ` (not on the board: ${missing.join(", ")})`;
-    if (found.length === 1 && isFrame(found[0])) {
-      frame = found[0];
-      elements = scene.filter((x) => x.id === frame.id || x.frameId === frame.id);
-      what = `frame ${frame.id}`;
-    } else {
-      const keep = new Set(found.map((e) => e.id));
-      for (const x of scene) if (x.frameId && keep.has(x.frameId) && isFrame(all.get(x.frameId))) keep.add(x.id);
-      for (const x of scene) if (x.containerId && keep.has(x.containerId)) keep.add(x.id);
-      elements = scene.filter((x) => keep.has(x.id));
-      what = found.map((e) => e.id).join(", ");
-    }
+    // a frame is exported as an element with what it holds, not as Excalidraw's "exporting frame" (that one is cut
+    // exactly to the frame's edge, without its title or a margin); what sticks out of a frame stays cut off by it
+    const keep = new Set(found.map((e) => e.id));
+    for (const x of scene) if (x.frameId && keep.has(x.frameId) && isFrame(all.get(x.frameId))) keep.add(x.id);
+    for (const x of scene) if (x.containerId && keep.has(x.containerId)) keep.add(x.id);
+    elements = scene.filter((x) => keep.has(x.id));
+    what = found.map((e) => `${isFrame(e) ? "frame " : ""}${e.id}`).join(", ");
+    crop = true;
   }
   const blob = await exportToBlob({
-    elements, files: api.getFiles(), exportingFrame: frame, mimeType: "image/png", exportPadding: 24,
+    elements, files: api.getFiles(), mimeType: "image/png", exportPadding: crop ? 16 : 24,
     appState: { exportBackground: true, viewBackgroundColor: api.getAppState().viewBackgroundColor, exportWithDarkMode: true },
     getDimensions: (w, hh) => { const s = Math.min(2, 2000 / Math.max(w, hh, 1)); return { width: Math.round(w * s), height: Math.round(hh * s), scale: s }; },
   });
@@ -1064,4 +1115,4 @@ async function show(ids) {
   });
 }
 
-const TOOLS = { get, add, link, update, remove, flow, shot, view };
+const TOOLS = { get, add, link, update, remove, flow, shot, view, batch };

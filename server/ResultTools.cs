@@ -62,7 +62,10 @@ public sealed class ResultTools(TabContext ctx)
         "copies. An .html file (or its folder: index.html), absolute or relative to the Duo folder; its task folder is " +
         "served over http on this computer (modules and fetch work). When a file the page loaded changes, the page " +
         "reloads (a burst of writes is one reload); other files and dot-folders such as .drafts/ never reload it. " +
-        "A local dev server address (http://127.0.0.1:<port>/) works too.")]
+        "A local dev server address (http://127.0.0.1:<port>/) works too. Pointer lock: in the user's pane a click " +
+        "may take the real mouse (Esc gives it back); your hidden copy cannot hold a real mouse, so there it is played - " +
+        "requestPointerLock() makes document.pointerLockElement that element and fires pointerlockchange (never " +
+        "pointerlockerror); exitPointerLock() or Escape (result_key) clears it.")]
     public Task<string> ResultOpen(UiHub hub,
         [Description("The page: path to an .html file or its folder, or http://127.0.0.1:<port>/...")] string path,
         [Description("Optional size the page is made for, for everyone (the user's pane too): " + Devices +
@@ -140,7 +143,7 @@ public sealed class ResultTools(TabContext ctx)
         [Description(ShotArg)] string? shot = null) =>
         Ask(hub, "touch", new JsonObject
         {
-            ["phase"] = phase, ["x"] = x, ["y"] = y, ["id"] = id, ["duration_ms"] = duration_ms, ["shot"] = shot,
+            ["phase"] = phase, ["x"] = x, ["y"] = y, ["finger"] = id, ["duration_ms"] = duration_ms, ["shot"] = shot,
         });
 
     [McpServerTool(Name = "result_pinch"), Description(

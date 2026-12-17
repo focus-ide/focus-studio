@@ -15,7 +15,7 @@ import { initSkins, resolveSkin, skinAccent, terminalTheme, themeOf, onTabSkins,
 import { MiniPlayer, type YtState } from "./youtube.js";
 import { VerdictCard, toVerdict, type Verdict } from "./reviewVerdict.js";
 import { TabStrip } from "./tabStrip.js";
-import { confirmReport } from "./reportDialog.js";
+import { ReportNotice } from "./reportDialog.js";
 import { DuoPane, type DuoApi, type DuoMsg, type CodexInfo } from "./duoPane.js";
 import type { ResultInfo } from "./duoResult.js";
 
@@ -656,22 +656,26 @@ class TabPage {
       : `Tab "${p.label}" (${p.info.id}) is working or starting: the message waits and goes in when its Claude is free.`;
   }
 
-  /** Claude's report_focus_problem: cleaned by Focus, shown to the person as it will go; sent only on their yes. summary:
-   *  Claude's one sentence for the person in their language (shown, never sent). pasted: how many of the latest images
-   *  the person sent from this tab go along (Claude knows them only as [Image #N]). */
+  /** The Focus problem reports waiting in this tab for the person (a pill in the page, a badge on the tab). */
+  private reports?: ReportNotice;
+
+  /** Claude's report_focus_problem: cleaned by Focus and left in the tab as it will go; sent only on the person's click.
+   *  Claude gets its answer at once and goes on: the report waits without popping up or taking the keyboard (one that
+   *  did got closed by the next typed key). summary: Claude's one sentence for the person in their language (shown,
+   *  never sent). pasted: how many of the latest images the person sent from this tab go along ([Image #N] to Claude). */
   private async report(text: string, summary: string, kind: string, images: string[], pasted: number): Promise<string> {
+    const waits = "The report waits in the Focus window until the person decides (a bug badge on this tab); nothing is " +
+      "sent without their yes. Do not wait for it and do not offer it again.";
+    const notice = this.reports ??= new ReportNotice(this.root, this.tabEl, this.claudeEl,
+      (token, a) => a === "no" ? (lens.reportDrop(token), Promise.resolve("")) : lens.reportSend(token, a === "yes"));
+    if (!notice.reserve(text)) return waits; // the same report again: it already waits
     const defaults = new Set(["talk.title", "find.title", "review.title"].map((k) => t(k)));
     const extra = [...pages.values()].flatMap((p) => [p.title, p.topicEl.textContent ?? ""]).filter((w) => w && !defaults.has(w));
     const shots = this.input.sentImages, n = Math.max(0, Math.min(3, Math.floor(pasted) || 0));
     const r = await lens.reportPrepare(text, kind, [...(n ? shots.slice(-n) : []), ...images], extra);
-    if ("error" in r) return r.error;
-    const was = this.claudeState;
-    this.setClaude("wait"); // the tab shows that it waits for the person
-    const a = await confirmReport({ kind, tab: this.label, summary, text: r.text, cut: r.cut, thumbs: r.thumbs, skipped: r.skipped }, this.root);
-    this.setClaude(was);
-    if (a === "no") { lens.reportDrop(r.token); return "The person said no: nothing was sent. Do not offer this report again."; }
-    const sent = await lens.reportSend(r.token, a === "yes");
-    return a === "noShots" ? `${sent} The person chose to send it without the screenshots.` : sent;
+    if ("error" in r) { notice.release(text); return r.error; }
+    notice.add({ kind, tab: this.label, summary, text: r.text, cut: r.cut, thumbs: r.thumbs, skipped: r.skipped }, r.token, text);
+    return waits;
   }
 
   private describe() {

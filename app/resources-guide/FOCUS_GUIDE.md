@@ -458,7 +458,8 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   the last write of a burst; other files of the folder (reports, temp files) and dot-folders (`.duo`, `.git`, `.drafts`
   - the agents keep drafts there) never reload it. "Auto" off pins the page here: instead of reloading, the toolbar
   shows "New version - reload" (its tip names the changed files); a click loads it. The page's sound plays; it cannot
-  leave the pane (no navigating Focus away, no popups, no dialogs).
+  leave the pane (no navigating Focus away, no popups, no dialogs). A game may take the mouse on a click (pointer lock,
+  to look around); Esc gives it back.
 - Versions (off by default; Settings -> General -> "Duo versions" turns them on for Duos created or opened from then
   on - while off there is no repository, no `duo_version` rule and no "Versions" button): each Duo folder is a git
   repository of its own on this computer (no remote, never pushed), made when the
@@ -491,7 +492,9 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   theirs. Shots and frames are JPEG files in `.duo/tmp` inside the Duo folder; each is deleted 30 minutes after it was
   made (after a Focus restart every one gets its 30 minutes anew; files outside `.duo/tmp` are never touched). A shot
   attached to the chat or put on the board stays (the chat and the board keep their own copy). A copy pauses after a
-  minute without the agent's calls and closes after ten (the next call opens it again).
+  minute without the agent's calls and closes after ten (the next call opens it again). A hidden copy cannot hold the
+  real mouse, so pointer lock is played there: `requestPointerLock()` makes `document.pointerLockElement` that element
+  and fires `pointerlockchange` (never `pointerlockerror`); `exitPointerLock()` or Escape clears it.
 - "Frame to chat" (📷 on the Result's toolbar): grabs the window and opens it large with a choice on top: "Result only"
   (the page), "Area" (drag to outline a part) or "Whole window" (the chat and the terminals go in too); the size of
   what goes is shown. Each click on the picture puts a red numbered ring (rings keep their places when the choice
@@ -669,6 +672,9 @@ Safety: all moves go through stash commits that are dropped only after success. 
 ("The jump failed - everything is back as it was, Claude continues the same conversation."; git's words under
 "Details"), Claude in both tabs comes back with the same conversation, and the hashes of stash commits that still hold
 work are shown.
+Git LFS: the main folder always gets real LFS content (only thin copies skip it). After a jump, and when a tab first
+opens the main folder, Focus looks for LFS files left there as bare pointers and fills them from the local LFS store
+(`git lfs checkout`, `git lfs pull` for objects not on this computer); pointers that stay are shown on the tab.
 No jump if the main folder is in detached HEAD. No jump either if the main folder was switched outside Focus away from
 the branch of its own tab: "The main folder is on branch <X>, not on <Y> of tab "<tab>" — it was switched outside
 Focus. Switch it back to <Y> (or close that tab) and jump again."
@@ -1077,8 +1083,15 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
   call. A call Focus could not even start before the tool's own wait ran out is cancelled, never done later; a look
   (`board_get`, `board_shot`) on a busy board answers "busy, ask again".
 - `board_link(from, to, label?, color?)` — an arrow between two items (by id or exact text), attached to both.
-- `board_update(id, text?, x?, y?, width?, height?, color?, fill?, frame?)` — changes an item; a moved frame takes what
-  it holds, attached arrows follow; `frame` = a frame to put it in or `none` to take it out.
+- `board_update(id, text?, x?, y?, width?, height?, color?, fill?, frame?, file?)` — changes an item; a moved frame
+  takes what it holds, attached arrows follow; `frame` = a frame to put it in or `none` to take it out; `file` (an
+  image only) = a new picture in its place: the item keeps its id, place and arrows, the picture keeps its own
+  proportions and fits the old box (centred in it) unless `width` or `height` is given.
+- `board_batch(steps)` — several board changes in one call, in order (each step sees what the ones before made; a
+  failed step does not stop the rest): each step is `{do: add | update | link | remove, ...}` with that tool's fields
+  (add: `items`; update: `id` and what changes; link: `from`, `to`, `label?`, `color?`; remove: `ids`). Answers one
+  line per step. Like every agent change it does not move the user's view, except while the user follows that agent:
+  then the view goes once to all the batch changed.
 - `board_remove(ids)` — removes items (a frame with what it holds, attached arrows with their items); Ctrl+Z on the
   board brings them back.
 - `board_flow(mermaid, title?, frame?, x?, y?)` — a diagram from Mermaid text (flowchart without subgraphs, sequence,
@@ -1090,9 +1103,10 @@ Duo tab only (see "Duo tab"; Codex gets the same tools):
   100% (0.1–30), alone it keeps the middle; nothing = the whole board (at most 100%). Refused while the user follows
   the other agent; waits while the user is drawing or the Board is off the screen; answers what the view shows now
   and at what zoom. On a busy board it answers "busy, ask again" like the looks.
-- `board_shot(id?, ids?)` — a PNG of the whole board, of one frame or item, or of several items (`ids`: just them,
-  frames with what they hold, cropped to them - e.g. the ids of a reference in a message), returned as an image with its path (saved in
-  `.duo/tmp`, deleted 30 minutes after it was made).
+- `board_shot(id?, ids?)` — a PNG of the whole board (no arguments), of one frame or item (`id`), or of several items
+  (`ids`: just them - e.g. the ids of a reference in a message), cropped to them with a small margin (a frame with its
+  title and what it holds), returned as an image with its path (saved in `.duo/tmp`, deleted 30 minutes after it was
+  made).
 - `result_open(path, device?, clean?)` — opens the task's page in the Result pane for the user and in both agents'
   copies: an .html file or its folder (absolute or relative to the Duo folder) or a local `http://127.0.0.1:<port>/`
   address; `device` = phone, phone-landscape or desktop, the size the page is made for, for everyone. Opening the same
@@ -1140,13 +1154,17 @@ Problems of Focus itself:
   project. `summary` - one plain sentence for the person about what went wrong, in the language Claude speaks with them;
   it is shown in the window and never sent (without it the window shows the first sentence of the text). Before
   anything is sent Focus replaces every name it knows (open projects, folders, branches, remotes, tab names, the user's
-  and the computer's names) and anything shaped like a path, link, email, task id, commit or file name, then asks the
-  person in a window inside that tab (other tabs stay usable; the tab shows that it waits). The window is a "Focus
-  problem report" with a warning-colored header and the tab's name; it says that Claude found a Focus failure (or that
-  the person asked to report one) and offers to send a report to the Focus developers, shows the summary under "What
-  went wrong", lists what goes (the English description and what was replaced in it, the screenshots with their
-  thumbnails, the versions) and keeps the exact text folded under "Exactly what goes". Buttons: "Send", "Send without
-  screenshots" (when there are screenshots), "Don't send" (Esc). Nothing leaves without a click on a Send button.
+  and the computer's names) and anything shaped like a path, link, email, task id, commit or file name. Claude gets its
+  answer at once and goes on; the report waits in that tab without popping up or taking the keyboard: a bug badge on the
+  tab and a small "Focus problem report" pill in the page's top right corner (with a count when several wait; the same
+  text twice is kept once). A mouse click on the pill or the badge opens the report's view over that tab's page: a
+  warning-colored header with the tab's name; it says that Claude found a Focus failure (or that the person asked to
+  report one) and offers to send a report to the Focus developers, shows the summary under "What went wrong", lists what
+  goes (the English description and what was replaced in it, the screenshots with their thumbnails, the versions) and
+  keeps the exact text folded under "Exactly what goes". Buttons: "Send", "Send without screenshots" (when there are
+  screenshots), "Don't send" - mouse clicks only; keys never answer. Esc, a click outside or "Fold" fold the view back
+  to the pill, and the focus stays where the person was typing. Several reports are shown one after another. After a
+  send the pill says for a few seconds whether it went. Nothing leaves without a click on a Send button.
   With the text go only the Focus, Claude Code and system versions and a random number of the installation. Screenshots
   (up to 3) are re-encoded (their metadata dropped) but not cleaned - the person looks at them in the window.
 
@@ -1275,14 +1293,18 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **Claude said it would jump, but the tab is still in its thin copy.** The jump waits for a working Claude in this tab
   or in the main folder's tab: the bar above the terminal says for whom, and it starts as soon as that answer ends
   (Cancel on the bar stops it). A jump that could not happen showed a window with the reason.
+- **Unity (or another editor) cannot read assets of the main folder; the files are ~130 bytes starting with
+  "version https://git-lfs.github.com/spec/v1".** They are Git LFS pointers instead of content (`git status` shows them
+  clean). In the main folder run `git lfs checkout`, then `git lfs pull` if some stay pointers. Focus does this itself
+  after a jump and when a tab first opens the main folder.
 - **Where did "Set aside" changes go?** Into `git stash` of the project, labeled "lens: set aside before jumping to …";
   the notice after the jump has "Take into this tab" and "Discard" for them.
 - **"Focus server failed: …" in the terminal.** The C# helper server did not start for that folder; the map and code
   tools will not work in that tab until it starts (restart the tab or Focus).
 - **Claude cannot use Focus tools.** Only Claude sessions started inside Focus tabs have them.
 - **How do I tell the Focus developers about a problem?** Ask Claude in any tab: "report a Focus problem". It asks what
-  happened, Focus shows what goes and sends it only on "Send". "Not sent: too many reports…" - the limit for one
-  computer per day is reached.
+  happened; the report waits in the tab (a bug badge and a pill in the corner) - click it to see what goes; it is sent
+  only on "Send". "The report did not go: too many reports…" - the limit for one computer per day is reached.
 
 ## Mouse and keys summary
 

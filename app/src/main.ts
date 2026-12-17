@@ -890,7 +890,8 @@ async function prepareReport(text: string, kind: string, images: string[], extra
   const c = await cleanReport(text.slice(0, 18_000), extra);
   const shots = images.slice(0, 3).map(reportImage).filter((x): x is NonNullable<typeof x> => !!x);
   const token = crypto.randomUUID();
-  for (const [k, r] of preparedReports) if (Date.now() - r.at > 3_600_000) preparedReports.delete(k);
+  // a report waits in its tab until the person gets to it, maybe hours later: kept for a day
+  for (const [k, r] of preparedReports) if (Date.now() - r.at > 86_400_000) preparedReports.delete(k);
   preparedReports.set(token, { kind: kind === "user" ? "user" : "auto", text: c.text, images: shots.map((s) => s.jpeg), at: Date.now() });
   return { token, text: c.text, cut: c.cut, thumbs: shots.map((s) => s.thumb), skipped: images.length - shots.length };
 }
@@ -1131,7 +1132,8 @@ function duoRules(me: "claude" | "codex", dir: string, goesOn = false): string {
     "easier to see than to read: the plan and its stages, flows and block diagrams, a story or a structure, references, " +
     "the outcome of a discussion. board_add puts cards, notes, shapes, texts, images (file paths) and frames; board_link " +
     "draws an arrow between two items; board_flow turns Mermaid text into a diagram (the quick way to any flowchart or " +
-    "sequence); board_update and board_remove change and remove items. The user's view of the board (scroll and zoom) is " +
+    "sequence); board_update and board_remove change and remove items (board_update with file swaps an image's picture " +
+    "in place, its arrows kept); board_batch does several changes in one call. The user's view of the board (scroll and zoom) is " +
     "theirs: your changes never move it; board_view moves it only when you want to show them a place - not after every " +
     "change. Items with x and y go exactly there (in a frame " +
     "too); only items without them are laid out. Keep it tidy: one frame per topic, short card " +
@@ -2066,6 +2068,16 @@ function duoResultReload(id: string, files: string[]) {
   }
 }
 
+/** Esc in the window: the Result pane's page (a local frame, the current page or an old version) lets the mouse go. */
+function duoPaneUnlock() {
+  const wc = win?.webContents;
+  if (!wc || wc.isDestroyed()) return;
+  for (const f of wc.mainFrame.framesInSubtree) {
+    if (f === wc.mainFrame || !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//i.test(f.url)) continue;
+    void f.executeJavaScript("document.pointerLockElement && document.exitPointerLock()").catch(() => undefined);
+  }
+}
+
 /** A closed Duo tab: its server, watcher and copies go. */
 function duoResultStop(id: string) {
   const r = duoResults.get(id);
@@ -2143,8 +2155,36 @@ function duoCopyLoad(c: DuoCopy, url: string, note?: string) {
 async function duoCopyEmulate(c: DuoCopy) {
   if (!c.dbg || c.win.isDestroyed()) return;
   const mobile = DUO_DEVICES[c.device].mobile, dbg = c.win.webContents.debugger;
-  await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined);
-  await dbg.sendCommand("Emulation.setTouchEmulationEnabled", { enabled: mobile, maxTouchPoints: mobile ? 5 : 1 }).catch(() => undefined);
+  // both sent at once: before the first load neither is answered until the page is made, and touch must be on by then
+  await Promise.all([
+    dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined),
+    dbg.sendCommand("Emulation.setTouchEmulationEnabled", { enabled: mobile, maxTouchPoints: mobile ? 5 : 1 }).catch(() => undefined),
+  ]);
+}
+
+/** The copy's pointer lock, played: an offscreen page cannot lock a real mouse (it answers pointerlockerror), so
+ *  requestPointerLock only marks the element locked and says so (pointerlockchange); exitPointerLock and Escape undo
+ *  it. A game's "click to look around" logic then runs as it does for the user; the mouse moves as the tools move it. */
+const DUO_COPY_POINTER_LOCK = `(() => {
+  if (window.__focusPointerLock) return;
+  Object.defineProperty(window, "__focusPointerLock", { value: true });
+  let held = null;
+  const say = () => setTimeout(() => document.dispatchEvent(new Event("pointerlockchange", { bubbles: true })), 0);
+  Object.defineProperty(Document.prototype, "pointerLockElement", { configurable: true,
+    get() { return this === document && held && held.isConnected ? held : null; } });
+  Element.prototype.requestPointerLock = function () {
+    if (held !== this) { held = this; say(); }
+    return new Promise((ok) => setTimeout(ok, 0));
+  };
+  Document.prototype.exitPointerLock = function () { if (held) { held = null; say(); } };
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && held) document.exitPointerLock(); }, true);
+})();`;
+
+/** Scripts every page of the copy gets before its own (each frame, each load). */
+async function duoCopyScripts(c: DuoCopy) {
+  if (!c.dbg || c.win.isDestroyed()) return;
+  await c.win.webContents.debugger.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: DUO_COPY_POINTER_LOCK })
+    .catch(() => undefined);
 }
 
 function duoCopySize(c: DuoCopy, device: DuoDevice) {
@@ -2204,8 +2244,14 @@ async function duoCopyReady(id: string, agent: DuoAgent, device?: DuoDevice, cle
     w.webContents.on("render-process-gone", (_e, d2) => duoCopyLog(copy, `error: the page crashed (${d2.reason})`));
     w.webContents.on("unresponsive", () => duoCopyLog(copy, "error: the page hangs (not responding)"));
     try { w.webContents.debugger.attach("1.3"); copy.dbg = true; } catch { /* plain mouse and keys then */ }
-    await duoCopyEmulate(copy);
+    // the pointer lock played (the debugger's script runs before the page's own; this one catches a copy without it)
+    w.webContents.on("dom-ready", () => void w.webContents.executeJavaScript(DUO_COPY_POINTER_LOCK).catch(() => undefined));
+    // Not awaited before the load: a copy that has loaded nothing has no page to answer the debugger, so awaiting it
+    // first hung the first result_open and left the copy blank (eval and shots failed) until a reload loaded it. Sent
+    // first, the commands wait and reach the page as it is made.
+    const set = Promise.all([duoCopyEmulate(copy), duoCopyScripts(copy)]);
     duoCopyLoad(copy, r.url, `--- opened ${r.url}${clean ? " (empty storage)" : ""} ---`);
+    copy.loaded = Promise.all([copy.loaded, Promise.race([set, sleep(3000)])]);
   }
   duoCopySize(c, want);
   duoCopyWake(r, agent, c);
@@ -2779,7 +2825,7 @@ async function duoResultTool(id: string, agent: DuoAgent, op: string, a: Record<
       case "touch": {
         const phase = String(a.phase ?? "").toLowerCase();
         if (!["down", "move", "up", "cancel"].includes(phase)) return "phase: down, move, up or cancel.";
-        const fid = Math.round(num(a.id, 0, 9, 0));
+        const fid = Math.round(num(a.finger, 0, 9, 0)); // "finger", not "id": the request envelope owns "id"
         const p = a.x == null || a.y == null ? undefined : { x: Math.round(num(a.x, -1e6, 1e6, -1)), y: Math.round(num(a.y, -1e6, 1e6, -1)) };
         if ((phase === "down" || phase === "move") && !p) return `Give x and y for ${phase}.`;
         if (p) { const bad = duoPointsCheck(r, agent, c, a.shot, [p]); if (bad) return bad; }
@@ -3415,7 +3461,8 @@ const reportPrompt =
   "report it once per problem with mcp__lens__report_focus_problem (kind 'auto') and go on with the work. When the user asks " +
   "to report a Focus problem, ask what happened and whether to attach screenshots, then report it (kind 'user'); images the " +
   "user sent in this tab reach you as [Image #N] - attach them with pasted_images = how many of the latest ones. Focus shows " +
-  "the person your summary (one plain sentence in their language), the text and the screenshots and sends only on their yes. The report " +
+  "the person your summary (one plain sentence in their language), the text and the screenshots when they get to it and sends only " +
+  "on their yes; the tool answers at once - do not wait for their decision or ask about it. The report " +
   "describes Focus's behaviour ALONE: what was done in Focus, what it did, what was expected, error text - never any name, " +
   "path, file, branch, task, code, company, person or content of the project, not even a hint (write '<file>', '<branch>'). " +
   "Problems of the project or of Claude Code itself are not reported.";
@@ -3985,6 +4032,11 @@ async function prepareTab(tab: Tab, isNew: boolean) {
   if (!tabs.has(tab.id)) { if (tab.port) releaseServer(tab.project); return; } // closed while starting
   mark(`tab ready ${tab.id}`);
   win?.webContents.send("tab-ready", tabInfo(tab));
+  // A tab in the main folder: LFS pointers left there earlier get repaired (once per project per run of Focus).
+  if (tab.repo && !tab.thin && tab.port && projectKey(tab.project) === projectKey(tab.repo) && !lfsChecked.has(projectKey(tab.repo))) {
+    lfsChecked.add(projectKey(tab.repo));
+    void healLfs(tab.repo, tab);
+  }
   if (tab.wantPty && !tab.pty) startClaude(tab, tab.cols ?? 120, tab.rows ?? 30);
   if (tab.wantCodex) startCodex(tab);
 }
@@ -4645,6 +4697,7 @@ async function startJump(x: Tab, stopped: boolean) {
   if (x.jumpWait !== w) return;
   if (r === "busy") { w.running = false; w.calm = 0; showJumpWait(x); return; }
   endJumpWait(x, r);
+  if (!r && x.repo) void healLfs(x.repo, x); // the jump has succeeded already: this only repairs and warns
 }
 
 /**
@@ -4694,6 +4747,37 @@ function jumpNoteFor(t: Tab): string {
     `saw the same message. This tab still works in its thin copy (${t.project}).`;
 }
 
+const lfsHeals = new Map<string, Promise<void>>();
+const lfsChecked = new Set<string>(); // projects whose main folder was checked when a tab opened it
+
+/**
+ * Safety net for the main folder after a jump (and when a tab first opens it): Git LFS files left there as bare
+ * pointers (a git step that skipped smudge; git status shows them clean, the editor breaks) get their real content
+ * (G.lfsRepair). Runs in the background, one per project; a jump of that project waits for it. Pointers that stay
+ * are logged and shown on the tab like a jump's problem.
+ */
+function healLfs(repo: string, t?: Tab): Promise<void> {
+  const key = projectKey(repo);
+  const running = lfsHeals.get(key);
+  if (running) return running;
+  const job = (async () => {
+    try {
+      const r = await G.lfsRepair(repo, A.noPrompt);
+      if (!r?.found) return;
+      log(`lfs: ${r.found} LFS files were bare pointers in ${repo}; ${r.found - r.left.length} restored` +
+        `${r.pulled ? " (git lfs pull)" : ""}${r.left.length ? `, still pointers: ${r.left.slice(0, 20).join(", ")}${r.left.length > 20 ? ` ... +${r.left.length - 20}` : ""}` : ""}`);
+      if (r.left.length && t && tabs.has(t.id))
+        win?.webContents.send("tab-jump", t.id, "", "", { message: tr("main.lfsPointers", { n: String(r.left.length) }), details: r.left.slice(0, 50).join("\n") });
+    } catch (e) {
+      log(`lfs: repair in ${repo} failed: ${e}`);
+      if (t && tabs.has(t.id))
+        win?.webContents.send("tab-jump", t.id, "", "", { message: tr("main.lfsRepairFailed"), details: e instanceof Error ? e.message : String(e) });
+    } finally { lfsHeals.delete(key); }
+  })();
+  lfsHeals.set(key, job);
+  return job;
+}
+
 /**
  * The jump itself, once no Claude works: the place again (it may have changed while the jump waited), the question about
  * foreign changes, the checks, then the steps. "busy": a Claude started working meanwhile - nothing was touched.
@@ -4707,6 +4791,7 @@ async function runJump(x: Tab): Promise<JumpResult | "busy"> {
   if (jumpBlocked(place)) { log(`jump [${x.id}] not started: ${place.message}`); return place; }
   const { repo, live, mainBranch, already } = place;
   win?.webContents.send("tab-jump", x.id, "run", "", null);
+  await lfsHeals.get(projectKey(repo)); // an LFS repair still writing the main folder ends first
 
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const undo: { what: string; fn: () => Promise<unknown> }[] = [];
@@ -5619,6 +5704,11 @@ async function main() {
     const lv = e?.level ?? level, msg = e?.message ?? message;
     if (lv === "error" || lv === "warning" || lv >= 2) log(`renderer: ${msg} (${e?.sourceId ?? source}:${e?.lineNumber ?? line})`);
   });
+  // The Result pane's game may take the mouse on a click (pointer lock: Electron allows it, no permission handler is
+  // set); Esc gives it back. The page is a frame of another origin, out of the window's reach, so it is asked here.
+  win.webContents.on("before-input-event", (_e, input) => {
+    if (input.type === "keyDown" && input.key === "Escape" && duoResults.size) duoPaneUnlock();
+  });
 
   A.init({ tr, log });
   A.startCredentialServer();
@@ -6139,7 +6229,7 @@ async function main() {
     c.cols = cols; c.rows = rows;
     try { c.pty?.resize(cols, rows); } catch { /* exited */ }
   });
-  // report_focus_problem: cleaned and kept here until the person's answer in the window (yes / yes without screenshots / no)
+  // report_focus_problem: cleaned and kept here until the person's answer in its tab (yes / yes without screenshots / no)
   ipcMain.handle("report-prepare", (_e, text: string, kind: string, images: string[], extra: string[]) =>
     prepareReport(String(text ?? ""), String(kind ?? ""), Array.isArray(images) ? images.map(String) : [], Array.isArray(extra) ? extra.map(String) : []));
   ipcMain.handle("report-send", (_e, token: string, withImages: boolean) => sendReport(String(token), withImages === true));

@@ -309,8 +309,10 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
 
     [McpServerTool(Name = "report_focus_problem"), Description(
         "Report a problem of Focus itself (this app: its tools, tabs, panels, map, updates) to the Focus developers. Focus " +
-        "removes names it knows, shows the person your summary, the exact text (and screenshots) and sends it only on their " +
-        "yes; the answer says whether it was sent. Always fill summary: one plain sentence for the person, in the language " +
+        "removes names it knows and leaves the report in this tab (a bug badge; it never pops up) with your summary, the exact " +
+        "text (and screenshots); it is sent only when the person clicks Send, whenever they get to it. The answer comes at " +
+        "once: do not wait for the person's decision, do not ask them about it and do not offer the same report again. " +
+        "Always fill summary: one plain sentence for the person, in the language " +
         "you speak with them. The text must describe Focus's behaviour ALONE: what was done in Focus, what Focus did, " +
         "what was expected, the error text with names cut out. NEVER anything about the project, its code, files, paths, " +
         "branches, tasks, company, people or content - not even a hint; write '<file>', '<branch>' instead. Problems of the " +
@@ -318,8 +320,8 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     public async Task<string> ReportFocusProblem(UiHub hub,
         [Description("The report in plain English: where in Focus, the steps, what happened, what was expected. No project details.")] string text,
         [Description("ONE short plain sentence for the person about what went wrong in Focus, in the language you speak with " +
-            "them (e.g. Russian if they write in Russian), no jargon, no names or paths. Shown at the top of the window that " +
-            "asks them; not sent.")] string summary = "",
+            "them (e.g. Russian if they write in Russian), no jargon, no names or paths. Shown at the top of the report's " +
+            "view; not sent.")] string summary = "",
         [Description("'auto' - you noticed it yourself; 'user' - the person asked you to report it.")] string kind = "auto",
         [Description("How many of the latest images the person sent in this tab (you see them as [Image #N]) to attach, up to 3; 0 - none.")] int pasted_images = 0,
         [Description("Optional full paths of other screenshot files the person agreed to attach (up to 3 in all).")] string[]? images = null)
@@ -329,7 +331,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
             ["action"] = "report_problem", ["text"] = text, ["summary"] = summary, ["kind"] = kind, ["pasted"] = pasted_images, ["images"] = list,
-        }, TimeSpan.FromMinutes(30)); // the person reads it first
+        }, TimeSpan.FromSeconds(60)); // Focus only cleans it and leaves it in the tab; the person decides later
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
