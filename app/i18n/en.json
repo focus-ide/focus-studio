@@ -713,7 +713,7 @@
   "duo.noCodex": "Codex not found: no codex in PATH and no Codex app. Install the Codex CLI (npm i -g @openai/codex) or the Codex app and open Duo again.",
   "duo.devPhone": "Phone (390×844)",
   "duo.devLand": "Phone, landscape (844×390)",
-  "duo.devDesktop": "Desktop (1280×800)",
+  "duo.devDesktop": "Desktop: the page fills the pane (agents' copies: 1280×800)",
   "duo.reloadTip": "Reload the page (what it saved stays)",
   "duo.restartTip": "Restart: erase what the page saved (progress, settings) and open it from scratch",
   "duo.auto": "Auto",

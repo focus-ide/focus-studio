@@ -461,8 +461,9 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
 - Result: the task's page (a game or playable, a 3D scene, a site) as the user sees it. The agents open it with
   `result_open`; it stays open after a restart. Focus serves the Duo's folder (a page outside it: its
   own folder) over http on this computer, a port per tab (modules and loading of models and data work; each tab's page has
-  its own storage). The page is shown at a device's size, scaled down to fit: ▯ phone 390×844, ▭ phone landscape
-  844×390, 🖥 desktop 1280×800 (the agents' copies without a size of their own follow the choice from their next look).
+  its own storage). A phone page is shown at its screen size, scaled down to fit: ▯ phone 390×844, ▭ phone landscape
+  844×390; 🖥 desktop fills the whole pane like a browser window and follows its size (the agents' copies are 1280×800;
+  the agents' copies without a size of their own follow the choice from their next look).
   ⟳ reloads the page (what it saved stays); ⏮ erases what the page saved (progress, settings) and opens it from scratch.
   The page reloads by itself only when a file it loaded (its HTML, scripts, models, data) changes, once, a second after
   the last write of a burst; other files of the folder (reports, temp files) and dot-folders (`.duo`, `.git`, `.drafts`

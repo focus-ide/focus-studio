@@ -231,18 +231,20 @@ export class DuoResult {
     this.fit();
   }
 
-  /** The page at its device's size, scaled down to fit the pane (never up). */
+  /** A phone page at its screen's size, scaled down to fit the pane (never up); a desktop page fills the pane like a
+   *  browser window of that size (a game gets the whole pane, and its resize as the pane changes). */
   private fit() {
     const d = DEVICES[this.info.device];
     const W = this.stage.clientWidth - 16, H = this.stage.clientHeight - 16;
     if (W <= 0 || H <= 0) return;
-    const s = Math.min(1, W / d.w, H / d.h);
-    this.frameBox.style.width = `${Math.round(d.w * s)}px`;
-    this.frameBox.style.height = `${Math.round(d.h * s)}px`;
+    const fill = this.info.device === "desktop";
+    const w = fill ? W : d.w, hh = fill ? H : d.h, s = fill ? 1 : Math.min(1, W / d.w, H / d.h);
+    this.frameBox.style.width = `${Math.round(w * s)}px`;
+    this.frameBox.style.height = `${Math.round(hh * s)}px`;
     if (this.frame) {
-      this.frame.style.width = `${d.w}px`;
-      this.frame.style.height = `${d.h}px`;
-      this.frame.style.transform = `scale(${s})`;
+      this.frame.style.width = `${w}px`;
+      this.frame.style.height = `${hh}px`;
+      this.frame.style.transform = s === 1 ? "" : `scale(${s})`;
     }
   }
 
