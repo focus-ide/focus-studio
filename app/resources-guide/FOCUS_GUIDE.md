@@ -351,7 +351,7 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   clear; the user renames it with a double click on the tab name.
 - Board: a whiteboard shared by the user and both agents (Excalidraw, built into Focus, works offline): dark, straight
   lines and the normal font by default, Excalidraw's own toolbar (shapes, arrows, text, images, frames, the Mermaid
-  dialog among the extra tools), its menu (save as image, canvas colour, clear, help). The user draws and edits on it as
+  dialog among the extra tools), its menu (save as image, canvas colour only). Nothing on the board leads outside Focus (no help, socials, library site, web embeds, AI). The user draws and edits on it as
   in Excalidraw; the agents put plans, flows and block diagrams, stories, references and outcomes of discussions on it
   with the `board_*` tools (one frame per topic) and say so in the chat. The user's edits on the board reach both
   agents as a short line with their next chat delivery, without waking them ("The user changed the board - frame f2
@@ -359,7 +359,7 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   their own colours on the dark board (SVG too). A frame's title is cut with "…" to the frame's width at any zoom.
   The right-click menu of an item starts with "Reference in message": it puts a reference to the clicked item - or to
   the whole selection when the click is on it, or, on an empty spot inside a frame, to that frame - into the chat's
-  input at the caret and gives the input the focus (nothing is copied, nothing attached). A reference is a short text
+  input at the caret and gives the input the focus (nothing is copied, nothing attached). The rest of the right-click menu is short: on an item - copy, paste, copy as PNG, send to back, bring to front, group/ungroup, duplicate, lock, delete; on the empty board - paste, select all (and unlock all when something is locked); every Excalidraw shortcut still works. A reference is a short text
   the agents read: `[доска: картинка «cat.png» #i7]` (`[board: image «cat.png» #i7]` with the English interface;
   several items: `[доска: рамка «Plan» и ещё 2 #f2 #c4 #i7]`) - the item's kind, its text (a card's label, a frame's
   title, a picture's file name when an agent put it there; an item without one inside a frame: that frame's title)

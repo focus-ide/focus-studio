@@ -8,8 +8,12 @@
 <link rel="stylesheet" href="vendor/excalidraw.css">
 <style>
   html, body, #app { margin: 0; height: 100%; overflow: hidden; background: #121212; }
-  /* the board's own links out (socials, library site) have no place offline */
-  .excalidraw .dropdown-menu-group:has(a[href*="github.com"]), .excalidraw .library-menu-browse-button { display: none !important; }
+  /* nothing on the board leads outside Focus: the help button and its dialog's links, the library site and publishing to
+     it go; the Mermaid dialog's links to its docs read as plain text */
+  .excalidraw .dropdown-menu-group:has(a[href*="github.com"]), .excalidraw .library-menu-browse-button,
+  .excalidraw .help-icon, .excalidraw .HelpDialog__header,
+  .excalidraw [data-testid="lib-dropdown--remove"] { display: none !important; }
+  .excalidraw .ttd-dialog-desc a { pointer-events: none; color: inherit; text-decoration: none; }
 </style>
 </head>
 <body>

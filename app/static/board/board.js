@@ -26,6 +26,8 @@
 // `...(window.focusMenu?.(i)??[])` and a separator first in the element's and the canvas's lists, and the menu shows an
 // item's `focusLabel` as it is (Excalidraw's labels are its own translation keys). See "references" below. And
 // inserting a picture the board already has reads its data URL only when it is one (`/*Focus: ...*/`: ours are blob: URLs).
+// And getContextMenuItems hands both lists to `window.focusMenuTrim` (Excalidraw's menu cut down to a few items, see
+// MENU_KEEP), and the toolbar's web-embed tool is gone (it loads outside sites), both marked `/*Focus: ...*/`.
 //
 // The agents' calls run one at a time, in order (each sees what the previous one made); their short ids (c4, f2, i7)
 // come from counters kept in the board file ("focus": {"ids": ...}), never handed out twice.
@@ -150,10 +152,13 @@ function start({ scene, files: pics, lang, labels }) {
     langCode: lang === "ru" ? "ru-RU" : "en",
     onChange: changed,
     onScrollChange: viewChanged,
-    UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: null, export: false } },
-  }, h(MainMenu, null,
-    h(MainMenu.DefaultItems.SaveAsImage), h(MainMenu.DefaultItems.ChangeCanvasBackground),
-    h(MainMenu.DefaultItems.ClearCanvas), h(MainMenu.DefaultItems.Help))));
+    // nothing on the board leads outside Focus: no AI (Excalidraw's own server), no web embeds, no file/theme/reset
+    // actions in the menu (the board is saved by Focus, the theme is Focus's); the links left in Excalidraw's dialogs
+    // are hidden in board.html
+    aiEnabled: false,
+    validateEmbeddable: false,
+    UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: null, export: false, clearCanvas: false } },
+  }, h(MainMenu, null, h(MainMenu.DefaultItems.SaveAsImage), h(MainMenu.DefaultItems.ChangeCanvasBackground))));
 }
 
 let lastVersion = "", saveTimer = 0, idsTimer = 0;
@@ -1124,6 +1129,23 @@ window.focusMenu = (type) => {
   if (type === "element") return [item((st) => Object.keys(st.selectedElementIds ?? {}).filter((id) => st.selectedElementIds[id]))];
   const f = frameAt(menuAt);
   return f ? [item(() => [f.id])] : [];
+};
+
+/** The right-click menu keeps only these of Excalidraw's items (excalidraw.js hands its lists here, see the top; the
+ *  shortcuts all stay): a short menu of everyday moves, nothing that leaves the board or changes how it looks. */
+const MENU_KEEP = {
+  element: new Set(["focusReference", "copy", "paste", "copyAsPng", "duplicateSelection", "deleteSelectedElements",
+    "bringToFront", "sendToBack", "group", "ungroup", "toggleElementLock"]),
+  canvas: new Set(["focusReference", "paste", "selectAll", "unlockAllElements"]), // the last one only when something is locked
+};
+window.focusMenuTrim = (list, type) => {
+  const keep = MENU_KEEP[type] ?? MENU_KEEP.element, out = [];
+  for (const x of list) {
+    if (typeof x === "string") { if (out.length && typeof out.at(-1) !== "string") out.push(x); } // a separator, once
+    else if (x && keep.has(x.name)) out.push(x);
+  }
+  if (typeof out.at(-1) === "string") out.pop();
+  return out;
 };
 
 /** Tells the panel what to reference: each item's id, kind, text (its label, a frame's title, a picture's file name)
