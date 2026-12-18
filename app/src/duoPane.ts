@@ -246,6 +246,14 @@ export class DuoPane {
   private codex: CodexInfo = {};
   /** The user's picks per agent (kept with the tab); Claude's waits shown until its status line reports it. */
   private picks: { claude?: DuoModel; codex?: DuoModel } = {};
+  /** /compact asked for while the agent worked: typed in when it is free. */
+  private compactNext: Partial<Record<Agent, boolean>> = {};
+  private ctxMenu?: { el: HTMLElement; agent: Agent; btn: HTMLElement };
+  private readonly ctxMenuOff = (e: Event) => {
+    const m = this.ctxMenu;
+    if (!m) return;
+    if (e instanceof KeyboardEvent ? e.key === "Escape" : !m.el.contains(e.target as Node) && !m.btn.contains(e.target as Node)) this.closeCtxMenu();
+  };
   private claudeNext?: DuoModel & { at: number };
   private codexModels: CodexModel[] = [];
   private menu?: { el: HTMLElement; agent: Agent; btn: HTMLElement; model?: string };
@@ -501,9 +509,19 @@ export class DuoPane {
       if (this.menu?.agent === agent) this.menu.btn = mdl;
       const waits = this.waiting(agent);
       if (waits) name.title = t("duo.waitsYou", { who: who(agent) });
+      // the context chip is a button: one item, /compact (sent at once, or when the agent is free)
+      const ctxBtn = (n: number) => {
+        const b = h("button", "duo-win duo-ctx" + (this.compactNext[agent] ? " wait" : ""),
+          t("duo.ctx", { n: Math.round(n) }) + (this.compactNext[agent] ? ` · ${t("duo.compactWait")}` : ""));
+        b.title = t("duo.ctxTip", { who: who(agent) });
+        b.addEventListener("click", () => (this.ctxMenu?.agent === agent ? this.closeCtxMenu() : this.openCtxMenu(agent, b)));
+        if (this.ctxMenu?.agent === agent) this.ctxMenu.btn = b;
+        return b;
+      };
       el.replaceChildren(h("span", "duo-dot" + (waits ? " wait" : busy ? " busy" : ""), ""), name, mdl, ...wins,
-        ...(typeof ctx === "number" ? [h("span", "duo-win", t("duo.ctx", { n: Math.round(ctx) }))] : []));
+        ...(typeof ctx === "number" ? [ctxBtn(ctx)] : []));
     };
+    this.flushCompact();
     const l = this.claude.limits;
     row(this.meterClaude, "claude", this.claude.busy, this.claude.ctx,
       [...(l?.five ? [winLabel(300, l.five.pct, l.five.resets)] : []), ...(l?.week ? [winLabel(10080, l.week.pct, l.week.resets)] : [])]);
@@ -846,6 +864,7 @@ export class DuoPane {
   /** The model menu of an agent: its models by full name with the version, then the effort levels the chosen one has. */
   private openMenu(agent: Agent, btn: HTMLElement) {
     this.closeMenu();
+    this.closeCtxMenu();
     const el = h("div", "mdl-menu duo-mdl-menu");
     this.menu = { el, agent, btn };
     document.body.appendChild(el);
@@ -913,6 +932,53 @@ export class DuoPane {
     else this.codex.next = { model, effort };
     this.api.duoSetModel(this.id, agent, model, effort);
     this.drawMeters();
+  }
+
+  /** The context chip's menu: its one item types /compact into that agent's CLI. */
+  private openCtxMenu(agent: Agent, btn: HTMLElement) {
+    this.closeCtxMenu();
+    this.closeMenu();
+    const el = h("div", "mdl-menu duo-ctx-menu");
+    const b = h("button", "", "/compact");
+    b.title = t("duo.ctxTip", { who: who(agent) });
+    b.addEventListener("click", () => { this.closeCtxMenu(); this.compact(agent); });
+    el.append(b);
+    this.ctxMenu = { el, agent, btn };
+    document.body.appendChild(el);
+    const r = btn.getBoundingClientRect();
+    el.style.left = `${Math.max(6, Math.min(r.left, window.innerWidth - el.offsetWidth - 6))}px`;
+    el.style.top = `${Math.min(r.bottom + 4, window.innerHeight - el.offsetHeight - 6)}px`;
+    document.addEventListener("pointerdown", this.ctxMenuOff, true);
+    document.addEventListener("keydown", this.ctxMenuOff, true);
+  }
+
+  private closeCtxMenu() {
+    this.ctxMenu?.el.remove();
+    this.ctxMenu = undefined;
+    document.removeEventListener("pointerdown", this.ctxMenuOff, true);
+    document.removeEventListener("keydown", this.ctxMenuOff, true);
+  }
+
+  /** /compact now when the agent is free and asks nothing; else it waits for that (a second click while it waits takes
+   *  it back). */
+  private compact(agent: Agent) {
+    if (this.compactNext[agent] && !this.compactFree(agent)) { delete this.compactNext[agent]; this.drawMeters(); return; }
+    this.compactNext[agent] = true;
+    this.drawMeters(); // sends it at once when free
+  }
+
+  private compactFree(agent: Agent): boolean {
+    return !(agent === "claude" ? this.claude.busy : this.codex.busy) && !this.waiting(agent);
+  }
+
+  private flushCompact() {
+    for (const a of ["claude", "codex"] as const) {
+      if (!this.compactNext[a] || !this.compactFree(a)) continue;
+      delete this.compactNext[a];
+      // typed as keys, the way a person types it: both CLIs take "/compact" + Enter as the command
+      this.keys(a, "/compact");
+      void sleep(200).then(() => this.keys(a, "\r"));
+    }
   }
 
   private closeMenu() {

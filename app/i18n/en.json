@@ -691,6 +691,8 @@
   "duo.copyImage": "Copy the image",
   "duo.copied": "copied",
   "duo.ctx": "context: {n}%",
+  "duo.ctxTip": "Compact {who}'s conversation: /compact",
+  "duo.compactWait": "compacts when free",
   "duo.working": "working",
   "duo.idle": "waiting",
   "duo.send": "Send",

@@ -508,7 +508,8 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   at the marked spots.
 - Above the chat: each agent's state (a pulsing dot while it works), its model button, how much of its account limits
   is used ("week: 50% used"; Claude: 5 hours and week; Codex: its own windows; the tooltip tells when the limit resets)
-  and the context used in this tab.
+  and the context used in this tab. A click on the context chip opens one item, `/compact`: it is typed into that
+  agent's CLI at once, or when the agent is free and asks nothing (the chip says so; a second click takes it back).
 - Model and effort: each agent's button shows the full model name with its version and the effort level (e.g.
   "GPT-6.3 Astra · xhigh", "Opus 5.5 · high"). A click opens the menu: the models by full name with the version
   (Claude: every known version of each family; ChatGPT: the models the Duo's `codex debug models` lists, asked once per

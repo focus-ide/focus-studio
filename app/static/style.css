@@ -1139,6 +1139,11 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-mdl-menu { max-width: min(460px, 90vw); }
 .duo-mdl-menu .row { flex-wrap: wrap; }
 .duo-mdl-menu .row + .row { margin-top: 4px; }
+/* the context chip: a button with one item, /compact */
+.duo-ctx { font: inherit; cursor: pointer; }
+.duo-ctx:hover { background: var(--btn-hover); }
+.duo-ctx.wait { font-style: italic; }
+.duo-ctx-menu { padding: 6px; }
 .duo-mdl-menu .row + .hd { margin-top: 9px; }
 .duo-mdl-none { color: var(--text-mute); margin-bottom: 4px; }
 .duo-view { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--backdrop); cursor: zoom-out; }

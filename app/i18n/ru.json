@@ -691,6 +691,8 @@
   "duo.copyImage": "Скопировать картинку",
   "duo.copied": "скопировано",
   "duo.ctx": "контекст: {n}%",
+  "duo.ctxTip": "Сжать разговор {who}: /compact",
+  "duo.compactWait": "сожмётся, когда освободится",
   "duo.working": "работает",
   "duo.idle": "ждёт",
   "duo.send": "Отправить",
