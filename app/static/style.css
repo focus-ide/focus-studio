@@ -1202,6 +1202,7 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-mark-modes > button:hover { background: var(--sel); color: var(--text); }
 .duo-mark-modes > button.on { color: var(--text-strong); border-color: var(--accent); }
 .duo-mark-size { flex: 1; text-align: right; color: var(--text-mute); }
+.duo-mark-scale { padding: 3px 6px; border: 1px solid var(--btn-border); border-radius: 6px; background: var(--btn-bg); color: var(--text); font: inherit; outline: none; cursor: pointer; }
 .duo-mark-dot { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; box-sizing: border-box; border: 3px solid #ff2d2d; border-radius: 50%; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 .duo-mark-dot::after { content: attr(data-n); position: absolute; right: -13px; top: -13px; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: #ff2d2d; color: #fff; font: bold 11px/16px sans-serif; text-align: center; }
 .duo-mark-note { box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font: inherit; outline: none; }

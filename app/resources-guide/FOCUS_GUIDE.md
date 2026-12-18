@@ -507,7 +507,9 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   and fires `pointerlockchange` (never `pointerlockerror`); `exitPointerLock()` or Escape clears it.
 - "Frame to chat" (📷 on the Result's toolbar): grabs the window and opens it large with a choice on top: "Result only"
   (the page), "Area" (drag to outline a part) or "Whole window" (the chat and the terminals go in too); the size of
-  what goes is shown. Each click on the picture puts a red numbered ring (rings keep their places when the choice
+  what goes is shown, and a list next to it picks the size the agents get: "Full size", 1/2, 1/3 or 1/4 of the side
+  (default 1/2; one choice for all Duos, kept between runs; a smaller frame costs fewer tokens and less context, small
+  details blur). Each click on the picture puts a red numbered ring (rings keep their places when the choice
   changes; only those inside what goes are sent); a note under it (Enter sends; "Clear marks", "Cancel", Esc). The
   picture with the rings burnt in goes to the chat as the user's message with that image - both agents get it and look
   at the marked spots.

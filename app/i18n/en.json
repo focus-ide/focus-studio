@@ -752,6 +752,8 @@
   "duo.grabWindow": "Whole window",
   "duo.grabAreaHint": "Drag to outline the area to send",
   "duo.grabWindowNote": "the chat and the terminals go into the frame too",
+  "duo.frameScale": "Frame size for the agents: smaller costs fewer tokens and less context, but small details blur",
+  "duo.frameScaleFull": "Full size",
   "duo.termsHide": "Hide the terminals",
   "duo.termsShow": "Show the terminals",
   "duo.resultEmpty": "The result will be here.\nOnce the task has a page (a game, a 3D scene, a site), the agents open it here. Each of them has its own hidden copy, so their taps never get in your way.",

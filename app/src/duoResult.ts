@@ -280,7 +280,14 @@ export class DuoResult {
       modes.appendChild(b);
     }
     const sizeEl = h("span", "duo-mark-size");
-    modes.appendChild(sizeEl);
+    // what the agents get: full or 1/2..1/4 of the side (tokens and context go with the area); one choice for all Duos
+    const scaleEl = document.createElement("select");
+    scaleEl.className = "duo-mark-scale";
+    scaleEl.title = t("duo.frameScale");
+    for (const s of [1, 2, 3, 4]) scaleEl.add(new Option(s === 1 ? t("duo.frameScaleFull") : `1/${s}`, String(s)));
+    scaleEl.value = String(frameScale());
+    scaleEl.addEventListener("change", () => { localStorage.setItem(FRAME_SCALE_KEY, scaleEl.value); render(); });
+    modes.append(sizeEl, scaleEl);
     const pic = h("div", "duo-mark-pic");
     const view = document.createElement("canvas");
     const sel = h("div", "duo-mark-sel");
@@ -312,7 +319,8 @@ export class DuoResult {
         pic.appendChild(el);
       });
       for (const [m, b] of modeBtns) b.classList.toggle("on", m === mode);
-      sizeEl.textContent = `${Math.round(crop.w)}×${Math.round(crop.h)}${mode === "window" ? " · " + t("duo.grabWindowNote") : ""}`;
+      const s = frameScale();
+      sizeEl.textContent = `${Math.round(crop.w / s)}×${Math.round(crop.h / s)}${mode === "window" ? " · " + t("duo.grabWindowNote") : ""}`;
       hintEl.textContent = picking() ? t("duo.grabAreaHint") : t("duo.markHint");
       pic.classList.toggle("picking", picking());
       send.disabled = picking();
@@ -373,7 +381,7 @@ export class DuoResult {
       send.disabled = true;
       try {
         const shown = marks.filter(inCrop).map((m) => ({ x: m.x - crop.x, y: m.y - crop.y }));
-        const path = await this.api.saveImage(await burn(full, crop, shown), "png");
+        const path = await this.api.saveImage(await burn(full, crop, shown, frameScale()), "png");
         await this.api.duoPost(this.id, note.value.trim() || t("duo.markDefault"), undefined, [path]);
         close();
       } catch { send.disabled = false; }
@@ -389,16 +397,25 @@ export class DuoResult {
   }
 }
 
-/** The chosen part of the grab with its marks burnt in: a red ring with a white edge and its number at each spot. */
-async function burn(img: HTMLImageElement, crop: Box, marks: { x: number; y: number }[]): Promise<Uint8Array> {
+/** "Frame to chat" size: 1 = full, 2..4 = that part of the side. Kept for the whole app (every Duo, every run). */
+const FRAME_SCALE_KEY = "focus.duoFrameScale";
+function frameScale(): number {
+  const s = Number(localStorage.getItem(FRAME_SCALE_KEY) ?? 2);
+  return [1, 2, 3, 4].includes(s) ? s : 2;
+}
+
+/** The chosen part of the grab, made `scale` times smaller, with its marks burnt in: a red ring with a white edge and
+ *  its number at each spot (drawn at the final size, so they stay readable). */
+async function burn(img: HTMLImageElement, crop: Box, marks: { x: number; y: number }[], scale = 1): Promise<Uint8Array> {
   const c = document.createElement("canvas");
-  c.width = Math.round(crop.w);
-  c.height = Math.round(crop.h);
+  c.width = Math.max(1, Math.round(crop.w / scale));
+  c.height = Math.max(1, Math.round(crop.h / scale));
   const g = c.getContext("2d")!;
+  g.imageSmoothingQuality = "high";
   g.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height);
   const R = Math.max(14, Math.round(Math.min(c.width, c.height) * 0.045));
   marks.forEach((m, i) => {
-    const x = m.x, y = m.y;
+    const x = m.x / scale, y = m.y / scale;
     g.lineWidth = Math.max(3, R / 4);
     g.strokeStyle = "#fff";
     g.beginPath(); g.arc(x, y, R + g.lineWidth / 2, 0, Math.PI * 2); g.stroke();
