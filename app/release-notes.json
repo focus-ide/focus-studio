@@ -5,13 +5,17 @@
       "Duo, доска: картинки доски лежат отдельными файлами в .duo/board, а правка на доске переписывает только лёгкую схему (что где лежит) — раньше после каждой правки заново записывался весь файл со всеми картинками, сотни мегабайт. Старая доска переезжает сама при первом открытии, прежний файл остаётся рядом как board.excalidraw.old.",
       "Duo, чат: под сообщениями — маленькие миниатюры, полная картинка открывается по щелчку. В памяти держатся только картинки на экране и на пару экранов вверх и вниз; место под каждую картинку известно заранее, так что при подгрузке ничего не съезжает. Длинный чат открывается с последних сообщений, более ранние дорисовываются при прокрутке вверх.",
       "Duo, доска: ничего на доске больше не ведёт наружу — убраны справка со ссылками, соцсети, библиотеки с сайта, встраивание внешних сайтов и ИИ-пункты. Меню по правой кнопке короткое: «Сослаться в сообщении», копировать, вставить, копировать как PNG, на задний и передний план, дублировать, блокировать, удалить (на пустом месте — вставить и выбрать всё). В главном меню доски — только экспорт изображения и цвет фона.",
-      "Duo, чат: поле «контекст» над чатом — кнопка с одним пунктом /compact: команда уходит агенту сразу или, если он занят, когда освободится."
+      "Duo, чат: поле «контекст» над чатом — кнопка с одним пунктом /compact: команда уходит агенту сразу или, если он занят, когда освободится.",
+      "Duo: ваши сообщения уходят Claude и ChatGPT сразу, даже пока они работают, — модель видит их на следующем шаге (кроме момента, когда агент ждёт ответа в своём меню). Claude больше не считается занятым, пока он только ждёт своих фоновых агентов; а переход вкладки на ветку ждёт, пока эти агенты закончат, и пишет об этом.",
+      "Duo, консоли: открываются прокрученными к концу, а не к началу; пока спрятаны, их размер не меняется, поэтому открытие и закрытие больше не заставляют Claude и Codex заново печатать весь разговор и не подвешивают компьютер."
     ],
     "en": [
       "Duo board: pictures live as separate files in .duo/board, and an edit rewrites only the light scene (what is where) - before, every edit rewrote the whole file with all pictures, hundreds of MB. An old board moves over by itself on first open; the previous file stays as board.excalidraw.old.",
       "Duo chat: small thumbnails under messages, the full picture on a click. Only pictures on screen and a couple of screens above and below are kept in memory; the box of every picture is known in advance, so nothing shifts while they load. A long chat opens at its latest messages; earlier ones are drawn as you scroll up.",
       "Duo board: nothing on the board leads outside any more - help links, socials, online libraries, embedding outside sites and AI items are gone. The right-click menu is short: reference in a message, copy, paste, copy as PNG, send to back / bring to front, duplicate, lock, delete (on the empty canvas: paste and select all). The board main menu keeps only image export and the background colour.",
-      "Duo chat: the context chip above the chat is a button with one item, /compact: sent to that agent at once or, when it is busy, as soon as it is free."
+      "Duo chat: the context chip above the chat is a button with one item, /compact: sent to that agent at once or, when it is busy, as soon as it is free.",
+      "Duo: your messages reach Claude and ChatGPT at once, even while they work - the model sees them at its next step (except while the agent waits for an answer in its own menu). Claude no longer counts as busy while it only waits for its background agents; a tab jump waits for those agents to finish and says so.",
+      "Duo terminals: they open scrolled to the end, not the top; while hidden their size never changes, so opening and closing no longer make Claude and Codex reprint the whole conversation or freeze the computer."
     ]
   },
   {

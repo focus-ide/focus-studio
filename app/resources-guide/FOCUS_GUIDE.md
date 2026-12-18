@@ -343,7 +343,9 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   accent bar and a tint show where it lands). The dividers between panels set their widths.
 - Terminals: Claude's terminal on top, Codex's under it (both take typing directly) in a column at the right edge,
   hidden by default: a thin strip with an arrow ("Claude · ChatGPT") at the tab's right edge slides them out, a second
-  click hides them. They keep running while hidden. An agent asking at its start whether to trust the new Duo's folder
+  click hides them. They keep running while hidden and keep their size (hiding and showing never resizes the agents'
+  terminals, so the agents do not redraw); they come back where they were, at the end of the output unless scrolled
+  up. Their scrollback is 5,000 lines (the chat holds the conversation). An agent asking at its start whether to trust the new Duo's folder
   slides them out (the user answers there). The divider before the column sets its width.
 - The layout (panel order, widths, terminals shown or hidden, their width) is kept with the Duo; the last one arranged
   is how a new Duo opens.
@@ -441,7 +443,10 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   told the clip has sound it cannot hear.
 - Delivery: Focus keeps a read cursor per agent (in the Duo's `state.json`): every message up to it the agent has, and
   none of them is delivered to it again. Messages that come while an agent works wait; when its turn is over they go
-  into its terminal in ONE go, the user's messages first. Claude gets one short line,
+  into its terminal in ONE go, the user's messages first. A new message of the user does not wait: it is typed into
+  the working agent at once (with whatever else waits for it), and the CLI hands it to the model at its next step -
+  except while the agent shows a menu or question for the user. Claude waiting only for its background subagents
+  counts as free (their tool calls do not make it busy). Claude gets one short line,
   `[Duo chat] new: #61 the user, #62 ChatGPT - read them with chat_history` (a short one-line message of the user alone
   comes whole: `[Duo chat] #61 the user: text`), and reads the messages with `chat_history`, where Focus sets the
   authors - nothing typed into its terminal passes for the user's word. Codex gets the messages themselves in one batch.

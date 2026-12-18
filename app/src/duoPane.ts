@@ -1,7 +1,7 @@
 // Focus Duo: the second agent's terminal (Codex, ChatGPT) under Claude's, the work area's panels (Board, Result, Chat)
 // and the shared chat of the two agents and the user with each agent's limits and context. Focus (main) keeps the chat
-// and each agent's read cursor; what came while an agent worked goes into its terminal in one go when its turn is over;
-// the agents post with the lens MCP tool chat_post and read with chat_history.
+// and each agent's read cursor; what came while an agent worked goes into its terminal in one go when its turn is over
+// (the user's word at once, mid-turn, unless a menu waits for the person there); the agents post with the lens MCP tool chat_post and read with chat_history.
 import { t } from "./i18n.js";
 import { terminalTheme } from "./skins.js";
 import { claudeModels, claudeModelName, CLAUDE_EFFORTS, type Limits, type ModelInfo } from "./statusStrip.js";
@@ -63,6 +63,8 @@ export interface DuoApi extends ResultApi, BoardApi {
   /** A chat image's small copy to show in the chat (made by Focus the first time; a GIF or a small image: itself). */
   duoThumb(file: string): Promise<string>;
   duoReact(id: string, n: number, like: 1 | -1 | 0): void;
+  /** The agents showing a menu or question for the person on their screens (nothing is typed into those). */
+  duoWaits(id: string, who: Agent[]): void;
   codexStart(id: string, cols: number, rows: number): void;
   codexInput(id: string, data: string): void;
   /** Keys into the tab's Claude (its terminal's input). */
@@ -201,6 +203,32 @@ const winLabel = (minutes: number, pct: number, resets?: number) => {
   return el;
 };
 
+/** Smaller than this the terminal's box is squeezed (hidden, collapsed, not laid out), not a size to work in. */
+const MIN_COLS = 10, MIN_ROWS = 3;
+/** Lines kept above the screen in the Duo's terminals. */
+export const DUO_SCROLLBACK = 5_000;
+/** A terminal's box changing (a divider dragged, the window resized) is fitted once it has been still this long. */
+export const FIT_QUIET_MS = 120;
+
+/** Fits a terminal to its box once its size really changed, never to a squeezed box: it keeps its last real size then.
+ *  Every change resizes its program's pty, and Claude reprints its whole transcript on a width change. */
+export function fitTerminal(term: any, fit: any) {
+  let d: { cols: number; rows: number } | undefined;
+  try { d = fit.proposeDimensions(); } catch { return; }
+  if (!d || !(d.cols >= MIN_COLS && d.rows >= MIN_ROWS)) return;
+  if (d.cols !== term.cols || d.rows !== term.rows) { try { fit.fit(); } catch { /* not laid out */ } }
+  keepAtEnd(term);
+}
+
+/** A terminal at the end of its output shows the end: its scrollbar is put back there too (it can drift while the
+ *  terminal is hidden, and the next wheel turn would then jump to the top). Scrolled up by the person: left alone. */
+export function keepAtEnd(term: any) {
+  const b = term.buffer?.active;
+  if (!b || b.viewportY < b.baseY) return;
+  const vp = term.element?.querySelector(".xterm-viewport") as HTMLElement | null;
+  if (vp && vp.scrollHeight - vp.clientHeight - vp.scrollTop > 1) vp.scrollTop = vp.scrollHeight;
+}
+
 export class DuoPane {
   /** Codex terminal frame (goes into the left column under Claude's) and the chat column (the right part). */
   readonly codexBox = h("div", "term duo-codex");
@@ -273,7 +301,8 @@ export class DuoPane {
     this.claudeHead.textContent = t("duo.claude");
     this.codexHead.textContent = t("duo.codex");
     this.term = new Terminal({
-      fontFamily: "Cascadia Mono, Menlo, Consolas, monospace", fontSize: font, cursorBlink: true, scrollback: 50_000,
+      // the chat holds the conversation; a long scrollback here only makes every reflow slower
+      fontFamily: "Cascadia Mono, Menlo, Consolas, monospace", fontSize: font, cursorBlink: true, scrollback: DUO_SCROLLBACK,
       allowProposedApi: true, allowTransparency: true, minimumContrastRatio: 4.5, theme: terminalTheme(page),
     });
     this.fit = new FitAddon.FitAddon();
@@ -388,7 +417,7 @@ export class DuoPane {
   start() {
     if (this.started) return;
     this.started = true;
-    this.refit();
+    this.refit(true);
     this.api.codexStart(this.id, this.term.cols, this.term.rows);
   }
 
@@ -400,10 +429,14 @@ export class DuoPane {
   watchAsk(d: string) { if (Date.now() - this.born < 120_000 && /trust/i.test(d)) this.panels.setTerms(true); }
   exited(code: number) { this.term.write(`\r\n\x1b[90m[${t("duo.codexExited", { code })}]\x1b[0m\r\n`); }
 
-  refit() {
+  /** now: at once (before starting Codex, the terminals just came out); else once the box stops changing. */
+  refit(now = false) {
+    clearTimeout(this.fitTimer);
+    if (!now) { this.fitTimer = window.setTimeout(() => this.refit(true), FIT_QUIET_MS); return; }
     if (!this.page.classList.contains("on") || !DuoPane.termsOut(this.page)) return;
-    try { this.fit.fit(); } catch { /* not laid out */ }
+    fitTerminal(this.term, this.fit);
   }
+  private fitTimer = 0;
   /** The terminals are out and still (hidden or sliding, a fit would squeeze them to nothing). */
   static termsOut(page: HTMLElement) { return !page.classList.contains("terms-off") && !page.classList.contains("terms-sliding"); }
   setFont(px: number) { if (this.term.options.fontSize !== px) { this.term.options.fontSize = px; this.refit(); } }
@@ -411,6 +444,7 @@ export class DuoPane {
   focus() { this.input.focus(); }
   dispose() {
     this.closeMenu();
+    clearTimeout(this.fitTimer);
     for (const s of Object.values(this.asks)) { clearTimeout(s.timer); clearTimeout(s.hold); }
     try { this.term.dispose(); } catch { /* gone */ }
     this.result.dispose(); this.board.dispose();
@@ -619,6 +653,8 @@ export class DuoPane {
       }
       s.notified = q ?? (s.notified || "*");
     } else s.notified = undefined;
+    // Focus types the person's words into a working agent at once, but never into a menu on its screen
+    if (key !== this.waitingWas) this.api.duoWaits(this.id, who_);
     if (key === this.waitingWas && !fresh) return;
     this.waitingWas = key;
     this.onWait?.(who_, fresh);

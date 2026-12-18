@@ -39,6 +39,7 @@ export class DuoPanels {
   private readonly arrow = h("span", "duo-tarrow");
   private layout = cleanLayout(undefined);
   private slideTimer = 0;
+  private slideEnd?: () => void;
   /** The layout changed by the user (kept with the Duo and as the next Duo's default). */
   onChange?: (l: DuoLayout) => void;
   /** The terminals came out (their size is final): fit them. */
@@ -62,6 +63,7 @@ export class DuoPanels {
   apply(v: unknown) {
     this.layout = cleanLayout(v);
     this.place();
+    if (!this.layout.terms && !this.page.classList.contains("terms-off")) this.keepWidth();
     this.page.classList.toggle("terms-off", !this.layout.terms);
     this.page.style.setProperty("--duo-terms-pct", `${this.layout.termsPct}%`);
     this.drawStrip();
@@ -79,13 +81,23 @@ export class DuoPanels {
   setTerms(on: boolean, save = false) {
     if (this.layout.terms === on) return;
     this.layout.terms = on;
+    const left = this.page.querySelector<HTMLElement>(":scope > .left");
+    if (!on && !this.page.classList.contains("terms-sliding")) this.keepWidth();
     this.page.classList.add("terms-sliding");
     requestAnimationFrame(() => this.page.classList.toggle("terms-off", !on));
     clearTimeout(this.slideTimer);
-    this.slideTimer = window.setTimeout(() => {
+    this.slideEnd?.();
+    // the slide is over when the column's transition ends (a busy machine runs it late), not after a fixed time
+    const done = () => {
+      this.slideEnd?.();
+      clearTimeout(this.slideTimer);
       this.page.classList.remove("terms-sliding");
       if (on) this.onTermsShown?.();
-    }, 260);
+    };
+    const ended = (e: TransitionEvent) => { if (e.target === left && e.propertyName === "flex-basis") done(); };
+    left?.addEventListener("transitionend", ended);
+    this.slideEnd = () => { left?.removeEventListener("transitionend", ended); this.slideEnd = undefined; };
+    this.slideTimer = window.setTimeout(done, 2000); // nothing to animate (or the event lost): not stuck sliding
     this.drawStrip();
     if (save) this.changed();
   }
@@ -93,6 +105,15 @@ export class DuoPanels {
   // ---------- internals ----------
 
   private changed() { this.onChange?.(JSON.parse(JSON.stringify(this.layout)) as DuoLayout); }
+
+  /** While they slide and stay hidden the terminals keep their width (the column clips them): never squeezed to
+   *  nothing, so neither refitted nor their programs resized (a width change makes Claude reprint its whole
+   *  transcript), and their scroll position stays true (a zero-wide terminal loses it and opens at the top). */
+  private keepWidth() {
+    const term = this.page.querySelector<HTMLElement>(":scope > .left > .term");
+    const w = term?.clientWidth ? getComputedStyle(term).width : `${Math.round(this.page.clientWidth * this.layout.termsPct / 100)}px`;
+    this.page.style.setProperty("--duo-term-w", w);
+  }
 
   private drawStrip() {
     this.arrow.textContent = this.layout.terms ? "›" : "‹";

@@ -16,7 +16,7 @@ import { MiniPlayer, type YtState } from "./youtube.js";
 import { VerdictCard, toVerdict, type Verdict } from "./reviewVerdict.js";
 import { TabStrip } from "./tabStrip.js";
 import { ReportNotice } from "./reportDialog.js";
-import { DuoPane, type DuoApi, type DuoMsg, type CodexInfo } from "./duoPane.js";
+import { DuoPane, fitTerminal, DUO_SCROLLBACK, FIT_QUIET_MS, type DuoApi, type DuoMsg, type CodexInfo } from "./duoPane.js";
 import type { ResultInfo } from "./duoResult.js";
 
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
@@ -86,7 +86,7 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   /** The notice after a jump set aside the main folder's changes of no tab: take them into the tab, or drop them. */
   asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpError | undefined>;
   /** A jump of the tab: "wait" (who: the other tab's name, "" = this tab's Claude), "run", "" (over; error: why not). */
-  onTabJump(cb: (id: string, state: string, who: string, error: JumpError | null) => void): void;
+  onTabJump(cb: (id: string, state: string, who: string, error: JumpError | null, agents: boolean) => void): void;
   /** A jump set aside the main folder's changes of no tab in git stash. */
   onTabAside(cb: (id: string, aside: JumpAside) => void): void;
   /** The reset button: the tab's Claude starts over with an empty conversation; onTabReset comes before its first output. */
@@ -288,7 +288,7 @@ class TabPage {
   /** Above the terminal: a jump waiting for Claude (with Cancel), or what a jump set aside in git stash (Take / Discard). */
   private readonly jumpEl = el("div", "jump-bar");
   /** The jump's state from Focus: "wait" (who: the other tab it waits for), "run" or "" - and the last set-aside notice. */
-  private jumpWait: { state: string; who: string } = { state: "", who: "" };
+  private jumpWait: { state: string; who: string; agents?: boolean } = { state: "", who: "" };
   private aside?: JumpAside;
   private readonly selectionEl = el("footer", "selection", t("sel.none"));
   private readonly data: Record<string, AnyGraph | undefined> = {};
@@ -478,7 +478,8 @@ class TabPage {
       fontFamily: "Cascadia Mono, Menlo, Consolas, monospace",
       fontSize: termFont,
       cursorBlink: true,
-      scrollback: 50_000, // the whole session stays within reach of the scrollbar
+      // the whole session stays within reach of the scrollbar; in a Duo the chat holds it, a long one only slows reflows
+      scrollback: info.duo ? DUO_SCROLLBACK : 50_000,
       allowProposedApi: true,
       allowTransparency: true, // the terminal card's fill shows through
       minimumContrastRatio: 4.5, // readable in every skin, also Claude's own colors on a light skin
@@ -523,7 +524,7 @@ class TabPage {
       termBox.after(this.duo.codexHead, this.duo.codexBox);
       right.replaceChildren(this.duo.panels.root);
       this.root.append(this.duo.panels.strip); // the terminals' strip at the tab's right edge
-      this.duo.panels.onTermsShown = () => this.refit();
+      this.duo.panels.onTermsShown = () => this.refit(true);
       // Versions → "Open changes": the Duo folder as a normal tab (change map, git panel); one already open is shown
       this.duo.result.openChanges = () => {
         const dir = this.info.project, open = [...pages.values()].find((p) => !p.info.duo && samePath(p.info.project, dir));
@@ -587,7 +588,7 @@ class TabPage {
   }
 
   start() {
-    this.refit();
+    this.refit(true);
     lens.startPty(this.info.id, this.term.cols, this.term.rows); // main starts claude once the tab is ready
     if (this.duo) { this.loaded.view(); this.mark("view"); }
     else if (cfg.views.length) void this.showView(cfg.views[0].id);
@@ -734,14 +735,15 @@ class TabPage {
 
   private jumpWaitText() {
     const branch = this.info.branch ?? "";
-    return this.jumpWait.who ? t("tab.jumpWaitOther", { branch, who: this.jumpWait.who }) : t("tab.jumpWait", { branch });
+    return (this.jumpWait.who ? t("tab.jumpWaitOther", { branch, who: this.jumpWait.who }) : t("tab.jumpWait", { branch })) +
+      (this.jumpWait.agents ? " " + t("tab.jumpWaitAgents") : "");
   }
 
   /** Focus about this tab's jump: waiting for Claude (the bar with Cancel), starting (the terminal line), over (an error
    *  says why it did not happen). */
-  jumpState(state: string, who: string, error: JumpError | null) {
+  jumpState(state: string, who: string, error: JumpError | null, agents = false) {
     if (state === "run" && this.jumpWait.state !== "run") this.term.write(`\r\n\x1b[90m[${t("tab.jumping")}]\x1b[0m\r\n`);
-    this.jumpWait = { state, who };
+    this.jumpWait = { state, who, agents };
     if (state === "wait") this.aside = undefined; // an older notice gives way
     this.drawJumpBar();
     this.describe();
@@ -935,7 +937,7 @@ class TabPage {
     }
     this.files.setShown(on);
     if (on) {
-      requestAnimationFrame(() => { this.refit(); if (this.duo) this.duo.focus(); else this.input.focus(); });
+      requestAnimationFrame(() => { this.refit(true); if (this.duo) this.duo.focus(); else this.input.focus(); });
       lens.setTitle(`${this.title} — ${this.info.project}`);
       lens.tabShown(this.info.id);
     }
@@ -1028,11 +1030,16 @@ class TabPage {
 
   // ---------- internals ----------
 
-  private refit() {
+  /** now: at once (before starting claude, the tab or the terminals just shown); else once the box stops changing
+   *  (a divider drag or a window resize would resize claude's pty on every step). */
+  private refit(now = false) {
+    clearTimeout(this.fitTimer);
+    if (!now) { this.fitTimer = window.setTimeout(() => this.refit(true), FIT_QUIET_MS); return; }
     if (!this.root.classList.contains("on")) return; // hidden: keep size until shown again
-    if (!this.duo || DuoPane.termsOut(this.root)) { try { this.fit.fit(); } catch { /* not laid out */ } } // hidden terminals keep their size
-    this.duo?.refit();
+    if (!this.duo || DuoPane.termsOut(this.root)) fitTerminal(this.term, this.fit); // hidden terminals keep their size
+    this.duo?.refit(true);
   }
+  private fitTimer = 0;
 
   /** Terminal text size; a hidden tab refits when it is shown. */
   setFont(px: number) {
@@ -1579,9 +1586,9 @@ lens.onTabMoved((info) => pages.get(info.id)?.moved(info));
 lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
 lens.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
 lens.onTabStatus((id, text) => pages.get(id)?.note(text));
-lens.onTabJump((id, state, who, error) => {
+lens.onTabJump((id, state, who, error, agents) => {
   const p = pages.get(id);
-  if (p) p.jumpState(state, who, error);
+  if (p) p.jumpState(state, who, error, agents);
   else if (error) void showError(error.message, error.details); // the tab is gone: the reason still reaches the person
 });
 lens.onTabAside((id, a) => pages.get(id)?.setAside(a));

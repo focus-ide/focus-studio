@@ -22,6 +22,7 @@
   "tab.jumping": "Focus: jumping to the main folder…",
   "tab.jumpWait": "The jump of {branch} into the main folder waits for the end of Claude's answer in this tab and starts right after it.",
   "tab.jumpWaitOther": "The jump of {branch} into the main folder waits for the end of Claude's answer in tab “{who}” and starts right after it.",
+  "tab.jumpWaitAgents": "Now waiting for background agents.",
   "tab.asideText": "The jump set aside the main folder's changes that belonged to no tab (files: {n}) in git stash: “{label}”.",
   "tab.asideTake": "Take into this tab",
   "tab.asideDrop": "Discard",

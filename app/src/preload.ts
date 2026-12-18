@@ -27,8 +27,8 @@ contextBridge.exposeInMainWorld("lens", {
   jumpAsk: (id: string) => ipcRenderer.invoke("jump-ask", id),
   jumpCancel: (id: string) => ipcRenderer.invoke("jump-cancel", id),
   asideDo: (id: string, sha: string, how: string) => ipcRenderer.invoke("aside-do", id, sha, how),
-  onTabJump: (cb: (id: string, state: string, who: string, error: unknown) => void) =>
-    ipcRenderer.on("tab-jump", (_e, id, state, who, error) => cb(id, state, who, error)),
+  onTabJump: (cb: (id: string, state: string, who: string, error: unknown, agents: boolean) => void) =>
+    ipcRenderer.on("tab-jump", (_e, id, state, who, error, agents) => cb(id, state, who, error, !!agents)),
   onTabAside: (cb: (id: string, aside: unknown) => void) => ipcRenderer.on("tab-aside", (_e, id, aside) => cb(id, aside)),
   resetClaude: (id: string) => ipcRenderer.invoke("reset-claude", id),
   focusProjects: (id: string) => ipcRenderer.invoke("focus-projects", id),
@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld("lens", {
   duoModels: (id: string) => ipcRenderer.invoke("duo-models", id),
   duoSetModel: (id: string, agent: string, model: string, effort: string) => ipcRenderer.send("duo-set-model", id, agent, model, effort),
   duoReact: (id: string, n: number, like: number) => ipcRenderer.send("duo-react", id, n, like),
+  duoWaits: (id: string, who: string[]) => ipcRenderer.send("duo-waits", id, who),
   duoTitle: (id: string, text: string) => ipcRenderer.invoke("duo-title", id, text),
   duoSetTitle: (id: string, text: string) => ipcRenderer.send("duo-set-title", id, text),
   onDuoTitle: (cb: (id: string, title: string) => void) => ipcRenderer.on("duo-title", (_e, id, v) => cb(id, v)),
