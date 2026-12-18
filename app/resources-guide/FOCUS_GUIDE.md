@@ -345,7 +345,7 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   hidden by default: a thin strip with an arrow ("Claude · ChatGPT") at the tab's right edge slides them out, a second
   click hides them. They keep running while hidden and keep their size (hiding and showing never resizes the agents'
   terminals, so the agents do not redraw); they come back where they were, at the end of the output unless scrolled
-  up. Their scrollback is 5,000 lines (the chat holds the conversation). An agent asking at its start whether to trust the new Duo's folder
+  up. Their scrollback is 500 lines (the chat holds the conversation). An agent asking at its start whether to trust the new Duo's folder
   slides them out (the user answers there). The divider before the column sets its width.
 - The layout (panel order, widths, terminals shown or hidden, their width) is kept with the Duo; the last one arranged
   is how a new Duo opens.

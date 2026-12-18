@@ -206,7 +206,7 @@ const winLabel = (minutes: number, pct: number, resets?: number) => {
 /** Smaller than this the terminal's box is squeezed (hidden, collapsed, not laid out), not a size to work in. */
 const MIN_COLS = 10, MIN_ROWS = 3;
 /** Lines kept above the screen in the Duo's terminals. */
-export const DUO_SCROLLBACK = 5_000;
+export const DUO_SCROLLBACK = 500;
 /** A terminal's box changing (a divider dragged, the window resized) is fitted once it has been still this long. */
 export const FIT_QUIET_MS = 120;
 
