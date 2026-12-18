@@ -1329,6 +1329,8 @@ function duoRules(me: "claude" | "codex", dir: string, goesOn = false): string {
     "last = the latest N for context); nothing you have read is delivered to you again. Every Duo tool's answer ends " +
     "with 'New in chat: ...' when something came while you worked, and a message of the user in full: the user's word " +
     "comes first - act on it at once, even mid-task. " +
+    "The user may disconnect you from the chat for a while: you keep working (chat_post and chat_history still work), " +
+    "but nothing of the chat reaches you; when you are connected again, a line names the messages you missed. " +
     "The user's likes and dislikes of your messages come as a line '[Duo chat] the user liked your #n' - take them as a " +
     "signal to keep or change course. " +
     "Keep chat messages short (a few lines), in the user's language; no greetings, thanks or politeness, and do not answer " +
@@ -1443,6 +1445,10 @@ interface DuoState {
   /** Messages after the cursor an agent already has in full (the user's text in a tool's answer, a part of the chat
    *  it viewed): not delivered again; the cursor moves over them once the gap before them is read. */
   seen?: { claude?: number[]; codex?: number[] };
+  /** Agents the person disconnected from the chat for a while: nothing of the chat reaches them, they work on. */
+  paused?: { claude?: true; codex?: true };
+  /** The messages an agent missed while disconnected (first and last number): named once in its next delivery. */
+  missed?: { claude?: [number, number]; codex?: [number, number] };
   /** The panels as the user left them (the window's own shape: order, widths, terminals shown). */
   layout?: unknown;
 }
@@ -2124,13 +2130,46 @@ function duoMarkRead(id: string, agent: DuoAgent, ns: number[]) {
 /** The last message of a Duo's chat each agent was told of in its terminal (a notice; reset at Focus's start). A notice
  *  is never repeated: an agent that let it pass learns of those messages from the tools' "New in chat" line. */
 const duoTold = new Map<string, number>();
-/** Unread messages the agent was not told of yet. */
+/** Unread messages the agent was not told of yet (none while the person keeps it disconnected from the chat). */
 function duoFresh(id: string, agent: DuoAgent): DuoMsg[] {
+  if (duoState(id).paused?.[agent]) return [];
   const told = duoTold.get(`${id}:${agent}`) ?? 0;
   return duoUnread(duoState(id), agent).filter((m) => m.n > told);
 }
-/** Something in the chat should wake the agent: a new message that is not only for the record. */
-const duoDue = (id: string, agent: DuoAgent) => !!tabs.get(id)?.duo && duoFresh(id, agent).some((m) => !m.quiet);
+/** Something in the chat should wake the agent: a new message that is not only for the record, or the note on what
+ *  it missed while disconnected. */
+const duoDue = (id: string, agent: DuoAgent) => !!tabs.get(id)?.duo &&
+  (duoFresh(id, agent).some((m) => !m.quiet) || (!!duoState(id).missed?.[agent] && !duoState(id).paused?.[agent]));
+
+/** The person disconnects an agent from the chat (it works on; nothing of the chat reaches it) or connects it again.
+ *  Back, what went by meanwhile is not typed in (it may be stale): its cursor moves to the end, and its next delivery
+ *  names those messages in one line (duoMissed). */
+function duoPause(id: string, agent: DuoAgent, on: boolean) {
+  if (!tabs.get(id)?.duo) return;
+  const st = duoState(id);
+  if (on !== !!st.paused?.[agent]) {
+    if (on) (st.paused ??= {})[agent] = true;
+    else {
+      delete st.paused?.[agent];
+      const gone = duoUnread(st, agent), was = st.missed?.[agent];
+      if (gone.length) (st.missed ??= {})[agent] = [Math.min(was?.[0] ?? Infinity, gone[0].n), gone.at(-1)!.n];
+      duoReadAll(id, agent);
+    }
+    duoSave(id);
+  }
+  win?.webContents.send("duo-paused", id, st.paused ?? {});
+  if (!on) duoWake(id, agent); // the note goes at once when it is free
+}
+
+/** The line an agent connected again gets once, with its next delivery: what went by while it was disconnected. */
+function duoMissed(id: string, agent: DuoAgent): string {
+  const st = duoState(id), r = st.missed?.[agent];
+  if (!r || st.paused?.[agent]) return "";
+  delete st.missed![agent];
+  duoSave(id);
+  return `While you were disconnected from the chat (paused by the person), ${r[0] === r[1] ? `message #${r[0]}` : `messages #${r[0]}-#${r[1]}`} ` +
+    "went by; chat_history shows them if you need them.";
+}
 
 /** Agents of a Duo whose CLI shows a menu or question for the person (read from its screen by the window). */
 const duoAsks = new Map<string, Set<DuoAgent>>();
@@ -2146,7 +2185,9 @@ function duoSteer(tab: Tab): boolean {
  *  messages first. Claude gets a single line naming them (their text comes with chat_history, the authors set by Focus,
  *  not as typed text; a short one-line message of the user alone comes whole); Codex gets them in full. */
 function duoTake(id: string, agent: DuoAgent): string | undefined {
-  const text = duoTakeChat(id, agent);
+  const chat = duoTakeChat(id, agent), back = duoMissed(id, agent);
+  // what it missed while disconnected rides along as a line, or goes alone when nothing new came
+  const text = !back ? chat : chat === undefined ? `[Duo chat] ${back}` : agent === "claude" ? `${chat} | ${back}` : `${chat}\n${back}`;
   if (text === undefined) return undefined;
   // the user's board edits ride along (they never wake an agent by themselves); Claude's notice stays one line
   const note = duoBoardNote(id, agent);
@@ -2191,13 +2232,15 @@ function duoWake(id: string, agent: DuoAgent) {
  *  is new. The server adds it to the board's and result's answers (DuoNews), the chat's answers get it here. */
 function duoNews(id: string, agent: DuoAgent): string {
   if (!tabs.get(id)?.duo) return "";
-  const st = duoState(id), list = duoUnread(st, agent), note = duoBoardNote(id, agent);
-  if (!list.length) return note;
+  const st = duoState(id), note = duoBoardNote(id, agent);
+  if (st.paused?.[agent]) return note; // disconnected from the chat: nothing of it comes (chat_history still works)
+  const list = duoUnread(st, agent), tail = [duoMissed(id, agent), note].filter(Boolean).join("\n");
+  if (!list.length) return tail;
   const users = list.filter((m) => m.from === "user");
   if (users.length) duoMarkRead(id, agent, users.map((m) => m.n));
   return `New in chat: ${list.length} (${list.map((m) => `#${m.n} ${DUO_NAME[m.from]}`).join(", ")})` +
     (list.length > users.length ? " - chat_history shows them" : "") +
-    users.map((m) => `\n${duoLine(id, m, st, agent)}`).join("") + (note ? `\n${note}` : "");
+    users.map((m) => `\n${duoLine(id, m, st, agent)}`).join("") + (tail ? `\n${tail}` : "");
 }
 const duoWithNews = (id: string, agent: DuoAgent, answer: string) => {
   const news = duoNews(id, agent);
@@ -2226,7 +2269,7 @@ function duoPost(id: string, from: DuoFrom, text: string, re?: number, images: s
   duoSave(id);
   win?.webContents.send("duo-msg", id, m);
   if (from !== "user") duoMarkRead(id, from, []); // its own message: its cursor steps over it
-  if (!m.quiet) for (const a of ["claude", "codex"] as const) if (a !== from) duoWake(id, a);
+  if (!m.quiet) for (const a of ["claude", "codex"] as const) if (a !== from && !st.paused?.[a]) duoWake(id, a);
   return m;
 }
 
@@ -2240,7 +2283,7 @@ function duoReact(id: string, n: number, like: 1 | -1 | 0) {
   if (like) m.like = like; else delete m.like;
   duoSave(id);
   win?.webContents.send("duo-msg", id, m);
-  if (!like) return;
+  if (!like || duoState(id).paused?.[m.from]) return; // disconnected: the chat does not reach it
   const letter = `[Duo chat] the user ${like > 0 ? "👍 liked" : "👎 disliked"} your #${n}`;
   if (m.from === "claude") sendToTab(id, letter); else codexSend(id, letter);
 }
@@ -6549,6 +6592,9 @@ async function main() {
   ipcMain.handle("duo-models", (_e, id: string) => duoState(String(id)).models ?? {});
   ipcMain.on("duo-set-model", (_e, id: string, agent: string, model: string, effort: string) =>
     duoSetModel(String(id), agent === "codex" ? "codex" : "claude", String(model ?? ""), String(effort ?? "")));
+  // the play/pause button of an agent's row: disconnected from the chat or connected again (kept with the Duo)
+  ipcMain.handle("duo-paused", (_e, id: string) => duoState(String(id)).paused ?? {});
+  ipcMain.on("duo-pause", (_e, id: string, agent: string, paused: boolean) => duoPause(String(id), duoAgentOf(agent), paused === true));
   ipcMain.on("duo-react", (_e, id: string, n: number, like: number) => duoReact(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
   // which agents show a menu for the person on their screens: nothing is typed into them; once answered, news goes on
   ipcMain.on("duo-waits", (_e, id: string, who: unknown) => {

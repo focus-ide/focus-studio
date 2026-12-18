@@ -73,6 +73,9 @@ export interface DuoApi extends ResultApi, BoardApi {
   codexModels(): Promise<CodexModel[]>;
   duoModels(id: string): Promise<{ claude?: DuoModel; codex?: DuoModel }>;
   duoSetModel(id: string, agent: Agent, model: string, effort: string): void;
+  /** Agents the person disconnected from the chat (they work on; nothing of the chat reaches them). */
+  duoPaused(id: string): Promise<{ claude?: boolean; codex?: boolean }>;
+  duoPause(id: string, agent: Agent, paused: boolean): void;
   duoLayout(id: string): Promise<unknown>;
   duoSetLayout(id: string, layout: unknown): void;
 }
@@ -82,6 +85,8 @@ const MAX_BYTES = 100 * 1024 * 1024, MAX_AUDIO_SEC = 300, MAX_VIDEO_SEC = 120, M
 const MEDIA_FILE = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm|mp4|m4v|mov|mkv|ogv|avi)$/i;
 const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
 const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.6"/><path d="M10.5 3.2V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.3"/></svg>';
+const PAUSE = '<svg viewBox="0 0 16 16" fill="currentColor"><rect x="4" y="3" width="2.6" height="10" rx=".8"/><rect x="9.4" y="3" width="2.6" height="10" rx=".8"/></svg>';
+const PLAY = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 2.9v10.2a.8.8 0 0 0 1.2.7l8-5.1a.8.8 0 0 0 0-1.4l-8-5.1A.8.8 0 0 0 5 2.9Z"/></svg>';
 const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>';
 /** New messages and the typing bubbles move this way: quick start, soft landing. */
 const EASE = "cubic-bezier(.2,.8,.2,1)";
@@ -276,6 +281,8 @@ export class DuoPane {
   private picks: { claude?: DuoModel; codex?: DuoModel } = {};
   /** /compact asked for while the agent worked: typed in when it is free. */
   private compactNext: Partial<Record<Agent, boolean>> = {};
+  /** Agents the person disconnected from the chat (main keeps it; the window shows what it says). */
+  private paused: Partial<Record<Agent, boolean>> = {};
   private ctxMenu?: { el: HTMLElement; agent: Agent; btn: HTMLElement };
   private readonly ctxMenuOff = (e: Event) => {
     const m = this.ctxMenu;
@@ -409,6 +416,7 @@ export class DuoPane {
       this.fill();
     });
     void api.duoModels(id).then((p) => { this.picks = p ?? {}; this.drawMeters(); });
+    void api.duoPaused(id).then((p) => this.setPaused(p)).catch(() => undefined);
     void (codexModelsOnce ??= api.codexModels().then((l) => { if (!l.length) codexModelsOnce = undefined; return l; }))
       .then((l) => { this.codexModels = l; this.drawMeters(); if (this.menu?.agent === "codex") this.fillMenu(); });
   }
@@ -451,6 +459,10 @@ export class DuoPane {
     this.pics.disconnect();
   }
 
+  setPaused(p: { claude?: boolean; codex?: boolean } | undefined) {
+    this.paused = { claude: !!p?.claude, codex: !!p?.codex };
+    this.drawMeters();
+  }
   setClaudeCtx(ctx: number | null) { this.claude.ctx = ctx; this.drawMeters(); }
   setClaudeLimits(l: Limits) { this.claude.limits = l; this.drawMeters(); }
   setClaudeBusy(busy: boolean) { this.claude.busy = busy; this.drawMeters(); }
@@ -552,7 +564,14 @@ export class DuoPane {
         if (this.ctxMenu?.agent === agent) this.ctxMenu.btn = b;
         return b;
       };
-      el.replaceChildren(h("span", "duo-dot" + (waits ? " wait" : busy ? " busy" : ""), ""), name, mdl, ...wins,
+      // play/pause: shows what a click does (pause while connected); paused, the chat does not reach the agent
+      const off = !!this.paused[agent], pause = h("button", "duo-pause");
+      pause.innerHTML = off ? PLAY : PAUSE;
+      pause.title = t(off ? "duo.resumeTip" : "duo.pauseTip", { who: who(agent) });
+      pause.setAttribute("aria-label", pause.title);
+      pause.addEventListener("click", () => this.api.duoPause(this.id, agent, !off));
+      el.classList.toggle("paused", off);
+      el.replaceChildren(pause, h("span", "duo-dot" + (waits ? " wait" : busy ? " busy" : ""), ""), name, mdl, ...wins,
         ...(typeof ctx === "number" ? [ctxBtn(ctx)] : []));
     };
     this.flushCompact();

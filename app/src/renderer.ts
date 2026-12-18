@@ -160,6 +160,8 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   duoTitle(id: string, text: string): Promise<string>;
   duoSetTitle(id: string, text: string): void;
   onDuoTitle(cb: (id: string, title: string) => void): void;
+  /** Which agents of a Duo the person disconnected from the chat (main's word, after every change). */
+  onDuoPaused(cb: (id: string, paused: { claude?: boolean; codex?: boolean }) => void): void;
   /** The 5 Duo projects worked on last. */
   duoRecent(): Promise<DuoProject[]>;
   /** duo_summary: the Duo's .duo/summary.md replaced (the answer for the agent). */
@@ -1615,6 +1617,7 @@ lens.onDuoMsg((id, m) => pages.get(id)?.duo?.message(m));
 lens.onDuoResult((id, info) => pages.get(id)?.duo?.result.show(info));
 lens.onDuoResultReload((id, files) => pages.get(id)?.duo?.result.reload(false, files));
 lens.onDuoTitle((id, title) => pages.get(id)?.setDuoTitle(title));
+lens.onDuoPaused((id, p) => pages.get(id)?.duo?.setPaused(p));
 
 /** Header summary: a yellow chip "1 waiting" (click - the next tab that waits for you), grey "2 working"; empty when idle. */
 const claudeSum = document.createElement("div");

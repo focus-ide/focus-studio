@@ -693,6 +693,8 @@
   "duo.copied": "copied",
   "duo.ctx": "context: {n}%",
   "duo.ctxTip": "Compact {who}'s conversation: /compact",
+  "duo.pauseTip": "Disconnect {who} from the chat: new messages will not reach it, its work goes on",
+  "duo.resumeTip": "Connect {who} to the chat again",
   "duo.compactWait": "compacts when free",
   "duo.working": "working",
   "duo.idle": "waiting",

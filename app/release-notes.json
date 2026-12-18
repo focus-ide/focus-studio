@@ -2,10 +2,12 @@
   {
     "version": "0.1.72",
     "ru": [
-      "Duo, «Кадр в чат»: рядом с размером — выбор, какого размера кадр получат агенты: полный, 1/2, 1/3 или 1/4 стороны (по умолчанию 1/2). Меньший кадр тратит меньше токенов и контекста, но мелкие детали размываются. Выбор один на все Duo и запоминается."
+      "Duo, «Кадр в чат»: рядом с размером — выбор, какого размера кадр получат агенты: полный, 1/2, 1/3 или 1/4 стороны (по умолчанию 1/2). Меньший кадр тратит меньше токенов и контекста, но мелкие детали размываются. Выбор один на все Duo и запоминается.",
+      "Duo: слева в строке каждого агента над чатом — кнопка паузы. Пауза не останавливает агента, а отключает его от чата: ни ваши сообщения, ни сообщения напарника к нему не приходят, сам писать в чат он может. Кнопка показывает действие (⏸ — отключить, ▶ — подключить), строка агента на паузе приглушена. После возврата агент получает одну строку с номерами пропущенных сообщений, без них самих. Пауза хранится в Duo и переживает перезапуск."
     ],
     "en": [
-      "Duo, Frame to chat: next to the size, a choice of how large the frame the agents get is: full, 1/2, 1/3 or 1/4 of the side (default 1/2). A smaller frame costs fewer tokens and less context, but small details blur. One choice for all Duos, remembered."
+      "Duo, Frame to chat: next to the size, a choice of how large the frame the agents get is: full, 1/2, 1/3 or 1/4 of the side (default 1/2). A smaller frame costs fewer tokens and less context, but small details blur. One choice for all Duos, remembered.",
+      "Duo: a pause button at the left of each agent's row above the chat. Pause does not stop the agent, it disconnects it from the chat: neither your nor the partner's messages reach it, and it can still post. The button shows the action (⏸ disconnect, ▶ connect); a paused agent's row is dimmed. On return the agent gets one line naming the messages it missed, not the messages. The pause is kept in the Duo across restarts."
     ]
   },
   {

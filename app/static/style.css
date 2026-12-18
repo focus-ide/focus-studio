@@ -1141,6 +1141,12 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-mdl-menu { max-width: min(460px, 90vw); }
 .duo-mdl-menu .row { flex-wrap: wrap; }
 .duo-mdl-menu .row + .row { margin-top: 4px; }
+/* play/pause of an agent's row: a fixed box, so toggling never shifts the row; paused, the rest of the row dims */
+.duo-pause { all: unset; flex: none; box-sizing: border-box; width: 22px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; cursor: pointer; color: var(--text); background: color-mix(in srgb, var(--text-mute) 16%, transparent); }
+.duo-pause:hover { background: var(--btn-hover); }
+.duo-pause:focus-visible { outline: 1px solid var(--accent); }
+.duo-pause svg { width: 10px; height: 10px; }
+.duo-meter.paused > :not(.duo-pause) { opacity: .4; }
 /* the context chip: a button with one item, /compact */
 .duo-ctx { font: inherit; cursor: pointer; }
 .duo-ctx:hover { background: var(--btn-hover); }
