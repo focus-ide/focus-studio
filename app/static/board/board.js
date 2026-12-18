@@ -1,7 +1,8 @@
 // Focus Duo: the Board - a whiteboard shared by the user and both agents (Excalidraw), inside the Board panel's frame.
 // The user draws with Excalidraw's own tools; the agents work through Focus (the board_* tools): the panel passes each
 // call here as a message and gets the answer back. The scene is Excalidraw's own JSON, saved by Focus as the Duo's
-// .duo/board.excalidraw (a short while after each change).
+// .duo/board.excalidraw (a short while after each change), its pictures as files of their own in .duo/board/ (see "the
+// pictures" below).
 //
 // vendor/ is a prebuilt bundle (esbuild, once, outside the repository) of @excalidraw/excalidraw 0.18.1, React 19 and
 // @excalidraw/mermaid-to-excalidraw 2.2.2 (licenses: vendor/LICENSES.txt), made from this entry:
@@ -23,7 +24,8 @@
 // maxWidth `${I.width}px` became `${I.width*this.state.zoom.value}px`; it already ends with an ellipsis).
 // And Focus's own items open the right-click menu (commented `/*Focus: ...*/` there): getContextMenuItems puts
 // `...(window.focusMenu?.(i)??[])` and a separator first in the element's and the canvas's lists, and the menu shows an
-// item's `focusLabel` as it is (Excalidraw's labels are its own translation keys). See "references" below.
+// item's `focusLabel` as it is (Excalidraw's labels are its own translation keys). See "references" below. And
+// inserting a picture the board already has reads its data URL only when it is one (`/*Focus: ...*/`: ours are blob: URLs).
 //
 // The agents' calls run one at a time, in order (each sees what the previous one made); their short ids (c4, f2, i7)
 // come from counters kept in the board file ("focus": {"ids": ...}), never handed out twice.
@@ -81,13 +83,53 @@ post({ type: "ready" });
 
 // ---------- the board ----------
 
+// The pictures: the scene file names them only (id, type, size); each is a file of its own in .duo/board/, read by Focus
+// and handed over as bytes. Excalidraw gets each as a blob: URL in place of a data URL (it only ever loads it into an
+// image), so the page keeps the bytes as a blob, not as base64 text; a blob made here is of this page's origin, so the
+// canvas of board_shot and of copying stays clean. SVGs stay data URLs (Excalidraw reads their text on adding them).
+// A picture new to the board (pasted, dropped, an agent's) goes to Focus once, as bytes; the saves carry no pictures.
+
+/** Pictures Focus has on disk (or has been sent): id -> size in bytes. */
+const stored = new Map();
+const sending = new Set();
+/** A picture's bytes as the URL Excalidraw loads it from. */
+function pictureURL(bytes, mimeType) {
+  if (mimeType === "image/svg+xml") {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:${mimeType};base64,${btoa(s)}`;
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType || "application/octet-stream" }));
+}
+/** Pictures the scene has that Focus has not stored yet: their bytes go to it, once. */
+function storeNew(files) {
+  for (const [id, f] of Object.entries(files)) {
+    if (stored.has(id) || sending.has(id) || !f?.dataURL) continue;
+    sending.add(id);
+    fetch(f.dataURL).then((r) => r.arrayBuffer()).then((buf) => {
+      stored.set(id, buf.byteLength);
+      post({ type: "file", fileId: id, mimeType: f.mimeType, bytes: new Uint8Array(buf) }, [buf]);
+    }).catch(() => undefined).finally(() => sending.delete(id)); // a picture that cannot be read (from another board's page) is not kept
+  }
+}
+
 let started = false, fixedOnLoad = false;
-function start({ scene, lang, labels }) {
+function start({ scene, files: pics, lang, labels }) {
   if (started) return;
   started = true;
   if (labels?.ref) refLabel = String(labels.ref);
   let data = null;
   try { data = scene ? JSON.parse(scene) : null; } catch { data = null; }
+  // the scene's pictures: from their files; one still inside the scene (old format, not written out) stays as it is
+  const files = {};
+  const have = new Map((Array.isArray(pics) ? pics : []).map((p) => [p.id, p]));
+  for (const [id, f] of Object.entries(data?.files ?? {})) {
+    if (f?.dataURL) { files[id] = f; continue; }
+    const p = have.get(id);
+    if (!p?.bytes) continue; // its file is missing: the item shows as a broken picture
+    files[id] = { ...f, id, mimeType: p.mimeType || f.mimeType, dataURL: pictureURL(p.bytes, p.mimeType || f.mimeType) };
+    stored.set(id, p.bytes.length);
+  }
   const elements = Array.isArray(data?.elements) ? data.elements : [];
   for (const [k, v] of Object.entries(data?.focus?.ids ?? {})) if (/^[a-z]+$/.test(k) && Number(v) > 0) nextNum[k] = Number(v);
   seedIds(elements.map((e) => e.id));
@@ -103,7 +145,7 @@ function start({ scene, lang, labels }) {
   delete appState.collaborators;
   createRoot(document.getElementById("app")).render(h(Excalidraw, {
     excalidrawAPI: (a) => { if (a && !api) { api = a; setTimeout(() => loadedOk(), 5000); } }, // the first change says it sooner
-    initialData: { elements, appState, files: data?.files ?? {}, scrollToContent: true },
+    initialData: { elements, appState, files, scrollToContent: true },
     theme: "dark",
     langCode: lang === "ru" ? "ru-RU" : "en",
     onChange: changed,
@@ -120,6 +162,7 @@ function changed(elements, _state, files) {
   if (v === lastVersion) return;
   const first = !lastVersion;
   lastVersion = v;
+  storeNew(files);
   clearTimeout(idsTimer);
   idsTimer = setTimeout(postIds, first ? 0 : 300);
   if (first) { // the scene as it was loaded
@@ -136,7 +179,12 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = 0;
   if (!api) return;
-  const json = serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), "local");
+  storeNew(api.getFiles());
+  // the pictures by name only: their bytes are in .duo/board/
+  const files = {};
+  for (const [id, f] of Object.entries(api.getFiles()))
+    files[id] = { id, mimeType: f.mimeType, created: f.created, ...(stored.has(id) ? { size: stored.get(id) } : {}) };
+  const json = serializeAsJSON(api.getSceneElements(), api.getAppState(), files, "local");
   // the id counters go with the scene (Excalidraw's own reader skips the field)
   post({ type: "save", json: json.replace("{", `{\n  "focus": ${JSON.stringify({ ids: nextNum })},`) });
 }
@@ -399,7 +447,12 @@ async function picture(it, files) {
   });
   // the file's id comes from its content (Excalidraw's way): two pictures never share one, the same picture is kept once
   const fileId = await contentId(it.dataURL);
-  files.push({ id: fileId, dataURL: it.dataURL, mimeType: it.mimeType || "image/png", created: Date.now() });
+  const mimeType = it.mimeType || "image/png";
+  // kept as a blob like the board's other pictures (see "the pictures"); one the board already has is not made again
+  const have = api.getFiles()[fileId];
+  const url = have?.dataURL ?? (mimeType === "image/svg+xml" ? it.dataURL
+    : URL.createObjectURL(await (await fetch(it.dataURL)).blob()));
+  files.push({ id: fileId, dataURL: url, mimeType, created: Date.now() });
   return { nw: img.naturalWidth || 200, nh: img.naturalHeight || 200, fileId };
 }
 async function contentId(dataURL) {

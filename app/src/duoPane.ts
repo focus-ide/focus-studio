@@ -16,8 +16,11 @@ declare const FitAddon: any;
 export type DuoFrom = "user" | "claude" | "codex";
 type Agent = "claude" | "codex";
 /** An audio or video clip of a message: the original file, its sound (16 kHz mono WAV), a video's frames (JPEG). */
-export interface DuoMedia { kind: "audio" | "video"; file: string; sec: number; audio?: string; frames?: string[] }
-export interface DuoMsg { n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; media?: DuoMedia[] }
+export interface DuoMedia { kind: "audio" | "video"; file: string; sec: number; audio?: string; frames?: string[]; w?: number; h?: number }
+/** dims: each image's width and height (as `images`; [0, 0] unknown; a message kept before them has none). */
+export interface DuoMsg {
+  n: number; from: DuoFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; dims?: [number, number][]; media?: DuoMedia[];
+}
 /** A model and effort level picked for an agent. */
 export interface DuoModel { model: string; effort: string }
 /** Codex's own numbers from its session file: context used (%), limit windows, working or not, its model and effort
@@ -57,6 +60,8 @@ export interface DuoApi extends ResultApi, BoardApi {
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
   /** A chat image onto the clipboard as an image. */
   duoCopyImage(file: string): Promise<boolean>;
+  /** A chat image's small copy to show in the chat (made by Focus the first time; a GIF or a small image: itself). */
+  duoThumb(file: string): Promise<string>;
   duoReact(id: string, n: number, like: 1 | -1 | 0): void;
   codexStart(id: string, cols: number, rows: number): void;
   codexInput(id: string, data: string): void;
@@ -159,6 +164,16 @@ const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 /** A local image file as an address the page may show (file: is allowed for images). */
 const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+/** The largest a chat picture shows (.duo-imgs img in style.css) and a video (.duo-media video): each cell gets its
+ *  final size from the picture's known size before anything loads, so nothing moves as pictures come and go. */
+const IMG_W = 180, IMG_H = 130, VIDEO_H = 220;
+/** Messages drawn when the chat opens, and how many more each time the view nears the top. */
+const FIRST_MSGS = 150, MORE_MSGS = 100;
+/** Pictures within this of the view (the list's height: two and a half screens up and down) have their thumbnails;
+ *  farther ones drop them, so their decoded pixels can go. */
+const IMG_MARGIN = "250% 0px 250% 0px";
+/** Chat image -> its thumbnail's path (asked of Focus once per run). */
+const thumbFor = new Map<string, Promise<string>>();
 /** A reference to board items in a message: [board: <what> #id #id] - "board" as the language of the chat had it then
  *  (duo.refWord: both words are here), <what> for the person (kind and text), the ids for the agents and for the chip. */
 const REF = /\[(?:board|доска): ([^[\]#\n]*?)((?:[\s,]*#[\w-]+)+)\s*\]/gi; // i18n-ignore: the word in both languages
@@ -218,7 +233,14 @@ export class DuoPane {
   private readonly meterCodex = h("div", "duo-meter");
   private readonly term: any;
   private readonly fit: any;
+  /** The messages drawn: only the chat's tail, from all[shown] on (older ones are drawn as the view nears the top). */
   private readonly msgs = new Map<number, { m: DuoMsg; el: HTMLElement }>();
+  /** The whole chat in order, and by number. */
+  private all: DuoMsg[] = [];
+  private readonly byN = new Map<number, DuoMsg>();
+  private shown = 0;
+  /** Loads and drops the pictures' thumbnails as they come near the view and go far from it. */
+  private readonly pics: IntersectionObserver;
   private replyTo?: number;
   private claude = { ctx: null as number | null, limits: undefined as Limits | undefined, busy: false, model: undefined as ModelInfo | undefined };
   private codex: CodexInfo = {};
@@ -332,7 +354,23 @@ export class DuoPane {
     this.panels.onChange = (l) => api.duoSetLayout(id, l);
     void api.duoLayout(id).then((l) => this.panels.apply(l)).catch(() => undefined);
     this.drawMeters();
-    void api.duoChat(id).then((all) => { for (const m of all) this.put(m); this.empty(); this.scrollEnd(); });
+    this.pics = new IntersectionObserver((es) => { for (const e of es) this.picture(e.target as HTMLImageElement, e.isIntersecting); },
+      { root: this.list, rootMargin: IMG_MARGIN });
+    this.list.addEventListener("scroll", () => this.fill(), { passive: true });
+    void api.duoChat(id).then((all) => {
+      // a message that came meanwhile is newer than the loaded copy
+      for (const m of this.all) all = [...all.filter((x) => x.n !== m.n), m];
+      this.all = all.sort((a, b) => a.n - b.n);
+      this.byN.clear();
+      for (const m of this.all) this.byN.set(m.n, m);
+      for (const { el } of this.msgs.values()) { this.unwatch(el); el.remove(); }
+      this.msgs.clear();
+      this.shown = Math.max(0, this.all.length - FIRST_MSGS);
+      for (const m of this.all.slice(this.shown)) this.put(m);
+      this.empty();
+      this.scrollEnd();
+      this.fill();
+    });
     void api.duoModels(id).then((p) => { this.picks = p ?? {}; this.drawMeters(); });
     void (codexModelsOnce ??= api.codexModels().then((l) => { if (!l.length) codexModelsOnce = undefined; return l; }))
       .then((l) => { this.codexModels = l; this.drawMeters(); if (this.menu?.agent === "codex") this.fillMenu(); });
@@ -368,6 +406,7 @@ export class DuoPane {
     for (const s of Object.values(this.asks)) { clearTimeout(s.timer); clearTimeout(s.hold); }
     try { this.term.dispose(); } catch { /* gone */ }
     this.result.dispose(); this.board.dispose();
+    this.pics.disconnect();
   }
 
   setClaudeCtx(ctx: number | null) { this.claude.ctx = ctx; this.drawMeters(); }
@@ -409,7 +448,10 @@ export class DuoPane {
   /** A message came (new, or its like changed). A new one glides in: the list slides up and the bubble fades in,
    *  rising a little (the history shown at the start comes without it). */
   message(m: DuoMsg) {
-    const atEnd = this.atEnd(), fresh = !this.msgs.has(m.n);
+    const atEnd = this.atEnd(), fresh = !this.byN.has(m.n);
+    this.byN.set(m.n, m);
+    if (fresh) this.all.push(m); else this.all[this.all.findIndex((x) => x.n === m.n)] = m;
+    if (!fresh && !this.msgs.has(m.n)) return; // a like on a message not drawn yet: it is drawn with it
     const before = fresh && !still() && this.list.offsetParent ? this.snap() : undefined;
     const el = this.put(m);
     this.empty();
@@ -881,19 +923,60 @@ export class DuoPane {
   }
 
   private empty() {
-    const none = !this.msgs.size;
+    const none = !this.all.length;
     let hint = this.list.querySelector(".duo-empty");
     if (none && !hint) { hint = h("div", "duo-empty", t("duo.empty")); this.list.insertBefore(hint, this.typing); }
     if (!none) hint?.remove();
   }
 
-  private put(m: DuoMsg): HTMLElement {
+  /** Older messages while the view is within two screens of the top (or the list does not fill the view yet). */
+  private fill() {
+    const l = this.list;
+    if (this.shown > 0 && l.offsetParent && l.scrollTop < l.clientHeight * 2) { this.older(); requestAnimationFrame(() => this.fill()); }
+  }
+
+  /** The chunk before the drawn messages (back to all[upTo] when given), put above them without the view moving: the
+   *  first drawn message stays where it was on screen. */
+  private older(upTo = Infinity) {
+    if (this.shown <= 0) return;
+    const from = Math.max(0, Math.min(upTo, this.shown - MORE_MSGS));
+    const anchor = this.msgs.get(this.all[this.shown]?.n)?.el, top = anchor?.getBoundingClientRect().top ?? 0;
+    for (const m of this.all.slice(from, this.shown)) this.put(m, anchor);
+    this.shown = from;
+    // every cell has its final size already, so one correction holds (zero when the browser's scroll anchoring did it)
+    if (anchor) this.list.scrollTop += anchor.getBoundingClientRect().top - top;
+  }
+
+  /** Message #n drawn (with everything between it and the drawn ones), for a jump to an old one. */
+  private reveal(n: number): HTMLElement | undefined {
+    if (!this.msgs.has(n)) {
+      const i = this.all.findIndex((m) => m.n === n);
+      if (i >= 0 && i < this.shown) this.older(Math.max(0, i - 5)); // a few before it for context
+    }
+    return this.msgs.get(n)?.el;
+  }
+
+  /** A picture near the view gets its thumbnail; one far from it drops it (its box stays as it is). */
+  private picture(img: HTMLImageElement, near: boolean) {
+    const file = img.dataset.file ?? "";
+    img.dataset.near = near ? "1" : "";
+    if (!near) { img.removeAttribute("src"); return; }
+    if (img.hasAttribute("src")) return;
+    // a GIF moves: itself, its box known; so does an image whose thumbnail would not load
+    let url = /\.gif$/i.test(file) || img.dataset.whole ? Promise.resolve(file) : thumbFor.get(file);
+    if (!url) { url = this.api.duoThumb(file).catch(() => file); thumbFor.set(file, url); }
+    void url.then((p) => { if (img.dataset.near && !img.hasAttribute("src")) img.src = fileUrl(p); });
+  }
+
+  private unwatch(el: HTMLElement) { for (const img of Array.from(el.querySelectorAll("img"))) this.pics.unobserve(img); }
+
+  private put(m: DuoMsg, before?: Node): HTMLElement {
     const old = this.msgs.get(m.n);
     const el = h("div", `duo-msg from-${m.from}`);
     const meta = h("div", "duo-meta");
     meta.append(h("b", "", who(m.from)), h("span", "duo-n", `#${m.n}`), h("span", "duo-time", hhmm(m.at)));
     if (m.re != null) {
-      const to = this.msgs.get(m.re)?.m;
+      const to = this.byN.get(m.re);
       const re = h("span", "duo-re", `↪ #${m.re}${to ? " " + who(to.from) : ""}`);
       re.addEventListener("click", (e) => { e.stopPropagation(); this.flash(m.re!); });
       meta.appendChild(re);
@@ -902,18 +985,25 @@ export class DuoPane {
     if (m.text) el.appendChild(this.textOf(m.text));
     if (m.images?.length) {
       const imgs = h("div", "duo-imgs");
-      for (const p of m.images) {
+      m.images.forEach((p, i) => {
         const img = document.createElement("img");
-        img.src = fileUrl(p);
+        // its final size first, from the image's size and the CSS limits (unknown: the largest box, the picture fit in it)
+        const [w, hh] = m.dims?.[i] ?? [0, 0], k = w > 0 && hh > 0 ? Math.min(1, IMG_W / w, IMG_H / hh) : 0;
+        img.style.width = `${k ? Math.max(1, Math.round(w * k)) : IMG_W}px`;
+        img.style.height = `${k ? Math.max(1, Math.round(hh * k)) : IMG_H}px`;
+        img.dataset.file = p;
         img.title = p;
-        img.loading = "lazy";
+        img.decoding = "async";
+        img.addEventListener("error", () => { // a thumbnail gone: the image itself
+          if (img.dataset.near && !img.dataset.whole) { img.dataset.whole = "1"; img.src = fileUrl(p); }
+        });
         img.addEventListener("click", (e) => { e.stopPropagation(); this.view(p); });
         // each image has its own copy icon: the picture itself onto the clipboard
         const cell = h("span", "duo-img");
         const copy = this.copyBtn("duo-imgcopy", t("duo.copyImage"), () => this.api.duoCopyImage(p));
         cell.append(img, copy);
         imgs.appendChild(cell);
-      }
+      });
       el.appendChild(imgs);
     }
     // audio and video clips play from the chat's copy of the original file
@@ -924,6 +1014,11 @@ export class DuoPane {
       player.preload = "metadata";
       player.src = fileUrl(x.file);
       player.title = x.file;
+      if (x.kind === "video") { // its final box before the file is read (its frames' shape; unknown: 16:9)
+        const a = x.w && x.h ? x.w / x.h : 16 / 9;
+        player.style.aspectRatio = String(a);
+        player.style.width = `min(100%, ${Math.round(VIDEO_H * a)}px)`;
+      }
       player.addEventListener("click", (e) => e.stopPropagation());
       box.append(player, h("span", "duo-media-len", `${x.kind === "video" ? "▶" : "♪"} ${mmss(x.sec)}`));
       el.appendChild(box);
@@ -950,8 +1045,9 @@ export class DuoPane {
       acts.append(up, down);
     }
     if (!acts.childElementCount) acts.remove(); // the user's images alone: each image has its own copy icon
-    if (old) old.el.replaceWith(el); else this.list.insertBefore(el, this.typing);
+    if (old) { this.unwatch(old.el); old.el.replaceWith(el); } else this.list.insertBefore(el, before ?? this.typing);
     this.msgs.set(m.n, { m, el });
+    for (const img of Array.from(el.querySelectorAll<HTMLImageElement>(".duo-imgs img"))) this.pics.observe(img);
     return el;
   }
 
@@ -1026,7 +1122,7 @@ export class DuoPane {
   }
 
   private flash(n: number) {
-    const e = this.msgs.get(n)?.el;
+    const e = this.reveal(n);
     if (!e) return;
     e.scrollIntoView({ block: "center", behavior: "smooth" });
     e.classList.remove("flash");

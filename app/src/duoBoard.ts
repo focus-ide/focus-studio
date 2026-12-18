@@ -25,8 +25,11 @@ const h = (tag: string, cls?: string, text?: string) => {
 };
 
 export interface BoardApi {
-  duoBoardLoad(id: string): Promise<string>;
+  /** The scene (pictures named only) and the pictures' bytes from .duo/board/. */
+  duoBoardLoad(id: string): Promise<{ scene: string; files: BoardFile[] }>;
   duoBoardSave(id: string, json: string): void;
+  /** A picture new to the board, written once beside the scene. */
+  duoBoardFile(id: string, fileId: string, mime: string, bytes: Uint8Array): void;
   duoBoardShot(id: string, png: Uint8Array): Promise<string>;
   duoBoardImage(id: string, file: string): Promise<{ dataURL?: string; mimeType?: string; error?: string }>;
   /** The user's edits on the board (for the agents' next chat delivery). */
@@ -38,6 +41,7 @@ type Agent = "claude" | "codex";
  *  picture's file name) and the title of the frame it is in. */
 export interface BoardRef { id: string; kind: string; text: string; frame: string }
 interface Reply { text?: string; png?: Uint8Array }
+export interface BoardFile { id: string; mimeType: string; bytes: Uint8Array }
 
 /** A change waiting or running longer than this is answered "queued" (the server waits 40 s and more). */
 const ACK_MS = 12000;
@@ -88,16 +92,20 @@ export class DuoBoard {
     if (!e.source || (e.source !== this.frame.contentWindow && e.source !== this.win) || !e.data || typeof e.data !== "object") return;
     this.win = e.source;
     const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; changes?: unknown[];
-      items?: BoardRef[]; ids?: string[] };
+      items?: BoardRef[]; ids?: string[]; fileId?: string; mimeType?: string; bytes?: Uint8Array };
     if (m.type === "ready") {
-      void this.api.duoBoardLoad(this.id).catch(() => "").then((scene) => {
-        this.frame.contentWindow?.postMessage({ type: "init", scene, lang: lang(), labels: { ref: t("duo.boardRef") } }, "*");
+      void this.api.duoBoardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
+        // the pictures' bytes move into the frame (not copied): it keeps them as blobs, not as base64 text
+        const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
+        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("duo.boardRef") } }, "*", bufs);
         // an icon clicked before the board was up
         if (this.followed) this.frame.contentWindow?.postMessage({ type: "follow", agent: this.followed }, "*");
         this.ready = true;
         for (const w of this.waiters.splice(0)) w();
       });
     } else if (m.type === "save" && typeof m.json === "string") this.api.duoBoardSave(this.id, m.json);
+    else if (m.type === "file" && typeof m.fileId === "string" && m.bytes instanceof Uint8Array)
+      this.api.duoBoardFile(this.id, m.fileId, String(m.mimeType ?? ""), m.bytes);
     else if (m.type === "edited" && Array.isArray(m.changes)) this.api.duoBoardEdited(this.id, m.changes);
     else if (m.type === "notice" && m.text) for (const a of AGENTS) this.notes[a].push(m.text);
     else if (m.type === "unfollow") this.follow(null, false); // the user moved the view by hand

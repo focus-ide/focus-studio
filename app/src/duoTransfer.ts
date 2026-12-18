@@ -16,14 +16,16 @@ import { pipeline } from "stream/promises";
 import { pathToFileURL } from "url";
 import * as yauzl from "yauzl";
 import * as yazl from "yazl";
+import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "./duoBoardStore";
 
 /** The archive's format; an archive of a newer one is refused (a newer Focus made it). */
 export const FORMAT = 1;
 const MANIFEST = "__focus/manifest.json";
 /** The root of the Duo's own paths in an exported state.json. */
 const ROOT_MARK = "<duo>";
-/** Left out: Focus's temporary shots, version views and the old shots folder (from the Duo folder's top); node_modules anywhere. */
-const SKIP_TOP = new Set([".duo/tmp", ".duo/versions", ".duo/shots"]);
+/** Left out: Focus's temporary shots, version views, the old shots folder and the chat's thumbnails (remade when missing),
+ *  from the Duo folder's top; node_modules anywhere. */
+const SKIP_TOP = new Set([".duo/tmp", ".duo/versions", ".duo/shots", ".duo/chat/thumbs"]);
 const SKIP_ANY = new Set(["node_modules"]);
 /** Already compressed: stored as they are. */
 const STORED = /\.(jpe?g|png|gif|webp|avif|heic|mp[34]|m4a|aac|webm|mov|mkv|ogg|opus|zip|7z|gz|tgz|bz2|xz|zst|rar|jar|pdf|woff2?|pack)$/i;
@@ -111,8 +113,8 @@ export function rebaseIn(v: unknown, to: string): unknown {
   return v;
 }
 
-/** Files kept as they are except for paths into the Duo folder (the board: its pictures are inside it as data, but an
- *  item's link may name a file of the Duo). */
+/** Files kept as they are except for paths into the Duo folder (the board: its pictures are files in .duo/board/, or
+ *  in an older export data inside the scene, written out when it opens; but an item's link may name a file of the Duo). */
 const TEXT_REBASED = new Set([".duo/board.excalidraw"]);
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The Duo folder as it is written in a JSON text: native (escaped), with "/", as a file URL. */
@@ -165,9 +167,19 @@ async function walkTree(root: string, skip: (rel: string, name: string) => boole
 
 const duoSkip = (rel: string, name: string) => SKIP_ANY.has(name) || SKIP_TOP.has(rel);
 
+/** The Duo's files for an export: of the board's pictures (.duo/board/) only those its scene uses, and not the old-format
+ *  copy of the scene kept when the board moved to picture files. */
+async function duoTree(dir: string) {
+  const t = await walkTree(dir, duoSkip), pics = `.duo/${BOARD_DIR}/`;
+  let used = new Set<string>();
+  try { used = boardUsed(fs.readFileSync(path.join(dir, ".duo", BOARD_SCENE), "utf8")); } catch { /* no board */ }
+  const files = t.files.filter((f) => f.rel !== `.duo/${BOARD_OLD}` && (!f.rel.startsWith(pics) || used.has(f.rel.slice(pics.length))));
+  return { ...t, files, bytes: files.reduce((s, f) => s + f.size, 0) };
+}
+
 /** What an export of the Duo takes: its files' bytes and count, and whether each agent's conversation is there. */
 export async function exportInfo(dir: string, homes: AgentHomes): Promise<{ bytes: number; files: number; claude: boolean; codex: boolean }> {
-  const list = await walkTree(path.resolve(dir), duoSkip);
+  const list = await duoTree(path.resolve(dir));
   let st: Record<string, unknown> = {};
   try { st = JSON.parse(fs.readFileSync(path.join(dir, ".duo", "state.json"), "utf8")); } catch { throw new TransferError("notDuoDir"); }
   const cid = validId(st.claudeSession), xid = validId(st.codexSession);
@@ -190,7 +202,7 @@ export async function exportDuo(o: ExportOptions): Promise<{ bytes: number; file
   let state: Record<string, unknown>;
   try { state = JSON.parse(fs.readFileSync(path.join(dir, ".duo", "state.json"), "utf8")); } catch { throw new TransferError("notDuoDir"); }
   const stateBuf = Buffer.from(JSON.stringify(rebaseOut(state, dir)));
-  const list = await walkTree(dir, duoSkip);
+  const list = await duoTree(dir);
   const manifest: DuoManifest = {
     format: FORMAT, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir,
   };

@@ -365,9 +365,11 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   title, a picture's file name when an agent put it there; an item without one inside a frame: that frame's title)
   and the ids. The agents look at those items with `board_shot(ids)` or `board_get` instead of asking for the picture.
   The agents' board calls run one at a time and work whether the Board is on screen or not (another tab, a minimized
-  window). The board is saved with the Duo (`.duo/board.excalidraw`, Excalidraw's own file: it opens on excalidraw.com
-  too; Focus adds a field with its id counters) a moment after each change and comes back as it was when the Duo is
-  opened again. A board where several items share one id (left by older versions) is mended on opening: each copy
+  window). The board is saved with the Duo (`.duo/board.excalidraw`, Excalidraw's own format with Focus's id counters
+  added; its pictures are files of their own, `.duo/board/<id>.<ext>`, the scene names them only, so on excalidraw.com
+  it opens without pictures) a moment after each change and comes back as it was when the Duo is opened again. A board
+  of the older format (pictures inside the scene) is moved to this one on its first opening; the old file is kept once
+  as `.duo/board.excalidraw.old` (it can be deleted). An export takes only the pictures the board uses. A board where several items share one id (left by older versions) is mended on opening: each copy
   gets an id of its own, nothing is removed, and the agents are told the new ids with their next board call.
 - Board view and the agents' icons: the view (scroll and zoom) is the user's - the agents' changes never move it; an
   agent moves it on purpose with `board_view` (to show a place). At the right end of the Board's header: an icon per
@@ -426,7 +428,10 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   `.duo/chat` inside the Duo folder, compressed: the long side at most 1600 px (never enlarged), as JPEG (quality 85),
   or PNG when it has real transparency; GIFs, files Focus cannot decode (WebP, BMP) and images that would not get
   smaller are copied as they are. These copies are the Duo's history: never deleted and read-only on disk (also the clips), so a picture an agent redraws cannot replace the one a talk was about - it is saved as a new file. The chat shows them as
-  thumbnails under the text, a click opens a large view inside the tab (a click or Esc closes it).
+  thumbnails under the text, a click opens a large view inside the tab (a click or Esc closes it). The thumbnails are
+  small copies in `.duo/chat/thumbs` (at most 360×260 px; a GIF shows itself; made again when missing, not locked);
+  each message keeps its images' sizes, so the chat lays out every picture's place before it loads. A long chat draws
+  its latest 150 messages and older ones as you scroll up; only pictures within a few screens of the view are loaded.
 - Audio and video: the user pastes, drops or picks with the paperclip (under the input) an audio file up to 5 minutes
   or a video up to 2 minutes, up to 100 MB; longer or larger files, and files Chromium cannot read, are not attached
   (a line above the input says why). Focus prepares each clip inside the app: its sound as 16 kHz mono WAV, and for a

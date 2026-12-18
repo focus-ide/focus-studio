@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.71",
+    "ru": [
+      "Duo, доска: картинки доски лежат отдельными файлами в .duo/board, а правка на доске переписывает только лёгкую схему (что где лежит) — раньше после каждой правки заново записывался весь файл со всеми картинками, сотни мегабайт. Старая доска переезжает сама при первом открытии, прежний файл остаётся рядом как board.excalidraw.old.",
+      "Duo, чат: под сообщениями — маленькие миниатюры, полная картинка открывается по щелчку. В памяти держатся только картинки на экране и на пару экранов вверх и вниз; место под каждую картинку известно заранее, так что при подгрузке ничего не съезжает. Длинный чат открывается с последних сообщений, более ранние дорисовываются при прокрутке вверх."
+    ],
+    "en": [
+      "Duo board: pictures live as separate files in .duo/board, and an edit rewrites only the light scene (what is where) - before, every edit rewrote the whole file with all pictures, hundreds of MB. An old board moves over by itself on first open; the previous file stays as board.excalidraw.old.",
+      "Duo chat: small thumbnails under messages, the full picture on a click. Only pictures on screen and a couple of screens above and below are kept in memory; the box of every picture is known in advance, so nothing shifts while they load. A long chat opens at its latest messages; earlier ones are drawn as you scroll up."
+    ]
+  },
+  {
     "version": "0.1.70",
     "ru": [
       "Падения Focus теперь отправляются разработчикам сами, без окна: где упало, текст ошибки и стек вызовов, версии — через ту же чистку имён и путей, без снимков и дампов памяти. Если Focus закрылся молча, об этом сообщит следующий запуск. Выключается в Настройках → Общие.",
