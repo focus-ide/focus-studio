@@ -1044,12 +1044,12 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-img:hover .duo-imgcopy, .duo-imgcopy.done { opacity: 1; }
 .duo-imgcopy:hover { background: var(--sel); }
 .duo-imgcopy.done { padding: 3px 6px; }
-/* "Claude пишет…": a small bubble at the end of the list, in the agent's colour, while it works */
+/* "Claude пишет…": a small bubble at the end of the list, in the agent's colour, while it works. It and the waiting card
+   come without a fade-in, seen at once: a fade from opacity 0 restarted or held back leaves them unseen in their place. */
 .duo-typing { display: flex; flex-direction: column; gap: 6px; }
 .duo-typing[hidden] { display: none; }
 .duo-tbub { --duo-c: var(--text-mute); align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 10px; font-size: 12px; color: var(--text-mute);
-  border: 1px solid color-mix(in srgb, var(--duo-c) 55%, transparent); background: color-mix(in srgb, var(--duo-c) 12%, var(--pop-bg));
-  animation: duo-in .26s cubic-bezier(.2,.8,.2,1); }
+  border: 1px solid color-mix(in srgb, var(--duo-c) 55%, transparent); background: color-mix(in srgb, var(--duo-c) 12%, var(--pop-bg)); }
 .duo-tbub.from-claude { --duo-c: #e2804f; }
 .duo-tbub.from-codex { --duo-c: #16e0c8; }
 .duo-tstop { all: unset; cursor: pointer; margin-left: 4px; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--text-mute);
@@ -1060,12 +1060,11 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-dots i:nth-child(2) { animation-delay: .15s; }
 .duo-dots i:nth-child(3) { animation-delay: .3s; }
 @keyframes duo-dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
-@keyframes duo-in { from { opacity: 0; transform: translateY(8px); } }
 /* an agent waiting for the person in its terminal: its menu as a card at the end of the list, in its colour */
 .duo-ask { --duo-c: var(--text-mute); align-self: stretch; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; color: var(--text);
   border: 1.5px solid color-mix(in srgb, var(--duo-c) 80%, transparent);
   background: linear-gradient(135deg, color-mix(in srgb, var(--duo-c) 20%, var(--pop-bg)), color-mix(in srgb, var(--duo-c) 8%, var(--pop-bg)));
-  box-shadow: 0 0 14px color-mix(in srgb, var(--duo-c) 26%, transparent); animation: duo-in .26s cubic-bezier(.2,.8,.2,1); }
+  box-shadow: 0 0 14px color-mix(in srgb, var(--duo-c) 26%, transparent); }
 .duo-ask.from-claude { --duo-c: #e2804f; }
 .duo-ask.from-codex { --duo-c: #16e0c8; }
 .duo-ask.answered { align-self: flex-start; opacity: .75; padding: 4px 10px; box-shadow: none; }
@@ -1092,7 +1091,6 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-ask-words input { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--btn-border); background: var(--pop-bg); color: var(--text); font: inherit; }
 .duo-ask-foot { font-size: 11px; color: var(--text-mute); opacity: .8; }
 @media (prefers-reduced-motion: reduce) {
-  .duo-tbub, .duo-ask { animation: none; }
   .duo-ask-dot, .duo-dot.wait { animation: none; }
   .duo-dots i { animation: none; opacity: .7; }
 }
