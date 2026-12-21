@@ -1,6 +1,5 @@
-// The AIs settled in a tab: their names and colours, their list above the chat (a card each in its own colours: the
-// family's emblem, the name, a state dot, under the name what it does right now; the last card adds one), the accounts'
-// limits (they stand under the chat's input), and the menu of each. A left click addresses it in the chat's input, a
+// The AIs settled in a tab: their names and colours, their list above the chat (one thin grey strip, unlike the messages: the
+// family's emblem, the name, a state dot, what it does right now; "+" adds one), the accounts' limits (they stand under the chat's input), and the menu of each. A left click addresses it in the chat's input, a
 // right click opens the menu: its console, stop, pause, model and effort, compact, a new conversation, out of the tab.
 import type { AutoHolds, LensApi } from "./bridge.js";
 import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "./tabTypes.js";
@@ -146,7 +145,7 @@ export class Members {
   private readonly row = h("div", "mem-row");
   /** The accounts' limits (chatPane.ts puts them under the input). */
   readonly limitsBox = h("div", "mem-limits");
-  private readonly plus = h("button", "mem-plus") as HTMLButtonElement;
+  private readonly plus = h("button", "mem-plus", "+") as HTMLButtonElement;
   /** Everyone who is or was in the tab. */
   list: MemberInfo[] = [];
   private readonly states = new Map<string, MemberState>();
@@ -173,7 +172,6 @@ export class Members {
   asked: (mid: string) => boolean = () => false;
 
   constructor(private readonly id: string, private readonly api: LensApi) {
-    this.plus.append(h("b", "", "+"), h("span", "", t("member.invite")));
     this.plus.title = t("member.addTip");
     this.plus.addEventListener("click", () => {
       const r = this.plus.getBoundingClientRect();
@@ -227,16 +225,14 @@ export class Members {
     for (const m of here) {
       let c = this.cells.get(m.id);
       if (!c) {
-        const el = h("button", "mem-cell"), emb = h("span", "emb"), text = h("span", "mem-text"), top = h("span", "mem-top");
+        const el = h("button", "mem-cell"), emb = h("span", "emb");
         const name = h("b", "mem-name"), line = h("span", "mem-line");
         emb.innerHTML = EMBLEM[m.kind];
-        // its program has an update that starts with its next run: a mark in the card's corner
+        // its program has an update that starts with its next run: a mark after the name
         const upd = h("i", "mem-upd", "↑");
         upd.title = t("member.updateTip");
         upd.hidden = true;
-        top.append(name, h("i", "mem-dot"));
-        text.append(top, line);
-        el.append(emb, text, upd);
+        el.append(emb, name, upd, h("i", "mem-dot"), line);
         el.addEventListener("click", () => this.onAddress?.(m));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); this.menu(m.id, e.clientX, e.clientY); });
         c = { el, line, name, upd };

@@ -1056,38 +1056,35 @@ body.resizing iframe { pointer-events: none; }
 .fam-codex.tint-3 { --m-line: #8a9a35; --m-base: #212317; --m-glow: #4d5519; --m-soft: #26281a; --m-edge: #434a20; }
 .oval { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 1px 11px 2px; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
   font: 600 14px/1.45 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-.mem { flex: none; padding: 8px 10px; border-bottom: 1px solid var(--divider); }
-.mem-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
-/* a card in the AI's own colours, the same as its messages */
-.mem-cell { all: unset; position: relative; flex: 1 1 138px; max-width: 216px; min-width: 0; height: 48px; box-sizing: border-box; padding: 0 12px 0 10px; border: 1px solid var(--m-line); border-radius: 10px; cursor: pointer;
-  display: flex; align-items: center; gap: 10px; background: linear-gradient(100deg, var(--m-base) 45%, var(--m-glow)); transition: filter .15s, box-shadow .15s; }
-.mem-cell:hover { filter: brightness(1.14); }
-.mem-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.mem-cell.open { box-shadow: 0 0 0 2px var(--m-line); }
+/* one thin strip in plain greys: only the emblem has the family's colour, so that it is not taken for messages */
+.mem { flex: none; padding: 3px 6px; border-bottom: 1px solid var(--divider); }
+.mem-row { display: flex; flex-wrap: wrap; gap: 0 2px; align-items: center; }
+.mem-cell { all: unset; flex: 1 1 180px; max-width: 290px; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 9px 0 7px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 7px; }
+.mem-cell:hover { background: var(--hover); }
+.mem-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mem-cell.open { background: var(--hover); box-shadow: inset 0 -2px 0 var(--m-mark); }
 .emb { flex: none; display: flex; color: var(--m-mark); }
 .emb svg { width: 100%; height: 100%; }
-.mem-cell .emb { width: 25px; height: 25px; }
-.mem-text { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
-.mem-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.mem-name { min-width: 0; font: 600 14px/1.35 var(--font-ui); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mem-line { font-size: 12.5px; line-height: 1.3; color: #b9b9be; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mem-cell.busy .mem-line { color: #e6e6ea; }
-.mem-cell.wait .mem-line { color: #ffd257; font-weight: 600; }
+.mem-cell .emb { width: 15px; height: 15px; }
+.mem-name { flex: 0 1 auto; min-width: 48px; font: 500 13px/1.3 var(--font-ui); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem-line { flex: 1 1 0; min-width: 0; margin-left: -2px; font-size: 12px; line-height: 1.3; color: var(--text-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem-cell.busy .mem-line { color: var(--text-dim); }
+.mem-cell.wait .mem-line { color: #ffd257; }
 /* the state: free - green, at work - a turning ring, waits for the person - yellow, paused or not running - hollow */
-.mem-dot { flex: none; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; background: #3fcf7f; }
-.mem-cell.busy .mem-dot { width: 10px; height: 10px; background: none; border: 2px solid rgba(255, 255, 255, .22); border-top-color: #fff; animation: mem-turn .9s linear infinite; }
+.mem-dot { flex: none; width: 7px; height: 7px; margin: 0 1.5px; box-sizing: border-box; border-radius: 50%; background: #3fcf7f; }
+.mem-cell.busy .mem-dot { width: 10px; height: 10px; margin: 0; background: none; border: 2px solid rgba(255, 255, 255, .2); border-top-color: var(--text-strong); animation: mem-turn .9s linear infinite; }
 .mem-cell.wait .mem-dot { background: #ffc83d; }
-.mem-cell.paused .mem-dot, .mem-cell.off .mem-dot { width: 8px; height: 8px; background: none; border: 1.5px solid #9a9aa0; animation: none; }
-.mem-cell.paused, .mem-cell.off { filter: saturate(.35) brightness(.86); }
+.mem-cell.paused .mem-dot, .mem-cell.off .mem-dot { width: 7px; height: 7px; margin: 0 1.5px; background: none; border: 1.5px solid var(--text-mute); animation: none; }
+.mem-cell.paused .mem-name, .mem-cell.off .mem-name { color: var(--text-mute); }
+.mem-cell.paused .emb, .mem-cell.off .emb { opacity: .5; }
 @keyframes mem-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .mem-cell.busy .mem-dot { animation: none; } }
-.mem-upd { position: absolute; top: -6px; right: -5px; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 11px/17px var(--font-ui); text-align: center; }
+.mem-upd { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 10px/14px var(--font-ui); text-align: center; }
 .mem-upd[hidden] { display: none; }
-.mem-plus { all: unset; flex: none; height: 48px; min-width: 88px; box-sizing: border-box; padding: 3px 12px 4px; border: 1px solid var(--card-border); border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  font-size: 12px; line-height: 1.2; color: var(--text-dim); cursor: pointer; }
-.mem-plus b { font-size: 19px; font-weight: 400; line-height: 19px; }
-.swap-btn { all: unset; flex: none; align-self: center; margin-left: auto; width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--text-mute); cursor: pointer; }
-.swap-btn svg { width: 17px; height: 17px; }
+.mem-plus, .swap-btn { all: unset; flex: none; width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--text-mute); cursor: pointer; }
+.mem-plus { font-size: 18px; line-height: 1; }
+.swap-btn { margin-left: auto; }
+.swap-btn svg { width: 16px; height: 16px; }
 .swap-btn[hidden] { display: none; }
 .mem-plus:hover, .swap-btn:hover { background: var(--hover); color: var(--text-strong); }
 /* the accounts' limits, in the row under the input */

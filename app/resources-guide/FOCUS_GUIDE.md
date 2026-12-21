@@ -87,27 +87,27 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 
 ## The AIs of a tab
 
-Above the chat everyone in the tab has a card in the colours of its messages: the family's emblem (orange rays - Claude, a
-green knot - ChatGPT), the name, a state mark (green - free, a turning ring - at work, yellow - waits for the user, a hollow
-circle - paused or not running) and under the name what the AI does right now ("edits Login.cs", "builds the project",
+A thin strip above the chat lists everyone in the tab: the family's emblem (orange rays - Claude, a green knot -
+ChatGPT), the name, a state mark (green - free, a turning ring - at work, yellow - waits for the user, a hollow
+circle - paused or not running) and what the AI does right now ("edits Login.cs", "builds the project",
 "waiting for you", "free"). That line comes from the programs' own hooks and session files: it costs no tokens and nothing
 of it reaches the AIs.
-- **The last card, "Invite"**, adds an AI (Claude or ChatGPT; as many of each as wanted). It gets a free name, reads the summary and
+- **`+` in the strip** adds an AI (Claude or ChatGPT; as many of each as wanted). It gets a free name, reads the summary and
   the end of the chat and is up to date. The others see a note in the chat.
-- **Left click on a card** puts an address to that AI into the message box.
-- **Right click on a card**: "Open the console", "Stop", "Pause" / "Resume", "Model" (the model and the effort), "Compact the
+- **Left click on a name** puts an address to that AI into the message box.
+- **Right click on a name**: "Open the console", "Stop", "Pause" / "Resume", "Model" (the model and the effort), "Compact the
   context" (with how much of it is used), "Start a new conversation", "Remove from the tab". A removed AI's messages stay in
   the chat.
 - **Updates of the AIs' own programs.** Claude Code downloads its updates by itself and uses them from its next start. The same for
-  Codex when its program file is replaced by a newer version. When one is waiting, an arrow `↑` stands in the corner of the
-  AI's card and its menu has "Restart with the update": the same conversation goes on in the new version (a busy AI restarts
+  Codex when its program file is replaced by a newer version. When one is waiting, an arrow `↑` stands after the
+  AI's name and its menu has "Restart with the update": the same conversation goes on in the new version (a busy AI restarts
   once it is free). Focus never restarts an AI by itself.
-- **Colours**: in the chat all Claudes have the orange name oval, all ChatGPTs the green one; within a family each AI's card
-  and messages have their own shade of background.
+- **Colours**: in the chat all Claudes have the orange name oval, all ChatGPTs the green one; within a family each AI's messages
+  have their own shade of background.
 
-**Console.** The AI's real program (Claude Code or Codex) in a terminal: right click on its card → "Open the console". It slides out
+**Console.** The AI's real program (Claude Code or Codex) in a terminal: right click on its name → "Open the console". It slides out
 over the AIs' half; nothing under it moves. There is one console at a time: another AI's one takes its place, `×` slides
-it back. The header names whose it is, and that AI's card has a thicker frame. One can type into it directly. Hidden
+it back. The header names whose it is, and that AI is underlined in the strip. One can type into it directly. Hidden
 consoles keep running.
 
 **Folder trust.** Claude Code and Codex ask once whether to trust a new folder. Focus never answers it: the question comes as
@@ -1028,7 +1028,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 
 - Tabs: click — switch; double-click title — rename; middle click or `×` — close after a 5 s red wave (click the tab to keep it); drag along the bar — another place. Jump — the button in the git panel head.
 - Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply. "Stop" on the typing bubble — interrupt that AI.
-- AI cards above the chat: click — address it; right click — its menu (console, stop, pause, model…); "Invite" — add an AI.
+- AIs above the chat: click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI.
 - Git panel: click a part — enlarge it; Esc or its header again — back; click a file — show it on the map.
 - Change map: drag empty space — move; drag a card — place it (double-click its header — put back); wheel — zoom
   (scroll over open code); click card — open; Ctrl+click — open one more; click empty — close all; double-click empty —
