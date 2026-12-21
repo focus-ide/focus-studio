@@ -6591,7 +6591,6 @@ async function main() {
       await healCopy(t.project, t.branch);
       st2 = (await G.workStatus(t.project)) ?? st;
     }
-    if (st2) await G.countWork(t.project, st2);
     const r = await G.branchParts(t.project, t.parent, t.branch ?? st2?.head, st2, k.key, cache);
     // The main folder may have been switched to this branch outside Focus (by Claude, SourceTree...): no jump then.
     if (t.thin && t.repo && t.branch) r.mainHere = (await G.mainHeadBranch(t.repo)) === t.branch;

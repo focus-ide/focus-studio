@@ -68,7 +68,6 @@ const ICON = {
   play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/>',
   recent: '<path d="M2.5 4h7M2.5 8h5M2.5 12h4"/><circle cx="11.5" cy="11" r="2.8"/><path d="M11.5 9.7V11l.9.7"/>',
-  link: '<path d="M6.7 9.3a2.6 2.6 0 0 0 3.7 0l2.4-2.4a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.3 6.7a2.6 2.6 0 0 0-3.7 0L3.2 9.1a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/>',
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .8h3.8a1 1 0 0 0 1-.8l.6-8.2M7 7v4M9 7v4"/>',
 };
 const svg = (name: keyof typeof ICON) =>
@@ -81,24 +80,12 @@ class Frame {
   readonly title = h("span", "yt-title");
   readonly play = h("button", "ic yt-play") as HTMLButtonElement;
   readonly recent = h("button", "ic yt-recent") as HTMLButtonElement;
-  /** Shows the link field and hides it again; without a video the field is there anyway. */
-  readonly link = h("button", "ic yt-link") as HTMLButtonElement;
   readonly input = h("input", "yt-url") as HTMLInputElement;
-  asked = false;
 
   constructor(p: MiniPlayer) {
     const head = h("div", "yt-head");
     const name = h("span", "yt-name", t("yt.title"));
-    head.append(h("i", "yt-mark"), name, this.title, this.link, this.recent, this.play);
-    this.link.innerHTML = svg("link");
-    this.link.title = t("yt.urlPh");
-    this.link.setAttribute("aria-label", this.link.title);
-    this.link.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.asked = this.input.hidden;
-      p.redraw(this);
-      if (this.asked) { this.input.focus(); this.input.select(); }
-    });
+    head.append(name, this.title, this.play, this.recent);
     this.play.addEventListener("click", (e) => { e.stopPropagation(); p.playPause(); });
     this.recent.addEventListener("click", (e) => { e.stopPropagation(); p.toggleRecent(this); });
     this.input.type = "text";
@@ -107,7 +94,7 @@ class Frame {
     this.input.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter") { e.preventDefault(); p.open(this.input.value); }
-      if (e.key === "Escape") { this.input.value = p.state.url ?? ""; this.input.classList.remove("bad"); this.asked = false; this.input.blur(); p.redraw(this); }
+      if (e.key === "Escape") { this.input.value = p.state.url ?? ""; this.input.classList.remove("bad"); this.input.blur(); }
     });
     this.input.addEventListener("paste", () => setTimeout(() => { if (parseYoutube(this.input.value)) p.open(this.input.value); }, 0));
     this.input.addEventListener("input", () => this.input.classList.remove("bad"));
@@ -179,11 +166,10 @@ export class MiniPlayer {
     this.state.url = text.trim();
     this.state.title = undefined;
     this.load(this.state.url, true);
-    for (const f of this.frames) { f.asked = false; f.input.blur(); }
+    for (const f of this.frames) f.input.blur();
     this.draw();
     this.onChange?.();
   }
-  redraw(f: Frame) { this.drawFrame(f); this.place(); }
 
   /** Opens / closes the list of recently played compositions at a frame's header button. */
   toggleRecent(f: Frame) {
@@ -400,8 +386,7 @@ export class MiniPlayer {
     f.el.classList.toggle("err", !!this.error);
     f.title.textContent = this.error || this.state.title || "";
     f.title.title = f.title.textContent;
-    f.play.hidden = f.link.hidden = !this.state.url;
-    f.input.hidden = !!this.state.url && !f.asked && !f.input.classList.contains("bad");
+    f.play.hidden = !this.state.url;
     f.play.innerHTML = svg(this.playing ? "pause" : "play");
     f.play.title = t(this.playing ? "yt.pause" : "yt.play");
     f.play.setAttribute("aria-label", f.play.title);

@@ -262,7 +262,7 @@ export async function stashDrop(dir: string, sha: string): Promise<void> {
 
 // ---------- branch files (left panel) ----------
 
-export interface FileEntry { path: string; status: string; add?: number; del?: number }
+export interface FileEntry { path: string; status: string }
 export interface BranchFiles { committed: FileEntry[]; staged: FileEntry[]; unstaged: FileEntry[] }
 
 export interface BranchParts {
@@ -324,65 +324,6 @@ export async function workStatus(dir: string): Promise<WorkStatus | undefined> {
   }
   st.unstaged.push(...untracked);
   return st;
-}
-
-/** Changed files are counted up to this many of them, and a new file up to this size. */
-const COUNT_FILES = 200, COUNT_BYTES = 512 * 1024;
-/** Counts of the last look at each folder, and what they were counted for. */
-const counted = new Map<string, { key: string; staged: Map<string, [number, number]>; unstaged: Map<string, [number, number]> }>();
-
-/** +/- line counts of "git diff --numstat -z": "add\tdel\tpath\0", a rename "add\tdel\t\0old\0new\0"; binary files have "-". */
-function numstat(out: string): Map<string, [number, number]> {
-  const num = new Map<string, [number, number]>(), parts = out.split("\0");
-  for (let k = 0; k < parts.length; k++) {
-    const m = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/.exec(parts[k]);
-    if (!m) continue;
-    let p = m[3];
-    if (!p) { k += 2; p = parts[k] ?? ""; }
-    num.set(p, [m[1] === "-" ? 0 : Number(m[1]), m[2] === "-" ? 0 : Number(m[2])]);
-  }
-  return num;
-}
-
-/**
- * The +/- counts of the staged and changed files, put into the lists. Counted again only when a listed file, its state
- * or the index changed: a usual tick costs a few stats. Too many files: no counts.
- */
-export async function countWork(dir: string, st: WorkStatus): Promise<void> {
-  const all = [...st.staged, ...st.unstaged];
-  if (!all.length || all.length > COUNT_FILES) { counted.delete(dir); return; }
-  const look = async (p: string) => { try { const s = await fs.promises.stat(path.join(dir, p)); return `${s.mtimeMs}:${s.size}`; } catch { return "-"; } };
-  const names = [...new Set(all.map((f) => f.path))];
-  const key = [await indexStamp(dir), all.map((f) => f.status + f.path).join("\n"), ...(await Promise.all(names.map(look)))].join("|");
-  let c = counted.get(dir);
-  if (c?.key !== key) {
-    const diff = async (args: string[]) => numstat((await git(dir, ["--no-optional-locks", "diff", ...args, "--numstat", "-z", "-M"], { GIT_OPTIONAL_LOCKS: "0" })).out);
-    c = { key, staged: st.staged.length ? await diff(["--cached"]) : new Map(), unstaged: st.unstaged.some((f) => f.status !== "?") ? await diff([]) : new Map() };
-    for (const f of st.unstaged) if (f.status === "?") { // a new file: all its lines
-      try {
-        const p = path.join(dir, f.path);
-        if ((await fs.promises.stat(p)).size > COUNT_BYTES) continue;
-        const b = await fs.promises.readFile(p);
-        if (b.includes(0)) continue;
-        let n = b.length && b[b.length - 1] !== 10 ? 1 : 0;
-        for (const x of b) if (x === 10) n++;
-        c.unstaged.set(f.path, [n, 0]);
-      } catch { /* gone meanwhile */ }
-    }
-    counted.set(dir, c);
-  }
-  for (const k of ["staged", "unstaged"] as const) for (const f of st[k]) { const n = c[k].get(f.path); if (n) [f.add, f.del] = n; }
-}
-/** Folder -> its index file (asked of git once). */
-const indexOf = new Map<string, string>();
-/** The index file's stamp: staging changes it. */
-async function indexStamp(dir: string): Promise<string> {
-  try {
-    let p = indexOf.get(dir);
-    if (!p) indexOf.set(dir, (p = path.resolve(dir, (await gitOk(dir, ["rev-parse", "--git-path", "index"])).trim())));
-    const s = await fs.promises.stat(p);
-    return `${s.mtimeMs}:${s.size}`;
-  } catch { return ""; }
 }
 
 /** Last branch tree of a tab and the key it was built for. */
@@ -579,7 +520,16 @@ export async function rangeFiles(dir: string, rev: string, baseRev: string): Pro
   const b = baseRev || EMPTY_TREE;
   if (!rev || b === rev) return [];
   const list = parseNameStatus(await gitOk(dir, ["diff", "--name-status", "-M", b, rev]));
-  const num = numstat((await git(dir, ["diff", "--numstat", "-z", "-M", b, rev])).out);
+  const num = new Map<string, [number, number]>();
+  // --numstat -z: "add\tdel\tpath\0", a rename "add\tdel\t\0old\0new\0"; binary files have "-".
+  const parts = (await git(dir, ["diff", "--numstat", "-z", "-M", b, rev])).out.split("\0");
+  for (let k = 0; k < parts.length; k++) {
+    const m = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/.exec(parts[k]);
+    if (!m) continue;
+    let p = m[3];
+    if (!p) { k += 2; p = parts[k] ?? ""; }
+    num.set(p, [m[1] === "-" ? 0 : Number(m[1]), m[2] === "-" ? 0 : Number(m[2])]);
+  }
   return list.map((f) => ({ ...f, add: num.get(f.path)?.[0] ?? 0, del: num.get(f.path)?.[1] ?? 0 }));
 }
 

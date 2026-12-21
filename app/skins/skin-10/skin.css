@@ -98,8 +98,8 @@
   --view-pop-bg: rgba(11, 15, 32, 0.98);
   --tex-blur: 6px;
 }
-[data-skin="skin-10"] .gp[data-part="pushed"] { box-shadow: inset 3px 0 0 #2ad4f0; }
-[data-skin="skin-10"] .gp[data-part="unpushed"] { box-shadow: inset 3px 0 0 #3ddc84; }
-[data-skin="skin-10"] .gp[data-part="staged"] { box-shadow: inset 3px 0 0 #ffd24a; }
-[data-skin="skin-10"] .gp[data-part="unstaged"] { box-shadow: inset 3px 0 0 #ff3fb4; }
+[data-skin="skin-10"] .gp[data-part="pushed"] { box-shadow: inset 3px 0 0 #2ad4f0, var(--card-shadow); }
+[data-skin="skin-10"] .gp[data-part="unpushed"] { box-shadow: inset 3px 0 0 #3ddc84, var(--card-shadow); }
+[data-skin="skin-10"] .gp[data-part="staged"] { box-shadow: inset 3px 0 0 #ffd24a, var(--card-shadow); }
+[data-skin="skin-10"] .gp[data-part="unstaged"] { box-shadow: inset 3px 0 0 #ff3fb4, var(--card-shadow); }
 [data-skin="skin-10"] .gp-root { background: linear-gradient(90deg, rgba(255, 63, 180, .35), rgba(120, 60, 255, .15)), var(--card-fill) var(--card-backdrop-layer,); border-left-color: #ff3fb4; color: #fff; }

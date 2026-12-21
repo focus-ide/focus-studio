@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.1.81",
+    "ru": [
+      "Вернулся прежний вид: git-панель из четырёх отдельных рамок в прежнем порядке (ветка, все правки ветки, застейджено, изменено), сообщения чата пузырями, широкое поле ввода с кнопкой «Отправить», кнопки видов над картой, прежние цвета стандартного скина. Участники вкладки над чатом и их консоли остались.",
+      "Git снова колонка у левого края и не растягивается: рядом с ним карта или другие окна. Всю область он займёт, только если дотянуть его границу до конца.",
+      "Чат можно сделать узким: до 280 пикселей, какой бы широкой ни была программа.",
+      "Окна (карту, git, доску, результат, YouTube) можно перетаскивать за шапку: к любому краю или к любой стороне другого окна. Git прибивается только слева или справа."
+    ],
+    "en": [
+      "The former look is back: the git panel as four separate frames in the former order (branch, all branch changes, staged, changes), chat messages as bubbles, a wide message box with the \"Send\" button, the view buttons above the map, the former colours of the default skin. The tab's AIs above the chat and their consoles stay.",
+      "Git is a column at the left again and does not stretch: the map or other frames stand beside it. It takes the whole area only when its border is dragged to the very end.",
+      "The chat can be made narrow: down to 280 pixels, however wide the window is.",
+      "Frames (the map, git, board, result, YouTube) can be dragged by their headers: to any edge or to any side of another frame. Git docks only to the left or the right."
+    ]
+  },
+  {
     "version": "0.1.80",
     "ru": [
       "Git, открытый один, остаётся колонкой, а не занимает всю половину: свободное место у чата. Ширина колонки тянется мышью и запоминается.",

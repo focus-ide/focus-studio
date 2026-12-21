@@ -120,7 +120,6 @@ How the window calls you:
 | `readBytes(file, rev?, fetch?)` → `Promise<{data}|{missing}|{tooBig}|{lfs}|{error}>` | bytes for asset previews. |
 | `theme()` | resolved skin variables (for iframes / canvas / WebGL that cannot read CSS). |
 | `t(key, vars?)` | UI string from `app/i18n` with `{name}` substitutions, plural forms by `vars.n`. |
-| `head` | optional: an element in the frame's header, after the view's name: put a short summary and small buttons (class `ic`) there and draw no header of your own. |
 | `variant()` | the chosen variation id (view.json `variants`), `undefined` without them. |
 | `viewState()`, `saveViewState(s)` | optional: may be missing. Fall back to `localStorage` under your own prefix (`<id>.`), never `lcm.`. |
 | `codeQuery(what, args)` → `Promise<object>` | optional: C# questions to the tab's server (Roslyn index). `"at"` with `{ file, line, col, text, word }` (line 1-based, col 0-based, text = the line as shown) → `{ kind: "call", same, poly?, iface?, defs: [{ type, member, sig, file, line, nameLine, code }] }`, `{ kind: "decl" }` or `{ kind: "none", reason }` (`"loading"` while the index loads); `"callers"` with the same + `skip`, `take` → `{ kind: "callers", total, skip, items: [{ type, member, file, line, lines: [{ n, text }], hl: { row, from, len } }] }`. The change map draws ghost cards from it. |

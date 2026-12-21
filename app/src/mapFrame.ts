@@ -23,9 +23,6 @@ interface Studio {
   t(key: string, vars?: Record<string, string | number>): string;
   /** The chosen variation of this view (view.json "variants"), undefined for a view without them. */
   variant?(): string | undefined;
-  /** A place of the view's own in the frame's header, after its name: a summary, small buttons (class "ic"). A view that
-   *  uses it draws no header itself. */
-  head?: HTMLElement;
   /** C# code questions for the tab's server ("at": what a click points at, "callers": call sites, paged). */
   codeQuery?(what: string, args: Record<string, string | number>): Promise<unknown>;
 }
@@ -49,7 +46,6 @@ const el = (tag: string, cls?: string, text?: string) => {
   return e;
 };
 const empty = (): AnyGraph => ({ nodes: [], edges: [] });
-const MAP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2 2 5l6 3 6-3zM2 8l6 3 6-3M2 11l6 3 6-3"/></svg>';
 const dataKey = (v: ViewInfo) => v.data[0] ?? "graph";
 
 /** Last used views, newest first (one list for all tabs, remembered). */
@@ -72,9 +68,9 @@ export class MapFrame {
   readonly host = el("div", "view");
   private readonly statusEl = el("span", "status");
   private readonly switcher = el("nav", "views");
-  private readonly selectionEl = el("div", "selection");
+  private readonly selectionEl = el("footer", "selection", t("sel.none"));
   private readonly moreBtn = el("button", "more", "▾");
-  private readonly views = new Map<string, { info: ViewInfo; host: HTMLElement; mount: HTMLElement; btn: HTMLElement; head: HTMLElement; inst?: ViewInstance; seen?: AnyGraph }>();
+  private readonly views = new Map<string, { info: ViewInfo; host: HTMLElement; mount: HTMLElement; btn: HTMLElement; inst?: ViewInstance; seen?: AnyGraph }>();
   /** The last graph of each kind ("changes", "graph"). */
   readonly data: Record<string, AnyGraph> = {};
   private menu?: HTMLElement;
@@ -99,10 +95,7 @@ export class MapFrame {
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi,
     private readonly list: ViewInfo[], ask: (text: string) => void) {
     const head = el("header", "panel-head");
-    const mark = el("span", "fh-mark");
-    mark.innerHTML = MAP;
-    head.append(mark, this.switcher);
-    this.selectionEl.hidden = true; // it lies over the view's lower corner once something is selected
+    head.append(this.switcher, this.statusEl);
     this.root.append(head, this.host, this.selectionEl);
     this.studio = {
       select: (nodeId) => this.sendSelection(nodeId),
@@ -127,10 +120,7 @@ export class MapFrame {
       const mount = el("div", "view-mount");
       host.appendChild(mount);
       this.host.appendChild(host);
-      const slot = el("div", "view-head");
-      slot.hidden = true;
-      head.appendChild(slot);
-      this.views.set(v.id, { info: v, host, mount, btn: b, head: slot });
+      this.views.set(v.id, { info: v, host, mount, btn: b });
       // Right click on a view with variations: a menu to switch them (a view using the right button itself
       // calls preventDefault in its own handler, then this menu stays away).
       if ((v.variants?.length ?? 0) > 1) host.addEventListener("contextmenu", (e) => {
@@ -139,7 +129,6 @@ export class MapFrame {
         this.openVariantMenu(v.id, e.clientX, e.clientY);
       });
     }
-    head.append(this.statusEl);
     this.moreBtn.title = t("view.more");
     this.moreBtn.onclick = (e) => { e.stopPropagation(); this.menu ? this.closeMenu() : this.openMenu(); };
     this.switcher.appendChild(this.moreBtn);
@@ -198,7 +187,6 @@ export class MapFrame {
   private sendSelection(nodeId: string) {
     const node = (this.activeData() ?? this.data.changes)?.nodes?.find((n) => String(n.id) === String(nodeId)) ?? { id: nodeId };
     this.selectionEl.textContent = t("sel.selected", { what: (node.label || node.id) + (node.file ? ` (${node.file}${node.line ? ":" + node.line : ""})` : "") });
-    this.selectionEl.hidden = false;
     this.onSelect?.(node);
   }
 
@@ -293,7 +281,6 @@ export class MapFrame {
       for (const [vid, x] of this.views) {
         x.host.classList.toggle("on", vid === id);
         x.btn.classList.toggle("on", vid === id);
-        x.head.hidden = vid !== id;
         if (dataKey(x.info) === key) x.btn.classList.remove("fresh");
       }
       this.layoutSwitcher();
@@ -301,10 +288,10 @@ export class MapFrame {
         try {
           const mod = await import(v.info.url);
           v.seen = this.data[key];
-          v.mount.textContent = v.head.textContent = ""; // a retry after a failed render
+          v.mount.textContent = ""; // a retry after a failed render
           // A view with strings.json of its own looks its keys up there first, then in app/i18n.
           const own = v.info.strings, info = v.info;
-          const studio: Studio = { ...this.studio, variant: () => variantOf(info), head: v.head };
+          const studio: Studio = { ...this.studio, variant: () => variantOf(info) };
           if (own) studio.t = (k: string, vars?: Record<string, string | number>) => own[k] === undefined ? t(k, vars) : format(own[k], vars);
           v.inst = mod.render(v.mount, this.data[key] ?? empty(), studio) as ViewInstance;
           try { v.inst.theme?.(themeOf(this.page)); } catch (e) { console.error(e); }

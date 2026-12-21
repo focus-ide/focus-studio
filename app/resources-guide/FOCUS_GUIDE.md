@@ -43,7 +43,8 @@ Top: **tab bar** — the tabs; `+`; `⚙` opens Settings; an update strip appear
 "Updates").
 
 A tab's page has two halves: the **AIs' half** on the left and the **chat** on the right. The border
-between them is dragged; `⇄` in the tab bar swaps them. While no frame is open the chat takes the whole page.
+between them is dragged, the chat can be made as narrow as 280 px; `⇄` in the tab bar swaps them. While no frame is open the
+chat takes the whole page.
 
 ### Tabs
 
@@ -109,7 +110,7 @@ own hooks and session files: it costs no tokens and nothing of it reaches the AI
 
 **Console.** The AI's real program (Claude Code or Codex) in a terminal: right click on its name → "Open the console". It slides out
 at the chat's edge of the window and takes its place from the chat: the map, git and the other frames are not covered.
-it back; its free edge is dragged. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
+There is one console at a time: another AI's one takes its place, `×` slides it back; its free edge is dragged. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
 consoles keep running.
 
 **Folder trust.** Claude Code and Codex ask once whether to trust a new folder. Focus never answers it: the question comes as
@@ -125,7 +126,7 @@ are paused: a working one is told once to finish its step, the others in the tab
 turn is stopped. When the windows renew it goes on by itself. "Resume" pressed during an autopause lets the AI work on; a
 pause the user put on is never lifted by the autopause.
 
-**Limits** stand under the message box: one short meter per account that has AIs in the tab, with the used percent of the window
+**Limits** stand under the message box, between the paperclip and "Send": one short meter per account that has AIs in the tab, with the used percent of the window
 that is closest to its end; from 75% it is yellow, from 90% red. The mouse on it shows all windows of the account (5 hours,
 the week) with their percents and the time each renews.
 
@@ -144,9 +145,9 @@ The one place to talk: everything the user writes goes there, everything the AIs
   message without a name wakes everyone. The names are English in every language of the interface; their Russian spellings work
   too ("Джон, …"). Everyone sees the whole chat either way. The AIs name each other the same way
   and agree among themselves who does what.
-- Each message has a time and a number (seen under the mouse). At the right of an AI's message: reply (a quoted line above the box; Esc
-  cancels), copy, 👍 / 👎 (that AI is told); the user's own have copy. Copy takes the text only; every image has its own (the picture goes to the
-  clipboard).
+- Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
+  👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
+  to the clipboard).
 - The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. While an AI works, a small bubble in
   its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once.
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
@@ -172,12 +173,15 @@ The one place to talk: everything the user writes goes there, everything the AIs
 
 ## The AIs' half: frames
 
-What stands there is the AIs' business: they open frames when they see fit and dock them to any edge; the borders between
-frames can be dragged. Each AI sees what is open and who opened it. The user just asks in the chat ("show me the map",
-"put git on the right", "take the board away").
+The AIs open and close frames when they see fit and dock them to any edge. The user moves a frame by its header: dragged to
+an edge of the AIs' half it docks there, dragged over another frame - to the nearest side of that one (the place is shown while
+the mouse is down; Esc cancels); the borders between frames are dragged too. Git docks only to the left or the right. Each AI sees what is
+open, where and who opened it. The user can also just ask in the chat ("show me the map", "put git on the right", "take the
+board away").
 - **Map** — the change map and the other views (see "Change map", "Canvas").
-- **Git** — the git panel, a column over the whole height, on the left or on the right (see "Git panel"). It keeps its
-  width: open alone, it stays that column and the chat takes the rest of the page.
+- **Git** — the git panel, a column over the whole height, on the left (the default) or on the right (see "Git panel"). It keeps its
+  width; the other frames share the place beside it, and with none open the map stands there. Only its border dragged to the
+  very end gives it the whole half.
 - **Board** — a whiteboard shared with the AIs.
 - **Result** — the task's page: a game, a site, a 3D scene.
 - **YouTube** — a video to watch while the AIs work.
@@ -373,39 +377,39 @@ tab: "The main folder is on branch <X>, not on <Y> of tab "<tab>" — it was swi
 
 ## Git panel
 
-Title: the branch's name; the button at its right is Jump. On the root branch a plate "Parent branch" marks the root (default) branch, which is its own parent.
-Four parts, each with its own list and scroll, as high as what is in it while there is room. The "Branch commits" part has its own
-limit: a third of the panel, its lower edge can be dragged from 15 % to 50 % (the same for all tabs, kept between runs). The other three share the rest:
-click a part to make it active (the others shrink; when the part was cut that first click only opens it, nothing inside is picked), click
+Title "Branch files". At the top a plate "Parent branch" marks the root (default) branch, which is its own parent.
+Four parts, each with its own list and scroll. The "Branch" part has its own height: a quarter of the panel, its lower
+edge can be dragged from 15 % to 50 % (the same for all tabs, kept between runs). The other three share the rest:
+click a part to make it active (the others shrink; that first click only opens it, nothing inside is picked), click
 its header again or press Esc to return to equal sizes.
-File rows show the status letter, the folder (small, grey) above the name and the +/− line counts; lists are sorted by kind of change (conflict, changed, new,
-renamed, deleted), then scripts before other files (those grouped by extension), then by path. The parts, from
-the top:
+File rows show the folder (small, grey) before the name; lists are sorted by kind of change (conflict, changed, new,
+renamed, deleted), then scripts before other files (those grouped by extension), then by path. The parts:
 
-1. **"Changes"** — not staged. Buttons: "Stage all", "Revert all changes". Per file: "Stage", "Revert"
-   ("Revert (the new file will be deleted)" for new files).
-2. **"Staged"** — with the commit message field ("Commit message") and "Commit". Buttons: "Unstage all",
-   "Revert all staged". Per file: "Unstage", "Revert".
-3. **"Branch commits"** — the branch's commit tree, newest on top, down to the row "branched off <parent>" (the merge
+1. **"Branch" <name>** — the branch's commit tree, newest on top, down to the row "branched off <parent>" (the merge
    base with the parent). The line is the branch's first-parent history; merges from the parent are ordinary dots on it.
    Hollow dot — not on the server yet, solid — pushed; chips "HEAD" and "origin" (where the server's branch head is).
    If `origin/<branch>` has commits the local branch does not (behind or diverged), they form a second, orange line
    that joins the common commit. A row: subject, short time ("12 min", "2 h", "yesterday"); full message, hash, author
-   and date in the tooltip. The first row, "All commits together" with a "stack of sheets" icon, picks all changes of the branch;
-   the orange line has such an icon of its own one row above its head (tooltip "All branch changes · origin"). On the root branch
-   the tree shows unpushed commits plus the last 30, the first row sums only the unpushed ones (origin head .. HEAD), and
-   there is no "branched off" row. Long branches list 300 commits and a row "… N more". Button: push commits to the server (sets
-   upstream on first push; dimmed when nothing is unpushed).
-4. **"All branch changes" / "Commit changes"** — files of what is picked in the commits. All together (picked by default): the sum
-   from the branching point to the head of that line, like a pull request diff; what it covers is in the header's tooltip. A
-   commit: its own changes against its first parent; the line under the header is "subject · short hash · time". Picking
-   there also makes this part the active (open) one.
-
-At the bottom: "Create a pull request" into the parent branch (not on the root branch).
+   and date in the tooltip. One row above each line's head, on the line itself, sits a "stack of sheets" icon — all
+   changes of that line (tooltip "All branch changes", "… · origin" for the orange one); it takes no row of its own
+   (the tree has a top margin one row high for it). The picked icon is bright, the others dimmed. On the root branch
+   the tree shows unpushed commits plus the last 30, its icon sums only the unpushed ones (origin head .. HEAD), and
+   there is no "branched off" row. Long branches list 300 commits and a row "… N more". Buttons: create a pull request
+   into the parent branch (not on the root branch), push commits to the server (sets upstream on first push; dimmed
+   when nothing is unpushed).
+2. **"Commit changes" / "All branch changes"** — files of what is picked in the tree, with +/− line counts. A commit:
+   its own changes against its first parent; the line under the header is "subject · short hash · time". An icon:
+   the sum from the branching point to the head of that line (like a pull request diff); the line under the header is
+   "from branching off <parent> to HEAD · N commits". By default the icon of the local line is picked. Clicking a
+   commit or an icon in the tree also makes this part the active (open) one.
+3. **"Staged"** — with the commit message field ("Commit message") and "Commit". Buttons: "Unstage all",
+   "Revert all staged". Per file: "Unstage", "Revert".
+4. **"Changes"** — not staged. Buttons: "Stage all", "Revert all changes". Per file: "Stage", "Revert"
+   ("Revert (the new file will be deleted)" for new files).
 
 File status letters: `M` modified, `A` added, `D` deleted (red), `R` renamed, `+` new untracked file (green).
 Revert is a real revert and asks first ("Revert the changes in the file?"); new files are deleted.
-Clicking a file shows it on the change map (opens its card); a file of the last part that is not on the map opens in
+Clicking a file shows it on the change map (opens its card); a file of the second part that is not on the map opens in
 the diff window with the diff of the picked commit or range.
 Resting the mouse on a text file row for about a second (in any of the three file parts and in the revert
 confirmation list) shows a small bubble beside it with that file's diff instead of the tooltip: the path with +/−
@@ -428,7 +432,7 @@ If the tab's folder is now on another branch (switched outside Focus), "Staged" 
 — the folder's local changes are not this branch's — and a note says "The folder is now on branch <X> …"; the tab
 itself is marked too (see "Folder switched outside Focus").
 
-**Pull request** (the button at the bottom, or Claude's `create_pr`): the branch must be pushed ("The branch is not pushed
+**Pull request** (button in "Branch", or Claude's `create_pr`): the branch must be pushed ("The branch is not pushed
 yet — push first."). Hosting is taken from origin (GitHub or Bitbucket). The account is the project's; if several fit,
 Focus asks once and remembers. Title defaults to the last commit message. The link appears under the panel ("PR: …").
 
@@ -671,7 +675,7 @@ data work; each tab's page has its own storage).
 ## YouTube
 
 A frame with YouTube's own embedded player. The AIs open it with `youtube_open` when everything is discussed and the user can
-go and watch while they work; the user can also paste a link into the field that the chain icon in its header opens: `youtube.com/watch?v=…`, `youtu.be/…`,
+go and watch while they work; the user can also paste a link into its field: `youtube.com/watch?v=…`, `youtu.be/…`,
 `…&list=…`, `youtube.com/playlist?list=…`, `youtube.com/shorts/…`. When an AI needs the user (a question, a permission, a
 message that waits for an answer), the video pauses by itself and the question is in the chat.
 
@@ -996,7 +1000,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   "Folder switched outside Focus".
 - **Where did the old branch's work go after the tab switched to another branch?** Nowhere: it stays in that branch's
   folder (the main folder or its copy), uncommitted work included; opening that branch again finds it there.
-- **"The branch is not pushed yet — push first."** Push from "Branch commits", then create the pull request.
+- **"The branch is not pushed yet — push first."** Push from "Branch", then create the pull request.
 - **"Nothing to commit: stage files first."** Stage files in "Changes" first.
 - **"Write a commit message."** The commit field is empty (Claude can fill it: "prepare a commit message").
 - **An asset is missing in a branch's copy.** Normal: assets are checked out when they are read or edited; to have the
@@ -1039,4 +1043,4 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   show all; click asset — diff window; click a group plate — expand, "−" by a group title — collapse; "?" on a card —
   ask Claude about it.
 - Canvas 3D: drag — rotate; right button or Shift — pan; wheel — zoom.
-- Dividers: drag between the chat and the AIs' half and between frames; `⇄` in the tab bar swaps the halves.
+- Dividers: drag between the chat and the AIs' half and between frames; `⇄` in the tab bar swaps the halves. A frame's header: drag — dock it elsewhere.

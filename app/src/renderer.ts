@@ -1164,7 +1164,7 @@ document.addEventListener("drop", (e) => e.preventDefault());
 };
 (window as any).__focusContrast = () => contrastReport(document, [
   ["tab", ".tab.on .name"], ["gitTitle", ".page.on .gp-title"], ["gitFile", ".page.on .gp .files-name"], ["gitDir", ".page.on .gp .files-dir"],
-  ["gitHead", ".page.on .files-head span"], ["member", ".page.on .mem-cell .oval"], ["doing", ".page.on .mem-line"], ["limits", ".page.on .mem-limit"],
+  ["gitHead", ".page.on .files-head span"], ["member", ".page.on .mem-cell .mem-name"], ["limits", ".page.on .mem-limits .lim"],
   ["input", ".page.on .duo-input"], ["sendBtn", ".page.on .duo-send"], ["msgUser", ".page.on .from-user .duo-text"], ["msgAi", ".page.on .from-ai .duo-text"],
   ["viewBtn", ".page.on .views button.on"], ["status", ".page.on .status"], ["selection", ".page.on .selection"], ["mapTitle", ".page.on .lcm-title"], ["mapSub", ".page.on .lcm-sub"],
 ]);
