@@ -2,8 +2,9 @@
 
 Focus is a desktop studio for working with [Claude Code](https://claude.com/claude-code).
 
-- **Tab = branch.** Each tab runs its own Claude Code session on one git branch of a project. Background tabs work in
-  thin copies of their branches (sparse worktrees: all code, assets on demand); "Jump" moves a tab into the main folder.
+- **A tab is a chat with any number of AIs** - Claude Code and ChatGPT (Codex), each with a name. They open a branch, the
+  change map, git, a board as the talk goes and are never restarted for it. A tab's branch lives in its own thin copy
+  (sparse worktree: all code, assets on demand); "Jump" moves it into the main folder.
 - **Change map.** Every edit Claude makes appears as a card (one per changed member) with its diff and a short "why".
   Claude can also put code, proposals and git diffs on the map, and group cards into bubbles (scene objects, code areas).
 - **Code index.** A C# server (Roslyn) indexes the project and serves MCP tools: links around a symbol, the path between

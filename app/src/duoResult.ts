@@ -1,10 +1,10 @@
-// Focus Duo: the Result pane next to the chat - the task's page (a playable, a 3D scene, a site) as the user sees it, at
-// a phone's or a desktop's size. Focus (main) serves the task folder over http on this computer and reloads the page
-// when a file it loaded changes; with "Auto" off a badge offers the new version instead. Each agent looks and taps at
+// The result frame: the task's page (a playable, a 3D scene, a site) as the user sees it, at a phone's or a desktop's
+// size. Focus (main) serves the tab's folder over http on this computer and reloads the page
+// when a file it loaded changes; with "Auto" off a badge offers the new version instead. Each AI looks and taps at
 // its own hidden copy (result_* tools), so this one is the user's.
 // "Frame to chat": the result, an area or the whole window, with red numbered marks and a note, goes to the chat as the
 // user's message.
-// "Versions": the Duo folder's versions (duoVersions.ts); an old one is shown here read-only under a banner.
+// "Versions": the folder's versions (duoVersions.ts); an old one is shown here read-only under a banner.
 import { t } from "./i18n.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
 import { openVersionsMenu, versionTime, type VersionRow, type VersionsApi } from "./duoVersions.js";
@@ -65,8 +65,6 @@ export class DuoResult {
   private verClose?: () => void;
   private viewing?: { hash: string; short: string; at: number; page: string; url?: string };
   private git = true;
-  /** "Open changes": the Duo folder as a normal Focus tab (change map, git panel) - set by the window. */
-  openChanges?: () => void;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: ResultApi) {
     const bar = this.head;
@@ -134,7 +132,7 @@ export class DuoResult {
 
   dispose() { this.verClose?.(); this.frame?.remove(); this.frame = undefined; }
 
-  /** The user's pane on the screen (window pixels) for the Duo's cover: only while it shows the current page. */
+  /** The user's pane on the screen (window pixels) for the tab's cover: only while it shows the current page. */
   coverRect(): { x: number; y: number; width: number; height: number } | undefined {
     if (this.viewing || !this.frame || !this.info.url || !this.page.classList.contains("on") || document.hidden) return undefined;
     const b = this.frameBox.getBoundingClientRect();
@@ -149,7 +147,7 @@ export class DuoResult {
     if (this.verClose) return;
     this.verClose = openVersionsMenu(this.verBtn, rows, {
       git: this.git, viewing: this.viewing?.hash,
-      show: (r) => void this.view(r), restore: (r) => void this.restore(r), changes: () => this.openChanges?.(),
+      show: (r) => void this.view(r), restore: (r) => void this.restore(r),
       closed: () => { this.verClose = undefined; },
     });
   }
@@ -176,7 +174,7 @@ export class DuoResult {
   }
 
   /** "Return this version": asked first; the folder's files become the version's as a new version (what is there now
-   *  is saved before), both agents are told in the chat. */
+   *  is saved before), the AIs are told in the chat. */
   private async restore(r: VersionRow) {
     const ok = await confirmYesNo(t("duo.verRestoreAsk", { when: versionTime(r.at) }), t("duo.verRestoreText"));
     if (!ok) return;

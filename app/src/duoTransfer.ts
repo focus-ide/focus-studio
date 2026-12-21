@@ -1,11 +1,11 @@
-// Duo export and import: a Duo's folder in one .zip, streamed both ways (a big folder never sits in memory), optionally
-// with both agents' own conversations ("memory") and a small manifest under __focus/. No electron here: main.ts gives
-// the places (the Duo root, Claude's and Codex's folders) and turns the error and note codes into words.
+// Export and import of a tab: its own folder in one .zip, streamed both ways (a big folder never sits in memory),
+// optionally with its AIs' conversations ("memory") and a small manifest under __focus/. No electron here: main.ts gives
+// the places (the tabs' root, Claude's and Codex's folders) and turns the error and note codes into words.
 //
-// The archive: <folder>/... = the Duo folder without Focus's temporary shots, version views and node_modules; its
-// .duo/state.json keeps the paths inside the Duo as "<duo>/..." (the new place fills them in); __focus/manifest.json =
-// format, title, folder, when, the agents' sessions and their last work; __focus/claude/<id>.jsonl (+ <id>/) = Claude's
-// conversation; __focus/codex/rollout-*.jsonl = Codex's.
+// The archive: <folder>/... = the tab's folder without Focus's temporary shots, version views, node_modules and the
+// projects' branch copies; its .duo/state.json keeps the paths inside the folder as "<duo>/..." (the new place fills them
+// in); __focus/manifest.json = format, title, folder, when, the AIs' sessions and their last work; __focus/claude/<id>.jsonl
+// (+ <id>/) = a Claude's conversation; __focus/codex/rollout-*.jsonl = a Codex's.
 import * as crypto from "crypto";
 import { once } from "events";
 import * as fs from "fs";
@@ -33,11 +33,14 @@ const STORED = /\.(jpe?g|png|gif|webp|avif|heic|mp[34]|m4a|aac|webm|mov|mkv|ogg|
 export interface AgentMemory { session: string; at: number; file: string }
 export interface DuoManifest {
   format: number; app: string; focusVersion: string; title: string; folder: string; exportedAt: string; sourceDir: string;
+  /** Every AI's conversation; claude and codex: an archive with one of each. */
+  memory?: (AgentMemory & { kind: Kind })[];
   claude?: AgentMemory; codex?: AgentMemory;
   /** Files (besides state.json) whose paths into the Duo folder were written as "<duo>…" (the board's links, if any). */
   rebased?: string[];
 }
-/** Where the agents keep their conversations: Claude's projects folder (~/.claude/projects) and Codex's home (~/.codex). */
+type Kind = "claude" | "codex";
+/** Where the AIs keep their conversations: Claude's projects folder (~/.claude/projects) and Codex's home (~/.codex). */
 export interface AgentHomes { claudeProjects: string; codexHome: string }
 /** A note for the user after an import or export (main.ts words it): claudeKept, codexKept, claudeFailed, ... */
 export interface Note { code: string; vars?: Record<string, string | number> }
@@ -79,7 +82,16 @@ export function findCodexRollout(codexHome: string, id: string): string | undefi
   return walk(path.join(codexHome, "sessions"), 0);
 }
 
-// ---------- the Duo's own paths ----------
+/** The conversations of the AIs in a tab's state (those who left are not carried). */
+function sessionsOf(st: Record<string, unknown>): { kind: Kind; id: string }[] {
+  const list = Array.isArray(st.members) ? (st.members as Record<string, unknown>[]).filter((m) => m && !m.gone).map((m) => ({ kind: m.kind, id: validId(m.session) }))
+    : [{ kind: "claude", id: validId(st.claudeSession) }, { kind: "codex", id: validId(st.codexSession) }];
+  return list.filter((x): x is { kind: Kind; id: string } => !!x.id && (x.kind === "claude" || x.kind === "codex"));
+}
+const findSession = (homes: AgentHomes, s: { kind: Kind; id: string }, dir: string) =>
+  s.kind === "claude" ? findClaudeSession(homes.claudeProjects, s.id, dir) : findCodexRollout(homes.codexHome, s.id);
+
+// ---------- the folder's own paths ----------
 
 const winLike = process.platform === "win32" || process.platform === "darwin";
 const key = (p: string) => (winLike ? path.resolve(p).toLowerCase() : path.resolve(p));
@@ -139,8 +151,8 @@ export function textIn(text: string, dir: string): string {
 
 interface Item { rel: string; abs: string; size: number; mtime: Date; mode: number }
 
-/** The files and folders of a tree (rel with "/"), links not followed; skip(rel, name) leaves a folder out. */
-async function walkTree(root: string, skip: (rel: string, name: string) => boolean) {
+/** The files and folders of a tree (rel with "/"), links not followed; skip(rel, name, path) leaves a folder out. */
+async function walkTree(root: string, skip: (rel: string, name: string, abs: string) => boolean) {
   const files: Item[] = [], dirs: { rel: string; mtime: Date }[] = [];
   let bytes = 0;
   const walk = async (abs: string, rel: string) => {
@@ -152,7 +164,7 @@ async function walkTree(root: string, skip: (rel: string, name: string) => boole
       let st: fs.Stats;
       try { st = await fs.promises.stat(a); } catch { continue; } // gone meanwhile
       if (e.isDirectory()) {
-        if (skip(r, e.name)) continue;
+        if (skip(r, e.name, a)) continue;
         dirs.push({ rel: r, mtime: st.mtime });
         await walk(a, r);
       } else if (e.isFile()) {
@@ -165,7 +177,9 @@ async function walkTree(root: string, skip: (rel: string, name: string) => boole
   return { files, dirs, bytes };
 }
 
-const duoSkip = (rel: string, name: string) => SKIP_ANY.has(name) || SKIP_TOP.has(rel);
+/** A project branch's copy (git's linked worktree: its .git is a file): it belongs to a repository of this computer. */
+const isCopy = (abs: string) => { try { return fs.statSync(path.join(abs, ".git")).isFile(); } catch { return false; } };
+const duoSkip = (rel: string, name: string, abs: string) => SKIP_ANY.has(name) || SKIP_TOP.has(rel) || (!rel.includes("/") && isCopy(abs));
 
 /** The Duo's files for an export: of the board's pictures (.duo/board/) only those its scene uses, and not the old-format
  *  copy of the scene kept when the board moved to picture files. */
@@ -182,12 +196,8 @@ export async function exportInfo(dir: string, homes: AgentHomes): Promise<{ byte
   const list = await duoTree(path.resolve(dir));
   let st: Record<string, unknown> = {};
   try { st = JSON.parse(fs.readFileSync(path.join(dir, ".duo", "state.json"), "utf8")); } catch { throw new TransferError("notDuoDir"); }
-  const cid = validId(st.claudeSession), xid = validId(st.codexSession);
-  return {
-    bytes: list.bytes, files: list.files.length,
-    claude: !!cid && !!findClaudeSession(homes.claudeProjects, cid, dir),
-    codex: !!xid && !!findCodexRollout(homes.codexHome, xid),
-  };
+  const has = (kind: Kind) => sessionsOf(st).some((s) => s.kind === kind && !!findSession(homes, s, dir));
+  return { bytes: list.bytes, files: list.files.length, claude: has("claude"), codex: has("codex") };
 }
 
 export interface ExportOptions {
@@ -208,21 +218,17 @@ export async function exportDuo(o: ExportOptions): Promise<{ bytes: number; file
   };
   const memory: Item[] = [];
   if (o.withMemory) {
-    const cid = validId(state.claudeSession), cf = cid && findClaudeSession(o.homes.claudeProjects, cid, dir);
-    if (cid && cf) {
-      const st = fs.statSync(cf);
-      manifest.claude = { session: cid, at: st.mtimeMs, file: `__focus/claude/${cid}.jsonl` };
-      memory.push({ rel: manifest.claude.file, abs: cf, size: st.size, mtime: st.mtime, mode: st.mode });
-      // its subagents' talks and big tool results live beside it, in a folder named by the id
-      const extra = path.join(path.dirname(cf), cid);
-      if (fs.existsSync(extra))
-        for (const f of (await walkTree(extra, () => false)).files) memory.push({ ...f, rel: `__focus/claude/${cid}/${f.rel}` });
-    }
-    const xid = validId(state.codexSession), xf = xid && findCodexRollout(o.homes.codexHome, xid);
-    if (xid && xf) {
-      const st = fs.statSync(xf);
-      manifest.codex = { session: xid, at: st.mtimeMs, file: `__focus/codex/${path.basename(xf)}` };
-      memory.push({ rel: manifest.codex.file, abs: xf, size: st.size, mtime: st.mtime, mode: st.mode });
+    for (const s of sessionsOf(state)) {
+      const file = findSession(o.homes, s, dir);
+      if (!file) continue;
+      const st = fs.statSync(file), rel = s.kind === "claude" ? `__focus/claude/${s.id}.jsonl` : `__focus/codex/${path.basename(file)}`;
+      if (memory.some((m) => m.rel === rel)) continue;
+      (manifest.memory ??= []).push({ kind: s.kind, session: s.id, at: st.mtimeMs, file: rel });
+      memory.push({ rel, abs: file, size: st.size, mtime: st.mtime, mode: st.mode });
+      // Claude's subagents' talks and big tool results live beside it, in a folder named by the id
+      const extra = path.join(path.dirname(file), s.id);
+      if (s.kind === "claude" && fs.existsSync(extra))
+        for (const f of (await walkTree(extra, () => false)).files) memory.push({ ...f, rel: `__focus/claude/${s.id}/${f.rel}` });
     }
   }
   // the board goes byte for byte, unless it names files of the Duo by their full path (those follow the new place)
@@ -282,7 +288,7 @@ export async function exportDuo(o: ExportOptions): Promise<{ bytes: number; file
   }
   let bytes = 0;
   try { bytes = fs.statSync(o.out).size; } catch { /* just written */ }
-  return { bytes, files, skipped, claude: !!manifest.claude, codex: !!manifest.codex };
+  return { bytes, files, skipped, claude: !!manifest.memory?.some((m) => m.kind === "claude"), codex: !!manifest.memory?.some((m) => m.kind === "codex") };
 }
 
 // ---------- import ----------
@@ -344,13 +350,17 @@ async function readHead(zf: yauzl.ZipFile): Promise<{ manifest: DuoManifest; ent
   return { manifest: m, entries };
 }
 
+/** The conversations an archive carries. */
+const memoryOf = (m: DuoManifest): (AgentMemory & { kind: Kind })[] => (Array.isArray(m.memory) ? m.memory.filter((x) => x && typeof x === "object")
+  : [...(m.claude ? [{ ...m.claude, kind: "claude" as const }] : []), ...(m.codex ? [{ ...m.codex, kind: "codex" as const }] : [])]);
+
 /** What the archive holds, read without unpacking: title, bytes unpacked, files, whether memory is in it. */
 export async function peekDuo(file: string): Promise<{ title: string; folder: string; bytes: number; files: number; memory: boolean; exportedAt: string }> {
   const zf = await openZip(file);
   try {
     const { manifest: m, entries } = await readHead(zf);
     return {
-      title: m.title, folder: m.folder, exportedAt: String(m.exportedAt ?? ""), memory: !!(m.claude || m.codex),
+      title: m.title, folder: m.folder, exportedAt: String(m.exportedAt ?? ""), memory: memoryOf(m).length > 0,
       bytes: entries.reduce((s, e) => s + e.uncompressedSize, 0), files: entries.filter((e) => !e.fileName.endsWith("/")).length,
     };
   } finally { zf.close(); }
@@ -358,7 +368,7 @@ export async function peekDuo(file: string): Promise<{ title: string; folder: st
 
 /** A folder name for the Duo: the archive's, without characters a folder can't have. */
 const folderName = (name: string) =>
-  name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80) || "Duo";
+  name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80) || "Focus";
 
 async function renameRetry(from: string, to: string) {
   for (let i = 0; ; i++) {
@@ -377,9 +387,9 @@ async function writeNew(src: Readable, file: string, mode?: number) {
   await pipeline(src, fs.createWriteStream("", { fd }));
 }
 
-export interface ImportOptions { zip: string; duoRoot: string; homes: AgentHomes; onProgress?: (done: number, total: number) => void }
+export interface ImportOptions { zip: string; root: string; homes: AgentHomes; onProgress?: (done: number, total: number) => void }
 
-/** The archive unpacked as a new Duo in the Duo root (its folder name; taken -> " 2", " 3"...), its paths moved to the
+/** The archive unpacked as a new tab's folder in the tabs' root (its folder name; taken -> " 2", " 3"...), its paths moved to the
  *  new place; with memory, each agent's conversation where that agent finds it for the new folder, with its last work's
  *  time kept (so the one-day rule decides resume or a fresh start as it would have there). An existing folder or
  *  conversation is never written over. */
@@ -391,9 +401,9 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
     const { manifest: m, entries } = await readHead(zf);
     const prefix = `${m.folder}/`;
     const total = entries.reduce((s, e) => s + e.uncompressedSize, 0);
-    fs.mkdirSync(o.duoRoot, { recursive: true });
+    fs.mkdirSync(o.root, { recursive: true });
     try {
-      const fsInfo = await fs.promises.statfs(o.duoRoot);
+      const fsInfo = await fs.promises.statfs(o.root);
       const free = fsInfo.bavail * fsInfo.bsize;
       if (free < total + 64 * 1024 * 1024) throw new TransferError("noSpace", { need: total, free });
     } catch (e) { if (e instanceof TransferError) throw e; /* unknown: try anyway */ }
@@ -402,7 +412,7 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
       transform(chunk: Buffer, _e, cb) { done += chunk.length; o.onProgress?.(done, total); cb(null, chunk); },
     }));
     // unpacked beside the Duos under a hidden name first: a failed import leaves nothing, the list never shows half a Duo
-    staging = path.join(o.duoRoot, `.import-${crypto.randomBytes(4).toString("hex")}`);
+    staging = path.join(o.root, `.import-${crypto.randomBytes(4).toString("hex")}`);
     fs.mkdirSync(staging);
     let left = 0;
     for (const e of entries) {
@@ -427,7 +437,7 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
     if (!fs.existsSync(stateFile)) throw new TransferError("notDuo");
     if (left) notes.push({ code: "namesLeft", vars: { n: left } });
     // its place: the archive's folder name, never over an existing folder
-    const base = path.join(o.duoRoot, folderName(m.folder));
+    const base = path.join(o.root, folderName(m.folder));
     let dir = base;
     for (let i = 2; fs.existsSync(dir); i++) dir = `${base} ${i}`;
     await renameRetry(staging, dir);
@@ -436,7 +446,7 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
     const sf = path.join(dir, ".duo", "state.json");
     try {
       const at = fs.statSync(sf).mtime;
-      fs.writeFileSync(sf, JSON.stringify(rebaseIn(JSON.parse(fs.readFileSync(sf, "utf8")), dir)));
+      fs.writeFileSync(sf, JSON.stringify(placeHere(rebaseIn(JSON.parse(fs.readFileSync(sf, "utf8")), dir))));
       fs.utimesSync(sf, at, at);
     } catch (e) { notes.push({ code: "stateFailed", vars: { error: String(e instanceof Error ? e.message : e) } }); }
     for (const rel of Array.isArray(m.rebased) ? m.rebased : []) { // the board's links to the Duo's files, if it had any
@@ -447,13 +457,19 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
         fs.utimesSync(f, at, at);
       } catch (e) { notes.push({ code: "stateFailed", vars: { error: String(e instanceof Error ? e.message : e) } }); }
     }
-    if (m.claude) notes.push(...await placeClaude(zf, entries, m.claude, dir, o.homes, counted));
-    if (m.codex) notes.push(...await placeCodex(zf, entries, m.codex, dir, o.homes, counted));
+    for (const a of memoryOf(m)) notes.push(...await (a.kind === "claude" ? placeClaude : placeCodex)(zf, entries, a, dir, o.homes, counted));
     return { dir, title: m.title || path.basename(dir), notes };
   } catch (e) {
     if (staging) try { fs.rmSync(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }); } catch { /* stays hidden */ }
     throw zipError(e);
   } finally { zf.close(); }
+}
+
+/** A project the tab worked in that is not on this computer: the tab opens in its own folder. */
+function placeHere(st: unknown): unknown {
+  const p = (st as { place?: { repo?: unknown; project?: unknown } } | null)?.place, at = p?.repo ?? p?.project;
+  if (p && (typeof at !== "string" || !fs.existsSync(at))) delete (st as { place?: unknown }).place;
+  return st;
 }
 
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e);

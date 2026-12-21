@@ -4,8 +4,8 @@ import { chooseAccount, newAccountDialog, type AccountDraft, type AccountFormApi
 import { showClone, showCreate, type RepoApi } from "./repoDialogs.js";
 import { duoProjectRow, importDuo, type DuoProject, type DuoProjectsApi } from "./duoProjects.js";
 
-// Projects window and branch chooser: a new tab = project + branch (existing or new from origin/<default>). Duo projects
-// are listed after the user's projects: a click opens the Duo, its menu has the rest.
+// Projects window and branch chooser: a new tab in a project, on a branch of it (existing or new from origin/<default>) or
+// as a review. Earlier tabs' folders are listed after the projects: a click opens the tab again, its menu has the rest.
 
 export interface Project { id: string; name: string; path: string; account?: string; skin?: string; reviewInstructions?: string }
 export interface BranchList { local: string[]; remote: string[]; current?: string; default?: string; parent?: string; error?: string }
@@ -20,14 +20,13 @@ export interface ProjectsApi extends RepoApi, AccountFormApi, DuoProjectsApi {
   projectSetAccount(projectId: string, accountId: string | null): Promise<string | undefined>;
   /** Returns the skin of every open tab (tabs of that project change at once). */
   projectSetSkin(projectId: string, skin: string | null): Promise<Record<string, string>>;
-  /** What else Claude assesses in a review of this project (kept in Focus's data, not in the project). */
+  /** What else is assessed in a review of this project (kept in Focus's data, not in the project). */
   projectSetReview(projectId: string, text: string): Promise<void>;
 }
 
-/** find: a branch search tab of the project (Claude finds the branch by the user's description). */
-/** review: a branch review tab of the project (Claude reviews the branch the user names, notes on the map). */
-/** duo: a Duo project's folder to open as a Duo (title: its name); folder: a plain Claude tab in that folder (a Duo's). */
-export type Pick = { repo: string; branch: string; newBranch: boolean; find?: boolean; review?: boolean; duo?: string; title?: string; folder?: string };
+/** repo alone: the tab starts by reading the project's main folder. review: the tab reviews the branch the user names, notes
+ *  on the map. home: an earlier tab's folder (title: its name). */
+export type Pick = { repo?: string; branch?: string; newBranch?: boolean; review?: boolean; home?: string; title?: string };
 
 const h = (tag: string, cls?: string, text?: string) => {
   const e = document.createElement(tag);
@@ -36,9 +35,9 @@ const h = (tag: string, cls?: string, text?: string) => {
   return e;
 };
 
-/** Modal: resolves with the chosen project+branch, or undefined when closed. onlyDuo: just the Duo projects ("+" -> Duo ->
- *  "All Duo projects"), with a link to all of them. */
-export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = false, onlyDuo = false): Promise<Pick | undefined> {
+/** Modal: resolves with the choice, or undefined when closed. onlyEarlier: just the earlier tabs ("+" -> "Open an earlier
+ *  one" -> "All of them"), with a link to all projects. */
+export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = false, onlyEarlier = false): Promise<Pick | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back");
     const box = h("div", "dlg");
@@ -80,20 +79,19 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
       return box;
     }
 
-    /** The Duo projects: a click opens the Duo (or its tab), right click or "⋯" - the rest of its actions. */
-    async function duoSection(only: boolean): Promise<HTMLElement> {
+    /** Earlier tabs: a click opens it (or goes to it), right click or "⋯" - the rest of its actions. */
+    async function earlierSection(only: boolean): Promise<HTMLElement> {
       const sec = h("div", "dlg-duo");
       const list = h("div", "dlg-list");
       const host = {
-        open: (d: DuoProject) => done({ repo: "", branch: "", newBranch: false, duo: d.dir, title: d.title }),
-        openClaude: (d: DuoProject) => done({ repo: "", branch: "", newBranch: false, folder: d.dir }),
+        open: (d: DuoProject) => done({ home: d.dir, title: d.title }),
         changed: () => void showProjects(undefined, only),
       };
       const all = await api.duoProjects().catch(() => [] as DuoProject[]);
       for (const d of all) list.appendChild(duoProjectRow(api, d, host));
       if (!all.length) list.appendChild(h("p", "dlg-note", t("proj.duoNone")));
       if (!only) sec.appendChild(h("h3", "dlg-sub", t("proj.duoHead")));
-      // a Duo exported on another computer (Export… in a Duo's menu): unpacked as a new one, then it opens
+      // a tab exported on another computer (Export… in its menu): unpacked, then it opens
       const bar = h("div", "dlg-actions");
       const imp = h("button", "dlg-secondary", t("duo.import"));
       imp.title = t("duo.importTip");
@@ -106,14 +104,14 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
     async function showProjects(note?: string, only = false) {
       box.innerHTML = "";
       if (only) {
-        // just the Duo projects, with the way to all projects
+        // just the earlier tabs, with the way to all projects
         const head = h("div", "dlg-head");
         const all = h("button", "dlg-link", t("proj.allProjects"));
         all.addEventListener("click", () => void showProjects());
         head.append(all, h("h2", "", t("proj.duoHead")));
         box.appendChild(head);
         if (note) box.appendChild(h("p", "dlg-err", note));
-        box.appendChild(await duoSection(true));
+        box.appendChild(await earlierSection(true));
         return;
       }
       box.appendChild(h("h2", "", t("proj.title")));
@@ -169,13 +167,13 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
         }
         void showProjects(note);
       });
-      const finish = (repo: string, branch: string) => done({ repo, branch, newBranch: false });
+      const finish = (repo: string, branch: string) => done({ repo, branch });
       const create = h("button", "dlg-secondary", t("proj.createNew"));
       create.addEventListener("click", () => void showCreate(box, api, () => void showProjects(), finish));
       const clone = h("button", "dlg-secondary", t("proj.clone"));
       clone.addEventListener("click", () => void showClone(box, api, () => void showProjects(), finish));
       bar.append(add, create, clone);
-      box.append(list, bar, await duoSection(false));
+      box.append(list, bar, await earlierSection(false));
     }
 
     async function showBranches(p: Project) {
@@ -200,16 +198,16 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
 
       const filter = h("input", "dlg-filter") as HTMLInputElement;
       filter.placeholder = t("proj.find");
-      // A branch remembered only by what was done there: Claude finds it in a branch search tab.
-      const ask = h("button", "dlg-secondary", t("proj.findWithClaude"));
-      ask.title = t("proj.findWithClaudeTip");
-      ask.addEventListener("click", () => done({ repo: p.path, branch: "", newBranch: false, find: true }));
-      // Review of a branch (a PR): Claude reads it without switching anything and puts its doubts on the map.
-      const rev = h("button", "dlg-secondary", t("proj.reviewWithClaude"));
-      rev.title = t("proj.reviewWithClaudeTip");
-      rev.addEventListener("click", () => done({ repo: p.path, branch: "", newBranch: false, review: true }));
+      // No branch yet: a talk about the project, a search for a branch; one is opened later from the chat.
+      const plain = h("button", "dlg-secondary", t("proj.openMain"));
+      plain.title = t("proj.openMainTip");
+      plain.addEventListener("click", () => done({ repo: p.path }));
+      // Review of a branch (a PR): the AI reads it without switching anything and puts its doubts on the map.
+      const rev = h("button", "dlg-secondary", t("proj.review"));
+      rev.title = t("proj.reviewTip");
+      rev.addEventListener("click", () => done({ repo: p.path, review: true }));
       const findRow = h("div", "dlg-new");
-      findRow.append(filter, ask, rev);
+      findRow.append(filter, plain, rev);
       box.appendChild(findRow);
       const list = h("div", "dlg-list");
       list.appendChild(h("p", "dlg-note", t("proj.branchesLoading")));
@@ -227,7 +225,7 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
         for (const x of all.filter((x) => !q || x.n.toLowerCase().includes(q)).slice(0, 300)) {
           const it = h("button", "dlg-item");
           it.append(h("b", "", x.n), h("small", "", x.n === b.current ? t("proj.inMain") : x.remote ? "origin" : ""));
-          it.addEventListener("click", () => done({ repo: p.path, branch: x.n, newBranch: false }));
+          it.addEventListener("click", () => done({ repo: p.path, branch: x.n }));
           list.appendChild(it);
         }
       };
@@ -238,7 +236,7 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
     void (async () => {
       const list = await api.projectsList();
       const p = startRepo ? list.find((x) => x.path.toLowerCase() === startRepo.toLowerCase()) : undefined;
-      if (onlyDuo) void showProjects(undefined, true);
+      if (onlyEarlier) void showProjects(undefined, true);
       else if (p) void showBranches(p);
       else void showProjects();
     })();

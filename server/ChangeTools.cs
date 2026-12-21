@@ -31,23 +31,23 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "review_branch"), Description(
-        "Focus review or talk tab only (a talk tab becomes the branch's review tab): point THIS tab's change map at a " +
-        "git branch to review - its commits against a base, " +
-        "as cards per changed member (like 'git diff base...branch'). The working folder is not touched: the branch may " +
-        "be local or only on origin (Focus fetches origin if it is not found). base defaults to the merge-base with the " +
-        "project's main branch (origin/master, main or develop). The tab is renamed 'Review: <branch>'. Returns the " +
-        "resolved ref, base and merge-base commit, the number of changed files and a summary (code / asset / .meta / " +
-        "other files, the top 5 folders by changed files) to plan the review by; then read the changes with git " +
-        "(git diff <merge-base> <ref>, git show <ref>:<file>) and put each doubt and issue on the map as ONE map_note with kind 'doubt'/'issue' (lines + text); " +
-        "then tell the story of the PR on the map (map_story_set, or map_chapter, map_link, map_note); finish with " +
-        "review_verdict. A new branch clears the previous verdict card.")]
+        "Review a git branch in THIS tab: its map shows the branch's commits against a base, as cards per changed " +
+        "member (like 'git diff base...branch'). The working folder is not touched: the branch may be local or only " +
+        "on origin (Focus fetches origin if it is not found). base defaults to the merge-base with the project's main " +
+        "branch (origin/master, main or develop). The tab must be in a project (use_project first if it is not). " +
+        "Returns the resolved ref, base and merge-base commit, the number of changed files and a summary (code / " +
+        "asset / .meta / other files, the top 5 folders by changed files) to plan the review by, and the steps of a " +
+        "review; then read the changes with git (git diff <merge-base> <ref>, git show <ref>:<file>) and put each " +
+        "doubt and issue on the map as ONE map_note with kind 'doubt'/'issue' (lines + text); then tell the story of " +
+        "the PR on the map (map_story_set, or map_chapter, map_link, map_note); finish with review_verdict. A new " +
+        "branch clears the previous verdict card.")]
     public async Task<string> ReviewBranch(UiHub hub,
         [Description("Branch name or ref, e.g. feature/login-form or origin/feature/login-form.")] string branch,
         [Description("Optional base branch or commit to compare with (default: the project's main branch).")] string? @base = null)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "review_branch", ["branch"] = branch, ["base"] = @base,
+            ["action"] = "review_branch", ["agent"] = ctx.Agent, ["branch"] = branch, ["base"] = @base,
         }, TimeSpan.FromSeconds(180));
         if (answer == null) return hub.NoAnswer(ctx.Tab);
         var map = maps.Get(ctx.Tab);
@@ -80,15 +80,15 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "review_verdict"), Description(
-        "Focus review tab only: the verdict of the review, shown as a card at the top of the tab's left panel and kept " +
-        "with the tab. Call it ONCE, at the very end of the review, after all annotate_change notes and the story on " +
-        "the map (map_chapter, map_link, map_note) (calling again " +
-        "replaces the card). merge: can the branch be merged as it is; merge_confidence: how sure you are, 0-100. " +
-        "impacts: one row per area the project's review instructions ask to assess, none if they ask for nothing; name " +
-        "each row in 1-3 words, in the user's language; effect 'worse', 'better' or 'none'; confidence 0-100. " +
-        "recommendations: what the PR author should fix, each a problem and its fix, one short sentence each, in the " +
-        "user's language; only what is worth fixing. Then end your chat reply with the same verdict as three or more " +
-        "short plain lines: merge yes/no with the percent, one line per impact row, the main recommendations.")]
+        "After review_branch only: the verdict of the review, shown as a card at the top of the tab's git panel and " +
+        "kept with the tab. Call it ONCE, at the very end of the review, after all the notes and the story on the map " +
+        "(map_chapter, map_link, map_note) (calling again replaces the card). merge: can the branch be merged as it " +
+        "is; merge_confidence: how sure you are, 0-100. impacts: one row per area the project's review instructions " +
+        "ask to assess, none if they ask for nothing; name each row in 1-3 words, in the user's language; effect " +
+        "'worse', 'better' or 'none'; confidence 0-100. recommendations: what the PR author should fix, each a " +
+        "problem and its fix, one short sentence each, in the user's language; only what is worth fixing. Then post " +
+        "the same verdict to the chat as three or more short plain lines: merge yes/no with the percent, one line per " +
+        "impact row, the main recommendations.")]
     public async Task<string> ReviewVerdict(UiHub hub,
         [Description("Can the branch be merged as it is.")] bool merge,
         [Description("Confidence in the merge answer, 0-100.")] int merge_confidence,
@@ -115,7 +115,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         }
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "review_verdict",
+            ["action"] = "review_verdict", ["agent"] = ctx.Agent,
             ["verdict"] = new System.Text.Json.Nodes.JsonObject
             {
                 ["merge"] = merge, ["confidence"] = Pct(merge_confidence), ["impacts"] = rows, ["recommendations"] = recs,
@@ -131,7 +131,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         => maps.Get(ctx.Tab).NewSheet(title);
 
     private const string MapIntro =
-        "Lens 3D map (the panel next to the terminal) is your main way to SHOW code to the user. " +
+        "Lens 3D map (the tab's map panel) is your main way to SHOW code to the user. " +
         "Cards accumulate on the current sheet; several calls in a row are fine. ";
 
     [McpServerTool(Name = "map_show_code"), Description(MapIntro +
@@ -167,11 +167,11 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         => maps.Get(ctx.Tab).ShowGit(range);
 
     [McpServerTool(Name = "set_commit_message"), Description(
-        "Put a commit message into the Lens commit field (left panel) for the user to review and press Commit. " +
+        "Put a commit message into the commit field of the tab's git panel for the user to review and press Commit. " +
         "Use it when the user asks to prepare a commit message.")]
     public async Task<string> SetCommitMessage(UiHub hub, [Description("Commit message.")] string text)
     {
-        int n = await hub.SendToTabAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["type"] = "commit-message", ["text"] = text });
+        int n = await hub.SendToTabAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["type"] = "commit-message", ["text"] = text, ["agent"] = ctx.Agent });
         return n > 0 ? "The commit message is in the field." : "The Lens window is not connected.";
     }
 
@@ -186,26 +186,23 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "create_pr", ["title"] = title, ["description"] = description,
+            ["action"] = "create_pr", ["agent"] = ctx.Agent, ["title"] = title, ["description"] = description,
         }, TimeSpan.FromSeconds(90));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "open_branch"), Description(
-        "Any Focus tab of a project (a branch, talk, branch search or review tab): turn THIS tab into the tab of a git " +
-        "branch - another existing one, the project's main branch, or a NEW one (create=true). Call it only after the " +
-        "user's clear yes to your question: \"open branch X?\" (in a branch tab \"switch this tab to branch X?\"), or for " +
-        "a new branch \"create branch Y from Z?\" naming the new branch and its base. Focus places the branch (the " +
-        "project's main folder if it is checked out there and no tab holds it, else a thin copy; a branch that is only " +
-        "on origin gets a local branch first; a new branch grows from base, by default from the project's main branch) " +
-        "and resumes this conversation there once your answer ends (Focus then tells you to go on); files may be edited " +
-        "there. jump=true (the user wants the branch in the project's main folder: \"jump onto it\", run it in the IDE): " +
-        "the main folder switches to it right away, as Focus's jump does; a tab already in the main folder (talk, search, " +
-        "review) becomes the branch's tab right there - Claude is NOT restarted, go on with the work in the same answer. In a branch tab the " +
-        "branch it leaves keeps its folder and uncommitted work exactly as they are - nothing is carried over or " +
-        "discarded (commit or mention that work first if it matters). The tab's own branch again puts the tab back on it " +
-        "when its folder was switched to another branch outside Focus. If a tab of that branch is already open, Focus " +
-        "switches to it and says so. Never switch branches with git for this. Returns the result or the error as text.")]
+        "Take a git branch of a project into THIS tab: an existing one, the project's main branch, or a NEW one " +
+        "(create=true). The branch's own copy of the project appears at once in a folder of its own and the answer " +
+        "gives that folder: go on in the same answer and work there - nobody restarts, all the AIs of the tab are " +
+        "told. Call it after the user's clear yes to your question: \"open branch X?\", or for a new branch \"create " +
+        "branch Y from Z?\" naming the new branch and its base. A branch that is only on origin gets a local branch " +
+        "first; a new branch grows from base, by default from the project's main branch. A branch taken before keeps " +
+        "its folder and its uncommitted work exactly as they are: nothing is carried over or discarded. jump=true " +
+        "(the user wants the branch in the project's main folder: \"jump onto it\", run it in the IDE): the main folder " +
+        "switches to it, as jump_here does. The tab's own branch again puts the tab back on it when its folder was " +
+        "switched to another branch outside Focus. If another tab already holds that branch, Focus shows that tab to " +
+        "the user and says so. Never switch branches with git for this. Returns the result or the error as text.")]
     public async Task<string> OpenBranch(UiHub hub,
         [Description("Branch name, e.g. feature/login-form (an 'origin/' prefix is fine for an existing one).")] string branch,
         [Description("true: create this NEW branch (it must not exist yet) from base.")] bool create = false,
@@ -214,27 +211,29 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "open_branch", ["branch"] = branch, ["create"] = create, ["base"] = @base, ["jump"] = jump,
+            ["action"] = "open_branch", ["agent"] = ctx.Agent, ["branch"] = branch, ["create"] = create, ["base"] = @base, ["jump"] = jump,
         }, TimeSpan.FromSeconds(300));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "focus_projects"), Description(
-        "The projects Focus knows: name, folder, main branch, the tabs open in each (this tab marked; a branch tab whose " +
-        "folder was switched to another branch outside Focus says which). Use it in a chat that is not in a project yet " +
-        "(or a project's chat) to find the project the user names before use_project, or to see the open branch tabs.")]
+        "The projects Focus knows: name, folder, main branch, the tabs open in each (this tab marked; a tab whose " +
+        "branch folder was switched to another branch outside Focus says which). Use it to find the project the user " +
+        "names before use_project, or to see which branches are open in the tabs.")]
     public async Task<string> FocusProjects(UiHub hub)
     {
-        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "focus_projects" },
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "focus_projects", ["agent"] = ctx.Agent },
             TimeSpan.FromSeconds(30));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "use_project"), Description(
-        "Chat without a project (or a project's chat tab) only: move THIS tab into a Focus project - no new tab. Without " +
-        "branch the tab becomes the project's chat (its main folder, read-only); with branch it becomes that branch's tab " +
-        "exactly as open_branch (create=true + base for a new branch - only after the user's clear yes). Focus moves the " +
-        "tab once your answer ends and resumes this conversation there. Returns the result or why not as text.")]
+        "Take a Focus project into THIS tab: read its code in its main folder, look at its git, open its branches. It " +
+        "acts at once and the answer gives the folder: go on in the same answer - nobody restarts. A tab can have " +
+        "several projects, one after another; the git panel and the map show the last one taken. With branch it also " +
+        "opens that branch exactly as open_branch does (create=true + base for a new branch - only after the user's " +
+        "clear yes). The first edit of a project's code goes to a branch of its own: propose one first. Returns the " +
+        "result or why not as text.")]
     public async Task<string> UseProject(UiHub hub,
         [Description("The project: its name or folder from focus_projects.")] string project,
         [Description("Optional branch to open in it, e.g. feature/login-form.")] string? branch = null,
@@ -243,70 +242,71 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "use_project", ["project"] = project, ["branch"] = branch, ["create"] = create, ["base"] = @base,
+            ["action"] = "use_project", ["agent"] = ctx.Agent, ["project"] = project, ["branch"] = branch, ["create"] = create, ["base"] = @base,
         }, TimeSpan.FromSeconds(300));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "add_project"), Description(
-        "Only when the user asks: add a git repository on disk to Focus's projects (as 'Add from disk' in the projects " +
-        "window); its account is found by origin. To clone, clone with git into a folder the user agrees to, then add it. " +
-        "Then use_project moves this tab into it.")]
+        "Only when the user asks: add a git repository on disk to Focus's projects (as 'Add from disk' in the " +
+        "projects window); its account is found by origin. To clone, clone with git into a folder the user agrees to, " +
+        "then add it. Then use_project takes it into this tab.")]
     public async Task<string> AddProject(UiHub hub,
         [Description("Full path of the repository folder.")] string path)
     {
-        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "add_project", ["path"] = path },
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "add_project", ["agent"] = ctx.Agent, ["path"] = path },
             TimeSpan.FromSeconds(60));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "jump_here"), Description(
-        "Move THIS tab's branch into the project's main folder (Focus 'Jump'). Call it when the user asks to jump / switch " +
-        "to this branch in the main folder, e.g. to run or debug it in an IDE. Focus starts it as soon as your answer ends " +
-        "(and as soon as Claude in the main folder's tab is free): the main folder checks out this branch with this tab's " +
-        "uncommitted work, the tab that was there moves into its thin copy with its work, changes of the main folder that " +
-        "belong to no tab are set aside in git stash, and this conversation continues in the main folder. If the user's next " +
-        "message comes first, the jump waits until that answer ends; Focus says so at the start of that message. If the " +
-        "jump cannot happen, the answer (or the start of your next message) says why. NEVER do it yourself with git " +
-        "(checkout or switch in the main folder, detach or switch branches in Focus copies): Focus keeps every tab bound to " +
-        "its folder and a branch moved behind its back leaves tabs broken. Returns at once.")]
+        "Move THIS tab's branch into the project's main folder (Focus 'Jump'). Call it when the user asks to jump / " +
+        "switch to this branch in the main folder, e.g. to run or debug it in an IDE. It is done at once and the " +
+        "answer says where the branch is now: go on in the same answer, in that folder - nobody restarts. The main " +
+        "folder checks out this branch with this tab's uncommitted work; the tab whose branch was there gets it in a " +
+        "copy of its own with its work; changes of the main folder that belong to no tab are set aside in git stash. " +
+        "If an AI of the other tab is in the middle of its work, Focus waits for its turn to end, so the call may " +
+        "take minutes. If the jump cannot happen, the answer says why and nothing has moved. NEVER do it yourself " +
+        "with git (checkout or switch in the main folder, detach or switch branches in Focus's copies): Focus keeps " +
+        "every branch bound to its folder, and a branch moved behind its back leaves tabs broken.")]
     public async Task<string> JumpHere(UiHub hub)
     {
-        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "jump_here" },
-            TimeSpan.FromSeconds(20));
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "jump_here", ["agent"] = ctx.Agent },
+            TimeSpan.FromSeconds(300));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "open_chat"), Description(
-        "Open a NEW Focus tab with its own Claude (a chat in this project) and hand that Claude a message. Focus opens the " +
-        "tab in the background, starts its Claude and gives it the message as its first prompt: fire and forget, there is " +
-        "nothing to wait for. Write everything the other Claude needs: the task (e.g. which branch or PR to review) and " +
-        "whether to report back to you and how (it answers with send_to_tab to this tab; the message is headed with this " +
-        "tab's name and id). Usually no report is needed: the user sees the tabs. Use it when the user wants work done in " +
-        "other tabs, e.g. several reviews in parallel - one tab each. Returns the new tab's id.")]
+        "Open a NEW Focus tab with an AI of its own and hand it a message as the tab's first one. Focus opens the tab " +
+        "in the background and starts its AI: fire and forget, there is nothing to wait for. Write everything the " +
+        "other AI needs: the task (e.g. which project and which branch or PR to review) and whether to report back to " +
+        "you and how (it answers with send_to_tab to this tab; the message is headed with this tab's name and id). " +
+        "Usually no report is needed: the user sees the tabs. Use it when the user wants work done in other tabs, " +
+        "e.g. several reviews in parallel - one tab each. Returns the new tab's id.")]
     public async Task<string> OpenChat(UiHub hub,
-        [Description("The message for the new tab's Claude: its task, and whether and how to report back.")] string message,
-        [Description("Optional short tab name, e.g. 'PR 123' (default: the usual chat name).")] string? title = null)
+        [Description("The message for the new tab's AI: its task, and whether and how to report back.")] string message,
+        [Description("Optional short tab name, e.g. 'PR 123' (default: the usual chat name).")] string? title = null,
+        [Description("Optional: which AI starts there, claude or codex (ChatGPT); default: the same as you.")] string? kind = null)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "open_chat", ["message"] = message, ["title"] = title,
+            ["action"] = "open_chat", ["agent"] = ctx.Agent, ["message"] = message, ["title"] = title, ["kind"] = kind,
         }, TimeSpan.FromSeconds(60));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "send_to_tab"), Description(
-        "Send a message to the Claude of another Focus tab. If that Claude is working or still starting, the message waits " +
-        "and goes in when its turn is over - it never interrupts. The message arrives headed with this tab's name and id, so " +
-        "the other Claude can answer with send_to_tab. Returns whether it was delivered or queued; an unknown tab gets the " +
-        "list of open tabs.")]
+        "Send a message to another Focus tab: it goes into that tab's chat and to its AIs. If they are working or " +
+        "still starting, it waits and goes in when their turn is over - it never interrupts. The message arrives " +
+        "headed with this tab's name and id, so they can answer with send_to_tab. Returns whether it was delivered or " +
+        "queued; an unknown tab gets the list of open tabs.")]
     public async Task<string> SendToTab(UiHub hub,
         [Description("The tab: its id (from a message header or open_chat's answer) or its name.")] string tab,
         [Description("The message.")] string message)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "send_to_tab", ["tab"] = tab, ["message"] = message,
+            ["action"] = "send_to_tab", ["agent"] = ctx.Agent, ["tab"] = tab, ["message"] = message,
         }, TimeSpan.FromSeconds(20));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
@@ -334,21 +334,21 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         foreach (var p in images ?? []) list.Add(p);
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "report_problem", ["text"] = text, ["summary"] = summary, ["kind"] = kind, ["pasted"] = pasted_images, ["images"] = list,
+            ["action"] = "report_problem", ["agent"] = ctx.Agent, ["text"] = text, ["summary"] = summary, ["kind"] = kind, ["pasted"] = pasted_images, ["images"] = list,
         }, TimeSpan.FromSeconds(60)); // Focus only cleans it and leaves it in the tab; the person decides later
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "set_tab_topic"), Description(
-        "Name in ONE word, in the user's language, what the work in THIS Focus tab is about: the meaning of the code, task " +
-        "or pull request (e.g. 'login', 'parser', 'export'). Focus shows it on the tab after the branch name, so the user " +
-        "tells tabs apart at a glance. NOT at the start of a conversation: call it once you have understood what this tab is " +
-        "doing - after reading the code or the PR, or during the first real work. Call it again only if the meaning really " +
-        "changed. An empty word clears it.")]
+        "Name in ONE word, in the user's language, what the work in THIS Focus tab is about: the meaning of the code, " +
+        "task or pull request (e.g. 'login', 'parser', 'export'). Focus shows it on the tab after its name, so the " +
+        "user tells tabs apart at a glance. NOT at the start of a conversation: call it once you have understood what " +
+        "this tab is doing - after reading the code or the PR, or during the first real work; if another AI of the " +
+        "tab has done it, leave it. Call it again only if the meaning really changed. An empty word clears it.")]
     public async Task<string> SetTabTopic(UiHub hub,
         [Description("One word (a short noun), in the user's language.")] string word)
     {
-        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "set_topic", ["word"] = word },
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["action"] = "set_topic", ["agent"] = ctx.Agent, ["word"] = word },
             TimeSpan.FromSeconds(10));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }

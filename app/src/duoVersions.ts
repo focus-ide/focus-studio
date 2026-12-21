@@ -1,7 +1,6 @@
-// Focus Duo: the Result pane's "Versions" menu. Each Duo folder is a local git repository; the agents save a version
+// The result frame's "Versions" menu. The tab's own folder is a local git repository; the AIs save a version
 // (duo_version) before each "done". Here the user sees them (time, who, what, files changed), looks at an old one in
-// the pane (read-only) or returns the folder to it (a new version: nothing is lost), and opens the folder as a normal
-// Focus tab with its change map and git panel.
+// the pane (read-only) or returns the folder to it (a new version: nothing is lost).
 import { t } from "./i18n.js";
 
 export interface VersionRow { hash: string; short: string; at: number; who: string; text: string; files: number }
@@ -31,7 +30,7 @@ export const versionTime = (ms: number) => {
   return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`;
 };
 
-/** The message without its author's prefix ("Claude: ..."): the author has its own place in the row. */
+/** The message without its author's prefix ("Claude John: ..."): the author has its own place in the row. */
 const textOf = (r: VersionRow) => (r.text.startsWith(`${r.who}: `) ? r.text.slice(r.who.length + 2) : r.text);
 
 export interface MenuActions {
@@ -40,7 +39,6 @@ export interface MenuActions {
   viewing?: string;
   show(r: VersionRow): void;
   restore(r: VersionRow): void;
-  changes(): void;
   closed(): void;
 }
 
@@ -49,9 +47,6 @@ export function openVersionsMenu(anchor: HTMLElement, rows: VersionRow[], a: Men
   const el = h("div", "mdl-menu duo-vmenu");
   const head = h("div", "duo-vhead");
   head.append(h("span", "hd", t("duo.versions")));
-  const changes = h("button", "duo-vchanges", t("duo.verChanges")) as HTMLButtonElement;
-  changes.title = t("duo.verChangesTip");
-  head.append(changes);
   el.append(head);
   const list = h("div", "duo-vlist");
   if (!a.git) list.append(h("div", "duo-vnone", t("duo.verNoGit")));
@@ -77,7 +72,6 @@ export function openVersionsMenu(anchor: HTMLElement, rows: VersionRow[], a: Men
     list.append(row);
   });
   el.append(list);
-  changes.addEventListener("click", () => { close(); a.changes(); });
   document.body.appendChild(el);
   const b = anchor.getBoundingClientRect();
   el.style.left = `${Math.max(6, Math.min(b.right - el.offsetWidth, window.innerWidth - el.offsetWidth - 6))}px`;

@@ -2,6 +2,7 @@
 // each with its own scroll and a virtual list. Click a part to make it active: the others smoothly shrink to a few rows.
 
 import { t } from "./i18n.js";
+import { cachePut } from "./cache.js";
 import { diffPeek, dropPeekCache, type PeekApi, type PeekSource } from "./diffPeek.js";
 
 export interface FileEntry { path: string; status: string }
@@ -329,9 +330,9 @@ export class FilesPanel {
   readonly root = h("section", "files");
   private readonly stack = h("div", "gp-stack");
   private readonly rootPlate = h("div", "gp-root", t("git.rootPlate"));
-  /** Branch search tab: one plate instead of the four parts (the main folder's branch and changes are not the tab's). */
-  private readonly findPlate = h("div", "gp-find");
-  private find = false;
+  /** A tab that is in no project yet: one plate instead of the four parts. */
+  private readonly nonePlate = h("div", "gp-none");
+  private none = false;
   private readonly tree: Part<TreeItem>;
   private readonly picked: Part<RangeFile>;
   private readonly files: Record<"staged" | "unstaged", Part>;
@@ -344,8 +345,6 @@ export class FilesPanel {
   /** Commit is off until something is staged and the message has text. */
   private updateCommit() { this.commitBtn.disabled = !this.files.staged.files.length || !this.msg.value.trim(); }
   private readonly note = h("div", "files-note");
-  /** Bottom of the column: a fixed-height frame (the YouTube mini-player, src/youtube.ts); not one of the parts. */
-  readonly bottom = h("div", "files-bottom");
   private active?: PartId;
   private isRoot = false;
   private timer = 0;
@@ -367,15 +366,12 @@ export class FilesPanel {
   /** Called whenever the parts are drawn (the first time = the panel is up). */
   onShow?: () => void;
 
-  constructor(private readonly tabId: string, private readonly api: FilesApi, collapsed = false) {
+  constructor(private readonly tabId: string, private readonly api: FilesApi) {
     const head = h("header", "files-head");
-    const toggle = h("button", "files-toggle", "⟨");
-    toggle.title = t("git.toggle");
-    toggle.addEventListener("click", () => this.setCollapsed(!this.root.classList.contains("collapsed")));
     this.jumpBtn = iconButton("jump", t("tab.jump"), () => this.onJump?.(), "jump") as HTMLButtonElement;
     this.jumpBtn.disabled = true;
     const tools = h("div", "files-tools");
-    tools.append(this.jumpBtn, toggle);
+    tools.append(this.jumpBtn);
     head.append(h("span", "", t("git.title")), tools);
 
     const mk = (id: "staged" | "unstaged", title: string) => new Part(id, title, (f) => this.fileRow(f, id, id));
@@ -407,8 +403,8 @@ export class FilesPanel {
     P.staged.el.appendChild(box);
 
     this.rootPlate.title = t("git.rootTip");
-    this.findPlate.append(h("b", "", t("find.title")), h("small", "", t("find.plateNote")));
-    this.stack.append(this.findPlate, this.rootPlate, this.tree.el, this.treeSplit(), this.picked.el, P.staged.el, P.unstaged.el);
+    this.nonePlate.append(h("b", "", t("git.noProject")), h("small", "", t("git.noProjectNote")));
+    this.stack.append(this.nonePlate, this.rootPlate, this.tree.el, this.treeSplit(), this.picked.el, P.staged.el, P.unstaged.el);
     for (const p of this.allParts()) {
       p.el.addEventListener("click", () => this.activate(p.id));
       // A click inside an inactive part only opens it: no file or row is picked by that click (the header and its
@@ -425,11 +421,10 @@ export class FilesPanel {
     }
     this.root.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.active) { e.stopPropagation(); this.activate(undefined); } });
     this.root.tabIndex = -1;
-    this.root.append(head, this.stack, this.note, this.bottom);
-    this.setCollapsed(collapsed);
+    this.root.append(head, this.stack, this.note);
   }
 
-  /** A card above the parts (review tab: Claude's verdict, src/reviewVerdict.ts). */
+  /** A card above the parts (a review's verdict, src/reviewVerdict.ts). */
   mountTop(card: HTMLElement) { this.root.insertBefore(card, this.stack); }
 
   private allParts(): Part<any>[] { return [this.tree, this.picked, this.files.staged, this.files.unstaged]; }
@@ -459,14 +454,8 @@ export class FilesPanel {
     return bar;
   }
 
-  get collapsed() { return this.root.classList.contains("collapsed"); }
   get message() { return this.msg.value; }
   set message(v: string) { this.msg.value = v; }
-
-  setCollapsed(on: boolean) {
-    this.root.classList.toggle("collapsed", on);
-    this.onChange?.();
-  }
 
   /** Active part grows, the others shrink to a few rows (CSS flex transition); undefined = all equal. */
   activate(id: PartId | undefined) {
@@ -478,7 +467,7 @@ export class FilesPanel {
   }
 
   /**
-   * Poll only the shown tab while the window has focus; hidden tabs refresh on map updates (hooks), after a background
+   * Poll only the shown panel while the window has focus; hidden ones refresh on map updates (hooks), after a background
    * fetch moved origin and once when shown again.
    */
   start() {
@@ -496,17 +485,17 @@ export class FilesPanel {
     if (on && !was && this.timer) void this.refresh();
   }
 
-  /** Talk, branch search, review tabs and a chat without a project: a plate instead of the parts, no git polling; off = the branch's parts. */
-  setFind(on: boolean, kind: "find" | "review" | "talk" | "free" = "find") {
-    this.find = on;
-    this.stack.classList.toggle("find", on);
+  /** The tab is in no project: a plate instead of the parts, nothing to ask git about; off = the parts. */
+  setNone(on: boolean) {
+    this.none = on;
+    this.stack.classList.toggle("none", on);
     if (!on) return;
-    // each kind has the same plate with its own words
-    this.findPlate.replaceChildren(h("b", "", t(`${kind}.title`)), h("small", "", t(`${kind}.plateNote`)));
     this.stop();
     this.activate(undefined);
     this.onShow?.();
   }
+  /** The tab looks at another folder: its parts are drawn anew even when they look the same. */
+  folderChanged() { this.sig = ""; if (this.timer) void this.refresh(); }
 
   /** Jump is possible only from a thin copy (the tab in the main folder is already "live")... */
   private thin = false;
@@ -519,7 +508,7 @@ export class FilesPanel {
   }
 
   async refresh() {
-    if (this.find) return;
+    if (this.none) return;
     let f: BranchParts;
     try { f = await this.api.branchFiles(this.tabId); if (!f) return; } // undefined: git is busy with a write, keep the list
     catch (e) { f = { staged: [], unstaged: [], hasUpstream: false, error: String(e) }; }
@@ -527,7 +516,7 @@ export class FilesPanel {
     const sig = JSON.stringify(f);
     if (sig === this.sig) { if (this.pickedStale) void this.loadPicked(); return; }
     this.sig = sig;
-    if (!f.error) (window as any).__lensCachePut?.(`files.${this.tabId}`, f);
+    if (!f.error) cachePut(`files.${this.tabId}`, f);
     this.show(f);
   }
 
@@ -743,7 +732,7 @@ export class FilesPanel {
   }
 
   /** The hosting's page for a new pull request of this branch, prefilled, in the browser: the user creates it there.
-   *  Also when Claude asks (create_pr). Returns what happened, for Claude. */
+   *  Also when an AI asks (create_pr). Returns what happened, for that AI. */
   async pr(title?: string, description?: string): Promise<string> {
     const r = await this.api.prPage(this.tabId, title, description);
     if (r.error) { this.say(r.error, true); return `Error: ${r.error}`; }

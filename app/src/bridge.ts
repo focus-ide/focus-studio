@@ -1,0 +1,178 @@
+// What the window sees of Focus's main process (window.lens, src/preload.ts). Types only: nothing of this file is left
+// after compilation.
+import type { AllLimits, FrameInfo, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
+import type { CodexModel } from "./models.js";
+import type { ProjectsApi } from "./projectsDialog.js";
+import type { FilesApi } from "./filesPanel.js";
+import type { SettingsApi, UpdateStatus } from "./settings.js";
+import type { ResultApi, ResultInfo } from "./duoResult.js";
+import type { BoardApi } from "./duoBoard.js";
+import type { SkinInfo } from "./skins.js";
+import type { YtState } from "./youtube.js";
+import type { Verdict } from "./reviewVerdict.js";
+
+export interface ViewInfo {
+  id: string; name: string; data: string[]; url: string; strings?: Record<string, string>;
+  /** Variations of the view, switched from the right-click menu on it; the first is the default. */
+  variants?: { id: string; name: string }[];
+}
+
+/** A jump that did not happen: a plain sentence, git's own words under "Details". */
+export interface JumpError { message: string; details?: string }
+/** The main folder's changes of no tab that a jump set aside in git stash: the stash commit, its label, how many files. */
+export interface JumpAside { sha: string; label: string; files: number }
+/** An answer for an AI's tool; error: the person sees it too. */
+export interface JumpAnswer { text: string; error?: JumpError }
+
+/** What the window keeps of a tab between runs, in the strip's order (the rest main knows itself). */
+export interface SavedTab {
+  key: string; title?: string; draft?: string; commitMsg?: string; topic?: string;
+  /** The last review_verdict (cleared when another branch is reviewed). */
+  verdict?: Verdict;
+  /** In the right set of tabs. */
+  right?: boolean;
+}
+export interface UiState { active?: number; tabs: SavedTab[]; termFont?: number; yt?: YtState }
+
+/** A new tab: with an AI of a kind; in a project's branch; an earlier tab from its folder; one of the last run. */
+export interface CreateOpts {
+  kind?: MemberKind;
+  repo?: string; branch?: string; newBranch?: boolean; parent?: string;
+  review?: boolean; reviewBranch?: string;
+  /** open_chat: the message (headed with the sender tab) the new tab starts with. */
+  message?: string;
+  home?: string;
+  project?: string;
+  restored?: boolean; key?: string;
+}
+
+/** An audio or video clip of a message: the original file, its sound (16 kHz mono WAV), a video's frames (JPEG). */
+export interface ChatMedia { kind: "audio" | "video"; file: string; sec: number; audio?: string; frames?: string[]; w?: number; h?: number }
+/** A message of the tab's chat. from: "user", an AI's id, or "focus" (Focus's own quiet line). dims: each image's width
+ *  and height (as `images`; [0, 0] unknown). to: the AIs it names. ask: its author waits for the person's answer. */
+export interface ChatMsg {
+  n: number; from: string; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; dims?: [number, number][];
+  media?: ChatMedia[]; quiet?: boolean; to?: string[]; ask?: boolean;
+}
+/** Whom the autopause holds: which limit, how full, until when (unix seconds). */
+export type AutoHolds = Record<string, { kind: "five" | "week"; pct: number; until: number } | undefined>;
+
+/** Bytes of a file for asset previews (see readFileBytes in git.ts). */
+export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: number } | { lfs: { oid: string; size: number } } | { error: string };
+
+export interface SlashItem { name: string; description?: string; source?: string }
+
+export interface LensApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi, BoardApi {
+  getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[] }>;
+  getRecent(): Promise<string[]>;
+  /** first: nothing to restore, a new tab opens. */
+  startup(): Promise<{ project?: string; state?: UiState; recent: string[]; first?: boolean }>;
+  saveState(s: UiState): void;
+  saveStateSync(s: UiState): void;
+  // ---- tabs ----
+  createTab(opts: CreateOpts): Promise<(TabInfo & { error?: string }) | { error: string } | undefined>;
+  closeTab(id: string): Promise<void>;
+  tabShown(id: string): void;
+  onPanelsRefresh(cb: (ids: string[]) => void): void;
+  onTabReady(cb: (info: TabInfo) => void): void;
+  /** The tab's tools look at another folder now (a branch, a project, a review, a jump); its AIs work on. */
+  onTabMoved(cb: (info: TabInfo) => void): void;
+  onTabStatus(cb: (id: string, text: string) => void): void;
+  tabSetSkin(tabId: string, skin: string | null): Promise<Record<string, string>>;
+  onSkinsChanged(cb: (list: SkinInfo[]) => void): void;
+  setTitle(t: string): void;
+  signalReady(id: string): void;
+  /** The jump button: an error to show, or undefined (onTabJump: "run" while it moves, "" once over). */
+  jumpTab(id: string): Promise<JumpError | undefined>;
+  jumpAsk(id: string): Promise<JumpAnswer>;
+  onTabJump(cb: (id: string, state: string, error: JumpError | null) => void): void;
+  onTabAside(cb: (id: string, aside: JumpAside) => void): void;
+  /** The notice after a jump set aside the main folder's changes of no tab: take them into the tab, or drop them. */
+  asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpError | undefined>;
+  focusProjects(id: string): Promise<string | JumpAnswer>;
+  useProject(id: string, project: string, branch?: string, create?: boolean, base?: string): Promise<string | JumpAnswer>;
+  addProjectAt(id: string, dir: string): Promise<string | JumpAnswer>;
+  /** open_branch: the answer for the AI, and a tab to switch to if the branch is open in another one. */
+  openBranch(id: string, branch: string, create?: boolean, base?: string, jump?: boolean): Promise<JumpAnswer & { activate?: string }>;
+  /** review_branch: the answer and, on success, the resolved branch for the map. */
+  reviewBranch(id: string, branch: string, base?: string): Promise<JumpAnswer & { branch?: string; ref?: string; base?: string; title?: string }>;
+  sendToTab(id: string, text: string): Promise<"sent" | "queued" | "gone">;
+  onServerStatus(cb: (s: any) => void): void;
+  readFile(id: string, file: string, rev?: string): Promise<string>;
+  readBytes(id: string, file: string, rev?: string, fetch?: boolean): Promise<FileBytes>;
+  codeQuery(id: string, what: string, args: Record<string, string | number>): Promise<unknown>;
+  // ---- the AIs of a tab ----
+  /** "" or why it could not be added. */
+  memberAdd(id: string, kind: MemberKind): Promise<string>;
+  memberRemove(id: string, mid: string): Promise<unknown>;
+  onMembers(cb: (id: string, members: MemberInfo[]) => void): void;
+  memberStates(id: string): Promise<Record<string, MemberState>>;
+  onMemberState(cb: (id: string, mid: string, st: MemberState) => void): void;
+  memberStart(id: string, mid: string, cols: number, rows: number): void;
+  memberInput(id: string, mid: string, data: string): void;
+  memberResize(id: string, mid: string, cols: number, rows: number): void;
+  onMemberData(cb: (id: string, mid: string, d: string) => void): void;
+  onMemberExit(cb: (id: string, mid: string, code: number) => void): void;
+  memberReset(id: string, mid: string): Promise<unknown>;
+  onMemberReset(cb: (id: string, mid: string) => void): void;
+  /** Starts it again with its installed update (MemberState.update), the conversation goes on: "" or why not. */
+  memberRestart(id: string, mid: string): Promise<string>;
+  memberStop(id: string, mid: string): void;
+  tabFrames(id: string, frames: FrameInfo[]): void;
+  codexModels(): Promise<CodexModel[]>;
+  duoModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;
+  duoSetModel(id: string, mid: string, model: string, effort: string): void;
+  /** Whom the person disconnected from the chat (they work on; nothing of the chat reaches them). */
+  duoPaused(id: string): Promise<Record<string, boolean>>;
+  duoPause(id: string, mid: string, paused: boolean): void;
+  onDuoPaused(cb: (id: string, paused: Record<string, boolean>) => void): void;
+  duoAuto(id: string): Promise<AutoHolds>;
+  onDuoAuto(cb: (id: string, holds: AutoHolds) => void): void;
+  onLimits(cb: (l: AllLimits) => void): void;
+  limitsGet(): Promise<AllLimits | null>;
+  // ---- the chat ----
+  duoChat(id: string): Promise<ChatMsg[]>;
+  duoPost(id: string, text: string, re?: number, images?: string[], media?: ChatMedia[]): Promise<unknown>;
+  duoAgentPost(id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean): Promise<string>;
+  /** chat_history: after = a message number, last = the latest N; neither = what the AI has not read. */
+  duoHistory(id: string, agent: string, after?: number, last?: number): Promise<string>;
+  /** The "New in chat" line a tool's answer ends with ("" when nothing is new for the AI). */
+  duoNews(id: string, agent: string): Promise<string>;
+  duoMedia(id: string, agent: string, n: number, start?: number): Promise<string>;
+  onDuoMsg(cb: (id: string, m: ChatMsg) => void): void;
+  saveImage(bytes: Uint8Array, ext: string): Promise<string>;
+  /** A chat image onto the clipboard as an image. */
+  duoCopyImage(file: string): Promise<boolean>;
+  /** A chat image's small copy to show in the chat (made by Focus the first time; a GIF or a small image: itself). */
+  duoThumb(file: string): Promise<string>;
+  duoReact(id: string, n: number, like: 1 | -1 | 0): void;
+  /** The AIs showing a menu or question for the person on their screens (nothing is typed into those). */
+  duoWaits(id: string, who: string[]): void;
+  duoTitle(id: string, text: string): Promise<string>;
+  duoSetTitle(id: string, text: string): void;
+  onDuoTitle(cb: (id: string, title: string) => void): void;
+  duoSummary(id: string, text: string): Promise<string>;
+  duoLayout(id: string): Promise<unknown>;
+  duoSetLayout(id: string, layout: unknown): void;
+  /** Project files for "@"; a file from disk as "@" writes it; slash commands and skills of the tab's folder. */
+  listFiles(id: string): Promise<string[]>;
+  listSlash(id: string): Promise<SlashItem[]>;
+  mentionPath(id: string, abs: string): Promise<string>;
+  pathForFile(f: File): string;
+  // ---- the result ----
+  duoResultTool(id: string, agent: string, op: string, args: Record<string, unknown>): Promise<string>;
+  onDuoResult(cb: (id: string, info: ResultInfo) => void): void;
+  onDuoResultReload(cb: (id: string, files: string[]) => void): void;
+  // ---- the rest ----
+  /** report_focus_problem: Focus cleans the text and keeps it until the person's answer; reportSend sends it, reportDrop forgets it. */
+  reportPrepare(text: string, kind: string, images: string[], extra: string[]):
+    Promise<{ error: string } | { token: string; text: string; cut: number; thumbs: string[]; skipped: number }>;
+  reportSend(token: string, withImages: boolean): Promise<string>;
+  reportDrop(token: string): void;
+  onUpdateStatus(cb: (s: UpdateStatus) => void): void;
+  onSelftest(cb: (what: string, arg?: string) => void): void;
+  onSelftestInput(cb: (msg: { tab: string; text: string; image?: string }) => void): void;
+  log(msg: string): void;
+  crash(e: { message: string; stack: string; how: string }): void;
+  mark(what: string): void;
+}

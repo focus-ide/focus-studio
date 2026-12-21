@@ -1,13 +1,13 @@
-// YouTube mini-player at the bottom of the git column. One player for the whole window: tabs are separate DOM trees
-// and moving an iframe reloads it, so the iframe lives in a window-wide layer and is laid over the empty slot of the
-// active tab's frame. Frame or column collapsed: the video is hidden, the sound goes on; the strip has play / pause.
+// The YouTube frame, opened by an AI. One player for the whole window: tabs are separate DOM trees and moving an iframe
+// reloads it, so the iframe lives in a window-wide layer and is laid over the empty slot of the active tab's frame. In a
+// tab without the frame the video is hidden, the sound goes on. It pauses when an AI needs the person (renderer.ts).
 // Referer for the embed player: main (src/ytGuard.ts); links from the player open in the browser.
 
 import { t } from "./i18n.js";
 
 /** A composition that really started playing: video id, the link to open it again, its title. */
 export interface YtRecent { id: string; url: string; title?: string }
-export interface YtState { on: boolean; url?: string; title?: string; recent?: YtRecent[] }
+export interface YtState { url?: string; title?: string; recent?: YtRecent[] }
 
 const RECENT_MAX = 15;
 
@@ -67,32 +67,27 @@ const h = (tag: string, cls?: string, text?: string) => {
 const ICON = {
   play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/>',
-  chevron: '<path d="M4 6l4 4 4-4"/>',
   recent: '<path d="M2.5 4h7M2.5 8h5M2.5 12h4"/><circle cx="11.5" cy="11" r="2.8"/><path d="M11.5 9.7V11l.9.7"/>',
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .8h3.8a1 1 0 0 0 1-.8l.6-8.2M7 7v4M9 7v4"/>',
 };
 const svg = (name: keyof typeof ICON) =>
   `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
 
-/** The frame of one tab: head (title, play / pause, show / hide) and, when on, the link field and the video slot. */
+/** The frame of one tab: head (title, play / pause, recent ones), the link field and the video slot. */
 class Frame {
   readonly el = h("div", "yt");
   readonly slot = h("div", "yt-slot");
   readonly title = h("span", "yt-title");
   readonly play = h("button", "ic yt-play") as HTMLButtonElement;
   readonly recent = h("button", "ic yt-recent") as HTMLButtonElement;
-  readonly toggle = h("button", "ic yt-toggle") as HTMLButtonElement;
   readonly input = h("input", "yt-url") as HTMLInputElement;
 
   constructor(p: MiniPlayer) {
     const head = h("div", "yt-head");
     const name = h("span", "yt-name", t("yt.title"));
-    head.append(name, this.title, this.play, this.recent, this.toggle);
-    head.addEventListener("click", (e) => { if (!(e.target as HTMLElement).closest("button")) p.setOn(!p.state.on); });
-    // stopPropagation: draw() replaces the button's svg, so the head would see a detached target and toggle back.
+    head.append(name, this.title, this.play, this.recent);
     this.play.addEventListener("click", (e) => { e.stopPropagation(); p.playPause(); });
     this.recent.addEventListener("click", (e) => { e.stopPropagation(); p.toggleRecent(this); });
-    this.toggle.addEventListener("click", (e) => { e.stopPropagation(); p.setOn(!p.state.on); });
     this.input.type = "text";
     this.input.spellcheck = false;
     this.input.placeholder = t("yt.urlPh");
@@ -108,7 +103,7 @@ class Frame {
 }
 
 export class MiniPlayer {
-  state: YtState = { on: false };
+  state: YtState = {};
   onChange?: () => void;
   private readonly layer = h("div", "yt-layer");
   private iframe?: HTMLIFrameElement;
@@ -134,11 +129,11 @@ export class MiniPlayer {
       ? s.recent.filter((r) => r && typeof r.id === "string" && typeof r.url === "string").slice(0, RECENT_MAX)
         .map((r) => ({ id: r.id, url: r.url, title: typeof r.title === "string" ? r.title : undefined }))
       : [];
-    this.state = { on: !!s.on, url: s.url, title: s.title, recent };
+    this.state = { url: s.url, title: s.title, recent };
     this.draw();
   }
 
-  /** A new frame for a tab's git column (put into FilesPanel.bottom). */
+  /** A new frame for a tab. */
   frame(): HTMLElement {
     const f = new Frame(this);
     this.frames.add(f);
@@ -146,22 +141,22 @@ export class MiniPlayer {
     return f.el;
   }
 
-  /** The frame of the shown tab: the video is laid over its slot. */
+  /** The frame of the shown tab, when it is open: the video is laid over its slot. */
   show(el: HTMLElement | null | undefined) {
     for (const f of [...this.frames]) if (!f.el.isConnected && f.el !== el) this.frames.delete(f); // closed tabs
     const f = [...this.frames].find((x) => x.el === el);
     this.ro.disconnect();
     this.active = f;
-    if (f) { this.ro.observe(f.slot); this.ro.observe(f.el.closest(".files") ?? f.el); }
+    if (f) { this.ro.observe(f.slot); this.ro.observe(f.el); }
+    if (f && !this.iframe && this.state.url) this.load(this.state.url, false);
     this.place();
   }
 
-  setOn(on: boolean) {
-    this.state.on = on;
-    if (on && !this.iframe && this.state.url) this.load(this.state.url, false);
-    this.draw();
-    this.onChange?.();
-  }
+  /** A box over the video (a console that is out): the video is cut to what is seen beside it. */
+  cover(rect: DOMRect | undefined) { this.over = rect; this.place(); }
+  private over?: DOMRect;
+  /** The frame moved with its tab's layout. */
+  moved() { this.place(); }
 
   open(text: string) {
     if (this.iframe && text.trim() === this.state.url) { for (const f of this.frames) f.input.blur(); return; } // the same link again
@@ -260,6 +255,24 @@ export class MiniPlayer {
   private video?: string;
   private videoTitle?: string;
   private recorded?: string;
+
+  /** Pauses what plays (also what is still loading with autoplay); false: nothing did. */
+  pause(): boolean {
+    if (!this.iframe || (this.ready && !this.playing)) return false;
+    this.command("pauseVideo");
+    return true;
+  }
+  /** Plays the loaded video (loads the last one first); false: there is none. */
+  play(): boolean {
+    if (this.iframe) this.command("playVideo");
+    else if (this.state.url) { this.load(this.state.url, true); this.draw(); } else return false;
+    return true;
+  }
+  /** The player's state in words for an AI. */
+  describe(): string {
+    if (!this.state.url) return "No video was opened yet.";
+    return `${this.error ? `Error: ${this.error}` : this.playing ? "Playing" : this.iframe && !this.ready ? "Loading" : "Paused"}: ${this.state.title ? `"${this.state.title}" ` : ""}${this.state.url}`;
+  }
 
   playPause() {
     if (!this.iframe) { if (this.state.url) { this.load(this.state.url, true); this.draw(); } return; }
@@ -370,8 +383,6 @@ export class MiniPlayer {
   }
 
   private drawFrame(f: Frame) {
-    const on = this.state.on;
-    f.el.classList.toggle("on", on);
     f.el.classList.toggle("err", !!this.error);
     f.title.textContent = this.error || this.state.title || "";
     f.title.title = f.title.textContent;
@@ -382,9 +393,6 @@ export class MiniPlayer {
     f.recent.innerHTML = svg("recent");
     f.recent.title = t("yt.recent");
     f.recent.setAttribute("aria-label", f.recent.title);
-    f.toggle.innerHTML = svg("chevron");
-    f.toggle.title = t(on ? "yt.collapse" : "yt.expand");
-    f.toggle.setAttribute("aria-label", f.toggle.title);
     if (document.activeElement !== f.input && !f.input.classList.contains("bad")) f.input.value = this.state.url ?? "";
   }
 
@@ -396,10 +404,13 @@ export class MiniPlayer {
     queueMicrotask(() => {
       this.queued = false;
       const r = this.active?.slot.getBoundingClientRect();
-      const show = !!this.iframe && !!this.active && this.state.on && !!r && r.width > 20 && r.height > 20 && !!this.active.slot.closest(".page.on");
+      const show = !!this.iframe && !!this.active && !!r && r.width > 20 && r.height > 20 && !!this.active.slot.closest(".page.on");
       this.layer.style.visibility = show ? "visible" : "hidden";
       if (!show || !r) return;
       Object.assign(this.layer.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+      const o = this.over; // cut from the side the box covers
+      const hit = !!o && o.right > r.left && o.left < r.right && o.bottom > r.top && o.top < r.bottom;
+      this.layer.style.clipPath = !hit ? "" : o!.left <= r.left ? `inset(0 0 0 ${o!.right - r.left}px)` : `inset(0 ${r.right - o!.left}px 0 0)`;
     });
   }
 }

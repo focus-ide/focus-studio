@@ -1,4 +1,4 @@
-// Focus Duo: the Board - a whiteboard shared by the user and both agents (Excalidraw), inside the Board panel's frame.
+// The Board - a whiteboard shared by the user and the AIs of the tab (Excalidraw), inside the board panel's frame.
 // The user draws with Excalidraw's own tools; the agents work through Focus (the board_* tools): the panel passes each
 // call here as a message and gets the answer back. The scene is Excalidraw's own JSON, saved by Focus as the Duo's
 // .duo/board.excalidraw (a short while after each change), its pictures as files of their own in .duo/board/ (see "the
@@ -32,7 +32,7 @@
 // The agents' calls run one at a time, in order (each sees what the previous one made); their short ids (c4, f2, i7)
 // come from counters kept in the board file ("focus": {"ids": ...}), never handed out twice.
 //
-// The view (scroll and zoom) is the user's: the agents' changes never move it. The panel's header has an icon per agent;
+// The view (scroll and zoom) is the user's: the agents' changes never move it. The panel's header has an oval per AI;
 // a click there makes the user follow that agent (see "the view" below).
 
 window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/", location.href).href; // read when the fonts register: set first
@@ -77,6 +77,7 @@ window.addEventListener("message", (e) => {
   if (e.data.type === "init") start(e.data);
   else if (e.data.type === "tool") { const m = e.data; queue = queue.then(() => run(m)); }
   else if (e.data.type === "follow") follow(e.data.agent);
+  else if (e.data.type === "members") names = e.data.names ?? {};
   else if (e.data.type === "show") void show(e.data.ids);
   else if (e.data.type === "flush") { userEdits(); save(); }
 });
@@ -200,7 +201,7 @@ async function run(m) {
   await loaded;
   // texts are measured in the board's font: it must be loaded first (Latin and Cyrillic), or labels come out too wide
   await document.fonts.load(`20px ${fontName}`, "Aa Яя").catch(() => undefined);
-  const agent = m.agent === "codex" ? "codex" : "claude";
+  const agent = String(m.agent ?? "");
   let res;
   area = null;
   try {
@@ -904,18 +905,20 @@ async function shot({ item, id, ids }) {
 
 // ---------- the view ----------
 // The view (scroll and zoom) is the user's. The agents' changes never move it, with one exception the user chooses: a
-// click on an agent's icon in the panel's header makes the user follow that agent - the view goes to its last change,
+// click on an AI's oval in the panel's header makes the user follow that agent - the view goes to its last change,
 // then to each next one (only as far as needed: no move when it is in view, a pan when it is partly in view, a zoom out
 // only when it does not fit), and only that agent's board_view moves the view. Moving the view by hand ends following
-// (the panel is told and drops the icon's ring), and so does a click on a reference in the chat, which is the user's own
+// (the panel is told and drops the oval's ring), and so does a click on a reference in the chat, which is the user's own
 // move (see "references"). With nobody followed, an agent's board_view moves the view. A move
 // due while the user is drawing or typing on the board, or while the board is off the screen, waits until then.
 
-const NAME = { claude: "Claude", codex: "ChatGPT" };
+/** The AIs' names by their ids, as the panel tells them ("members"). */
+let names = {};
+const nameOf = (agent) => names[agent] ?? agent;
 const EDGE = { l: 24, r: 24, t: 72, b: 56 }; // screen px kept clear: the toolbar above, the zoom and undo buttons below
 const GLIDE_MS = 450;
 /** Each agent's last change on the board: its items' ids and where they were. */
-const lastEdit = { claude: null, codex: null };
+const lastEdit = {};
 /** What the running agent call changed (set by changedHere()). */
 let area = null;
 let followed = null;
@@ -948,7 +951,7 @@ function boxOf(a) {
 
 /** The panel: the user follows this agent now (null: nobody). The view goes to its last change, if it made one. */
 function follow(agent) {
-  followed = agent === "claude" || agent === "codex" ? agent : null;
+  followed = typeof agent === "string" && agent ? agent : null;
   later = null;
   const last = followed && lastEdit[followed];
   if (last && api) moveTo(followed, () => aim(boxOf(last), "go"));
@@ -1066,8 +1069,8 @@ function stopGlide() {
 /** board_view: an agent moves the user's view - to items, a point, a zoom, or the whole board. */
 function view({ ids, x, y, zoom }, agent) {
   if (followed && followed !== agent) {
-    return { text: `The view was not moved: the user is following ${NAME[followed]}'s changes on the board (its icon is ` +
-      `selected), and only ${NAME[followed]} moves the view meanwhile. Say in the chat what to look at instead.` };
+    return { text: `The view was not moved: the user is following ${nameOf(followed)}'s changes on the board (its name is ` +
+      `selected), and only ${nameOf(followed)} moves the view meanwhile. Say in the chat what to look at instead.` };
   }
   const z = num(zoom), px = num(x), py = num(y);
   if (z !== undefined && !(z > 0)) return { text: "zoom must be above 0 (1 = 100%)." };

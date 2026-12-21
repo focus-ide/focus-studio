@@ -6,8 +6,8 @@ using ModelContextProtocol.Server;
 
 namespace Focus.Server;
 
-/// <summary>Focus Duo: the Result - the task's page (a playable, a 3D scene, a site) shown to the user next to the chat.
-/// Each agent looks and acts on its own hidden copy of it (the user's view and the partner's copy are never touched);
+/// <summary>The Result - the task's page (a game, a 3D scene, a site) shown to the user in the tab's result panel.
+/// Each AI looks and acts on its own hidden copy of it (the user's view and the other AIs' copies are never touched);
 /// result_open opens the page for everyone.</summary>
 [McpServerToolType]
 public sealed class ResultTools(TabContext ctx)
@@ -58,8 +58,8 @@ public sealed class ResultTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "result_open"), Description(
-        "Focus Duo: open the task's page in the Result pane next to the chat - for the user and in both agents' own " +
-        "copies. An .html file (or its folder: index.html), absolute or relative to the Duo folder; its task folder is " +
+        "Open the task's page in the tab's result panel - for the user and in every AI's own " +
+        "copy. An .html file (or its folder: index.html), absolute or relative to the tab's folder; its task folder is " +
         "served over http on this computer (modules and fetch work). When a file the page loaded changes, the page " +
         "reloads (a burst of writes is one reload); other files and dot-folders such as .drafts/ never reload it. " +
         "A local dev server address (http://127.0.0.1:<port>/) works too. Pointer lock: in the user's pane a click " +
@@ -71,18 +71,18 @@ public sealed class ResultTools(TabContext ctx)
         [Description("Optional size the page is made for, for everyone (the user's pane too): " + Devices +
             ". For your own copy only use result_device.")] string? device = null,
         [Description("Optional: your copy starts with empty storage (localStorage, IndexedDB) of its own; the user's " +
-            "and your partner's saves stay.")] bool clean = false) =>
+            "and the other AIs' saves stay.")] bool clean = false) =>
         Ask(hub, "open", new JsonObject { ["path"] = path, ["device"] = device, ["clean"] = clean }, 40);
 
     [McpServerTool(Name = "result_device"), Description(
-        "Focus Duo: the size of YOUR copy, kept until you change it: shots, frames and taps all use it. The user's pane " +
-        "and your partner's copy keep theirs.")]
+        "The size of YOUR copy, kept until you change it: shots, frames and taps all use it. The user's pane " +
+        "and the other AIs' copies keep theirs.")]
     public Task<string> ResultDevice(UiHub hub,
         [Description(Devices + ", or shared (follow the user's pane again).")] string device) =>
         Ask(hub, "device", new JsonObject { ["device"] = device }, 40);
 
     [McpServerTool(Name = "result_pin"), Description(
-        "Focus Duo: pin YOUR copy - edits of the page's files no longer reload it (a long check is not cut short); " +
+        "Pin YOUR copy - edits of the page's files no longer reload it (a long check is not cut short); " +
         "the answers of the result_* tools then say that a new version exists. on=false follows the edits again " +
         "(and loads the new version at once).")]
     public Task<string> ResultPin(UiHub hub,
@@ -90,8 +90,8 @@ public sealed class ResultTools(TabContext ctx)
         Ask(hub, "pin", new JsonObject { ["on"] = on }, 40);
 
     [McpServerTool(Name = "result_shot"), Description(
-        "Focus Duo: a screenshot of YOUR copy - returned as the image, with its id (s7), size and a short path relative " +
-        "to the Duo folder (attach it to chat_post images to show it). Its pixels are the page's points for " +
+        "A screenshot of YOUR copy - returned as the image, with its id (s7), size and a short path relative " +
+        "to the tab's folder (attach it to chat_post images to show it). Its pixels are the page's points for " +
         "result_tap / result_swipe / result_touch at that size.")]
     public Task<CallToolResult> ResultShot(UiHub hub,
         [Description("Optional size for this one shot: " + Devices + " (default: your copy's size). Taps after a shot " +
@@ -100,7 +100,7 @@ public sealed class ResultTools(TabContext ctx)
         AskImages(hub, "shot", new JsonObject { ["device"] = device, ["png"] = png }, 60);
 
     [McpServerTool(Name = "result_frames"), Description(
-        "Focus Duo: a series of screenshots of YOUR copy, one every interval_ms - judge anything that moves frame by " +
+        "A series of screenshots of YOUR copy, one every interval_ms - judge anything that moves frame by " +
         "frame. Returns one contact sheet with each frame's number and time (the frames stay on disk one by one).")]
     public Task<CallToolResult> ResultFrames(UiHub hub,
         [Description("How many frames (2..40, default 8).")] int count = 8,
@@ -111,7 +111,7 @@ public sealed class ResultTools(TabContext ctx)
             Math.Clamp(count, 2, 40) * Math.Clamp(interval_ms, 30, 5000) / 1000 + 60);
 
     [McpServerTool(Name = "result_tap"), Description(
-        "Focus Duo: tap (touch on phones, a mouse click on desktop) YOUR copy at a point in the page's pixels - the " +
+        "Tap (touch on phones, a mouse click on desktop) YOUR copy at a point in the page's pixels - the " +
         "pixels of result_shot at your copy's size. hold_ms holds it (a long press).")]
     public Task<string> ResultTap(UiHub hub,
         [Description("X in page pixels.")] int x,
@@ -121,7 +121,7 @@ public sealed class ResultTools(TabContext ctx)
         Ask(hub, "tap", new JsonObject { ["x"] = x, ["y"] = y, ["hold_ms"] = hold_ms, ["shot"] = shot });
 
     [McpServerTool(Name = "result_swipe"), Description(
-        "Focus Duo: a swipe or drag on YOUR copy from (x, y) to (x2, y2) in page pixels, over duration_ms - the whole " +
+        "A swipe or drag on YOUR copy from (x, y) to (x2, y2) in page pixels, over duration_ms - the whole " +
         "gesture at once (to look while the finger is held use result_touch).")]
     public Task<string> ResultSwipe(UiHub hub,
         [Description("Start X.")] int x, [Description("Start Y.")] int y,
@@ -131,7 +131,7 @@ public sealed class ResultTools(TabContext ctx)
         Ask(hub, "swipe", new JsonObject { ["x"] = x, ["y"] = y, ["x2"] = x2, ["y2"] = y2, ["duration_ms"] = duration_ms, ["shot"] = shot });
 
     [McpServerTool(Name = "result_touch"), Description(
-        "Focus Duo: one phase of a touch on YOUR copy - down (press), move (drag, over duration_ms), up (release) or " +
+        "One phase of a touch on YOUR copy - down (press), move (drag, over duration_ms), up (release) or " +
         "cancel. Take result_shot / result_frames between the phases to see the page while the finger is held (an aim, " +
         "a drag). id tells fingers apart (two fingers: id 0 and 1). On desktop it is the mouse button (one finger).")]
     public Task<string> ResultTouch(UiHub hub,
@@ -147,7 +147,7 @@ public sealed class ResultTools(TabContext ctx)
         });
 
     [McpServerTool(Name = "result_pinch"), Description(
-        "Focus Duo: a two-finger pinch on YOUR copy around (x, y): the fingers go from `from` px apart to `to` px apart " +
+        "A two-finger pinch on YOUR copy around (x, y): the fingers go from `from` px apart to `to` px apart " +
         "(to > from zooms in). On desktop it is Ctrl + mouse wheel at that point.")]
     public Task<string> ResultPinch(UiHub hub,
         [Description("Center X.")] int x, [Description("Center Y.")] int y,
@@ -161,7 +161,7 @@ public sealed class ResultTools(TabContext ctx)
         });
 
     [McpServerTool(Name = "result_wheel"), Description(
-        "Focus Duo: the mouse wheel on YOUR copy at (x, y): dy > 0 scrolls down (or zooms out in many 3D views), " +
+        "The mouse wheel on YOUR copy at (x, y): dy > 0 scrolls down (or zooms out in many 3D views), " +
         "about 100 per notch; ctrl holds Ctrl (the page's zoom).")]
     public Task<string> ResultWheel(UiHub hub,
         [Description("X in page pixels.")] int x, [Description("Y in page pixels.")] int y,
@@ -172,7 +172,7 @@ public sealed class ResultTools(TabContext ctx)
         Ask(hub, "wheel", new JsonObject { ["x"] = x, ["y"] = y, ["dy"] = dy, ["dx"] = dx, ["ctrl"] = ctrl, ["shot"] = shot });
 
     [McpServerTool(Name = "result_key"), Description(
-        "Focus Duo: press a key in YOUR copy: ArrowLeft/Right/Up/Down, Space, Enter, Escape, Tab, Backspace, Shift, " +
+        "Press a key in YOUR copy: ArrowLeft/Right/Up/Down, Space, Enter, Escape, Tab, Backspace, Shift, " +
         "a letter or digit, F1..F12. hold_ms holds it (to move in a game).")]
     public Task<string> ResultKey(UiHub hub,
         [Description("The key.")] string key,
@@ -180,7 +180,7 @@ public sealed class ResultTools(TabContext ctx)
         Ask(hub, "key", new JsonObject { ["key"] = key, ["hold_ms"] = hold_ms });
 
     [McpServerTool(Name = "result_script"), Description(
-        "Focus Duo: a whole check in one call on YOUR copy - the steps run in order with no pause between them " +
+        "A whole check in one call on YOUR copy - the steps run in order with no pause between them " +
         "(frames start right after the step that sets things moving). Returns one contact sheet of all its shots and " +
         "frames, each with its time from the script's start, the steps' times and the new console lines. A failed step " +
         "stops the script and lifts every finger still held.")]
@@ -208,7 +208,7 @@ public sealed class ResultTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "result_eval"), Description(
-        "Focus Duo: run JavaScript in YOUR copy of the page only (never the user's pane or your partner's copy) and get " +
+        "Run JavaScript in YOUR copy of the page only (never the user's pane or another AI's copy) and get " +
         "the value as JSON, or the error. An expression or statements (the last value counts); with await write a " +
         "function body that returns the value. For checks the screen cannot show: state, numbers, many frames of logic.")]
     public Task<string> ResultEval(UiHub hub,
@@ -218,12 +218,12 @@ public sealed class ResultTools(TabContext ctx)
             Math.Clamp(timeout_ms ?? 10_000, 500, 60_000) / 1000 + 30);
 
     [McpServerTool(Name = "result_console"), Description(
-        "Focus Duo: the console of YOUR copy since the last call - errors (uncaught exceptions, files not found), " +
+        "The console of YOUR copy since the last call - errors (uncaught exceptions, files not found), " +
         "warnings and logs, and its reloads with the files that caused them. Check it after every change.")]
     public Task<string> ResultConsole(UiHub hub) => Ask(hub, "console", new JsonObject(), 40);
 
     [McpServerTool(Name = "result_reload"), Description(
-        "Focus Duo: reload YOUR copy of the page (start it anew; a pinned copy gets the new version). Edits of the " +
+        "Reload YOUR copy of the page (start it anew; a pinned copy gets the new version). Edits of the " +
         "page's files reload unpinned copies by themselves.")]
     public Task<string> ResultReload(UiHub hub,
         [Description("Optional: start with empty storage of its own (the others' saves stay).")] bool clean = false) =>

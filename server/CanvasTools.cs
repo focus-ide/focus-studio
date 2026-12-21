@@ -15,7 +15,7 @@ public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
     private const string ResultId = "__canvas_result";
 
     [McpServerTool(Name = "canvas_draw"), Description(
-        "Draw anything in the Lens panel next to the terminal with JavaScript: schemes, blocks, arrows, pixels, pseudographics, " +
+        "Draw anything in the tab's map panel (it opens by itself) with JavaScript: schemes, blocks, arrows, pixels, pseudographics, " +
         "charts, or a 3D scene. The canvas is for one-off explanatory drawings; the change map is for code and edits. " +
         "The code runs in a sandbox (no files, no network) and may use await. Returns 'drawn' or the JS error with the line " +
         "number in your code - fix it and call again. Each call starts from a clean canvas. " +

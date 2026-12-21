@@ -1,6 +1,6 @@
-// Duo projects: every Duo is a project of its own. Its row (cover, title, last worked, folder size) and its actions -
-// open, open a Claude tab in it, rename, open the folder, move to the user's projects, delete to the Recycle Bin - shared
-// by the projects window and the "+" -> Duo list.
+// Earlier tabs: every tab has a folder of its own that stays after it is closed. Its row (cover, title, last worked, folder
+// size) and its actions - open, rename, open the folder, move to the user's projects, export, delete to the Recycle Bin -
+// shared by the projects window, the "+" menu and the tab's own menu.
 import { t } from "./i18n.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
 
@@ -16,7 +16,7 @@ export interface DuoProjectsApi {
   /** Asks for the place itself; {} = cancelled. */
   duoProjectMove(dir: string): Promise<{ dir?: string; error?: string }>;
   duoProjectDelete(dir: string): Promise<{ error?: string }>;
-  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), each agent's memory there. */
+  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), each family's memory there. */
   duoProjectExportInfo(dir: string): Promise<{ bytes?: number; files?: number; claude?: boolean; codex?: boolean; error?: string }>;
   /** Asks for the place itself; {} = cancelled. job: the progress events' id. */
   duoProjectExport(dir: string, withMemory: boolean, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
@@ -29,10 +29,8 @@ export interface DuoProjectsApi {
 
 /** What the menu's items do where it is shown. */
 export interface DuoProjectHost {
-  /** As a Duo tab (its tab, when open). */
+  /** Its tab (gone to, when open). */
   open(p: DuoProject): void;
-  /** A plain Claude tab in its folder. */
-  openClaude(p: DuoProject): void;
   /** Renamed, moved or deleted: show the list again. */
   changed(): void;
 }
@@ -57,7 +55,7 @@ export function fmtWhen(ms: number): string {
   return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`;
 }
 
-/** A Duo project's row for a list: cover, title, "Duo" badge, last worked and size (the size fills in when computed). */
+/** An earlier tab's row for a list: cover, title, last worked and size (the size fills in when computed). */
 export function duoProjectRow(api: DuoProjectsApi, p: DuoProject, host: DuoProjectHost): HTMLElement {
   const row = h("div", "dlg-row duo-proj");
   const item = h("button", "dlg-item duo-item");
@@ -66,7 +64,7 @@ export function duoProjectRow(api: DuoProjectsApi, p: DuoProject, host: DuoProje
   const text = h("span", "duo-text");
   const info = h("small", "", `${p.open ? t("menu.duoOpen") : fmtWhen(p.at)} · ${fmtBytes(p.size)}`);
   text.append(h("b", "", p.title), info);
-  item.append(pic, text, h("span", "duo-badge", "Duo"));
+  item.append(pic, text);
   item.title = p.dir;
   item.addEventListener("click", () => host.open(p));
   item.addEventListener("contextmenu", (e) => { e.preventDefault(); duoProjectMenu(api, p, e.clientX, e.clientY, host); });
@@ -97,8 +95,9 @@ function closeMenu() {
   }
 }
 
-/** The actions of a Duo project at (x, y): open, open a Claude tab in it, rename, folder, move, delete. */
-export function duoProjectMenu(api: DuoProjectsApi, p: DuoProject, x: number, y: number, host: DuoProjectHost) {
+/** The actions of a tab's folder at (x, y): open, rename, folder, move, export, delete. own: the menu of its open tab,
+ *  with items of that tab first. */
+export function duoProjectMenu(api: DuoProjectsApi, p: DuoProject, x: number, y: number, host: DuoProjectHost, own?: [string, () => void][]) {
   closeMenu();
   const menu = h("div", "views-menu duo-menu");
   menu.appendChild(h("div", "head", p.title));
@@ -109,8 +108,8 @@ export function duoProjectMenu(api: DuoProjectsApi, p: DuoProject, x: number, y:
     menu.appendChild(b);
   };
   const refuseOpen = () => { void showError(t("duo.projIsOpenUi", { title: p.title })); };
-  item(p.open ? t("duo.toTab") : t("duo.open"), () => host.open(p));
-  item(t("duo.openClaude"), () => host.openClaude(p), t("duo.openClaudeTip"));
+  for (const [label, fn] of own ?? []) item(label, fn);
+  if (!own) item(p.open ? t("duo.toTab") : t("duo.open"), () => host.open(p));
   item(t("duo.rename"), () => void (async () => {
     const v = await askText(t("duo.renameTitle"), p.title);
     if (v === undefined || v === p.title) return;
@@ -147,7 +146,7 @@ export function duoProjectMenu(api: DuoProjectsApi, p: DuoProject, x: number, y:
   document.addEventListener("keydown", menuOff, true);
 }
 
-/** A line of text (the Duo's name): Enter or OK = the text, Esc or a click outside = undefined. */
+/** A line of text (the tab's name): Enter or OK = the text, Esc or a click outside = undefined. */
 function askText(title: string, value: string): Promise<string | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back lens-confirm");
@@ -182,12 +181,12 @@ function askText(title: string, value: string): Promise<string | undefined> {
   });
 }
 
-// ---------- export / import: a Duo in one .zip, to go on with it on another computer ----------
+// ---------- export / import: a tab's folder in one .zip, to go on with it on another computer ----------
 
 /** Above this an export or import asks first (it takes a while and a lot of disk). */
 const BIG = 2 * 1024 * 1024 * 1024;
 
-/** The export's question: what goes in, with or without both agents' memory. true / false = go, undefined = cancelled. */
+/** The export's question: what goes in, with or without the AIs' memory. true / false = go, undefined = cancelled. */
 function askExport(p: DuoProject, info: { bytes?: number; files?: number; claude?: boolean; codex?: boolean }): Promise<boolean | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back lens-confirm");
@@ -202,7 +201,7 @@ function askExport(p: DuoProject, info: { bytes?: number; files?: number; claude
     mem.checked = has;
     mem.disabled = !has;
     row.append(mem, h("span", "", t("duo.exportMemory")));
-    const note = !has ? t("duo.exportNoMemory") : !info.claude ? t("duo.exportOnlyCodex") : !info.codex ? t("duo.exportOnlyClaude") : "";
+    const note = has ? "" : t("duo.exportNoMemory");
     box.append(row, h("p", "dlg-note", t("duo.exportMemoryNote") + (note ? " " + note : "")));
     const bar = h("div", "confirm-bar");
     const ok = h("button", "dlg-primary", t("duo.exportSave"));
@@ -285,7 +284,7 @@ export async function exportDuo(api: DuoProjectsApi, p: DuoProject) {
   else card.end(t("duo.exported", { title: p.title, size: fmtBytes(r.bytes) }), { notes: r.notes, file: r.file });
 }
 
-/** Import: the .zip (the system's Open), a question when it is big, then it unpacks as a new Duo and opens. */
+/** Import: the .zip (the system's Open), a question when it is big, then it unpacks as a new tab and opens. */
 export async function importDuo(api: DuoProjectsApi, host: DuoProjectHost) {
   const pick = await api.duoImportPick();
   if (pick.error) return void showError(pick.error);
@@ -297,5 +296,5 @@ export async function importDuo(api: DuoProjectsApi, host: DuoProjectHost) {
   if (r.error || !r.dir) return card.end(r.error ?? "?", { error: true });
   card.end(t("duo.imported", { title: r.title ?? "" }), { notes: r.notes, file: r.dir });
   host.changed();
-  host.open({ dir: r.dir, title: r.title ?? "Duo", at: Date.now(), open: false, moved: false });
+  host.open({ dir: r.dir, title: r.title ?? "", at: Date.now(), open: false, moved: false });
 }

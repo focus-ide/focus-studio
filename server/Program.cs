@@ -32,12 +32,13 @@ builder.Services
     .WithTools<LayerTools>()
     .WithTools<DuoTools>()
     .WithTools<ResultTools>()
-    // A branch tab whose folder was switched to another branch outside Focus: every tool answer ends with the warning
-    // (open_branch and jump_here are the ways out, their answers say what happens).
+    .WithTools<PanelTools>()
+    // A tab whose branch folder was switched to another branch outside Focus: every tool answer ends with the warning
+    // (open_branch, use_project and jump_here are the ways out, their answers say what happens).
     .WithRequestFilters(f => f.AddCallToolFilter(next => async (request, ct) =>
     {
         var result = await next(request, ct);
-        if (request.Params?.Name is "open_branch" or "jump_here" || request.Services is not { } sp) return result;
+        if (request.Params?.Name is "open_branch" or "use_project" or "jump_here" || request.Services is not { } sp) return result;
         var tab = sp.GetService<IHttpContextAccessor>() is { } http ? new TabContext(http).Tab : null;
         if (tab != null && sp.GetService<ChangeMaps>()?.Find(tab)?.FolderNote() is { } note)
             result.Content.Add(new ModelContextProtocol.Protocol.TextContentBlock { Text = note });

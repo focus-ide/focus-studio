@@ -1,21 +1,23 @@
-// Focus Duo: the Board panel - the shared whiteboard of the user and both agents. The board itself (Excalidraw) lives in
+// The board frame: the whiteboard shared by the person and all the AIs of the tab. The board itself (Excalidraw) lives in
 // static/board/board.html inside a frame; this side loads and saves its scene (.duo/board.excalidraw through main) and
-// passes the agents' board_* calls to it.
+// passes the AIs' board_* calls to it.
 //
 // The calls run one at a time, in order. Each comes with a key and a deadline from the server: a call seen twice runs
 // once; a change still waiting or running a short while in is answered "queued" and done exactly once, its result
 // going with the agent's next board call; a call whose caller has already been told "no answer" (the window could not
 // even start it in time) is cancelled, never done late.
 //
-// The header's right end has an icon per agent (Miro-like): bright while that agent changes the board and for 5 s after,
-// dimmed otherwise. A click follows that agent (a ring on its icon, the board outlined in its colour): the board's view
-// goes to its last change and after its next ones, and only it may move the view (board_view). A second click, or the
-// user moving the view by hand (the board tells), stops following; a click on the other icon follows that one instead.
+// The header's right end has an oval per AI: bright while that AI changes the board and for 5 s after, dimmed otherwise.
+// A click follows that AI (a ring on its oval, the board outlined in its colour): the board's view goes to its last
+// change and after its next ones, and only it may move the view (board_view). A second click, or the user moving the
+// view by hand (the board tells), stops following; a click on another oval follows that one instead.
 //
 // References: the board's right-click menu starts with "Reference in message" (the board asks Excalidraw for it): the
 // items clicked come here (onRef) and the chat puts a reference to them into its input; a reference clicked in the chat
 // comes back (show) and brings them into view. The board tells which items it has (has()), for references to removed ones.
 import { t, lang } from "./i18n.js";
+import type { MemberInfo } from "./tabTypes.js";
+import { familyClass, fullName } from "./members.js";
 
 const h = (tag: string, cls?: string, text?: string) => {
   const e = document.createElement(tag);
@@ -32,11 +34,10 @@ export interface BoardApi {
   duoBoardFile(id: string, fileId: string, mime: string, bytes: Uint8Array): void;
   duoBoardShot(id: string, png: Uint8Array): Promise<string>;
   duoBoardImage(id: string, file: string): Promise<{ dataURL?: string; mimeType?: string; error?: string }>;
-  /** The user's edits on the board (for the agents' next chat delivery). */
+  /** The user's edits on the board (for the AIs' next chat delivery). */
   duoBoardEdited(id: string, changes: unknown[]): void;
 }
 
-type Agent = "claude" | "codex";
 /** An item the user referenced on the board: its id, kind (image, card, frame...), text (its label, a frame's title, a
  *  picture's file name) and the title of the frame it is in. */
 export interface BoardRef { id: string; kind: string; text: string; frame: string }
@@ -47,30 +48,20 @@ export interface BoardFile { id: string; mimeType: string; bytes: Uint8Array }
 const ACK_MS = 12000;
 /** Calls that change nothing on the board: one answered "busy" is not done later (a late move of the view is no use). */
 const READS = new Set(["get", "shot", "view"]);
-const AGENTS: Agent[] = ["claude", "codex"];
-/** An agent's icon stays bright this long after its last change of the board. */
+/** An AI's oval stays bright this long after its last change of the board. */
 const LIT_MS = 5000;
-/** The agents' marks on their icons: Claude's spark, ChatGPT's knot. */
-const GLYPH: Record<Agent, string> = {
-  claude: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">' +
-    '<path d="M8 1.6v4M8 10.4v4M1.6 8h4M10.4 8h4M3.5 3.5l2.8 2.8M9.7 9.7l2.8 2.8M12.5 3.5 9.7 6.3M6.3 9.7l-2.8 2.8"/></svg>',
-  codex: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">' +
-    '<rect x="5.3" y="1.6" width="5.4" height="12.8" rx="2.7"/>' +
-    '<rect x="5.3" y="1.6" width="5.4" height="12.8" rx="2.7" transform="rotate(60 8 8)"/>' +
-    '<rect x="5.3" y="1.6" width="5.4" height="12.8" rx="2.7" transform="rotate(120 8 8)"/></svg>',
-};
 
 export class DuoBoard {
   readonly root = h("section", "duo-board");
   readonly head = h("div", "duo-phead");
   private readonly body = h("div", "duo-bbody");
   private readonly frame = document.createElement("iframe");
-  /** The agents' icons at the header's right. */
+  /** The AIs' ovals at the header's right. */
   private readonly who = h("div", "duo-who");
-  private readonly icons = {} as Record<Agent, HTMLButtonElement>;
-  private readonly litTimer: Record<Agent, number> = { claude: 0, codex: 0 };
-  /** The agent the user follows (the board's view goes with its changes), or null. */
-  private followed: Agent | null = null;
+  private members: MemberInfo[] = [];
+  private readonly icons = new Map<string, { el: HTMLButtonElement; timer: number }>();
+  /** The AI the user follows (the board's view goes with its changes), or null. */
+  private followed: string | null = null;
   private readonly calls = new Map<number, (r: Reply) => void>();
   private seq = 0;
   private ready = false;
@@ -80,14 +71,14 @@ export class DuoBoard {
   private waiting = 0;
   /** Answers by call key: a call delivered twice gets the one answer. */
   private readonly byKey = new Map<string, Promise<string>>();
-  /** What each agent hears with its next board call: changes done after a "queued" answer, notices of the board. */
-  private readonly notes: Record<Agent, string[]> = { claude: [], codex: [] };
+  /** What each AI hears with its next board call: changes done after a "queued" answer, notices of the board. */
+  private readonly notes = new Map<string, string[]>();
   /** The items on the board (references to others say they are gone); null until the board tells. */
   private ids: Set<string> | null = null;
   /** The user picked "Reference in message" on the board: these items go into the chat's input. */
   onRef?: (items: BoardRef[]) => void;
   /** Board answers that came after their call had stopped waiting: whose they are. */
-  private readonly lateOf = new Map<number, { agent: Agent; label: string }>();
+  private readonly lateOf = new Map<number, { agent: string; label: string }>();
   private readonly onMessage = (e: MessageEvent) => {
     if (!e.source || (e.source !== this.frame.contentWindow && e.source !== this.win) || !e.data || typeof e.data !== "object") return;
     this.win = e.source;
@@ -98,7 +89,8 @@ export class DuoBoard {
         // the pictures' bytes move into the frame (not copied): it keeps them as blobs, not as base64 text
         const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
         this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("duo.boardRef") } }, "*", bufs);
-        // an icon clicked before the board was up
+        this.tellMembers();
+        // an oval clicked before the board was up
         if (this.followed) this.frame.contentWindow?.postMessage({ type: "follow", agent: this.followed }, "*");
         this.ready = true;
         for (const w of this.waiters.splice(0)) w();
@@ -107,7 +99,7 @@ export class DuoBoard {
     else if (m.type === "file" && typeof m.fileId === "string" && m.bytes instanceof Uint8Array)
       this.api.duoBoardFile(this.id, m.fileId, String(m.mimeType ?? ""), m.bytes);
     else if (m.type === "edited" && Array.isArray(m.changes)) this.api.duoBoardEdited(this.id, m.changes);
-    else if (m.type === "notice" && m.text) for (const a of AGENTS) this.notes[a].push(m.text);
+    else if (m.type === "notice" && m.text) for (const a of this.members) this.note(a.id, m.text);
     else if (m.type === "unfollow") this.follow(null, false); // the user moved the view by hand
     else if (m.type === "ref" && Array.isArray(m.items) && m.items.length) this.onRef?.(m.items);
     else if (m.type === "ids" && Array.isArray(m.ids)) this.ids = new Set(m.ids);
@@ -118,23 +110,12 @@ export class DuoBoard {
       else {
         const late = this.lateOf.get(m.id);
         this.lateOf.delete(m.id);
-        if (late) this.notes[late.agent].push(`${late.label} was done after all: ${m.text ?? ""}`);
+        if (late) this.note(late.agent, `${late.label} was done after all: ${m.text ?? ""}`);
       }
     }
   };
 
   constructor(private readonly id: string, private readonly api: BoardApi) {
-    for (const a of AGENTS) {
-      const b = h("button", `duo-whob from-${a}`) as HTMLButtonElement;
-      const disc = h("span", "duo-whoi");
-      disc.innerHTML = GLYPH[a];
-      b.append(disc);
-      b.addEventListener("mousedown", (e) => e.stopPropagation()); // the header drags the panel; the icons do not
-      b.addEventListener("click", (e) => { e.stopPropagation(); this.follow(this.followed === a ? null : a); });
-      this.icons[a] = b;
-      this.who.append(b);
-    }
-    this.drawWho();
     this.head.append(h("span", "duo-ptitle", t("duo.board")), this.who);
     this.frame.className = "duo-bframe";
     this.frame.src = new URL("board/board.html", location.href).href;
@@ -143,8 +124,28 @@ export class DuoBoard {
     window.addEventListener("message", this.onMessage);
   }
 
-  /** An agent's board_<op> call; the answer text, or JSON {text, image} when it made a picture. */
-  tool(op: string, args: Record<string, unknown>, agent: Agent = "claude"): Promise<string> {
+  /** The AIs of the tab: an oval for each, their names for the board's own words. */
+  setMembers(list: MemberInfo[]) {
+    this.members = list.filter((m) => !m.gone);
+    for (const [id, i] of this.icons) if (!this.members.some((m) => m.id === id)) { clearTimeout(i.timer); i.el.remove(); this.icons.delete(id); }
+    for (const m of this.members) {
+      if (this.icons.has(m.id)) continue;
+      const b = h("button", `duo-whob ${familyClass(m)}`) as HTMLButtonElement;
+      b.append(h("span", "oval", fullName(m)));
+      b.addEventListener("click", () => this.follow(this.followed === m.id ? null : m.id));
+      this.icons.set(m.id, { el: b, timer: 0 });
+      this.who.append(b);
+    }
+    if (this.followed && !this.icons.has(this.followed)) this.follow(null); else this.drawWho();
+    if (this.ready) this.tellMembers();
+  }
+  private tellMembers() {
+    this.frame.contentWindow?.postMessage({ type: "members", names: Object.fromEntries(this.members.map((m) => [m.id, fullName(m)])) }, "*");
+  }
+  private note(agent: string, text: string) { const l = this.notes.get(agent); if (l) l.push(text); else this.notes.set(agent, [text]); }
+
+  /** An AI's board_<op> call; the answer text, or JSON {text, image} when it made a picture. */
+  tool(op: string, args: Record<string, unknown>, agent: string): Promise<string> {
     const { key: k, deadline: d, ...rest } = args;
     const key = typeof k === "string" && k ? k : `w${++this.seq}`;
     const seen = this.byKey.get(key);
@@ -161,13 +162,13 @@ export class DuoBoard {
       if (state === "waiting" && Date.now() > deadline - 1000) { // its caller has been told the window did not answer
         state = "done";
         answer(`${label} came too late and was cancelled: nothing was changed.`, true);
-        if (!read) this.notes[agent].push(`${label} was cancelled (Focus did not answer in time): nothing was changed.`);
+        if (!read) this.note(agent, `${label} was cancelled (Focus did not answer in time): nothing was changed.`);
         return;
       }
       const was = state;
       if (state === "waiting") state = "running";
       const text = await this.exec(op, rest, agent, label);
-      if (was === "queued" || state === "queued") { if (!read) this.notes[agent].push(`${label}, queued earlier, is done: ${text}`); }
+      if (was === "queued" || state === "queued") { if (!read) this.note(agent, `${label}, queued earlier, is done: ${text}`); }
       else answer(text);
       state = "done";
     };
@@ -194,34 +195,38 @@ export class DuoBoard {
   /** A reference clicked in the chat: the board's view goes to its items (the user's own move: following ends). */
   show(ids: string[]) { this.frame.contentWindow?.postMessage({ type: "show", ids }, "*"); }
 
-  /** The user follows this agent's changes (null: nobody); `tell`: the board is told (not when it told us). */
-  private follow(a: Agent | null, tell = true) {
+  /** The user follows this AI's changes (null: nobody); `tell`: the board is told (not when it told us). */
+  private follow(a: string | null, tell = true) {
     this.followed = a;
     if (tell) this.frame.contentWindow?.postMessage({ type: "follow", agent: a }, "*");
     this.drawWho();
   }
 
   private drawWho() {
-    for (const a of AGENTS) {
-      const b = this.icons[a], on = this.followed === a, name = t(`duo.${a}`);
+    for (const m of this.members) {
+      const b = this.icons.get(m.id)?.el, on = this.followed === m.id, name = fullName(m);
+      if (!b) continue;
       b.classList.toggle("followed", on);
       b.setAttribute("aria-pressed", String(on));
       b.setAttribute("aria-label", name);
       b.title = t(on ? "duo.boardFollowing" : "duo.boardFollow", { name });
     }
-    for (const a of AGENTS) this.body.classList.toggle(`follow-${a}`, this.followed === a);
+    const m = this.members.find((x) => x.id === this.followed);
+    this.body.className = "duo-bbody" + (m ? ` follow ${familyClass(m)}` : "");
   }
 
-  /** The agent is changing the board: its icon is bright until LIT_MS after the last change. */
-  private lit(a: Agent) {
-    this.icons[a].classList.add("on");
-    clearTimeout(this.litTimer[a]);
-    this.litTimer[a] = window.setTimeout(() => this.icons[a].classList.remove("on"), LIT_MS);
+  /** The AI is changing the board: its oval is bright until LIT_MS after the last change. */
+  private lit(a: string) {
+    const i = this.icons.get(a);
+    if (!i) return;
+    i.el.classList.add("on");
+    clearTimeout(i.timer);
+    i.timer = window.setTimeout(() => i.el.classList.remove("on"), LIT_MS);
   }
 
-  /** The agent's notes waiting for it (late results, notices of the board) go before the answer. */
-  private withNotes(agent: Agent, s: string): string {
-    const notes = this.notes[agent].splice(0);
+  /** The AI's notes waiting for it (late results, notices of the board) go before the answer. */
+  private withNotes(agent: string, s: string): string {
+    const notes = this.notes.get(agent)?.splice(0) ?? [];
     if (!notes.length) return s;
     const head = notes.join("\n");
     try { // a picture's answer is JSON {text, image}
@@ -232,7 +237,7 @@ export class DuoBoard {
   }
 
   /** One call on the board itself: it waits for the board to load, reads image files, and asks the frame. */
-  private async exec(op: string, args: Record<string, unknown>, agent: Agent, label: string): Promise<string> {
+  private async exec(op: string, args: Record<string, unknown>, agent: string, label: string): Promise<string> {
     if (!this.ready) {
       const ok = await new Promise<boolean>((res) => {
         const timer = setTimeout(() => res(false), 60000);
@@ -282,8 +287,8 @@ export class DuoBoard {
   }
 
   dispose() {
-    for (const a of AGENTS) clearTimeout(this.litTimer[a]);
-    for (const done of this.calls.values()) done({ text: "The Duo tab was closed." });
+    for (const i of this.icons.values()) clearTimeout(i.timer);
+    for (const done of this.calls.values()) done({ text: "The tab was closed." });
     this.calls.clear();
     // the last changes are saved first: the frame answers the flush with a save
     try { this.frame.contentWindow?.postMessage({ type: "flush" }, "*"); } catch { /* gone */ }

@@ -6,35 +6,39 @@ using ModelContextProtocol.Server;
 
 namespace Focus.Server;
 
-/// <summary>Focus Duo: the shared chat of the two agents (Claude and ChatGPT) and the user. Focus keeps the chat; a
-/// message is shown in the tab and typed into the other agent's terminal when it is free.</summary>
+/// <summary>The tab's common chat of its AIs and the user. Focus keeps the chat; a message is shown in the tab and typed
+/// into the other AIs' consoles when they are free.</summary>
 [McpServerToolType]
 public sealed class DuoTools(TabContext ctx)
 {
     [McpServerTool(Name = "chat_post"), Description(
-        "Focus Duo: post a message to the shared chat (the user and your partner see it; it reaches the partner when its " +
-        "turn is over). The ONLY way to talk to your partner. Keep it short; reply_to answers a specific message by its " +
-        "number; images attaches image files (a frame, a screenshot, a sketch, a reference) shown in the chat; quiet=true " +
-        "for a message only for the record ('released files', 'put it on the board'): shown, but it does not wake your " +
-        "partner - it gets it with the next ordinary message. Returns the new message's number.")]
+        "Post a message to the tab's common chat: the user and every AI of the tab see it. This is the ONLY way to " +
+        "talk to them - your console is hidden, what you write there nobody reads. A message that names one or " +
+        "several AIs (their names in the chat, e.g. 'Claude John, ...') wakes only those; without a name it wakes " +
+        "everyone; it reaches an AI when its turn is over. Keep it short and in the user's language; reply_to answers " +
+        "a specific message by its number; images attaches image files (a frame, a screenshot, a sketch, a reference) " +
+        "shown in the chat; quiet=true for a message only for the record ('released files', 'put it on the board'): " +
+        "shown, but it wakes nobody - the others get it with the next ordinary message; needs_user=true when you ask " +
+        "the user something and cannot go on without the answer. Returns the new message's number.")]
     public async Task<string> ChatPost(UiHub hub,
         [Description("The message text (may be empty when images are attached).")] string text,
         [Description("Optional number of the message this answers (#n).")] int? reply_to = null,
-        [Description("Optional image file paths (png, jpg, gif, webp; absolute or relative to the Duo folder), or '#54/2' = the 2nd image of message #54; up to 6.")] string[]? images = null,
-        [Description("Optional: true = for the record only, it does not wake your partner.")] bool quiet = false)
+        [Description("Optional image file paths (png, jpg, gif, webp; absolute or relative to the tab's folder), or '#54/2' = the 2nd image of message #54; up to 6.")] string[]? images = null,
+        [Description("Optional: true = for the record only, it does not wake the other AIs.")] bool quiet = false,
+        [Description("true: this message asks the user something and you cannot go on without the answer. It is marked in the chat, a playing video pauses. One question per message.")] bool needs_user = false)
     {
         var list = new JsonArray();
         foreach (var p in images ?? []) list.Add(p);
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
         {
             ["action"] = "chat_post", ["agent"] = ctx.Agent, ["text"] = text, ["reply_to"] = reply_to, ["images"] = list,
-            ["quiet"] = quiet,
+            ["quiet"] = quiet, ["ask"] = needs_user,
         }, TimeSpan.FromSeconds(30));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
     [McpServerTool(Name = "chat_media"), Description(
-        "Focus Duo: the images and the audio or video clip of chat message #n (listed after its text as '[images ...]', " +
+        "The images and the audio or video clip of chat message #n (listed after its text as '[images ...]', " +
         "'[audio ...]' or '[video ...]'). Images come as pictures. " +
         "A video comes as its frames (about one per second, in order) and, to an agent that can hear, its sound; audio " +
         "comes as sound. An agent that cannot hear gets the frames and a note instead; long videos come a page of " +
@@ -78,8 +82,8 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "duo_title"), Description(
-        "Focus Duo: name the task (a few words in the user's language). The Duo's tab shows it, and the user finds the " +
-        "Duo by it to continue it later.")]
+        "Name the task (a few words in the user's language). The tab shows it, and the user finds the task by it to " +
+        "continue it later.")]
     public async Task<string> DuoTitle(UiHub hub,
         [Description("The task's name, a few words.")] string text)
     {
@@ -89,10 +93,11 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "duo_summary"), Description(
-        "Focus Duo: replace the Duo's summary (.duo/summary.md) with this text - Markdown: what the task is, what is " +
-        "done, the decisions made, what is left, where things are (files, folders, the page). A Duo opened again after " +
-        "a pause starts both agents fresh from it, so keep it current: update it when a stage is done and before the " +
-        "limits run out. It replaces the whole file: read it first and keep what still holds.")]
+        "Replace the tab's summary (.duo/summary.md in the tab's folder) with this text - Markdown: what the task is, " +
+        "what is done, the decisions made, what is left, where things are (projects, branches, files, the page). An " +
+        "AI added to the tab and an AI that starts anew after a long pause begin from it, so keep it current: update " +
+        "it when a stage is done and before the limits run out. It replaces the whole file: read it first and keep " +
+        "what still holds.")]
     public async Task<string> DuoSummary(UiHub hub,
         [Description("The whole summary, Markdown.")] string text)
     {
@@ -102,11 +107,13 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "duo_version"), Description(
-        "Focus Duo: save a version of the Duo folder - a commit of everything in it to the folder's own local git " +
-        "repository (no remote, never pushed; .duo, .drafts and node_modules stay out). Call it right before each 'done' " +
-        "of a stage, with one line saying what this version has; the user sees the versions in the Result pane and may " +
-        "look at an old one or return the folder to it. Never rewrite history (no reset, rebase, amend or force): only the " +
-        "user rolls back. Returns the version's short hash and how many files changed, or that nothing changed.")]
+        "Save a version of the tab's folder - a commit of everything in it to the folder's own local git repository " +
+        "(no remote, never pushed; .duo, .drafts, node_modules and the projects' own folders stay out). For work that " +
+        "lives in the tab's folder itself, not in a project's branch: there commit to the branch. Call it right " +
+        "before each 'done' of a stage, with one line saying what this version has; the user sees the versions in the " +
+        "result panel and may look at an old one or return the folder to it. Never rewrite history (no reset, rebase, " +
+        "amend or force): only the user rolls back. Returns the version's short hash and how many files changed, or " +
+        "that nothing changed.")]
     public async Task<string> DuoVersion(UiHub hub,
         [Description("One line: what this version has (the user reads it in the versions list).")] string message)
     {
@@ -117,7 +124,7 @@ public sealed class DuoTools(TabContext ctx)
         return await DuoNews.Append(hub, ctx, answer);
     }
 
-    // ---------- the Board: a whiteboard shared by the user and both agents (Excalidraw), kept with the Duo ----------
+    // ---------- the Board: a whiteboard shared by the user and the tab's AIs (Excalidraw), kept with the tab ----------
 
     // Each call carries its own key (the window runs a call at most once) and a deadline: a change the window cannot
     // finish quickly is answered "queued" and done exactly once, its result told with the agent's next board call; a call
@@ -139,13 +146,13 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "board_get"), Description(
-        "Focus Duo: everything on the Board - frames with what they hold, then the loose items: id, kind, text (a card's " +
+        "Everything on the Board - frames with what they hold, then the loose items: id, kind, text (a card's " +
         "label, a frame's title), position and size in board pixels (x right, y down), colour, and arrows as from -> to " +
         "with their labels. The user edits the board too: look here (or board_shot) before building on it.")]
     public Task<string> BoardGet(UiHub hub) => Board(hub, "get", new JsonObject());
 
     [McpServerTool(Name = "board_add"), Description(
-        "Focus Duo: put items on the Board in one go. An item with x and y goes exactly there (board pixels, also inside a " +
+        "Put items on the Board in one go. An item with x and y goes exactly there (board pixels, also inside a " +
         "frame); only items without them are placed automatically: in rows below what is on the board, never on top of " +
         "it, or - with frame - inside that frame (an existing one by id or title, or a frame added in the same call by its " +
         "text) under what it holds. A frame grows to hold its items; a new frame without x/y wraps its items that have " +
@@ -166,7 +173,7 @@ public sealed class DuoTools(TabContext ctx)
     };
 
     [McpServerTool(Name = "board_link"), Description(
-        "Focus Duo: an arrow on the Board from one item to another (by id, or by an item's exact text); it stays attached " +
+        "An arrow on the Board from one item to another (by id, or by an item's exact text); it stays attached " +
         "when the items move.")]
     public Task<string> BoardLink(UiHub hub,
         [Description("The item the arrow starts at.")] string from,
@@ -178,7 +185,7 @@ public sealed class DuoTools(TabContext ctx)
     // The item's id goes to the window as "item": the request's own "id" is the hub's request number (UiHub.RequestAsync
     // sets it), so an "id" of the tool's would be overwritten on the way and never reach the board.
     [McpServerTool(Name = "board_update"), Description(
-        "Focus Duo: change an item on the Board (id = the item's id from board_get, e.g. c4, or its exact text): its text " +
+        "Change an item on the Board (id = the item's id from board_get, e.g. c4, or its exact text): its text " +
         "(a frame's title), place (x, y), size (width, height), colours, the frame it is in, or - for an image - its " +
         "picture (file: a new image file; the item keeps its id, place and arrows, and the new picture fits its old box " +
         "unless width or height is given). Give only what changes. A moved frame takes what it holds along; arrows stay " +
@@ -193,7 +200,7 @@ public sealed class DuoTools(TabContext ctx)
         [Description("Optional line and text colour: black, red, green, blue, orange, violet, pink, teal, grey or #rrggbb.")] string? color = null,
         [Description("Optional fill: red, green, blue, yellow, orange, violet, pink, teal, grey, white, none or #rrggbb.")] string? fill = null,
         [Description("Optional frame to put it in (id or title; placed under what the frame holds), or 'none' to take it out.")] string? frame = null,
-        [Description("Optional, an image item only: a new picture file (png, jpg, gif, webp, svg; absolute or relative to the Duo folder).")] string? file = null) =>
+        [Description("Optional, an image item only: a new picture file (png, jpg, gif, webp, svg; absolute or relative to the tab's folder).")] string? file = null) =>
         Board(hub, "update", new JsonObject
         {
             ["item"] = id, ["text"] = text, ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height,
@@ -201,7 +208,7 @@ public sealed class DuoTools(TabContext ctx)
         });
 
     [McpServerTool(Name = "board_batch"), Description(
-        "Focus Duo: several Board changes in one call, done in order (each step sees what the steps before made; a failed " +
+        "Several Board changes in one call, done in order (each step sees what the steps before made; a failed " +
         "step does not stop the rest). Each step: do = add, update, link or remove, with that tool's fields - add: items; " +
         "update: id and what changes (text, x, y, width, height, color, fill, frame, file); link: from, to, label?, " +
         "color?; remove: ids. Like every board change it does not move the user's view (only while the user follows you " +
@@ -231,7 +238,7 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "board_remove"), Description(
-        "Focus Duo: remove items from the Board (by id or exact text). A frame goes with what it holds; arrows attached " +
+        "Remove items from the Board (by id or exact text). A frame goes with what it holds; arrows attached " +
         "to a removed item go too. The user can undo it on the board (Ctrl+Z).")]
     public Task<string> BoardRemove(UiHub hub,
         [Description("The ids of the items to remove.")] string[] ids)
@@ -242,7 +249,7 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "board_flow"), Description(
-        "Focus Duo: a diagram on the Board from Mermaid text - the quick way to a flowchart, a block diagram or a " +
+        "A diagram on the Board from Mermaid text - the quick way to a flowchart, a block diagram or a " +
         "sequence (flowchart TD/LR with A[box] --> B{choice} -->|label| C(round), sequenceDiagram, classDiagram; no " +
         "subgraphs - those come as a picture, group with frames instead). It is " +
         "made of ordinary board items the user and you can edit afterwards. Placed below what is on the board unless " +
@@ -256,12 +263,12 @@ public sealed class DuoTools(TabContext ctx)
         Board(hub, "flow", new JsonObject { ["mermaid"] = mermaid, ["title"] = title, ["frame"] = frame, ["x"] = x, ["y"] = y }, 60);
 
     [McpServerTool(Name = "board_view"), Description(
-        "Focus Duo: move the user's view of the Board (scroll and zoom) to show them something. The view is the user's: " +
+        "Move the user's view of the Board (scroll and zoom) to show them something. The view is the user's: " +
         "your board changes never move it, so call this only when you want the user to look at a place ('see frame f2'), " +
         "not after every change. ids: those items come into view (zoomed out only if they do not fit; a frame with what " +
         "it holds); x and y: that board point goes to the middle; zoom: 1 = 100% (0.1-30), alone it keeps the middle; " +
-        "nothing: the whole board. While the user follows your partner (they clicked its icon on the board) only the " +
-        "partner moves the view: your call changes nothing and says so. While the user follows you, the view also goes " +
+        "nothing: the whole board. While the user follows another AI (they clicked its mark on the board) only " +
+        "that AI moves the view: your call changes nothing and says so. While the user follows you, the view also goes " +
         "to each of your changes by itself. While the user is drawing (or the Board is off the screen) the move waits.")]
     public Task<string> BoardView(UiHub hub,
         [Description("Optional items to show: ids (board_get), exact texts or frame titles.")] string[]? ids = null,
@@ -275,7 +282,7 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "board_shot"), Description(
-        "Focus Duo: a picture of the Board as it looks - the whole board (no arguments), one frame or item (id: just it, " +
+        "A picture of the Board as it looks - the whole board (no arguments), one frame or item (id: just it, " +
         "cropped to it with a small margin; a frame with its title and what it holds), or several items (ids: one picture " +
         "of just them - e.g. the ids of a '[board: ... #id]' reference in a user's message). Returns the image and its PNG " +
         "path (attach it to chat_post images to show it). The file is temporary (gone after 30 minutes): attach it to the " +
@@ -304,7 +311,7 @@ public sealed class DuoTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "chat_history"), Description(
-        "Focus Duo: messages of the shared chat (number, author set by Focus, reply target, the user's likes/dislikes; " +
+        "Messages of the shared chat (number, author set by Focus, reply target, the user's likes/dislikes; " +
         "a message's further lines are indented). With no arguments: the messages you have not read yet - what it " +
         "returns counts as read and is never delivered to you again. after = the messages following #after; last = the " +
         "latest N (for context, e.g. when you resume); neither skips what you have not read.")]
@@ -320,9 +327,9 @@ public sealed class DuoTools(TabContext ctx)
     }
 }
 
-/// <summary>The "New in chat" line every Duo tool's answer ends with: how many messages came for this agent and whose,
+/// <summary>The "New in chat" line these tools' answers end with: how many messages came for this agent and whose,
 /// and each message of the user in full (so a working agent sees the user's word mid-turn). Focus makes the line; the
-/// chat tools get it from Focus with their answer, other Duo tools (board_*, result_*) add it with
+/// chat tools get it from Focus with their answer, the others (board_*, result_*, panel_*) add it with
 /// <see cref="Append(UiHub, TabContext, string?)"/> or <see cref="Append(UiHub, TabContext, CallToolResult)"/>.</summary>
 public static class DuoNews
 {
@@ -374,7 +381,7 @@ public sealed class BoardItem
     public string? Color { get; set; }
     [JsonPropertyName("fill"), Description("Optional fill: red, green, blue, yellow, orange, violet, pink, teal, grey, white, none or #rrggbb.")]
     public string? Fill { get; set; }
-    [JsonPropertyName("file"), Description("For an image: the file (png, jpg, gif, webp, svg), absolute or relative to the Duo folder.")]
+    [JsonPropertyName("file"), Description("For an image: the file (png, jpg, gif, webp, svg), absolute or relative to the tab's folder.")]
     public string? File { get; set; }
     [JsonPropertyName("frame"), Description("Optional frame to put it in: an existing frame's id or title, or the text of a frame added in the same call.")]
     public string? Frame { get; set; }

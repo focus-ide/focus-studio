@@ -1,4 +1,4 @@
-// Focus Duo: the Board's files on disk. The scene (.duo/board.excalidraw) keeps the elements, the view and, per picture,
+// The Board's files on disk. The scene (.duo/board.excalidraw) keeps the elements, the view and, per picture,
 // only its metadata (id, mimeType, created, size); each picture is a file of its own, .duo/board/<file id>.<ext>, written
 // once when its id first appears (the id comes from the picture's content, so a file never changes). Saving after an
 // edit writes the scene alone. Pictures no item uses any more stay (undo may bring them back); an export skips them.

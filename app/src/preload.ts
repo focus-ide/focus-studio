@@ -25,17 +25,14 @@ contextBridge.exposeInMainWorld("lens", {
   projectsList: () => ipcRenderer.invoke("projects-list"),
   jumpTab: (id: string) => ipcRenderer.invoke("jump-tab", id),
   jumpAsk: (id: string) => ipcRenderer.invoke("jump-ask", id),
-  jumpCancel: (id: string) => ipcRenderer.invoke("jump-cancel", id),
   asideDo: (id: string, sha: string, how: string) => ipcRenderer.invoke("aside-do", id, sha, how),
-  onTabJump: (cb: (id: string, state: string, who: string, error: unknown, agents: boolean) => void) =>
-    ipcRenderer.on("tab-jump", (_e, id, state, who, error, agents) => cb(id, state, who, error, !!agents)),
+  // a jump of the tab: "run" while it moves, "" once it is over; error = why it did not happen (JumpError)
+  onTabJump: (cb: (id: string, state: string, error: unknown) => void) => ipcRenderer.on("tab-jump", (_e, id, state, error) => cb(id, state, error)),
   onTabAside: (cb: (id: string, aside: unknown) => void) => ipcRenderer.on("tab-aside", (_e, id, aside) => cb(id, aside)),
-  resetClaude: (id: string) => ipcRenderer.invoke("reset-claude", id),
   focusProjects: (id: string) => ipcRenderer.invoke("focus-projects", id),
   useProject: (id: string, project: string, branch?: string, create?: boolean, base?: string) =>
     ipcRenderer.invoke("use-project", id, project, branch, create, base),
   addProjectAt: (id: string, dir: string) => ipcRenderer.invoke("add-project-at", id, dir),
-  onTabReset: (cb: (id: string) => void) => ipcRenderer.on("tab-reset", (_e, id) => cb(id)),
   openBranch: (id: string, branch: string, create?: boolean, base?: string, jump?: boolean) => ipcRenderer.invoke("open-branch", id, branch, create, base, jump),
   reviewBranch: (id: string, branch: string, base?: string) => ipcRenderer.invoke("review-branch", id, branch, base),
   accountsList: () => ipcRenderer.invoke("accounts-list"),
@@ -60,11 +57,10 @@ contextBridge.exposeInMainWorld("lens", {
   createPr: (id: string, title?: string, description?: string) => ipcRenderer.invoke("create-pr", id, title, description),
   prPage: (id: string, title?: string, description?: string) => ipcRenderer.invoke("pr-page", id, title, description),
   openExternal: (url: string) => ipcRenderer.invoke("open-external", url),
-  onTabMoved: (cb: (info: unknown, inPlace?: boolean) => void) => ipcRenderer.on("tab-moved", (_e, info, inPlace) => cb(info, inPlace)),
+  // the tab's tools look at another folder now (TabInfo: a branch opened, a project, a review, a jump); its AIs work on
+  onTabMoved: (cb: (info: unknown) => void) => ipcRenderer.on("tab-moved", (_e, info) => cb(info)),
   onTabReady: (cb: (info: unknown) => void) => ipcRenderer.on("tab-ready", (_e, info) => cb(info)),
   onTabStatus: (cb: (id: string, text: string) => void) => ipcRenderer.on("tab-status", (_e, id, text) => cb(id, text)),
-  onTabClaude: (cb: (id: string, state: string) => void) => ipcRenderer.on("tab-claude", (_e, id, state) => cb(id, state)),
-  onTabLine: (cb: (id: string, ctx: number | null, model: unknown) => void) => ipcRenderer.on("tab-line", (_e, id, ctx, model) => cb(id, ctx, model)),
   onLimits: (cb: (l: unknown) => void) => ipcRenderer.on("limits", (_e, l) => cb(l)),
   limitsGet: () => ipcRenderer.invoke("limits-get"),
   branchFiles: (id: string) => ipcRenderer.invoke("branch-files", id),
@@ -85,13 +81,31 @@ contextBridge.exposeInMainWorld("lens", {
   readFile: (id: string, file: string, rev?: string) => ipcRenderer.invoke("read-file", id, file, rev),
   readBytes: (id: string, file: string, rev?: string, fetch?: boolean) => ipcRenderer.invoke("read-bytes", id, file, rev, fetch),
   codeQuery: (id: string, what: string, args: unknown) => ipcRenderer.invoke("code-query", id, what, args),
-  startPty: (id: string, cols: number, rows: number) => ipcRenderer.send("pty-start", id, cols, rows),
-  writePty: (id: string, data: string) => ipcRenderer.send("pty-input", id, data),
+  // ---- the AIs of a tab: `mid` is the member's id (MemberInfo in tabTypes.ts) ----
+  memberAdd: (id: string, kind: string) => ipcRenderer.invoke("member-add", id, kind),             // "" or why not
+  memberRemove: (id: string, mid: string) => ipcRenderer.invoke("member-remove", id, mid),
+  onMembers: (cb: (id: string, members: unknown) => void) => ipcRenderer.on("members", (_e, id, m) => cb(id, m)),
+  memberStates: (id: string) => ipcRenderer.invoke("member-states", id),                            // Record<mid, MemberState>
+  onMemberState: (cb: (id: string, mid: string, st: unknown) => void) => ipcRenderer.on("member-state", (_e, id, mid, st) => cb(id, mid, st)),
+  memberStart: (id: string, mid: string, cols: number, rows: number) => ipcRenderer.send("member-start", id, mid, cols, rows),
+  memberInput: (id: string, mid: string, data: string) => ipcRenderer.send("member-input", id, mid, data),
+  memberResize: (id: string, mid: string, cols: number, rows: number) => ipcRenderer.send("member-resize", id, mid, cols, rows),
+  onMemberData: (cb: (id: string, mid: string, d: string) => void) => ipcRenderer.on("member-data", (_e, id, mid, d) => cb(id, mid, d)),
+  onMemberExit: (cb: (id: string, mid: string, code: number) => void) => ipcRenderer.on("member-exit", (_e, id, mid, c) => cb(id, mid, c)),
+  /** Its conversation starts over (an empty one); onMemberReset comes before the new process's first output. */
+  memberReset: (id: string, mid: string) => ipcRenderer.invoke("member-reset", id, mid),
+  onMemberReset: (cb: (id: string, mid: string) => void) => ipcRenderer.on("member-reset", (_e, id, mid) => cb(id, mid)),
+  /** The person starts it again with its installed update (MemberState.update): the same conversation goes on. */
+  memberRestart: (id: string, mid: string) => ipcRenderer.invoke("member-restart", id, mid), // "" or why not
+  /** Stops its turn (Esc into its console), its background agents too. */
+  memberStop: (id: string, mid: string) => ipcRenderer.send("member-stop", id, mid),
+  /** The open frames, whenever they change: the AIs are told of them (FrameInfo[]). */
+  tabFrames: (id: string, frames: unknown[]) => ipcRenderer.send("tab-frames", id, frames),
   sendToTab: (id: string, text: string) => ipcRenderer.invoke("send-to-tab", id, text),
   duoChat: (id: string) => ipcRenderer.invoke("duo-chat", id),
   duoPost: (id: string, text: string, re?: number, images?: string[], media?: unknown[]) => ipcRenderer.invoke("duo-post", id, text, re, images, media),
-  duoAgentPost: (id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean) =>
-    ipcRenderer.invoke("duo-agent-post", id, agent, text, re, images, quiet),
+  duoAgentPost: (id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean) =>
+    ipcRenderer.invoke("duo-agent-post", id, agent, text, re, images, quiet, ask),
   duoHistory: (id: string, agent: string, after?: number, last?: number) => ipcRenderer.invoke("duo-history", id, agent, after, last),
   duoNews: (id: string, agent: string) => ipcRenderer.invoke("duo-news", id, agent),
   duoCopyImage: (file: string) => ipcRenderer.invoke("duo-copy-image", file),
@@ -103,15 +117,16 @@ contextBridge.exposeInMainWorld("lens", {
   duoPaused: (id: string) => ipcRenderer.invoke("duo-paused", id),
   duoPause: (id: string, agent: string, paused: boolean) => ipcRenderer.send("duo-pause", id, agent, paused),
   onDuoPaused: (cb: (id: string, paused: unknown) => void) => ipcRenderer.on("duo-paused", (_e, id, p) => cb(id, p)),
+  // autopause: one setting for the whole Focus; whom it holds now: Record<mid, { kind: "five" | "week", pct, until }>
+  autoPauseGet: () => ipcRenderer.invoke("auto-pause-get"),
+  autoPauseSet: (on: boolean) => ipcRenderer.invoke("auto-pause-set", on),
   duoAuto: (id: string) => ipcRenderer.invoke("duo-auto", id),
-  duoSetAuto: (id: string, agent: string, on: boolean) => ipcRenderer.send("duo-set-auto", id, agent, on),
-  onDuoAuto: (cb: (id: string, auto: unknown) => void) => ipcRenderer.on("duo-auto", (_e, id, a) => cb(id, a)),
+  onDuoAuto: (cb: (id: string, holds: unknown) => void) => ipcRenderer.on("duo-auto", (_e, id, a) => cb(id, a)),
   duoReact: (id: string, n: number, like: number) => ipcRenderer.send("duo-react", id, n, like),
   duoWaits: (id: string, who: string[]) => ipcRenderer.send("duo-waits", id, who),
   duoTitle: (id: string, text: string) => ipcRenderer.invoke("duo-title", id, text),
   duoSetTitle: (id: string, text: string) => ipcRenderer.send("duo-set-title", id, text),
   onDuoTitle: (cb: (id: string, title: string) => void) => ipcRenderer.on("duo-title", (_e, id, v) => cb(id, v)),
-  duoRecent: () => ipcRenderer.invoke("duo-recent"),
   duoSummary: (id: string, text: string) => ipcRenderer.invoke("duo-summary", id, text),
   duoProjects: () => ipcRenderer.invoke("duo-projects"),
   duoProjectSize: (dir: string) => ipcRenderer.invoke("duo-project-size", dir),
@@ -133,12 +148,6 @@ contextBridge.exposeInMainWorld("lens", {
   duoBoardShot: (id: string, png: Uint8Array) => ipcRenderer.invoke("duo-board-shot", id, png),
   duoBoardImage: (id: string, file: string) => ipcRenderer.invoke("duo-board-image", id, file),
   duoBoardEdited: (id: string, changes: unknown[]) => ipcRenderer.send("duo-board-edited", id, changes),
-  codexStart: (id: string, cols: number, rows: number) => ipcRenderer.send("codex-start", id, cols, rows),
-  codexInput: (id: string, data: string) => ipcRenderer.send("codex-input", id, data),
-  codexResize: (id: string, cols: number, rows: number) => ipcRenderer.send("codex-resize", id, cols, rows),
-  onCodexData: (cb: (id: string, d: string) => void) => ipcRenderer.on("codex-data", (_e, id, d) => cb(id, d)),
-  onCodexExit: (cb: (id: string, code: number) => void) => ipcRenderer.on("codex-exit", (_e, id, c) => cb(id, c)),
-  onCodexInfo: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("codex-info", (_e, id, i) => cb(id, i)),
   onDuoMsg: (cb: (id: string, m: unknown) => void) => ipcRenderer.on("duo-msg", (_e, id, m) => cb(id, m)),
   duoResultTool: (id: string, agent: string, op: string, args: unknown) => ipcRenderer.invoke("duo-result-tool", id, agent, op, args),
   duoResultState: (id: string) => ipcRenderer.invoke("duo-result-state", id),
@@ -159,9 +168,6 @@ contextBridge.exposeInMainWorld("lens", {
   reportPrepare: (text: string, kind: string, images: string[], extra: string[]) => ipcRenderer.invoke("report-prepare", text, kind, images, extra),
   reportSend: (token: string, withImages: boolean) => ipcRenderer.invoke("report-send", token, withImages),
   reportDrop: (token: string) => ipcRenderer.send("report-drop", token),
-  resizePty: (id: string, cols: number, rows: number) => ipcRenderer.send("pty-resize", id, cols, rows),
-  onPtyData: (cb: (id: string, d: string) => void) => ipcRenderer.on("pty-data", (_e, id, d) => cb(id, d)),
-  onPtyExit: (cb: (id: string, code: number) => void) => ipcRenderer.on("pty-exit", (_e, id, c) => cb(id, c)),
   onServerStatus: (cb: (s: unknown) => void) => ipcRenderer.on("server-status", (_e, s) => cb(s)),
   onSelftest: (cb: (what: string, arg?: string) => void) => {
     ipcRenderer.on("selftest-new-tab", () => cb("new-tab"));

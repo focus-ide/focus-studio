@@ -1,0 +1,66 @@
+// Shapes shared by the main process and the window (types only: nothing of this file is left after compilation).
+
+/** What an AI of a tab is: Claude Code, or ChatGPT (Codex). */
+export type MemberKind = "claude" | "codex";
+
+/** An AI settled in a tab. `gone`: it left the tab (its old messages keep their author's name and colour). */
+export interface MemberInfo {
+  id: string;        // "claude", "codex" for the first of a kind in older chats, else "m1", "m2"...
+  kind: MemberKind;
+  name: string;      // its own name in the tab, without the family word: "John"
+  tint: number;      // 0, 1, 2...: which shade of its family's colour its messages have
+  gone?: true;
+}
+
+/** What an AI does right now, as its line in the participants list shows it (from its hooks or session file). */
+export interface MemberDoing {
+  k: "think" | "edit" | "read" | "search" | "run" | "build" | "test" | "git" | "web" | "look" | "plan" | "agents" | "tool" | "chat";
+  what?: string;     // a file name, the first words of a command, a tool's name
+}
+
+export interface MemberState {
+  running: boolean;                      // its process is alive
+  state: "" | "busy" | "wait" | "done";  // wait: it needs the person in its console (a question, an approval)
+  doing?: MemberDoing;                   // while busy
+  ctx?: number | null;                   // context used, percent
+  model?: { name: string; id: string; effort: string | null; fast?: boolean } | null;
+  next?: { model: string; effort: string }; // a picked model waiting until the AI is free
+  ask?: string;                          // what it asks the person to approve, in its own words (ChatGPT)
+  update?: true;                         // a newer version of its program is installed: it runs from its next start
+}
+
+/** One usage window of an account: percent used, the reset moment (unix seconds). */
+export interface LimitWin { pct: number; resets: number }
+/** The accounts' usage, one line per account for the whole app. */
+export interface AllLimits {
+  claude?: { five?: LimitWin; week?: LimitWin; at: number };
+  codex?: { five?: LimitWin; week?: LimitWin; at: number };
+}
+
+/** The frames the AIs open in their half of the tab. */
+export type FrameKind = "map" | "git" | "youtube" | "board" | "result";
+export type FrameSide = "left" | "right" | "top" | "bottom";
+/** An open frame as the AIs are told of it: where it stands and who opened it (a member's id; "user", "focus"). */
+export interface FrameInfo { kind: FrameKind; side: FrameSide; by: string; note?: string }
+
+/** A tab as the window knows it. The folder fields say where the tab's tools (map, git, code) look now: they change
+ *  while its AIs work on, nothing restarts. */
+export interface TabInfo {
+  id: string;
+  home: string;         // the tab's own folder, for its whole life
+  project: string;      // the folder the tools look at now: the home, a branch's copy, a project's main folder
+  title: string;
+  port: number;         // that folder's server
+  serverError?: string;
+  repo?: string;        // the project's main folder; none = the tab is not in a project
+  branch?: string;      // the tab's branch; none = it reads the project's main folder
+  parent?: string;
+  thin: boolean;        // the branch lives in its own copy, not in the main folder
+  review: boolean;      // the map shows a reviewed branch
+  reviewBranch?: string;
+  reviewRef?: string;
+  reviewBase?: string;
+  starting: boolean;
+  skin: string;
+  members: MemberInfo[]; // everyone who is or was here (gone)
+}

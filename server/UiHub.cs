@@ -196,8 +196,8 @@ public sealed class UiHub
     }
 }
 
-/// <summary>Tab id of the current MCP request (header X-Lens-Tab set in the tab's MCP config) and, in a Duo tab, which
-/// agent calls (header X-Lens-Agent: claude | codex).</summary>
+/// <summary>Tab id of the current MCP request (header X-Lens-Tab set in the tab's MCP config) and which of the tab's AIs
+/// calls (header X-Lens-Agent: its id in the tab).</summary>
 public sealed class TabContext(IHttpContextAccessor http)
 {
     public string Tab
@@ -214,7 +214,7 @@ public sealed class TabContext(IHttpContextAccessor http)
         get
         {
             var h = http.HttpContext?.Request.Headers["X-Lens-Agent"].ToString();
-            return h == "codex" ? "codex" : "claude";
+            return string.IsNullOrWhiteSpace(h) ? "claude" : h;
         }
     }
 }

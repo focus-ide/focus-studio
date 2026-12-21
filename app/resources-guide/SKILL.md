@@ -1,6 +1,6 @@
 ---
 name: focus
-description: Use when the user asks about the Focus desktop app (what it is, what it can do, how to do something in it - projects, accounts, branch tabs, Jump, git panel, change map, canvas, settings, updates, problems), or when you run inside a Focus tab and need context about it.
+description: Use when the user asks about the Focus desktop app (what it is, what it can do, how to do something in it - tabs and their AIs, the chat, projects, accounts, branches, Jump, git panel, change map, board, result, YouTube, settings, updates, problems), or when you run inside a Focus tab and need context about it.
 ---
 
 # Focus

@@ -21,6 +21,8 @@ export interface SettingsApi {
   relaunch(): Promise<void>;
   guideGet(): Promise<boolean>;
   guideSet(on: boolean): Promise<void>;
+  autoPauseGet(): Promise<boolean>;
+  autoPauseSet(on: boolean): Promise<void>;
   duoVersionsGet(): Promise<boolean>;
   duoVersionsSet(on: boolean): Promise<void>;
   crashReportsGet(): Promise<boolean>;
@@ -118,6 +120,7 @@ export function openSettings(api: SettingsApi) {
     body.append(wrap, note, restart);
     await workDir();
     await guide();
+    await autoPause();
     await duoVersions();
     await crashReports();
     await updates();
@@ -149,7 +152,20 @@ export function openSettings(api: SettingsApi) {
     body.appendChild(field);
   }
 
-  /** General -> Duo versions: each Duo folder a local git repository with a version per finished stage (off by default). */
+  /** General -> the autopause: an AI is held before its account's limit runs out, and goes on when it renews. */
+  async function autoPause() {
+    const field = h("div", "dlg-field");
+    const row = h("label", "upd-auto");
+    const box = h("input") as HTMLInputElement;
+    box.type = "checkbox";
+    box.checked = await api.autoPauseGet();
+    box.addEventListener("change", () => void api.autoPauseSet(box.checked));
+    row.append(box, h("span", "", t("set.autoPause")));
+    field.append(row, h("p", "dlg-note", t("set.autoPauseNote")));
+    body.appendChild(field);
+  }
+
+  /** General -> versions: each tab's own folder a local git repository with a version per finished stage (off by default). */
   async function duoVersions() {
     const field = h("div", "dlg-field");
     const row = h("label", "upd-auto");

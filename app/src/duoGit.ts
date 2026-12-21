@@ -1,7 +1,8 @@
-// Focus Duo: versions of a Duo's folder. Each Duo folder is a git repository of its own, on this computer only (no
-// remote, never pushed). The agents save a version with duo_version before each "done"; the user looks at an old version
-// in the Result pane (a detached worktree under .duo/versions, served on a port of its own) or returns the folder to one.
-// History is never rewritten: a return is a new commit, and what the folder had before it is saved first.
+// Versions of a tab's own folder. Each such folder is a git repository of its own, on this computer only (no remote, never
+// pushed). The AIs save a version with duo_version before each "done"; the user looks at an old version in the Result
+// frame (a detached worktree under .duo/versions, served on a port of its own) or returns the folder to one. History is
+// never rewritten: a return is a new commit, and what the folder had before it is saved first. The projects' branch copies
+// that lie in the folder are not its files: they stay out.
 import { ipcMain, session, type BrowserWindow, type NativeImage } from "electron";
 import * as fs from "fs";
 import * as http from "http";
@@ -10,11 +11,11 @@ import * as os from "os";
 import * as path from "path";
 import { git, type GitResult } from "./git";
 
-/** Focus's own identity in a Duo repository: no person's name or e-mail. */
-export const DUO_GIT_NAME = "Focus Duo";
+/** Focus's own identity in such a repository: no person's name or e-mail. */
+export const DUO_GIT_NAME = "Focus";
 const MAIL = "duo@focus.local";
 const IGNORE = [
-  "# Focus Duo: Focus's own files (the chat, the board, shots, version views) and the usual junk stay out of the versions",
+  "# Focus's own files (the chat, the board, shots, version views) and the usual junk stay out of the versions",
   ".duo/", ".drafts/", "node_modules/", "*.log", ".DS_Store", "Thumbs.db", "",
 ].join("\n");
 /** Every git call here: files byte for byte (no line-ending changes), never a signing prompt, file names unquoted. */
@@ -34,7 +35,7 @@ export async function hasGit(): Promise<boolean> {
   return gitSeen.ok;
 }
 
-/** One git job at a time per Duo folder (two agents' versions, a return from the menu). */
+/** One git job at a time per folder (several AIs' versions, a return from the menu). */
 const chains = new Map<string, Promise<unknown>>();
 function queued<T>(dir: string, fn: () => Promise<T>): Promise<T> {
   const key = path.resolve(dir).toLowerCase();
@@ -54,6 +55,22 @@ function ignoreDuo(dir: string) {
   } catch { /* read-only: the versions still work, .duo may show up in them */ }
 }
 
+/** Branches' copies lying in the folder (git's linked worktrees: their .git is a file) stay out of its versions and its
+ *  status; the list is the repository's own exclude file, the user's .gitignore is not touched. */
+export function hideCopies(dir: string) {
+  const file = path.join(dir, ".git", "info", "exclude");
+  try {
+    if (!fs.existsSync(path.join(dir, ".git"))) return;
+    const copies = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("."))
+      .filter((d) => { try { return fs.statSync(path.join(dir, d.name, ".git")).isFile(); } catch { return false; } }).map((d) => `/${d.name}/`);
+    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "", have = new Set(text.split(/\r?\n/));
+    const add = copies.filter((c) => !have.has(c));
+    if (!add.length) return;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text + (text && !text.endsWith("\n") ? "\n" : "") + add.join("\n") + "\n");
+  } catch { /* the copies may show up in the status */ }
+}
+
 /** The folder as a repository: made on its first use (git init, the identity, the .gitignore, a first version of what
  *  is there). false: no git, versions are unavailable. */
 async function ensureNow(dir: string, first: string): Promise<boolean> {
@@ -62,7 +79,7 @@ async function ensureNow(dir: string, first: string): Promise<boolean> {
     let r = await run(dir, ["init", "-q", "-b", "main"]);
     if (r.code !== 0) r = await run(dir, ["init", "-q"]); // a git older than 2.28 has no -b
     if (r.code !== 0) return false;
-    // the agents' own commits work on a computer without git settings, never ask for a signing key, keep line endings
+    // the AIs' own commits work on a computer without git settings, never ask for a signing key, keep line endings
     for (const [k, v] of [["user.name", DUO_GIT_NAME], ["user.email", MAIL], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]])
       await run(dir, ["config", k, v]);
   }
@@ -74,6 +91,7 @@ async function ensureNow(dir: string, first: string): Promise<boolean> {
 export type Saved = { hash: string; files: number } | { nothing: true } | { error: string };
 /** Everything of the folder as a new commit (git add -A; addAll false: the index as it is); nothing changed: no commit. */
 async function commitNow(dir: string, who: string, message: string, addAll = true): Promise<Saved> {
+  hideCopies(dir);
   const add = addAll ? await run(dir, ["add", "-A"]) : undefined;
   if (add && add.code !== 0) return { error: errOf(add) };
   const born = (await run(dir, ["rev-parse", "--verify", "--quiet", "HEAD"])).code === 0;
@@ -100,17 +118,18 @@ async function dropViewsNow(dir: string) {
   try { fs.rmdirSync(base); } catch { /* something stayed */ }
 }
 
-/** A Duo opened (a new one or an older one without versions): its repository is made if missing; version folders left
+/** A tab opened (a new one or an earlier one without versions): its repository is made if missing; version folders left
  *  by a tab closed while it showed an old version go. */
 export function ensure(dir: string, first: string): Promise<boolean> {
   return queued(dir, async () => {
     const ok = await ensureNow(dir, first);
     await dropViewsNow(dir);
+    hideCopies(dir);
     return ok;
   });
 }
 
-/** duo_version: the folder as a new version; who = the author shown in the list (the agent's name). */
+/** duo_version: the folder as a new version; who = the author shown in the list (the AI's name). */
 export function save(dir: string, who: string, message: string, first: string): Promise<Saved> {
   return queued(dir, async () => (await ensureNow(dir, first)) ? commitNow(dir, who, message) : { error: "no git" });
 }
@@ -154,7 +173,7 @@ export function restore(dir: string, hash: string, first: string, auto: string, 
   });
 }
 
-// ---------- an old version in the user's Result pane: a detached worktree, served on its own port ----------
+// ---------- an old version in the user's Result frame: a detached worktree, served on its own port ----------
 
 interface View { dir: string; server: http.Server; port: number }
 const views = new Map<string, View>(); // by tab id
@@ -192,7 +211,7 @@ function stopView(id: string) {
   return v;
 }
 
-/** A closed Duo tab: its version server goes (its folders go at the Duo's next open). */
+/** A closed tab: its version server goes (its folders go at the tab's next opening). */
 export function forget(id: string) { stopView(id); }
 
 // ---------- the window's side ----------
@@ -200,15 +219,18 @@ export function forget(id: string) { stopView(id); }
 export interface DuoGitHost {
   /** Versions turned on in the settings (off by default): no repository, no duo_version, no Versions menu. */
   on(): boolean;
-  /** The folder of a Duo tab; undefined: not a Duo tab. */
+  /** The tab's own folder; undefined: no such tab. */
   dirOf(id: string): string | undefined;
-  /** The page open in the Result pane: a file (absolute) or an address; undefined: none. */
+  /** An AI's full name; the AIs in the tab now (their ids). */
+  nameOf(id: string, agent: string): string;
+  agents(id: string): string[];
+  /** The page open in the Result frame: a file (absolute) or an address; undefined: none. */
   pageOf(id: string): string | undefined;
-  /** A message to the chat from the user's side: both agents get it. */
+  /** A message to the chat from the user's side: every AI gets it. */
   post(id: string, text: string): void;
   tr(key: string, vars?: Record<string, string | number>): string;
   window(): BrowserWindow | undefined;
-  /** The current page as the agent's own copy shows it (when that copy runs), for the cover. */
+  /** The current page as an AI's own copy shows it (when that copy runs), for the cover. */
   copyShot(id: string, agent: string): Promise<NativeImage | undefined>;
   mime: Record<string, string>;
 }
@@ -219,7 +241,7 @@ const when = (ms: number) => {
   return `${p2(d.getDate())}.${p2(d.getMonth() + 1)} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 };
 
-/** .duo/cover.jpg: the user's Result pane (when it is on the screen), else the agent's copy of the page, ~480 px wide. */
+/** .duo/cover.jpg: the user's Result frame (when it is on the screen), else an AI's copy of the page, ~480 px wide. */
 async function cover(h: DuoGitHost, id: string, dir: string, agent: string, rect?: Rect) {
   if (!h.pageOf(id)) return;
   let img: NativeImage | undefined;
@@ -229,7 +251,7 @@ async function cover(h: DuoGitHost, id: string, dir: string, agent: string, rect
     img = await w.webContents.capturePage({ x: Math.round(rect.x * z), y: Math.round(rect.y * z),
       width: Math.max(1, Math.round(rect.width * z)), height: Math.max(1, Math.round(rect.height * z)) }).catch(() => undefined);
   }
-  for (const a of [agent, agent === "codex" ? "claude" : "codex"]) // the agent's copy, else its partner's
+  for (const a of new Set([agent, ...h.agents(id)])) // its AI's copy, else any other's
     if (!img || img.isEmpty()) img = await Promise.race([h.copyShot(id, a), new Promise<undefined>((r) => setTimeout(r, 8000))]);
   if (!img || img.isEmpty()) return;
   const s = img.getSize(), cw = Math.min(480, s.width);
@@ -239,17 +261,16 @@ async function cover(h: DuoGitHost, id: string, dir: string, agent: string, rect
   catch { try { fs.rmSync(tmp, { force: true }); } catch { /* gone */ } }
 }
 
-/** The cover now (a stage is done: the summary was updated), from an agent's running copy of the page. */
-export function coverNow(h: DuoGitHost, id: string, dir: string) { return cover(h, id, dir, "claude"); }
+/** The cover now (a stage is done: the summary was updated), from an AI's running copy of the page. */
+export function coverNow(h: DuoGitHost, id: string, dir: string) { return cover(h, id, dir, ""); }
 
 export function registerDuoGit(h: DuoGitHost) {
   const first = () => h.tr("duo.verFirst");
-  const NAMES: Record<string, string> = { claude: "Claude", codex: "ChatGPT" };
-  // duo_version: the agent's answer at once; the cover is taken after it
+  // duo_version: the answer at once; the cover is taken after it
   ipcMain.handle("duo-version", async (_e, id: string, agent: string, message: string, rect?: Rect) => {
     const dir = h.dirOf(String(id));
-    if (!dir) return "duo_version works only in a Focus Duo tab.";
-    const who = NAMES[String(agent)] ?? "Claude";
+    if (!dir) return "This Focus tab is closed.";
+    const who = h.nameOf(String(id), String(agent));
     const line = String(message ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
     if (!line) return "Give the version a message: one line saying what it has.";
     if (!h.on()) return "Versions are turned off in this Focus: nothing was saved. Just post 'done' in the chat.";
@@ -259,7 +280,7 @@ export function registerDuoGit(h: DuoGitHost) {
     if (!("error" in r)) void cover(h, String(id), dir, String(agent), ok && ok.width > 0 && ok.height > 0 ? ok : undefined).catch(() => undefined);
     if ("error" in r) return `The version was not saved: ${r.error}`;
     if ("nothing" in r) return "Nothing changed since the last version: nothing to save.";
-    return `Saved version ${r.hash} (${r.files} file${r.files === 1 ? "" : "s"} changed). The user sees it in the Result pane's ` +
+    return `Saved version ${r.hash} (${r.files} file${r.files === 1 ? "" : "s"} changed). The user sees it in the Result frame's ` +
       "Versions menu and may look at it or return the folder to it.";
   });
   // null: versions are off (the menu is not shown at all); false: on, but git is not installed
@@ -269,7 +290,7 @@ export function registerDuoGit(h: DuoGitHost) {
     return dir && (await hasGit()) ? list(dir) : [];
   });
   // "Show": the version's files in .duo/versions/<hash> (a detached worktree) on a port of their own; the page is the one
-  // the Result pane has now (its path in the folder), else the version's index.html
+  // the Result frame has now (its path in the folder), else the version's index.html
   ipcMain.handle("duo-version-view", async (_e, id: string, hash: string) => {
     const dir = h.dirOf(String(id));
     if (!dir || !(await hasGit())) return { error: h.tr("duo.verNoGit") };
@@ -311,7 +332,7 @@ export function registerDuoGit(h: DuoGitHost) {
   });
 }
 
-/** A Duo's folder: its repository is made (or checked) in the background; the tab does not wait. */
+/** A tab's folder: its repository is made (or checked) in the background; the tab does not wait. */
 export function prepare(dir: string, tr: (key: string) => string) {
   void ensure(dir, tr("duo.verFirst")).catch(() => undefined);
 }

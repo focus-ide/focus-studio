@@ -9,7 +9,7 @@ namespace Focus.Server;
 public sealed class GraphTools(UiHub hub, TabContext ctx)
 {
     [McpServerTool(Name = "show_graph"), Description(
-        "Show a diagram (nodes and edges) in the Lens panel next to the terminal. " +
+        "Show a diagram (nodes and edges) in the tab's map panel (it opens by itself). " +
         "Use it to explain structure: classes, calls, data flow, module links. Replaces the previous diagram. " +
         "Node: { id (unique), label, kind (class, method, field, file, module...), file, line } plus any extra fields. " +
         "Edge: { from, to, kind (calls, inherits, uses, reads, writes...), label } plus any extra fields. " +
