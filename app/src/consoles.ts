@@ -1,7 +1,7 @@
 // The consoles of a tab's AIs: one terminal per AI, all alive and at their real size all the time (the menus their
 // programs show are read off these screens), one of them at a time slides out over the AIs' half of the tab. Its header has
 // the AI's name and a cross; another AI's console takes its place at once. Nothing under it moves.
-import type { LensApi } from "./bridge.js";
+import type { FocusApi } from "./bridge.js";
 import type { MemberInfo } from "./tabTypes.js";
 import { familyClass, fullName } from "./members.js";
 import { t } from "./i18n.js";
@@ -64,7 +64,7 @@ export class Consoles {
   /** Its program asks something about trust at its start. */
   onTrust?: (mid: string) => void;
 
-  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: LensApi, private readonly font: FontControl) {
+  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi, private readonly font: FontControl) {
     const head = h("header", "con-head"), x = h("button", "con-x", "×"), grip = h("div", "con-grip");
     x.title = t("member.consoleHide");
     x.addEventListener("click", () => this.close());

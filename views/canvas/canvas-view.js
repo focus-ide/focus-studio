@@ -1,7 +1,7 @@
-/* Lens · вид «Холст» — сторона окна. Классический скрипт: кладёт render в globalThis.LensCanvas
+/* Focus · вид «Холст» — сторона окна. Классический скрипт: кладёт render в globalThis.FocusCanvas
    (view.js — ES-модуль по контракту плагинов — его импортирует).
    Код Claude исполняется не здесь, а в sandbox.html: iframe sandbox="allow-scripts", без файлов и сети, связь — postMessage.
-   Песочница сама файлов не грузит: помощники (sandbox.js), Prism и three.js лежат здесь как функции (globalThis.LensCanvasSrc),
+   Песочница сама файлов не грузит: помощники (sandbox.js), Prism и three.js лежат здесь как функции (globalThis.FocusCanvasSrc),
    их текст уходит в iframe сообщением 'boot' / 'lib'.
 
    Данные приходят по каналу show_graph ("graph"):
@@ -104,12 +104,12 @@ function render(el, graph, studio, base) {
 
   // three.js (650 КБ) грузим в окно только когда нужен 3D: обёрнутый в функцию файл, текст которой уходит в песочницу
   function loadLib(name) {
-    const L = global.LensCanvasSrc || {};
+    const L = global.FocusCanvasSrc || {};
     if (L[name]) return Promise.resolve(String(L[name]));
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = base + 'vendor/' + name + '-src.js';
-      s.onload = () => { const f = (global.LensCanvasSrc || {})[name]; if (f) resolve(String(f)); else reject(new Error(name)); };
+      s.onload = () => { const f = (global.FocusCanvasSrc || {})[name]; if (f) resolve(String(f)); else reject(new Error(name)); };
       s.onerror = reject;
       document.head.appendChild(s);
     });
@@ -119,7 +119,7 @@ function render(el, graph, studio, base) {
     if (destroyed || e.source !== frame.contentWindow) return;
     const m = e.data || {};
     if (m.type === 'sandbox-loaded') {
-      const L = global.LensCanvasSrc || {};
+      const L = global.FocusCanvasSrc || {};
       if (!L.sandbox) { status(T('cv.noHelpers'), true); return; }
       post({ type: 'boot', scripts: [L.prism, L.sandbox].filter(Boolean).map(String) });
     }
@@ -150,5 +150,5 @@ function render(el, graph, studio, base) {
   };
 }
 
-global.LensCanvas = { render };
+global.FocusCanvas = { render };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

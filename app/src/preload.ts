@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
-contextBridge.exposeInMainWorld("lens", {
+contextBridge.exposeInMainWorld("focusApi", {
   getConfig: () => ipcRenderer.invoke("get-config"),
   langGet: () => ipcRenderer.invoke("lang-get"),
   langSet: (v: string) => ipcRenderer.invoke("lang-set", v),

@@ -62,11 +62,11 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
     private DateTimeOffset _sheetStarted = DateTimeOffset.UtcNow;
     private int _edgeGen;
 
-    // Nothing is written into the project: a shared team marks list may live in <project>/.lens/marks.json (read-only for us),
+    // Nothing is written into the project: a shared team marks list may live in <project>/.focus/marks.json (read-only for us),
     // everything else goes to the user's app data, so repositories stay clean.
-    private string ProjectLensDir => Path.Combine(opts.Project, ".lens");
-    private static string UserLensRoot => LensPaths.Root;
-    private string UserProjectDir => LensPaths.ProjectDataDir(opts.Project);
+    private string ProjectFocusDir => Path.Combine(opts.Project, ".focus");
+    private static string UserFocusRoot => FocusPaths.Root;
+    private string UserProjectDir => FocusPaths.ProjectDataDir(opts.Project);
 
     // ---------- hook input ----------
 
@@ -466,7 +466,7 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
             var cmp = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (!full.StartsWith(root, cmp)) return null;
             var rel = full[root.Length..].Replace('\\', '/');
-            return rel.StartsWith(".lens/") ? null : rel;
+            return rel.StartsWith(".focus/") ? null : rel;
         }
         catch { return null; }
     }
@@ -512,7 +512,7 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
 
     private JsonArray LoadMarks()
     {
-        foreach (var f in new[] { Path.Combine(ProjectLensDir, "marks.json"), Path.Combine(UserLensRoot, "marks.json") })
+        foreach (var f in new[] { Path.Combine(ProjectFocusDir, "marks.json"), Path.Combine(UserFocusRoot, "marks.json") })
         {
             try
             {
@@ -530,9 +530,9 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
         try
         {
             // The user-level list is created once so it can be edited; a project list, if any, still wins when loading.
-            var f = Path.Combine(UserLensRoot, "marks.json");
+            var f = Path.Combine(UserFocusRoot, "marks.json");
             if (File.Exists(f)) return;
-            Directory.CreateDirectory(UserLensRoot);
+            Directory.CreateDirectory(UserFocusRoot);
             File.WriteAllText(f, DefaultMarks.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
         }
         catch { /* no writable app data: defaults stay in memory */ }

@@ -23,7 +23,7 @@ builder.Services.AddSingleton<ChangeMaps>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<TabContext>();
 builder.Services
-    .AddMcpServer(o => o.ServerInfo = new() { Name = "lens", Version = "0.1.0" })
+    .AddMcpServer(o => o.ServerInfo = new() { Name = "focus", Version = "0.1.0" })
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<GraphTools>()
     .WithTools<CodeTools>()
@@ -139,7 +139,7 @@ _ = Task.Run(async () =>
     catch (Exception ex) { Console.Error.WriteLine("Code index failed: " + ex.Message); }
 });
 
-Console.WriteLine($"LENS_READY port={opts.Port}");
+Console.WriteLine($"FOCUS_READY port={opts.Port}");
 app.Run();
 return 0;
 

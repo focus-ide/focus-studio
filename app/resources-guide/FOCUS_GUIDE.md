@@ -28,7 +28,7 @@ runs on Windows (an Electron app plus a C# helper server).
 - Skins, English and Russian interface, automatic updates of the Windows installer.
 
 Focus does not replace Claude Code and Codex: behind each AI is its real command-line program in a console the person can
-open. Focus starts it with extra tools (MCP server `lens`) and a short text of rules; for Claude also hooks that record
+open. Focus starts it with extra tools (MCP server `focus`) and a short text of rules; for Claude also hooks that record
 edits.
 
 ## Requirements
@@ -355,7 +355,7 @@ When the main folder already has this branch checked out (switched outside Focus
 main folder's changes stay, the copy lets the branch go and its uncommitted work comes along.
 
 Changes in the main folder that belong to no open tab (often files a game editor rewrote by itself): no question — they
-are set aside in `git stash` with the label "lens: set aside before jumping to <branch>, <time>"; nothing is lost. After the
+are set aside in `git stash` with the label "focus: set aside before jumping to <branch>, <time>"; nothing is lost. After the
 jump a bar says how many files and under what name, with **Take into this tab** (applied in the main folder and removed from
 the stash; if they do not apply, they stay in the stash), **Discard** (asks "Discard for good?" on itself) and "×" (hides
 the notice; the changes stay in git stash).
@@ -513,7 +513,7 @@ Layout:
   closing the card hides the ghosts; while the index is still loading a hint says so.
 - **Marks** — tags on edits: default Network (red), CPU (blue), GPU (green). A mark is shown as a chip in the card
   header and a thin stripe at its new lines (the card border is the file status, not the mark). The list is editable
-  in `%APPDATA%\Focus\marks.json`; a project can have a shared team list in `<project>/.lens/marks.json` (it wins).
+  in `%APPDATA%\Focus\marks.json`; a project can have a shared team list in `<project>/.focus/marks.json` (it wins).
   Claude adds a mark only if the change really affects that area. In a branch review tab two more marks are always in
   the list: "Doubt" (orange) and "Issue" (red), for Claude's review notes.
 - Each card has a "?" button ("Ask Claude about this change"): it puts a question about the card into the input box
@@ -677,9 +677,9 @@ message that waits for an answer), the video pauses by itself and the question i
 There is one player for the whole window: switching tabs does not stop the sound. Links from the player open in the default
 browser. No Google sign-in. Videos whose owner forbids embedding show "The owner does not allow this video outside YouTube".
 
-## The AIs' Focus tools (MCP server `lens`)
+## The AIs' Focus tools (MCP server `focus`)
 
-Every AI in a Focus tab has these tools (Claude's full names are `mcp__lens__<name>`; allowed without prompts). An AI
+Every AI in a Focus tab has these tools (Claude's full names are `mcp__focus__<name>`; allowed without prompts). An AI
 outside Focus does not have them.
 
 Change map:
@@ -1018,7 +1018,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   "version https://git-lfs.github.com/spec/v1".** They are Git LFS pointers instead of content (`git status` shows them
   clean). In the main folder run `git lfs checkout`, then `git lfs pull` if some stay pointers. Focus does this itself
   after a jump and when a tab first opens the main folder.
-- **Where did "Set aside" changes go?** Into `git stash` of the project, labeled "lens: set aside before jumping to …";
+- **Where did "Set aside" changes go?** Into `git stash` of the project, labeled "focus: set aside before jumping to …";
   the notice after the jump has "Take into this tab" and "Discard" for them.
 - **"Focus server failed: …".** The C# helper server did not start for that folder; the map and code
   tools will not work in that tab until it starts (restart the tab or Focus).

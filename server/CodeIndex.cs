@@ -492,7 +492,7 @@ public sealed class CodeIndex : IDisposable
         if (_readOnly)
         {
             // Read-only self-test: nothing may appear inside the project (old-style csproj create obj/, Temp/bin/).
-            var tmp = Path.Combine(Path.GetTempPath(), "lens-msbuild", Convert.ToHexString(SHA256.HashData(
+            var tmp = Path.Combine(Path.GetTempPath(), "focus-msbuild", Convert.ToHexString(SHA256.HashData(
                 System.Text.Encoding.UTF8.GetBytes(_opts.Project.ToLowerInvariant())))[..12]) + Path.DirectorySeparatorChar;
             d["BaseIntermediateOutputPath"] = tmp + "obj" + Path.DirectorySeparatorChar;
             d["IntermediateOutputPath"] = tmp + "obj" + Path.DirectorySeparatorChar;
@@ -505,7 +505,7 @@ public sealed class CodeIndex : IDisposable
     private (Workspace, Solution, string) OpenAdhoc()
     {
         var ws = new AdhocWorkspace();
-        var pid = ProjectId.CreateNewId("LensAdhoc");
+        var pid = ProjectId.CreateNewId("FocusAdhoc");
         var docs = SourceFiles().Select(f => DocumentInfo.Create(
             DocumentId.CreateNewId(pid, f), Path.GetFileName(f),
             loader: TextLoader.From(TextAndVersion.Create(SourceText.From(File.ReadAllText(f)), VersionStamp.Create(), f)),
@@ -516,7 +516,7 @@ public sealed class CodeIndex : IDisposable
         var refs = tpa.Where(p => Path.GetFileName(p).StartsWith("System") || Path.GetFileName(p) is "mscorlib.dll" or "netstandard.dll")
                       .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
 
-        var info = ProjectInfo.Create(pid, VersionStamp.Create(), "LensAdhoc", "LensAdhoc", LanguageNames.CSharp,
+        var info = ProjectInfo.Create(pid, VersionStamp.Create(), "FocusAdhoc", "FocusAdhoc", LanguageNames.CSharp,
             compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true),
             parseOptions: new CSharpParseOptions(LanguageVersion.Preview),
             documents: docs, metadataReferences: refs);
@@ -575,7 +575,7 @@ public sealed class CodeIndex : IDisposable
             var ids = sol.GetDocumentIdsWithFilePath(abs);
             if (text == null)
             {
-                // Not in the solution but still in the graph: deleted while Lens was closed (cache start).
+                // Not in the solution but still in the graph: deleted while Focus was closed (cache start).
                 if (ids.IsEmpty) { if (cur.Store.HashOf(rel) != null) dirty.Add((rel, null)); continue; }
                 sol = sol.RemoveDocuments(ids);
                 dirty.Add((rel, null));
@@ -912,7 +912,7 @@ public sealed class CodeIndex : IDisposable
         var callee = cls.Members.OfType<MethodDeclarationSyntax>()
             .FirstOrDefault(m => m.ParameterList.Parameters.Count == 0 && m.TypeParameterList == null);
         var call = callee != null ? $"{callee.Identifier.Text}();" : "";
-        var newText = text.Insert(cls.CloseBraceToken.SpanStart, $"    public void LensProbeMethod() {{ {call} }}\n");
+        var newText = text.Insert(cls.CloseBraceToken.SpanStart, $"    public void FocusProbeMethod() {{ {call} }}\n");
 
         sw.Restart();
         await index._gate.WaitAsync();
@@ -920,7 +920,7 @@ public sealed class CodeIndex : IDisposable
         finally { index._gate.Release(); }
         var updMs = sw.ElapsedMilliseconds;
         var g2 = index._graph!;
-        var probeSym = g2.Symbols.Values.FirstOrDefault(s => s.Label.EndsWith(".LensProbeMethod()"));
+        var probeSym = g2.Symbols.Values.FirstOrDefault(s => s.Label.EndsWith(".FocusProbeMethod()"));
         var probeEdges = probeSym != null && g2.Out.TryGetValue(probeSym.Id, out var pe) ? string.Join(", ", pe.Select(e => $"{e.Kind} {g2.Symbols[e.To].Label}")) : "";
         Console.WriteLine($"selftest: in-memory update of {probe}: {updMs} ms; probe symbol {(probeSym != null ? "found" : "MISSING")} ({probeSym?.Id}); links: {probeEdges}");
         Console.WriteLine($"selftest: memory after update {MemoryLine()}");

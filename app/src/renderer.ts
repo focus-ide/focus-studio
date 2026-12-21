@@ -1,5 +1,5 @@
 // Renderer (ES module). Tabs; each tab = a chat with its AIs on one half and the frames the AIs open on the other.
-import type { ChatMsg, CreateOpts, JumpAnswer, JumpAside, JumpError, LensApi, SavedTab, UiState } from "./bridge.js";
+import type { ChatMsg, CreateOpts, JumpAnswer, JumpAside, JumpError, FocusApi, SavedTab, UiState } from "./bridge.js";
 import type { AllLimits, FrameKind, FrameSide, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
 import { t, setStrings, translatePage } from "./i18n.js";
 import { chooseBranch } from "./projectsDialog.js";
@@ -25,19 +25,19 @@ import { cacheGet } from "./cache.js";
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
 const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!);
 
-const lens = (window as any).lens as LensApi;
+const api = (window as any).focusApi as FocusApi;
 // Uncaught renderer errors go to the main log, and to Focus's crash reports (main decides whether one is sent).
 window.addEventListener("error", (e) => {
-  lens.log(`error: ${e.message} at ${e.filename}:${e.lineno}`);
+  api.log(`error: ${e.message} at ${e.filename}:${e.lineno}`);
   const stack = e.error instanceof Error && e.error.stack ? e.error.stack : `${e.message}\n    at ${e.filename}:${e.lineno}:${e.colno}`;
-  lens.crash({ message: String(e.message ?? ""), stack: String(stack), how: "uncaught error" });
+  api.crash({ message: String(e.message ?? ""), stack: String(stack), how: "uncaught error" });
 });
 window.addEventListener("unhandledrejection", (e) => {
-  lens.log(`rejection: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`);
+  api.log(`rejection: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`);
   // only real errors with a call stack: a rejected plain value says nothing about where it went wrong
-  if (e.reason instanceof Error && e.reason.stack) lens.crash({ message: e.reason.message, stack: e.reason.stack, how: "unhandled rejection" });
+  if (e.reason instanceof Error && e.reason.stack) api.crash({ message: e.reason.message, stack: e.reason.stack, how: "unhandled rejection" });
 });
-const cfg = await lens.getConfig();
+const cfg = await api.getConfig();
 setStrings(cfg.strings);
 translatePage();
 await initSkins(cfg.skins);
@@ -129,12 +129,12 @@ class TabPage {
     this.tabEl.style.setProperty("--tab-accent", skinAccent(this.skin));
 
     // the AIs: their list above the chat, their consoles over the frames' half, their questions as cards in the chat
-    this.members = new Members(id, lens);
-    this.consoles = new Consoles(id, this.root, lens, font);
-    this.asks = new Asks(id, lens, this.members, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
-    this.board = new DuoBoard(id, lens);
-    this.result = new DuoResult(id, this.root, lens);
-    this.chat = new ChatPane(id, this.root, lens, this.members, this.asks, this.board, [this.members.root, this.elsewhereEl, this.asideEl]);
+    this.members = new Members(id, api);
+    this.consoles = new Consoles(id, this.root, api, font);
+    this.asks = new Asks(id, api, this.members, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
+    this.board = new DuoBoard(id, api);
+    this.result = new DuoResult(id, this.root, api);
+    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.board, [this.members.root, this.elsewhereEl, this.asideEl]);
     this.members.waits = (mid) => this.asks.waiting(mid);
     this.members.asked = (mid) => this.chat.asking().includes(mid);
     this.members.question = (mid) => this.asks.question(mid) ?? this.chat.question(mid);
@@ -158,10 +158,10 @@ class TabPage {
     this.board.onRef = (items) => this.chat.insertRef(items);
 
     // the frames
-    this.map = new MapFrame(id, this.root, lens, cfg.views, (text) => this.chat.insert(text));
+    this.map = new MapFrame(id, this.root, api, cfg.views, (text) => this.chat.insert(text));
     this.map.onSelect = (node) => this.send({ type: "select", nodes: [node] });
     this.map.onDiagram = () => this.frames.open("map", this.by);
-    this.files = new FilesPanel(id, lens);
+    this.files = new FilesPanel(id, api);
     this.files.onChange = saveSoon;
     this.files.onShow = () => this.loaded.files();
     this.files.onJump = () => void this.jump();
@@ -169,13 +169,13 @@ class TabPage {
     this.video = player.frame();
     this.frames = new Frames(this.chat.root, this.consoles.root,
       { map: this.map.root, git: this.files.root, youtube: this.video, board: this.board.root, result: this.result.root },
-      (layout) => lens.duoSetLayout(id, layout));
+      (layout) => api.duoSetLayout(id, layout));
     this.frames.onShown = (k, on) => {
       if (k === "map") this.map.setShown(on);
       if (k === "git") this.files.setShown(on && current === this);
       if (k === "youtube" && current === this) player.show(on ? this.video : null);
     };
-    this.frames.onChange = (list) => { lens.tabFrames(id, list); drawSwap(); };
+    this.frames.onChange = (list) => { api.tabFrames(id, list); drawSwap(); };
     this.frames.onMoved = () => this.coverVideo();
     this.consoles.onMoved = () => this.coverVideo();
     this.consoles.onWidth = () => { this.frames.consoleWidth = this.consoles.width; };
@@ -222,11 +222,11 @@ class TabPage {
     if (files) this.files.show(files as any);
     this.setMembers(info.members);
     this.place();
-    void lens.duoLayout(id).catch(() => undefined).then((l) => {
+    void api.duoLayout(id).catch(() => undefined).then((l) => {
       this.frames.apply(l);
       if (this.frames.consoleWidth) this.consoles.setWidth(this.frames.consoleWidth);
     });
-    void lens.memberStates(id).catch(() => ({})).then((all) => { for (const [mid, st] of Object.entries(all ?? {})) this.setMember(mid, st); });
+    void api.memberStates(id).catch(() => ({})).then((all) => { for (const [mid, st] of Object.entries(all ?? {})) this.setMember(mid, st); });
   }
 
   // ---------- the AIs ----------
@@ -366,7 +366,7 @@ class TabPage {
     const r = await openTab({ message: this.letter(message, agent), ...(this.info.repo ? { repo: this.info.repo } : {}),
       ...(kind === "claude" || kind === "codex" ? { kind } : {}) }, undefined, true);
     if (!(r instanceof TabPage)) return `The tab was not opened${typeof r === "string" ? `: ${r}` : "."}`;
-    if (name) { r.setName(name); lens.duoSetTitle(r.info.id, name); }
+    if (name) { r.setName(name); api.duoSetTitle(r.info.id, name); }
     return `Tab "${r.title}" (id ${r.info.id}) is open in the background; its AI starts with your message - nothing to wait ` +
       "for. Its answers, if you asked for them, come here as messages headed with that id.";
   }
@@ -384,7 +384,7 @@ class TabPage {
       return (hit.length ? `"${to}" fits several tabs.` : `No tab "${to}".`) +
         (list ? ` Give the id. Open tabs:\n${list}` : " No other tabs are open.");
     }
-    const p = hit[0], r = await lens.sendToTab(p.info.id, this.letter(message, agent));
+    const p = hit[0], r = await api.sendToTab(p.info.id, this.letter(message, agent));
     return r === "gone" ? `Tab "${p.label}" is closed.`
       : r === "sent" ? `Delivered to tab "${p.label}" (${p.info.id}).`
       : `Tab "${p.label}" (${p.info.id}) is starting: the message waits and goes in when it is up.`;
@@ -401,11 +401,11 @@ class TabPage {
     const waits = "The report waits in the Focus window until the person decides (a bug badge on this tab); nothing is " +
       "sent without their yes. Do not wait for it and do not offer it again.";
     const notice = this.reports ??= new ReportNotice(this.root, this.tabEl, this.stateEl,
-      (token, a) => a === "no" ? (lens.reportDrop(token), Promise.resolve("")) : lens.reportSend(token, a === "yes"));
+      (token, a) => a === "no" ? (api.reportDrop(token), Promise.resolve("")) : api.reportSend(token, a === "yes"));
     if (!notice.reserve(text)) return waits; // the same report again: it already waits
     const extra = [...pages.values()].flatMap((p) => [p.title, p.topicEl.textContent ?? ""]).filter((w) => w && w !== t("main.newTab"));
     const shots = this.chat.sentImages(Math.max(0, Math.min(3, Math.floor(pasted) || 0)));
-    const r = await lens.reportPrepare(text, kind, [...shots, ...images], extra);
+    const r = await api.reportPrepare(text, kind, [...shots, ...images], extra);
     if ("error" in r) { notice.release(text); return r.error; }
     notice.add({ kind, tab: this.label, summary, text: r.text, cut: r.cut, thumbs: r.thumbs, skipped: r.skipped }, r.token, text);
     return waits;
@@ -440,7 +440,7 @@ class TabPage {
   /** The Jump button: this tab's branch goes to the project's main folder; its AIs work on. */
   private async jump() {
     if (!this.info.thin || this.jumping) return;
-    const r = await lens.jumpTab(this.info.id).catch((e): JumpError => ({ message: words(e) }));
+    const r = await api.jumpTab(this.info.id).catch((e): JumpError => ({ message: words(e) }));
     if (r) void showError(r.message, r.details);
   }
   /** Focus about this tab's jump: "run" while it moves, "" once over (an error says why it did not happen). */
@@ -465,7 +465,7 @@ class TabPage {
     };
     const act = (how: "take" | "drop", b: HTMLButtonElement) => {
       b.disabled = true;
-      void lens.asideDo(this.info.id, a.sha, how).then((r) => {
+      void api.asideDo(this.info.id, a.sha, how).then((r) => {
         if (r) { b.disabled = false; void showError(r.message, r.details); return; }
         if (this.aside === a) { this.aside = undefined; this.drawAside(); }
         void this.files.refresh();
@@ -489,11 +489,11 @@ class TabPage {
   /** The tab's own menu at (x, y): its look and its folder's actions (export, rename, folder…). */
   private async tabMenu(x: number, y: number) {
     const home = this.info.home;
-    const all = await lens.duoProjects().catch(() => [] as DuoProject[]);
+    const all = await api.duoProjects().catch(() => [] as DuoProject[]);
     const found = all.find((d) => samePath(d.dir, home));
     const p: DuoProject = found ? { ...found, open: true } : { dir: home, title: this.title, at: Date.now(), open: true, moved: false };
-    duoProjectMenu(lens, p, x, y, tabHost, [[t("tab.skin"), () => skinMenuAt(x, y, this.skin, t("skin.ofTab", { name: this.title }),
-      (id) => void lens.tabSetSkin(this.info.id, id === DEFAULT_SKIN ? null : id).then(tabSkinsChanged))]]);
+    duoProjectMenu(api, p, x, y, tabHost, [[t("tab.skin"), () => skinMenuAt(x, y, this.skin, t("skin.ofTab", { name: this.title }),
+      (id) => void api.tabSetSkin(this.info.id, id === DEFAULT_SKIN ? null : id).then(tabSkinsChanged))]]);
   }
 
   /** Skin of the tab: the page, its consoles, its views and the tab's marker. */
@@ -532,8 +532,8 @@ class TabPage {
     this.files.setShown(on && this.frames.has("git"));
     if (on) {
       requestAnimationFrame(() => { this.consoles.refit(true); this.chat.focus(); });
-      lens.setTitle(`${this.title} — ${this.info.project}`);
-      lens.tabShown(this.info.id);
+      api.setTitle(`${this.title} — ${this.info.project}`);
+      api.tabShown(this.info.id);
     }
   }
 
@@ -580,7 +580,7 @@ class TabPage {
     if (!title || !this.nameEl.isConnected) return; // being renamed by hand
     this.info.title = title;
     this.setName(title);
-    if (current === this) lens.setTitle(`${this.title} — ${this.info.project}`);
+    if (current === this) api.setTitle(`${this.title} — ${this.info.project}`);
     tabStrip.refresh();
     saveSoon();
   }
@@ -599,7 +599,7 @@ class TabPage {
     this.root.remove();
     tabStrip.remove(this.tabEl);
     removeTab(this);
-    await lens.closeTab(this.info.id);
+    await api.closeTab(this.info.id);
   }
 
   /** Card badges on this tab's map, e.g. "changed x2, proposed x1" (self-test). */
@@ -630,10 +630,10 @@ class TabPage {
       if (finished) return;
       finished = true;
       if (save && input.value.trim()) this.setName(input.value.trim());
-      if (save && input.value.trim()) lens.duoSetTitle(this.info.id, input.value.trim());
+      if (save && input.value.trim()) api.duoSetTitle(this.info.id, input.value.trim());
       input.replaceWith(this.nameEl);
       this.tkEl.hidden = false;
-      if (current === this) lens.setTitle(`${this.title} — ${this.info.project}`);
+      if (current === this) api.setTitle(`${this.title} — ${this.info.project}`);
       saveSoon();
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); });
@@ -644,7 +644,7 @@ class TabPage {
     this.ready[what] = true;
     if (this.ready.sent || !this.ready.console || !this.ready.ws) return;
     this.ready.sent = true;
-    lens.signalReady(this.info.id);
+    api.signalReady(this.info.id);
   }
 
   // ---------- the tab's server ----------
@@ -735,13 +735,13 @@ class TabPage {
       case "panel": return this.panel(msg, agent);
       case "youtube": return this.youtube(msg, agent);
       case "create_pr": return this.files.pr(msg.title ?? undefined, msg.description ?? undefined);
-      case "focus_projects": return told(await lens.focusProjects(id));
-      case "add_project": return told(await lens.addProjectAt(id, String(msg.path ?? "")));
+      case "focus_projects": return told(await api.focusProjects(id));
+      case "add_project": return told(await api.addProjectAt(id, String(msg.path ?? "")));
       case "use_project": case "open_branch": {
         const was = this.info, wanted = String(msg.branch ?? "");
         const r = msg.action === "use_project"
-          ? await lens.useProject(id, String(msg.project ?? ""), str(msg.branch), msg.create === true, str(msg.base))
-          : await lens.openBranch(id, wanted, msg.create === true, str(msg.base), msg.jump === true);
+          ? await api.useProject(id, String(msg.project ?? ""), str(msg.branch), msg.create === true, str(msg.base))
+          : await api.openBranch(id, wanted, msg.create === true, str(msg.base), msg.jump === true);
         const other = typeof r === "object" && "activate" in r && r.activate ? pages.get(String(r.activate)) : undefined;
         if (other && other !== this) activate(other);
         else if (wanted && this.info.branch && (this.info !== was || this.info.branch === wanted)) this.frames.open("git", agent);
@@ -752,14 +752,14 @@ class TabPage {
       case "report_problem":
         return this.report(String(msg.text ?? ""), String(msg.summary ?? ""), String(msg.kind ?? ""), list(msg.images), Number(msg.pasted ?? 0));
       case "chat_post":
-        return lens.duoAgentPost(id, agent, String(msg.text ?? ""), num(msg.reply_to), list(msg.images), msg.quiet === true, msg.ask === true);
-      case "chat_media": return lens.duoMedia(id, agent, Number(msg.n), Number(msg.start) || 0);
-      case "chat_news": return lens.duoNews(id, agent);
-      case "chat_history": return lens.duoHistory(id, agent, num(msg.after), num(msg.last));
+        return api.duoAgentPost(id, agent, String(msg.text ?? ""), num(msg.reply_to), list(msg.images), msg.quiet === true, msg.ask === true);
+      case "chat_media": return api.duoMedia(id, agent, Number(msg.n), Number(msg.start) || 0);
+      case "chat_news": return api.duoNews(id, agent);
+      case "chat_history": return api.duoHistory(id, agent, num(msg.after), num(msg.last));
       case "result": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
-        const text = await lens.duoResultTool(id, agent, String(op ?? ""), args);
-        if (op === "open" && (await lens.duoResultState(id).catch(() => undefined))?.url) this.frames.open("result", agent);
+        const text = await api.duoResultTool(id, agent, String(op ?? ""), args);
+        if (op === "open" && (await api.duoResultState(id).catch(() => undefined))?.url) this.frames.open("result", agent);
         return text;
       }
       case "board": {
@@ -767,20 +767,20 @@ class TabPage {
         if (op !== "get" && op !== "shot") this.frames.open("board", agent); // it draws, or shows something to the person
         return this.board.tool(String(op ?? ""), args, agent);
       }
-      case "duo_title": return lens.duoTitle(id, String(msg.text ?? ""));
-      case "duo_summary": return lens.duoSummary(id, String(msg.text ?? ""));
+      case "duo_title": return api.duoTitle(id, String(msg.text ?? ""));
+      case "duo_summary": return api.duoSummary(id, String(msg.text ?? ""));
       // the person's result frame goes with it for the tab's cover (when it is on the screen)
-      case "duo_version": return lens.duoVersion(id, agent, String(msg.message ?? ""), this.result.coverRect());
+      case "duo_version": return api.duoVersion(id, agent, String(msg.message ?? ""), this.result.coverRect());
       case "set_topic": {
         const w = this.setTopic(String(msg.word ?? ""));
         return w ? `Shown on the tab after its name: "${w}".` : "The tab's topic is cleared.";
       }
-      case "jump_here": return told(await lens.jumpAsk(id).catch((e): JumpAnswer => {
+      case "jump_here": return told(await api.jumpAsk(id).catch((e): JumpAnswer => {
         const error = { message: words(e) };
         return { text: `The jump cannot happen: ${error.message}`, error };
       }));
       case "review_branch": {
-        const r = await lens.reviewBranch(id, String(msg.branch ?? ""), str(msg.base));
+        const r = await api.reviewBranch(id, String(msg.branch ?? ""), str(msg.base));
         if (r.ref && r.title) {
           // The map of this tab now shows that branch: the server first, then the AI's answer (the server waits for the cards).
           this.moved({ ...this.info, review: true, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title });
@@ -894,7 +894,7 @@ window.addEventListener("keydown", (e) => {
 // A tab's skin was changed: it follows at once.
 onTabSkins((map) => { for (const [id, s] of Object.entries(map)) pages.get(id)?.setSkin(s); });
 // A user skin changed on disk: reload the skins and wear them again, no restart.
-lens.onSkinsChanged((list) => void initSkins(list).then(() => {
+api.onSkinsChanged((list) => void initSkins(list).then(() => {
   for (const p of pages.values()) p.refreshSkin();
   setWindowSkin(current?.skin ?? DEFAULT_SKIN);
 }));
@@ -911,7 +911,7 @@ function removeTab(t: TabPage) {
 
 /** background: open_chat, or the last run's tabs - an error is returned, not shown; keep: the shown tab stays in front. */
 async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>, background = false, keep = background): Promise<TabPage | string | undefined> {
-  const info = await lens.createTab(opts);
+  const info = await api.createTab(opts);
   if (!info) return undefined;
   if ("error" in info && info.error || !("id" in info)) {
     const why = String((info as { error?: string }).error ?? "?");
@@ -957,13 +957,13 @@ function uiState(): UiState {
 
 function saveSoon() {
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => lens.saveState(uiState()), 400);
+  saveTimer = window.setTimeout(() => api.saveState(uiState()), 400);
 }
-window.addEventListener("beforeunload", () => lens.saveStateSync(uiState()));
+window.addEventListener("beforeunload", () => api.saveStateSync(uiState()));
 
 // Settings window (⚙ in the tab bar).
-document.getElementById("settings")!.addEventListener("click", () => openSettings(lens));
-(window as any).__lensSettings = () => openSettings(lens);
+document.getElementById("settings")!.addEventListener("click", () => openSettings(api));
+(window as any).__focusSettings = () => openSettings(api);
 
 // Update strip in the tab bar: "Version X is available" + "Download and install" (nothing is downloaded before the
 // click) -> the click checks again: another version now -> only the text changes, the next click is awaited; the same ->
@@ -975,7 +975,7 @@ document.getElementById("settings")!.addEventListener("click", () => openSetting
   let last: UpdateStatus = { state: "idle" };
   const show = (s: UpdateStatus) => {
     last = s;
-    window.dispatchEvent(new CustomEvent("lens-update", { detail: s })); // Settings -> Updates follows too
+    window.dispatchEvent(new CustomEvent("focus-update", { detail: s })); // Settings -> Updates follows too
     const v = { version: s.version ?? "", percent: s.percent ?? 0 };
     if (installing) { // after the click: the check, the download, then the restart
       txt.textContent = s.state === "downloading" ? t("upd.downloading", v) : s.state === "ready" ? t("upd.restarting") : t("upd.checking");
@@ -994,23 +994,23 @@ document.getElementById("settings")!.addEventListener("click", () => openSetting
     go.disabled = true;
     strip.classList.add("installing");
     txt.textContent = t("upd.checking");
-    window.dispatchEvent(new CustomEvent("lens-update-installing"));
+    window.dispatchEvent(new CustomEvent("focus-update-installing"));
     // Two frames and a pause: the dimmed button reaches the screen before anything synchronous runs.
     requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(async () => {
-      lens.saveStateSync(uiState());
-      const r = await lens.updateInstall();
+      api.saveStateSync(uiState());
+      const r = await api.updateInstall();
       if (r === "ok") return;
       installing = false;
       go.disabled = false;
       strip.classList.remove("installing");
       show(last); // "changed": the new version (or none) is shown, the next click is awaited
-      if (r === "changed") window.dispatchEvent(new CustomEvent("lens-update-install-back"));
-      else { txt.textContent = t("upd.installFailed"); window.dispatchEvent(new CustomEvent("lens-update-install-failed")); }
+      if (r === "changed") window.dispatchEvent(new CustomEvent("focus-update-install-back"));
+      else { txt.textContent = t("upd.installFailed"); window.dispatchEvent(new CustomEvent("focus-update-install-failed")); }
     }, 150)));
   };
   go.addEventListener("click", install);
-  window.addEventListener("lens-update-install", install);
-  lens.onUpdateStatus(show);
+  window.addEventListener("focus-update-install", install);
+  api.onUpdateStatus(show);
 }
 
 // ---------- empty screen: no tabs ----------
@@ -1022,7 +1022,7 @@ async function showEmpty() {
   if (!none) return;
   const list = document.getElementById("recent")!;
   list.innerHTML = "";
-  const recent = await lens.getRecent();
+  const recent = await api.getRecent();
   for (const p of recent) {
     const b = el("button", "", p);
     b.title = t("empty.openFolder", { path: p });
@@ -1033,36 +1033,36 @@ async function showEmpty() {
 }
 document.getElementById("open-project")!.addEventListener("click", () => void projectTab());
 
-lens.onTabMoved((info) => pages.get(info.id)?.moved(info));
+api.onTabMoved((info) => pages.get(info.id)?.moved(info));
 // A background fetch or an AI's git moved refs: panels of that repository's tabs re-read git (hidden ones too).
-lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
-lens.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
-lens.onTabStatus((id, text) => pages.get(id)?.map.status(text));
-lens.onTabJump((id, state, error) => {
+api.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
+api.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
+api.onTabStatus((id, text) => pages.get(id)?.map.status(text));
+api.onTabJump((id, state, error) => {
   const p = pages.get(id);
   if (p) p.jumpState(state, error);
   else if (error) void showError(error.message, error.details); // the tab is gone: the reason still reaches the person
 });
-lens.onTabAside((id, a) => pages.get(id)?.setAside(a));
+api.onTabAside((id, a) => pages.get(id)?.setAside(a));
 /** The accounts' limits: one snapshot for the app. */
 function gotLimits(l: AllLimits | null) {
   limits = l ?? {};
   for (const p of pages.values()) p.members.setLimits(limits);
 }
-lens.onLimits((l) => gotLimits(l));
-void lens.limitsGet().then((l) => gotLimits(l));
+api.onLimits((l) => gotLimits(l));
+void api.limitsGet().then((l) => gotLimits(l));
 // the AIs, their consoles, the chat, the result
-lens.onMembers((id, list) => pages.get(id)?.setMembers(list));
-lens.onMemberState((id, mid, st) => pages.get(id)?.setMember(mid, st));
-lens.onMemberData((id, mid, d) => pages.get(id)?.memberData(mid, d));
-lens.onMemberExit((id, mid, code) => pages.get(id)?.memberExit(mid, code));
-lens.onMemberReset((id, mid) => pages.get(id)?.memberReset(mid));
-lens.onDuoMsg((id, m) => pages.get(id)?.message(m));
-lens.onDuoResult((id, info) => pages.get(id)?.result.show(info));
-lens.onDuoResultReload((id, files) => pages.get(id)?.result.reload(false, files));
-lens.onDuoTitle((id, title) => pages.get(id)?.setTitle(title));
-lens.onDuoPaused((id, p) => pages.get(id)?.members.setPaused(p));
-lens.onDuoAuto((id, a) => pages.get(id)?.members.setHolds(a));
+api.onMembers((id, list) => pages.get(id)?.setMembers(list));
+api.onMemberState((id, mid, st) => pages.get(id)?.setMember(mid, st));
+api.onMemberData((id, mid, d) => pages.get(id)?.memberData(mid, d));
+api.onMemberExit((id, mid, code) => pages.get(id)?.memberExit(mid, code));
+api.onMemberReset((id, mid) => pages.get(id)?.memberReset(mid));
+api.onDuoMsg((id, m) => pages.get(id)?.message(m));
+api.onDuoResult((id, info) => pages.get(id)?.result.show(info));
+api.onDuoResultReload((id, files) => pages.get(id)?.result.reload(false, files));
+api.onDuoTitle((id, title) => pages.get(id)?.setTitle(title));
+api.onDuoPaused((id, p) => pages.get(id)?.members.setPaused(p));
+api.onDuoAuto((id, a) => pages.get(id)?.members.setHolds(a));
 
 /** Header summary: a yellow chip "1 waiting" (click - the next tab that waits for you), grey "2 working"; empty when idle. */
 const stateSum = document.createElement("div");
@@ -1091,7 +1091,7 @@ function stateSummary() {
 
 /** A new tab in a project, on a branch, as a review, or an earlier tab - chosen in the projects window. */
 async function projectTab(onlyEarlier = false) {
-  const pick = await chooseBranch(lens, onlyEarlier ? undefined : current?.info.repo, false, onlyEarlier);
+  const pick = await chooseBranch(api, onlyEarlier ? undefined : current?.info.repo, false, onlyEarlier);
   if (pick?.home) openHome(pick.home);
   else if (pick?.repo) await openTab({ repo: pick.repo, branch: pick.branch, newBranch: pick.newBranch, review: pick.review || undefined });
 }
@@ -1123,45 +1123,45 @@ plusBtn.addEventListener("click", () => {
       { text: t("menu.codex"), tip: t("menu.codexTip"), run: kind("codex") },
       { text: t("menu.projects"), tip: t("menu.projectsTip"), run: () => void projectTab() },
     ], close), list);
-    void lens.duoProjects().catch(() => [] as DuoProject[]).then((all) => {
+    void api.duoProjects().catch(() => [] as DuoProject[]).then((all) => {
       if (!box.isConnected) return;
       for (const p of [...all].sort((a, b) => b.at - a.at).slice(0, EARLIER)) {
         const open = [...pages.values()].some((x) => samePath(x.info.home, p.dir));
-        row(p.title, open ? t("menu.duoOpen") : fmtWhen(p.at), () => openHome(p.dir), (x, y) => duoProjectMenu(lens, { ...p, open }, x, y, tabHost));
+        row(p.title, open ? t("menu.duoOpen") : fmtWhen(p.at), () => openHome(p.dir), (x, y) => duoProjectMenu(api, { ...p, open }, x, y, tabHost));
       }
       if (all.length > EARLIER) row(t("menu.duoAll"), "", () => void projectTab(true));
-      row(t("duo.import"), "", () => void importDuo(lens, tabHost)); // a tab exported on another computer
+      row(t("duo.import"), "", () => void importDuo(api, tabHost)); // a tab exported on another computer
     });
     return box;
   }, "plus-menu");
 });
 
 // Self-test hooks (--screenshot).
-lens.onSelftest((what, arg) => {
+api.onSelftest((what, arg) => {
   if (what === "new-tab") void openTab(current?.info.repo ? { repo: current.info.repo } : {});
   if (what === "activate" && arg) { const t = pages.get(arg); if (t) activate(t); }
 });
-(window as any).__lensSelect = (id: string) => { current?.frames.open("map", "focus"); return current?.map.selectForTest(id); };
-(window as any).__lensProjects = () => void chooseBranch(lens);
-(window as any).__lensCards = (id: string) => pages.get(id)?.changeCards() ?? -1;
+(window as any).__focusSelect = (id: string) => { current?.frames.open("map", "focus"); return current?.map.selectForTest(id); };
+(window as any).__focusProjects = () => void chooseBranch(api);
+(window as any).__focusCards = (id: string) => pages.get(id)?.changeCards() ?? -1;
 /** Opens a frame on the active tab (the panel tool without an AI). */
-(window as any).__lensPanel = (kind: FrameKind, side?: FrameSide, size?: number) => current?.frames.open(kind, "focus", side, size);
-lens.onSelftestInput((m) => void pages.get(m.tab)?.chat.fillAndSend(m.text, m.image));
+(window as any).__focusPanel = (kind: FrameKind, side?: FrameSide, size?: number) => current?.frames.open(kind, "focus", side, size);
+api.onSelftestInput((m) => void pages.get(m.tab)?.chat.fillAndSend(m.text, m.image));
 // Never navigate the window to a dropped file.
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => e.preventDefault());
 
 // Self-test: the YouTube player (open a link, read its state).
-(window as any).__lensYt = { open: (u: string) => player.open(u), probe: () => player.probe() };
-(window as any).__lensCardStatus = (id: string) => pages.get(id)?.cardStatus() ?? "";
+(window as any).__focusYt = { open: (u: string) => player.open(u), probe: () => player.probe() };
+(window as any).__focusCardStatus = (id: string) => pages.get(id)?.cardStatus() ?? "";
 // Self-test: wear a skin on the active tab; contrast of the main texts of the active page.
-(window as any).__lensSkin = (id: string) => {
+(window as any).__focusSkin = (id: string) => {
   if (!current || !skinList().some((s) => s.id === id)) return false;
   current.setSkin(id);
   setWindowSkin(current.skin);
   return true;
 };
-(window as any).__lensContrast = () => contrastReport(document, [
+(window as any).__focusContrast = () => contrastReport(document, [
   ["tab", ".tab.on .name"], ["gitTitle", ".page.on .gp-title"], ["gitFile", ".page.on .gp .files-name"], ["gitDir", ".page.on .gp .files-dir"],
   ["gitHead", ".page.on .files-head span"], ["member", ".page.on .mem-cell .oval"], ["doing", ".page.on .mem-line"], ["limits", ".page.on .mem-limit"],
   ["input", ".page.on .duo-input"], ["sendBtn", ".page.on .duo-send"], ["msgUser", ".page.on .from-user .duo-text"], ["msgAi", ".page.on .from-ai .duo-text"],
@@ -1169,11 +1169,11 @@ document.addEventListener("drop", (e) => e.preventDefault());
 ]);
 
 // Start-up: restore the saved tabs, or open the folder from --project, or a new tab.
-const start = await lens.startup();
+const start = await api.startup();
 if (start.state) {
   player.restore(start.state.yt);
   if (start.state.termFont) setTermFont(start.state.termFont, false);
-  lens.mark("restoring tabs");
+  api.mark("restoring tabs");
   const lost: string[] = [];
   for (const s of start.state.tabs) {
     const r = await openTab({ restored: true, key: s.key }, s, true, false);
@@ -1185,7 +1185,7 @@ if (start.state) {
 }
 if (!pages.size) await openTab(start.project ? { project: start.project } : {});
 await showEmpty();
-lens.mark("all tabs created");
-requestAnimationFrame(() => requestAnimationFrame(() => lens.mark("first frame with tabs")));
+api.mark("all tabs created");
+requestAnimationFrame(() => requestAnimationFrame(() => api.mark("first frame with tabs")));
 
 export {};

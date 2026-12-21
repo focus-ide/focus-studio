@@ -1,5 +1,5 @@
 /* three.js r159 (MIT), build/three.min.js, обёрнут в функцию для песочницы холста (грузится только для 3D). */
-(globalThis.LensCanvasSrc = globalThis.LensCanvasSrc || {}).three = function () {
+(globalThis.FocusCanvasSrc = globalThis.FocusCanvasSrc || {}).three = function () {
 console.warn('Scripts "build/three.js" and "build/three.min.js" are deprecated with r150+, and will be removed with r160. Please use ES Modules or alternatives: https://threejs.org/docs/index.html#manual/en/introduction/Installation'),
 /**
  * @license

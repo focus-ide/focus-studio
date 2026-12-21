@@ -1,7 +1,7 @@
 // An AI of the tab waiting for the person in its console: the menu its program shows is read off the screen and stands
 // in the chat as a card with buttons; a click presses the program's own keys. A wait the screen does not show as a menu
 // is a plain card that opens the console.
-import type { LensApi } from "./bridge.js";
+import type { FocusApi } from "./bridge.js";
 import type { Members } from "./members.js";
 import { familyClass } from "./members.js";
 import { t } from "./i18n.js";
@@ -42,7 +42,7 @@ export class Asks {
   onWait?: (who: string[], fresh?: { mid: string; text: string }) => void;
 
   /** screen: the bottom screen of an AI's console; open: its console slides out. */
-  constructor(private readonly id: string, private readonly api: LensApi, private readonly members: Members,
+  constructor(private readonly id: string, private readonly api: FocusApi, private readonly members: Members,
     private readonly screen: (mid: string) => string[], private readonly open: (mid: string) => void) {}
 
   dispose() { for (const s of this.asks.values()) { clearTimeout(s.timer); clearTimeout(s.hold); } this.asks.clear(); }

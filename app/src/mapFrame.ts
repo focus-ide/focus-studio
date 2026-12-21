@@ -1,6 +1,6 @@
 // The map frame: the AIs' change map, diagrams and canvas, one view at a time with a switcher. Views stay mounted per tab
 // (their state and scroll survive switching).
-import type { FileBytes, LensApi, ViewInfo } from "./bridge.js";
+import type { FileBytes, FocusApi, ViewInfo } from "./bridge.js";
 import type { Hunk } from "./filesPanel.js";
 import { t, format } from "./i18n.js";
 import { themeOf } from "./skins.js";
@@ -54,16 +54,16 @@ const dataKey = (v: ViewInfo) => v.data[0] ?? "graph";
 
 /** Last used views, newest first (one list for all tabs, remembered). */
 function recentViews(): string[] {
-  try { const a = JSON.parse(localStorage.getItem("lens.views.recent") ?? "[]"); return Array.isArray(a) ? a.map(String) : []; } catch { return []; }
+  try { const a = JSON.parse(localStorage.getItem("focus.views.recent") ?? "[]"); return Array.isArray(a) ? a.map(String) : []; } catch { return []; }
 }
 function touchRecent(id: string) {
   const a = [id, ...recentViews().filter((x) => x !== id)].slice(0, 16);
-  try { localStorage.setItem("lens.views.recent", JSON.stringify(a)); } catch { /* full */ }
+  try { localStorage.setItem("focus.views.recent", JSON.stringify(a)); } catch { /* full */ }
 }
 /** The chosen variation of a view (one for all tabs, remembered); the first one when none is chosen or it is gone. */
 function variantOf(v: ViewInfo): string | undefined {
   if (!v.variants?.length) return undefined;
-  const saved = localStorage.getItem(`lens.views.variant.${v.id}`);
+  const saved = localStorage.getItem(`focus.views.variant.${v.id}`);
   return v.variants.some((x) => x.id === saved) ? saved! : v.variants[0].id;
 }
 
@@ -96,7 +96,7 @@ export class MapFrame {
   loaded: () => void = () => {};
 
   /** ask: a view puts words into the chat's input. */
-  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: LensApi,
+  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi,
     private readonly list: ViewInfo[], ask: (text: string) => void) {
     const head = el("header", "panel-head");
     const mark = el("span", "fh-mark");
@@ -261,7 +261,7 @@ export class MapFrame {
   private async setVariant(viewId: string, id: string) {
     const v = this.views.get(viewId);
     if (!v || variantOf(v.info) === id) return;
-    try { localStorage.setItem(`lens.views.variant.${viewId}`, id); } catch { /* full */ }
+    try { localStorage.setItem(`focus.views.variant.${viewId}`, id); } catch { /* full */ }
     if (!v.inst) return;
     if (typeof v.inst.variant === "function") { try { v.inst.variant(id); } catch (e) { console.error(e); } return; }
     try { v.inst.destroy(); } catch (e) { console.error(e); }

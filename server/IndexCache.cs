@@ -4,7 +4,7 @@ using System.Text;
 namespace Focus.Server;
 
 /// <summary>Where Focus keeps its data: %APPDATA%/Focus, never inside the project.</summary>
-public static class LensPaths
+public static class FocusPaths
 {
     public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Focus");
 
@@ -23,14 +23,14 @@ public static class LensPaths
 /// </summary>
 internal static class IndexCache
 {
-    private const string Magic = "LENSIDX";
+    private const string Magic = "FOCUSIDX";
     private const int Version = 1; // bump when the graph or this layout changes: an old cache is then ignored
 
     public sealed record Data(GraphStore Store, string Source, List<string> Warnings, Dictionary<string, (long Size, long Mtime)> Stamps);
 
     private static readonly object WriteLock = new();
 
-    public static string PathFor(string project) => Path.Combine(LensPaths.ProjectDataDir(project), "index.bin");
+    public static string PathFor(string project) => Path.Combine(FocusPaths.ProjectDataDir(project), "index.bin");
 
     /// <summary>Serialize in memory (caller holds the index lock: the store must not change meanwhile).</summary>
     public static byte[] Serialize(string project, GraphStore store, string source, IReadOnlyList<string> warnings)
@@ -74,7 +74,7 @@ internal static class IndexCache
         var owner = project;
         // A new thin copy of a branch starts from the main folder's cache (seed.txt = that folder):
         // files the window marked identical keep their stamps, only the differences are re-indexed.
-        var seed = Path.Combine(LensPaths.ProjectDataDir(project), "seed.txt");
+        var seed = Path.Combine(FocusPaths.ProjectDataDir(project), "seed.txt");
         if (!File.Exists(path) && File.Exists(seed))
         {
             owner = File.ReadAllText(seed).Trim();

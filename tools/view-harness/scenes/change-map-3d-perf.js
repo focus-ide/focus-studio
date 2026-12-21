@@ -65,7 +65,7 @@ export async function run({ el, view, studio, q, act }) {
   if (skin) frame.style.background = `url(../../app/skins/${skin}/bg.jpg) center / cover no-repeat, var(--bg)`;
   view.destroy();
   studio.mapCardLimit = +q.get('limit') || 100;
-  window.harnessView = globalThis.LensChangeMap3D.render(el, sheet(), studio);
+  window.harnessView = globalThis.FocusChangeMap3D.render(el, sheet(), studio);
   await act.wait(1500);                                   // first cards load their code
 
   const stage = el.querySelector('.lcm-stage');

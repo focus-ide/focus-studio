@@ -156,10 +156,10 @@ function iconButton(name: IconName, tip: string, fn: () => void, cls = "") {
   return b;
 }
 
-/** Lens-style error: a plain sentence; git's own words folded under "Details". */
+/** Focus-style error: a plain sentence; git's own words folded under "Details". */
 export function showError(message: string, details?: string): Promise<void> {
   return new Promise((resolve) => {
-    const back = h("div", "dlg-back lens-confirm");
+    const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
     box.appendChild(h("p", "dlg-msg", message));
     if (details) {
@@ -187,10 +187,10 @@ export function showError(message: string, details?: string): Promise<void> {
   });
 }
 
-/** Lens-style question: title, a short explanation, Да / Нет; Esc or a click outside = Нет. */
+/** Focus-style question: title, a short explanation, Да / Нет; Esc or a click outside = Нет. */
 export function confirmYesNo(title: string, text: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const back = h("div", "dlg-back lens-confirm");
+    const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
     const bar = h("div", "confirm-bar");
     const yes = h("button", "dlg-primary", t("common.yes"));
@@ -215,10 +215,10 @@ export function confirmYesNo(title: string, text: string): Promise<boolean> {
   });
 }
 
-/** Lens-style confirmation: list of files (new ones "будет удалён"), Да / Нет, Esc = Нет; peek gives a row its diff popup. */
+/** Focus-style confirmation: list of files (new ones "будет удалён"), Да / Нет, Esc = Нет; peek gives a row its diff popup. */
 export function confirmRevert(title: string, files: FileEntry[], peek?: (row: HTMLElement, f: FileEntry) => void): Promise<boolean> {
   return new Promise((resolve) => {
-    const back = h("div", "dlg-back lens-confirm");
+    const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
     box.appendChild(h("h2", "", title));
     const list = h("div", "confirm-list");

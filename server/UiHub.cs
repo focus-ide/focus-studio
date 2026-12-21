@@ -196,15 +196,15 @@ public sealed class UiHub
     }
 }
 
-/// <summary>Tab id of the current MCP request (header X-Lens-Tab set in the tab's MCP config) and which of the tab's AIs
-/// calls (header X-Lens-Agent: its id in the tab).</summary>
+/// <summary>Tab id of the current MCP request (header X-Focus-Tab set in the tab's MCP config) and which of the tab's AIs
+/// calls (header X-Focus-Agent: its id in the tab).</summary>
 public sealed class TabContext(IHttpContextAccessor http)
 {
     public string Tab
     {
         get
         {
-            var h = http.HttpContext?.Request.Headers["X-Lens-Tab"].ToString();
+            var h = http.HttpContext?.Request.Headers["X-Focus-Tab"].ToString();
             return string.IsNullOrWhiteSpace(h) ? UiHub.DefaultTab : h;
         }
     }
@@ -213,7 +213,7 @@ public sealed class TabContext(IHttpContextAccessor http)
     {
         get
         {
-            var h = http.HttpContext?.Request.Headers["X-Lens-Agent"].ToString();
+            var h = http.HttpContext?.Request.Headers["X-Focus-Agent"].ToString();
             return string.IsNullOrWhiteSpace(h) ? "claude" : h;
         }
     }

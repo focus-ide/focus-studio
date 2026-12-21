@@ -2,7 +2,7 @@
 // and an icon of what it does right now, the words in a hint; "+" adds one), the accounts' limits (one short meter each
 // under the chat's input), and the menu of each. A left click addresses it in the chat's input, a right click opens the
 // menu: its console, stop, pause, model and effort, compact, a new conversation, out of the tab.
-import type { AutoHolds, LensApi } from "./bridge.js";
+import type { AutoHolds, FocusApi } from "./bridge.js";
 import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "./tabTypes.js";
 import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
@@ -192,7 +192,7 @@ export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
 
 let codexOnce: Promise<CodexModel[]> | undefined;
 /** ChatGPT's models, asked of Codex once per run (again after an empty answer). */
-function codexModels(api: LensApi): Promise<CodexModel[]> {
+function codexModels(api: FocusApi): Promise<CodexModel[]> {
   return (codexOnce ??= api.codexModels().then((l) => { if (!l.length) codexOnce = undefined; return l; }, () => { codexOnce = undefined; return []; }));
 }
 
@@ -233,7 +233,7 @@ export class Members {
   /** The words of the question it waits with. */
   question: (mid: string) => string | undefined = () => undefined;
 
-  constructor(private readonly id: string, private readonly api: LensApi) {
+  constructor(private readonly id: string, private readonly api: FocusApi) {
     this.plus.innerHTML = PLUS;
     this.plus.title = t("member.addTip");
     this.plus.addEventListener("click", () => {

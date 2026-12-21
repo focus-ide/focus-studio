@@ -1,5 +1,5 @@
-/* Lens, the default skin: deep navy. What is not set here is the default in static/style.css. */
-[data-skin="lens"] {
+/* Focus, the default skin: deep navy. What is not set here is the default in static/style.css. */
+[data-skin="focus"] {
   --part-title-case: none;
   --part-title-size: 12.5px;
   --part-title-spacing: 0;

@@ -47,7 +47,7 @@ function takeNotes(raw: unknown, to: string) {
 
 /** Installed by the NSIS installer (resources/app-update.yml); a plain "dir" build cannot update itself. */
 function supported(): boolean {
-  return app.isPackaged && process.platform === "win32" && !process.env.LENS_NO_UPDATE
+  return app.isPackaged && process.platform === "win32" && !process.env.FOCUS_NO_UPDATE
     && fs.existsSync(path.join(process.resourcesPath, "app-update.yml"));
 }
 
@@ -62,6 +62,7 @@ function ensure() {
   // Loaded lazily: keeps it off the start-up path.
   const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
   updater = autoUpdater;
+  dropOldCache();
   autoUpdater.autoDownload = false; // only by the button
   autoUpdater.autoInstallOnAppQuit = false; // only by the button: the state is saved first
   autoUpdater.disableWebInstaller = true;
@@ -97,6 +98,13 @@ function dropCachedBlockmap() {
     const dir = /^updaterCacheDirName:\s*(\S+)/m.exec(yml)?.[1];
     if (dir && process.env.LOCALAPPDATA) fs.rmSync(path.join(process.env.LOCALAPPDATA, dir, "current.blockmap"), { force: true });
   } catch (e) { log(`update: cached blockmap: ${(e as Error)?.message ?? e}`); }
+}
+
+/** The updater's cache under the program's former name (before 0.1.80): installers of 150 MB nobody reads any more.
+ *  Right after the update the installer may still run from there: then it goes at the next start. */
+function dropOldCache() {
+  if (!process.env.LOCALAPPDATA) return;
+  fs.rm(path.join(process.env.LOCALAPPDATA, "lens-updater"), { recursive: true, force: true }, (e) => { if (e) log(`update: old cache: ${e.message}`); });
 }
 
 export function checkNow() {
@@ -152,7 +160,7 @@ export async function fetchPromised(): Promise<"ready" | "changed" | "failed"> {
   }
 }
 
-/** Silent install, Lens starts again afterwards. The caller saves the window state first. */
+/** Silent install, Focus starts again afterwards. The caller saves the window state first. */
 export function installNow(): boolean {
   if (!updater || status.state !== "ready") return false;
   log(`update: restart to install ${status.version}`);

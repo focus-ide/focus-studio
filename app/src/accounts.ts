@@ -117,12 +117,12 @@ function sshHostname(alias: string): Promise<string | undefined> {
   });
 }
 
-/** Hosting of a host name; LENS_GIT_HOSTS ("host[:port]=github,...") adds hosts for self-tests. */
+/** Hosting of a host name; FOCUS_GIT_HOSTS ("host[:port]=github,...") adds hosts for self-tests. */
 export function kindOf(h: string): Host | undefined {
   h = h.toLowerCase();
   if (/(^|\.)github\.com$/.test(h)) return "github";
   if (/(^|\.)bitbucket\.org$/.test(h)) return "bitbucket";
-  for (const pair of (process.env.LENS_GIT_HOSTS ?? "").split(",")) {
+  for (const pair of (process.env.FOCUS_GIT_HOSTS ?? "").split(",")) {
     const [k, v] = pair.split("=").map((s) => s?.trim().toLowerCase());
     if (k && k === h && (v === "github" || v === "bitbucket")) return v;
   }
@@ -386,7 +386,7 @@ function answer(req: { key?: string; account?: string; protocol?: string; host?:
 
 // ---------- hosting API (who am I, owners, repositories, create) ----------
 
-const apiBase = (h: Host) => (h === "github" ? process.env.LENS_GITHUB_API ?? "https://api.github.com" : process.env.LENS_BITBUCKET_API ?? "https://api.bitbucket.org");
+const apiBase = (h: Host) => (h === "github" ? process.env.FOCUS_GITHUB_API ?? "https://api.github.com" : process.env.FOCUS_BITBUCKET_API ?? "https://api.bitbucket.org");
 
 export function authHeaders(acc: Account): Record<string, string> {
   if (!acc.token) throw new Error(deps.tr("main.noToken", { name: acc.label || acc.login }));

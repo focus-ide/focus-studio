@@ -1,5 +1,5 @@
-/* Lens · «Карта правок» (2D) — реализация вида.
-   Классический скрипт: кладёт render в globalThis.LensChangeMap3D (имя осталось от 3D-версии; точка входа — view.js).
+/* Focus · «Карта правок» (2D) — реализация вида.
+   Классический скрипт: кладёт render в globalThis.FocusChangeMap3D (имя осталось от 3D-версии; точка входа — view.js).
 
    Устройство. Две плоскости. Спереди — мир (div), который сдвигается и масштабируется; в нём «пузыри»: карточки кода
    (по умолчанию миниатюры), плашки классов, прямоугольники ассетов. Сзади — ореолы: у каждой карточки свой, цвета её
@@ -3041,7 +3041,7 @@ function render(el, graph, studio) {
     if (!meshLib) {
       meshLib = new Promise((res, rej) => {
         const s = document.createElement('script');
-        s.src = new URL('mesh-pair.js', (global.LensChangeMap3D && global.LensChangeMap3D.base) || document.baseURI).href;
+        s.src = new URL('mesh-pair.js', (global.FocusChangeMap3D && global.FocusChangeMap3D.base) || document.baseURI).href;
         s.onload = () => (global.lcmMeshPair ? res(global.lcmMeshPair) : rej(new Error('mesh-pair.js: no lcmMeshPair')));
         s.onerror = () => rej(new Error('mesh-pair.js: not loaded'));
         document.head.appendChild(s);
@@ -4016,5 +4016,5 @@ function render(el, graph, studio) {
   };
 }
 
-global.LensChangeMap3D = { render };
+global.FocusChangeMap3D = { render };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

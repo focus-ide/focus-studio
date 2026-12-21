@@ -1,7 +1,7 @@
-/* Lens · Холст — песочница. Исполняет код Claude и даёт ему помощников (описание — HELPERS.md).
+/* Focus · Холст — песочница. Исполняет код Claude и даёт ему помощников (описание — HELPERS.md).
    Связь с видом — только postMessage: run / graph / file (сюда), ready / done / select / readFile / error (отсюда). */
 /* Обёрнуто в функцию: вид передаёт её текст (toString) в iframe, там она и исполняется. */
-(globalThis.LensCanvasSrc = globalThis.LensCanvasSrc || {}).sandbox = function () {
+(globalThis.FocusCanvasSrc = globalThis.FocusCanvasSrc || {}).sandbox = function () {
 'use strict';
 
 const host = window.parent;

@@ -7,7 +7,7 @@ namespace Focus.Server;
 /// <summary>
 /// "Where is this script attached": Unity (MonoBehaviour guid in .prefab/.unity/.asset YAML -> GameObject name) and
 /// Godot (.tscn: ext_resource script path -> node path). Built lazily on the first question; per-file results are cached
-/// in the Lens data folder with file size and write time, so later questions re-read only changed files.
+/// in the Focus data folder with file size and write time, so later questions re-read only changed files.
 /// Files are read line by line, nothing big is kept in memory.
 /// </summary>
 public sealed class WhereUsedIndex
@@ -34,7 +34,7 @@ public sealed class WhereUsedIndex
     private WhereUsedIndex(string root, string kind) { _root = root; _kind = kind; }
 
     private string CacheFile =>
-        Path.Combine(LensPaths.ProjectDataDir(_root), _kind == "unity" ? "where-used-unity.bin" : "where-used-godot.bin");
+        Path.Combine(FocusPaths.ProjectDataDir(_root), _kind == "unity" ? "where-used-unity.bin" : "where-used-godot.bin");
 
     private static readonly string[] UnityExt = { ".prefab", ".unity", ".asset" };
     private static readonly HashSet<string> SkipDirs = new(StringComparer.OrdinalIgnoreCase)
@@ -223,7 +223,7 @@ public sealed class WhereUsedIndex
 
     // ---------- cache on disk ----------
 
-    private const string Magic = "LENSWU";
+    private const string Magic = "FOCUSWU";
     private const int Version = 1;
 
     private Dictionary<string, FileEntry> LoadCache()

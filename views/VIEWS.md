@@ -17,7 +17,7 @@ app/node_modules/.bin/electron tools/view-harness/shot.js --view <id> --sample m
   added/modified/untracked/deleted files, a binary asset, Code / Proposed / Past cards, git sections), `large` (~250).
   Built from this repo's real files: `studio.readFile` returns their real text (with a `rev`, `git show rev:file`).
   Made-up files of the large sample have no text: `readFile` rejects, the card has `snippet`.
-- `--skin`: a folder of `app/skins/` (`skin-1` ... `skin-11`, `style-1` ... `style-8`, `lens`). Skin pictures
+- `--skin`: a folder of `app/skins/` (`skin-1` ... `skin-11`, `style-1` ... `style-8`, `focus`). Skin pictures
   (`--tex-*`) are not loaded, the variables are.
 - `--update`: calls `update()` with a changed graph (one card gone, one new, a why and hunks changed) 0.4 s after
   render, to check that the update path does not throw.

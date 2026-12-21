@@ -46,7 +46,7 @@ public sealed class GraphTools(UiHub hub, TabContext ctx)
     }
 
     [McpServerTool(Name = "get_selection", ReadOnly = true), Description(
-        "Return the nodes the user has currently selected (clicked) in the Lens panel, with all their fields. " +
+        "Return the nodes the user has currently selected (clicked) in the Focus panel, with all their fields. " +
         "Call it when the user says 'this', 'selected', 'here' about the diagram.")]
     public string GetSelection()
     {

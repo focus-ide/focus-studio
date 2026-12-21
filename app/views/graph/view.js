@@ -1,4 +1,4 @@
-// Lens built-in view "graph": plain Cytoscape drawing of show_graph / find_links / path_between results.
+// Focus built-in view "graph": plain Cytoscape drawing of show_graph / find_links / path_between results.
 // Contract: render(el, graph, studio) -> { update(graph), destroy() }. Needs global `cytoscape` (index.html).
 
 const kindColor = {

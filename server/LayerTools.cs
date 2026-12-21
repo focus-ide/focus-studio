@@ -16,7 +16,7 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         "is shown as a plain card with no object bubble. Edits in two unrelated ends of the project = two areas.";
 
     [McpServerTool(Name = "map_group"), Description(
-        "Lens change map, layers: put a bubble on the back plane behind the cards it describes, with a clear title. " + LayerRule + " " +
+        "Focus change map, layers: put a bubble on the back plane behind the cards it describes, with a clear title. " + LayerRule + " " +
         "kind: gameobject | prefab | scene (a concrete object/asset of the game), area | namespace (a separate part of the code). " +
         "members: files or cards as on the map - 'path/File.cs' (all its cards), 'File.cs#Method' (one method), a card id, " +
         "a folder ('src/Data' or 'src/Data/': every card under it) or a glob ('*', '**', '?': 'src/**/*.json', '*.png'). " +
@@ -32,17 +32,17 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         [Description("Optional short note under the title.")] string? note = null)
         => maps.Get(ctx.Tab).Group(title, kind, members, parent, note);
 
-    [McpServerTool(Name = "map_ungroup"), Description("Lens change map, layers: remove a group bubble (by id or title). Its cards stay; inner groups move one level up.")]
+    [McpServerTool(Name = "map_ungroup"), Description("Focus change map, layers: remove a group bubble (by id or title). Its cards stay; inner groups move one level up.")]
     public string MapUngroup([Description("Group id from map_group / map_groups (or its title).")] string id)
         => maps.Get(ctx.Tab).Ungroup(id);
 
-    [McpServerTool(Name = "map_groups"), Description("Lens change map, layers: list the group bubbles: id, kind, title, outer group, cards on the map, members.")]
+    [McpServerTool(Name = "map_groups"), Description("Focus change map, layers: list the group bubbles: id, kind, title, outer group, cards on the map, members.")]
     public string MapGroups() => maps.Get(ctx.Tab).Groups();
 
     // ---------- the story on the map ----------
 
     private const string StoryIntro =
-        "Lens change map, story: tell the work as a story the reader follows on the map without any 'next' button - " +
+        "Focus change map, story: tell the work as a story the reader follows on the map without any 'next' button - " +
         "chapters in reading order (map_chapter), links that explain how fragments relate (map_link), notes on the few " +
         "lines a reader must not miss (map_note). Text in the user's language, laconic: the map is read at a glance, " +
         "details belong in the chat report. ";
@@ -122,12 +122,12 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         => maps.Get(ctx.Tab).StorySet(chapters, links, notes);
 
     [McpServerTool(Name = "map_story_remove"), Description(
-        "Lens change map, story: remove one chapter ('s:<step>'), link ('l:<n>') or note ('n:<n>') by id, or 'all' to clear " +
+        "Focus change map, story: remove one chapter ('s:<step>'), link ('l:<n>') or note ('n:<n>') by id, or 'all' to clear " +
         "the whole story. The cards stay.")]
     public string MapStoryRemove([Description("Id from map_story ('s:2', 'l:5', 'n:3') or 'all'.")] string id)
         => maps.Get(ctx.Tab).StoryRemove(id);
 
-    [McpServerTool(Name = "map_story"), Description("Lens change map, story: list the chapters, links and notes on the map with their ids.")]
+    [McpServerTool(Name = "map_story"), Description("Focus change map, story: list the chapters, links and notes on the map with their ids.")]
     public string MapStory() => maps.Get(ctx.Tab).Story();
 
     [McpServerTool(Name = "unity_where_used"), Description(

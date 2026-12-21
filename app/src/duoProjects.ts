@@ -149,7 +149,7 @@ export function duoProjectMenu(api: DuoProjectsApi, p: DuoProject, x: number, y:
 /** A line of text (the tab's name): Enter or OK = the text, Esc or a click outside = undefined. */
 function askText(title: string, value: string): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const back = h("div", "dlg-back lens-confirm");
+    const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
     const input = h("input", "dlg-input") as HTMLInputElement;
     input.value = value;
@@ -189,7 +189,7 @@ const BIG = 2 * 1024 * 1024 * 1024;
 /** The export's question: what goes in, with or without the AIs' memory. true / false = go, undefined = cancelled. */
 function askExport(p: DuoProject, info: { bytes?: number; files?: number; claude?: boolean; codex?: boolean }): Promise<boolean | undefined> {
   return new Promise((resolve) => {
-    const back = h("div", "dlg-back lens-confirm");
+    const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
     box.append(h("h2", "", t("duo.exportQ", { title: p.title })),
       h("p", "dlg-note", t("duo.exportWhat", { size: fmtBytes(info.bytes), n: info.files ?? 0 })));

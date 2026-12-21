@@ -18,7 +18,7 @@ const REAL = [
   ['app/src/projectsDialog.ts', 176, 'ProjectsDialog.open', 'Recent projects first'],
   ['app/src/repoDialogs.ts', 167, 'RepoDialogs.clone', 'Clone into the work folder from the settings'],
   ['app/src/updater.ts', 103, 'freshen', 'A newer version found after the download is fetched first'],
-  ['app/src/preload.ts', 86, 'lens.readBytes', 'File bytes for asset previews'],
+  ['app/src/preload.ts', 86, 'api.readBytes', 'File bytes for asset previews'],
   ['app/src/i18n.ts', 34, 't', 'Plural forms by vars.n'],
   ['app/src/loading.ts', 27, 'addLoader', 'The loading ring is turned by the compositor only'],
   ['app/src/ytGuard.ts', 28, 'guard', 'Only youtube.com frames are allowed'],

@@ -3,7 +3,7 @@
 // An AI's message has its name in its family's oval and its own shade of the background; Focus's own words are quiet
 // lines. A question an AI's program asks in its console stands here as a card (asks.ts). The input takes images, files,
 // audio and video, "@" for files and AIs, and "/" commands, which go to that AI's console.
-import type { ChatMedia, ChatMsg, LensApi } from "./bridge.js";
+import type { ChatMedia, ChatMsg, FocusApi } from "./bridge.js";
 import type { MemberInfo } from "./tabTypes.js";
 import type { Asks } from "./asks.js";
 import type { BoardRef, DuoBoard } from "./duoBoard.js";
@@ -104,7 +104,7 @@ export class ChatPane {
   onCommand?: (mid: string, text: string) => void;
 
   /** top: what stands above the messages (the list of AIs, notices). */
-  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: LensApi,
+  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi,
     private readonly members: Members, private readonly asks: Asks, private readonly board: DuoBoard, top: HTMLElement[]) {
     this.suggest = new Suggest(this.input, {
       files: () => api.listFiles(id), commands: () => api.listSlash(id), names: () => members.here().map(fullName),

@@ -63,7 +63,7 @@ const h = (tag: string, cls?: string, text?: string) => {
 const hostName = (x: Host) => (x === "github" ? "GitHub" : "Bitbucket");
 
 export function openSettings(api: SettingsApi) {
-  const back = h("div", "dlg-back lens-confirm settings-back");
+  const back = h("div", "dlg-back focus-confirm settings-back");
   const win = h("div", "settings");
   const nav = h("nav", "settings-nav");
   const body = h("div", "settings-body");
@@ -77,7 +77,7 @@ export function openSettings(api: SettingsApi) {
     back.classList.remove("in");
     setTimeout(() => back.remove(), 160);
   };
-  const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector(".lens-confirm:not(.settings-back)")) done(); };
+  const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector(".focus-confirm:not(.settings-back)")) done(); };
   document.addEventListener("keydown", key);
   close.addEventListener("click", done);
   back.addEventListener("mousedown", (e) => { if (e.target === back) done(); });
@@ -93,7 +93,7 @@ export function openSettings(api: SettingsApi) {
   }
   (nav.firstChild as HTMLElement).click();
 
-  /** General: interface language (applied after a restart; the button restarts Lens with the tabs as they are). */
+  /** General: interface language (applied after a restart; the button restarts Focus with the tabs as they are). */
   async function general() {
     body.replaceChildren();
     body.appendChild(h("h2", "", t("set.general")));
@@ -224,21 +224,21 @@ export function openSettings(api: SettingsApi) {
       check.hidden = s.state === "available" || s.state === "downloading" || s.state === "ready" || s.state === "unsupported";
     };
     check.addEventListener("click", () => void api.updateCheck());
-    install.addEventListener("click", () => window.dispatchEvent(new CustomEvent("lens-update-install")));
-    window.addEventListener("lens-update-installing", () => {
+    install.addEventListener("click", () => window.dispatchEvent(new CustomEvent("focus-update-install")));
+    window.addEventListener("focus-update-installing", () => {
       (install as HTMLButtonElement).disabled = true;
       check.hidden = true;
       state.textContent = t("upd.checking");
       state.classList.add("installing");
     });
     const back = () => { (install as HTMLButtonElement).disabled = false; state.classList.remove("installing"); };
-    window.addEventListener("lens-update-install-back", back); // another version now: shown, the next click is awaited
-    window.addEventListener("lens-update-install-failed", () => { back(); state.textContent = t("upd.installFailed"); });
+    window.addEventListener("focus-update-install-back", back); // another version now: shown, the next click is awaited
+    window.addEventListener("focus-update-install-failed", () => { back(); state.textContent = t("upd.installFailed"); });
     bar.append(check, install);
     body.append(auto, ver, bar, state, news);
     show(u.status);
-    const on = (e: Event) => { if (!state.isConnected) window.removeEventListener("lens-update", on); else show((e as CustomEvent).detail); };
-    window.addEventListener("lens-update", on);
+    const on = (e: Event) => { if (!state.isConnected) window.removeEventListener("focus-update", on); else show((e as CustomEvent).detail); };
+    window.addEventListener("focus-update", on);
   }
 
   async function accounts(editId?: string | "new") {
@@ -376,12 +376,12 @@ export function accountSummary(a: AccountView): string {
 }
 
 /**
- * Ask which account to use for this project (Lens style); undefined = cancel. offerNew adds "Create an account for
+ * Ask which account to use for this project (Focus style); undefined = cancel. offerNew adds "Create an account for
  * this project" (resolves "new"); with no choices the window says that no account fits.
  */
 export function chooseAccount(choices: AccountView[], host: string, title?: string, offerNew = false): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const back = h("div", "dlg-back lens-confirm");
+    const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
     box.append(h("h2", "", choices.length ? title ?? t("acc.choose", { host }) : t("acc.noneFits")),
       h("p", "dlg-note", choices.length ? t("acc.chooseNote") : t("acc.noneFitsNote")));
@@ -416,7 +416,7 @@ export function chooseAccount(choices: AccountView[], host: string, title?: stri
 /** "Create an account for this project": the form filled from the repository; resolves the saved account's id. */
 export function newAccountDialog(api: AccountFormApi, draft: AccountDraft): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const back = h("div", "dlg-back lens-confirm acc-new");
+    const back = h("div", "dlg-back focus-confirm acc-new");
     const box = h("div", "dlg");
     box.append(h("h2", "", t("acc.newForProject")), h("p", "dlg-note", t("acc.newForProjectNote")));
     const done = (id?: string) => {

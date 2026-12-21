@@ -1,4 +1,4 @@
-// What the window sees of Focus's main process (window.lens, src/preload.ts). Types only: nothing of this file is left
+// What the window sees of Focus's main process (window.focusApi, src/preload.ts). Types only: nothing of this file is left
 // after compilation.
 import type { AllLimits, FrameInfo, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
 import type { CodexModel } from "./models.js";
@@ -62,7 +62,7 @@ export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: num
 
 export interface SlashItem { name: string; description?: string; source?: string }
 
-export interface LensApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi, BoardApi {
+export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi, BoardApi {
   getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[] }>;
   getRecent(): Promise<string[]>;
   /** first: nothing to restore, a new tab opens. */

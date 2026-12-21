@@ -27,7 +27,7 @@ function argValue(name: string): string | undefined {
 const screenshotPath = argValue("--screenshot");
 const liveSelftest = !!screenshotPath && !!(argValue("--selftest-live") || argValue("--selftest-ask") || argValue("--selftest-resume"));
 // Separate app data for tests (keeps the user's tabs and state untouched).
-if (process.env.LENS_USER_DATA) app.setPath("userData", process.env.LENS_USER_DATA);
+if (process.env.FOCUS_USER_DATA) app.setPath("userData", process.env.FOCUS_USER_DATA);
 const isWin = process.platform === "win32";
 /** Windows app id = build.appId in package.json: the installer's shortcuts carry it; the window must too, or the
  *  taskbar shows it apart from the pinned Focus (with whatever icon the shell has for the bare exe). */
@@ -36,51 +36,22 @@ if (isWin && app.isPackaged) app.setAppUserModelId(APP_ID);
 // Reading git (status, diff) must not take .git/index.lock: background polls of the panel, the map server and claude
 // would otherwise collide with writes (jump, commit) - "index.lock: File exists". Inherited by every child process.
 process.env.GIT_OPTIONAL_LOCKS = "0";
-migrateFromLens();
-
-/**
- * The program was called Lens: its data folder (the sibling "Lens" of userData) is copied once into the new one
- * (state, projects, settings, accounts - DPAPI of the same user, copied as is - and project index caches).
- * The old folder stays. Copied into a temp folder first: a half copy never looks like finished data.
- */
-function migrateFromLens() {
-  const dst = app.getPath("userData");
-  const src = path.join(path.dirname(dst), "Lens");
-  if (path.basename(dst).toLowerCase() === "lens" || fs.existsSync(dst) || !fs.existsSync(src)) return;
-  const tmp = `${dst}.migrating-${process.pid}`;
-  let skipped = 0;
-  const copy = (from: string, to: string) => {
-    fs.mkdirSync(to, { recursive: true });
-    for (const e of fs.readdirSync(from, { withFileTypes: true })) {
-      const a = path.join(from, e.name), b = path.join(to, e.name);
-      try { if (e.isDirectory()) copy(a, b); else if (e.isFile()) fs.copyFileSync(a, b); } catch { skipped++; } // a locked cache file
-    }
-  };
-  try {
-    copy(src, tmp);
-    fs.renameSync(tmp, dst);
-    log(`data moved from ${src} to ${dst}${skipped ? ` (${skipped} locked files skipped)` : ""}`);
-  } catch (e) {
-    log(`data move from ${src} failed: ${e}`);
-    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
-  }
-}
 
 let win: BrowserWindow | undefined;
 let quitting = false;
 
-// Start-up timing: ms since the process started (LENS_LOG shows them as "t+…").
+// Start-up timing: ms since the process started (FOCUS_LOG shows them as "t+…").
 const T0 = Date.now() - Math.round(process.uptime() * 1000);
 function mark(what: string) { log(`t+${Date.now() - T0} ms ${what}`); }
 
 /** Focus's log: stdout and always a file in the app's data folder (focus.log, the previous one focus.old.log past 5 MB),
- *  so a step that did not happen leaves a trace on the person's computer; LENS_LOG puts it elsewhere. */
+ *  so a step that did not happen leaves a trace on the person's computer; FOCUS_LOG puts it elsewhere. */
 let logFile: string | undefined, logWrites = 0;
 function log(msg: string) {
-  process.stdout.write(`[lens] ${msg}\n`);
+  process.stdout.write(`[focus] ${msg}\n`);
   try {
-    logFile ??= process.env.LENS_LOG || path.join(app.getPath("userData"), "focus.log");
-    if (++logWrites % 200 === 1 && !process.env.LENS_LOG && fs.existsSync(logFile) && fs.statSync(logFile).size > 5 * 1048576)
+    logFile ??= process.env.FOCUS_LOG || path.join(app.getPath("userData"), "focus.log");
+    if (++logWrites % 200 === 1 && !process.env.FOCUS_LOG && fs.existsSync(logFile) && fs.statSync(logFile).size > 5 * 1048576)
       fs.renameSync(logFile, logFile.replace(/\.log$/, ".old.log"));
     fs.appendFileSync(logFile, `${new Date().toISOString()} ${msg}\n`);
   } catch { /* no log file: stdout only */ }
@@ -150,7 +121,7 @@ function loadStrings(): Record<string, string> {
   if (stringsCache) return stringsCache;
   // Chosen language, else the system: Russian if the system lists it among preferred languages (the Windows UI may be
   // English); English for an English-only system; anything else -> Russian.
-  const chosen = process.env.LENS_LANG || loadSettings().lang;
+  const chosen = process.env.FOCUS_LANG || loadSettings().lang;
   const prefs = [...app.getPreferredSystemLanguages(), app.getLocale()].filter(Boolean).map((l) => l.toLowerCase());
   const lang = chosen === "ru" || chosen === "en" ? chosen
     : prefs.some((l) => l.startsWith("ru")) ? "ru" : prefs[0]?.startsWith("en") ? "en" : "ru";
@@ -528,7 +499,7 @@ const projectKey = (p: string) => (isWin || process.platform === "darwin" ? path
 
 function serverDir(): string {
   // packaged: <resources>/server; dev: <repo>/app/out/main.js -> <repo>/server
-  if (process.env.LENS_SERVER_DIR) return process.env.LENS_SERVER_DIR;
+  if (process.env.FOCUS_SERVER_DIR) return process.env.FOCUS_SERVER_DIR;
   return app.isPackaged ? path.join(process.resourcesPath, "server") : path.resolve(__dirname, "..", "..", "server");
 }
 
@@ -546,7 +517,7 @@ async function acquireServer(project: string): Promise<Server> {
   const common = ["--port", String(port), "--project", project, "--parent-pid", String(process.pid)];
   const exeName = isWin ? "Focus.Server.exe" : "Focus.Server";
   // Explicit or packaged exe first; in development the freshest build wins (Debug vs Release).
-  const fixed = [process.env.LENS_SERVER_EXE, path.join(dir, exeName)].find((p): p is string => !!p && fs.existsSync(p));
+  const fixed = [process.env.FOCUS_SERVER_EXE, path.join(dir, exeName)].find((p): p is string => !!p && fs.existsSync(p));
   const exe = fixed ?? [path.join(dir, "bin", "Release", "net9.0", exeName), path.join(dir, "bin", "Debug", "net9.0", exeName)]
     .filter((p) => fs.existsSync(p))
     .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
@@ -590,10 +561,10 @@ async function acquireServer(project: string): Promise<Server> {
           return;
         }
       } catch { /* not yet */ }
-      if (proc.exitCode !== null) throw new Error("Lens server exited during start");
+      if (proc.exitCode !== null) throw new Error("Focus server exited during start");
       await new Promise((r) => setTimeout(r, 250));
     }
-    throw new Error("Lens server did not start in time");
+    throw new Error("Focus server did not start in time");
   })();
   s = { project, port, proc, users: 1, ready, flying: 0 };
   servers.set(key, s);
@@ -762,7 +733,7 @@ function doingOfTool(name: string, input: Record<string, unknown>): MemberDoing 
   if (/^Web(Fetch|Search)$/.test(name)) return { k: "web", what: cut(s("query") || s("url").replace(/^https?:\/\/(www\.)?/, ""), 32) };
   if (/^(Task|Agent)$/.test(name)) return { k: "agents", what: cut(s("description"), 32) };
   if (/^(TodoWrite|Task(Create|Update|List|Get)|EnterPlanMode|ExitPlanMode)$/.test(name)) return { k: "plan" };
-  const own = /^mcp__lens__(.+)$/.exec(name)?.[1];
+  const own = /^mcp__focus__(.+)$/.exec(name)?.[1];
   if (own) return doingOfFocusTool(own);
   return { k: "tool", what: cut(name.replace(/^mcp__/, "").replace(/__/g, ": "), 32) };
 }
@@ -829,7 +800,7 @@ function takeStatusLine(m: Member, body: string) {
 
 /**
  * An AI is started once, with this address in its settings: whatever folder the tab's tools look at now, its calls find
- * the server of that folder. /mcp - the 'lens' tools (the tab in the X-Lens-Tab header); /hook?tab=&m=&e= - Claude's hooks
+ * the server of that folder. /mcp - the 'focus' tools (the tab in the X-Focus-Tab header); /hook?tab=&m=&e= - Claude's hooks
  * (JSON in, the answer back); /line?tab=&m= - Claude's status line (its JSON; the empty answer leaves Claude's own line empty).
  */
 function startStatusServer(): Promise<void> {
@@ -876,7 +847,7 @@ async function serverOf(tab: Tab): Promise<Server | undefined> {
 
 /** One request of an AI's MCP client, passed on as it is; the server it went to lives until it is answered. */
 async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
-  const tab = tabs.get(String(req.headers["x-lens-tab"] ?? ""));
+  const tab = tabs.get(String(req.headers["x-focus-tab"] ?? ""));
   const s = tab && (await serverOf(tab));
   if (!s) { req.resume(); res.writeHead(503, { "Content-Type": "text/plain" }).end("The Focus tab is closed or its server did not start."); return; }
   s.flying++;
@@ -885,7 +856,7 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   req.on("data", (c: Buffer) => {
     if (mover || head.length > 8000) return;
     head += c.toString("latin1");
-    if (/"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head)) tab.mover = mover = String(req.headers["x-lens-agent"] ?? "");
+    if (/"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head)) tab.mover = mover = String(req.headers["x-focus-agent"] ?? "");
   });
   const out = http.request({ host: "127.0.0.1", port: s.port, method: req.method, path: req.url, headers: { ...req.headers, host: `127.0.0.1:${s.port}` } }, (r) => {
     res.writeHead(r.statusCode ?? 502, r.headers);
@@ -2227,7 +2198,7 @@ function duoMediaNote(id: string, m: DuoMsg, agent: DuoAgent): string {
       : `audio ${mmss(x.sec)}`;
     const how = memberOf(id, agent)?.kind === "codex"
       ? (x.kind === "video" ? `chat_media(${m.n}) shows its frames and plays its sound` : `chat_media(${m.n}) plays it to you`)
-      : x.kind === "video" ? `mcp__lens__chat_media(${m.n}) shows its frames${x.audio ? `; ${hearer(id)}` : ""}`
+      : x.kind === "video" ? `mcp__focus__chat_media(${m.n}) shows its frames${x.audio ? `; ${hearer(id)}` : ""}`
         : hearer(id);
     return `[${what}: ${duoRel(id, x.file)} - ${how}]`;
   }).join("\n");
@@ -4055,7 +4026,7 @@ function doingOfCodex(p: any): MemberDoing | undefined {
   }
   if (call === "view_image") return { k: "look" };
   if (call === "update_plan") return { k: "plan" };
-  const own = /^mcp__lens__(\w+)$/.exec(call)?.[1];
+  const own = /^mcp__focus__(\w+)$/.exec(call)?.[1];
   if (own) return doingOfFocusTool(own);
   return call && call !== "exec" ? { k: "tool", what: cut(call.replace(/^mcp__/, "").replace(/__/g, ": "), 32) } : undefined;
 }
@@ -4127,9 +4098,9 @@ function startCodex(m: Member, keep: boolean) {
     "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(), ...workDirs()])].map(toml).join(",")}]`,
     ...(pick ? ["-m", pick.model, "-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
     "-c", `developer_instructions=${toml(rulesFor(m, goesOn))}`,
-    "-c", `mcp_servers.lens.url=${toml(`http://127.0.0.1:${statusPort}/mcp`)}`,
-    "-c", `mcp_servers.lens.http_headers={"X-Lens-Tab"=${toml(tab.id)},"X-Lens-Agent"=${toml(m.id)}}`,
-    "-c", `mcp_servers.lens.default_tools_approval_mode="approve"`,
+    "-c", `mcp_servers.focus.url=${toml(`http://127.0.0.1:${statusPort}/mcp`)}`,
+    "-c", `mcp_servers.focus.http_headers={"X-Focus-Tab"=${toml(tab.id)},"X-Focus-Agent"=${toml(m.id)}}`,
+    "-c", `mcp_servers.focus.default_tools_approval_mode="approve"`,
     // its terminal notifications for this launch: a question or an approval it waits for comes as OSC 9 (its words
     // for the chat's card and the system notification); the user's own `notify` program is left as it is
     "-c", `tui.notifications=["approval-requested","plan-mode-prompt","async-question"]`,
@@ -4181,10 +4152,10 @@ function startCodex(m: Member, keep: boolean) {
 /** Temp files of a Claude: the MCP config and its settings with hooks. They name Focus's fixed address, so they hold
  *  wherever the tab's tools look. */
 function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
-  m.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lens-"));
+  m.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "focus-"));
   const mcp = path.join(m.tmpDir, "mcp.json");
   fs.writeFileSync(mcp, JSON.stringify({
-    mcpServers: { lens: { type: "http", url: `http://127.0.0.1:${statusPort}/mcp`, headers: { "X-Lens-Tab": m.tab.id, "X-Lens-Agent": m.id } } },
+    mcpServers: { focus: { type: "http", url: `http://127.0.0.1:${statusPort}/mcp`, headers: { "X-Focus-Tab": m.tab.id, "X-Focus-Agent": m.id } } },
   }, null, 2));
   const settings = path.join(m.tmpDir, "settings.json");
   const hook = (e: string, sec = 5) => [{ type: "command", command: hookCommand(m, e, sec), timeout: sec + 5 }];
@@ -4219,7 +4190,7 @@ function startClaude(m: Member, keep: boolean) {
   const pick = duoState(tab.id).models?.[m.id];
   const claudeArgs = [
     ...(resume ? ["--resume", resume] : []),
-    "--settings", cfg.settings, "--append-system-prompt", rulesFor(m, goesOn), "--allowedTools", "mcp__lens", "--mcp-config", cfg.mcp,
+    "--settings", cfg.settings, "--append-system-prompt", rulesFor(m, goesOn), "--allowedTools", "mcp__focus", "--mcp-config", cfg.mcp,
     // the model and effort the person picked for it ("auto" effort is Claude's default)
     ...(pick ? ["--model", pick.model, ...(pick.effort === "auto" ? [] : ["--effort", pick.effort])] : []),
     // Live self-test runs unattended on a temp copy: accept file edits without prompts.
@@ -4389,7 +4360,7 @@ function rulesFor(m: Member, goesOn: boolean): string {
     (list ? `Also here: ${list}. ` : "You are the only AI here now. ") +
     "AIs join and leave: the chat says so. Each works in its own terminal, which the user usually does not see. The user's word " +
     "decides, and the user's messages come first." +
-    (claude ? " Focus's tools are the mcp__lens__* ones; below they go by their short names." : " Focus's tools are those of the 'lens' MCP server."),
+    (claude ? " Focus's tools are the mcp__focus__* ones; below they go by their short names." : " Focus's tools are those of the 'focus' MCP server."),
     "CHAT: the chat is the ONLY channel between you, the other AIs and the user - nobody reads your terminal, it is your " +
     "workbench. Post with chat_post (reply_to = the number of the message you answer). " +
     (claude
@@ -4734,7 +4705,7 @@ function workDirFromInstaller(): string | undefined {
 
 /** Folder for new thin copies: Settings -> General, else the installer's choice, else the default. Existing copies stay. */
 function workRoot(): string {
-  if (process.env.LENS_WORK_DIR) return process.env.LENS_WORK_DIR;
+  if (process.env.FOCUS_WORK_DIR) return process.env.FOCUS_WORK_DIR;
   for (const dir of [loadSettings().workDir, workDirFromInstaller(), defaultWorkRoot()]) {
     if (!dir) continue;
     try {
@@ -4753,7 +4724,7 @@ function dropCopyData(dir: string) {
   try { fs.rmSync(serverDataDir(dir), { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }); } catch (e) { log(`copy data not removed: ${e}`); }
 }
 
-/** Same folder the C# server uses for a project's data (LensPaths in server/IndexCache.cs.ProjectDataDir). */
+/** Same folder the C# server uses for a project's data (FocusPaths in server/IndexCache.cs.ProjectDataDir). */
 function serverDataDir(folder: string): string {
   const full = path.resolve(folder).replace(/[\\/]+$/, "");
   const hash = require("crypto").createHash("sha1").update(full.toLowerCase(), "utf8").digest("hex").slice(0, 8);
@@ -5158,7 +5129,7 @@ async function createPr(id: string, title?: string, description?: string): Promi
   if (!t) throw new Error(tr("main.noTab"));
   const branch = t.branch ?? (await G.currentBranch(t.project));
   if (!branch) throw new Error(tr("main.notOnBranch"));
-  const testUrl = screenshotPath ? process.env.LENS_SELFTEST_REMOTE_URL : undefined;
+  const testUrl = screenshotPath ? process.env.FOCUS_SELFTEST_REMOTE_URL : undefined;
   const url = testUrl ?? (await G.git(t.project, ["config", "--get", "remote.origin.url"])).out;
   const remote = await parseRemote(url);
   if (!remote) throw new Error(tr("main.unknownHost", { url: url.trim() || "-" }));
@@ -5182,7 +5153,7 @@ async function createPr(id: string, title?: string, description?: string): Promi
   let res: Response;
   try {
     if (remote.host === "github") {
-      const api = process.env.LENS_GITHUB_API ?? "https://api.github.com";
+      const api = process.env.FOCUS_GITHUB_API ?? "https://api.github.com";
       res = await fetch(`${api}/repos/${remote.owner}/${remote.repo}/pulls`, {
         method: "POST",
         headers: { Authorization: `Bearer ${acc.token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "Focus" },
@@ -5190,7 +5161,7 @@ async function createPr(id: string, title?: string, description?: string): Promi
         signal,
       });
     } else {
-      const api = process.env.LENS_BITBUCKET_API ?? "https://api.bitbucket.org";
+      const api = process.env.FOCUS_BITBUCKET_API ?? "https://api.bitbucket.org";
       res = await fetch(`${api}/2.0/repositories/${remote.owner}/${remote.repo}/pullrequests`, {
         method: "POST",
         headers: { ...A.authHeaders(acc), "Content-Type": "application/json" },
@@ -5380,7 +5351,7 @@ async function freeIndexLock(dir: string, minAgeMs = 10_000): Promise<string | u
 /** "Looks like a stale git lock file: remove it and go on?" - never removed silently. */
 async function offerStaleLock(lock: string, dir: string): Promise<boolean> {
   log(`stale lock offered: ${lock}`);
-  const answer = testAnswer("LENS_TEST_STALE_LOCK_ANSWER"); // "yes" | "no" in a test profile
+  const answer = testAnswer("FOCUS_TEST_STALE_LOCK_ANSWER"); // "yes" | "no" in a test profile
   const r = answer ? { response: answer === "yes" ? 0 : 1 } : await dialog.showMessageBox(win!, {
     type: "warning", buttons: [tr("common.yes"), tr("common.no")], defaultId: 1, cancelId: 1,
     message: tr("main.staleLock"), detail: tr("main.staleLockDetail", { dir, file: lock }),
@@ -5400,8 +5371,8 @@ async function checkStaleLocks() {
   }
 }
 
-/** Automatic answer to a question, only in a test profile (LENS_USER_DATA): native dialogs cannot be clicked by a test. */
-const testAnswer = (name: string) => (process.env.LENS_USER_DATA ? process.env[name] : undefined);
+/** Automatic answer to a question, only in a test profile (FOCUS_USER_DATA): native dialogs cannot be clicked by a test. */
+const testAnswer = (name: string) => (process.env.FOCUS_USER_DATA ? process.env[name] : undefined);
 
 /** A jump error for the window: a plain sentence, git's own words under "Details". */
 type JumpError = { message: string; details?: string };
@@ -5573,10 +5544,10 @@ async function runJump(x: Tab, by?: string): Promise<JumpResult> {
 
   // Changes in the main folder that no tab owns (mostly an editor's own rewrites of its files) are set aside in git stash
   // without a question; then the tab says how many files and under what name, with "Take into this tab" and "Discard"
-  // (asideDo). Self-test picks the way itself (LENS_SELFTEST_FOREIGN=take|stash|discard).
+  // (asideDo). Self-test picks the way itself (FOCUS_SELFTEST_FOREIGN=take|stash|discard).
   let foreign: ForeignChoice | undefined, foreignFiles = 0;
   if (!live && !already && (foreignFiles = (await G.dirtyFiles(repo)).length) > 0)
-    foreign = screenshotPath && process.env.LENS_SELFTEST_FOREIGN ? (process.env.LENS_SELFTEST_FOREIGN as ForeignChoice) : "stash";
+    foreign = screenshotPath && process.env.FOCUS_SELFTEST_FOREIGN ? (process.env.FOCUS_SELFTEST_FOREIGN as ForeignChoice) : "stash";
 
   await pauseGit(repo); // the project's background git reads wait
   try {
@@ -5618,7 +5589,7 @@ async function runJump(x: Tab, by?: string): Promise<JumpResult> {
     }
     if (xSha) await G.stashApply(repo, xSha);
     if (foreign === "take" && mainSha) await G.stashApply(repo, mainSha);
-    if (screenshotPath && process.env.LENS_SELFTEST_JUMP_FAIL === "after-checkout") throw new Error("test failure after checkout");
+    if (screenshotPath && process.env.FOCUS_SELFTEST_JUMP_FAIL === "after-checkout") throw new Error("test failure after checkout");
 
     // The branch of the main folder's tab gets a copy with its work.
     if (live) {
@@ -6016,7 +5987,7 @@ async function addProjectAt(id: string, dir: string): Promise<string> {
 async function mcpCall(port: number, tab: string, method: string, params: unknown, id = 1): Promise<any> {
   const r = await fetch(`http://127.0.0.1:${port}/mcp`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "X-Lens-Tab": tab },
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "X-Focus-Tab": tab },
     body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
   });
   const text = await r.text();
@@ -6058,8 +6029,8 @@ async function selftestEdit(tab: Tab, item: string, sessionId: string, mark?: st
   const ret = lines.findIndex((l, i) => i > decl && /^\s*return\b/.test(l));
   if (decl < 0 || ret < 0) { log(`selftest-edit: ${method} not found in ${rel}`); return; }
   const indent = lines[ret].match(/^\s*/)![0];
-  lines[ret] = lines[ret] + " // lens: checked";
-  lines.splice(ret, 0, `${indent}// lens selftest: edited ${method}`, `${indent}var lensProbe = 0;`);
+  lines[ret] = lines[ret] + " // focus: checked";
+  lines.splice(ret, 0, `${indent}// focus selftest: edited ${method}`, `${indent}var focusProbe = 0;`);
   fs.writeFileSync(abs, lines.join(nl));
   await runHook(tab, "post", payload("PostToolUse"));
   log(`selftest-edit [${tab.id}, session ${sessionId}]: ${rel} ${method} at line ${ret + 1}`);
@@ -6089,9 +6060,9 @@ async function screenshotFlow(file: string, firstTab: string) {
     return;
   }
 
-  // --selftest-ask 1: send LENS_SELFTEST_PROMPT through the input panel, wait until claude is done.
+  // --selftest-ask 1: send FOCUS_SELFTEST_PROMPT through the input panel, wait until claude is done.
   if (argValue("--selftest-ask")) {
-    await askFlow(t1, process.env.LENS_SELFTEST_PROMPT ?? "", wc);
+    await askFlow(t1, process.env.FOCUS_SELFTEST_PROMPT ?? "", wc);
     await snap(wc, file);
     log(pidLine());
     app.quit();
@@ -6104,7 +6075,7 @@ async function screenshotFlow(file: string, firstTab: string) {
     saveAccount({ host: "bitbucket", label: "Личный", login: "me@example.invalid", owner: "", token: "t2" }); // i18n-ignore (self-test)
     saveAccount({ host: "github", label: "GitHub", login: "me", owner: "", token: "t3" });
     const urls = [
-      "ssh://git@bitbucket.org/myspace/tool.git", "git@github.com:me/lens.git", "https://github.com/me/lens",
+      "ssh://git@bitbucket.org/myspace/tool.git", "git@github.com:me/focus.git", "https://github.com/me/focus",
     ];
     for (const url of urls) {
       const r = await parseRemote(url);
@@ -6113,7 +6084,7 @@ async function screenshotFlow(file: string, firstTab: string) {
       log(`selftest remote ${url} -> ${r ? `${r.host} ${r.owner}/${r.repo}` : "не распознан"}; подходят: [${fit}]; выбор: ${chosen}`); // i18n-ignore (self-test)
     }
     await sleep(500);
-    await wc.executeJavaScript(`window.__lensSettings && window.__lensSettings()`);
+    await wc.executeJavaScript(`window.__focusSettings && window.__focusSettings()`);
     await sleep(800);
     await snap(wc, file);
     log(pidLine());
@@ -6121,15 +6092,15 @@ async function screenshotFlow(file: string, firstTab: string) {
     return;
   }
 
-  // --selftest-pr: PR through a local stub (LENS_GITHUB_API / LENS_BITBUCKET_API), directly and via MCP create_pr.
+  // --selftest-pr: PR through a local stub (FOCUS_GITHUB_API / FOCUS_BITBUCKET_API), directly and via MCP create_pr.
   if (argValue("--selftest-pr")) {
     saveAccount({ host: "bitbucket", label: "Тест", login: "dev@example.invalid", owner: "", token: "bb-test-token" }); // i18n-ignore (self-test)
     log(`selftest accounts save: ${saveAccount({ host: "github", label: "Тест", login: "dev", owner: "", token: "gh-test-token" }) ?? "ok"}`); // i18n-ignore (self-test)
     const raw = fs.readFileSync(accountsFile(), "utf8");
     log(`selftest accounts on disk contain plain token: ${raw.includes("gh-test-token") || raw.includes("bb-test-token")}`);
-    process.env.LENS_SELFTEST_REMOTE_URL = "https://github.com/demo/proj.git";
+    process.env.FOCUS_SELFTEST_REMOTE_URL = "https://github.com/demo/proj.git";
     try { log(`selftest PR github: ${await createPr(t1.id)}`); } catch (e) { log(`selftest PR github failed: ${e}`); }
-    process.env.LENS_SELFTEST_REMOTE_URL = "git@bitbucket.org:team/proj.git";
+    process.env.FOCUS_SELFTEST_REMOTE_URL = "git@bitbucket.org:team/proj.git";
     const r = await mcpCall(t1.port, t1.id, "tools/call", { name: "create_pr", arguments: { title: "From Claude", description: "via MCP" } }, 20);
     log(`selftest PR bitbucket via MCP: ${r.result?.content?.[0]?.text ?? JSON.stringify(r)}`);
     await sleep(1500);
@@ -6142,7 +6113,7 @@ async function screenshotFlow(file: string, firstTab: string) {
   // --selftest-resume <tab key>: a short talk in the tab, jump, then ask what it was: the AI works on as it was.
   const resumeKey = argValue("--selftest-resume");
   if (resumeKey) {
-    const want = Number(process.env.LENS_SELFTEST_TABS ?? "1");
+    const want = Number(process.env.FOCUS_SELFTEST_TABS ?? "1");
     await waitFor("tabs", () => [...tabs.values()].filter((t) => firstOf(t)?.pty).length >= want, 60_000);
     const t = tabs.get(resumeKey)!, m = firstOf(t);
     const talk = async (text: string) => {
@@ -6172,7 +6143,7 @@ async function screenshotFlow(file: string, firstTab: string) {
   // --selftest-jump <tab key>: jump that tab into the main folder, log where everything ended up.
   const jumpKey = argValue("--selftest-jump");
   if (jumpKey) {
-    const want = Number(process.env.LENS_SELFTEST_TABS ?? "1");
+    const want = Number(process.env.FOCUS_SELFTEST_TABS ?? "1");
     await waitFor("tabs", () => [...tabs.values()].filter((t) => firstOf(t)?.pty).length >= want, 60_000);
     await sleep(2000);
     const pidsOf = () => [...tabs.values()].map((t) => `${t.id}:claude=${firstOf(t)?.pty?.pid},server=${servers.get(projectKey(t.project))?.proc.pid}`).join(" ");
@@ -6213,48 +6184,48 @@ async function screenshotFlow(file: string, firstTab: string) {
     await new Promise((r) => setTimeout(r, 2500));
   }
 
-  await wc.executeJavaScript(`window.__lensSelect && window.__lensSelect("")`);
+  await wc.executeJavaScript(`window.__focusSelect && window.__focusSelect("")`);
   await new Promise((r) => setTimeout(r, 500));
   const sel = await mcpCall(t1.port, t1.id, "tools/call", { name: "get_selection", arguments: {} }, 4);
   log(`selftest get_selection [${t1.id}]: ${(sel.result?.content?.[0]?.text ?? JSON.stringify(sel)).slice(0, 200)}`);
 
   await new Promise((r) => setTimeout(r, 6000));
-  await wc.executeJavaScript(`window.__lensPanel && window.__lensPanel("git")`); // the git frame open: its files are read below
+  await wc.executeJavaScript(`window.__focusPanel && window.__focusPanel("git")`); // the git frame open: its files are read below
   await sleep(1000);
-  // LENS_SELFTEST_REVEAL=<file name>: click that file in the left panel (the view reveals its block).
-  if (process.env.LENS_SELFTEST_REVEAL) {
+  // FOCUS_SELFTEST_REVEAL=<file name>: click that file in the left panel (the view reveals its block).
+  if (process.env.FOCUS_SELFTEST_REVEAL) {
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline && !(await wc.executeJavaScript(`document.querySelectorAll(".page.on .files-row").length`))) await sleep(500);
-    const clicked = await wc.executeJavaScript(`(() => { const rows = [...document.querySelectorAll(".page.on .files-row")]; const r = rows.find((x) => x.textContent.includes(${JSON.stringify(process.env.LENS_SELFTEST_REVEAL)})); if (r) r.click(); return !!r; })()`);
+    const clicked = await wc.executeJavaScript(`(() => { const rows = [...document.querySelectorAll(".page.on .files-row")]; const r = rows.find((x) => x.textContent.includes(${JSON.stringify(process.env.FOCUS_SELFTEST_REVEAL)})); if (r) r.click(); return !!r; })()`);
     log(`selftest reveal click: ${clicked}`);
     await sleep(2500);
   }
   const filesDom = await wc.executeJavaScript(`(() => { const b = document.querySelector(".page.on .files-body"); return b ? b.children.length + " sections: " + b.innerText.replace(/\\s+/g, " ").slice(0, 300) : "no files panel"; })()`);
   log(`selftest files panel: ${filesDom}`);
   await snap(wc, file);
-  // LENS_SELFTEST_SKINS=id,id,...: the same window in each skin (<file>-skin-<id>.png), plus text contrast per skin.
-  for (const id of (process.env.LENS_SELFTEST_SKINS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
-    const ok = await wc.executeJavaScript(`window.__lensSkin ? window.__lensSkin(${JSON.stringify(id)}) : false`);
+  // FOCUS_SELFTEST_SKINS=id,id,...: the same window in each skin (<file>-skin-<id>.png), plus text contrast per skin.
+  for (const id of (process.env.FOCUS_SELFTEST_SKINS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    const ok = await wc.executeJavaScript(`window.__focusSkin ? window.__focusSkin(${JSON.stringify(id)}) : false`);
     await sleep(700);
-    const contrast = await wc.executeJavaScript(`window.__lensContrast ? window.__lensContrast() : ""`);
+    const contrast = await wc.executeJavaScript(`window.__focusContrast ? window.__focusContrast() : ""`);
     log(`selftest skin ${id}: ${ok ? "applied" : "NOT applied"}; contrast ${contrast}`);
     await snap(wc, file.replace(/\.png$/i, `-skin-${id}.png`));
   }
-  // LENS_SELFTEST_PICKER=1: the projects window with the skin menu of the first project open (<file>-picker.png).
-  if (process.env.LENS_SELFTEST_PICKER) {
-    await wc.executeJavaScript(`window.__lensProjects && window.__lensProjects()`);
+  // FOCUS_SELFTEST_PICKER=1: the projects window with the skin menu of the first project open (<file>-picker.png).
+  if (process.env.FOCUS_SELFTEST_PICKER) {
+    await wc.executeJavaScript(`window.__focusProjects && window.__focusProjects()`);
     await sleep(800);
     await wc.executeJavaScript(`(() => { const b = document.querySelector(".skin-btn"); if (b) b.click(); return !!b; })()`);
     await sleep(500);
     await snap(wc, file.replace(/\.png$/i, "-picker.png"));
   }
-  // LENS_SELFTEST_ACTIVATE=<part>: make that git panel part active, snapshot again (<file>-active.png).
-  if (process.env.LENS_SELFTEST_ACTIVATE) {
-    const part = JSON.stringify(process.env.LENS_SELFTEST_ACTIVATE);
+  // FOCUS_SELFTEST_ACTIVATE=<part>: make that git panel part active, snapshot again (<file>-active.png).
+  if (process.env.FOCUS_SELFTEST_ACTIVATE) {
+    const part = JSON.stringify(process.env.FOCUS_SELFTEST_ACTIVATE);
     const ok = await wc.executeJavaScript(`(() => { const p = document.querySelector('.page.on .gp[data-part=' + ${JSON.stringify(part)} + '] .gp-head'); if (p) p.click(); return !!p; })()`);
     await sleep(600);
     const rows = await wc.executeJavaScript(`[...document.querySelectorAll(".page.on .gp")].map((g) => g.dataset.part + "=" + g.getBoundingClientRect().height.toFixed(0) + "px/" + g.querySelectorAll(".files-row").length + "rows").join(" ")`);
-    log(`selftest activate ${process.env.LENS_SELFTEST_ACTIVATE}: ${ok}; ${rows}`);
+    log(`selftest activate ${process.env.FOCUS_SELFTEST_ACTIVATE}: ${ok}; ${rows}`);
     // Hover the first file's last icon: row icons and the tooltip show up on the snapshot.
     const pt = await wc.executeJavaScript(`(() => { const r = document.querySelector('.page.on .gp.active .files-row'); if (!r) return null; const rr = r.getBoundingClientRect(); return { x: Math.round(rr.left + 40), y: Math.round(rr.top + rr.height / 2) }; })()`);
     if (pt) {
@@ -6296,9 +6267,9 @@ async function liveFlow(tab: Tab, spec: string, wc: Electron.WebContents) {
   await sleep(2500);
 
   // Image comes via env: some argv values crash Chromium start-up.
-  const img = process.env.LENS_SELFTEST_IMAGE;
+  const img = process.env.FOCUS_SELFTEST_IMAGE;
   const text = `Добавь комментарий-строку в начало метода ${method} в файле ${rel}.\n` + // i18n-ignore (self-test)
-    `Текст комментария: // Lens: проверка панели ввода\n` + // i18n-ignore (self-test)
+    `Текст комментария: // Focus: проверка панели ввода\n` + // i18n-ignore (self-test)
     `Картинку ниже просто назови одним словом в ответе, больше ничего не делай.`; // i18n-ignore (self-test)
   const mark = m.output.length;
   wc.send("selftest-input", { tab: tab.id, text, image: img ? saveImage(fs.readFileSync(img), path.extname(img).slice(1)) : undefined });
@@ -6311,7 +6282,7 @@ async function liveFlow(tab: Tab, spec: string, wc: Electron.WebContents) {
   // Let claude finish (annotate_change) and the map animate in.
   await waitFor("claude idle", () => !/esc to interrupt/i.test(plain(m.output.slice(-3000))), 120_000);
   await sleep(4000);
-  const cards = await wc.executeJavaScript(`window.__lensCards ? window.__lensCards(${JSON.stringify(tab.id)}) : -1`);
+  const cards = await wc.executeJavaScript(`window.__focusCards ? window.__focusCards(${JSON.stringify(tab.id)}) : -1`);
   log(`selftest-live: change cards on this tab's map: ${cards}`);
 }
 
@@ -6337,7 +6308,7 @@ async function askFlow(tab: Tab, prompt: string, wc: Electron.WebContents) {
     await sleep(500);
   }
   await sleep(3000);
-  const st = await wc.executeJavaScript(`window.__lensCardStatus ? window.__lensCardStatus(${JSON.stringify(tab.id)}) : ""`);
+  const st = await wc.executeJavaScript(`window.__focusCardStatus ? window.__focusCardStatus(${JSON.stringify(tab.id)}) : ""`);
   log(`selftest-ask: cards on the map: ${st}`);
 }
 
@@ -6354,8 +6325,8 @@ async function snap(wc: Electron.WebContents, file: string) {
 }
 
 /**
- * --selftest-repos <dir>: accounts against a local API stub and local git servers (LENS_GITHUB_API, LENS_BITBUCKET_API,
- * LENS_GIT_HOSTS). <dir> holds disk-a / disk-b (repositories with an origin) and gets new/, bb/ and clone/.
+ * --selftest-repos <dir>: accounts against a local API stub and local git servers (FOCUS_GITHUB_API, FOCUS_BITBUCKET_API,
+ * FOCUS_GIT_HOSTS). <dir> holds disk-a / disk-b (repositories with an origin) and gets new/, bb/ and clone/.
  */
 async function reposSelftest(dir: string) {
   const say = (m: string) => log(`selftest repos: ${m}`);
@@ -6593,7 +6564,7 @@ async function main() {
     const r = await G.branchParts(t.project, t.parent, t.branch ?? st2?.head, st2, k.key, cache);
     // The main folder may have been switched to this branch outside Focus (by Claude, SourceTree...): no jump then.
     if (t.thin && t.repo && t.branch) r.mainHere = (await G.mainHeadBranch(t.repo)) === t.branch;
-    if (process.env.LENS_LOG) log(`branch files [${id}]: ${r.tree.rows.length}/${r.staged.length}/${r.unstaged.length}`);
+    if (process.env.FOCUS_LOG) log(`branch files [${id}]: ${r.tree.rows.length}/${r.staged.length}/${r.unstaged.length}`);
     return r;
   };
   // Part "Changes": files of a commit (against its first parent) or of a line's whole range, with +/- counts.
@@ -7021,7 +6992,7 @@ async function main() {
     await reposSelftest(path.resolve(reposDir));
     const shot = argValue("--selftest-shot");
     if (shot) {
-      await win.webContents.executeJavaScript(`document.querySelector(".dlg-back") || window.__lensProjects()`);
+      await win.webContents.executeJavaScript(`document.querySelector(".dlg-back") || window.__focusProjects()`);
       await sleep(1500);
       await snap(win.webContents, shot);
     }

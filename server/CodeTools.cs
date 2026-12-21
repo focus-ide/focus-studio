@@ -16,12 +16,12 @@ public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx, Change
         "Symbol: 'Type', 'Type.Member', 'Namespace.Type.Member' or a simple member name. " +
         "Code under #if blocks inactive in the project configuration is not compiled, so not indexed: its name matches " +
         "come separately as 'possibleInInactiveCode'. " +
-        "Returns nodes/edges JSON; by default also draws it in the Lens panel.")]
+        "Returns nodes/edges JSON; by default also draws it in the Focus panel.")]
     public async Task<string> FindLinks(
         [Description("Symbol name: 'Type', 'Type.Member', 'Namespace.Type.Member' or a simple member name.")] string symbol,
         [Description("Steps to follow (1-4).")] int depth = 1,
         [Description("'out' (what it uses), 'in' (who uses it) or 'both'.")] string direction = "both",
-        [Description("Draw the result in the Lens panel.")] bool show = true,
+        [Description("Draw the result in the Focus panel.")] bool show = true,
         [Description("Node limit.")] int maxNodes = 120)
     {
         var (g, wait) = await index.TryGetAsync();
@@ -85,12 +85,12 @@ public sealed class CodeTools(CodeIndex index, UiHub hub, TabContext ctx, Change
         "C# code map (Roslyn): shortest chain of links between two symbols, passing through classes " +
         "(calls, field/property reads and writes, inheritance, field types, class membership). " +
         "Tries the direction of use first (from -> to), then any direction. " +
-        "Returns the path steps and nodes/edges JSON; by default also draws it in the Lens panel.")]
+        "Returns the path steps and nodes/edges JSON; by default also draws it in the Focus panel.")]
     public async Task<string> PathBetween(
         [Description("Start symbol ('Type' or 'Type.Member').")] string from,
         [Description("Target symbol ('Type' or 'Type.Member').")] string to,
         [Description("Maximum steps.")] int maxSteps = 12,
-        [Description("Draw the result in the Lens panel.")] bool show = true)
+        [Description("Draw the result in the Focus panel.")] bool show = true)
     {
         var (g, wait) = await index.TryGetAsync();
         if (g == null) return wait!;

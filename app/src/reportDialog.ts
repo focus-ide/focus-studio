@@ -191,7 +191,7 @@ export class ReportNotice {
   private show() {
     const p = this.list[0];
     if (!p) return this.fold();
-    const back = h("div", "dlg-back lens-confirm in-page report-back");
+    const back = h("div", "dlg-back focus-confirm in-page report-back");
     back.appendChild(buildView(p.view, 1, this.list.length, (a) => void this.answer(p, a), () => this.fold()));
     // a press on the view's background or text does not move the focus away from where the person types (except in
     // the English text, which can be selected); a click outside the box folds it

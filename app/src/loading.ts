@@ -6,8 +6,8 @@ const FALLBACK_MS = 60_000; // a part that never reports (no server, claude miss
 /** Put the indicator over `host` (positioned); returns "ready" - call it any number of times. */
 export function addLoader(host: HTMLElement, label?: string): () => void {
   const box = document.createElement("div");
-  box.className = "lens-loading";
-  box.innerHTML = `<svg class="lens-spin" viewBox="0 0 40 40" aria-hidden="true"><circle class="track" cx="20" cy="20" r="16"/><circle class="arc" cx="20" cy="20" r="16"/></svg>`;
+  box.className = "focus-loading";
+  box.innerHTML = `<svg class="focus-spin" viewBox="0 0 40 40" aria-hidden="true"><circle class="track" cx="20" cy="20" r="16"/><circle class="arc" cx="20" cy="20" r="16"/></svg>`;
   if (label) {
     const s = document.createElement("span");
     s.textContent = label;

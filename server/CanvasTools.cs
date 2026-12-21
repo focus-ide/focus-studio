@@ -27,7 +27,7 @@ public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
         "lamp(x, y, z, {color, intensity}); label3d(x, y, z, str); animate(fn); keepCamera(). Y is up; the camera fits the drawing. " +
         "Colors: violet, blue, cyan, green, yellow, orange, red, pink, gray, white or any CSS color. " +
         "Any helper accepts {id}: clicking that object selects it (see get_selection). " +
-        "Full helper reference: views/canvas/HELPERS.md in the Lens folder.")]
+        "Full helper reference: views/canvas/HELPERS.md in the Focus folder.")]
     public async Task<string> CanvasDraw(
         [Description("JavaScript to run on the canvas (helpers are in scope as plain names).")]
         string code,
@@ -58,7 +58,7 @@ public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
 
         int sent = await hub.ShowGraphAsync(tab, graph);
         if (sent == 0)
-            return "The Lens panel is not connected yet; the drawing will be shown when it connects (errors will not be reported back).";
+            return "The Focus panel is not connected yet; the drawing will be shown when it connects (errors will not be reported back).";
 
         var until = DateTime.UtcNow.AddSeconds(10);
         while (DateTime.UtcNow < until)
@@ -70,7 +70,7 @@ public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
                 if (n is not JsonObject o || Str(o["id"]) != ResultId || Str(o["req"]) != req) continue;
                 // The code ran, but the user does not see it (view not mounted, 0x0, another view on top, clipped).
                 if (Str(o["hidden"]) is { Length: > 0 } hidden)
-                    return $"Not shown: the code ran, but the drawing is not visible in the Lens panel - {hidden}. Do not tell the user it is drawn.";
+                    return $"Not shown: the code ran, but the drawing is not visible in the Focus panel - {hidden}. Do not tell the user it is drawn.";
                 if (o["ok"] is JsonValue okv && okv.TryGetValue<bool>(out var ok) && ok)
                     return $"Drawn and visible ({(Str(o["info"]) is { Length: > 0 } info ? (info.StartsWith(mode) ? info : mode + ", " + info) : mode)}).";
                 var line = o["line"] is JsonValue lv && lv.TryGetValue<int>(out var l) ? $" at line {l}" : "";

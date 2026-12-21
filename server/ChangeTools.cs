@@ -8,8 +8,8 @@ namespace Focus.Server;
 public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
 {
     [McpServerTool(Name = "annotate_change"), Description(
-        "Lens change map: after EVERY code edit, call this once for the edited place with a short 'why' " +
-        "(one phrase, in the user's language) and marks. Available marks are listed by the Lens marks file " +
+        "Focus change map: after EVERY code edit, call this once for the edited place with a short 'why' " +
+        "(one phrase, in the user's language) and marks. Available marks are listed by the Focus marks file " +
         "(default: Network, CPU, GPU) - add a mark ONLY if the change really affects it, otherwise pass none. " +
         "The edit itself is recorded automatically; this only adds the explanation to its card. " +
         "In a review, put a remark as ONE map_note with kind 'issue'/'doubt' (lines + text): the bubble on the lines " +
@@ -125,13 +125,13 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "new_sheet"), Description(
-        "Lens change map: start a new sheet for a new task. The current sheet is saved to the Lens app data (not into the project) " +
+        "Focus change map: start a new sheet for a new task. The current sheet is saved to the Focus app data (not into the project) " +
         "and the map is cleared. Call it when the user starts a clearly different task.")]
     public string NewSheet([Description("Short title of the new task.")] string? title = null)
         => maps.Get(ctx.Tab).NewSheet(title);
 
     private const string MapIntro =
-        "Lens 3D map (the tab's map panel) is your main way to SHOW code to the user. " +
+        "Focus 3D map (the tab's map panel) is your main way to SHOW code to the user. " +
         "Cards accumulate on the current sheet; several calls in a row are fine. ";
 
     [McpServerTool(Name = "map_show_code"), Description(MapIntro +
@@ -172,7 +172,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     public async Task<string> SetCommitMessage(UiHub hub, [Description("Commit message.")] string text)
     {
         int n = await hub.SendToTabAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["type"] = "commit-message", ["text"] = text, ["agent"] = ctx.Agent });
-        return n > 0 ? "The commit message is in the field." : "The Lens window is not connected.";
+        return n > 0 ? "The commit message is in the field." : "The Focus window is not connected.";
     }
 
     [McpServerTool(Name = "create_pr"), Description(
@@ -353,6 +353,6 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
 
-    [McpServerTool(Name = "map_clear"), Description("Lens 3D map: remove all cards from the current sheet (nothing is saved).")]
+    [McpServerTool(Name = "map_clear"), Description("Focus 3D map: remove all cards from the current sheet (nothing is saved).")]
     public string MapClear() => maps.Get(ctx.Tab).Clear();
 }

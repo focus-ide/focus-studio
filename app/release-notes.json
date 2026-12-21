@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.80",
+    "ru": [
+      "Прежнее имя программы, Lens, убрано отовсюду: в консоли ИИ теперь «Calling focus…» вместо «Calling lens…», его инструменты называются mcp__focus__….",
+      "Общий для команды список пометок карты Focus теперь ищет в .focus/marks.json проекта: если у вас был .lens/marks.json, переименуйте папку.",
+      "Указатель кода проекта после обновления один раз собирается заново: первая карта в большом проекте может открыться не сразу."
+    ],
+    "en": [
+      "The program's former name, Lens, is gone everywhere: an AI's console now says \"Calling focus…\" instead of \"Calling lens…\", and its tools are named mcp__focus__….",
+      "A team's shared list of map marks is now read from .focus/marks.json of the project: if you had .lens/marks.json, rename the folder.",
+      "The project's code index is rebuilt once after the update: the first map of a large project may take a while to open."
+    ]
+  },
+  {
     "version": "0.1.79",
     "ru": [
       "Новый вид окна: чат, карта, git и видео — отдельные карточки в тёмно-синих тонах, у каждой одна строка заголовка.",

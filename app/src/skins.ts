@@ -12,7 +12,7 @@ export interface SkinInfo {
   textures: { window?: string; panel?: string; pattern?: string };
 }
 
-export const DEFAULT_SKIN = "lens";
+export const DEFAULT_SKIN = "focus";
 let skins: SkinInfo[] = [];
 const cssEls = new Map<string, HTMLLinkElement | HTMLStyleElement>(); // skin id -> its stylesheet
 let texEl: HTMLStyleElement | undefined, glassEl: HTMLStyleElement | undefined;
@@ -333,7 +333,7 @@ export function skinPicker(current: string | undefined, onPick: (id: string) => 
 function buildMenu(value: string, onPick: (id: string) => void): HTMLElement {
   const menu = document.createElement("div");
   menu.className = "skin-menu";
-  const api = (window as any).lens;
+  const api = (window as any).focusApi;
   void api?.skinsRescan?.(); // a user skin edited meanwhile comes with a new list (main: skins-changed)
   let userLine = false;
   for (const s of skins) {
