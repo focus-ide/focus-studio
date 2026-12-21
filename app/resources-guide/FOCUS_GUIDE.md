@@ -522,6 +522,15 @@ ChatGPT (OpenAI's Codex CLI). No git column, no input panel, no map.
   without stopping it - no message (the user's or the partner's) is typed into its CLI, no wake, no "New in chat" on
   its tool answers; its own `chat_post` and `chat_history` still work, and its row is dimmed. Kept with the Duo. On
   play the missed messages are not pushed in: the agent gets one line naming them (`chat_history` shows them).
+- Autopause: the "A" toggle left of play/pause, on for every agent of every Duo unless the user turns it off (kept per
+  agent with the Duo). It watches the agent's usage limits (Claude: the account's 5-hour and weekly windows; ChatGPT:
+  Codex's own windows; checked as new numbers come and once a minute). At 85% of the 5-hour window or 95% of the week
+  it pauses the agent (the same pause as the button; the pair gets a blue frame, the tooltip names the limit and when
+  it renews), tells it once, if it is working, to finish its step and end its turn, and tells the partner not to wait
+  for it. At 95% / 98% it stops a working turn (Esc; Claude's background agents too). When the windows renew it lifts
+  its own pause and the agent gets "limits renewed, go on" plus the usual missed-messages line; the partner is told it
+  is back. Play pressed during an autopause lets the agent go on: those windows are left alone until they renew. A
+  pause the user put on is never lifted by it.
 - Model and effort: each agent's button shows the full model name with its version and the effort level (e.g.
   "GPT-6.3 Astra · xhigh", "Opus 5.5 · high"). A click opens the menu: the models by full name with the version
   (Claude: every known version of each family; ChatGPT: the models the Duo's `codex debug models` lists, asked once per

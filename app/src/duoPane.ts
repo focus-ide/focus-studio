@@ -76,6 +76,9 @@ export interface DuoApi extends ResultApi, BoardApi {
   /** Agents the person disconnected from the chat (they work on; nothing of the chat reaches them). */
   duoPaused(id: string): Promise<{ claude?: boolean; codex?: boolean }>;
   duoPause(id: string, agent: Agent, paused: boolean): void;
+  /** The autopause (on for every agent unless the person turned it off) and what it holds. */
+  duoAuto(id: string): Promise<DuoAuto>;
+  duoSetAuto(id: string, agent: Agent, on: boolean): void;
   duoLayout(id: string): Promise<unknown>;
   duoSetLayout(id: string, layout: unknown): void;
 }
@@ -195,6 +198,13 @@ const refText = (s: string) => {
 };
 /** The chip's mark: a small board. */
 const BOARD = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2" width="13" height="9.5" rx="1.5"/><path d="M4.5 8.5 7 6l2 2 2.5-2.5M6 14.5l2-3 2 3"/></svg>';
+/** The autopause as main keeps it: agents it is off for, and the agents it holds (which limit, how full, until when
+ *  in unix seconds, whether it put the pause on and stopped the turn). */
+export interface DuoAuto {
+  off?: Partial<Record<Agent, true>>;
+  hold?: Partial<Record<Agent, { kind: "five" | "week"; pct: number; until: number; paused?: true; stopped?: true }>>;
+}
+
 /** A limit window by its length (5 hours, a week, else hours) and how much of it is used; its reset time in the
  *  tooltip when known (unix seconds; a window already reset shows 0 until new numbers come). */
 const winLabel = (minutes: number, pct: number, resets?: number) => {
@@ -283,6 +293,7 @@ export class DuoPane {
   private compactNext: Partial<Record<Agent, boolean>> = {};
   /** Agents the person disconnected from the chat (main keeps it; the window shows what it says). */
   private paused: Partial<Record<Agent, boolean>> = {};
+  private auto: DuoAuto = {};
   private ctxMenu?: { el: HTMLElement; agent: Agent; btn: HTMLElement };
   private readonly ctxMenuOff = (e: Event) => {
     const m = this.ctxMenu;
@@ -417,6 +428,7 @@ export class DuoPane {
     });
     void api.duoModels(id).then((p) => { this.picks = p ?? {}; this.drawMeters(); });
     void api.duoPaused(id).then((p) => this.setPaused(p)).catch(() => undefined);
+    void api.duoAuto(id).then((a) => this.setAuto(a)).catch(() => undefined);
     void (codexModelsOnce ??= api.codexModels().then((l) => { if (!l.length) codexModelsOnce = undefined; return l; }))
       .then((l) => { this.codexModels = l; this.drawMeters(); if (this.menu?.agent === "codex") this.fillMenu(); });
   }
@@ -461,6 +473,10 @@ export class DuoPane {
 
   setPaused(p: { claude?: boolean; codex?: boolean } | undefined) {
     this.paused = { claude: !!p?.claude, codex: !!p?.codex };
+    this.drawMeters();
+  }
+  setAuto(a: DuoAuto | undefined) {
+    this.auto = a ?? {};
     this.drawMeters();
   }
   setClaudeCtx(ctx: number | null) { this.claude.ctx = ctx; this.drawMeters(); }
@@ -568,10 +584,29 @@ export class DuoPane {
       const off = !!this.paused[agent], pause = h("button", "duo-pause");
       pause.innerHTML = off ? PLAY : PAUSE;
       pause.title = t(off ? "duo.resumeTip" : "duo.pauseTip", { who: who(agent) });
-      pause.setAttribute("aria-label", pause.title);
       pause.addEventListener("click", () => this.api.duoPause(this.id, agent, !off));
+      // the autopause's toggle, left of it: on, the agent is paused near the end of its usage limits and let go when
+      // they renew; a pause it put on frames both in blue
+      const autoOn = !this.auto.off?.[agent], hold = this.auto.hold?.[agent];
+      const auto = h("button", "duo-auto" + (autoOn ? " on" : ""), "A");
+      auto.title = t(autoOn ? "duo.autoOnTip" : "duo.autoOffTip", { who: who(agent) });
+      auto.setAttribute("aria-pressed", String(autoOn));
+      auto.addEventListener("click", () => this.api.duoSetAuto(this.id, agent, !autoOn));
+      const held = !!hold?.paused && off;
+      if (hold) {
+        const d = new Date(hold.until * 1000), today = d.toDateString() === new Date().toDateString();
+        const note = t("duo.autoHeldTip", { who: who(agent), limit: t(hold.kind === "five" ? "duo.limitFive" : "duo.limitWeek"),
+          n: Math.round(hold.pct), when: today ? hhmm(d.getTime()) : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) }) +
+          (hold.stopped ? "\n" + t("duo.autoStopped") : "");
+        auto.title += "\n" + note;
+        if (held) pause.title = note + "\n" + pause.title;
+      }
+      pause.setAttribute("aria-label", pause.title);
       el.classList.toggle("paused", off);
-      el.replaceChildren(pause, h("span", "duo-dot" + (waits ? " wait" : busy ? " busy" : ""), ""), name, mdl, ...wins,
+      const pair = h("span", "duo-pair" + (held ? " held" : ""));
+      pair.append(auto, pause);
+      el.replaceChildren(pair,
+        h("span", "duo-dot" + (waits ? " wait" : busy ? " busy" : ""), ""), name, mdl, ...wins,
         ...(typeof ctx === "number" ? [ctxBtn(ctx)] : []));
     };
     this.flushCompact();

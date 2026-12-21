@@ -1144,7 +1144,15 @@ body.duo-moving iframe, body.resizing iframe { pointer-events: none; }
 .duo-pause:hover { background: var(--btn-hover); }
 .duo-pause:focus-visible { outline: 1px solid var(--accent); }
 .duo-pause svg { width: 10px; height: 10px; }
-.duo-meter.paused > :not(.duo-pause) { opacity: .4; }
+.duo-meter.paused > :not(.duo-pair) { opacity: .4; }
+/* The autopause toggle «A» left of play/pause, the two in one pair; a pause the autopause put on frames the pair in blue. */
+.duo-pair { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 1px; border: 1px solid transparent; border-radius: 10px; }
+.duo-pair.held { border-color: #3d8bff; box-shadow: 0 0 0 1px color-mix(in srgb, #3d8bff 35%, transparent), 0 0 6px color-mix(in srgb, #3d8bff 45%, transparent); }
+.duo-auto { all: unset; flex: none; box-sizing: border-box; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; cursor: pointer; font: 700 10px/1 var(--font-ui); color: var(--text-mute); background: transparent; border: 1px dashed color-mix(in srgb, var(--text-mute) 55%, transparent); }
+.duo-auto.on { color: var(--text); border: 1px solid transparent; background: color-mix(in srgb, var(--text-mute) 16%, transparent); }
+.duo-pair.held .duo-auto.on { color: #fff; background: #3d8bff; }
+.duo-auto:hover { background: var(--btn-hover); }
+.duo-auto:focus-visible { outline: 1px solid var(--accent); }
 /* the context chip: a button with one item, /compact */
 .duo-ctx { font: inherit; cursor: pointer; }
 .duo-ctx:hover { background: var(--btn-hover); }

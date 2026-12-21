@@ -16,7 +16,7 @@ import { MiniPlayer, type YtState } from "./youtube.js";
 import { VerdictCard, toVerdict, type Verdict } from "./reviewVerdict.js";
 import { TabStrip } from "./tabStrip.js";
 import { ReportNotice } from "./reportDialog.js";
-import { DuoPane, fitTerminal, DUO_SCROLLBACK, FIT_QUIET_MS, type DuoApi, type DuoMsg, type CodexInfo } from "./duoPane.js";
+import { DuoPane, fitTerminal, DUO_SCROLLBACK, FIT_QUIET_MS, type DuoApi, type DuoMsg, type CodexInfo, type DuoAuto } from "./duoPane.js";
 import type { ResultInfo } from "./duoResult.js";
 
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
@@ -162,6 +162,7 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   onDuoTitle(cb: (id: string, title: string) => void): void;
   /** Which agents of a Duo the person disconnected from the chat (main's word, after every change). */
   onDuoPaused(cb: (id: string, paused: { claude?: boolean; codex?: boolean }) => void): void;
+  onDuoAuto(cb: (id: string, auto: DuoAuto) => void): void;
   /** The 5 Duo projects worked on last. */
   duoRecent(): Promise<DuoProject[]>;
   /** duo_summary: the Duo's .duo/summary.md replaced (the answer for the agent). */
@@ -1618,6 +1619,7 @@ lens.onDuoResult((id, info) => pages.get(id)?.duo?.result.show(info));
 lens.onDuoResultReload((id, files) => pages.get(id)?.duo?.result.reload(false, files));
 lens.onDuoTitle((id, title) => pages.get(id)?.setDuoTitle(title));
 lens.onDuoPaused((id, p) => pages.get(id)?.duo?.setPaused(p));
+lens.onDuoAuto((id, a) => pages.get(id)?.duo?.setAuto(a));
 
 /** Header summary: a yellow chip "1 waiting" (click - the next tab that waits for you), grey "2 working"; empty when idle. */
 const claudeSum = document.createElement("div");

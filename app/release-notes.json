@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.75",
+    "ru": [
+      "Duo: автопауза — кнопка «A» слева от паузы у каждого агента, по умолчанию включена. Когда 5-часовой лимит агента доходит до 85% (недельный — до 95%), он встаёт на паузу: отключается от чата, получает просьбу закончить текущий шаг, напарник узнаёт, что его не ждать; пара кнопок обводится синей рамкой, подсказка говорит, до какого часа. На 95% / 98% его ход останавливается. Когда лимиты обновятся, пауза снимается сама и агент продолжает работу. Нажатый во время автопаузы «плей» отпускает агента до обновления лимитов."
+    ],
+    "en": [
+      "Duo: autopause - an \"A\" toggle left of each agent's pause button, on by default. When the agent's 5-hour limit reaches 85% (the weekly one 95%) it is paused: disconnected from the chat, asked to finish its current step, and its partner is told not to wait for it; the pair gets a blue frame and the tooltip says until when. At 95% / 98% its turn is stopped. When the limits renew the pause lifts by itself and the agent goes on. Play pressed during an autopause lets the agent go on until the limits renew."
+    ]
+  },
+  {
     "version": "0.1.74",
     "ru": [
       "Duo, чат: пузырьки «…печатает…» и карточка «ждёт вас» появляются сразу, без плавного проявления — иначе они могли оставаться невидимыми на своём месте в конце чата."

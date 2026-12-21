@@ -709,6 +709,7 @@ function takeStatusLine(tab: Tab, body: string) {
   const same = JSON.stringify({ ...limits, at: 0 }) === JSON.stringify({ ...next, at: 0 });
   limits = next;
   win?.webContents.send("limits", limits);
+  if (!same) duoAutoAll("claude");
   if (!same) { try { fs.writeFileSync(limitsFile(), JSON.stringify(limits)); } catch { /* next time */ } }
 }
 
@@ -1330,7 +1331,9 @@ function duoRules(me: "claude" | "codex", dir: string, goesOn = false): string {
     "with 'New in chat: ...' when something came while you worked, and a message of the user in full: the user's word " +
     "comes first - act on it at once, even mid-task. " +
     "The user may disconnect you from the chat for a while: you keep working (chat_post and chat_history still work), " +
-    "but nothing of the chat reaches you; when you are connected again, a line names the messages you missed. " +
+    "but nothing of the chat reaches you; when you are connected again, a line names the messages you missed. Focus's " +
+    "autopause does the same when your usage limits run low: it tells you to finish your step and end your turn, may " +
+    "stop your turn, and when the limits renew connects you again and tells you to go on. " +
     "The user's likes and dislikes of your messages come as a line '[Duo chat] the user liked your #n' - take them as a " +
     "signal to keep or change course. " +
     "Keep chat messages short (a few lines), in the user's language; no greetings, thanks or politeness, and do not answer " +
@@ -1449,6 +1452,15 @@ interface DuoState {
   paused?: { claude?: true; codex?: true };
   /** The messages an agent missed while disconnected (first and last number): named once in its next delivery. */
   missed?: { claude?: [number, number]; codex?: [number, number] };
+  /** Autopause is on for every agent of every Duo unless the person turned it off here. */
+  autoOff?: { claude?: true; codex?: true };
+  /** An autopause under way (duoAuto). */
+  autoHold?: { claude?: AutoHold; codex?: AutoHold };
+  /** Usage windows ("five:<reset>") the person let an agent go on in (play during its autopause): left alone until they
+   *  renew. */
+  autoLet?: { claude?: string[]; codex?: string[] };
+  /** The line an agent gets with its next delivery once its autopause is over. */
+  autoBack?: { claude?: string; codex?: string };
   /** The panels as the user left them (the window's own shape: order, widths, terminals shown). */
   layout?: unknown;
 }
@@ -2139,14 +2151,23 @@ function duoFresh(id: string, agent: DuoAgent): DuoMsg[] {
 /** Something in the chat should wake the agent: a new message that is not only for the record, or the note on what
  *  it missed while disconnected. */
 const duoDue = (id: string, agent: DuoAgent) => !!tabs.get(id)?.duo &&
-  (duoFresh(id, agent).some((m) => !m.quiet) || (!!duoState(id).missed?.[agent] && !duoState(id).paused?.[agent]));
+  (duoFresh(id, agent).some((m) => !m.quiet) ||
+    ((!!duoState(id).missed?.[agent] || !!duoState(id).autoBack?.[agent]) && !duoState(id).paused?.[agent]));
 
-/** The person disconnects an agent from the chat (it works on; nothing of the chat reaches it) or connects it again.
- *  Back, what went by meanwhile is not typed in (it may be stale): its cursor moves to the end, and its next delivery
- *  names those messages in one line (duoMissed). */
-function duoPause(id: string, agent: DuoAgent, on: boolean) {
+/** The person (or the autopause) disconnects an agent from the chat (it works on; nothing of the chat reaches it) or
+ *  connects it again. Back, what went by meanwhile is not typed in (it may be stale): its cursor moves to the end, and
+ *  its next delivery names those messages in one line (duoMissed). The person's play during an autopause lets the agent
+ *  go on: the windows that set it off are left alone until they renew. */
+function duoPause(id: string, agent: DuoAgent, on: boolean, byAuto = false) {
   if (!tabs.get(id)?.duo) return;
   const st = duoState(id);
+  if (!on && !byAuto && st.autoHold?.[agent]) {
+    const keys = autoWindows(id, agent).filter((w) => w.pct >= AUTO_SOFT[w.kind]).map((w) => `${w.kind}:${w.resets}`);
+    (st.autoLet ??= {})[agent] = [...new Set([...(st.autoLet[agent] ?? []), ...keys])];
+    delete st.autoHold[agent];
+    duoSave(id);
+    duoAutoShow(id);
+  }
   if (on !== !!st.paused?.[agent]) {
     if (on) (st.paused ??= {})[agent] = true;
     else {
@@ -2163,12 +2184,164 @@ function duoPause(id: string, agent: DuoAgent, on: boolean) {
 
 /** The line an agent connected again gets once, with its next delivery: what went by while it was disconnected. */
 function duoMissed(id: string, agent: DuoAgent): string {
-  const st = duoState(id), r = st.missed?.[agent];
-  if (!r || st.paused?.[agent]) return "";
-  delete st.missed![agent];
+  const st = duoState(id), r = st.missed?.[agent], back = st.autoBack?.[agent];
+  if ((!r && !back) || st.paused?.[agent]) return "";
+  if (r) delete st.missed![agent];
+  if (back) delete st.autoBack![agent];
   duoSave(id);
-  return `While you were disconnected from the chat (paused by the person), ${r[0] === r[1] ? `message #${r[0]}` : `messages #${r[0]}-#${r[1]}`} ` +
-    "went by; chat_history shows them if you need them.";
+  const gone = r ? `While you were disconnected from the chat, ${r[0] === r[1] ? `message #${r[0]}` : `messages #${r[0]}-#${r[1]}`} ` +
+    "went by; chat_history shows them if you need them." : "";
+  return [back, gone].filter(Boolean).join(" ");
+}
+
+// ---------- autopause: an agent near the end of its usage limits is paused, told to wrap up, stopped, let go again ----------
+
+/** Percent of a usage window at which the autopause pauses the agent and tells it to wrap up its step (soft), and at
+ *  which it stops the agent's turn (hard): the 5-hour window and the weekly one. */
+const AUTO_SOFT = { five: 85, week: 95 }, AUTO_HARD = { five: 95, week: 98 };
+type AutoKind = keyof typeof AUTO_SOFT;
+/** What the autopause did to an agent: the window that holds it longest (its percent), until when (unix seconds: the
+ *  latest reset of the windows over the line), and whether it put the pause on (not one of the person's), told the agent
+ *  to wrap up, stopped its turn. */
+interface AutoHold { kind: AutoKind; pct: number; until: number; paused?: true; noted?: true; stopped?: true }
+const AUTO_KIND_NAME: Record<AutoKind, string> = { five: "5-hour", week: "weekly" };
+
+/** An agent's usage windows still running (a window past its reset is renewed): Claude's are its account's, from the
+ *  status line; ChatGPT's come with Codex's token counts (a window without a reset time: from when it was read). */
+function autoWindows(id: string, agent: DuoAgent): { kind: AutoKind; pct: number; resets: number }[] {
+  const out: { kind: AutoKind; pct: number; resets: number }[] = [];
+  if (agent === "claude") {
+    if (limits?.five) out.push({ kind: "five", ...limits.five });
+    if (limits?.week) out.push({ kind: "week", ...limits.week });
+  } else {
+    const c = codexes.get(id);
+    for (const w of c?.info.wins ?? []) {
+      if (!(w.minutes > 0)) continue;
+      out.push({ kind: w.minutes <= 24 * 60 ? "five" : "week", pct: w.pct,
+        resets: w.resets || Math.round((c!.winsAt ?? Date.now()) / 1000) + w.minutes * 60 });
+    }
+  }
+  const now = Date.now() / 1000;
+  return out.filter((w) => w.resets > now);
+}
+
+/** The agent works right now (its turn runs): Claude's spinner, Codex's task. */
+function autoWorking(id: string, agent: DuoAgent): boolean {
+  if (agent === "claude") { const t = tabs.get(id); return !!t?.pty && spinnerFresh(t, 3000); }
+  const c = codexes.get(id);
+  return !!c?.pty && (!!c.busy || Date.now() - (c.spinnerAt ?? 0) < 3000);
+}
+
+/** A menu or question for the person on the agent's screen: nothing is typed into it then. */
+function autoAsks(id: string, agent: DuoAgent): boolean {
+  if (duoAsks.get(id)?.has(agent)) return true;
+  return agent === "claude" ? tabs.get(id)?.claude === "wait" : !!codexes.get(id)?.blocked;
+}
+
+/** A moment as the agent reads it: "14:20", or "Mon 14:20" when it is not today. */
+function autoWhen(unix: number): string {
+  const d = new Date(unix * 1000), hm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${hm}`;
+}
+
+/** Types a line into a working agent at once (it takes it at its next step), as the person's word mid-turn goes. */
+function autoType(id: string, agent: DuoAgent, text: string): boolean {
+  const p = agent === "claude" ? tabs.get(id)?.pty : codexes.get(id)?.pty;
+  if (!p || autoAsks(id, agent)) return false;
+  p.write(`\x1b[200~${text}\x1b[201~`);
+  setTimeout(() => p.write("\r"), 150);
+  return true;
+}
+
+/** Claude's background agents run (they spend the same limits while its own turn is over). */
+const autoBackground = (id: string, agent: DuoAgent) => agent === "claude" && !!tabs.get(id) && subagentsRun(tabs.get(id)!);
+
+/** When the autopause last stopped an agent ("<tab>:<agent>"): a second Esc soon after the first opens Claude's rewind. */
+const autoStoppedAt = new Map<string, number>();
+
+/** Stops the agent's turn (Esc, as the chat's Stop does); Claude's background agents too (its own "stop all agents"
+ *  keys, pressed twice as it asks). Not again within 15 s. */
+function autoStop(id: string, agent: DuoAgent): boolean {
+  const key = `${id}:${agent}`;
+  if (Date.now() - (autoStoppedAt.get(key) ?? 0) < 15_000) return false;
+  autoStoppedAt.set(key, Date.now());
+  if (agent === "codex") { codexes.get(id)?.pty?.write("\x1b"); return true; }
+  const t = tabs.get(id), p = t?.pty;
+  if (!t || !p) return false;
+  if (spinnerFresh(t, 3000)) p.write("\x1b");
+  if (subagentsRun(t)) for (const ms of [600, 1100]) setTimeout(() => { if (t.pty === p) p.write("\x18\x0b"); }, ms);
+  return true;
+}
+
+/** One look at an agent's limits (every minute, and whenever new numbers come): over the soft line it is paused (its
+ *  partner hears it) and, while it works, told to finish its step; over the hard line its turn is stopped (again if it
+ *  starts working); once the windows renew the pause goes and the agent is told to go on. */
+function duoAuto(id: string, agent: DuoAgent) {
+  if (!tabs.get(id)?.duo) return;
+  const st = duoState(id), now = Date.now() / 1000, was = JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]);
+  const let_ = (st.autoLet?.[agent] ?? []).filter((k) => Number(k.split(":")[1]) > now); // a renewed window is watched again
+  if (let_.length) (st.autoLet ??= {})[agent] = let_; else delete st.autoLet?.[agent];
+  let h = st.autoHold?.[agent];
+  if (st.autoOff?.[agent]) { if (h) duoAutoLift(id, agent, false); return; }
+  const over = autoWindows(id, agent).filter((w) => w.pct >= AUTO_SOFT[w.kind] && !let_.includes(`${w.kind}:${w.resets}`));
+  if (!over.length) {
+    if (h && now >= h.until - 5) duoAutoLift(id, agent, true);
+    else if (JSON.stringify([h, st.autoLet?.[agent]]) !== was) duoSave(id);
+    return;
+  }
+  const top = over.reduce((a, b) => (b.resets > a.resets ? b : a)), hard = over.some((w) => w.pct >= AUTO_HARD[w.kind]);
+  const other: DuoAgent = agent === "claude" ? "codex" : "claude";
+  if (!h) {
+    h = { kind: top.kind, pct: Math.round(top.pct), until: Math.max(...over.map((w) => w.resets)) };
+    (st.autoHold ??= {})[agent] = h;
+    if (!st.paused?.[agent]) {
+      h.paused = true;
+      duoPause(id, agent, true, true);
+      const line = `[Duo chat] Focus: ${DUO_NAME[agent]} is on autopause until about ${autoWhen(h.until)} (its ` +
+        `${AUTO_KIND_NAME[h.kind]} usage limit is at ${h.pct}%) and gets no chat messages meanwhile - do not wait for it.`;
+      if (!st.paused?.[other]) { if (other === "claude") sendToTab(id, line); else codexSend(id, line); }
+    }
+    log(`duo autopause [${id}] ${agent}: ${h.kind} ${h.pct}% until ${new Date(h.until * 1000).toISOString()}`);
+  } else Object.assign(h, { kind: top.kind, pct: Math.round(top.pct), until: Math.max(...over.map((w) => w.resets)) });
+  const working = autoWorking(id, agent);
+  if (hard && (working || autoBackground(id, agent))) { if (autoStop(id, agent)) h.stopped = true; }
+  else if (working) {
+    if (!h.noted && autoType(id, agent, `[Focus autopause] Your ${AUTO_KIND_NAME[h.kind]} usage limit is at ${h.pct}%: ` +
+      `you are disconnected from the Duo chat until it renews (about ${autoWhen(h.until)}). Finish the step you are on, leave ` +
+      "the work so it can be picked up again, and end your turn - start nothing new. When the limit renews Focus connects you " +
+      "again and tells you to go on.")) h.noted = true;
+  }
+  if (JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]) !== was) { duoSave(id); duoAutoShow(id); }
+}
+
+/** The autopause is over: its pause goes (not one of the person's), and with renewed limits the agent is told to go on,
+ *  its partner that it is back. Turned off by the person, the pause just goes. */
+function duoAutoLift(id: string, agent: DuoAgent, renewed: boolean) {
+  const st = duoState(id), h = st.autoHold?.[agent];
+  if (!h) return;
+  delete st.autoHold![agent];
+  if (h.paused && st.paused?.[agent]) {
+    if (renewed) (st.autoBack ??= {})[agent] = `Focus autopause: your usage limits renewed${h.stopped ? " (your turn was stopped " +
+      `when the ${AUTO_KIND_NAME[h.kind]} limit ran low)` : ""} - you are connected to the Duo chat again; go on with the work you left.`;
+    duoPause(id, agent, false, true);
+    const other: DuoAgent = agent === "claude" ? "codex" : "claude";
+    if (renewed && !st.paused?.[other]) {
+      const line = `[Duo chat] Focus: ${DUO_NAME[agent]} is back from autopause (its usage limits renewed).`;
+      if (other === "claude") sendToTab(id, line); else codexSend(id, line);
+    }
+  }
+  log(`duo autopause [${id}] ${agent}: over (${renewed ? "limits renewed" : "turned off"})`);
+  duoSave(id);
+  duoAutoShow(id);
+}
+
+/** The window's view of the autopause: off for whom, and what holds whom. */
+const duoAutoView = (id: string) => ({ off: duoState(id).autoOff ?? {}, hold: duoState(id).autoHold ?? {} });
+function duoAutoShow(id: string) { win?.webContents.send("duo-auto", id, duoAutoView(id)); }
+
+/** Every Duo's agents, one look each. */
+function duoAutoAll(only?: DuoAgent) {
+  for (const t of tabs.values()) if (t.duo) for (const a of ["claude", "codex"] as const) if (!only || a === only) duoAuto(t.id, a);
 }
 
 /** Agents of a Duo whose CLI shows a menu or question for the person (read from its screen by the window). */
@@ -3368,6 +3541,7 @@ interface Codex {
   eventAt: number;
   /** A model switch waiting for Codex to be free ("/model <slug> --reasoning=<level>"; Codex refuses /model mid-turn). */
   switchTo?: DuoModel;
+  winsAt?: number;     // when its usage windows were last read
   info: { ctx?: number | null; wins?: { minutes: number; pct: number; resets: number }[]; busy?: boolean; model?: string; effort?: string; next?: DuoModel; blocked?: boolean; ask?: string };
 }
 
@@ -3620,7 +3794,7 @@ function readRollout(c: Codex, tab: Tab) {
       const wins = [p.rate_limits?.primary, p.rate_limits?.secondary]
         .filter((w) => w && typeof w.used_percent === "number")
         .map((w) => ({ minutes: Number(w.window_minutes) || 0, pct: Number(w.used_percent), resets: Number(w.resets_at) || 0 }));
-      if (wins.length) c.info.wins = wins;
+      if (wins.length) { c.info.wins = wins; c.winsAt = Date.now(); }
       changed = true;
     }
   }
@@ -3628,6 +3802,7 @@ function readRollout(c: Codex, tab: Tab) {
     c.info.busy = c.busy;
     win?.webContents.send("codex-info", c.id, c.info);
     if (!c.busy) flushCodex(c);
+    duoAuto(c.id, "codex");
   }
 }
 
@@ -6194,6 +6369,7 @@ async function main() {
   await startStatusServer();
   refreshIconCache();
   loadLimits();
+  setInterval(() => duoAutoAll(), 60_000); // the autopause's look at every Duo (resets come by the clock)
   ipcMain.handle("limits-get", () => limits ?? null);
   syncGuideSkill();
   ipcMain.handle("guide-get", () => loadSettings().claudeGuide !== false);
@@ -6595,6 +6771,16 @@ async function main() {
   // the play/pause button of an agent's row: disconnected from the chat or connected again (kept with the Duo)
   ipcMain.handle("duo-paused", (_e, id: string) => duoState(String(id)).paused ?? {});
   ipcMain.on("duo-pause", (_e, id: string, agent: string, paused: boolean) => duoPause(String(id), duoAgentOf(agent), paused === true));
+  ipcMain.handle("duo-auto", (_e, id: string) => duoAutoView(String(id)));
+  ipcMain.on("duo-set-auto", (_e, id: string, agent: string, on: boolean) => {
+    id = String(id);
+    const a = duoAgentOf(agent), st = duoState(id);
+    if (!tabs.get(id)?.duo || on === !st.autoOff?.[a]) return;
+    if (on) delete st.autoOff?.[a]; else (st.autoOff ??= {})[a] = true;
+    duoSave(id);
+    duoAuto(id, a); // off: its pause goes; on: a look at once
+    duoAutoShow(id);
+  });
   ipcMain.on("duo-react", (_e, id: string, n: number, like: number) => duoReact(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
   // which agents show a menu for the person on their screens: nothing is typed into them; once answered, news goes on
   ipcMain.on("duo-waits", (_e, id: string, who: unknown) => {
