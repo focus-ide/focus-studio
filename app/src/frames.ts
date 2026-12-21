@@ -5,7 +5,6 @@
 // Every frame stays one element for the tab's life and is only placed (a page inside an iframe starts over when its
 // element is moved in the document).
 import type { FrameInfo, FrameKind, FrameSide } from "./tabTypes.js";
-import { t } from "./i18n.js";
 
 /** A frame, or two parts side by side ("row") or one above the other ("col"); ratio: the first part's share. */
 type Tree = FrameKind | { dir: "row" | "col"; ratio: number; a: Tree; b: Tree };
@@ -58,14 +57,10 @@ function readTree(v: any, seen: Set<string>): Tree | null {
   return a && b ? { dir: v.dir === "col" ? "col" : "row", ratio: clamp(Number(v.ratio) || 0.5, 0.1, 0.9), a, b } : a ?? b;
 }
 
-const SWAP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13"/></svg>';
-
 export class Frames {
   readonly root = h("div", "halves");
   private readonly split = h("div", "half-split");
   private readonly ai = h("section", "half ai");
-  /** Changes the halves' places (stands in the chat's top row; only while there are two halves). */
-  readonly swapBtn = h("button", "swap-btn") as HTMLButtonElement;
   private layout: Layout = { v: 1, swap: false, chat: 46, git: { side: "right", share: PLACE.git.share }, tree: null, by: {} };
   private splits: HTMLElement[] = [];
   /** After every change of what is open or where: the AIs are told, the tab reacts. */
@@ -86,9 +81,6 @@ export class Frames {
       parts[k].hidden = true;
       this.ai.append(parts[k]);
     }
-    this.swapBtn.innerHTML = SWAP;
-    this.swapBtn.title = t("frames.swap");
-    this.swapBtn.addEventListener("click", () => { this.layout.swap = !this.layout.swap; this.draw(); this.changed(); });
     this.split.addEventListener("mousedown", (e) => drag(e, (ev) => {
       const r = this.root.getBoundingClientRect(), x = ((ev.clientX - r.left) / r.width) * 100;
       this.layout.chat = clamp(this.layout.swap ? 100 - x : x, 20, 80);
@@ -117,6 +109,10 @@ export class Frames {
   }
   get consoleWidth() { return this.layout.consoleW; }
   set consoleWidth(px: number | undefined) { this.layout.consoleW = px; this.save(); }
+
+  /** There are two halves: they can change places. */
+  get two() { return this.root.classList.contains("two"); }
+  swap() { this.layout.swap = !this.layout.swap; this.draw(); this.changed(); }
 
   has(k: FrameKind) { return k in this.layout.by; }
   private open_(): FrameKind[] { return FRAMES.filter((k) => this.has(k)); }
@@ -204,7 +200,6 @@ export class Frames {
     this.root.classList.toggle("swap", this.layout.swap);
     this.root.classList.toggle("two", two);
     this.root.style.setProperty("--chat-pct", `${this.layout.chat}%`);
-    this.swapBtn.hidden = !two;
     const pct = (v: number, add = 0) => `calc(${(v * 100).toFixed(3)}% + ${add}px)`;
     for (const k of FRAMES) {
       const el = this.parts[k], r = frames.get(k);

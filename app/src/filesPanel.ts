@@ -1,12 +1,14 @@
-// Left git panel: four independent parts (branch tree / changes of the picked commit or range / staged / unstaged),
-// each with its own scroll and a virtual list. Click a part to make it active: the others smoothly shrink to a few rows.
+// The git panel: one card with the branch's name, and four parts one under another (changed / staged / the branch's
+// commits / files of the picked commit or of the whole branch), each as tall as its list. Where they do not fit, each
+// scrolls on its own (a virtual list); a click on a part makes it active: it gets the room, the others keep a few rows.
 
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 import { cachePut } from "./cache.js";
 import { diffPeek, dropPeekCache, type PeekApi, type PeekSource } from "./diffPeek.js";
 
-export interface FileEntry { path: string; status: string }
-/** A file of the part "Changes": +/- line counts. */
+/** add, del: +/- line counts (missing: not counted, a binary file). */
+export interface FileEntry { path: string; status: string; add?: number; del?: number }
+/** A file of a commit or of the whole branch. */
 export interface RangeFile extends FileEntry { add: number; del: number }
 export interface TreeCommit { sha: string; parent?: string; subject: string; body: string; author: string; time: number; pushed: boolean; lane: 0 | 1 }
 export interface TreeRange { rev: string; baseRev: string; commits: number }
@@ -49,7 +51,8 @@ const h = (tag: string, cls?: string, text?: string) => {
   return e;
 };
 
-const ROW = 22; // px, fixed row height for the virtual list
+const ROW = 26, FILE_ROW = 38; // px, fixed row heights for the virtual lists: a commit, a file (its folder above its name)
+const HEAD = 32; // px, a part's header
 
 /** Cut the middle of a string to n chars. */
 function middle(s: string, n: number): string {
@@ -109,7 +112,7 @@ function ago(sec: number): string {
   const days = Math.ceil((today.getTime() - then.getTime()) / 86400000);
   if (days <= 1) return t("time.yesterday");
   if (days < 7) return t("time.days", { n: days });
-  return then.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return then.toLocaleDateString(lang(), { day: "numeric", month: "short" });
 }
 
 // Monochrome 16 px icons (stroke = currentColor).
@@ -119,7 +122,7 @@ const ICONS = {
   revert: '<path d="M3.6 6.8A4.8 4.8 0 1 1 4.2 10.8"/><path d="M3.2 2.9v3.9h3.9"/>',
   push: '<path d="M5 12.5H4.3a3 3 0 0 1-.5-6 4.4 4.4 0 0 1 8.5-.4 3 3 0 0 1-.1 6.4H11"/><path d="M8 14V8.2M6 10.2 8 8.2l2 2"/>',
   jump: "", // raster: static/jump.png (a branch walking into a lit door), see RASTER
-  pr: '<circle cx="4" cy="3.5" r="1.6"/><circle cx="4" cy="12.5" r="1.6"/><circle cx="12" cy="12.5" r="1.6"/><path d="M4 5.1v5.8M12 10.9V7.6A2.6 2.6 0 0 0 9.4 5H7"/><path d="M8.6 3.4 7 5l1.6 1.6"/>',
+  branch: '<path d="M4.5 6.2v3.8M11.5 6c0 3-4 2.5-6.5 4.6"/><circle cx="4.5" cy="4.2" r="1.8"/><circle cx="4.5" cy="11.8" r="1.8"/><circle cx="11.5" cy="4.2" r="1.8"/>',
   all: '<path d="M8 2.2 14 5 8 7.8 2 5Z"/><path d="M2 8l6 2.8L14 8"/><path d="M2 11l6 2.8 6-2.8"/>', // "a stack of sheets": all changes of a line
 };
 type IconName = keyof typeof ICONS;
@@ -265,9 +268,8 @@ class Part<T = FileEntry> {
   private items: T[] = [];
   private raf = 0;
 
-  constructor(readonly id: PartId, title: string, private readonly row: (f: T, i: number) => HTMLElement) {
+  constructor(readonly id: PartId, title: string, private readonly rowH: number, private readonly row: (f: T, i: number) => HTMLElement) {
     this.el.dataset.part = id;
-    this.scroller.dataset.empty = t("common.empty");
     this.title = h("span", "gp-title", title);
     // Header: title, count and the part's icon buttons.
     this.head.append(this.title, this.count, this.tools);
@@ -283,7 +285,9 @@ class Part<T = FileEntry> {
     this.items = items;
     this.count.textContent = String(count);
     this.el.classList.toggle("empty", items.length === 0);
-    this.spacer.style.height = items.length * ROW + "px";
+    this.spacer.style.height = items.length * this.rowH + "px";
+    // pressed by the others it keeps its header and three rows (or all of them, when there are fewer)
+    this.el.style.setProperty("--least", `${HEAD + Math.min(items.length, 3) * this.rowH}px`);
     this.draw();
   }
 
@@ -291,6 +295,8 @@ class Part<T = FileEntry> {
   redraw() { this.draw(); }
 
   get files() { return this.items; }
+  /** Its list does not fit: only a piece of it shows. */
+  get cut() { return this.scroller.scrollHeight > this.scroller.clientHeight + 2; }
 
   button(icon: IconName, tip: string, fn: () => void, cls = "") {
     const b = iconButton(icon, tip, fn, cls);
@@ -307,24 +313,24 @@ class Part<T = FileEntry> {
   private draw() {
     const top = this.scroller.scrollTop;
     const height = this.scroller.clientHeight || 200;
-    const first = Math.max(0, Math.floor(top / ROW) - 8);
-    const last = Math.min(this.items.length, Math.ceil((top + height) / ROW) + 8);
-    this.rows.style.transform = `translateY(${first * ROW}px)`;
+    const R = this.rowH, first = Math.max(0, Math.floor(top / R) - 8);
+    const last = Math.min(this.items.length, Math.ceil((top + height) / R) + 8);
+    this.rows.style.transform = `translateY(${first * R}px)`;
     const frag = document.createDocumentFragment();
     for (let i = first; i < last; i++) frag.appendChild(this.row(this.items[i], i));
     this.rows.replaceChildren(frag);
   }
 }
 
-// Height of the branch tree part, % of the parts' stack: the same in every tab, kept between runs.
+// The most the commits' part takes, % of the parts' stack: the same in every tab, kept between runs.
 const TREE_KEY = "focus.treeShare";
-let treeShare = 25;
+let treeShare = 35;
 function setTreeShare(pct: number, save: boolean) {
   treeShare = Math.round(Math.min(50, Math.max(15, pct)) * 10) / 10;
   document.documentElement.style.setProperty("--tree-h", treeShare + "%");
   if (save) try { localStorage.setItem(TREE_KEY, String(treeShare)); } catch { /* private storage off: default next time */ }
 }
-setTreeShare(Number(localStorage.getItem(TREE_KEY)) || 25, false);
+setTreeShare(Number(localStorage.getItem(TREE_KEY)) || 35, false);
 
 export class FilesPanel {
   readonly root = h("section", "files");
@@ -337,8 +343,8 @@ export class FilesPanel {
   private readonly picked: Part<RangeFile>;
   private readonly files: Record<"staged" | "unstaged", Part>;
   private readonly pickedSub = h("div", "gp-sub");
-  private readonly branchName = h("small", "gp-branch");
-  private readonly prBtn: HTMLElement;
+  private readonly branchName = h("b", "files-branch");
+  private readonly prBtn = h("button", "files-pr", t("git.pr")) as HTMLButtonElement;
   private readonly pushBtn: HTMLElement;
   private readonly msg = h("textarea", "commit-msg") as HTMLTextAreaElement;
   private readonly commitBtn = h("button", "gp-commit", t("git.commit")) as HTMLButtonElement;
@@ -372,16 +378,20 @@ export class FilesPanel {
     this.jumpBtn.disabled = true;
     const tools = h("div", "files-tools");
     tools.append(this.jumpBtn);
-    head.append(h("span", "", t("git.title")), tools);
+    const mark = h("span", "fh-mark");
+    mark.innerHTML = svg("branch");
+    this.branchName.textContent = t("git.title");
+    head.append(mark, this.branchName, tools);
 
-    const mk = (id: "staged" | "unstaged", title: string) => new Part(id, title, (f) => this.fileRow(f, id, id));
+    const mk = (id: "staged" | "unstaged", title: string) => new Part(id, title, FILE_ROW, (f) => this.fileRow(f, id, id));
     this.files = { staged: mk("staged", t("git.staged")), unstaged: mk("unstaged", t("git.changes")) };
-    this.tree = new Part<TreeItem>("tree", t("git.branch"), (it, i) => this.treeRow(it, i));
-    this.tree.title.after(this.branchName);
-    this.picked = new Part<RangeFile>("picked", t("git.allChanges"), (f) => this.fileRow(f, "picked", "branch"));
+    this.tree = new Part<TreeItem>("tree", t("git.branch"), ROW, (it, i) => this.treeRow(it, i));
+    this.picked = new Part<RangeFile>("picked", t("git.allChanges"), FILE_ROW, (f) => this.fileRow(f, "picked", "branch"));
     this.picked.head.after(this.pickedSub);
     const P = this.files;
-    this.prBtn = this.tree.button("pr", t("git.pr"), () => void this.pr(), "accent pr");
+    this.prBtn.title = t("git.prTip");
+    this.prBtn.hidden = true;
+    this.prBtn.addEventListener("click", () => void this.pr());
     this.pushBtn = this.tree.button("push", t("git.push"), () => void this.run(() => this.api.push(this.tabId)), "accent push");
     P.staged.button("unstage", t("git.unstageAll"), () => void this.act("unstage", "staged", P.staged.files), "all");
     P.staged.button("revert", t("git.revertAllStaged"), () => void this.revert("staged", P.staged.files), "all danger");
@@ -404,13 +414,13 @@ export class FilesPanel {
 
     this.rootPlate.title = t("git.rootTip");
     this.nonePlate.append(h("b", "", t("git.noProject")), h("small", "", t("git.noProjectNote")));
-    this.stack.append(this.nonePlate, this.rootPlate, this.tree.el, this.treeSplit(), this.picked.el, P.staged.el, P.unstaged.el);
+    this.stack.append(this.nonePlate, this.rootPlate, P.unstaged.el, P.staged.el, this.tree.el, this.treeSplit(), this.picked.el);
     for (const p of this.allParts()) {
       p.el.addEventListener("click", () => this.activate(p.id));
-      // A click inside an inactive part only opens it: no file or row is picked by that click (the header and its
-      // buttons work as usual). The branch tree keeps its height, so its rows answer the first click.
+      // A click inside an inactive part that shows only a piece of its list opens it: no file is picked by that click
+      // (the header and its buttons work as usual). Commits answer the first click.
       if (p !== this.tree) p.el.addEventListener("click", (e) => {
-        if (this.active === p.id || p.head.contains(e.target as Node)) return;
+        if (this.active === p.id || !p.cut || p.head.contains(e.target as Node)) return;
         e.stopPropagation();
         e.preventDefault();
         this.activate(p.id);
@@ -421,7 +431,7 @@ export class FilesPanel {
     }
     this.root.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.active) { e.stopPropagation(); this.activate(undefined); } });
     this.root.tabIndex = -1;
-    this.root.append(head, this.stack, this.note);
+    this.root.append(head, this.stack, this.note, this.prBtn);
   }
 
   /** A card above the parts (a review's verdict, src/reviewVerdict.ts). */
@@ -429,7 +439,7 @@ export class FilesPanel {
 
   private allParts(): Part<any>[] { return [this.tree, this.picked, this.files.staged, this.files.unstaged]; }
 
-  /** Handle under the branch tree: its height is a share of the stack (default 25 %, 15-50 %), one for all tabs. */
+  /** Handle under the commits: the most they take is a share of the stack (default 35 %, 15-50 %), one for all tabs. */
   private treeSplit(): HTMLElement {
     const bar = h("div", "gp-tsplit");
     bar.addEventListener("mousedown", (e) => {
@@ -457,7 +467,7 @@ export class FilesPanel {
   get message() { return this.msg.value; }
   set message(v: string) { this.msg.value = v; }
 
-  /** Active part grows, the others shrink to a few rows (CSS flex transition); undefined = all equal. */
+  /** The active part gets the room, the others give way down to a few rows; undefined = all alike. */
   activate(id: PartId | undefined) {
     this.active = id;
     this.stack.classList.toggle("has-active", !!id);
@@ -489,6 +499,7 @@ export class FilesPanel {
   setNone(on: boolean) {
     this.none = on;
     this.stack.classList.toggle("none", on);
+    if (on) { this.branchName.textContent = t("git.title"); this.prBtn.hidden = true; }
     if (!on) return;
     this.stop();
     this.activate(undefined);
@@ -553,8 +564,8 @@ export class FilesPanel {
       if (tree.base && !tree.root) items.push({ kind: "base" });
     }
     this.geo = treeGeo(tree, items);
-    this.branchName.textContent = tree?.branch ?? "";
-    this.prBtn.classList.toggle("hide", !tree || tree.root);
+    this.branchName.textContent = this.branchName.title = tree?.branch || t("git.title");
+    this.prBtn.hidden = !tree || tree.root;
     this.pushBtn.classList.toggle("dim", !tree?.rows.some((c) => c.lane === 0 && !c.pushed));
     // A picked commit that is gone, or origin's line that is merged: back to all changes of our line.
     const s = this.sel;
@@ -595,8 +606,10 @@ export class FilesPanel {
   private async loadPicked() {
     const x = this.rangeOf();
     this.picked.title.textContent = x?.title ?? t("git.allChanges");
-    this.pickedSub.textContent = x?.sub ?? "";
-    this.pickedSub.title = x?.sub ?? "";
+    // whose files these are: under the header for a picked commit, in its hint for the whole branch
+    const one = "sha" in this.sel || this.sel.lane === 1;
+    this.pickedSub.textContent = one ? x?.sub ?? "" : "";
+    this.pickedSub.title = this.picked.title.title = x?.sub ?? "";
     const key = x ? `${x.r.baseRev}..${x.r.rev}` : "";
     if (key === this.pickedKey && !this.pickedStale) return;
     const token = ++this.pickToken;
@@ -639,8 +652,16 @@ export class FilesPanel {
       if (c.sha === d?.head) row.append(h("span", "gt-chip head", "HEAD"));
       if (c.sha === d?.origin) row.append(h("span", "gt-chip org", "origin"));
       row.append(h("span", "gt-when", ago(c.time)));
-      row.title = `${c.subject}${c.body ? "\n\n" + c.body : ""}\n\n${c.sha.slice(0, 10)} · ${c.author} · ${new Date(c.time * 1000).toLocaleString()}`;
+      row.title = `${c.subject}${c.body ? "\n\n" + c.body : ""}\n\n${c.sha.slice(0, 10)} · ${c.author} · ${new Date(c.time * 1000).toLocaleString(lang())}`;
       row.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest(".gt-all")) return; e.stopPropagation(); this.pick({ sha: c.sha }); });
+    } else if (it.kind === "top") {
+      // the first row: the whole branch at once (its own line; origin's has only the icon)
+      const lane = this.geo.lanes.findIndex((L) => L?.icon === i);
+      if (lane >= 0) {
+        if (!("sha" in this.sel) && this.sel.lane === lane) row.classList.add("sel");
+        row.append(h("span", "gt-msg", t("git.together")));
+        row.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest(".gt-all")) return; e.stopPropagation(); this.pick({ lane: lane as 0 | 1 }); });
+      }
     } else if (it.kind === "base") {
       row.append(h("span", "gt-msg dim", t("git.branchedOff")), h("span", "gt-chip par", d?.parentName ?? ""));
       row.title = d?.base?.slice(0, 10) ?? "";
@@ -672,24 +693,19 @@ export class FilesPanel {
   }
 
   private fileRow(e: FileEntry, part: PartId, sec: Section): HTMLElement {
-    const row = h("div", "files-row");
+    const row = h("div", "files-row file");
     const fresh = e.status === "?";
     const st = h("span", `st st-${fresh ? "u" : e.status.toLowerCase()}`, fresh ? "+" : e.status);
-    // Folder first (small, grey), then the name; what does not fit is cut in the middle, full path in the tooltip.
-    const slash = e.path.lastIndexOf("/");
-    let nm = e.path.slice(slash + 1), dr = slash > 0 ? e.path.slice(0, slash) : "";
-    const avail = Math.max(60, (this.root.clientWidth || 270) - 34 - (part === "picked" ? 64 : 0));
-    if (nm.length * 6.3 > avail) { nm = middle(nm, Math.floor(avail / 6.3)); dr = ""; }
-    else {
-      const left = Math.floor((avail - nm.length * 6.3 - 8) / 5.6);
-      dr = left >= 5 ? middle(dr, left) : "";
-    }
-    const name = h("span", "files-name", nm);
-    const dir = h("span", "files-dir", dr ? dr + "/" : "");
+    // The folder (small, grey) above the name; what does not fit is cut in the middle, the full path is in the tooltip.
+    const slash = e.path.lastIndexOf("/"), avail = Math.max(80, (this.root.clientWidth || 290) - 126);
+    const what = h("span", "files-what");
+    if (slash > 0) what.append(h("span", "files-dir", middle(e.path.slice(0, slash), Math.floor(avail / 6)) + "/"));
+    what.append(h("span", "files-name", middle(e.path.slice(slash + 1), Math.floor(avail / 6.8))));
     row.title = e.path;
-    row.append(st, dir, name);
-    const counts = part === "picked" ? e as RangeFile : undefined;
-    if (counts) row.append(h("span", "fc-add", `+${counts.add}`), h("span", "fc-del", `−${counts.del}`));
+    row.append(st, what);
+    if (e.add) row.append(h("span", "fc-add", `+${e.add}`));
+    if (e.del) row.append(h("span", "fc-del", `−${e.del}`));
+    const counts = part === "picked";
     // The click also activates the part (bubbles); a file of "Changes" carries its range (for the diff window).
     row.addEventListener("click", () => this.onReveal?.(e.path, sec, counts ? this.pickedRange : undefined));
     // Rest the mouse on the row: its diff in a bubble instead of the tooltip.

@@ -661,6 +661,12 @@ function render(el, graph, studio) {
   }
   const svg = $('.lcm-lines'), gS = $('.lcm-gs'), gE = $('.lcm-ge');
   const tip = $('.lcm-tip'), legend = $('.lcm-legend'), subEl = $('.lcm-sub'), titleEl = $('.lcm-title');
+  const fitBtn = $('.lcm-fit'), slot = studio.head;
+  if (slot) {                                                 // шапка рамки: сводка и «показать всё» — туда, своей шапки нет
+    fitBtn.className = 'ic lcm-fit';
+    slot.replaceChildren(subEl, fitBtn);
+    $('.lcm-head').remove();
+  }
   const popDim = $('.lcm-pop-dim'), pop = $('.lcm-pop'), popCode = pop.querySelector('.lcm-code'), popCt = pop.querySelector('.ct');
   const UID = 'lcm' + (++instSeq);                          // id фильтров — свои у каждого экземпляра вида
   const warnEl = $('.lcm-warn');
@@ -1421,7 +1427,7 @@ function render(el, graph, studio) {
     const code = ch.filter(d => !isAssetFile(d.file)), nCh = code.reduce((s, d) => s + (d._parts || 1), 0), nA = ch.length - code.length;
     const nM = new Set(code.map(d => (moduleOf(d.id) || { id: '' }).id)).size;
     titleEl.textContent = g.title || T('mv.title');
-    subEl.textContent = (g.subtitle ? g.subtitle + ' · ' : '') + T('mv.summary', { edits: T('mv.codeEdits', { n: nCh }), modules: T('mv.inModules', { n: nM }) }) +
+    subEl.textContent = (slot && g.title && g.title !== T('mv.title') ? g.title + ' · ' : '') + (g.subtitle ? g.subtitle + ' · ' : '') + T('mv.summary', { edits: T('mv.codeEdits', { n: nCh }), modules: T('mv.inModules', { n: nM }) }) +
       (nA ? ' · ' + T('mv.assetsN', { n: nA }) : '');
   }
 
@@ -3601,7 +3607,7 @@ function render(el, graph, studio) {
     overNote = !!sn;
     noteIt = sn && sn._note ? repOf(sn._note.card) || null : null;
   };
-  on($('.lcm-fit'), 'click', () => fit(false));
+  on(fitBtn, 'click', () => fit(false));
   on(legend, 'click', e => {
     const open = !!e.target.closest('.lcm-lg-open');
     if (!open && !e.target.closest('.lcm-lg-close')) return;

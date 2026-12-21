@@ -98,4 +98,4 @@
   --view-pop-bg: rgba(9, 16, 34, 0.98);
   --tex-blur: 6px;
 }
-[data-skin="skin-11"] .gp[data-part="unstaged"] { box-shadow: inset 3px 0 0 #ff4fb8, var(--card-shadow); }
+[data-skin="skin-11"] .gp[data-part="unstaged"] { box-shadow: inset 3px 0 0 #ff4fb8; }

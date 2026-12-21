@@ -1,5 +1,30 @@
 [
   {
+    "version": "0.1.79",
+    "ru": [
+      "Новый вид окна: чат, карта, git и видео — отдельные карточки в тёмно-синих тонах, у каждой одна строка заголовка.",
+      "Собеседники над чатом — маленькие кнопки: имя и иконка того, чем он занят. Иконка тихо двигается, пока ИИ жив; замерла и потускнела — возможно, завис. Подробнее словами — в подсказке под мышью.",
+      "Имена ИИ теперь английские: Claude John, GPT Mary. По-русски «Джон, посмотри…» он тоже отзовётся.",
+      "Лимиты — по одной короткой полоске на сервис: показано то окно, которое ближе к концу. Оба окна и время обновления — в подсказке.",
+      "Ответить, скопировать, 👍 и 👎 — справа вверху каждого сообщения ИИ. Код и жирный текст в сообщениях теперь выделены.",
+      "Git: сверху то, что изменено, ниже коммиты ветки и все её правки; у каждого файла — сколько строк добавлено и убрано. «Создать pull request» — кнопкой внизу.",
+      "Поменять половины местами — кнопка со стрелками рядом с настройками.",
+      "Исправлено: после запуска колонка git могла показать ошибку «Could not access» и пустой список правок ветки.",
+      "Исправлено: когда ИИ делал несколько дел сразу, показывалось «думает», хотя команда ещё шла."
+    ],
+    "en": [
+      "A new look: the chat, the map, git and the video are cards of their own in dark navy, each with a single header line.",
+      "The AIs above the chat are small buttons: the name and an icon of what it is doing. The icon moves a little while the AI is alive; still and dim means it may be stuck. The same in words is in the hint under the mouse.",
+      "The AIs' names are English in every language; their Russian spellings work in messages too.",
+      "The limits: one short meter per service, showing the window that is closest to its end. Both windows and the reset times are in the hint.",
+      "Reply, copy, 👍 and 👎 are at the top right of every AI message. Code and bold text in messages are styled now.",
+      "Git: what is changed is on top, then the branch's commits and all its changes; every file has its added and removed line counts. \"Create a pull request\" is a button at the bottom.",
+      "Swap the two halves with the arrows button next to the settings.",
+      "Fixed: after a start the git column could show a \"Could not access\" error and an empty list of the branch's changes.",
+      "Fixed: with several tool calls at once an AI was shown as thinking while a command still ran."
+    ]
+  },
+  {
     "version": "0.1.78",
     "ru": [
       "Новая вкладка — одна на всё: видов вкладок больше нет. В ней чат и сколько угодно ИИ; они сами открывают ветку, карту, гит, доску — по ходу разговора.",

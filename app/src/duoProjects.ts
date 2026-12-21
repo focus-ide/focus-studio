@@ -1,7 +1,7 @@
 // Earlier tabs: every tab has a folder of its own that stays after it is closed. Its row (cover, title, last worked, folder
 // size) and its actions - open, rename, open the folder, move to the user's projects, export, delete to the Recycle Bin -
 // shared by the projects window, the "+" menu and the tab's own menu.
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
@@ -52,7 +52,7 @@ export function fmtBytes(n?: number): string {
 
 export function fmtWhen(ms: number): string {
   const d = new Date(ms);
-  return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`;
+  return `${d.toLocaleDateString(lang(), { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`;
 }
 
 /** An earlier tab's row for a list: cover, title, last worked and size (the size fills in when computed). */

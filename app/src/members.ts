@@ -1,14 +1,17 @@
-// The AIs settled in a tab: their names and colours, their list above the chat (one thin grey strip, unlike the messages: the
-// family's emblem, the name, a state dot, what it does right now; "+" adds one), the accounts' limits (they stand under the chat's input), and the menu of each. A left click addresses it in the chat's input, a
-// right click opens the menu: its console, stop, pause, model and effort, compact, a new conversation, out of the tab.
+// The AIs settled in a tab: their names and colours, their list above the chat (small chips, unlike the messages: the name
+// and an icon of what it does right now, the words in a hint; "+" adds one), the accounts' limits (one short meter each
+// under the chat's input), and the menu of each. A left click addresses it in the chat's input, a right click opens the
+// menu: its console, stop, pause, model and effort, compact, a new conversation, out of the tab.
 import type { AutoHolds, LensApi } from "./bridge.js";
 import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "./tabTypes.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
 import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
 
 /** Shades a family's messages take in turn (style.css .fam-claude.tint-N, .fam-codex.tint-N). */
 const TINTS = 4;
+/** A question's words in a hint, at most. */
+const HINT_MAX = 240;
 const h = (tag: string, cls?: string, text?: string) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -16,11 +19,30 @@ const h = (tag: string, cls?: string, text?: string) => {
   return e;
 };
 
-/** The families' emblems: a burst of rays, a knot. */
-const EMBLEM: Record<MemberKind, string> = {
-  claude: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.2 12.2 23.2 12.8M13.8 13.2 20.5 17.7M13.0 14.0 16.9 22.1M11.8 14.2 11.3 22.2M10.8 13.8 5.7 21.3M10.0 13.0 2.8 16.5M9.8 11.8 0.8 11.2M10.2 10.8 3.5 6.3M11.0 10.0 7.1 1.9M12.2 9.8 12.7 1.8M13.2 10.2 18.3 2.7M14.0 11.0 21.2 7.5"/></svg>',
-  codex: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>',
+/** What an AI does, as a small drawing: MemberDoing.k, and free / wait / pause / off. The parts a, b, c move a little while
+ *  it goes on (static/style.css .mem-act). */
+const ICON: Record<string, string> = {
+  think: '<path d="M7.5 17.2a4.2 4.2 0 0 1-.9-8.3 5.4 5.4 0 0 1 10.3-1.3 4.8 4.8 0 0 1 .4 9.6z"/><circle cx="6.8" cy="20.3" r="1.2" fill="currentColor" stroke="none"/><g stroke-width="2.3"><path class="a" d="M9.3 12.6h.01"/><path class="a b" d="M12.3 12.6h.01"/><path class="a c" d="M15.3 12.6h.01"/></g>',
+  edit: '<g class="a"><path d="M4 20l1.1-4.6L16.2 4.3a1.9 1.9 0 0 1 2.7 0l.8.8a1.9 1.9 0 0 1 0 2.7L8.6 18.9z"/><path d="M14.2 6.3l3.5 3.5"/></g><path class="b" d="M12.5 20.3h8"/>',
+  read: '<path d="M12 6.6C10 5 7 4.6 3.6 4.9v13C7 17.6 10 18 12 19.6c2-1.6 5-2 8.4-1.7v-13C17 4.6 14 5 12 6.6z"/><path d="M12 6.6v13"/><path class="a" d="M12 6.6c2-1.6 5-2 8.4-1.7v13c-3.4-.3-6.4.1-8.4 1.7"/>',
+  search: '<g class="a"><circle cx="10.5" cy="10.5" r="6.3"/><path d="M15.2 15.2L20.5 20.5"/></g>',
+  run: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M7 9.5l3 2.7-3 2.7"/><path class="a" d="M12.5 15h4.5"/>',
+  build: '<g class="a"><path d="M15 12l-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9M18 15l4-4"/><path d="M21.5 11.5l-1.9-1.9A2 2 0 0 1 19 8.2V7l-2.3-2.3A6 6 0 0 0 12.5 3H9l.9.8A6.2 6.2 0 0 1 12 8.4V10l2 2h1.2a2 2 0 0 1 1.4.6l1.9 1.9"/></g>',
+  test: '<path d="M9.5 3.5h5M10.3 3.5v6L4.9 18a1.9 1.9 0 0 0 1.6 2.9h11A1.9 1.9 0 0 0 19.1 18l-5.4-8.5v-6"/><path d="M7.6 14.7h8.8"/><g fill="currentColor" stroke="none"><circle class="a" cx="10" cy="18.4" r="1.1"/><circle class="a b" cx="14" cy="18.4" r="1.1"/></g>',
+  git: '<circle cx="7" cy="5.5" r="2.2"/><circle cx="7" cy="18.5" r="2.2"/><circle cx="17" cy="8" r="2.2"/><path d="M7 7.7v8.6M17 10.2c0 4-5.5 3.3-9.3 6.3"/><g fill="currentColor" stroke="none"><circle class="a" cx="7" cy="5.5" r="2.2"/><circle class="a b" cx="7" cy="18.5" r="2.2"/><circle class="a c" cx="17" cy="8" r="2.2"/></g>',
+  web: '<circle cx="12" cy="12" r="8.7"/><path d="M3.3 12h17.4"/><path class="a" d="M12 3.3v17.4"/><path class="a b" d="M12 3.3v17.4"/><path class="a c" d="M12 3.3v17.4"/>',
+  look: '<path d="M2.5 12C5 7.7 8.2 5.7 12 5.7s7 2 9.5 6.3c-2.5 4.3-5.7 6.3-9.5 6.3S5 16.3 2.5 12z"/><circle class="a" cx="12" cy="12" r="2.9"/>',
+  plan: '<path d="M11.8 6.5h8.5M11.8 12.5h8.5M11.8 18.5h8.5"/><path class="a" d="M4 6.2l1.5 1.5L8.2 5"/><path class="a b" d="M4 12.2l1.5 1.5L8.2 11"/><path class="a c" d="M4 18.2l1.5 1.5L8.2 17"/>',
+  agents: '<circle cx="12" cy="7" r="3"/><path d="M6.8 19.5c0-3.7 2-6 5.2-6s5.2 2.3 5.2 6z"/><path class="a" d="M5.6 6.3a2.3 2.3 0 0 0 0 4.5M2.5 17.5c0-2.3 1-3.9 2.8-4.5"/><path class="a b" d="M18.4 6.3a2.3 2.3 0 0 1 0 4.5M21.5 17.5c0-2.3-1-3.9-2.8-4.5"/>',
+  tool: '<path class="a" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  chat: '<path d="M4.5 4.5h15a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-2A1.5 1.5 0 0 1 3 15V6a1.5 1.5 0 0 1 1.5-1.5z"/><path class="a" d="M7.5 9h9"/><path class="b" d="M7.5 12.3h5.5"/>',
+  free: '<path class="a" d="M2.8 15.8h4.4l-4.4 5h4.4"/><path class="a b" d="M8.6 9.6h5l-5 5.7h5"/><path class="a c" d="M15 2.6h6l-6 6.8h6"/>',
+  wait: '<circle cx="12" cy="12" r="8.7"/><g class="a"><path d="M9.3 9.6a2.7 2.7 0 1 1 4 2.4c-.9.5-1.3 1-1.3 2"/><path d="M12 16.9h.01" stroke-width="2.3"/></g>',
+  pause: '<path d="M8.5 5v14M15.5 5v14" stroke-width="2.6"/>',
+  off: '<path d="M12 3.5v8M7.3 6.3a7.5 7.5 0 1 0 9.4 0"/>',
 };
+const icon = (k: string) => `<svg class="i-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[k] ?? ICON.tool}</svg>`;
+const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>';
 
 /** "Claude John", "GPT Colin": the family word and the AI's own name in the tab. */
 export const fullName = (m: MemberInfo) => `${t(m.kind === "claude" ? "member.claude" : "member.codex")} ${m.name}`.trim();
@@ -42,49 +64,84 @@ export function doingText(st: MemberState | undefined, waits: boolean, ran: bool
   return t("member.free");
 }
 
+/** The icon of the same. */
+function doingIcon(st: MemberState | undefined, waits: boolean, paused: boolean): string {
+  if (!st?.running) return "off";
+  if (waits || st.state === "wait") return "wait";
+  if (st.state === "busy") return st.doing?.k ?? "think";
+  return paused ? "pause" : "free";
+}
+
 /** A moment (ms): the time today, else the day and the time. */
 function clock(ms: number): string {
   const d = new Date(ms);
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5)
-    : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    : d.toLocaleString(lang(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-/** The accounts' limits: per account that has AIs in the tab its emblem and a small meter for each window; the moment a
- *  window renews is in the tooltip, and beside the meter once little is left. */
+/** A small window of words at an element while the mouse is on it: under it, or above it where there is no room. */
+let hintEl: HTMLElement | undefined;
+function hint(el: HTMLElement, fill: (box: HTMLElement) => void, cls = "") {
+  const show = () => {
+    hintEl?.remove();
+    const box = (hintEl = h("div", `hint ${cls}`.trim()));
+    fill(box);
+    document.body.append(box); // over everything, the video too; the window wears the shown tab's skin
+    const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+    box.style.left = `${Math.max(4, Math.min(r.left, innerWidth - b.width - 4))}px`;
+    box.style.top = `${r.bottom + 6 + b.height > innerHeight ? r.top - b.height - 6 : r.bottom + 6}px`;
+  };
+  const hide = () => { if (!hintEl) return; hintEl.remove(); hintEl = undefined; };
+  el.addEventListener("mouseenter", show);
+  el.addEventListener("mouseleave", hide);
+  el.addEventListener("mousedown", hide);
+}
+
+/** An AI at work redraws its screen all the time (the seconds, the spinner). Nothing new there for so long (ms): its icon stands. */
+const STILL_MS = 30_000;
+
+/** A limit's meter turns yellow, then red, from these shares (percent). */
+const LIM_WARM = 75, LIM_HOT = 90;
+
+/** A window's use now (a window renewed since the last numbers came is empty) and when it renews (ms). */
+function winNow(w: LimitWin): { pct: number; till?: number } {
+  const gone = !!w.resets && w.resets * 1000 <= Date.now();
+  return { pct: gone ? 0 : Math.max(0, Math.min(100, Math.round(w.pct))), till: w.resets && !gone ? w.resets * 1000 : undefined };
+}
+function limBar(pct: number): HTMLElement {
+  const bar = h("i", "lim-bar"), fill = h("i");
+  fill.style.width = `${pct}%`;
+  bar.append(fill);
+  return bar;
+}
+const heat = (pct: number) => (pct >= LIM_HOT ? " hot" : pct >= LIM_WARM ? " warm" : "");
+
+/** The accounts' limits, one short meter per account that has AIs in the tab: the window closest to its end. All the
+ *  windows with the moments they renew are in its hint. Any number of accounts goes into the row. */
 export function limitLines(l: AllLimits, kinds: Set<MemberKind>): HTMLElement[] {
   const out: HTMLElement[] = [];
   for (const kind of ["claude", "codex"] as MemberKind[]) {
     const a = l[kind];
     if (!a || !kinds.has(kind)) continue;
-    const tips: string[] = [t(kind === "claude" ? "member.claude" : "member.codex")], parts: HTMLElement[] = [];
-    const win = (w: LimitWin | undefined, key: string) => {
-      if (!w) return;
-      const gone = !!w.resets && w.resets * 1000 <= Date.now(); // renewed since the last numbers came
-      const pct = gone ? 0 : Math.max(0, Math.min(100, Math.round(w.pct)));
-      const part = h("span", `lim${pct >= LIM_HOT ? " hot" : pct >= LIM_WARM ? " warm" : ""}`), bar = h("i", "lim-bar"), fill = h("i");
-      fill.style.width = `${pct}%`;
-      bar.append(fill);
-      part.append(h("span", "", t(key)), bar, h("b", "", `${pct}%`));
-      if (w.resets && !gone) {
-        tips.push(t(`${key}Tip`, { n: pct, when: clock(w.resets * 1000) }));
-        if (pct >= LIM_WARM) part.append(h("span", "", t("limits.till", { when: clock(w.resets * 1000) })));
+    const wins = ([["limits.five", a.five], ["limits.week", a.week]] as [string, LimitWin | undefined][])
+      .flatMap(([key, w]) => (w ? [{ key, w }] : []));
+    if (!wins.length) continue;
+    const name = t(kind === "claude" ? "member.claude" : "member.codex");
+    const top = Math.max(...wins.map((x) => winNow(x.w).pct));
+    const el = h("span", `lim fam-${kind}${heat(top)}`);
+    el.append(h("b", "", name), limBar(top), h("span", "lim-pct", `${top}%`));
+    hint(el, (box) => {
+      box.append(h("b", `fam-${kind}`, name));
+      for (const { key, w } of wins) {
+        const { pct, till } = winNow(w), bar = limBar(pct);
+        bar.className += ` fam-${kind}${heat(pct)}`;
+        box.append(h("span", "", t(key)), bar, h("span", "", `${pct}%`), h("em", "", till ? t(new Date(till).toDateString() === new Date().toDateString() ? "limits.renewsAt" : "limits.renews", { when: clock(till) }) : ""));
       }
-      parts.push(part);
-    };
-    win(a.five, "limits.five");
-    win(a.week, "limits.week");
-    if (!parts.length) continue;
-    const row = h("div", `mem-limit fam-${kind}`), emb = h("span", "emb");
-    emb.innerHTML = EMBLEM[kind];
-    row.append(emb, ...parts);
-    row.title = tips.join("\n");
-    out.push(row);
+    }, "lim-hint");
+    out.push(el);
   }
   return out;
 }
-
-/** A limit's meter turns yellow, then red, from these shares (percent). */
-const LIM_WARM = 75, LIM_HOT = 90;
 
 /** Puts a menu at (x, y), inside the window. */
 function clamp(el: HTMLElement, x: number, y: number) {
@@ -145,7 +202,7 @@ export class Members {
   private readonly row = h("div", "mem-row");
   /** The accounts' limits (chatPane.ts puts them under the input). */
   readonly limitsBox = h("div", "mem-limits");
-  private readonly plus = h("button", "mem-plus", "+") as HTMLButtonElement;
+  private readonly plus = h("button", "mem-plus") as HTMLButtonElement;
   /** Everyone who is or was in the tab. */
   list: MemberInfo[] = [];
   private readonly states = new Map<string, MemberState>();
@@ -157,8 +214,11 @@ export class Members {
   private codex: CodexModel[] = [];
   /** /compact asked for while the AI worked: typed in when it is free. */
   private readonly compactNext = new Set<string>();
-  private readonly cells = new Map<string, { el: HTMLElement; line: HTMLElement; name: HTMLElement; upd: HTMLElement }>();
+  private readonly cells = new Map<string, { el: HTMLElement; name: HTMLElement; upd: HTMLElement; act: HTMLElement; k: string; text: string }>();
   private open?: string;
+  /** At work, but nothing new came to its screen for STILL_MS. */
+  private readonly still = new Set<string>();
+  private readonly stillTimers = new Map<string, number>();
 
   /** A left click on an AI. */
   onAddress?: (m: MemberInfo) => void;
@@ -170,8 +230,11 @@ export class Members {
   waits: (mid: string) => boolean = () => false;
   /** Asked the person something in the chat and has no answer yet (chatPane.ts). */
   asked: (mid: string) => boolean = () => false;
+  /** The words of the question it waits with. */
+  question: (mid: string) => string | undefined = () => undefined;
 
   constructor(private readonly id: string, private readonly api: LensApi) {
+    this.plus.innerHTML = PLUS;
     this.plus.title = t("member.addTip");
     this.plus.addEventListener("click", () => {
       const r = this.plus.getBoundingClientRect();
@@ -200,11 +263,18 @@ export class Members {
   }
   setState(mid: string, st: MemberState) {
     this.states.set(mid, st);
+    this.alive(mid);
     if (st.running) this.ran.add(mid);
     if (st.model) this.picks[mid] = undefined; // its own word about the model is newer than the pick
     this.flushCompact();
     this.draw();
     this.onChange?.();
+  }
+  /** Something new on its screen, or a new word about what it does: it is alive. */
+  alive(mid: string) {
+    window.clearTimeout(this.stillTimers.get(mid));
+    this.stillTimers.set(mid, window.setTimeout(() => { this.still.add(mid); this.draw(); }, STILL_MS));
+    if (this.still.delete(mid)) this.draw();
   }
   setPaused(p: Record<string, boolean> | undefined) { this.paused = p ?? {}; this.draw(); }
   setHolds(a: AutoHolds | undefined) { this.holds = a ?? {}; this.draw(); }
@@ -225,31 +295,39 @@ export class Members {
     for (const m of here) {
       let c = this.cells.get(m.id);
       if (!c) {
-        const el = h("button", "mem-cell"), emb = h("span", "emb");
-        const name = h("b", "mem-name"), line = h("span", "mem-line");
-        emb.innerHTML = EMBLEM[m.kind];
+        const el = h("button", "mem-cell"), name = h("b", "mem-name"), act = h("i", "mem-act");
         // its program has an update that starts with its next run: a mark after the name
         const upd = h("i", "mem-upd", "↑");
-        upd.title = t("member.updateTip");
         upd.hidden = true;
-        el.append(emb, name, upd, h("i", "mem-dot"), line);
+        el.append(name, upd, act);
+        const cell = (c = { el, name, upd, act, k: "", text: "" });
         el.addEventListener("click", () => this.onAddress?.(m));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); this.menu(m.id, e.clientX, e.clientY); });
-        c = { el, line, name, upd };
+        hint(el, (box) => {
+          box.append(h("div", "", cell.text));
+          const q = cell.k === "wait" ? this.question(m.id)?.replace(/\s+/g, " ").trim() : "";
+          if (q) box.append(h("div", "hint-more", q.length > HINT_MAX ? q.slice(0, HINT_MAX) + "…" : q));
+          if (el.classList.contains("still")) box.append(h("div", "hint-more", t("member.still")));
+          if (!upd.hidden) box.append(h("div", "hint-more", t("member.updateTip")));
+          box.append(h("small", "", t("member.cellTip")));
+        });
         this.cells.set(m.id, c);
       }
       const st = this.states.get(m.id), waits = this.waits(m.id) || (this.asked(m.id) && !this.busy(m.id)), paused = !!this.paused[m.id], hold = paused ? this.holds[m.id] : undefined;
       c.el.className = `mem-cell ${familyClass(m)}`;
       c.el.classList.toggle("open", this.open === m.id);
       c.el.classList.toggle("busy", this.busy(m.id) && !waits);
+      c.el.classList.toggle("still", this.busy(m.id) && !waits && this.still.has(m.id));
       c.el.classList.toggle("wait", waits || st?.state === "wait");
       c.el.classList.toggle("paused", paused);
       c.el.classList.toggle("off", !st?.running);
-      const text = doingText(st, waits, this.ran.has(m.id), paused, hold ? hold.until * 1000 : undefined);
+      const text = doingText(st, waits, this.ran.has(m.id), paused, hold ? hold.until * 1000 : undefined), k = doingIcon(st, waits, paused);
       if (c.name.textContent !== fullName(m)) c.name.textContent = fullName(m);
-      if (c.line.textContent !== text) c.line.textContent = text;
+      if (c.k !== k) { c.k = k; c.act.innerHTML = icon(k); }
+      c.el.classList.toggle("free", k === "free");
+      c.text = text[0].toLocaleUpperCase() + text.slice(1);
+      c.el.setAttribute("aria-label", `${fullName(m)}: ${text}`);
       c.upd.hidden = !st?.update;
-      c.el.title = [text, ...(st?.update ? [t("member.updateTip")] : []), t("member.cellTip")].join("\n");
       if (c.el.parentElement !== this.row) this.row.insertBefore(c.el, this.plus);
     }
     this.drawLimits();

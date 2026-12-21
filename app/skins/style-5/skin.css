@@ -103,18 +103,7 @@
   --view-code-border: #3a3b40;
   --view-pop-bg: rgba(26, 27, 30, .98);
 }
-/* steel plate rivets at the corners of the git cards */
-/* (a git card's fill is its ::before layer - the glass, app/static/style.css) */
-[data-skin="style-5"] .gp::before {
-  background: radial-gradient(circle at 7px 7px, #6c6d73 0 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 7px) 7px, #6c6d73 0 1.6px, transparent 2.2px),
-    var(--tex-panel), var(--card-fill);
-}
+/* steel plate rivets at the upper corners of the frames' headers */
 [data-skin="style-5"] .files-head {
-  background: radial-gradient(circle at 7px 7px, #6c6d73 0 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 7px) 7px, #6c6d73 0 1.6px, transparent 2.2px),
-    var(--tex-panel), var(--card-fill) var(--card-backdrop-layer,);
+  background: radial-gradient(circle at 7px 7px, #6c6d73 0 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 7px) 7px, #6c6d73 0 1.6px, transparent 2.2px), var(--head-bg);
 }
-[data-skin="style-5"] .gp-stack.has-active .gp.active::before {
-  background: radial-gradient(circle at 7px 7px, #8a7550 0 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 7px) 7px, #8a7550 0 1.6px, transparent 2.2px),
-    var(--tex-panel), var(--card-active);
-}
-[data-skin="style-5"] .gp-stack.has-active .gp.active { box-shadow: var(--card-shadow), 0 0 14px rgba(240, 169, 46, .18); }

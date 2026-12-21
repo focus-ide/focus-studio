@@ -137,12 +137,13 @@ class TabPage {
     this.chat = new ChatPane(id, this.root, lens, this.members, this.asks, this.board, [this.members.root, this.elsewhereEl, this.asideEl]);
     this.members.waits = (mid) => this.asks.waiting(mid);
     this.members.asked = (mid) => this.chat.asking().includes(mid);
+    this.members.question = (mid) => this.asks.question(mid) ?? this.chat.question(mid);
     this.members.onAddress = (m) => this.chat.address(m);
     this.members.onConsole = (mid) => this.consoles.toggle(mid);
     this.members.onChange = () => { this.chat.drawTyping(); this.drawState(); };
     this.members.setLimits(limits);
     this.consoles.onChange = (mid) => { this.members.setOpen(mid); if (!mid && current === this) this.chat.focus(); };
-    this.consoles.onScreen = (mid) => this.asks.scanSoon(mid);
+    this.consoles.onScreen = (mid) => { this.asks.scanSoon(mid); this.members.alive(mid); };
     // a question about trust at an AI's start that did not become a card is answered in its console
     this.consoles.onTrust = (mid) => window.setTimeout(() => {
       if (!this.closed && !this.asks.waiting(mid) && this.consoles.screen(mid).some((l) => /trust/i.test(l))) this.consoles.open(mid);
@@ -169,13 +170,12 @@ class TabPage {
     this.frames = new Frames(this.chat.root, this.consoles.root,
       { map: this.map.root, git: this.files.root, youtube: this.video, board: this.board.root, result: this.result.root },
       (layout) => lens.duoSetLayout(id, layout));
-    this.members.root.firstElementChild!.append(this.frames.swapBtn);
     this.frames.onShown = (k, on) => {
       if (k === "map") this.map.setShown(on);
       if (k === "git") this.files.setShown(on && current === this);
       if (k === "youtube" && current === this) player.show(on ? this.video : null);
     };
-    this.frames.onChange = (list) => lens.tabFrames(id, list);
+    this.frames.onChange = (list) => { lens.tabFrames(id, list); drawSwap(); };
     this.frames.onMoved = () => this.coverVideo();
     this.consoles.onMoved = () => this.coverVideo();
     this.consoles.onWidth = () => { this.frames.consoleWidth = this.consoles.width; };
@@ -851,7 +851,12 @@ function activate(t: TabPage) {
   for (const p of pages.values()) p.show(p === t, fade && p === t, fade && p === prev);
   setWindowSkin(t.skin);
   t.looked();
+  drawSwap();
 }
+/** The button that changes the shown tab's halves' places: only while it has two. */
+const swapBtn = document.getElementById("swap")!;
+function drawSwap() { swapBtn.hidden = !current?.frames.two; }
+swapBtn.addEventListener("click", () => current?.frames.swap());
 /** Tabs as the bar shows them: the left set, then the right one. */
 function barOrder(): TabPage[] {
   const all = [...pages.values()];

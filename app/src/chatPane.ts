@@ -15,6 +15,11 @@ import { toWav, probe, grabFrames, IMAGE_FILE, MEDIA_FILE, MAX_AUDIO_SEC, MAX_BY
 const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
 const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.6"/><path d="M10.5 3.2V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.3"/></svg>';
 const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>';
+const SEND = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8 13.5 3 10 13.2 7.6 9zM7.6 9l5.9-6"/></svg>';
+const REPLY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4 2.5 7.5 6 11M2.5 7.5H10a3.5 3.5 0 0 1 3.5 3.5v1"/></svg>';
+const THUMB = "M5 7.2v6.3H2.8V7.2zM5 7.2 7.6 2.3a1.5 1.5 0 0 1 1.7 1.5L9 6.3h3.3a1.3 1.3 0 0 1 1.3 1.6l-1 4.6a1.3 1.3 0 0 1-1.3 1H5";
+const LIKE = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="${THUMB}"/></svg>`;
+const DISLIKE = LIKE.replace("<path", '<path transform="rotate(180 8 8)"');
 /** New messages and the typing bubbles move this way: quick start, soft landing. */
 const EASE = "cubic-bezier(.2,.8,.2,1)";
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -41,6 +46,8 @@ const thumbFor = new Map<string, Promise<string>>();
 /** A reference to board items in a message: [board: <what> #id #id] - "board" as the language of the chat had it then
  *  (duo.refWord: both words are here), <what> for the person (kind and text), the ids for the agents and for the chip. */
 const REF = /\[(?:board|доска): ([^[\]#\n]*?)((?:[\s,]*#[\w-]+)+)\s*\]/gi; // i18n-ignore: the word in both languages
+/** A block of code or `code` in a message, and **bold**. */
+const CODE = /```(?:[\w+#.-]*\n)?([\s\S]*?)```\n?|`([^`\n]+)`/g, BOLD = /\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*/g;
 /** A board item's kind as a reference names it. */
 const REF_KIND: Record<string, string> = { image: "duo.refImage", card: "duo.refCard", note: "duo.refNote", text: "duo.refText",
   frame: "duo.refFrame", magicframe: "duo.refFrame", arrow: "duo.refArrow", line: "duo.refLine", rectangle: "duo.refShape",
@@ -103,9 +110,12 @@ export class ChatPane {
       files: () => api.listFiles(id), commands: () => api.listSlash(id), names: () => members.here().map(fullName),
     }, () => this.onChange?.());
     const box = h("div", "duo-compose");
-    const send = h("button", "dlg-primary duo-send", t("duo.send"));
+    const send = h("button", "duo-send");
+    send.innerHTML = SEND;
+    send.title = t("duo.send");
+    send.setAttribute("aria-label", send.title);
     this.input.placeholder = t("chat.placeholder");
-    this.input.rows = 3;
+    this.input.rows = 1; // it grows with the text (style.css: field-sizing)
     // the paperclip: files from a file dialog
     const clip = h("button", "duo-clip");
     clip.innerHTML = CLIP;
@@ -114,10 +124,10 @@ export class ChatPane {
     pick.type = "file"; pick.multiple = true; pick.hidden = true;
     clip.addEventListener("click", () => pick.click());
     pick.addEventListener("change", () => { void this.addFiles(Array.from(pick.files ?? [])); pick.value = ""; this.input.focus(); });
-    // the input takes the whole width; the paperclip, the accounts' limits and Send go under it
+    // one row: the paperclip, the input, Send; the accounts' limits under it
     const bar = h("div", "duo-cbar");
-    bar.append(clip, pick, members.limitsBox, send);
-    box.append(this.suggest.popup, this.input, bar);
+    bar.append(this.suggest.popup, clip, pick, this.input, send);
+    box.append(bar, members.limitsBox);
     this.typing.hidden = true;
     this.list.append(this.typing);
     this.replyBar.hidden = true;
@@ -198,6 +208,11 @@ export class ChatPane {
     const out = new Set<string>();
     for (let i = this.all.length - 1; i >= 0 && this.all[i].from !== "user"; i--) if (this.open(this.all[i])) out.add(this.all[i].from);
     return [...out];
+  }
+  /** The words of an AI's question that has no answer yet. */
+  question(mid: string): string | undefined {
+    for (let i = this.all.length - 1; i >= 0 && this.all[i].from !== "user"; i--) if (this.all[i].from === mid && this.open(this.all[i])) return this.all[i].text;
+    return undefined;
   }
   /** The latest images the person sent here, the newest last. */
   sentImages(n: number): string[] {
@@ -340,7 +355,7 @@ export class ChatPane {
     const mem = this.members.get(m.from);
     const el = h("div", `duo-msg ${m.from === "user" ? "from-user" : `from-ai ${mem ? familyClass(mem) : ""}`}`);
     const meta = h("div", "duo-meta");
-    meta.append(h("span", "oval", this.who(m.from)), h("span", "duo-n", `#${m.n}`), h("span", "duo-time", hhmm(m.at)));
+    meta.append(h("span", "oval", this.who(m.from)), h("span", "duo-time", hhmm(m.at)));
     if (m.ask && m.from !== "user") {
       el.classList.toggle("asking", this.open(m));
       meta.append(h("span", "duo-asks", t("chat.asks")));
@@ -351,6 +366,7 @@ export class ChatPane {
       re.addEventListener("click", (e) => { e.stopPropagation(); this.flash(m.re!); });
       meta.appendChild(re);
     }
+    meta.append(h("span", "duo-n", `#${m.n}`)); // its number: with the mouse on the message
     el.append(meta);
     if (m.text) el.appendChild(this.textOf(m.text));
     if (m.images?.length) {
@@ -393,28 +409,27 @@ export class ChatPane {
       box.append(player, h("span", "duo-media-len", `${x.kind === "video" ? "▶" : "♪"} ${mmss(x.sec)}`));
       el.appendChild(box);
     }
-    // copying the text, and answering a message (an agent's: one's own needs no answer) are their own buttons - a
-    // click on the text only selects it (no reply by accident)
+    // answering a message (an AI's: one's own needs no answer), copying its text and the likes are small buttons in the
+    // message's top right corner - a click on the text only selects it (no reply by accident)
     const acts = h("div", "duo-acts");
-    if (m.text) acts.appendChild(this.copyBtn("duo-like duo-copy", t("duo.copyText"), async () => {
+    const act = (svg: string, tip: string, on: boolean, click: () => void) => {
+      const b = h("button", "duo-act" + (on ? " on" : ""));
+      b.innerHTML = svg;
+      b.title = tip;
+      b.setAttribute("aria-label", tip);
+      b.addEventListener("click", (e) => { e.stopPropagation(); click(); });
+      acts.append(b);
+    };
+    if (m.from !== "user") act(REPLY, t("duo.replyTip"), false, () => this.setReply(m.n));
+    if (m.text) acts.append(this.copyBtn("duo-act duo-copy", t("duo.copyText"), async () => {
       await navigator.clipboard.writeText(m.text);
       return true;
     }));
-    el.appendChild(acts);
     if (m.from !== "user") {
-      const reply = h("button", "duo-like duo-replybtn", `↩ ${t("duo.reply")}`);
-      reply.title = t("duo.replyTip");
-      reply.addEventListener("click", (e) => { e.stopPropagation(); this.setReply(m.n); });
-      acts.appendChild(reply);
-      const up = h("button", "duo-like" + (m.like === 1 ? " on" : ""), "👍");
-      const down = h("button", "duo-like" + (m.like === -1 ? " on" : ""), "👎");
-      up.title = t("duo.like");
-      down.title = t("duo.dislike");
-      up.addEventListener("click", (e) => { e.stopPropagation(); this.api.duoReact(this.id, m.n, m.like === 1 ? 0 : 1); });
-      down.addEventListener("click", (e) => { e.stopPropagation(); this.api.duoReact(this.id, m.n, m.like === -1 ? 0 : -1); });
-      acts.append(up, down);
+      act(LIKE, t("duo.like"), m.like === 1, () => this.api.duoReact(this.id, m.n, m.like === 1 ? 0 : 1));
+      act(DISLIKE, t("duo.dislike"), m.like === -1, () => this.api.duoReact(this.id, m.n, m.like === -1 ? 0 : -1));
     }
-    if (!acts.childElementCount) acts.remove(); // the user's images alone: each image has its own copy icon
+    if (acts.childElementCount) meta.append(acts); // the user's images alone: each image has its own copy icon
     if (old) { this.unwatch(old.el); old.el.replaceWith(el); } else this.list.insertBefore(el, before ?? this.typing);
     this.msgs.set(m.n, { m, el });
     for (const img of Array.from(el.querySelectorAll<HTMLImageElement>(".duo-imgs img"))) this.pics.observe(img);
@@ -441,18 +456,40 @@ export class ChatPane {
     return b;
   }
 
-  /** A message's text; its board references as chips (kind and text): a click brings the items into view on the board,
-   *  a reference to items no longer there says so on hover and does nothing. The text itself stays as written. */
+  /** A message's text: `code`, a block of code and **bold** as such, its board references as chips (kind and text): a
+   *  click brings the items into view on the board, a reference to items no longer there says so on hover and does
+   *  nothing. The rest stays as written. */
   private textOf(text: string): HTMLElement {
     const el = h("div", "duo-text");
     let at = 0;
-    for (const m of text.matchAll(REF)) {
-      const ids = m[2].match(/[\w-]+/g) ?? [], i = m.index ?? 0;
-      el.append(text.slice(at, i), this.refChip(m[1].trim() || ids.map((x) => `#${x}`).join(" "), ids));
+    for (const m of text.matchAll(CODE)) {
+      const i = m.index ?? 0;
+      this.words(el, text.slice(at, i));
+      if (m[1] !== undefined) el.append(h("pre", "duo-code", m[1].replace(/\n$/, "")));
+      else el.append(h("code", "", m[2]));
       at = i + m[0].length;
     }
-    el.append(text.slice(at));
+    this.words(el, text.slice(at));
     return el;
+  }
+  /** Text without code: the board's references and bold words. */
+  private words(el: HTMLElement, text: string) {
+    let at = 0;
+    const plain = (s: string) => {
+      let k = 0;
+      for (const m of s.matchAll(BOLD)) {
+        el.append(s.slice(k, m.index), h("b", "", m[1]));
+        k = (m.index ?? 0) + m[0].length;
+      }
+      el.append(s.slice(k));
+    };
+    for (const m of text.matchAll(REF)) {
+      const ids = m[2].match(/[\w-]+/g) ?? [], i = m.index ?? 0;
+      plain(text.slice(at, i));
+      el.append(this.refChip(m[1].trim() || ids.map((x) => `#${x}`).join(" "), ids));
+      at = i + m[0].length;
+    }
+    plain(text.slice(at));
   }
 
   private refChip(label: string, ids: string[]): HTMLElement {

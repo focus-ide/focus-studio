@@ -673,6 +673,7 @@ interface Member extends MemberInfo {
   output: string;      // recent raw output
   state: MemberState["state"];
   doing?: MemberDoing;
+  running?: Map<string, MemberDoing>; // its tool calls under way (several can run side by side): call id -> what it does
   ctx?: number | null;
   model?: MemberState["model"];
   ask?: string;        // what it asks the person to approve (Codex)
@@ -729,13 +730,14 @@ const memberState = (m: Member): MemberState => ({
 });
 function setMemberState(m: Member, st: MemberState["state"]) {
   m.state = st;
-  if (st !== "busy") m.doing = undefined;
+  if (st !== "busy") { m.doing = undefined; if (st !== "wait") m.running = undefined; }
   showMember(m);
 }
-function setDoing(m: Member, d: MemberDoing | undefined) {
-  if (JSON.stringify(m.doing) === JSON.stringify(d)) return;
-  m.doing = d;
-  showMember(m);
+/** A tool call of it began or ended: it does what still runs (the last begun), or thinks. */
+function toolRuns(m: Member, call: string, d?: MemberDoing) {
+  const all = (m.running ??= new Map());
+  if (d) all.set(call, d); else all.delete(call);
+  m.doing = [...all.values()].pop() ?? { k: "think" };
 }
 
 const cut = (s: string, n = 48) => { const v = s.replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1).trimEnd() + "…" : v; };
@@ -754,6 +756,7 @@ function doingOfTool(name: string, input: Record<string, unknown>): MemberDoing 
   const file = () => path.basename((s("file_path") || s("notebook_path") || s("path")).replace(/[\\/]+$/, "").replace(/\\/g, "/"));
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) return { k: "edit", what: file() };
   if (name === "Read") return { k: "read", what: file() };
+  if (name === "ToolSearch") return { k: "think" }; // its own housekeeping
   if (/^(Grep|Glob|LS)$/.test(name)) return { k: "search", what: cut(s("pattern"), 32) };
   if (/^(Bash|PowerShell)$/.test(name)) return doingOfCommand(s("command"));
   if (/^Web(Fetch|Search)$/.test(name)) return { k: "web", what: cut(s("query") || s("url").replace(/^https?:\/\/(www\.)?/, ""), 32) };
@@ -965,21 +968,21 @@ async function claudeHook(m: Member, e: string, body: string): Promise<string> {
   if (e === "substop") { if (m.subagents?.delete(agent) && !m.subagents.size) m.subEnd = Date.now(); return ""; }
   if (agent) (m.subagents ??= new Map()).set(agent, Date.now()); // a start, or a sign it still works
   if (e === "substart") return "";
-  if (e === "pre" || e === "post") {
+  if (e === "pre" || e === "post" || e === "fail") {
     // Subagents' tool calls go on after the main turn's Stop while Claude only waits for its background agents: they
     // must not make it look busy (it is free for the next message). An answered question goes on.
     if (agent) { if (m.state === "wait") setMemberState(m, "busy"); }
     else {
-      m.doing = e === "pre" ? doingOfTool(String(j?.tool_name ?? ""), j?.tool_input && typeof j.tool_input === "object" ? j.tool_input : {}) : { k: "think" };
+      toolRuns(m, String(j?.tool_use_id ?? ""), e === "pre" ? doingOfTool(String(j?.tool_name ?? ""), j?.tool_input && typeof j.tool_input === "object" ? j.tool_input : {}) : undefined);
       setMemberState(m, "busy");
     }
     // A shell command may have been a commit, push, checkout...: the git frame follows at once.
-    if (e === "post" && /^(Bash|PowerShell)$/.test(String(j?.tool_name ?? ""))) afterClaudeGit(m.tab);
+    if (e !== "pre" && /^(Bash|PowerShell)$/.test(String(j?.tool_name ?? ""))) afterClaudeGit(m.tab);
     const access = e === "pre" ? folderAccess(m, j) : "";
-    await hookToServer(m.tab, e, j, body);
+    if (e !== "fail") await hookToServer(m.tab, e, j, body);
     return access;
   }
-  if (e === "prompt") { m.doing = { k: "think" }; setMemberState(m, "busy"); }
+  if (e === "prompt") { m.running = undefined; m.doing = { k: "think" }; setMemberState(m, "busy"); }
   else if (e === "stop") { m.stopAt = Date.now(); setMemberState(m, "done"); afterClaudeGit(m.tab); }
   else if (e === "notify") { if (m.state === "busy") setMemberState(m, "wait"); } // after Stop it is only "idle"
   else if (e === "start") {
@@ -1631,24 +1634,30 @@ function saveMembers(t: Tab) {
   duoSave(t.id);
 }
 
-/** Names the AIs get, in the interface's language: an AI is addressed by its name in the chat, so none of them reads as
- *  another word. */
-const NAMES: Record<string, string[]> = {
-  ru: ["Джон", "Коллин", "Мэри", "Стив", "Кэти", "Генри", "Софи", "Артур", "Эмили", "Оскар"] // i18n-ignore: names
-    .concat(["Люси", "Адам", "Хлоя", "Виктор", "Джейн", "Роберт", "Энни", "Филипп", "Лора", "Эдвард"]), // i18n-ignore: names
-  en: ["John", "Colin", "Mary", "Steve", "Kate", "Henry", "Sophie", "Arthur", "Emily", "Oscar",
-    "Lucy", "Adam", "Chloe", "Victor", "Jane", "Robert", "Annie", "Philip", "Laura", "Edward"],
+/** Names the AIs get, the same in every language of the interface, and their Russian spellings: a message in Russian names
+ *  them so. None of them reads as another word. */
+const NAMES: Record<string, string> = {
+  John: "Джон", Colin: "Коллин|Колин", Mary: "Мэри|Мери", Steve: "Стив", Kate: "Кэти|Кейт", // i18n-ignore: names
+  Henry: "Генри", Sophie: "Софи", Arthur: "Артур", Emily: "Эмили", Oscar: "Оскар", // i18n-ignore: names
+  Lucy: "Люси", Adam: "Адам", Chloe: "Хлоя", Victor: "Виктор", Jane: "Джейн", // i18n-ignore: names
+  Robert: "Роберт", Annie: "Энни", Philip: "Филипп|Филип", Laura: "Лора|Лаура", Edward: "Эдвард", // i18n-ignore: names
 };
+/** "John 2" -> "John", " 2": the second round of the list has numbers. */
+const nameParts = (name: string): [string, string] => { const m = /^(.*?)( \d+)?$/.exec(name)!; return [m[1], m[2] ?? ""]; };
 /** A name nobody in the tab has or had. */
 function freeName(taken: string[]): string {
-  const list = NAMES[loadStrings()._lang] ?? NAMES.en;
+  const list = Object.keys(NAMES);
   for (let i = 0; ; i++) {
     const v = list[i % list.length] + (i < list.length ? "" : ` ${Math.floor(i / list.length) + 1}`);
     if (!taken.includes(v)) return v;
   }
 }
 function nameMembers(list: MemberInfo[]) {
-  for (const m of list) if (!m.name) m.name = freeName(list.map((x) => x.name));
+  for (const m of list) {
+    const [base, num] = nameParts(m.name ?? ""), en = base && Object.keys(NAMES).find((k) => NAMES[k].split("|")[0] === base);
+    if (en) m.name = en + num; // a tab of an earlier version: its names were in Russian
+    if (!m.name) m.name = freeName(list.map((x) => x.name));
+  }
 }
 
 /** A project's name as Focus lists it. */
@@ -2284,10 +2293,12 @@ function duoLine(id: string, m: DuoMsg, st: DuoState, agent: DuoAgent): string {
 }
 
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** An AI's name in a text, any case, with a short Russian ending or as @name. */
+/** An AI's name in a text: as it is or in its Russian spelling, any case, with a short Russian ending or as @name. */
 function nameRe(name: string): RegExp {
-  const end = /[ая]$/i.test(name) ? `${escRe(name.slice(0, -1))}(?:а|я|ы|и|е|у|ю|ой|ей)` : `${escRe(name)}(?:а|у|ом|ем|е)?`; // i18n-ignore: endings
-  return new RegExp(`(?<![\\p{L}\\p{N}])@?${end}(?![\\p{L}\\p{N}])`, "iu");
+  const [base, num] = nameParts(name);
+  const forms = [base, ...(NAMES[base]?.split("|") ?? [])]
+    .map((n) => (/[ая]$/i.test(n) ? `${escRe(n.slice(0, -1))}(?:а|я|ы|и|е|у|ю|ой|ей)` : `${escRe(n)}(?:а|у|ом|ем|е)?`)); // i18n-ignore: endings
+  return new RegExp(`(?<![\\p{L}\\p{N}])@?(?:${forms.join("|")})${num}(?![\\p{L}\\p{N}])`, "iu");
 }
 const FAMILY: Record<MemberKind, string> = { claude: "claude|клод(?:а|у|ы)?", codex: "chatgpt|gpt|codex|чатгпт|жпт|кодекс" }; // i18n-ignore: how they are called
 /** Whom a message names: only they are woken. An AI's name anywhere in it; a message that begins with a family's word
@@ -4042,7 +4053,7 @@ function doingOfCodex(p: any): MemberDoing | undefined {
     const file = /\*\*\* (?:Update|Add|Delete) File: ((?:[^\n\r\\"`]|\\\\|\\(?!n))+)/.exec(input)?.[1];
     return { k: "edit", ...(file ? { what: path.basename(file.trim().replace(/\\+/g, "/")) } : {}) };
   }
-  if (call === "view_image") return { k: "read" };
+  if (call === "view_image") return { k: "look" };
   if (call === "update_plan") return { k: "plan" };
   const own = /^mcp__lens__(\w+)$/.exec(call)?.[1];
   if (own) return doingOfFocusTool(own);
@@ -4182,6 +4193,7 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
       // Its state and live line; an edit goes to the change map, an asset of a thin copy is checked out before it is read.
       PreToolUse: [{ matcher: "*", hooks: hook("pre", 55) }],
       PostToolUse: [{ matcher: "*", hooks: hook("post", 10) }],
+      PostToolUseFailure: [{ matcher: "*", hooks: hook("fail") }],
       // Its conversation's id: the tab resumes it at its next opening.
       SessionStart: [{ hooks: hook("start") }],
       UserPromptSubmit: [{ hooks: hook("prompt") }],
@@ -6547,8 +6559,9 @@ async function main() {
   const errText = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^git [^:]*: /, "");
   ipcMain.handle("branch-files", async (_e, id: string) => {
     const t = tabOf(id);
-    // A git write of this project is running (jump, commit...): the panel keeps its last state, git is not touched.
-    if (gitPausedFor(t)) return lastParts.get(id);
+    // Still coming up (not in its project's folder yet), or a git write of this project is running (jump, commit...):
+    // the panel keeps its last state, git is not touched.
+    if (t.starting || gitPausedFor(t)) return lastParts.get(id);
     const key = projectKey(repoOf(t));
     gitReading.set(key, (gitReading.get(key) ?? 0) + 1);
     try {
@@ -6576,6 +6589,7 @@ async function main() {
       await healCopy(t.project, t.branch);
       st2 = (await G.workStatus(t.project)) ?? st;
     }
+    if (st2) await G.countWork(t.project, st2);
     const r = await G.branchParts(t.project, t.parent, t.branch ?? st2?.head, st2, k.key, cache);
     // The main folder may have been switched to this branch outside Focus (by Claude, SourceTree...): no jump then.
     if (t.thin && t.repo && t.branch) r.mainHere = (await G.mainHeadBranch(t.repo)) === t.branch;
@@ -6585,7 +6599,7 @@ async function main() {
   // Part "Changes": files of a commit (against its first parent) or of a line's whole range, with +/- counts.
   ipcMain.handle("range-files", async (_e, id: string, rev: string, baseRev: string) => {
     const t = tabOf(id);
-    if (gitPausedFor(t)) return undefined;
+    if (t.starting || gitPausedFor(t)) return undefined; // asked again by the panel
     try { return await G.rangeFiles(t.project, rev, baseRev); } catch (e) { return { error: errText(e) }; }
   });
   // A file of "Changes": its hunks between baseRev and rev (for the view's diff window).

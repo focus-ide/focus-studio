@@ -1,7 +1,7 @@
 // The result frame's "Versions" menu. The tab's own folder is a local git repository; the AIs save a version
 // (duo_version) before each "done". Here the user sees them (time, who, what, files changed), looks at an old one in
 // the pane (read-only) or returns the folder to it (a new version: nothing is lost).
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 
 export interface VersionRow { hash: string; short: string; at: number; who: string; text: string; files: number }
 export interface VersionView { short: string; at: number; page: string; url?: string }
@@ -27,7 +27,7 @@ const h = (tag: string, cls?: string, text?: string) => {
 /** "12 Dec 14:05": a version's time. */
 export const versionTime = (ms: number) => {
   const d = new Date(ms);
-  return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`;
+  return `${d.toLocaleDateString(lang(), { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`;
 };
 
 /** The message without its author's prefix ("Claude John: ..."): the author has its own place in the row. */

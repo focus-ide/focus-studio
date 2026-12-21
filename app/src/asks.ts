@@ -57,6 +57,9 @@ export class Asks {
   /** Waits for the person: a menu on its screen, or its own signal. */
   waiting(mid: string) { return !!this.asks.get(mid)?.prompt || this.flag(mid); }
 
+  /** The words it waits with. */
+  question(mid: string): string | undefined { return this.waiting(mid) ? this.asks.get(mid)?.prompt?.title || this.members.state(mid)?.ask : undefined; }
+
   /** The AIs of the tab changed: whoever left asks nothing. */
   left() {
     const here = new Set(this.members.here().map((m) => m.id));
