@@ -307,7 +307,7 @@ Over the conversation Claude itself turns the tab into what it needs:
   "create branch Y from Z?" (Z: the project's main branch unless the user names another) and only after a clear "yes"
   calls `open_branch` (with `create` and `base` for a new branch); Focus creates the new branch if asked, places it as
   for an existing branch, and this same tab becomes the branch's tab, where files may be edited; the conversation
-  continues there once Claude's answer ends;
+  continues there once Claude's answer ends, and Focus tells Claude to go on with the work;
 - otherwise it stays a conversation.
 
 In a talk tab Claude can also move it to another Focus project when the user wants one (`use_project`), the same
@@ -598,7 +598,7 @@ folders, origin branches included. It shows candidates with the date and the gis
 "yes" it calls `open_branch(branch)`, and this same tab becomes the branch's tab:
 - the branch is checked out in the main folder and no tab holds it → the tab works in the main folder;
 - otherwise → in a thin copy (a branch only on origin gets a local branch first);
-- the conversation continues there (same move as after a jump) once Claude's answer ends; the tab gets the branch's name
+- the conversation continues there (same move as after a jump) once Claude's answer ends, and Focus tells Claude to go on with the work; the tab gets the branch's name
   and its git panel;
 - a tab of that branch is already open → Focus switches to it and Claude answers that it is already open ("…"); the
   search tab stays.
@@ -660,12 +660,9 @@ already in the main folder (switched there outside Focus): the jump moves the ta
 branch was moved to the main folder outside Focus. Press the jump button: the tab and its Claude move there." A restart
 of Focus moves such a tab into the main folder too.
 
-First Focus asks "Jump to branch <branch>?": "The project's main folder switches to branch <branch>; uncommitted work of
-the current branch goes to its working copy; changes of the main folder that belong to no tab are set aside in git
-stash; the editor re-reads only the differences. If Claude is working, the jump waits until its answer ends." — Yes /
-No (Esc = No). This is the jump's only question (a stale git lock file, below, is the one exception).
+The jump button asks nothing: the jump starts at once (a stale git lock file, below, is the one question).
 
-What happens after Yes:
+What happens:
 1. If Claude in either tab (this one or the one in the main folder) is working (by Claude Code hooks: from the prompt
    or a tool call until it stops; a Claude that is not running counts as free), the jump waits without a question. A
    working Claude is never interrupted. A bar above the terminal says so: "The jump of <branch> into the main folder
@@ -1024,7 +1021,8 @@ Git:
   account; returns the link.
 - `jump_here()` — the Jump of this tab, when the user asks Claude to jump / switch to the branch in the main folder (to
   run or debug it in an IDE), without the question: it starts as soon as Claude's answer ends (and Claude in the main
-  folder's tab is free); meanwhile the tab shows the waiting bar with Cancel. If the user's next message comes first,
+  folder's tab is free); meanwhile the tab shows the waiting bar with Cancel. After the jump Focus tells Claude to go
+  on with the work in the main folder. If the user's next message comes first,
   the jump waits until that answer ends, and Focus tells Claude so at the start of that message. A jump that cannot
   happen says why: in the tool's answer when it is clear at once, else in a window and to Claude at the start of its
   next message. Claude never switches branches of the main folder or of Focus copies with git itself (the instructions

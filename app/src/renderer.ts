@@ -304,6 +304,9 @@ class TabPage {
   private seenData = false;
   private ws?: WebSocket;
   private closed = false;
+  /** After a move Claude restarts in the new folder and draws the conversation again from a cleared screen: its output
+   *  is held and written at once when it goes quiet, so the old picture stays until the new one is whole (no blink). */
+  private hold?: { buf: string[]; size: number; cleared: boolean; quiet?: number; cap?: number };
   private ready = { pty: false, ws: false, view: false, sent: false };
   /** Claude's state icon on the tab label: working / waiting for you / finished. */
   private readonly claudeEl = el("span", "cl");
@@ -718,9 +721,7 @@ class TabPage {
 
   private async jump() {
     if (!this.info.thin) return;
-    const branch = this.info.branch ?? "";
-    if (!(await confirmYesNo(t("tab.jumpTitle", { branch }), t("tab.jumpText", { branch })))) return;
-    // A working Claude is not asked about: the jump waits for its answer (the bar says so); "run" prints the jump line.
+    // No question: the jump starts at once; a working Claude is waited for (the bar says so and has Cancel).
     const r = await lens.jumpTab(this.info.id).catch((e): JumpError => ({ message: String(e instanceof Error ? e.message : e) }));
     if (r) void showError(r.message, r.details);
   }
@@ -856,6 +857,9 @@ class TabPage {
     this.describe();
     const where = other ? (info.thin ? "tab.branchThin" : "tab.branchMain") : info.thin ? "tab.movedThin" : "tab.movedMain";
     this.term.write(`\r\n\x1b[90m[${t(where, { branch: info.branch ?? "", path: info.project })}]\x1b[0m\r\n`);
+    this.release();
+    this.hold = { buf: [], size: 0, cleared: false };
+    setTimeout(() => { if (this.hold && !this.hold.buf.length) this.hold = undefined; }, 20_000); // nothing came: let go
     this.ws?.close(); // reconnects to the new port
     if (wasFree && readsMain(info)) {
       // A chat without a project became a project's chat (use_project): its plate says so now.
@@ -877,10 +881,29 @@ class TabPage {
 
   write(d: string) {
     this.loaded.term();
-    this.term.write(d);
+    const h = this.hold;
+    if (h) {
+      h.buf.push(d);
+      h.size += d.length;
+      h.cleared ||= /\x1b\[[23]J|\x1bc/.test(d);
+      clearTimeout(h.quiet);
+      // a cleared screen (or a lot drawn) and a quiet moment: the new picture is whole; at most 6 s after it began
+      if (h.cleared || h.size > 4000) h.quiet = window.setTimeout(() => this.release(), 250);
+      h.cap ??= window.setTimeout(() => this.release(), 6000);
+    } else this.term.write(d);
     this.duo?.watchAsk(d);
     this.strip.feed(d);
     this.mark("pty");
+  }
+
+  /** The held output of a restarted Claude goes to the screen in one write. */
+  private release() {
+    const h = this.hold;
+    if (!h) return;
+    this.hold = undefined;
+    clearTimeout(h.quiet);
+    clearTimeout(h.cap);
+    if (h.buf.length) this.term.write(h.buf.join(""));
   }
 
   /** The reset button: a working Claude is asked about first; the old conversation stays in Claude's history (/resume). */
@@ -900,6 +923,7 @@ class TabPage {
 
   exited(code: number) {
     this.loaded.term();
+    this.release();
     this.term.write(`\r\n\x1b[90m[claude exited: ${code}]\x1b[0m\r\n`);
   }
 

@@ -5291,6 +5291,21 @@ function endJumpWait(x: Tab, err?: JumpError, cancelled = false) {
   x.jumpFailed = !asked ? undefined : cancelled ? "the person cancelled it on the bar above the terminal." : err?.message;
   win?.webContents.send("tab-jump", x.id, "", "", err ?? null);
   stopJumpTimer();
+  if (asked && !err && !cancelled) goOnAfterMove(x); // the work Claude asked the jump for goes on in the main folder
+}
+
+/**
+ * After a move Claude asked for (open_branch, use_project, jump_here) its conversation is resumed in the new folder,
+ * and a resumed Claude starts no turn by itself: the work the user asked for would stand still. Focus tells it to go on
+ * (typed in once it is up, as a message from another tab is).
+ */
+function goOnAfterMove(x: Tab) {
+  const where = x.branch && !readsMain(x)
+    ? `the tab of branch ${x.branch}, in ${x.thin ? "its thin copy" : "the project's main folder"} ${x.project} (files may be edited here)`
+    : `the project's chat, in its main folder ${x.project} (read-only)`;
+  log(`move [${x.id}]: Claude is told to go on`);
+  sendToTab(x.id, `Focus: the move is done - this tab is now ${where}. Go on with what the user asked before the move, ` +
+    "without asking again; if the move was all they asked, say so in one line.");
 }
 
 function stopJumpTimer() {
@@ -5371,7 +5386,8 @@ async function askJump(id: string): Promise<{ text: string; error?: JumpError }>
   return {
     text: "Focus starts the jump as soon as this answer ends: this branch goes into the project's main folder with its " +
       "uncommitted work" + (lv ? `, tab "${lv.title}" (now in the main folder) moves into its thin copy with its work` : "") +
-      ", and this conversation continues in the main folder (Claude restarts there). " +
+      ", and this conversation continues in the main folder (Claude restarts there; Focus then tells you to go on, so " +
+      "the rest of the work is done there). " +
       (lvBusy ? `Claude in tab "${lv!.title}" is working now: the jump also waits for its answer to end. ` : "") +
       "Keep the rest of this answer short; do not touch git branches for it. If the user's next message comes first, " +
       "the jump waits until that answer ends and Focus says so at its start. If the jump cannot happen, the person sees " +
@@ -5828,6 +5844,7 @@ async function moveTabWhenIdle(x: Tab, to: Partial<Tab>) {
     if (x.repo) addRecent(x.repo);
     await restartTab(x);
     writeState();
+    goOnAfterMove(x);
   } catch (e) {
     // never silently: the tab stays where it is, the person sees why (and Claude, by the open_branch answer next time)
     x.moving = undefined;
@@ -5905,7 +5922,7 @@ async function useProject(id: string, name: string, branch?: string, create = fa
   log(`use project [${id}]: ${repo}`);
   return `This tab moves into project ${p.name} (${repo}) once your answer ends; the conversation continues there as the ` +
     "project's chat (its main folder, read-only). To work on a branch, call use_project again with the branch (or " +
-    "open_branch there) after the user's yes. End your answer now.";
+    "open_branch there) after the user's yes. End your answer now: once moved, Focus tells you to go on.";
 }
 
 /** add_project: a git repository on disk joins Focus's projects (as "Add from disk" in the projects window). */
