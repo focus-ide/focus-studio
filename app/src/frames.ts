@@ -1,7 +1,9 @@
-// The page of a tab: the chat on one half, the frames the AIs open on the other; no frames - the chat takes it all. The
+// The page of a tab: the frames the AIs open on the left half, the chat on the right one; no frames - the chat takes it all. The
 // halves change places with one button, the border between them is dragged. The git panel is a column of its own, the
-// whole height of the AIs' half, at its left or right; the other frames share the rest: each new one is put to an edge,
-// the borders between them are dragged too. The person closes nothing: the AIs open, move and close the frames.
+// whole height of the AIs' half, at its left or right, and it keeps its width: alone it stays that column and the chat
+// takes the rest. The other frames share what git leaves: each new one is put to an edge, the borders between them are
+// dragged too. A console that is out stands at the chat's edge of the window and takes its place from the chat, never
+// covering it (only in a window too narrow for both); what the chat cannot give comes from the AIs' half. The person closes nothing: the AIs open, move and close the frames.
 // Every frame stays one element for the tab's life and is only placed (a page inside an iframe starts over when its
 // element is moved in the document).
 import type { FrameInfo, FrameKind, FrameSide } from "./tabTypes.js";
@@ -9,13 +11,13 @@ import type { FrameInfo, FrameKind, FrameSide } from "./tabTypes.js";
 /** A frame, or two parts side by side ("row") or one above the other ("col"); ratio: the first part's share. */
 type Tree = FrameKind | { dir: "row" | "col"; ratio: number; a: Tree; b: Tree };
 interface Layout {
-  v: 1;
-  /** The AIs' half stands at the left. */
+  v: 2;
+  /** The AIs' half stands at the left, the chat at the right (so until the person swaps them). */
   swap: boolean;
   /** The chat's share of the page, percent. */
   chat: number;
-  /** The git column: its side and its share of the AIs' half. */
-  git: { side: "left" | "right"; share: number };
+  /** The git column: its side in the AIs' half and its width in pixels, once somebody chose it. */
+  git: { side: "left" | "right"; w?: number };
   tree: Tree | null;
   /** The open frames and who opened each. */
   by: Partial<Record<FrameKind, string>>;
@@ -24,12 +26,16 @@ interface Layout {
 interface Rect { x: number; y: number; w: number; h: number }
 
 export const FRAMES: FrameKind[] = ["map", "git", "youtube", "board", "result"];
-/** Where a frame goes, and its share, when the AI does not say. */
+/** Where a frame goes, and its share, when the AI does not say (git: GIT_W at most). */
 const PLACE: Record<FrameKind, { side: FrameSide; share: number }> = {
   map: { side: "left", share: 0.55 }, git: { side: "right", share: 0.42 }, youtube: { side: "bottom", share: 0.4 },
   board: { side: "right", share: 0.5 }, result: { side: "right", share: 0.45 },
 };
 const GAP = 8;
+const GIT_W = 440, GIT_MIN = 260;
+const CONSOLE_W = 690; // as in consoles.ts
+/** The chat beside a console: gives its place down to the first; narrower than the second the console covers it. */
+const CHAT_MIN = 420, CHAT_LEAST = 280;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const h = (tag: string, cls?: string) => {
   const e = document.createElement(tag);
@@ -61,7 +67,10 @@ export class Frames {
   readonly root = h("div", "halves");
   private readonly split = h("div", "half-split");
   private readonly ai = h("section", "half ai");
-  private layout: Layout = { v: 1, swap: false, chat: 46, git: { side: "right", share: PLACE.git.share }, tree: null, by: {} };
+  private layout: Layout = { v: 2, swap: true, chat: 46, git: { side: "right" }, tree: null, by: {} };
+  /** The page's width; a hidden tab has none, the last one counts. */
+  private pageW = 1600;
+  private consoleOut = false;
   private splits: HTMLElement[] = [];
   /** After every change of what is open or where: the AIs are told, the tab reacts. */
   onChange?: (list: FrameInfo[]) => void;
@@ -82,24 +91,51 @@ export class Frames {
       this.ai.append(parts[k]);
     }
     this.split.addEventListener("mousedown", (e) => drag(e, (ev) => {
-      const r = this.root.getBoundingClientRect(), x = ((ev.clientX - r.left) / r.width) * 100;
-      this.layout.chat = clamp(this.layout.swap ? 100 - x : x, 20, 80);
+      const r = this.root.getBoundingClientRect(), x = this.layout.swap ? r.right - ev.clientX : ev.clientX - r.left;
+      if (this.gitAlone) this.layout.git.w = Math.round(r.width - x - GAP / 2);
+      else this.layout.chat = clamp((x / r.width) * 100, 20, 80);
       this.draw();
     }, () => this.save()));
+    new ResizeObserver(() => { if (this.root.clientWidth && this.root.clientWidth !== this.pageW) this.draw(); }).observe(this.root);
+    this.draw();
+  }
+
+  /** Git is all that is open: a column beside the chat. */
+  private get gitAlone() { return this.has("git") && !this.layout.tree; }
+  /** The AIs' half as wide as the border between the halves sets it. */
+  private get halfW() { return this.pageW * (1 - this.layout.chat / 100) - GAP; }
+  private get gitW() {
+    const w = this.layout.git.w ?? Math.min(GIT_W, this.halfW * PLACE.git.share);
+    return clamp(w, Math.min(GIT_MIN, this.pageW * 0.4), this.gitAlone ? this.pageW * 0.7 : this.halfW * 0.9);
+  }
+
+  /** The AIs' half and the place the chat gives to a console that is out. */
+  private sizes() {
+    const ai = this.gitAlone ? Math.round(this.gitW) : this.layout.tree ? Math.floor(this.halfW) : 0;
+    if (!this.consoleOut) return { ai, push: 0 };
+    const push = (this.layout.consoleW ?? CONSOLE_W) + GAP, left = this.pageW - push - (ai ? GAP : 0);
+    const less = ai ? clamp(left - CHAT_MIN, Math.min(ai, GIT_MIN), ai) : 0;
+    return left - less >= CHAT_LEAST ? { ai: less, push } : { ai, push: 0 };
+  }
+  /** A console came out, went away or is dragged to another width. */
+  setConsole(out: boolean, width?: number) {
+    this.consoleOut = out;
+    if (width) this.layout.consoleW = width;
     this.draw();
   }
 
   /** The layout kept with the tab. Frames opened before it came stay. */
   apply(v: any) {
-    if (v && typeof v === "object" && v.v === 1) {
+    if (v && typeof v === "object" && (v.v === 1 || v.v === 2)) {
       const early = this.open_();
       const tree = readTree(v.tree, new Set());
       const by: Layout["by"] = {};
       for (const k of [...kinds(tree), ...(v.by?.git ? ["git" as const] : [])]) by[k] = String(v.by?.[k] ?? "focus");
       const was = this.layout;
+      // version 1: the chat stood at the left unless it was swapped
       this.layout = {
-        v: 1, swap: !!v.swap, chat: clamp(Number(v.chat) || 46, 20, 80),
-        git: { side: v.git?.side === "left" ? "left" : "right", share: clamp(Number(v.git?.share) || PLACE.git.share, 0.1, 0.9) },
+        v: 2, swap: v.v === 1 || !!v.swap, chat: clamp(Number(v.chat) || 46, 20, 80),
+        git: { side: v.git?.side === "left" ? "left" : "right", w: Number(v.git?.w) || undefined },
         tree, by, consoleW: Number(v.consoleW) || undefined,
       };
       for (const k of early) if (!by[k]) this.put(k, was.by[k] ?? "focus");
@@ -111,7 +147,7 @@ export class Frames {
   set consoleWidth(px: number | undefined) { this.layout.consoleW = px; this.save(); }
 
   /** There are two halves: they can change places. */
-  get two() { return this.root.classList.contains("two"); }
+  get two() { return this.open_().length > 0; }
   swap() { this.layout.swap = !this.layout.swap; this.draw(); this.changed(); }
 
   has(k: FrameKind) { return k in this.layout.by; }
@@ -140,7 +176,7 @@ export class Frames {
     this.layout.by[k] = by;
     if (k === "git") {
       if (side === "left" || side === "right") this.layout.git.side = side;
-      if (share) this.layout.git.share = share;
+      if (share) this.layout.git.w = Math.round(this.halfW * share);
       return;
     }
     const rest = without(this.layout.tree, k), first = side === "left" || side === "top", s = share ?? PLACE[k].share;
@@ -149,7 +185,7 @@ export class Frames {
   }
 
   private resize(k: FrameKind, share: number) {
-    if (k === "git") { this.layout.git.share = share; return; }
+    if (k === "git") { this.layout.git.w = Math.round(this.halfW * share); return; }
     const walk = (n: Tree | null): boolean => {
       if (!n || typeof n === "string") return false;
       if (n.a === k) n.ratio = share; else if (n.b === k) n.ratio = 1 - share; else return walk(n.a) || walk(n.b);
@@ -163,6 +199,7 @@ export class Frames {
     const rects = this.rects().frames;
     return this.open_().map((kind) => {
       const by = this.layout.by[kind]!, r = rects.get(kind)!;
+      if (kind === "git" && this.gitAlone) return { kind, by, side: this.layout.swap ? "left" : "right", note: "a column beside the chat, the only panel: its side counts only beside other panels" };
       if (r.w > 0.99 && r.h > 0.99) return { kind, by, side: this.layout.swap ? "left" : "right", note: "the whole AI half" };
       const side: FrameSide = r.w < 0.99 && r.x < 0.01 ? "left" : r.w < 0.99 && r.x + r.w > 0.99 ? "right" : r.y < 0.01 ? "top" : "bottom";
       return { kind, by, side };
@@ -183,12 +220,12 @@ export class Frames {
     let rest: Rect = { x: 0, y: 0, w: 1, h: 1 };
     const { tree, git } = this.layout;
     if (this.has("git")) {
-      const g = tree ? clamp(git.share, 0.1, 0.9) : 1, left = git.side === "left";
+      const g = tree ? clamp(this.gitW / this.halfW, 0.1, 0.9) : 1, left = git.side === "left";
       frames.set("git", { x: left ? 0 : 1 - g, y: 0, w: g, h: 1 });
       if (tree) {
         rest = { x: left ? g : 0, y: 0, w: 1 - g, h: 1 };
         borders.push({ dir: "row", area: { x: 0, y: 0, w: 1, h: 1 }, at: { x: left ? g : 1 - g, y: 0, w: 0, h: 1 },
-          set: (s) => { git.share = left ? s : 1 - s; } });
+          set: (s) => { git.w = Math.round((left ? s : 1 - s) * this.halfW); } });
       }
     }
     if (tree) walk(tree, rest);
@@ -196,10 +233,12 @@ export class Frames {
   }
 
   private draw() {
-    const { frames, borders } = this.rects(), two = frames.size > 0;
+    this.pageW = this.root.clientWidth || this.pageW;
+    const { frames, borders } = this.rects(), s = this.sizes(), two = frames.size > 0;
     this.root.classList.toggle("swap", this.layout.swap);
     this.root.classList.toggle("two", two);
-    this.root.style.setProperty("--chat-pct", `${this.layout.chat}%`);
+    this.root.style.setProperty("--ai-w", `${s.ai}px`);
+    this.root.style.setProperty("--con-push", `${s.push}px`);
     const pct = (v: number, add = 0) => `calc(${(v * 100).toFixed(3)}% + ${add}px)`;
     for (const k of FRAMES) {
       const el = this.parts[k], r = frames.get(k);

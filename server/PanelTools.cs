@@ -21,7 +21,7 @@ public sealed class PanelTools(TabContext ctx)
         "map (the change map, diagrams, drawings), git (the project's files, changes, commits), youtube, board (the shared " +
         "whiteboard), result (the task's page). The user cannot open or close them: you decide what is useful to see now and " +
         "close what is not. A panel docks to a side of the free space and takes size percent of it; the first one takes " +
-        "all of it. git is always a column of the whole height, left or right. Tools that show something open their panel " +
+        "all of it. git is always a column of the whole height, left or right; alone it stays a column and the chat takes the rest. Tools that show something open their panel " +
         "themselves (map_show_code, board_add, result_open, open_branch); call this to put it where it fits. The panels are " +
         "common to all the AIs of the tab: the answer lists what is open, where and by whom - do not close another AI's " +
         "panel while it is in use.")]

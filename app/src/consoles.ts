@@ -1,6 +1,6 @@
 // The consoles of a tab's AIs: one terminal per AI, all alive and at their real size all the time (the menus their
-// programs show are read off these screens), one of them at a time slides out over the AIs' half of the tab. Its header has
-// the AI's name and a cross; another AI's console takes its place at once. Nothing under it moves.
+// programs show are read off these screens), one of them at a time slides out at the chat's edge of the window; the chat gives it the place. Its header has
+// the AI's name and a cross; another AI's console takes its place at once.
 import type { FocusApi } from "./bridge.js";
 import type { MemberInfo } from "./tabTypes.js";
 import { familyClass, fullName } from "./members.js";
@@ -57,6 +57,8 @@ export class Consoles {
   onChange?: (mid: string | undefined) => void;
   /** The box moved or changed its size (the video under it is cut to what is seen). */
   onMoved?: () => void;
+  /** Its width changes under the mouse. */
+  onSize?: () => void;
   /** The width was dragged. */
   onWidth?: () => void;
   /** Something was drawn on this AI's screen. */
@@ -231,13 +233,13 @@ export class Consoles {
     this.all.clear();
   }
 
-  /** The console's inner edge dragged. */
+  /** The console's edge towards the chat dragged. */
   private drag(e: MouseEvent) {
     e.preventDefault();
-    const x0 = e.clientX, w0 = this.root.getBoundingClientRect().width, left = !!this.root.closest(".swap");
-    const max = (this.root.parentElement?.clientWidth ?? innerWidth) - 40;
+    const x0 = e.clientX, w0 = this.root.getBoundingClientRect().width, left = !this.root.closest(".swap"); // the chat stands at the left, so does the console
+    const max = (this.root.parentElement?.clientWidth ?? innerWidth) - 300;
     document.body.classList.add("resizing");
-    const move = (ev: MouseEvent) => this.setWidth(Math.min(max, w0 + (left ? ev.clientX - x0 : x0 - ev.clientX)));
+    const move = (ev: MouseEvent) => { this.setWidth(Math.min(max, w0 + (left ? ev.clientX - x0 : x0 - ev.clientX))); this.onSize?.(); };
     const up = () => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
       document.body.classList.remove("resizing");

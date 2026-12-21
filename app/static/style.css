@@ -961,11 +961,11 @@ body.resizing iframe { pointer-events: none; }
 .duo-quote { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .duo-unreply { all: unset; flex: none; cursor: pointer; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--card-border); color: var(--text); }
 .duo-unreply:hover { background: var(--sel); }
-/* one row: the paperclip, the input that grows with its text, Send; the accounts' limits under it */
+/* one row: the paperclip, the input (four lines, it grows with its text), Send; the accounts' limits under it */
 .duo-compose { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 4px 12px 9px; }
 .duo-cbar { position: relative; display: flex; align-items: flex-end; border: 1px solid var(--field-border); border-radius: 10px; background: var(--field-bg); }
 .duo-cbar:focus-within { border-color: var(--accent); }
-.duo-input { all: unset; flex: 1 1 0; min-width: 0; field-sizing: content; min-height: 42px; max-height: 40vh; box-sizing: border-box; padding: 11px 12px; overflow-y: auto; color: var(--field-text); font: 14px/20px var(--font-ui); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.duo-input { all: unset; flex: 1 1 0; min-width: 0; field-sizing: content; min-height: 102px; max-height: 40vh; box-sizing: border-box; padding: 11px 12px; overflow-y: auto; color: var(--field-text); font: 14px/20px var(--font-ui); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .duo-input::placeholder { color: var(--placeholder); }
 .duo-input::-webkit-scrollbar { width: 8px; }
 .duo-input::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 4px; }
@@ -1189,9 +1189,9 @@ body.resizing iframe { pointer-events: none; }
 .halves { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; overflow: hidden; }
 .halves.swap { flex-direction: row-reverse; }
 .half { min-width: 0; min-height: 0; }
-.half.chat { flex: 1 1 0; }
-.halves.two > .half.chat { flex: 0 0 var(--chat-pct, 46%); }
-.half.ai { flex: 1 1 0; position: relative; }
+.half.chat { flex: 1 1 0; margin-left: var(--con-push, 0); }
+.halves.swap > .half.chat { margin: 0 var(--con-push, 0) 0 0; }
+.half.ai { flex: 0 0 var(--ai-w, 54%); position: relative; }
 .halves:not(.two) > .half.ai, .halves:not(.two) > .half-split { display: none; }
 .half-split { flex: 0 0 var(--gap); cursor: col-resize; border-radius: 3px; }
 .half-split:hover, .fr-split.row:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 2px 60% no-repeat; }
@@ -1203,18 +1203,18 @@ body.resizing iframe { pointer-events: none; }
 .fr-split.col:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 60% 2px no-repeat; }
 body.resizing { user-select: none; }
 /* The console is laid out all the time, only out of sight: the hidden terminals keep their real size, their screens are read.
-   It slides over what stands there and moves nothing. */
+   It slides out at the chat's edge of the window, the chat gives it the place (src/frames.ts). */
 .console { position: absolute; top: 0; bottom: 0; right: 0; z-index: 5; width: min(var(--con-w, 690px), 100%); display: flex; flex-direction: column; overflow: hidden;
-  border: 1px solid var(--m-line); border-radius: 10px 8px 8px 10px; background: linear-gradient(var(--term-bg), var(--term-bg)), var(--bg); box-shadow: -24px 0 50px rgba(0, 0, 0, .75);
+  border: 1px solid var(--m-line); border-radius: 10px 8px 8px 10px; background: linear-gradient(var(--term-bg), var(--term-bg)), var(--bg); box-shadow: 0 0 18px rgba(0, 0, 0, .5);
   visibility: hidden; transform: translateX(calc(100% + 60px)); transition: transform .24s ease, visibility 0s linear .24s; }
-.halves.swap > .console { right: auto; left: 0; border-radius: 8px 10px 10px 8px; box-shadow: 24px 0 50px rgba(0, 0, 0, .75); transform: translateX(calc(-100% - 60px)); }
+.halves:not(.swap) > .console { right: auto; left: 0; border-radius: 8px 10px 10px 8px; transform: translateX(calc(-100% - 60px)); }
 .halves > .console.open { visibility: inherit; transform: none; transition: transform .24s ease; }
 .con-head { flex: none; display: flex; align-items: center; gap: 9px; padding: 7px 8px 7px 12px; background: var(--m-soft); border-bottom: 1px solid var(--m-edge); }
 .con-word { flex: 1; min-width: 0; color: #a9a9b0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .con-x { all: unset; flex: none; width: 28px; height: 28px; border-radius: 7px; text-align: center; font-size: 21px; line-height: 26px; color: #c4c4ca; cursor: pointer; }
 .con-x:hover { background: rgba(255, 255, 255, .12); color: #fff; }
 .con-grip { position: absolute; top: 0; bottom: 0; left: 0; z-index: 3; width: 6px; cursor: col-resize; }
-.halves.swap > .console .con-grip { left: auto; right: 0; }
+.halves:not(.swap) > .console .con-grip { left: auto; right: 0; }
 .con-body { flex: 1; min-height: 0; position: relative; }
 .con-term { position: absolute; inset: 6px 4px 4px 10px; visibility: hidden; }
 .con-term.on { visibility: inherit; }

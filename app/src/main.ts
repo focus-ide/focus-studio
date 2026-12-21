@@ -639,6 +639,8 @@ interface Member extends MemberInfo {
   inbox: string[];     // lines waiting to be typed in once it is free
   sentAt?: number;     // when the last one was typed in (its prompt hook may not have come yet)
   sentCmd?: boolean;   // it was a slash command (no turn follows it)
+  heard?: { n: number; at: number }; // the user's last message it got in the chat and has not answered there yet
+  unsaid?: boolean;    // its last answer was only in its terminal: it is told so with the next message
   flushTimer?: NodeJS.Timeout;
   spinnerAt?: number;  // its output last drew "esc to interrupt" (its working spinner)
   output: string;      // recent raw output
@@ -954,7 +956,12 @@ async function claudeHook(m: Member, e: string, body: string): Promise<string> {
     return access;
   }
   if (e === "prompt") { m.running = undefined; m.doing = { k: "think" }; setMemberState(m, "busy"); }
-  else if (e === "stop") { m.stopAt = Date.now(); setMemberState(m, "done"); afterClaudeGit(m.tab); }
+  else if (e === "stop") {
+    m.stopAt = Date.now();
+    setMemberState(m, "done");
+    afterClaudeGit(m.tab);
+    duoLastWord(m, j?.last_assistant_message);
+  }
   else if (e === "notify") { if (m.state === "busy") setMemberState(m, "wait"); } // after Stop it is only "idle"
   else if (e === "start") {
     m.up = true;
@@ -2508,13 +2515,16 @@ function duoTake(m: Member): string | undefined {
   // what it missed while disconnected rides along as a line, or goes alone when nothing new came
   const text = !back ? chat : chat === undefined ? `[Focus chat] ${back}` : `${chat}${sep}${back}`;
   if (text === undefined) return undefined;
+  const unsaid = m.unsaid ? "Your last answer was only in your terminal, Focus put it into the chat: answer with chat_post." : "";
+  m.unsaid = undefined;
   // the user's board edits and the open frames ride along (they never wake an AI by themselves)
-  return [text, duoBoardNote(id, m.id), framesNote(m)].filter(Boolean).join(sep);
+  return [text, unsaid, duoBoardNote(id, m.id), framesNote(m)].filter(Boolean).join(sep);
 }
 function duoTakeChat(m: Member): string | undefined {
   const id = m.tab.id, agent = m.id, fresh = duoFresh(id, agent);
   if (!fresh.some((x) => wakes(x, agent) || (x.now && isBusy(m)))) return undefined;
   const st = duoState(id);
+  duoHeard(m, fresh);
   const order = [...fresh.filter((x) => x.from === "user"), ...fresh.filter((x) => x.from !== "user")];
   if (m.kind === "codex") {
     duoMarkRead(id, agent, order.map((x) => x.n));
@@ -2565,6 +2575,7 @@ function duoNews(id: string, agent: DuoAgent): string {
   if (!list.length) return tail;
   const full = list.filter((x) => (x.from === "user" && wakes(x, agent)) || x.now);
   if (full.length) duoMarkRead(id, agent, full.map((x) => x.n));
+  duoHeard(m, full);
   return `New in chat: ${list.length} (${list.map((x) => `#${x.n} ${nameOf(id, x.from)}`).join(", ")})` +
     (list.length > full.length ? " - chat_history shows them" : "") +
     full.map((x) => `\n${duoLine(id, x, st, agent)}`).join("") + (tail ? `\n${tail}` : "");
@@ -2601,10 +2612,30 @@ function duoPost(id: string, from: DuoFrom, text: string, o: PostOpts = {}): Duo
   if (!st.title && from === "user" && body) duoSetTitle(id, duoTitleOf(body)); // the task is named by its first message
   duoSave(id);
   win?.webContents.send("duo-msg", id, m);
-  if (from !== "user" && from !== "focus") duoMarkRead(id, from, []); // its own message: its cursor steps over it
+  if (from !== "user" && from !== "focus") {
+    duoMarkRead(id, from, []); // its own message: its cursor steps over it
+    const own = memberOf(id, from);
+    if (own) own.heard = undefined;
+  }
   if (o.knows) duoMarkRead(id, o.knows, [n]);
   if (!m.quiet || m.now) for (const x of othersOf(id, from)) if (!st.paused?.[x.id] && x.id !== o.knows) duoWake(id, x.id);
   return m;
+}
+
+/** A turn is over. The user's message reached the AI, but it posted nothing: its last words, written only in its terminal
+ *  (an old conversation held there goes on that way), come to the chat as its answer. */
+function duoLastWord(m: Member, words: unknown) {
+  const h = m.heard;
+  if (!h || m.gone || Date.now() - h.at < 1500) return; // just typed in: it belongs to the next turn
+  m.heard = undefined;
+  if (typeof words !== "string" || !words.trim() || duoState(m.tab.id).paused?.[m.id]) return;
+  m.unsaid = true;
+  duoPost(m.tab.id, m.id, words, { re: h.n });
+}
+/** The user's messages that wake an AI came to it. */
+function duoHeard(m: Member, list: DuoMsg[]) {
+  const n = Math.max(0, ...list.filter((x) => x.from === "user" && wakes(x, m.id)).map((x) => x.n));
+  if (n) m.heard = { n, at: Date.now() };
 }
 
 /** Images an AI asked for that could not be attached (told to it in chat_post's answer). */
@@ -4048,7 +4079,7 @@ function readRollout(m: Member) {
   m.pos = size;
   const lines = (m.rest + buf.toString("utf8")).split("\n");
   m.rest = lines.pop() ?? "";
-  let ended = false, changed = false;
+  let ended = false, changed = false, words: unknown;
   for (const l of lines) {
     let j: any;
     try { j = JSON.parse(l); } catch { continue; }
@@ -4063,7 +4094,7 @@ function readRollout(m: Member) {
     if (j?.type !== "event_msg") continue;
     m.eventAt = Date.now();
     if (p.type === "task_started") { m.busy = true; m.doing = { k: "think" }; changed = true; }
-    else if (p.type === "task_complete" || p.type === "turn_aborted") { m.busy = false; ended = changed = true; }
+    else if (p.type === "task_complete" || p.type === "turn_aborted") { m.busy = false; ended = changed = true; words = p.last_agent_message; }
     else if (p.type === "token_count") {
       const used = p.info?.last_token_usage?.total_tokens, all = p.info?.model_context_window;
       if (typeof used === "number" && typeof all === "number" && all > 0) m.ctx = Math.min(100, (used / all) * 100);
@@ -4079,7 +4110,7 @@ function readRollout(m: Member) {
   }
   if (!changed) return;
   setMemberState(m, m.blocked ? "wait" : m.busy ? "busy" : m.state ? "done" : "");
-  if (ended && !m.busy) { afterClaudeGit(m.tab); flush(m); }
+  if (ended && !m.busy) { afterClaudeGit(m.tab); duoLastWord(m, words); flush(m); }
 }
 
 function startCodex(m: Member, keep: boolean) {

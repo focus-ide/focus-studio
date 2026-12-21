@@ -42,7 +42,7 @@ edits.
 Top: **tab bar** — the tabs; `+`; `⚙` opens Settings; an update strip appears here when a new version is available (see
 "Updates").
 
-A tab's page has two halves: the **chat** and the **AIs' half**, one on the left, the other on the right. The border
+A tab's page has two halves: the **AIs' half** on the left and the **chat** on the right. The border
 between them is dragged; `⇄` in the tab bar swaps them. While no frame is open the chat takes the whole page.
 
 ### Tabs
@@ -108,8 +108,8 @@ own hooks and session files: it costs no tokens and nothing of it reaches the AI
   messages have their own shade of background.
 
 **Console.** The AI's real program (Claude Code or Codex) in a terminal: right click on its name → "Open the console". It slides out
-over the AIs' half; nothing under it moves. There is one console at a time: another AI's one takes its place, `×` slides
-it back. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
+at the chat's edge of the window and takes its place from the chat: the map, git and the other frames are not covered.
+it back; its free edge is dragged. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
 consoles keep running.
 
 **Folder trust.** Claude Code and Codex ask once whether to trust a new folder. Focus never answers it: the question comes as
@@ -176,7 +176,8 @@ What stands there is the AIs' business: they open frames when they see fit and d
 frames can be dragged. Each AI sees what is open and who opened it. The user just asks in the chat ("show me the map",
 "put git on the right", "take the board away").
 - **Map** — the change map and the other views (see "Change map", "Canvas").
-- **Git** — the git panel, a wide column over the whole height, on the left or on the right (see "Git panel").
+- **Git** — the git panel, a column over the whole height, on the left or on the right (see "Git panel"). It keeps its
+  width: open alone, it stays that column and the chat takes the rest of the page.
 - **Board** — a whiteboard shared with the AIs.
 - **Result** — the task's page: a game, a site, a 3D scene.
 - **YouTube** — a video to watch while the AIs work.

@@ -142,7 +142,7 @@ class TabPage {
     this.members.onConsole = (mid) => this.consoles.toggle(mid);
     this.members.onChange = () => { this.chat.drawTyping(); this.drawState(); };
     this.members.setLimits(limits);
-    this.consoles.onChange = (mid) => { this.members.setOpen(mid); if (!mid && current === this) this.chat.focus(); };
+    this.consoles.onChange = (mid) => { this.frames.setConsole(!!mid, this.consoles.width); this.members.setOpen(mid); if (!mid && current === this) this.chat.focus(); };
     this.consoles.onScreen = (mid) => { this.asks.scanSoon(mid); this.members.alive(mid); };
     // a question about trust at an AI's start that did not become a card is answered in its console
     this.consoles.onTrust = (mid) => window.setTimeout(() => {
@@ -178,6 +178,7 @@ class TabPage {
     this.frames.onChange = (list) => { api.tabFrames(id, list); drawSwap(); };
     this.frames.onMoved = () => this.coverVideo();
     this.consoles.onMoved = () => this.coverVideo();
+    this.consoles.onSize = () => this.frames.setConsole(!!this.consoles.current, this.consoles.width);
     this.consoles.onWidth = () => { this.frames.consoleWidth = this.consoles.width; };
     this.loaded.files = addLoader(this.files.root, t("load.git"));
     this.loaded.map = addLoader(this.map.host, t("load.view"));

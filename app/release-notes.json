@@ -2,11 +2,21 @@
   {
     "version": "0.1.80",
     "ru": [
+      "Git, открытый один, остаётся колонкой, а не занимает всю половину: свободное место у чата. Ширина колонки тянется мышью и запоминается.",
+      "Чат по умолчанию справа. Поменять местами — кнопкой со стрелками, как и раньше.",
+      "Консоль ИИ выезжает от того края окна, у которого стоит чат, и берёт место у чата: карта, git и остальное остаются на виду.",
+      "Поле ввода — в четыре строки и растёт вместе с текстом.",
+      "Если ИИ ответил на ваше сообщение только в своей консоли, Focus сам переносит этот ответ в чат. Раньше чат оставался пустым.",
       "Прежнее имя программы, Lens, убрано отовсюду: в консоли ИИ теперь «Calling focus…» вместо «Calling lens…», его инструменты называются mcp__focus__….",
       "Общий для команды список пометок карты Focus теперь ищет в .focus/marks.json проекта: если у вас был .lens/marks.json, переименуйте папку.",
       "Указатель кода проекта после обновления один раз собирается заново: первая карта в большом проекте может открыться не сразу."
     ],
     "en": [
+      "Git open alone stays a column instead of taking the whole half: the free space goes to the chat. The column's width is dragged and remembered.",
+      "The chat stands at the right by default. The button with the arrows swaps the halves, as before.",
+      "An AI's console slides out at the chat's edge of the window and takes its place from the chat: the map, git and the rest stay in sight.",
+      "The input field is four lines high and grows with its text.",
+      "When an AI answers your message only in its console, Focus puts that answer into the chat. Before, the chat stayed empty.",
       "The program's former name, Lens, is gone everywhere: an AI's console now says \"Calling focus…\" instead of \"Calling lens…\", and its tools are named mcp__focus__….",
       "A team's shared list of map marks is now read from .focus/marks.json of the project: if you had .lens/marks.json, rename the folder.",
       "The project's code index is rebuilt once after the update: the first map of a large project may take a while to open."
