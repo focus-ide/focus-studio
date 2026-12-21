@@ -198,7 +198,10 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "a new branch \"create branch Y from Z?\" naming the new branch and its base. Focus places the branch (the " +
         "project's main folder if it is checked out there and no tab holds it, else a thin copy; a branch that is only " +
         "on origin gets a local branch first; a new branch grows from base, by default from the project's main branch) " +
-        "and resumes this conversation there once your answer ends; files may be edited there. In a branch tab the " +
+        "and resumes this conversation there once your answer ends (Focus then tells you to go on); files may be edited " +
+        "there. jump=true (the user wants the branch in the project's main folder: \"jump onto it\", run it in the IDE): " +
+        "the main folder switches to it right away, as Focus's jump does; a tab already in the main folder (talk, search, " +
+        "review) becomes the branch's tab right there - Claude is NOT restarted, go on with the work in the same answer. In a branch tab the " +
         "branch it leaves keeps its folder and uncommitted work exactly as they are - nothing is carried over or " +
         "discarded (commit or mention that work first if it matters). The tab's own branch again puts the tab back on it " +
         "when its folder was switched to another branch outside Focus. If a tab of that branch is already open, Focus " +
@@ -206,11 +209,12 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     public async Task<string> OpenBranch(UiHub hub,
         [Description("Branch name, e.g. feature/login-form (an 'origin/' prefix is fine for an existing one).")] string branch,
         [Description("true: create this NEW branch (it must not exist yet) from base.")] bool create = false,
-        [Description("Only with create: the branch or commit the new branch starts from (default: the project's main branch, e.g. origin/master).")] string? @base = null)
+        [Description("Only with create: the branch or commit the new branch starts from (default: the project's main branch, e.g. origin/master).")] string? @base = null,
+        [Description("true: put the branch in the project's main folder (the user asked to jump onto it).")] bool jump = false)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "open_branch", ["branch"] = branch, ["create"] = create, ["base"] = @base,
+            ["action"] = "open_branch", ["branch"] = branch, ["create"] = create, ["base"] = @base, ["jump"] = jump,
         }, TimeSpan.FromSeconds(300));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }

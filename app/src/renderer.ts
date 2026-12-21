@@ -98,14 +98,14 @@ interface LensApi extends InputApi, ProjectsApi, FilesApi, SettingsApi, DuoApi {
   onTabReset(cb: (id: string) => void): void;
   /** Claude's open_branch in a project's tab - branch, talk, branch search or review (create: a new branch from base):
    *  the answer for Claude, and a tab to switch to if the branch is open. */
-  openBranch(id: string, branch: string, create?: boolean, base?: string): Promise<{ text: string; activate?: string }>;
+  openBranch(id: string, branch: string, create?: boolean, base?: string, jump?: boolean): Promise<{ text: string; activate?: string }>;
   /** Right click on a tab: its project's skin; returns the skin of every open tab. */
   tabSetSkin(tabId: string, skin: string | null): Promise<Record<string, string>>;
   /** The skins changed on disk (a user skin edited, added or removed): the new list. */
   onSkinsChanged(cb: (list: SkinInfo[]) => void): void;
   /** Claude's review_branch in a review or talk tab: the answer for Claude and, on success, the resolved branch for the map. */
   reviewBranch(id: string, branch: string, base?: string): Promise<{ text: string; branch?: string; ref?: string; base?: string; title?: string }>;
-  onTabMoved(cb: (info: TabInfo) => void): void;
+  onTabMoved(cb: (info: TabInfo, inPlace?: boolean) => void): void;
   tabShown(id: string): void;
   onPanelsRefresh(cb: (ids: string[]) => void): void;
   onTabReady(cb: (info: TabInfo) => void): void;
@@ -847,8 +847,9 @@ class TabPage {
   /** Short status next to the view switcher (e.g. a jump waiting for claude). */
   note(text: string) { this.status(text || "connected"); }
 
-  /** After a jump, open_branch or use_project: new folder and server; claude restarts there with --resume. */
-  moved(info: TabInfo) {
+  /** After a jump, open_branch or use_project: new folder and server; claude restarts there with --resume. In place
+   *  (open_branch in the folder the tab already works in): only what the tab is changes, its Claude goes on. */
+  moved(info: TabInfo, inPlace = false) {
     const wasReader = readsMain(this.info), wasFree = !!this.info.free;
     const other = !!info.branch && !readsMain(info) && info.branch !== this.info.branch; // another branch (open_branch)
     this.info = { ...this.info, ...info };
@@ -856,11 +857,13 @@ class TabPage {
     this.setElsewhere(undefined); // the server of the new place tells it again
     this.describe();
     const where = other ? (info.thin ? "tab.branchThin" : "tab.branchMain") : info.thin ? "tab.movedThin" : "tab.movedMain";
-    this.term.write(`\r\n\x1b[90m[${t(where, { branch: info.branch ?? "", path: info.project })}]\x1b[0m\r\n`);
-    this.release();
-    this.hold = { buf: [], size: 0, cleared: false };
-    setTimeout(() => { if (this.hold && !this.hold.buf.length) this.hold = undefined; }, 20_000); // nothing came: let go
-    this.ws?.close(); // reconnects to the new port
+    if (!inPlace) {
+      this.term.write(`\r\n\x1b[90m[${t(where, { branch: info.branch ?? "", path: info.project })}]\x1b[0m\r\n`);
+      this.release();
+      this.hold = { buf: [], size: 0, cleared: false };
+      setTimeout(() => { if (this.hold && !this.hold.buf.length) this.hold = undefined; }, 20_000); // nothing came: let go
+      this.ws?.close(); // reconnects to the new port
+    }
     if (wasFree && readsMain(info)) {
       // A chat without a project became a project's chat (use_project): its plate says so now.
       this.setName(info.title);
@@ -1300,7 +1303,7 @@ class TabPage {
         void text.then((s) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "response", id: msg.id, text: s })));
       }
       if (msg.type === "request" && msg.action === "open_branch") {
-        void lens.openBranch(this.info.id, String(msg.branch ?? ""), msg.create === true, msg.base ? String(msg.base) : undefined).then((r) => {
+        void lens.openBranch(this.info.id, String(msg.branch ?? ""), msg.create === true, msg.base ? String(msg.base) : undefined, msg.jump === true).then((r) => {
           const open = r.activate ? pages.get(r.activate) : undefined;
           if (open) activate(open);
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: msg.id, text: r.text }));
@@ -1608,7 +1611,7 @@ async function showEmpty() {
 document.getElementById("open-project")!.addEventListener("click", () => void newBranchTab());
 
 lens.onPtyData((id, d) => pages.get(id)?.write(d));
-lens.onTabMoved((info) => pages.get(info.id)?.moved(info));
+lens.onTabMoved((info, inPlace) => pages.get(info.id)?.moved(info, inPlace === true));
 // A background fetch or Claude's git moved refs: panels of that repository's tabs re-read git (hidden ones too).
 lens.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
 lens.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });

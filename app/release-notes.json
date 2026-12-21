@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.77",
+    "ru": [
+      "Ветки без перезапуска Claude: «сделай ветку и прыгни на неё» из чата проекта переключает основную папку прямо на месте — вкладка становится вкладкой ветки, тот же Claude продолжает работу в том же ответе. Так же без перезапуска, если ветка уже стоит в основной папке. Перезапуск остаётся только когда вкладка правда меняет папку (копия ↔ основная папка)."
+    ],
+    "en": [
+      "Branches without restarting Claude: \"make a branch and jump onto it\" from a project's chat switches the main folder right there - the tab becomes the branch's tab and the same Claude goes on in the same answer. Likewise with no restart when the branch is already in the main folder. A restart is left only when the tab really changes folders (copy <-> main folder)."
+    ]
+  },
+  {
     "version": "0.1.76",
     "ru": [
       "Ветки: после переноса вкладки на ветку (новую или другую) и после прыжка, о которых попросили Claude, он сам продолжает работу, а не стоит молча.",

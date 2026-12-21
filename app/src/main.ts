@@ -731,6 +731,18 @@ function startStatusServer(): Promise<void> {
       }
       const tab = tabs.get(u.searchParams.get("tab") ?? "");
       const e = u.searchParams.get("e");
+      if (tab && u.pathname === "/claude" && e === "guard") {
+        const body: Buffer[] = [];
+        req.on("data", (c: Buffer) => body.push(c));
+        req.on("end", () => {
+          const why = editRefused(tab, Buffer.concat(body).toString("utf8"));
+          if (!why) { res.writeHead(204).end(); return; }
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+            hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why },
+          }));
+        });
+        return;
+      }
       // A UserPromptSubmit hook's output goes into Claude's context: empty, except Focus's word about a jump of this tab.
       const note = tab && u.pathname === "/claude" && e === "prompt" ? jumpNoteFor(tab) : "";
       if (note) res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(note);
@@ -744,6 +756,23 @@ function startStatusServer(): Promise<void> {
     srv.on("error", (err) => { log(`status channel: ${err}`); resolve(); });
     srv.listen(0, "127.0.0.1", () => { statusPort = (srv.address() as net.AddressInfo).port; log(`claude status channel on ${statusPort}`); resolve(); });
   });
+}
+
+/** A talk, branch search or review tab edits nothing in the main folder (someone else's work): why this edit is refused,
+ *  "" when it may go on (another tab kind, or a file outside the folder, e.g. the user's own skills in ~/.claude). */
+function editRefused(tab: Tab, body: string): string {
+  if (!readsMain(tab)) return "";
+  let file = "";
+  let cwd = tab.project;
+  try {
+    const j = JSON.parse(body);
+    file = String(j?.tool_input?.file_path ?? j?.tool_input?.notebook_path ?? "");
+    if (typeof j?.cwd === "string") cwd = j.cwd;
+  } catch { /* no input: judge by the tab */ }
+  const abs = projectKey(path.resolve(cwd, file || ".")), dir = projectKey(tab.project);
+  if (file && abs !== dir && !abs.startsWith(dir + path.sep)) return "";
+  return "This tab only reads the project's main folder (someone else's work): no edits here. To work on a branch, ask " +
+    "the user and call mcp__lens__open_branch.";
 }
 
 /** The subagent a hook's input JSON comes from (a Task/Agent worker, foreground or background); "" for the main thread. */
@@ -4005,6 +4034,9 @@ function writeClaudeConfig(tab: Tab): { mcp: string; settings: string } {
   fs.writeFileSync(settings, JSON.stringify({
     hooks: {
       PreToolUse: [
+        // Talk, branch search and review must not touch the main folder (someone else's work): Focus refuses the edit
+        // while the tab is one of them (a tab that becomes a branch's tab right there edits on, no restart).
+        { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: st("guard") },
         { matcher: preMatcher, hooks: [{ type: "command", command: hookCommand(tab.port, tab.id, "pre"), timeout: 60 }] },
         { matcher: "*", hooks: st("tool") },
       ],
@@ -4166,15 +4198,19 @@ const openAsk =
   "If the user wants to work on a branch (fix, code, continue it) or to start a NEW branch: find an existing one if " +
   "needed, then ask \"open branch X?\" - for a new one \"create branch Y from Z?\" (Z: the project's main branch unless " +
   "the user names another) - and only after the user's clear yes call mcp__lens__open_branch(branch; for a new one " +
-  "create=true and base): Focus turns this tab into that branch's tab, where files may be edited, and resumes this " +
-  "conversation there. Then tell its result in one short line and stop; never start that work in this tab.";
+  "create=true and base): Focus turns this tab into that branch's tab, where files may be edited. If the user also wants " +
+  "the branch in the project's main folder (\"jump onto it\", to run or debug it in the IDE), pass jump=true: the main " +
+  "folder switches to it right away and this tab stays where it is - no restart, go on with the work in the same answer. " +
+  "Otherwise the tab moves to the branch's own folder when your answer ends: then tell the result in one short line and " +
+  "stop; Focus tells you to go on there.";
 
 /** Branch tabs: another branch (an existing one, the main branch, a new one) moves this tab there, on the user's "yes" only. */
 const branchAsk =
   "To work on ANOTHER branch in this same tab (another existing branch, the project's main branch, or a new one), ask " +
   "\"switch this tab to branch X?\" - for a new one \"create branch Y from Z?\" (Z: the project's main branch unless the " +
   "user names another) - and only after the user's clear yes call mcp__lens__open_branch(branch; for a new one " +
-  "create=true and base): the tab moves there once your answer ends and this conversation continues; this branch keeps " +
+  "create=true and base; jump=true when the user wants it in the project's main folder, e.g. \"jump onto it\"): the tab " +
+  "moves there once your answer ends and this conversation continues; this branch keeps " +
   "its folder and uncommitted work exactly as they are (commit them first or say so if they matter). Never switch " +
   "branches with git for it. If a Focus tool answer warns that this tab's folder is on another branch, stop editing and " +
   "committing, tell the user and ask what to do.";
@@ -4336,10 +4372,6 @@ function startClaude(tab: Tab, cols: number, rows: number) {
     ...(first ? [first] : []), // before the options: --allowedTools and others take every word after them
     ...(tab.mode === "continue" ? ["--continue"] : tab.mode === "resume" ? (tab.sessionId ? ["--resume", tab.sessionId] : ["--resume"]) : []),
     ...(cfg ? ["--settings", cfg.settings, "--append-system-prompt", promptFor(tab), "--allowedTools", "mcp__lens", "--mcp-config", cfg.mcp] : []),
-    // Talk, branch search and review must not touch the main folder (someone else's work): no file edits there. Files
-    // outside it stay editable when the user asks, e.g. his own skills in ~/.claude. An Edit rule covers every built-in
-    // tool that edits files (Write, NotebookEdit) and Bash redirects; "./**" is the folder claude runs in.
-    ...(readsMain(tab) ? ["--disallowedTools", "Edit(./**)"] : []),
     // a Duo's Claude starts with the model and effort the user picked for it in the chat's strip
     ...duoClaudeFlags(tab),
     // Live self-test runs unattended on a temp copy: accept file edits without prompts.
@@ -5709,7 +5741,7 @@ async function folderElsewhere(t: Tab): Promise<string | undefined> {
  * was switched to another branch outside Focus. Claude gets the answer at once; the tab moves when Claude's turn is
  * over and resumes the same conversation there.
  */
-async function openBranch(id: string, name: string, create = false, base?: string, toRepo?: string): Promise<{ text: string; activate?: string }> {
+async function openBranch(id: string, name: string, create = false, base?: string, toRepo?: string, jump = false): Promise<{ text: string; activate?: string }> {
   const x = tabs.get(id);
   const repo = toRepo ?? x?.repo; // use_project: a branch of another project (the tab is a chat without a project or of another one)
   if (x?.free && !repo) return { text: "This chat is not in a project yet: call mcp__lens__use_project(project, branch) instead." };
@@ -5745,18 +5777,47 @@ async function openBranch(id: string, name: string, create = false, base?: strin
     let parent: string;
     if (create) parent = await G.createBranch(repo, branch, from);
     else { await G.ensureLocalBranch(repo, branch); parent = await G.parentRef(repo); }
+    const to: Partial<Tab> = {
+      free: undefined, find: false, talk: undefined, review: undefined, reviewBranch: undefined, reviewRef: undefined, reviewBase: undefined,
+      repo, branch, parent, title: branch,
+    };
+    const created = create ? tr("main.openCreated", { branch, base: parent }) + " " : "";
+    if (jump) {
+      // The main folder itself takes the branch: a tab already working in it stays there and goes on without a restart.
+      const took = await withRepoLock(repo, () => takeMain(repo, branch, x));
+      if (typeof took === "string") { x.moving = undefined; return { text: created + took }; }
+      const said = (took.moved ? ` Tab "${took.moved.title}" (branch ${took.moved.branch}) moved into its thin copy with its uncommitted work.` : "") +
+        (took.aside ? ` ${took.aside.files} changed files of the main folder that belonged to no tab were set aside in git stash ` +
+          `"${took.aside.label}"; the user sees them on the bar above the terminal and can take them into this branch.` : "");
+      if (took.aside) win?.webContents.send("tab-aside", x.id, took.aside);
+      if (projectKey(x.project) === projectKey(repo)) {
+        retypeHere(x, { ...to, project: repo, thin: false });
+        log(`open branch [${x.id}]: ${branch} in the main folder, in place`);
+        return { text: created + `The project's main folder is on branch ${branch} now and this tab is its tab, right here: Claude ` +
+          "was not restarted, so go on in this same answer - edit, build and commit here; the limits this tab had as a talk, " +
+          `search or review tab no longer apply.${said} This tab is git branch '${branch}' (parent ${parent}). ` + branchAsk };
+      }
+      void moveTabWhenIdle(x, { ...to, project: repo, thin: false });
+      log(`open branch [${x.id}]: ${branch} in the main folder, the tab moves there`);
+      return { text: created + `The project's main folder is on branch ${branch} now.${said} This tab moves there when your ` +
+        "answer ends (its folder changes, so Claude restarts there; then Focus tells you to go on). End this answer now in a line." };
+    }
     const place = await withRepoLock(repo, () => placeBranch(repo, branch, false, x));
     log(`open branch [${x.id}]: ${own ? `${own} -> ` : ""}${branch} -> ${place.folder}`);
+    if (readsMain(x) && projectKey(place.folder) === projectKey(x.project)) {
+      // the branch is in the main folder this tab already works in: it only becomes that branch's tab, no restart
+      retypeHere(x, { ...to, project: place.folder, thin: place.thin });
+      return { text: created + `This tab is now the tab of branch ${branch} in the project's main folder, right here: Claude ` +
+        "was not restarted, so go on in this same answer - files may be edited here; the limits this tab had as a talk, " +
+        `search or review tab no longer apply. This tab is git branch '${branch}' (parent ${parent}). ` + branchAsk };
+    }
     // A branch tab's old folder and its uncommitted work stay as they are: the answer says where (unless the tab stays in it).
     const left = !own || projectKey(place.folder) === projectKey(x.project) ? ""
       : elsewhere !== undefined ? " " + tr("main.openFolderStays", { path: x.project, branch: elsewhere || "detached HEAD" })
       : " " + tr("main.openLeaves", { branch: own, where: tr(x.thin ? "main.openWhereThin" : "main.openWhereMain", { path: x.project }) });
-    void moveTabWhenIdle(x, {
-      free: undefined, find: false, talk: undefined, review: undefined, reviewBranch: undefined, reviewRef: undefined, reviewBase: undefined,
-      repo, branch, parent, project: place.folder, thin: place.thin, title: branch,
-    });
+    void moveTabWhenIdle(x, { ...to, project: place.folder, thin: place.thin });
     const where = tr(place.thin ? "main.openWhereThin" : "main.openWhereMain", { path: place.folder });
-    return { text: (create ? tr("main.openCreated", { branch, base: parent }) + " " : "") + tr("main.openDone", { branch, where }) + left };
+    return { text: created + tr("main.openDone", { branch, where }) + left };
   } catch (e) {
     x.moving = undefined;
     return { text: tr("main.openFailed", { branch, why: e instanceof Error ? e.message : String(e) }) };
@@ -5813,6 +5874,82 @@ async function reviewBranch(id: string, name: string, base?: string):
       (notes ? "\n" + reviewNotesPrompt(notes) : ""),
     branch, ref, base: parent, title,
   };
+}
+
+/** The tab becomes what `to` says without leaving its folder: its Claude goes on as it is (nothing it was started with
+ *  depends on the tab's kind: a talk tab's read-only is Focus's check at each edit), the window follows. */
+function retypeHere(x: Tab, to: Partial<Tab>) {
+  Object.assign(x, to, { moving: undefined, placed: true });
+  if (x.repo) addRecent(x.repo);
+  writeState();
+  win?.webContents.send("tab-moved", tabInfo(x), true);
+}
+
+/**
+ * open_branch with jump: the project's main folder takes branch B for tab X. The tab holding the main folder (or X
+ * itself, leaving its branch) has its uncommitted work moved into its branch's thin copy - a tab other than X restarts
+ * there; changes of the main folder that belong to no tab are set aside in git stash (shown on X's bar as after a jump);
+ * then the main folder checks out B. A failed check changes nothing; a failed step undoes the steps done. Returns why
+ * not, or what happened.
+ */
+async function takeMain(repo: string, branch: string, x: Tab): Promise<string | { moved?: Tab; aside?: { sha: string; label: string; files: number } }> {
+  const cur = await G.currentBranch(repo);
+  if (cur === branch) return {};
+  const holder = liveOf(x), other = holder && holder !== x ? holder : undefined, hb = holder?.branch;
+  if (hb && hb !== cur)
+    return tr("main.jumpNotStarted", { why: tr("main.mainSwitched", { branch: cur ?? "detached HEAD", own: hb, title: holder!.title }) });
+  if (other?.moving || other?.jumpWait) return `Tab "${other.title}" is moving now: the main folder cannot switch until it is done. Tell the user.`;
+  if (other?.pty && (isBusy(other) || spinnerFresh(other, 1500) || subagentsRun(other)))
+    return `Claude in tab "${other.title}" works in the project's main folder now, so the main folder cannot switch under it. ` +
+      "Tell the user; open_branch without jump puts the branch into its own copy instead.";
+  const locked = await freeIndexLock(repo);
+  if (locked) return tr("main.jumpNotStarted", { why: locked });
+  if ((await G.git(repo, ["ls-files", "-u"])).out.trim()) return tr("main.jumpNotStarted", { why: tr("main.jumpConflicts", { dir: repo }) });
+  const sc = await G.git(repo, ["stash", "create"]); // writes only loose objects
+  if (sc.code !== 0) return tr("main.jumpNotStarted", { why: tr("main.jumpCantStash", { dir: repo }) }) + " " + (sc.err || sc.out).trim();
+  const hDir = hb ? await thinDirFor(repo, hb) : undefined;
+  if (hDir && fs.existsSync(path.join(hDir, ".git")) && (await G.currentBranch(hDir)) !== hb && (await G.isDirty(hDir)))
+    return tr("main.jumpNotStarted", { why: tr("main.copyDirty", { dir: hDir }) });
+  await releaseCopyBranch(repo, branch); // a copy left holding B lets it go: one branch, one folder
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-"), files = (await G.dirtyFiles(repo)).length;
+  const label = holder ? tr("main.stashTab", { branch: hb ?? "", title: holder.title, stamp }) : tr("main.stashForeignLabel", { branch, stamp });
+  const undo: (() => Promise<unknown>)[] = [];
+  let sha: string | undefined;
+  await pauseGit(repo);
+  try {
+    if (other) {
+      const pids = [other.pty?.pid, servers.get(projectKey(other.project))?.users === 1 ? servers.get(projectKey(other.project))?.proc.pid : undefined]
+        .filter((p): p is number => !!p);
+      stopTab(other);
+      await waitGone(pids, 8000);
+    }
+    sha = await G.stashPush(repo, label);
+    if (sha) undo.push(() => G.stashApply(repo, sha!));
+    await G.gitOk(repo, ["checkout", "-q", branch]);
+    undo.push(async () => {
+      await G.git(repo, ["reset", "-q", "--hard", "HEAD"]);
+      await G.git(repo, ["clean", "-fdq"]);
+      if (cur) await G.gitOk(repo, ["checkout", "-q", cur]);
+    });
+    if (hb && hDir) {
+      await restoreThinCopy(repo, hb, hDir);
+      if (sha) { await G.stashApply(hDir, sha); await G.stashDrop(repo, sha); }
+      if (other) { other.project = hDir; other.thin = true; }
+    }
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    log(`take main folder for ${branch} failed: ${why}; undoing`);
+    for (const u of undo.reverse()) { try { await u(); } catch (ue) { log(`undo failed: ${ue}`); } }
+    if (sha) log(`take main folder: work kept in stash commit ${sha}`);
+    resumeGit(repo);
+    if (other) await restartTab(other);
+    return tr("main.jumpFailedHuman") + (sha ? tr("main.jumpKept", { list: sha.slice(0, 8) }) : "") + " " + why;
+  }
+  resumeGit(repo);
+  log(`take main folder: ${cur ?? "detached"} -> ${branch}${other ? `, tab ${other.id} -> ${other.project}` : ""}`);
+  if (other) await restartTab(other);
+  void healLfs(repo, x); // the switch has succeeded: this only repairs and warns
+  return { moved: other, aside: !holder && sha ? { sha, label, files } : undefined };
 }
 
 /** The tab becomes what `to` says (a branch's tab, a project's chat) once claude is idle (its turn with open_branch or
@@ -6622,7 +6759,8 @@ async function main() {
   ipcMain.handle("use-project", (_e, id: string, name: string, branch?: string, create?: boolean, base?: string) =>
     useProject(String(id), String(name ?? ""), branch ? String(branch) : undefined, create === true, base ? String(base) : undefined));
   ipcMain.handle("add-project-at", (_e, id: string, dir: string) => addProjectAt(String(id), String(dir ?? "")));
-  ipcMain.handle("open-branch", (_e, id: string, branch: string, create?: boolean, base?: string) => openBranch(id, branch, !!create, base));
+  ipcMain.handle("open-branch", (_e, id: string, branch: string, create?: boolean, base?: string, jump?: boolean) =>
+    openBranch(id, branch, !!create, base, undefined, jump === true));
   ipcMain.handle("review-branch", (_e, id: string, branch: string, base?: string) => reviewBranch(id, branch, base));
   ipcMain.handle("accounts-list", () => loadAccounts().map(viewOf));
   ipcMain.handle("account-save", (_e, a: Partial<Account> & { host: Host }) => saveAccount(a));

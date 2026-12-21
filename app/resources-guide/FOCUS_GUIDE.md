@@ -1029,10 +1029,15 @@ Git:
   Focus gives Claude say so).
 - `set_tab_topic(word)` — one word, in the user's language, about what the work in this tab is about; shown on the tab after the
   branch name. Not at the start: once Claude understood the task (after reading the code or the PR); again only if the meaning changed.
-- `open_branch(branch, create?, base?)` — in any tab of a project (a branch, talk, branch search or review tab), after
-  the user's clear "yes": this tab becomes the tab of that branch (main folder or thin copy; the project's main branch
-  too) and the conversation continues there; `create` makes a new branch from `base` (default: the project's main
-  branch) first. In a branch tab the branch it leaves keeps its folder and uncommitted work as they are; the tab's own
+- `open_branch(branch, create?, base?, jump?)` — in any tab of a project (a branch, talk, branch search or review tab),
+  after the user's clear "yes": this tab becomes the tab of that branch (main folder or thin copy; the project's main
+  branch too) and the conversation continues there; `create` makes a new branch from `base` (default: the project's
+  main branch) first. `jump` (the user wants the branch in the main folder, "jump onto it"): the main folder switches to
+  it at once, as the Jump does (the tab that held it moves into its thin copy with its work; changes that belong to no
+  tab are set aside in git stash, shown on the bar). A tab whose folder stays the same (a talk, search or review tab in
+  the main folder, or a branch already checked out there) becomes the branch's tab right there: its Claude is not
+  restarted and goes on in the same answer. Otherwise Claude restarts in the new folder when its answer ends (Claude
+  Code cannot change its folder while running) and Focus tells it to go on. In a branch tab the branch it leaves keeps its folder and uncommitted work as they are; the tab's own
   branch again puts the tab back on it after its folder was switched outside Focus. Returns the result or the error as
   text.
 - `review_branch(branch, base?)` — only in a branch review or talk tab (a talk tab becomes the review tab): the tab's map shows the branch's changes against the
