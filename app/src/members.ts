@@ -5,6 +5,7 @@
 import type { AutoHolds, FocusApi } from "./bridge.js";
 import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "./tabTypes.js";
 import { lang, t } from "./i18n.js";
+import { familyName, llmIcon, whoEl, whoLine } from "./llmIcons.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
 import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
 
@@ -42,10 +43,13 @@ const ICON: Record<string, string> = {
   off: '<path d="M12 3.5v8M7.3 6.3a7.5 7.5 0 1 0 9.4 0"/>',
 };
 const icon = (k: string) => `<svg class="i-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[k] ?? ICON.tool}</svg>`;
+/** Two people before the number of an AI's helpers. */
+const HELPERS = '<svg viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.6" cy="4.6" r="2.7"/><path d="M1.4 14.4c0-3.3 2-5.2 5.2-5.2s5.2 1.9 5.2 5.2z"/><path d="M12.2 2.2a2.6 2.6 0 0 1 0 4.9M14 9.8c1.8.7 2.7 2.3 2.7 4.6"/></svg>';
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>';
 
-/** "Claude John", "GPT Colin": the family word and the AI's own name in the tab. */
-export const fullName = (m: MemberInfo) => `${t(m.kind === "claude" ? "member.claude" : "member.codex")} ${m.name}`.trim();
+/** "Claude John", "GPT Colin": the family word and the AI's own name in the tab, for texts and hints; the person sees the
+ *  family's mark in place of the word (llmIcons.ts). */
+export const fullName = (m: MemberInfo) => `${familyName(m.kind)} ${m.name}`.trim();
 /** The classes that colour an element as this AI's: its family's oval, its own shade of the background and frame. */
 export const familyClass = (m: Pick<MemberInfo, "kind" | "tint">) => `fam-${m.kind} tint-${Math.max(0, m.tint || 0) % TINTS}`;
 
@@ -103,21 +107,56 @@ const STILL_MS = 30_000;
 /** A limit's meter turns yellow, then red, from these shares (percent). */
 const LIM_WARM = 75, LIM_HOT = 90;
 
-/** A window's use now (a window renewed since the last numbers came is empty) and when it renews (ms). */
-function winNow(w: LimitWin): { pct: number; till?: number } {
-  const gone = !!w.resets && w.resets * 1000 <= Date.now();
-  return { pct: gone ? 0 : Math.max(0, Math.min(100, Math.round(w.pct))), till: w.resets && !gone ? w.resets * 1000 : undefined };
+/** A window as long as its kind is, when the numbers do not say (seconds). */
+const WIN_LEN: Record<string, number> = { "limits.five": 5 * 3600, "limits.week": 7 * 86400 };
+
+/** A window's use now (a window renewed since the last numbers came is empty), when it renews (ms) and the share of its
+ *  time that has gone (percent). */
+function winNow(w: LimitWin, len: number): { pct: number; till?: number; gone?: number } {
+  const left = w.resets - Date.now() / 1000;
+  if (w.resets && left <= 0) return { pct: 0 };
+  return { pct: Math.max(0, Math.min(100, Math.round(w.pct))),
+    ...(w.resets ? { till: w.resets * 1000, gone: Math.max(0, Math.min(100, (1 - left / len) * 100)) } : {}) };
 }
-function limBar(pct: number): HTMLElement {
-  const bar = h("i", "lim-bar"), fill = h("i");
+/** What is left of a window, in its two largest units: 3d 4h, 2h 15m, 9m 5s, 40s. */
+function leftShort(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), hh = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+  return d ? `${d}d ${hh}h` : hh ? `${hh}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+}
+/** A window's meter: filled by what is used, the tick is the moment within the window. */
+function limBar(pct: number, gone?: number): HTMLElement {
+  const bar = h("i", "lim-bar"), fill = h("i"), tick = h("u");
   fill.style.width = `${pct}%`;
   bar.append(fill);
+  if (gone !== undefined) { tick.style.left = `${gone.toFixed(1)}%`; bar.append(tick); }
   return bar;
+}
+/** The meters on the pages go by the clock: the time left and the tick, once a second. */
+const ticking = new Set<{ el: HTMLElement; draw: () => void }>();
+setInterval(() => {
+  if (document.hidden) return;
+  for (const x of [...ticking]) if (x.el.isConnected) x.draw(); else ticking.delete(x);
+}, 1000);
+/** One window under the message box: its meter and the time left. */
+function limWin(w: LimitWin, len: number): HTMLElement {
+  const row = h("span", "lim-w"), left = h("span", "lim-left");
+  let was = "";
+  const draw = () => {
+    const { pct, till, gone } = winNow(w, len), text = till ? leftShort(till - Date.now()) : "", key = `${pct} ${gone?.toFixed(1)}`;
+    if (left.textContent !== text) left.textContent = text;
+    if (key === was) return;
+    was = key;
+    row.className = `lim-w${heat(pct)}`;
+    row.replaceChildren(limBar(pct, gone), left);
+  };
+  draw();
+  ticking.add({ el: row, draw });
+  return row;
 }
 const heat = (pct: number) => (pct >= LIM_HOT ? " hot" : pct >= LIM_WARM ? " warm" : "");
 
-/** The accounts' limits, one short meter per account that has AIs in the tab: the window closest to its end. All the
- *  windows with the moments they renew are in its hint. Any number of accounts goes into the row. */
+/** The accounts' limits, for each account that has AIs in the tab: its mark and a short meter per window, the 5 hours over
+ *  the week (an account without the first has the second only). The percents and the moments they renew are in the hint. */
 export function limitLines(l: AllLimits, kinds: Set<MemberKind>): HTMLElement[] {
   const out: HTMLElement[] = [];
   for (const kind of ["claude", "codex"] as MemberKind[]) {
@@ -126,14 +165,20 @@ export function limitLines(l: AllLimits, kinds: Set<MemberKind>): HTMLElement[] 
     const wins = ([["limits.five", a.five], ["limits.week", a.week]] as [string, LimitWin | undefined][])
       .flatMap(([key, w]) => (w ? [{ key, w }] : []));
     if (!wins.length) continue;
-    const name = t(kind === "claude" ? "member.claude" : "member.codex");
-    const top = Math.max(...wins.map((x) => winNow(x.w).pct));
-    const el = h("span", `lim fam-${kind}${heat(top)}`);
-    el.append(h("b", "", name), limBar(top), h("span", "lim-pct", `${top}%`));
+    const name = familyName(kind);
+    const el = h("span", `lim fam-${kind}`), len = (x: { key: string; w: LimitWin }) => x.w.len ?? WIN_LEN[x.key];
+    el.setAttribute("aria-label", name);
+    const mark = llmIcon(kind);
+    mark.title = ""; // the meter has its own hint
+    const rows = h("span", "lim-wins");
+    rows.append(...wins.map((x) => limWin(x.w, len(x))));
+    el.append(mark, rows);
     hint(el, (box) => {
-      box.append(h("b", `fam-${kind}`, name));
-      for (const { key, w } of wins) {
-        const { pct, till } = winNow(w), bar = limBar(pct);
+      const head = h("b", `fam-${kind}`);
+      head.append(llmIcon(kind), name);
+      box.append(head);
+      for (const x of wins) {
+        const { key, w } = x, { pct, till, gone } = winNow(w, len(x)), bar = limBar(pct, gone);
         bar.className += ` fam-${kind}${heat(pct)}`;
         box.append(h("span", "", t(key)), bar, h("span", "", `${pct}%`), h("em", "", till ? t(new Date(till).toDateString() === new Date().toDateString() ? "limits.renewsAt" : "limits.renews", { when: clock(till) }) : ""));
       }
@@ -150,8 +195,8 @@ function clamp(el: HTMLElement, x: number, y: number) {
   el.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
 }
 
-/** sub: its click shows this in the menu's place. */
-export interface MenuItem { text: string; tip?: string; off?: boolean; run?: () => void; sub?: () => HTMLElement }
+/** kind: that family's mark before the words; sub: its click shows this in the menu's place. */
+export interface MenuItem { text: string; kind?: MemberKind; tip?: string; off?: boolean; run?: () => void; sub?: () => HTMLElement }
 let openPopup: (() => void) | undefined;
 /** A small menu at (x, y); closes on Esc, a press outside it, or an item's click. */
 export function popup(x: number, y: number, build: (close: () => void) => HTMLElement, cls = ""): () => void {
@@ -177,6 +222,7 @@ export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
   const box = h("div", "mem-menu-rows");
   for (const it of items) {
     const b = h("button", "", it.text) as HTMLButtonElement;
+    if (it.kind) b.prepend(llmIcon(it.kind));
     if (it.tip) b.title = it.tip;
     b.disabled = !!it.off;
     b.addEventListener("click", () => {
@@ -214,7 +260,7 @@ export class Members {
   private codex: CodexModel[] = [];
   /** /compact asked for while the AI worked: typed in when it is free. */
   private readonly compactNext = new Set<string>();
-  private readonly cells = new Map<string, { el: HTMLElement; name: HTMLElement; upd: HTMLElement; act: HTMLElement; k: string; text: string }>();
+  private readonly cells = new Map<string, { el: HTMLElement; name: HTMLElement; upd: HTMLElement; act: HTMLElement; team: HTMLElement; k: string; text: string }>();
   private open?: string;
   /** At work, but nothing new came to its screen for STILL_MS. */
   private readonly still = new Set<string>();
@@ -239,7 +285,7 @@ export class Members {
     this.plus.addEventListener("click", () => {
       const r = this.plus.getBoundingClientRect();
       popup(r.left, r.bottom + 4, (close) => menuRows((["claude", "codex"] as MemberKind[]).map((kind) => ({
-        text: t(kind === "claude" ? "member.addClaude" : "member.addCodex"), run: () => void this.add(kind),
+        kind, text: t(kind === "claude" ? "member.addClaude" : "member.addCodex"), run: () => void this.add(kind),
       })), close));
     });
     this.root.append(this.row);
@@ -299,12 +345,18 @@ export class Members {
         // its program has an update that starts with its next run: a mark after the name
         const upd = h("i", "mem-upd", "↑");
         upd.hidden = true;
-        el.append(name, upd, act);
-        const cell = (c = { el, name, upd, act, k: "", text: "" });
+        // its helpers at work; their place is always there, so the cell never changes its size with them
+        const team = h("i", "mem-team"), count = h("b");
+        team.innerHTML = HELPERS;
+        team.append(count);
+        el.append(name, upd, act, team);
+        const cell = (c = { el, name, upd, act, team: count, k: "", text: "" });
         el.addEventListener("click", () => this.onAddress?.(m));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); this.menu(m.id, e.clientX, e.clientY); });
         hint(el, (box) => {
           box.append(h("div", "", cell.text));
+          const n = this.states.get(m.id)?.helpers;
+          if (n) box.append(h("div", "", t("member.helpers", { n })));
           const q = cell.k === "wait" ? this.question(m.id)?.replace(/\s+/g, " ").trim() : "";
           if (q) box.append(h("div", "hint-more", q.length > HINT_MAX ? q.slice(0, HINT_MAX) + "…" : q));
           if (el.classList.contains("still")) box.append(h("div", "hint-more", t("member.still")));
@@ -322,11 +374,14 @@ export class Members {
       c.el.classList.toggle("paused", paused);
       c.el.classList.toggle("off", !st?.running);
       const text = doingText(st, waits, this.ran.has(m.id), paused, hold ? hold.until * 1000 : undefined), k = doingIcon(st, waits, paused);
-      if (c.name.textContent !== fullName(m)) c.name.textContent = fullName(m);
+      if (c.name.textContent !== m.name) { const mark = llmIcon(m.kind); mark.title = ""; c.name.replaceChildren(mark, m.name); } // the cell has its own hint
       if (c.k !== k) { c.k = k; c.act.innerHTML = icon(k); }
       c.el.classList.toggle("free", k === "free");
       c.text = text[0].toLocaleUpperCase() + text.slice(1);
-      c.el.setAttribute("aria-label", `${fullName(m)}: ${text}`);
+      const n = st?.helpers ?? 0;
+      c.el.classList.toggle("team", n > 0);
+      if (n) c.team.textContent = String(Math.min(n, 99)); // none: the last number fades with the mark
+      c.el.setAttribute("aria-label", `${fullName(m)}: ${text}${n ? `. ${t("member.helpers", { n })}` : ""}`);
       c.upd.hidden = !st?.update;
       if (c.el.parentElement !== this.row) this.row.insertBefore(c.el, this.plus);
     }
@@ -349,7 +404,7 @@ export class Members {
     popup(x, y, (close) => {
       const box = h("div");
       const head = h("div", `mem-menu-head ${familyClass(m)}`);
-      head.append(h("span", "oval", who));
+      head.append(whoEl(m, "oval"));
       box.append(head, menuRows([
         { text: t(this.open === mid ? "member.consoleHide" : "member.console"), run: () => this.onConsole?.(mid) },
         { text: t("member.stop"), tip: t("member.stopTip"), off: !busy && !this.waits(mid), run: () => this.api.memberStop(this.id, mid) },
@@ -375,11 +430,11 @@ export class Members {
     if (why) void showError(why);
   }
   private async reset(m: MemberInfo) {
-    if (!(await confirmYesNo(t("member.resetQ", { who: fullName(m) }), t("member.resetText")))) return;
+    if (!(await confirmYesNo(whoLine(t("member.resetQ", { who: fullName(m) }), [m]), t("member.resetText")))) return;
     await this.api.memberReset(this.id, m.id);
   }
   private async remove(m: MemberInfo) {
-    if (!(await confirmYesNo(t("member.removeQ", { who: fullName(m) }), t("member.removeText")))) return;
+    if (!(await confirmYesNo(whoLine(t("member.removeQ", { who: fullName(m) }), [m]), t("member.removeText")))) return;
     await this.api.memberRemove(this.id, m.id);
   }
 

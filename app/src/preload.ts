@@ -99,8 +99,8 @@ contextBridge.exposeInMainWorld("focusApi", {
   memberRestart: (id: string, mid: string) => ipcRenderer.invoke("member-restart", id, mid), // "" or why not
   /** Stops its turn (Esc into its console), its background agents too. */
   memberStop: (id: string, mid: string) => ipcRenderer.send("member-stop", id, mid),
-  /** The open frames, whenever they change: the AIs are told of them (FrameInfo[]). */
-  tabFrames: (id: string, frames: unknown[]) => ipcRenderer.send("tab-frames", id, frames),
+  /** The set of frames on the page, whenever it changes: the AIs are told of it (FramesInfo). */
+  tabFrames: (id: string, frames: unknown) => ipcRenderer.send("tab-frames", id, frames),
   sendToTab: (id: string, text: string) => ipcRenderer.invoke("send-to-tab", id, text),
   duoChat: (id: string) => ipcRenderer.invoke("duo-chat", id),
   duoPost: (id: string, text: string, re?: number, images?: string[], media?: unknown[]) => ipcRenderer.invoke("duo-post", id, text, re, images, media),

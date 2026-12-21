@@ -1,47 +1,74 @@
-// The page of a tab: the chat, at the right until the person swaps the halves, and the place for everything else - the
-// AIs' half. The border between them is dragged, the chat may be as narrow as CHAT_LEAST. Without a frame the chat takes
-// the page. Frames in the AIs' half dock to its edges or to a side of one another: the AIs open and close them, the person
-// drags them by their headers and drags the borders between them. The git panel docks to the left or the right only: a
-// column of the whole height that keeps its width in pixels; what it leaves goes to the other frames, and with none of
-// them to the map. Only the person makes it take the whole half, by dragging its border. A console that is out stands at
-// the chat's edge of the window and takes its place from the chat; what the chat cannot give comes from the AIs' half.
-// Every frame stays one element for the tab's life and is only placed (a page inside an iframe starts over when its
-// element is moved in the document).
-import type { FrameInfo, FrameKind, FrameSide } from "./tabTypes.js";
+// The page of a tab: the chat, a column of its own at the right (at the left after the person moved it there), and the AIs'
+// half beside it, where the frames stand in ready sets. The chat has one width in every set and never takes the free
+// place: with nothing to show the half is empty and the skin's picture is seen there. Git is a narrow column at the edge
+// away from the chat, of one width too; between git and the chat stand one or two big frames, always in the same order.
+// YouTube is in every set: under git, or, without git, floating over the corner away from the chat, where it moves nobody.
+// Folded it is a thin bar. The AIs choose the set; once the person has chosen one, it stays until they say otherwise.
+// Only the borders and the floating video's corner are dragged; a double click on one gives it its usual size back. A
+// console that is out stands at the chat's edge of the window and takes its place from the empty half, then from the chat,
+// then from the frames. Every frame stays one element for the tab's life and is only placed (a page inside an iframe
+// starts over when its element is moved in the document).
+import type { FrameKind, FrameSet, FramesInfo } from "./tabTypes.js";
+import { t } from "./i18n.js";
 
-/** A frame, or two parts side by side ("row") or one above the other ("col"); ratio: the first part's share. */
-type Tree = FrameKind | { dir: "row" | "col"; ratio: number; a: Tree; b: Tree };
+type Big = "map" | "board" | "result";
+/** What stands in a set: the git column, and the big frames from left to right. */
+export const SETS: Record<FrameSet, { git: boolean; big: Big[] }> = {
+  none: { git: false, big: [] },
+  git: { git: true, big: [] },
+  code: { git: true, big: ["map"] },
+  code_result: { git: true, big: ["map", "result"] },
+  result: { git: false, big: ["result"] },
+  board: { git: false, big: ["board"] },
+  board_result: { git: false, big: ["board", "result"] },
+  map_board: { git: false, big: ["map", "board"] },
+};
+export const SET_IDS = Object.keys(SETS) as FrameSet[];
+/** The set that shows one more frame, by the set that is there. */
+const WITH: Record<"git" | Big, Partial<Record<FrameSet, FrameSet>>> = {
+  git: { none: "git", result: "code_result", board: "git", board_result: "code_result", map_board: "code" },
+  map: { none: "code", git: "code", result: "code_result", board: "map_board", board_result: "map_board" },
+  board: { none: "board", git: "board", code: "map_board", code_result: "board_result", result: "board_result" },
+  result: { none: "result", git: "code_result", code: "code_result", board: "board_result", map_board: "board_result" },
+};
+const FRAMES: FrameKind[] = ["map", "git", "youtube", "board", "result"];
+
 interface Layout {
-  v: 3;
-  /** The AIs' half stands at the left, the chat at the right (so until the person swaps them). */
+  v: 4;
+  /** The chat stands at the right (so until the person moves it). */
   swap: boolean;
-  /** The chat's share of the page, percent. */
-  chat: number;
-  /** The git column: its side in the AIs' half and its width in pixels, once somebody chose it. */
-  git: { side: "left" | "right"; w?: number };
-  tree: Tree | null;
-  /** The open frames and who opened each. */
-  by: Partial<Record<FrameKind, string>>;
+  set: FrameSet;
+  /** Who chose the set: a member's id, "user", "focus". */
+  by: string;
+  /** The person chose it: the AIs do not change it. */
+  locked: boolean;
+  /** Sizes somebody dragged; without one the usual size. The chat: percent of the page; git: pixels. */
+  chat?: number;
+  git?: number;
+  /** The first big frame's share of a set with two. */
+  split: Partial<Record<FrameSet, number>>;
+  /** YouTube unfolded; its height under git and its width when it floats, in pixels. */
+  yt: { open: boolean; h?: number; w?: number };
   consoleW?: number;
 }
 interface Rect { x: number; y: number; w: number; h: number }
+/** A border that is dragged: to: the mouse, from the left top corner of the AIs' half; reset: the usual size again. */
+interface Border { cls: string; at: Rect; to: (x: number, y: number) => void; reset: () => void }
 
-export const FRAMES: FrameKind[] = ["map", "git", "youtube", "board", "result"];
-/** Where a frame goes, and its share, when the AI does not say (git: GIT_W at most). */
-const PLACE: Record<FrameKind, { side: FrameSide; share: number }> = {
-  map: { side: "left", share: 0.55 }, git: { side: "left", share: 0.42 }, youtube: { side: "bottom", share: 0.4 },
-  board: { side: "right", share: 0.5 }, result: { side: "right", share: 0.45 },
-};
 const GAP = 8;
-const GIT_W = 440, GIT_MIN = 220;
-/** Git dragged so far that less than this is left beside it takes the whole half: ALL as its width. */
-const REST_LEAST = 120, ALL = 100_000;
-/** The AIs' half is not dragged narrower than this. */
-const HALF_LEAST = 260;
-const CONSOLE_W = 690; // as in consoles.ts
+const CHAT_SHARE = 0.3, CHAT_W = 460;
 /** The chat beside a console gives its place down to the first; the second is the least it is ever wide (narrower, and the
  *  console covers it). */
 const CHAT_MIN = 420, CHAT_LEAST = 280;
+const GIT_W = 440, GIT_MIN = 220, GIT_H = 200;
+const BIG_LEAST = 260;
+/** Two big frames in a place narrower than this stand one above the other. */
+const STACK = 760;
+/** The video: its folded bar, the least sizes, how far it floats from the edges. */
+const BAR = 30, BAR_W = 300, YT_W = 440, YT_LEAST = 240, YT_H = 130, OFF = 12;
+/** The YouTube frame's height with a 16:9 picture in it (the head, the link field and the margins around it). */
+const ytHeight = (w: number) => Math.round(((w - 14) * 9) / 16 + 72);
+const CONSOLE_W = 690; // as in consoles.ts
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const h = (tag: string, cls?: string) => {
   const e = document.createElement(tag);
@@ -49,51 +76,35 @@ const h = (tag: string, cls?: string) => {
   return e;
 };
 
-const kinds = (n: Tree | null): FrameKind[] => (!n ? [] : typeof n === "string" ? [n] : [...kinds(n.a), ...kinds(n.b)]);
-/** The tree without a frame; its neighbour takes the place. */
-function without(n: Tree | null, k: FrameKind): Tree | null {
-  if (!n || n === k) return null;
-  if (typeof n === "string") return n;
-  const a = without(n.a, k), b = without(n.b, k);
-  return a && b ? { ...n, a, b } : a ?? b;
-}
-/** The tree with a frame put to a side of another one. */
-function beside(n: Tree, at: FrameKind, k: FrameKind, side: FrameSide, share: number): Tree {
-  if (n === at) return pair(n, k, side, share);
-  return typeof n === "string" ? n : { ...n, a: beside(n.a, at, k, side, share), b: beside(n.b, at, k, side, share) };
-}
-function pair(rest: Tree, k: FrameKind, side: FrameSide, share: number): Tree {
-  const first = side === "left" || side === "top";
-  return { dir: side === "left" || side === "right" ? "row" : "col", ratio: first ? share : 1 - share, a: first ? k : rest, b: first ? rest : k };
-}
-/** A saved tree as far as it makes sense: known frames, each once. */
-function readTree(v: any, seen: Set<string>): Tree | null {
-  if (typeof v === "string") {
-    if (v === "git" || !FRAMES.includes(v as FrameKind) || seen.has(v)) return null;
-    seen.add(v);
-    return v as FrameKind;
+/** The set nearest to a list of frames (a layout kept by an earlier version). */
+function nearest(open: string[]): FrameSet {
+  let best: FrameSet = "none", most = 0;
+  for (const id of SET_IDS) {
+    const has = [...(SETS[id].git ? ["git"] : []), ...SETS[id].big], n = has.filter((k) => open.includes(k)).length;
+    const score = n * 2 - (has.length - n);
+    if (score > most) { most = score; best = id; }
   }
-  if (!v || typeof v !== "object") return null;
-  const a = readTree(v.a, seen), b = readTree(v.b, seen);
-  return a && b ? { dir: v.dir === "col" ? "col" : "row", ratio: clamp(Number(v.ratio) || 0.5, 0.1, 0.9), a, b } : a ?? b;
+  return best;
 }
+const size = (v: unknown, lo: number, hi: number) => (Number(v) >= lo && Number(v) <= hi ? Number(v) : undefined);
 
 export class Frames {
   readonly root = h("div", "halves");
   private readonly split = h("div", "half-split");
   private readonly ai = h("section", "half ai");
-  private layout: Layout = { v: 3, swap: true, chat: 46, git: { side: "left" }, tree: null, by: {} };
-  /** The page's width; a hidden tab has none, the last one counts. */
+  private layout: Layout = { v: 4, swap: true, set: "none", by: "focus", locked: false, split: {}, yt: { open: false } };
+  /** The page's size; a hidden tab has none, the last one counts. */
   private pageW = 1600;
+  private pageH = 900;
   private consoleOut = false;
-  /** The AIs' half as wide as it is drawn. */
-  private aiW = 0;
-  /** Where a frame held by its header would go. */
-  private readonly drop = h("div", "fr-drop");
-  private splits: HTMLElement[] = [];
-  /** After every change of what is open or where: the AIs are told, the tab reacts. */
-  onChange?: (list: FrameInfo[]) => void;
-  /** A frame came onto the page or left it. */
+  /** The tab is in a project; without one git has nothing to show and leaves its place to the big frames. */
+  private project = true;
+  private borders: HTMLElement[] = [];
+  /** Asked for before the kept layout came. */
+  private early?: { kind: FrameKind; by: string }[] = [];
+  /** After every change of what is shown or of who chose it: the AIs are told, the tab reacts. */
+  onChange?: (info: FramesInfo) => void;
+  /** A frame came onto the page or left it (YouTube: unfolded or folded). */
   onShown?: (kind: FrameKind, on: boolean) => void;
   /** Sizes or places changed (the video's window follows its frame). */
   onMoved?: () => void;
@@ -108,39 +119,80 @@ export class Frames {
       parts[k].dataset.frame = k;
       parts[k].hidden = true;
       this.ai.append(parts[k]);
-      parts[k].addEventListener("mousedown", (e) => this.grab(k, e));
     }
-    this.drop.hidden = true;
-    this.ai.append(this.drop);
+    parts.youtube.addEventListener("fold", () => this.video(!this.layout.yt.open)); // its own button
     this.split.addEventListener("mousedown", (e) => drag(e, (ev) => {
       const r = this.root.getBoundingClientRect(), x = this.layout.swap ? r.right - ev.clientX : ev.clientX - r.left;
       const [lo, hi] = this.chatEnds;
       this.layout.chat = (clamp(x - GAP / 2, lo, hi) / r.width) * 100;
       this.draw();
     }, () => this.save()));
-    new ResizeObserver(() => { if (this.root.clientWidth && this.root.clientWidth !== this.pageW) this.draw(); }).observe(this.root);
+    this.split.addEventListener("dblclick", () => { delete this.layout.chat; this.draw(); this.save(); });
+    new ResizeObserver(() => {
+      const { clientWidth: w, clientHeight: hh } = this.root;
+      if (w && (w !== this.pageW || hh !== this.pageH)) this.draw();
+    }).observe(this.root);
     this.draw();
   }
 
-  /** The least and the most of the chat, in pixels. */
-  private get chatEnds(): [number, number] {
-    const lo = Math.min(CHAT_LEAST, this.pageW * 0.5);
-    return [lo, Math.max(lo, this.pageW - GAP - HALF_LEAST)];
-  }
-  /** The git column's width in an AIs' half that wide. */
-  private gitIn(half: number) {
-    const w = this.layout.git.w ?? Math.min(GIT_W, half * PLACE.git.share), room = half - GAP - REST_LEAST;
-    return w >= ALL || room < GIT_MIN ? half : clamp(w, GIT_MIN, room);
-  }
+  // ---- what is shown ----
 
-  /** The AIs' half and the place the chat gives to a console that is out. */
-  private sizes() {
-    const [lo, hi] = this.chatEnds, chat = clamp((this.pageW * this.layout.chat) / 100, lo, hi);
-    const ai = this.two ? Math.floor(this.pageW - chat - GAP) : 0;
-    if (!this.consoleOut) return { ai, push: 0 };
-    const push = (this.layout.consoleW ?? CONSOLE_W) + GAP, left = this.pageW - push - (ai ? GAP : 0);
-    const less = ai ? clamp(left - Math.min(chat, CHAT_MIN), Math.min(ai, HALF_LEAST), ai) : 0;
-    return left - less >= CHAT_LEAST ? { ai: less, push } : { ai, push: 0 };
+  /** What the set shows in this tab. */
+  private get now(): { git: boolean; big: Big[] } {
+    const { git, big } = SETS[this.layout.set];
+    return { git: git && (this.project || !big.length), big };
+  }
+  has(k: FrameKind): boolean {
+    return k === "youtube" ? this.layout.yt.open : k === "git" ? this.now.git : this.now.big.includes(k);
+  }
+  get info(): FramesInfo {
+    const { git, big } = this.now;
+    return { set: this.layout.set, frames: [...(git ? ["git" as const] : []), ...big], by: this.layout.by, locked: this.layout.locked };
+  }
+  /** The chat stands at the left. */
+  get chatLeft() { return !this.layout.swap; }
+
+  /** A frame is wanted on the page: the set that has it too. False: the person chose the set, it stays. */
+  open(k: FrameKind, by: string): boolean {
+    if (this.early) this.early.push({ kind: k, by });
+    if (k === "youtube") { this.video(true); return true; }
+    const to = WITH[k][this.layout.set];
+    if (!to) return true; // it is in the set (git may have no place there: the tab is in no project)
+    if (this.layout.locked && by !== "user") return false;
+    this.layout.set = to;
+    this.layout.by = by;
+    this.draw();
+    this.changed();
+    return true;
+  }
+  /** The person or an AI chooses a set; agreed: the person has said yes to the AI. False: the person's own choice stays. */
+  choose(set: FrameSet, by: string, agreed = false): boolean {
+    const user = by === "user";
+    if (this.layout.locked && !user && !agreed && set !== this.layout.set) return false;
+    if (user || set !== this.layout.set) this.layout.by = by;
+    this.layout.locked = user || (this.layout.locked && !agreed);
+    this.layout.set = set;
+    this.draw();
+    this.changed();
+    return true;
+  }
+  /** The person leaves the choice to the AIs again. */
+  release() { this.layout.locked = false; this.changed(); }
+  /** YouTube unfolded or folded into its bar. */
+  video(on: boolean) {
+    if (on === this.layout.yt.open) return;
+    this.layout.yt.open = on;
+    this.draw();
+    this.save();
+  }
+  /** The chat to the other side, git and YouTube with the half's outer edge; the big frames keep their order. */
+  swap() { this.layout.swap = !this.layout.swap; this.draw(); this.changed(); }
+  /** The tab entered a project or left it. */
+  setProject(on: boolean) {
+    if (on === this.project) return;
+    this.project = on;
+    this.draw();
+    this.changed(false);
   }
   /** A console came out, went away or is dragged to another width. */
   setConsole(out: boolean, width?: number) {
@@ -148,219 +200,136 @@ export class Frames {
     if (width) this.layout.consoleW = width;
     this.draw();
   }
-
-  /** The layout kept with the tab. Frames opened before it came stay. */
-  apply(v: any) {
-    if (v && typeof v === "object" && (v.v === 1 || v.v === 2 || v.v === 3)) {
-      const early = this.open_();
-      const tree = readTree(v.tree, new Set());
-      const by: Layout["by"] = {};
-      for (const k of [...kinds(tree), ...(v.by?.git ? ["git" as const] : [])]) by[k] = String(v.by?.[k] ?? "focus");
-      const was = this.layout;
-      // version 1: the chat stood at the left unless it was swapped; before version 3 git had other places and widths
-      this.layout = {
-        v: 3, swap: v.v === 1 || !!v.swap, chat: clamp(Number(v.chat) || 46, 2, 98),
-        git: v.v === 3 ? { side: v.git?.side === "right" ? "right" : "left", w: Number(v.git?.w) || undefined } : { side: "left" },
-        tree, by, consoleW: Number(v.consoleW) || undefined,
-      };
-      for (const k of early) if (!by[k]) this.put(k, was.by[k] ?? "focus");
-      this.fill();
-    }
-    this.draw();
-    this.changed(false);
-  }
   get consoleWidth() { return this.layout.consoleW; }
   set consoleWidth(px: number | undefined) { this.layout.consoleW = px; this.save(); }
 
-  /** There are two halves: they can change places. */
-  get two() { return this.open_().length > 0; }
-  swap() { this.layout.swap = !this.layout.swap; this.draw(); this.changed(); }
-
-  has(k: FrameKind) { return k in this.layout.by; }
-  private open_(): FrameKind[] { return FRAMES.filter((k) => this.has(k)); }
-
-  /** Opens a frame at an edge (one already open moves there; without a side it stays where it is), with a share of the
-   *  AIs' half (percent). */
-  open(k: FrameKind, by: string, side?: FrameSide, size?: number) {
-    const share = size ? clamp(size, 10, 90) / 100 : undefined;
-    if (k === "map" && this.layout.by.map === "focus") this.layout.by.map = by; // no longer there only to fill the place
-    if (this.has(k) && !side) { if (share) this.resize(k, share); }
-    else this.put(k, this.layout.by[k] ?? by, side, share);
+  /** The layout kept with the tab. What was asked for before it came is shown too. */
+  apply(v: any) {
+    if (v && typeof v === "object" && v.v >= 1 && v.v <= 4) {
+      const l: Layout = {
+        v: 4, swap: v.v === 1 || !!v.swap, set: "none", by: "focus", locked: false, split: {}, yt: { open: false },
+        chat: size(v.chat, 2, 98), consoleW: Number(v.consoleW) || undefined, // version 1: the chat stood at the left unless it was swapped
+      };
+      if (v.v === 4) {
+        if (Object.hasOwn(SETS, v.set)) { l.set = v.set; l.by = String(v.by ?? "focus"); l.locked = !!v.locked; }
+        l.git = size(v.git, GIT_MIN, 10_000);
+        for (const id of SET_IDS) { const s = size(v.split?.[id], 0.05, 0.95); if (s) l.split[id] = s; }
+        l.yt = { open: !!v.yt?.open, h: size(v.yt?.h, YT_H, 10_000), w: size(v.yt?.w, YT_LEAST, 10_000) };
+      } else { // frames docked freely
+        const open = Object.keys(v.by ?? {});
+        l.set = nearest(open);
+        l.yt.open = open.includes("youtube");
+        l.git = size(v.git?.w, GIT_MIN, 10_000);
+        if (v.chat === 46) l.chat = undefined; // nobody has dragged it
+      }
+      this.layout = l;
+    }
+    const early = this.early ?? [];
+    this.early = undefined;
+    for (const e of early) this.open(e.kind, e.by);
     this.draw();
-    this.changed();
+    this.changed(false);
   }
 
-  close(k: FrameKind): boolean {
-    if (!this.has(k)) return false;
-    delete this.layout.by[k];
-    if (k !== "git") this.layout.tree = without(this.layout.tree, k);
-    else if (this.layout.tree === "map" && this.layout.by.map === "focus") { this.layout.tree = null; delete this.layout.by.map; }
-    this.fill();
-    this.draw();
-    this.changed();
-    return true;
+  // ---- sizes ----
+
+  /** The AIs' half is not made narrower than this by the chat's border. */
+  private get least() {
+    const { git, big } = this.now;
+    return !git && !big.length ? 120 : (git ? GIT_MIN + GAP : 0) + (big.length ? BIG_LEAST : 0);
+  }
+  /** The least and the most of the chat, in pixels. */
+  private get chatEnds(): [number, number] {
+    const lo = Math.min(CHAT_LEAST, this.pageW * 0.5);
+    return [lo, Math.max(lo, this.pageW - GAP - this.least)];
+  }
+  /** The most of the git column in a half that wide. */
+  private gitMost(half: number) { return Math.max(GIT_MIN, half - GAP - (this.now.big.length ? BIG_LEAST : 0)); }
+  private gitIn(half: number) { return clamp(this.layout.git ?? Math.min(GIT_W, half * 0.42), GIT_MIN, this.gitMost(half)); }
+  private ytFloat(half: number) { return clamp(this.layout.yt.w ?? Math.min(YT_W, half * 0.4), YT_LEAST, half - 2 * OFF); }
+
+  /** The AIs' half and the place a console that is out gets beside the chat. */
+  private sizes() {
+    const [lo, hi] = this.chatEnds;
+    const chat = clamp(this.layout.chat ? (this.pageW * this.layout.chat) / 100 : Math.max(CHAT_W, this.pageW * CHAT_SHARE), lo, hi);
+    const ai = Math.floor(this.pageW - chat - GAP);
+    if (!this.consoleOut) return { ai, push: 0 };
+    const push = (this.layout.consoleW ?? CONSOLE_W) + GAP, room = this.pageW - push - GAP, tight = Math.min(chat, CHAT_MIN);
+    const { git, big } = this.now;
+    // what the half really needs: the frames all of it, git its column, an empty one the video
+    const need = big.length ? ai : git ? this.gitIn(ai) + GAP : this.layout.yt.open ? this.ytFloat(ai) + 2 * OFF : this.least;
+    let less = clamp(room - chat, Math.min(need, ai), ai);
+    if (room - less < tight) less = Math.max(room - tight, Math.min(ai, this.least));
+    return room - less >= CHAT_LEAST ? { ai: less, push } : { ai, push: 0 };
   }
 
-  /** Beside git there is always something: with no other frame open, the map. */
-  private fill() {
-    if (!this.has("git") || this.layout.tree) return;
-    this.layout.tree = "map";
-    this.layout.by.map ??= "focus";
-  }
-
-  private put(k: FrameKind, by: string, side: FrameSide = PLACE[k].side, share?: number, at?: FrameKind) {
-    this.layout.by[k] = by;
-    if (k === "git") {
-      if (side === "left" || side === "right") this.layout.git.side = side;
-      if (share) this.layout.git.w = Math.round(this.halfW * share);
-      this.fill();
-      return;
+  /** Every frame's place in a half that big, and the borders. */
+  private place(W: number, H: number) {
+    const at = new Map<FrameKind, Rect>(), borders: Border[] = [], l = this.layout, yt = l.yt;
+    const { git, big } = this.now, left = l.swap; // git and YouTube at the edge away from the chat
+    let x = 0, w = W;
+    if (git) {
+      const g = this.gitIn(W), gx = left ? 0 : W - g, most = Math.max(YT_H, H - GAP - GIT_H);
+      const y = yt.open ? clamp(yt.h ?? ytHeight(g), YT_H, most) : BAR;
+      at.set("git", { x: gx, y: 0, w: g, h: H - y - GAP });
+      at.set("youtube", { x: gx, y: H - y, w: g, h: y });
+      borders.push({ cls: "row", at: { x: left ? g : gx - GAP, y: 0, w: GAP, h: H }, reset: () => { delete l.git; },
+        to: (mx) => { l.git = Math.round(clamp((left ? mx : W - mx) - GAP / 2, GIT_MIN, this.gitMost(W))); } });
+      if (yt.open) borders.push({ cls: "col", at: { x: gx, y: H - y - GAP, w: g, h: GAP }, reset: () => { delete yt.h; },
+        to: (_mx, my) => { yt.h = Math.round(clamp(H - my - GAP / 2, YT_H, most)); } });
+      x = left ? g + GAP : 0;
+      w = W - g - GAP;
+    } else {
+      const v = yt.open ? this.ytFloat(W) : Math.min(BAR_W, W - 2 * OFF), y = yt.open ? Math.min(ytHeight(v), H - 2 * OFF) : BAR;
+      const r = { x: left ? OFF : W - OFF - v, y: H - OFF - y, w: v, h: y };
+      at.set("youtube", r);
+      if (yt.open) borders.push({ cls: `yt-grip ${left ? "at-r" : "at-l"}`, at: { x: left ? r.x + v - 13 : r.x - 5, y: r.y - 5, w: 18, h: 18 }, reset: () => { delete yt.w; },
+        to: (mx, my) => { yt.w = Math.round(clamp(Math.max((left ? mx : W - mx) - OFF, ((H - my - OFF - 72) * 16) / 9 + 14), YT_LEAST, W - 2 * OFF)); } });
     }
-    if (this.layout.git.w === ALL) delete this.layout.git.w; // git over the whole half gives place to a new frame
-    if (k !== "map" && this.layout.tree === "map" && this.layout.by.map === "focus") { this.layout.tree = null; delete this.layout.by.map; } // it only filled the place
-    const rest = without(this.layout.tree, k), s = share ?? PLACE[k].share;
-    this.layout.tree = !rest ? k : at && kinds(rest).includes(at) ? beside(rest, at, k, side, s) : pair(rest, k, side, s);
-  }
-  private get halfW() { return this.aiW || this.pageW * (1 - this.layout.chat / 100) - GAP; }
-
-  private resize(k: FrameKind, share: number) {
-    if (k === "git") { this.layout.git.w = Math.round(this.halfW * share); return; }
-    const walk = (n: Tree | null): boolean => {
-      if (!n || typeof n === "string") return false;
-      if (n.a === k) n.ratio = share; else if (n.b === k) n.ratio = 1 - share; else return walk(n.a) || walk(n.b);
-      return true;
-    };
-    walk(this.layout.tree);
-  }
-
-  // ---- a frame dragged by its header ----
-
-  /** A press on a frame's header that moves: the frame goes where it is let go - to an edge of the AIs' half, or to a side
-   *  of the frame under the mouse; git to the left or the right edge. */
-  private grab(k: FrameKind, e: MouseEvent) {
-    const on = e.target as HTMLElement;
-    if (e.button !== 0 || !on.closest(HEADS) || on.closest("button, input, a, select, textarea")) return;
-    const x0 = e.clientX, y0 = e.clientY;
-    let to: Drop | undefined, moving = false;
-    const move = (ev: MouseEvent) => {
-      if (!moving && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
-      if (!moving) { moving = true; document.body.classList.add("resizing", "frame-moving"); this.parts[k].classList.add("moving"); }
-      to = this.dropAt(k, ev);
-      this.drop.hidden = !to;
-      if (to) Object.assign(this.drop.style, { left: `${to.at.x * 100}%`, top: `${to.at.y * 100}%`, width: `${to.at.w * 100}%`, height: `${to.at.h * 100}%` });
-    };
-    const end = (ev?: Event) => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", end);
-      window.removeEventListener("keydown", esc, true);
-      document.body.classList.remove("resizing", "frame-moving");
-      this.parts[k].classList.remove("moving");
-      this.drop.hidden = true;
-      if (!moving || !to || ev?.type !== "mouseup") return;
-      this.put(k, this.layout.by[k] ?? "user", to.side, k === "git" ? undefined : to.beside ? 0.5 : undefined, to.beside);
-      this.draw();
-      this.changed();
-    };
-    const esc = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); end(); } };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", end);
-    window.addEventListener("keydown", esc, true);
-  }
-
-  private dropAt(k: FrameKind, e: MouseEvent): Drop | undefined {
-    const all = this.ai.getBoundingClientRect(), x = (e.clientX - all.left) / all.width, y = (e.clientY - all.top) / all.height;
-    if (x < 0 || x > 1 || y < 0 || y > 1) return undefined;
-    const frames = this.rects().frames;
-    if (k === "git") {
-      const w = Math.min(frames.get("git")!.w, 0.5);
-      return x < 0.5 ? { side: "left", at: { x: 0, y: 0, w, h: 1 } } : { side: "right", at: { x: 1 - w, y: 0, w, h: 1 } };
+    if (big.length === 1) at.set(big[0], { x, y: 0, w, h: H });
+    if (big.length === 2) {
+      const row = w >= STACK, all = (row ? w : H) - GAP, end = Math.min(160, all / 2), set = l.set;
+      const a = Math.round(clamp((l.split[set] ?? 0.5) * all, end, all - end));
+      at.set(big[0], row ? { x, y: 0, w: a, h: H } : { x, y: 0, w, h: a });
+      at.set(big[1], row ? { x: x + a + GAP, y: 0, w: all - a, h: H } : { x, y: a + GAP, w, h: all - a });
+      borders.push({ cls: row ? "row" : "col", at: row ? { x: x + a, y: 0, w: GAP, h: H } : { x, y: a, w, h: GAP }, reset: () => { delete l.split[set]; },
+        to: (mx, my) => { l.split[set] = clamp(((row ? mx - x : my) - GAP / 2) / all, 0.05, 0.95); } });
     }
-    const g = frames.get("git"), free: Rect = !g ? { x: 0, y: 0, w: 1, h: 1 } : { x: g.x > 0 ? 0 : g.w, y: 0, w: 1 - g.w, h: 1 };
-    if (this.layout.tree === k || !holds(free, x, y)) return undefined; // alone there, or over git
-    const edge = near(free, x, y, all);
-    if (edge.px < 48) return { side: edge.side, at: part(free, edge.side, PLACE[k].share) };
-    for (const [o, r] of frames) {
-      if (o === k || o === "git" || !holds(r, x, y)) continue;
-      const side = near(r, x, y, all).side;
-      return { side, beside: o, at: part(r, side, 0.5) };
-    }
-    return undefined;
-  }
-
-  /** The open frames with where they stand. */
-  list(): FrameInfo[] {
-    const rects = this.rects().frames;
-    return this.open_().map((kind) => {
-      const by = this.layout.by[kind]!, r = rects.get(kind);
-      if (!r) return { kind, by, side: "left", note: "out of sight: the user widened git over the whole AI half" };
-      if (r.w > 0.99 && r.h > 0.99) return { kind, by, side: this.layout.swap ? "left" : "right", note: "the whole AI half" };
-      const side: FrameSide = r.w < 0.99 && r.x < 0.01 ? "left" : r.w < 0.99 && r.x + r.w > 0.99 ? "right" : r.y < 0.01 ? "top" : "bottom";
-      return { kind, by, side };
-    });
-  }
-
-  /** Every open frame's place and the borders between them, in shares of the AIs' half. */
-  private rects() {
-    const frames = new Map<FrameKind, Rect>(), borders: { at: Rect; dir: "row" | "col"; area: Rect; git?: boolean; set: (share: number) => void }[] = [];
-    const walk = (n: Tree, r: Rect) => {
-      if (typeof n === "string") { frames.set(n, r); return; }
-      const row = n.dir === "row", k = clamp(n.ratio, 0.1, 0.9);
-      walk(n.a, row ? { ...r, w: r.w * k } : { ...r, h: r.h * k });
-      walk(n.b, row ? { ...r, x: r.x + r.w * k, w: r.w * (1 - k) } : { ...r, y: r.y + r.h * k, h: r.h * (1 - k) });
-      borders.push({ dir: n.dir, area: r, set: (s) => { n.ratio = s; },
-        at: row ? { x: r.x + r.w * k, y: r.y, w: 0, h: r.h } : { x: r.x, y: r.y + r.h * k, w: r.w, h: 0 } });
-    };
-    let rest: Rect = { x: 0, y: 0, w: 1, h: 1 };
-    const { tree, git } = this.layout;
-    if (this.has("git")) {
-      const g = clamp(this.gitIn(this.halfW) / this.halfW, 0, 1), left = git.side === "left";
-      frames.set("git", { x: left ? 0 : 1 - g, y: 0, w: g, h: 1 });
-      rest = { x: left ? g : 0, y: 0, w: 1 - g, h: 1 };
-      borders.push({ dir: "row", area: { x: 0, y: 0, w: 1, h: 1 }, at: { x: left ? g : 1 - g, y: 0, w: 0, h: 1 }, git: true,
-        set: (s) => { const w = (left ? s : 1 - s) * this.halfW; git.w = this.halfW - w - GAP < REST_LEAST ? ALL : Math.round(Math.max(w, GIT_MIN)); } });
-      if (g > 0.999) return { frames, borders };
-    }
-    if (tree) walk(tree, rest);
-    return { frames, borders };
+    return { at, borders };
   }
 
   private draw() {
     this.pageW = this.root.clientWidth || this.pageW;
-    const s = this.sizes(), two = this.two;
-    this.aiW = s.ai;
-    const { frames, borders } = this.rects();
+    this.pageH = this.root.clientHeight || this.pageH;
+    const s = this.sizes(), { at, borders } = this.place(s.ai, this.pageH), yt = this.parts.youtube;
     this.root.classList.toggle("swap", this.layout.swap);
-    this.root.classList.toggle("two", two);
     this.root.style.setProperty("--ai-w", `${s.ai}px`);
     this.root.style.setProperty("--con-push", `${s.push}px`);
-    const pct = (v: number, add = 0) => `calc(${(v * 100).toFixed(3)}% + ${add}px)`;
+    const put = (el: HTMLElement, r: Rect) => Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
     for (const k of FRAMES) {
-      const el = this.parts[k], r = frames.get(k);
-      el.hidden = !r;
-      if (!r) continue;
-      // half of the gap at every side that has a neighbour
-      const l = r.x > 0.001 ? GAP / 2 : 0, tp = r.y > 0.001 ? GAP / 2 : 0;
-      const rt = r.x + r.w < 0.999 ? GAP / 2 : 0, bt = r.y + r.h < 0.999 ? GAP / 2 : 0;
-      el.style.left = pct(r.x, l); el.style.top = pct(r.y, tp);
-      el.style.width = pct(r.w, -l - rt); el.style.height = pct(r.h, -tp - bt);
+      const r = at.get(k);
+      this.parts[k].hidden = !r;
+      if (r) put(this.parts[k], r);
     }
-    while (this.splits.length > borders.length) this.splits.pop()!.remove();
-    while (this.splits.length < borders.length) { const s = h("div"); this.splits.push(s); this.ai.append(s); }
+    yt.classList.toggle("folded", !this.layout.yt.open);
+    yt.classList.toggle("float", !this.now.git);
+    const fold = yt.querySelector<HTMLElement>(".yt-fold");
+    if (fold) { fold.title = t(this.layout.yt.open ? "yt.fold" : "yt.unfold"); fold.setAttribute("aria-label", fold.title); }
+    while (this.borders.length > borders.length) this.borders.pop()!.remove();
+    while (this.borders.length < borders.length) { const el = h("div"); this.borders.push(el); this.ai.append(el); }
     borders.forEach((b, i) => {
-      const s = this.splits[i], row = b.dir === "row";
-      s.className = `fr-split ${b.dir}`;
-      // git over the whole half: its border stays at hand, inside
-      s.style.left = pct(b.at.x, !row ? 0 : b.at.x < 0.001 ? 0 : b.at.x > 0.999 ? -GAP : -GAP / 2); s.style.top = pct(b.at.y, row ? 0 : -GAP / 2);
-      s.style.width = row ? `${GAP}px` : pct(b.at.w); s.style.height = row ? pct(b.at.h) : `${GAP}px`;
-      s.onmousedown = (e) => drag(e, (ev) => {
-        const all = this.ai.getBoundingClientRect();
-        const share = row ? ((ev.clientX - all.left) / all.width - b.area.x) / b.area.w : ((ev.clientY - all.top) / all.height - b.area.y) / b.area.h;
-        b.set(b.git ? clamp(share, 0, 1) : clamp(share, 0.1, 0.9));
+      const el = this.borders[i];
+      el.className = `fr-split ${b.cls}`;
+      put(el, b.at);
+      el.onmousedown = (e) => drag(e, (ev) => {
+        const r = this.ai.getBoundingClientRect();
+        b.to(ev.clientX - r.left, ev.clientY - r.top);
         this.draw();
       }, () => this.save());
+      el.ondblclick = () => { b.reset(); this.draw(); this.save(); };
     });
     for (const k of FRAMES) {
-      const on = frames.has(k);
+      const on = this.has(k);
       if (on === this.shown.has(k)) continue;
       if (on) this.shown.add(k); else this.shown.delete(k);
       this.onShown?.(k, on);
@@ -370,25 +339,9 @@ export class Frames {
 
   private changed(save = true) {
     if (save) this.save();
-    this.onChange?.(this.list());
+    this.onChange?.(this.info);
   }
-  private save() { this.keep(this.layout); }
-}
-
-/** The frames' headers: what a frame is dragged by. */
-const HEADS = ".panel-head, .files-head, .yt-head, .duo-phead, .duo-rbar";
-interface Drop { side: FrameSide; beside?: FrameKind; at: Rect }
-const holds = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-/** The side of a rectangle nearest to a point, and how far it is in pixels. */
-function near(r: Rect, x: number, y: number, all: DOMRect): { side: FrameSide; px: number } {
-  const to: [FrameSide, number][] = [["left", (x - r.x) * all.width], ["right", (r.x + r.w - x) * all.width], ["top", (y - r.y) * all.height], ["bottom", (r.y + r.h - y) * all.height]];
-  const [side, px] = to.reduce((a, b) => (b[1] < a[1] ? b : a));
-  return { side, px };
-}
-/** The part of a rectangle at its side. */
-function part(r: Rect, side: FrameSide, k: number): Rect {
-  const w = r.w * k, hh = r.h * k;
-  return side === "left" ? { ...r, w } : side === "right" ? { ...r, x: r.x + r.w - w, w } : side === "top" ? { ...r, h: hh } : { ...r, y: r.y + r.h - hh, h: hh };
+  private save() { if (!this.early) this.keep(this.layout); }
 }
 
 /** A border held by the mouse until it is let go. */

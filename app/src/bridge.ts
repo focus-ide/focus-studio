@@ -1,6 +1,6 @@
 // What the window sees of Focus's main process (window.focusApi, src/preload.ts). Types only: nothing of this file is left
 // after compilation.
-import type { AllLimits, FrameInfo, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
+import type { AllLimits, FramesInfo, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
 import type { CodexModel } from "./models.js";
 import type { ProjectsApi } from "./projectsDialog.js";
 import type { FilesApi } from "./filesPanel.js";
@@ -118,7 +118,7 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   /** Starts it again with its installed update (MemberState.update), the conversation goes on: "" or why not. */
   memberRestart(id: string, mid: string): Promise<string>;
   memberStop(id: string, mid: string): void;
-  tabFrames(id: string, frames: FrameInfo[]): void;
+  tabFrames(id: string, frames: FramesInfo): void;
   codexModels(): Promise<CodexModel[]>;
   duoModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;
   duoSetModel(id: string, mid: string, model: string, effort: string): void;

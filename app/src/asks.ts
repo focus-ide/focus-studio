@@ -4,6 +4,7 @@
 import type { FocusApi } from "./bridge.js";
 import type { Members } from "./members.js";
 import { familyClass } from "./members.js";
+import { whoLine } from "./llmIcons.js";
 import { t } from "./i18n.js";
 import { parsePrompt, type CliPrompt, type PromptOption } from "./cliPrompt.js";
 
@@ -167,7 +168,9 @@ export class Asks {
 
   private askHead(a: string): HTMLElement {
     const head = h("div", "duo-ask-head");
-    head.append(h("span", "duo-ask-dot"), h("b", "", t("duo.waitsYou", { who: this.members.name(a) })));
+    const who = h("b");
+    who.append(whoLine(t("duo.waitsYou", { who: this.members.name(a) }), this.members.list));
+    head.append(h("span", "duo-ask-dot"), who);
     const term = h("button", "duo-ask-term", t("duo.askTerm"));
     term.title = t("duo.askTermTip");
     term.addEventListener("click", () => this.open(a));

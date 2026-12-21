@@ -26,22 +26,24 @@ export interface MemberState {
   model?: { name: string; id: string; effort: string | null; fast?: boolean } | null;
   next?: { model: string; effort: string }; // a picked model waiting until the AI is free
   ask?: string;                          // what it asks the person to approve, in its own words (ChatGPT)
+  helpers?: number;                      // its helpers (subagents) at work now
   update?: true;                         // a newer version of its program is installed: it runs from its next start
 }
 
 /** One usage window of an account: percent used, the reset moment (unix seconds). */
-export interface LimitWin { pct: number; resets: number }
+export interface LimitWin { pct: number; resets: number; len?: number }
 /** The accounts' usage, one line per account for the whole app. */
 export interface AllLimits {
   claude?: { five?: LimitWin; week?: LimitWin; at: number };
   codex?: { five?: LimitWin; week?: LimitWin; at: number };
 }
 
-/** The frames the AIs open in their half of the tab. */
+/** The frames of the AIs' half of the tab, and the ready sets they stand in (src/frames.ts). */
 export type FrameKind = "map" | "git" | "youtube" | "board" | "result";
-export type FrameSide = "left" | "right" | "top" | "bottom";
-/** An open frame as the AIs are told of it: where it stands and who opened it (a member's id; "user", "focus"). */
-export interface FrameInfo { kind: FrameKind; side: FrameSide; by: string; note?: string }
+export type FrameSet = "none" | "git" | "code" | "code_result" | "result" | "board" | "board_result" | "map_board";
+/** What the page shows, as the AIs are told of it (YouTube aside, it is in every set): the set, its frames, who chose it
+ *  (a member's id; "user", "focus"), and whether it is the person's own choice, which the AIs leave alone. */
+export interface FramesInfo { set: FrameSet; frames: FrameKind[]; by: string; locked: boolean }
 
 /** A tab as the window knows it. The folder fields say where the tab's tools (map, git, code) look now: they change
  *  while its AIs work on, nothing restarts. */

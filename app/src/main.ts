@@ -15,7 +15,7 @@ import { installYoutubeGuard } from "./ytGuard";
 import * as DG from "./duoGit";
 import * as DT from "./duoTransfer";
 import * as DB from "./duoBoardStore";
-import type { AllLimits, FrameInfo, LimitWin, MemberDoing, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes";
+import type { AllLimits, FramesInfo, LimitWin, MemberDoing, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes";
 
 // ---------- command line ----------
 
@@ -618,7 +618,7 @@ interface Tab extends Place {
   placed?: boolean;   // the branch's folder decided (main folder or copy)
   serverError?: string;
   mover?: string;     // the AI whose call moves the tab right now (it has the answer: the note is for the others)
-  frames?: FrameInfo[];          // what is open in the AIs' half (the window says)
+  frames?: FramesInfo;           // the set of frames in the AIs' half (the window says)
   framesTold?: Map<string, string>; // the list each AI was told of last
 }
 
@@ -670,10 +670,14 @@ interface Member extends MemberInfo {
   upTimer?: NodeJS.Timeout;
   poll?: NodeJS.Timeout;
   rollout?: string;
+  kids?: Map<string, Helper>; // its helpers' session files
   pos: number;
   rest: string;
   eventAt: number;
 }
+
+/** A helper of a Codex: how far its session file is read, whether it is in a turn, its last word. */
+interface Helper { pos: number; rest: string; busy: boolean; at: number }
 
 const newMember = (tab: Tab, i: MemberInfo & { session?: string }): Member => ({
   id: i.id, kind: i.kind, name: i.name, tint: i.tint, ...(i.gone ? { gone: true as const } : {}), session: i.session,
@@ -699,7 +703,7 @@ function showMember(m: Member) {
 const memberState = (m: Member): MemberState => ({
   running: !!m.pty, state: m.pty ? m.state : "", ...(m.state === "busy" && m.doing ? { doing: m.doing } : {}),
   ctx: m.ctx, model: m.model, ...(m.switchTo ? { next: m.switchTo } : {}), ...(m.ask ? { ask: m.ask } : {}),
-  ...(m.update ? { update: true as const } : {}),
+  ...(m.update ? { update: true as const } : {}), ...(helpersOf(m) ? { helpers: helpersOf(m) } : {}),
 });
 function setMemberState(m: Member, st: MemberState["state"]) {
   m.state = st;
@@ -931,6 +935,13 @@ function subagentsRun(m: Member): boolean {
   return !!m.subagents?.size || now - (m.subEnd ?? 0) < 5000;
 }
 
+/** How many helpers of the AI are at work now. */
+function helpersOf(m: Member): number {
+  if (!m.pty) return 0;
+  if (m.kind === "claude") { subagentsRun(m); return m.subagents?.size ?? 0; }
+  return [...(m.kids?.values() ?? [])].filter((k) => k.busy && Date.now() - k.at < SUBAGENT_SILENT_MS).length;
+}
+
 /** One of Claude's hooks: its state (busy, waiting for the person, done), its live line, and what follows from it. The
  *  answer goes back to Claude ("" = nothing to say). */
 async function claudeHook(m: Member, e: string, body: string): Promise<string> {
@@ -938,8 +949,9 @@ async function claudeHook(m: Member, e: string, body: string): Promise<string> {
   try { j = JSON.parse(body); } catch { /* no input: the event alone */ }
   // whose event it is: a subagent's input carries agent_id (the main thread's never does)
   const agent = typeof j?.agent_id === "string" ? j.agent_id : "";
-  if (e === "substop") { if (m.subagents?.delete(agent) && !m.subagents.size) m.subEnd = Date.now(); return ""; }
-  if (agent) (m.subagents ??= new Map()).set(agent, Date.now()); // a start, or a sign it still works
+  if (e === "substop") { if (m.subagents?.delete(agent) && !m.subagents.size) m.subEnd = Date.now(); showMember(m); return ""; }
+  // a start or a call begun: it works; the end of its last call may come after its SubagentStop and does not bring it back
+  if (agent && (e === "substart" || e === "pre" || m.subagents?.has(agent))) { (m.subagents ??= new Map()).set(agent, Date.now()); showMember(m); }
   if (e === "substart") return "";
   if (e === "pre" || e === "post" || e === "fail") {
     // Subagents' tool calls go on after the main turn's Stop while Claude only waits for its background agents: they
@@ -2411,7 +2423,10 @@ function stopTurn(m: Member) {
   const p = m.pty;
   if (!p) return;
   if (autoWorking(m) || m.state === "busy") p.write("\x1b");
-  if (m.kind === "claude" && subagentsRun(m)) for (const ms of [600, 1100]) setTimeout(() => { if (m.pty === p) p.write("\x18\x0b"); }, ms);
+  if (m.kind !== "claude" || !subagentsRun(m)) return;
+  for (const ms of [600, 1100]) setTimeout(() => { if (m.pty === p) p.write("\x18\x0b"); }, ms);
+  // a stopped helper may say nothing of its end; one that lives on counts again with its next step
+  setTimeout(() => { if (m.pty === p) { m.subagents = undefined; showMember(m); } }, 4000);
 }
 
 /** When the autopause last stopped an AI ("<tab>:<id>"): a second Esc soon after the first opens Claude's rewind. */
@@ -2542,16 +2557,16 @@ function duoTakeChat(m: Member): string | undefined {
     `${all > order.length ? ` (${all} unread in all)` : ""} - read them with chat_history`;
 }
 
-/** The frames open in the AIs' half, told to an AI when the list changed since it last heard: "" else. */
+/** The set of frames in the AIs' half, told to an AI when it changed since it last heard: "" else. */
 function framesNote(m: Member): string {
-  const list = m.tab.frames;
-  if (!list) return "";
-  const by = (f: FrameInfo) => (f.by === m.id ? ", yours" : f.by === "user" ? ", opened by the user" : f.by && f.by !== "focus" ? `, opened by ${nameOf(m.tab.id, f.by)}` : "");
-  const now = list.map((f) => `${f.kind} (${f.side}${by(f)}${f.note ? `: ${f.note}` : ""})`).join(", ");
+  const f = m.tab.frames;
+  if (!f) return "";
+  const by = f.locked ? ", chosen by the user themself: leave it" : f.by === m.id || f.by === "focus" || f.by === "user" ? "" : `, chosen by ${nameOf(m.tab.id, f.by)}`;
+  const now = `set "${f.set}": ${f.frames.join(", ") || "empty"}${by}`;
   const told = (m.tab.framesTold ??= new Map()), was = told.get(m.id);
-  if (was === now || (was === undefined && !now)) return "";
+  if (was === now || (was === undefined && f.set === "none" && !f.locked)) return "";
   told.set(m.id, now);
-  return `Open frames: ${now || "none"}.`;
+  return `Frames now: ${now}.`;
 }
 
 /** New messages wake an AI (a moment later, so what comes together goes in together); a working one gets them when its
@@ -3717,7 +3732,7 @@ function stopMember(m: Member): number[] {
   clearInterval(m.poll); clearInterval(m.again); clearTimeout(m.upTimer); clearTimeout(m.flushTimer);
   const p = m.pty, pid = p?.pid;
   if (p) quietExit.add(p);
-  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined,
+  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, kids: undefined,
     subEnd: undefined, stopAt: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, output: "" });
   setMemberState(m, "");
   try { p?.kill(); } catch { /* gone */ }
@@ -4004,35 +4019,40 @@ function duoSetModel(id: string, agent: DuoAgent, model: string, effort: string)
 }
 
 /** The first line of a session file (its meta) and whether its opening messages carry the word; the files grow huge, so
- *  only their start is read. */
-function rolloutHead(file: string, word: string): { id?: string; cwd?: string; at: number; has: boolean } | undefined {
+ *  only their start is read. root: it is a helper's, started in that conversation. */
+function rolloutHead(file: string, word: string): { id?: string; cwd?: string; at: number; has: boolean; root?: string } | undefined {
   try {
     const fd = fs.openSync(file, "r"), buf = Buffer.alloc(Math.min(fs.fstatSync(fd).size, 1 << 20));
     try { fs.readSync(fd, buf, 0, buf.length, 0); } finally { fs.closeSync(fd); }
     const text = buf.toString("utf8"), meta = JSON.parse(text.split("\n", 1)[0])?.payload;
-    return { id: meta?.id && String(meta.id), cwd: meta?.cwd && String(meta.cwd), at: Date.parse(meta?.timestamp), has: text.includes(word) };
+    const helper = meta?.thread_source === "subagent" || !!meta?.source?.subagent;
+    return { id: meta?.id && String(meta.id), cwd: meta?.cwd && String(meta.cwd), at: Date.parse(meta?.timestamp), has: text.includes(word),
+      ...(helper ? { root: String(meta.session_id ?? meta.parent_thread_id ?? "") } : {}) };
   } catch { return undefined; } // not a session file or still being written
+}
+
+/** Codex's session files of today and yesterday (a file stands in the folder of the day it began). */
+function newRollouts(): string[] {
+  const now = new Date(), out: string[] = [];
+  for (const d of [now, new Date(now.getTime() - 86_400_000)]) {
+    const dir = path.join(codexHome(), "sessions", String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"));
+    try { for (const n of fs.readdirSync(dir)) if (n.startsWith("rollout-") && n.endsWith(".jsonl")) out.push(path.join(dir, n)); } catch { /* no such day */ }
+  }
+  return out;
 }
 
 /** The session file of a Codex that started a new conversation: the one begun after it in the tab's folder whose rules
  *  carry its mark (several may run in one folder). */
 function findRollout(m: Member): string | undefined {
-  const root = path.join(codexHome(), "sessions");
   const taken = new Set([...tabs.values()].flatMap((t) => t.members).filter((x) => x !== m).map((x) => x.rollout));
-  const day = (d: Date) => path.join(root, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"));
-  const now = new Date(), alone = presentIn(m.tab).filter((x) => x.kind === "codex").length === 1;
+  const alone = presentIn(m.tab).filter((x) => x.kind === "codex").length === 1;
   let best: { p: string; at: number; id?: string } | undefined;
-  for (const d of [day(now), day(new Date(now.getTime() - 86_400_000))]) {
-    let names: string[] = [];
-    try { names = fs.readdirSync(d).filter((n) => n.startsWith("rollout-") && n.endsWith(".jsonl")); } catch { continue; }
-    for (const n of names) {
-      const p = path.join(d, n);
-      if (taken.has(p)) continue;
-      try { if (fs.statSync(p).mtimeMs < m.started - 2000) continue; } catch { continue; }
-      const h = rolloutHead(p, memberMark(m));
-      if (!h?.cwd || projectKey(h.cwd) !== projectKey(m.tab.home) || !(h.at >= m.started - 5000) || !(h.has || alone)) continue;
-      if (!best || h.at < best.at) best = { p, at: h.at, id: h.id };
-    }
+  for (const p of newRollouts()) {
+    if (taken.has(p)) continue;
+    try { if (fs.statSync(p).mtimeMs < m.started - 2000) continue; } catch { continue; }
+    const h = rolloutHead(p, memberMark(m));
+    if (!h?.cwd || h.root !== undefined || projectKey(h.cwd) !== projectKey(m.tab.home) || !(h.at >= m.started - 5000) || !(h.has || alone)) continue;
+    if (!best || h.at < best.at) best = { p, at: h.at, id: h.id };
   }
   if (best?.id && best.id !== m.session) { m.session = best.id; saveMembers(m.tab); }
   return best?.p;
@@ -4062,6 +4082,49 @@ function doingOfCodex(p: any): MemberDoing | undefined {
   return call && call !== "exec" ? { k: "tool", what: cut(call.replace(/^mcp__/, "").replace(/__/g, ": "), 32) } : undefined;
 }
 
+/** What was added to a session file since it was last read, line by line; undefined: nothing. */
+function newLines(file: string, at: { pos: number; rest: string }): string[] | undefined {
+  let size = 0;
+  try { size = fs.statSync(file).size; } catch { return undefined; }
+  if (size < at.pos) { at.pos = 0; at.rest = ""; }
+  if (size === at.pos) return undefined;
+  const fd = fs.openSync(file, "r"), buf = Buffer.alloc(size - at.pos);
+  try { fs.readSync(fd, buf, 0, buf.length, at.pos); } finally { fs.closeSync(fd); }
+  at.pos = size;
+  const lines = (at.rest + buf.toString("utf8")).split("\n");
+  at.rest = lines.pop() ?? "";
+  return lines;
+}
+
+/** Whose helper a session file is: the conversation it was started in, "" for one that is nobody's. */
+const helperRoots = new Map<string, string>();
+/** Codex's helpers: each has a session file of its own; the last turn's start or end in it tells whether it works. */
+function readHelpers(m: Member) {
+  if (!m.session) return;
+  const kids = (m.kids ??= new Map());
+  for (const p of newRollouts()) {
+    if (kids.has(p) || p === m.rollout) continue;
+    let root = helperRoots.get(p);
+    if (root === undefined) {
+      try { if (fs.statSync(p).mtimeMs < m.started - 2000) continue; } catch { continue; }
+      const h = rolloutHead(p, "");
+      if (!h) continue; // its first line is still being written
+      helperRoots.set(p, (root = h.root ?? ""));
+    }
+    if (root === m.session) kids.set(p, { pos: 0, rest: "", busy: false, at: 0 });
+  }
+  for (const [p, k] of kids) {
+    const lines = newLines(p, k);
+    if (!lines) continue;
+    k.at = Date.now();
+    for (const l of lines) {
+      const w = /"type":"(task_started|task_complete|turn_aborted)"/.exec(l.slice(0, 300))?.[1];
+      if (w) k.busy = w === "task_started";
+    }
+  }
+  showMember(m);
+}
+
 /** New lines of Codex's session file: working or not, what it does, context, limit windows. */
 function readRollout(m: Member) {
   if (!m.rollout) {
@@ -4069,16 +4132,8 @@ function readRollout(m: Member) {
     if (!m.rollout) return;
     m.pos = 0; m.rest = "";
   }
-  let size = 0;
-  try { size = fs.statSync(m.rollout).size; } catch { return; }
-  if (size < m.pos) { m.pos = 0; m.rest = ""; }
-  if (size === m.pos) return;
-  const fd = fs.openSync(m.rollout, "r"), buf = Buffer.alloc(size - m.pos);
-  fs.readSync(fd, buf, 0, buf.length, m.pos);
-  fs.closeSync(fd);
-  m.pos = size;
-  const lines = (m.rest + buf.toString("utf8")).split("\n");
-  m.rest = lines.pop() ?? "";
+  const lines = newLines(m.rollout, m);
+  if (!lines) return;
   let ended = false, changed = false, words: unknown;
   for (const l of lines) {
     let j: any;
@@ -4102,7 +4157,7 @@ function readRollout(m: Member) {
       for (const w of [p.rate_limits?.primary, p.rate_limits?.secondary]) {
         const min = Number(w?.window_minutes) || 0;
         if (min > 0 && typeof w.used_percent === "number")
-          wins[min <= 24 * 60 ? "five" : "week"] = { pct: w.used_percent, resets: Number(w.resets_at) || Math.round(Date.now() / 1000) + min * 60 };
+          wins[min <= 24 * 60 ? "five" : "week"] = { pct: w.used_percent, resets: Number(w.resets_at) || Math.round(Date.now() / 1000) + min * 60, len: min * 60 };
       }
       takeLimits("codex", wins.five, wins.week);
       changed = true;
@@ -4168,9 +4223,10 @@ function startCodex(m: Member, keep: boolean) {
     stopMember(m);
     win?.webContents.send("member-exit", tab.id, m.id, exitCode);
   });
+  let tick = 0;
   m.poll = setInterval(() => {
     if (m.pty !== p) return;
-    try { readRollout(m); } catch (e) { log(`codex session file: ${e}`); }
+    try { readRollout(m); if (++tick % 2) readHelpers(m); } catch (e) { log(`codex session file: ${e}`); }
     // no word from its session file for long and no spinner: not working (a lost task_complete)
     // (waiting for the person is not a lost turn: it goes on once answered)
     if (m.busy && !m.blocked && Date.now() - m.eventAt > 120_000 && Date.now() - (m.spinnerAt ?? 0) > 15_000) { m.busy = false; codexState(m); }
@@ -4466,12 +4522,15 @@ function rulesFor(m: Member, goesOn: boolean): string {
       ? ["THE WORK HERE WENT ON WITHOUT YOU (or your earlier conversation is not loaded). Before anything else read " +
         ".duo/summary.md (it may be missing) and chat_history(last=30); older messages: chat_history(after=n)."]
       : []),
-    "FRAMES: next to the chat is your half of the tab, shared by all its AIs. Open there what helps the user follow the work and " +
-    "close what no longer does: panel_open(panel, side, size) with map (the code map), git (the branch, its changes and " +
-    "commits: a tall column, left or right), board, result, youtube; panel_close, panel_list. When everything is discussed and " +
-    "a long piece of work begins, open YouTube for the user (youtube_open; without a link: what they watched last): they watch " +
-    "while you work, and it pauses itself when somebody needs them; youtube_pause, youtube_play when they ask. A line 'Open frames: ...' tells you what is open. " +
-    "Two or three frames at a time are enough.",
+    "FRAMES: next to the chat is your half of the tab, shared by all its AIs. It shows one of the ready sets, and you choose " +
+    "the one that helps the user follow the work: frames_set(set) with git (the branch, its changes and commits), code (git " +
+    "and the code map), code_result (git, the map and the task's page), result, board, board_result, map_board (the map and the " +
+    "board: to explain how code works), none. The tools that show something switch to a set that has its frame by themselves. " +
+    "A line 'Frames now: ...' tells you what is there. A set the user has chosen themself stays: propose another in the " +
+    "chat, and set it with user_agreed=true once they say yes. YouTube is in every set, folded into a bar until somebody " +
+    "opens it: when everything is discussed and a long piece of work begins, open it for the user (youtube_open; without a " +
+    "link: what they watched last): they watch while you work, and it pauses itself when somebody needs them; youtube_pause, " +
+    "youtube_play, youtube_fold when they ask.",
     "MAP: a live map of code. " +
     (claude ? "Your file edits appear on it by themselves; after a code edit call annotate_change once for the edited place: why = one " +
       "short phrase in the user's language; marks = only names from the Focus marks list (default Network, CPU, GPU) that the " +
@@ -6826,9 +6885,9 @@ async function main() {
   ipcMain.handle("member-reset", (_e, id: string, mid: string) => memberReset(String(id), String(mid)));
   ipcMain.handle("member-restart", (_e, id: string, mid: string) => memberRestart(String(id), String(mid)));
   ipcMain.on("member-stop", (_e, id: string, mid: string) => { const m = memberOf(String(id), String(mid)); if (m) stopTurn(m); });
-  ipcMain.on("tab-frames", (_e, id: string, frames: FrameInfo[]) => {
+  ipcMain.on("tab-frames", (_e, id: string, frames: FramesInfo) => {
     const t = tabs.get(String(id));
-    if (t && Array.isArray(frames)) t.frames = frames.filter((f) => f && typeof f === "object" && typeof f.kind === "string");
+    if (t && frames && Array.isArray(frames.frames)) t.frames = frames;
   });
   ipcMain.handle("send-to-tab", (_e, id: string, text: string) => sendToTab(id, String(text ?? "")));
   // the tab's chat
@@ -6910,7 +6969,8 @@ async function main() {
     if (!layout || typeof layout !== "object" || !tabs.has(String(id))) return;
     duoState(String(id)).layout = layout;
     duoSave(String(id));
-    saveSettings({ duoLayout: { ...layout, tree: null, by: {} } }); // the next new tab has the same halves, nothing open yet
+    // the next new tab has the same sizes and the chat at the same side, nothing shown yet
+    saveSettings({ duoLayout: { ...layout, set: "none", by: "focus", locked: false, yt: { ...(layout as { yt?: object }).yt, open: false } } });
   });
   // the Board: its scene (.duo/board.excalidraw, pictures as files in .duo/board/), the pictures of board_shot, images
   // the agents put on it

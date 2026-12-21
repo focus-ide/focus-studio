@@ -517,7 +517,7 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .files > .files-note.show { display: block; flex: none; }
 .files:focus { outline: none; }
 
-/* ---- YouTube mini-player at the bottom of the git column (src/youtube.ts): fixed height, not one of the parts ---- */
+/* ---- YouTube (src/youtube.ts): under git, or floating over the corner of the AIs' half; folded, only its head is left ---- */
 .yt { display: flex; flex-direction: column; overflow: hidden; background: var(--tex-panel), var(--card-deco), var(--card-fill) var(--card-backdrop-layer,); border: 1px solid var(--card-border);
   border-radius: var(--card-radius); box-shadow: var(--card-shadow); box-sizing: border-box; }
 .yt-head { flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; user-select: none; box-sizing: border-box; border-bottom: 1px solid var(--divider); }
@@ -526,6 +526,11 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .yt.err .yt-title { color: var(--err-text); }
 .yt .ic { flex: none; }
 .yt-play[hidden] { display: none; }
+.yt-fold svg { transition: transform .15s ease; }
+.yt.folded .yt-fold svg { transform: rotate(180deg); }
+.yt.folded > :not(.yt-head) { display: none; }
+.yt.folded .yt-head { border-bottom: 0; cursor: pointer; }
+.yt.float { z-index: 3; box-shadow: 0 6px 22px rgba(0, 0, 0, .55); }
 .yt-url { display: block; flex: none; margin: 6px 6px 0; height: 24px; padding: 0 7px; box-sizing: border-box; min-width: 0; border: 1px solid var(--field-border); border-radius: 5px;
   background: var(--field-bg); color: var(--field-text); font: 12px var(--font-ui); outline: none; }
 .yt-url::placeholder { color: var(--placeholder); }
@@ -629,10 +634,10 @@ body.resizing .yt-layer { pointer-events: none; } /* a border dragged across the
 .upd-state.installing::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 7px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: upd-spin .8s linear infinite; }
 /* settings window */
 #settings svg { width: 18px; height: 18px; }
-#swap { all: unset; cursor: pointer; flex: none; padding: 0 9px; color: var(--tab-text); display: flex; align-items: center; }
-#swap[hidden] { display: none; }
-#swap svg { width: 17px; height: 17px; }
-#swap:hover { color: var(--text-strong); }
+#swap, #sets { all: unset; cursor: pointer; flex: none; padding: 0 9px; color: var(--tab-text); display: flex; align-items: center; }
+#swap[hidden], #sets[hidden] { display: none; }
+#swap svg, #sets svg { width: 17px; height: 17px; }
+#swap:hover, #sets:hover { color: var(--text-strong); }
 #settings { all: unset; cursor: pointer; margin-left: auto; padding: 0 11px; color: var(--tab-text); display: flex; align-items: center; transition: color 150ms ease, transform 300ms cubic-bezier(.2, .8, .2, 1); }
 #settings:hover { color: var(--text-strong); transform: rotate(45deg); }
 /* update strip: quiet text at the right of the tab bar, a button when the update is downloaded */
@@ -1064,7 +1069,11 @@ body.resizing iframe { pointer-events: none; }
 .fam-codex.tint-3 { --m-mark: #dbe67f; --m-line: #a3b541; --m-base: #1a1c10; --m-glow: #4d5519; --m-soft: #26281a; --m-edge: #434a20; }
 .oval { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 1px 11px 2px; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
   font: 600 14px/1.45 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-/* one small chip per AI: a thin ring in its colour, its name, what it does as an icon (the words are in the hint). Dark
+/* the mark of an LLM family (src/llmIcons.ts) in place of its word: in its own colours, white in an oval */
+.llm { width: 1.3em; height: 1.3em; margin-right: .4em; vertical-align: -.27em; }
+.oval .llm { width: 1.15em; height: 1.15em; vertical-align: -.2em; filter: brightness(0) invert(1); }
+.who { white-space: nowrap; }
+/* one small chip per AI: a thin ring in its colour, its family's mark and its name, what it does as an icon (the words are in the hint). Dark
    and empty inside, so that it is not taken for a message. */
 .mem { flex: none; padding: 9px 12px 8px; border-bottom: 1px solid var(--divider); }
 .mem-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1078,6 +1087,11 @@ body.resizing iframe { pointer-events: none; }
 .mem-act { flex: none; display: flex; color: var(--text-strong); }
 .mem-act svg { width: 20px; height: 20px; overflow: visible; }
 .mem-cell.free .mem-act { opacity: .85; }
+/* its helpers at work: people and a number, up to two digits. The place is kept when there are none. */
+.mem-team { flex: none; width: 34px; margin-left: -3px; display: flex; align-items: center; gap: 3px; color: var(--text-strong); opacity: 0; transition: opacity .25s; }
+.mem-cell.team .mem-team { opacity: 1; }
+.mem-team svg { flex: none; width: 16px; height: 14px; opacity: .8; }
+.mem-team b { font: 600 12.5px/1 var(--font-ui); font-variant-numeric: tabular-nums; }
 .mem-cell.wait .mem-act { color: var(--cl-wait); }
 .mem-cell.paused:not(.busy) .mem-act, .mem-cell.off .mem-act { color: var(--text-mute); }
 .mem-act .a, .mem-act .b { transform-box: view-box; }
@@ -1130,6 +1144,7 @@ body.resizing iframe { pointer-events: none; }
 @keyframes ia-nod { 0%, 60%, 100% { transform: none; } 30% { transform: scale(1.14); } }
 .mem-cell.paused, .mem-cell.off { border-color: var(--field-border); color: var(--text-mute); }
 .mem-cell.paused .mem-name, .mem-cell.off .mem-name { color: var(--text-dim); }
+.mem-cell.paused:not(.busy) .llm, .mem-cell.off .llm { filter: grayscale(1); opacity: .75; }
 .mem-cell.busy { border-color: var(--m-line); color: var(--m-mark); }
 .mem-cell.busy .mem-name { color: var(--m-name); }
 .mem-cell.wait { border-color: var(--cl-wait); color: var(--cl-wait); }
@@ -1146,14 +1161,16 @@ body.resizing iframe { pointer-events: none; }
 .mem-limits { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 3px 24px; padding: 0 2px; font-size: 12px; line-height: 16px; color: var(--text-mute); }
 .mem-limits[hidden] { display: none; }
 .lim { display: flex; align-items: center; gap: 7px; white-space: nowrap; cursor: default; }
-.lim b { font-weight: 600; color: var(--m-mark); }
-.lim-pct { font-variant-numeric: tabular-nums; }
-.lim-bar { flex: none; width: 34px; height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; }
+.lim .llm { width: 20px; height: 20px; margin: 0; }
+.lim-wins { display: flex; flex-direction: column; }
+.lim-w { display: flex; align-items: center; gap: 6px; height: 11px; font-size: 10px; line-height: 11px; }
+.lim-left { min-width: 40px; font-variant-numeric: tabular-nums; }
+.lim-bar { position: relative; flex: none; width: 64px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-mute) 34%, transparent); }
 .lim-bar i { display: block; height: 100%; border-radius: 2px; background: var(--m-mark); }
-.lim.warm .lim-bar i, .lim-bar.warm i { background: #ffc83d; }
-.lim.hot .lim-bar i, .lim-bar.hot i { background: #ff5b45; }
-.lim.warm .lim-pct { color: #ffc83d; }
-.lim.hot .lim-pct { color: #ff7a66; }
+/* the moment within the window */
+.lim-bar u { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-strong); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
+.lim-w.warm .lim-bar i, .lim-bar.warm i { background: #ffc83d; }
+.lim-w.hot .lim-bar i, .lim-bar.hot i { background: #ff5b45; }
 .lim-hint { display: grid; grid-template-columns: auto 90px auto auto; gap: 5px 11px; align-items: center; padding: 9px 13px 10px; color: var(--text); white-space: nowrap; max-width: none; }
 .lim-hint > b { grid-column: 1 / 5; font-weight: 600; color: var(--m-mark); }
 .lim-hint .lim-bar { width: 90px; }
@@ -1182,21 +1199,37 @@ body.resizing iframe { pointer-events: none; }
 .half.chat { flex: 1 1 0; margin-left: var(--con-push, 0); }
 .halves.swap > .half.chat { margin: 0 var(--con-push, 0) 0 0; }
 .half.ai { flex: 0 0 var(--ai-w, 54%); position: relative; }
-.halves:not(.two) > .half.ai, .halves:not(.two) > .half-split { display: none; }
 .half-split { flex: 0 0 var(--gap); cursor: col-resize; border-radius: 3px; }
 .half-split:hover, .fr-split.row:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 2px 60% no-repeat; }
 .half.ai > .fr { position: absolute; box-sizing: border-box; }
 .half.ai > .fr[hidden] { display: none; }
 .fr-split { position: absolute; z-index: 2; border-radius: 3px; }
-/* a frame dragged by its header: where it would stand */
-.half.ai > .fr :is(.panel-head, .files-head, .yt-head, .duo-phead, .duo-rbar) { cursor: grab; user-select: none; }
-.half.ai > .fr.moving { opacity: .5; }
-.fr-drop { position: absolute; z-index: 6; box-sizing: border-box; border: 2px solid var(--accent); border-radius: var(--card-radius); background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; }
-.fr-drop[hidden] { display: none; }
-body.frame-moving, body.frame-moving * { cursor: grabbing !important; }
 .fr-split.row { cursor: col-resize; }
 .fr-split.col { cursor: row-resize; }
 .fr-split.col:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 60% 2px no-repeat; }
+/* the corner of the floating video */
+.fr-split.yt-grip { z-index: 4; cursor: nesw-resize; }
+.fr-split.yt-grip.at-l { cursor: nwse-resize; }
+.fr-split.yt-grip::before { content: ""; position: absolute; inset: 3px; border: 0 solid var(--text-dim); border-top-width: 2px; opacity: .8; }
+.fr-split.yt-grip.at-r::before { border-right-width: 2px; border-radius: 0 7px 0 0; }
+.fr-split.yt-grip.at-l::before { border-left-width: 2px; border-radius: 7px 0 0 0; }
+.fr-split.yt-grip:hover::before { border-color: var(--split-hi); opacity: 1; }
+/* the menu of the sets: a small scheme of the page each (src/setsMenu.ts) */
+.views-menu.sets-menu { max-width: 96vw; padding: 8px; }
+.sets { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; }
+.views-menu .set-tile { display: flex; flex-direction: column; gap: 5px; align-items: center; padding: 7px; border-radius: 8px; }
+.views-menu .set-tile.on::before { content: none; }
+.views-menu .set-tile.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.set-scheme { display: flex; gap: 2px; width: 124px; height: 54px; padding: 2px; box-sizing: border-box; border-radius: 4px; background: rgba(0, 0, 0, .45); }
+.set-scheme i { flex: 1; border-radius: 2px; }
+.set-mid { flex: 1; display: flex; gap: 2px; }
+.set-scheme .s-git { flex: 0 0 18px; background: #66708a; }
+.set-scheme .s-chat { flex: 0 0 35px; background: #4b4d55; }
+.s-map { background: #33609f; }
+.s-result { background: #3f8154; }
+.s-board { background: #7a63ab; }
+.set-name { font-size: 12px; }
+.views-menu .sets-free { grid-column: 1 / -1; margin-top: 4px; padding: 6px 10px 6px 26px; border-top: 1px solid var(--divider); border-radius: 0 0 6px 6px; }
 body.resizing { user-select: none; }
 /* The console is laid out all the time, only out of sight: the hidden terminals keep their real size, their screens are read.
    It slides out at the chat's edge of the window, the chat gives it the place (src/frames.ts). */

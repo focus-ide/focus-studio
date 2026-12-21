@@ -18,6 +18,7 @@
 import { t, lang } from "./i18n.js";
 import type { MemberInfo } from "./tabTypes.js";
 import { familyClass, fullName } from "./members.js";
+import { whoEl } from "./llmIcons.js";
 
 const h = (tag: string, cls?: string, text?: string) => {
   const e = document.createElement(tag);
@@ -131,7 +132,7 @@ export class DuoBoard {
     for (const m of this.members) {
       if (this.icons.has(m.id)) continue;
       const b = h("button", `duo-whob ${familyClass(m)}`) as HTMLButtonElement;
-      b.append(h("span", "oval", fullName(m)));
+      b.append(whoEl(m, "oval"));
       b.addEventListener("click", () => this.follow(this.followed === m.id ? null : m.id));
       this.icons.set(m.id, { el: b, timer: 0 });
       this.who.append(b);

@@ -1,6 +1,6 @@
-// The YouTube frame, opened by an AI. One player for the whole window: tabs are separate DOM trees and moving an iframe
+// The YouTube frame: in every tab, unfolded by an AI or the person (src/frames.ts). One player for the whole window: tabs are separate DOM trees and moving an iframe
 // reloads it, so the iframe lives in a window-wide layer and is laid over the empty slot of the active tab's frame. In a
-// tab without the frame the video is hidden, the sound goes on. It pauses when an AI needs the person (renderer.ts).
+// tab where the frame is folded into its bar the video is hidden, the sound goes on. It pauses when an AI needs the person (renderer.ts).
 // Referer for the embed player: main (src/ytGuard.ts); links from the player open in the browser.
 
 import { t } from "./i18n.js";
@@ -68,24 +68,31 @@ const ICON = {
   play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M5.5 3.5v9M10.5 3.5v9" stroke-width="2.2"/>',
   recent: '<path d="M2.5 4h7M2.5 8h5M2.5 12h4"/><circle cx="11.5" cy="11" r="2.8"/><path d="M11.5 9.7V11l.9.7"/>',
+  fold: '<path d="M4 6.5l4 4 4-4"/>',
   trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2a1 1 0 0 0 1 .8h3.8a1 1 0 0 0 1-.8l.6-8.2M7 7v4M9 7v4"/>',
 };
 const svg = (name: keyof typeof ICON) =>
   `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
 
-/** The frame of one tab: head (title, play / pause, recent ones), the link field and the video slot. */
+/** The frame of one tab: head (title, play / pause, recent ones, fold), the link field and the video slot. Its button and a
+ *  click on the folded bar send "fold" to the page's layout. */
 class Frame {
   readonly el = h("div", "yt");
   readonly slot = h("div", "yt-slot");
   readonly title = h("span", "yt-title");
   readonly play = h("button", "ic yt-play") as HTMLButtonElement;
   readonly recent = h("button", "ic yt-recent") as HTMLButtonElement;
+  readonly fold = h("button", "ic yt-fold") as HTMLButtonElement;
   readonly input = h("input", "yt-url") as HTMLInputElement;
 
   constructor(p: MiniPlayer) {
     const head = h("div", "yt-head");
     const name = h("span", "yt-name", t("yt.title"));
-    head.append(name, this.title, this.play, this.recent);
+    head.append(name, this.title, this.play, this.recent, this.fold);
+    this.fold.innerHTML = svg("fold");
+    const fold = () => this.el.dispatchEvent(new Event("fold"));
+    this.fold.addEventListener("click", (e) => { e.stopPropagation(); fold(); });
+    head.addEventListener("click", () => { if (this.el.classList.contains("folded")) fold(); });
     this.play.addEventListener("click", (e) => { e.stopPropagation(); p.playPause(); });
     this.recent.addEventListener("click", (e) => { e.stopPropagation(); p.toggleRecent(this); });
     this.input.type = "text";

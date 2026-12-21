@@ -43,8 +43,9 @@ Top: **tab bar** — the tabs; `+`; `⚙` opens Settings; an update strip appear
 "Updates").
 
 A tab's page has two halves: the **AIs' half** on the left and the **chat** on the right. The border
-between them is dragged, the chat can be made as narrow as 280 px; `⇄` in the tab bar swaps them. While no frame is open the
-chat takes the whole page.
+between them is dragged, the chat can be made as narrow as 280 px. The chat keeps its width whatever is shown beside it; with
+nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of frames (see "The AIs' half: sets of frames") and
+`⇄`, which moves the chat to the left side and back.
 
 ### Tabs
 
@@ -88,11 +89,15 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 
 ## The AIs of a tab
 
-Small buttons above the chat, one per AI: its family and name ("Claude John", "GPT Mary") and an icon of what it does right
-now: thinks, edits a file, reads, searches, runs a command, builds, runs tests, git, the web, looks at an image, plans, helpers,
+Small buttons above the chat, one per AI: the mark of its family (an orange burst - Claude, a green knot - GPT), its name
+("John", "Mary") and an icon of what it does right now: thinks, edits a file, reads, searches, runs a command, builds, runs tests, git, the web, looks at an image, plans, helpers,
 a tool, writes to the chat, free (zZz), waits for the user (a question mark, the button turns yellow), paused, not running.
-The icon moves a little while the AI is alive. When nothing has changed on the screen of an AI at work for over 30 seconds, it
+The mark and the name stand for an AI everywhere the person sees it: messages, limits, menus, its console, the board. The AIs
+write and read full names in words ("Claude John", "GPT Mary"), and the message box takes those too.
+The icon of what it does moves a little while the AI is alive. When nothing has changed on the screen of an AI at work for over 30 seconds, it
 stands still and dims: the AI may be stuck, its console shows.
+Two people and a number after that icon: so many helpers (subagents) of this AI are at work now, Claude's and ChatGPT's alike;
+they may work on while the AI itself is free. Nothing there: no helpers.
 Resting the mouse on one shows it in words ("Edits Login.cs"; for one that waits, its question). This comes from the programs'
 own hooks and session files: it costs no tokens and nothing of it reaches the AIs.
 - **`+` after them** adds an AI (Claude or ChatGPT; as many of each as wanted). It gets a free name, reads the summary and
@@ -109,7 +114,7 @@ own hooks and session files: it costs no tokens and nothing of it reaches the AI
   messages have their own shade of background.
 
 **Console.** The AI's real program (Claude Code or Codex) in a terminal: right click on its name → "Open the console". It slides out
-at the chat's edge of the window and takes its place from the chat: the map, git and the other frames are not covered.
+at the chat's edge of the window (the chat at the left - the console left of it) and moves the chat: the map, git and the other frames are not covered.
 There is one console at a time: another AI's one takes its place, `×` slides it back; its free edge is dragged. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
 consoles keep running.
 
@@ -126,9 +131,11 @@ are paused: a working one is told once to finish its step, the others in the tab
 turn is stopped. When the windows renew it goes on by itself. "Resume" pressed during an autopause lets the AI work on; a
 pause the user put on is never lifted by the autopause.
 
-**Limits** stand under the message box, between the paperclip and "Send": one short meter per account that has AIs in the tab, with the used percent of the window
-that is closest to its end; from 75% it is yellow, from 90% red. The mouse on it shows all windows of the account (5 hours,
-the week) with their percents and the time each renews.
+**Limits** stand under the message box, between the paperclip and "Send": for each account that has AIs in the tab its family's
+mark and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
+what is used, the tick is the present moment within the window: a fill beyond the tick is spent faster than the time goes.
+Right of each is the time until it renews: `3d 4h`, `2h 15m`, `9m 5s`, `40s`. From 75% a meter is yellow, from 90% red. The
+mouse on it shows the percents and the time each window renews.
 
 **Model and effort**: the models by full name with the version (Claude: every known version of each family; ChatGPT: the
 models `codex debug models` lists) and the effort levels the chosen model supports. A pick is applied as soon as the AI is
@@ -171,22 +178,34 @@ The one place to talk: everything the user writes goes there, everything the AIs
 - **Summary**: the AIs keep `.duo/summary.md` of the tab (what the task is, what is done, decided and left): whoever starts
   fresh reads it first.
 
-## The AIs' half: frames
+## The AIs' half: sets of frames
 
-The AIs open and close frames when they see fit and dock them to any edge. The user moves a frame by its header: dragged to
-an edge of the AIs' half it docks there, dragged over another frame - to the nearest side of that one (the place is shown while
-the mouse is down; Esc cancels); the borders between frames are dragged too. Git docks only to the left or the right. Each AI sees what is
-open, where and who opened it. The user can also just ask in the chat ("show me the map", "put git on the right", "take the
-board away").
-- **Map** — the change map and the other views (see "Change map", "Canvas").
-- **Git** — the git panel, a column over the whole height, on the left (the default) or on the right (see "Git panel"). It keeps its
-  width; the other frames share the place beside it, and with none open the map stands there. Only its border dragged to the
-  very end gives it the whole half.
-- **Board** — a whiteboard shared with the AIs.
-- **Result** — the task's page: a game, a site, a 3D scene.
-- **YouTube** — a video to watch while the AIs work.
+The frames stand in ready sets. The AIs switch to the one that fits the work; what gives a frame its content brings a set with
+it (a branch - git, a drawn scheme - the map, `result_open` - the result). The user can ask for a set in the chat or pick it
+with the button in the tab bar: a menu of small schemes. A set the user picked stays: the AIs propose another one in the chat
+and switch only after a yes. "The AIs choose the frames" at the bottom of that menu gives the choice back to them.
 
-What gives a frame its content opens it: a branch opens git, a drawn scheme the map, `result_open` the result.
+| Set | Beside the chat |
+|---|---|
+| Empty (`none`) | nothing |
+| Git (`git`) | the git column, the middle is empty |
+| Code (`code`) | git, the map |
+| Code and result (`code_result`) | git, the map, the result |
+| Result (`result`) | the result |
+| Board (`board`) | the board |
+| Board and result (`board_result`) | the board, the result |
+| Map and board (`map_board`) | the map, the board |
+
+- **Git** — a narrow column at the edge away from the chat (see "Git panel"), of one width in all sets. A tab that is in no
+  project has no git column beside the map.
+- **Map** — the change map and the other views (see "Change map", "Canvas"). **Board** — a whiteboard shared with the AIs.
+  **Result** — the task's page: a game, a site, a 3D scene. Two big frames stand side by side, in a narrow place one above
+  the other; their border is kept for each set.
+- **YouTube** — in every set. With git it stands under it: unfolded it takes a part of git's height, folded it is a thin bar.
+  Without git it floats over the corner away from the chat and moves nothing; it is dragged by its corner.
+- With the chat at the left, git and YouTube are at the right edge; the big frames keep their order (the map left of the
+  result).
+- The borders are dragged; a double click on a border or on the video's corner brings its usual size back.
 
 ## Projects
 
@@ -674,12 +693,12 @@ data work; each tab's page has its own storage).
 
 ## YouTube
 
-A frame with YouTube's own embedded player. The AIs open it with `youtube_open` when everything is discussed and the user can
+A frame with YouTube's own embedded player, in every set of frames; folded it is a thin bar. The AIs open it with `youtube_open` when everything is discussed and the user can
 go and watch while they work; the user can also paste a link into its field: `youtube.com/watch?v=…`, `youtu.be/…`,
 `…&list=…`, `youtube.com/playlist?list=…`, `youtube.com/shorts/…`. When an AI needs the user (a question, a permission, a
 message that waits for an answer), the video pauses by itself and the question is in the chat.
 
-There is one player for the whole window: switching tabs does not stop the sound. Links from the player open in the default
+There is one player for the whole window: switching tabs does not stop the sound, nor does folding the frame. Links from the player open in the default
 browser. No Google sign-in. Videos whose owner forbids embedding show "The owner does not allow this video outside YouTube".
 
 ## The AIs' Focus tools (MCP server `focus`)
@@ -753,10 +772,10 @@ Git and the place the tools look at:
 - `set_tab_topic(word)` — one word about what the work in this tab is about; shown on the tab.
 
 Frames of the AIs' half:
-- `panel_open(panel, side?, size?)` — opens a frame (map, git, youtube, board, result) or docks an open one to another edge
-  (left, right, top, bottom; `size` in percent); git stands only left or right, over the whole height.
-- `panel_close(panel)`, `panel_list()` — take a frame away; what is open, where and who opened it.
-- `youtube_open(url)`, `youtube_pause()`, `youtube_play()`.
+- `frames_set(set, user_agreed?)` — the set of frames beside the chat: none, git, code, code_result, result, board,
+  board_result, map_board. A set the user picked is replaced only with `user_agreed=true`, after their yes in the chat.
+- `frames_get()` — the set that is there and who chose it.
+- `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
 
 Other tabs:
 - `open_chat(message, title?)` — open a new tab in the background (the current tab stays on screen) with its own AI; its chat
@@ -1043,4 +1062,4 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   show all; click asset — diff window; click a group plate — expand, "−" by a group title — collapse; "?" on a card —
   ask Claude about it.
 - Canvas 3D: drag — rotate; right button or Shift — pan; wheel — zoom.
-- Dividers: drag between the chat and the AIs' half and between frames; `⇄` in the tab bar swaps the halves. A frame's header: drag — dock it elsewhere.
+- Dividers: drag between the chat and the AIs' half, at git, between two big frames, between git and YouTube; the corner of the floating YouTube; double click — the usual size. `⇄` in the tab bar moves the chat to the other side; the button beside it — the sets of frames.

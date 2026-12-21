@@ -3,7 +3,8 @@
 // the AI's name and a cross; another AI's console takes its place at once.
 import type { FocusApi } from "./bridge.js";
 import type { MemberInfo } from "./tabTypes.js";
-import { familyClass, fullName } from "./members.js";
+import { familyClass } from "./members.js";
+import { llmIcon } from "./llmIcons.js";
 import { t } from "./i18n.js";
 import { terminalTheme } from "./skins.js";
 
@@ -199,7 +200,7 @@ export class Consoles {
     if (!m) return; // sliding away: its name stays till it is out of sight
     this.root.classList.remove(...Array.from(this.root.classList).filter((x) => /^(fam|tint)-/.test(x)));
     this.root.classList.add(...familyClass(m).split(" "));
-    this.oval.textContent = fullName(m);
+    this.oval.replaceChildren(llmIcon(m.kind), m.name);
   }
 
   /** now: at once; else once the box stops changing. A hidden tab keeps its size until it is shown. */

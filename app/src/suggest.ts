@@ -2,12 +2,13 @@
 // Claude Code (at the start of a line, or right after an AI's name).
 import type { SlashItem } from "./bridge.js";
 
-export interface Suggestion { label: string; detail: string; insert: string }
+/** show: how the label looks, when not as its text. */
+export interface Suggestion { label: string; detail: string; insert: string; show?: Node }
 export interface SuggestSource {
   files(): Promise<string[]>;
   commands(): Promise<SlashItem[]>;
-  /** The AIs in the tab now, by full name. */
-  names(): string[];
+  /** The AIs in the tab now: the full name and how it looks. */
+  names(): { name: string; show: Node }[];
 }
 
 const FILES_MS = 20_000; // the list of files is asked again after this
@@ -86,7 +87,7 @@ export class Suggest {
     if (pos !== selectionEnd) return this.close();
     const before = value.slice(0, pos);
     const lineStart = before.lastIndexOf("\n") + 1;
-    const line = before.slice(lineStart), named = afterName(line, this.src.names());
+    const line = before.slice(lineStart), named = afterName(line, this.src.names().map((n) => n.name));
     const slash = /^\/([^\s]*)$/.exec(named.rest);
     const at = /(^|\s)@([^\s@]*)$/.exec(before);
     let items: Suggestion[] = [];
@@ -97,7 +98,7 @@ export class Suggest {
       items = rank(slash[1], list);
     } else if (at) {
       this.range = { start: pos - at[2].length - 1, end: pos };
-      const people = this.src.names().map((n) => ({ label: n, detail: "", insert: `${n}, ` }));
+      const people = this.src.names().map((n) => ({ label: n.name, detail: "", insert: `${n.name}, `, show: n.show }));
       if (!this.fileList || Date.now() - this.fileList.at > FILES_MS)
         this.fileList = { at: Date.now(), list: await this.src.files().catch(() => []) };
       items = [...rank(at[2], people), ...rank(at[2], this.fileList.list.map((f) => ({ label: f, detail: "", insert: `@${f} ` })))].slice(0, MAX_ROWS);
@@ -117,7 +118,7 @@ export class Suggest {
       for (const [cls, text] of [["label", s.label], ["detail", s.detail]]) {
         const e = document.createElement("span");
         e.className = cls;
-        e.textContent = text;
+        if (cls === "label" && s.show) e.append(s.show); else e.textContent = text;
         li.append(e);
       }
       li.addEventListener("mousedown", (e) => { e.preventDefault(); this.accept(s); });

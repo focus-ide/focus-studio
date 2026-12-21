@@ -1,6 +1,6 @@
 // Renderer (ES module). Tabs; each tab = a chat with its AIs on one half and the frames the AIs open on the other.
 import type { ChatMsg, CreateOpts, JumpAnswer, JumpAside, JumpError, FocusApi, SavedTab, UiState } from "./bridge.js";
-import type { AllLimits, FrameKind, FrameSide, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
+import type { AllLimits, FrameKind, FrameSet, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
 import { t, setStrings, translatePage } from "./i18n.js";
 import { chooseBranch } from "./projectsDialog.js";
 import { duoProjectMenu, fmtWhen, importDuo, type DuoProject, type DuoProjectHost } from "./duoProjects.js";
@@ -16,7 +16,8 @@ import { Members, menuRows, popup } from "./members.js";
 import { Consoles, type FontControl } from "./consoles.js";
 import { Asks } from "./asks.js";
 import { ChatPane } from "./chatPane.js";
-import { Frames, FRAMES } from "./frames.js";
+import { Frames, SETS, SET_IDS } from "./frames.js";
+import { setsMenu } from "./setsMenu.js";
 import { MapFrame, type AnyGraph } from "./mapFrame.js";
 import { DuoResult } from "./duoResult.js";
 import { DuoBoard } from "./duoBoard.js";
@@ -128,7 +129,7 @@ class TabPage {
     this.tabEl.dataset.skin = this.skin; // the tab's own card in the bar wears its skin too (the bar wears the active one)
     this.tabEl.style.setProperty("--tab-accent", skinAccent(this.skin));
 
-    // the AIs: their list above the chat, their consoles over the frames' half, their questions as cards in the chat
+    // the AIs: their list above the chat, their consoles at the chat's edge, their questions as cards in the chat
     this.members = new Members(id, api);
     this.consoles = new Consoles(id, this.root, api, font);
     this.asks = new Asks(id, api, this.members, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
@@ -175,7 +176,8 @@ class TabPage {
       if (k === "git") this.files.setShown(on && current === this);
       if (k === "youtube" && current === this) player.show(on ? this.video : null);
     };
-    this.frames.onChange = (list) => { api.tabFrames(id, list); drawSwap(); };
+    this.frames.setProject(!!info.repo);
+    this.frames.onChange = (now) => { api.tabFrames(id, now); this.unseen.clear(); drawSwap(); };
     this.frames.onMoved = () => this.coverVideo();
     this.consoles.onMoved = () => this.coverVideo();
     this.consoles.onSize = () => this.frames.setConsole(!!this.consoles.current, this.consoles.width);
@@ -304,6 +306,7 @@ class TabPage {
   /** The tab's folder and server are up (they start in the background). */
   tabReady(info: TabInfo) {
     this.info = { ...info, starting: false };
+    this.frames.setProject(!!info.repo);
     this.setSkin(info.skin);
     this.setName(info.title);
     this.setMembers(info.members);
@@ -333,6 +336,7 @@ class TabPage {
   moved(info: TabInfo) {
     const was = this.info;
     this.info = info;
+    this.frames.setProject(!!info.repo);
     this.setSkin(info.skin);
     if (was.title !== info.title) this.setName(info.title);
     if (was.reviewRef !== info.reviewRef) this.verdict?.set(undefined); // another branch: the old verdict is not its
@@ -733,7 +737,7 @@ class TabPage {
       return r.text;
     };
     switch (msg.action) {
-      case "panel": return this.panel(msg, agent);
+      case "frames": return this.framesTool(msg, agent);
       case "youtube": return this.youtube(msg, agent);
       case "create_pr": return this.files.pr(msg.title ?? undefined, msg.description ?? undefined);
       case "focus_projects": return told(await api.focusProjects(id));
@@ -760,13 +764,12 @@ class TabPage {
       case "result": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
         const text = await api.duoResultTool(id, agent, String(op ?? ""), args);
-        if (op === "open" && (await api.duoResultState(id).catch(() => undefined))?.url) this.frames.open("result", agent);
-        return text;
+        return op === "open" && (await api.duoResultState(id).catch(() => undefined))?.url ? text + this.bring("result", agent) : text;
       }
       case "board": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
-        if (op !== "get" && op !== "shot") this.frames.open("board", agent); // it draws, or shows something to the person
-        return this.board.tool(String(op ?? ""), args, agent);
+        const unseen = op !== "get" && op !== "shot" ? this.bring("board", agent) : ""; // it draws, or shows something to the person
+        return (await this.board.tool(String(op ?? ""), args, agent)) + unseen;
       }
       case "duo_title": return api.duoTitle(id, String(msg.text ?? ""));
       case "duo_summary": return api.duoSummary(id, String(msg.text ?? ""));
@@ -785,8 +788,9 @@ class TabPage {
         if (r.ref && r.title) {
           // The map of this tab now shows that branch: the server first, then the AI's answer (the server waits for the cards).
           this.moved({ ...this.info, review: true, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title });
-          this.frames.open("map", agent);
+          const unseen = this.bring("map", agent);
           if (s.ws.readyState === WebSocket.OPEN) s.ws.send(JSON.stringify({ type: "review", branch: r.ref, parent: r.base, title: r.title }));
+          return told(r) + unseen;
         }
         return told(r);
       }
@@ -796,30 +800,39 @@ class TabPage {
         if (!this.info.reviewRef) return "Call review_branch first: the verdict belongs to the reviewed branch.";
         if (!v) return "The verdict was not understood: merge (true/false) is required.";
         this.verdict?.set(v);
-        this.frames.open("git", agent);
+        const unseen = this.bring("git", agent);
         saveSoon();
-        return "The verdict card is shown at the top of the tab's git panel. Now end your reply with the same verdict as short plain lines.";
+        return "The verdict card stands at the top of the tab's git panel. Now end your reply with the same verdict as short plain lines." + unseen;
       }
       default: return `Focus does not know the request "${msg.action}".`;
     }
   }
 
-  /** The panel tool: frames opened, moved, closed; the answer is what is open now. */
-  private panel(msg: any, agent: string): string {
-    const kind = String(msg.panel ?? "") as FrameKind, side = String(msg.side ?? "") as FrameSide;
-    const known = FRAMES.includes(kind), sides = ["left", "right", "top", "bottom"];
-    let note = "";
-    if (msg.op !== "list" && !known) return `No panel "${kind}". Panels: ${FRAMES.join(", ")}.`;
-    if (msg.op === "open") {
-      if (msg.side && !sides.includes(side)) return `No side "${side}". Sides: ${sides.join(", ")}.`;
-      if (kind === "git" && (side === "top" || side === "bottom")) note = "The git panel is a column of the whole height: it stands left or right only. ";
-      this.frames.open(kind, agent, note || !msg.side ? undefined : side, Number(msg.size) || undefined);
-    } else if (msg.op === "close" && !this.frames.close(kind)) note = `The ${kind} panel was not open. `;
-    const open = this.frames.list();
-    if (!open.length) return `${note}No panel is open: the chat takes the whole tab.`;
-    const who = (by: string) => (by === "user" ? "the user" : by === "focus" ? "Focus" : this.members.name(by));
-    return `${note}Open now, in the AIs' half of the tab: ${open.map((f) => `${f.kind} (${f.note ?? f.side}, opened by ${who(f.by)})`).join(", ")}.`;
+  /** The frames tool: a set chosen by an AI; the answer is what the page shows now. */
+  private framesTool(msg: any, agent: string): string {
+    const set = String(msg.set ?? "") as FrameSet;
+    if (msg.op === "set") {
+      if (!SET_IDS.includes(set)) return `No set "${set}". Sets: ${SET_IDS.join(", ")}.`;
+      if (!this.frames.choose(set, agent, msg.agreed === true))
+        return `${this.framesNow()} It stays: say in the chat what you would like to show and why, and when they agree call frames_set again with user_agreed=true.`;
+    }
+    return this.framesNow();
   }
+  private framesNow(): string {
+    const { set, frames, by, locked } = this.frames.info;
+    const who = locked ? "the user themself" : by === "user" ? "the user" : by === "focus" ? "Focus" : this.members.name(by);
+    return `On the page now: set "${set}" (${frames.join(", ") || "nothing beside the chat"}), chosen by ${who}.` +
+      (SETS[set].git && !frames.includes("git") ? " Git has no place there: the tab is in no project yet." : "") +
+      ` YouTube is ${this.frames.has("youtube") ? "open" : "folded"}.`;
+  }
+  /** A frame an AI has put something in comes onto the page. When the person's own set has no place for it, the AI hears so
+   *  (once until the set changes): the words for its tool's answer. */
+  private bring(k: FrameKind, agent: string): string {
+    if (this.frames.open(k, agent) || this.unseen.has(agent + k)) return "";
+    this.unseen.add(agent + k);
+    return `\n\nThe ${k} is not on the user's page: they chose the set "${this.frames.info.set}" themself and it stays. If they should see it, propose it in the chat, then frames_set with user_agreed=true.`;
+  }
+  private readonly unseen = new Set<string>();
 
   private youtube(msg: any, agent: string): string {
     if (msg.op === "open") {
@@ -827,8 +840,9 @@ class TabPage {
       if (url && !parseYoutube(url)) return `Not a link to a YouTube video or playlist: ${url}`;
       this.frames.open("youtube", agent);
       if (url) player.open(url);
-      return url ? `The video opens in the user's tab and plays: ${url}` : `The YouTube panel is open. ${player.describe()}`;
+      return url ? `The video opens in the user's tab and plays: ${url}` : `The YouTube frame is open. ${player.describe()}`;
     }
+    if (msg.op === "fold") { this.frames.video(false); return `The YouTube frame is folded into its bar. ${player.describe()}`; }
     if (msg.op === "pause") player.pause();
     if (msg.op === "play") player.play();
     return player.describe();
@@ -854,9 +868,13 @@ function activate(t: TabPage) {
   t.looked();
   drawSwap();
 }
-/** The button that changes the shown tab's halves' places: only while it has two. */
-const swapBtn = document.getElementById("swap")!;
-function drawSwap() { swapBtn.hidden = !current?.frames.two; }
+/** The buttons of the shown tab's page: the sets of frames, and the chat to the other side. */
+const setsBtn = document.getElementById("sets")!, swapBtn = document.getElementById("swap")!;
+function drawSwap() {
+  setsBtn.hidden = swapBtn.hidden = !current;
+  if (current) swapBtn.title = t(current.frames.chatLeft ? "frames.chatRight" : "frames.chatLeft");
+}
+setsMenu(setsBtn, () => current?.frames);
 swapBtn.addEventListener("click", () => current?.frames.swap());
 /** Tabs as the bar shows them: the left set, then the right one. */
 function barOrder(): TabPage[] {
@@ -904,7 +922,7 @@ function removeTab(t: TabPage) {
   pages.delete(t.info.id);
   if (current === t) {
     const next = [...pages.values()].pop();
-    if (next) activate(next); else { current = undefined; setWindowSkin(DEFAULT_SKIN); player.show(null); player.cover(undefined); }
+    if (next) activate(next); else { current = undefined; drawSwap(); setWindowSkin(DEFAULT_SKIN); player.show(null); player.cover(undefined); }
   }
   void showEmpty();
   saveSoon();
@@ -1120,8 +1138,8 @@ plusBtn.addEventListener("click", () => {
       list.append(b);
     };
     box.append(menuRows([
-      { text: t("menu.claude"), tip: t("menu.claudeTip"), run: kind("claude") },
-      { text: t("menu.codex"), tip: t("menu.codexTip"), run: kind("codex") },
+      { kind: "claude", text: t("menu.claude"), tip: t("menu.claudeTip"), run: kind("claude") },
+      { kind: "codex", text: t("menu.codex"), tip: t("menu.codexTip"), run: kind("codex") },
       { text: t("menu.projects"), tip: t("menu.projectsTip"), run: () => void projectTab() },
     ], close), list);
     void api.duoProjects().catch(() => [] as DuoProject[]).then((all) => {
@@ -1146,7 +1164,8 @@ api.onSelftest((what, arg) => {
 (window as any).__focusProjects = () => void chooseBranch(api);
 (window as any).__focusCards = (id: string) => pages.get(id)?.changeCards() ?? -1;
 /** Opens a frame on the active tab (the panel tool without an AI). */
-(window as any).__focusPanel = (kind: FrameKind, side?: FrameSide, size?: number) => current?.frames.open(kind, "focus", side, size);
+(window as any).__focusPanel = (kind: FrameKind) => current?.frames.open(kind, "focus");
+(window as any).__focusSet = (set: FrameSet, by = "focus") => current?.frames.choose(set, by);
 api.onSelftestInput((m) => void pages.get(m.tab)?.chat.fillAndSend(m.text, m.image));
 // Never navigate the window to a dropped file.
 document.addEventListener("dragover", (e) => e.preventDefault());

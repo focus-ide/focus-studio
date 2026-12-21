@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.1.82",
+    "ru": [
+      "Вместо окон, которые таскают за шапку, готовые наборы: код, код и результат, результат, доска, доска и результат, схема и доска. Включают их ИИ. Выбрать самому — кнопкой с рамкой в полосе вкладок: такой набор ИИ не меняют, а только предлагают другой в чате.",
+      "Чат — всегда отдельный столбец одной ширины. Если рядом нечего показать, там пусто и виден фон.",
+      "YouTube есть в каждом наборе: под git, а без git — в углу поверх остального. Сворачивается в полоску.",
+      "Чат слева — тогда git и YouTube справа, а схема и результат порядок не меняют. Двойной щелчок по границе возвращает обычный размер.",
+      "Лимиты под полем ввода — две полоски у каждого значка: пятичасовая и недельная. Заполнено — потрачено, риска — сколько времени уже прошло, правее — сколько осталось до обновления.",
+      "Вместо слов Claude и GPT — значки: оранжевая вспышка и зелёный узел. Они стоят у участников над чатом, в сообщениях, у лимитов, в меню, в консоли, на доске и в подсказке по «@».",
+      "У каждого участника над чатом видно, сколько его агентов сейчас работает: человечки и число. И у Claude, и у GPT.",
+      "Агенты Claude, которые закончили, больше не считаются работающими ещё полчаса: перезапуск после обновления не ждёт их зря."
+    ],
+    "en": [
+      "Ready sets instead of frames dragged by their headers: code, code and result, result, board, board and result, map and board. The AIs switch them. To choose one yourself use the button with a frame in the tab bar: the AIs do not change such a set, they only propose another in the chat.",
+      "The chat is always a column of its own, of one width. With nothing to show beside it the place is empty and the background is seen.",
+      "YouTube is in every set: under git, or, without git, in the corner over the rest. It folds into a bar.",
+      "With the chat at the left, git and YouTube are at the right, and the map and the result keep their order. A double click on a border brings the usual size back.",
+      "The limits under the message box are two meters at each mark: the 5 hours and the week. The fill is what is used, the tick is the time that has gone, at the right is the time left until it renews.",
+      "Marks instead of the words Claude and GPT: an orange burst and a green knot. They stand at the AIs above the chat, in messages, at the limits, in menus, in the console, on the board and in the \"@\" list.",
+      "Each AI above the chat shows how many of its helpers are at work now: people and a number. Claude and GPT alike.",
+      "Claude's helpers that have finished no longer count as working for another half an hour: a restart after an update does not wait for them in vain."
+    ]
+  },
+  {
     "version": "0.1.81",
     "ru": [
       "Вернулся прежний вид: git-панель из четырёх отдельных рамок в прежнем порядке (ветка, все правки ветки, застейджено, изменено), сообщения чата пузырями, широкое поле ввода с кнопкой «Отправить», кнопки видов над картой, прежние цвета стандартного скина. Участники вкладки над чатом и их консоли остались.",

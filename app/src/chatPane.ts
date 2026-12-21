@@ -9,6 +9,7 @@ import type { Asks } from "./asks.js";
 import type { BoardRef, DuoBoard } from "./duoBoard.js";
 import { t } from "./i18n.js";
 import { familyClass, fullName, type Members } from "./members.js";
+import { whoEl, whoLine } from "./llmIcons.js";
 import { Suggest, afterName } from "./suggest.js";
 import { toWav, probe, grabFrames, IMAGE_FILE, MEDIA_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC } from "./clips.js";
 
@@ -100,7 +101,7 @@ export class ChatPane {
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi,
     private readonly members: Members, private readonly asks: Asks, private readonly board: DuoBoard, top: HTMLElement[]) {
     this.suggest = new Suggest(this.input, {
-      files: () => api.listFiles(id), commands: () => api.listSlash(id), names: () => members.here().map(fullName),
+      files: () => api.listFiles(id), commands: () => api.listSlash(id), names: () => members.here().map((m) => ({ name: fullName(m), show: whoEl(m) })),
     }, () => this.onChange?.());
     const box = h("div", "duo-compose");
     const send = h("button", "dlg-primary duo-send", t("duo.send"));
@@ -270,7 +271,9 @@ export class ChatPane {
         const stop = h("button", "duo-tstop", t("duo.stop"));
         stop.title = t("duo.stopTip", { who: fullName(m) });
         stop.addEventListener("click", (e) => { e.stopPropagation(); this.api.memberStop(this.id, m.id); });
-        b.append(h("span", "", t("duo.typing", { who: fullName(m) })), dots, stop);
+        const says = h("span");
+        says.append(whoLine(t("duo.typing", { who: fullName(m) }), [m]));
+        b.append(says, dots, stop);
         this.bubbles.set(m.id, b);
       }
       want.push(b);
@@ -336,7 +339,8 @@ export class ChatPane {
   private put(m: ChatMsg, before?: Node): HTMLElement {
     const old = this.msgs.get(m.n);
     if (m.from === "focus") { // Focus's own word: a quiet line
-      const line = h("div", "duo-msg from-focus", m.text);
+      const line = h("div", "duo-msg from-focus");
+      line.append(whoLine(m.text, this.members.list));
       line.title = hhmm(m.at);
       if (old) old.el.replaceWith(line); else this.list.insertBefore(line, before ?? this.typing);
       this.msgs.set(m.n, { m, el: line });
@@ -345,14 +349,15 @@ export class ChatPane {
     const mem = this.members.get(m.from);
     const el = h("div", `duo-msg ${m.from === "user" ? "from-user" : `from-ai ${mem ? familyClass(mem) : ""}`}`);
     const meta = h("div", "duo-meta");
-    meta.append(h("span", "oval", this.who(m.from)), h("span", "duo-n", `#${m.n}`), h("span", "duo-time", hhmm(m.at)));
+    meta.append(mem ? whoEl(mem, "oval") : h("span", "oval", this.who(m.from)), h("span", "duo-n", `#${m.n}`), h("span", "duo-time", hhmm(m.at)));
     if (m.ask && m.from !== "user") {
       el.classList.toggle("asking", this.open(m));
       meta.append(h("span", "duo-asks", t("chat.asks")));
     }
     if (m.re != null) {
       const to = this.byN.get(m.re);
-      const re = h("span", "duo-re", `↪ #${m.re}${to ?" " + this.who(to.from) : ""}`);
+      const re = h("span", "duo-re");
+      re.append(whoLine(`↪ #${m.re}${to ? " " + this.who(to.from) : ""}`, this.members.list));
       re.addEventListener("click", (e) => { e.stopPropagation(); this.flash(m.re!); });
       meta.appendChild(re);
     }
@@ -514,7 +519,9 @@ export class ChatPane {
       m.el.classList.add("replying");
       const x = h("button", "duo-unreply", `✕ ${t("duo.cancelReply")}`);
       x.addEventListener("click", () => this.setReply(undefined));
-      this.replyBar.replaceChildren(h("span", "", t("duo.replyTo", { n: m.m.n, who: this.who(m.m.from) })),
+      const to = h("span");
+      to.append(whoLine(t("duo.replyTo", { n: m.m.n, who: this.who(m.m.from) }), this.members.list));
+      this.replyBar.replaceChildren(to,
         h("span", "duo-quote", m.m.text.replace(/\s+/g, " ").slice(0, 120)), x);
       this.input.focus();
     }
