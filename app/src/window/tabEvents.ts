@@ -1,0 +1,40 @@
+// What the main process tells about the tabs: each word goes to its tab's page.
+import type { AllLimits } from "../tabTypes.js";
+import { api } from "./boot.js";
+import { showError } from "./filesPanel.js";
+import { earlyReady, pages } from "./tabs.js";
+
+/** The accounts' limits: one snapshot for the app. */
+export let limits: AllLimits = {};
+function gotLimits(l: AllLimits | null) {
+  limits = l ?? {};
+  for (const p of pages.values()) p.members.setLimits(limits);
+}
+
+export function wireTabEvents() {
+  api.onTabMoved((info) => pages.get(info.id)?.moved(info));
+  // A background fetch or an AI's git moved refs: panels of that repository's tabs re-read git (hidden ones too).
+  api.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
+  api.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
+  api.onTabStatus((id, text) => pages.get(id)?.map.status(text));
+  api.onTabJump((id, state, error) => {
+    const p = pages.get(id);
+    if (p) p.jumpState(state, error);
+    else if (error) void showError(error.message, error.details); // the tab is gone: the reason still reaches the person
+  });
+  api.onTabAside((id, a) => pages.get(id)?.asideBar.set(a));
+  api.onLimits((l) => gotLimits(l));
+  void api.limitsGet().then((l) => gotLimits(l));
+  // the AIs, their consoles, the chat, the result
+  api.onMembers((id, list) => pages.get(id)?.setMembers(list));
+  api.onMemberState((id, mid, st) => pages.get(id)?.setMember(mid, st));
+  api.onMemberData((id, mid, d) => pages.get(id)?.memberData(mid, d));
+  api.onMemberExit((id, mid, code) => pages.get(id)?.memberExit(mid, code));
+  api.onMemberReset((id, mid) => pages.get(id)?.memberReset(mid));
+  api.onDuoMsg((id, m) => pages.get(id)?.message(m));
+  api.onDuoResult((id, info) => pages.get(id)?.result.show(info));
+  api.onDuoResultReload((id, files) => pages.get(id)?.result.reload(false, files));
+  api.onDuoTitle((id, title) => pages.get(id)?.setTitle(title));
+  api.onDuoPaused((id, p) => pages.get(id)?.members.setPaused(p));
+  api.onDuoAuto((id, a) => pages.get(id)?.members.setHolds(a));
+}

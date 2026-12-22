@@ -34,7 +34,7 @@ function keepAtEnd(term: any) {
   if (vp && vp.scrollHeight - vp.clientHeight - vp.scrollTop > 1) vp.scrollTop = vp.scrollHeight;
 }
 
-/** The terminals' text size: one for the whole window (kept by renderer.ts). */
+/** The terminals' text size: one for the whole window (kept by windowState.ts). */
 export interface FontControl { get(): number; set(px: number): void; reset(): void }
 interface Console { box: HTMLElement; term: any; fit: any; born: number; started: boolean; trust?: boolean }
 
