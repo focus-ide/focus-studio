@@ -1084,8 +1084,8 @@ body.resizing iframe { pointer-events: none; }
 .mem-cell > .llm { flex: none; width: 21px; height: 21px; margin: 0 -1px 0 0; }
 .mem-who { flex: 0 1 auto; min-width: 34px; display: flex; flex-direction: column; align-items: flex-start; }
 .mem-name, .mem-model { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mem-name { font: 600 13px/14px var(--font-ui); color: var(--m-name); }
-.mem-model { font: 500 9px/11px var(--font-ui); color: color-mix(in srgb, var(--text-strong) 68%, transparent); }
+.mem-name { position: relative; top: 1px; font: 600 13px/14px var(--font-ui); color: var(--m-name); }
+.mem-model { position: relative; top: -1px; font: 500 9px/11px var(--font-ui); color: color-mix(in srgb, var(--text-strong) 68%, transparent); }
 /* What it does: white, as orange and green are the families' own (the ring and the name). It moves a little while the AI shows signs of life; nothing
    new on its screen for a while (.still) - it stands and is dim. */
 .mem-act { flex: none; display: flex; color: var(--text-strong); }
