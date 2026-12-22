@@ -1,0 +1,121 @@
+// The open tabs. A tab is a chat with its AIs (members) and the folder their tools look at now.
+import type { IPty } from "@lydell/node-pty";
+import type { FramesInfo, MemberDoing, MemberInfo, MemberState } from "../../tabTypes";
+import type { DuoModel } from "../chat/chatState";
+import { tr } from "../core/strings";
+
+/** Where the tools of a tab (map, git, code) look now. No repo: the tab's own folder; a repo alone: the project's main
+ *  folder; a branch: its copy (thin) or the main folder; review: the main folder, the map shows the reviewed branch. */
+export interface Place {
+  project: string;
+  repo?: string;
+  branch?: string;
+  parent?: string;    // branch the work started from (origin/master...)
+  thin: boolean;      // works in the branch's own copy, not in the main folder
+  review?: boolean;
+  reviewBranch?: string; // the reviewed branch's name, its ref (refs/heads/... or refs/remotes/origin/...)
+  reviewRef?: string;    // and the base it is compared with (merge-base taken by the server)
+  reviewBase?: string;
+}
+
+export interface Tab extends Place {
+  id: string;
+  /** The tab's own folder for its whole life: its AIs start and stay in it, branches' copies appear inside it. */
+  home: string;
+  /** The tab's own skin ("" = default): set on it alone; a new tab takes the last skin set anywhere. */
+  skin?: string;
+  port: number;       // the server of `project`
+  members: Member[];  // everyone who is or was here
+  starting?: boolean; // folder and server still coming up in the background
+  placed?: boolean;   // the branch's folder decided (main folder or copy)
+  serverError?: string;
+  mover?: string;     // the AI whose call moves the tab right now (it has the answer: the note is for the others)
+  frames?: FramesInfo;           // the set of frames in the AIs' half (the window says)
+  framesTold?: Map<string, string>; // the list each AI was told of last
+}
+
+/**
+ * An AI of a tab: Claude Code or ChatGPT (Codex) in its own terminal, started once in the tab's own folder and never
+ * restarted by anything the tab does. Its working state comes from Claude's hooks or from Codex's session file.
+ */
+export interface Member extends MemberInfo {
+  tab: Tab;
+  session?: string;    // its conversation, resumed at the next start
+  pty?: IPty;
+  cols: number;
+  rows: number;
+  want?: boolean;      // the window asked for it before the tab was ready
+  fresh?: boolean;     // it joined while Focus runs (not a tab's restore)
+  tmpDir?: string;     // Claude: its settings and MCP config files
+  up?: boolean;        // started: its input takes typed messages
+  inbox: string[];     // lines waiting to be typed in once it is free
+  sentAt?: number;     // when the last one was typed in (its prompt hook may not have come yet)
+  sentCmd?: boolean;   // it was a slash command (no turn follows it)
+  heard?: { n: number; at: number }; // the user's last message it got in the chat and has not answered there yet
+  unsaid?: boolean;    // its last answer was only in its terminal: it is told so with the next message
+  flushTimer?: NodeJS.Timeout;
+  spinnerAt?: number;  // its output last drew "esc to interrupt" (its working spinner)
+  output: string;      // recent raw output
+  state: MemberState["state"];
+  doing?: MemberDoing;
+  running?: Map<string, MemberDoing>; // its tool calls under way (several can run side by side): call id -> what it does
+  ctx?: number | null;
+  model?: MemberState["model"];
+  ask?: string;        // what it asks the person to approve (Codex)
+  switchTo?: DuoModel; // a picked model waiting until it is free (Codex refuses /model mid-turn)
+  shown?: string;      // its state as the window has it (JSON)
+  exe?: string;        // the program it was started from, that file's size and time then, its version
+  exeSign?: string;
+  version?: string;
+  update?: true;       // a newer version is installed: it runs from its next start
+  again?: NodeJS.Timeout; // the person's restart waits until it is free
+  // Claude
+  stopAt?: number;     // when its last turn ended (its Stop hook)
+  limitAt?: number;    // its last turn failed at a used up limit, then: Claude goes on by itself once it renews
+  wentOnAt?: number;   // when it did
+  queued?: boolean;    // a message typed in while it worked may still wait in its CLI: interrupted, it starts a turn with it
+  outAt?: number;      // when its terminal last wrote something
+  outSince?: number;   // since when it writes without a pause (the echo of the person's typing left out)
+  inputAt?: number;    // when the person last typed into it
+  subagents?: Map<string, number>; // running subagents (SubagentStart..SubagentStop): agent_id -> last event
+  subEnd?: number;     // when the last of them stopped
+  subCalls?: Set<string>; // their calls of Focus's tools under way (tool_use_id)
+  // Codex
+  started: number;
+  busy?: boolean;      // a turn is running (its session file)
+  blocked?: boolean;   // it waits for the person in its terminal (an approval, a question): nothing is typed into it
+  oscRest?: string;    // the start of a terminal-state sequence cut between two chunks of its output
+  recent: string;      // the last output, plain (the trust question)
+  upTimer?: NodeJS.Timeout;
+  poll?: NodeJS.Timeout;
+  rollout?: string;
+  kids?: Map<string, Helper>; // its helpers' session files
+  pos: number;
+  rest: string;
+  eventAt: number;
+}
+
+/** A helper of a Codex: how far its session file is read, whether it is in a turn, its last word. */
+interface Helper { pos: number; rest: string; busy: boolean; at: number }
+
+export const tabs = new Map<string, Tab>();
+
+export const newMember = (tab: Tab, i: MemberInfo & { session?: string }): Member => ({
+  id: i.id, kind: i.kind, name: i.name, tint: i.tint, ...(i.gone ? { gone: true as const } : {}), session: i.session,
+  tab, cols: 120, rows: 40, inbox: [], output: "", state: "", started: 0, recent: "", pos: 0, rest: "", eventAt: 0,
+});
+/** The AIs settled in the tab now. */
+export const presentIn = (t: Tab) => t.members.filter((m) => !m.gone);
+export const memberOf = (id: string, mid: string): Member | undefined => tabs.get(id)?.members.find((m) => m.id === mid && !m.gone);
+export const othersOf = (id: string, mid: string): Member[] => (tabs.has(id) ? presentIn(tabs.get(id)!).filter((m) => m.id !== mid) : []);
+export const memberInfo = (m: Member): MemberInfo => ({ id: m.id, kind: m.kind, name: m.name, tint: m.tint, ...(m.gone ? { gone: true as const } : {}) });
+/** Its full name as the person sees it and as the AIs call each other: "Claude John". */
+export const fullName = (m: MemberInfo) => `${tr(`member.${m.kind}`)} ${m.name}`.trim();
+
+export const TAB_GONE = "This Focus tab is closed.";
+
+export const tabOf = (id: string) => {
+  const t = tabs.get(id);
+  if (!t) throw new Error("no tab");
+  return t;
+};

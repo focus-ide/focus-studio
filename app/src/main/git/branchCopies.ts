@@ -1,0 +1,187 @@
+// Thin copies of branches (git worktrees): made, reused, healed, removed; a new one takes over the main folder's code index.
+import * as fs from "fs";
+import * as path from "path";
+import { isWin } from "../core/env";
+import { inFolder, projectKey } from "../core/folders";
+import { log } from "../core/log";
+import { home, sleep } from "../core/processes";
+import { tr } from "../core/strings";
+import { projectName } from "../projects/projects";
+import { titleOf } from "../tabs/tabTitle";
+import { type Tab, tabs } from "../tabs/tabs";
+import * as DG from "./duoGit";
+import * as G from "./git";
+
+/** A copy's code index cache (projects/<name>-<hash>/) goes with the copy, or the caches pile up. */
+export function dropCopyData(dir: string) {
+  try { fs.rmSync(serverDataDir(dir), { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }); } catch (e) { log(`copy data not removed: ${e}`); }
+}
+
+/** Same folder the C# server uses for a project's data (FocusPaths in server/IndexCache.cs.ProjectDataDir). */
+function serverDataDir(folder: string): string {
+  const full = path.resolve(folder).replace(/[\\/]+$/, "");
+  const hash = require("crypto").createHash("sha1").update(full.toLowerCase(), "utf8").digest("hex").slice(0, 8);
+  const root = isWin ? path.join(process.env.APPDATA ?? path.join(home, "AppData", "Roaming"), "Focus") : path.join(home, ".config", "Focus");
+  return path.join(root, "projects", `${path.basename(full)}-${hash}`);
+}
+
+/**
+ * New thin copy reuses the main folder's code index: files git knows to be identical get the main folder's
+ * write times, so the server's cache check re-indexes only the differences.
+ */
+async function seedIndex(repo: string, copy: string, branch: string) {
+  try {
+    if (!fs.existsSync(path.join(serverDataDir(repo), "index.bin"))) return;
+    const differ = new Set<string>();
+    const d1 = await G.git(repo, ["diff", "--name-only", "HEAD", branch]);
+    const d2 = await G.git(repo, ["status", "--porcelain", "--untracked-files=no"]);
+    for (const l of d1.out.split(/\r?\n/)) if (l) differ.add(l);
+    for (const l of d2.out.split(/\r?\n/)) if (l.length > 3) differ.add(l.slice(3).replace(/^"|"$/g, ""));
+    // what the copy really has ("S" = an asset not checked out), many at a time, the window goes on meanwhile
+    const files = (await G.git(copy, ["ls-files", "-z", "-t"])).out.split("\0").filter((l) => l && l[0] !== "S").map((l) => l.slice(2)).filter((f) => !differ.has(f));
+    for (let i = 0; i < files.length; i += 64) await Promise.all(files.slice(i, i + 64).map(async (rel) => {
+      try {
+        const st = await fs.promises.stat(path.join(repo, rel));
+        await fs.promises.utimes(path.join(copy, rel), st.atime, st.mtime);
+      } catch { /* not there */ }
+    }));
+    await G.git(copy, ["update-index", "-q", "--refresh"]); // git takes the new times in, else every status reads all files again
+    const dd = serverDataDir(copy);
+    fs.mkdirSync(dd, { recursive: true });
+    fs.writeFileSync(path.join(dd, "seed.txt"), path.resolve(repo));
+  } catch (e) { log(`index seed failed: ${e}`); }
+}
+
+/** A project's worktrees: the main folder first, then the branches' copies ("" = detached, no branch). */
+export async function worktrees(repo: string): Promise<{ dir: string; branch: string }[]> {
+  return (await G.git(repo, ["worktree", "list", "--porcelain"])).out.split(/\r?\n\r?\n/).flatMap((b) => {
+    const dir = /^worktree (.+)$/m.exec(b)?.[1];
+    return dir ? [{ dir: path.resolve(dir), branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" }] : [];
+  });
+}
+
+/**
+ * The copy of a branch: the one that holds it wherever it lies, else an idle copy it had before (detached, clean, no tab
+ * looks there), else a new place inside the tab's own folder.
+ */
+export async function copyDirFor(t: Tab, repo: string, branch: string): Promise<string> {
+  const base = `${G.sanitize(projectName(repo))}-${G.sanitize(branch)}`, low = base.toLowerCase();
+  const list = (await worktrees(repo)).filter((w) => projectKey(w.dir) !== projectKey(repo) && fs.existsSync(w.dir));
+  const held = list.find((w) => w.branch === branch);
+  if (held) return held.dir;
+  for (const w of list) {
+    if (w.branch || path.basename(w.dir).toLowerCase().replace(/~\d+$/, "") !== low) continue;
+    if ([...tabs.values()].some((o) => o !== t && inFolder(w.dir, o.project))) continue;
+    if (!(await G.isDirty(w.dir))) return w.dir;
+  }
+  for (let i = 1; ; i++) {
+    const d = path.join(t.home, i === 1 ? base : `${base}~${i}`);
+    if (!fs.existsSync(d)) return d;
+  }
+}
+
+/** A copy left behind by commits made in another folder gets back to its branch (see G.healStaleIndex). */
+export async function healCopy(dir: string, branch: string) {
+  try {
+    const old = await G.healStaleIndex(dir, branch);
+    if (old) log(`thin copy ${dir}: index was at ${old.slice(0, 8)}, brought to ${branch}`);
+  } catch (e) { log(`thin copy ${dir}: stale index left as is: ${e}`); }
+}
+
+/**
+ * The main folder holds the branch (checked out outside Focus) while its thin copy still does too: one branch in two
+ * folders - a commit in one leaves the other's index behind. The copy lets the branch go (detached, nothing lost) and
+ * takes it back when a tab returns to it. A copy with work of its own is left; healCopy covers it later.
+ */
+export async function releaseCopyBranch(repo: string, branch: string) {
+  try {
+    const dir = (await worktrees(repo)).find((w) => w.branch === branch && projectKey(w.dir) !== projectKey(repo) && fs.existsSync(w.dir))?.dir;
+    if (!dir) return;
+    await healCopy(dir, branch);
+    if (await G.isDirty(dir)) { log(`thin copy ${dir} holds ${branch} with its own work: left`); return; }
+    await G.gitOk(dir, ["checkout", "-q", "--detach"], { GIT_LFS_SKIP_SMUDGE: "1" });
+    log(`thin copy ${dir}: ${branch} is in the main folder, the copy let it go`);
+  } catch (e) { log(`thin copy release ${branch}: ${e}`); }
+}
+
+/** The tab that works on this branch of the project, if any. */
+export const tabOfBranch = (repo: string, branch: string, but?: Tab) =>
+  [...tabs.values()].find((t) => t !== but && t.repo && projectKey(t.repo) === projectKey(repo) && t.branch === branch);
+
+/** Where a branch is worked on: the main folder if it is checked out there, else its copy (made when missing). */
+export async function placeBranch(t: Tab, repo: string, branch: string): Promise<{ folder: string; thin: boolean }> {
+  const other = tabOfBranch(repo, branch, t);
+  if (other) throw new Error(tr("main.branchOpen", { branch, title: titleOf(other) }));
+  if ((await G.currentBranch(repo)) === branch) {
+    await releaseCopyBranch(repo, branch);
+    return { folder: repo, thin: false };
+  }
+  const dir = await copyDirFor(t, repo, branch), fresh = !fs.existsSync(dir);
+  await restoreThinCopy(repo, branch, dir);
+  if (fresh) { await seedIndex(repo, dir, branch); DG.hideCopies(t.home); }
+  await healCopy(dir, branch);
+  return { folder: dir, thin: true };
+}
+
+/** Wait until processes have exited (or the time is up). */
+export async function waitGone(pids: number[], ms: number) {
+  const end = Date.now() + ms;
+  for (const pid of pids) {
+    while (Date.now() < end) {
+      try { process.kill(pid, 0); } catch { break; } // gone
+      await sleep(150);
+    }
+  }
+}
+
+/** git worktree remove, retried: antivirus or a closing process may hold a file for a moment. */
+export async function removeCopyWithRetry(repo: string, dir: string) {
+  for (let i = 0; ; i++) {
+    try { await G.removeThinCopy(repo, dir); return; } catch (e) {
+      if (i >= 5) throw e;
+      await sleep(1000);
+    }
+  }
+}
+
+/** Thin copy of the branch in dir: reuse (re-attach) an existing copy, or create it. A folder there that git does not
+ *  know as a copy is moved aside whole, never deleted. */
+export async function restoreThinCopy(repo: string, branch: string, dir: string) {
+  if (fs.existsSync(path.join(dir, ".git")) && (await G.isRepo(dir))) {
+    if ((await G.currentBranch(dir)) === branch) return;
+    // A copy detached by a jump holds nothing of its own (its work was stashed): take the branch back.
+    if (!(await G.isDirty(dir))) {
+      await keepLoose(dir, branch);
+      await G.gitOk(dir, ["checkout", "-q", "-f", branch], { GIT_LFS_SKIP_SMUDGE: "1" });
+      return;
+    }
+    throw new Error(tr("main.copyDirty", { dir }));
+  }
+  if (fs.existsSync(dir)) {
+    try { fs.rmdirSync(dir); } // empty
+    catch { const old = `${dir}.old-${Date.now().toString(36)}`; fs.renameSync(dir, old); log(`${dir} is no copy of git's any more: kept as ${old}`); }
+  }
+  await G.git(repo, ["worktree", "prune"]);
+  await G.createThinCopy(repo, branch, dir);
+}
+
+/** Commits made in a detached copy that no branch has get a branch of their own before the copy moves on. */
+async function keepLoose(dir: string, branch: string) {
+  if (await G.currentBranch(dir)) return;
+  const held = await G.git(dir, ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes"]);
+  if (held.code !== 0 || held.out.trim()) return;
+  const name = `${branch}-kept-${(await G.git(dir, ["rev-parse", "--short=8", "HEAD"])).out.trim()}`;
+  const r = await G.git(dir, ["branch", name, "HEAD"]);
+  log(`${dir}: commits of no branch ${r.code === 0 ? `kept as ${name}` : `not kept: ${r.err.trim()}`}`);
+  if (r.code !== 0) throw new Error(tr("main.copyDirty", { dir }));
+}
+
+/**
+ * A tab's folder on another branch than the tab's (switched outside Focus): that branch, "" when detached; undefined when
+ * it is on the tab's branch (or the tab has none, or is not placed yet). One git call.
+ */
+export async function folderElsewhere(t: Tab): Promise<string | undefined> {
+  if (!t.branch || !t.placed || t.starting) return undefined;
+  const at = await G.currentBranch(t.project);
+  return at === t.branch ? undefined : at ?? "";
+}

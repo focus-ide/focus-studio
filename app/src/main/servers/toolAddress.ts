@@ -1,0 +1,130 @@
+// The AIs' fixed address: their hooks and MCP calls come here and go on to the server of the folder their tab looks at.
+import * as http from "http";
+import * as net from "net";
+import * as path from "path";
+import { inFolder, projectKey, realPath } from "../core/folders";
+import { log } from "../core/log";
+import { sleep } from "../core/processes";
+import { claudeHook } from "../members/claudeHooks";
+import { takeStatusLine } from "../members/claudeStatusLine";
+import { tellPlace } from "../tabs/tabPlace";
+import { type Member, memberOf, type Tab, tabs } from "../tabs/tabs";
+import { acquireServer, type Server, servers } from "./servers";
+
+export let statusPort = 0;
+
+/**
+ * An AI is started once, with this address in its settings: whatever folder the tab's tools look at now, its calls find
+ * the server of that folder. /mcp - the 'focus' tools (the tab in the X-Focus-Tab header); /hook?tab=&m=&e= - Claude's hooks
+ * (JSON in, the answer back); /line?tab=&m= - Claude's status line (its JSON; the empty answer leaves Claude's own line empty).
+ */
+/** A call by a program of this computer to this very address. A web page always names its origin, and one that made its own
+ *  name point here (DNS rebinding) comes with that name as the host. */
+const ownCall = (req: http.IncomingMessage, port: number) =>
+  req.headers.origin === undefined && [`127.0.0.1:${port}`, `localhost:${port}`].includes(String(req.headers.host ?? "").toLowerCase());
+
+export function startStatusServer(): Promise<void> {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      if (!ownCall(req, statusPort)) { res.writeHead(403).end(); return; }
+      const u = new URL(req.url ?? "/", "http://x");
+      if (u.pathname === "/mcp") { void proxyMcp(req, res).catch((e) => { log(`mcp proxy: ${e}`); if (!res.headersSent) res.writeHead(502).end(); else res.destroy(); }); return; }
+      const m = memberOf(u.searchParams.get("tab") ?? "", u.searchParams.get("m") ?? "");
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
+        if (!m || (u.pathname !== "/line" && u.pathname !== "/hook")) { res.writeHead(204).end(); return; }
+        if (u.pathname === "/line") { res.writeHead(204).end(); takeStatusLine(m, body); return; }
+        claudeHook(m, u.searchParams.get("e") ?? "", body).then((answer) => {
+          if (answer) res.writeHead(200, { "Content-Type": "application/json" }).end(answer); else res.writeHead(204).end();
+        }).catch((e) => { log(`hook: ${e}`); if (!res.headersSent) res.writeHead(204).end(); });
+      });
+    });
+    srv.on("error", (err) => { log(`status channel: ${err}`); resolve(); });
+    srv.listen(0, "127.0.0.1", () => { statusPort = (srv.address() as net.AddressInfo).port; log(`status channel on ${statusPort}`); resolve(); });
+  });
+}
+
+const reviving = new Map<string, Promise<void>>();
+/** The server of the folder the tab looks at now: waited for while the tab comes up, started again if it died. */
+export async function serverOf(tab: Tab): Promise<Server | undefined> {
+  const end = Date.now() + 120_000;
+  while (tab.starting && tabs.has(tab.id) && Date.now() < end) await sleep(150);
+  if (!tabs.has(tab.id)) return undefined;
+  const key = projectKey(tab.project), here = servers.get(key);
+  if (here) { try { await here.ready; } catch { return undefined; } return here; }
+  let job = reviving.get(key);
+  if (!job) reviving.set(key, job = (async () => {
+    const s = await acquireServer(tab.project);
+    const all = [...tabs.values()].filter((t) => projectKey(t.project) === key && !t.starting);
+    s.users = Math.max(1, all.length);
+    for (const t of all) { t.port = s.port; t.serverError = undefined; tellPlace(t); }
+    log(`server started again: ${tab.project}`);
+  })().catch((e) => log(`server not started again: ${e}`)).finally(() => reviving.delete(key)));
+  await job;
+  return servers.get(projectKey(tab.project));
+}
+
+/** One request of an AI's MCP client, passed on as it is; the server it went to lives until it is answered. A call by one of
+ *  its helpers is marked so (X-Focus-Helper): the chat is their AI's, its news does not end in a helper's talk. */
+async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
+  const tab = tabs.get(String(req.headers["x-focus-tab"] ?? ""));
+  const s = tab && (await serverOf(tab));
+  if (!s) { req.resume(); res.writeHead(503, { "Content-Type": "text/plain" }).end("The Focus tab is closed or its server did not start."); return; }
+  s.flying++;
+  let open = true, mover = "";
+  const over = () => { if (open) { open = false; s.flying--; if (mover && tab.mover === mover) tab.mover = undefined; } };
+  const chunks: Buffer[] = [];
+  try { for await (const c of req) chunks.push(c as Buffer); } catch (e) { over(); throw e; }
+  const body = Buffer.concat(chunks), agent = String(req.headers["x-focus-agent"] ?? ""), head = body.toString("latin1", 0, 8000);
+  if (/"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head)) tab.mover = mover = agent;
+  const calls = memberOf(tab.id, agent)?.subCalls;
+  const call = calls?.size ? /"claudecode\/toolUseId"\s*:\s*"([^"]+)"/.exec(body.toString("latin1"))?.[1] : undefined;
+  const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, ...(call && calls!.has(call) ? { "x-focus-helper": "1" } : {}) };
+  if (body.length) { delete headers["transfer-encoding"]; headers["content-length"] = body.length; }
+  const out = http.request({ host: "127.0.0.1", port: s.port, method: req.method, path: req.url, headers }, (r) => {
+    res.writeHead(r.statusCode ?? 502, r.headers);
+    r.pipe(res);
+  });
+  out.on("error", (e) => { over(); if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" }).end(String(e.message)); else res.destroy(); });
+  res.on("close", () => { over(); out.destroy(); });
+  out.end(body);
+}
+
+/**
+ * Claude is started in the tab's own folder and told of no other (each one named at the start would be one more question of
+ * trust). In the folder the tab looks at it is let do what it may in its own - read, and edit only when the person's
+ * permission mode accepts edits by itself.
+ * "" = Claude decides as usual (its own rules, the question to the person).
+ */
+export function folderAccess(m: Member, j: any): string {
+  const tool = String(j?.tool_name ?? ""), edit = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool);
+  if (!edit && !/^(Read|Glob|Grep)$/.test(tool)) return "";
+  const raw = String(j?.tool_input?.file_path ?? j?.tool_input?.notebook_path ?? j?.tool_input?.path ?? "");
+  const abs = path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, raw || ".");
+  if (inFolder(m.tab.home, abs)) return "";
+  const at = [m.tab.project, m.tab.repo].find((d) => !!d && inFolder(d, abs));
+  if (!at || !inFolder(realPath(at), realPath(abs))) return "";
+  // folders and files with a dot (.git, .claude, .vscode...) stay the person's to allow, as in Claude's own folder
+  if (edit && (j?.permission_mode !== "acceptEdits" || path.relative(at, abs).split(path.sep).some((s) => s.startsWith(".")))) return "";
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow",
+    permissionDecisionReason: "The folder this Focus tab works in." } });
+}
+
+/** An edit (or, in a thin copy, a read) of a file in the tab's folder, passed on to that folder's server: the change map,
+ *  and an asset checked out before Claude opens it. Files elsewhere are not its business. */
+export async function hookToServer(tab: Tab, phase: "pre" | "post", j: any, body: string) {
+  const tool = String(j?.tool_name ?? "");
+  if (!/^(Edit|Write|MultiEdit)$/.test(tool) && !(phase === "pre" && tool === "Read" && tab.thin)) return;
+  const file = String(j?.tool_input?.file_path ?? "");
+  if (!file || !inFolder(tab.project, path.resolve(typeof j?.cwd === "string" ? j.cwd : tab.home, file))) return;
+  const s = servers.get(projectKey(tab.project));
+  if (!s) return;
+  s.flying++;
+  try {
+    await fetch(`http://127.0.0.1:${s.port}/hook/${phase}?tab=${encodeURIComponent(tab.id)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(phase === "pre" ? 50_000 : 9000),
+    });
+  } catch (e) { log(`hook ${phase}: ${e}`); } finally { s.flying--; }
+}

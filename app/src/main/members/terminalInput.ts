@@ -1,0 +1,63 @@
+// Typing into an AI's terminal: when it is ready for it, and never over what the person is doing there.
+import { duoSteer, duoTake } from "../chat/chatDelivery";
+import { duoDue } from "../chat/chatReading";
+import { type Member, tabs } from "../tabs/tabs";
+import { asksPerson, isBusy, showMember } from "./memberState";
+
+/** Typed as a paste, then Enter (as a person's message goes in). */
+export function typeIn(m: Member, text: string) {
+  const p = m.pty;
+  if (!p) return;
+  // control characters in a text could end the paste and act as keys
+  p.write(`\x1b[200~${text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "")}\x1b[201~`);
+  setTimeout(() => { if (m.pty === p) p.write("\r"); }, 150);
+}
+
+/** A line for an AI (a slash command, Focus's word), typed in once it is up and free. */
+export function memberSend(m: Member, text: string) {
+  if (m.gone || !text.trim()) return;
+  m.inbox.push(text);
+  flush(m);
+}
+
+export const flushLater = (m: Member, ms: number) => { clearTimeout(m.flushTimer); m.flushTimer = setTimeout(() => flush(m), ms); };
+
+/** What waits for an AI goes into its terminal when it is up and free: never into one that asks the person something.
+ *  The person's own word in the chat (and Focus's word that the tab's folder moved) goes into a working one at once. */
+export function flush(m: Member) {
+  if (m.gone || !tabs.has(m.tab.id) || !m.pty || !m.up || asksPerson(m)) return;
+  if (m.again && !isBusy(m)) return; // about to be restarted by the person: the new process takes them
+  const chat = () => duoDue(m);
+  if (!m.inbox.length && !m.switchTo && !chat()) return;
+  const busy = isBusy(m), steer = busy && duoSteer(m);
+  if (busy && !steer) { // its turn's end asks again; a spinner alone (Claude) has no such end
+    if (m.kind === "claude" && m.state !== "busy") flushLater(m, 1600);
+    return;
+  }
+  // The last one typed in may not have reached its turn yet: the next waits for that turn (a slash command starts none).
+  // Into a working turn only a moment between two pastes is needed.
+  const wait = (m.sentAt ?? 0) + (steer || m.sentCmd ? 1500 : 4000) - Date.now();
+  if (wait > 0) { flushLater(m, wait); return; }
+  const more = () => { if (m.inbox.length || m.switchTo || chat()) flushLater(m, m.sentCmd ? 1600 : 4500); };
+  if (!steer && m.switchTo) {
+    const s = m.switchTo;
+    m.switchTo = undefined;
+    m.sentAt = Date.now();
+    m.sentCmd = true;
+    m.model = { name: s.model, id: s.model, effort: s.effort };
+    showMember(m);
+    const p = m.pty;
+    p.write(`/model ${s.model} --reasoning=${s.effort}`); // typed as keys, as a person would; Codex answers "Model changed to ..."
+    setTimeout(() => { if (m.pty === p) p.write("\r"); }, 150);
+    more();
+    return;
+  }
+  // What came to the chat meanwhile goes in as one batch, made now (what it has read since is left out).
+  const text = !steer && m.inbox.length ? m.inbox.shift()! : duoTake(m);
+  if (!text) return;
+  m.sentAt = Date.now();
+  m.sentCmd = !steer && /^\/\w/.test(text);
+  if (m.kind === "codex" && !steer && !m.sentCmd && m.rollout) m.busy = true; // its task_started follows; task_complete frees it
+  typeIn(m, text);
+  more();
+}

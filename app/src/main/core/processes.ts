@@ -1,0 +1,63 @@
+// Programs and ports of this computer: finding a CLI, a free port, ending a process with its children.
+import { execFile } from "child_process";
+import * as fs from "fs";
+import * as net from "net";
+import * as os from "os";
+import * as path from "path";
+import { isWin } from "./env";
+
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.on("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const port = (s.address() as net.AddressInfo).port;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+/** Find an executable: known install dirs first, then PATH; real binaries (.exe) win over shims (.cmd). */
+export function findExecutable(name: string, extraDirs: string[]): string | undefined {
+  const exts = isWin ? [".exe", ".cmd", ".bat", ""] : [""];
+  const dirs = [...extraDirs, ...(process.env.PATH ?? "").split(path.delimiter)].filter(Boolean);
+  for (const e of exts) {
+    for (const d of dirs) {
+      const p = path.join(d, name + e);
+      try {
+        if (fs.statSync(p).isFile()) return p;
+      } catch { /* not here */ }
+    }
+  }
+  return undefined;
+}
+
+export const home = os.homedir();
+// GUI apps on macOS get a short PATH, so look in the usual install dirs too.
+export const commonBinDirs = [
+  path.join(home, ".local", "bin"),
+  path.join(home, ".claude", "local"),
+  path.join(home, ".dotnet"),
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  "/usr/local/share/dotnet",
+  "/usr/bin",
+];
+
+/** A process with everything it started, at once. done: when they are gone (or could not be reached). */
+export function killAll(pid: number, done: () => void) {
+  if (isWin) { execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: 8000, windowsHide: true }, () => done()); return; }
+  for (const p of [-pid, pid]) try { process.kill(p, "SIGKILL"); } catch { /* already gone */ } // a terminal's program leads its group
+  done();
+}
+
+export function killTree(pid: number | undefined) {
+  if (!pid) return;
+  try {
+    if (isWin) execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => {});
+    else process.kill(pid, "SIGTERM");
+  } catch { /* already gone */ }
+}
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -1,0 +1,58 @@
+// The window's calls about the AIs of a tab and their terminals.
+import { ipcMain } from "electron";
+import { duoPost } from "../chat/chatMessages";
+import { duoPause } from "../chat/chatReading";
+import { duoState } from "../chat/chatState";
+import { tr } from "../core/strings";
+import { fullName, type Member, memberOf, presentIn, tabs } from "../tabs/tabs";
+import { stopTurn } from "./autopause";
+import {
+  memberAdd, memberOff, memberOn, memberRemove, memberReset, memberRestart, startMember,
+} from "./memberLifecycle";
+import { memberState } from "./memberState";
+
+export function registerMemberIpc() {
+  // the AIs of a tab
+  const size = (m: Member, cols: number, rows: number) => {
+    if (!(cols > 0 && rows > 0)) return;
+    m.cols = Math.round(cols); m.rows = Math.round(rows);
+    try { m.pty?.resize(m.cols, m.rows); } catch { /* exited */ }
+  };
+  ipcMain.handle("member-add", (_e, id: string, kind: string) => memberAdd(String(id), kind === "codex" ? "codex" : "claude"));
+  ipcMain.handle("member-remove", (_e, id: string, mid: string) => memberRemove(String(id), String(mid)));
+  ipcMain.handle("member-states", (_e, id: string) => {
+    const t = tabs.get(String(id));
+    return Object.fromEntries((t ? presentIn(t) : []).map((m) => [m.id, memberState(m)]));
+  });
+  ipcMain.on("member-start", (_e, id: string, mid: string, cols: number, rows: number) => {
+    const m = memberOf(String(id), String(mid));
+    if (!m) return;
+    size(m, cols, rows);
+    if (m.tab.starting) m.want = true; // starts when the tab is ready
+    else startMember(m);
+  });
+  ipcMain.on("member-input", (_e, id: string, mid: string, data: string) => {
+    const m = memberOf(String(id), String(mid));
+    if (!m) return;
+    if (!m.up) m.recent = ""; // the person answered its start question (folder trust): judge only what comes next
+    m.inputAt = Date.now();
+    m.pty?.write(String(data ?? ""));
+  });
+  ipcMain.on("member-resize", (_e, id: string, mid: string, cols: number, rows: number) => { const m = memberOf(String(id), String(mid)); if (m) size(m, cols, rows); });
+  ipcMain.handle("member-reset", (_e, id: string, mid: string) => memberReset(String(id), String(mid)));
+  ipcMain.handle("member-restart", (_e, id: string, mid: string) => memberRestart(String(id), String(mid)));
+  ipcMain.on("member-stop", (_e, id: string, mid: string) => { const m = memberOf(String(id), String(mid)); if (m) stopTurn(m); });
+  ipcMain.on("member-off", (_e, id: string, mid: string) => {
+    const m = memberOf(String(id), String(mid));
+    if (!m?.pty) return;
+    memberOff(m);
+    duoPost(m.tab.id, "focus", tr("main.switchedOff", { names: fullName(m) }), { quiet: true });
+  });
+  ipcMain.on("member-on", (_e, id: string, mid: string) => {
+    const m = memberOf(String(id), String(mid));
+    if (!m || m.pty) return;
+    if (duoState(m.tab.id).autoHold?.[m.id]?.off) duoPause(m.tab.id, m.id, false); // before its limit renewed: as with "Resume"
+    else memberOn(m);
+    duoPost(m.tab.id, "focus", tr("main.switchedOn", { names: fullName(m) }), { quiet: true });
+  });
+}

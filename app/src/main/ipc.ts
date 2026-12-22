@@ -1,0 +1,84 @@
+// Every call the window may make (preload.ts names them), registered before its page is loaded. Each subject registers its own.
+import { registerBoardIpc } from "./board/board";
+import { registerDeliveryIpc } from "./chat/chatDelivery";
+import { registerChatImageIpc } from "./chat/chatImages";
+import { registerChatMediaIpc } from "./chat/chatMedia";
+import { registerChatIpc } from "./chat/chatMessages";
+import { registerChatPauseIpc } from "./chat/chatReading";
+import { registerSettingsIpc } from "./core/settings";
+import { registerLanguageIpc } from "./core/strings";
+import { registerUpdateIpc } from "./core/updates";
+import { registerFetchIpc } from "./git/gitFetch";
+import { registerGitPanelIpc } from "./git/gitPanel";
+import { registerJumpIpc } from "./git/jump";
+import { registerBranchIpc } from "./git/reviewBranch";
+import { registerVersionsIpc } from "./git/tabVersions";
+import { registerAutopauseIpc } from "./members/autopause";
+import { registerModelIpc } from "./members/codexProgram";
+import { registerLimitsIpc } from "./members/limits";
+import { registerMemberIpc } from "./members/memberIpc";
+import { registerNewProjectIpc } from "./projects/newProject";
+import { registerAccountsIpc } from "./projects/projectAccounts";
+import { registerFilesIpc } from "./projects/projectFiles";
+import { registerProjectToolsIpc } from "./projects/projectTools";
+import { registerProjectsIpc } from "./projects/projects";
+import { registerSlashIpc } from "./projects/slashCommands";
+import { registerWorkFolderIpc } from "./projects/workFolder";
+import { registerReportIpc } from "./reports/problemReports";
+import { registerResultIpc } from "./result/resultPage";
+import { registerResultToolsIpc } from "./result/resultTools";
+import { registerEarlierTabsIpc } from "./tabs/earlierTabs";
+import { registerTabIpc } from "./tabs/openTab";
+import { registerTitleIpc } from "./tabs/tabTitle";
+import { registerTransferIpc } from "./tabs/tabTransfer";
+import { registerGuideIpc } from "./window/guide";
+import { registerWindowIpc } from "./window/mainWindow";
+import { registerSkinsIpc } from "./window/skinStore";
+import { registerWindowStateIpc } from "./window/windowState";
+
+/** project: a folder given on the command line, opened alone. */
+export function registerIpc(project: string | undefined) {
+  registerWindowIpc();
+  registerSettingsIpc();
+  registerLanguageIpc();
+  registerSkinsIpc();
+  registerGuideIpc();
+  registerUpdateIpc();
+  registerWorkFolderIpc();
+
+  registerWindowStateIpc(project);
+  registerTabIpc();
+  registerTitleIpc();
+  registerEarlierTabsIpc();
+  registerTransferIpc();
+  registerVersionsIpc();
+
+  registerMemberIpc();
+  registerModelIpc();
+  registerLimitsIpc();
+  registerAutopauseIpc();
+
+  registerChatIpc();
+  registerChatImageIpc();
+  registerChatMediaIpc();
+  registerChatPauseIpc();
+  registerDeliveryIpc();
+
+  registerBoardIpc();
+  registerResultIpc();
+  registerResultToolsIpc();
+
+  registerProjectsIpc();
+  registerNewProjectIpc();
+  registerAccountsIpc();
+  registerProjectToolsIpc();
+  registerFilesIpc();
+  registerSlashIpc();
+
+  registerGitPanelIpc();
+  registerFetchIpc();
+  registerJumpIpc();
+  registerBranchIpc();
+
+  registerReportIpc();
+}

@@ -1,0 +1,162 @@
+// The AIs of a tab: joining and leaving, start and stop, switched off and on, a new conversation, a restart.
+import * as fs from "fs";
+import type { MemberKind } from "../../tabTypes";
+import { duoAsks } from "../chat/chatDelivery";
+import { duoPost, duoReadAll } from "../chat/chatMessages";
+import { duoSave, duoState, saveMembers } from "../chat/chatState";
+import { win } from "../core/appState";
+import { log } from "../core/log";
+import { killAll, killTree } from "../core/processes";
+import { saveSettings } from "../core/settings";
+import { tr } from "../core/strings";
+import { waitGone } from "../git/branchCopies";
+import { duoCopyClose } from "../result/resultCopies";
+import { duoResults } from "../result/resultPage";
+import * as DT from "../tabs/duoTransfer";
+import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, tabs } from "../tabs/tabs";
+import { duoAuto } from "./autopause";
+import { claudeSessionAt, duoResumable } from "./claudeSessions";
+import { codexHome } from "./codexProgram";
+import { freeName } from "./memberNames";
+import { asksPerson, isBusy, setMemberState, showMember, subagentsRun } from "./memberState";
+import { startClaude } from "./startClaude";
+import { startCodex } from "./startCodex";
+
+/** Processes Focus stopped itself: their exit is not shown. */
+export const quietExit = new WeakSet<object>();
+export const toMember = (m: Member, d: string) => win?.webContents.send("member-data", m.tab.id, m.id, d);
+
+/** An AI's process stops; what it is stays: its name, conversation, the letters waiting for it. Its process id, to wait for. */
+export function stopMember(m: Member): number[] {
+  clearInterval(m.poll); clearInterval(m.again); clearTimeout(m.upTimer); clearTimeout(m.flushTimer);
+  const p = m.pty, pid = p?.pid;
+  if (p) quietExit.add(p);
+  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, subCalls: undefined, kids: undefined,
+    subEnd: undefined, stopAt: undefined, limitAt: undefined, wentOnAt: undefined, queued: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, output: "" });
+  setMemberState(m, "");
+  try { p?.kill(); } catch { /* gone */ }
+  killTree(pid);
+  if (m.tmpDir) {
+    try { fs.rmSync(m.tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    m.tmpDir = undefined;
+  }
+  return pid ? [pid] : [];
+}
+
+/** Starts an AI in the tab's own folder. keep: its conversation goes on whatever its age (the person's restart). */
+export function startMember(m: Member, keep = false) {
+  m.want = false;
+  if (m.pty || m.gone) return;
+  if (duoState(m.tab.id).off?.[m.id]) { showMember(m); return; } // switched off: the window hears so
+  if (m.kind === "claude") startClaude(m, keep); else startCodex(m, keep);
+}
+
+/** Whether its conversation goes on: only within a day of its last work there, or when the tab has no chat to start from;
+ *  otherwise it starts fresh, and its rules send it to the summary and the end of the chat first (goesOn). */
+export function conversationOf(m: Member, keep: boolean): { resume?: string; goesOn: boolean } {
+  const talked = duoState(m.tab.id).msgs.some((x) => x.from !== "focus");
+  let at: number | undefined;
+  if (m.session) {
+    if (m.kind === "claude") at = claudeSessionAt(m.session);
+    else { const f = DT.findCodexRollout(codexHome(), m.session); try { if (f) at = fs.statSync(f).mtimeMs; } catch { /* gone */ } }
+  }
+  const resume = at !== undefined && (keep || !talked || duoResumable(at)) ? m.session : undefined;
+  return { resume, goesOn: !resume && talked };
+}
+
+/** The person's "restart with the update": once the AI is free (its background agents too) it starts again and its
+ *  conversation goes on; what waits for it in the chat goes to the new one. "" or why not. */
+export function memberRestart(id: string, mid: string): string {
+  const m = memberOf(id, mid);
+  if (!m) return tr("main.noTab");
+  if (!m.pty) { memberOn(m); return ""; }
+  if (m.again) return "";
+  let calm = 0;
+  m.again = setInterval(() => {
+    const working = isBusy(m) || asksPerson(m) || (m.kind === "claude" && subagentsRun(m)) || Date.now() - (m.sentAt ?? 0) < 4000;
+    calm = working ? 0 : calm + 1;
+    if (calm < 2) return;
+    log(`${m.kind} [${id}:${mid}]: restarted by the person, for its update`);
+    void startOver(m, true);
+  }, 1000);
+  return "";
+}
+
+/** Stops an AI and starts it anew: with its conversation (keep) or an empty one. */
+export async function startOver(m: Member, keep: boolean) {
+  await waitGone(stopMember(m), 5000);
+  if (m.gone || !tabs.has(m.tab.id)) return;
+  win?.webContents.send("member-reset", m.tab.id, m.id); // before the new one's first output: the terminal is cleared
+  startMember(m, keep);
+}
+
+/** Switches an AI off with everything it started (helpers, commands, servers): the plug out of the socket, for one that no
+ *  stop reaches. Its conversation stays; the step it was on is lost. It is off until it is switched on. */
+export function memberOff(m: Member) {
+  const id = m.tab.id, p = m.pty;
+  (duoState(id).off ??= {})[m.id] = true;
+  duoSave(id);
+  log(`${m.kind} [${id}:${m.id}]: switched off`);
+  if (!p) { showMember(m); return; }
+  quietExit.add(p);
+  // the whole tree while its head stands: without it the rest would not be found
+  killAll(p.pid, () => { if (m.pty === p) stopMember(m); });
+}
+/** Switched on again: its conversation goes on. */
+export function memberOn(m: Member) {
+  const st = duoState(m.tab.id);
+  if (st.off?.[m.id]) { delete st.off[m.id]; duoSave(m.tab.id); }
+  void startOver(m, true);
+}
+
+/** The person starts an AI's conversation over: an empty one (the old one stays in its CLI's own history). */
+export async function memberReset(id: string, mid: string): Promise<boolean> {
+  const m = memberOf(id, mid);
+  if (!m) return false;
+  const st = duoState(id);
+  delete st.off?.[mid];
+  delete st.aside?.[mid];
+  delete st.autoHold?.[mid]?.off;
+  m.session = undefined;
+  Object.assign(m, { inbox: [], switchTo: undefined, ctx: undefined, rollout: undefined });
+  log(`${m.kind} [${id}:${mid}]: reset, a new conversation`);
+  await startOver(m, false);
+  saveMembers(m.tab);
+  return true;
+}
+
+/** An AI joins the tab: with its own name, the chat so far behind it (it reads the summary and the chat's end itself). */
+export function memberAdd(id: string, kind: MemberKind): string {
+  const t = tabs.get(id);
+  if (!t) return tr("main.noTab");
+  const n = Math.max(0, ...t.members.map((m) => Number(/^m(\d+)$/.exec(m.id)?.[1]) || 0)) + 1;
+  const tints = presentIn(t).filter((m) => m.kind === kind).map((m) => m.tint);
+  let tint = 0;
+  while (tints.includes(tint)) tint++;
+  const m = newMember(t, { id: `m${n}`, kind, name: freeName(t.members.map((x) => x.name)), tint });
+  t.members.push(m);
+  saveSettings({ lastKind: kind });
+  saveMembers(t);
+  duoReadAll(id, m.id);
+  win?.webContents.send("members", id, t.members.map(memberInfo));
+  duoPost(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id });
+  duoAuto(m); // its account may be at its limit already
+  log(`member ${m.id} (${kind}) joined ${id}`);
+  return "";
+}
+
+/** An AI leaves the tab: its process stops, its messages stay. */
+export function memberRemove(id: string, mid: string) {
+  const t = tabs.get(id), m = memberOf(id, mid);
+  if (!t || !m) return;
+  stopMember(m);
+  m.gone = true;
+  const st = duoState(id), r = duoResults.get(id);
+  for (const k of ["paused", "missed", "autoHold", "off", "aside", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
+  duoAsks.get(id)?.delete(mid);
+  if (r) duoCopyClose(r, mid);
+  saveMembers(t);
+  win?.webContents.send("members", id, t.members.map(memberInfo));
+  duoPost(id, "focus", tr("main.left", { name: fullName(m) }), { quiet: true });
+  log(`member ${mid} left ${id}`);
+}

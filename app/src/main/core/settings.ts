@@ -1,0 +1,44 @@
+// Focus's settings (userData/settings.json): their shape, reading and saving.
+import { app, ipcMain } from "electron";
+import * as fs from "fs";
+import * as path from "path";
+import type { MemberKind } from "../../tabTypes";
+import { log } from "./log";
+import { readJson, writeSafe } from "./safeFile";
+
+/** Language chosen in Settings → General: "system" | "ru" | "en" (userData/settings.json). */
+const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
+interface Settings {
+  lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string; lastSkin?: string;
+  /** Versions: each tab's folder a local git repository with a version per finished stage (off unless turned on). */
+  duoVersions?: boolean;
+  /** The two halves and frames of the tab arranged last: a new tab opens with them. */
+  duoLayout?: unknown;
+  /** The AI settled last in a new tab: the next one opened without a choice gets it. */
+  lastKind?: MemberKind;
+  /** The person trusts the tabs' own folders, all of them: Claude and Codex do not ask about each (tabTrusted). */
+  trustTabs?: boolean;
+  /** The names given to AIs last, in any tab. */
+  lastNames?: string[];
+  /** An AI near the end of its usage limits is paused until they renew: everywhere, unless turned off. */
+  autoPause?: boolean;
+  /** Focus's own crashes sent to its developers on their own (on unless turned off). */
+  crashReports?: boolean;
+}
+let settingsGood: Settings | undefined; // as read last in this run
+export function loadSettings(): Settings {
+  const r = readJson<Settings>(settingsFile());
+  if (r.value) settingsGood = r.value;
+  return r.value ?? (r.missing ? {} : settingsGood ?? {});
+}
+/** Versions (git in each tab's folder) are off unless the user turned them on in the settings. */
+export const duoVersionsOn = () => loadSettings().duoVersions === true;
+export function saveSettings(s: Settings) {
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  writeSafe(settingsFile(), JSON.stringify({ ...loadSettings(), ...s }, null, 2));
+}
+
+export function registerSettingsIpc() {
+  ipcMain.handle("trust-tabs-get", () => loadSettings().trustTabs === true);
+  ipcMain.handle("trust-tabs-set", (_e, on: boolean) => { saveSettings({ trustTabs: on === true }); log(`the tabs' folders: ${on === true ? "trusted by the person" : "asked about again"}`); });
+}

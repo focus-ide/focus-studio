@@ -1,0 +1,124 @@
+// The Codex program: where it is, its own configuration, the models it offers.
+import { ipcMain } from "electron";
+import * as fs from "fs";
+import * as path from "path";
+import { type DuoAgent, duoSave, duoState } from "../chat/chatState";
+import { isWin } from "../core/env";
+import { log } from "../core/log";
+import { commonBinDirs, findExecutable, home } from "../core/processes";
+import { memberOf } from "../tabs/tabs";
+import { showMember } from "./memberState";
+import { flush, memberSend } from "./terminalInput";
+
+let codexExe: string | null | undefined, codexAsked = 0;
+/** codex in PATH, else the one inside the Codex app (Windows Store; its folder carries the version). */
+export function findCodex(): string | null {
+  if (codexExe ? fs.existsSync(codexExe) : codexExe === null && Date.now() - codexAsked < 60_000) return codexExe ?? null; // none: asked again later
+  codexAsked = Date.now();
+  const found = findExecutable("codex", commonBinDirs);
+  if (found && !/\.(cmd|bat)$/i.test(found)) return (codexExe = found);
+  if (isWin) try {
+    const loc = (require("child_process").execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+      "(Get-AppxPackage OpenAI.Codex).InstallLocation"], { encoding: "utf8", windowsHide: true, timeout: 20_000 }) as string)
+      .split(/\r?\n/)[0].trim();
+    const exe = loc && path.join(loc, "app", "resources", "codex.exe");
+    if (exe && fs.existsSync(exe)) return (codexExe = exe);
+  } catch { /* no Codex app */ }
+  return (codexExe = found ?? null);
+}
+
+export const codexHome = () => process.env.CODEX_HOME || path.join(home, ".codex");
+
+/** The model and effort of the user's own Codex config (read only, never written): what Codex runs without our flags. */
+export function codexConfigModel(): { model?: string; effort?: string } {
+  try {
+    const top = fs.readFileSync(path.join(codexHome(), "config.toml"), "utf8").split(/^\s*\[/m)[0]; // before any [table]
+    const val = (k: string) => new RegExp(`^\\s*${k}\\s*=\\s*["']([^"'\\r\\n]+)["']`, "m").exec(top)?.[1];
+    return { model: val("model"), effort: val("model_reasoning_effort") };
+  } catch { return {}; }
+}
+
+/** The lines of one table of the person's own Codex config ("": those before the first table). */
+function codexOwn(table: string): string {
+  try {
+    const text = fs.readFileSync(path.join(codexHome(), "config.toml"), "utf8");
+    if (!table) return text.split(/^\s*\[/m, 1)[0];
+    return new RegExp(`^\\s*\\[${table}\\]\\s*$([\\s\\S]*?)(?=^\\s*\\[[^\\]\\n]+\\]\\s*$|(?![\\s\\S]))`, "m").exec(text)?.[1] ?? "";
+  } catch { return ""; }
+}
+/** The folders the person's own Codex config lets it write in: Focus's list for a launch would replace them. */
+export function codexOwnRoots(): string[] {
+  const list = /^\s*writable_roots\s*=\s*\[([^\]]*)\]/m.exec(codexOwn("sandbox_workspace_write"))?.[1] ?? "";
+  try { return [...list.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((x) => (x[2] !== undefined ? x[2] : JSON.parse(`"${x[1]}"`) as string)); }
+  catch { return []; }
+}
+/** Codex only reads in a folder without git, as a tab's own is, and asks for every change: here it works in the tab's
+ *  folder and the projects (workDirs) without a question; the rest of the disk and the network stay closed. On Windows it
+ *  does so only with its Windows sandbox on; the kind taken here needs no administrator. What it asks beyond that (another
+ *  folder, the network, a project's .git) goes to Codex's own automatic reviewer, not to the person. What the person's own
+ *  config says of any of these stands. */
+export function codexMode(): string[] {
+  const own = /^\s*(sandbox_mode|default_permissions)\s*=/m.test(codexOwn("")), win = /^\s*sandbox\s*=/m.test(codexOwn("windows")) || /^\s*windows(\.sandbox)?\s*=/m.test(codexOwn(""));
+  const asks = /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn(""));
+  return [...(own ? [] : ["-c", `sandbox_mode="workspace-write"`]), ...(own || win || !isWin ? [] : ["-c", `windows.sandbox="unelevated"`]),
+    ...(asks ? [] : ["-c", `approvals_reviewer="auto_review"`])];
+}
+
+/** A model Codex offers: slug, full name with version, effort levels, the default level, what it takes in. */
+interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
+let codexModelList: Promise<CodexModel[]> | undefined;
+/** The models Codex offers ("codex debug models"), asked once per app start. */
+function codexModels(): Promise<CodexModel[]> {
+  return (codexModelList ??= new Promise<CodexModel[]>((resolve) => {
+    const exe = findCodex();
+    if (!exe) { resolve([]); return; }
+    require("child_process").execFile(exe, ["debug", "models"], { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 << 20 },
+      (err: Error | null, out: string) => {
+        let list: CodexModel[] = [];
+        try {
+          const j = JSON.parse(out), all: any[] = Array.isArray(j) ? j : Array.isArray(j?.models) ? j.models : [];
+          // a readable full name: "GPT-6.3-Astra" -> "GPT-6.3 Astra"; from the slug when there is no display name
+          const nice = (s: string) => s.replace(/^gpt-/i, "GPT-").replace(/^(GPT-[\d.]+)-(?=[a-z])/i, "$1 ")
+            .replace(/(^|[\s-])([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
+          list = all.filter((m) => m && typeof m.slug === "string" && m.visibility !== "hide").map((m) => ({
+            slug: m.slug,
+            name: nice(String(m.display_name || m.slug)),
+            efforts: (Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [])
+              .map((x: any) => String(x?.effort ?? "")).filter(Boolean),
+            def: typeof m.default_reasoning_level === "string" ? m.default_reasoning_level : undefined,
+            input: Array.isArray(m.input_modalities) ? m.input_modalities.map(String) : [],
+          }));
+        } catch { if (err) log(`codex debug models: ${err.message}`); }
+        if (!list.length) codexModelList = undefined; // asked again next time
+        resolve(list);
+      });
+  }));
+}
+
+/** The person picked a model and effort for an AI: kept with the tab, applied now (or once it is free). */
+function duoSetModel(id: string, agent: DuoAgent, model: string, effort: string) {
+  const m = memberOf(id, agent);
+  model = model.trim(); effort = effort.trim();
+  if (!m || !/^[\w.\-\[\]]+$/.test(model) || !/^\w+$/.test(effort)) return;
+  const st = duoState(id), was = st.models?.[agent];
+  (st.models ??= {})[agent] = { model, effort };
+  duoSave(id);
+  if (!m.pty) return; // its next start takes them
+  if (m.kind === "claude") {
+    // Claude takes them between turns (its inbox waits for a free moment)
+    if (was?.model !== model) memberSend(m, `/model ${model}`);
+    if (was?.effort !== effort) memberSend(m, `/effort ${effort}`);
+    return;
+  }
+  m.switchTo = { model, effort };
+  flush(m);
+  showMember(m); // still waiting: Codex is working (or starting); shown on its button until it is typed
+}
+
+export function registerModelIpc() {
+  // the model menus of the chat's strip: Codex's models (asked once per start), the picks kept with the tab
+  ipcMain.handle("codex-models", () => codexModels());
+  ipcMain.handle("duo-models", (_e, id: string) => duoState(String(id)).models ?? {});
+  ipcMain.on("duo-set-model", (_e, id: string, agent: string, model: string, effort: string) =>
+    duoSetModel(String(id), String(agent), String(model ?? ""), String(effort ?? "")));
+}

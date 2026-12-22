@@ -1,0 +1,22 @@
+// The names AIs get in a tab.
+import type { MemberInfo } from "../../tabTypes";
+import { loadSettings, saveSettings } from "../core/settings";
+import { tabs } from "../tabs/tabs";
+import { nameParts, NAMES, pickName } from "./names";
+
+/** How many of the names given last are not given again: the tabs closed lately keep theirs to themselves. */
+const NAMES_KEPT = 100;
+/** A name nobody in the tab has or had, nor anyone in the other tabs. */
+export function freeName(taken: string[]): string {
+  const last = loadSettings().lastNames ?? Object.keys(NAMES).slice(0, 20); // the old list: every earlier tab has names of it
+  const name = pickName(taken, [...last, ...[...tabs.values()].flatMap((t) => t.members.map((m) => m.name))]);
+  saveSettings({ lastNames: [...last, name].slice(-NAMES_KEPT) });
+  return name;
+}
+export function nameMembers(list: MemberInfo[]) {
+  for (const m of list) {
+    const [base, num] = nameParts(m.name ?? ""), en = base && Object.keys(NAMES).find((k) => NAMES[k].split("|")[0] === base);
+    if (en) m.name = en + num; // a tab of an earlier version: its names were in Russian
+    if (!m.name) m.name = freeName(list.map((x) => x.name));
+  }
+}
