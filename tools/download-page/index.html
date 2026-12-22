@@ -1,0 +1,65 @@
+<!doctype html>
+<!-- The download page beside the updates (latest.yml, the installers): it reads the newest version from latest.yml, so its
+     address never changes. Focus-Setup.exe is a link to the newest installer, for a page without scripts.
+     tools/release.ps1 uploads it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus</title>
+<link rel="icon" href="focus.png">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 32px 20px; color: #dfe3ea; font: 16px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(60% 45% at 50% 0%, #2b2550 0%, transparent 70%), #111217; }
+  main { width: 100%; max-width: 520px; text-align: center; }
+  img { width: 112px; height: 112px; }
+  h1 { margin: 14px 0 6px; font-size: 38px; font-weight: 600; color: #fff; letter-spacing: -.01em; }
+  p { margin: 0 0 14px; }
+  .lead { color: #b7bdc9; }
+  .get { display: inline-block; margin: 14px 0 10px; padding: 14px 30px; border-radius: 12px; background: #5b46d8; color: #fff; font-size: 18px; font-weight: 600; text-decoration: none; }
+  .get:hover { background: #6b57e6; }
+  .get:focus-visible { outline: 3px solid #a99bff; outline-offset: 3px; }
+  .ver { min-height: 1.55em; color: #8f96a5; font-size: 14px; }
+  ul { margin: 26px 0 0; padding: 18px 20px 18px 38px; text-align: left; border: 1px solid #2a2d38; border-radius: 12px; background: #171920; color: #b7bdc9; font-size: 14.5px; }
+  li + li { margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="focus.png" alt="">
+  <h1>Focus</h1>
+  <p class="lead" data-t="lead">One workplace for Claude Code and ChatGPT: a chat with several AIs, a map of their changes, git and a shared board.</p>
+  <a class="get" id="get" href="Focus-Setup.exe" data-t="get">Download for Windows</a>
+  <p class="ver" id="ver"></p>
+  <ul>
+    <li data-t="needs">Windows 10 or 11. Claude Code or Codex must be installed: Focus runs them under your own account.</li>
+    <li data-t="sign">The installer has no digital signature, so Windows may show a warning: “More info”, then “Run anyway”.</li>
+    <li data-t="upd">After that Focus tells about new versions itself.</li>
+  </ul>
+</main>
+<script>
+  const ru = /^ru\b/i.test(navigator.language || "");
+  if (ru) {
+    const t = {
+      lead: "Одно рабочее место для Claude Code и ChatGPT: чат с несколькими ИИ, карта их правок, git и общая доска.",
+      get: "Скачать для Windows",
+      needs: "Windows 10 или 11. Нужен установленный Claude Code или Codex: Focus запускает их под вашей учётной записью.",
+      sign: "У установщика нет цифровой подписи, поэтому Windows может показать предупреждение: «Подробнее», затем «Выполнить в любом случае».",
+      upd: "Дальше Focus сам сообщает о новых версиях.",
+    };
+    document.documentElement.lang = "ru";
+    for (const e of document.querySelectorAll("[data-t]")) e.textContent = t[e.dataset.t];
+  }
+  fetch("latest.yml", { cache: "no-store" }).then((r) => (r.ok ? r.text() : Promise.reject(r.status))).then((y) => {
+    const one = (re) => (re.exec(y) || [])[1];
+    const file = one(/^path: (Focus-Setup-[\w.-]+\.exe)\s*$/m), version = one(/^version: ([\w.-]+)\s*$/m), size = Number(one(/^\s+size: (\d+)\s*$/m)), date = one(/^releaseDate: '?([^'\s]+)/m);
+    if (file) document.getElementById("get").href = file;
+    const parts = [version && `${ru ? "Версия" : "Version"} ${version}`, size && `${Math.round(size / 1048576)} ${ru ? "МБ" : "MB"}`,
+      date && new Date(date).toLocaleDateString(ru ? "ru" : "en", { day: "numeric", month: "long", year: "numeric" })];
+    document.getElementById("ver").textContent = parts.filter(Boolean).join(" · ");
+  }).catch(() => undefined); // the button leads to the newest installer all the same
+</script>
+</body>
+</html>

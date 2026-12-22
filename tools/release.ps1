@@ -1,5 +1,5 @@
 # Release a new Focus version for Windows: bump the version, build the server and the NSIS installer, upload to the
-# update server, keep only the two newest versions there.
+# update server, keep only the two newest versions there. The download page (tools/download-page) goes with it.
 #   npm run release                  (from app/; patch: 0.1.0 -> 0.1.1)
 #   npm run release -- -Bump minor   (or major; "none" = release the current version as it is)
 # Needs: FOCUS_RELEASE_HOST = ssh host of the update server (an alias from ~/.ssh/config works);
@@ -75,7 +75,9 @@ if (-not (Select-String -Path $aup -Pattern "url: $url" -SimpleMatch -Quiet)) { 
 Write-Host "== upload $exe"
 Invoke-Timed $scp @('-q', (Join-Path $build $exe), (Join-Path $build "$exe.blockmap"), "${server}:$remote/") 900
 Invoke-Timed $scp @('-q', (Join-Path $build 'latest.yml'), "${server}:$remote/latest.yml.new") 60
+Invoke-Timed $scp @('-q', (Join-Path $repo 'tools\download-page\index.html'), "${server}:$remote/index.html") 60
+Invoke-Timed $scp @('-q', (Join-Path $repo 'app\static\icon.png'), "${server}:$remote/focus.png") 60
 $prune = 'for v in $(ls Focus-Setup-*.exe | sed -e s/^Focus-Setup-// -e s/[.]exe$// | sort -V | head -n -2); do rm -f Focus-Setup-$v.exe Focus-Setup-$v.exe.blockmap; done'
-Invoke-Timed $ssh @($server, "cd $remote && timeout 10 mv -f latest.yml.new latest.yml && timeout 20 bash -c '$prune' && ls -l") 60
+Invoke-Timed $ssh @($server, "cd $remote && timeout 10 mv -f latest.yml.new latest.yml && ln -sfn $exe Focus-Setup.exe && timeout 20 bash -c '$prune' && ls -l") 60
 Write-Host "== Focus $ver released: ${url}latest.yml"
 if ($Bump -ne 'none') { Write-Host "   commit app/package.json and app/package-lock.json (version $ver)" }
