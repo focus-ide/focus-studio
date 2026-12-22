@@ -2,8 +2,8 @@
 // and an icon of what it does right now, the words in a hint; "+" adds one), the accounts' limits (one short meter each
 // under the chat's input), and the menu of each. A left click addresses it in the chat's input, a right click opens the
 // menu: its console, stop, pause, model and effort, compact, a new conversation, out of the tab.
-import type { AutoHolds, FocusApi } from "./bridge.js";
-import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "./tabTypes.js";
+import type { AutoHolds, FocusApi } from "../bridge.js";
+import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "../tabTypes.js";
 import { lang, t } from "./i18n.js";
 import { familyName, llmIcon, whoEl, whoLine } from "./llmIcons.js";
 import { confirmYesNo, showError } from "./filesPanel.js";

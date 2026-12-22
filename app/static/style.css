@@ -140,7 +140,7 @@ body { display: flex; flex-direction: column; }
 /* tab bar: the window skin = skin of the active tab; colors fade with it */
 #tabbar { flex: 0 0 32px; display: flex; align-items: stretch; background-color: var(--bar-bg); background-image: var(--bar-art); border-bottom: 1px solid var(--bar-border); user-select: none;
   transition: background-color 200ms ease, border-color 200ms ease; }
-/* the tab bar's own layout (src/tabStrip.ts): every tab and "+" stand where it puts them (translateX + width) and glide
+/* the tab bar's own layout (src/window/tabStrip.ts): every tab and "+" stand where it puts them (translateX + width) and glide
    from place to place; no flow, no scroll. Two sets: the left one with "+" after it, the right one pressed right. */
 #tabs { position: relative; flex: 1 1 0; min-width: 0; }
 #tabs > .tab { position: absolute; top: 0; bottom: 0; left: 0; box-sizing: border-box; min-width: 0; max-width: none;
@@ -152,7 +152,7 @@ body { display: flex; flex-direction: column; }
 /* squeezed tabs: the topic gives its room to the name; narrower still, an inactive tab hides its cross */
 #tabs > .tab.narrow .topic { display: none; }
 #tabs > .tab.tiny:not(.on) .close { display: none; }
-/* dragging a tab along the bar (src/tabStrip.ts): it rides above its neighbours and "+" */
+/* dragging a tab along the bar (src/window/tabStrip.ts): it rides above its neighbours and "+" */
 .tab.dragging { z-index: 5; }
 body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 /* A tab is a slanted card: the shape is drawn by ::before (skewed), the text stays upright.
@@ -239,12 +239,12 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 @keyframes page-fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* cards: each part has its own frame, fill and spacing (no two parts melt into one). Under the fill: the blurred window
-   picture of skins with one (--card-backdrop-layer, ", <still image fixed to the window>": src/skins.ts applyBackdrop;
+   picture of skins with one (--card-backdrop-layer, ", <still image fixed to the window>": src/window/skins.ts applyBackdrop;
    it ends the list, so the fill before it must be an image or gradient in such skins) - not a
    backdrop-filter, which blurred again in every frame while anything moved and took up to half of the GPU. */
 .gp, .right, .half.chat, .duo-board, .duo-result, .files-head, .gp-root, .files > .files-note.show {
   background: var(--tex-panel), var(--card-deco), var(--card-fill) var(--card-backdrop-layer,); border: 1px solid var(--card-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); box-sizing: border-box; }
-/* Glass: the git cards and the map card paint their fill on a layer under the content, at the opacity src/skins.ts
+/* Glass: the git cards and the map card paint their fill on a layer under the content, at the opacity src/window/skins.ts
    glassVars gives skins with a window picture - the blurred picture shows through them as through the terminal.
    Other skins: opacity 1, as before. The layer repeats the card's shadows: the inset ones (bevels, the colored stripes of
    the git parts) would sink under the fill; its outer ones are cut by the card's overflow. */
@@ -262,7 +262,7 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .view-host { position: absolute; inset: 0; visibility: hidden; }
 .view-host.on { visibility: inherit; z-index: 1; }
 .view-mount { position: absolute; inset: 0; } /* the view styles this one; its frame .view-host stays absolute */
-/* Loading ring of a tab part (src/loading.ts): CSS only, the compositor turns it. */
+/* Loading ring of a tab part (src/window/loading.ts): CSS only, the compositor turns it. */
 .files { position: relative; }
 .focus-loading { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; color: var(--text-mute); font-size: 12px; opacity: 1; transition: opacity 350ms ease; animation: focus-loading-in 400ms ease; }
 .focus-loading.out { opacity: 0; }
@@ -447,7 +447,7 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .gp-tsplit { flex: 0 0 var(--gap); margin: calc(var(--gap) * -1) 0; cursor: row-resize; background: transparent; border-radius: 3px; }
 .gp-tsplit:hover, .gp-tsplit.drag { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 60% 2px no-repeat; }
 .gp-root { display: none; }
-/* a review: the AI's verdict above the plate (src/reviewVerdict.ts). Rows are one line each, never wrapped: name (cut
+/* a review: the AI's verdict above the plate (src/window/reviewVerdict.ts). Rows are one line each, never wrapped: name (cut
    with "…"), a short colored word, the confidence - the percents are never colored. Only recommendations wrap. */
 .rv-card { display: none; }
 .rv-card.on { flex: 0 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; color: var(--text); font-size: 12px;
@@ -517,7 +517,7 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .files > .files-note.show { display: block; flex: none; }
 .files:focus { outline: none; }
 
-/* ---- YouTube (src/youtube.ts): under git, or floating over the corner of the AIs' half; folded, only its head is left ---- */
+/* ---- YouTube (src/window/youtube.ts): under git, or floating over the corner of the AIs' half; folded, only its head is left ---- */
 .yt { display: flex; flex-direction: column; overflow: hidden; background: var(--tex-panel), var(--card-deco), var(--card-fill) var(--card-backdrop-layer,); border: 1px solid var(--card-border);
   border-radius: var(--card-radius); box-shadow: var(--card-shadow); box-sizing: border-box; }
 .yt-head { flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; user-select: none; box-sizing: border-box; border-bottom: 1px solid var(--divider); }
@@ -752,7 +752,7 @@ body.resizing .yt-layer { pointer-events: none; } /* a border dragged across the
   background: var(--tip-bg); border: 1px solid var(--tip-border); color: var(--text); font-size: 11.5px; white-space: nowrap; box-shadow: 0 4px 14px #0009;
   transition: opacity 120ms ease, transform 120ms ease; }
 .ic-tip.on { opacity: 1; transform: translate(-50%, 0); }
-/* hover diff of a file row (src/diffPeek.ts): a dark bubble beside the row, ~60 lines / 640 px at most, scrolls inside */
+/* hover diff of a file row (src/window/diffPeek.ts): a dark bubble beside the row, ~60 lines / 640 px at most, scrolls inside */
 .diff-peek { position: fixed; z-index: 200; display: flex; flex-direction: column; min-width: 240px; max-width: min(640px, calc(100vw - 16px));
   max-height: min(calc(60 * 15px + 30px), calc(100vh - 16px)); box-sizing: border-box; border-radius: 6px; overflow: hidden;
   background: var(--tip-bg); border: 1px solid var(--tip-border); color: var(--text); box-shadow: 0 6px 22px #000a;
@@ -1060,7 +1060,7 @@ body.resizing iframe { pointer-events: none; }
 .duo-mark-row > .dlg-primary { align-self: auto; }
 .duo-mark-hint { flex: 1; color: var(--text-mute); font-size: 12px; }
 
-/* ---- the AIs of a tab (src/members.ts) ---- */
+/* ---- the AIs of a tab (src/window/members.ts) ---- */
 /* A family's oval is one colour for all of its AIs; each AI has its own shade for its messages: a dark ground (--m-base)
    passing into a lighter one (--m-glow) at the right edge, and a border in tone (--m-line). The same in every skin. */
 .fam-claude { --m-name: #ffa566; --m-mark: #ffa566; --m-oval: #b4531f; --m-line: #e07a35; --m-base: #191513; --m-glow: #6b3413; --m-soft: #2b211c; --m-edge: #50331f; }
@@ -1073,7 +1073,7 @@ body.resizing iframe { pointer-events: none; }
 .fam-codex.tint-3 { --m-mark: #dbe67f; --m-line: #a3b541; --m-base: #1a1c10; --m-glow: #4d5519; --m-soft: #26281a; --m-edge: #434a20; }
 .oval { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 1px 11px 2px; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
   font: 600 14px/1.45 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-/* the mark of an LLM family (src/llmIcons.ts) in place of its word: in its own colours, white in an oval */
+/* the mark of an LLM family (src/window/llmIcons.ts) in place of its word: in its own colours, white in an oval */
 .llm { width: 1.3em; height: 1.3em; margin-right: .4em; vertical-align: -.27em; }
 .oval .llm { width: 1.15em; height: 1.15em; vertical-align: -.2em; filter: brightness(0) invert(1); }
 .who { white-space: nowrap; }
@@ -1202,7 +1202,7 @@ body.resizing iframe { pointer-events: none; }
 .views-menu .mdl-box button.on::before { content: none; }
 .mdl-none { color: var(--text-mute); margin-bottom: 4px; }
 
-/* ---- a tab's page: the chat's half and the AIs' half (src/frames.ts), a console over the AIs' half (src/consoles.ts) ---- */
+/* ---- a tab's page: the chat's half and the AIs' half (src/window/frames.ts), a console over the AIs' half (src/window/consoles.ts) ---- */
 .halves { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; overflow: hidden; }
 .halves.swap { flex-direction: row-reverse; }
 .half { min-width: 0; min-height: 0; }
@@ -1224,7 +1224,7 @@ body.resizing iframe { pointer-events: none; }
 .fr-split.yt-grip.at-r::before { border-right-width: 2px; border-radius: 0 7px 0 0; }
 .fr-split.yt-grip.at-l::before { border-left-width: 2px; border-radius: 7px 0 0 0; }
 .fr-split.yt-grip:hover::before { border-color: var(--split-hi); opacity: 1; }
-/* the menu of the sets: a small scheme of the page each (src/setsMenu.ts) */
+/* the menu of the sets: a small scheme of the page each (src/window/setsMenu.ts) */
 .views-menu.sets-menu { max-width: 96vw; padding: 8px; }
 .sets { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; }
 .views-menu .set-tile { display: flex; flex-direction: column; gap: 5px; align-items: center; padding: 7px; border-radius: 8px; }
@@ -1242,7 +1242,7 @@ body.resizing iframe { pointer-events: none; }
 .views-menu .sets-free { grid-column: 1 / -1; margin-top: 4px; padding: 6px 10px 6px 26px; border-top: 1px solid var(--divider); border-radius: 0 0 6px 6px; }
 body.resizing { user-select: none; }
 /* The console is laid out all the time, only out of sight: the hidden terminals keep their real size, their screens are read.
-   It slides out at the chat's edge of the window, the chat gives it the place (src/frames.ts). */
+   It slides out at the chat's edge of the window, the chat gives it the place (src/window/frames.ts). */
 .console { position: absolute; top: 0; bottom: 0; right: 0; z-index: 5; width: min(var(--con-w, 690px), 100%); display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid var(--m-line); border-radius: 10px 8px 8px 10px; background: linear-gradient(var(--term-bg), var(--term-bg)), var(--bg); box-shadow: 0 0 18px rgba(0, 0, 0, .5);
   visibility: hidden; transform: translateX(calc(100% + 60px)); transition: transform .24s ease, visibility 0s linear .24s; }

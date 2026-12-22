@@ -1,6 +1,6 @@
 // Completion in the chat's input: "@" offers the tab's AIs and the project's files, "/" the commands and skills of
 // Claude Code (at the start of a line, or right after an AI's name).
-import type { SlashItem } from "./bridge.js";
+import type { SlashItem } from "../bridge.js";
 
 /** show: how the label looks, when not as its text. */
 export interface Suggestion { label: string; detail: string; insert: string; show?: Node }

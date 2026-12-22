@@ -39,7 +39,7 @@ export interface AllLimits {
   codex?: { five?: LimitWin; week?: LimitWin; at: number };
 }
 
-/** The frames of the AIs' half of the tab, and the ready sets they stand in (src/frames.ts). */
+/** The frames of the AIs' half of the tab, and the ready sets they stand in (src/window/frames.ts). */
 export type FrameKind = "map" | "git" | "youtube" | "board" | "result";
 export type FrameSet = "none" | "git" | "code" | "code_result" | "result" | "board" | "board_result" | "map_board";
 /** What the page shows, as the AIs are told of it (YouTube aside, it is in every set): the set, its frames, who chose it

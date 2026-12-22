@@ -1,6 +1,6 @@
 // The map frame: the AIs' change map, diagrams and canvas, one view at a time with a switcher. Views stay mounted per tab
 // (their state and scroll survive switching).
-import type { FileBytes, FocusApi, ViewInfo } from "./bridge.js";
+import type { FileBytes, FocusApi, ViewInfo } from "../bridge.js";
 import type { Hunk } from "./filesPanel.js";
 import { t, format } from "./i18n.js";
 import { themeOf } from "./skins.js";

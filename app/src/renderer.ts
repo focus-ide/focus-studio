@@ -1,30 +1,30 @@
 // Renderer (ES module). Tabs; each tab = a chat with its AIs on one half and the frames the AIs open on the other.
 import type { ChatMsg, CreateOpts, JumpAnswer, JumpAside, JumpError, FocusApi, SavedTab, UiState } from "./bridge.js";
 import type { AllLimits, FrameKind, FrameSet, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
-import { t, setStrings, translatePage } from "./i18n.js";
-import { chooseBranch } from "./projectsDialog.js";
-import { duoProjectMenu, fmtWhen, importDuo, type DuoProject, type DuoProjectHost } from "./duoProjects.js";
-import { FilesPanel, confirmYesNo, showError } from "./filesPanel.js";
-import { addLoader } from "./loading.js";
-import { openSettings, type UpdateStatus } from "./settings.js";
-import { initSkins, resolveSkin, skinAccent, onTabSkins, contrastReport, skinList, skinMenuAt, tabSkinsChanged, applyBackdrop, DEFAULT_SKIN } from "./skins.js";
-import { MiniPlayer, parseYoutube } from "./youtube.js";
-import { VerdictCard, toVerdict } from "./reviewVerdict.js";
-import { TabStrip } from "./tabStrip.js";
-import { ReportNotice } from "./reportDialog.js";
-import { Members, fullName, menuRows, popup } from "./members.js";
-import { whoLine } from "./llmIcons.js";
-import { Consoles, type FontControl } from "./consoles.js";
-import { Asks } from "./asks.js";
-import { ChatPane } from "./chatPane.js";
-import { Frames, SETS, SET_IDS } from "./frames.js";
-import { setsMenu } from "./setsMenu.js";
-import { MapFrame, type AnyGraph } from "./mapFrame.js";
-import { DuoResult } from "./duoResult.js";
-import { DuoBoard } from "./duoBoard.js";
-import { cacheGet, cacheKeep, cachePut, cacheTake } from "./cache.js";
+import { t, setStrings, translatePage } from "./window/i18n.js";
+import { chooseBranch } from "./window/projectsDialog.js";
+import { duoProjectMenu, fmtWhen, importDuo, type DuoProject, type DuoProjectHost } from "./window/duoProjects.js";
+import { FilesPanel, confirmYesNo, showError } from "./window/filesPanel.js";
+import { addLoader } from "./window/loading.js";
+import { openSettings, type UpdateStatus } from "./window/settings.js";
+import { initSkins, resolveSkin, skinAccent, onTabSkins, contrastReport, skinList, skinMenuAt, tabSkinsChanged, applyBackdrop, DEFAULT_SKIN } from "./window/skins.js";
+import { MiniPlayer, parseYoutube } from "./window/youtube.js";
+import { VerdictCard, toVerdict } from "./window/reviewVerdict.js";
+import { TabStrip } from "./window/tabStrip.js";
+import { ReportNotice } from "./window/reportDialog.js";
+import { Members, fullName, menuRows, popup } from "./window/members.js";
+import { whoLine } from "./window/llmIcons.js";
+import { Consoles, type FontControl } from "./window/consoles.js";
+import { Asks } from "./window/asks.js";
+import { ChatPane } from "./window/chatPane.js";
+import { Frames, SETS, SET_IDS } from "./window/frames.js";
+import { setsMenu } from "./window/setsMenu.js";
+import { MapFrame, type AnyGraph } from "./window/mapFrame.js";
+import { DuoResult } from "./window/duoResult.js";
+import { DuoBoard } from "./window/duoBoard.js";
+import { cacheGet, cacheKeep, cachePut, cacheTake } from "./window/cache.js";
 
-/** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
+/** The tab bar: two sets of tabs and "+", laid out by its own code (src/window/tabStrip.ts). */
 const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!);
 
 const api = (window as any).focusApi as FocusApi;
@@ -983,7 +983,7 @@ async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>, background
 
 // ---------- window state (tabs, drafts) ----------
 
-/** YouTube: one player for the window (src/youtube.ts); its link, title and recent list are kept. */
+/** YouTube: one player for the window (src/window/youtube.ts); its link, title and recent list are kept. */
 const player = new MiniPlayer();
 player.onChange = () => saveSoon();
 /** The consoles' text size: one for all tabs, kept between runs. */

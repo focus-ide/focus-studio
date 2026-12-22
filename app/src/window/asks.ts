@@ -1,7 +1,7 @@
 // An AI of the tab waiting for the person in its console: the menu its program shows is read off the screen and stands
 // in the chat as a card with buttons; a click presses the program's own keys. A wait the screen does not show as a menu
 // is a plain card that opens the console.
-import type { FocusApi } from "./bridge.js";
+import type { FocusApi } from "../bridge.js";
 import type { Members } from "./members.js";
 import { familyClass } from "./members.js";
 import { whoLine } from "./llmIcons.js";

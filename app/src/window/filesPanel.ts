@@ -426,7 +426,7 @@ export class FilesPanel {
     this.root.append(head, this.stack, this.note);
   }
 
-  /** A card above the parts (a review's verdict, src/reviewVerdict.ts). */
+  /** A card above the parts (a review's verdict, src/window/reviewVerdict.ts). */
   mountTop(card: HTMLElement) { this.root.insertBefore(card, this.stack); }
 
   private allParts(): Part<any>[] { return [this.tree, this.picked, this.files.staged, this.files.unstaged]; }

@@ -1,8 +1,8 @@
 // The consoles of a tab's AIs: one terminal per AI, all alive and at their real size all the time (the menus their
 // programs show are read off these screens), one of them at a time slides out at the chat's edge of the window; the chat gives it the place. Its header has
 // the AI's name and a cross; another AI's console takes its place at once.
-import type { FocusApi } from "./bridge.js";
-import type { MemberInfo } from "./tabTypes.js";
+import type { FocusApi } from "../bridge.js";
+import type { MemberInfo } from "../tabTypes.js";
 import { familyClass } from "./members.js";
 import { llmIcon } from "./llmIcons.js";
 import { t } from "./i18n.js";

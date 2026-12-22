@@ -1,7 +1,7 @@
 // The marks of the LLM families (static/llm/<family>.png, 96x96, transparent). An AI of a tab is shown as its family's mark
 // and its own name; the family's word stays in the mark's hint and in every text the AIs read. Families no AI of Focus is
 // of yet have their marks here too; one that is not in the table gets "other".
-import type { MemberInfo, MemberKind } from "./tabTypes.js";
+import type { MemberInfo, MemberKind } from "../tabTypes.js";
 
 /** Family (the mark's file name): what it is called. */
 export const LLM: Record<string, string> = {

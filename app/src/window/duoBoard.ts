@@ -16,7 +16,7 @@
 // items clicked come here (onRef) and the chat puts a reference to them into its input; a reference clicked in the chat
 // comes back (show) and brings them into view. The board tells which items it has (has()), for references to removed ones.
 import { t, lang } from "./i18n.js";
-import type { MemberInfo } from "./tabTypes.js";
+import type { MemberInfo } from "../tabTypes.js";
 import { familyClass, fullName } from "./members.js";
 import { whoEl } from "./llmIcons.js";
 

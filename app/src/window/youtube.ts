@@ -1,4 +1,4 @@
-// The YouTube frame: in every tab, unfolded by an AI or the person (src/frames.ts). One player for the whole window: tabs are separate DOM trees and moving an iframe
+// The YouTube frame: in every tab, unfolded by an AI or the person (src/window/frames.ts). One player for the whole window: tabs are separate DOM trees and moving an iframe
 // reloads it, so the iframe lives in a window-wide layer and is laid over the empty slot of the active tab's frame. In a
 // tab where the frame is folded into its bar the video is hidden, the sound goes on. It pauses when an AI needs the person (renderer.ts).
 // Referer for the embed player: main (src/ytGuard.ts); links from the player open in the browser.

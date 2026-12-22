@@ -1,4 +1,4 @@
-// The button with the sets of frames (src/frames.ts): a menu of small schemes of the page. A set the person picks stays, the
+// The button with the sets of frames (src/window/frames.ts): a menu of small schemes of the page. A set the person picks stays, the
 // AIs only propose another; the row below gives the choice back to them.
 import { SETS, SET_IDS, type Frames } from "./frames.js";
 import { t } from "./i18n.js";

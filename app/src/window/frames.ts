@@ -8,7 +8,7 @@
 // console that is out stands at the chat's edge of the window and takes its place from the empty half, then from the chat,
 // then from the frames. Every frame stays one element for the tab's life and is only placed (a page inside an iframe
 // starts over when its element is moved in the document).
-import type { FrameKind, FrameSet, FramesInfo } from "./tabTypes.js";
+import type { FrameKind, FrameSet, FramesInfo } from "../tabTypes.js";
 import { t } from "./i18n.js";
 
 type Big = "map" | "board" | "result";
