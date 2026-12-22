@@ -43,9 +43,9 @@ they can answer questions about Focus, and reads well for people too.
 ## What you need
 
 - Windows 10 or 11. A macOS build can be made from the sources, but it does not update itself.
-- git.
 - Claude Code (`claude` in `PATH`), Codex (`codex` in `PATH`, or the Codex app), or both, installed and signed in with your
   own account.
+- git is optional: branches, versions and the git panel need it, the rest works without it.
 
 ## Build from source
 

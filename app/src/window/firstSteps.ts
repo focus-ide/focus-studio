@@ -1,5 +1,5 @@
-// Help for one who does not know what to do yet: a line to give to any AI the person already talks to (it leads to the guide
-// on the website, written for AIs), and the first steps for those who would rather read.
+// The guide for the person's AI: a line to copy (it leads to the guide on the website, written for AIs), and a link to the
+// first steps.
 import type { ChatMsg, FocusApi } from "../bridge.js";
 import { copyText, h } from "./helpers.js";
 import { t } from "./i18n.js";

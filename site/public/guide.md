@@ -34,14 +34,15 @@ edits.
 ## Requirements
 
 - Windows 10/11. (A macOS build can be made from sources but does not update itself.)
-- `git`, and at least one AI: Claude Code (`claude` in `PATH`, logged in) or Codex (`codex` in `PATH`, or the Codex app).
+- At least one AI: Claude Code (`claude` in `PATH`, logged in) or Codex (`codex` in `PATH`, or the Codex app).
+- `git` is optional: branches, versions and the git panel need it, the chat and the tabs work without it.
 - Nothing else for the installed app (the C# server is bundled). Building from sources needs Node.js and .NET 9 SDK.
 
 ### The first start
 
-Focus opens with one tab and Claude in it: write in the chat on the right what to do. For a person who does not know how to
-begin there is a hint with a button that copies a line to give to any AI they already talk to (it sends that AI to
-`https://focusstudio.dev/llms.txt`) and a link to the first steps, `https://focusstudio.dev/start`. The hint stands in the
+Focus opens with one tab and Claude in it: write in the chat on the right what to do. The line
+"Guide for your AI:" has a button that copies words to paste to any other AI (they send it to
+`https://focusstudio.dev/llms.txt`) and a link to the first steps, `https://focusstudio.dev/start`. It stands in the
 empty chat until the person's first message, on the screen without tabs, and under the line "Claude did not start" /
 "ChatGPT did not start", where the copied words also name the program that is missing. The installer has the same line on its page with
 the work copies folder.

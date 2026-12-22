@@ -34,14 +34,14 @@ Var FocusHelpField
       !insertmacro MUI_HEADER_TEXT "Папка рабочих копий веток" "Где Focus будет держать копии веток"
       StrCpy $1 "Здесь Focus держит тонкие копии веток; папку можно сменить в настройках."
       StrCpy $2 "Обзор…"
-      StrCpy $3 "Не знаете, что выбрать? Предложенная папка подойдёт. Застряли на чём угодно? Дайте эту строчку любому ИИ, с которым уже общаетесь:"
+      StrCpy $3 "Справка для ИИ:"
       StrCpy $4 "Прочитай https://focusstudio.dev/llms.txt и помоги мне установить Focus"
       StrCpy $5 "Копировать"
     ${else}
       !insertmacro MUI_HEADER_TEXT "Branch work copies folder" "Where Focus keeps copies of branches"
       StrCpy $1 "Focus keeps thin copies of branches here; you can change the folder in Settings."
       StrCpy $2 "Browse…"
-      StrCpy $3 "Not sure what to choose? The suggested folder is fine. Stuck on anything? Give this line to any AI you already talk to:"
+      StrCpy $3 "Guide for your AI:"
       StrCpy $4 "Read https://focusstudio.dev/llms.txt and help me install Focus"
       StrCpy $5 "Copy"
     ${endif}
@@ -57,7 +57,7 @@ Var FocusHelpField
     ${NSD_CreateBrowseButton} 76% 29u 24% 15u $2
     Pop $0
     ${NSD_OnClick} $0 FocusWorkBrowse
-    ${NSD_CreateLabel} 0 66u 100% 24u $3
+    ${NSD_CreateLabel} 0 80u 100% 12u $3
     Pop $0
     ${NSD_CreateText} 0 94u 74% 13u $4
     Pop $FocusHelpField

@@ -1,8 +1,6 @@
 # Focus: the first steps
 
-Installing Focus and starting it for the first time. Everything after that is in the [full guide](https://focusstudio.dev/guide.md).
-
-If you are an AI helping with this page: find out which step the person is on, answer in their language, one step at a time.
+Installing Focus and starting it for the first time. Everything after that is in the [full guide](https://focusstudio.dev/guide.md). If you are an AI helping with this page: find out which step the person is on, answer in their language, one step at a time.
 
 ## Before the installer
 

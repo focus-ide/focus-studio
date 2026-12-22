@@ -5,13 +5,15 @@
       "Если язык Windows не русский и не английский, Focus открывается по-английски. Раньше он открывался по-русски.",
       "Если во вкладке есть John и John 2, сообщение для «John 2» больше не будит John.",
       "В тёмных скинах нет белых полос прокрутки: все полосы тонкие и в цветах скина.",
-      "День недели в сообщениях о паузе пишется на языке программы."
+      "День недели в сообщениях о паузе пишется на языке программы.",
+      "Подсказка в пустом чате и в установщике стала короче: «Справка для ИИ» и кнопка «Скопировать»."
     ],
     "en": [
       "When Windows speaks neither English nor Russian, Focus opens in English. Before, it opened in Russian.",
       "With John and John 2 in one tab, a message to \"John 2\" no longer wakes John.",
       "No white scroll bars in dark skins: every scroll bar is thin and in the skin's colours.",
-      "The day of the week in the messages about a pause is written in the program's language."
+      "The day of the week in the messages about a pause is written in the program's language.",
+      "The hint in the empty chat and in the installer is shorter: \"Guide for your AI\" and a Copy button."
     ]
   },
   {
