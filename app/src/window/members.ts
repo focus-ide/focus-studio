@@ -8,17 +8,12 @@ import { lang, t } from "./i18n.js";
 import { familyName, llmIcon, whoEl, whoLine } from "./llmIcons.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
 import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
+import { h } from "./helpers.js";
 
 /** Shades a family's messages take in turn (style.css .fam-claude.tint-N, .fam-codex.tint-N). */
 const TINTS = 4;
 /** A question's words in a hint, at most. */
 const HINT_MAX = 240;
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 /** What an AI does, as a small drawing: MemberDoing.k, and free / wait / pause / off. The parts a, b, c move a little while
  *  it goes on (static/style.css .mem-act). */

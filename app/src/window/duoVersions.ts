@@ -2,6 +2,7 @@
 // (duo_version) before each "done". Here the user sees them (time, who, what, files changed), looks at an old one in
 // the pane (read-only) or returns the folder to it (a new version: nothing is lost).
 import { lang, t } from "./i18n.js";
+import { h } from "./helpers.js";
 
 export interface VersionRow { hash: string; short: string; at: number; who: string; text: string; files: number }
 export interface VersionView { short: string; at: number; page: string; url?: string }
@@ -16,13 +17,6 @@ export interface VersionsApi {
   /** duo_version of an agent (the answer for the agent); rect: the user's Result pane on the screen, for the cover. */
   duoVersion(id: string, agent: string, message: string, rect?: { x: number; y: number; width: number; height: number }): Promise<string>;
 }
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 /** "12 Dec 14:05": a version's time. */
 export const versionTime = (ms: number) => {

@@ -4,6 +4,7 @@
 // Referer for the embed player: main (src/ytGuard.ts); links from the player open in the browser.
 
 import { t } from "./i18n.js";
+import { h } from "./helpers.js";
 
 /** A composition that really started playing: video id, the link to open it again, its title. */
 export interface YtRecent { id: string; url: string; title?: string }
@@ -56,13 +57,6 @@ export function embedUrl(text: string, autoplay: boolean): string | undefined {
   if (p.start) q.set("start", String(p.start));
   return `${EMBED}/embed/${p.video ?? "videoseries"}?${q}`;
 }
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 const ICON = {
   play: '<path d="M5 3.5v9l7.5-4.5z" fill="currentColor" stroke="none"/>',

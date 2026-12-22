@@ -1,4 +1,5 @@
 import { t } from "./i18n.js";
+import { h } from "./helpers.js";
 
 // Review verdict card (review tab, top of the git column): Claude's review_verdict - can the branch be merged, impact
 // rows the project's review instructions ask for, and problem + fix pairs for the PR author, each copyable.
@@ -39,13 +40,6 @@ export function toVerdict(raw: unknown, ref?: string): Verdict | undefined {
 export function recText(r: Recommendation): string {
   return r.problem && r.fix ? `${r.problem} — ${r.fix}` : r.problem || r.fix;
 }
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 const ICON = (body: string) =>
   `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;

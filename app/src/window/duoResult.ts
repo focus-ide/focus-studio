@@ -8,6 +8,7 @@
 import { t } from "./i18n.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
 import { openVersionsMenu, versionTime, type VersionRow, type VersionsApi } from "./duoVersions.js";
+import { h } from "./helpers.js";
 
 export type Device = "phone" | "phone-land" | "desktop";
 export interface ResultInfo { url?: string; file?: string; device: Device }
@@ -26,12 +27,6 @@ const DEVICES: Record<Device, { w: number; h: number; icon: string; key: string 
   desktop: { w: 1280, h: 800, icon: "🖥", key: "duo.devDesktop" },
 };
 
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 const btn = (text: string, tip: string, cls = "") => {
   const b = h("button", "duo-rbtn" + (cls ? " " + cls : ""), text) as HTMLButtonElement;
   b.title = tip;

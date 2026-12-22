@@ -3,6 +3,7 @@ import { skinPicker, tabSkinsChanged, DEFAULT_SKIN } from "./skins.js";
 import { chooseAccount, newAccountDialog, type AccountDraft, type AccountFormApi, type AccountView } from "./settings.js";
 import { showClone, showCreate, type RepoApi } from "./repoDialogs.js";
 import { duoProjectRow, importDuo, type DuoProject, type DuoProjectsApi } from "./duoProjects.js";
+import { h } from "./helpers.js";
 
 // Projects window and branch chooser: a new tab in a project, on a branch of it (existing or new from origin/<default>) or
 // as a review. Earlier tabs' folders are listed after the projects: a click opens the tab again, its menu has the rest.
@@ -27,13 +28,6 @@ export interface ProjectsApi extends RepoApi, AccountFormApi, DuoProjectsApi {
 /** repo alone: the tab starts by reading the project's main folder. review: the tab reviews the branch the user names, notes
  *  on the map. home: an earlier tab's folder (title: its name). */
 export type Pick = { repo?: string; branch?: string; newBranch?: boolean; review?: boolean; home?: string; title?: string };
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 /** Modal: resolves with the choice, or undefined when closed. onlyEarlier: just the earlier tabs ("+" -> "Open an earlier
  *  one" -> "All of them"), with a link to all projects. */

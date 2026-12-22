@@ -19,13 +19,7 @@ import { t, lang } from "./i18n.js";
 import type { MemberInfo } from "../tabTypes.js";
 import { familyClass, fullName } from "./members.js";
 import { whoEl } from "./llmIcons.js";
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
+import { h } from "./helpers.js";
 
 export interface BoardApi {
   /** The scene (pictures named only) and the pictures' bytes from .duo/board/. */

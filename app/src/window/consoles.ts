@@ -7,6 +7,7 @@ import { familyClass } from "./members.js";
 import { llmIcon } from "./llmIcons.js";
 import { t } from "./i18n.js";
 import { terminalTheme } from "./skins.js";
+import { h } from "./helpers.js";
 
 declare const Terminal: any;
 declare const FitAddon: any;
@@ -23,13 +24,6 @@ const FIT_QUIET_MS = 120;
 const WIDTH = 690, MIN_WIDTH = 360;
 /** An AI asking at its start whether to trust the folder does it within this time. */
 const TRUST_MS = 120_000;
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 /** A terminal at the end of its output shows the end: its scrollbar is put back there too (it can drift while the
  *  terminal is hidden, and the next wheel turn would then jump to the top). Scrolled up by the person: left alone. */

@@ -7,6 +7,7 @@ import { familyClass } from "./members.js";
 import { whoLine } from "./llmIcons.js";
 import { t } from "./i18n.js";
 import { parsePrompt, type CliPrompt, type PromptOption } from "./cliPrompt.js";
+import { h } from "./helpers.js";
 
 /** What an AI's program waits for: the menu read off its screen (null: a wait the screen does not show as a menu);
  *  answered: the person's click, shown until the screen moves on. */
@@ -27,12 +28,6 @@ interface AskState {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const UP = "\x1b[A", DOWN = "\x1b[B";
 const SCAN_MS = 150;
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 export class Asks {
   private readonly asks = new Map<string, AskState>();

@@ -1,6 +1,7 @@
 // Projects window pages: create a new repository under an account, clone one of the account's repositories.
 import { t } from "./i18n.js";
 import type { AccountView } from "./settings.js";
+import { h } from "./helpers.js";
 
 export interface RepoInfo { owner: string; name: string; fullName: string; private: boolean; https: string; ssh: string; description?: string; defaultBranch?: string }
 type Err = { error: string };
@@ -15,12 +16,6 @@ export interface RepoApi {
   projectClone(o: { account: string; repo: RepoInfo; dir: string }): Promise<{ path: string; branch: string } | Err>;
 }
 
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 const isErr = (r: unknown): r is Err => !!r && typeof (r as Err).error === "string";
 
 function field(parent: HTMLElement, label: string, el: HTMLElement) {

@@ -3,6 +3,7 @@
 // shared by the projects window, the "+" menu and the tab's own menu.
 import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./filesPanel.js";
+import { h } from "./helpers.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
 export interface DuoProject { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
@@ -34,13 +35,6 @@ export interface DuoProjectHost {
   /** Renamed, moved or deleted: show the list again. */
   changed(): void;
 }
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 export function fmtBytes(n?: number): string {
   if (n === undefined) return "…";

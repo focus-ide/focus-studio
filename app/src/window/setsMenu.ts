@@ -3,13 +3,7 @@
 import { SETS, SET_IDS, type Frames } from "./frames.js";
 import { t } from "./i18n.js";
 import { popup } from "./members.js";
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
+import { h } from "./helpers.js";
 
 export function setsMenu(btn: HTMLElement, frames: () => Frames | undefined) {
   // a press on the button closes an open menu before its click comes: that click does not open it again

@@ -4,6 +4,7 @@
 import { lang, t } from "./i18n.js";
 import { cachePut } from "./cache.js";
 import { diffPeek, dropPeekCache, type PeekApi, type PeekSource } from "./diffPeek.js";
+import { h } from "./helpers.js";
 
 export interface FileEntry { path: string; status: string }
 /** A file of the part "Changes": +/- line counts. */
@@ -41,13 +42,6 @@ export interface FilesApi extends PeekApi {
   prPage(tabId: string, title?: string, description?: string): Promise<{ link?: string; error?: string }>;
   openExternal(url: string): Promise<void>;
 }
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 const ROW = 22; // px, fixed row height for the virtual list
 

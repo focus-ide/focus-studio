@@ -2,6 +2,7 @@
 
 import { confirmRevert } from "./filesPanel.js";
 import { lang, t } from "./i18n.js";
+import { h } from "./helpers.js";
 
 export type Host = "github" | "bitbucket";
 export type Access = "https" | "ssh";
@@ -54,13 +55,6 @@ export function updateText(s: UpdateStatus): string {
     default: return "";
   }
 }
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
 
 const hostName = (x: Host) => (x === "github" ? "GitHub" : "Bitbucket");
 

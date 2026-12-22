@@ -6,13 +6,7 @@
 // отправлять. The view never answers to keys: Esc, a click outside or «Свернуть» only fold it back to the pill, and only
 // a mouse click on one of the three buttons decides. Several reports: the pill counts them, the view shows them in turn.
 import { t } from "./i18n.js";
-
-const h = (tag: string, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
+import { h } from "./helpers.js";
 
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
