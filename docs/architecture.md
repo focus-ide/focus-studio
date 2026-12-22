@@ -1,0 +1,92 @@
+# How Focus is built
+
+A page for someone new to the code: the processes, the folders, where to look, what lies on the user's disk.
+Every source file begins with a comment saying what it is for.
+
+## The processes
+
+```
+  Focus (Electron)
+ +-------------------------------------------------------------+
+ |  window                   IPC                  main         |
+ |  app/src/window  <--- window.focusApi --->  app/src/main    |
+ +--------^-----------------------------------------^----------+
+          |                                         |
+          | WebSocket                               | a console for each AI: typed in, read back;
+          | /ws?tab=...                             | HTTP from the AI: hooks, calls of tools
+          v                                         v
+     C# server  <--- calls of tools, --------  the AIs' programs
+     server/         passed on by main         Claude Code, Codex
+```
+
+- **main** (`app/src/main.ts`, `app/src/main/`): owns the tabs, their chats, git, the accounts, all the files on disk, and
+  starts the other programs.
+- **window** (`app/src/renderer.ts`, `app/src/window/`): what the person sees. It has no access to the disk; everything goes
+  through `window.focusApi`. `app/src/preload.ts` names its calls, `app/src/bridge.ts` holds their types, and each subject of
+  main registers its own handlers (`app/src/main/ipc.ts` lists them).
+- **C# server** (`server/`): one process per project folder, shared by the tabs that look at that folder. It holds the code
+  index (Roslyn), the change map and the folder's git state, and it is the MCP server `focus` whose tools the AIs call.
+- **the AIs' programs**: Claude Code and Codex as the user has installed them, each in a terminal of its own that Focus keeps
+  (`app/src/main/members/`). Focus types messages into the terminal and reads the screen, Claude's hooks and Codex's session
+  files to know what the AI is doing.
+
+They talk inside this computer only (`127.0.0.1`). An AI is started once, with one fixed address (`main/servers/toolAddress.ts`); main
+passes its calls on to the server of the folder the tab looks at now, so a tab can move between branches and projects while
+its AIs work on. A tool that concerns the tab itself (the chat, the board, a branch) goes from the server to the window
+(`server/UiHub.cs`, `window/tabRequests.ts`), from there to main, and the answer comes back the same way.
+
+## The folders
+
+| folder | what is in it |
+|---|---|
+| `app/src/main/` | the main process, a folder per subject: `tabs`, `chat`, `members` (the AIs), `result` (the task's page), `board`, `git`, `projects` (with accounts), `servers`, `reports`, `window`, `core` (settings, files, log, updates), `selftest` |
+| `app/src/window/` | the window: the tab's page, the chat, the frames, the dialogs |
+| `app/static/` | the page, the style sheets (`styles/`, one per subject), the board (`board/`, Excalidraw in a frame) |
+| `app/i18n/` | the interface's texts in English and Russian |
+| `app/skins/` | the built-in skins; `SKINS.md` says how to make one |
+| `app/resources-guide/` | the guide to Focus that the AIs read |
+| `app/test/` | tests (`npm test`) |
+| `server/` | the C# server; a file `...Tools.cs` holds tools of the AIs |
+| `views/`, `app/views/` | the views of the map frame: change map, diagrams, canvas; `views/VIEWS.md` is their contract |
+| `tools/` | the release script, the download page, a page to try a view without Focus (`view-harness/`) |
+
+## Where to look
+
+| for | see |
+|---|---|
+| opening and closing a tab | `main/tabs/openTab.ts`, `closeTab.ts`; in the window `tabs.ts`, `tabPage.ts` |
+| a message of the chat and whom it wakes | `main/chat/chatMessages.ts`, `chatAddressing.ts`, `chatDelivery.ts`; `window/chatPane.ts` |
+| starting an AI, what it is told | `main/members/startClaude.ts`, `startCodex.ts`, `agentRules.ts` |
+| an AI's question shown as a card | `window/cliPrompt.ts` (reads the screen), `window/asks.ts` |
+| the pause near the end of the usage limits | `main/members/autopause.ts` |
+| a tool of the AIs | `server/*Tools.cs`, then `window/tabRequests.ts`, then main |
+| branches, copies, Jump | `main/git/openBranch.ts`, `branchCopies.ts`, `jump.ts` |
+| the change map | `server/ChangeMap*.cs`, `views/change-map-3d/`, `window/mapFrame.ts` |
+| a new setting | `main/core/settings.ts`, `window/settings.ts` |
+| a text of the interface | `app/i18n/README.md` |
+| releases and updates | `docs/release.md`, `main/core/updater.ts` |
+
+## On the user's disk
+
+**Focus's data**, `%APPDATA%\Focus` (macOS: `~/Library/Application Support/Focus`):
+`settings.json`; `state.json`, the open tabs; `projects.json`; `accounts.json`; `limits.json`; `duo-projects.json`, the tabs'
+folders moved elsewhere; `skins/`, the user's own skins; `projects/`, the code index of each project (macOS: `~/.config/Focus/projects`); `focus.log`. Such files
+are written whole or not at all (`main/core/safeFile.ts`).
+
+**The work folder** (Settings → General; `main/projects/workFolder.ts`): `duo/<date-time>/` is a tab's own folder. Its AIs start
+in it and stay in it, the copies of branches appear inside it, and it stays when the tab is closed. Its subfolder `.duo` is
+Focus's:
+
+| in `.duo` | |
+|---|---|
+| `state.json` | the chat, the AIs, the picks, the layout |
+| `chat/` | the pictures and clips of the messages |
+| `board.excalidraw`, `board/` | the board and its pictures |
+| `summary.md` | the AIs' summary of the task |
+| `cover.jpg` | the tab's picture in the list of earlier tabs |
+| `versions/` | an old version of the folder while it is looked at |
+| `tmp/` | shots, kept for 30 minutes |
+
+Why **duo**: a tab began as a chat with two AIs. In the code such things are called by what they are (tab, chat, board,
+result), but the name stays where users already have it: these folders, `duo-projects.json`, some keys of `settings.json`,
+the marks inside exported `.zip` files, and the tools `duo_title`, `duo_summary` and `duo_version`. Do not rename those.
