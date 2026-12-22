@@ -100,7 +100,7 @@ Two people and a number after that icon: so many helpers (subagents) of this AI 
 they may work on while the AI itself is free. Nothing there: no helpers.
 Resting the mouse on one shows it in words ("Edits Login.cs"; for one that waits, its question). This comes from the programs'
 own hooks and session files: it costs no tokens and nothing of it reaches the AIs.
-- **`+` after them** adds an AI (Claude or ChatGPT; as many of each as wanted). It gets a free name, reads the summary and
+- **`+` after them** adds an AI (Claude or ChatGPT; as many of each as wanted). It gets a name at random, one no AI of the other open tabs has, reads the summary and
   the end of the chat and is up to date. The others see a note in the chat.
 - **Left click on a name** puts an address to that AI into the message box.
 - **Right click on a name**: "Open the console", "Stop", "Switch off" / "Switch on", "Pause" / "Resume", "Model" (the model and the effort), "Compact the

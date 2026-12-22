@@ -16,6 +16,7 @@ import * as DG from "./duoGit";
 import * as DT from "./duoTransfer";
 import * as DB from "./duoBoardStore";
 import { keepCopy, readJson, writeSafe } from "./safeFile";
+import { NAMES, nameParts, pickName } from "./names";
 import type { AllLimits, FramesInfo, LimitWin, MemberDoing, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes";
 
 // ---------- command line ----------
@@ -72,6 +73,8 @@ interface Settings {
   duoLayout?: unknown;
   /** The AI settled last in a new tab: the next one opened without a choice gets it. */
   lastKind?: MemberKind;
+  /** The names given to AIs last, in any tab. */
+  lastNames?: string[];
   /** An AI near the end of its usage limits is paused until they renew: everywhere, unless turned off. */
   autoPause?: boolean;
   /** Focus's own crashes sent to its developers on their own (on unless turned off). */
@@ -1738,23 +1741,14 @@ function saveMembers(t: Tab) {
   duoSave(t.id);
 }
 
-/** Names the AIs get, the same in every language of the interface, and their Russian spellings: a message in Russian names
- *  them so. None of them reads as another word. */
-const NAMES: Record<string, string> = {
-  John: "Джон", Colin: "Коллин|Колин", Mary: "Мэри|Мери", Steve: "Стив", Kate: "Кэти|Кейт", // i18n-ignore: names
-  Henry: "Генри", Sophie: "Софи", Arthur: "Артур", Emily: "Эмили", Oscar: "Оскар", // i18n-ignore: names
-  Lucy: "Люси", Adam: "Адам", Chloe: "Хлоя", Victor: "Виктор", Jane: "Джейн", // i18n-ignore: names
-  Robert: "Роберт", Annie: "Энни", Philip: "Филипп|Филип", Laura: "Лора|Лаура", Edward: "Эдвард", // i18n-ignore: names
-};
-/** "John 2" -> "John", " 2": the second round of the list has numbers. */
-const nameParts = (name: string): [string, string] => { const m = /^(.*?)( \d+)?$/.exec(name)!; return [m[1], m[2] ?? ""]; };
-/** A name nobody in the tab has or had. */
+/** How many of the names given last are not given again: the tabs closed lately keep theirs to themselves. */
+const NAMES_KEPT = 100;
+/** A name nobody in the tab has or had, nor anyone in the other tabs. */
 function freeName(taken: string[]): string {
-  const list = Object.keys(NAMES);
-  for (let i = 0; ; i++) {
-    const v = list[i % list.length] + (i < list.length ? "" : ` ${Math.floor(i / list.length) + 1}`);
-    if (!taken.includes(v)) return v;
-  }
+  const last = loadSettings().lastNames ?? Object.keys(NAMES).slice(0, 20); // the old list: every earlier tab has names of it
+  const name = pickName(taken, [...last, ...[...tabs.values()].flatMap((t) => t.members.map((m) => m.name))]);
+  saveSettings({ lastNames: [...last, name].slice(-NAMES_KEPT) });
+  return name;
 }
 function nameMembers(list: MemberInfo[]) {
   for (const m of list) {
