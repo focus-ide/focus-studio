@@ -27,6 +27,10 @@ export interface JumpAnswer { text: string; error?: JumpError }
 /** What the window keeps of a tab between runs, in the strip's order (the rest main knows itself). */
 export interface SavedTab {
   key: string; title?: string; draft?: string; commitMsg?: string; topic?: string;
+  /** The commit message is an AI's, untouched by the person. */
+  commitAi?: boolean;
+  /** The tab's own folder, as main adds it. */
+  home?: string;
   /** The last review_verdict (cleared when another branch is reviewed). */
   verdict?: Verdict;
   /** In the right set of tabs. */
@@ -97,7 +101,6 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   /** review_branch: the answer and, on success, the resolved branch for the map. */
   reviewBranch(id: string, branch: string, base?: string): Promise<JumpAnswer & { branch?: string; ref?: string; base?: string; title?: string }>;
   sendToTab(id: string, text: string): Promise<"sent" | "queued" | "gone">;
-  onServerStatus(cb: (s: any) => void): void;
   readFile(id: string, file: string, rev?: string): Promise<string>;
   readBytes(id: string, file: string, rev?: string, fetch?: boolean): Promise<FileBytes>;
   codeQuery(id: string, what: string, args: Record<string, string | number>): Promise<unknown>;

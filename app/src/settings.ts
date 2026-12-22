@@ -225,20 +225,23 @@ export function openSettings(api: SettingsApi) {
     };
     check.addEventListener("click", () => void api.updateCheck());
     install.addEventListener("click", () => window.dispatchEvent(new CustomEvent("focus-update-install")));
-    window.addEventListener("focus-update-installing", () => {
+    // the window's news about updates, until this page of the settings is gone
+    const gone = new AbortController();
+    const hear = (type: string, fn: (e: CustomEvent) => void) => window.addEventListener(type,
+      (e) => { if (state.isConnected) fn(e as CustomEvent); else gone.abort(); }, { signal: gone.signal });
+    hear("focus-update-installing", () => {
       (install as HTMLButtonElement).disabled = true;
       check.hidden = true;
       state.textContent = t("upd.checking");
       state.classList.add("installing");
     });
     const back = () => { (install as HTMLButtonElement).disabled = false; state.classList.remove("installing"); };
-    window.addEventListener("focus-update-install-back", back); // another version now: shown, the next click is awaited
-    window.addEventListener("focus-update-install-failed", () => { back(); state.textContent = t("upd.installFailed"); });
+    hear("focus-update-install-back", back); // another version now: shown, the next click is awaited
+    hear("focus-update-install-failed", () => { back(); state.textContent = t("upd.installFailed"); });
     bar.append(check, install);
     body.append(auto, ver, bar, state, news);
     show(u.status);
-    const on = (e: Event) => { if (!state.isConnected) window.removeEventListener("focus-update", on); else show((e as CustomEvent).detail); };
-    window.addEventListener("focus-update", on);
+    hear("focus-update", (e) => show(e.detail));
   }
 
   async function accounts(editId?: string | "new") {

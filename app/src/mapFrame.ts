@@ -48,14 +48,6 @@ const el = (tag: string, cls?: string, text?: string) => {
 const empty = (): AnyGraph => ({ nodes: [], edges: [] });
 const dataKey = (v: ViewInfo) => v.data[0] ?? "graph";
 
-/** Last used views, newest first (one list for all tabs, remembered). */
-function recentViews(): string[] {
-  try { const a = JSON.parse(localStorage.getItem("focus.views.recent") ?? "[]"); return Array.isArray(a) ? a.map(String) : []; } catch { return []; }
-}
-function touchRecent(id: string) {
-  const a = [id, ...recentViews().filter((x) => x !== id)].slice(0, 16);
-  try { localStorage.setItem("focus.views.recent", JSON.stringify(a)); } catch { /* full */ }
-}
 /** The chosen variation of a view (one for all tabs, remembered); the first one when none is chosen or it is gone. */
 function variantOf(v: ViewInfo): string | undefined {
   if (!v.variants?.length) return undefined;
@@ -78,7 +70,7 @@ export class MapFrame {
   private activeView?: string;
   private seenData = false;
   private mounting: Promise<void> = Promise.resolve();
-  /** A view was asked for already; the frame is open. */
+  /** A view was asked for already; the person sees the frame. */
   private asked = false;
   private on = false;
   private readonly studio: Studio;
@@ -138,8 +130,10 @@ export class MapFrame {
 
   status(s: string) { this.statusEl.textContent = s; }
 
-  /** The frame opened or closed: a view is mounted the first time; what came while it was closed is drawn now. */
+  /** The person sees the frame or not (closed, another tab in front): a view is mounted the first time it is seen, and
+   *  what came meanwhile is drawn. */
   setShown(on: boolean) {
+    if (on === this.on) return;
     this.on = on;
     if (!on) { this.closeMenu(); return; }
     const id = this.activeView ?? (this.asked ? undefined : this.list[0]?.id);
@@ -275,7 +269,6 @@ export class MapFrame {
       if (!v) return;
       this.activeView = id;
       this.closeMenu();
-      if (id !== this.list[0]?.id) touchRecent(id);
       // Every view of this data shows the same graph: seeing it in one clears the "fresh" flag of all of them.
       const key = dataKey(v.info);
       for (const [vid, x] of this.views) {
@@ -314,7 +307,7 @@ export class MapFrame {
     if (key === "changes") cachePut(`map.${this.id}`, graph);
     if (!this.seenData) { this.seenData = true; this.api.mark?.(`first ${key} data ${this.id}`); }
     this.data[key] = graph;
-    this.loaded();
+    if (this.on) this.loaded(); // else the ring stays until a view is mounted
     let shown = false;
     const active = this.activeView ? this.views.get(this.activeView) : undefined;
     const seenHere = !!active && dataKey(active.info) === key; // the user sees this data in the active view
@@ -322,7 +315,7 @@ export class MapFrame {
       if (dataKey(v.info) !== key) continue;
       if (vid === this.activeView && v.inst) {
         shown = true;
-        if (!this.on) continue; // the frame is closed: drawn when it opens
+        if (!this.on) continue; // nobody sees it: drawn when it is shown
         v.seen = graph;
         try { v.inst.update(graph); } catch (e) { console.error(e); }
       } else if (!seenHere) {

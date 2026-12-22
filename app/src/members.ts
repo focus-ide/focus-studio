@@ -134,8 +134,7 @@ function limBar(pct: number, gone?: number): HTMLElement {
 /** The meters on the pages go by the clock: the time left and the tick, once a second. */
 const ticking = new Set<{ el: HTMLElement; draw: () => void }>();
 setInterval(() => {
-  if (document.hidden) return;
-  for (const x of [...ticking]) if (x.el.isConnected) x.draw(); else ticking.delete(x);
+  for (const x of [...ticking]) if (!x.el.isConnected) ticking.delete(x); else if (!document.hidden) x.draw();
 }, 1000);
 /** One window under the message box: its meter and the time left. */
 function limWin(w: LimitWin, len: number): HTMLElement {
@@ -305,6 +304,7 @@ export class Members {
     this.list = list;
     for (const mid of [...this.states.keys()]) if (!this.here().some((m) => m.id === mid)) this.states.delete(mid);
     this.draw();
+    this.drawLimits(); // an account shows while the tab has AIs of it
     this.onChange?.();
   }
   setState(mid: string, st: MemberState) {
@@ -385,7 +385,6 @@ export class Members {
       c.upd.hidden = !st?.update;
       if (c.el.parentElement !== this.row) this.row.insertBefore(c.el, this.plus);
     }
-    this.drawLimits();
   }
 
   private drawLimits() {

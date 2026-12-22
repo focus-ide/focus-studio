@@ -36,7 +36,7 @@ export interface CliPrompt {
   numbered: boolean;
   /** The line(s) under the options ("Press enter to confirm or esc to cancel"). */
   footer: string;
-  /** Same prompt on the screen: same question and options (ticks and the cursor aside). */
+  /** Same prompt on the screen: same question, what it is about and options (ticks, the cursor and line breaks aside). */
   sig: string;
 }
 
@@ -165,6 +165,6 @@ function build(lines: string[], rows: Row[], end: number, isNumbered: boolean): 
   const about = plain.filter((_l, i) => i !== qi).join("\n");
   const cursor = Math.max(0, rows.findIndex((r) => r.mark));
   const multi = options.some((o) => o.checked !== undefined);
-  const sig = [title, ...options.map((o) => o.label)].join("\n");
+  const sig = [title, about.replace(/[\s☐☑☒✓✔◯◉○●◻◼■□]+/g, ""), ...options.map((o) => o.label)].join("\n");
   return { title, about, options, cursor, multi, numbered: isNumbered, footer, sig };
 }

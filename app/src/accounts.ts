@@ -12,6 +12,7 @@ import * as net from "net";
 import * as os from "os";
 import * as path from "path";
 import * as G from "./git";
+import { keepCopy, readJson, writeSafe } from "./safeFile";
 
 export type Host = "github" | "bitbucket";
 export type Access = "https" | "ssh";
@@ -54,23 +55,32 @@ function normalize(a: any, dec: (v?: string) => string | undefined): Account {
 
 /** Tokens are stored only encrypted by the OS (Electron safeStorage: DPAPI / Keychain / libsecret). */
 export function loadAccounts(): Account[] {
+  const r = readJson<any>(accountsFile()), raw = r.value;
+  unread = !raw && !r.missing;
+  sealed.clear();
+  if (!raw) return [];
   try {
-    const raw = JSON.parse(fs.readFileSync(accountsFile(), "utf8").replace(/^﻿/, "")) as any;
-    const dec = (v?: string) => (v ? safeStorage.decryptString(Buffer.from(v, "base64")) : undefined);
+    // a token this computer cannot open (another Windows user, a restored backup) leaves its account without one
+    const dec = (v?: string) => { if (!v) return undefined; try { return safeStorage.decryptString(Buffer.from(v, "base64")); } catch { deps.log("accounts: a token cannot be decrypted"); return undefined; } };
+    for (const a of Array.isArray(raw.accounts) ? raw.accounts : []) if (a?.token && a.id && dec(a.token) === undefined) sealed.set(String(a.id), a.token);
     if (Array.isArray(raw.accounts)) return raw.accounts.map((a: any) => normalize(a, dec));
     // Oldest single-account format.
     const out: Account[] = [];
     if (raw.bitbucketToken) out.push(normalize({ id: "a-bb", host: "bitbucket", label: "Bitbucket", login: raw.bitbucketEmail ?? "", token: raw.bitbucketToken }, dec));
     if (raw.githubToken) out.push(normalize({ id: "a-gh", host: "github", label: "GitHub", token: raw.githubToken }, dec));
     return out;
-  } catch { return []; }
+  } catch (e) { deps.log(`accounts: ${e}`); unread = true; return []; }
 }
+let unread = false; // the file is there and was not read: nothing is written over it
+const sealed = new Map<string, string>(); // account id -> its token as stored, when it could not be opened: kept as it is
 
 export function writeAccounts(list: Account[]): string | undefined {
   if (!safeStorage.isEncryptionAvailable()) return deps.tr("main.noEncryption");
   const enc = (v?: string) => (v ? safeStorage.encryptString(v).toString("base64") : undefined);
   fs.mkdirSync(path.dirname(accountsFile()), { recursive: true });
-  fs.writeFileSync(accountsFile(), JSON.stringify({ version: 2, accounts: list.map((a) => ({ ...a, token: enc(a.token) })) }, null, 2));
+  if (unread) return deps.tr("acc.unread");
+  if (fs.existsSync(accountsFile())) keepCopy(accountsFile());
+  writeSafe(accountsFile(), JSON.stringify({ version: 2, accounts: list.map((a) => ({ ...a, token: enc(a.token) ?? sealed.get(a.id) })) }, null, 2));
   return undefined;
 }
 
@@ -264,6 +274,13 @@ export async function clearAccess(repo: string, keepMark = false) {
     await cfg(repo, "--unset", "core.sshCommand");
     await cfg(repo, "--unset", "focus.sshcommand");
   }
+  // the author Focus wrote, while it is still that one
+  for (const [k, mark] of [["user.name", "focus.author"], ["user.email", "focus.authoremail"]]) {
+    const own = (await cfg(repo, "--get", mark)).out.trim();
+    if (!own) continue;
+    if ((await cfg(repo, "--get", k)).out.trim() === own) await cfg(repo, "--unset", k);
+    await cfg(repo, "--unset", mark);
+  }
   if (!keepMark) await cfg(repo, "--unset", "focus.account");
 }
 
@@ -274,8 +291,11 @@ export async function clearAccess(repo: string, keepMark = false) {
 export async function applyAccount(repo: string, acc: Account): Promise<void> {
   await clearAccess(repo, true);
   await G.gitOk(repo, ["config", "--local", "focus.account", acc.id]);
-  if (acc.authorName) await G.gitOk(repo, ["config", "--local", "user.name", acc.authorName]);
-  if (acc.authorEmail) await G.gitOk(repo, ["config", "--local", "user.email", acc.authorEmail]);
+  for (const [k, mark, v] of [["user.name", "focus.author", acc.authorName], ["user.email", "focus.authoremail", acc.authorEmail]]) {
+    if (!v) continue;
+    await G.gitOk(repo, ["config", "--local", k, v]);
+    await G.gitOk(repo, ["config", "--local", mark, v]);
+  }
   const url = await originUrl(repo);
   const r = url ? await parseRemoteUrl(url) : undefined;
   if (!r || r.scheme === "file") return;

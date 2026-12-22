@@ -184,7 +184,7 @@ export function showError(message: string, details?: string): Promise<void> {
   });
 }
 
-/** Focus-style question: title, a short explanation, Да / Нет; Esc or a click outside = Нет. */
+/** Focus-style question: title, a short explanation ("" = none), Да / Нет; Esc or a click outside = Нет. */
 export function confirmYesNo(title: string | Node, text: string): Promise<boolean> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");
@@ -195,7 +195,7 @@ export function confirmYesNo(title: string | Node, text: string): Promise<boolea
     bar.append(yes, no);
     const head = h("h2");
     head.append(title);
-    box.append(head, h("p", "dlg-note", text), bar);
+    box.append(head, ...(text ? [h("p", "dlg-note", text)] : []), bar);
     back.appendChild(box);
     document.body.appendChild(back);
     requestAnimationFrame(() => back.classList.add("in"));
@@ -457,13 +457,23 @@ export class FilesPanel {
   }
 
   get message() { return this.msg.value; }
-  set message(v: string) { this.msg.value = v; }
+  set message(v: string) { this.msg.value = v; this.updateCommit(); }
+  /** The commit message an AI put into the field last: untouched, it gives way to the next one. */
+  aiMessage = "";
+  /** An AI's commit message: into an empty field or in place of an AI's one, never over the person's own words. */
+  offer(text: string) {
+    if (this.message.trim() && this.message !== this.aiMessage) return;
+    this.message = text;
+    this.aiMessage = this.message;
+  }
 
-  /** Active part grows, the others shrink to a few rows (CSS flex transition); undefined = all equal. */
-  activate(id: PartId | undefined) {
+  /** Active part grows, the others shrink to a few rows (CSS flex transition); undefined = all equal. focus: the keyboard
+   *  goes along (the person's own click). */
+  activate(id: PartId | undefined, focus = true) {
     this.active = id;
     this.stack.classList.toggle("has-active", !!id);
     for (const p of this.allParts()) p.el.classList.toggle("active", p.id === id);
+    if (!focus) return;
     if (id === "staged") setTimeout(() => this.msg.focus({ preventScroll: true }), 300);
     else this.root.focus({ preventScroll: true });
   }
@@ -493,7 +503,7 @@ export class FilesPanel {
     this.stack.classList.toggle("none", on);
     if (!on) return;
     this.stop();
-    this.activate(undefined);
+    this.activate(undefined, false);
     this.onShow?.();
   }
   /** The tab looks at another folder: its parts are drawn anew even when they look the same. */

@@ -56,6 +56,9 @@ export class DuoResult {
   /** The pane's bar: its title (the handle to move the pane) and its buttons. */
   readonly head = h("div", "duo-rbar");
   private frame?: HTMLIFrameElement;
+  /** The person sees the pane; the page is to be loaded once they do. */
+  private shown = false;
+  private stale = false;
   private info: ResultInfo = { device: "phone" };
   private auto = true;
   /** "Versions ▾" and its menu; an old version shown in the pane (read-only) under the banner. */
@@ -108,6 +111,13 @@ export class DuoResult {
     new ResizeObserver(() => this.fit()).observe(this.stage);
     this.draw();
     void api.duoResultState(id).then((i) => this.show(i)).catch(() => undefined);
+  }
+
+  /** The person sees the pane or not (not in the set, another tab in front). A page that runs stays as it is; one that is
+   *  new or changed meanwhile loads now. */
+  setShown(on: boolean) {
+    this.shown = on;
+    if (on && this.stale) this.load();
   }
 
   /** The page opened (by an agent's result_open, or restored with the tab) or its device changed. */
@@ -187,6 +197,8 @@ export class DuoResult {
   // ---------- internals ----------
 
   private load() {
+    this.stale = !this.shown; // nobody sees it: it waits for setShown
+    if (this.stale) return;
     this.changed.clear();
     this.newBtn.hidden = true;
     this.frame?.remove();
@@ -286,7 +298,7 @@ export class DuoResult {
     scaleEl.title = t("duo.frameScale");
     for (const s of [1, 2, 3, 4]) scaleEl.add(new Option(s === 1 ? t("duo.frameScaleFull") : `1/${s}`, String(s)));
     scaleEl.value = String(frameScale());
-    scaleEl.addEventListener("change", () => { localStorage.setItem(FRAME_SCALE_KEY, scaleEl.value); render(); });
+    scaleEl.addEventListener("change", () => { try { localStorage.setItem(FRAME_SCALE_KEY, scaleEl.value); } catch { /* full */ } render(); });
     modes.append(sizeEl, scaleEl);
     const pic = h("div", "duo-mark-pic");
     const view = document.createElement("canvas");
@@ -372,12 +384,13 @@ export class DuoResult {
     });
     const close = () => { document.removeEventListener("keydown", key, true); back.remove(); };
     const key = (e: KeyboardEvent) => {
+      if (!back.isConnected) { close(); return; } // its tab is closed
       if (getComputedStyle(back).visibility === "hidden") return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
       else if (e.key === "Enter" && document.activeElement === note) { e.preventDefault(); void go(); }
     };
     const go = async () => {
-      if (picking()) return;
+      if (send.disabled) return; // the area is still being drawn, or it is on its way
       send.disabled = true;
       try {
         const shown = marks.filter(inCrop).map((m) => ({ x: m.x - crop.x, y: m.y - crop.y }));

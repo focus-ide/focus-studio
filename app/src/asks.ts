@@ -41,6 +41,8 @@ export class Asks {
   onDraw?: () => void;
   /** Who waits for the person changed (the tab's look), or a new question came (fresh: a system notification). */
   onWait?: (who: string[], fresh?: { mid: string; text: string }) => void;
+  /** Words said with an answer that could not be typed in: its program shows another menu by now. */
+  onWords?: (mid: string, text: string) => void;
 
   /** screen: the bottom screen of an AI's console; open: its console slides out. */
   constructor(private readonly id: string, private readonly api: FocusApi, private readonly members: Members,
@@ -299,7 +301,11 @@ export class Asks {
       else if (o.num !== undefined && o.num <= 9) this.keys(a, String(o.num));
       else if (await this.moveTo(a, now, o.index)) this.keys(a, "\r");
       else return;
-      if (text) { await sleep(900); await this.typeWords(a, text); } // after a no: what to do instead, as its next message
+      if (!text) return;
+      // after a no: what to do instead, as its next message - never into a menu (the words and Enter would pick in it)
+      await sleep(900);
+      for (let i = 0; i < 8 && this.read(a); i++) await sleep(250);
+      if (this.read(a)) this.onWords?.(a, text); else await this.typeWords(a, text);
     } finally {
       s.busy = false;
       window.setTimeout(() => this.scan(a), 300);

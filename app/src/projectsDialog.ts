@@ -43,9 +43,9 @@ export function chooseBranch(api: ProjectsApi, startRepo?: string, firstRun = fa
     const box = h("div", "dlg");
     back.appendChild(box);
     document.body.appendChild(back);
-    const done = (v?: Pick) => { back.remove(); resolve(v); };
+    const done = (v?: Pick) => { document.removeEventListener("keydown", onKey); back.remove(); resolve(v); };
     back.addEventListener("mousedown", (e) => { if (e.target === back && !firstRun) done(); });
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !firstRun) { document.removeEventListener("keydown", onKey); done(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !firstRun) done(); };
     document.addEventListener("keydown", onKey);
 
     /** "+ New account" for a project: the form filled from its repository; saved -> bound to the project. */

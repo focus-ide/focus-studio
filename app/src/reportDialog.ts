@@ -145,12 +145,16 @@ export class ReportNotice {
     this.badge.addEventListener("click", (e) => { if (e.detail > 0 && this.list.length) this.open(); }); // the tab's own mousedown shows the tab first
     page.appendChild(this.pill);
     after.after(this.badge);
-    document.addEventListener("keydown", (e) => {
-      // Esc only folds the view of the shown tab; every other key goes where the person types, as if the view were not there
-      if (e.key !== "Escape" || !this.back || getComputedStyle(this.page).visibility === "hidden") return;
-      e.preventDefault(); e.stopPropagation(); this.fold();
-    }, true);
+    document.addEventListener("keydown", this.key, true);
   }
+
+  /** Esc only folds the view of the shown tab; every other key goes where the person types, as if the view were not there. */
+  private readonly key = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !this.back || getComputedStyle(this.page).visibility === "hidden") return;
+    e.preventDefault(); e.stopPropagation(); this.fold();
+  };
+  /** Its tab is closed. */
+  dispose() { clearTimeout(this.noteTimer); document.removeEventListener("keydown", this.key, true); }
 
   /** false: the same text already waits (or is being prepared) in this tab. */
   reserve(raw: string): boolean {

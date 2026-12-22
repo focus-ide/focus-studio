@@ -131,9 +131,9 @@ export class Consoles {
         term.clearSelection();
         return false;
       }
-      if (e.code === "Equal" || e.code === "NumpadAdd") { this.font.set(this.font.get() + 1); return false; }
-      if (e.code === "Minus" || e.code === "NumpadSubtract") { this.font.set(this.font.get() - 1); return false; }
-      if (e.code === "Digit0" || e.code === "Numpad0") { this.font.reset(); return false; }
+      if (e.code === "Equal" || e.code === "NumpadAdd") { e.preventDefault(); this.font.set(this.font.get() + 1); return false; }
+      if (e.code === "Minus" || e.code === "NumpadSubtract") { e.preventDefault(); this.font.set(this.font.get() - 1); return false; }
+      if (e.code === "Digit0" || e.code === "Numpad0") { e.preventDefault(); this.font.reset(); return false; }
       return true;
     });
     term.onData((d: string) => this.api.memberInput(this.id, mid, d));
@@ -170,7 +170,17 @@ export class Consoles {
     return out;
   }
 
-  open(mid: string) {
+  /** Every program draws its screen again, asked by a change of size (the terminals of a page loaded anew are empty). */
+  redraw() {
+    for (const [mid, c] of this.all) {
+      const { cols, rows } = c.term;
+      this.api.memberResize(this.id, mid, cols, rows - 1);
+      setTimeout(() => { if (this.all.has(mid)) this.api.memberResize(this.id, mid, c.term.cols, c.term.rows); }, 300);
+    }
+  }
+
+  /** focus: the keyboard goes to it (not when it comes out by itself: the person may be typing elsewhere). */
+  open(mid: string, focus = true) {
     if (!this.all.has(mid)) return;
     this.current = mid;
     this.drawHead();
@@ -178,7 +188,7 @@ export class Consoles {
     this.onChange?.(mid);
     this.onMoved?.();
     this.refit(true);
-    this.all.get(mid)!.term.focus();
+    if (focus) this.all.get(mid)!.term.focus();
   }
   close() {
     if (!this.current) return;

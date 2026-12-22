@@ -187,7 +187,8 @@ async function duoTree(dir: string) {
   const t = await walkTree(dir, duoSkip), pics = `.duo/${BOARD_DIR}/`;
   let used = new Set<string>();
   try { used = boardUsed(fs.readFileSync(path.join(dir, ".duo", BOARD_SCENE), "utf8")); } catch { /* no board */ }
-  const files = t.files.filter((f) => f.rel !== `.duo/${BOARD_OLD}` && (!f.rel.startsWith(pics) || used.has(f.rel.slice(pics.length))));
+  const files = t.files.filter((f) => f.rel !== `.duo/${BOARD_OLD}` && !/^\.duo\/state\.json\../.test(f.rel) && // (its spare copies)
+     (!f.rel.startsWith(pics) || used.has(f.rel.slice(pics.length))));
   return { ...t, files, bytes: files.reduce((s, f) => s + f.size, 0) };
 }
 
@@ -366,6 +367,26 @@ export async function peekDuo(file: string): Promise<{ title: string; folder: st
   } finally { zf.close(); }
 }
 
+const GIT_HOOKS = /(^|\/)\.git\/(.+\/)?hooks\//i, GIT_CONFIG = /(^|\/)\.git\/((modules|worktrees)\/.+\/)?config(\.worktree)?$/i;
+/** A repository's settings from an archive, without those that name a program (ssh command, hooks, filters, file watcher,
+ *  credential helpers, includes...): only what the repository, its remotes and its branches need. */
+export function plainGitConfig(text: string): string {
+  const keep: Record<string, RegExp> = {
+    core: /^(repositoryformatversion|filemode|bare|symlinks|ignorecase|logallrefupdates|autocrlf|longpaths|sparsecheckout|sparsecheckoutcone)$/i,
+    extensions: /^(objectformat|worktreeconfig)$/i, user: /^(name|email)$/i, remote: /^(url|fetch|pushurl)$/i, branch: /^(remote|merge|rebase)$/i, submodule: /^(url|active)$/i,
+  };
+  const out: string[] = [];
+  let ok: RegExp | undefined;
+  for (const l of text.split(/\r?\n/)) {
+    const s = /^\s*\[\s*([\w-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]\s*$/.exec(l);
+    if (/^\s*\[/.test(l)) { ok = s ? keep[s[1].toLowerCase()] : undefined; if (ok) out.push(l.trim()); continue; }
+    const v = /^\s*([A-Za-z][\w-]*)\s*=\s*(.*)$/.exec(l);
+    if (!ok || !v || !ok.test(v[1]) || /\\$/.test(l) || /^"?\s*(ext::|-)/i.test(v[2])) continue;
+    out.push(`\t${v[1]} = ${v[2]}`);
+  }
+  return out.join("\n") + "\n";
+}
+
 /** A folder name for the Duo: the archive's, without characters a folder can't have. */
 const folderName = (name: string) =>
   name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80) || "Focus";
@@ -419,6 +440,7 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
       if (!e.fileName.startsWith(prefix) || e.fileName === prefix) continue;
       const rel = e.fileName.slice(prefix.length);
       if (!fitsHere(rel)) { left++; continue; }
+      if (GIT_HOOKS.test(rel)) continue; // programs git would run by itself: never from an archive
       const target = inside(staging, rel);
       if (rel.endsWith("/")) { fs.mkdirSync(target, { recursive: true }); continue; }
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -426,6 +448,10 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
         const buf = await readBuffer(zf, e, 1 << 30);
         try { JSON.parse(buf.toString("utf8")); } catch { throw new TransferError("notDuo"); }
         fs.writeFileSync(target, buf, { flag: "wx" });
+        done += buf.length;
+      } else if (GIT_CONFIG.test(rel)) {
+        const buf = await readBuffer(zf, e, 1 << 20);
+        fs.writeFileSync(target, plainGitConfig(buf.toString("utf8")), { flag: "wx" });
         done += buf.length;
       } else {
         const unixMode = (e.externalFileAttributes >>> 16) & 0o777;

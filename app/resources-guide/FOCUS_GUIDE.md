@@ -59,7 +59,7 @@ nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of 
 - A yellow warning sign before a yellow name: the branch's folder is on another branch (switched outside Focus; see
   "Folder switched outside Focus").
 - Closing a tab while its AIs work asks first. Closing deletes nothing of the talk: the tab can be opened again (see
-  "Earlier tabs"). A branch's copy with nothing uncommitted and nothing unpushed goes away; otherwise Focus asks.
+  "Earlier tabs"), an unsent message comes back with it. A branch's copy with nothing uncommitted and nothing unpushed goes away; otherwise Focus asks.
 - Tabs, their layout, drafts and conversations come back after a restart of Focus, the window's place and size too.
 
 ### The `+` button
@@ -84,7 +84,7 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   the whole conversation, keep it private.
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
-  is. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
+  is. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
   one (over 2 GB unpacked) asks first.
 
 ## The AIs of a tab
@@ -155,7 +155,8 @@ The one place to talk: everything the user writes goes there, everything the AIs
 - Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
   👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
   to the clipboard).
-- The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. While an AI works, a small bubble in
+- The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. A message over 20 000 characters stands in
+  the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
   its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once.
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
   checkboxes, folder trust) shows a card in the chat: the question, what it is about and the options as buttons, as the
@@ -276,7 +277,7 @@ are not saved.
 
 **Binding.** Choosing an account for a project (projects window, "Account:") rewrites the repository's config: author,
 origin URL in the account's form (HTTPS URL, or `git@<alias>:owner/repo.git` for SSH), credential helper or ssh
-command. Choosing "none" removes what Focus added. Deleting an account removes its access from its projects.
+command. Choosing "none" removes what Focus added, the author too. Deleting an account removes its access from its projects.
 
 **Important consequence:** with HTTPS access, `git push/pull/fetch` in that repository — also from an outside terminal or
 another tool — works only while Focus is running. Otherwise git stops with: "Focus is not running. Git access to this
@@ -313,7 +314,8 @@ The user just says it ("let's work on the main branch for a while", "make a bran
 - The branch is placed in the main folder if it is checked out there and no tab holds it, otherwise in a copy.
 - The branch the tab leaves loses nothing: its folder and its uncommitted work stay exactly as they are; opening it again
   finds it there.
-- A branch another tab already works on is not opened twice: Focus names that tab.
+- A branch another tab already works on is not opened twice: Focus names that tab, and shows it when the person is in the tab
+  that asked.
 - On the project's main branch there is no pull request button (it is its own parent).
 - "Find the branch where I did the login form": an AI looks through git (names, messages, changes, touched files, origin
   too), shows candidates and opens the right one.
@@ -384,9 +386,12 @@ jump a bar says how many files and under what name, with **Take into this tab** 
 the stash; if they do not apply, they stay in the stash), **Discard** (asks "Discard for good?" on itself) and "×" (hides
 the notice; the changes stay in git stash).
 
-Safety: all moves go through stash commits that are dropped only after success. If anything fails, every step is undone and the
-hashes of stash commits that still hold work are shown; git's words are under "Details". Every jump that does not happen says
-why.
+Safety: all moves go through stash commits that are dropped only after success. A folder with an unfinished merge, rebase,
+cherry-pick or revert does not jump. If anything fails, every step is undone and the hashes of stash commits that still hold work
+are shown; git's words are under "Details". When a step cannot be undone, the window says that too. Files git ignores are never
+touched. Focus does not close in the middle of a jump; one cut short by the computer is named in the chat of the project's next
+tab, with the stash entries that hold the work. A tab that works in the main folder without a branch hears that a branch took it.
+Every jump that does not happen says why.
 Git LFS: the main folder always gets real LFS content (only copies skip it). After a jump, and when a tab first works in
 the main folder, Focus looks for LFS files left there as bare pointers and fills them from the local LFS store
 (`git lfs checkout`, `git lfs pull` for objects not on this computer); pointers that stay are shown on the tab.
@@ -460,7 +465,8 @@ Focus asks once and remembers. Title defaults to the last commit message. The li
 The main view. It shows the work of the tab's current task as cards:
 - **Edits** — recorded automatically when Claude edits files (the map also always holds the branch's uncommitted work
   from git, including changes made outside Claude; if the tab's folder was switched to another branch outside Focus,
-  that folder's uncommitted work is not shown). After each edit Claude adds a short "why" and marks.
+  that folder's uncommitted work is not shown): new, changed and deleted files, whoever made the edit, within a few seconds (longer
+  where git is slow). A new binary file, or one over 4 MB, stands there without its text. After each edit Claude adds a short "why" and marks.
 - Cards Claude puts on purpose: **"Code"** (a piece of code, highlighted, no diff), **"Proposal"** (dashed border,
   "as is → as proposed"; the file is not changed), **"Before · <hash>"** (changes from a past commit or range).
 - Badges: "New", "Changed", "Deleted", "Code", "Proposal", "Before".
@@ -736,6 +742,7 @@ Change map:
 Game engines:
 - `unity_where_used(script)` — on which GameObjects in which prefabs/scenes (and ScriptableObject assets) a MonoBehaviour
   is attached (by the script's guid). First call indexes the project's YAML assets.
+- (Both: in a branch's copy, which has no scenes and prefabs, they search the project's main folder and say so.)
 - `godot_where_used(script)` — on which nodes of which `.tscn` scenes a script is attached.
 
 Code index (C#, Roslyn):
@@ -766,7 +773,8 @@ Git and the place the tools look at:
   files, the top 5 folders by changed files), how to review and the project's review instructions.
 - `review_verdict(merge, merge_confidence, impacts?, recommendations?)` — once at the end of a review: the verdict card at
   the top of the git column. Calling it again replaces the card.
-- `set_commit_message(text)` — put a commit message into the "Staged" commit field for the user to review and commit.
+- `set_commit_message(text)` — put a commit message into the "Staged" commit field for the user to review and commit; it never
+  replaces words the user has typed there.
 - `create_pr(title?, description?)` — create a pull request of the tab's branch into its parent with the project's
   account; returns the link.
 - `set_tab_topic(word)` — one word about what the work in this tab is about; shown on the tab.
@@ -851,8 +859,8 @@ The chat, the board, the result:
   title and what it holds), returned as an image with its path (saved in `.duo/tmp`, deleted 30 minutes after it was
   made).
 - `result_open(path, device?, clean?)` — opens the task's page in the Result pane for the user and in every AI's
-  copy: an .html file or its folder (absolute or relative to the tab's folder) or a local `http://127.0.0.1:<port>/`
-  address; `device` = phone, phone-landscape or desktop, the size the page is made for, for everyone. Opening the same
+  copy: an .html file or its folder (absolute or relative to the tab's folder) or a local `http://127.0.0.1:<port>/` or
+  `http://localhost:<port>/` address (the user's frame loads it when it is first seen); `device` = phone, phone-landscape or desktop, the size the page is made for, for everyone. Opening the same
   page again reloads only the calling agent's copy. `clean` gives that agent's copy new empty storage (localStorage,
   IndexedDB) of its own; the user's pane and the other AIs' copies keep their saves.
 - `result_device(device)` — the size of the calling agent's copy, kept until changed (`shared` follows the user's pane
@@ -911,7 +919,7 @@ Problems of Focus itself:
   With the text go only the Focus, Claude Code and system versions and a random number of the installation. Screenshots
   (up to 3) are re-encoded (their metadata dropped) but not cleaned - the person looks at them in the window.
 - Crash reports: when Focus itself fails (its main process, window, GPU process or a project's C# server, or the
-  previous run ended without a normal exit), it sends the error, its call stack and the versions to the Focus developers
+  previous run ended without a normal exit: then the error lines of Focus's own log), it sends the error, its call stack and the versions to the Focus developers
   on its own, cleaned the same way, without screenshots or dumps; a line in focus.log says so. The same crash goes once
   per Focus version, at most 5 a day; offline ones wait for the next start. Settings → General → "Send Focus crash
   details automatically" (on by default) turns it off.
@@ -924,7 +932,8 @@ changing it", "show the last commit on the map", "draw how these classes are lin
 
 The C# server indexes the project's C# code (loads `.csproj` files, including Unity-generated ones). The first indexing
 of a big project takes a while; tools answer with a "please wait" message until it is ready. The index is cached in
-Focus's data folder and updated when files change. Links between cards on the map also come from this index. Projects
+Focus's data folder and updated when files change. A load that failed is tried again by itself. For names under an inactive `#if`
+`find_links` may say that only a part of the files was checked; asked again it goes on from there. Links between cards on the map also come from this index. Projects
 without C# still get the change map, git panel and canvas; only the code-index tools have nothing to work with.
 
 ## Skins
@@ -1037,7 +1046,8 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   Focus's own background git reads take no lock (GIT_OPTIONAL_LOCKS=0) and pause while Focus writes (jump, commit,
   stage, revert).
 - **A jump failed after it started.** Every step is undone; a window says it in one sentence, git's own words are under
-  "Details".
+  "Details". "Not everything could be put back": the work is in `git stash` under the shown hashes; look at the project's folders
+  first, then `git stash apply <hash>`.
 - **Unity (or another editor) cannot read assets of the main folder; the files are ~130 bytes starting with
   "version https://git-lfs.github.com/spec/v1".** They are Git LFS pointers instead of content (`git status` shows them
   clean). In the main folder run `git lfs checkout`, then `git lfs pull` if some stay pointers. Focus does this itself
@@ -1054,6 +1064,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 ## Mouse and keys summary
 
 - Tabs: click — switch; double-click title — rename; middle click or `×` — close after a 5 s red wave (click the tab to keep it); drag along the bar — another place. Jump — the button in the git panel head.
+- The whole window: Ctrl+plus / Ctrl+minus / Ctrl+0 — its size; F11 — full screen. No key closes or reloads it.
 - Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply. "Stop" on the typing bubble — interrupt that AI.
 - AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI.
 - Git panel: click a part — enlarge it; Esc or its header again — back; click a file — show it on the map.

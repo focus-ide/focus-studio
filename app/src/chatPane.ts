@@ -709,6 +709,7 @@ export class ChatPane {
     back.appendChild(img);
     const close = () => { document.removeEventListener("keydown", key, true); back.remove(); };
     const key = (e: KeyboardEvent) => {
+      if (!back.isConnected) { close(); return; } // its tab is closed
       if (e.key !== "Escape" || getComputedStyle(back).visibility === "hidden") return;
       e.preventDefault(); e.stopPropagation(); close();
     };

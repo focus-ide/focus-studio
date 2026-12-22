@@ -714,7 +714,6 @@ body.resizing .yt-layer { pointer-events: none; } /* a border dragged across the
 .ic.accent { color: var(--accent-text); }
 .ic.accent:hover { background: var(--btn-primary); color: var(--btn-primary-text); }
 .ic.danger:hover { background: color-mix(in srgb, var(--danger) 25%, transparent); color: var(--err-text); }
-.ic.all .ic-back { position: absolute; transform: translate(-3px, -3px); opacity: .45; }
 .ic.all > svg { transform: translate(1.5px, 1.5px); }
 .files-row .ic.row { width: 20px; height: 20px; visibility: hidden; opacity: 0; transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease; }
 .files-row:hover .ic.row { visibility: visible; opacity: 1; }
@@ -1085,7 +1084,7 @@ body.resizing iframe { pointer-events: none; }
 /* What it does: white, as orange and green are the families' own (the ring and the name). It moves a little while the AI shows signs of life; nothing
    new on its screen for a while (.still) - it stands and is dim. */
 .mem-act { flex: none; display: flex; color: var(--text-strong); }
-.mem-act svg { width: 20px; height: 20px; overflow: visible; }
+.mem-act svg { width: 20px; height: 20px; overflow: visible; will-change: transform; }
 .mem-cell.free .mem-act { opacity: .85; }
 /* its helpers at work: people and a number, up to two digits. The place is kept when there are none. */
 .mem-team { flex: none; width: 34px; margin-left: -3px; display: flex; align-items: center; gap: 3px; color: var(--text-strong); opacity: 0; transition: opacity .25s; }

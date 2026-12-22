@@ -1,5 +1,38 @@
 [
   {
+    "version": "0.1.83",
+    "ru": [
+      "Ctrl+W больше не закрывает Focus, а Ctrl+R не перезагружает окно. Если страница окна всё-таки упала, она возвращается со всеми открытыми вкладками, их ИИ продолжают работать.",
+      "Чаты, список вкладок, настройки и учётки записываются так, что сбой питания или полный диск не оставит полфайла. Рядом лежит последняя целая копия.",
+      "Прыжок: правки в файлах с русскими именами больше не теряются, файлы, которые git игнорирует, не удаляются. Если вернуть всё на место не вышло, Focus так и говорит и называет запись в git stash. Прыжок, оборванный выключением компьютера, не пропадает молча. Папка с незаконченным слиянием или rebase не прыгает.",
+      "Claude работает быстрее: Focus больше не запускает две служебные программы на каждое его действие. Это около 0,4 секунды за действие.",
+      "Карта правок замечает повторную правку того же файла, кто бы её ни сделал: GPT, IDE или команда. Удалённые файлы теперь на карте.",
+      "Закрытые вкладки больше не опрашивают git. Доска и страница результата загружаются, когда их впервые открыли, а не во всех вкладках сразу.",
+      "Карточка с вопросом ИИ сменяется, когда сменилась команда под тем же вопросом. Слова, сказанные вместе с «Нет», не попадают в следующий вопрос.",
+      "Закрытие вкладки, где работают ИИ, сначала спрашивает. Неотправленное сообщение вернётся, когда вкладку откроют снова.",
+      "ИИ из другой вкладки не переключает вас на чужую вкладку, не открывает консоль посреди набора текста и не затирает ваше сообщение коммита.",
+      "Сообщение длиннее 20 тысяч знаков не обрезается: целиком оно лежит файлом рядом с чатом.",
+      "Подсказка файлов по «@» находит все файлы большого проекта и не подвешивает окно.",
+      "Безопасность: сервера Focus не отвечают веб-страницам, ИИ не может через карту записать чужой файл, архив чужой вкладки не приносит команд git.",
+      "Git-панель: отмена и снятие со стейджа работают с переименованными файлами, «Push» отправляет ветку вкладки, даже если папку переключили снаружи."
+    ],
+    "en": [
+      "Ctrl+W no longer closes Focus and Ctrl+R does not reload the window. A window page that did crash comes back with all open tabs, their AIs go on working.",
+      "Chats, the list of tabs, settings and accounts are written so that a power cut or a full disk cannot leave half a file. The last good copy lies beside.",
+      "Jump: edits in files with non-Latin names are not lost any more, files git ignores are not deleted. When not everything could be put back, Focus says so and names the entry in git stash. A jump cut short by the computer does not vanish silently. A folder with an unfinished merge or rebase does not jump.",
+      "Claude works faster: Focus no longer starts two helper programs for every action of it. That is about 0.4 s per action.",
+      "The change map notices another edit of the same file, whoever made it: GPT, an IDE or a command. Deleted files are on the map now.",
+      "Closed tabs no longer poll git. The board and the result page load when they are first opened, not in every tab at once.",
+      "An AI's question card changes when the command under the same question has changed. Words said with a \"No\" do not get into the next question.",
+      "Closing a tab where AIs work asks first. An unsent message comes back when the tab is opened again.",
+      "An AI of another tab does not switch you to a different tab, does not open a console while you type and does not overwrite your commit message.",
+      "A message longer than 20 thousand characters is not cut: the whole of it is a file beside the chat.",
+      "The \"@\" file list finds every file of a large project and does not freeze the window.",
+      "Security: Focus's servers do not answer web pages, an AI cannot write a foreign file through the map, an archive of somebody's tab brings no git commands.",
+      "Git panel: revert and unstage work with renamed files, \"Push\" sends the tab's branch even when the folder was switched outside."
+    ]
+  },
+  {
     "version": "0.1.82",
     "ru": [
       "Вместо окон, которые таскают за шапку, готовые наборы: код, код и результат, результат, доска, доска и результат, схема и доска. Включают их ИИ. Выбрать самому — кнопкой с рамкой в полосе вкладок: такой набор ИИ не меняют, а только предлагают другой в чате.",

@@ -49,12 +49,10 @@ contextBridge.exposeInMainWorld("focusApi", {
   projectSetAccount: (projectId: string, accountId: string | null) => ipcRenderer.invoke("project-set-account", projectId, accountId),
   projectSetSkin: (projectId: string, skin: string | null) => ipcRenderer.invoke("project-set-skin", projectId, skin),
   projectSetReview: (projectId: string, text: string) => ipcRenderer.invoke("project-set-review", projectId, text),
-  tabSetAccount: (tabId: string, accountId: string) => ipcRenderer.invoke("tab-set-account", tabId, accountId),
   tabSetSkin: (tabId: string, skin: string | null) => ipcRenderer.invoke("tab-set-skin", tabId, skin),
   skinsRescan: () => ipcRenderer.invoke("skins-rescan"),
   skinsOpenFolder: () => ipcRenderer.invoke("skins-open-folder"),
   onSkinsChanged: (cb: (list: unknown) => void) => ipcRenderer.on("skins-changed", (_e, list) => cb(list)),
-  createPr: (id: string, title?: string, description?: string) => ipcRenderer.invoke("create-pr", id, title, description),
   prPage: (id: string, title?: string, description?: string) => ipcRenderer.invoke("pr-page", id, title, description),
   openExternal: (url: string) => ipcRenderer.invoke("open-external", url),
   // the tab's tools look at another folder now (TabInfo: a branch opened, a project, a review, a jump); its AIs work on
@@ -168,7 +166,6 @@ contextBridge.exposeInMainWorld("focusApi", {
   reportPrepare: (text: string, kind: string, images: string[], extra: string[]) => ipcRenderer.invoke("report-prepare", text, kind, images, extra),
   reportSend: (token: string, withImages: boolean) => ipcRenderer.invoke("report-send", token, withImages),
   reportDrop: (token: string) => ipcRenderer.send("report-drop", token),
-  onServerStatus: (cb: (s: unknown) => void) => ipcRenderer.on("server-status", (_e, s) => cb(s)),
   onSelftest: (cb: (what: string, arg?: string) => void) => {
     ipcRenderer.on("selftest-new-tab", () => cb("new-tab"));
     ipcRenderer.on("selftest-activate", (_e, id) => cb("activate", id));
@@ -178,7 +175,6 @@ contextBridge.exposeInMainWorld("focusApi", {
   crash: (e: { message: string; stack: string; how: string }) => ipcRenderer.send("renderer-crash", e),
   mark: (what: string) => ipcRenderer.send("mark", what),
   saveImage: (bytes: Uint8Array, ext: string) => ipcRenderer.invoke("save-image", bytes, ext),
-  copyImage: (src: string) => ipcRenderer.invoke("copy-image", src),
   mentionPath: (id: string, abs: string) => ipcRenderer.invoke("mention-path", id, abs),
   listFiles: (id: string) => ipcRenderer.invoke("list-files", id),
   listSlash: (id: string) => ipcRenderer.invoke("list-slash", id),

@@ -4,7 +4,7 @@ import type { AllLimits, FrameKind, FrameSet, MemberInfo, MemberKind, MemberStat
 import { t, setStrings, translatePage } from "./i18n.js";
 import { chooseBranch } from "./projectsDialog.js";
 import { duoProjectMenu, fmtWhen, importDuo, type DuoProject, type DuoProjectHost } from "./duoProjects.js";
-import { FilesPanel, showError } from "./filesPanel.js";
+import { FilesPanel, confirmYesNo, showError } from "./filesPanel.js";
 import { addLoader } from "./loading.js";
 import { openSettings, type UpdateStatus } from "./settings.js";
 import { initSkins, resolveSkin, skinAccent, onTabSkins, contrastReport, skinList, skinMenuAt, tabSkinsChanged, applyBackdrop, DEFAULT_SKIN } from "./skins.js";
@@ -12,7 +12,8 @@ import { MiniPlayer, parseYoutube } from "./youtube.js";
 import { VerdictCard, toVerdict } from "./reviewVerdict.js";
 import { TabStrip } from "./tabStrip.js";
 import { ReportNotice } from "./reportDialog.js";
-import { Members, menuRows, popup } from "./members.js";
+import { Members, fullName, menuRows, popup } from "./members.js";
+import { whoLine } from "./llmIcons.js";
 import { Consoles, type FontControl } from "./consoles.js";
 import { Asks } from "./asks.js";
 import { ChatPane } from "./chatPane.js";
@@ -21,7 +22,7 @@ import { setsMenu } from "./setsMenu.js";
 import { MapFrame, type AnyGraph } from "./mapFrame.js";
 import { DuoResult } from "./duoResult.js";
 import { DuoBoard } from "./duoBoard.js";
-import { cacheGet } from "./cache.js";
+import { cacheGet, cacheKeep, cachePut, cacheTake } from "./cache.js";
 
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/tabStrip.ts). */
 const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!);
@@ -63,6 +64,10 @@ const el = (tag: string, cls?: string, text?: string) => {
 interface Socket { ws: WebSocket; url: string; port: number; open: number; retired?: boolean }
 const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
 const words = (e: unknown) => String(e instanceof Error ? e.message : e);
+/** Where a closed tab's unsent message is kept. */
+const draftKey = (home: string) => `draft.${home.toLowerCase()}`;
+/** The programs' question whether to trust a folder, not any talk with the word in it. */
+const TRUST_ASK = /\b(do you|one you|I) trust\b|\btrust (the|this) (files|contents|folder|directory|project)\b/i;
 
 class TabPage {
   readonly root = el("div", "page");
@@ -109,6 +114,7 @@ class TabPage {
   saved(): SavedTab {
     return {
       key: this.info.id, title: this.title, draft: this.chat.value || undefined, commitMsg: this.files.message || undefined,
+      commitAi: (!!this.files.message && this.files.message === this.files.aiMessage) || undefined,
       topic: this.topicEl.textContent || undefined, verdict: this.verdict?.verdict, right: tabStrip.isRight(this.tabEl) || undefined,
     };
   }
@@ -116,6 +122,7 @@ class TabPage {
   restore(s: Partial<SavedTab>) {
     if (s.draft) this.chat.value = s.draft;
     if (s.commitMsg) this.files.message = s.commitMsg;
+    if (s.commitAi) this.files.aiMessage = this.files.message;
     if (s.topic && s.topic !== this.title) this.topicEl.textContent = s.topic;
     const v = this.info.review ? toVerdict(s.verdict) : undefined;
     if (v && (!v.ref || v.ref === this.info.reviewRef)) this.verdict?.set(v);
@@ -145,12 +152,14 @@ class TabPage {
     this.members.setLimits(limits);
     this.consoles.onChange = (mid) => { this.frames.setConsole(!!mid, this.consoles.width); this.members.setOpen(mid); if (!mid && current === this) this.chat.focus(); };
     this.consoles.onScreen = (mid) => { this.asks.scanSoon(mid); this.members.alive(mid); };
-    // a question about trust at an AI's start that did not become a card is answered in its console
+    // a question about trust at an AI's start that did not become a card is answered in its console; the keyboard stays
+    // where the person types
     this.consoles.onTrust = (mid) => window.setTimeout(() => {
-      if (!this.closed && !this.asks.waiting(mid) && this.consoles.screen(mid).some((l) => /trust/i.test(l))) this.consoles.open(mid);
+      if (!this.closed && !this.asks.waiting(mid) && TRUST_ASK.test(this.consoles.screen(mid).join(" ").replace(/\s+/g, " "))) this.consoles.open(mid, false);
     }, 1500);
     this.asks.onDraw = () => { this.chat.drawTyping(); this.members.redraw(); };
     this.asks.onWait = (_who, fresh) => { this.drawState(); if (fresh) this.needsPerson(fresh.mid, fresh.text); };
+    this.asks.onWords = (mid, text) => this.chat.insert(`${this.members.name(mid)}, ${text}`); // back to the person, to send
     this.chat.onChange = saveSoon;
     this.chat.onAsked = (m) => { this.drawState(); this.members.redraw(); if (m) this.needsPerson(m.from, m.text); };
     // a command goes to that AI's console, and the console comes out: many of them show something there
@@ -172,9 +181,8 @@ class TabPage {
       { map: this.map.root, git: this.files.root, youtube: this.video, board: this.board.root, result: this.result.root },
       (layout) => api.duoSetLayout(id, layout));
     this.frames.onShown = (k, on) => {
-      if (k === "map") this.map.setShown(on);
-      if (k === "git") this.files.setShown(on && current === this);
-      if (k === "youtube" && current === this) player.show(on ? this.video : null);
+      if (k !== "youtube") this.seen();
+      else if (current === this) player.show(on ? this.video : null);
     };
     this.frames.setProject(!!info.repo);
     this.frames.onChange = (now) => { api.tabFrames(id, now); this.unseen.clear(); drawSwap(); };
@@ -211,10 +219,10 @@ class TabPage {
       activate(this);
       if (!(e.target as HTMLElement).closest(".close, .rename")) tabStrip.startDrag(this.tabEl, e);
     });
-    this.tabEl.addEventListener("auxclick", (e) => { if (e.button === 1) this.askClose(); });
+    this.tabEl.addEventListener("auxclick", (e) => { if (e.button === 1) void this.askClose(); });
     this.tabEl.addEventListener("contextmenu", (e) => { e.preventDefault(); void this.tabMenu(e.clientX, e.clientY); });
     x.addEventListener("mousedown", (e) => e.stopPropagation());
-    x.addEventListener("click", () => this.askClose());
+    x.addEventListener("click", () => void this.askClose());
     this.nameEl.addEventListener("dblclick", () => this.rename());
     this.tkEl.addEventListener("dblclick", () => this.rename());
 
@@ -242,8 +250,8 @@ class TabPage {
     if (this.started) this.consoles.sync(list, true);
   }
   setMember(mid: string, st: MemberState) {
-    const was = this.members.state(mid)?.state;
-    if (st.state === "done" && was !== "done" && current !== this) this.done = true;
+    const was = this.members.state(mid)?.state; // none: the first word about it, nothing finished just now
+    if (st.state === "done" && was !== undefined && was !== "done" && current !== this) this.done = true;
     if (st.state === "busy") this.done = false;
     this.members.setState(mid, st);
     this.asks.scan(mid);
@@ -287,7 +295,7 @@ class TabPage {
     if (document.hasFocus()) return;
     try {
       const n = new Notification(t("duo.waitNotify", { who: this.members.name(mid), title: this.title }), { body: text.slice(0, 300), silent: false });
-      n.onclick = () => { window.focus(); activate(this); };
+      n.onclick = () => { window.focus(); if (!this.closed) activate(this); };
     } catch { /* no notifications here */ }
   }
 
@@ -301,6 +309,7 @@ class TabPage {
     this.consoles.sync(this.info.members, true); // main starts their programs once the tab is ready
     if (this.info.starting) { this.tabEl.classList.add("starting"); return; }
     this.up();
+    this.consoles.redraw(); // up from the start: the tab was open before this page, its AIs run
   }
 
   /** The tab's folder and server are up (they start in the background). */
@@ -524,6 +533,15 @@ class TabPage {
   /** The blurred picture of the skin under this page's cards, for the current window size. */
   refreshBackdrop() { applyBackdrop(this.root, this.skin); }
 
+  /** Which frames the person sees now (the set's, while the tab is in front): only those load, are drawn and poll git. */
+  private seen() {
+    const sees = (k: FrameKind) => current === this && this.frames.has(k);
+    this.files.setShown(sees("git"));
+    this.map.setShown(sees("map"));
+    this.result.setShown(sees("result"));
+    if (sees("board")) this.board.wake();
+  }
+
   /** fade: the page comes in over the previous one (tabs of different skins); leaving: stays under it meanwhile. */
   show(on: boolean, fade = false, leaving = false) {
     this.root.classList.toggle("on", on);
@@ -534,7 +552,7 @@ class TabPage {
       this.root.classList.add("leaving");
       setTimeout(() => this.root.classList.remove("leaving"), 220);
     }
-    this.files.setShown(on && this.frames.has("git"));
+    this.seen();
     if (on) {
       requestAnimationFrame(() => { this.consoles.refit(true); this.chat.focus(); });
       api.setTitle(`${this.title} — ${this.info.project}`);
@@ -556,10 +574,14 @@ class TabPage {
     player.moved();
   }
 
-  /** × or middle click: a red wave runs over the tab for 5 s, then it closes; a click on the tab meanwhile keeps it. */
+  /** × or middle click: a red wave runs over the tab for 5 s, then it closes; a click on the tab meanwhile keeps it. With
+   *  an AI at work it asks first. */
   private closeTimer = 0;
-  askClose() {
+  async askClose() {
     if (this.closeTimer) { this.cancelClose(); return; }
+    const busy = this.members.here().filter((m) => this.members.busy(m.id));
+    if (busy.length && !(await confirmYesNo(whoLine(t("tab.closeBusyQ", { who: busy.map(fullName).join(", ") }), busy), ""))) return;
+    if (this.closed || this.closeTimer) return;
     this.tabEl.classList.add("closing");
     this.tabEl.title = t("tab.closing");
     this.closeTimer = window.setTimeout(() => { this.closeTimer = 0; void this.close(); }, 5000);
@@ -593,6 +615,8 @@ class TabPage {
   async close() {
     clearTimeout(this.closeTimer);
     this.closed = true;
+    if (this.chat.value.trim()) cachePut(draftKey(this.info.home), this.chat.value, 0); // the tab opened again has it
+    this.reports?.dispose();
     this.files.stop();
     this.sock?.ws.close();
     this.map.dispose();
@@ -703,9 +727,9 @@ class TabPage {
     if (msg.type === "folder" && msg.own === (this.info.branch ?? null) && !this.info.review)
       this.setElsewhere(typeof msg.branch === "string" ? msg.branch : undefined);
     if (msg.type === "commit-message") {
-      this.files.message = String(msg.text ?? "");
+      this.files.offer(String(msg.text ?? ""));
       this.frames.open("git", String(msg.agent ?? "focus"));
-      this.files.activate("staged");
+      this.files.activate("staged", false);
       saveSoon();
     }
   }
@@ -748,7 +772,7 @@ class TabPage {
           ? await api.useProject(id, String(msg.project ?? ""), str(msg.branch), msg.create === true, str(msg.base))
           : await api.openBranch(id, wanted, msg.create === true, str(msg.base), msg.jump === true);
         const other = typeof r === "object" && "activate" in r && r.activate ? pages.get(String(r.activate)) : undefined;
-        if (other && other !== this) activate(other);
+        if (other && other !== this) { if (current === this) activate(other); } // the person is in another tab: they stay there
         else if (wanted && this.info.branch && (this.info !== was || this.info.branch === wanted)) this.frames.open("git", agent);
         return told(r);
       }
@@ -925,8 +949,11 @@ function removeTab(t: TabPage) {
     if (next) activate(next); else { current = undefined; drawSwap(); setWindowSkin(DEFAULT_SKIN); player.show(null); player.cover(undefined); }
   }
   void showEmpty();
+  dropCaches();
   saveSoon();
 }
+/** The cache keeps only what belongs to a tab of the window (or to one that did not open this time). */
+function dropCaches() { if (!restoring) cacheKeep(new Set([...pages.keys(), ...unopened.map((s) => s.key)])); }
 
 /** background: open_chat, or the last run's tabs - an error is returned, not shown; keep: the shown tab stays in front. */
 async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>, background = false, keep = background): Promise<TabPage | string | undefined> {
@@ -939,11 +966,12 @@ async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>, background
     return undefined;
   }
   const t = new TabPage(info as TabInfo);
-  if (restore) t.restore(restore);
+  const draft = restore ? undefined : cacheTake(draftKey(t.info.home));
+  if (restore) t.restore(restore); else if (typeof draft === "string") t.restore({ draft });
   if (restore?.right) tabStrip.setRight(t.tabEl);
   pages.set(t.info.id, t);
-  if (keep && current) t.tabEl.classList.add("fresh");
-  else activate(t);
+  if (!keep || (!current && !restoring)) activate(t);
+  else if (!restoring) t.tabEl.classList.add("fresh");
   t.start();
   const early = earlyReady.get(t.info.id);
   if (early) { earlyReady.delete(t.info.id); t.tabReady(early); }
@@ -968,17 +996,23 @@ function setTermFont(px: number, save = true) {
 const font: FontControl = { get: () => termFont, set: (px) => setTermFont(px), reset: () => setTermFont(TERM_FONT_DEFAULT) };
 let limits: AllLimits = {};
 let saveTimer: number | undefined;
+/** The last run's tabs are still coming back: the list is not whole, nothing is saved meanwhile. */
+let restoring = true;
+/** Tabs of the last run that did not open: they stay in the list for the next start, until their folder has a tab. */
+let unopened: SavedTab[] = [];
 
 function uiState(): UiState {
   const list = barOrder();
-  return { termFont, yt: player.state, active: current ? list.indexOf(current) : 0, tabs: list.map((p) => p.saved()) };
+  unopened = unopened.filter((s) => !s.home || !list.some((p) => samePath(p.info.home, s.home!)));
+  return { termFont, yt: player.state, active: current ? list.indexOf(current) : 0, tabs: [...list.map((p) => p.saved()), ...unopened] };
 }
 
 function saveSoon() {
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => api.saveState(uiState()), 400);
+  if (!restoring) saveTimer = window.setTimeout(() => api.saveState(uiState()), 400);
 }
-window.addEventListener("beforeunload", () => api.saveStateSync(uiState()));
+const saveNow = () => { if (!restoring) api.saveStateSync(uiState()); };
+window.addEventListener("beforeunload", saveNow);
 
 // Settings window (⚙ in the tab bar).
 document.getElementById("settings")!.addEventListener("click", () => openSettings(api));
@@ -1016,7 +1050,7 @@ document.getElementById("settings")!.addEventListener("click", () => openSetting
     window.dispatchEvent(new CustomEvent("focus-update-installing"));
     // Two frames and a pause: the dimmed button reaches the screen before anything synchronous runs.
     requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(async () => {
-      api.saveStateSync(uiState());
+      saveNow();
       const r = await api.updateInstall();
       if (r === "ok") return;
       installing = false;
@@ -1194,15 +1228,19 @@ if (start.state) {
   player.restore(start.state.yt);
   if (start.state.termFont) setTermFont(start.state.termFont, false);
   api.mark("restoring tabs");
-  const lost: string[] = [];
+  // only the tab that was in front is shown: the others load what the person sees when they come to them
+  const lost: string[] = [], front = start.state.tabs[start.state.active ?? 0]?.key;
   for (const s of start.state.tabs) {
-    const r = await openTab({ restored: true, key: s.key }, s, true, false);
-    if (typeof r === "string") lost.push(`${s.title ?? s.key}: ${r}`);
+    const r = await openTab({ restored: true, key: s.key }, s, true, !!current || s.key !== front).catch(words);
+    if (typeof r === "string") { lost.push(`${s.title ?? s.key}: ${r}`); unopened.push(s); }
   }
-  const act = [...pages.values()][start.state.active ?? 0] ?? [...pages.values()][0];
-  if (act) activate(act);
+  const act = current ?? [...pages.values()][0];
+  if (act && act !== current) activate(act);
   if (lost.length) void showError(t("tab.notRestored"), lost.join("\n"));
 }
+restoring = false;
+dropCaches();
+saveSoon();
 if (!pages.size) await openTab(start.project ? { project: start.project } : {});
 await showEmpty();
 api.mark("all tabs created");

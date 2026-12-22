@@ -119,11 +119,13 @@ export class DuoBoard {
   constructor(private readonly id: string, private readonly api: BoardApi) {
     this.head.append(h("span", "duo-ptitle", t("duo.board")), this.who);
     this.frame.className = "duo-bframe";
-    this.frame.src = new URL("board/board.html", location.href).href;
     this.body.append(this.frame);
     this.root.append(this.head, this.body);
     window.addEventListener("message", this.onMessage);
   }
+
+  /** The board itself loads when it is first needed: the person sees its frame, or an AI calls for it. */
+  wake() { if (!this.frame.hasAttribute("src")) this.frame.src = new URL("board/board.html", location.href).href; }
 
   /** The AIs of the tab: an oval for each, their names for the board's own words. */
   setMembers(list: MemberInfo[]) {
@@ -151,6 +153,7 @@ export class DuoBoard {
     const key = typeof k === "string" && k ? k : `w${++this.seq}`;
     const seen = this.byKey.get(key);
     if (seen) return seen;
+    this.wake();
     const deadline = Number(d) > 0 ? Number(d) : Date.now() + 40000;
     const read = READS.has(op), label = `board_${op} (op ${key})`, ahead = this.waiting;
     let state: "waiting" | "running" | "queued" | "done" = "waiting";
@@ -194,7 +197,10 @@ export class DuoBoard {
   has(ids: string[]): string[] { return this.ids ? ids.filter((x) => this.ids!.has(x)) : ids; }
 
   /** A reference clicked in the chat: the board's view goes to its items (the user's own move: following ends). */
-  show(ids: string[]) { this.frame.contentWindow?.postMessage({ type: "show", ids }, "*"); }
+  show(ids: string[]) {
+    if (!this.ready) { this.wake(); this.waiters.push(() => this.show(ids)); return; }
+    this.frame.contentWindow?.postMessage({ type: "show", ids }, "*");
+  }
 
   /** The user follows this AI's changes (null: nobody); `tell`: the board is told (not when it told us). */
   private follow(a: string | null, tell = true) {
