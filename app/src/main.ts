@@ -687,6 +687,10 @@ interface Member extends MemberInfo {
   again?: NodeJS.Timeout; // the person's restart waits until it is free
   // Claude
   stopAt?: number;     // when its last turn ended (its Stop hook)
+  limitAt?: number;    // its last turn failed at a used up limit, then: Claude goes on by itself once it renews
+  wentOnAt?: number;   // when it did
+  queued?: boolean;    // a message typed in while it worked may still wait in its CLI: interrupted, it starts a turn with it
+  outAt?: number;      // when its terminal last wrote something
   subagents?: Map<string, number>; // running subagents (SubagentStart..SubagentStop): agent_id -> last event
   subEnd?: number;     // when the last of them stopped
   subCalls?: Set<string>; // their calls of Focus's tools under way (tool_use_id)
@@ -983,6 +987,21 @@ function helpersOf(m: Member): number {
 
 /** One of Claude's hooks: its state (busy, waiting for the person, done), its live line, and what follows from it. The
  *  answer goes back to Claude ("" = nothing to say). */
+/** Interrupted with a message waiting in its CLI: it begins a turn with that one at once and says nothing of it. A working
+ *  terminal writes all the time, a free one is silent: seen a moment later. The autopause stops that turn as well. */
+function cutQueued(m: Member) {
+  const p = m.pty;
+  m.queued = false;
+  m.running = undefined;
+  m.doing = { k: "think" };
+  setMemberState(m, "busy");
+  setTimeout(() => {
+    if (m.pty !== p || m.state !== "busy") return;
+    if (Date.now() - (m.outAt ?? 0) > 1500) { m.stopAt = Date.now(); setMemberState(m, "done"); flush(m); }
+    else if (duoState(m.tab.id).autoHold?.[m.id]?.stopped) stopTurn(m);
+  }, 3500);
+}
+
 async function claudeHook(m: Member, e: string, body: string): Promise<string> {
   let j: any = {};
   try { j = JSON.parse(body); } catch { /* no input: the event alone */ }
@@ -1001,6 +1020,7 @@ async function claudeHook(m: Member, e: string, body: string): Promise<string> {
     else {
       toolRuns(m, String(j?.tool_use_id ?? ""), e === "pre" ? doingOfTool(String(j?.tool_name ?? ""), j?.tool_input && typeof j.tool_input === "object" ? j.tool_input : {}) : undefined);
       setMemberState(m, "busy");
+      if (e !== "pre" && !m.running?.size) m.queued = false; // it reads them between its steps
     }
     // A shell command may have been a commit, push, checkout...: the git frame follows at once.
     if (e !== "pre" && /^(Bash|PowerShell)$/.test(String(j?.tool_name ?? ""))) afterClaudeGit(m.tab);
@@ -1008,12 +1028,22 @@ async function claudeHook(m: Member, e: string, body: string): Promise<string> {
     if (e !== "fail") await hookToServer(m.tab, e, j, body);
     return access;
   }
-  if (e === "prompt") { m.running = undefined; m.doing = { k: "think" }; setMemberState(m, "busy"); }
+  if (m.limitAt && (e === "prompt" || e === "stop")) { m.limitAt = undefined; m.wentOnAt = Date.now(); }
+  if (e === "prompt") { m.queued = m.state === "busy"; m.running = undefined; m.doing = { k: "think" }; setMemberState(m, "busy"); }
   else if (e === "stop") {
     m.stopAt = Date.now();
+    m.queued = false;
     setMemberState(m, "done");
     afterClaudeGit(m.tab);
     duoLastWord(m, j?.last_assistant_message);
+  }
+  else if (e === "cut" && m.queued) cutQueued(m);
+  else if (e === "failed" || e === "cut") { // the turn ended by an API error (a used up limit too), or was interrupted
+    m.stopAt = Date.now();
+    m.running = undefined;
+    setMemberState(m, "done");
+    if (e === "failed" && j?.error === "rate_limit") m.limitAt = Date.now();
+    if (e === "failed") log(`claude [${m.tab.id}:${m.id}]: the turn failed (${String(j?.error ?? "?").slice(0, 60)})`);
   }
   else if (e === "notify") { if (m.state === "busy") setMemberState(m, "wait"); } // after Stop it is only "idle"
   else if (e === "start") {
@@ -1022,7 +1052,8 @@ async function claudeHook(m: Member, e: string, body: string): Promise<string> {
     if (typeof j?.session_id === "string" && j.session_id && j.session_id !== m.session) { m.session = j.session_id; saveMembers(m.tab); }
   }
   // What waits for it goes in when the turn is over, or once a fresh claude has drawn its input.
-  if (e === "stop" || e === "start") setTimeout(() => flush(m), e === "stop" ? 500 : 2500);
+  if (e === "stop" || e === "start" || e === "cut") setTimeout(() => flush(m), e === "stop" ? 500 : 2500);
+  if (e === "failed") flushLater(m, 20_000); // not at once: what failed now would fail again
   return "";
 }
 
@@ -1036,9 +1067,11 @@ function hookOf(m: Member, e: string, sec = 5) {
     : { type: "command", command: `curl -s -m ${sec} -X POST -H "Content-Type: application/json" --data-binary @- "${url}"`, timeout: sec + 5 };
 }
 /** Claude Code from 2.1.100 on (the oldest one its http hooks are relied on with). */
-function postsHooks(v: string): boolean {
+const postsHooks = (v: string) => since(v, 100);
+/** Claude Code 2.1.<n> or later. */
+function since(v: string, n: number): boolean {
   const [a, b, c] = v.split(".").map((x) => parseInt(x, 10) || 0);
-  return a > 2 || (a === 2 && (b > 1 || (b === 1 && c >= 100)));
+  return a > 2 || (a === 2 && (b > 1 || (b === 1 && c >= n)));
 }
 
 /**
@@ -2415,14 +2448,16 @@ function duoDue(m: Member): boolean {
 
 /** The person (or the autopause) disconnects an AI from the chat (it works on; nothing of the chat reaches it) or
  *  connects it again. Back, what went by meanwhile is not typed in (it may be stale): its cursor moves to the end, and
- *  its next delivery names those messages in one line (duoMissed). The person's play during an autopause lets the AI
- *  go on: the windows that set it off are left alone until they renew. */
+ *  its next delivery names those messages in one line (duoMissed); after an autopause the user's own words to it are
+ *  delivered. The person's play during an autopause lets the AI go on: the windows that set it off are left alone until
+ *  they renew. */
 function duoPause(id: string, agent: DuoAgent, on: boolean, byAuto = false) {
   const m = memberOf(id, agent);
   if (!m) return;
-  const st = duoState(id);
+  const st = duoState(id), held = byAuto || !!st.autoHold?.[agent];
   if (!on && !byAuto && st.autoHold?.[agent]) {
-    const keys = autoWindows(m.kind).filter((w) => w.pct >= AUTO_SOFT[w.kind]).map((w) => `${w.kind}:${w.resets}`);
+    const keys = autoWindows(m.kind).filter((w) => w.pct >= AUTO_SOFT[w.kind]).map((w) => `${w.kind}:${w.resets}`), h = st.autoHold[agent]!;
+    if (h.noted || h.stopped) (st.autoBack ??= {})[agent] = "The user has connected you to the chat again before your usage limit renewed: go on with the work you left.";
     (st.autoLet ??= {})[agent] = [...new Set([...(st.autoLet[agent] ?? []), ...keys])];
     delete st.autoHold[agent];
     duoSave(id);
@@ -2432,9 +2467,11 @@ function duoPause(id: string, agent: DuoAgent, on: boolean, byAuto = false) {
     if (on) (st.paused ??= {})[agent] = true;
     else {
       delete st.paused?.[agent];
-      const gone = duoUnread(st, agent), was = st.missed?.[agent];
+      // after an autopause the user's words to it are still to be done: they are delivered as new ones
+      const all = duoUnread(st, agent), keep = held ? all.filter((x) => x.from === "user" && wakes(x, agent)) : [];
+      const gone = all.filter((x) => !keep.includes(x)), was = st.missed?.[agent];
       if (gone.length) (st.missed ??= {})[agent] = [Math.min(was?.[0] ?? Infinity, gone[0].n), gone.at(-1)!.n];
-      duoReadAll(id, agent);
+      if (keep.length) duoMarkRead(id, agent, gone.map((x) => x.n)); else duoReadAll(id, agent);
     }
     duoSave(id);
   }
@@ -2450,7 +2487,7 @@ function duoMissed(id: string, agent: DuoAgent): string {
   if (back) delete st.autoBack![agent];
   duoSave(id);
   const gone = r ? `While you were disconnected from the chat, ${r[0] === r[1] ? `message #${r[0]}` : `messages #${r[0]}-#${r[1]}`} ` +
-    "went by; chat_history shows them if you need them." : "";
+    `went by; chat_history(after=${r[0] - 1}) shows them if you need them.` : "";
   return [back, gone].filter(Boolean).join(" ");
 }
 
@@ -2474,8 +2511,10 @@ function autoWindows(kind: MemberKind): { kind: AutoKind; pct: number; resets: n
   return (["five", "week"] as const).flatMap((k) => (l?.[k] ? [{ kind: k, ...l[k]! }] : [])).filter((w) => w.resets > now);
 }
 
-/** Its turn runs right now: Claude's spinner, Codex's task. */
-const autoWorking = (m: Member) => !!m.pty && (m.kind === "claude" ? spinnerFresh(m, 3000) : !!m.busy || Date.now() - (m.spinnerAt ?? 0) < 3000);
+/** Its turn runs right now: by Claude's hooks or its spinner, by Codex's task. */
+const autoWorking = (m: Member) => !!m.pty && (m.kind === "claude" ? m.state === "busy" || spinnerFresh(m, 3000) : !!m.busy || Date.now() - (m.spinnerAt ?? 0) < 3000);
+/** The same usage window: the moment it renews is told with some seconds' difference. */
+const sameWindow = (key: string, w: { kind: AutoKind; resets: number }) => { const [k, at] = key.split(":"); return k === w.kind && Math.abs(Number(at) - w.resets) < 120; };
 
 /** A moment as the AIs read it: "14:20", or "Mon 14:20" when it is not today. */
 function autoWhen(unix: number): string {
@@ -2514,10 +2553,11 @@ function duoAuto(m: Member): "held" | "back" | undefined {
   if (let_.length) (st.autoLet ??= {})[agent] = let_; else delete st.autoLet?.[agent];
   let h = st.autoHold?.[agent];
   if (!autoPauseOn()) return h && duoAutoLift(m, false) ? "back" : undefined;
-  const over = autoWindows(m.kind).filter((w) => w.pct >= AUTO_SOFT[w.kind] && !let_.includes(`${w.kind}:${w.resets}`));
+  const over = autoWindows(m.kind).filter((w) => w.pct >= AUTO_SOFT[w.kind] && !let_.some((k) => sameWindow(k, w)));
   if (!over.length) {
     const w = h && limits[m.kind]?.[h.kind]; // the window that held it is another one now: renewed before its time
-    if (h && (now >= h.until - 5 || (w && w.resets > h.until + 60))) return duoAutoLift(m, true) ? "back" : undefined;
+    if (h && (now >= h.until + (m.limitAt ? 90 : 20) || // a moment after it: the account's server renews it too, Claude goes on by itself
+       (w && w.resets > h.until + 60))) return duoAutoLift(m, true) ? "back" : undefined;
     if (JSON.stringify([h, st.autoLet?.[agent]]) !== was) duoSave(id);
     return undefined;
   }
@@ -2532,13 +2572,13 @@ function duoAuto(m: Member): "held" | "back" | undefined {
     }
     log(`autopause [${id}] ${agent}: ${h.kind} ${h.pct}% until ${new Date(h.until * 1000).toISOString()}`);
   } else Object.assign(h, { kind: top.kind, pct: Math.round(top.pct), until: Math.max(...over.map((w) => w.resets)) });
-  const working = autoWorking(m);
-  if (hard && (working || (m.kind === "claude" && subagentsRun(m)))) { if (autoStop(m)) h.stopped = true; }
+  const helpers = m.kind === "claude" && !!m.pty && subagentsRun(m), working = autoWorking(m) || helpers;
+  if (hard && working) { if (autoStop(m)) h.stopped = true; }
   else if (working && !h.noted && !asksPerson(m)) {
     typeIn(m, `[Focus autopause] Your ${AUTO_KIND_NAME[h.kind]} usage limit is at ${h.pct}%: ` +
       `you are disconnected from the chat until it renews (about ${autoWhen(h.until)}). Finish the step you are on, leave ` +
-      "the work so it can be picked up again, and end your turn - start nothing new. When the limit renews Focus connects you " +
-      "again and tells you to go on.");
+      `the work so it can be picked up again, and end your turn - start nothing new${helpers ? ", and have your helpers finish too" : ""}. ` +
+      "When the limit renews Focus connects you again and tells you to go on.");
     h.noted = true;
   }
   if (JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]) !== was) { duoSave(id); duoAutoShow(id); }
@@ -2546,13 +2586,14 @@ function duoAuto(m: Member): "held" | "back" | undefined {
 }
 
 /** The autopause is over: its pause goes (not one of the person's), and with renewed limits the AI is told to go on.
- *  Turned off by the person, the pause just goes. true: it is in the chat again. */
+ *  (Claude goes on by itself after a limit that ran out: one that did needs no word.) Turned off by the person, the
+ *  pause just goes. true: it is in the chat again. */
 function duoAutoLift(m: Member, renewed: boolean): boolean {
   const id = m.tab.id, st = duoState(id), h = st.autoHold?.[m.id], mine = !!h?.paused && !!st.paused?.[m.id];
   if (!h) return false;
   delete st.autoHold![m.id];
   if (mine) {
-    if (renewed) (st.autoBack ??= {})[m.id] = `Focus autopause: your usage limits renewed${h.stopped ? " (your turn was stopped " +
+    if (renewed && !isBusy(m) && (m.wentOnAt ?? 0) / 1000 < h.until) (st.autoBack ??= {})[m.id] = `Focus autopause: your usage limits renewed${h.stopped ? " (your turn was stopped " +
       `when the ${AUTO_KIND_NAME[h.kind]} limit ran low)` : ""} - you are connected to the chat again; go on with the work you left.`;
     duoPause(id, m.id, false, true);
   }
@@ -3815,7 +3856,7 @@ function stopMember(m: Member): number[] {
   const p = m.pty, pid = p?.pid;
   if (p) quietExit.add(p);
   Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, subCalls: undefined, kids: undefined,
-    subEnd: undefined, stopAt: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, output: "" });
+    subEnd: undefined, stopAt: undefined, limitAt: undefined, wentOnAt: undefined, queued: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, output: "" });
   setMemberState(m, "");
   try { p?.kill(); } catch { /* gone */ }
   killTree(pid);
@@ -4351,6 +4392,8 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
       SessionStart: [{ hooks: hook("start") }],
       UserPromptSubmit: [{ hooks: hook("prompt") }],
       Stop: [{ hooks: hook("stop") }],
+      // the other ways a turn ends (an older Claude does not know these events)
+      ...(since(claudeVersionNow(), 335) ? { StopFailure: [{ hooks: hook("failed") }], Interrupt: [{ hooks: hook("cut") }] } : {}),
       Notification: [{ hooks: hook("notify") }],
       SubagentStart: [{ hooks: hook("substart") }],
       SubagentStop: [{ hooks: hook("substop") }],
@@ -4407,15 +4450,17 @@ function startClaude(m: Member, keep: boolean) {
   log(`claude [${tab.id}:${m.id}] pid ${p.pid}`);
   mark(`claude spawned ${tab.id}`);
   let firstData = true;
+  const tellsCut = since(claudeVersionNow(), 335);
   // The folder trust dialog is Claude's safety check: Focus never answers it, the user does.
   p.onData((d) => {
     if (firstData) { firstData = false; mark(`claude first output ${tab.id}`); }
     toMember(m, d);
     if (m.pty !== p) return;
     m.output = (m.output + d).slice(-20000);
+    m.outAt = Date.now();
     if (/esc to interrupt/i.test(d)) m.spinnerAt = Date.now();
-    // Esc in the middle of a task: Claude Code runs no Stop hook then, its output says so.
-    if (isBusy(m) && /Interrupted\s*(·|by user)/.test(plain(d))) { setMemberState(m, "done"); flushLater(m, 2000); }
+    // An older Claude Code has no hook for a turn interrupted or failed at a used up limit: its output says so.
+    if (!tellsCut && isBusy(m) && /Interrupted\s*(·|by user)|You've\s*hit\s*your\s*\S+(\s*\S+)?\s*limit/.test(plain(d))) { setMemberState(m, "done"); flushLater(m, 2000); }
   });
   p.onExit(({ exitCode }) => {
     log(`claude [${tab.id}:${m.id}] exited (${exitCode})`);

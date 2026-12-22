@@ -127,9 +127,10 @@ them.
 
 **Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the 5-hour
 and weekly windows; ChatGPT: Codex's own windows). At 85% of the 5-hour window or 95% of the week the AIs of that account
-are paused: a working one is told once to finish its step, the others in the tab hear not to wait for it. At 95% / 98% its
-turn is stopped. When the windows renew it goes on by itself. "Resume" pressed during an autopause lets the AI work on; a
-pause the user put on is never lifted by the autopause.
+are paused: a working one is told once to finish its step (and Claude's helpers theirs), the others in the tab hear not to wait
+for it. At 95% / 98% its turn is stopped, Claude's helpers too. Within a minute or so after the windows renew it is told to go
+on, and gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window
+renews; a pause the user put on is never lifted by the autopause.
 
 **Limits** stand under the message box, between the paperclip and "Send": for each account that has AIs in the tab its family's
 mark and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is

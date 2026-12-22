@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.1.85",
+    "ru": [
+      "Автопауза снова срабатывает посреди работы. С нынешним Claude Code Focus не видел, что Claude занят, поэтому у мягкого порога не просил его закончить, а у жёсткого не останавливал. Теперь останавливаются и его агенты.",
+      "Сообщение, отправленное ИИ во время автопаузы, приходит ему после неё как новое, а не как пропущенное, которое можно и не читать.",
+      "Если лимит кончился совсем или ход прерван, ИИ больше не висит с «пишет». После обновления лимита его будят один раз.",
+      "«Возобновить» во время автопаузы действует до обновления лимита и больше не отменяется через несколько секунд."
+    ],
+    "en": [
+      "The autopause works in the middle of a turn again. With the current Claude Code, Focus did not see that Claude was busy: it was not asked to finish at the soft line, nor stopped at the hard one. Its helpers are stopped now too.",
+      "What you write to an AI during an autopause reaches it afterwards as a new message, not as something missed that it may look up.",
+      "When a limit is used up or a turn is interrupted, the AI no longer stays \"writing\". It is woken once when the limit renews.",
+      "\"Resume\" during an autopause holds until the limit renews and is no longer undone within seconds."
+    ]
+  },
+  {
     "version": "0.1.84",
     "ru": [
       "Сообщение в чат больше не достаётся вместо самого Claude его агенту. Раньше, если агент в этот момент смотрел на результат или рисовал на доске, он мог забрать новость себе, а Claude о ней не узнавал."
