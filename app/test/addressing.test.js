@@ -23,6 +23,14 @@ test("the Russian spellings of a name, with their endings", () => {
   assert.deepEqual(to("Кейт, а ты?"), ["m3"]);
 });
 
+test("two of one name: the numbered one is not the other", () => {
+  addTab("t2", [["n1", "claude", "John"], ["n2", "claude", "John 2"]]);
+  const two = (text) => addressed("t2", "user", text);
+  assert.deepEqual(two("John 2, look at this"), ["n2"]);
+  assert.deepEqual(two("John, look at this"), ["n1"]);
+  assert.deepEqual(two("John 2 and John: split it"), ["n1", "n2"]);
+});
+
 test("a name inside another word is no name", () => {
   assert.equal(to("Johnson wrote it"), undefined);
   assert.equal(to("open Johnny.cs"), undefined);

@@ -989,7 +989,7 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
 ## Settings (`⚙`)
 
 - **General**:
-  - "Interface language": "As in the system", "English", "Русский". Applies after restart ("Restart" button); tabs and
+  - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". Applies after restart ("Restart" button); tabs and
     conversations are kept.
   - "Work copies folder" — where the tabs' folders and the branches' copies live.
   - "Autopause" — pauses the AIs of an account whose usage limit runs low (see "The AIs of a tab").

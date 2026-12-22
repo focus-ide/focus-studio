@@ -34,13 +34,18 @@ function nameRe(name: string): RegExp {
   const [base, num] = nameParts(name);
   const forms = [base, ...(NAMES[base]?.split("|") ?? [])]
     .map((n) => (/[ая]$/i.test(n) ? `${escRe(n.slice(0, -1))}(?:а|я|ы|и|е|у|ю|ой|ей)` : `${escRe(n)}(?:а|у|ом|ем|е)?`)); // i18n-ignore: endings
-  return new RegExp(`(?<![\\p{L}\\p{N}])@?(?:${forms.join("|")})${num}(?![\\p{L}\\p{N}])`, "iu");
+  return new RegExp(`(?<![\\p{L}\\p{N}])@?(?:${forms.join("|")})${num}(?![\\p{L}\\p{N}])`, "giu");
 }
 const FAMILY: Record<MemberKind, string> = { claude: "claude|клод(?:а|у|ы)?", codex: "chatgpt|gpt|codex|чатгпт|жпт|кодекс" }; // i18n-ignore: how they are called
 /** Whom a message names: only they are woken. An AI's name anywhere in it; a message that begins with a family's word
  *  ("Claude, ..." or "Claude and GPT, ...") speaks to all of that family. Nobody named: undefined, everyone wakes. */
 export function addressed(id: string, from: MessageFrom, text: string): string[] | undefined {
-  const list = othersOf(id, from), hits = new Set(list.filter((m) => m.name && nameRe(m.name).test(text)).map((m) => m.id));
+  const list = othersOf(id, from), hits = new Set<string>();
+  let left = text; // "John 2" is taken out before "John" is looked for
+  for (const m of list.filter((x) => x.name).sort((a, b) => b.name!.length - a.name!.length)) {
+    const without = left.replace(nameRe(m.name!), " | ");
+    if (without !== left) { hits.add(m.id); left = without; }
+  }
   if (!hits.size) {
     for (let rest = text.trimStart(); ; ) {
       const kind = (["claude", "codex"] as const).find((k) => new RegExp(`^@?(?:${FAMILY[k]})(?![\\p{L}\\p{N}])`, "iu").test(rest));
@@ -51,7 +56,7 @@ export function addressed(id: string, from: MessageFrom, text: string): string[]
       rest = next;
     }
   }
-  return hits.size ? [...hits] : undefined;
+  return hits.size ? list.filter((m) => hits.has(m.id)).map((m) => m.id) : undefined;
 }
 /** The message wakes this AI. */
 export const wakes = (m: ChatMsg, mid: string) => !m.quiet && (!m.to || m.to.includes(mid));

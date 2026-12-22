@@ -7,7 +7,7 @@ import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { log } from "../core/log";
 import { loadSettings, saveSettings } from "../core/settings";
-import { tr } from "../core/strings";
+import { tr, uiLang } from "../core/strings";
 import { fullName, type Member, presentIn, tabs } from "../tabs/tabs";
 import { claudeWroteAt } from "./claudeSessions";
 import { limits } from "./limits";
@@ -39,10 +39,10 @@ const autoWorking = (m: Member) => !!m.pty && (m.kind === "claude" ? m.state ===
 /** The same usage window: the moment it renews is told with some seconds' difference. */
 const sameWindow = (key: string, w: { kind: AutoKind; resets: number }) => { const [k, at] = key.split(":"); return k === w.kind && Math.abs(Number(at) - w.resets) < 120; };
 
-/** A moment as the AIs read it: "14:20", or "Mon 14:20" when it is not today. */
-function autoWhen(unix: number): string {
+/** A moment, for the AIs or in the interface's language: "14:20", or "Mon 14:20" when it is not today. */
+function autoWhen(unix: number, lang = "en-GB"): string {
   const d = new Date(unix * 1000), hm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${hm}`;
+  return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(lang, { weekday: "short" })} ${hm}`;
 }
 
 /** Stops an AI's turn (Esc) and its helpers: Claude's by its own "stop all agents" keys, pressed twice as it asks. */
@@ -101,7 +101,7 @@ function autoLast(m: Member, h: AutoHold) {
     h.off = true;
     log(`autopause [${key}]: works on at ${h.pct}% after a stop, switched off`);
     memberOff(m);
-    postToChat(m.tab.id, "focus", tr("main.autoOff", { names: fullName(m), time: autoWhen(h.until) }), { quiet: true });
+    postToChat(m.tab.id, "focus", tr("main.autoOff", { names: fullName(m), time: autoWhen(h.until, uiLang()) }), { quiet: true });
     return;
   }
   if (!h.stopped && autoStop(m, true)) h.stopped = true;
@@ -184,7 +184,7 @@ export function autoCheckAll(only?: MemberKind) {
     const did = presentIn(t).filter((m) => !only || m.kind === only).map((m) => ({ m, what: autoCheck(m) }));
     const names = (what: string) => did.filter((x) => x.what === what).map((x) => fullName(x.m)).join(", ");
     const held = names("held"), back = names("back"), first = did.find((x) => x.what === "held");
-    if (held) postToChat(t.id, "focus", tr("main.autoHeld", { names: held, time: autoWhen(tabState(t.id).autoHold?.[first!.m.id]?.until ?? Date.now() / 1000) }));
+    if (held) postToChat(t.id, "focus", tr("main.autoHeld", { names: held, time: autoWhen(tabState(t.id).autoHold?.[first!.m.id]?.until ?? Date.now() / 1000, uiLang()) }));
     if (back) postToChat(t.id, "focus", tr("main.autoBack", { names: back }), { quiet: true });
   }
 }

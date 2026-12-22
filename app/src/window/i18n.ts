@@ -5,10 +5,10 @@ let rules = new Intl.PluralRules("ru");
 
 export function setStrings(s: Record<string, string>) {
   table = s || {};
-  rules = new Intl.PluralRules(table._lang || "ru");
+  rules = new Intl.PluralRules(table._lang || "en");
 }
 
-export function lang(): string { return table._lang || "ru"; }
+export function lang(): string { return table._lang || "en"; }
 
 /**
  * String by key with {name} substitutions; the key itself if it is missing.

@@ -58,7 +58,6 @@ contextBridge.exposeInMainWorld("focusApi", {
   // the tab's tools look at another folder now (TabInfo: a branch opened, a project, a review, a jump); its AIs work on
   onTabMoved: (cb: (info: unknown) => void) => ipcRenderer.on("tab-moved", (_e, info) => cb(info)),
   onTabReady: (cb: (info: unknown) => void) => ipcRenderer.on("tab-ready", (_e, info) => cb(info)),
-  onTabStatus: (cb: (id: string, text: string) => void) => ipcRenderer.on("tab-status", (_e, id, text) => cb(id, text)),
   onLimits: (cb: (l: unknown) => void) => ipcRenderer.on("limits", (_e, l) => cb(l)),
   limitsGet: () => ipcRenderer.invoke("limits-get"),
   branchFiles: (id: string) => ipcRenderer.invoke("branch-files", id),

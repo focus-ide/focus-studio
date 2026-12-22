@@ -41,7 +41,7 @@ public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
         var req = Guid.NewGuid().ToString("N")[..12];
         var graph = new JsonObject
         {
-            ["title"] = title ?? "Холст",
+            ["title"] = title ?? "", // empty: the view shows its own word, in the user's language
             ["nodes"] = new JsonArray(),
             ["edges"] = new JsonArray(),
             ["canvas"] = new JsonObject

@@ -83,7 +83,6 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   onTabReady(cb: (info: TabInfo) => void): void;
   /** The tab's tools look at another folder now (a branch, a project, a review, a jump); its AIs work on. */
   onTabMoved(cb: (info: TabInfo) => void): void;
-  onTabStatus(cb: (id: string, text: string) => void): void;
   tabSetSkin(tabId: string, skin: string | null): Promise<Record<string, string>>;
   onSkinsChanged(cb: (list: SkinInfo[]) => void): void;
   setTitle(t: string): void;
