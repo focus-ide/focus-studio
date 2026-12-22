@@ -59,7 +59,7 @@ export interface ChatMsg {
   media?: ChatMedia[]; quiet?: boolean; to?: string[]; ask?: boolean;
 }
 /** Whom the autopause holds: which limit, how full, until when (unix seconds). */
-export type AutoHolds = Record<string, { kind: "five" | "week"; pct: number; until: number } | undefined>;
+export type AutoHolds = Record<string, { kind: "five" | "week"; pct: number; until: number; off?: true } | undefined>;
 
 /** Bytes of a file for asset previews (see readFileBytes in git.ts). */
 export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: number } | { lfs: { oid: string; size: number } } | { error: string };
@@ -121,6 +121,8 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   /** Starts it again with its installed update (MemberState.update), the conversation goes on: "" or why not. */
   memberRestart(id: string, mid: string): Promise<string>;
   memberStop(id: string, mid: string): void;
+  memberOff(id: string, mid: string): void;
+  memberOn(id: string, mid: string): void;
   tabFrames(id: string, frames: FramesInfo): void;
   codexModels(): Promise<CodexModel[]>;
   duoModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;

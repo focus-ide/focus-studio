@@ -191,6 +191,13 @@ const commonBinDirs = [
   "/usr/bin",
 ];
 
+/** A process with everything it started, at once. done: when they are gone (or could not be reached). */
+function killAll(pid: number, done: () => void) {
+  if (isWin) { execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: 8000, windowsHide: true }, () => done()); return; }
+  for (const p of [-pid, pid]) try { process.kill(p, "SIGKILL"); } catch { /* already gone */ } // a terminal's program leads its group
+  done();
+}
+
 function killTree(pid: number | undefined) {
   if (!pid) return;
   try {
@@ -691,6 +698,8 @@ interface Member extends MemberInfo {
   wentOnAt?: number;   // when it did
   queued?: boolean;    // a message typed in while it worked may still wait in its CLI: interrupted, it starts a turn with it
   outAt?: number;      // when its terminal last wrote something
+  outSince?: number;   // since when it writes without a pause (the echo of the person's typing left out)
+  inputAt?: number;    // when the person last typed into it
   subagents?: Map<string, number>; // running subagents (SubagentStart..SubagentStop): agent_id -> last event
   subEnd?: number;     // when the last of them stopped
   subCalls?: Set<string>; // their calls of Focus's tools under way (tool_use_id)
@@ -734,7 +743,7 @@ function showMember(m: Member) {
   win?.webContents.send("member-state", m.tab.id, m.id, st);
 }
 const memberState = (m: Member): MemberState => ({
-  running: !!m.pty, state: m.pty ? m.state : "", ...(m.state === "busy" && m.doing ? { doing: m.doing } : {}),
+  running: !!m.pty, ...(duoState(m.tab.id).off?.[m.id] ? { off: true as const } : {}), state: m.pty ? m.state : "", ...(m.state === "busy" && m.doing ? { doing: m.doing } : {}),
   ctx: m.ctx, model: m.model, ...(m.switchTo ? { next: m.switchTo } : {}), ...(m.ask ? { ask: m.ask } : {}),
   ...(m.update ? { update: true as const } : {}), ...(helpersOf(m) ? { helpers: helpersOf(m) } : {}),
 });
@@ -967,6 +976,13 @@ async function hookToServer(tab: Tab, phase: "pre" | "post", j: any, body: strin
       method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(phase === "pre" ? 50_000 : 9000),
     });
   } catch (e) { log(`hook ${phase}: ${e}`); } finally { s.flying--; }
+}
+
+/** Its terminal wrote something. */
+function screenMoved(m: Member) {
+  const now = Date.now();
+  if (now - (m.outAt ?? 0) > 2500 || now - (m.inputAt ?? 0) < 1000) m.outSince = now;
+  m.outAt = now;
 }
 
 /** A subagent not heard of for this long counts as gone (its SubagentStop was lost). */
@@ -1646,6 +1662,8 @@ interface DuoState {
   missed?: Record<string, [number, number] | undefined>;
   /** An autopause under way (duoAuto). */
   autoHold?: Record<string, AutoHold | undefined>;
+  /** AIs switched off, by the person or by the autopause: their programs do not start with the tab. */
+  off?: Record<string, true | undefined>;
   /** Usage windows ("five:<reset>") the person let an AI go on in (play during its autopause): left alone until they
    *  renew. */
   autoLet?: Record<string, string[] | undefined>;
@@ -2065,6 +2083,22 @@ function claudeSessionAt(sessionId: string): number | undefined {
   } catch { /* no claude data */ }
   return at || undefined;
 }
+/** When its conversation was last written, its helpers' own files with it. */
+function claudeWroteAt(sessionId: string | undefined): number {
+  let at = 0;
+  if (!sessionId) return at;
+  const root = path.join(home, ".claude", "projects");
+  const look = (p: string) => { try { at = Math.max(at, fs.statSync(p).mtimeMs); } catch { /* gone */ } };
+  try {
+    for (const d of fs.readdirSync(root)) {
+      const file = path.join(root, d, `${sessionId}.jsonl`), helpers = path.join(root, d, sessionId, "subagents");
+      if (!fs.existsSync(file)) continue;
+      look(file);
+      try { for (const n of fs.readdirSync(helpers, { recursive: true })) if (String(n).endsWith(".jsonl")) look(path.join(helpers, String(n))); } catch { /* none */ }
+    }
+  } catch { /* no claude data */ }
+  return at;
+}
 /** An AI resumes its conversation only within a day of its last work there; later it starts fresh and reads the summary
  *  and the end of the chat (a long-closed conversation would cost its whole context again). */
 const DUO_RESUME_MS = 24 * 3600_000;
@@ -2457,11 +2491,12 @@ function duoPause(id: string, agent: DuoAgent, on: boolean, byAuto = false) {
   const st = duoState(id), held = byAuto || !!st.autoHold?.[agent];
   if (!on && !byAuto && st.autoHold?.[agent]) {
     const keys = autoWindows(m.kind).filter((w) => w.pct >= AUTO_SOFT[w.kind]).map((w) => `${w.kind}:${w.resets}`), h = st.autoHold[agent]!;
-    if (h.noted || h.stopped) (st.autoBack ??= {})[agent] = "The user has connected you to the chat again before your usage limit renewed: go on with the work you left.";
+    if (h.noted || h.stopped || h.off) (st.autoBack ??= {})[agent] = "The user has connected you to the chat again before your usage limit renewed: go on with the work you left.";
     (st.autoLet ??= {})[agent] = [...new Set([...(st.autoLet[agent] ?? []), ...keys])];
     delete st.autoHold[agent];
     duoSave(id);
     duoAutoShow(id);
+    if (h.off) memberOn(m);
   }
   if (on !== !!st.paused?.[agent]) {
     if (on) (st.paused ??= {})[agent] = true;
@@ -2493,14 +2528,15 @@ function duoMissed(id: string, agent: DuoAgent): string {
 
 // ---------- autopause: an AI near the end of its account's limits is paused, told to wrap up, stopped, let go again ----------
 
-/** Percent of a usage window at which the autopause pauses an AI and tells it to wrap up its step (soft), and at which
- *  it stops its turn (hard): the 5-hour window and the weekly one. */
-const AUTO_SOFT = { five: 85, week: 95 }, AUTO_HARD = { five: 95, week: 98 };
+/** Percent of a usage window at which the autopause pauses an AI and tells it to wrap up its step (soft), at which it
+ *  stops its turn (hard), and at which it switches off an AI that works on all the same (off): the 5-hour window and the
+ *  weekly one, of the AI's own account. */
+const AUTO_SOFT = { five: 85, week: 95 }, AUTO_HARD = { five: 95, week: 98 }, AUTO_OFF = { five: 99, week: 99 };
 type AutoKind = keyof typeof AUTO_SOFT;
 /** What the autopause did to an AI: the window that holds it longest (its percent), until when (unix seconds: the
  *  latest reset of the windows over the line), and whether it put the pause on (not one of the person's), told the AI
- *  to wrap up, stopped its turn. */
-interface AutoHold { kind: AutoKind; pct: number; until: number; paused?: true; noted?: true; stopped?: true }
+ *  to wrap up, stopped its turn, switched it off. */
+interface AutoHold { kind: AutoKind; pct: number; until: number; paused?: true; noted?: true; stopped?: true; off?: true }
 const AUTO_KIND_NAME: Record<AutoKind, string> = { five: "5-hour", week: "weekly" };
 /** One setting for the whole Focus; on unless the person turned it off. */
 const autoPauseOn = () => loadSettings().autoPause !== false;
@@ -2523,10 +2559,10 @@ function autoWhen(unix: number): string {
 }
 
 /** Stops an AI's turn (Esc); Claude's background agents too (its own "stop all agents" keys, pressed twice as it asks). */
-function stopTurn(m: Member) {
+function stopTurn(m: Member, sure = false) {
   const p = m.pty;
   if (!p) return;
-  if (autoWorking(m) || m.state === "busy") p.write("\x1b");
+  if (sure || autoWorking(m) || m.state === "busy") p.write("\x1b");
   if (m.kind !== "claude" || !subagentsRun(m)) return;
   for (const ms of [600, 1100]) setTimeout(() => { if (m.pty === p) p.write("\x18\x0b"); }, ms);
   // a stopped helper may say nothing of its end; one that lives on counts again with its next step
@@ -2535,17 +2571,47 @@ function stopTurn(m: Member) {
 
 /** When the autopause last stopped an AI ("<tab>:<id>"): a second Esc soon after the first opens Claude's rewind. */
 const autoStoppedAt = new Map<string, number>();
-function autoStop(m: Member): boolean {
+function autoStop(m: Member, sure = false): boolean {
   const key = `${m.tab.id}:${m.id}`;
   if (!m.pty || Date.now() - (autoStoppedAt.get(key) ?? 0) < 15_000) return false;
   autoStoppedAt.set(key, Date.now());
-  stopTurn(m);
+  stopTurn(m, sure);
   return true;
 }
 
+/** It works, whatever its state says: its screen moves without a pause or its conversation's files grow, a helper's too.
+ *  For the last resort only, which must not trust what failed before it. */
+function worksInFact(m: Member): boolean {
+  if (!m.pty) return false;
+  const now = Date.now(), out = m.outAt ?? 0;
+  if ((autoWorking(m) && !asksPerson(m)) || helpersOf(m) > 0) return true;
+  if (now - out < 2500 && out - (m.outSince ?? out) > 4000) return true;
+  // the end of a turn is written too: only what comes after it counts
+  const after = Math.max(now - 30_000, (m.stopAt ?? 0) + 5000, (autoStoppedAt.get(`${m.tab.id}:${m.id}`) ?? 0) + 4000);
+  return (m.kind === "claude" ? claudeWroteAt(m.session) : Math.max(m.eventAt, ...[...(m.kids?.values() ?? [])].map((k) => k.at))) > after;
+}
+
+/** The next look at an AI just told to stop at the very end of a limit. */
+const autoLooks = new Map<string, NodeJS.Timeout>();
+/** The last resort, at the very end of a limit: an AI at work gets one more stop; one that works on a moment after a stop
+ *  is switched off with everything it started, until the limit renews. */
+function autoLast(m: Member, h: AutoHold) {
+  const key = `${m.tab.id}:${m.id}`, since = Date.now() - (autoStoppedAt.get(key) ?? 0);
+  if (h.stopped && since > 8000) {
+    h.off = true;
+    log(`autopause [${key}]: works on at ${h.pct}% after a stop, switched off`);
+    memberOff(m);
+    duoPost(m.tab.id, "focus", tr("main.autoOff", { names: fullName(m), time: autoWhen(h.until) }), { quiet: true });
+    return;
+  }
+  if (!h.stopped && autoStop(m, true)) h.stopped = true;
+  clearTimeout(autoLooks.get(key));
+  autoLooks.set(key, setTimeout(() => { autoLooks.delete(key); duoAutoAll(m.kind); }, 9000));
+}
+
 /** One look at an AI's limits (every minute, and whenever new numbers come): over the soft line it is paused and, while it
- *  works, told to finish its step; over the hard line its turn is stopped (again if it starts working); once the windows
- *  renew the pause goes and it is told to go on. The answer says what changed: the others hear it once for all. */
+ *  works, told to finish its step; over the hard line its turn is stopped (again if it starts working); at the very end it
+ *  is switched off if it works on all the same; once the windows renew the pause goes and it is told to go on. The answer says what changed: the others hear it once for all. */
 function duoAuto(m: Member): "held" | "back" | undefined {
   const id = m.tab.id, agent = m.id;
   const st = duoState(id), now = Date.now() / 1000, was = JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]);
@@ -2573,7 +2639,8 @@ function duoAuto(m: Member): "held" | "back" | undefined {
     log(`autopause [${id}] ${agent}: ${h.kind} ${h.pct}% until ${new Date(h.until * 1000).toISOString()}`);
   } else Object.assign(h, { kind: top.kind, pct: Math.round(top.pct), until: Math.max(...over.map((w) => w.resets)) });
   const helpers = m.kind === "claude" && !!m.pty && subagentsRun(m), working = autoWorking(m) || helpers;
-  if (hard && working) { if (autoStop(m)) h.stopped = true; }
+  if (over.some((w) => w.pct >= AUTO_OFF[w.kind]) && worksInFact(m)) autoLast(m, h);
+  else if (hard && working) { if (autoStop(m)) h.stopped = true; }
   else if (working && !h.noted && !asksPerson(m)) {
     typeIn(m, `[Focus autopause] Your ${AUTO_KIND_NAME[h.kind]} usage limit is at ${h.pct}%: ` +
       `you are disconnected from the chat until it renews (about ${autoWhen(h.until)}). Finish the step you are on, leave ` +
@@ -2593,12 +2660,14 @@ function duoAutoLift(m: Member, renewed: boolean): boolean {
   if (!h) return false;
   delete st.autoHold![m.id];
   if (mine) {
-    if (renewed && !isBusy(m) && (m.wentOnAt ?? 0) / 1000 < h.until) (st.autoBack ??= {})[m.id] = `Focus autopause: your usage limits renewed${h.stopped ? " (your turn was stopped " +
-      `when the ${AUTO_KIND_NAME[h.kind]} limit ran low)` : ""} - you are connected to the chat again; go on with the work you left.`;
+    if (renewed && !isBusy(m) && (m.wentOnAt ?? 0) / 1000 < h.until) (st.autoBack ??= {})[m.id] = `Focus autopause: your usage limits renewed${h.off ? " (your program was " +
+      `switched off when the ${AUTO_KIND_NAME[h.kind]} limit ran out: your step, your helpers and the commands you had running are gone)` :
+      h.stopped ? ` (your turn was stopped when the ${AUTO_KIND_NAME[h.kind]} limit ran low)` : ""} - you are connected to the chat again; go on with the work you left.`;
     duoPause(id, m.id, false, true);
   }
   log(`autopause [${id}] ${m.id}: over (${renewed ? "limits renewed" : "turned off"})`);
   duoSave(id);
+  if (h.off) memberOn(m);
   duoAutoShow(id);
   return mine;
 }
@@ -3871,6 +3940,7 @@ function stopMember(m: Member): number[] {
 function startMember(m: Member, keep = false) {
   m.want = false;
   if (m.pty || m.gone) return;
+  if (duoState(m.tab.id).off?.[m.id]) { showMember(m); return; } // switched off: the window hears so
   if (m.kind === "claude") startClaude(m, keep); else startCodex(m, keep);
 }
 
@@ -3941,7 +4011,7 @@ async function checkUpdates() {
 function memberRestart(id: string, mid: string): string {
   const m = memberOf(id, mid);
   if (!m) return tr("main.noTab");
-  if (!m.pty) { startMember(m, true); return ""; }
+  if (!m.pty) { memberOn(m); return ""; }
   if (m.again) return "";
   let calm = 0;
   m.again = setInterval(() => {
@@ -3962,10 +4032,32 @@ async function startOver(m: Member, keep: boolean) {
   startMember(m, keep);
 }
 
+/** Switches an AI off with everything it started (helpers, commands, servers): the plug out of the socket, for one that no
+ *  stop reaches. Its conversation stays; the step it was on is lost. It is off until it is switched on. */
+function memberOff(m: Member) {
+  const id = m.tab.id, p = m.pty;
+  (duoState(id).off ??= {})[m.id] = true;
+  duoSave(id);
+  log(`${m.kind} [${id}:${m.id}]: switched off`);
+  if (!p) { showMember(m); return; }
+  quietExit.add(p);
+  // the whole tree while its head stands: without it the rest would not be found
+  killAll(p.pid, () => { if (m.pty === p) stopMember(m); });
+}
+/** Switched on again: its conversation goes on. */
+function memberOn(m: Member) {
+  const st = duoState(m.tab.id);
+  if (st.off?.[m.id]) { delete st.off[m.id]; duoSave(m.tab.id); }
+  void startOver(m, true);
+}
+
 /** The person starts an AI's conversation over: an empty one (the old one stays in its CLI's own history). */
 async function memberReset(id: string, mid: string): Promise<boolean> {
   const m = memberOf(id, mid);
   if (!m) return false;
+  const st = duoState(id);
+  delete st.off?.[mid];
+  delete st.autoHold?.[mid]?.off;
   m.session = undefined;
   Object.assign(m, { inbox: [], switchTo: undefined, ctx: undefined, rollout: undefined });
   log(`${m.kind} [${id}:${mid}]: reset, a new conversation`);
@@ -4001,7 +4093,7 @@ function memberRemove(id: string, mid: string) {
   stopMember(m);
   m.gone = true;
   const st = duoState(id), r = duoResults.get(id);
-  for (const k of ["paused", "missed", "autoHold", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
+  for (const k of ["paused", "missed", "autoHold", "off", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
   duoAsks.get(id)?.delete(mid);
   if (r) duoCopyClose(r, mid);
   saveMembers(t);
@@ -4341,6 +4433,7 @@ function startCodex(m: Member, keep: boolean) {
   showMember(m);
   p.onData((d) => {
     toMember(m, d);
+    screenMoved(m);
     if (/esc to interrupt/i.test(d)) m.spinnerAt = Date.now();
     if (d.includes("\x1b]") || m.oscRest) codexSignals(m, d);
     if (m.up || m.pty !== p) return;
@@ -4459,7 +4552,7 @@ function startClaude(m: Member, keep: boolean) {
     toMember(m, d);
     if (m.pty !== p) return;
     m.output = (m.output + d).slice(-20000);
-    m.outAt = Date.now();
+    screenMoved(m);
     if (/esc to interrupt/i.test(d)) m.spinnerAt = Date.now();
     // An older Claude Code has no hook for a turn interrupted or failed at a used up limit: its output says so.
     if (!tellsCut && isBusy(m) && /Interrupted\s*(·|by user)|You've\s*hit\s*your\s*\S+(\s*\S+)?\s*limit/.test(plain(d))) { setMemberState(m, "done"); flushLater(m, 2000); }
@@ -7028,12 +7121,26 @@ async function main() {
     const m = memberOf(String(id), String(mid));
     if (!m) return;
     if (!m.up) m.recent = ""; // the person answered its start question (folder trust): judge only what comes next
+    m.inputAt = Date.now();
     m.pty?.write(String(data ?? ""));
   });
   ipcMain.on("member-resize", (_e, id: string, mid: string, cols: number, rows: number) => { const m = memberOf(String(id), String(mid)); if (m) size(m, cols, rows); });
   ipcMain.handle("member-reset", (_e, id: string, mid: string) => memberReset(String(id), String(mid)));
   ipcMain.handle("member-restart", (_e, id: string, mid: string) => memberRestart(String(id), String(mid)));
   ipcMain.on("member-stop", (_e, id: string, mid: string) => { const m = memberOf(String(id), String(mid)); if (m) stopTurn(m); });
+  ipcMain.on("member-off", (_e, id: string, mid: string) => {
+    const m = memberOf(String(id), String(mid));
+    if (!m?.pty) return;
+    memberOff(m);
+    duoPost(m.tab.id, "focus", tr("main.switchedOff", { names: fullName(m) }), { quiet: true });
+  });
+  ipcMain.on("member-on", (_e, id: string, mid: string) => {
+    const m = memberOf(String(id), String(mid));
+    if (!m || m.pty) return;
+    if (duoState(m.tab.id).autoHold?.[m.id]?.off) duoPause(m.tab.id, m.id, false); // before its limit renewed: as with "Resume"
+    else memberOn(m);
+    duoPost(m.tab.id, "focus", tr("main.switchedOn", { names: fullName(m) }), { quiet: true });
+  });
   ipcMain.on("tab-frames", (_e, id: string, frames: FramesInfo) => {
     const t = tabs.get(String(id));
     if (t && frames && Array.isArray(frames.frames)) t.frames = frames;

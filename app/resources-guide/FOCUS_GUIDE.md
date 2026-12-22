@@ -103,13 +103,16 @@ own hooks and session files: it costs no tokens and nothing of it reaches the AI
 - **`+` after them** adds an AI (Claude or ChatGPT; as many of each as wanted). It gets a free name, reads the summary and
   the end of the chat and is up to date. The others see a note in the chat.
 - **Left click on a name** puts an address to that AI into the message box.
-- **Right click on a name**: "Open the console", "Stop", "Pause" / "Resume", "Model" (the model and the effort), "Compact the
+- **Right click on a name**: "Open the console", "Stop", "Switch off" / "Switch on", "Pause" / "Resume", "Model" (the model and the effort), "Compact the
   context" (with how much of it is used), "Start a new conversation", "Remove from the tab". A removed AI's messages stay in
   the chat.
+- **"Switch off"** is for an AI no "Stop" reaches: its program ends at once with everything it started (helpers, commands, servers).
+  The conversation stays, the step it was on is lost. It stays off, also after Focus restarts, until "Switch on": then the same
+  conversation goes on and what was written to it meanwhile comes.
 - **Updates of the AIs' own programs.** Claude Code downloads its updates by itself and uses them from its next start. The same for
   Codex when its program file is replaced by a newer version. When one is waiting, an arrow `↑` stands after the
   AI's name and its menu has "Restart with the update": the same conversation goes on in the new version (a busy AI restarts
-  once it is free). Focus never restarts an AI by itself.
+  once it is free). Focus restarts an AI by itself only after the autopause switched it off.
 - **Colours**: Claude is orange, GPT is green: their buttons above the chat and their names in it (the activity icons are white); within a family each AI's
   messages have their own shade of background.
 
@@ -125,12 +128,14 @@ a card in the chat, the answer is the user's.
 `chat_post` and `chat_history` still work. When it goes on, the missed messages are not pushed in: it gets one line naming
 them.
 
-**Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the 5-hour
-and weekly windows; ChatGPT: Codex's own windows). At 85% of the 5-hour window or 95% of the week the AIs of that account
-are paused: a working one is told once to finish its step (and Claude's helpers theirs), the others in the tab hear not to wait
-for it. At 95% / 98% its turn is stopped, Claude's helpers too. Within a minute or so after the windows renew it is told to go
-on, and gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window
-renews; a pause the user put on is never lifted by the autopause.
+**Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
+5-hour and weekly windows; ChatGPT: Codex's own windows). At 85% of the 5-hour window or 95% of the week the AIs of that
+account are paused: a working one is told once to finish its step (and Claude's helpers theirs), the others in the tab hear
+not to wait for it. At 95% / 98% its turn is stopped, Claude's helpers too. At 99% of either window an AI that works on
+after a stop is switched off with everything it started. Claude and ChatGPT are each judged by their own account's limits.
+Within a minute or so after the windows renew it is told to go on (one switched off starts again with its conversation), and
+gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window renews;
+a pause the user put on is never lifted by the autopause.
 
 **Limits** stand under the message box, between the paperclip and "Send": for each account that has AIs in the tab its family's
 mark and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is

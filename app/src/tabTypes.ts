@@ -20,6 +20,7 @@ export interface MemberDoing {
 
 export interface MemberState {
   running: boolean;                      // its process is alive
+  off?: true;                            // switched off: it starts only when it is switched on
   state: "" | "busy" | "wait" | "done";  // wait: it needs the person in its console (a question, an approval)
   doing?: MemberDoing;                   // while busy
   ctx?: number | null;                   // context used, percent

@@ -2,9 +2,13 @@
   {
     "version": "0.1.86",
     "ru": [
+      "Автопауза: на 99% лимита ИИ, который не слушается остановки, выключается со всем, что он запустил, — агентами и командами. Когда лимит обновится, Focus включит его сам, и разговор продолжится. У Claude и GPT это считается по их собственным лимитам.",
+      "В меню ИИ появилось «Выключить совсем»: для случая, когда «Стоп» не помогает. Обратно — «Включить», разговор сохраняется.",
       "Claude больше не тратит лимит на подсказки: раньше после каждого ответа он отдельным запросом придумывал, что ему могут написать дальше."
     ],
     "en": [
+      "Autopause: at 99% of a limit an AI that does not stop is switched off with everything it started, helpers and commands. Focus switches it on again when the limit renews, and its conversation goes on. Claude and GPT are each judged by their own limits.",
+      "An AI's menu has \"Switch off\", for when \"Stop\" does not help. \"Switch on\" brings it back with its conversation.",
       "Claude no longer spends the limit on suggestions: after every answer it used to make one more request to guess what you might write next."
     ]
   },

@@ -54,8 +54,9 @@ export const fullName = (m: MemberInfo) => `${familyName(m.kind)} ${m.name}`.tri
 export const familyClass = (m: Pick<MemberInfo, "kind" | "tint">) => `fam-${m.kind} tint-${Math.max(0, m.tint || 0) % TINTS}`;
 
 /** What an AI does now, in a few plain words. waits: a question on its screen; ran: its process was up already;
- *  until: held by the autopause (ms). */
+ *  until: held (or switched off) by the autopause (ms). */
 export function doingText(st: MemberState | undefined, waits: boolean, ran: boolean, paused: boolean, until?: number): string {
+  if (!st?.running && st?.off) return until ? t("member.switchedOffTill", { when: clock(until) }) : t("member.switchedOff");
   if (!st?.running) return t(ran ? "member.off" : "member.starting");
   if (waits || st.state === "wait") return t("member.waits");
   if (st.state === "busy") {
@@ -373,7 +374,7 @@ export class Members {
       c.el.classList.toggle("wait", waits || st?.state === "wait");
       c.el.classList.toggle("paused", paused);
       c.el.classList.toggle("off", !st?.running);
-      const text = doingText(st, waits, this.ran.has(m.id), paused, hold ? hold.until * 1000 : undefined), k = doingIcon(st, waits, paused);
+      const text = doingText(st, waits, this.ran.has(m.id), paused, hold && (!st?.off || hold.off) ? hold.until * 1000 : undefined), k = doingIcon(st, waits, paused);
       if (c.name.textContent !== m.name) { const mark = llmIcon(m.kind); mark.title = ""; c.name.replaceChildren(mark, m.name); } // the cell has its own hint
       if (c.k !== k) { c.k = k; c.act.innerHTML = icon(k); }
       c.el.classList.toggle("free", k === "free");
@@ -407,6 +408,9 @@ export class Members {
       box.append(head, menuRows([
         { text: t(this.open === mid ? "member.consoleHide" : "member.console"), run: () => this.onConsole?.(mid) },
         { text: t("member.stop"), tip: t("member.stopTip"), off: !busy && !this.waits(mid), run: () => this.api.memberStop(this.id, mid) },
+        st?.off || (!st?.running && this.ran.has(mid))
+          ? { text: t("member.switchOn"), tip: t("member.switchOnTip"), run: () => this.api.memberOn(this.id, mid) }
+          : { text: t("member.switchOff"), tip: t("member.switchOffTip"), off: !st?.running, run: () => this.api.memberOff(this.id, mid) },
         { text: t(paused ? "member.resume" : "member.pause"),
           tip: (hold ? t("member.heldTip", { limit: t(hold.kind === "five" ? "member.limitFive" : "member.limitWeek"), n: Math.round(hold.pct), when: clock(hold.until * 1000) }) + "\n" : "") +
             t(paused ? "member.resumeTip" : "member.pauseTip"),
