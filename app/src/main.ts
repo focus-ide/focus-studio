@@ -1679,6 +1679,8 @@ interface DuoState {
   /** Usage windows ("five:<reset>") the person let an AI go on in (play during its autopause): left alone until they
    *  renew. */
   autoLet?: Record<string, string[] | undefined>;
+  /** What an AI is to know with its next delivery, whenever that comes (it is not woken for it). */
+  aside?: Record<string, string | undefined>;
   /** The line an AI gets with its next delivery once its autopause is over. */
   autoBack?: Record<string, string | undefined>;
   /** The panels as the user left them (the window's own shape: order, widths, terminals shown). */
@@ -2520,14 +2522,15 @@ function duoPause(id: string, agent: DuoAgent, on: boolean, byAuto = false) {
 
 /** The line an AI connected again gets once, with its next delivery: what went by while it was disconnected. */
 function duoMissed(id: string, agent: DuoAgent): string {
-  const st = duoState(id), r = st.missed?.[agent], back = st.autoBack?.[agent];
-  if ((!r && !back) || st.paused?.[agent]) return "";
+  const st = duoState(id), r = st.missed?.[agent], back = st.autoBack?.[agent], aside = st.aside?.[agent];
+  if ((!r && !back && !aside) || st.paused?.[agent]) return "";
   if (r) delete st.missed![agent];
   if (back) delete st.autoBack![agent];
+  if (aside) delete st.aside![agent];
   duoSave(id);
   const gone = r ? `While you were disconnected from the chat, ${r[0] === r[1] ? `message #${r[0]}` : `messages #${r[0]}-#${r[1]}`} ` +
     `went by; chat_history(after=${r[0] - 1}) shows them if you need them.` : "";
-  return [back, gone].filter(Boolean).join(" ");
+  return [back, aside, gone].filter(Boolean).join(" ");
 }
 
 // ---------- autopause: an AI near the end of its account's limits is paused, told to wrap up, stopped, let go again ----------
@@ -2562,15 +2565,28 @@ function autoWhen(unix: number): string {
   return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${hm}`;
 }
 
-/** Stops an AI's turn (Esc); Claude's background agents too (its own "stop all agents" keys, pressed twice as it asks). */
+/** Stops an AI's turn (Esc) and its helpers: Claude's by its own "stop all agents" keys, pressed twice as it asks. */
 function stopTurn(m: Member, sure = false) {
   const p = m.pty;
   if (!p) return;
-  if (sure || autoWorking(m) || m.state === "busy") p.write("\x1b");
+  const works = autoWorking(m) || m.state === "busy";
+  if (works || (sure && (m.kind === "claude" || !helpersOf(m)))) p.write("\x1b"); // (a free Codex takes Esc for "edit the last message")
+  if (m.kind === "codex" && helpersOf(m)) setTimeout(() => { if (m.pty === p && !autoWorking(m) && helpersOf(m)) stopCodexHelpers(m); }, works ? 4500 : 0); // once its own turn has ended
   if (m.kind !== "claude" || !subagentsRun(m)) return;
   for (const ms of [600, 1100]) setTimeout(() => { if (m.pty === p) p.write("\x18\x0b"); }, ms);
   // a stopped helper may say nothing of its end; one that lives on counts again with its next step
   setTimeout(() => { if (m.pty === p) { m.subagents = undefined; showMember(m); } }, 4000);
+}
+
+/** ChatGPT's helpers have no stop from outside: Esc reaches only the conversation on the screen. They end with its program,
+ *  and being free itself it loses nothing by that: it starts again at once with its conversation. */
+function stopCodexHelpers(m: Member) {
+  const id = m.tab.id;
+  log(`codex [${id}:${m.id}]: ${helpersOf(m)} helpers stopped, its program starts again`);
+  (duoState(id).aside ??= {})[m.id] = "Your helpers (sub-agents) were stopped before they finished: Focus restarted your program with this conversation, " +
+    "so the commands you had running in the background are gone too. Do not wait for them.";
+  duoSave(id);
+  void startOver(m, true);
 }
 
 /** When the autopause last stopped an AI ("<tab>:<id>"): a second Esc soon after the first opens Claude's rewind. */
@@ -2589,7 +2605,7 @@ function worksInFact(m: Member): boolean {
   if (!m.pty) return false;
   const now = Date.now(), out = m.outAt ?? 0;
   if ((autoWorking(m) && !asksPerson(m)) || helpersOf(m) > 0) return true;
-  if (now - out < 2500 && out - (m.outSince ?? out) > 4000) return true;
+  if (now - m.started > 15_000 && now - out < 2500 && out - (m.outSince ?? out) > 4000) return true; // (its start draws for long too)
   // the end of a turn is written too: only what comes after it counts
   const after = Math.max(now - 30_000, (m.stopAt ?? 0) + 5000, (autoStoppedAt.get(`${m.tab.id}:${m.id}`) ?? 0) + 4000);
   return (m.kind === "claude" ? claudeWroteAt(m.session) : Math.max(m.eventAt, ...[...(m.kids?.values() ?? [])].map((k) => k.at))) > after;
@@ -2642,7 +2658,7 @@ function duoAuto(m: Member): "held" | "back" | undefined {
     }
     log(`autopause [${id}] ${agent}: ${h.kind} ${h.pct}% until ${new Date(h.until * 1000).toISOString()}`);
   } else Object.assign(h, { kind: top.kind, pct: Math.round(top.pct), until: Math.max(...over.map((w) => w.resets)) });
-  const helpers = m.kind === "claude" && !!m.pty && subagentsRun(m), working = autoWorking(m) || helpers;
+  const helpers = !!m.pty && (m.kind === "claude" ? subagentsRun(m) : helpersOf(m) > 0), working = autoWorking(m) || helpers;
   if (over.some((w) => w.pct >= AUTO_OFF[w.kind]) && worksInFact(m)) autoLast(m, h);
   else if (hard && working) { if (autoStop(m)) h.stopped = true; }
   else if (working && !h.noted && !asksPerson(m)) {
@@ -4061,6 +4077,7 @@ async function memberReset(id: string, mid: string): Promise<boolean> {
   if (!m) return false;
   const st = duoState(id);
   delete st.off?.[mid];
+  delete st.aside?.[mid];
   delete st.autoHold?.[mid]?.off;
   m.session = undefined;
   Object.assign(m, { inbox: [], switchTo: undefined, ctx: undefined, rollout: undefined });
@@ -4097,7 +4114,7 @@ function memberRemove(id: string, mid: string) {
   stopMember(m);
   m.gone = true;
   const st = duoState(id), r = duoResults.get(id);
-  for (const k of ["paused", "missed", "autoHold", "off", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
+  for (const k of ["paused", "missed", "autoHold", "off", "aside", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
   duoAsks.get(id)?.delete(mid);
   if (r) duoCopyClose(r, mid);
   saveMembers(t);
@@ -4350,8 +4367,9 @@ function readHelpers(m: Member) {
   for (const p of newRollouts()) {
     if (kids.has(p) || p === m.rollout) continue;
     let root = helperRoots.get(p);
+    if (root !== undefined && root !== m.session) continue;
+    try { if (fs.statSync(p).mtimeMs < m.started) continue; } catch { continue; } // of an earlier run of its program: ended with it
     if (root === undefined) {
-      try { if (fs.statSync(p).mtimeMs < m.started - 2000) continue; } catch { continue; }
       const h = rolloutHead(p, "");
       if (!h) continue; // its first line is still being written
       helperRoots.set(p, (root = h.root ?? ""));

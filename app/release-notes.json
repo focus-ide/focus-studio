@@ -4,13 +4,13 @@
     "ru": [
       "Вопрос «Trust this folder?» больше не нужно отвечать в каждой вкладке. Нажмите в нём «Да, и во всех вкладках Focus» один раз, и Claude с GPT перестанут спрашивать о папках вкладок. О вкладке, распакованной из архива, вопрос останется. Отменить можно в «Настройки → Общие».",
       "В скинах с фотографией доска стала слегка прозрачной: за ней видна размытая картинка скина. Картинки на самой доске не просвечивают.",
-      "Если ИИ свободен, а его агенты ещё работают, в чате это видно: «Агенты John работают: 3». Агентов Claude там же можно остановить.",
+      "Если ИИ свободен, а его агенты ещё работают, в чате это видно: «Агенты John работают: 3». Там же их можно остановить. Чтобы остановить агентов GPT, Focus за несколько секунд перезапускает его с тем же разговором. Автопауза на 95% и 98% теперь тоже останавливает и их.",
       "В кнопках над чатом имя ИИ и его модель стоят чуть ближе друг к другу и дальше от краёв."
     ],
     "en": [
       "\"Trust this folder?\" no longer has to be answered in every tab. Press \"Yes, and in all Focus tabs\" in it once, and Claude and GPT stop asking about the tabs' folders. About a tab unpacked from an archive they still ask. To undo it: Settings → General.",
       "In skins with a photo the board is slightly see-through, with the skin's blurred picture behind it. Pictures on the board itself stay solid.",
-      "When an AI is free but its agents are still at work, the chat says so: \"Agents of John are at work: 3\". Claude's agents can be stopped right there.",
+      "When an AI is free but its agents are still at work, the chat says so: \"Agents of John are at work: 3\". They can be stopped right there. To stop GPT's agents, Focus restarts it in a few seconds with the same conversation. The autopause at 95% and 98% stops them too now.",
       "In the buttons above the chat the name of an AI and its model stand a little closer together, away from the edges."
     ]
   },

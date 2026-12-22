@@ -141,8 +141,8 @@ them.
 
 **Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
 5-hour and weekly windows; ChatGPT: Codex's own windows). At 85% of the 5-hour window or 95% of the week the AIs of that
-account are paused: a working one is told once to finish its step (and Claude's helpers theirs), the others in the tab hear
-not to wait for it. At 95% / 98% its turn is stopped, Claude's helpers too. At 99% of either window an AI that works on
+account are paused: a working one is told once to finish its step (and its helpers theirs), the others in the tab hear
+not to wait for it. At 95% / 98% its turn is stopped, its helpers too. At 99% of either window an AI that works on
 after a stop is switched off with everything it started. Claude and ChatGPT are each judged by their own account's limits.
 Within a minute or so after the windows renew it is told to go on (one switched off starts again with its conversation), and
 gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window renews;
@@ -175,7 +175,9 @@ The one place to talk: everything the user writes goes there, everything the AIs
 - The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
   its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once. When an AI is free itself but its helpers are at work, a
-  bubble with a dashed frame and two people says so, with their number; "Stop" there stops them (Claude's only).
+  bubble with a dashed frame and two people says so, with their number; "Stop" there stops them. ChatGPT's helpers
+  end only with its program: Focus starts it again at once with the same conversation (a few seconds; the commands it had running in
+  the background end too).
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
   checkboxes, folder trust) shows a card in the chat: the question, what it is about and the options as buttons, as the
   console shows them. A click types into the console what the program expects; nothing is ever answered without the click.

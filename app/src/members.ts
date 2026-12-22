@@ -413,7 +413,7 @@ export class Members {
       head.append(whoEl(m, "oval"));
       box.append(head, menuRows([
         { text: t(this.open === mid ? "member.consoleHide" : "member.console"), run: () => this.onConsole?.(mid) },
-        { text: t("member.stop"), tip: t("member.stopTip"), off: !busy && !this.waits(mid) && !(m.kind === "claude" && this.helpers(mid)), run: () => this.api.memberStop(this.id, mid) },
+        { text: t("member.stop"), tip: t("member.stopTip"), off: !busy && !this.waits(mid) && !this.helpers(mid), run: () => this.api.memberStop(this.id, mid) },
         st?.off || (!st?.running && this.ran.has(mid))
           ? { text: t("member.switchOn"), tip: t("member.switchOnTip"), run: () => this.api.memberOn(this.id, mid) }
           : { text: t("member.switchOff"), tip: t("member.switchOffTip"), off: !st?.running, run: () => this.api.memberOff(this.id, mid) },

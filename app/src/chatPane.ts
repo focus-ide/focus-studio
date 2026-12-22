@@ -291,15 +291,14 @@ export class ChatPane {
     stop.addEventListener("click", (e) => { e.stopPropagation(); this.api.memberStop(this.id, m.id); });
     return stop;
   }
-  /** "Agents of John are at work: 3", for an AI that is free itself. ChatGPT's helpers have no stop of their own. */
+  /** "Agents of John are at work: 3", for an AI that is free itself. */
   private helpersBubble(m: MemberInfo, n: number): HTMLElement {
     let b = this.helperBubbles.get(m.id);
     if (!b) {
       b = h("div", `duo-tbub helpers ${familyClass(m)}`);
       const team = h("i", "duo-tteam"), says = h("span");
       team.innerHTML = HELPERS;
-      b.append(team, says, this.dots());
-      if (m.kind === "claude") b.append(this.stopOf(m, t("duo.stopHelpers", { who: fullName(m) })));
+      b.append(team, says, this.dots(), this.stopOf(m, t("duo.stopHelpers", { who: fullName(m) })));
       this.helperBubbles.set(m.id, b);
     }
     if (b.dataset.n !== String(n)) {
