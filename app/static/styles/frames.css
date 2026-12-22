@@ -1,0 +1,58 @@
+/* The halves of a tab's page and the borders between the frames, the menu of the sets, the consoles. */
+
+/* ---- a tab's page: the chat's half and the AIs' half (src/window/frames.ts), a console over the AIs' half (src/window/consoles.ts) ---- */
+.halves { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; overflow: hidden; }
+.halves.swap { flex-direction: row-reverse; }
+.half { min-width: 0; min-height: 0; }
+.half.chat { flex: 1 1 0; margin-left: var(--con-push, 0); }
+.halves.swap > .half.chat { margin: 0 var(--con-push, 0) 0 0; }
+.half.ai { flex: 0 0 var(--ai-w, 54%); position: relative; }
+.half-split { flex: 0 0 var(--gap); cursor: col-resize; border-radius: 3px; }
+.half-split:hover, .fr-split.row:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 2px 60% no-repeat; }
+.half.ai > .fr { position: absolute; box-sizing: border-box; }
+.half.ai > .fr[hidden] { display: none; }
+.fr-split { position: absolute; z-index: 2; border-radius: 3px; }
+.fr-split.row { cursor: col-resize; }
+.fr-split.col { cursor: row-resize; }
+.fr-split.col:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 60% 2px no-repeat; }
+/* the corner of the floating video */
+.fr-split.yt-grip { z-index: 4; cursor: nesw-resize; }
+.fr-split.yt-grip.at-l { cursor: nwse-resize; }
+.fr-split.yt-grip::before { content: ""; position: absolute; inset: 3px; border: 0 solid var(--text-dim); border-top-width: 2px; opacity: .8; }
+.fr-split.yt-grip.at-r::before { border-right-width: 2px; border-radius: 0 7px 0 0; }
+.fr-split.yt-grip.at-l::before { border-left-width: 2px; border-radius: 7px 0 0 0; }
+.fr-split.yt-grip:hover::before { border-color: var(--split-hi); opacity: 1; }
+/* the menu of the sets: a small scheme of the page each (src/window/setsMenu.ts) */
+.views-menu.sets-menu { max-width: 96vw; padding: 8px; }
+.sets { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; }
+.views-menu .set-tile { display: flex; flex-direction: column; gap: 5px; align-items: center; padding: 7px; border-radius: 8px; }
+.views-menu .set-tile.on::before { content: none; }
+.views-menu .set-tile.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.set-scheme { display: flex; gap: 2px; width: 124px; height: 54px; padding: 2px; box-sizing: border-box; border-radius: 4px; background: rgba(0, 0, 0, .45); }
+.set-scheme i { flex: 1; border-radius: 2px; }
+.set-mid { flex: 1; display: flex; gap: 2px; }
+.set-scheme .s-git { flex: 0 0 18px; background: #66708a; }
+.set-scheme .s-chat { flex: 0 0 35px; background: #4b4d55; }
+.s-map { background: #33609f; }
+.s-result { background: #3f8154; }
+.s-board { background: #7a63ab; }
+.set-name { font-size: 12px; }
+.views-menu .sets-free { grid-column: 1 / -1; margin-top: 4px; padding: 6px 10px 6px 26px; border-top: 1px solid var(--divider); border-radius: 0 0 6px 6px; }
+body.resizing { user-select: none; }
+/* The console is laid out all the time, only out of sight: the hidden terminals keep their real size, their screens are read.
+   It slides out at the chat's edge of the window, the chat gives it the place (src/window/frames.ts). */
+.console { position: absolute; top: 0; bottom: 0; right: 0; z-index: 5; width: min(var(--con-w, 690px), 100%); display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--m-line); border-radius: 10px 8px 8px 10px; background: linear-gradient(var(--term-bg), var(--term-bg)), var(--bg); box-shadow: 0 0 18px rgba(0, 0, 0, .5);
+  visibility: hidden; transform: translateX(calc(100% + 60px)); transition: transform .24s ease, visibility 0s linear .24s; }
+.halves:not(.swap) > .console { right: auto; left: 0; border-radius: 8px 10px 10px 8px; transform: translateX(calc(-100% - 60px)); }
+.halves > .console.open { visibility: inherit; transform: none; transition: transform .24s ease; }
+.con-head { flex: none; display: flex; align-items: center; gap: 9px; padding: 7px 8px 7px 12px; background: var(--m-soft); border-bottom: 1px solid var(--m-edge); }
+.con-word { flex: 1; min-width: 0; color: #a9a9b0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.con-x { all: unset; flex: none; width: 28px; height: 28px; border-radius: 7px; text-align: center; font-size: 21px; line-height: 26px; color: #c4c4ca; cursor: pointer; }
+.con-x:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.con-grip { position: absolute; top: 0; bottom: 0; left: 0; z-index: 3; width: 6px; cursor: col-resize; }
+.halves:not(.swap) > .console .con-grip { left: auto; right: 0; }
+.con-body { flex: 1; min-height: 0; position: relative; }
+.con-term { position: absolute; inset: 6px 4px 4px 10px; visibility: hidden; }
+.con-term.on { visibility: inherit; }
+@media (prefers-reduced-motion: reduce) { .console, .halves > .console.open { transition: none; } }

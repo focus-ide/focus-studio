@@ -1,0 +1,143 @@
+/* The AIs of a tab: their colours, chips and icons of what they do, the accounts' limits, an AI's menu. */
+
+/* ---- the AIs of a tab (src/window/members.ts) ---- */
+/* A family's oval is one colour for all of its AIs; each AI has its own shade for its messages: a dark ground (--m-base)
+   passing into a lighter one (--m-glow) at the right edge, and a border in tone (--m-line). The same in every skin. */
+.fam-claude { --m-name: #ffa566; --m-mark: #ffa566; --m-oval: #b4531f; --m-line: #e07a35; --m-base: #191513; --m-glow: #6b3413; --m-soft: #2b211c; --m-edge: #50331f; }
+.fam-claude.tint-1 { --m-mark: #ff93a3; --m-line: #d9566a; --m-base: #1d1418; --m-glow: #6a2430; --m-soft: #2d1c20; --m-edge: #55262e; }
+.fam-claude.tint-2 { --m-mark: #ffd277; --m-line: #d9a736; --m-base: #1c1912; --m-glow: #6a4d10; --m-soft: #2b2519; --m-edge: #54431b; }
+.fam-claude.tint-3 { --m-mark: #f0a792; --m-line: #cb7d67; --m-base: #1d1614; --m-glow: #5e2f22; --m-soft: #2b201d; --m-edge: #4d3027; }
+.fam-codex { --m-name: #5fe6bc; --m-mark: #5fe6bc; --m-oval: #0f7a5c; --m-line: #23b58b; --m-base: #0c1b1a; --m-glow: #125140; --m-soft: #182722; --m-edge: #1d4438; }
+.fam-codex.tint-1 { --m-mark: #aee67f; --m-line: #74b843; --m-base: #141c10; --m-glow: #37551a; --m-soft: #1f281a; --m-edge: #324a20; }
+.fam-codex.tint-2 { --m-mark: #7adbe9; --m-line: #2aa5b7; --m-base: #0d1a1f; --m-glow: #104c57; --m-soft: #18272b; --m-edge: #1c424b; }
+.fam-codex.tint-3 { --m-mark: #dbe67f; --m-line: #a3b541; --m-base: #1a1c10; --m-glow: #4d5519; --m-soft: #26281a; --m-edge: #434a20; }
+.oval { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 1px 11px 2px; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
+  font: 600 14px/1.45 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+/* the mark of an LLM family (src/window/llmIcons.ts) in place of its word: in its own colours, white in an oval */
+.llm { width: 1.3em; height: 1.3em; margin-right: .4em; vertical-align: -.27em; }
+.oval .llm { width: 1.15em; height: 1.15em; vertical-align: -.2em; filter: brightness(0) invert(1); }
+.who { white-space: nowrap; }
+/* one small chip per AI: a thin ring in its colour, its family's mark and its name, what it does as an icon (the words are in the hint). Dark
+   and empty inside, so that it is not taken for a message. */
+.mem { flex: none; padding: 9px 12px 8px; border-bottom: 1px solid var(--divider); }
+.mem-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mem-cell { all: unset; flex: 0 1 auto; max-width: 100%; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 7px; border: 1.5px solid var(--m-line); border-radius: 15px; background: var(--field-bg); color: var(--m-mark); cursor: pointer; display: flex; align-items: center; gap: 7px; }
+.mem-cell:hover { background: var(--hover); }
+.mem-cell:focus-visible, .mem-plus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mem-cell.open { background: var(--m-soft); box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-line) 45%, transparent); }
+/* its family's mark, right of it the name over the model, both from one left edge */
+.mem-cell > .llm { flex: none; width: 21px; height: 21px; margin: 0 -1px 0 0; }
+.mem-who { flex: 0 1 auto; min-width: 34px; display: flex; flex-direction: column; align-items: flex-start; }
+.mem-name, .mem-model { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mem-name { position: relative; top: 1px; font: 600 13px/14px var(--font-ui); color: var(--m-name); }
+.mem-model { position: relative; top: -1px; font: 500 9px/11px var(--font-ui); color: color-mix(in srgb, var(--text-strong) 68%, transparent); }
+/* What it does: white, as orange and green are the families' own (the ring and the name). It moves a little while the AI shows signs of life; nothing
+   new on its screen for a while (.still) - it stands and is dim. */
+.mem-act { flex: none; display: flex; color: var(--text-strong); }
+.mem-act svg { width: 20px; height: 20px; overflow: visible; will-change: transform; }
+.mem-cell.free .mem-act { opacity: .85; }
+/* its helpers at work: people and a number, up to two digits. The place is kept when there are none. */
+.mem-team { flex: none; width: 34px; margin-left: -3px; display: flex; align-items: center; gap: 3px; color: var(--text-strong); opacity: 0; transition: opacity .25s; }
+.mem-cell.team .mem-team { opacity: 1; }
+.mem-team svg { flex: none; width: 16px; height: 14px; opacity: .8; }
+.mem-team b { font: 600 12.5px/1 var(--font-ui); font-variant-numeric: tabular-nums; }
+.mem-cell.wait .mem-act { color: var(--cl-wait); }
+.mem-cell.paused:not(.busy) .mem-act, .mem-cell.off .mem-act { color: var(--text-mute); }
+.mem-act .a, .mem-act .b { transform-box: view-box; }
+.i-think .a { animation: ia-lit 1.8s ease-in-out infinite; }
+.i-git .a { animation: ia-glow 2.4s ease-in-out infinite; }
+.i-think .b { animation-delay: .3s; } .i-think .c { animation-delay: .6s; }
+.i-git .b { animation-delay: .5s; } .i-git .c { animation-delay: 1s; }
+.i-edit .a { transform-origin: 4px 20px; animation: ia-write 2.2s ease-in-out infinite; }
+.i-edit .b { animation: ia-under 2.2s ease-in-out infinite; }
+.i-read .a { animation: ia-page 2.8s ease-in-out infinite; }
+.i-search .a { animation: ia-around 2.6s linear infinite; }
+.i-run .a { animation: ia-blink 1.1s step-end infinite; }
+.i-build .a { transform-origin: 4px 20px; animation: ia-hit 1.5s ease-in-out infinite; }
+.i-test .a { animation: ia-bubble 1.8s ease-in infinite; }
+.i-test .b { animation-delay: .9s; }
+.i-web .a { animation: ia-globe 4.5s cubic-bezier(.37, 0, .63, 1) infinite; }
+.i-web .b { animation-delay: -1.5s; } .i-web .c { animation-delay: -3s; }
+.i-look .a { animation: ia-eye 3.2s ease-in-out infinite; }
+.i-plan .a { animation: ia-tick1 3s ease infinite; }
+.i-plan .b { animation-name: ia-tick2; } .i-plan .c { animation-name: ia-tick3; }
+.i-agents .a { animation: ia-bob 1.8s ease-in-out infinite; }
+.i-agents .b { animation-delay: -.9s; }
+.i-tool .a { transform-origin: 17.5px 6.5px; animation: ia-turn 1.9s ease-in-out infinite; }
+.i-chat .a { animation: ia-line 2.4s ease-in-out infinite; }
+.i-chat .b { animation: ia-line2 2.4s ease-in-out infinite; }
+.i-free .a { animation: ia-zz 3.6s ease-in-out infinite; }
+.i-free .b { animation-delay: .5s; } .i-free .c { animation-delay: 1s; }
+.i-wait .a { transform-origin: 12px 12.5px; animation: ia-nod 2.4s ease-in-out infinite; }
+.mem-cell.still .mem-act { opacity: .5; }
+.mem-cell.still .mem-act * { animation-play-state: paused; }
+@keyframes ia-lit { 0%, 65%, 100% { opacity: .25; } 30% { opacity: 1; } }
+@keyframes ia-glow { 0%, 60%, 100% { opacity: 0; } 25% { opacity: 1; } }
+@keyframes ia-write { 0%, 100% { transform: none; } 15%, 45% { transform: rotate(-6deg); } 30%, 60% { transform: rotate(2deg); } }
+@keyframes ia-under { 0% { d: path("M12.5 20.3L12.5 20.3"); opacity: 0; } 8% { d: path("M12.5 20.3L12.5 20.3"); opacity: 1; } 60%, 85% { d: path("M12.5 20.3L20.5 20.3"); opacity: 1; } 100% { d: path("M12.5 20.3L20.5 20.3"); opacity: 0; } }
+@keyframes ia-line { 0% { d: path("M7.5 9L7.5 9"); opacity: 0; } 6% { d: path("M7.5 9L7.5 9"); opacity: 1; } 42%, 88% { d: path("M7.5 9L16.5 9"); opacity: 1; } 100% { d: path("M7.5 9L16.5 9"); opacity: 0; } }
+@keyframes ia-line2 { 0%, 42% { d: path("M7.5 12.3L7.5 12.3"); opacity: 0; } 46% { d: path("M7.5 12.3L7.5 12.3"); opacity: 1; } 72%, 88% { d: path("M7.5 12.3L13 12.3"); opacity: 1; } 100% { d: path("M7.5 12.3L13 12.3"); opacity: 0; } }
+@keyframes ia-page { 0%, 25% { d: path("M12 6.6C14 5 17 4.6 20.4 4.9L20.4 17.9C17 17.6 14 18 12 19.6"); } 80%, 100% { d: path("M12 6.6C10 5 7 4.6 3.6 4.9L3.6 17.9C7 17.6 10 18 12 19.6"); } }
+@keyframes ia-around { 0%, 100% { transform: translate(1.2px, 0); } 25% { transform: translate(0, 1.2px); } 50% { transform: translate(-1.2px, 0); } 75% { transform: translate(0, -1.2px); } }
+@keyframes ia-blink { 50% { opacity: 0; } }
+@keyframes ia-hit { 0%, 60%, 100% { transform: none; } 30% { transform: rotate(-13deg); } 45% { transform: rotate(5deg); } }
+@keyframes ia-bubble { 0% { transform: none; opacity: 0; } 25% { opacity: 1; } 75% { opacity: 1; } 100% { transform: translateY(-3.4px); opacity: 0; } }
+@keyframes ia-globe { from { d: path("M12 3.3C7.2 3.3 3.3 7.2 3.3 12C3.3 16.8 7.2 20.7 12 20.7"); } to { d: path("M12 3.3C16.8 3.3 20.7 7.2 20.7 12C20.7 16.8 16.8 20.7 12 20.7"); } }
+@keyframes ia-eye { 0%, 20%, 100% { transform: translateX(-2.2px); } 45%, 75% { transform: translateX(2.2px); } }
+@keyframes ia-tick1 { 0% { opacity: .15; } 12%, 88% { opacity: 1; } 100% { opacity: .15; } }
+@keyframes ia-tick2 { 0%, 25% { opacity: .15; } 37%, 88% { opacity: 1; } 100% { opacity: .15; } }
+@keyframes ia-tick3 { 0%, 50% { opacity: .15; } 62%, 88% { opacity: 1; } 100% { opacity: .15; } }
+@keyframes ia-bob { 0%, 100% { transform: translateY(.7px); } 50% { transform: translateY(-.9px); } }
+@keyframes ia-turn { 0%, 70%, 100% { transform: none; } 35% { transform: rotate(-13deg); } }
+@keyframes ia-zz { 0%, 75%, 100% { opacity: .4; transform: translate(-.4px, .6px); } 35% { opacity: 1; transform: translate(.2px, -.4px); } }
+@keyframes ia-nod { 0%, 60%, 100% { transform: none; } 30% { transform: scale(1.14); } }
+.mem-cell.paused, .mem-cell.off { border-color: var(--field-border); color: var(--text-mute); }
+.mem-cell.paused .mem-name, .mem-cell.off .mem-name { color: var(--text-dim); }
+.mem-cell.paused:not(.busy) .mem-model, .mem-cell.off .mem-model { color: var(--text-mute); }
+.mem-cell.paused:not(.busy) .llm, .mem-cell.off .llm { filter: grayscale(1); opacity: .75; }
+.mem-cell.busy { border-color: var(--m-line); color: var(--m-mark); }
+.mem-cell.busy .mem-name { color: var(--m-name); }
+.mem-cell.wait { border-color: var(--cl-wait); color: var(--cl-wait); }
+.mem-upd { flex: none; width: 14px; height: 14px; margin-left: -3px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 10px/14px var(--font-ui); text-align: center; }
+.mem-upd[hidden] { display: none; }
+.mem-plus { all: unset; flex: none; width: 30px; height: 30px; box-sizing: border-box; border: 1.5px solid var(--field-border); border-radius: 15px; display: flex; align-items: center; justify-content: center; color: var(--text-dim); cursor: pointer; }
+.mem-plus svg { width: 16px; height: 16px; }
+.mem-plus:hover { background: var(--hover); color: var(--text-strong); }
+/* the words at an AI's chip or an account's meter while the mouse is on it */
+.hint { position: fixed; z-index: 1000; box-sizing: border-box; max-width: min(420px, 94vw); padding: 6px 11px 7px; border-radius: 8px; background: var(--tip-bg); border: 1px solid var(--tip-border); box-shadow: 0 6px 18px rgba(0, 0, 0, .55); color: var(--text-strong); font: 13px/1.4 var(--font-ui); overflow-wrap: anywhere; pointer-events: none; }
+.hint-more { color: var(--text-dim); }
+.hint small { display: block; margin-top: 3px; font-size: 11.5px; color: var(--text-mute); }
+/* the accounts' limits, in the row under the input */
+.mem-limits { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 3px 24px; padding: 0 2px; font-size: 12px; line-height: 16px; color: var(--text-mute); }
+.mem-limits[hidden] { display: none; }
+.lim { display: flex; align-items: center; gap: 7px; white-space: nowrap; cursor: default; }
+.lim .llm { width: 20px; height: 20px; margin: 0; }
+.lim-wins { display: flex; flex-direction: column; }
+.lim-w { display: flex; align-items: center; gap: 6px; height: 11px; font-size: 10px; line-height: 11px; }
+.lim-left { min-width: 40px; font-variant-numeric: tabular-nums; }
+.lim-bar { position: relative; flex: none; width: 64px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-mute) 34%, transparent); }
+.lim-bar i { display: block; height: 100%; border-radius: 2px; background: var(--m-mark); }
+/* the moment within the window */
+.lim-bar u { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-strong); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
+.lim-w.warm .lim-bar i, .lim-bar.warm i { background: #ffc83d; }
+.lim-w.hot .lim-bar i, .lim-bar.hot i { background: #ff5b45; }
+.lim-hint { display: grid; grid-template-columns: auto 90px auto auto; gap: 5px 11px; align-items: center; padding: 9px 13px 10px; color: var(--text); white-space: nowrap; max-width: none; }
+.lim-hint > b { grid-column: 1 / 5; font-weight: 600; color: var(--m-mark); }
+.lim-hint .lim-bar { width: 90px; }
+.lim-hint em { font-style: normal; color: var(--text-dim); }
+.views-menu.mem-menu { z-index: 1000; max-width: min(480px, 92vw); max-height: 80vh; font: 13px var(--font-ui); }
+.mem-menu-rows { display: flex; flex-direction: column; gap: 2px; }
+.mem-menu-head { padding: 2px 4px 6px; margin-bottom: 3px; border-bottom: 1px solid var(--divider); }
+.mem-menu-rows button { padding: 6px 12px; }
+.mem-menu-rows button:disabled { opacity: .45; pointer-events: none; }
+/* the model and the effort in an AI's menu: the same rows of buttons as in .mdl-menu */
+.mdl-box { padding: 4px 6px 6px; }
+.mdl-box .hd { color: var(--text-mute); margin: 2px 0 5px; }
+.mdl-box .row + .hd { margin-top: 9px; }
+.mdl-box .row { display: flex; flex-wrap: wrap; gap: 4px; }
+.mdl-box .row + .row { margin-top: 4px; }
+.views-menu .mdl-box button { padding: 3px 9px; border-radius: 7px; background: var(--btn-bg); color: var(--btn-text); }
+.views-menu .mdl-box button:hover { background: var(--btn-hover); }
+.views-menu .mdl-box button.on { background: var(--btn-primary); color: var(--btn-primary-text); }
+.views-menu .mdl-box button.on::before { content: none; }
+.mdl-none { color: var(--text-mute); margin-bottom: 4px; }

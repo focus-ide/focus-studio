@@ -10,13 +10,13 @@ import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
 import { h } from "./helpers.js";
 
-/** Shades a family's messages take in turn (style.css .fam-claude.tint-N, .fam-codex.tint-N). */
+/** Shades a family's messages take in turn (styles/members.css .fam-claude.tint-N, .fam-codex.tint-N). */
 const TINTS = 4;
 /** A question's words in a hint, at most. */
 const HINT_MAX = 240;
 
 /** What an AI does, as a small drawing: MemberDoing.k, and free / wait / pause / off. The parts a, b, c move a little while
- *  it goes on (static/style.css .mem-act). */
+ *  it goes on (static/styles/members.css .mem-act). */
 const ICON: Record<string, string> = {
   think: '<path d="M7.5 17.2a4.2 4.2 0 0 1-.9-8.3 5.4 5.4 0 0 1 10.3-1.3 4.8 4.8 0 0 1 .4 9.6z"/><circle cx="6.8" cy="20.3" r="1.2" fill="currentColor" stroke="none"/><g stroke-width="2.3"><path class="a" d="M9.3 12.6h.01"/><path class="a b" d="M12.3 12.6h.01"/><path class="a c" d="M15.3 12.6h.01"/></g>',
   edit: '<g class="a"><path d="M4 20l1.1-4.6L16.2 4.3a1.9 1.9 0 0 1 2.7 0l.8.8a1.9 1.9 0 0 1 0 2.7L8.6 18.9z"/><path d="M14.2 6.3l3.5 3.5"/></g><path class="b" d="M12.5 20.3h8"/>',

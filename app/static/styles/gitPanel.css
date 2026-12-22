@@ -1,0 +1,111 @@
+/* The git panel: file rows, the commit message, the four parts and a review's verdict above them. */
+
+/* left edge: files of the branch — a column of cards */
+.files { display: flex; flex-direction: column; gap: var(--gap); background: transparent; min-width: 0; }
+.files-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 10px; color: var(--text); font-weight: var(--title-weight); background: var(--tex-panel), var(--head-bg) var(--card-backdrop-layer,); }
+.files-tools { display: flex; align-items: center; gap: 2px; }
+.ic:disabled { opacity: .35; cursor: default; pointer-events: none; }
+.files-body { flex: 1; overflow: auto; padding: 4px 0; }
+.files-row { display: flex; align-items: center; gap: 6px; padding: 2px 6px 2px 10px; cursor: pointer; white-space: nowrap; }
+.files-row:hover { background: var(--hover); }
+.files-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.files-dir { color: var(--text-mute); font-size: 11px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; margin-right: -4px; }
+.files-dir:empty { display: none; }
+.st { width: 12px; text-align: center; font: 11px var(--font-mono); color: var(--warn); }
+.st-a, .st-u { color: var(--ok); } .st-d { color: var(--danger); } .st-r { color: var(--info); }
+.commit-msg { height: 54px; resize: vertical; padding: 6px 8px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font: 12px var(--font-ui); outline: none; }
+.commit-msg:focus { border-color: var(--accent); }
+.commit-msg::placeholder { color: var(--placeholder); }
+.files-note { color: var(--note-text); font-size: 11.5px; white-space: pre-wrap; }
+.files-note.err { color: var(--err-text); font-size: 11.5px; padding: 0 10px; }
+
+.dlg-field { display: flex; flex-direction: column; gap: 4px; color: var(--text-dim); font-size: 12px; }
+.pr-link { color: var(--link-strong); word-break: break-all; }
+
+/* ---- git panel: four parts (cards), the active one grows (flex transition), each with its own scroll ---- */
+.gp-stack { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.gp { flex: 1 1 0px; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  transition: flex-grow 280ms cubic-bezier(.2, .8, .2, 1), flex-basis 280ms cubic-bezier(.2, .8, .2, 1), border-color 200ms ease; }
+.gp-stack.has-active .gp:not(.active) { flex: 0 0 96px; }
+.gp-stack.has-active .gp.active { flex: 1 1 0px; border-color: var(--card-active-border); }
+.gp-stack.has-active .gp.active::before { background: var(--tex-panel), var(--card-deco), var(--card-active); }
+/* the branch tree keeps its own height (share of the stack, dragged 15-50 %): it does not take part in the growing */
+.gp-stack .gp[data-part="tree"], .gp-stack.has-active .gp[data-part="tree"] { flex: 0 0 var(--tree-h, 25%); }
+.gp-stack.tdrag .gp { transition: none; }
+/* a tab in no project yet: one plate instead of the four parts */
+.gp-none { display: none; }
+.gp-stack.none > :not(.gp-none) { display: none; }
+.gp-stack.none .gp-none { display: flex; flex-direction: column; gap: 6px; margin: auto; max-width: 34ch; text-align: center; color: var(--text-dim); font-size: 13px; line-height: 1.45; }
+.gp-none small { color: var(--text-mute); font-size: 12px; }
+.gp-tsplit { flex: 0 0 var(--gap); margin: calc(var(--gap) * -1) 0; cursor: row-resize; background: transparent; border-radius: 3px; }
+.gp-tsplit:hover, .gp-tsplit.drag { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 60% 2px no-repeat; }
+.gp-root { display: none; }
+/* a review: the AI's verdict above the plate (src/window/reviewVerdict.ts). Rows are one line each, never wrapped: name (cut
+   with "…"), a short colored word, the confidence - the percents are never colored. Only recommendations wrap. */
+.rv-card { display: none; }
+.rv-card.on { flex: 0 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; color: var(--text); font-size: 12px;
+  background: var(--tex-panel), var(--card-deco), var(--card-fill) var(--card-backdrop-layer,); border: 1px solid var(--card-border);
+  border-left: 2px solid var(--rv-mark, var(--card-border)); border-radius: var(--card-radius); box-shadow: var(--card-shadow); box-sizing: border-box; }
+.rv-card.yes { --rv-mark: var(--ok); }
+.rv-card.no { --rv-mark: var(--danger); }
+.rv-rows, .rv-recs { display: flex; flex-direction: column; padding-top: 6px; border-top: 1px solid var(--divider); }
+.rv-rows { gap: 1px; }
+.rv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 3.3em; align-items: baseline; gap: 8px; white-space: nowrap; line-height: 18px; }
+.rv-name { overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
+.rv-word { font-weight: 600; }
+.rv-word.worse { color: var(--danger); }
+.rv-word.better { color: var(--ok); }
+.rv-word.none { color: var(--text-mute); font-weight: 500; }
+.rv-pct { text-align: right; color: var(--text-dim); font: 11px var(--font-mono); }
+.rv-row.merge { line-height: 20px; }
+.rv-row.merge .rv-name { color: var(--text); font-size: 13px; font-weight: var(--title-weight); }
+.rv-row.merge .rv-word { font-size: 14px; letter-spacing: .04em; }
+.rv-recs { gap: 4px; }
+.rv-recs-head { display: flex; align-items: center; justify-content: space-between; color: var(--text-mute); font-size: var(--part-title-size);
+  font-weight: var(--title-weight); text-transform: var(--part-title-case); letter-spacing: var(--part-title-spacing); }
+.rv-list { margin: 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 5px; }
+.rv-list li { position: relative; padding-right: 22px; color: var(--text-mute); font-size: 11.5px; line-height: 1.35; }
+.rv-rec { display: flex; flex-direction: column; gap: 1px; }
+.rv-problem { color: var(--text); }
+.rv-fix { color: var(--text-dim); }
+.rv-fix::before { content: "→ "; color: var(--text-mute); }
+.rv-copy { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; border-radius: 4px; color: var(--text-mute); opacity: .7; }
+.rv-copy:hover { opacity: 1; background: var(--btn-hover); color: var(--text-strong); }
+.rv-copy.done { opacity: 1; color: var(--ok); }
+.rv-list .rv-copy { position: absolute; right: 0; top: -1px; }
+.gp-stack.is-root .gp-root { display: flex; align-items: center; flex: 0 0 30px; padding: 0 12px; color: var(--accent-text); font-size: 12px;
+  background: linear-gradient(90deg, var(--accent-soft), transparent), var(--card-fill); border-left: 2px solid var(--accent); }
+.gp-head { flex: none; height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 10px; cursor: pointer; user-select: none; border-bottom: 1px solid transparent; }
+.gp.active .gp-head { border-bottom-color: var(--divider); }
+.gp-title { color: var(--text); font-size: var(--part-title-size); font-weight: var(--title-weight); text-transform: var(--part-title-case); letter-spacing: var(--part-title-spacing); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.gp.active .gp-title { color: var(--text-strong); }
+.gp-count { color: var(--count-text); font: 11px var(--font-mono); background: var(--count-bg); border-radius: 8px; padding: 0 6px; }
+.gp.active .gp-count { background: var(--btn-primary); color: var(--btn-primary-text); }
+.gp-tools { margin-left: auto; flex: none; display: flex; align-items: center; gap: 2px; }
+.gp-tools:empty { display: none; }
+.gp-list::-webkit-scrollbar, .confirm-list::-webkit-scrollbar, .duo-list::-webkit-scrollbar, .settings-body::-webkit-scrollbar { width: 8px; }
+.gp-list::-webkit-scrollbar-thumb, .confirm-list::-webkit-scrollbar-thumb, .duo-list::-webkit-scrollbar-thumb, .settings-body::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 4px; }
+.gp-list::-webkit-scrollbar-thumb:hover, .duo-list::-webkit-scrollbar-thumb:hover { background: var(--scroll-hi); }
+.gp-list::-webkit-scrollbar-track, .confirm-list::-webkit-scrollbar-track, .duo-list::-webkit-scrollbar-track, .settings-body::-webkit-scrollbar-track { background: transparent; }
+.gp-btn { all: unset; cursor: pointer; font-size: 11px; color: var(--btn-text); padding: 2px 7px; border-radius: 4px; background: var(--btn-bg); white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease; }
+.gp-btn:hover { background: var(--btn-hover); color: var(--text-strong); }
+.gp-btn.accent { background: var(--btn-primary); color: var(--btn-primary-text); }
+.gp-btn.accent:hover { background: var(--btn-primary-hi); }
+.gp.empty .gp-btn:not(.accent) { opacity: .35; pointer-events: none; }
+.gp-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative; transition: opacity 200ms ease; }
+.gp.empty .gp-list::before { content: attr(data-empty); display: block; padding: 2px 12px; color: var(--text-mute); font-size: 12px; }
+.gp-spacer { position: relative; }
+.gp-rows { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
+.gp .files-row { height: 22px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
+.gp-commit-box { display: none; flex: none; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid var(--divider); }
+.gp.active .gp-commit-box { display: flex; animation: gp-rise 240ms cubic-bezier(.2, .8, .2, 1); }
+.gp-commit-box .commit-msg { height: 64px; }
+.gp-commit { all: unset; cursor: pointer; align-self: flex-start; padding: 4px 16px; border-radius: var(--btn-radius); background: var(--btn-primary); color: var(--btn-primary-text); border: 1px solid var(--btn-primary-border); box-shadow: var(--btn-primary-glow); font-size: 12px; }
+.gp-commit:hover { background: var(--btn-primary-hi); }
+.gp-commit:disabled { opacity: .4; cursor: default; box-shadow: none; }
+.gp-commit:disabled:hover { background: var(--btn-primary); }
+@keyframes gp-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.files > .files-note { display: none; padding: 6px 10px; }
+.files > .files-note.show { display: block; flex: none; }
+.files:focus { outline: none; }

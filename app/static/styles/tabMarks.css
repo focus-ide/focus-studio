@@ -1,0 +1,27 @@
+/* The marks of a tab in the bar (thin copy, review, folder on another branch) and the lines above its chat that go with them. */
+
+/* tab marks are drawn icons, not font glyphs: a glyph from a fallback font made its line taller and its name sat lower */
+/* every round mark of a tab (the AIs' state, this one, the "new" dot) is a box of its own in the tab's row, centred on
+   one line with the name - not a glyph inside the name, which sat on the text's baseline instead */
+.tab .mark { display: none; flex: none; width: 10px; height: 10px; background: var(--accent-text);
+  -webkit-mask: var(--tab-mark) center / contain no-repeat; mask: var(--tab-mark) center / contain no-repeat; }
+.tab.thin .mark, .tab.review .mark { display: block; }
+.tab.thin { --tab-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='4' fill='none' stroke='%23000' stroke-width='1.4' stroke-dasharray='2.1 1.04'/%3E%3C/svg%3E"); }
+/* branch review tab: a magnifier before the name ("Review: <branch>") */
+.tab.review { --tab-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='4.2' cy='4.2' r='3' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3Cpath d='M6.4 6.4 9 9' stroke='%23000' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.tab.review .mark { background: #f5c542; }
+/* branch tab whose folder is on another branch (switched outside Focus): a warning sign before the name, the name in
+   the warning colour; a line above the terminal says the rest (.elsewhere-bar) */
+.tab.elsewhere { --tab-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill-rule='evenodd' d='M5 .5 9.8 9.4H.2ZM4.4 3.4h1.2v3.2H4.4ZM4.4 7.3h1.2v1.2H4.4Z'/%3E%3C/svg%3E"); }
+.tab.elsewhere .mark { display: block; background: var(--warn); }
+.tab.elsewhere .name { color: var(--warn); }
+.elsewhere-bar { display: none; flex: none; margin: 6px 8px 0; padding: 6px 10px; border-radius: var(--card-radius); font-size: 12px; line-height: 1.4;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--term-bg)); border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); }
+.elsewhere-bar.show { display: block; }
+/* what a jump set aside in git stash (Take / Discard / ×): a line above the messages */
+.jump-bar { display: none; flex: none; align-items: center; gap: 8px; margin: 6px 8px 0; padding: 6px 10px; border-radius: var(--card-radius);
+  font-size: 12px; line-height: 1.4; color: var(--text); background: color-mix(in srgb, var(--accent) 14%, var(--term-bg));
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.jump-bar.show { display: flex; }
+.jump-bar .jump-text { flex: 1; min-width: 0; }
+.jump-bar .gp-btn:disabled { opacity: .5; cursor: default; }

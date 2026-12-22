@@ -67,7 +67,7 @@ export function initSkins(list: SkinInfo[]): Promise<void> {
 // ---------- backdrop: the blurred window picture under the cards, made once ----------
 // backdrop-filter on the cards blurred the picture anew in every frame as soon as anything moved in the window (Claude's
 // spinner, the running bar, the map): up to half of the GPU. The cards get the same blurred picture as a still image,
-// fixed to the window like the page's own picture (app/static/style.css: var(--card-backdrop) under each card).
+// fixed to the window like the page's own picture (app/static/styles/page.css: var(--card-backdrop) under each card).
 
 const backdrops = new Map<string, Promise<string | undefined>>(); // "skin|WxH" -> blob URL
 const loadImg = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
@@ -77,7 +77,7 @@ const loadImg = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
   i.src = src;
 });
 
-/** The page's background (style.css .page: picture center / cover, the shade over it, the pattern on top), blurred by
+/** The page's background (styles/page.css .page: picture center / cover, the shade over it, the pattern on top), blurred by
  *  the skin's --tex-blur. Drawn at a third of the size: blurred, it stretches back without a visible difference. */
 async function buildBackdrop(s: SkinInfo, w: number, h: number): Promise<string | undefined> {
   const el = probe(s.id);

@@ -6,7 +6,23 @@
   <!-- The app's CSP (app/static/index.html): a view that breaks it in the app breaks here too. 'self' in connect-src = browser mode. -->
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' file: data: blob:; font-src 'self' file: data:; frame-src 'self' file:; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*" />
-  <link rel="stylesheet" href="../../app/static/style.css">
+  <link rel="stylesheet" href="../../app/static/styles/base.css">
+  <link rel="stylesheet" href="../../app/static/styles/tabBar.css">
+  <link rel="stylesheet" href="../../app/static/styles/page.css">
+  <link rel="stylesheet" href="../../app/static/styles/dialogs.css">
+  <link rel="stylesheet" href="../../app/static/styles/tabMarks.css">
+  <link rel="stylesheet" href="../../app/static/styles/skinChooser.css">
+  <link rel="stylesheet" href="../../app/static/styles/gitPanel.css">
+  <link rel="stylesheet" href="../../app/static/styles/youtube.css">
+  <link rel="stylesheet" href="../../app/static/styles/confirmDialogs.css">
+  <link rel="stylesheet" href="../../app/static/styles/settings.css">
+  <link rel="stylesheet" href="../../app/static/styles/gitParts.css">
+  <link rel="stylesheet" href="../../app/static/styles/tabStates.css">
+  <link rel="stylesheet" href="../../app/static/styles/board.css">
+  <link rel="stylesheet" href="../../app/static/styles/chat.css">
+  <link rel="stylesheet" href="../../app/static/styles/result.css">
+  <link rel="stylesheet" href="../../app/static/styles/members.css">
+  <link rel="stylesheet" href="../../app/static/styles/frames.css">
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; }
     /* The same frame as in a tab: .view > .view-host.on > .view-mount (absolute, the view styles the mount). */

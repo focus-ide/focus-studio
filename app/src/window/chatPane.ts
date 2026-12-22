@@ -24,7 +24,7 @@ const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec %
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 /** A local image file as an address the page may show (file: is allowed for images). */
 const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
-/** The largest a chat picture shows (.duo-imgs img in style.css) and a video (.duo-media video): each cell gets its
+/** The largest a chat picture shows (.duo-imgs img in styles/chat.css) and a video (.duo-media video): each cell gets its
  *  final size from the picture's known size before anything loads, so nothing moves as pictures come and go. */
 const IMG_W = 180, IMG_H = 130, VIDEO_H = 220;
 /** Messages drawn when the chat opens, and how many more each time the view nears the top. */

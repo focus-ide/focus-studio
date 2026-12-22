@@ -1,0 +1,140 @@
+/* The base: the variables every skin starts from, the page's font and colours. */
+
+/* ---- skin variables: the defaults every skin starts from. Every element with data-skin gets the full set, then its skin's own
+   skin.css (app/skins/<id>/skin.css, loaded after these files) overrides what it changes. Layout never depends on them. ---- */
+:root, [data-skin] {
+  /* type */
+  --font-ui: system-ui, "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Mono", Menlo, Consolas, monospace;
+  --font-size: 13px;
+  --title-weight: 600;
+  --part-title-case: uppercase;
+  --part-title-size: 11px;
+  --part-title-spacing: .05em;
+  /* window: base color + art layers (CSS gradients/SVG); textures come from skin.json files when present */
+  --bg: #141415;
+  --win-art: none;
+  --tex-window: none;
+  --tex-panel: none;
+  --tex-pattern: none;
+  --tex-scrim: none;
+  --tex-shade: rgba(0, 0, 0, .35);
+  --tex-blur: 10px;
+  /* text */
+  --text: #ddd;
+  --text-strong: #fff;
+  --text-dim: #b4b4b8;
+  --text-mute: #8e8e96;
+  --placeholder: #85858c;
+  /* accent */
+  --accent: #6d62f0;
+  --accent-text: #b3a9ff;
+  --accent-soft: #26243f;
+  --accent-2: #ffd24a;
+  --btn-primary: #3a2fb8;
+  --btn-primary-hi: #4b3fe0;
+  --btn-primary-text: #fff;
+  --btn-primary-border: transparent;
+  --btn-primary-glow: none;
+  /* cards: git parts, terminal, input, view */
+  --gap: 6px;
+  --card-bg: #1e1e20;
+  --card-fill: linear-gradient(var(--card-bg), var(--card-bg)); /* an image, not a color: the blurred backdrop may follow it in a background list */
+  --card-deco: none;
+  --term-deco: none;
+  --card-active: #222227;
+  --card-border: #2e2e33;
+  --card-active-border: #3b3b44;
+  --card-radius: 6px;
+  --card-shadow: none;
+  --head-bg: linear-gradient(#26262a, #26262a);
+  --term-bg: #1b1b1c;
+  --term-fg: #e6e6e6;
+  --term-cursor: #e6e6e6;
+  --term-sel: rgba(120, 110, 240, .35);
+  /* fields and buttons */
+  --field-bg: #161617;
+  --field-border: #3a3a40;
+  --field-text: #e6e6e6;
+  --btn-bg: #2f2f33;
+  --btn-text: #cfcfd4;
+  --btn-hover: #3b3b40;
+  --btn-border: transparent;
+  --btn-radius: 5px;
+  /* lists */
+  --hover: #2a2a2e;
+  --hover-solid: var(--hover);
+  --sel: #3a2fb8;
+  --sel-text: #fff;
+  --sel-sub: #d6d2fa;
+  --divider: #2c2c30;
+  --count-bg: #323238;
+  --count-text: #d0d0d8;
+  --scroll: #3a3a40;
+  --scroll-hi: #4b4b55;
+  /* popups */
+  --pop-bg: #252526;
+  --pop-border: #454545;
+  --pop-shadow: 0 12px 40px #000c;
+  --pop-radius: 10px;
+  --backdrop: #000a;
+  --tip-bg: #111114;
+  --tip-border: #3a3a42;
+  /* tab bar */
+  --bar-bg: #181818;
+  --bar-art: none;
+  --bar-border: #333;
+  --tab-text: #a4a4a8;
+  --tab-on-bg: #1e1e1e;
+  --tab-on-text: #fff;
+  --tab-hover: #2a2a2a;
+  --tab-sep: #2a2a2a;
+  /* states */
+  --ok: #4ec27a;
+  --warn: #e0b23a;
+  --danger: #e06c75;
+  --danger-fill: #b8392f;
+  --danger-fill-hi: #d4463b;
+  --info: #6fa8ff;
+  --err-text: #f08080;
+  --note-text: #8a8;
+  --link: #9ab;
+  --link-strong: #8ab4ff;
+  --split-hi: var(--accent);
+  /* view on the right (change map / canvas): the map inherits these, the canvas gets them by message */
+  --view-bg: radial-gradient(1300px 800px at 50% 30%, #161d42 0%, #0d1230 50%, #080b18 100%);
+  --view-bg-solid: #0d1230;
+  --view-head-bg: linear-gradient(180deg, rgba(23, 28, 58, .96), rgba(15, 19, 42, .96));
+  --view-line: rgba(140, 150, 255, .14);
+  --view-text: #dfe4ff;
+  --view-title: #f3f4ff;
+  --view-sub: #a3abd3;
+  --view-icon: #a596ff;
+  --view-label: #cfd5ff;
+  --view-btn-bg: rgba(30, 36, 74, .7);
+  --view-btn-border: rgba(120, 130, 220, .28);
+  --view-btn-text: #c3c9f0;
+  --view-panel-bg: linear-gradient(180deg, rgba(24, 29, 60, .97), rgba(15, 19, 42, .97));
+  --view-chip-bg: linear-gradient(180deg, rgba(60, 68, 136, .96), rgba(30, 35, 80, .96));
+  --view-chip-border: rgba(155, 165, 255, .55);
+  --view-chip-glow: rgba(100, 112, 255, .25);
+  --view-chip-text: #eef0ff;
+  --view-group-border: rgba(150, 165, 255, .22);
+  --view-group-bg: linear-gradient(160deg, rgba(110, 125, 235, .10), rgba(60, 70, 160, .05));
+  --view-card-a: rgba(247, 246, 255, .97);
+  --view-card-b: rgba(228, 230, 251, .96);
+  --view-card-mix: 20%;
+  --view-card-text: #1b1f3d;
+  --view-card-title: #15183a;
+  --view-card-why: #373c63;
+  --view-card-file: #4f5584;
+  --view-card-radius: 15px;
+  --view-card-edge: #fff;
+  --view-code-bg: #1e1e1e;
+  --view-code-border: #0b0d1a;
+  --view-pop-bg: rgba(18, 22, 46, .98);
+}
+
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: var(--font-size) var(--font-ui); overflow: hidden; }
+body { display: flex; flex-direction: column; }
+.skin-probe { display: none; }
