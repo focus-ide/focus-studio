@@ -1,0 +1,21 @@
+/* The board frame and the AIs' names in its header. */
+
+/* sliding or hidden, the terminals keep their width and the column clips them: no refit, no resize of their programs */
+.duo-phead { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--head-bg); border-bottom: 1px solid var(--card-border); font-size: 12px; }
+.duo-ptitle { font-weight: 600; color: var(--text-strong); margin-right: 4px; white-space: nowrap; }
+body.resizing iframe { pointer-events: none; }
+.duo-board { display: flex; flex-direction: column; overflow: hidden; }
+.duo-bbody { flex: 1; min-height: 0; position: relative; }
+.duo-bframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #121212; }
+.duo-bframe.glass { background: none; } /* a picture behind the frames: the board draws its own background over it (static/board/board.js) */
+/* the AIs' names at the board header's right: bright while that AI changes the board and 5 s after, dimmed otherwise; the
+   one the person follows has a ring in its colour, and the board an outline in it */
+.duo-who { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 1px 3px; overflow: hidden; }
+.duo-whob { all: unset; flex: 0 1 auto; min-width: 0; display: flex; border-radius: 20px; cursor: pointer; outline: 2px solid transparent; outline-offset: 1px; transition: outline-color .2s; }
+.duo-whob .oval { font-size: 12px; padding: 0 9px 1px; opacity: .5; filter: saturate(.6); transition: opacity .4s, filter .4s; }
+.duo-whob:hover .oval { opacity: .8; filter: none; }
+.duo-whob.on .oval { opacity: 1; filter: none; }
+.duo-whob.followed { outline-color: var(--m-line); }
+.duo-whob:focus-visible { outline-color: var(--accent); }
+.duo-bbody.follow::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; box-shadow: inset 0 0 0 2px var(--m-line); }
+@media (prefers-reduced-motion: reduce) { .duo-whob, .duo-whob .oval { transition: none; } }

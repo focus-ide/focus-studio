@@ -1,0 +1,306 @@
+// The board frame: the whiteboard shared by the person and all the AIs of the tab. The board itself (Excalidraw) lives in
+// static/board/board.html inside a frame; this side loads and saves its scene (.duo/board.excalidraw through main) and
+// passes the AIs' board_* calls to it.
+//
+// The calls run one at a time, in order. Each comes with a key and a deadline from the server: a call seen twice runs
+// once; a change still waiting or running a short while in is answered "queued" and done exactly once, its result
+// going with the agent's next board call; a call whose caller has already been told "no answer" (the window could not
+// even start it in time) is cancelled, never done late.
+//
+// The header's right end has an oval per AI: bright while that AI changes the board and for 5 s after, dimmed otherwise.
+// A click follows that AI (a ring on its oval, the board outlined in its colour): the board's view goes to its last
+// change and after its next ones, and only it may move the view (board_view). A second click, or the user moving the
+// view by hand (the board tells), stops following; a click on another oval follows that one instead.
+//
+// References: the board's right-click menu starts with "Reference in message" (the board asks Excalidraw for it): the
+// items clicked come here (onRef) and the chat puts a reference to them into its input; a reference clicked in the chat
+// comes back (show) and brings them into view. The board tells which items it has (has()), for references to removed ones.
+import { t, lang } from "./i18n.js";
+import type { MemberInfo } from "../tabTypes.js";
+import { familyClass, fullName } from "./members.js";
+import { whoEl } from "./llmIcons.js";
+import { h } from "./helpers.js";
+
+export interface BoardApi {
+  /** The scene (pictures named only) and the pictures' bytes from .duo/board/. */
+  duoBoardLoad(id: string): Promise<{ scene: string; files: BoardFile[] }>;
+  duoBoardSave(id: string, json: string): void;
+  /** A picture new to the board, written once beside the scene. */
+  duoBoardFile(id: string, fileId: string, mime: string, bytes: Uint8Array): void;
+  duoBoardShot(id: string, png: Uint8Array): Promise<string>;
+  duoBoardImage(id: string, file: string): Promise<{ dataURL?: string; mimeType?: string; error?: string }>;
+  /** The user's edits on the board (for the AIs' next chat delivery). */
+  duoBoardEdited(id: string, changes: unknown[]): void;
+}
+
+/** An item the user referenced on the board: its id, kind (image, card, frame...), text (its label, a frame's title, a
+ *  picture's file name) and the title of the frame it is in. */
+export interface BoardRef { id: string; kind: string; text: string; frame: string }
+interface Reply { text?: string; png?: Uint8Array }
+export interface BoardFile { id: string; mimeType: string; bytes: Uint8Array }
+
+/** A change waiting or running longer than this is answered "queued" (the server waits 40 s and more). */
+const ACK_MS = 12000;
+/** Calls that change nothing on the board: one answered "busy" is not done later (a late move of the view is no use). */
+const READS = new Set(["get", "shot", "view"]);
+/** An AI's oval stays bright this long after its last change of the board. */
+const LIT_MS = 5000;
+
+export class DuoBoard {
+  readonly root = h("section", "duo-board");
+  readonly head = h("div", "duo-phead");
+  private readonly body = h("div", "duo-bbody");
+  private readonly frame = document.createElement("iframe");
+  /** The AIs' ovals at the header's right. */
+  private readonly who = h("div", "duo-who");
+  private members: MemberInfo[] = [];
+  private readonly icons = new Map<string, { el: HTMLButtonElement; timer: number }>();
+  /** The AI the user follows (the board's view goes with its changes), or null. */
+  private followed: string | null = null;
+  private readonly calls = new Map<number, (r: Reply) => void>();
+  private seq = 0;
+  private ready = false;
+  private waiters: (() => void)[] = [];
+  private win: MessageEventSource | null = null; // the frame's window, still known after the frame is gone
+  private chain: Promise<void> = Promise.resolve();
+  private waiting = 0;
+  /** Answers by call key: a call delivered twice gets the one answer. */
+  private readonly byKey = new Map<string, Promise<string>>();
+  /** What each AI hears with its next board call: changes done after a "queued" answer, notices of the board. */
+  private readonly notes = new Map<string, string[]>();
+  /** The items on the board (references to others say they are gone); null until the board tells. */
+  private ids: Set<string> | null = null;
+  /** The user picked "Reference in message" on the board: these items go into the chat's input. */
+  onRef?: (items: BoardRef[]) => void;
+  /** Board answers that came after their call had stopped waiting: whose they are. */
+  private readonly lateOf = new Map<number, { agent: string; label: string }>();
+  private readonly onMessage = (e: MessageEvent) => {
+    if (!e.source || (e.source !== this.frame.contentWindow && e.source !== this.win) || !e.data || typeof e.data !== "object") return;
+    this.win = e.source;
+    const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; changes?: unknown[];
+      items?: BoardRef[]; ids?: string[]; fileId?: string; mimeType?: string; bytes?: Uint8Array };
+    if (m.type === "ready") {
+      void this.api.duoBoardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
+        // the pictures' bytes move into the frame (not copied): it keeps them as blobs, not as base64 text
+        const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
+        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("duo.boardRef") } }, "*", bufs);
+        this.tellMembers();
+        this.setTheme();
+        // an oval clicked before the board was up
+        if (this.followed) this.frame.contentWindow?.postMessage({ type: "follow", agent: this.followed }, "*");
+        this.ready = true;
+        for (const w of this.waiters.splice(0)) w();
+      });
+    } else if (m.type === "save" && typeof m.json === "string") this.api.duoBoardSave(this.id, m.json);
+    else if (m.type === "file" && typeof m.fileId === "string" && m.bytes instanceof Uint8Array)
+      this.api.duoBoardFile(this.id, m.fileId, String(m.mimeType ?? ""), m.bytes);
+    else if (m.type === "edited" && Array.isArray(m.changes)) this.api.duoBoardEdited(this.id, m.changes);
+    else if (m.type === "notice" && m.text) for (const a of this.members) this.note(a.id, m.text);
+    else if (m.type === "unfollow") this.follow(null, false); // the user moved the view by hand
+    else if (m.type === "ref" && Array.isArray(m.items) && m.items.length) this.onRef?.(m.items);
+    else if (m.type === "ids" && Array.isArray(m.ids)) this.ids = new Set(m.ids);
+    else if (m.type === "reply" && typeof m.id === "number") {
+      const done = this.calls.get(m.id);
+      this.calls.delete(m.id);
+      if (done) done({ text: m.text, png: m.png });
+      else {
+        const late = this.lateOf.get(m.id);
+        this.lateOf.delete(m.id);
+        if (late) this.note(late.agent, `${late.label} was done after all: ${m.text ?? ""}`);
+      }
+    }
+  };
+
+  constructor(private readonly id: string, private readonly api: BoardApi) {
+    this.head.append(h("span", "duo-ptitle", t("duo.board")), this.who);
+    this.frame.className = "duo-bframe";
+    this.body.append(this.frame);
+    this.root.append(this.head, this.body);
+    window.addEventListener("message", this.onMessage);
+  }
+
+  /** The board itself loads when it is first needed: the person sees its frame, or an AI calls for it. */
+  wake() { if (!this.frame.hasAttribute("src")) this.frame.src = new URL("board/board.html", location.href).href; }
+
+  /** The skin's word on how dense the board's background is: 1 where there is no picture behind the frames. */
+  setTheme() {
+    const glass = parseFloat(getComputedStyle(this.root).getPropertyValue("--glass-board"));
+    this.frame.classList.toggle("glass", glass < 1);
+    this.frame.contentWindow?.postMessage({ type: "glass", alpha: Number.isFinite(glass) ? glass : 1 }, "*");
+  }
+
+  /** The AIs of the tab: an oval for each, their names for the board's own words. */
+  setMembers(list: MemberInfo[]) {
+    this.members = list.filter((m) => !m.gone);
+    for (const [id, i] of this.icons) if (!this.members.some((m) => m.id === id)) { clearTimeout(i.timer); i.el.remove(); this.icons.delete(id); }
+    for (const m of this.members) {
+      if (this.icons.has(m.id)) continue;
+      const b = h("button", `duo-whob ${familyClass(m)}`) as HTMLButtonElement;
+      b.append(whoEl(m, "oval"));
+      b.addEventListener("click", () => this.follow(this.followed === m.id ? null : m.id));
+      this.icons.set(m.id, { el: b, timer: 0 });
+      this.who.append(b);
+    }
+    if (this.followed && !this.icons.has(this.followed)) this.follow(null); else this.drawWho();
+    if (this.ready) this.tellMembers();
+  }
+  private tellMembers() {
+    this.frame.contentWindow?.postMessage({ type: "members", names: Object.fromEntries(this.members.map((m) => [m.id, fullName(m)])) }, "*");
+  }
+  private note(agent: string, text: string) { const l = this.notes.get(agent); if (l) l.push(text); else this.notes.set(agent, [text]); }
+
+  /** An AI's board_<op> call; the answer text, or JSON {text, image} when it made a picture. */
+  tool(op: string, args: Record<string, unknown>, agent: string): Promise<string> {
+    const { key: k, deadline: d, ...rest } = args;
+    const key = typeof k === "string" && k ? k : `w${++this.seq}`;
+    const seen = this.byKey.get(key);
+    if (seen) return seen;
+    this.wake();
+    const deadline = Number(d) > 0 ? Number(d) : Date.now() + 40000;
+    const read = READS.has(op), label = `board_${op} (op ${key})`, ahead = this.waiting;
+    let state: "waiting" | "running" | "queued" | "done" = "waiting";
+    let answer!: (s: string, nobody?: boolean) => void; // nobody: its caller stopped waiting (its notes stay for the next)
+    const out = new Promise<[string, boolean]>((res) => { answer = (s, nobody = false) => res([s, nobody]); })
+      .then(([s, nobody]) => (nobody ? s : this.withNotes(agent, s)));
+    this.waiting++;
+    const job = async () => {
+      if (state === "queued" && read) return; // a look answered "busy" is not taken later
+      if (state === "waiting" && Date.now() > deadline - 1000) { // its caller has been told the window did not answer
+        state = "done";
+        answer(`${label} came too late and was cancelled: nothing was changed.`, true);
+        if (!read) this.note(agent, `${label} was cancelled (Focus did not answer in time): nothing was changed.`);
+        return;
+      }
+      const was = state;
+      if (state === "waiting") state = "running";
+      const text = await this.exec(op, rest, agent, label);
+      if (was === "queued" || state === "queued") { if (!read) this.note(agent, `${label}, queued earlier, is done: ${text}`); }
+      else answer(text);
+      state = "done";
+    };
+    this.chain = this.chain.then(job).catch(() => undefined).finally(() => { this.waiting--; });
+    const timer = setTimeout(() => {
+      if (state === "done") return;
+      state = "queued";
+      answer(read
+        ? `The board is busy (${ahead ? `${ahead} earlier call(s)` : "still loading or working"}); board_${op} was not ` +
+          "run - ask again in a moment."
+        : `The board is busy (${ahead ? `${ahead} earlier call(s)` : "still loading or working"}): ${label} is queued and ` +
+          "will be done exactly once - do NOT repeat it. Its result (the new ids) comes with the answer of your next " +
+          "board call.");
+    }, Math.max(1000, Math.min(ACK_MS, deadline - Date.now() - 8000)));
+    void out.then(() => clearTimeout(timer));
+    this.byKey.set(key, out);
+    if (this.byKey.size > 100) this.byKey.delete(this.byKey.keys().next().value as string);
+    return out;
+  }
+
+  /** Which of these items are on the board: all of them while the board has not told yet. */
+  has(ids: string[]): string[] { return this.ids ? ids.filter((x) => this.ids!.has(x)) : ids; }
+
+  /** A reference clicked in the chat: the board's view goes to its items (the user's own move: following ends). */
+  show(ids: string[]) {
+    if (!this.ready) { this.wake(); this.waiters.push(() => this.show(ids)); return; }
+    this.frame.contentWindow?.postMessage({ type: "show", ids }, "*");
+  }
+
+  /** The user follows this AI's changes (null: nobody); `tell`: the board is told (not when it told us). */
+  private follow(a: string | null, tell = true) {
+    this.followed = a;
+    if (tell) this.frame.contentWindow?.postMessage({ type: "follow", agent: a }, "*");
+    this.drawWho();
+  }
+
+  private drawWho() {
+    for (const m of this.members) {
+      const b = this.icons.get(m.id)?.el, on = this.followed === m.id, name = fullName(m);
+      if (!b) continue;
+      b.classList.toggle("followed", on);
+      b.setAttribute("aria-pressed", String(on));
+      b.setAttribute("aria-label", name);
+      b.title = t(on ? "duo.boardFollowing" : "duo.boardFollow", { name });
+    }
+    const m = this.members.find((x) => x.id === this.followed);
+    this.body.className = "duo-bbody" + (m ? ` follow ${familyClass(m)}` : "");
+  }
+
+  /** The AI is changing the board: its oval is bright until LIT_MS after the last change. */
+  private lit(a: string) {
+    const i = this.icons.get(a);
+    if (!i) return;
+    i.el.classList.add("on");
+    clearTimeout(i.timer);
+    i.timer = window.setTimeout(() => i.el.classList.remove("on"), LIT_MS);
+  }
+
+  /** The AI's notes waiting for it (late results, notices of the board) go before the answer. */
+  private withNotes(agent: string, s: string): string {
+    const notes = this.notes.get(agent)?.splice(0) ?? [];
+    if (!notes.length) return s;
+    const head = notes.join("\n");
+    try { // a picture's answer is JSON {text, image}
+      const o = JSON.parse(s) as { text?: string; image?: string };
+      if (o && typeof o === "object" && o.image) return JSON.stringify({ ...o, text: `${head}\n\n${o.text ?? ""}` });
+    } catch { /* a plain answer */ }
+    return `${head}\n\n${s}`;
+  }
+
+  /** One call on the board itself: it waits for the board to load, reads image files, and asks the frame. */
+  private async exec(op: string, args: Record<string, unknown>, agent: string, label: string): Promise<string> {
+    if (!this.ready) {
+      const ok = await new Promise<boolean>((res) => {
+        const timer = setTimeout(() => res(false), 60000);
+        this.waiters.push(() => { clearTimeout(timer); res(true); });
+      });
+      if (!ok) return "The board did not load: nothing was changed. Try again in a moment.";
+    }
+    args = await this.pictures(op, args);
+    const n = ++this.seq, change = !READS.has(op);
+    if (change) this.lit(agent);
+    const reply = await new Promise<Reply>((res) => {
+      const timer = setTimeout(() => { // the board itself is stuck: its answer, if it ever comes, is told later
+        this.calls.delete(n);
+        this.lateOf.set(n, { agent, label });
+        res({ text: `${label}: the board did not answer in 90 s; if it still does the change, your next board call says so.` });
+      }, 90000);
+      this.calls.set(n, (r) => { clearTimeout(timer); res(r); });
+      this.frame.contentWindow?.postMessage({ type: "tool", id: n, op, args, agent }, "*");
+    });
+    if (change) this.lit(agent);
+    const text = reply.text ?? "";
+    if (op === "shot" && reply.png) {
+      const image = await this.api.duoBoardShot(this.id, reply.png).catch(() => "");
+      return image ? JSON.stringify({ text, image }) : `${text} (could not save the picture)`;
+    }
+    return text;
+  }
+
+  /** Images are read from disk on this side (the board's page cannot read files): an add's image items, an update's new
+   *  picture (file), and those of a batch's steps. Each gets dataURL and mimeType, or error. */
+  private async pictures(op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const read = async (file: unknown) =>
+      await this.api.duoBoardImage(this.id, String(file)).catch((e) => ({ error: String(e) }));
+    if (op === "add" && Array.isArray(args.items)) {
+      return { ...args, items: await Promise.all((args.items as Record<string, unknown>[]).map(async (it) => {
+        if (String(it?.type ?? "").toLowerCase() !== "image") return it;
+        if (!it.file) return { ...it, error: "an image item needs a file" };
+        return { ...it, ...(await read(it.file)) };
+      })) };
+    }
+    if (op === "update" && args.file) return { ...args, ...(await read(args.file)) };
+    if (op === "batch" && Array.isArray(args.steps)) {
+      return { ...args, steps: await Promise.all((args.steps as Record<string, unknown>[]).map(async (s) =>
+        s && typeof s === "object" ? await this.pictures(String(s.do ?? ""), s) : s)) };
+    }
+    return args;
+  }
+
+  dispose() {
+    for (const i of this.icons.values()) clearTimeout(i.timer);
+    for (const done of this.calls.values()) done({ text: "The tab was closed." });
+    this.calls.clear();
+    // the last changes are saved first: the frame answers the flush with a save
+    try { this.frame.contentWindow?.postMessage({ type: "flush" }, "*"); } catch { /* gone */ }
+    setTimeout(() => { window.removeEventListener("message", this.onMessage); this.frame.remove(); }, 1500);
+  }
+}

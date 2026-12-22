@@ -104,7 +104,7 @@
   --view-pop-bg: rgba(26, 27, 30, .98);
 }
 /* steel plate rivets at the corners of the git cards */
-/* (a git card's fill is its ::before layer - the glass, app/static/style.css) */
+/* (a git card's fill is its ::before layer - the glass, app/static/styles/page.css) */
 [data-skin="style-5"] .gp::before {
   background: radial-gradient(circle at 7px 7px, #6c6d73 0 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 7px) 7px, #6c6d73 0 1.6px, transparent 2.2px),
     var(--tex-panel), var(--card-fill);

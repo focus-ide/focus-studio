@@ -1,0 +1,78 @@
+/* Inside the git panel: icon buttons, the commit tree, the changes, the hover diff and the rows' buttons. */
+
+/* icon buttons of the git panel */
+.ic { all: unset; position: relative; cursor: pointer; width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: 5px; color: var(--text-dim);
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease; }
+.ic svg { display: block; }
+.ic .ic-img { display: block; width: 16px; height: 16px; }
+.ic:disabled .ic-img { filter: grayscale(1); }
+.ic:hover { background: var(--btn-hover); color: var(--text-strong); }
+.ic:active { transform: scale(.92); }
+.ic.accent { color: var(--accent-text); }
+.ic.accent:hover { background: var(--btn-primary); color: var(--btn-primary-text); }
+.ic.danger:hover { background: color-mix(in srgb, var(--danger) 25%, transparent); color: var(--err-text); }
+.ic.all > svg { transform: translate(1.5px, 1.5px); }
+.files-row .ic.row { width: 20px; height: 20px; visibility: hidden; opacity: 0; transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease; }
+.files-row:hover .ic.row { visibility: visible; opacity: 1; }
+.gp.empty .ic.all, .gp .ic.accent.dim { opacity: .3; pointer-events: none; }
+.gp .ic.hide { display: none; }
+/* part "Branch": commit tree; each row draws its own piece of the lines (gutter svg), the stack icon = all changes of a line */
+.files { --git-theirs: var(--warn); }
+.gp-branch { color: var(--text-mute); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.gp .gt-row { padding-left: 2px; gap: 6px; }
+.gt-row.sel { background: var(--accent-soft); }
+.gt-gut { position: relative; flex: none; align-self: stretch; }
+.gt-gut svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.gt-gut .ln { fill: none; stroke-width: 1.6; }
+.gt-gut .ln.l0 { stroke: color-mix(in srgb, var(--accent-text) 55%, transparent); }
+.gt-gut .ln.l1 { stroke: color-mix(in srgb, var(--git-theirs) 75%, transparent); }
+.gt-gut .dot { fill: none; stroke-width: 1.8; }
+.gt-gut .dot.l0 { stroke: var(--accent-text); } .gt-gut .dot.l0.full { fill: var(--accent-text); }
+.gt-gut .dot.l1 { stroke: var(--git-theirs); } .gt-gut .dot.l1.full { fill: var(--git-theirs); }
+.gt-gut .dot.base { stroke: var(--text-mute); stroke-width: 1.6; }
+.gt-all { all: unset; position: absolute; top: 3px; width: 16px; height: 16px; cursor: pointer; color: var(--accent-text); opacity: .4; transition: opacity 120ms ease; }
+.gt-all.l1 { color: var(--git-theirs); }
+.gt-all.on, .gt-all:hover { opacity: 1; }
+.gt-all svg { display: block; }
+.gt-msg { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: 12px; }
+.gt-msg.dim { color: var(--text-mute); }
+.gt-chip { flex: none; font: 10px/15px var(--font-mono); padding: 0 5px; border-radius: 4px; }
+.gt-chip.head { background: var(--btn-primary); color: var(--btn-primary-text); }
+.gt-chip.org { background: color-mix(in srgb, var(--git-theirs) 20%, transparent); color: var(--git-theirs); }
+.gt-chip.par { background: var(--count-bg); color: var(--count-text); }
+.gt-when { flex: none; color: var(--text-mute); font-size: 11px; }
+/* part "Changes": the line under its header (commit or range) and +/- per file */
+.gp-sub { flex: none; padding: 0 10px 3px; color: var(--text-mute); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp .fc-add, .gp .fc-del { flex: none; font: 10.5px var(--font-mono); }
+.fc-add { color: var(--ok); margin-left: auto; } .fc-del { color: var(--danger); }
+.ic-tip { position: fixed; z-index: 100; transform: translate(-50%, -3px); pointer-events: none; opacity: 0; padding: 3px 8px; border-radius: 5px;
+  background: var(--tip-bg); border: 1px solid var(--tip-border); color: var(--text); font-size: 11.5px; white-space: nowrap; box-shadow: 0 4px 14px #0009;
+  transition: opacity 120ms ease, transform 120ms ease; }
+.ic-tip.on { opacity: 1; transform: translate(-50%, 0); }
+/* hover diff of a file row (src/window/diffPeek.ts): a dark bubble beside the row, ~60 lines / 640 px at most, scrolls inside */
+.diff-peek { position: fixed; z-index: 200; display: flex; flex-direction: column; min-width: 240px; max-width: min(640px, calc(100vw - 16px));
+  max-height: min(calc(60 * 15px + 30px), calc(100vh - 16px)); box-sizing: border-box; border-radius: 6px; overflow: hidden;
+  background: var(--tip-bg); border: 1px solid var(--tip-border); color: var(--text); box-shadow: 0 6px 22px #000a;
+  opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity 120ms ease, transform 120ms ease, visibility 0s linear 120ms; }
+.diff-peek.on { opacity: 1; visibility: visible; transform: none; transition: opacity 120ms ease, transform 120ms ease; }
+.dp-head { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--tip-border); font-size: 11.5px; }
+.dp-path { flex: 1; min-width: 0; color: var(--text-mute); word-break: break-all; }
+.dp-add, .dp-del { flex: none; font: 11px var(--font-mono); }
+.dp-add { color: var(--view-diff-add, var(--ok)); } .dp-del { color: var(--view-diff-del, var(--danger)); }
+.dp-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 3px 0; }
+.dp-lines { display: inline-block; min-width: 100%; font: 11.5px/15px var(--font-mono); white-space: pre; tab-size: 4; }
+.dp-l { padding: 0 10px 0 8px; border-left: 2px solid transparent; }
+.dp-l.dp-a { background: var(--view-diff-add-bg, rgba(46, 190, 90, .18)); border-left-color: var(--view-diff-add, var(--ok)); color: var(--view-diff-add, var(--ok)); }
+.dp-l.dp-d { background: var(--view-diff-del-bg, rgba(235, 64, 64, .2)); border-left-color: var(--view-diff-del, var(--danger)); color: var(--view-diff-del, var(--danger)); }
+.dp-l.dp-h { color: var(--text-mute); opacity: .75; margin-top: 3px; }
+.dp-l.dp-h:first-child { margin-top: 0; }
+/* git column divider: the gap between the column and the terminal */
+body.resizing { cursor: col-resize; user-select: none; }
+/* file rows: smaller text; row icons float over the right end on hover */
+.gp .files-row { position: relative; gap: 5px; }
+.gp .files-name { font-size: 12px; flex: none; }
+.gp .files-dir { font-size: 10.5px; }
+.row-acts { position: absolute; right: 4px; top: 1px; display: flex; gap: 1px; padding-left: 14px; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--hover-solid, var(--card-bg)) 14px); transition: opacity 140ms ease; }
+.files-row:hover .row-acts { opacity: 1; pointer-events: auto; }
+.files-row .ic.row { visibility: visible; opacity: 1; }

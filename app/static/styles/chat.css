@@ -1,0 +1,141 @@
+/* The chat: messages, board references, copy buttons, who works now, an AI's question as a card, the input, images and clips. */
+
+.duo-chat { min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+@keyframes duo-pulse { 50% { opacity: .35; } }
+.duo-list { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.duo-empty { margin: auto; color: var(--text-mute); text-align: center; max-width: 40ch; line-height: 1.5; white-space: pre-line; }
+/* A message: a bubble with its author's name in an oval. An AI's ground is of its family, dark, passing into a light glow at
+   the right edge, with a border in tone (--m-* in members.css); its text is light in every
+   skin, for the grounds are dark in every skin. The person's is blue, at the right. */
+.duo-msg { max-width: 92%; box-sizing: border-box; padding: 6px 10px 7px; border-radius: 10px; border: 1.5px solid var(--m-line, var(--card-border));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--m-line, transparent) 22%, transparent); color: #eceff4; }
+.duo-msg.from-ai { align-self: flex-start; background: linear-gradient(100deg, var(--m-base, #202024) 45%, var(--m-glow, #34343a)); }
+.duo-msg.from-user { --m-line: #3d8bfd; --m-oval: #2563b8; align-self: flex-end; color: var(--text); border-color: color-mix(in srgb, #3d8bfd 80%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, #3d8bfd 24%, var(--pop-bg)), color-mix(in srgb, #3d8bfd 9%, var(--pop-bg))); }
+.duo-msg.from-user .duo-meta { color: var(--text-mute); }
+/* Focus's own word: a quiet line between the messages */
+.duo-msg.from-focus { align-self: center; padding: 1px 8px; border: 0; box-shadow: none; color: var(--text-mute); font-size: 12px; line-height: 1.4; text-align: center; white-space: pre-wrap; }
+.duo-msg.asking { box-shadow: 0 0 0 2px color-mix(in srgb, var(--cl-wait) 75%, transparent); }
+.duo-asks { padding: 0 7px; border-radius: 8px; font-size: 11.5px; line-height: 17px; font-weight: 600; color: #1d1a10; background: var(--cl-wait); }
+.duo-msg.replying { outline: 2px solid var(--accent); outline-offset: 1px; }
+.duo-msg.flash { animation: duo-flash 1.1s ease; }
+@keyframes duo-flash { 30% { box-shadow: 0 0 0 3px var(--accent); } }
+.duo-meta { display: flex; flex-wrap: wrap; gap: 3px 9px; align-items: center; font-size: 12.5px; color: #96969e; margin-bottom: 4px; }
+.duo-re { cursor: pointer; text-decoration: underline dotted; }
+.duo-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; user-select: text; cursor: text; }
+/* a board reference in a message: a chip with the item's kind and text; a click shows the items on the board */
+.duo-ref { all: unset; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; box-sizing: border-box; margin: 0 1px; padding: 0 6px;
+  border-radius: 6px; vertical-align: 1px; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; color: var(--text-strong);
+  background: color-mix(in srgb, var(--accent) 22%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.duo-ref svg { width: 12px; height: 12px; flex: none; opacity: .85; }
+.duo-ref span { overflow: hidden; text-overflow: ellipsis; }
+.duo-ref:hover { background: color-mix(in srgb, var(--accent) 38%, transparent); }
+.duo-ref:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.duo-ref.gone { cursor: default; opacity: .6; border-style: dashed; background: transparent; }
+.duo-acts { display: flex; gap: 2px; margin-top: 3px; opacity: .75; }
+.from-ai .duo-copy:not(.done), .from-ai .duo-replybtn { color: #c4cbd8; }
+.duo-msg:hover .duo-acts, .duo-acts:has(.on), .duo-acts:has(.done) { opacity: 1; }
+/* copy icons: the text of a message (in its actions), each image (on its corner, on hover); "copied" for a moment */
+.duo-copy { display: inline-flex; align-items: center; gap: 4px; filter: none; color: var(--text-mute); }
+.duo-copy:hover { color: var(--text); background: var(--sel); }
+.duo-copy svg, .duo-imgcopy svg { width: 13px; height: 13px; flex: none; }
+.duo-copy.done, .duo-imgcopy.done { color: var(--ok, #3fb950); }
+.duo-copied { font-size: 11px; white-space: nowrap; }
+.duo-img { position: relative; display: block; }
+.duo-imgcopy { all: unset; position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: 5px; cursor: pointer;
+  background: color-mix(in srgb, var(--pop-bg) 88%, transparent); border: 1px solid var(--card-border); color: var(--text); opacity: 0; transition: opacity .15s; }
+.duo-img:hover .duo-imgcopy, .duo-imgcopy.done { opacity: 1; }
+.duo-imgcopy:hover { background: var(--sel); }
+.duo-imgcopy.done { padding: 3px 6px; }
+/* who works now: a small bubble at the end of the list, in the AI's colour. It and the waiting card
+   come without a fade-in, seen at once: a fade from opacity 0 restarted or held back leaves them unseen in their place. */
+.duo-typing { display: flex; flex-direction: column; gap: 6px; }
+.duo-typing[hidden] { display: none; }
+.duo-tbub { --duo-c: var(--m-line, var(--text-mute)); align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 10px; font-size: 12px; color: var(--text-mute);
+  border: 1px solid color-mix(in srgb, var(--duo-c) 55%, transparent); background: color-mix(in srgb, var(--duo-c) 12%, var(--pop-bg)); }
+/* its helpers, while it is free itself: a dashed frame and two people */
+.duo-tbub.helpers { border-style: dashed; }
+.duo-tteam { display: flex; color: var(--text); }
+.duo-tteam svg { width: 15px; height: 13px; }
+.duo-tstop { all: unset; cursor: pointer; margin-left: 4px; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--text-mute);
+  border: 1px solid color-mix(in srgb, var(--duo-c) 40%, transparent); }
+.duo-tstop:hover { color: var(--text); background: var(--sel); }
+.duo-dots { display: inline-flex; gap: 3px; }
+.duo-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--duo-c); animation: duo-dot 1.2s ease-in-out infinite; }
+.duo-dots i:nth-child(2) { animation-delay: .15s; }
+.duo-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes duo-dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+/* an agent waiting for the person in its terminal: its menu as a card at the end of the list, in its colour */
+.duo-ask { --duo-c: var(--m-line, var(--text-mute)); align-self: stretch; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; color: var(--text);
+  border: 1.5px solid color-mix(in srgb, var(--duo-c) 80%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--duo-c) 20%, var(--pop-bg)), color-mix(in srgb, var(--duo-c) 8%, var(--pop-bg)));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--duo-c) 26%, transparent); }
+.duo-ask.answered { align-self: flex-start; opacity: .75; padding: 4px 10px; box-shadow: none; }
+.duo-ask-head { display: flex; align-items: center; gap: 7px; color: var(--text-mute); }
+.duo-ask-head b { color: var(--duo-c); font-weight: 600; }
+.duo-ask-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cl-wait); flex: none; animation: duo-pulse 1.8s ease-in-out infinite; }
+.duo-ask-term { all: unset; margin-left: auto; cursor: pointer; font-size: 11px; color: var(--text-mute); padding: 1px 6px; border-radius: 4px; }
+.duo-ask-term:hover { color: var(--text); background: var(--sel); }
+.duo-ask-q { font-weight: 600; color: var(--text-strong); white-space: pre-wrap; overflow-wrap: anywhere; }
+.duo-ask-note { color: var(--text-mute); }
+.duo-ask-about { margin: 0; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--pop-bg) 70%, #000); border: 1px solid var(--card-border);
+  font: 12px/1.4 "Cascadia Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; max-height: 50vh; overflow: auto; }
+.duo-ask-about.cut { max-height: calc(6 * 1.4em + 12px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.duo-ask-more { all: unset; align-self: flex-start; cursor: pointer; font-size: 11px; color: var(--accent); }
+.duo-ask-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.duo-ask-opts.multi { flex-direction: column; align-items: flex-start; }
+.duo-ask-opt { all: unset; cursor: pointer; padding: 4px 10px; border-radius: 6px; max-width: 100%; overflow-wrap: anywhere; line-height: 1.35;
+  background: var(--btn-bg); border: 1px solid var(--btn-border); color: var(--text); }
+.duo-ask-opt:hover { background: var(--sel); }
+.duo-ask-opt.def { border-color: color-mix(in srgb, var(--duo-c) 75%, transparent); }
+.duo-ask-check { display: flex; align-items: flex-start; gap: 6px; cursor: pointer; }
+.duo-ask-check input { margin: 2px 0 0; accent-color: var(--duo-c); }
+.duo-ask-words { display: flex; gap: 6px; }
+.duo-ask-words input { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--btn-border); background: var(--pop-bg); color: var(--text); font: inherit; }
+.duo-ask-foot { font-size: 11px; color: var(--text-mute); opacity: .8; }
+@media (prefers-reduced-motion: reduce) {
+  .duo-ask-dot { animation: none; }
+  .duo-dots i { animation: none; opacity: .7; }
+}
+.duo-like { all: unset; cursor: pointer; padding: 0 5px; border-radius: 4px; filter: grayscale(1); }
+.duo-like:hover, .duo-like.on { filter: none; }
+.duo-like.on { background: var(--sel); }
+.duo-reply { flex: none; display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-top: 2px solid var(--accent); background: var(--pop-bg); font-size: 12px; color: var(--text); }
+.duo-reply[hidden] { display: none; }
+.duo-quote { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.duo-unreply { all: unset; flex: none; cursor: pointer; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--card-border); color: var(--text); }
+.duo-unreply:hover { background: var(--sel); }
+.duo-replybtn { filter: none; font-size: 11.5px; color: var(--text-mute); }
+.duo-replybtn:hover { color: var(--text); background: var(--sel); }
+/* the input over the whole width; under it the paperclip (left) and Send (right) */
+.duo-compose { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--card-border); }
+.duo-cbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.duo-input { flex: none; width: 100%; min-height: 40px; max-height: 40vh; resize: vertical; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font-family: inherit; font-size: 13px; line-height: 1.45; outline: none; }
+.duo-input:focus { border-color: var(--accent); }
+.duo-input::placeholder { color: var(--placeholder); }
+.duo-send { flex: none; }
+/* images: under a message's text, waiting above the input, large over the tab */
+.duo-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.duo-imgs img { display: block; max-width: 180px; max-height: 130px; border-radius: 5px; border: 1px solid var(--card-border); object-fit: contain; background: var(--field-bg); cursor: zoom-in; }
+.duo-thumbs { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 0; }
+.duo-thumbs[hidden] { display: none; }
+.duo-thumb { position: relative; }
+.duo-thumb img { display: block; height: 54px; max-width: 110px; border-radius: 4px; border: 1px solid var(--card-border); object-fit: cover; }
+.duo-thumb-x { all: unset; position: absolute; top: -6px; right: -6px; width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 50%; background: var(--pop-bg); border: 1px solid var(--card-border); color: var(--text); font-size: 12px; cursor: pointer; }
+.duo-thumb-x:hover { background: var(--sel); }
+.duo-thumb-clip { display: flex; align-items: center; gap: 6px; min-height: 54px; padding-right: 8px; border-radius: 4px; border: 1px solid var(--card-border); background: var(--field-bg); }
+.duo-thumb-clip img { border: none; border-radius: 4px 0 0 4px; }
+.duo-clip-label { padding-left: 8px; font-size: 12px; color: var(--text); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.duo-thumb-clip img + .duo-clip-label { padding-left: 0; }
+.duo-note { flex: none; padding: 5px 10px 0; font-size: 12px; color: var(--danger, #e06c6c); }
+.duo-note[hidden] { display: none; }
+.duo-clip { all: unset; flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: var(--btn-radius); color: var(--text-mute); cursor: pointer; }
+.duo-clip:hover { background: var(--btn-hover); color: var(--text); }
+.duo-clip svg { width: 17px; height: 17px; }
+.duo-media { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.duo-media video { max-width: 100%; max-height: 220px; border-radius: 5px; border: 1px solid var(--card-border); background: #000; }
+.duo-media audio { max-width: 100%; height: 34px; }
+.duo-media-len { font-size: 11px; color: var(--text-mute); white-space: nowrap; }
+/* the context chip: a button with one item, /compact */
+.duo-view { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--backdrop); cursor: zoom-out; }
+.duo-view img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: var(--pop-shadow); }

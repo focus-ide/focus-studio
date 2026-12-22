@@ -1,15 +1,15 @@
 // What the window sees of Focus's main process (window.focusApi, src/preload.ts). Types only: nothing of this file is left
 // after compilation.
 import type { AllLimits, FramesInfo, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
-import type { CodexModel } from "./models.js";
-import type { ProjectsApi } from "./projectsDialog.js";
-import type { FilesApi } from "./filesPanel.js";
-import type { SettingsApi, UpdateStatus } from "./settings.js";
-import type { ResultApi, ResultInfo } from "./duoResult.js";
-import type { BoardApi } from "./duoBoard.js";
-import type { SkinInfo } from "./skins.js";
-import type { YtState } from "./youtube.js";
-import type { Verdict } from "./reviewVerdict.js";
+import type { CodexModel } from "./window/models.js";
+import type { ProjectsApi } from "./window/projectsDialog.js";
+import type { FilesApi } from "./window/filesPanel.js";
+import type { SettingsApi, UpdateStatus } from "./window/settings.js";
+import type { ResultApi, ResultInfo } from "./window/duoResult.js";
+import type { BoardApi } from "./window/duoBoard.js";
+import type { SkinInfo } from "./window/skins.js";
+import type { YtState } from "./window/youtube.js";
+import type { Verdict } from "./window/reviewVerdict.js";
 
 export interface ViewInfo {
   id: string; name: string; data: string[]; url: string; strings?: Record<string, string>;

@@ -1,0 +1,99 @@
+/* A tab's page: the cards and their glass, the loading ring, the map's switcher of views, the menus, the completion of the
+   chat's input; the empty screen without tabs. */
+
+/* pages: one per tab, inactive ones hidden but alive; each page wears its own project's skin */
+#pages { flex: 1; min-height: 0; position: relative; }
+.page { position: absolute; inset: 0; display: flex; visibility: hidden; z-index: 0; pointer-events: none; padding: var(--gap); box-sizing: border-box;
+  background: var(--tex-pattern), var(--tex-scrim), var(--tex-window), var(--win-art), var(--bg); color: var(--text); font: var(--font-size) var(--font-ui); }
+.page.on { visibility: visible; z-index: 1; pointer-events: auto; }
+/* switching to a tab of another skin: the new page fades in over the old one */
+.page.leaving { visibility: visible; z-index: 0; }
+.page.on.fade-in { animation: page-fade 200ms ease both; }
+@keyframes page-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* cards: each part has its own frame, fill and spacing (no two parts melt into one). Under the fill: the blurred window
+   picture of skins with one (--card-backdrop-layer, ", <still image fixed to the window>": src/window/skins.ts applyBackdrop;
+   it ends the list, so the fill before it must be an image or gradient in such skins) - not a
+   backdrop-filter, which blurred again in every frame while anything moved and took up to half of the GPU. */
+.gp, .right, .half.chat, .duo-board, .duo-result, .files-head, .gp-root, .files > .files-note.show {
+  background: var(--tex-panel), var(--card-deco), var(--card-fill) var(--card-backdrop-layer,); border: 1px solid var(--card-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); box-sizing: border-box; }
+/* Glass: the git cards and the map card paint their fill on a layer under the content, at the opacity src/window/skins.ts
+   glassVars gives skins with a window picture - the blurred picture shows through them as through the terminal.
+   Other skins: opacity 1, as before. The layer repeats the card's shadows: the inset ones (bevels, the colored stripes of
+   the git parts) would sink under the fill; its outer ones are cut by the card's overflow. */
+.gp, .right, .half.chat, .duo-board, .duo-result { position: relative; isolation: isolate; background: var(--card-backdrop, none); }
+.gp::before, .right::before, .half.chat::before, .duo-board::before, .duo-result::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; box-shadow: inherit;
+  background: var(--tex-panel), var(--card-deco), var(--card-fill); }
+.gp::before { opacity: var(--glass-card, 1); }
+.right::before, .half.chat::before, .duo-board::before, .duo-result::before { opacity: var(--glass-under, 1); }
+.right { display: flex; flex-direction: column; overflow: hidden; }
+.panel-head, .selection { padding: 6px 10px; background: var(--head-bg); display: flex; justify-content: space-between; gap: 8px; }
+.panel-head { border-bottom: 1px solid var(--card-border); }
+.selection { border-top: 1px solid var(--card-border); }
+.status { color: var(--text-mute); }
+.view { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.view-host { position: absolute; inset: 0; visibility: hidden; }
+.view-host.on { visibility: inherit; z-index: 1; }
+.view-mount { position: absolute; inset: 0; } /* the view styles this one; its frame .view-host stays absolute */
+/* Loading ring of a tab part (src/window/loading.ts): CSS only, the compositor turns it. */
+.files { position: relative; }
+.focus-loading { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; color: var(--text-mute); font-size: 12px; opacity: 1; transition: opacity 350ms ease; animation: focus-loading-in 400ms ease; }
+.focus-loading.out { opacity: 0; }
+.view > .focus-loading { background: var(--view-bg, var(--view-bg-solid)); } /* covers the view's own empty state while the map is on its way */
+.focus-spin { width: 30px; height: 30px; animation: focus-spin 1.1s linear infinite; will-change: transform; }
+.focus-spin circle { fill: none; stroke: var(--accent); stroke-width: 3; }
+.focus-spin .track { opacity: .18; }
+.focus-spin .arc { stroke-linecap: round; stroke-dasharray: 34 100; opacity: .95; }
+@keyframes focus-spin { to { transform: rotate(360deg); } }
+@keyframes focus-loading-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .focus-spin { animation-duration: 3s; } }
+.views { display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+.views button { all: unset; cursor: pointer; padding: 2px 10px; border-radius: var(--btn-radius); color: var(--btn-text); background: var(--btn-bg); border: 1px solid var(--btn-border); flex: 0 1 auto; min-width: 3ch; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.views button[hidden] { display: none; }
+.views button.more { flex: none; min-width: 0; padding: 2px 7px; }
+.views.measure button { flex-shrink: 0; } /* layoutSwitcher: natural widths, to see what fits */
+/* The "▾" menu of the views that have no button (fixed: the panel head clips overflow). */
+.views-menu { position: fixed; z-index: 70; min-width: 160px; max-width: 280px; max-height: 60vh; overflow: auto; padding: 4px; display: flex; flex-direction: column; gap: 2px; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: 8px; box-shadow: var(--pop-shadow); }
+.views-menu button { all: unset; cursor: pointer; padding: 5px 8px; border-radius: 6px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.views-menu button:hover { background: var(--sel); color: var(--sel-text); }
+.views-menu button.fresh::after { content: " *"; color: var(--accent-2); }
+/* Right click on a view: its variations, the current one checked. */
+.views-menu.variants .head { padding: 3px 8px 4px; font-size: .85em; color: var(--text-dim); border-bottom: 1px solid var(--divider); margin-bottom: 2px; }
+.views-menu button { padding-left: 24px; position: relative; }
+.views-menu button.on::before { content: ""; position: absolute; left: 9px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
+.views button:hover { background: var(--btn-hover); }
+.views button.on { color: var(--btn-primary-text); background: var(--btn-primary); border-color: var(--btn-primary-border); box-shadow: var(--btn-primary-glow); }
+.views button.fresh::after { content: " *"; color: var(--accent-2); }
+.selection { color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.xterm-viewport::-webkit-scrollbar { width: 10px; background: transparent; }
+.xterm-viewport::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; }
+.xterm-viewport::-webkit-scrollbar-thumb:hover { background: var(--scroll-hi); }
+
+/* a menu of the window's own colour: headings and rows of buttons (versions of the result) */
+.mdl-menu { position: fixed; z-index: 1000; padding: 8px 10px 10px; border-radius: 10px; background: var(--tip-bg); border: 1px solid var(--tip-border); box-shadow: 0 8px 24px rgba(0,0,0,.35); font: 12px var(--font-ui); color: var(--text); }
+.mdl-menu .hd { color: var(--text-mute); margin: 2px 0 5px; }
+.mdl-menu .hd + .row + .hd { margin-top: 9px; }
+.mdl-menu .row { display: flex; gap: 4px; }
+.mdl-menu button { all: unset; padding: 3px 9px; border-radius: 7px; cursor: pointer; background: var(--btn-bg); color: var(--btn-text); }
+.mdl-menu button:hover { background: var(--btn-hover); }
+.mdl-menu button.on { background: var(--btn-primary); color: var(--btn-primary-text); }
+.suggest { position: absolute; left: 10px; right: 10px; bottom: 100%; margin: 0 0 4px; padding: 4px 0; list-style: none; max-height: 280px; overflow-y: auto; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: 6px; box-shadow: var(--pop-shadow); z-index: 20; }
+.suggest[hidden] { display: none; }
+.suggest li { display: flex; gap: 12px; align-items: baseline; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+.suggest li.on { background: var(--sel); }
+.suggest .label { color: var(--text); font: 12.5px var(--font-mono); }
+.suggest li.on .label { color: var(--sel-text); }
+.suggest .detail { color: var(--text-mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.suggest li.on .detail { color: var(--sel-sub); }
+
+/* no tabs: placeholder picture, open button, recent folders */
+#empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--tex-window), var(--win-art), var(--bg); overflow: auto; }
+#empty[hidden] { display: none; }
+#empty img { width: 440px; max-width: 80%; height: auto; }
+#open-project { all: unset; cursor: pointer; padding: 9px 26px; border-radius: 7px; background: var(--btn-primary); color: var(--btn-primary-text); border: 1px solid var(--btn-primary-border); box-shadow: var(--btn-primary-glow); font-size: 14px; }
+#open-project:hover { background: var(--btn-primary-hi); }
+#recent-title { color: var(--text-mute); font-size: 12px; margin-top: 8px; }
+#recent-title[hidden] { display: none; }
+#recent { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+#recent button { all: unset; cursor: pointer; color: var(--link); padding: 3px 10px; border-radius: 4px; font-size: 12.5px; }
+#recent button:hover { background: var(--hover); color: var(--text-strong); }
