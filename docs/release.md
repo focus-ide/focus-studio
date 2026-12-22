@@ -32,6 +32,23 @@ the server everything older than the last two versions. With them it puts the do
 `latest.yml` itself, so its address does not change; `Focus-Setup.exe` beside it is a link to the last installer. After a
 release commit `app/package.json` and `app/package-lock.json`.
 
+## The GitHub release and the website
+
+The tag `v<version>` on the commit of that version starts `.github/workflows/release.yml`: GitHub builds the installer
+from that commit, runs the tests and publishes a release with `Focus-Setup-<version>.exe`, its `.blockmap`,
+`latest.yml` and `Focus-Setup.exe` (the same name in every release). The `.blockmap` files of earlier versions stay
+beside them, so that an update downloads only what has changed.
+
+```
+git tag v0.1.87
+git push origin v0.1.87
+```
+
+The website is https://focusstudio.dev. Two of its addresses lead to the latest release: `/download` to
+`Focus-Setup.exe`, `/updates/...` to the files of the updates. `https://focusstudio.dev/updates/` is the
+`FOCUS_UPDATE_URL` of a release. The former update server gets every version by the same `npm run release`: old
+installations ask it until they update.
+
 ## How the program updates itself
 
 - `app/src/main/core/updater.ts` (electron-updater, `publish: generic`): a check about 10 s after the start and every 6
