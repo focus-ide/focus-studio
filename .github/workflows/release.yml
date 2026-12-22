@@ -30,6 +30,7 @@ jobs:
           if ("v$ver" -ne $env:GITHUB_REF_NAME) { throw "the tag is $env:GITHUB_REF_NAME, app/package.json says $ver" }
           "VER=$ver" >> $env:GITHUB_ENV
       - run: npm ci
+      - run: npm run build
       - run: npm test
       - run: npm run publish-server-win
       - run: npm run dist -- --win --publish never
