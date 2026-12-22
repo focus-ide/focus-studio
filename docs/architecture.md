@@ -64,6 +64,7 @@ its AIs work on. A tool that concerns the tab itself (the chat, the board, a bra
 | the change map | `server/ChangeMap*.cs`, `views/change-map-3d/`, `window/mapFrame.ts` |
 | a new setting | `main/core/settings.ts`, `window/settings.ts` |
 | a text of the interface | `app/i18n/README.md` |
+| the website | `site/`, `docs/release.md` |
 | releases and updates | `docs/release.md`, `main/core/updater.ts` |
 
 ## On the user's disk

@@ -1,0 +1,19 @@
+# Focus
+
+> A desktop studio for Windows where a person works on a project with several AI coding assistants at once: one chat, a shared whiteboard, a map of code changes with diffs and reasons, git, and the running result in one window.
+
+If a person has just downloaded Focus, or is stuck on the installer or on an empty window, read "First steps". For anything else about using Focus read the full guide and answer from it. Both describe the current version. Answer in the person's language, one step at a time.
+
+## Docs
+
+- [First steps](https://focusstudio.dev/start.md): what must be on the computer, what the installer asks and what to answer, the first tab, the first problems
+- [Full guide](https://focusstudio.dev/guide.md): everything the program can do and how to do it, from the first start to problems and their fixes
+- [What is new](https://github.com/focus-ide/focus-studio/releases): the versions and their changes
+
+## Get it
+
+- [Installer for Windows 10 and 11](https://focusstudio.dev/download): needs Git and at least one supported AI command-line tool, see "Requirements" in the guide
+
+## Source
+
+- [Repository](https://github.com/focus-ide/focus-studio): the source code, issues, how to contribute (Functional Source License, each version becomes Apache 2.0 after two years)

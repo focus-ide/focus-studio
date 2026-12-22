@@ -1,0 +1,2 @@
+/download https://github.com/focus-ide/focus-studio/releases/latest/download/Focus-Setup.exe 302
+/updates/* https://github.com/focus-ide/focus-studio/releases/latest/download/:splat 302

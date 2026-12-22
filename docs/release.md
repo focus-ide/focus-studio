@@ -44,8 +44,10 @@ git tag v0.1.87
 git push origin v0.1.87
 ```
 
-The website is https://focusstudio.dev. Two of its addresses lead to the latest release: `/download` to
-`Focus-Setup.exe`, `/updates/...` to the files of the updates. `https://focusstudio.dev/updates/` is the
+The website is https://focusstudio.dev: the finished files are in `site/public`, and Cloudflare (Workers Builds, the Worker
+`focus-site`, root directory `site`) puts them out on every push to `master` that changes `site/`. With a new version the
+page's list of versions and `guide.md`, `guide.html` change too. Two of its addresses lead to the latest release:
+`/download` to `Focus-Setup.exe`, `/updates/...` to the files of the updates. `https://focusstudio.dev/updates/` is the
 `FOCUS_UPDATE_URL` of a release. The former update server gets every version by the same `npm run release`: old
 installations ask it until they update.
 

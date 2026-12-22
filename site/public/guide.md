@@ -1,0 +1,1110 @@
+# Focus — guide for AI assistants
+
+This guide describes the Focus desktop app as it is now. Use it to answer the user's questions about Focus:
+what it is, what it can do and how to do things in it. Answer in the user's language. In the UI, labels exist in English
+and Russian; English labels are quoted below.
+
+## What Focus is
+
+Focus is a desktop studio where a person works with several AIs at once: Claude (Claude Code) and ChatGPT (Codex). It
+runs on Windows (an Electron app plus a C# helper server).
+
+- **One kind of tab.** A tab is a chat with one or more AIs and a half of the page where they open what they need: the
+  change map, git, a board, the task's page, YouTube. It can talk, build in a plain folder, work on a branch, review
+  someone's branch - and go from one to another at any moment. The AIs are never restarted for it.
+- **AIs with names.** Any number of Claudes and ChatGPTs can be settled in a tab, each with a name (Claude John, GPT
+  Colin). They all share one chat with the person and one folder.
+- **Branches.** A branch opens as a copy inside the tab's folder (a git worktree with all code; assets are fetched on
+  demand), or in the project's main folder after a jump.
+- **Change map.** Edits appear on a map as cards (one per changed file, listing the changed methods) with the diff and a
+  short "why". The AIs can also put any code, proposed edits and git history on it and group cards into bubbles.
+- **Git panel.** The branch's commit tree, the changes of a picked commit or of the whole branch, staged and changed
+  files: stage, unstage, revert, commit, push, pull request (GitHub, Bitbucket).
+- **Accounts.** Each project works under one hosting account (GitHub or Bitbucket) for everything: push, pull, fetch,
+  pull requests, creating and cloning repositories.
+- **Code index.** For C# projects (including Unity and Godot C#) the server indexes the code with Roslyn and gives the
+  AIs tools: links around a symbol, the path between two symbols, where a Unity/Godot script is attached.
+- **Canvas and board.** 2D schemes or 3D scenes drawn with JavaScript, and a whiteboard shared with the person.
+- Skins, English and Russian interface, automatic updates of the Windows installer.
+
+Focus does not replace Claude Code and Codex: behind each AI is its real command-line program in a console the person can
+open. Focus starts it with extra tools (MCP server `focus`) and a short text of rules; for Claude also hooks that record
+edits.
+
+## Requirements
+
+- Windows 10/11. (A macOS build can be made from sources but does not update itself.)
+- `git`, and at least one AI: Claude Code (`claude` in `PATH`, logged in) or Codex (`codex` in `PATH`, or the Codex app).
+- Nothing else for the installed app (the C# server is bundled). Building from sources needs Node.js and .NET 9 SDK.
+
+### The first start
+
+Focus opens with one tab and Claude in it: write in the chat on the right what to do. For a person who does not know how to
+begin there is a hint with a button that copies a line to give to any AI they already talk to (it sends that AI to
+`https://focusstudio.dev/llms.txt`) and a link to the first steps, `https://focusstudio.dev/start`. The hint stands in the
+empty chat until the person's first message, on the screen without tabs, and under the line "Claude did not start" /
+"ChatGPT did not start", where the copied words also name the program that is missing. The installer has the same line on its page with
+the work copies folder.
+
+## Window layout
+
+Top: **tab bar** — the tabs; `+`; `⚙` opens Settings; an update strip appears here when a new version is available (see
+"Updates").
+
+A tab's page has two halves: the **AIs' half** on the left and the **chat** on the right. The border
+between them is dragged, the chat can be made as narrow as 280 px. The chat keeps its width whatever is shown beside it; with
+nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of frames (see "The AIs' half: sets of frames") and
+`⇄`, which moves the chat to the left side and back.
+
+### Tabs
+
+- The tab is named by the user's first message, shortened; an AI renames it once the task is clear (`duo_title`); the
+  user renames it with a double click. A tab on a branch also shows the branch.
+- `×` or middle click closes the tab after a 5-second red wave over it; a click on the tab during the wave (the `×` too)
+  keeps it. Drag a tab along the bar to change the order.
+- The tab's icon and lower bar show its AIs together: blue spinning ring - someone works; yellow "!" - someone needs the
+  person (a question, a permission, a message that waits for an answer); green check - finished while you were
+  elsewhere. The tab bar shows a yellow chip "1 waiting" (click — the next tab that waits) and grey "2 working".
+- A yellow warning sign before a yellow name: the branch's folder is on another branch (switched outside Focus; see
+  "Folder switched outside Focus").
+- Closing a tab while its AIs work asks first. Closing deletes nothing of the talk: the tab can be opened again (see
+  "Earlier tabs"), an unsent message comes back with it. A branch's copy with nothing uncommitted and nothing unpushed goes away; otherwise Focus asks.
+- Tabs, their layout, drafts and conversations come back after a restart of Focus, the window's place and size too.
+
+### The `+` button
+
+`+` opens a menu: **Claude** or **GPT** (ChatGPT) - a new tab with this AI settled in it (more can be added in the tab at any
+time); **A project or a branch…** - the projects window, the tab opens right there; **Open an earlier one**; **Import…**.
+
+Right click on a tab: its look (skin) and what can be done with its folder.
+
+### Earlier tabs
+
+Every tab has its own folder in Focus's work folder and stays there after the tab is closed. The list of earlier tabs (in
+`+` and in the projects window) shows each with its cover picture (`.duo/cover.jpg` when there is one), name, when it was
+last worked on (or "open") and the folder's size. A tab left without a message or a file is not listed.
+- A click opens it again with its chat, AIs, board, result page and layout.
+- Right click (or `⋯`): **Open**; **Rename…**; **Open folder**; **Move…** (the folder moves to the picked place; the chat's
+  images, the result page and Claude's conversations are found there); **Delete…** (asks, naming it and its size; the
+  folder goes to the Recycle Bin); **Export…**. Move and Delete are refused while the tab is open.
+- **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
+  folder with its chat, board, result and summary; `node_modules`, temporary shots and version views stay out; above 2
+  GB it warns) and the checkbox for the AIs' memory (on by default): their conversations go in too - the file then holds
+  the whole conversation, keep it private.
+- **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
+  each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
+  is. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
+  one (over 2 GB unpacked) asks first.
+
+## The AIs of a tab
+
+Small buttons above the chat, one per AI: the mark of its family (an orange burst - Claude, a green knot - GPT), its name
+("John", "Mary") with the model it runs in small letters under it ("Opus 5.5"), and an icon of what it does right now: thinks, edits a file, reads, searches, runs a command, builds, runs tests, git, the web, looks at an image, plans, helpers,
+a tool, writes to the chat, free (zZz), waits for the user (a question mark, the button turns yellow), paused, not running.
+The mark and the name stand for an AI everywhere the person sees it: messages, limits, menus, its console, the board. The AIs
+write and read full names in words ("Claude John", "GPT Mary"), and the message box takes those too.
+The icon of what it does moves a little while the AI is alive. When nothing has changed on the screen of an AI at work for over 30 seconds, it
+stands still and dims: the AI may be stuck, its console shows.
+Two people and a number after that icon: so many helpers (subagents) of this AI are at work now, Claude's and ChatGPT's alike;
+they may work on while the AI itself is free. Nothing there: no helpers.
+Resting the mouse on one shows it in words ("Edits Login.cs"; for one that waits, its question). This comes from the programs'
+own hooks and session files: it costs no tokens and nothing of it reaches the AIs.
+- **`+` after them** adds an AI (Claude or ChatGPT; as many of each as wanted). It gets a name at random, one no AI of the other open tabs has, reads the summary and
+  the end of the chat and is up to date. The others see a note in the chat.
+- **Left click on a name** puts an address to that AI into the message box.
+- **Right click on a name**: "Open the console", "Stop", "Switch off" / "Switch on", "Pause" / "Resume", "Model" (the model and the effort), "Compact the
+  context" (with how much of it is used), "Start a new conversation", "Remove from the tab". A removed AI's messages stay in
+  the chat.
+- **"Switch off"** is for an AI no "Stop" reaches: its program ends at once with everything it started (helpers, commands, servers).
+  The conversation stays, the step it was on is lost. It stays off, also after Focus restarts, until "Switch on": then the same
+  conversation goes on and what was written to it meanwhile comes.
+- **Updates of the AIs' own programs.** Claude Code downloads its updates by itself and uses them from its next start. The same for
+  Codex when its program file is replaced by a newer version. When one is waiting, an arrow `↑` stands after the
+  AI's name and its menu has "Restart with the update": the same conversation goes on in the new version (a busy AI restarts
+  once it is free). Focus restarts an AI by itself only after the autopause switched it off.
+- **Colours**: Claude is orange, GPT is green: their buttons above the chat and their names in it (the activity icons are white); within a family each AI's
+  messages have their own shade of background.
+
+**Console.** The AI's real program (Claude Code or Codex) in a terminal: right click on its name → "Open the console". It slides out
+at the chat's edge of the window (the chat at the left - the console left of it) and moves the chat: the map, git and the other frames are not covered.
+There is one console at a time: another AI's one takes its place, `×` slides it back; its free edge is dragged. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
+consoles keep running.
+
+**Folder trust.** Claude Code and Codex ask once whether to trust a new folder, and each tab has a folder of its own. The question
+comes as a card in the chat, the answer is the user's; Focus never gives it by itself. The card's "Yes, and in all Focus tabs"
+(the same: Settings → General, "Trust the tabs' folders") answers for every tab at once: Focus makes those folders itself, empty,
+and neither program asks about them again. About a tab unpacked from an archive they still ask: its files came from elsewhere.
+
+**What ChatGPT may do without asking.** It works in the tab's folder, the folders of the user's projects and the work copies folder:
+reads, edits, runs commands there. When it needs more - to write anywhere else, to go to the network, to change a project's `.git`
+(a commit in the main folder) - Codex's automatic reviewer (a model of OpenAI's) answers instead of the user: it lets the harmless
+through and refuses the risky, and after several refusals in a row the turn stops. To be asked oneself: `approvals_reviewer = "user"`
+at the top of `~/.codex/config.toml`. That key, `approval_policy` and `sandbox_mode` in the user's own config stand instead of what
+Focus sets. On Windows
+Codex keeps to it with its Windows sandbox: the kind set in that config (`[windows] sandbox`), else `unelevated`, which needs no
+administrator. Its first command in a big folder may take up to a minute, once.
+
+**Pause** disconnects an AI from the chat without stopping it: no message is typed into it, nothing wakes it; its own
+`chat_post` and `chat_history` still work. When it goes on, the missed messages are not pushed in: it gets one line naming
+them.
+
+**Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
+5-hour and weekly windows; ChatGPT: Codex's own windows). At 85% of the 5-hour window or 95% of the week the AIs of that
+account are paused: a working one is told once to finish its step (and its helpers theirs), the others in the tab hear
+not to wait for it. At 95% / 98% its turn is stopped, its helpers too. At 99% of either window an AI that works on
+after a stop is switched off with everything it started. Claude and ChatGPT are each judged by their own account's limits.
+Within a minute or so after the windows renew it is told to go on (one switched off starts again with its conversation), and
+gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window renews;
+a pause the user put on is never lifted by the autopause.
+
+**Limits** stand under the message box, between the paperclip and "Send": for each account that has AIs in the tab its family's
+mark and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
+what is used, the tick is the present moment within the window: a fill beyond the tick is spent faster than the time goes.
+Right of each is the time until it renews: `3d 4h`, `2h 15m`, `9m 5s`, `40s`. From 75% a meter is yellow, from 90% red. The
+mouse on it shows the percents and the time each window renews.
+
+**Model and effort**: the models by full name with the version (Claude: every known version of each family; ChatGPT: the
+models `codex debug models` lists) and the effort levels the chosen model supports. A pick is applied as soon as the AI is
+free and kept with the tab. The user's Codex config is only read, never written.
+
+**Conversations.** Each AI goes on with its own conversation of the tab when it worked in it less than 24 hours ago;
+otherwise it starts fresh and first reads the tab's summary and the end of the chat (a long-closed conversation would cost
+its whole context).
+
+## The chat
+
+The one place to talk: everything the user writes goes there, everything the AIs say comes there.
+- **Who gets a message.** A message that names someone ("John, look at the menu", `@Colin`) wakes only those named; a
+  message without a name wakes everyone. The names are English in every language of the interface; their Russian spellings work
+  too ("Джон, …"). Everyone sees the whole chat either way. The AIs name each other the same way
+  and agree among themselves who does what.
+- Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
+  👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
+  to the clipboard).
+- The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. A message over 20 000 characters stands in
+  the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
+  its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once. When an AI is free itself but its helpers are at work, a
+  bubble with a dashed frame and two people says so, with their number; "Stop" there stops them. ChatGPT's helpers
+  end only with its program: Focus starts it again at once with the same conversation (a few seconds; the commands it had running in
+  the background end too).
+- **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
+  checkboxes, folder trust) shows a card in the chat: the question, what it is about and the options as buttons, as the
+  console shows them. A click types into the console what the program expects; nothing is ever answered without the click.
+  A "No" or "Type something" option has a text field; checkboxes are ticked in the card and sent with "Done". A wait Focus
+  sees but cannot read shows a button that opens the console. While someone waits, YouTube is paused and the tab is marked;
+  with Focus's window in the background there is one system notification.
+- **Commands**: "/" at the start offers Claude Code's commands; a command goes to that Claude's console, which slides out
+  (with several Claudes start with the name of one). "@" offers files and the AIs' names.
+- **Images**: paste them or drop image files onto the chat; they wait as thumbnails (× removes one) and go with the next
+  message. The AIs attach images too. Focus keeps a copy of every image in `.duo/chat` of the tab's folder, compressed
+  (the long side at most 1600 px, JPEG, or PNG with transparency), read-only: the chat's record of what was discussed.
+- **Audio and video**: an audio file up to 5 minutes or a video up to 2 minutes, up to 100 MB. Focus prepares the sound as WAV and
+  a video's frames (one a second). ChatGPT hears the sound and sees the frames; Claude sees the frames only.
+- **Delivery.** Messages that come while an AI works wait and go in together when its turn is over; a message of the user goes
+  into a working AI at once. Claude gets one short line naming the new messages and reads them with `chat_history`; ChatGPT
+  gets the messages themselves. Nothing an AI has read is delivered again. An AI posts a message only for the record with
+  `quiet`: it shows in the chat and wakes nobody.
+- Notes from Focus itself (someone joined or left, a jump, an autopause, a letter from another tab) are quiet lines.
+- **Summary**: the AIs keep `.duo/summary.md` of the tab (what the task is, what is done, decided and left): whoever starts
+  fresh reads it first.
+
+## The AIs' half: sets of frames
+
+The frames stand in ready sets. The AIs switch to the one that fits the work; what gives a frame its content brings a set with
+it (a branch - git, a drawn scheme - the map, `result_open` - the result). The user can ask for a set in the chat or pick it
+with the button in the tab bar: a menu of small schemes. A set the user picked stays: the AIs propose another one in the chat
+and switch only after a yes. "The AIs choose the frames" at the bottom of that menu gives the choice back to them.
+
+| Set | Beside the chat |
+|---|---|
+| Empty (`none`) | nothing |
+| Git (`git`) | the git column, the middle is empty |
+| Code (`code`) | git, the map |
+| Code and result (`code_result`) | git, the map, the result |
+| Result (`result`) | the result |
+| Board (`board`) | the board |
+| Board and result (`board_result`) | the board, the result |
+| Map and board (`map_board`) | the map, the board |
+
+- **Git** — a narrow column at the edge away from the chat (see "Git panel"), of one width in all sets. A tab that is in no
+  project has no git column beside the map.
+- **Map** — the change map and the other views (see "Change map", "Canvas"). **Board** — a whiteboard shared with the AIs.
+  **Result** — the task's page: a game, a site, a 3D scene. Two big frames stand side by side, in a narrow place one above
+  the other; their border is kept for each set.
+- **YouTube** — in every set. With git it stands under it: unfolded it takes a part of git's height, folded it is a thin bar.
+  Without git it floats over the corner away from the chat and moves nothing; it is dragged by its corner.
+- With the chat at the left, git and YouTube are at the right edge; the big frames keep their order (the map left of the
+  result).
+- The borders are dragged; a double click on a border or on the video's corner brings its usual size back.
+
+## Projects
+
+The user can simply name the project in the chat: an AI looks at the projects Focus knows (`focus_projects`) and points the
+tab at it (`use_project`); a repository Focus does not know yet is added on the user's word (`add_project`), or cloned
+first. The projects window (in the `+` menu, or "Open project" on the empty screen) is for the list itself.
+
+It shows each project (name and path) with:
+- a skin picker (each project can have its own look);
+- `×` — "Remove from the list (the folder stays)";
+- "Account:" — which hosting account the project works under ("none (git as it is)" = Focus does not touch git access);
+  "+ New account" creates one filled from this repository;
+- "Review instructions" — what else is assessed when a branch of this project is reviewed (see "Reviewing a branch").
+
+Three ways to get a project (buttons under the list):
+- **"Add from disk"** — pick a folder that is a git repository. Focus detects the account: the one already bound,
+  else by origin (ssh alias, user name in the URL, `credential.username`, owner). One clear match is bound
+  automatically; several — it asks "Which account should this project work under?"; none (for example on a new
+  computer with no accounts yet) — it offers **"Create an account for this project"**: a new account form filled from
+  the repository (hosting, owner, login, access type, commit author); the user checks it, adds a token and saves, and
+  the account is bound to the project. "Later" skips this.
+- **"Create new"** — creates a repository on the hosting through the account's API: account, owner (personal or an
+  organization/workspace), name (letters, digits, `.`, `_`, `-`), visibility (private/public), `.gitignore` template
+  (none, Unity, Godot, .NET, Node), folder on disk (must be empty or new). Focus runs `git init`, makes the first
+  commit on `main`, pushes it and opens the project. Needs an account with a token.
+- **"Clone"** — lists the account's repositories (own and organizations'/workspaces'), with a search box; pick one and a
+  folder; Focus clones it under the account and opens it. Needs an account with a token.
+
+Click a project to see its **branches**: a search box ("Find a branch…"), local and origin branches (the one checked out
+in the main folder is marked "in the main folder"), and a field "New branch from <parent>" with "Create". Picking a
+branch opens a new tab on it. "Open without a branch" opens a tab in the project's main folder: talk, find a branch, choose
+a task - the AI opens a branch once you agree on it. "Review a branch" opens a tab for a review: tell the AI which branch. A
+branch remembered only by what was done there is found by asking in the chat.
+
+**Parent branch.** New branches grow from `origin/<default branch>` (fetched first); without a remote, from the local
+default branch (master/main/develop). The parent is where the branch tree starts ("branched off") and where pull requests
+go.
+
+## Accounts
+
+Settings (`⚙`) → "Accounts". Note shown there: each project has its own account for everything; Focus writes access
+only into the repository's own `.git/config`; global git settings, `~/.ssh/config` and the system credential manager are
+never changed.
+
+At start Focus looks at the projects of the restored tabs: a project whose hosting account is missing from the list
+gets one added, filled from its repository (hosting, owner, user name, commit author), without a token and without
+binding — the repository is not touched. Add the token and bind the project when needed.
+
+Account fields:
+- "Hosting": GitHub or Bitbucket. "Label" (e.g. Work, Personal).
+- "User name on the hosting".
+- "Email for the Bitbucket API token" (Bitbucket only; the Atlassian account email; empty — the user name).
+- "Commit author name" / "Commit author email" (empty — as in git's global settings). Written as `user.name`/`user.email`
+  into the repository config.
+- "Git access": **HTTPS — this account's token** or **SSH — host alias or key**.
+  - SSH: "Host alias from ~/.ssh/config" (e.g. `github-alt`) or "Or the key file" (Focus sets `core.sshCommand` with
+    that key in the repository). With SSH git works without a token.
+  - HTTPS: git gets the token from the running Focus through Focus's own credential helper written into the
+    repository's `.git/config`.
+- "For owners (workspace / owner)": comma-separated; empty — any owner. Used to pick the right account automatically.
+- "Token": one token for the API (pull requests, creating repositories, repository list) and for git over HTTPS. With
+  SSH it is optional, needed only for pull requests, creating and the repository list. An empty field when editing
+  keeps the saved token. GitHub: a personal access token. Bitbucket: an API token (with the account email).
+- "Check" verifies the token and shows the user name and scopes ("Token works: …").
+
+Tokens are stored only encrypted by the operating system (Windows DPAPI). If system encryption is unavailable, tokens
+are not saved.
+
+**Binding.** Choosing an account for a project (projects window, "Account:") rewrites the repository's config: author,
+origin URL in the account's form (HTTPS URL, or `git@<alias>:owner/repo.git` for SSH), credential helper or ssh
+command. Choosing "none" removes what Focus added, the author too. Deleting an account removes its access from its projects.
+
+**Important consequence:** with HTTPS access, `git push/pull/fetch` in that repository — also from an outside terminal or
+another tool — works only while Focus is running. Otherwise git stops with: "Focus is not running. Git access to this
+repository comes from a Focus account: start Focus and try again." SSH access does not depend on Focus.
+
+## The tab's folder, branches, Jump
+
+- **The tab's folder.** Every tab has one ordinary folder of its own, shared by all its AIs: `duo/<yyyy-mm-dd-hhmm>` in
+  Focus's work folder (named by its start). It starts empty. A task without a project is done right there; no git and no
+  project is needed for it. Its hidden `.duo` subfolder is Focus's own (the chat, the board, the summary, shots).
+- **A branch** opens as a copy inside the tab's folder: a git worktree named `<project>-<branch>` with all code and text files;
+  assets (prefabs, scenes, textures, models…) are checked out only when they are read or edited. A new copy reuses the main
+  folder's code index, so indexing is quick. A second branch or project goes next to it. A copy that already exists
+  somewhere (an earlier tab's) is used where it lies, with its uncommitted work.
+- **The AIs are bound to nothing.** The change map, the git panel and the code tools look at one place at a time - the tab's
+  folder, a branch's copy, a project's main folder - and an AI switches it with a tool call; all AIs of the tab go on with
+  their conversations as they were, in the same answer. The others read in a note what was opened and where.
+- **Work copies folder**: Settings → General → "Work copies folder" ("Choose…"): where the tabs' folders live. Default: chosen
+  in the installer (`FocusWork` on drive D: if the computer has one, otherwise `%LOCALAPPDATA%\Focus\work`). A change
+  applies to new tabs only.
+- **Editing** is allowed everywhere from the start. In a project with git the AIs are asked to make a branch before
+  changing its files; it is a request in their rules, not a lock.
+- **One branch, two folders.** When the main folder gets the branch of a copy outside Focus (Visual Studio, SourceTree…),
+  commits made there move the branch under the copy. A copy left behind is brought to the branch; its own unstaged work
+  stays. A tab placed in the main folder makes the branch's copy let the branch go (detached, nothing deleted) if the
+  copy has no work of its own.
+- **Closing a tab** removes a branch's copy if the branch has nothing uncommitted and no unpushed commits. Otherwise Focus asks:
+  "Keep the copy" / "Delete the copy". The branch itself is never deleted.
+
+### Opening and changing a branch
+
+The user just says it ("let's work on the main branch for a while", "make a branch for this"). An AI calls `open_branch`
+(with `create` and `base` for a new one: by default from the project's main branch).
+- The branch is placed in the main folder if it is checked out there and no tab holds it, otherwise in a copy.
+- The branch the tab leaves loses nothing: its folder and its uncommitted work stay exactly as they are; opening it again
+  finds it there.
+- A branch another tab already works on is not opened twice: Focus names that tab, and shows it when the person is in the tab
+  that asked.
+- On the project's main branch there is no pull request button (it is its own parent).
+- "Find the branch where I did the login form": an AI looks through git (names, messages, changes, touched files, origin
+  too), shows candidates and opens the right one.
+
+### Folder switched outside Focus
+
+A tab on a branch watches that branch's folder. While the folder is on another branch (an IDE, a terminal, SourceTree
+switched it):
+- the tab shows a yellow warning sign before its name, and the name turns yellow; a yellow line on the page says which
+  branch it should be and which it is;
+- the git panel's "Staged" and "Changes" stay empty with the note "The folder is now on branch <Y> …";
+- every answer of a Focus tool in that tab ends with the same warning, so the AIs stop editing and committing there and
+  ask the user.
+
+The way out is `open_branch`: `open_branch(<X>)` puts the tab back on its own branch (a copy when the main folder keeps
+<Y>), `open_branch(<Y>)` makes it work on <Y> where it is. The warning goes away by itself when the folder is back.
+
+### Reviewing a branch
+
+The user names a branch, a part of its name or a task number ("review the login branch"); it may exist only on origin. An
+AI finds it and calls `review_branch(branch, base?)`:
+- the branch is taken locally, or from origin when it is only there (when both exist, the local one only if it holds
+  everything pushed; otherwise origin's); if it is not found, Focus fetches origin and looks again;
+- base: the given branch or commit, by default the project's main branch; the map compares with their merge-base, like
+  `git diff base...branch`;
+- the tab's map shows the branch's committed changes as cards (file text at the branch tip; deleted files as "all
+  deleted"). No folder is switched or changed for it, no copy is made.
+
+The reviewer then reads the changes with git and puts every doubt and issue as one note on the lines of its place
+(`map_note(..., kind)`): a bubble in the colour of its kind, **"Doubt"** (orange) — not sure it is right, or **"Issue"**
+(red) — it is wrong and should be fixed, with a short plain-words text. The card under the note gets the same chip.
+Removing the note removes the chip it brought. The reviewed branch and its notes come back after a restart. To fix the
+branch, an AI opens it with `open_branch`.
+
+**Verdict card.** At the end of the review `review_verdict` puts a card at the top of the git column. Its first line is
+"Merge: YES" (green) or "Merge: NO" (red) with the confidence in percent. Below come the impact rows, if any: a name of
+1–3 words, an effect "worse" (red), "better" (green) or "none" (grey), and a confidence. Last comes "Recommendations" for
+the PR author: problem + fix pairs. The copy icon of an item puts "problem — fix" on the clipboard; the icon in the block
+head copies all items in that form. The card is kept with the tab across restarts; reviewing another branch clears it.
+
+**Review instructions** (projects window, under a project's account line, collapsed by default; a dot shows they are
+set): free text such as "what else to assess in a review, e.g. the impact on performance". It comes with every
+`review_branch` answer; the impact rows of the verdict card come from it. It is kept in Focus's own data
+(`projects.json`), never in the project folder.
+
+### Jump (button in the git panel head)
+
+The colour button with a branch walking into a lit door, on the right of the git panel head: the tab's branch moves into the
+project's main folder. Use it when the branch must be in the main folder, for example because the game editor or IDE has
+the main folder open. The user can also just ask in the chat (`jump_here`, or `open_branch` with `jump`). It works while the
+branch is in a copy; in the main folder already it is inactive.
+
+The jump starts at once and restarts nobody: the AIs keep their conversations and hear in the chat where the branch is now.
+1. Checks that change nothing: the project's git is not locked (a lock taken for a moment by Unity, an IDE or
+   SourceTree is waited for, about 10 s), no merge conflicts, git can put the work aside, the branch is not checked out
+   in another folder, the copies are in order. Any problem: "The jump did not start: …. Nothing was touched."
+2. Uncommitted work of the tab that was in the main folder is put aside, the main folder checks out the jumping branch
+   and gets that branch's uncommitted work from its copy.
+3. The tab that was in the main folder gets its branch and its uncommitted work in a copy; its AIs read a note about it in
+   their chat.
+
+When the main folder already has this branch checked out (switched outside Focus), the jump only moves the tab there: the
+main folder's changes stay, the copy lets the branch go and its uncommitted work comes along.
+
+Changes in the main folder that belong to no open tab (often files a game editor rewrote by itself): no question — they
+are set aside in `git stash` with the label "focus: set aside before jumping to <branch>, <time>"; nothing is lost. After the
+jump a bar says how many files and under what name, with **Take into this tab** (applied in the main folder and removed from
+the stash; if they do not apply, they stay in the stash), **Discard** (asks "Discard for good?" on itself) and "×" (hides
+the notice; the changes stay in git stash).
+
+Safety: all moves go through stash commits that are dropped only after success. A folder with an unfinished merge, rebase,
+cherry-pick or revert does not jump. If anything fails, every step is undone and the hashes of stash commits that still hold work
+are shown; git's words are under "Details". When a step cannot be undone, the window says that too. Files git ignores are never
+touched. Focus does not close in the middle of a jump; one cut short by the computer is named in the chat of the project's next
+tab, with the stash entries that hold the work. A tab that works in the main folder without a branch hears that a branch took it.
+Every jump that does not happen says why.
+Git LFS: the main folder always gets real LFS content (only copies skip it). After a jump, and when a tab first works in
+the main folder, Focus looks for LFS files left there as bare pointers and fills them from the local LFS store
+(`git lfs checkout`, `git lfs pull` for objects not on this computer); pointers that stay are shown on the tab.
+No jump if the main folder is in detached HEAD, and none if it was switched outside Focus away from the branch of its own
+tab: "The main folder is on branch <X>, not on <Y> of tab "<tab>" — it was switched outside Focus. Switch it back to <Y>
+(or close that tab) and jump again."
+
+## Git panel
+
+Title "Branch files". At the top a plate "Parent branch" marks the root (default) branch, which is its own parent.
+Four parts, each with its own list and scroll. The "Branch" part has its own height: a quarter of the panel, its lower
+edge can be dragged from 15 % to 50 % (the same for all tabs, kept between runs). The other three share the rest:
+click a part to make it active (the others shrink; that first click only opens it, nothing inside is picked), click
+its header again or press Esc to return to equal sizes.
+File rows show the folder (small, grey) before the name; lists are sorted by kind of change (conflict, changed, new,
+renamed, deleted), then scripts before other files (those grouped by extension), then by path. The parts:
+
+1. **"Branch" <name>** — the branch's commit tree, newest on top, down to the row "branched off <parent>" (the merge
+   base with the parent). The line is the branch's first-parent history; merges from the parent are ordinary dots on it.
+   Hollow dot — not on the server yet, solid — pushed; chips "HEAD" and "origin" (where the server's branch head is).
+   If `origin/<branch>` has commits the local branch does not (behind or diverged), they form a second, orange line
+   that joins the common commit. A row: subject, short time ("12 min", "2 h", "yesterday"); full message, hash, author
+   and date in the tooltip. One row above each line's head, on the line itself, sits a "stack of sheets" icon — all
+   changes of that line (tooltip "All branch changes", "… · origin" for the orange one); it takes no row of its own
+   (the tree has a top margin one row high for it). The picked icon is bright, the others dimmed. On the root branch
+   the tree shows unpushed commits plus the last 30, its icon sums only the unpushed ones (origin head .. HEAD), and
+   there is no "branched off" row. Long branches list 300 commits and a row "… N more". Buttons: create a pull request
+   into the parent branch (not on the root branch), push commits to the server (sets upstream on first push; dimmed
+   when nothing is unpushed).
+2. **"Commit changes" / "All branch changes"** — files of what is picked in the tree, with +/− line counts. A commit:
+   its own changes against its first parent; the line under the header is "subject · short hash · time". An icon:
+   the sum from the branching point to the head of that line (like a pull request diff); the line under the header is
+   "from branching off <parent> to HEAD · N commits". By default the icon of the local line is picked. Clicking a
+   commit or an icon in the tree also makes this part the active (open) one.
+3. **"Staged"** — with the commit message field ("Commit message") and "Commit". Buttons: "Unstage all",
+   "Revert all staged". Per file: "Unstage", "Revert".
+4. **"Changes"** — not staged. Buttons: "Stage all", "Revert all changes". Per file: "Stage", "Revert"
+   ("Revert (the new file will be deleted)" for new files).
+
+File status letters: `M` modified, `A` added, `D` deleted (red), `R` renamed, `+` new untracked file (green).
+Revert is a real revert and asks first ("Revert the changes in the file?"); new files are deleted.
+Clicking a file shows it on the change map (opens its card); a file of the second part that is not on the map opens in
+the diff window with the diff of the picked commit or range.
+Resting the mouse on a text file row for about a second (in any of the three file parts and in the revert
+confirmation list) shows a small bubble beside it with that file's diff instead of the tooltip: the path with +/−
+counts, then the changed lines with a few lines around them (unstaged changes, staged changes, or the picked commit or
+range). At most about 60 lines are seen at once; a longer diff scrolls inside the bubble (move the mouse into it). The
+bubble stays while the mouse is over it, and half a second after the mouse leaves its row while the mouse is over the
+same list (time to reach it across other rows); outside the list and the bubble it goes away in a tenth of a second, also
+on a scroll of the list, a click elsewhere or when the window loses focus. Binary files, and
+files with nothing to show (or a diff too big), keep the plain tooltip.
+The tree is read from the tab's branch itself (its upstream, or `origin/<branch>` when it was pushed without `-u`) by
+the same poll as the rest of the panel, and is redrawn only when something changed. The panel of the shown tab is
+polled every 4 s while the window has focus; hidden tabs update on edits (hooks), after a background fetch and
+when shown again. After each of Claude's shell commands and at the end of its turn the tab's panel updates at once
+(also in a hidden tab); if that moved the repository's branches (commit, push...), all tabs of the repository update. The tree is rebuilt only when the branch head, its upstream or the parent moved.
+**Background fetch:** Focus quietly runs `git fetch origin` once per repository (tabs of one repository share it) — for
+the shown tab's repository when it is shown and then every minute, for the other tabs' repositories every 5 minutes —
+so origin's orange line and the "pushed" dots appear without a manual fetch. No prompts or windows: a failure only goes
+to the log; no fetch while Focus writes to that repository or when there is no `origin`.
+If the tab's folder is now on another branch (switched outside Focus), "Staged" and "Changes" stay empty
+— the folder's local changes are not this branch's — and a note says "The folder is now on branch <X> …"; the tab
+itself is marked too (see "Folder switched outside Focus").
+
+**Pull request** (button in "Branch", or Claude's `create_pr`): the branch must be pushed ("The branch is not pushed
+yet — push first."). Hosting is taken from origin (GitHub or Bitbucket). The account is the project's; if several fit,
+Focus asks once and remembers. Title defaults to the last commit message. The link appears under the panel ("PR: …").
+
+## Change map
+
+The main view. It shows the work of the tab's current task as cards:
+- **Edits** — recorded automatically when Claude edits files (the map also always holds the branch's uncommitted work
+  from git, including changes made outside Claude; if the tab's folder was switched to another branch outside Focus,
+  that folder's uncommitted work is not shown): new, changed and deleted files, whoever made the edit, within a few seconds (longer
+  where git is slow). A new binary file, or one over 4 MB, stands there without its text. After each edit Claude adds a short "why" and marks.
+- Cards Claude puts on purpose: **"Code"** (a piece of code, highlighted, no diff), **"Proposal"** (dashed border,
+  "as is → as proposed"; the file is not changed), **"Before · <hash>"** (changes from a past commit or range).
+- Badges: "New", "Changed", "Deleted", "Code", "Proposal", "Before".
+- **File status colors** the card (border, header strip, badge), the asset chip and the diff window header:
+  changed — yellow, new (added / untracked) — green, deleted — red (its content is shown as "all deleted").
+- Header: title and a summary like "5 edits in 2 modules"; buttons: "Show all", "Previous change" / "Next change" with
+  a counter "3 of 12"; "Legend" (the mouse/keys hint is at the bottom of the legend).
+
+Layout:
+- **Code cards** (C#, JS/TS, Python, shaders…) start as thumbnails. **Magnifier**: the card or plate under the mouse
+  grows smoothly, the nearest neighbour only slightly, the rest stay as they are (not over the legend, a diff window or
+  buttons). The magnifier is only visual: the enlarged card is drawn over its neighbours and nothing moves. Click — open
+  a card full size (the previously opened one closes); **Ctrl+click** — open one more; click on empty space — close all.
+  An open card is drawn above its neighbours; the places of the neighbours it pushes aside (and of the cards those push,
+  a slight overlap allowed) are worked out at once, and all of them glide there in one smooth move (about a quarter of a
+  second, no bouncing); closing glides them back the same way. An open card shows the whole file with
+  the edit scrolled to the middle. In every diff (open card, thumbnail, diff window) deleted lines have a red
+  background, a red bar and "−"; added lines a green background, a green bar and "+" (the first mark adds a thin
+  stripe of its color). Scroll position is remembered.
+- **One card per file**: all edits of a code file are in one card; its title is the file name and the changed methods
+  or places ("Outside classes" for lines outside any class, e.g. a using). Its changed pieces are the blocks the
+  "‹ 1 of N ›" arrows step through. There are no class plates.
+- **Assets** (anything not code: prefab, scene, material, animation, texture, model, json…) — small chips
+  "name · type · +/− lines" (border by file status, tint by type); each asset type is its own cloud titled with
+  the type (ScriptableObject, prefab, material, meta…). A cloud of more than 12 assets starts collapsed the first time
+  it appears; after that it stays as the user left it. Six or more assets of one type in one folder (the file's own
+  folder) are a **pile** — one card instead of a card each: "214 · Icons", the folder path, then the files as rows
+  (status strip, name, +/− lines; changed first, then new, then deleted; names in natural order, icon_2 before icon_10),
+  about 8 rows visible. The wheel over the list only scrolls it; at the end of the list it does nothing (a pile too small
+  on screen to read is zoomed by the wheel like the map). Click a row — the file's diff opens right inside the pile under
+  that row (the same rows as the diff window; a binary file — the "binary file, changed" plate; a previewable asset — the
+  asset preview below, about 260 px high), up to 15 lines high, the
+  rest scrolls inside it; the wheel over it scrolls the diff and does nothing at its end. Click the row again — it
+  closes; one row is open at a time. The pile grows wider and taller while a row is open, and its neighbours move aside
+  as for an open card (a file opened from the Git panel opens as its row). A pile has no magnifier on hover. A pile folds,
+  merges, drags and pins like a card; a cloud's file count includes every file of its piles. A `.meta` file whose asset (or script) is also changed is not a
+  separate chip: the asset gets a "+meta" tag (click — the .meta diff); a lone `.meta` stays a chip in the meta cloud. Click — a **diff
+  window** next to it with "‹ | ›" and "5 of 20" to step through changed pieces; click elsewhere (also outside the
+  map) or press Esc to close; it also closes by itself when its chip leaves the map (e.g. the file was committed). An
+  open card has the same "‹ ›" in its header. An arrow jumps to the nearest changed piece above / below what is
+  visible — with a single edit it brings you back to it — and is dimmed only when there is nothing off-screen in
+  that direction. Binary files
+  show a "binary file, changed" plate. The same diff window opens for files of a picked commit or range from the git panel.
+- **Asset preview.** The open asset (its diff window, or its open row in a pile) shows the file itself instead of the
+  plate: the old version on the left, the new one on the right, each with a small grey revision label above (short hash,
+  "working copy" or "index"); a side the file does not exist on says "no file". Old/new are the sides of the diff: the
+  branch / commit range base and tip in a review tab or a picked commit, the index or HEAD and the working copy for
+  current work. Images (png, jpg, tga, bmp, gif): both at one scale on a checkerboard, size in pixels under each; the
+  wheel zooms both together, dragging pans both, double-click resets; the map does not move meanwhile. Sound (wav, ogg,
+  mp3): two players, duration under each. FBX: two models side by side with a shared camera. Other binaries (psd, exr …)
+  keep the plate. Files are read from git, not from disk (copies have no assets); a Git LFS file is downloaded with
+  git lfs ("downloading from LFS…" in its place) and kept in Focus's data folder (lfs-cache), so it is not downloaded
+  again; files over 300 MB show their size instead.
+- **Folders** (modules): cards sit in a cluster under their folder title.
+- **Links** between cards (from the code index): "calls", "via a field", "via an event", "via the inspector";
+  hover a line to see its label. All links between two files (or a file and a collapsed plate, inside one cloud or
+  between clouds) are one line: a single link is drawn in its kind's color, several are one summary line with their
+  number on it. Links inside one file are not drawn (it is one card): their number is a chip in the card header ("3 links inside"; hover — their kinds). The card under the mouse lights up its links,
+  others dim; many lines get thinner and fainter.
+- **Ghost cards** (C#, from the code index): in an open `.cs` card a click on a name asks the index what it is; the answer
+  is a grey layer above the map (it pushes nothing, follows the card and its scrolling). A call of a method of another
+  class — a grey card with that method's code to the right of the card ("File.cs · Method()", a thin line from the
+  call; its title opens the file in the editor). A call of a method of the same class — no jump: a small bubble under
+  the call with its signature and "→", an arrow to the definition (a short curve to its line in the same card, a curve
+  to another card on the map); a click on the bubble scrolls there (another card opens, the camera glides to it), a
+  definition in a file not on the map opens as a grey card. After a jump within the same card a "←" button stands left
+  of the definition: a click scrolls the code back to the call; it goes away on that click, when the card collapses or
+  another card (or none) is selected. An interface or virtual call with one implementation — the
+  grey card; with several — a list "IName (N)" of the implementing classes (a dot marks a class whose card is on the
+  map): the selected row (under the mouse) draws a curve to that card; a click jumps to it or opens a grey card. A
+  click on the method's own name (its declaration) — who calls it: grey snippets to the left (class, 2-3 lines with the
+  call highlighted), 4 at a time, lines joining into one point on the card; "⌄ N more" under them pages on, a click on
+  a snippet goes to that place (its card, else the editor). Esc, a click elsewhere in the code or on empty space, or
+  closing the card hides the ghosts; while the index is still loading a hint says so.
+- **Marks** — tags on edits: default Network (red), CPU (blue), GPU (green). A mark is shown as a chip in the card
+  header and a thin stripe at its new lines (the card border is the file status, not the mark). The list is editable
+  in `%APPDATA%\Focus\marks.json`; a project can have a shared team list in `<project>/.focus/marks.json` (it wins).
+  Claude adds a mark only if the change really affects that area. In a branch review tab two more marks are always in
+  the list: "Doubt" (orange) and "Issue" (red), for Claude's review notes.
+- Each card has a "?" button ("Ask Claude about this change"): it puts a question about the card into the input box
+  (not sent automatically).
+- **Moving cards**: drag any card or collapsed plate by its header/frame — the other cards stay
+  where they are (nothing is pushed or re-laid out; the group's halo just reshapes around the cards). The released
+  card stays exactly where it was released (pinned, white dot in the corner; no inertia). Double-click its
+  header — unpin; it goes back next to its group on a free spot. Pins are kept per sheet.
+- **Moving a whole group cloud**: grab an expanded cloud by its halo or its title (an Area — by its title) and drag:
+  all its cards move together and stay where released. Hovering a cloud's title or its empty field (where it can be
+  grabbed) makes the cloud brighter. The title sits on the cloud itself (above its top-left card) and shrinks slower
+  than the map when zooming out, so it stays readable.
+- **Pieces of a group**: a group pulled apart becomes separate pieces (each connected blob has its own title and "−").
+  The title shows that piece's number of files. "−" collapses only that piece into a plate (right where the piece was) with the same number; other pieces stay as they are.
+  "−" on the last piece with cards collapses the whole group into its usual plate (no cloud around it); pieces collapsed
+  before go back into the group, so it expands whole.
+  Click a piece plate — expand it: its cards return exactly where they were (relative
+  to the plate if it was moved; a taken spot — the nearest free one), nothing else moves. Dropping pieces of one group next to each other merges them like liquid:
+  two collapsed plates become one plate (total count); a collapsed plate dropped on an expanded cloud expands into it (the cloud stays, the new cards take the nearest free
+  spots at its edge);
+  an expanded cloud (or a single card) dropped on a collapsed plate collapses into it. Other cards don't move. Only
+  pieces of the same original cloud merge: a cloud or plate dropped on another cloud (another folder, asset type or
+  group, even one inside the same area) stays separate. Pieces and the collapsed state of clouds are kept per sheet.
+- **Layout**: the map is laid out once when it opens; after that cards stay in place. New cards (Claude's edits, an
+  expanded group) take the nearest free spot next to their group without moving others; an expanded group appears
+  where its plate was.
+
+Mouse on the map: drag empty space — move (with inertia; past the edge it pulls with resistance and springs back);
+wheel — smooth zoom to the cursor (over an open card's code, a diff window or a pile's list — scroll); double-click empty
+space — show all.
+
+### Groups and halos
+
+Behind the cards there is a back plane: every card has its own **halo** in the color of its group; halos of one group
+that are close merge like liquid into one blob with the group title above it (if a group is pulled apart into several
+blobs, the biggest gets the full title, the others a small name). Halos look like neon: a thin bright edge in the group's color with
+a soft glow and almost no fill; a slow, subtle shimmer runs along the edges. Halos sit evenly around each card, and
+blobs start reaching for each other from some distance. A card dragged far away takes its halo along, and it
+merges back when returned. Halos do not grow under the mouse — only the cards move them.
+Group kinds: GameObject, Prefab, Scene (a concrete object or asset of a game) and Area, Namespace (a part of the
+code). An Area can contain GameObject/Prefab/Scene groups (one level); its halo is wider and paler and wraps them.
+Hovering a card brightens its halos. Claude decides the groups by the meaning of the change (tool `map_group`): e.g.
+scripts of one game object under that GameObject; edits in two unrelated parts of the project as two areas. A script
+attached to dozens of objects is shown as a plain card. Groups are part of the sheet and survive restarts. To get
+groups, ask Claude ("group the edits by object"). Cards outside groups are grouped by folder (neutral color).
+
+### The story on the map
+
+Claude can lay the map out as a story of the work, so it reads without any "next" button: **chapters** in reading
+order (a numbered step with a title, a one-line caption, its cards, and a labelled arrow to the next chapter — e.g.
+what was wrong → the cause → the fix → the checks → the risks), **links** between code fragments with short labels
+("calls", "fixes", "because of", "replaces"), and **notes** pinned to key lines. Line numbers are those of the text
+the card shows (the branch tip in a review, the revision of a past card, the current file otherwise). In a branch
+review tab Claude tells the story of the PR on its own, after the review notes and before the verdict; in other tabs
+ask it ("explain the changes", "tell the story of this work"). Cards outside the chapters stand aside, in an "Other"
+block to the right of the story. The story is part of the sheet: it survives restarts, and a new sheet starts without one.
+
+### Big maps (collapsed groups)
+
+With more than 30 code cards, all groups start **collapsed**: a group is one plate (kind, name, "auto" for automatic
+groups, number of files, total +/−, a strip of status colors) and its cards are not created at all. Click a plate —
+expand that group (others stay collapsed); "−" next to an expanded group's title — collapse that piece of it. If too many cards are
+expanded again, a yellow warning appears (expanding is still allowed). Without Claude's groups, groups are made
+automatically by folders (folder → subfolders until a group has at most 30 cards; assets in a cloud per type);
+Claude's groups win. Links between collapsed groups are one line between plates with the number of links. Opening a
+file from the git panel expands the group that holds it. This keeps maps with thousands of files smooth.
+
+### Sheets
+
+The map of a tab is a **sheet** for the current task. When the user starts a clearly different task, Claude starts a new
+sheet (`new_sheet`): the old one is saved to Focus's data folder (not into the project) and the map is cleared. The
+current sheet survives restarts. Nothing of the map is written into the repository.
+
+## Canvas
+
+The second view, "Canvas". Claude draws one-off explanatory pictures here with `canvas_draw`: 2D schemes (boxes,
+arrows, text, code windows, charts, pseudographics) or 3D scenes (plates, cards, links; mouse: drag — rotate, right
+button/Shift — pan, wheel — zoom). The code runs in a sandbox without files or network. Diagrams of nodes and edges
+(`show_graph`, `find_links`, `path_between`) are also shown here as boxes and arrows. Objects with an id can be clicked;
+the selection appears under the panel ("Selected: …") and Claude can read it (`get_selection`), so the user can say
+"explain this one". Header shows the title, the mode (2D/3D/graph) and status ("drawing…", "drawn", "error: …").
+
+When Claude sends a diagram, the panel switches to it; map updates only highlight the "Change map" button.
+
+## Other views of the changes
+
+The same sheet (cards, meaning groups, links, marks) can be shown in other ways: the view panel header shows the change
+map, the active view and the last used as buttons, the rest are in the "▾" menu. A click on a change selects it like on
+the map ("Selected: …", Claude sees it); a double click opens the file at its line; the wheel zooms, dragging moves, a
+double click on empty space shows everything. A view keeps its state when you switch away and back. A right click on
+a view opens its variations; the choice is remembered for all tabs.
+
+- **X-ray** — the whole branch on one screen: every changed file is a column of line stripes, changed lines glow
+  (added green, changed amber, deleted a red tick). Hover shows the real lines around the place. Variations: *Columns*;
+  *Mosaic* (files as tiles of a map sized by their length, the code silhouette inside); *Changed only* (just the changed
+  places with a few lines around, the rest folded into "··· 120"; zoom in and the stripes become the code itself).
+- **Ring of links** — groups, folders, classes and methods as rings, changes on the rim, links bundled through the
+  middle. Click a segment to widen it. Variations: *Ring*; *Sunburst* (the hierarchy grows outward from the center,
+  changes are petals as long as the lines changed, links on hover); *Icicle* (the hierarchy as bands, changes as cells
+  with their +/− lines, links as arcs).
+- **Archipelago** — groups are islands, classes plots, changes lights; places stay put between updates, new changes
+  wash up at the shore. Variations: *Islands*; *Countries* (groups as countries filling the panel, changes as towns);
+  *Relief* (every change raises a hill, so the places with the most work read as mountains).
+
+Views live in the `views` folder of the app, one folder each (`views/VIEWS.md` describes how to write one).
+
+## Board
+
+A whiteboard shared by the user and the AIs (Excalidraw, built into Focus, works offline): dark or light as the skin is, straight lines and the
+normal font by default, Excalidraw's own toolbar and shortcuts. Nothing on it leads outside Focus. The user draws and edits
+on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, references and outcomes of talks on it with the
+`board_*` tools (one frame per topic) and say so in the chat.
+- The user's edits reach the AIs as a short line with their next chat delivery, without waking them ("The user changed the
+  board - frame f2 «02 · Mill»: moved 2 (c3, c4), edited 1 (t2)"); `board_get` and `board_shot` show the board itself.
+- **Reference in message** (the first item of the right-click menu): puts a reference to the clicked item - or the whole
+  selection, or the frame - into the message box: `[board: image «cat.png» #i7]` (`[доска: картинка «cat.png» #i7]` with the
+  Russian interface). The AIs look at those items with `board_shot(ids)` or `board_get` instead of asking for the picture.
+  In the chat a reference is a chip: a click brings the items into view; a chip whose items are gone is dimmed.
+- **The view is the user's**: the AIs' changes never move it; an AI moves it on purpose with `board_view` (to show a place).
+  At the right end of the board's header there is an icon per AI, bright while it changes the board; a click follows that
+  AI (the view goes to each of its changes) until a second click, moving the board by hand or a click on a reference. A move
+  due while the user is drawing or typing waits.
+- It is saved a moment after each change (`.duo/board.excalidraw`, pictures as files in `.duo/board/`) and comes back with
+  the tab.
+
+## Result
+
+The task's page (a game or playable, a 3D scene, a site) as the user sees it. The AIs open it with `result_open`; it stays
+open after a restart. Focus serves the folder over http on this computer, a port per tab (modules and loading of models and
+data work; each tab's page has its own storage).
+- Sizes: ▯ phone 390×844, ▭ phone landscape 844×390 (scaled down to fit); 🖥 desktop fills the whole frame like a browser
+  window.
+- ⟳ reloads the page (what it saved stays); ⏮ erases what the page saved and opens it from scratch. The page reloads by
+  itself only when a file it loaded changes, once, a second after the last write of a burst; other files and dot-folders
+  (`.duo`, `.git`, `.drafts` - the AIs keep drafts there) never reload it. "Auto" off pins the page: instead of reloading,
+  the toolbar shows "New version - reload".
+- The page's sound plays; it cannot leave the frame (no popups, no dialogs). A game may take the mouse on a click; Esc gives
+  it back.
+- **Each AI's own copy.** Every AI works on its own hidden copy of the page (never on screen, muted, its own storage): its
+  taps disturb neither the user's game nor the other AIs. With the `result_*` tools it takes screenshots and frame series,
+  taps, swipes, holds a finger, pinches, turns the wheel, presses keys, runs a whole check in one call, runs JavaScript in
+  its copy and reads the console. Shots live in `.duo/tmp` for 30 minutes; one attached to the chat or put on the board
+  stays. A copy pauses after a minute without calls and closes after ten (the next call opens it again).
+- **"Frame to chat"** (📷): grabs the window and opens it large: "Result only", "Area" or "Whole window", and the size of
+  what goes ("Full size", 1/2, 1/3, 1/4 of the side). Each click on the picture puts a red numbered ring; a note goes under
+  it. The picture with the rings goes to the chat as the user's message.
+- **Versions** (off by default; Settings → General): the tab's folder becomes a git repository of its own on this computer (no
+  remote, never pushed), and the AIs save a version with `duo_version` before each "done" of a stage. "Versions ▾" lists
+  them: "Show" opens an old one read-only with a banner "Version <time> - view only · Back to the current"; "Return" asks
+  first, saves what the folder has as a version "Auto: before a rollback" and makes the folder's files the version's -
+  history is never rewritten. Without git installed the button is greyed.
+- **Cover**: `duo_version` and `duo_summary` save `.duo/cover.jpg`, the tab's picture in the list of earlier tabs.
+
+## YouTube
+
+A frame with YouTube's own embedded player, in every set of frames; folded it is a thin bar. The AIs open it with `youtube_open` when everything is discussed and the user can
+go and watch while they work; the user can also paste a link into its field: `youtube.com/watch?v=…`, `youtu.be/…`,
+`…&list=…`, `youtube.com/playlist?list=…`, `youtube.com/shorts/…`. When an AI needs the user (a question, a permission, a
+message that waits for an answer), the video pauses by itself and the question is in the chat.
+
+There is one player for the whole window: switching tabs does not stop the sound, nor does folding the frame. Links from the player open in the default
+browser. No Google sign-in. Videos whose owner forbids embedding show "The owner does not allow this video outside YouTube".
+
+## The AIs' Focus tools (MCP server `focus`)
+
+Every AI in a Focus tab has these tools (Claude's full names are `mcp__focus__<name>`; allowed without prompts). An AI
+outside Focus does not have them.
+
+Change map:
+- `annotate_change(file, line, why, marks?, kind?)` — after every edit: the short "why" and marks for the edited place.
+  With `kind` "doubt" or "issue": a review remark about a card as a whole (the first chip, orange or red); a remark
+  about lines goes as one `map_note` with `kind` instead, never both on the same place.
+- `new_sheet(title?)` — save the current sheet and start a new one for a new task.
+- `map_show_code(file, startLine, endLine, title?, why?, marks?)` — show a piece of code as a "Code" card.
+- `map_show_proposed(file, startLine, endLine, newText, title?, why?, marks?)` — show a proposed edit as a diff without
+  touching the file.
+- `map_show_git(range)` — show git changes as cards: `uncommitted`, `staged`, a commit, or `a..b`.
+- `map_clear()` — remove all cards from the current sheet.
+- `map_group(title, kind, members, parent?, note?)` — a bubble behind cards (kind: gameobject | prefab | scene | area |
+  namespace; members: `path/File.cs`, `File.cs#Method`, card ids, a folder `src/Data/` or a glob `src/**/*.json`; the
+  answer says how many cards each member matched). `map_ungroup(id)`, `map_groups()` — remove / list.
+- `map_chapter(step, title, members, caption?, next?)` — a chapter of the story (members as for `map_group`, or
+  `File.cs:120-140` — line ranges are the way for big files; a card is in one chapter at most; the same step replaces
+  the chapter; over 12 cards the chapter is applied and the answer asks to narrow it).
+- `map_link(from_file, from_lines, to_file, to_lines, label, from_anchor?, to_anchor?)` — a labelled arrow between
+  fragments of two cards (`lines`: `a-b` or one line; empty `to_lines` and `to_anchor` = the whole card).
+  `map_note(file, lines, text, anchor?, kind?)` — a note on key lines; `kind` "issue" or "doubt" makes it a review
+  remark (the bubble in the kind's colour with its name, the card gets that chip). The anchor (the code of the first line) alone is enough:
+  the line is found by its code in the file (at the branch tip in a review tab), `count` lines from it; a code found
+  on several lines is refused with their numbers.
+- `map_story_set(chapters, links, notes)` — the whole story in one call, shown on the map at once; one answer line per
+  item.
+- `map_story()` — list chapters, links and notes with their ids; `map_story_remove(id)` — remove one (`s:2`, `l:5`,
+  `n:3`) or `all`.
+
+Game engines:
+- `unity_where_used(script)` — on which GameObjects in which prefabs/scenes (and ScriptableObject assets) a MonoBehaviour
+  is attached (by the script's guid). First call indexes the project's YAML assets.
+- (Both: in a branch's copy, which has no scenes and prefabs, they search the project's main folder and say so.)
+- `godot_where_used(script)` — on which nodes of which `.tscn` scenes a script is attached.
+
+Code index (C#, Roslyn):
+- `find_links(symbol, depth?, direction?, show?, maxNodes?)` — who calls/reads/writes a symbol and what it uses,
+  inheritance, overrides, field types; drawn on the Canvas by default.
+- `path_between(from, to, maxSteps?, show?)` — the shortest chain of links between two symbols.
+
+Panel:
+- `show_graph(nodes, edges, title?, meta?)` — draw a diagram of nodes and edges.
+- `canvas_draw(code, mode?, title?)` — draw with JavaScript in 2D or 3D; returns "drawn" or the error with its line.
+- `get_selection()` — what the user has clicked in the panel.
+
+Git and the place the tools look at:
+- `focus_projects()` — the projects Focus knows (name, path, main branch, open tabs; this tab is marked, and a tab whose
+  folder was switched to another branch outside Focus says so).
+- `use_project(project, branch?, create?, base?)` — the tab's tools look at this project from now on: its main folder, or
+  with a branch what `open_branch` does; `project` is a name or path from `focus_projects`.
+- `add_project(path)` — on the user's word: adds a git repository on disk to Focus's projects (its hosting account is found
+  by origin, as in the projects window).
+- `open_branch(branch, create?, base?, jump?)` — the tab works on this branch from now on; `create` makes a new one from
+  `base` (default: the project's main branch) first. `jump` (the user wants the branch in the main folder): the main folder
+  switches to it at once, as the Jump does. The answer gives the folder the branch is in; nothing restarts and the same
+  answer goes on there.
+- `jump_here()` — the Jump of this tab, when the user asks for the branch in the main folder (to run or debug it in an IDE).
+  Done at once; the answer says where the branch is now, or why the jump cannot happen.
+- `review_branch(branch, base?)` — the tab's map shows the branch's changes against the base (default: merge-base with the
+  main branch); no folder is touched. Returns the ref, the base, the merge-base, a summary (code / asset / .meta / other
+  files, the top 5 folders by changed files), how to review and the project's review instructions.
+- `review_verdict(merge, merge_confidence, impacts?, recommendations?)` — once at the end of a review: the verdict card at
+  the top of the git column. Calling it again replaces the card.
+- `set_commit_message(text)` — put a commit message into the "Staged" commit field for the user to review and commit; it never
+  replaces words the user has typed there.
+- `create_pr(title?, description?)` — create a pull request of the tab's branch into its parent with the project's
+  account; returns the link.
+- `set_tab_topic(word)` — one word about what the work in this tab is about; shown on the tab.
+
+Frames of the AIs' half:
+- `frames_set(set, user_agreed?)` — the set of frames beside the chat: none, git, code, code_result, result, board,
+  board_result, map_board. A set the user picked is replaced only with `user_agreed=true`, after their yes in the chat.
+- `frames_get()` — the set that is there and who chose it.
+- `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
+
+Other tabs:
+- `open_chat(message, title?)` — open a new tab in the background (the current tab stays on screen) with its own AI; its chat
+  starts with `message`. The message says what to do and whether and how to report back. Returns the new tab's id.
+- `send_to_tab(tab, message)` — a message into another tab's chat, by its id or name. An unknown name gets the list of
+  open tabs.
+
+A letter from another tab stands in the chat as a note naming the tab it came from, so the user sees it and the AIs know whom
+to answer. They treat it as a task from another AI, not as the user's word. Example: "review these five PRs, one tab
+each".
+
+The chat, the board, the result:
+- `chat_post(text, reply_to?, images?, quiet?, needs_user?)` — a message into the tab's chat. `images` - up to 6 image files
+  (png, jpg, gif, webp, bmp; absolute paths or relative to the tab's folder, or `#54/2` = the 2nd image of message #54);
+  `text` may be empty when images are attached. `quiet` - only for the record: shown, wakes nobody. `needs_user` - the AI
+  cannot go on without the user's answer: the video pauses and the tab is marked. Returns the message's number and names the
+  files that were not attached.
+- `chat_history(after?, last?)` — messages of the chat with the user's 👍 / 👎. Without arguments: what the agent
+  has not read yet (up to 60; "call again" when more remain); `after` = the messages after that number; `last` = the
+  latest N for context. What it returns counts as read (never delivered again); viewing the latest never skips the
+  unread ones before them (the answer's "New in chat" line names them).
+- `chat_media(n, start?)` — the images and the audio or video clips of message #n as content the model takes in: the
+  images as pictures, a video's frames as images (in order, one a second) and, for ChatGPT, the sound as audio (WAV).
+  Claude gets the frames 12 at a time (`start` = the first frame of the next page, as the answer says) and a note that
+  it cannot hear the sound.
+- A tool's answer ends with `New in chat: N (#33 the user, #34 GPT Colin)` when messages came for the agent, and
+  the user's messages among them in full (those count as read). A call by an AI's own helper (a subagent) gets no
+  such line and marks nothing as read: the chat is its AI's.
+- `duo_title(text)` — names the task (a few words): the tab and the list of earlier tabs show it.
+- `duo_summary(text)` — replaces the tab's summary `.duo/summary.md` with this Markdown: what the task is, what is done,
+  the decisions, what is left, where things are. The rules ask to update it after each stage and before limits run
+  out, reading it first (it replaces the whole file); an AI that joins or starts fresh reads it first.
+- `duo_version(message)` — saves a version of the tab's folder: `git add -A` and a commit in the folder's own local
+  repository (author: the agent; message: its one line prefixed with its name). Returns the short hash and the number of
+  files changed, or that nothing changed; without git, that versions are unavailable. Also saves `.duo/cover.jpg` (see
+  "Result"). Called before each "done" of a stage; history is never rewritten.
+- `board_get()` — everything on the Board: frames with what they hold, then the loose items - id, kind (card, note,
+  rectangle, diamond, ellipse, text, image, frame, arrow), text, place and size in board pixels, colours, arrows as
+  `from -> to` with their labels.
+- `board_add(items)` — puts items on the Board in one go: `{type, text, x?, y?, width?, height?, color?, fill?, file?,
+  frame?, size?}` with type card (the default), note, rectangle, diamond, ellipse, text, image (`file` = a picture,
+  absolute or relative to the tab's folder) or frame. An item with x and y goes exactly there (board pixels, in a frame
+  too); only items without them are laid out: in rows below what is on the board, or, with `frame`, inside that frame
+  (an existing one by id or title, or one added in the same call by its text) under what it holds. A frame grows to
+  hold its items; a new frame without x/y wraps its items that have them. Returns the new ids with place and size.
+  Short ids (c4, f2, i7) are never handed out twice, not even after a removal.
+- Every `board_*` call runs once. When the board cannot finish a change within about 12 s, the answer is "queued":
+  the change is done exactly once, and its result (the new ids) comes first in the answer of that agent's next board
+  call. A call Focus could not even start before the tool's own wait ran out is cancelled, never done later; a look
+  (`board_get`, `board_shot`) on a busy board answers "busy, ask again".
+- `board_link(from, to, label?, color?)` — an arrow between two items (by id or exact text), attached to both.
+- `board_update(id, text?, x?, y?, width?, height?, color?, fill?, frame?, file?)` — changes an item; a moved frame
+  takes what it holds, attached arrows follow; `frame` = a frame to put it in or `none` to take it out; `file` (an
+  image only) = a new picture in its place: the item keeps its id, place and arrows, the picture keeps its own
+  proportions and fits the old box (centred in it) unless `width` or `height` is given.
+- `board_batch(steps)` — several board changes in one call, in order (each step sees what the ones before made; a
+  failed step does not stop the rest): each step is `{do: add | update | link | remove, ...}` with that tool's fields
+  (add: `items`; update: `id` and what changes; link: `from`, `to`, `label?`, `color?`; remove: `ids`). Answers one
+  line per step. Like every agent change it does not move the user's view, except while the user follows that agent:
+  then the view goes once to all the batch changed.
+- `board_remove(ids)` — removes items (a frame with what it holds, attached arrows with their items); Ctrl+Z on the
+  board brings them back.
+- `board_flow(mermaid, title?, frame?, x?, y?)` — a diagram from Mermaid text (flowchart without subgraphs, sequence,
+  class diagram; other kinds and subgraphs come as a picture), made of ordinary board items; `title` wraps it in a new
+  frame.
+- `board_view(ids?, x?, y?, zoom?)` — moves the user's view of the Board (see
+  "Board"): `ids` = items, exact texts or frame titles brought into view (zoomed out only if they do not fit; a
+  view zoomed out below 50% comes in to at most 100%); `x`, `y` = a board point put in the middle; `zoom` = 1 for
+  100% (0.1–30), alone it keeps the middle; nothing = the whole board (at most 100%). Refused while the user follows
+  another AI; waits while the user is drawing or the Board is off the screen; answers what the view shows now
+  and at what zoom. On a busy board it answers "busy, ask again" like the looks.
+- `board_shot(id?, ids?)` — a PNG of the whole board (no arguments), of one frame or item (`id`), or of several items
+  (`ids`: just them - e.g. the ids of a reference in a message), cropped to them with a small margin (a frame with its
+  title and what it holds), returned as an image with its path (saved in `.duo/tmp`, deleted 30 minutes after it was
+  made).
+- `result_open(path, device?, clean?)` — opens the task's page in the Result pane for the user and in every AI's
+  copy: an .html file or its folder (absolute or relative to the tab's folder) or a local `http://127.0.0.1:<port>/` or
+  `http://localhost:<port>/` address (the user's frame loads it when it is first seen); `device` = phone, phone-landscape or desktop, the size the page is made for, for everyone. Opening the same
+  page again reloads only the calling agent's copy. `clean` gives that agent's copy new empty storage (localStorage,
+  IndexedDB) of its own; the user's pane and the other AIs' copies keep their saves.
+- `result_device(device)` — the size of the calling agent's copy, kept until changed (`shared` follows the user's pane
+  again); never changes the user's pane or the other AIs' copies.
+- `result_pin(on?)` — pins the agent's copy: edits of the page's files no longer reload it, and the answers of the
+  `result_*` tools say that a new version exists (with the changed files); `on=false` loads it and follows edits again.
+- `result_shot(device?, png?)` — a screenshot of the agent's own copy, returned as the image with its id (`s7`), size and
+  path relative to the tab's folder (`.duo/tmp/...`, JPEG unless `png`). Its pixels are the page's coordinates for taps at
+  that size; `device` is for that one shot only.
+- `result_frames(count?, interval_ms?, device?, png?)` — a series of the agent's copy (2..40 frames, 30..5000 ms apart;
+  8 × 100 ms by default), returned as one contact sheet with each frame's number and time; the frames stay as files.
+- `result_tap(x, y, hold_ms?, shot?)`, `result_swipe(x, y, x2, y2, duration_ms?, shot?)` — a touch (phone devices) or a
+  mouse press (desktop) in the agent's copy, in page pixels. Points from a shot of another size than the copy's are
+  refused with an explanation (`shot` names the shot they come from; without it the agent's latest shot is checked) -
+  the same for every action with points.
+- `result_touch(phase, x?, y?, id?, duration_ms?, shot?)` — one phase of a held touch: `down`, `move` (gliding over
+  `duration_ms`), `up` or `cancel`; shots between the phases show the page with the finger held. `id` tells fingers
+  apart; on desktop it is the mouse button.
+- `result_pinch(x, y, from, to, duration_ms?)` — two fingers around a point from `from` to `to` px apart (Ctrl + wheel
+  on desktop); `result_wheel(x, y, dy, dx?, ctrl?)` — the mouse wheel.
+- `result_key(key, hold_ms?)` — a key in the agent's copy (arrows, Space, Enter, Escape, Tab, Backspace, Shift, letters,
+  digits, F1..F12).
+- `result_script(steps, shot?, png?)` — a whole check in one call: steps `tap`, `swipe`, `down`, `move`, `up`, `cancel`,
+  `pinch`, `wheel`, `key`, `wait` (ms), `wait_for` (a console line with `text` or a visible element by `selector`, with
+  `timeout_ms`), `shot`, `frames` (count, interval_ms) run in order with no pause between them. Returns one contact sheet
+  of its shots and frames with times from its start, the steps' times and the new console lines. A failed step stops it
+  and cancels every touch still held.
+- `result_eval(js, timeout_ms?)` — runs JavaScript in the agent's own copy only and returns the value as JSON (or the
+  error); with `await`, a function body that returns the value.
+- `result_console()` — the copy's console since the last call: errors (uncaught exceptions, files not found), warnings,
+  logs and its reloads with the changed files that caused them ("reload interrupted" when a newer reload cut one short).
+- `result_reload(clean?)` — reloads the agent's own copy (a pinned copy gets the new version); `clean` as in
+  `result_open`.
+
+Problems of Focus itself:
+- `report_focus_problem(text, summary?, kind, pasted_images?, images?)` — a report to the Focus developers about Focus
+  (not the project, not Claude Code). Claude sends one on its own (`kind` auto) when a Focus tool or feature clearly
+  fails, once per problem, or when the user asks "report a Focus problem" (`kind` user: Claude asks what happened and
+  whether to attach screenshots). Images the user sent in the tab reach Claude as `[Image #N]`; `pasted_images` = how
+  many of the latest ones go along (Focus knows their files); `images` - paths of other image files. `text` is in
+  English and describes Focus's behaviour only - never names, paths, files, branches, tasks, code or content of the
+  project. `summary` - one plain sentence for the person about what went wrong, in the language Claude speaks with them;
+  it is shown in the window and never sent (without it the window shows the first sentence of the text). Before
+  anything is sent Focus replaces every name it knows (open projects, folders, branches, remotes, tab names, the user's
+  and the computer's names) and anything shaped like a path, link, email, task id, commit or file name. Claude gets its
+  answer at once and goes on; the report waits in that tab without popping up or taking the keyboard: a bug badge on the
+  tab and a small "Focus problem report" pill in the page's top right corner (with a count when several wait; the same
+  text twice is kept once). A mouse click on the pill or the badge opens the report's view over that tab's page: a
+  warning-colored header with the tab's name; it says that Claude found a Focus failure (or that the person asked to
+  report one) and offers to send a report to the Focus developers, shows the summary under "What went wrong", lists what
+  goes (the English description and what was replaced in it, the screenshots with their thumbnails, the versions) and
+  keeps the exact text folded under "Exactly what goes". Buttons: "Send", "Send without screenshots" (when there are
+  screenshots), "Don't send" - mouse clicks only; keys never answer. Esc, a click outside or "Fold" fold the view back
+  to the pill, and the focus stays where the person was typing. Several reports are shown one after another. After a
+  send the pill says for a few seconds whether it went. Nothing leaves without a click on a Send button.
+  With the text go only the Focus, Claude Code and system versions and a random number of the installation. Screenshots
+  (up to 3) are re-encoded (their metadata dropped) but not cleaned - the person looks at them in the window.
+- Crash reports: when Focus itself fails (its main process, window, GPU process or a project's C# server, or the
+  previous run ended without a normal exit: then the error lines of Focus's own log), it sends the error, its call stack and the versions to the Focus developers
+  on its own, cleaned the same way, without screenshots or dumps; a line in focus.log says so. The same crash goes once
+  per Focus version, at most 5 a day; offline ones wait for the next start. Settings → General → "Send Focus crash
+  details automatically" (on by default) turns it off.
+
+So the user can simply ask Claude in a tab: "show me where this is called", "show what you plan to change before
+changing it", "show the last commit on the map", "draw how these classes are linked", "prepare a commit message",
+"create a pull request".
+
+## Code index
+
+The C# server indexes the project's C# code (loads `.csproj` files, including Unity-generated ones). The first indexing
+of a big project takes a while; tools answer with a "please wait" message until it is ready. The index is cached in
+Focus's data folder and updated when files change. A load that failed is tried again by itself. For names under an inactive `#if`
+`find_links` may say that only a part of the files was checked; asked again it goes on from there. Links between cards on the map also come from this index. Projects
+without C# still get the change map, git panel and canvas; only the code-index tools have nothing to work with.
+
+## Skins
+
+Each project can have its own skin (right click on any of its tabs, or in the projects window next to the project): every tab of that project wears
+it, which helps telling projects apart. Switching between tabs of different projects cross-fades. "Focus" is the
+default; the others are dark with a drawn or photographed picture ("Teal", "Forge", "Midnight", "Planet", "Aurora", "Earth",
+"Sakura", "Rain", ...), and five are light: "Lagoon", "Morning", "Fair sky", "Petals", "Paper". The list of skins shows a small
+picture of each. With a light skin everything in the tab is light: the chat, the map, the board; the console keeps the
+colours of the program in it, made readable on the light ground.
+Skins with a picture behind the panels show it blurred through the console; the git cards and the map let it through
+just as much (each skin in its own way), the YouTube player does not.
+
+### Your own skins
+
+The user's own skins live in `%APPDATA%\Focus\skins\` (macOS: `~/Library/Application Support/Focus/skins/`), one folder
+per skin: `skin.json` + `skin.css` (+ optional pictures). "Open skins folder…" at the bottom of every skin list opens it.
+They appear in every skin list after the built-in ones. Focus watches the folder: an edit to a skin's files applies at
+once to every tab wearing it, without a restart. Before making or changing a skin, read `SKINS.md` in the built-in skins
+folder (`resources\skins\` next to `Focus.exe`; macOS: `Focus.app/Contents/Resources/skins/`): it lists every skin field
+and variable. The easiest start is a copy of a built-in skin folder from there into the user skins folder.
+
+## Settings (`⚙`)
+
+- **General**:
+  - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". Applies after restart ("Restart" button); tabs and
+    conversations are kept.
+  - "Work copies folder" — where the tabs' folders and the branches' copies live.
+  - "Autopause" — pauses the AIs of an account whose usage limit runs low (see "The AIs of a tab").
+  - "Trust the tabs' folders" — Claude Code and Codex do not ask about each new tab's folder (see "Folder trust").
+  - "Focus guide for Claude Code": on — Focus puts this guide as the skill `focus` into `~/.claude/skills/focus`, so any
+    Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
+  - "Updates": "Check for updates automatically", "Check now", "Download and install", current version; when a
+    version is available, "What's new" lists the changes of every release between the installed version and it.
+- **Accounts** — see above.
+
+## Updates
+
+The installed Windows app checks for updates about 10 seconds after start and every 6 hours (can be turned off in
+Settings). When a version is found, the tab bar shows "Version X is available" and the button "Download and install";
+nothing is downloaded before the click (several releases in a row are not downloaded one by one). The click goes
+inactive at once ("Checking for updates…", with a spinner; the same button in Settings → Updates dims too) and asks the
+server again: if another version is there now (or none), only the strip changes ("Version Y is available") and the
+next click is awaited. The same version: download progress ("Version X: downloading N%"; the tabs keep working), then
+"Closing the tabs and installing the update…" (closing the AIs and servers takes a few seconds); tabs are saved,
+the update installs silently, Focus starts again and tabs and conversations come back. If there was no answer, the
+download broke or the installer could not be started, the strip says "The update did not start — try again" and the
+button works again. "Check now" checks immediately. A build that was not installed with the installer (unpacked folder, run from
+sources, macOS) does not update itself ("This build does not update itself: install Focus with the installer").
+
+## Installation and data
+
+- Installer `Focus-Setup-<version>.exe`: installs for the current user only (no admin) into
+  `%LOCALAPPDATA%\Programs\Focus`, shortcuts on the desktop and in Start; one installer page asks for the work copies
+  folder. The installer and updates never touch user data.
+- **Data**: `%APPDATA%\Focus`:
+  - `settings.json` (language, work folder, updates), `state.json` (open tabs, layout, drafts),
+    `projects.json` (projects, their accounts and skins; every repository with an open tab is in it;
+    `projects.json.bak` = the list before the last save, used when the file is missing, empty or broken -
+    a broken one is kept as `projects.json.broken-<time>`), `accounts.json` (accounts; tokens encrypted by the OS),
+  - `marks.json` (marks list),
+  - `projects/<folder>-<hash>/` (code index cache and saved map sheets per folder),
+  - `paste/` (pasted images), the git credential helper files.
+- Nothing is written into the user's repositories except, when an account is bound, the repository's own `.git/config`
+  (author, origin URL, credential helper or ssh command).
+
+## Typical questions and problems
+
+- **Something Focus promised did not happen (a move, a jump) or happened oddly.** Focus's log is `focus.log` in its data
+  folder (on Windows `%APPDATA%\Focus\focus.log`, the previous one `focus.old.log`): read its end - each step and why
+  one did not happen are there, with times. Quote only the needed lines in a report (report_focus_problem).
+- **"New MCP server found in this project" in a branch's copy.** The project's own MCP servers (`.mcp.json` in the
+  repository) are approved per folder by Claude Code. Focus carries the decision made in the project's main folder
+  (and its other copies) into each tab's settings; with no decision yet the question comes once, in the folder where it
+  is answered.
+- **"Do you trust this folder?" when a tab opens.** This is Claude Code's (Codex's) own safety question. Focus never
+  answers it by itself; it stands in the chat as a card. "Yes, and in all Focus tabs" there ends it for every tab.
+- **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (`Projects`), or its own
+  config says `sandbox_mode = "read-only"` or `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
+- **Push/pull fails with "Focus is not running…".** The project uses an HTTPS account; git takes the token from the
+  running Focus. Start Focus and repeat the command (or switch the account to SSH).
+- **New computer: the account list is empty / "Add from disk" finds no account.** Choose "Create an account for this
+  project" (or "+ New account" next to the project): the form is filled from the repository; add the token, "Check",
+  "Save". Accounts are not synced between computers.
+- **"No account with a token" when creating or cloning.** Add a token to an account in ⚙ → Accounts.
+- **"No GitHub/Bitbucket account: ⚙ → Accounts" on a pull request.** Create an account for that hosting.
+- **"Account "…" has no token" / "has no email".** Edit the account: add the token; for Bitbucket also the Atlassian
+  email.
+- **"Unknown hosting for origin".** Pull requests and accounts support GitHub and Bitbucket only.
+- **"This repository's account was deleted in Focus".** Choose another account for the project in the projects window.
+- **"Branch X is already open in "…""**. Another tab works on it; use that tab.
+- **"The main folder is on branch X, but tab "…" works there as branch Y".** The main folder was switched to X
+  outside Focus while that tab still works in it. Put that tab back on its branch (ask in its chat: `open_branch(Y)`)
+  or close it, then open X again.
+- **A tab is yellow with a warning sign.** Its folder is on another branch than the tab's (switched outside Focus): see
+  "Folder switched outside Focus".
+- **Where did the old branch's work go after the tab switched to another branch?** Nowhere: it stays in that branch's
+  folder (the main folder or its copy), uncommitted work included; opening that branch again finds it there.
+- **"The branch is not pushed yet — push first."** Push from "Branch", then create the pull request.
+- **"Nothing to commit: stage files first."** Stage files in "Changes" first.
+- **"Write a commit message."** The commit field is empty (Claude can fill it: "prepare a commit message").
+- **An asset is missing in a branch's copy.** Normal: assets are checked out when they are read or edited; to have the
+  whole branch in a full folder, use Jump.
+- **The map is empty.** It fills when Claude edits files or there is uncommitted work; ask Claude to show code, a commit
+  or git changes on the map. A new task may have started a new sheet.
+- **find_links says the index is not ready.** Indexing is still running; wait and ask again.
+- **Language did not change.** Press "Restart" in Settings → General.
+- **Closing a tab asked about keeping the copy.** The branch has uncommitted changes or unpushed commits in its copy;
+  "Keep the copy" leaves it on disk for next time.
+- **"index.lock: File exists" / the jump says git is busy.** Another program holds git's lock file of the project.
+  Focus waits about 10 s for it. If the file is old and no git process works on the folder, Focus asks "Looks like a
+  stale git lock file was left behind. Remove it and try again?" (Yes / No) - it never removes it silently. At start
+  Focus also checks the projects: a lock file older than a minute with no git working on it - the same question.
+  Focus's own background git reads take no lock (GIT_OPTIONAL_LOCKS=0) and pause while Focus writes (jump, commit,
+  stage, revert).
+- **A jump failed after it started.** Every step is undone; a window says it in one sentence, git's own words are under
+  "Details". "Not everything could be put back": the work is in `git stash` under the shown hashes; look at the project's folders
+  first, then `git stash apply <hash>`.
+- **Unity (or another editor) cannot read assets of the main folder; the files are ~130 bytes starting with
+  "version https://git-lfs.github.com/spec/v1".** They are Git LFS pointers instead of content (`git status` shows them
+  clean). In the main folder run `git lfs checkout`, then `git lfs pull` if some stay pointers. Focus does this itself
+  after a jump and when a tab first opens the main folder.
+- **Where did "Set aside" changes go?** Into `git stash` of the project, labeled "focus: set aside before jumping to …";
+  the notice after the jump has "Take into this tab" and "Discard" for them.
+- **"Focus server failed: …".** The C# helper server did not start for that folder; the map and code
+  tools will not work in that tab until it starts (restart the tab or Focus).
+- **An AI cannot use Focus tools.** Only AIs started inside Focus tabs have them.
+- **How do I tell the Focus developers about a problem?** Say in any chat: "report a Focus problem". The AI asks what
+  happened; the report waits in the tab (a bug badge and a pill in the corner) - click it to see what goes; it is sent
+  only on "Send". "The report did not go: too many reports…" - the limit for one computer per day is reached.
+
+## Mouse and keys summary
+
+- Tabs: click — switch; double-click title — rename; middle click or `×` — close after a 5 s red wave (click the tab to keep it); drag along the bar — another place. Jump — the button in the git panel head.
+- The whole window: Ctrl+plus / Ctrl+minus / Ctrl+0 — its size; F11 — full screen. No key closes or reloads it.
+- Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply. "Stop" on the typing bubble — interrupt that AI.
+- AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI.
+- Git panel: click a part — enlarge it; Esc or its header again — back; click a file — show it on the map.
+- Change map: drag empty space — move; drag a card — place it (double-click its header — put back); wheel — zoom
+  (scroll over open code); click card — open; Ctrl+click — open one more; click empty — close all; double-click empty —
+  show all; click asset — diff window; click a group plate — expand, "−" by a group title — collapse; "?" on a card —
+  ask Claude about it.
+- Canvas 3D: drag — rotate; right button or Shift — pan; wheel — zoom.
+- Dividers: drag between the chat and the AIs' half, at git, between two big frames, between git and YouTube; the corner of the floating YouTube; double click — the usual size. `⇄` in the tab bar moves the chat to the other side; the button beside it — the sets of frames.
