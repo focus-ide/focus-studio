@@ -17,7 +17,7 @@ export const BOARD_OLD = "board.excalidraw.old";
 
 const validFileId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 /** A picture's file name in .duo/board/: its id and an extension from its type. */
-export const boardFileName = (id: string, mime: string) => `${id}.${EXT[mime] ?? "bin"}`;
+const boardFileName = (id: string, mime: string) => `${id}.${EXT[mime] ?? "bin"}`;
 
 interface SceneFile { id?: unknown; mimeType?: unknown; dataURL?: unknown; created?: unknown; size?: unknown }
 const sceneFiles = (data: unknown): Record<string, SceneFile> => {

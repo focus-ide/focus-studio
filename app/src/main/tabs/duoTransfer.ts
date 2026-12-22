@@ -1,5 +1,5 @@
 // Export and import of a tab: its own folder in one .zip, streamed both ways (a big folder never sits in memory),
-// optionally with its AIs' conversations ("memory") and a small manifest under __focus/. No electron here: main.ts gives
+// optionally with its AIs' conversations ("memory") and a small manifest under __focus/. No electron here: tabTransfer.ts gives
 // the places (the tabs' root, Claude's and Codex's folders) and turns the error and note codes into words.
 //
 // The archive: <folder>/... = the tab's folder without Focus's temporary shots, version views, node_modules and the
@@ -19,7 +19,7 @@ import * as yazl from "yazl";
 import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/duoBoardStore";
 
 /** The archive's format; an archive of a newer one is refused (a newer Focus made it). */
-export const FORMAT = 1;
+const FORMAT = 1;
 const MANIFEST = "__focus/manifest.json";
 /** The root of the Duo's own paths in an exported state.json. */
 const ROOT_MARK = "<duo>";
@@ -42,9 +42,9 @@ export interface DuoManifest {
 type Kind = "claude" | "codex";
 /** Where the AIs keep their conversations: Claude's projects folder (~/.claude/projects) and Codex's home (~/.codex). */
 export interface AgentHomes { claudeProjects: string; codexHome: string }
-/** A note for the user after an import or export (main.ts words it): claudeKept, codexKept, claudeFailed, ... */
+/** A note for the user after an import or export (tabTransfer.ts words it): claudeKept, codexKept, claudeFailed, ... */
 export interface Note { code: string; vars?: Record<string, string | number> }
-/** A refusal (main.ts words it): notDuo, newer, unsafe, encrypted, noSpace, badZip, notDuoDir. */
+/** A refusal (tabTransfer.ts words it): notDuo, newer, unsafe, encrypted, noSpace, badZip, notDuoDir. */
 export class TransferError extends Error {
   constructor(public code: string, public vars: Record<string, string | number> = {}) { super(code); }
 }
@@ -58,7 +58,7 @@ const validId = (v: unknown): string | undefined =>
   typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{3,100}$/.test(v) ? v : undefined;
 
 /** Claude's conversation file by its id: the folder's own place first, else wherever Claude has it. */
-export function findClaudeSession(root: string, id: string, prefer?: string): string | undefined {
+function findClaudeSession(root: string, id: string, prefer?: string): string | undefined {
   const name = `${id}.jsonl`;
   if (prefer) { const p = path.join(claudeProjectDir(root, prefer), name); if (fs.existsSync(p)) return p; }
   try {
@@ -97,7 +97,7 @@ const winLike = process.platform === "win32" || process.platform === "darwin";
 const key = (p: string) => (winLike ? path.resolve(p).toLowerCase() : path.resolve(p));
 
 /** Paths inside the Duo folder become "<duo>/..." (messages' own words stay as written). */
-export function rebaseOut(v: unknown, from: string): unknown {
+function rebaseOut(v: unknown, from: string): unknown {
   if (typeof v === "string") {
     if (v.length > 1000 || /[\r\n]/.test(v) || !path.isAbsolute(v)) return v;
     const k = key(v), f = key(from);
@@ -112,7 +112,7 @@ export function rebaseOut(v: unknown, from: string): unknown {
 }
 
 /** "<duo>/..." becomes a path in the Duo's new place. */
-export function rebaseIn(v: unknown, to: string): unknown {
+function rebaseIn(v: unknown, to: string): unknown {
   if (typeof v === "string") {
     if (v === ROOT_MARK) return to;
     if (!v.startsWith(ROOT_MARK + "/")) return v;
@@ -136,13 +136,13 @@ const textForms = (dir: string) => [
   { mark: "<duo-url>", text: pathToFileURL(dir).href },
 ];
 /** In a JSON text: the Duo folder (followed by a separator, a quote or a URL's end) -> its mark; nothing else changes. */
-export function textOut(text: string, dir: string): string {
+function textOut(text: string, dir: string): string {
   for (const f of textForms(dir).reverse()) // the URL first: it holds the "/" form
     text = text.replace(new RegExp(reEsc(f.text) + "(?=[\"/#?]|\\\\\\\\)", winLike ? "gi" : "g"), f.mark);
   return text;
 }
 /** The marks -> the Duo's new place. */
-export function textIn(text: string, dir: string): string {
+function textIn(text: string, dir: string): string {
   for (const f of textForms(dir)) text = text.split(f.mark).join(f.text);
   return text;
 }
@@ -370,7 +370,7 @@ export async function peekDuo(file: string): Promise<{ title: string; folder: st
 const GIT_HOOKS = /(^|\/)\.git\/(.+\/)?hooks\//i, GIT_CONFIG = /(^|\/)\.git\/((modules|worktrees)\/.+\/)?config(\.worktree)?$/i;
 /** A repository's settings from an archive, without those that name a program (ssh command, hooks, filters, file watcher,
  *  credential helpers, includes...): only what the repository, its remotes and its branches need. */
-export function plainGitConfig(text: string): string {
+function plainGitConfig(text: string): string {
   const keep: Record<string, RegExp> = {
     core: /^(repositoryformatversion|filemode|bare|symlinks|ignorecase|logallrefupdates|autocrlf|longpaths|sparsecheckout|sparsecheckoutcone)$/i,
     extensions: /^(objectformat|worktreeconfig)$/i, user: /^(name|email)$/i, remote: /^(url|fetch|pushurl)$/i, branch: /^(remote|merge|rebase)$/i, submodule: /^(url|active)$/i,
@@ -569,7 +569,7 @@ async function placeCodex(zf: yauzl.ZipFile, entries: yauzl.Entry[], a: AgentMem
 }
 
 /** In a JSON line: string values that are the old folder (or start with it) start with the new one instead. */
-export function swapRoot(line: string, from: string, to: string): string {
+function swapRoot(line: string, from: string, to: string): string {
   const a = JSON.stringify(from).slice(1, -1), b = JSON.stringify(to).slice(1, -1);
   return line.split(`"${a}"`).join(`"${b}"`).split(`"${a}\\\\`).join(`"${b}\\\\`).split(`"${a}/`).join(`"${b}/`);
 }

@@ -6,7 +6,7 @@ import * as path from "path";
 export interface GitResult { code: number; out: string; err: string }
 
 /** git could not take a lock file another process holds ("Unable to create '…/index.lock': File exists"). */
-export const isLockError = (text: string) => /Unable to create '[^']+\.lock': File exists/i.test(text);
+const isLockError = (text: string) => /Unable to create '[^']+\.lock': File exists/i.test(text);
 
 /**
  * Run git; never throws (check code). Extra env merges over the process env. A lock held by another program (Unity,
@@ -117,7 +117,7 @@ export async function ensureLocalBranch(repo: string, name: string): Promise<voi
 // ---------- thin copies ----------
 
 /** Text/code files that always come with a thin copy; assets are checked out on demand. */
-export const CODE_PATTERNS = [
+const CODE_PATTERNS = [
   "*.cs", "*.asmdef", "*.asmref", "*.csproj", "*.sln", "*.slnx", "*.props", "*.targets", "*.editorconfig",
   "*.json", "*.xml", "*.txt", "*.md", "*.yml", "*.yaml", "*.toml", "*.ini", "*.cfg", "*.config",
   "*.shader", "*.hlsl", "*.cginc", "*.compute", "*.glsl", "*.uss", "*.uxml", "*.template",
@@ -144,7 +144,7 @@ export async function createThinCopy(repo: string, branch: string, dir: string):
   }
 }
 
-export async function isThinCopy(dir: string): Promise<boolean> {
+async function isThinCopy(dir: string): Promise<boolean> {
   return (await git(dir, ["config", "--get", "core.sparseCheckout"])).out.trim() === "true";
 }
 
@@ -253,7 +253,7 @@ export async function stashPush(dir: string, message: string): Promise<string | 
 }
 
 /** Paths a stash touches (tracked and untracked). */
-export async function stashPaths(dir: string, sha: string): Promise<string[]> {
+async function stashPaths(dir: string, sha: string): Promise<string[]> {
   const tracked = (await git(dir, ["diff", "--name-only", `${sha}^1`, sha])).out.split(/\r?\n/).filter(Boolean);
   const u = await git(dir, ["rev-parse", "-q", "--verify", `${sha}^3`]);
   const untracked = u.code === 0 ? (await git(dir, ["ls-tree", "-r", "--name-only", `${sha}^3`])).out.split(/\r?\n/).filter(Boolean) : [];
@@ -476,7 +476,7 @@ export async function fetchOrigin(repo: string, env: Record<string, string>, tim
 export interface Hunk { at: number; add: number; del: string[] }
 
 /** Hunks of `git diff -U0` output (one file); a deleted file = all its lines removed at line 1. */
-export function parseHunks(diff: string): Hunk[] {
+function parseHunks(diff: string): Hunk[] {
   const out: Hunk[] = [];
   let h: Hunk | undefined;
   for (const raw of diff.replace(/\r\n/g, "\n").split("\n")) {
@@ -533,7 +533,7 @@ const revOk = async (dir: string, ref: string) => (await git(dir, ["rev-parse", 
 const countFP = async (dir: string, range: string) => parseInt((await git(dir, ["rev-list", "--count", "--first-parent", range])).out.trim() || "0", 10) || 0;
 
 /** Commit tree of the branch for the git panel (read from the branch ref, not HEAD: the folder may be elsewhere). */
-export async function branchTree(dir: string, parent: string, branch: string | undefined): Promise<BranchTree> {
+async function branchTree(dir: string, parent: string, branch: string | undefined): Promise<BranchTree> {
   const parentName = parent.replace(/^origin\//, "");
   const root = !branch || branch === parentName;
   const tipRef = branch && (await revOk(dir, `refs/heads/${branch}`)) ? `refs/heads/${branch}` : "HEAD";
@@ -627,7 +627,7 @@ export async function fileDiff(dir: string, file: string, kind: "unstaged" | "st
 // ---------- file bytes at a revision (asset previews) ----------
 
 /** Largest file a preview reads (Git LFS objects included). */
-export const BYTES_MAX = 300 * 1024 * 1024;
+const BYTES_MAX = 300 * 1024 * 1024;
 const LFS_POINTER = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\noid sha256:([0-9a-f]{64})\r?\nsize (\d+)/;
 
 /** data — the bytes; missing — no such file there; tooBig — size over BYTES_MAX; lfs — an LFS object not downloaded yet. */

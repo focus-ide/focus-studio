@@ -12,7 +12,7 @@ import * as path from "path";
 import { git, type GitResult } from "./git";
 
 /** Focus's own identity in such a repository: no person's name or e-mail. */
-export const DUO_GIT_NAME = "Focus";
+const DUO_GIT_NAME = "Focus";
 const MAIL = "duo@focus.local";
 const IGNORE = [
   "# Focus's own files (the chat, the board, shots, version views) and the usual junk stay out of the versions",
@@ -28,7 +28,7 @@ const versionsDir = (dir: string) => path.join(dir, ".duo", "versions");
 
 let gitSeen: { ok: boolean; at: number } | undefined;
 /** Whether git is installed (asked once; a missing git is asked again after a minute, in case it was just installed). */
-export async function hasGit(): Promise<boolean> {
+async function hasGit(): Promise<boolean> {
   if (gitSeen && (gitSeen.ok || Date.now() - gitSeen.at < 60_000)) return gitSeen.ok;
   const r = await git(os.homedir(), ["--version"]);
   gitSeen = { ok: r.code === 0 && /git version/i.test(r.out), at: Date.now() };

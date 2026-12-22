@@ -128,7 +128,7 @@ function sshHostname(alias: string): Promise<string | undefined> {
 }
 
 /** Hosting of a host name; FOCUS_GIT_HOSTS ("host[:port]=github,...") adds hosts for self-tests. */
-export function kindOf(h: string): Host | undefined {
+function kindOf(h: string): Host | undefined {
   h = h.toLowerCase();
   if (/(^|\.)github\.com$/.test(h)) return "github";
   if (/(^|\.)bitbucket\.org$/.test(h)) return "bitbucket";
@@ -249,7 +249,7 @@ function pipePath(): string {
 }
 
 /** The value git runs for this account (git appends get/store/erase). */
-export const helperCommand = (acc: Account) => `!sh "${fwd(helperSh())}" ${acc.id}`;
+const helperCommand = (acc: Account) => `!sh "${fwd(helperSh())}" ${acc.id}`;
 const gitUser = (acc: Account) => acc.login || (acc.host === "github" ? "x-access-token" : "x-bitbucket-api-token-auth");
 const sshCommand = (key: string) => `ssh -i "${fwd(key)}" -o IdentitiesOnly=yes`;
 
@@ -390,8 +390,6 @@ process.stdin.on("end", () => {
   credServer.listen(pipe);
 }
 
-export function stopCredentialServer() { credServer?.close(); credServer = undefined; }
-
 function answer(req: { key?: string; account?: string; protocol?: string; host?: string }, key: string): object {
   const a = Buffer.from(String(req.key ?? "")), b = Buffer.from(key);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { error: "bad key" };
@@ -408,7 +406,7 @@ function answer(req: { key?: string; account?: string; protocol?: string; host?:
 
 const apiBase = (h: Host) => (h === "github" ? process.env.FOCUS_GITHUB_API ?? "https://api.github.com" : process.env.FOCUS_BITBUCKET_API ?? "https://api.bitbucket.org");
 
-export function authHeaders(acc: Account): Record<string, string> {
+function authHeaders(acc: Account): Record<string, string> {
   if (!acc.token) throw new Error(deps.tr("main.noToken", { name: acc.label || acc.login }));
   if (acc.host === "github") return { Authorization: `Bearer ${acc.token}`, Accept: "application/vnd.github+json", "User-Agent": "Focus" };
   const user = acc.apiEmail || acc.login;
@@ -501,7 +499,7 @@ export async function createRemoteRepo(acc: Account, owner: string, name: string
 
 // ---------- new repositories ----------
 
-export const GITIGNORES: Record<string, string> = {
+const GITIGNORES: Record<string, string> = {
   none: "",
   unity: "/[Ll]ibrary/\n/[Tt]emp/\n/[Oo]bj/\n/[Bb]uild/\n/[Bb]uilds/\n/[Ll]ogs/\n/[Uu]ser[Ss]ettings/\n/[Mm]emoryCaptures/\n.vs/\n.idea/\n*.csproj\n*.sln\n*.user\n*.pidb\n*.booproj\n*.svd\n*.pdb\n*.mdb\n*.opendb\n*.VC.db\n*.apk\n*.aab\n*.unitypackage\ncrashlytics-buildid.txt\n",
   godot: ".godot/\n.import/\nexport.cfg\nexport_presets.cfg\n*.translation\n.mono/\ndata_*/\nmono_crash.*.json\n.vs/\n",

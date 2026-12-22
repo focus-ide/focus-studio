@@ -5,7 +5,7 @@ import { shell, type BrowserWindow } from "electron";
  * The embed player refuses a page that sends no Referer ("error 153"), and a file:// page sends none. YouTube asks
  * apps to name themselves in the Referer as https://<app id>; Focus's app id is app.focus.studio.
  */
-export const YT_REFERER = "https://app.focus.studio/";
+const YT_REFERER = "https://app.focus.studio/";
 const EMBED_URLS = ["https://www.youtube-nocookie.com/embed/*", "https://www.youtube.com/embed/*"];
 
 /** Referer for the embed player; links opened from the player (logo, "watch on YouTube") go to the browser. */
