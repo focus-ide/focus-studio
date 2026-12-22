@@ -118,7 +118,8 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "${env.FOCUS_UPDATE_URL}"
+        "url": "${env.FOCUS_UPDATE_URL}",
+        "useMultipleRangeRequest": false
       }
     ],
     "mac": {
