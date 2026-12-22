@@ -4425,6 +4425,8 @@ function startClaude(m: Member, keep: boolean) {
   // Claude's classic renderer: the conversation goes into the terminal's history (scrollbar, wheel back to the start).
   // The full-screen one draws on the alternate screen, which has no history; the wheel goes to claude.
   env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = "1";
+  // Its guess at the person's next message, a request with the whole conversation after every turn: here one writes in the chat.
+  env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false";
 
   const claude = findExecutable("claude", commonBinDirs);
   let file: string;

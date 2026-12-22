@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.86",
+    "ru": [
+      "Claude больше не тратит лимит на подсказки: раньше после каждого ответа он отдельным запросом придумывал, что ему могут написать дальше."
+    ],
+    "en": [
+      "Claude no longer spends the limit on suggestions: after every answer it used to make one more request to guess what you might write next."
+    ]
+  },
+  {
     "version": "0.1.85",
     "ru": [
       "Автопауза снова срабатывает посреди работы. С нынешним Claude Code Focus не видел, что Claude занят, поэтому у мягкого порога не просил его закончить, а у жёсткого не останавливал. Теперь останавливаются и его агенты.",
