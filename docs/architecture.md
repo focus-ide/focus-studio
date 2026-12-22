@@ -1,7 +1,7 @@
 # How Focus is built
 
 A page for someone new to the code: the processes, the folders, where to look, what lies on the user's disk.
-Every source file begins with a comment saying what it is for.
+A TypeScript file begins with a comment saying what it is for.
 
 ## The processes
 
@@ -30,8 +30,8 @@ Every source file begins with a comment saying what it is for.
   (`app/src/main/members/`). Focus types messages into the terminal and reads the screen, Claude's hooks and Codex's session
   files to know what the AI is doing.
 
-They talk inside this computer only (`127.0.0.1`). An AI is started once, with one fixed address (`main/servers/toolAddress.ts`); main
-passes its calls on to the server of the folder the tab looks at now, so a tab can move between branches and projects while
+They talk inside this computer only (`127.0.0.1`). An AI is started once, with one fixed address
+(`main/servers/toolAddress.ts`); main passes its calls on to the server of the folder the tab looks at now, so a tab can move between branches and projects while
 its AIs work on. A tool that concerns the tab itself (the chat, the board, a branch) goes from the server to the window
 (`server/UiHub.cs`, `window/tabRequests.ts`), from there to main, and the answer comes back the same way.
 
