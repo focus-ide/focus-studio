@@ -11,8 +11,8 @@ import * as fs from "fs";
 import * as net from "net";
 import * as os from "os";
 import * as path from "path";
-import * as G from "./git";
-import { keepCopy, readJson, writeSafe } from "./safeFile";
+import * as G from "../git/git";
+import { keepCopy, readJson, writeSafe } from "../core/safeFile";
 
 export type Host = "github" | "bitbucket";
 export type Access = "https" | "ssh";

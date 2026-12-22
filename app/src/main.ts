@@ -8,16 +8,16 @@ import * as os from "os";
 import * as path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import type { IPty } from "@lydell/node-pty";
-import * as G from "./git";
-import * as U from "./updater";
-import * as A from "./accounts";
-import { installYoutubeGuard } from "./ytGuard";
-import * as DG from "./duoGit";
-import * as DT from "./duoTransfer";
-import * as DB from "./duoBoardStore";
-import { keepCopy, readJson, writeSafe } from "./safeFile";
-import { NAMES, nameParts, pickName } from "./names";
-import { trustForClaude, trustForCodex } from "./trust";
+import * as G from "./main/git/git";
+import * as U from "./main/core/updater";
+import * as A from "./main/projects/accounts";
+import { installYoutubeGuard } from "./main/window/ytGuard";
+import * as DG from "./main/git/duoGit";
+import * as DT from "./main/tabs/duoTransfer";
+import * as DB from "./main/board/duoBoardStore";
+import { keepCopy, readJson, writeSafe } from "./main/core/safeFile";
+import { NAMES, nameParts, pickName } from "./main/members/names";
+import { trustForClaude, trustForCodex } from "./main/members/trust";
 import type { AllLimits, FramesInfo, LimitWin, MemberDoing, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes";
 
 // ---------- command line ----------

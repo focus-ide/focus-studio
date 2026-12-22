@@ -16,7 +16,7 @@ import { pipeline } from "stream/promises";
 import { pathToFileURL } from "url";
 import * as yauzl from "yauzl";
 import * as yazl from "yazl";
-import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "./duoBoardStore";
+import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/duoBoardStore";
 
 /** The archive's format; an archive of a newer one is refused (a newer Focus made it). */
 export const FORMAT = 1;
