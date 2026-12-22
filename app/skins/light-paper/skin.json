@@ -1,0 +1,9 @@
+{
+  "name": "skin.light-paper",
+  "order": 65,
+  "preview": "preview.png",
+  "light": true,
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

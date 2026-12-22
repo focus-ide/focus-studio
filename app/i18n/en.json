@@ -853,5 +853,10 @@
   "tab.disconnected": "disconnected, reconnecting…",
   "tab.notRestored": "Not every tab could be opened again",
   "tab.tipProject": "no branch · {path}",
-  "tab.tipHome": "no project · {path}"
+  "tab.tipHome": "no project · {path}",
+  "skin.light-lagoon": "Lagoon",
+  "skin.light-hills": "Morning",
+  "skin.light-clouds": "Fair sky",
+  "skin.light-blossom": "Petals",
+  "skin.light-paper": "Paper"
 }

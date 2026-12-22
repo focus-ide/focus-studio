@@ -23,7 +23,7 @@ import { MapFrame, type AnyGraph } from "./mapFrame.js";
 import { Members, fullName } from "./members.js";
 import { tabHost } from "./plusMenu.js";
 import { VerdictCard, toVerdict } from "./reviewVerdict.js";
-import { DEFAULT_SKIN, applyBackdrop, resolveSkin, skinAccent, skinMenuAt, tabSkinsChanged } from "./skins.js";
+import { DEFAULT_SKIN, applyBackdrop, resolveSkin, skinAccent, skinMenuAt, tabSkinsChanged, wear } from "./skins.js";
 import { stateSummary } from "./stateSummary.js";
 import { limits } from "./tabEvents.js";
 import { TabRequests } from "./tabRequests.js";
@@ -98,8 +98,8 @@ export class TabPage {
     const id = info.id;
     this.skinWanted = info.skin;
     this.skin = resolveSkin(info.skin);
-    this.root.dataset.skin = this.skin;
-    this.tabEl.dataset.skin = this.skin; // the tab's own card in the bar wears its skin too (the bar wears the active one)
+    wear(this.root, this.skin);
+    wear(this.tabEl, this.skin); // the tab's own card in the bar wears its skin too (the bar wears the active one)
     this.tabEl.style.setProperty("--tab-accent", skinAccent(this.skin));
 
     // the AIs: their list above the chat, their consoles at the chat's edge, their questions as cards in the chat
@@ -408,8 +408,8 @@ export class TabPage {
     const s = resolveSkin(id);
     if (s === this.skin) return;
     this.skin = s;
-    this.root.dataset.skin = s;
-    this.tabEl.dataset.skin = s;
+    wear(this.root, s);
+    wear(this.tabEl, s);
     tabStrip.refresh(); // its font may differ: the width too
     this.refreshBackdrop();
     this.tabEl.style.setProperty("--tab-accent", skinAccent(s));

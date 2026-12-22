@@ -1,0 +1,34 @@
+/* What every light skin shares (skin.json: "light": true): the colours that dark skins have from the other files. Loaded
+   before the skins' own sheets, so a skin may still set any of it itself. */
+[data-light] {
+  color-scheme: light; --cl-busy: #2f6fd6; --cl-wait: #c98a00; --cl-done: #1d8a52;
+  --term-black: #2a2f36; --term-red: #b3261e; --term-green: #1d7a3c; --term-yellow: #8a5a00; --term-blue: #1f5fbf; --term-magenta: #8a3ba8; --term-cyan: #0b7285; --term-white: #5b6672;
+  --term-bright-black: #6b7580; --term-bright-red: #cc3a31; --term-bright-green: #2a934c; --term-bright-yellow: #a16c00; --term-bright-blue: #2f73d8; --term-bright-magenta: #a04cc0; --term-bright-cyan: #128aa0; --term-bright-white: #2a2f36;
+}
+/* the AIs: strong ovals, light messages */
+[data-light] .fam-claude { --m-name: #a8440f; --m-mark: #a8440f; --m-oval: #b4531f; --m-line: #d9803f; --m-base: #fffaf5; --m-glow: #ffe0c4; --m-soft: #fdeee2; --m-edge: #eec4a2; }
+[data-light] .fam-claude.tint-1 { --m-mark: #b0344a; --m-line: #d9566a; --m-base: #fff8f8; --m-glow: #ffd5da; --m-soft: #fdeaec; --m-edge: #efb7bf; }
+[data-light] .fam-claude.tint-2 { --m-mark: #8a6200; --m-line: #c1921c; --m-base: #fffcf2; --m-glow: #ffe9ad; --m-soft: #fdf4d8; --m-edge: #e6cf8c; }
+[data-light] .fam-claude.tint-3 { --m-mark: #9c4a33; --m-line: #c2715a; --m-base: #fffaf8; --m-glow: #f9d8cc; --m-soft: #fbece6; --m-edge: #e6bfb0; }
+[data-light] .fam-codex { --m-name: #0b6b4f; --m-mark: #0b6b4f; --m-oval: #0f7a5c; --m-line: #2fa683; --m-base: #f5fdfa; --m-glow: #c9efe1; --m-soft: #e4f6ef; --m-edge: #a6d9c6; }
+[data-light] .fam-codex.tint-1 { --m-mark: #46761f; --m-line: #6aa63c; --m-base: #f9fdf4; --m-glow: #dcf0c6; --m-soft: #eef7e3; --m-edge: #bedaa0; }
+[data-light] .fam-codex.tint-2 { --m-mark: #0f6b79; --m-line: #2aa5b7; --m-base: #f4fcfd; --m-glow: #c5ebf1; --m-soft: #e2f5f8; --m-edge: #a0d6df; }
+[data-light] .fam-codex.tint-3 { --m-mark: #66701a; --m-line: #9aab3a; --m-base: #fcfdf3; --m-glow: #eaf0bd; --m-soft: #f5f8dd; --m-edge: #d2dc98; }
+[data-light] .chat-msg { color: var(--text); box-shadow: 0 3px 10px color-mix(in srgb, var(--m-line, transparent) 14%, transparent); }
+[data-light] .chat-msg.from-user { border-color: #6ea6f5; background: linear-gradient(135deg, #dbe9ff, #f3f8ff); }
+[data-light] .chat-meta { color: var(--text-mute); }
+[data-light] .from-ai .chat-copy:not(.done), [data-light] .from-ai .chat-reply-btn { color: var(--text-dim); }
+[data-light] .lim-bar u { box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); }
+/* code on the change map */
+[data-light] .lcm-t { color: #26313d; }
+[data-light] .lcm-t .tk-keyword, [data-light] .lcm-t .tk-boolean { color: #0b52b5; }
+[data-light] .lcm-t .tk-ctrl { color: #9b2d9b; }
+[data-light] .lcm-t .tk-class-name { color: #117a6d; }
+[data-light] .lcm-t .tk-string, [data-light] .lcm-t .tk-char, [data-light] .lcm-t .tk-interpolation-string { color: #a5411a; }
+[data-light] .lcm-t .tk-comment { color: #5b7d4c; }
+[data-light] .lcm-t .tk-number { color: #3d6b2a; }
+[data-light] .lcm-t .tk-function { color: #745a10; }
+[data-light] .lcm-t .tk-operator, [data-light] .lcm-t .tk-punctuation { color: #3b4654; }
+[data-light] .lcm-sn, [data-light] .lcm-sp { background: #fff; color: var(--text); }
+
+[data-light] input { accent-color: var(--accent); }

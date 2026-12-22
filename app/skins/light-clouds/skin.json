@@ -1,0 +1,9 @@
+{
+  "name": "skin.light-clouds",
+  "order": 63,
+  "preview": "preview.png",
+  "light": true,
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

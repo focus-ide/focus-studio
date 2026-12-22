@@ -853,5 +853,10 @@
   "tab.disconnected": "нет связи, подключаюсь…",
   "tab.notRestored": "Не все вкладки открылись снова",
   "tab.tipProject": "без ветки · {path}",
-  "tab.tipHome": "без проекта · {path}"
+  "tab.tipHome": "без проекта · {path}",
+  "skin.light-lagoon": "Лагуна",
+  "skin.light-hills": "Утро",
+  "skin.light-clouds": "Ясное небо",
+  "skin.light-blossom": "Лепестки",
+  "skin.light-paper": "Бумага"
 }

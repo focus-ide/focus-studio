@@ -2,7 +2,7 @@
 
 /* ---- the AIs of a tab (src/window/members.ts) ---- */
 /* A family's oval is one colour for all of its AIs; each AI has its own shade for its messages: a dark ground (--m-base)
-   passing into a lighter one (--m-glow) at the right edge, and a border in tone (--m-line). The same in every skin. */
+   passing into a lighter one (--m-glow) at the right edge, and a border in tone (--m-line). The same in every dark skin; light ones: light.css. */
 .fam-claude { --m-name: #ffa566; --m-mark: #ffa566; --m-oval: #b4531f; --m-line: #e07a35; --m-base: #191513; --m-glow: #6b3413; --m-soft: #2b211c; --m-edge: #50331f; }
 .fam-claude.tint-1 { --m-mark: #ff93a3; --m-line: #d9566a; --m-base: #1d1418; --m-glow: #6a2430; --m-soft: #2d1c20; --m-edge: #55262e; }
 .fam-claude.tint-2 { --m-mark: #ffd277; --m-line: #d9a736; --m-base: #1c1912; --m-glow: #6a4d10; --m-soft: #2b2519; --m-edge: #54431b; }

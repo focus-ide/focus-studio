@@ -122,11 +122,11 @@ export class BoardFrame {
   /** The board itself loads when it is first needed: the person sees its frame, or an AI calls for it. */
   wake() { if (!this.frame.hasAttribute("src")) this.frame.src = new URL("board/board.html", location.href).href; }
 
-  /** The skin's word on how dense the board's background is: 1 where there is no picture behind the frames. */
+  /** The skin's word on the board: how dense its background is (1 where there is no picture behind the frames), dark or light. */
   setTheme() {
     const glass = parseFloat(getComputedStyle(this.root).getPropertyValue("--glass-board"));
     this.frame.classList.toggle("glass", glass < 1);
-    this.frame.contentWindow?.postMessage({ type: "glass", alpha: Number.isFinite(glass) ? glass : 1 }, "*");
+    this.frame.contentWindow?.postMessage({ type: "glass", alpha: Number.isFinite(glass) ? glass : 1, light: !!this.root.closest("[data-skin]")?.hasAttribute("data-light") }, "*");
   }
 
   /** The AIs of the tab: an oval for each, their names for the board's own words. */

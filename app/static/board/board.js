@@ -75,7 +75,7 @@ let queue = Promise.resolve(); // the agents' calls, one at a time
 window.addEventListener("message", (e) => {
   if (e.source !== up || !e.data) return;
   if (e.data.type === "init") start(e.data);
-  else if (e.data.type === "glass") setGlass(Number(e.data.alpha));
+  else if (e.data.type === "glass") setGlass(Number(e.data.alpha), e.data.light === true);
   else if (e.data.type === "tool") { const m = e.data; queue = queue.then(() => run(m)); }
   else if (e.data.type === "follow") follow(e.data.agent);
   else if (e.data.type === "members") names = e.data.names ?? {};
@@ -121,11 +121,16 @@ function storeNew(files) {
 // In a skin with a picture behind the frames the board's background lets a little of it through ("glass", its opacity; the
 // panel tells it). Only on the screen: the scene is kept, and pictures of the board are made, with the plain colour.
 
-let glass = 1;
+let glass = 1, light = false, draw;
 const plainBg = (c) => (/^#[0-9a-f]{8}$/i.test(c ?? "") ? c.slice(0, 7) : c || "#ffffff");
 const glassBg = (c) => { const p = plainBg(c); return glass < 1 && /^#[0-9a-f]{6}$/i.test(p) ? p + Math.round(glass * 255).toString(16).padStart(2, "0") : p; };
-function setGlass(a) {
+function setGlass(a, isLight) {
   glass = a > 0 && a < 1 ? a : 1;
+  if (light !== isLight) {
+    light = isLight;
+    document.documentElement.classList.toggle("light", light);
+    draw?.();
+  }
   document.documentElement.classList.toggle("glass", glass < 1);
   drawBg();
 }
@@ -167,10 +172,11 @@ function start({ scene, files: pics, lang, labels }) {
   appState.currentItemFontFamily ??= FONT;
   delete appState.collaborators;
   appState.viewBackgroundColor = glassBg(appState.viewBackgroundColor);
-  createRoot(document.getElementById("app")).render(h(Excalidraw, {
+  const root = createRoot(document.getElementById("app"));
+  draw = () => root.render(h(Excalidraw, {
     excalidrawAPI: (a) => { if (a && !api) { api = a; drawBg(); setTimeout(() => loadedOk(), 5000); } }, // the first change says it sooner
     initialData: { elements, appState, files, scrollToContent: true },
-    theme: "dark",
+    theme: light ? "light" : "dark", // the skin's
     langCode: lang === "ru" ? "ru-RU" : "en",
     onChange: changed,
     onScrollChange: viewChanged,
@@ -181,6 +187,7 @@ function start({ scene, files: pics, lang, labels }) {
     validateEmbeddable: false,
     UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: null, export: false, clearCanvas: false } },
   }, h(MainMenu, null, h(MainMenu.DefaultItems.SaveAsImage), h(MainMenu.DefaultItems.ChangeCanvasBackground))));
+  draw();
 }
 
 let lastVersion = "", saveTimer = 0, idsTimer = 0;
@@ -919,7 +926,7 @@ async function shot({ item, id, ids }) {
   }
   const blob = await exportToBlob({
     elements, files: api.getFiles(), mimeType: "image/png", exportPadding: crop ? 16 : 24,
-    appState: { exportBackground: true, viewBackgroundColor: plainBg(api.getAppState().viewBackgroundColor), exportWithDarkMode: true },
+    appState: { exportBackground: true, viewBackgroundColor: plainBg(api.getAppState().viewBackgroundColor), exportWithDarkMode: !light },
     getDimensions: (w, hh) => { const s = Math.min(2, 2000 / Math.max(w, hh, 1)); return { width: Math.round(w * s), height: Math.round(hh * s), scale: s }; },
   });
   return { text: `A picture of ${what}${note}`, png: new Uint8Array(await blob.arrayBuffer()) };

@@ -1,0 +1,9 @@
+{
+  "name": "skin.light-blossom",
+  "order": 64,
+  "preview": "preview.png",
+  "light": true,
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

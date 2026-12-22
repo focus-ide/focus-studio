@@ -2,7 +2,7 @@
 // The files that import this one wait until the strings and the skins are here.
 import type { FocusApi } from "../bridge.js";
 import { setStrings, translatePage } from "./i18n.js";
-import { DEFAULT_SKIN, initSkins } from "./skins.js";
+import { DEFAULT_SKIN, initSkins, wear } from "./skins.js";
 import { TabStrip } from "./tabStrip.js";
 
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/window/tabStrip.ts). */
@@ -26,5 +26,5 @@ translatePage();
 await initSkins(cfg.skins);
 
 /** Window skin (tab bar, dialogs) = skin of the active tab. */
-export function setWindowSkin(id: string) { document.documentElement.dataset.skin = id; tabStrip.refresh(); }
+export function setWindowSkin(id: string) { wear(document.documentElement, id); tabStrip.refresh(); }
 setWindowSkin(DEFAULT_SKIN);

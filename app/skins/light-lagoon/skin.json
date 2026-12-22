@@ -1,0 +1,9 @@
+{
+  "name": "skin.light-lagoon",
+  "order": 61,
+  "preview": "preview.png",
+  "light": true,
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

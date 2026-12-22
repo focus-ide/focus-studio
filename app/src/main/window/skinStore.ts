@@ -12,7 +12,7 @@ import { loadStrings } from "../core/strings";
 // skins describes the format for users (and their Claude) who make their own.
 
 interface SkinInfo {
-  id: string; name: string | Record<string, string>; order: number; css: string; cssText?: string; preview?: string; user?: boolean;
+  id: string; name: string | Record<string, string>; order: number; css: string; cssText?: string; preview?: string; user?: boolean; light?: boolean;
   textures: { window?: string; panel?: string; pattern?: string };
 }
 
@@ -69,7 +69,7 @@ function readSkins(root: string, user: boolean): SkinInfo[] {
       // Built-ins: name = i18n key; user skins: a plain string or { "ru": "...", "en": "..." }.
       const name = typeof meta.name === "string" || (meta.name && typeof meta.name === "object") ? meta.name : d;
       out.push({
-        id, name, order: Number(meta.order ?? 100), css: pathToFileURL(cssFile).href, preview: file(meta.preview),
+        id, name, order: Number(meta.order ?? 100), css: pathToFileURL(cssFile).href, preview: file(meta.preview), ...(meta.light === true ? { light: true } : {}),
         textures: { window: file(tex.window), panel: file(tex.panel), pattern: file(tex.pattern) },
         ...(user ? { user: true, cssText: userSkinCss(fs.readFileSync(cssFile, "utf8").replace(/^﻿/, ""), id, dir) } : {}),
       });

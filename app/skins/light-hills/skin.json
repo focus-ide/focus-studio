@@ -1,0 +1,9 @@
+{
+  "name": "skin.light-hills",
+  "order": 62,
+  "preview": "preview.png",
+  "light": true,
+  "textures": {
+    "window": "bg.jpg"
+  }
+}

@@ -44,6 +44,7 @@ A copy works as it is: in your skins Focus rewrites every `[data-skin="..."]` se
 | `textures.window` | Picture behind the whole window (default file name `bg.png`). See "Textures" below. |
 | `textures.panel` | Picture laid over every card, the terminal and dialogs (default `panel.png`). Usually a subtle grain or noise with transparency. |
 | `textures.pattern` | Picture tiled over the window picture (no default; only when named). |
+| `light` | `true` for a light skin (dark words on light ground). The chat, the colours of code on the map, the terminal palette and the board then turn light by themselves; the skin sets the rest. |
 
 A texture counts only when its file really exists, so the default names do nothing when there is no such file.
 

@@ -9,6 +9,8 @@ import { t, lang } from "./i18n.js";
 
 export interface SkinInfo {
   id: string; name: string | Record<string, string>; order: number; css: string; cssText?: string; preview?: string; user?: boolean;
+  /** Dark words on light ground: what the skin does not set itself (the chat, the colours of code, the board) turns light. */
+  light?: boolean;
   textures: { window?: string; panel?: string; pattern?: string };
 }
 
@@ -195,6 +197,11 @@ function glassVars() {
   glassEl = sheet(glassEl, rules.join("\n"));
 }
 
+/** Puts a skin on an element: its variables, and what every light skin shares (styles/light.css). */
+export function wear(el: HTMLElement, id: string) {
+  el.dataset.skin = id;
+  el.toggleAttribute("data-light", !!skins.find((s) => s.id === id)?.light);
+}
 export const skinList = () => skins;
 export const resolveSkin = (id?: string) => (id && skins.some((s) => s.id === id) ? id : DEFAULT_SKIN);
 /** Built-in names are i18n keys; a user skin's name is a plain string or { ru, en }. */
@@ -212,7 +219,7 @@ function probe(id: string): HTMLElement {
   if (!p) {
     p = document.createElement("div");
     p.className = "skin-probe";
-    p.dataset.skin = id;
+    wear(p, id);
     document.body.appendChild(p);
     probes.set(id, p);
   }
@@ -284,7 +291,7 @@ export function skinSwatch(id: string): HTMLElement {
   const s = skins.find((x) => x.id === id);
   const w = document.createElement("span");
   w.className = "skin-sw";
-  w.dataset.skin = id;
+  wear(w, id);
   if (s?.preview) {
     const img = document.createElement("img");
     img.src = s.preview;

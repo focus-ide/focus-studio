@@ -1,0 +1,23 @@
+/* light-hills: light; misty hills at sunrise, terracotta and slate blue. */
+[data-skin="light-hills"] {
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --title-weight: 600; --part-title-case: none; --part-title-size: 13px; --part-title-spacing: .01em;
+  --bg: rgb(244, 236, 234); --win-art: none; --tex-shade: rgba(255, 255, 255, .10); --tex-blur: 14px;
+  --text: #2c2a3a; --text-strong: color-mix(in srgb, #2c2a3a 86%, #000); --text-dim: #5a5568; --text-mute: #7a7488; --placeholder: #7a7488;
+  --accent: #b8552a; --accent-text: #b8552a; --accent-soft: rgba(150, 96, 110, 0.12); --accent-2: #3d6fa8;
+  --btn-primary: #3d6fa8; --btn-primary-hi: color-mix(in srgb, #3d6fa8 88%, #fff); --btn-primary-text: #fff; --btn-primary-border: transparent; --btn-primary-glow: 0 3px 10px rgba(150, 96, 110, 0.22);
+  --gap: 8px; --card-bg: rgb(253, 249, 246); --card-fill: linear-gradient(180deg, rgba(253, 249, 246, 0.9), rgba(253, 249, 246, 0.8)); --card-active: linear-gradient(180deg, rgba(253, 249, 246, 0.96), rgba(244, 236, 234, 0.92));
+  --card-border: rgba(150, 96, 110, 0.28); --card-active-border: rgba(150, 96, 110, 0.5); --card-radius: 10px; --card-shadow: inset 0 1px 0 #fff, 0 6px 20px rgba(150, 96, 110, 0.13);
+  --head-bg: linear-gradient(180deg, rgba(253, 249, 246, 0.96), rgba(244, 236, 234, 0.86)); --term-bg: rgba(253, 249, 246, 0.74); --term-fg: #2c2a3a; --term-cursor: #b8552a; --term-sel: rgba(150, 96, 110, 0.22);
+  --field-bg: rgba(255, 255, 255, .82); --field-border: rgba(150, 96, 110, 0.34); --field-text: #2c2a3a;
+  --btn-bg: linear-gradient(180deg, #fff, rgba(244, 236, 234, 0.95)); --btn-text: #2c2a3a; --btn-hover: linear-gradient(180deg, #fff, rgba(150, 96, 110, 0.16)); --btn-border: rgba(150, 96, 110, 0.3); --btn-radius: 7px;
+  --hover: rgba(150, 96, 110, 0.09); --hover-solid: rgb(244, 236, 234); --sel: rgba(150, 96, 110, 0.2); --sel-text: #2c2a3a; --sel-sub: #5a5568; --divider: rgba(150, 96, 110, 0.18); --count-bg: rgba(150, 96, 110, 0.16); --count-text: #2c2a3a; --scroll: rgba(150, 96, 110, 0.28); --scroll-hi: rgba(150, 96, 110, 0.48);
+  --pop-bg: rgb(253, 249, 246); --pop-border: rgba(150, 96, 110, 0.36); --pop-shadow: 0 18px 50px rgba(150, 96, 110, 0.28); --backdrop: rgba(255, 255, 255, .5); --tip-bg: #fff; --tip-border: rgba(150, 96, 110, 0.36);
+  --bar-bg: rgb(244, 236, 234); --bar-art: linear-gradient(180deg, rgba(255, 255, 255, .75), transparent); --bar-border: rgba(150, 96, 110, 0.26); --tab-text: #5a5568; --tab-on-bg: #fff; --tab-on-text: #2c2a3a; --tab-hover: rgba(150, 96, 110, 0.1); --tab-sep: rgba(150, 96, 110, 0.16);
+  --ok: #1d8a52; --warn: #a8720a; --danger: #c43c46; --danger-fill: #c9443a; --danger-fill-hi: #d9574c; --info: #2463c4; --err-text: #b8323c; --note-text: #4b7a4f; --link: #b8552a; --link-strong: #b8552a;
+  --view-bg: linear-gradient(180deg, rgba(253, 249, 246, 0.62), rgba(244, 236, 234, 0.52)); --view-bg-solid: rgb(244, 236, 234); --view-head-bg: linear-gradient(180deg, rgba(253, 249, 246, 0.96), rgba(244, 236, 234, 0.88)); --view-line: rgba(150, 96, 110, 0.24); --view-text: #2c2a3a; --view-title: #2c2a3a; --view-sub: #5a5568; --view-icon: #b8552a; --view-label: #2c2a3a;
+  --view-btn-bg: rgba(255, 255, 255, .86); --view-btn-border: rgba(150, 96, 110, 0.34); --view-btn-text: #2c2a3a; --view-panel-bg: rgb(253, 249, 246); --view-chip-bg: linear-gradient(180deg, #fff, rgba(244, 236, 234, 0.96)); --view-chip-border: rgba(150, 96, 110, 0.42); --view-chip-glow: rgba(150, 96, 110, 0.16); --view-chip-text: #2c2a3a;
+  --view-group-border: rgba(150, 96, 110, 0.34); --view-group-bg: linear-gradient(160deg, rgba(150, 96, 110, 0.09), rgba(150, 96, 110, 0.03)); --view-card-a: #ffffff; --view-card-b: rgb(253, 249, 246); --view-card-mix: 10%; --view-card-text: #2c2a3a; --view-card-title: #2c2a3a; --view-card-why: #5a5568; --view-card-file: #7a7488; --view-card-radius: 11px; --view-card-edge: #fff;
+  --view-code-bg: #fbfcfd; --view-code-border: rgba(150, 96, 110, 0.26); --view-pop-bg: rgb(253, 249, 246);
+  --view-diff-add: #17803f; --view-diff-add-bg: rgba(38, 176, 92, .17); --view-diff-del: #c4333f; --view-diff-del-bg: rgba(228, 62, 74, .15); --view-st-new: #1f9d55; --view-st-mod: #e0a100; --view-st-del: #d6434d; --view-story: #c98a00;
+}
+[data-skin="light-hills"] .gp-root { background: linear-gradient(90deg, rgba(150, 96, 110, 0.18), transparent), var(--card-fill) var(--card-backdrop-layer,); }
