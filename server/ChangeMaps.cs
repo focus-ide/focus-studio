@@ -1,41 +1,75 @@
-using System.Collections.Concurrent;
+using System.Diagnostics;
 
 namespace Focus.Server;
 
-/// <summary>One change map (sheet) per tab; hooks are routed by tab id, with claude's session_id as fallback.</summary>
+/// <summary>One change map (sheet) per tab. It lives while the tab is in use here and comes back from its file later.</summary>
 public sealed class ChangeMaps(ServerOptions opts, UiHub hub, CodeIndex index, ILoggerFactory logs)
 {
-    private readonly ConcurrentDictionary<string, ChangeMap> _maps = new();
+    /// <summary>How long a map stays in memory with no window connected and no tool asking for it.</summary>
+    private static readonly TimeSpan Keep = TimeSpan.FromMinutes(10);
+
+    private readonly object _lock = new();
+    private readonly Dictionary<string, ChangeMap> _maps = new();
 
     /// <summary>The tab's map if it exists (lookups ask without creating one).</summary>
-    public ChangeMap? Find(string tab) => _maps.TryGetValue(tab, out var m) ? m : null;
-    private readonly ConcurrentDictionary<string, string> _sessionTab = new();
+    public ChangeMap? Find(string tab) { lock (_lock) return _maps.GetValueOrDefault(tab); }
 
-    public ChangeMap Get(string tab) =>
-        _maps.GetOrAdd(tab, t =>
+    public ChangeMap Get(string tab)
+    {
+        lock (_lock)
         {
-            var m = new ChangeMap(opts, hub, index, logs.CreateLogger<ChangeMap>(), t);
-            // Follow git status: cheap check every few seconds, a rebuild only when it changed.
-            _ = Task.Run(async () =>
+            if (!_maps.TryGetValue(tab, out var m))
             {
-                while (true)
-                {
-                    await Task.Delay(3000);
-                    await m.SyncGitAsync();
-                }
-            });
+                _maps[tab] = m = new ChangeMap(opts, hub, index, logs.CreateLogger<ChangeMap>(), tab);
+                m.Load(); // before anyone can change it: a save never loses the sheet on disk
+                _ = Task.Run(() => FollowAsync(tab, m));
+            }
+            m.UsedAt = DateTime.UtcNow;
             return m;
-        });
+        }
+    }
 
-    private readonly ConcurrentDictionary<string, string> _tabSession = new();
+    /// <summary>
+    /// Follow git status while the tab's window is connected: a check every few seconds, rarer where git is slow, a rebuild
+    /// only when something changed. A map nobody uses is saved and leaves the memory.
+    /// </summary>
+    private async Task FollowAsync(string tab, ChangeMap m)
+    {
+        const int Rest = 3000;
+        var rest = Rest;
+        while (true)
+        {
+            await Task.Delay(rest);
+            if (hub.HasClient(tab))
+            {
+                var sw = Stopwatch.StartNew();
+                await m.SyncGitAsync();
+                rest = (int)Math.Clamp(sw.ElapsedMilliseconds * 5, Rest, 60_000);
+                m.UsedAt = DateTime.UtcNow;
+                continue;
+            }
+            rest = Rest;
+            lock (_lock)
+            {
+                if (DateTime.UtcNow - m.UsedAt < Keep) continue;
+                m.SaveNow();
+                _maps.Remove(tab);
+                hub.Forget(tab);
+                return;
+            }
+        }
+    }
 
     private bool _hooked;
 
     /// <summary>Review tab: the window names the reviewed branch ref and its base; a new branch starts a new sheet.</summary>
     public void ListenToWindow()
     {
-        if (_hooked) return;
-        _hooked = true;
+        lock (_lock)
+        {
+            if (_hooked) return;
+            _hooked = true;
+        }
         hub.ClientMessage += (tab, msg) =>
         {
             if ((string?)msg["type"] != "review") return;
@@ -56,26 +90,9 @@ public sealed class ChangeMaps(ServerOptions opts, UiHub hub, CodeIndex index, I
     public async Task PauseGitAsync(int ms)
     {
         GitPausedUntil = ms > 0 ? DateTime.UtcNow.AddMilliseconds(Math.Min(ms, 300_000)) : DateTime.MinValue;
-        if (ms > 0) foreach (var m in _maps.Values) await m.WaitGitIdleAsync();
-    }
-
-    public void SetSession(string? tab, string? sessionId)
-    {
-        if (string.IsNullOrWhiteSpace(tab) || string.IsNullOrWhiteSpace(sessionId)) return;
-        _tabSession[tab] = sessionId;
-        _sessionTab[sessionId] = tab;
-    }
-
-    public string? SessionOf(string tab) => _tabSession.TryGetValue(tab, out var s) ? s : null;
-
-    public ChangeMap ForHook(string? tab, string? sessionId)
-    {
-        if (!string.IsNullOrWhiteSpace(tab))
-        {
-            if (!string.IsNullOrWhiteSpace(sessionId)) { _sessionTab[sessionId] = tab; _tabSession[tab] = sessionId; }
-            return Get(tab);
-        }
-        if (!string.IsNullOrWhiteSpace(sessionId) && _sessionTab.TryGetValue(sessionId, out var known)) return Get(known);
-        return Get(string.IsNullOrWhiteSpace(sessionId) ? UiHub.DefaultTab : "session:" + sessionId);
+        if (ms <= 0) return;
+        List<ChangeMap> all;
+        lock (_lock) all = _maps.Values.ToList();
+        foreach (var m in all) await m.WaitGitIdleAsync();
     }
 }

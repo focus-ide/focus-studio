@@ -30,10 +30,10 @@ public sealed partial class ChangeMap
         if (sol == null) return null;
 
         var walk = new List<DocumentId>();
+        var texts = GitTexts(rev, files);
         foreach (var rel in files)
         {
-            var (code, text) = Git(new[] { "show", $"{(rev == ":" ? "" : rev)}:./{rel}" });
-            if (code != 0 || text.Contains('\0')) continue;
+            if (texts.GetValueOrDefault(rel) is not { } text) continue;
             var abs = Path.GetFullPath(Path.Combine(opts.Project, rel));
             var src = SourceText.From(text, Encoding.UTF8);
             var ids = DocumentIds(sol, abs, rel);

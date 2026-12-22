@@ -88,13 +88,16 @@ public sealed class CodeIndex : IDisposable
 
     public string Status => $"{_percent}% ({_status})";
 
-    /// <summary>Start the background load (idempotent).</summary>
+    private DateTime _nextStart; // a failed first load is tried again no sooner
+
+    /// <summary>Start the background load (idempotent; one that failed starts again a while later).</summary>
     public void Start()
     {
         lock (_startLock)
         {
-            if (_initial != null) return;
-            if (!_readOnly) StartWatcher();
+            if (_initial is { IsFaulted: false } || DateTime.UtcNow < _nextStart) return;
+            if (!_readOnly && _watcher == null) StartWatcher();
+            _nextStart = DateTime.UtcNow.AddSeconds(30);
             _initial = Task.Run(InitialLoadAsync);
         }
     }
@@ -112,9 +115,12 @@ public sealed class CodeIndex : IDisposable
     public async Task<(CodeGraph? Graph, string? Wait)> TryGetAsync(int waitMs = 10000)
     {
         Start();
-        if (!_initial!.IsCompleted) await Task.WhenAny(_initial, Task.Delay(waitMs));
-        if (!_initial.IsCompleted)
+        var load = _initial!;
+        if (!load.IsCompleted) await Task.WhenAny(load, Task.Delay(waitMs));
+        if (!load.IsCompleted)
             return (null, $"Code index is loading: {Status}. Try again a bit later.");
+        if (load.IsFaulted)
+            return (null, $"Code index did not load: {load.Exception!.InnerException?.Message} It is tried again: ask in half a minute.");
         return (await EnsureLoadedAsync(), null);
     }
 
@@ -201,8 +207,15 @@ public sealed class CodeIndex : IDisposable
         await FlushSafeAsync(); // edits that arrived while loading
     }
 
-    /// <summary>Graph is served from the cache: open the workspace, then re-index what changed since the cache was written.</summary>
+    /// <summary>Graph is served from the cache: open the workspace, then re-index what changed since the cache was written.
+    /// Until it succeeds the graph stays as the cache has it, so a failure is tried again, more and more rarely.</summary>
     private async Task VerifyCacheAsync(Dictionary<string, (long Size, long Mtime)> stamps)
+    {
+        for (var wait = 30; !await TryVerifyCacheAsync(stamps); wait = Math.Min(wait * 2, 600))
+            await Task.Delay(TimeSpan.FromSeconds(wait));
+    }
+
+    private async Task<bool> TryVerifyCacheAsync(Dictionary<string, (long Size, long Mtime)> stamps)
     {
         try
         {
@@ -239,8 +252,9 @@ public sealed class CodeIndex : IDisposable
             await FlushSafeAsync();
             SetProgress(100, "ready");
             if (changed > 0) { await _gate.WaitAsync(); try { SaveCacheLocked(); } finally { _gate.Release(); } }
+            return true;
         }
-        catch (Exception ex) { _log.LogWarning("Code index: cache check failed: {Msg}", ex.Message); }
+        catch (Exception ex) { _log.LogWarning("Code index: cache check failed: {Msg}", ex.Message); return false; }
     }
 
     private int VerifyChanged;
@@ -272,16 +286,21 @@ public sealed class CodeIndex : IDisposable
         catch (Exception ex) { _log.LogWarning("Code index: cache save failed: {Msg}", ex.Message); }
     }
 
-    /// <summary>After incremental updates: write the cache once things calm down.</summary>
+    private const int SaveAfterMs = 10 * 60_000;
+    private bool _saveDue;
+
+    /// <summary>After incremental updates: write the cache, once for all the edits of the next minutes (it is written whole;
+    /// what it misses is re-indexed at the next start). Caller holds _gate.</summary>
     private void ScheduleSave()
     {
-        if (_readOnly) return; // self-test changes files in memory only: such a graph must not be cached
+        if (_readOnly || _saveDue) return; // self-test changes files in memory only: such a graph must not be cached
+        _saveDue = true;
         _saveTimer ??= new Timer(_ => _ = Task.Run(async () =>
         {
             await _gate.WaitAsync();
-            try { if (_cur != null) SaveCacheLocked(); } finally { _gate.Release(); }
+            try { _saveDue = false; if (_cur != null) SaveCacheLocked(); } finally { _gate.Release(); }
         }), null, Timeout.Infinite, Timeout.Infinite);
-        _saveTimer.Change(10000, Timeout.Infinite);
+        _saveTimer.Change(SaveAfterMs, Timeout.Infinite);
     }
 
     private async Task<Loaded> LoadAllAsync(bool linksInBackground = false)
@@ -508,8 +527,7 @@ public sealed class CodeIndex : IDisposable
         var pid = ProjectId.CreateNewId("FocusAdhoc");
         var docs = SourceFiles().Select(f => DocumentInfo.Create(
             DocumentId.CreateNewId(pid, f), Path.GetFileName(f),
-            loader: TextLoader.From(TextAndVersion.Create(SourceText.From(File.ReadAllText(f)), VersionStamp.Create(), f)),
-            filePath: f)).ToList();
+            loader: new FileTextLoader(f, System.Text.Encoding.UTF8), filePath: f)).ToList();
 
         // Framework references from the running runtime; project-specific DLLs are unknown here.
         var tpa = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?.Split(Path.PathSeparator) ?? Array.Empty<string>();
@@ -738,15 +756,29 @@ public sealed class CodeIndex : IDisposable
         _debounce?.Change(300, Timeout.Infinite); // coalesce a burst of events
     }
 
-    /// <summary>Watcher buffer overflowed: re-check every source file written since the load (unchanged ones are skipped by hash).</summary>
+    private int _rescan; // 0 = none, 1 = one runs, 2 = one runs and the files are to be looked at once more
+
+    /// <summary>Watcher buffer overflowed: re-check every source file written since the load (unchanged ones are skipped by
+    /// hash). Overflows come in bursts: one scan at a time, for all that came meanwhile.</summary>
     private void OnFsOverflow()
     {
-        var since = _loadStartUtc.AddSeconds(-2);
-        _ = Task.Run(() =>
+        if (Interlocked.Exchange(ref _rescan, 2) != 0) return;
+        _ = Task.Run(async () =>
         {
-            foreach (var f in SourceFiles())
-                if (File.GetLastWriteTimeUtc(f) > since) _pending[f] = 0;
-            _debounce?.Change(300, Timeout.Infinite);
+            do
+            {
+                await Task.Delay(1000);
+                Volatile.Write(ref _rescan, 1);
+                try
+                {
+                    var since = _loadStartUtc.AddSeconds(-2);
+                    foreach (var f in SourceFiles())
+                        if (File.GetLastWriteTimeUtc(f) > since) _pending[f] = 0;
+                }
+                catch (Exception ex) { _log.LogWarning("Code index: file scan failed: {Msg}", ex.Message); }
+                _debounce?.Change(300, Timeout.Infinite);
+            }
+            while (Interlocked.CompareExchange(ref _rescan, 0, 1) != 1);
         });
     }
 
@@ -928,7 +960,7 @@ public sealed class CodeIndex : IDisposable
         {
             sw.Restart();
             var hits = await InactiveCode.FindAsync(index, project, inactive);
-            Console.WriteLine($"selftest: '{inactive}' in inactive #if code: {sw.ElapsedMilliseconds} ms, {hits?.ToJsonString() ?? "workspace not ready"}");
+            Console.WriteLine($"selftest: '{inactive}' in inactive #if code: {sw.ElapsedMilliseconds} ms, {hits?.Hits.ToJsonString() ?? "workspace not ready"}");
         }
         return probeSym != null ? 0 : 1;
     }

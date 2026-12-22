@@ -138,16 +138,18 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         "The first call indexes the project's YAML assets (cached afterwards).")]
     public async Task<string> UnityWhereUsed([Description("The script: path to the .cs file (relative or absolute) or its file name.")] string script)
     {
-        var cs = FindFile(script, ".cs");
-        if (cs == null) return WithReview($"Script '{script}' not found in the project.", script, notFound: true);
+        var (root, note) = await AssetsRootAsync();
+        string Rel(string abs) => Path.GetRelativePath(root, abs).Replace('\\', '/');
+        var cs = FindFile(root, script, ".cs");
+        if (cs == null) return note + WithReview($"Script '{script}' not found in the project.", script, notFound: true);
         var meta = cs + ".meta";
-        if (!File.Exists(meta)) return $"No {Rel(meta)}: is this a Unity project?";
+        if (!File.Exists(meta)) return note + $"No {Rel(meta)}: is this a Unity project?";
         var m = Regex.Match(File.ReadAllText(meta), @"^guid:\s*([0-9a-fA-F]{32})", RegexOptions.Multiline);
-        if (!m.Success) return $"No guid in {Rel(meta)}.";
+        if (!m.Success) return note + $"No guid in {Rel(meta)}.";
         var guid = m.Groups[1].Value.ToLowerInvariant();
-        var places = await WhereUsedIndex.For(opts.Project, "unity").FindAsync(guid);
+        var places = await WhereUsedIndex.For(root, "unity").FindAsync(guid);
         static int Order(string f) => f.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) ? 0 : f.EndsWith(".unity", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
-        return WithReview(Report(Rel(cs), places.OrderBy(p => Order(p.File)).ThenBy(p => p.File, StringComparer.OrdinalIgnoreCase).ToList()), script, notFound: false);
+        return note + WithReview(Report(Rel(cs), places.OrderBy(p => Order(p.File)).ThenBy(p => p.File, StringComparer.OrdinalIgnoreCase).ToList()), script, notFound: false);
     }
 
     [McpServerTool(Name = "godot_where_used"), Description(
@@ -156,16 +158,26 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         "object bubble: show the script itself.")]
     public async Task<string> GodotWhereUsed([Description("The script: path to the .gd/.cs file (relative or absolute) or its file name.")] string script)
     {
-        var file = FindFile(script, ".gd") ?? FindFile(script, ".cs");
-        if (file == null) return WithReview($"Script '{script}' not found in the project.", script, notFound: true);
+        var (root, note) = await AssetsRootAsync();
+        string Rel(string abs) => Path.GetRelativePath(root, abs).Replace('\\', '/');
+        var file = FindFile(root, script, ".gd") ?? FindFile(root, script, ".cs");
+        if (file == null) return note + WithReview($"Script '{script}' not found in the project.", script, notFound: true);
         // Godot root: the nearest folder with project.godot above the script.
         var dir = Path.GetDirectoryName(file);
         while (dir != null && !File.Exists(Path.Combine(dir, "project.godot"))) dir = Path.GetDirectoryName(dir);
-        if (dir == null) return $"No project.godot above {Rel(file)}: is this a Godot project?";
+        if (dir == null) return note + $"No project.godot above {Rel(file)}: is this a Godot project?";
         var res = "res://" + Path.GetRelativePath(dir, file).Replace('\\', '/');
         var places = await WhereUsedIndex.For(dir, "godot").FindAsync(res);
-        return WithReview(Report(Rel(file), places.OrderBy(p => p.File, StringComparer.OrdinalIgnoreCase).ToList()), script, notFound: false);
+        return note + WithReview(Report(Rel(file), places.OrderBy(p => p.File, StringComparer.OrdinalIgnoreCase).ToList()), script, notFound: false);
     }
+
+    /// <summary>Where the scenes and prefabs are: the tab's folder, or for a branch's copy (it has only the code) the project's
+    /// main folder, with a line for the answer that says so.</summary>
+    private async Task<(string Root, string Note)> AssetsRootAsync() =>
+        await ThinCopy.MainFolderAsync(opts.Project) is { } main
+            ? (main, "Searched the project's main folder: this tab's folder is a branch's copy without scenes and prefabs, so what " +
+                     $"only the branch changes in them or adds is not seen here ({main}).\n")
+            : (opts.Project, "");
 
     /// <summary>Review tab: these lookups read the working folder, not the reviewed branch - one line on top says so.</summary>
     private string WithReview(string answer, string script, bool notFound)
@@ -186,20 +198,20 @@ public sealed class LayerTools(ChangeMaps maps, TabContext ctx, ServerOptions op
         return sb.ToString().TrimEnd();
     }
 
-    private string Rel(string abs) => Path.GetRelativePath(opts.Project, abs).Replace('\\', '/');
-
-    /// <summary>A path (relative or absolute), or just a file name / class name searched in the project.</summary>
-    private string? FindFile(string script, string ext)
+    /// <summary>A path (relative or absolute), or just a file name / class name searched in the folder.</summary>
+    private string? FindFile(string root, string script, string ext)
     {
         script = script.Trim().Trim('"');
         if (script.Length == 0) return null;
-        var abs = Path.IsPathRooted(script) ? script : Path.Combine(opts.Project, script);
+        var abs = Path.GetFullPath(Path.Combine(opts.Project, script));
+        var rel = Path.GetRelativePath(opts.Project, abs);
+        if (!rel.StartsWith("..") && !Path.IsPathRooted(rel)) abs = Path.Combine(root, rel); // the same place in the folder that is searched
         if (File.Exists(abs)) return Path.GetFullPath(abs);
         var name = Path.GetFileName(script);
         if (!name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) name += ext;
         var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Library", "Temp", "Logs", "obj", "bin", ".git", ".godot", "node_modules", "Packages" };
         var stack = new Stack<string>();
-        stack.Push(opts.Project);
+        stack.Push(root);
         while (stack.Count > 0)
         {
             var d = stack.Pop();

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 
 namespace Focus.Server;
 
@@ -9,6 +8,19 @@ public static class ThinCopy
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static bool? _sparse;
 
+    private static async Task<bool> IsSparseAsync(string project) =>
+        _sparse ??= (await Git(project, "config", "--get", "core.sparseCheckout")).output.Trim() == "true";
+
+    /// <summary>For a thin copy the project's main folder: all its assets are there. Null when the folder is a whole one.</summary>
+    public static async Task<string?> MainFolderAsync(string project)
+    {
+        if (!await IsSparseAsync(project)) return null;
+        var (code, output) = await Git(project, "rev-parse", "--git-common-dir");
+        var git = Path.GetFullPath(Path.Combine(project, output.Trim()));
+        var main = code == 0 && Path.GetFileName(git) == ".git" ? Path.GetDirectoryName(git) : null;
+        return string.Equals(main, Path.GetFullPath(project).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase) ? null : main;
+    }
+
     public static async Task MaterializeAsync(string project, string absPath)
     {
         try
@@ -17,8 +29,7 @@ public static class ThinCopy
             var root = Path.GetFullPath(project).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
             var full = Path.GetFullPath(absPath);
             if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return;
-            _sparse ??= (await Git(project, "config", "--get", "core.sparseCheckout")).output.Trim() == "true";
-            if (_sparse != true) return;
+            if (!await IsSparseAsync(project)) return;
             var rel = full[root.Length..].Replace('\\', '/');
             await Gate.WaitAsync();
             try
@@ -40,13 +51,8 @@ public static class ThinCopy
 
     private static async Task<(int code, string output)> Git(string cwd, params string[] args)
     {
-        var psi = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-        };
+        var psi = ChangeMap.GitCommand(cwd, args);
         psi.Environment["GIT_LFS_SKIP_SMUDGE"] = "1";
-        foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         var o = p.StandardOutput.ReadToEndAsync();
         var e = p.StandardError.ReadToEndAsync();

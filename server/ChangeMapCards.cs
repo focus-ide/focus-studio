@@ -10,8 +10,8 @@ namespace Focus.Server;
 public sealed partial class ChangeMap
 {
     private readonly List<Change> _extra = new();
-    private int _saveGen;
-    private bool _restored;
+    private int _saveGen, _shown;
+    private readonly object _saveLock = new();
 
     // ---------- map_show_code / map_show_proposed ----------
 
@@ -69,6 +69,7 @@ public sealed partial class ChangeMap
     public string ShowGit(string range)
     {
         range = string.IsNullOrWhiteSpace(range) ? "uncommitted" : range.Trim();
+        if (range.StartsWith('-') || range.Contains("..-")) return $"'{range}' is not a commit or a range."; // git would take it for an option
         string[] diffArgs;
         string? textRev, nodeRev, status;
         if (range is "uncommitted" or "working")
@@ -93,14 +94,14 @@ public sealed partial class ChangeMap
         if (code != 0) return $"git failed for '{range}': {output.Trim()}";
 
         var perFile = ParseUnifiedDiff(output);
+        // only C# is divided by its text into members; the rest is one card a file
+        var texts = textRev == null ? null : GitTexts(textRev, perFile.Where(f => !f.gone && IsCs(f.rel)).Select(f => f.rel).ToList());
         int cards = 0;
-        foreach (var (rel, hunks) in perFile)
+        foreach (var (rel, hunks, gone) in perFile)
         {
-            string? after = textRev == null
-                ? (File.Exists(Path.Combine(opts.Project, rel)) ? ReadText(Path.Combine(opts.Project, rel)) : null)
-                : Git(new[] { "show", $"{(textRev == ":" ? "" : textRev)}:./{rel}" }).output;
-            if (after == null) continue;
-            foreach (var c in GroupHunks(rel, after, hunks, $"git:{range}:"))
+            var abs = Path.Combine(opts.Project, rel);
+            var after = gone || !IsCs(rel) ? "" : texts != null ? texts.GetValueOrDefault(rel) ?? "" : File.Exists(abs) ? ReadText(abs) : "";
+            foreach (var c in gone ? new() { DeletedCard(rel, hunks, $"git:{range}:") } : GroupHunks(rel, after, hunks, $"git:{range}:"))
             {
                 c.Status = status;
                 c.Rev = nodeRev;
@@ -125,24 +126,30 @@ public sealed partial class ChangeMap
 
     private static readonly Regex HunkHeader = new(@"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", RegexOptions.Compiled);
 
-    private static List<(string rel, List<Hunk> hunks)> ParseUnifiedDiff(string diff)
+    private static bool IsCs(string rel) => rel.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Files of a -U0 diff with their hunks; gone = the diff deletes the file (rel is its old path).</summary>
+    private static List<(string rel, List<Hunk> hunks, bool gone)> ParseUnifiedDiff(string diff)
     {
-        var result = new List<(string, List<Hunk>)>();
+        var result = new List<(string, List<Hunk>, bool)>();
         List<Hunk>? cur = null;
         Hunk? h = null;
+        var old = "";
+        static string Name(string s) { s = s[4..].Trim().Trim('"'); return s.StartsWith("a/") || s.StartsWith("b/") ? s[2..] : s; }
         foreach (var raw in diff.Replace("\r\n", "\n").Split('\n'))
         {
             if (raw.StartsWith("diff ")) { cur = null; h = null; continue; }
-            if (raw.StartsWith("+++ "))
+            // the two name lines stand before the first hunk; later such a line is a removed "-- x" or an added "++ x"
+            if (h == null && raw.StartsWith("--- ")) { old = Name(raw); continue; }
+            if (h == null && raw.StartsWith("+++ "))
             {
-                var p = raw[4..].Trim();
-                if (p == "/dev/null") { cur = null; continue; } // deleted file: nothing to show in the current tree
-                if (p.StartsWith("b/")) p = p[2..];
+                var p = Name(raw);
+                var gone = p == "/dev/null";
                 cur = new List<Hunk>();
-                result.Add((p.Trim('"'), cur));
+                result.Add((gone ? old : p, cur, gone));
                 continue;
             }
-            if (cur == null || raw.StartsWith("--- ")) continue;
+            if (cur == null) continue;
             var m = HunkHeader.Match(raw);
             if (m.Success)
             {
@@ -162,17 +169,29 @@ public sealed partial class ChangeMap
         return code == 0 ? o.Trim() : rev;
     }
 
+    /// <summary>A git command in the folder. File names come as they are and diffs with a/ and b/, whatever the user's git
+    /// settings say.</summary>
+    internal static ProcessStartInfo GitCommand(string dir, params string[] args)
+    {
+        var psi = new ProcessStartInfo("git")
+        {
+            WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var o in new[] { "core.quotePath=false", "diff.mnemonicPrefix=false", "diff.noprefix=false" })
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(o);
+        }
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        return psi;
+    }
+
     private (int code, string output) Git(string[] args)
     {
         try
         {
-            var psi = new ProcessStartInfo("git")
-            {
-                WorkingDirectory = opts.Project, RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-            };
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi)!;
+            using var p = Process.Start(GitCommand(opts.Project, args))!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
             if (!p.WaitForExit(30_000))
@@ -186,8 +205,8 @@ public sealed partial class ChangeMap
     }
 
     /// <summary>
-    /// Texts of many files at one revision through one `git cat-file --batch` (a process per file costs ~80 ms). Paths
-    /// are relative to the project folder. A missing file or a binary one (a NUL inside) is null.
+    /// Texts of many files at one revision (":" = the index) through one `git cat-file --batch` (a process per file costs
+    /// ~80 ms). Paths are relative to the project folder. A missing file or a binary one (a NUL inside) is null.
     /// </summary>
     private Dictionary<string, string?> GitTexts(string rev, IReadOnlyList<string> rels)
     {
@@ -196,13 +215,8 @@ public sealed partial class ChangeMap
         Process? p = null;
         try
         {
-            var psi = new ProcessStartInfo("git")
-            {
-                WorkingDirectory = opts.Project, RedirectStandardInput = true, RedirectStandardOutput = true,
-                RedirectStandardError = true, UseShellExecute = false,
-            };
-            psi.ArgumentList.Add("cat-file");
-            psi.ArgumentList.Add("--batch");
+            var psi = GitCommand(opts.Project, "cat-file", "--batch");
+            psi.RedirectStandardInput = true;
             p = Process.Start(psi)!;
             _ = p.StandardError.ReadToEndAsync();
             var proc = p;
@@ -212,7 +226,7 @@ public sealed partial class ChangeMap
                 try
                 {
                     using var w = new StreamWriter(proc.StandardInput.BaseStream, new UTF8Encoding(false)) { NewLine = "\n" };
-                    foreach (var rel in rels) w.WriteLine($"{rev}:./{rel}");
+                    foreach (var rel in rels) w.WriteLine($"{(rev == ":" ? "" : rev)}:./{rel}");
                 }
                 catch { } // git gone: the reader stops too
             });
@@ -328,13 +342,11 @@ public sealed partial class ChangeMap
     private string StateFile =>
         Path.Combine(UserProjectDir, "tabs", Regex.Replace(tab, @"[^A-Za-z0-9_-]", "_") + ".json");
 
-    /// <summary>Load the tab's saved sheet once (on the first panel connect) and publish it.</summary>
-    public async Task RestoreAsync()
+    /// <summary>The tab's saved sheet; the registry loads it right after creating the map.</summary>
+    public void Load()
     {
         lock (_lock)
         {
-            if (_restored) return;
-            _restored = true;
             try
             {
                 if (File.Exists(StateFile) && JsonSerializer.Deserialize<SavedSheet>(File.ReadAllText(StateFile), UiHub.Json) is { } s)
@@ -342,7 +354,7 @@ public sealed partial class ChangeMap
                     foreach (var kv in s.Baseline) _baseline[kv.Key] = kv.Value;
                     foreach (var kv in s.ByFile) _byFile[kv.Key] = kv.Value;
                     foreach (var kv in s.Notes) _notes[kv.Key] = kv.Value;
-                    _order.AddRange(s.Order);
+                    _order.AddRange(s.Order.Distinct(StringComparer.OrdinalIgnoreCase));
                     _extra.AddRange(s.Extra);
                     if (s.Groups != null) _groups.AddRange(s.Groups);
                     if (s.Chapters != null) _chapters.AddRange(s.Chapters.OrderBy(c => c.Step));
@@ -355,9 +367,18 @@ public sealed partial class ChangeMap
             }
             catch (Exception ex) { log.LogWarning("tab sheet restore failed: {Msg}", ex.Message); }
         }
-        await hub.ShowChangesAsync(tab, BuildGraph());
-        _ = Task.Run(RefreshEdgesAsync);
-        _ = SyncGitAsync(force: true);
+    }
+
+    /// <summary>A window connected: the first one gets the loaded sheet at once, and git is looked at without waiting for
+    /// the next tick.</summary>
+    public async Task ShowAsync()
+    {
+        if (Interlocked.Exchange(ref _shown, 1) == 0)
+        {
+            await SendGraphAsync();
+            _ = Task.Run(RefreshEdgesAsync);
+        }
+        _ = SyncGitAsync();
     }
 
     private void ScheduleSave()
@@ -366,7 +387,17 @@ public sealed partial class ChangeMap
         _ = Task.Run(async () =>
         {
             await Task.Delay(500);
-            if (gen != _saveGen) return;
+            if (gen == _saveGen) SaveNow();
+        });
+    }
+
+    /// <summary>The sheet to its file, if it changed since it was loaded: written aside and then put in place, so the file
+    /// is whole even if the process is stopped meanwhile.</summary>
+    public void SaveNow()
+    {
+        if (_saveGen == 0) return;
+        lock (_saveLock)
+        {
             try
             {
                 string json;
@@ -380,9 +411,11 @@ public sealed partial class ChangeMap
                     }, UiHub.Json);
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
-                File.WriteAllText(StateFile, json);
+                var tmp = StateFile + ".tmp";
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, StateFile, overwrite: true);
             }
             catch (Exception ex) { log.LogWarning("tab sheet save failed: {Msg}", ex.Message); }
-        });
+        }
     }
 }

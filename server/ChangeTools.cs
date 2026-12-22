@@ -172,7 +172,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     public async Task<string> SetCommitMessage(UiHub hub, [Description("Commit message.")] string text)
     {
         int n = await hub.SendToTabAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject { ["type"] = "commit-message", ["text"] = text, ["agent"] = ctx.Agent });
-        return n > 0 ? "The commit message is in the field." : "The Focus window is not connected.";
+        return n > 0 ? "The commit message is in the field (words the user has typed there themself stay instead of it)." : "The Focus window is not connected.";
     }
 
     [McpServerTool(Name = "create_pr"), Description(

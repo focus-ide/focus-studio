@@ -20,12 +20,16 @@ public sealed class UiHub
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    private sealed record Client(WebSocket Ws, SemaphoreSlim Send, string Tab);
+    private sealed record Client(WebSocket Ws, SemaphoreSlim Send, string Tab)
+    {
+        public long ChangesNo; // number of the last change map sent to it (only under Send)
+    }
 
     private sealed class TabState
     {
         public JsonObject? LastGraph;
         public JsonObject? LastChanges;
+        public long ChangesNo;
         public JsonArray Selection = new();
         public DateTimeOffset SelectionAt = DateTimeOffset.MinValue;
     }
@@ -38,6 +42,16 @@ public sealed class UiHub
     {
         if (!_tabs.TryGetValue(tab, out var s)) _tabs[tab] = s = new TabState();
         return s;
+    }
+
+    /// <summary>Is a window (or a view of it) connected for the tab now?</summary>
+    public bool HasClient(string tab) => _clients.Values.Any(c => c.Tab == tab && c.Ws.State == WebSocketState.Open);
+
+    /// <summary>The tab is gone for long: its last diagram, map and selection go too.</summary>
+    public void Forget(string tab)
+    {
+        lock (_lock) _tabs.Remove(tab);
+        _miss.TryRemove(tab, out _);
     }
 
     public (JsonArray Nodes, DateTimeOffset At) CurrentSelection(string tab)
@@ -60,16 +74,19 @@ public sealed class UiHub
         return await BroadcastAsync(tab, msg);
     }
 
-    /// <summary>Change map for "changes" views.</summary>
-    public async Task<int> ShowChangesAsync(string tab, JsonObject graph)
+    /// <summary>Change map for "changes" views. no grows with every map built: one that comes after a newer one is dropped.</summary>
+    public async Task<int> ShowChangesAsync(string tab, JsonObject graph, long no)
     {
         string msg;
         lock (_lock)
         {
-            State(tab).LastChanges = graph;
+            var s = State(tab);
+            if (no <= s.ChangesNo) return 0;
+            s.ChangesNo = no;
+            s.LastChanges = graph;
             msg = new JsonObject { ["type"] = "changes", ["graph"] = graph.DeepClone() }.ToJsonString();
         }
-        return await BroadcastAsync(tab, msg);
+        return await BroadcastAsync(tab, msg, no);
     }
 
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _pending = new();
@@ -111,7 +128,7 @@ public sealed class UiHub
     /// <summary>Any message for the tab's window (e.g. a commit message to put into the field).</summary>
     public Task<int> SendToTabAsync(string tab, JsonObject msg) => BroadcastAsync(tab, msg.ToJsonString());
 
-    private async Task<int> BroadcastAsync(string tab, string text)
+    private async Task<int> BroadcastAsync(string tab, string text, long changesNo = 0)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
         int sent = 0;
@@ -119,7 +136,7 @@ public sealed class UiHub
         {
             if (c.Tab != tab) continue;
             if (c.Ws.State != WebSocketState.Open) { _clients.TryRemove(id, out _); continue; }
-            try { await SendAsync(c, bytes, CancellationToken.None); sent++; }
+            try { await SendAsync(c, bytes, CancellationToken.None, changesNo); sent++; }
             catch
             {
                 // a broken socket is dropped for good: close it, so the window sees it and reconnects (else it stays deaf)
@@ -130,11 +147,16 @@ public sealed class UiHub
         return sent;
     }
 
-    // One send at a time per socket.
-    private static async Task SendAsync(Client c, byte[] bytes, CancellationToken ct)
+    // One send at a time per socket; a change map older than the one it has is not sent.
+    private static async Task SendAsync(Client c, byte[] bytes, CancellationToken ct, long changesNo = 0)
     {
         await c.Send.WaitAsync(ct);
-        try { await c.Ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct); }
+        try
+        {
+            if (changesNo > 0 && changesNo <= c.ChangesNo) return;
+            if (changesNo > 0) c.ChangesNo = changesNo;
+            await c.Ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+        }
         finally { c.Send.Release(); }
     }
 
@@ -146,17 +168,17 @@ public sealed class UiHub
         try
         {
             // Replay the tab's last data to a freshly connected panel.
-            var replay = new List<string>();
+            var replay = new List<(string Text, long ChangesNo)>();
             lock (_lock)
             {
                 var s = State(tab);
                 if (s.LastChanges != null)
-                    replay.Add(new JsonObject { ["type"] = "changes", ["graph"] = s.LastChanges.DeepClone() }.ToJsonString());
+                    replay.Add((new JsonObject { ["type"] = "changes", ["graph"] = s.LastChanges.DeepClone() }.ToJsonString(), s.ChangesNo));
                 if (s.LastGraph != null)
-                    replay.Add(new JsonObject { ["type"] = "graph", ["graph"] = s.LastGraph.DeepClone(), ["replay"] = true }.ToJsonString());
+                    replay.Add((new JsonObject { ["type"] = "graph", ["graph"] = s.LastGraph.DeepClone(), ["replay"] = true }.ToJsonString(), 0));
             }
-            foreach (var r0 in replay)
-                await SendAsync(client, Encoding.UTF8.GetBytes(r0), ct);
+            foreach (var (text, no) in replay)
+                await SendAsync(client, Encoding.UTF8.GetBytes(text), ct, no);
 
             var buf = new byte[64 * 1024];
             using var ms = new MemoryStream();

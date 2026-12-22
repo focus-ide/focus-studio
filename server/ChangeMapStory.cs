@@ -398,7 +398,7 @@ public sealed partial class ChangeMap
     /// <summary>The text an anchor is looked up in: the reviewed branch tip in a review tab, else the text the card shows.</summary>
     private string[]? AnchorLines(Change c)
     {
-        if (!Review || _branchRev == null) return CardLines(c);
+        if (!Review || _branchRev == null || c.FileState == "deleted") return CardLines(c);
         var (code, output) = Git(new[] { "show", $"{_branchRev}:./{c.File}" });
         return code != 0 || output.Contains('\0') ? null : output.Replace("\r\n", "\n").Split('\n');
     }
@@ -409,18 +409,19 @@ public sealed partial class ChangeMap
         line >= 1 && line <= text.Length && Squash(text[line - 1]).Contains(key, StringComparison.Ordinal);
 
     /// <summary>Lines of the text a card shows: the file at the card's revision (branch tip in a review, the index for
-    /// ':'), or the working file.</summary>
+    /// ':'), the last text of a deleted file, or the working file.</summary>
     private string[]? CardLines(Change c)
     {
         string? text;
-        if (c.Rev == null)
+        var rev = c.Rev ?? (c.FileState == "deleted" ? _baseRev ?? "HEAD" : null);
+        if (rev == null)
         {
             var abs = Path.Combine(opts.Project, c.File);
             text = File.Exists(abs) ? ReadText(abs) : null;
         }
         else
         {
-            var (code, output) = Git(new[] { "show", $"{(c.Rev == ":" ? "" : c.Rev)}:./{c.File}" });
+            var (code, output) = Git(new[] { "show", $"{(rev == ":" ? "" : rev)}:./{c.File}" });
             text = code == 0 ? output : null;
         }
         return text == null || text.Contains('\0') ? null : text.Replace("\r\n", "\n").Split('\n');

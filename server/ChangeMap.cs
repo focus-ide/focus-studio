@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DiffPlex;
@@ -29,6 +27,8 @@ public sealed class Change
     public int[]? Range { get; set; }
     public JsonArray? Snippet { get; set; }
     public string? Title { get; set; }
+    /// <summary>"deleted" for a file that is gone; else the state comes from git status.</summary>
+    public string? FileState { get; set; }
 }
 
 public sealed class Annotation
@@ -61,6 +61,9 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
     private string _sheetTitle = "";
     private DateTimeOffset _sheetStarted = DateTimeOffset.UtcNow;
     private int _edgeGen;
+
+    /// <summary>When a window or a tool last had to do with the map (the registry's: an unused one leaves the memory).</summary>
+    public DateTime UsedAt { get; set; }
 
     // Nothing is written into the project: a shared team marks list may live in <project>/.focus/marks.json (read-only for us),
     // everything else goes to the user's app data, so repositories stay clean.
@@ -99,7 +102,7 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
         EnsureMarksFile();
         await PushAsync();
         _ = Task.Run(RefreshEdgesAsync); // links need the Roslyn index; send a second update when ready
-        _ = SyncGitAsync(); // in a git folder the map follows git status (vs HEAD)
+        if (hub.HasClient(tab)) _ = SyncGitAsync(); // in a git folder the map follows git status (vs HEAD)
     }
 
     // ---------- model input ----------
@@ -176,7 +179,8 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
                     if (c.Rev != null) n["rev"] = c.Rev;
                     if (c.Range != null) n["range"] = new JsonArray(c.Range[0], c.Range[1]);
                     if (c.Snippet != null) n["snippet"] = c.Snippet.DeepClone();
-                    if (c.Status == null) AddGitFields(n, c.File); // diffs by git section for the files panel
+                    if (c.Status == null) AddGitFields(n, c.File); // state of the file, diffs by git section for the files panel
+                    if (c.FileState != null) n["fileState"] = c.FileState;
                     _notes.TryGetValue(c.Id, out var note);
                     if (note?.Why != null) n["why"] = note.Why;
                     // review marks: the card's own review note and the review notes pinned to its lines (map_note kind)
@@ -207,7 +211,18 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
     private Task<int> PushAsync()
     {
         ScheduleSave();
-        return hub.ShowChangesAsync(tab, BuildGraph());
+        return SendGraphAsync();
+    }
+
+    private static long _graphNo;
+
+    /// <summary>The map as it is now to the window; the number tells the newest of maps built at the same time.</summary>
+    private Task<int> SendGraphAsync()
+    {
+        JsonObject graph;
+        long no;
+        lock (_lock) { graph = BuildGraph(); no = Interlocked.Increment(ref _graphNo); }
+        return hub.ShowChangesAsync(tab, graph, no);
     }
 
     /// <summary>Links between cards: direct calls and shared fields/events (from the Roslyn index).</summary>
@@ -483,19 +498,8 @@ public sealed partial class ChangeMap(ServerOptions opts, UiHub hub, CodeIndex i
 
     private string? GitHeadText(string rel)
     {
-        try
-        {
-            var psi = new ProcessStartInfo("git", $"show HEAD:\"{rel}\"")
-            {
-                WorkingDirectory = opts.Project, RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, StandardOutputEncoding = Encoding.UTF8,
-            };
-            using var p = Process.Start(psi)!;
-            var text = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(5000);
-            return p.ExitCode == 0 ? text : null;
-        }
-        catch { return null; }
+        var (code, text) = Git(new[] { "show", $"HEAD:./{rel}" });
+        return code == 0 ? text : null;
     }
 
     /// <summary>The marks list plus the two review marks (doubt, issue) in a review tab or once a review note exists.</summary>

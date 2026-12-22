@@ -16,16 +16,20 @@ namespace Focus.Server;
 /// </summary>
 public static class InactiveCode
 {
-    private const int MaxHits = 20;
+    private const int MaxHits = 20, MaxMs = 3000;
 
     // abs path -> (size, mtime, has "#if"): files without conditional code are not read again until they change.
     private static readonly ConcurrentDictionary<string, (long Size, long Mtime, bool HasIf)> Stamps = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Hits of the identifier (last part of a dotted name) in disabled code; null while the workspace is not ready.</summary>
-    public static async Task<JsonArray?> FindAsync(CodeIndex index, string root, string query)
+    private sealed record Stop(string Name, string At);
+    private static volatile Stop? _stop; // a search the time ran out for: the same question goes on from that file
+
+    /// <summary>Hits of the identifier (last part of a dotted name) in disabled code, Partly when the time ran out before the
+    /// last file; null while the workspace is not ready.</summary>
+    public static async Task<(JsonArray Hits, bool Partly)?> FindAsync(CodeIndex index, string root, string query)
     {
         var name = Identifier(query);
-        if (name == null) return new JsonArray();
+        if (name == null) return (new JsonArray(), false);
         var sol = await index.SolutionAsync(waitMs: 3000);
         if (sol == null) return null;
 
@@ -38,13 +42,19 @@ public static class InactiveCode
                 if (d.FilePath is { Length: > 0 } fp && fp.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) files.TryAdd(fp, po);
         }
 
-        return await Task.Run(() =>
+        return await Task.Run<(JsonArray, bool)?>(() =>
         {
+            var until = Environment.TickCount64 + MaxMs;
+            var partly = false;
+            var from = _stop is { } was && was.Name == name ? was.At : "";
+            _stop = null;
             var word = new Regex(@"(?<![\w@])" + Regex.Escape(name) + @"(?!\w)", RegexOptions.CultureInvariant);
             var hits = new List<(string File, int Line, string Under, string Text)>();
             foreach (var (path, po) in files.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
             {
                 if (hits.Count >= MaxHits) break;
+                if (string.Compare(path, from, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (Environment.TickCount64 > until) { partly = true; _stop = new Stop(name, path); break; }
                 string text;
                 try
                 {
@@ -83,26 +93,31 @@ public static class InactiveCode
             var arr = new JsonArray();
             foreach (var h in hits)
                 arr.Add(new JsonObject { ["file"] = h.File, ["line"] = h.Line, ["under"] = h.Under, ["text"] = h.Text });
-            return arr;
+            return (arr, partly);
         });
     }
 
     /// <summary>Adds "possibleInInactiveCode" and a one-line explanation to a lookup answer when there are hits.</summary>
     public static async Task AddToAsync(JsonObject answer, CodeIndex index, string root, string query)
     {
-        JsonArray? hits;
-        try { hits = await FindAsync(index, root, query); }
+        (JsonArray, bool)? found;
+        try { found = await FindAsync(index, root, query); }
         catch { return; } // a hint only: never fail the lookup itself
-        if (hits == null)
+        if (found is not var (hits, partly))
         {
             answer["inactiveCode"] = "code under inactive #if blocks was not checked: the workspace is still loading";
             return;
         }
-        if (hits.Count == 0) return;
+        const string Partly = "only a part of the files was checked for it in the time given: ask again to go on";
+        if (hits.Count == 0)
+        {
+            if (partly) answer["inactiveCode"] = "code under inactive #if blocks: " + Partly;
+            return;
+        }
         answer["possibleInInactiveCode"] = hits;
         answer["inactiveCode"] = $"'{Identifier(query)}' also appears in code under #if blocks inactive in this project " +
             "configuration (not compiled, so absent from the index above): possible callers/uses, matched by name only" +
-            (hits.Count >= MaxHits ? $"; first {MaxHits} shown" : "");
+            (hits.Count >= MaxHits ? $"; first {MaxHits} shown" : partly ? "; " + Partly : "");
     }
 
     private static string? Identifier(string query)

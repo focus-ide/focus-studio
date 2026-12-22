@@ -46,29 +46,33 @@ builder.Services
     }));
 
 var app = builder.Build();
+// Only programs of this computer get in. A web page in a browser reaches 127.0.0.1 too, but it is told by its Origin (the
+// Focus window's page is a file; the AIs and Focus itself send none) or, under a name of its own that points here, by Host.
+app.Use(async (ctx, next) =>
+{
+    var host = ctx.Request.Host;
+    if (host.Host is not ("127.0.0.1" or "localhost") || host.Port != opts.Port || ctx.Request.Headers.Origin.ToString() is not ("" or "file://"))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+    await next(ctx);
+});
 app.UseWebSockets();
 
 app.MapGet("/health", () => Results.Ok(new { ok = true, project = opts.Project }));
 app.MapMcp("/mcp");
 GhostCode.Map(app); // change map ghost cards: what a click on C# code points at, callers (GET /code/at, /code/callers)
 
-// Claude Code hooks (PreToolUse / PostToolUse on Edit|Write|MultiEdit) post their stdin JSON here.
+// Claude Code hooks (PreToolUse / PostToolUse on Edit|Write|MultiEdit) come here with their stdin JSON; tab = whose edit.
 app.MapPost("/hook/{phase}", async (string phase, HttpContext ctx, ChangeMaps maps) =>
 {
     try
     {
         var body = await System.Text.Json.Nodes.JsonNode.ParseAsync(ctx.Request.Body);
-        if (phase == "session")
-        {
-            // SessionStart: remember the tab's claude session (the window resumes it next time).
-            maps.SetSession(ctx.Request.Query["tab"].ToString(), (string?)body?["session_id"]);
-            return Results.NoContent();
-        }
-        var input = body?["tool_input"];
-        var file = (string?)input?["file_path"] ?? (string?)input?["notebook_path"];
+        var file = (string?)body?["tool_input"]?["file_path"];
         if (string.IsNullOrEmpty(file)) return Results.NoContent();
-        // Tab from the hook URL (each tab's claude has its own settings); session_id as fallback.
-        var map = maps.ForHook(ctx.Request.Query["tab"].ToString(), (string?)body?["session_id"]);
+        var map = maps.Get(ctx.Request.Query["tab"].ToString() is { Length: > 0 } tab ? tab : UiHub.DefaultTab);
         if (!Path.IsPathRooted(file)) file = Path.Combine((string?)body?["cwd"] ?? opts.Project, file);
         if (phase == "pre")
         {
@@ -84,7 +88,6 @@ app.MapPost("/hook/{phase}", async (string phase, HttpContext ctx, ChangeMaps ma
 // Focus pauses the background git status while it writes to the repository (jump, commit); answers once a running
 // git command has finished. ms=0 = go on; the pause also ends by itself.
 app.MapPost("/git-pause", async (int ms, ChangeMaps maps) => { await maps.PauseGitAsync(ms); return Results.Ok(); });
-app.MapGet("/tab-session", (string tab, ChangeMaps maps) => Results.Ok(new { session = maps.SessionOf(tab) }));
 
 app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
 {
@@ -109,11 +112,11 @@ app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
     if (!string.IsNullOrWhiteSpace(parent)) maps.Get(tab).Parent = parent; // branch parent for the "branch" diffs
     var branch = ctx.Request.Query["branch"].ToString();
     if (!string.IsNullOrWhiteSpace(branch)) maps.Get(tab).Branch = branch; // the folder may be switched to another branch
-    // the window is registered at once (requests from Claude reach it), then the tab's sheet from the last run comes
+    // the window is registered at once (requests from Claude reach it), then the tab's sheet comes
     var run = hub.RunClientAsync(ws, tab, ctx.RequestAborted);
     // the tab's own connection: whether its folder is on its branch is told on the next git tick
     if (review || ctx.Request.Query.ContainsKey("branch")) map.TellFolderAgain();
-    await maps.Get(tab).RestoreAsync();
+    await map.ShowAsync();
     await run;
 });
 
