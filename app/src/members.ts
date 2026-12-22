@@ -260,7 +260,7 @@ export class Members {
   private codex: CodexModel[] = [];
   /** /compact asked for while the AI worked: typed in when it is free. */
   private readonly compactNext = new Set<string>();
-  private readonly cells = new Map<string, { el: HTMLElement; name: HTMLElement; upd: HTMLElement; act: HTMLElement; team: HTMLElement; k: string; text: string }>();
+  private readonly cells = new Map<string, { el: HTMLElement; name: HTMLElement; model: HTMLElement; upd: HTMLElement; act: HTMLElement; team: HTMLElement; k: string; text: string }>();
   private open?: string;
   /** At work, but nothing new came to its screen for STILL_MS. */
   private readonly still = new Set<string>();
@@ -342,7 +342,9 @@ export class Members {
     for (const m of here) {
       let c = this.cells.get(m.id);
       if (!c) {
-        const el = h("button", "mem-cell"), name = h("b", "mem-name"), act = h("i", "mem-act");
+        const el = h("button", "mem-cell"), mark = llmIcon(m.kind), who = h("span", "mem-who"), name = h("b", "mem-name"), model = h("small", "mem-model"), act = h("i", "mem-act");
+        mark.title = ""; // the cell has its own hint
+        who.append(name, model);
         // its program has an update that starts with its next run: a mark after the name
         const upd = h("i", "mem-upd", "↑");
         upd.hidden = true;
@@ -350,8 +352,8 @@ export class Members {
         const team = h("i", "mem-team"), count = h("b");
         team.innerHTML = HELPERS;
         team.append(count);
-        el.append(name, upd, act, team);
-        const cell = (c = { el, name, upd, act, team: count, k: "", text: "" });
+        el.append(mark, who, upd, act, team);
+        const cell = (c = { el, name, model, upd, act, team: count, k: "", text: "" });
         el.addEventListener("click", () => this.onAddress?.(m));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); this.menu(m.id, e.clientX, e.clientY); });
         hint(el, (box) => {
@@ -375,7 +377,9 @@ export class Members {
       c.el.classList.toggle("paused", paused);
       c.el.classList.toggle("off", !st?.running);
       const text = doingText(st, waits, this.ran.has(m.id), paused, hold && (!st?.off || hold.off) ? hold.until * 1000 : undefined), k = doingIcon(st, waits, paused);
-      if (c.name.textContent !== m.name) { const mark = llmIcon(m.kind); mark.title = ""; c.name.replaceChildren(mark, m.name); } // the cell has its own hint
+      if (c.name.textContent !== m.name) c.name.textContent = m.name;
+      const runs = this.runs(m) || "\u00a0"; // its line is always there: the name does not move when the model is known
+      if (c.model.textContent !== runs) c.model.textContent = runs;
       if (c.k !== k) { c.k = k; c.act.innerHTML = icon(k); }
       c.el.classList.toggle("free", k === "free");
       c.text = text[0].toLocaleUpperCase() + text.slice(1);
@@ -445,6 +449,11 @@ export class Members {
   private current(mid: string): { model: string; effort: string } | undefined {
     const st = this.states.get(mid), id = st?.model?.id?.toLowerCase().replace(/\[.*$/, "");
     return st?.next ?? this.picks[mid] ?? (st?.model ? { model: id || st.model.name, effort: st.model.effort ?? "" } : undefined);
+  }
+  /** The model it runs, as short as its button takes: without "(1M context)". "": not known yet. */
+  private runs(m: MemberInfo): string {
+    const md = this.states.get(m.id)?.model, id = md?.id?.toLowerCase().replace(/\[.*$/, "") || md?.name || this.picks[m.id]?.model;
+    return id ? this.modelName(m, id).replace(/\s*\(.*$/, "") : "";
   }
   private modelName(m: MemberInfo, id: string): string {
     if (m.kind === "codex") return this.codex.find((x) => x.slug === id)?.name ?? niceSlug(id);

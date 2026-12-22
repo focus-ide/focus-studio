@@ -90,7 +90,7 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 ## The AIs of a tab
 
 Small buttons above the chat, one per AI: the mark of its family (an orange burst - Claude, a green knot - GPT), its name
-("John", "Mary") and an icon of what it does right now: thinks, edits a file, reads, searches, runs a command, builds, runs tests, git, the web, looks at an image, plans, helpers,
+("John", "Mary") with the model it runs in small letters under it ("Opus 5.5"), and an icon of what it does right now: thinks, edits a file, reads, searches, runs a command, builds, runs tests, git, the web, looks at an image, plans, helpers,
 a tool, writes to the chat, free (zZz), waits for the user (a question mark, the button turns yellow), paused, not running.
 The mark and the name stand for an AI everywhere the person sees it: messages, limits, menus, its console, the board. The AIs
 write and read full names in words ("Claude John", "GPT Mary"), and the message box takes those too.
