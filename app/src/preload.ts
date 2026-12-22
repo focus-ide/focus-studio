@@ -102,13 +102,13 @@ contextBridge.exposeInMainWorld("focusApi", {
   sendToTab: (id: string, text: string) => ipcRenderer.invoke("send-to-tab", id, text),
   duoChat: (id: string) => ipcRenderer.invoke("duo-chat", id),
   duoPost: (id: string, text: string, re?: number, images?: string[], media?: unknown[]) => ipcRenderer.invoke("duo-post", id, text, re, images, media),
-  duoAgentPost: (id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean) =>
-    ipcRenderer.invoke("duo-agent-post", id, agent, text, re, images, quiet, ask),
-  duoHistory: (id: string, agent: string, after?: number, last?: number) => ipcRenderer.invoke("duo-history", id, agent, after, last),
+  duoAgentPost: (id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean) =>
+    ipcRenderer.invoke("duo-agent-post", id, agent, text, re, images, quiet, ask, helper),
+  duoHistory: (id: string, agent: string, after?: number, last?: number, helper?: boolean) => ipcRenderer.invoke("duo-history", id, agent, after, last, helper),
   duoNews: (id: string, agent: string) => ipcRenderer.invoke("duo-news", id, agent),
   duoCopyImage: (file: string) => ipcRenderer.invoke("duo-copy-image", file),
   duoThumb: (file: string) => ipcRenderer.invoke("duo-thumb", file),
-  duoMedia: (id: string, agent: string, n: number, start?: number) => ipcRenderer.invoke("duo-media", id, agent, n, start),
+  duoMedia: (id: string, agent: string, n: number, start?: number, helper?: boolean) => ipcRenderer.invoke("duo-media", id, agent, n, start, helper),
   codexModels: () => ipcRenderer.invoke("codex-models"),
   duoModels: (id: string) => ipcRenderer.invoke("duo-models", id),
   duoSetModel: (id: string, agent: string, model: string, effort: string) => ipcRenderer.send("duo-set-model", id, agent, model, effort),

@@ -32,7 +32,7 @@ public sealed class DuoTools(TabContext ctx)
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
         {
             ["action"] = "chat_post", ["agent"] = ctx.Agent, ["text"] = text, ["reply_to"] = reply_to, ["images"] = list,
-            ["quiet"] = quiet, ["ask"] = needs_user,
+            ["quiet"] = quiet, ["ask"] = needs_user, ["helper"] = ctx.Helper,
         }, TimeSpan.FromSeconds(30));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
@@ -51,7 +51,7 @@ public sealed class DuoTools(TabContext ctx)
         void Say(string text) => result.Content.Add(new TextContentBlock { Text = text });
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
         {
-            ["action"] = "chat_media", ["agent"] = ctx.Agent, ["n"] = n, ["start"] = start,
+            ["action"] = "chat_media", ["agent"] = ctx.Agent, ["n"] = n, ["start"] = start, ["helper"] = ctx.Helper,
         }, TimeSpan.FromSeconds(30));
         if (answer == null) { Say(hub.NoAnswer(ctx.Tab)); return result; }
         JsonObject? o = null;
@@ -321,7 +321,7 @@ public sealed class DuoTools(TabContext ctx)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
         {
-            ["action"] = "chat_history", ["agent"] = ctx.Agent, ["after"] = after, ["last"] = last,
+            ["action"] = "chat_history", ["agent"] = ctx.Agent, ["after"] = after, ["last"] = last, ["helper"] = ctx.Helper,
         }, TimeSpan.FromSeconds(20));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
@@ -335,9 +335,11 @@ public static class DuoNews
 {
     static readonly TimeSpan Wait = TimeSpan.FromSeconds(4);
 
-    /// <summary>The line, or "" when nothing is new for the agent (or the window is not there).</summary>
+    /// <summary>The line, or "" when nothing is new for the agent (or the window is not there). A helper of the agent gets
+    /// none: what it was told would count as read by the agent itself, which never saw it.</summary>
     public static async Task<string> Line(UiHub hub, TabContext ctx)
     {
+        if (ctx.Helper) return "";
         try
         {
             var a = await hub.RequestAsync(ctx.Tab, new JsonObject { ["action"] = "chat_news", ["agent"] = ctx.Agent }, Wait);

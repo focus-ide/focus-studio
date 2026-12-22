@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.84",
+    "ru": [
+      "Сообщение в чат больше не достаётся вместо самого Claude его агенту. Раньше, если агент в этот момент смотрел на результат или рисовал на доске, он мог забрать новость себе, а Claude о ней не узнавал."
+    ],
+    "en": [
+      "A chat message no longer ends up with a helper of Claude instead of Claude. A helper that was looking at the result or drawing on the board at that moment could take the news, and Claude never heard of it."
+    ]
+  },
+  {
     "version": "0.1.83",
     "ru": [
       "Ctrl+W больше не закрывает Focus, а Ctrl+R не перезагружает окно. Если страница окна всё-таки упала, она возвращается со всеми открытыми вкладками, их ИИ продолжают работать.",

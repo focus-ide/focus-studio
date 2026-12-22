@@ -689,6 +689,7 @@ interface Member extends MemberInfo {
   stopAt?: number;     // when its last turn ended (its Stop hook)
   subagents?: Map<string, number>; // running subagents (SubagentStart..SubagentStop): agent_id -> last event
   subEnd?: number;     // when the last of them stopped
+  subCalls?: Set<string>; // their calls of Focus's tools under way (tool_use_id)
   // Codex
   started: number;
   busy?: boolean;      // a turn is running (its session file)
@@ -885,26 +886,30 @@ async function serverOf(tab: Tab): Promise<Server | undefined> {
   return servers.get(projectKey(tab.project));
 }
 
-/** One request of an AI's MCP client, passed on as it is; the server it went to lives until it is answered. */
+/** One request of an AI's MCP client, passed on as it is; the server it went to lives until it is answered. A call by one of
+ *  its helpers is marked so (X-Focus-Helper): the chat is their AI's, its news does not end in a helper's talk. */
 async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   const tab = tabs.get(String(req.headers["x-focus-tab"] ?? ""));
   const s = tab && (await serverOf(tab));
   if (!s) { req.resume(); res.writeHead(503, { "Content-Type": "text/plain" }).end("The Focus tab is closed or its server did not start."); return; }
   s.flying++;
-  let open = true, head = "", mover = "";
+  let open = true, mover = "";
   const over = () => { if (open) { open = false; s.flying--; if (mover && tab.mover === mover) tab.mover = undefined; } };
-  req.on("data", (c: Buffer) => {
-    if (mover || head.length > 8000) return;
-    head += c.toString("latin1");
-    if (/"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head)) tab.mover = mover = String(req.headers["x-focus-agent"] ?? "");
-  });
-  const out = http.request({ host: "127.0.0.1", port: s.port, method: req.method, path: req.url, headers: { ...req.headers, host: `127.0.0.1:${s.port}` } }, (r) => {
+  const chunks: Buffer[] = [];
+  try { for await (const c of req) chunks.push(c as Buffer); } catch (e) { over(); throw e; }
+  const body = Buffer.concat(chunks), agent = String(req.headers["x-focus-agent"] ?? ""), head = body.toString("latin1", 0, 8000);
+  if (/"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head)) tab.mover = mover = agent;
+  const calls = memberOf(tab.id, agent)?.subCalls;
+  const call = calls?.size ? /"claudecode\/toolUseId"\s*:\s*"([^"]+)"/.exec(body.toString("latin1"))?.[1] : undefined;
+  const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, ...(call && calls!.has(call) ? { "x-focus-helper": "1" } : {}) };
+  if (body.length) { delete headers["transfer-encoding"]; headers["content-length"] = body.length; }
+  const out = http.request({ host: "127.0.0.1", port: s.port, method: req.method, path: req.url, headers }, (r) => {
     res.writeHead(r.statusCode ?? 502, r.headers);
     r.pipe(res);
   });
   out.on("error", (e) => { over(); if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" }).end(String(e.message)); else res.destroy(); });
   res.on("close", () => { over(); out.destroy(); });
-  req.pipe(out);
+  out.end(body);
 }
 
 /** p lies in the folder (or is it). */
@@ -988,6 +993,8 @@ async function claudeHook(m: Member, e: string, body: string): Promise<string> {
   if (agent && (e === "substart" || e === "pre" || m.subagents?.has(agent))) { (m.subagents ??= new Map()).set(agent, Date.now()); showMember(m); }
   if (e === "substart") return "";
   if (e === "pre" || e === "post" || e === "fail") {
+    // a helper's call of a Focus tool: known by this when it comes to the tool (proxyMcp)
+    if (agent && /^mcp__focus__/.test(String(j?.tool_name ?? ""))) { if (e === "pre") (m.subCalls ??= new Set()).add(String(j.tool_use_id)); else m.subCalls?.delete(String(j.tool_use_id)); }
     // Subagents' tool calls go on after the main turn's Stop while Claude only waits for its background agents: they
     // must not make it look busy (it is free for the next message). An answered question goes on.
     if (agent) { if (m.state === "wait") setMemberState(m, "busy"); }
@@ -2741,7 +2748,8 @@ const DUO_HISTORY_MAX = 60;
 /** chat_history: by default what the AI has not read (after its cursor), else what follows message #after, or the
  *  latest `last` for context. What it returns counts as read; viewing the end never skips what is unread before it
  *  (the answer's "New in chat" line names those). */
-function duoHistory(id: string, agent: DuoAgent, o: { after?: number; last?: number } = {}): string {
+function duoHistory(id: string, agent: DuoAgent, o: { after?: number; last?: number; helper?: boolean } = {}): string {
+  const news = (text: string) => (o.helper ? text : duoWithNews(id, agent, text)); // a helper only looks: nothing counts as read by its AI
   const st = duoState(id);
   if (!st.msgs.length) return "The chat is empty.";
   const top = st.msgs.at(-1)!.n;
@@ -2750,14 +2758,14 @@ function duoHistory(id: string, agent: DuoAgent, o: { after?: number; last?: num
   else {
     const after = o.after != null && o.after >= 0 ? Math.floor(o.after) : st.read?.[agent] ?? 0;
     const rest = st.msgs.filter((m) => m.n > after);
-    if (!rest.length) return duoWithNews(id, agent, `Nothing after #${after} (the chat has #1-#${top}); chat_history(last=10) shows the latest.`);
+    if (!rest.length) return news(`Nothing after #${after} (the chat has #1-#${top}); chat_history(last=10) shows the latest.`);
     list = rest.slice(0, DUO_HISTORY_MAX);
     more = rest.length - list.length;
   }
-  duoMarkRead(id, agent, list.map((m) => m.n));
+  if (!o.helper) duoMarkRead(id, agent, list.map((m) => m.n));
   const text = list.map((m) => duoLine(id, m, st, agent)).join("\n") +
     (more ? `\n(${more} more after #${list.at(-1)!.n}: call chat_history again)` : "");
-  return more ? text : duoWithNews(id, agent, text);
+  return more ? text : news(text);
 }
 
 /** A whole chat counts as read by the AI (one that starts anew reads its end itself). */
@@ -3806,7 +3814,7 @@ function stopMember(m: Member): number[] {
   clearInterval(m.poll); clearInterval(m.again); clearTimeout(m.upTimer); clearTimeout(m.flushTimer);
   const p = m.pty, pid = p?.pid;
   if (p) quietExit.add(p);
-  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, kids: undefined,
+  Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, subCalls: undefined, kids: undefined,
     subEnd: undefined, stopAt: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, output: "" });
   setMemberState(m, "");
   try { p?.kill(); } catch { /* gone */ }
@@ -6989,23 +6997,23 @@ async function main() {
   const strs = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
   ipcMain.handle("duo-post", (_e, id: string, text: string, re?: number, images?: string[], media?: DuoMedia[]) =>
     duoPost(String(id), "user", String(text ?? ""), { re, images: strs(images), media: Array.isArray(media) ? media.filter((m) => m && typeof m === "object") : [] }));
-  ipcMain.handle("duo-agent-post", (_e, id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean) => {
+  ipcMain.handle("duo-agent-post", (_e, id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean) => {
     if (!memberOf(String(id), String(agent))) return tabs.has(String(id)) ? "You are not in this tab's chat any more." : TAB_GONE;
     const m = duoPost(String(id), String(agent), String(text ?? ""), { re, images: strs(images), quiet: quiet === true, ask: ask === true });
     if (typeof m === "string") return m;
     const skipped = duoSkipped.get(m);
-    return duoWithNews(String(id), String(agent), `Posted to the chat as #${m.n}` +
+    return (helper ? (x: string) => x : (x: string) => duoWithNews(String(id), String(agent), x))(`Posted to the chat as #${m.n}` +
       (m.images?.length ? ` with ${m.images.length} image(s)` : "") + (m.quiet ? " (quiet: it wakes nobody)" : "") +
       (skipped?.length ? `; not attached (not readable image files): ${skipped.join(", ")}` : "") + ".");
   });
-  ipcMain.handle("duo-history", (_e, id: string, agent?: string, after?: number, last?: number) =>
+  ipcMain.handle("duo-history", (_e, id: string, agent?: string, after?: number, last?: number, helper?: boolean) =>
     duoHistory(String(id), String(agent ?? ""), {
       after: typeof after === "number" && Number.isFinite(after) ? after : undefined,
-      last: typeof last === "number" && Number.isFinite(last) ? last : undefined,
+      last: typeof last === "number" && Number.isFinite(last) ? last : undefined, helper: helper === true,
     }));
-  ipcMain.handle("duo-media", (_e, id: string, agent: string, n: number, start?: number) => {
+  ipcMain.handle("duo-media", (_e, id: string, agent: string, n: number, start?: number, helper?: boolean) => {
     const out = duoMediaFor(String(id), String(agent), Number(n), Math.max(0, Number(start) || 0));
-    const news = duoNews(String(id), String(agent));
+    const news = helper ? "" : duoNews(String(id), String(agent));
     if (!news) return out;
     try { const j = JSON.parse(out); j.text = `${j.text ?? ""}\n\n${news}`; return JSON.stringify(j); } catch { return out; }
   });

@@ -136,12 +136,12 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   // ---- the chat ----
   duoChat(id: string): Promise<ChatMsg[]>;
   duoPost(id: string, text: string, re?: number, images?: string[], media?: ChatMedia[]): Promise<unknown>;
-  duoAgentPost(id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean): Promise<string>;
+  duoAgentPost(id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean): Promise<string>;
   /** chat_history: after = a message number, last = the latest N; neither = what the AI has not read. */
-  duoHistory(id: string, agent: string, after?: number, last?: number): Promise<string>;
+  duoHistory(id: string, agent: string, after?: number, last?: number, helper?: boolean): Promise<string>;
   /** The "New in chat" line a tool's answer ends with ("" when nothing is new for the AI). */
   duoNews(id: string, agent: string): Promise<string>;
-  duoMedia(id: string, agent: string, n: number, start?: number): Promise<string>;
+  duoMedia(id: string, agent: string, n: number, start?: number, helper?: boolean): Promise<string>;
   onDuoMsg(cb: (id: string, m: ChatMsg) => void): void;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
   /** A chat image onto the clipboard as an image. */

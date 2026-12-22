@@ -781,10 +781,10 @@ class TabPage {
       case "report_problem":
         return this.report(String(msg.text ?? ""), String(msg.summary ?? ""), String(msg.kind ?? ""), list(msg.images), Number(msg.pasted ?? 0));
       case "chat_post":
-        return api.duoAgentPost(id, agent, String(msg.text ?? ""), num(msg.reply_to), list(msg.images), msg.quiet === true, msg.ask === true);
-      case "chat_media": return api.duoMedia(id, agent, Number(msg.n), Number(msg.start) || 0);
+        return api.duoAgentPost(id, agent, String(msg.text ?? ""), num(msg.reply_to), list(msg.images), msg.quiet === true, msg.ask === true, msg.helper === true);
+      case "chat_media": return api.duoMedia(id, agent, Number(msg.n), Number(msg.start) || 0, msg.helper === true);
       case "chat_news": return api.duoNews(id, agent);
-      case "chat_history": return api.duoHistory(id, agent, num(msg.after), num(msg.last));
+      case "chat_history": return api.duoHistory(id, agent, num(msg.after), num(msg.last), msg.helper === true);
       case "result": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
         const text = await api.duoResultTool(id, agent, String(op ?? ""), args);

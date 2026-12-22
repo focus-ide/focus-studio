@@ -810,7 +810,8 @@ The chat, the board, the result:
   Claude gets the frames 12 at a time (`start` = the first frame of the next page, as the answer says) and a note that
   it cannot hear the sound.
 - A tool's answer ends with `New in chat: N (#33 the user, #34 GPT Colin)` when messages came for the agent, and
-  the user's messages among them in full (those count as read).
+  the user's messages among them in full (those count as read). A call by an AI's own helper (a subagent) gets no
+  such line and marks nothing as read: the chat is its AI's.
 - `duo_title(text)` — names the task (a few words): the tab and the list of earlier tabs show it.
 - `duo_summary(text)` — replaces the tab's summary `.duo/summary.md` with this Markdown: what the task is, what is done,
   the decisions, what is left, where things are. The rules ask to update it after each stage and before limits run

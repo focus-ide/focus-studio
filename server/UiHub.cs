@@ -231,6 +231,9 @@ public sealed class TabContext(IHttpContextAccessor http)
         }
     }
 
+    /// <summary>The call is of a helper (subagent) of that AI (header X-Focus-Helper, set by Focus on the way).</summary>
+    public bool Helper => http.HttpContext?.Request.Headers.ContainsKey("X-Focus-Helper") == true;
+
     public string Agent
     {
         get
