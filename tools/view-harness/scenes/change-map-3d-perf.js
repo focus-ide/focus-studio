@@ -8,7 +8,7 @@
 // A CDP driver (tracing) calls these through Runtime.evaluate; ?limit=<n> sets the card limit.
 
 const MODULES = {
-  'app/src': ['accounts', 'filesPanel', 'git', 'inputPanel', 'main', 'renderer', 'settings', 'skins', 'statusStrip', 'updater', 'youtube'],
+  'app/src/window': ['chatPane', 'filesPanel', 'frames', 'mapFrame', 'members', 'settings', 'skins', 'tabPage', 'tabs', 'updateStrip', 'youtube'],
   server: ['ChangeMap', 'ChangeMapCards', 'ChangeMapGroups', 'ChangeTools', 'CodeIndex', 'CodeTools', 'CsprojLoader', 'GhostCode', 'GitSync', 'WhereUsed'],
   'views/change-map-3d': ['view-impl', 'mesh-pair', 'view'],
   'views/canvas': ['canvas-view', 'sandbox', 'view'],
@@ -21,7 +21,7 @@ const MODULES = {
   'views/xray': ['view'],
   'views/ripples': ['view'],
 };
-const extOf = (dir) => (dir === 'app/src' ? 'ts' : dir === 'server' ? 'cs' : 'js');
+const extOf = (dir) => (dir === 'app/src/window' ? 'ts' : dir === 'server' ? 'cs' : 'js');
 
 function rng(seed) {
   let s = seed >>> 0;

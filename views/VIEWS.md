@@ -130,7 +130,7 @@ Read files lazily (only cards on screen), cache by `file + rev`, never read all 
 ## Theme
 
 Use the skin's CSS variables; they resolve inside your box (the tab carries `data-skin`). Never hard-code colors of
-the background, text or cards. Defaults are in `app/static/style.css` `:root`; every `app/skins/*/skin.css` overrides them.
+the background, text or cards. Defaults are in `app/static/styles/base.css` `:root`; every `app/skins/*/skin.css` overrides them.
 
 - Surface: `--view-bg` (may be a gradient; under it the skin's picture may show), `--view-bg-solid`,
   `--view-head-bg`, `--view-panel-bg`, `--view-pop-bg`, `--view-line` (grid, separators).

@@ -1,4 +1,4 @@
-// Main-process side of the YouTube mini-player (renderer: src/youtube.ts).
+// Main-process side of the YouTube mini-player (renderer: src/window/youtube.ts).
 import { shell, type BrowserWindow } from "electron";
 
 /**

@@ -4,52 +4,52 @@
 
 // [file, lines in the file, class/method label, why]
 const REAL = [
-  ['app/src/renderer.ts', 1168, 'Tab.layoutSwitcher', 'The switcher keeps the main view and the last used ones as buttons, the rest go to a menu'],
-  ['app/src/renderer.ts', 1168, 'Tab.showView', 'Showing a view with the graph it already has does not call update: its state survives'],
-  ['app/src/main.ts', 2715, 'listViews', 'Change map first, then the other changes views by name'],
-  ['app/src/filesPanel.ts', 760, 'FilesPanel.reveal', 'A click on a file asks the active view first, then opens the diff window'],
-  ['app/src/git.ts', 581, 'rangeDiff', 'Hunks of a commit range come in the at/add/del format of the map'],
-  ['app/src/skins.ts', 295, 'themeOf', 'Views in iframes get the resolved skin colors'],
-  ['app/src/settings.ts', 374, 'Settings.render', 'A row for the card limit of big maps'],
-  ['app/src/inputPanel.ts', 329, 'InputPanel.insert', 'The "?" of a card puts the question into the input, not sent'],
-  ['app/src/accounts.ts', 500, 'Accounts.switchTo', 'Switching the account keeps the tabs of the other one'],
-  ['app/src/statusStrip.ts', 251, 'StatusStrip.show', 'The strip shows the update state without a timer at rest'],
-  ['app/src/youtube.ts', 294, 'Player.frame', 'The mini-player frame lives in the git column'],
-  ['app/src/projectsDialog.ts', 176, 'ProjectsDialog.open', 'Recent projects first'],
-  ['app/src/repoDialogs.ts', 167, 'RepoDialogs.clone', 'Clone into the work folder from the settings'],
-  ['app/src/updater.ts', 103, 'freshen', 'A newer version found after the download is fetched first'],
-  ['app/src/preload.ts', 86, 'api.readBytes', 'File bytes for asset previews'],
-  ['app/src/i18n.ts', 34, 't', 'Plural forms by vars.n'],
-  ['app/src/loading.ts', 27, 'addLoader', 'The loading ring is turned by the compositor only'],
-  ['app/src/ytGuard.ts', 28, 'guard', 'Only youtube.com frames are allowed'],
-  ['app/static/style.css', 659, '.views', 'Switcher buttons shrink with an ellipsis in a narrow panel'],
-  ['views/change-map-3d/view-impl.js', 2649, 'render', 'update draws only the difference; unchanged cards keep their scroll'],
+  ['app/src/window/mapFrame.ts', 334, 'MapFrame.layoutSwitcher', 'The switcher keeps the main view and the last used ones as buttons, the rest go to a menu'],
+  ['app/src/window/mapFrame.ts', 334, 'MapFrame.showView', 'Showing a view with the graph it already has does not call update: its state survives'],
+  ['app/src/main/window/views.ts', 50, 'listViews', 'Change map first, then the other changes views by name'],
+  ['app/src/window/filesPanel.ts', 669, 'FilesPanel.reveal', 'A click on a file asks the active view first, then opens the diff window'],
+  ['app/src/main/git/git.ts', 731, 'rangeDiff', 'Hunks of a commit range come in the at/add/del format of the map'],
+  ['app/src/window/skins.ts', 441, 'themeOf', 'Views in iframes get the resolved skin colors'],
+  ['app/src/window/settings.ts', 198, 'generalPage', 'A row for the card limit of big maps'],
+  ['app/src/window/chatPane.ts', 739, 'ChatPane.insert', 'The "?" of a card puts the question into the input, not sent'],
+  ['app/src/main/projects/accounts.ts', 518, 'Accounts.switchTo', 'Switching the account keeps the tabs of the other one'],
+  ['app/src/window/updateStrip.ts', 52, 'updateStrip', 'The strip shows the update state without a timer at rest'],
+  ['app/src/window/youtube.ts', 417, 'MiniPlayer.frame', 'The mini-player frame lives in the git column'],
+  ['app/src/window/projectsDialog.ts', 257, 'ProjectsDialog.open', 'Recent projects first'],
+  ['app/src/window/repoDialogs.ts', 162, 'RepoDialogs.clone', 'Clone into the work folder from the settings'],
+  ['app/src/main/core/updater.ts', 169, 'freshen', 'A newer version found after the download is fetched first'],
+  ['app/src/preload.ts', 189, 'api.readBytes', 'File bytes for asset previews'],
+  ['app/src/window/i18n.ts', 38, 't', 'Plural forms by vars.n'],
+  ['app/src/window/loading.ts', 27, 'addLoader', 'The loading ring is turned by the compositor only'],
+  ['app/src/main/window/ytGuard.ts', 28, 'guard', 'Only youtube.com frames are allowed'],
+  ['app/static/styles/base.css', 140, '.views', 'Switcher buttons shrink with an ellipsis in a narrow panel'],
+  ['views/change-map-3d/view-impl.js', 4014, 'render', 'update draws only the difference; unchanged cards keep their scroll'],
   ['views/change-map-3d/mesh-pair.js', 292, 'meshPair', 'FBX preview is loaded on the first mesh only'],
   ['views/canvas/sandbox.js', 543, 'draw', 'The canvas redraws only on new data'],
   ['views/canvas/canvas-view.js', 154, 'render', 'The iframe gets the skin through studio.theme()'],
-  ['server/CodeIndex.cs', 1349, 'CodeIndex.Build', 'Index classes of partial files once'],
-  ['server/ChangeMap.cs', 477, 'ChangeMap.Snapshot', 'Groups are part of the sheet and survive a restart'],
-  ['server/ChangeMapCards.cs', 303, 'ChangeMapCards.Merge', 'Changes of one file make one card'],
+  ['server/CodeIndex.cs', 1409, 'CodeIndex.Build', 'Index classes of partial files once'],
+  ['server/ChangeMap.cs', 561, 'ChangeMap.Snapshot', 'Groups are part of the sheet and survive a restart'],
+  ['server/ChangeMapCards.cs', 421, 'ChangeMapCards.Merge', 'Changes of one file make one card'],
   ['server/CsprojLoader.cs', 297, 'CsprojLoader.Load', 'Skip generated files'],
   ['server/WhereUsed.cs', 272, 'WhereUsed.Find', 'Scenes and prefabs that hold the script'],
-  ['server/CodeTools.cs', 256, 'CodeTools.ShowCode', 'map_show_code puts a Code card with a range'],
-  ['server/GitSync.cs', 224, 'GitSync.Poll', 'Poll git only when the folder changed'],
-  ['server/ChangeMapGroups.cs', 194, 'ChangeMapGroups.Add', 'Nesting only area/namespace over gameobject/prefab/scene'],
-  ['server/UiHub.cs', 188, 'UiHub.Broadcast', 'One message per sheet change'],
-  ['server/ChangeTools.cs', 157, 'ChangeTools.Why', 'The why line of a change'],
-  ['server/Program.cs', 139, 'Program.Main', 'Port from the command line'],
-  ['server/LayerTools.cs', 118, 'LayerTools.Group', 'map_group by meaning'],
+  ['server/CodeTools.cs', 275, 'CodeTools.ShowCode', 'map_show_code puts a Code card with a range'],
+  ['server/GitSync.cs', 461, 'GitSync.Poll', 'Poll git only when the folder changed'],
+  ['server/ChangeMapGroups.cs', 237, 'ChangeMapGroups.Add', 'Nesting only area/namespace over gameobject/prefab/scene'],
+  ['server/UiHub.cs', 245, 'UiHub.Broadcast', 'One message per sheet change'],
+  ['server/ChangeTools.cs', 358, 'ChangeTools.Why', 'The why line of a change'],
+  ['server/Program.cs', 169, 'Program.Main', 'Port from the command line'],
+  ['server/LayerTools.cs', 229, 'LayerTools.Group', 'map_group by meaning'],
   ['server/IndexCache.cs', 103, 'IndexCache.Load', 'Cache the index between runs'],
   ['server/CanvasTools.cs', 85, 'CanvasTools.Show', 'Diagram for the canvas view'],
-  ['server/ChangeMaps.cs', 78, 'ChangeMaps.Get', 'One sheet per tab'],
+  ['server/ChangeMaps.cs', 98, 'ChangeMaps.Get', 'One sheet per tab'],
   ['server/GraphTools.cs', 58, 'GraphTools.Show', 'Explicit diagram switches the panel'],
-  ['server/ThinCopy.cs', 56, 'ThinCopy.Create', 'Thin copy into the work folder'],
-  ['app/scripts/i18n-check.js', 66, 'check', 'Both languages have the same keys'],
+  ['server/ThinCopy.cs', 62, 'ThinCopy.Create', 'Thin copy into the work folder'],
+  ['app/scripts/i18n-check.js', 70, 'check', 'Both languages have the same keys'],
   ['app/scripts/set-exe-icon.ps1', 124, 'Set-ExeIcon', 'Icon of the packed exe'],
-  ['tools/release.ps1', 62, 'Publish', 'Release notes from the changelog'],
+  ['tools/release.ps1', 83, 'Publish', 'Release notes from the changelog'],
   ['app/skins/skin-9/skin.css', 101, '[data-skin="skin-9"]', 'Cyan rims for the view cards'],
-  ['app/skins/photo-jellyfish/skin.css', 2, '[data-skin="photo-jellyfish"]', 'Photo skin: colors picked from its picture'],
-  ['app/skins/style-5/skin.css', 116, '[data-skin="style-5"]', 'Panel glass'],
+  ['app/skins/photo-jellyfish/skin.css', 102, '[data-skin="photo-jellyfish"]', 'Photo skin: colors picked from its picture'],
+  ['app/skins/style-5/skin.css', 120, '[data-skin="style-5"]', 'Panel glass'],
 ];
 
 // Plausible names for the large sample beyond the real files (readFile fails for them: views fall back to snippet).
@@ -140,7 +140,7 @@ function build({ seed, count, groups: wantGroups, extras }) {
   const dirs = [...byDir.keys()];
   const G = [];
   if (wantGroups >= 1) G.push({ id: 'g:app', kind: 'group', type: 'area', label: 'Desktop app', note: 'Electron', children: [] });
-  if (wantGroups >= 2) G.push({ id: 'g:switcher', kind: 'group', type: 'gameobject', label: 'View switcher', parent: 'g:app', children: (byDir.get('app/src') || []).slice(0, 6) });
+  if (wantGroups >= 2) G.push({ id: 'g:switcher', kind: 'group', type: 'gameobject', label: 'View switcher', parent: 'g:app', children: (byDir.get('app/src/window') || []).slice(0, 6) });
   if (wantGroups >= 3) G.push({ id: 'g:skins', kind: 'group', type: 'prefab', label: 'Skins', parent: 'g:app', children: changes.filter((c) => c.file.includes('/skins/') || c.file.endsWith('.css')).map((c) => c.id) });
   if (wantGroups >= 4) G.push({ id: 'g:srv', kind: 'group', type: 'namespace', label: 'Focus.Server', children: [] });
   if (wantGroups >= 5) G.push({ id: 'g:map', kind: 'group', type: 'gameobject', label: 'ChangeMap', parent: 'g:srv', children: changes.filter((c) => /ChangeMap|ChangeTools|LayerTools/.test(c.file)).map((c) => c.id) });
@@ -168,17 +168,17 @@ function build({ seed, count, groups: wantGroups, extras }) {
 /** Extra cards of the medium sample: every file state, an asset, Code / Proposed / Past badges, git sections. */
 function mediumExtras(add, changes) {
   add('app/static/jump.png', 1, 'jump.png', 'New jump icon for the tab bar', { fileState: 'modified', binary: true, hunks: [] });
-  add('app/src/legacyViews.ts', 1, 'legacyViews', 'The old view list is gone: listViews reads view.json', {
+  add('app/src/window/legacyViews.ts', 1, 'legacyViews', 'The old view list is gone: listViews reads view.json', {
     fileState: 'deleted', baseRev: 'HEAD', hunks: [{ at: 1, add: 0, del: 'export const VIEWS = ["change-map", "canvas"];\nexport function viewUrl(id: string) {\n  return `views/${id}/view.js`;\n}' }],
   });
-  add('tools/view-harness/harness.js', 120, 'mount', 'Offscreen check of a view with a sample graph', { fileState: 'added', hunks: [{ at: 1, add: 40, del: '' }] });
-  add('server/CodeIndex.cs', 1349, 'CodeIndex.Resolve', 'Where the class is declared', { status: 'code', range: [120, 160], hunks: [] });
-  add('app/src/git.ts', 581, 'readFileBytes', 'Proposed: stream big files instead of reading them whole', {
+  add('tools/view-harness/harness.js', 144, 'mount', 'Offscreen check of a view with a sample graph', { fileState: 'added', hunks: [{ at: 1, add: 40, del: '' }] });
+  add('server/CodeIndex.cs', 1409, 'CodeIndex.Resolve', 'Where the class is declared', { status: 'code', range: [120, 160], hunks: [] });
+  add('app/src/main/git/git.ts', 731, 'readFileBytes', 'Proposed: stream big files instead of reading them whole', {
     status: 'proposed', hunks: [],
     snippet: [{ n: 40, op: '-', text: '  const buf = fs.readFileSync(p);' }, { n: 40, op: '+', text: '  const buf = await readCapped(p, LIMIT);' }],
   });
-  add('app/src/updater.ts', 103, 'checkNow', 'Check on demand from the strip', { status: 'past', rev: 'HEAD~1', hunks: [{ at: 20, add: 4, del: '' }] });
-  const c = changes.find((x) => x.file === 'app/src/filesPanel.ts');
+  add('app/src/main/core/updater.ts', 169, 'checkNow', 'Check on demand from the strip', { status: 'past', rev: 'HEAD~1', hunks: [{ at: 20, add: 4, del: '' }] });
+  const c = changes.find((x) => x.file === 'app/src/window/filesPanel.ts');
   if (c) c.diffs = { unstaged: { hunks: [{ at: 60, add: 3, del: '' }] }, staged: { hunks: [{ at: 120, add: 2, del: '    old();' }], rev: ':' }, branch: { hunks: c.hunks } };
 }
 
@@ -201,12 +201,12 @@ export function changed(g) {
     ch[0].why += ' (updated)';
     ch[0].hunks = [...(ch[0].hunks || []), { at: Math.max(1, (ch[0].hunks?.[0]?.at || 1) + 30), add: 2, del: '' }];
   }
-  if (!out.nodes.some((n) => n.id === 'm:app/src')) out.nodes.push({ id: 'm:app/src', kind: 'module', label: 'app/src' });
-  if (!out.nodes.some((n) => n.id === 'k:app/src/loading.ts'))
-    out.nodes.push({ id: 'k:app/src/loading.ts', kind: 'class', label: 'loading', parent: 'm:app/src', file: 'app/src/loading.ts', line: 1 });
+  if (!out.nodes.some((n) => n.id === 'm:app/src/window')) out.nodes.push({ id: 'm:app/src/window', kind: 'module', label: 'app/src/window' });
+  if (!out.nodes.some((n) => n.id === 'k:app/src/window/loading.ts'))
+    out.nodes.push({ id: 'k:app/src/window/loading.ts', kind: 'class', label: 'loading', parent: 'm:app/src/window', file: 'app/src/window/loading.ts', line: 1 });
   // an id no sample uses: the card is new to the view
-  out.nodes.push({ id: 'c:app/src/loading.ts#update', kind: 'change', label: 'hideLoader', parent: 'k:app/src/loading.ts', file: 'app/src/loading.ts', line: 10,
+  out.nodes.push({ id: 'c:app/src/window/loading.ts#update', kind: 'change', label: 'hideLoader', parent: 'k:app/src/window/loading.ts', file: 'app/src/window/loading.ts', line: 10,
     why: 'A new card that arrived with update()', fileState: 'modified', hunks: [{ at: 10, add: 3, del: '' }], marks: ['UI'] });
-  if (ch[1]) out.edges.push({ from: 'c:app/src/loading.ts#update', to: ch[1].id, kind: 'calls' });
+  if (ch[1]) out.edges.push({ from: 'c:app/src/window/loading.ts#update', to: ch[1].id, kind: 'calls' });
   return out;
 }

@@ -41,7 +41,7 @@ function t(key, vars) {
   return s;
 }
 
-// The variables the app hands to views that cannot inherit CSS (app/src/skins.ts THEME_COLORS / THEME_RAW).
+// The variables the app hands to views that cannot inherit CSS (app/src/window/skins.ts THEME_COLORS / THEME_RAW).
 const THEME = ['--bg', '--text', '--text-dim', '--text-mute', '--accent', '--accent-2', '--accent-text', '--view-bg-solid', '--view-text',
   '--view-title', '--view-sub', '--view-line', '--view-code-bg', '--card-bg', '--card-border', '--view-bg', '--view-head-bg', '--font-ui', '--font-mono'];
 
