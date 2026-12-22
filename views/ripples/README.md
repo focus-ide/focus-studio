@@ -1,4 +1,4 @@
-# Ripples («Круги на воде»)
+# Ripples
 
 What does this edit touch? One change sits in the center as a card (label, why, file:line). Every other change of
 the sheet sits on an oval ring by its link distance from it:

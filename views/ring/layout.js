@@ -15,7 +15,7 @@ const GAP = { group: 0.05, sub: 0.03, module: 0.018, class: 0.006, method: 0.004
 const dirOf = (f) => { const i = f.lastIndexOf('/'); return i > 0 ? f.slice(0, i) : ''; };
 const baseOf = (f) => f.slice(f.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
 
-/** File state of a change card: new | mod | del | code | prop (see FORMAT.md, "Статус файла"). */
+/** File state of a change card: new | mod | del | code | prop (see FORMAT.md, "File status"). */
 export function fileStateOf(c) {
   if (c.status === 'code') return 'code';
   if (c.status === 'proposed') return 'prop';

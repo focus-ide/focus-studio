@@ -1,4 +1,4 @@
-// «Круги на воде» (Ripples): the change graph around ONE change.
+// Ripples: the change graph around ONE change.
 // The change in focus sits in the center as a card; every other change sits on an oval ring by its link distance
 // from it (ring 1 = an edge between them, ring 2 = two steps ...; the same class / method is a weak step, drawn
 // fainter). Angles follow the meaning groups (a group = a sector); changes with no path to the focus rest in an

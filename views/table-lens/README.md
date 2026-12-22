@@ -1,4 +1,4 @@
-# Table lens (Таблица-линза)
+# Table lens
 
 All changes of the branch as rows of one table that always fits the panel height (Rao & Card, "The Table Lens",
 1994). With hundreds of rows each row is a thin stripe, so the whole branch is one picture; the rows at the cursor

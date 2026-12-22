@@ -1,4 +1,4 @@
-# Metro view (Метро)
+# Metro view
 
 The branch's changes as a Harry Beck style transit map.
 

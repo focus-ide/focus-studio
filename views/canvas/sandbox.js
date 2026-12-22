@@ -1,6 +1,6 @@
-/* Focus · Холст — песочница. Исполняет код Claude и даёт ему помощников (описание — HELPERS.md).
-   Связь с видом — только postMessage: run / graph / file (сюда), ready / done / select / readFile / error (отсюда). */
-/* Обёрнуто в функцию: вид передаёт её текст (toString) в iframe, там она и исполняется. */
+/* Focus - Canvas, the sandbox. Runs Claude's code and gives it helpers (described in HELPERS.md).
+   Talks to the view only by postMessage: run / graph / file (in), ready / done / select / readFile / error (out). */
+/* Wrapped in a function: the view passes its text (toString) into the iframe, and it runs there. */
 (globalThis.FocusCanvasSrc = globalThis.FocusCanvasSrc || {}).sandbox = function () {
 'use strict';
 
@@ -17,13 +17,13 @@ const fileWait = new Map();
 const libWait = new Map();
 let fileSeq = 0;
 
-// ---------- цвета ----------
+// ---------- colours ----------
 const PALETTE = {
   violet: '#8b7bff', blue: '#4f8dff', cyan: '#3fd6ea', green: '#36d97f', yellow: '#ffd25a',
   orange: '#ffb547', red: '#ff5a72', pink: '#ff74b8', gray: '#8a92c0', white: '#eef0ff',
 };
 const probe = document.createElement('canvas').getContext('2d');
-function rgb(c) {                                   // любой цвет CSS → [r,g,b]
+function rgb(c) {                                   // any CSS colour -> [r,g,b]
   probe.fillStyle = '#000'; probe.fillStyle = PALETTE[c] || c || PALETTE.violet;
   const s = probe.fillStyle;
   if (s[0] === '#') return [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
@@ -67,7 +67,7 @@ function anchorOf(p) {
   if (p && typeof p.x === 'number') return { x: p.x, y: p.y, w: p.w || 0, h: p.h || 0 };
   throw new Error('arrow: an end must be an object from box()/codeCard() or a point [x, y]');
 }
-function edgePoint(r, to) {                        // точка на краю прямоугольника в сторону to
+function edgePoint(r, to) {                        // the point on a rectangle's edge towards `to`
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = to.x - cx, dy = to.y - cy;
   if (!r.w && !r.h) return { x: r.x, y: r.y };
   if (!dx && !dy) return { x: cx, y: cy };
@@ -163,7 +163,7 @@ function clear() {
 
 function setup2d() {
   teardown3d();
-  W = innerWidth; H = innerHeight;               // размер — на момент рисунка (при загрузке раскладка ещё могла не устояться)
+  W = innerWidth; H = innerHeight;               // the size at the moment of drawing (at load the layout may not have settled yet)
   const dpr = window.devicePixelRatio || 1;
   c2d.style.display = ''; svg.style.display = '';
   c2d.width = Math.round(W * dpr); c2d.height = Math.round(H * dpr);
@@ -175,7 +175,7 @@ function setup2d() {
   markers.clear();
   layer = el('g', {}, svg);
 }
-function finish2d() {                               // всё, что ушло за край, — уместить (только векторный слой)
+function finish2d() {                               // fit everything that went over the edge (the vector layer only)
   const bb = layer.getBBox();
   if (!bb.width || !bb.height) return;
   if (bb.x >= 0 && bb.y >= 0 && bb.x + bb.width <= W && bb.y + bb.height <= H) return;
@@ -205,7 +205,7 @@ function teardown3d() {
   three.renderer.domElement.remove();
   three = null;
 }
-function textCanvas(draw, w, h) {                  // холст 2x для чёткого текста на спрайтах
+function textCanvas(draw, w, h) {                  // a 2x canvas for sharp text on sprites
   const k = 2, cv = document.createElement('canvas');
   cv.width = w * k; cv.height = h * k;
   const g = cv.getContext('2d');
@@ -239,7 +239,7 @@ async function setup3d() {
   const T = THREE;
   const renderer = new T.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  renderer.setSize(W, H, false);                  // размер холста по CSS (100%), буфер — по W×H
+  renderer.setSize(W, H, false);                  // the canvas's size by CSS (100%), the buffer by W×H
   renderer.setClearColor(clearColor ? new T.Color(rgbOnly(clearColor)) : 0x0d1124);
   renderer.domElement.id = 'gl';
   document.body.appendChild(renderer.domElement);
@@ -255,7 +255,7 @@ async function setup3d() {
   grid.material.transparent = true; grid.material.opacity = 0.55;
   base.add(grid);
   scene.add(base);
-  const user = new T.Group();                      // всё, что рисует код, — сюда (так проще «вписать камеру» и очистить)
+  const user = new T.Group();                      // everything the code draws goes here (easier to fit the camera and to clear)
   scene.add(user);
   const st = { target: new T.Vector3(), r: 22, th: 0.7, ph: 0.95 };
   let raf = 0;
@@ -295,7 +295,7 @@ async function setup3d() {
       t3.render();
     },
   };
-  // мышь: тянуть — вращать, ПКМ/Shift — сдвиг, колесо — ближе/дальше, клик — выбрать объект с id
+  // mouse: drag - rotate, right button/Shift - move, wheel - closer/farther, click - select an object with an id
   const dom = renderer.domElement;
   let drag = null;
   dom.addEventListener('contextmenu', e => e.preventDefault());
@@ -412,7 +412,7 @@ function lamp(x, y, z, o = {}) {
 function animate(fn) { three.frameFns.push(fn); three.render(); }
 function fitCamera() { three.manual = false; three.fit(); }
 
-// ---------- запуск кода ----------
+// ---------- running the code ----------
 function api() {
   const is3 = !!three;
   return {
@@ -470,7 +470,7 @@ async function run(m) {
   }
 }
 
-// Обычный граф (show_graph): слои сверху вниз, коробки и стрелки.
+// A plain graph (show_graph): layers from top to bottom, boxes and arrows.
 function runGraph(m) {
   last = m;
   setup2d();

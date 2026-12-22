@@ -1,154 +1,157 @@
-# Формат данных `changes` для вида «Карта правок»
+# The `changes` data for the "Change map" view
 
-Вид получает `graph` — объект JSON:
+The view gets `graph`, a JSON object:
 
 ```json
 { "title": "...", "subtitle": "...", "marks": [ ... ], "nodes": [ ... ], "edges": [ ... ], "story": [ ... ], "links": [ ... ], "notes": [ ... ] }
 ```
 
-`story`, `links`, `notes` — необязательный рассказ о работе, см. «Рассказ».
+`story`, `links`, `notes` are an optional story of the work, see "The story".
 
-`title`, `subtitle` — необязательные, идут в шапку вида.
+`title`, `subtitle` are optional and go into the view's header.
 
 ## nodes
 
-| поле | у кого | смысл |
+| field | on | meaning |
 |---|---|---|
-| `id` | все | уникальный id узла |
-| `kind` | все | `module` \| `class` \| `method` \| `change` \| `group` |
-| `label` | все | подпись: папка, класс, `Класс.Метод` у правки |
-| `parent` | все, кроме module | id контейнера: класс → модуль, правка → класс (метод), группа → внешняя группа (или нет) |
-| `file`, `line` | по желанию | файл и строка; у правки — файл, который показать, и куда открыть редактор |
-| `why` | change | строка «зачем» |
-| `marks` | change | имена меток из `marks`; первая красит рамку карточки и новые строки кода |
-| `hunks` | change | где правка в файле, см. ниже |
-| `snippet` | change | запасной вариант без файла: `{ "n": 42, "op": "+" \| "-" \| " ", "text": "..." }` |
-| `status` | change | вид карточки, см. «Бейджи»; нет поля — обычная правка |
-| `fileState` | change | статус файла в git: `added` \| `untracked` \| `modified` \| `deleted` — цвет рамки, см. «Статус файла» |
-| `baseRev` | change | ревизия, где удалённый файл ещё есть (по умолчанию `HEAD`) — для показа «всё удалено» |
-| `binary` | change | `true` — двоичный файл: в окне дифа плашка «двоичный файл, изменён» |
-| `rev` | change | ревизия git, на которой показан файл (`abc1234`; `:` — индекс); `readFile(file, rev)` |
-| `range` | change | `[from, to]` — подсвеченный кусок кода без дифа (у карточки «Код») |
-| `diffs` | change | несколько дифов одного файла по разделам git, см. ниже |
-| `children` | group | id карточек-участников (правки, ассеты; id класса/метода — все его карточки), см. «Слои» |
-| `type` | group | `gameobject` \| `prefab` \| `scene` \| `area` \| `namespace` — подпись над заголовком группы |
-| `note` | group | необязательная короткая строка рядом с типом |
-| `color` | group | необязательный цвет ореола (`#rrggbb`); нет — из палитры по порядку групп |
+| `id` | all | unique node id |
+| `kind` | all | `module` \| `class` \| `method` \| `change` \| `group` |
+| `label` | all | the caption: a folder, a class, `Class.Method` for an edit |
+| `parent` | all but module | id of the container: class → module, edit → class (method), group → outer group (or none) |
+| `file`, `line` | optional | file and line; for an edit - the file to show and where to open the editor |
+| `why` | change | the "why" line |
+| `marks` | change | names of marks from `marks`; the first one is a thin strip at the new code lines |
+| `hunks` | change | where the edit is in the file, see below |
+| `snippet` | change | a fallback without a file: `{ "n": 42, "op": "+" \| "-" \| " ", "text": "..." }` |
+| `status` | change | the kind of card, see "Badges"; no field - an ordinary edit |
+| `fileState` | change | the file's git status: `added` \| `untracked` \| `modified` \| `deleted` - the border's colour, see "File status" |
+| `baseRev` | change | the revision where a deleted file still exists (default `HEAD`), to show "all deleted" |
+| `binary` | change | `true` - a binary file: the diff window shows the plate "Binary file, changed" |
+| `rev` | change | the git revision the file is shown at (`abc1234`; `:` - the index); `readFile(file, rev)` |
+| `range` | change | `[from, to]` - a highlighted piece of code without a diff (a "Code" card) |
+| `diffs` | change | several diffs of one file by git section, see below |
+| `children` | group | ids of the member cards (edits, assets; the id of a class/method means all its cards), see "Groups and halos" |
+| `type` | group | `gameobject` \| `prefab` \| `scene` \| `area` \| `namespace` - the caption above the group's title |
+| `note` | group | an optional short line next to the type |
+| `color` | group | an optional halo colour (`#rrggbb`); none - from the palette in the order of groups |
 
-### Группы и ореолы — узлы `group`
+### Groups and halos: `group` nodes
 
-Две плоскости: спереди — карточки, сзади — ореолы. У **каждой** карточки (и плашки класса, и ассета) свой ореол —
-скруглённая форма чуть больше карточки. Ореолы одной группы, оказавшиеся рядом, сливаются, как жидкость (SVG-фильтр
-на группу: размытие + крутой порог альфы); вид — неон: тонкая чёткая кромка (около 1 px экрана) бирюзового цвета с
-оттенком группы — сверху голубее, снизу зеленее, мягкое свечение только наружу, заливки почти нет. Каждое облако —
-свой svg в координатах мира и свой слой композитора: сдвиг камеры облака не перерисовывает, правка или наведение
-на одном облаке не трогает остальные. По кромкам медленно бежит перелив яркости (одна анимация на весь слой ореолов,
-сдвиг маски силами композитора; карта не видна — стоит). Пятна одной группы начинают тянуться друг к другу
-издалека; ореолы разных групп не сливаются. Камера сдвигается целыми пикселями экрана, слой карточек при сдвиге и
-инерции не снимается — текст не перерастеризуется в конце движения.
-Карточки вне групп собраны по папкам (`module`), их ореолы — нейтрального цвета; ассеты вне групп — по облаку на тип
-(подпись — тип, ореол — цвет типа).
-Над каждым слитым пятном группы — заголовок: тип (и `note`) мелко, `label` крупно; если группу растащили на несколько
-пятен, полный заголовок — над самым большим, у остальных — маленькая подпись с именем. Заголовок стоит на самом
-пятне — над его верхней левой карточкой, а не в углу общей рамки. При отдалении камеры заголовок мельчает медленнее
-карты (видимый размер — примерно как корень из масштаба, подскейл не больше ×2). Наведение на заголовок или на пустое
-поле облака (за них облако можно утащить) — облако и заголовок ярче.
-Ореолы сами от мыши не растут: их размер и форма — только следствие положения и размера карточек.
-Ореол стоит ровно под своей карточкой: поле одинаковое со всех сторон (параллакса нет), при сдвиге карты задняя
-плоскость едет вместе с ней.
-Наведение на карточку (или выбор) — ореолы её групп ярче, заголовки полной яркости.
-Вложенность — через `parent`, только область/namespace ⊃ gameobject/prefab/scene (сервер другую не примет): у карточек
-вложенной группы есть и внешний ореол области — шире (с местом под заголовки вложенных групп) и бледнее, он охватывает
-и сливает ореолы своих GameObject.
-Карточка может быть в нескольких группах, только если одна внутри другой; иначе остаётся в первой по порядку.
-Группы задаёт Claude сам по смыслу правки (MCP `map_group`, `map_ungroup`, `map_groups`); где висит скрипт — по запросу
-(`unity_where_used`, `godot_where_used`). Группы — часть листа вкладки: сохраняются и переживают перезапуск.
+There are two planes: cards in front, halos behind. **Every** card (a class plate and an asset too) has its own halo, a
+rounded shape slightly larger than the card. Halos of one group that come close merge like liquid (an SVG filter per
+group: blur + a steep alpha threshold). They look like neon: a thin sharp rim (about 1 screen px) in turquoise with a tint
+of the group, bluer at the top and greener at the bottom, a soft glow only outwards, almost no fill. Every cloud is an
+svg of its own in world coordinates and a compositor layer of its own: moving the camera does not redraw the clouds, an
+edit or a hover on one cloud does not touch the others. A shimmer runs slowly along the rims (one animation for the whole
+halo layer, the compositor moves the mask; it stands still while the map is not visible). Blobs of one group start
+reaching for each other from afar; halos of different groups do not merge. The camera moves by whole screen pixels and the
+card layer stays during a move and its inertia, so the text is not rasterized again at the end of the motion.
+Cards outside groups are gathered by folder (`module`), their halos are neutral; assets outside groups make one cloud per
+type (the caption is the type, the halo has the type's colour).
+Above every merged blob of a group is a title: the type (and `note`) small, `label` large; if the group is pulled apart
+into several blobs, the full title is above the largest and the others get a small label with the name. The title is on
+the blob itself, above its top-left card, not in the corner of the common frame. When the camera zooms out the title
+shrinks slower than the map (its visible size goes roughly as the root of the scale, upscaled at most ×2). Hovering the
+title or the cloud's empty margin (the cloud can be dragged by them) makes the cloud and the title brighter.
+Halos do not grow under the mouse: their size and shape follow only from the places and sizes of the cards.
+A halo is exactly under its card: the margin is equal on all sides (no parallax), the back plane moves with the map.
+Hovering a card (or selecting it) brightens the halos of its groups, their titles get full brightness.
+Nesting goes through `parent`, only area/namespace ⊃ gameobject/prefab/scene (the server accepts no other): cards of a
+nested group also have the area's outer halo, wider (with room for the titles of nested groups) and paler; it wraps and
+merges the halos of its GameObjects.
+A card can be in several groups only if one is inside the other; otherwise it stays in the first by order.
+Claude makes the groups by the meaning of the edits (MCP `map_group`, `map_ungroup`, `map_groups`); where a script is
+attached is told on request (`unity_where_used`, `godot_where_used`). Groups are part of the tab's sheet: they are saved
+and survive a restart.
 
-На старте раскладка ставит карточки группы плотной кучкой (ореолы сразу слиты), группы — с промежутками. Дальше
-раскладка не пересчитывается: стоящие пузыри остаются на своих местах. Новые (правки Claude, раскрытая группа,
-откреплённая карточка) встают на ближайшее свободное место рядом со своей группой, не сдвигая стоящих; раскрытая
-группа — на место своей плашки, схлопнутая плашка — на место карточек группы.
+At the start the layout puts a group's cards in a tight cluster (halos merged at once), with gaps between groups. After
+that the layout is not recomputed: standing bubbles keep their places. New ones (Claude's edits, an expanded group, an
+unpinned card) take the nearest free spot next to their group without moving the standing ones; an expanded group takes
+the place of its plate, a collapsed plate the place of the group's cards.
 
-### Большие карты — схлопнутые группы
+### Big maps: collapsed groups
 
-Если карточек с правками кода больше лимита (по умолчанию 30; окно может передать свой — `studio.setting("mapCardLimit")`
-или поле `studio.mapCardLimit`), все группы по умолчанию **схлопнуты**: группа — одна плашка (тип, имя, пометка
-«авто» у автогрупп, число файлов, суммарно +/−, полоска статусов), карточек внутри в DOM нет вовсе. Клик по плашке —
-раскрыть эту группу (остальные остаются схлопнутыми); «−» у заголовка раскрытой группы — свернуть этот кусок (см. «Куски группы»). Если после
-раскрытия карточек кода на карте снова больше лимита — жёлтая подпись-предупреждение, но раскрывать можно.
-Без групп Claude (и для карточек вне них) группы строятся автоматически: по папкам пути — папка → подпапки, пока в
-группе не станет не больше лимита (цепочки из одной папки склеиваются, слишком большие папки режутся на части
-«· 1/3»); ассеты — по облаку на тип. Группы Claude важнее автогрупп. Немного правок (не больше
-лимита) — всё раскрыто, карточки вне групп — по папкам (`module`), как раньше.
-`reveal` и `openDiff` по файлу из схлопнутой группы раскрывают группы на пути к нему.
-Связи: конец связи — карточка, если она на карте, иначе плашка её схлопнутой группы. Все связи одной пары концов
-(в одном облаке или между облаками, карточка или плашка) — одна линия: одна связь — линия её типа, несколько — сводная,
-толщина и число на ней — сколько связей. Связи внутри одного файла не рисуются (это одна карточка) — их число стоит плашкой в шапке карточки («3 связи внутри»). У карточки под
-курсором (или выбранной) её линии ярче, остальные приглушены; больше 40 линий — тоньше и прозрачнее, без свечения. Код в миниатюрах грузится, когда карточка показалась в окне.
-Ореолы и линии перерисовываются, только когда двигаются пузыри или меняется масштаб; при сдвиге камеры задний слой
-едет целиком (без перерисовки фильтров).
+If there are more cards with code edits than the limit (30 by default; the window may pass its own by
+`studio.setting("mapCardLimit")` or the field `studio.mapCardLimit`), all groups are **collapsed** by default: a group is
+one plate (type, name, the tag "auto" on automatic groups, number of files, total +/−, a strip of statuses), its cards are
+not in the DOM at all. A click on a plate expands that group (the others stay collapsed); "−" at the title of an expanded
+group folds that piece (see "Pieces of a group"). If after an expansion there are again more code cards on the map than the
+limit, a yellow warning shows, but expanding is still allowed.
+Without Claude's groups (and for cards outside them) groups are made automatically by the folders of the path: folder →
+subfolders, until a group has no more than the limit (chains of single folders are joined, folders that are too big are
+cut into parts "· 1/3"); assets make a cloud per type. Claude's groups win over automatic ones. With few edits (no more
+than the limit) everything is expanded, cards outside groups are by folder (`module`).
+`reveal` and `openDiff` for a file in a collapsed group expand the groups on the way to it.
+Links: the end of a link is the card if it is on the map, else the plate of its collapsed group. All links of one pair of
+ends (in one cloud or between clouds, card or plate) are one line: a single link is the line of its kind, several are a
+summary line whose width and number say how many. Links inside one file are not drawn (it is one card): their number is a
+chip in the card's header ("3 links inside"). The lines of the card under the cursor (or the selected one) are brighter,
+the rest are dimmed; with more than 40 lines they are thinner, more transparent and without a glow. Thumbnail code is
+loaded when the card shows in the window.
+Halos and lines are redrawn only when bubbles move or the scale changes; when the camera moves the back layer travels as a
+whole (the filters are not redrawn).
 
-### Перетаскивание карточек
+### Dragging cards
 
-Любую карточку (ассет, плашку схлопнутой группы или свёрнутого куска) можно схватить и тащить мышью (у раскрытой — за
-заголовок и поля, код прокручивается). Остальные пузыри стоят на местах — их никто не расталкивает, облако группы само
-подстраивает форму: ореол тянется за карточкой, отрывается от пятна группы, если унести далеко, и снова сливается при
-возвращении. Отпущенная карточка остаётся там, куда её поставили (закреплена, белая точка в углу), и тоже никого не
-толкает; инерции у перетаскивания нет — стоит ровно там, где отпустили. На её прежнем месте остаётся пустое место. Двойной клик по заголовку
-карточки — открепить: она встаёт к своей группе на свободное место.
+Any card (an asset, the plate of a collapsed group or of a folded piece) can be grabbed and dragged with the mouse (an open
+one by its header and margins, its code scrolls). The other bubbles stay, nobody pushes them; the group's cloud adapts its
+shape: the halo stretches after the card, tears off the group's blob if the card is taken far, and merges again when it
+comes back. A released card stays where it was put (pinned, a white dot in the corner) and does not push anybody either;
+dragging has no inertia, it stands exactly where it was released. Its old place stays empty. A double click on the card's
+header unpins it: it goes to its group on a free spot.
 
-Раскрытое облако тащится целиком — за поле ореола или за его заголовок (внешняя область — только за заголовок): все
-его карточки едут разом и закрепляются там, где их отпустили.
+An expanded cloud is dragged as a whole by the halo's margin or by its title (an outer area only by its title): all its
+cards travel together and are pinned where they are released.
 
-**Куски группы.** Если группу растащили, каждое связное облако — отдельный кусок со своим заголовком и кнопкой «−».
-«−» сворачивает только этот кусок в плашку (на его месте; число файлов — этого куска), остальные куски не трогаются.
-«−» у последнего куска с карточками сворачивает всю группу в её обычную плашку (без облака вокруг), свёрнутые раньше
-куски возвращаются в группу: она раскроется целиком.
-Клик по плашке куска — развернуть: карточки встают ровно туда, где стояли до сворачивания (если плашку двигали —
-туда же относительно неё; место занято — на ближайшее свободное), остальные не двигаются. Куски одной группы, отпущенные рядом друг с другом (их
-ореолы уже слились), сливаются: свёрнутый со свёрнутым — одна плашка с общим числом; свёрнутый в раскрытый —
-раскрывается в нём: облако стоит, пришедшие карточки встают на ближайшие свободные места у его края; раскрытый (облако или одна карточка) в свёрнутый — сворачивается в эту
-плашку. Остальные пузыри при этом не двигаются. Сливаются только куски одного исходного облака (оторванные и возвращённые):
-облако или плашка, отпущенные у чужого облака (другая папка, другой тип ассетов, другая группа — даже соседняя в той же
-области), остаются отдельными.
+**Pieces of a group.** If a group is pulled apart, every connected cloud is a piece of its own with its title and a "−"
+button. "−" folds only this piece into a plate (at its place; the number of files is this piece's), the other pieces are
+not touched. "−" on the last piece with cards collapses the whole group into its usual plate (no cloud around it), pieces
+folded before go back into the group: it will expand whole.
+A click on a piece's plate unfolds it: the cards go exactly where they were before folding (if the plate was moved, to the
+same places relative to it; if a place is taken, to the nearest free one), the others do not move. Pieces of one group
+released next to each other (their halos have merged) are joined: folded with folded - one plate with the common number;
+folded into expanded - it unfolds there: the cloud stays, the new cards take the nearest free spots at its edge; expanded
+(a cloud or a single card) into folded - it folds into that plate. The other bubbles do not move. Only pieces of one
+original cloud (torn off and brought back) are joined: a cloud or a plate released at another cloud (another folder,
+another asset type, another group, even a neighbour in the same area) stays separate.
 
-**Сохранение.** Состояние вида — `{ "pins": { "<id узла>": [x, y] }, "shut": ["<id облака>", …], "open": [ … ], "seen": [ … ], "folds": { "<id куска>": { "cl": "<id группы>",
-"ids": ["<id правки>", …] } } }` (координаты мира карты; плашка свёрнутого куска закрепляется как `f:<id куска>`; у куска есть и `rel` — места его
-карточек относительно плашки, `{ "<id>": [dx, dy, закреплена 0|1] }`; `shut` / `open` — облака, свёрнутые / раскрытые
-пользователем, `seen` — облака ассетов, уже показанные хоть раз). Вид берёт его так:
-`studio.viewState()` (если есть) → поле `view` графа (если сервер кладёт его в лист) → `localStorage`
-(`lcm.view.<имя листа>`, только когда окно не даёт `saveViewState`). Пишет — `studio.saveViewState(state)` при каждом
-закреплении/откреплении, иначе в `localStorage`. Чтобы закрепления жили вместе с листом карты, окну нужно хранить
-это состояние по листу (или отдавать серверу в лист как `view`) и возвращать в `viewState()`. Текущее состояние
-отдаёт и `state()` объекта вида.
+**Saving.** The view's state is `{ "pins": { "<node id>": [x, y] }, "shut": ["<cloud id>", …], "open": [ … ], "seen": [ … ], "folds": { "<piece id>": { "cl": "<group id>",
+"ids": ["<edit id>", …] } } }` (world coordinates of the map; the plate of a folded piece is pinned as `f:<piece id>`; a
+piece also has `rel`, the places of its cards relative to the plate, `{ "<id>": [dx, dy, pinned 0|1] }`; `shut` / `open` -
+clouds collapsed / expanded by the user, `seen` - asset clouds already shown at least once). The view takes it from
+`studio.viewState()` (if there is one) → the graph's `view` field (if the server puts it into the sheet) → `localStorage`
+(`lcm.view.<sheet name>`, only when the window gives no `saveViewState`). It writes with `studio.saveViewState(state)` on
+every pin/unpin, otherwise to `localStorage`. For pins to live with the map's sheet, the window has to keep this state per
+sheet (or give it to the server for the sheet as `view`) and return it from `viewState()`. The present state is also given
+by the view object's `state()`.
 
-### hunks — правка в файле
+### hunks: an edit in the file
 
-`hunks` — массив `{ "at", "add", "del" }`:
+`hunks` is an array of `{ "at", "add", "del" }`:
 
-- `at` — номер строки (с 1) в **нынешнем** файле, где начинается правка;
-- `add` — сколько строк, начиная с `at`, добавлено этой правкой (0 — только удаление);
-- `del` — текст удалённых строк (как был, с отступами); показываются перед строкой `at`.
+- `at` - the line number (from 1) in the **present** file where the edit starts;
+- `add` - how many lines from `at` on were added by this edit (0 - a deletion only);
+- `del` - the text of the deleted lines (as it was, with indents); they are shown before line `at`.
 
-Полный текст вид берёт сам: `studio.readFile(file)` → `Promise<string>`. В карточке — весь файл
-с прокруткой (колесо, полоса), окно ~20 строк, правка прокручена в центр. Обычный код — подсветка C#
-в цветах Visual Studio Dark. Во всех местах показа дифа (окно дифа, раскрытая карточка, миниатюры) удалённые строки —
-заметный красный фон, красная полоса слева и знак «−», без номера; добавленные — заметный зелёный фон, зелёная полоса
-и «+»; метка правки (первая из `marks`) — узкая полоска своего цвета у самого края добавленных строк.
-Цвета — переменные скина `--view-diff-del`, `--view-diff-del-bg`, `--view-diff-add`, `--view-diff-add-bg`
-(по умолчанию — под тёмный фон кода; у светлых скинов свои, темнее). Если `readFile` нет или он не смог —
-показывается `snippet`, если он есть.
+The view takes the full text itself: `studio.readFile(file)` → `Promise<string>`. The card holds the whole file with
+scrolling (wheel, bar), a window of ~20 lines, with the edit scrolled to the middle. Ordinary code has C# highlighting in
+the colours of Visual Studio Dark. Wherever a diff is shown (the diff window, an open card, thumbnails) deleted lines have a
+clear red background, a red bar on the left and the sign "−", without a number; added ones have a clear green background, a
+green bar and "+"; the edit's mark (the first of `marks`) is a narrow strip of its colour at the very edge of the added lines.
+The colours are the skin's variables `--view-diff-del`, `--view-diff-del-bg`, `--view-diff-add`, `--view-diff-add-bg` (the
+defaults suit a dark code background; light skins have darker ones). If there is no `readFile` or it failed, `snippet` is
+shown if there is one.
 
-### Статус файла — цвет карточки
+### File status: the card's colour
 
-Рамка карточки, полоса её заголовка и бейдж, рамка прямоугольника ассета и заголовок окна дифа — по статусу файла:
-изменён — жёлтый, новый (добавлен / неотслеживаемый) — зелёный, удалён — красный. Это не цвет группы (ореол) и не
-метки (полоска у строк). Статус — поле `fileState`; без него: один кусок с первой строки, только добавления — новый,
-иначе изменён. У удалённого файла содержимое — диф «всё удалено»: строки `del` из `hunks` или, если их нет, текст
-`readFile(file, baseRev || "HEAD")`. Карточки `status: code` — нейтрального цвета. Цвета — переменные скина
-`--view-st-new`, `--view-st-mod`, `--view-st-del` (значения по умолчанию заданы в виде).
+The card's border, header strip and badge, the border of an asset chip and the header of the diff window go by the file's
+status: modified - yellow, new (added / untracked) - green, deleted - red. It is not the group's colour (the halo) and not
+the marks (the strip at the lines). The status is the field `fileState`; without it, one piece from the first line with
+additions only is a new file, otherwise modified. The content of a deleted file is an "all deleted" diff: the `del` lines of
+`hunks` or, without them, the text of `readFile(file, baseRev || "HEAD")`. Cards with `status: code` have a neutral colour.
+The colours are the skin's variables `--view-st-new`, `--view-st-mod`, `--view-st-del` (the defaults are set in the view).
 
-### diffs — разделы дифа (для левой панели файлов)
+### diffs: sections of a diff (for the file panel on the left)
 
 ```json
 "diffs": {
@@ -158,146 +161,152 @@
 }
 ```
 
-`unstaged` — не в индексе, `staged` — в индексе, `branch` — от родителя ветки. Каждый раздел — те же
-`hunks` (и, если нужно, `rev` — на какой ревизии читать «новую» сторону файла; у `branch` это `HEAD`, а для
-ветки, которая не вычекаутена в папке (в том числе во вкладке ревью), — коммит её вершины). Во вкладке ревью
-карточки правок — это коммиты ветки: их `hunks` и `rev` — на тексте вершины ветки, `baseRev` — merge-base.
-Что показывать по умолчанию:
-свои `hunks` узла, если есть, иначе первый из `unstaged`, `staged`, `branch`. Раздел переключает `reveal`.
+`unstaged` - not in the index, `staged` - in the index, `branch` - from the branch's parent. Every section has the same
+`hunks` (and, if needed, `rev`: the revision to read the "new" side of the file at; for `branch` it is `HEAD`, and for a
+branch that is not checked out in a folder, as in a review tab, the commit of its tip). In a review tab the edit cards are
+the branch's commits: their `hunks` and `rev` are for the text at the branch's tip, `baseRev` is the merge-base.
+Shown by default: the node's own `hunks` if there are any, else the first of `unstaged`, `staged`, `branch`. `reveal`
+switches the section.
 
-### Как рисуется (2D)
+### How it is drawn (2D)
 
-- **Одно окно на файл.** Узлы `change` одного файла кода (с одинаковыми `status` и `rev`, без `range` и без одного
-  `snippet`) вид показывает одной карточкой: куски `hunks` всех правок вместе, их сплошные куски — блоки для
-  «‹ 1 из N ›»; заголовок — имя файла и изменённые места (`label` правок без имени класса; правка с `label`, равным
-  имени файла, — «Вне класса»), «зачем» — все строки `why`, метки — все. id карточки — id первой правки файла;
-  связи и `children` групп на правки и классы файла переводятся на неё. Плашек классов нет.
-- **Код** (`cs`, `js`, `ts`, `py`, шейдеры и т.п.) — карточки-«пузыри», по умолчанию миниатюры (весь вид
-  карточки, код мелко). Лупа: растут одна-две карточки у самого курсора (до ×1.85), плавно; над легендой, окном
-  дифа, кнопками и шапкой лупы нет — карточки плавно возвращаются к обычному размеру. Клик — раскрыть
-  карточку в полный размер (прежняя раскрытая сворачивается; с Ctrl — остаётся), клик по пустому — свернуть все.
-  У раскрытой карточки код прокручивается колесом и полосами; прокрутка запоминается; в её шапке — «‹ ›» к соседнему
-  куску правок выше / ниже видимого (и при одной правке: отскроллился — вернуться к ней); стрелка гаснет, только когда
-  её цели за краем нет. Увеличенная (лупой или раскрытием) карточка — поверх соседей и плашек классов.
-- **Ассеты** — всё, что не код (`prefab`, `unity`, `asset`, `mat`, `anim`, `controller`, `meta`, …): маленькие
-  прямоугольники «имя · тип · +/− строк»: рамка — по статусу файла, оттенок — по типу; каждый тип — своё облако с подписью типа; облако больше 12
-  карточек при первом показе свёрнуто, дальше — как оставил пользователь. `X.meta` при изменённом `X` (ассете или коде)
-  своей карточки не имеет — метка «+meta» на карточке `X` (клик — диф `.meta`); одинокий `.meta` — карточка в облаке meta. Клик — окно дифа
-  рядом (прокрутка, «‹ | ›» и счётчик «5 из 20» по кускам изменений; стрелки — как у раскрытой карточки); клик в
-  другое место (и вне карты) или Esc — закрыть; исчез блок окна с карты (файл закоммитили, группу свернули) —
-  окно закрывается само.
-  Прокрутка окна у каждого ассета запоминается.
-- **Папки** (`module`): пузыри своей папки (кроме тех, что в группах) держатся кучкой, ореол нейтральный, над ним — имя.
-- **Группы** (`group`) — ореолы на задней плоскости, см. выше.
-- Пузыри расталкивают друг друга при росте и пружинят обратно; карточки разных групп держат зазор, чтобы их ореолы
-  не налезали. Растолканный толкает соседей дальше по цепи (и закреплённых тоже), так что никто не ложится на соседа
-  целиком; по цепи соседям можно немного наложиться (до четверти меньшего пузыря). Кадры рисуются только пока что-то движется.
-- **Камера.** Колесо — масштаб к курсору, плавно: каждое деление задаёт целевой масштаб, камера догоняет его за
-  ~150 мс, серия прокруток копит цель. Сдвиг — с инерцией после отпускания (затухает за ~0.4 с) и «резиновыми» краями:
-  за границы содержимого тянется с нарастающим сопротивлением, после отпускания плавно пружинит обратно.
+- **One window per file.** `change` nodes of one code file (with the same `status` and `rev`, without `range` and not with
+  a `snippet` alone) are shown as one card: the `hunks` of all the edits together, their unbroken pieces are the blocks for
+  "‹ 1 of N ›"; the title is the file name and the changed places (the edits' `label` without the class name; an edit whose
+  `label` equals the file name is "Outside classes"), the "why" is all the `why` lines, the marks are all of them. The card's
+  id is the id of the file's first edit; links and `children` of groups that name the file's edits and classes are mapped to
+  it. There are no class plates.
+- **Code** (`cs`, `js`, `ts`, `py`, shaders etc.) is shown as "bubble" cards, thumbnails by default (the whole card, its
+  code small). Magnifier: one or two cards right at the cursor grow a little, smoothly; over the legend, the diff window,
+  buttons and the header there is no magnifier and the cards go back smoothly to their usual size. A click opens a card at
+  full size (the one open before closes; with Ctrl it stays), a click on empty space closes all.
+  The code of an open card scrolls by the wheel and the bars; the scroll place is remembered; its header has "‹ ›" to the
+  neighbour piece of changes above / below the visible part (with a single edit too: scrolled away - go back to it); an
+  arrow is dimmed only when none of its targets is off the edge. An enlarged card (by the magnifier or by opening) is above
+  its neighbours.
+- **Assets** are all that is not code (`prefab`, `unity`, `asset`, `mat`, `anim`, `controller`, `meta`, …): small chips
+  "name · type · +/− lines"; the border goes by the file's status, the tint by the type; every type is a cloud of its own
+  with the type as a caption; a cloud of more than 12 cards starts collapsed, after that it stays as the user left it.
+  `X.meta` with a changed `X` (an asset or code) has no card of its own but a "+meta" tag on the card of `X` (a click - the
+  diff of the `.meta`); a lone `.meta` is a card in the meta cloud. A click opens the diff window (scrolling, "‹ | ›" and
+  the counter "5 of 20" over the pieces of changes; the arrows work as in an open card); a click elsewhere (outside the map
+  too) or Esc closes it; when the window's block leaves the map (the file was committed, the group was collapsed) the window
+  closes by itself. The scroll place of the window is remembered for every asset.
+- **Folders** (`module`): bubbles of one folder (except those in groups) keep in a cluster, the halo is neutral, the name is
+  above it.
+- **Groups** (`group`) are halos on the back plane, see above.
+- Opening a card moves its neighbours apart, closing it glides them back; cards of different groups keep a gap so that their
+  halos do not overlap. Far from the open card a slight overlap of neighbours is possible. Frames are drawn only while
+  something moves.
+- **Camera.** The wheel zooms to the cursor, smoothly: every notch sets a target scale, the camera catches up in ~150 ms, a
+  series of notches adds up. A move has inertia after the release (it fades in ~0.4 s) and "rubber" edges: past the
+  content's bounds it pulls with growing resistance and springs back smoothly after the release.
 
-### Бейджи — поле `status`
+### Badges: the `status` field
 
-| `status` | бейдж | что внутри |
+| `status` | badge | what is inside |
 |---|---|---|
-| нет | «Новое» (только добавления) или «Изменено» | `hunks` на нынешнем файле |
-| `code` | «Код» | весь файл, `range` подсвечен и прокручен в центр, дифа нет |
-| `proposed` | «Предложение», пунктирная рамка | `snippet`: «как есть → как предлагаю», файл на диске не тронут |
-| `past` | «Было · <короткий хеш>» | `hunks` на тексте ревизии `rev` |
+| none | "New" (additions only) or "Changed" | `hunks` on the present file |
+| `code` | "Code" | the whole file, `range` is highlighted and scrolled to the middle, no diff |
+| `proposed` | "Proposal", a dashed border | `snippet`: "as is → as proposed", the file on disk is untouched |
+| `past` | "Before · <short hash>" | `hunks` on the text of revision `rev` |
 
-Карточки «Код», «Предложение» и правки из git Claude кладёт сам (MCP `map_show_code`, `map_show_proposed`,
-`map_show_git`); правки от хуков приходят без `status`.
+Claude puts "Code" cards, "Proposal" cards and edits from git itself (MCP `map_show_code`, `map_show_proposed`,
+`map_show_git`); edits from hooks come without `status`.
 
 ## edges
 
-`{ "from": id, "to": id, "kind": "calls" | "field" | "event" | "inspector", "label": "необязательно" }`
+`{ "from": id, "to": id, "kind": "calls" | "field" | "event" | "inspector", "label": "optional" }`
 
-Цвет и подпись по типу: `calls` — «вызывает», `field` — «через поле», `event` — «через событие»,
-`inspector` — «через инспектор». `label` заменяет подпись, показанную при наведении; `via` (имя поля или события,
-через которое связаны две правки) — подпись «через <via>» на языке интерфейса. Концы — любые узлы
-(обычно правки; можно правку → класс). Связь правки с её классом рисуется сама, в `edges` её не пишут.
+The colour and the caption go by the kind: `calls` - "calls", `field` - "via a field", `event` - "via an event",
+`inspector` - "via the inspector". `label` replaces the caption shown on hover; `via` (the name of the field or event that
+links two edits) gives the caption "via <via>" in the interface's language. The ends are any nodes (usually edits; an edit →
+a class is possible). The link of an edit with its class is drawn by itself and is not written into `edges`.
 
-## Рассказ: story, links, notes
+## The story: story, links, notes
 
-Необязательные поля графа: Claude раскладывает карту как рассказ о работе. Нет полей или они пустые — карта как без них.
+Optional fields of the graph: Claude lays the map out as a story of the work. Without them, or with empty ones, the map is as
+it is without a story.
 
 ```json
-"story": [ { "id": "s:1", "step": 1, "title": "...", "caption": "..." | null, "next": "..." | null, "cards": ["<id правки>", …] } ],
-"links": [ { "id": "...", "from": { "id": "<id правки>", "lines": [a, b] | null }, "to": { … }, "label": "..." } ],
-"notes": [ { "id": "...", "card": "<id правки>", "lines": [a, b] | null, "text": "...", "kind": "issue" | "doubt" | null, "mark": "..." | null } ]
+"story": [ { "id": "s:1", "step": 1, "title": "...", "caption": "..." | null, "next": "..." | null, "cards": ["<edit id>", …] } ],
+"links": [ { "id": "...", "from": { "id": "<edit id>", "lines": [a, b] | null }, "to": { … }, "label": "..." } ],
+"notes": [ { "id": "...", "card": "<edit id>", "lines": [a, b] | null, "text": "...", "kind": "issue" | "doubt" | null, "mark": "..." | null } ]
 ```
 
-- `lines` — номера строк самого файла карточки (те же, что у её строк кода); `null` — карточка целиком. id правок —
-  как в `nodes` (правки одного файла — одна карточка, связь с любой из них — связь с ней).
-- **Главы** (`story`, по `step`): верхний уровень карты — главы в порядке чтения, слева направо, рядами под пропорции
-  окна (между главами — промежуток под стрелку). Глава — облако цвета по порядку, над ним номер, число правок, заголовок
-  и подпись (`caption`) мельче, перенесённая по ширине облака. Внутри главы — обычные куски: группа Claude, папка, тип
-  ассетов; один кусок — без своего облака (его имя — пометкой у номера). Карточка — не больше чем в одной главе
-  (первая по порядку); карточки вне глав — блоком «Прочее» с обычной раскладкой, в стороне: справа от рассказа через двойной промежуток. Главы раскрыты всегда
-  (лимит карточек сворачивает только «Прочее»); закрепление, перетаскивание, «−» и слияние кусков работают как у групп.
-- Между соседними главами — широкая мягкая стрелка порядка чтения с подписью `next` на плашке: глава справа — от конца
-  шапки к шапке следующей; перенос ряда — вниз, по промежутку рядов, вниз в шапку следующей.
-- **Скобки.** Кусок `lines` отмечен фигурной скобкой слева или справа от окна кода карточки — со стороны другого конца
-  связи (у заметки — со стороны, где скобок меньше), от первой до последней строки куска. Окно кода прокручено так, что
-  кусок уходит за край, — половина скобки упирается в край окна (без завитка); кусок целиком за краем — короткая черта
-  у края шириной в скобку; несколько таких на одной стороне — стопкой наружу через 3–4 px, ближняя к видимой части по
-  тексту — у угла. Нос скобки (к нему крепится связь или заметка) — посередине видимой части. Перекрывающиеся куски одной
-  стороны — каждый на своей дорожке, короче — ближе к коду. На миниатюре скобка не мельче нескольких px экрана. Скобки
-  едут с прокруткой, раскрытием, линзой, перетаскиванием и масштабом в том же кадре.
-- **Связи рассказа** (`links`) — плавная кривая золотого цвета (переменная скина `--view-story`, с тёмной обводкой) от
-  носа скобки `from` к носу скобки `to` (или к краю карточки при `lines: null`; карточка в свёрнутой группе — к её
-  плашке), выходит и входит поперёк края, стрелка — у `to`. `label` — на плашке у середины кривой (фон и текст — по
-  цветам скина, читается на тёмных и светлых); занято другой подписью или выноской — чуть выше или ниже.
-- **Заметки** (`notes`) — скобка и выноска сбоку от карточки на стороне скобки, короткий пунктир к носу; текст
-  переносится по ~260 px; несколько заметок карточки — стопкой без наложения.
-- Заметка с `kind` — замечание ревью: выноска цвета пометки этого вида (`mark` — её имя в `marks`; нет её там —
-  doubt #ffa53a, issue #ff3b3b), имя пометки строкой над текстом. Карточка под ней несёт эту пометку в своих `marks`,
-  текст в её `why` не попадает. Заметка без `kind` — обычная, цвета рассказа.
-- Есть связи рассказа — они и заметки заменяют остальные линии: автосвязи (`edges`) еле видны и показываются полностью
-  только у карточки под курсором или выбранной, линии «карточка → класс» не рисуются.
-- Слой рассказа — над карточками, в координатах мира: сдвиг камеры его не перерисовывает; перерисовка — когда двигаются
-  пузыри, прокручивается код карточки, меняется масштаб или состав карты. Подписи и выноски при отдалении мельчают
-  медленнее карты (до ×2.2).
+- `lines` are line numbers of the card's file itself (the same as its code lines have); `null` - the whole card. Edit ids
+  are as in `nodes` (edits of one file are one card, a link with any of them is a link with the card).
+- **Chapters** (`story`, by `step`): the map's top level is the chapters in reading order, from left to right, in rows to the
+  window's proportions (with a gap between chapters for the arrow). A chapter is a cloud with a colour by order; above it are
+  the number, the number of edits, the title and, smaller, the caption (`caption`), wrapped to the cloud's width. Inside a
+  chapter are the usual pieces: Claude's group, a folder, an asset type; a single piece has no cloud of its own (its name is a
+  tag at the number). A card is in one chapter at most (the first by order); cards outside the chapters are the "Other" block
+  with the usual layout, aside: to the right of the story after a double gap. Chapters are always expanded (the card limit
+  collapses only "Other"); pinning, dragging, "−" and joining pieces work as for groups.
+- Between neighbour chapters is a wide soft arrow of the reading order with the label `next` on a plate: to a chapter on the
+  right - from the end of the header to the header of the next one; to the next row - down, along the gap between rows, down
+  into the header of the next one.
+- **Braces.** The piece `lines` is marked with a curly brace left or right of the card's code window, on the side of the
+  link's other end (for a note, on the side with fewer braces), from the first to the last line of the piece. If the code
+  window is scrolled so that the piece goes over the edge, half of the brace rests on the window's edge (without a curl); a
+  piece wholly beyond the edge is a short dash at the edge, as wide as the brace; several of them on one side are stacked
+  outwards 3–4 px apart, the one nearest in the text to the visible part at the corner. The brace's nose (the link or note is
+  attached to it) is in the middle of the visible part. Overlapping pieces of one side have tracks of their own, the shorter
+  closer to the code. On a thumbnail a brace is not smaller than a few screen px. Braces move with scrolling, opening, the
+  lens, dragging and zooming in the same frame.
+- **Story links** (`links`) are smooth golden curves (the skin's variable `--view-story`, with a dark outline) from the nose of
+  the `from` brace to the nose of the `to` brace (or to the card's edge with `lines: null`; for a card in a collapsed group, to
+  its plate); they leave and enter across the edge, the arrow is at `to`. `label` is on a plate at the middle of the curve
+  (background and text from the skin's colours, readable on dark and light ones); if the place is taken by another label or a
+  note, a little higher or lower.
+- **Notes** (`notes`) are a brace and a callout beside the card on the brace's side, with a short dashed line to the nose; the
+  text wraps at ~260 px; several notes of one card are stacked without overlap.
+- A note with `kind` is a review remark: a callout in the colour of the mark of that kind (`mark` is its name in `marks`; if it
+  is not there, doubt #ffa53a, issue #ff3b3b), with the mark's name in a line above the text. The card under it has this mark
+  in its own `marks`; the text does not go into its `why`. A note without `kind` is an ordinary one, in the story's colours.
+- When there are story links, they and the notes replace the other lines: automatic links (`edges`) are barely visible and
+  show fully only for the card under the cursor or the selected one, "card → class" lines are not drawn.
+- The story layer is above the cards, in world coordinates: moving the camera does not redraw it; it is redrawn when bubbles
+  move, a card's code scrolls, the scale or the map's members change. Zoomed out, labels and callouts shrink slower than the
+  map (up to ×2.2).
 
 ## marks
 
-`{ "name": "GPU", "color": "#36d97f", "title": "отрисовка" }` — список задаётся данными,
-легенда строится по нему. Во вкладке ревью ветки сервер добавляет в список две метки пометок ревью —
-«Сомнение» (`#ffa53a`) и «Претензия» (`#ff3b3b`), имена на языке интерфейса; у карточки с пометкой ревью
-такая метка стоит первой в `marks`, а сама пометка — в `why`. Вид их ничем не выделяет: это обычные метки.
+`{ "name": "GPU", "color": "#36d97f", "title": "rendering" }` - the list comes with the data, the legend is built from it. In
+a branch review tab the server adds two review marks to the list, "Doubt" (`#ffa53a`) and "Issue" (`#ff3b3b`), named in the
+interface's language; a card with a review remark has that mark first in `marks`, and a remark about the card as a whole is in
+`why`. The view does not treat them in any special way: they are ordinary marks.
 
-## Контракт вида
+## The view's contract
 
-- `view.json`: `{ "name": "Карта правок", "data": ["changes"] }` (папка вида пока зовётся `change-map-3d`)
+- `view.json`: the view's name and `"data": ["changes"]` (the view's folder is still called `change-map-3d`)
 - `view.js`: `export function render(el, graph, studio)` →
   `{ update(graph), reveal(file, section), openDiff(opts), closeDiff(), state(), destroy() }`.
-- `reveal(file, section)` — зовёт левая панель файлов; `section`: `"unstaged"` | `"staged"` | `"branch"` | `"unpushed"`.
-  Если блок файла есть на карте — раскрывает его как по клику (карточку кода или окно дифа ассета) и показывает
-  диф этого раздела из `diffs[section]` (нет такого раздела — диф по умолчанию), камера подвигается к нему;
-  возвращает `true`. Блока нет — ничего не делает, возвращает `false` (тогда окно открывает вызывающий через
-  `openDiff`). Путь сравнивается без учёта регистра и `\` / `/`; годится и путь от корня проекта, и его хвост.
-- `openDiff({ file, section?, rev?, baseRev?, hunks?, state?, binary?, snippet? })` — то же окно дифа (навигация
-  «‹ 1 из N ›», прокрутка, цвета), даже если блока файла на карте нет — для закоммиченных и запушенных файлов.
-  Текст — `studio.readFile(file, rev)`, `hunks` — в формате `at/add/del` относительно этого текста. `state`:
-  `"modified"` (по умолчанию) | `"added"` | `"untracked"` | `"deleted"` — цвет заголовка; у `"deleted"` всё
-  показывается удалённым (строки `del` из `hunks` или текст `readFile(file, baseRev || "HEAD")`). Двоичный файл
-  (`binary: true`, текст с нулевым байтом или текста нет и в `hunks` нечего показать) — плашка
-  «двоичный файл, изменён». Окно — в правом верхнем углу карты, закрывается кликом по карте или `closeDiff()`.
-  Возвращает `true`.
-- `state()` — состояние вида для сохранения (закреплённые карточки), см. «Перетаскивание карточек».
-  `update` принимает новый граф целиком и дорисовывает разницу с анимацией: новые узлы вылетают из
-  своего класса/модуля, удалённые гаснут. Карточки с неизменными данными не перерисовываются
-  (прокрутка кода сохраняется).
-- `studio.select(nodeId)` — клик по карточке или классу; `studio.open(file, line)` — клик по `файл:строка`
-  в шапке карточки; `studio.ask(text)` — кнопка «?»; `studio.readFile(file, rev?)` → `Promise<string>` —
-  полный текст файла для окна кода (с `rev` — на этой ревизии git).
-  Необязательные: `studio.viewState()` → сохранённое состояние вида этого листа (или `undefined`),
-  `studio.saveViewState(state)` — сохранить его (см. «Перетаскивание карточек»).
-  `studio.codeQuery(what, args)` — вопросы о C# серверу вкладки (индекс Roslyn, см. VIEWS.md): по ним клик по имени в
-  раскрытой карточке `.cs` рисует призраки — код вызванного метода, пузырёк вызова своего класса, список реализаций,
-  вызывающих (слой над картой, никого не толкает). Нет метода — призраков нет.
-- Колесо над кодом раскрытой карточки или окна дифа прокручивает код, в остальных местах — масштаб карты (к курсору).
-  Перетаскивание пустого места — сдвиг, карточки — перестановка; двойной клик по пустому — показать всё.
-  Подсказка по управлению — внизу легенды.
-- Реализация лежит в `view-impl.js` (классический скрипт, ставит `globalThis.FocusChangeMap3D`),
-  подсветка — `vendor/prism-csharp.js` (Prism 1.30, MIT); `view.js` импортирует оба.
+- `reveal(file, section)` is called by the file panel; `section`: `"unstaged"` | `"staged"` | `"branch"` | `"unpushed"`.
+  If the file's block is on the map, it opens as by a click (a code card or an asset's diff window) with the diff of that
+  section from `diffs[section]` (no such section - the default diff), the camera moves to it; returns `true`. If there is no
+  block, it does nothing and returns `false` (then the caller opens the window with `openDiff`). The path is compared without
+  regard to case and `\` / `/`; both a path from the project's root and its tail will do.
+- `openDiff({ file, section?, rev?, baseRev?, hunks?, state?, binary?, snippet? })` - the same diff window (the "‹ 1 of N ›"
+  navigation, scrolling, colours) even when the file has no block on the map: for committed and pushed files.
+  The text is `studio.readFile(file, rev)`, `hunks` are in the `at/add/del` format relative to that text. `state`:
+  `"modified"` (the default) | `"added"` | `"untracked"` | `"deleted"` - the header's colour; with `"deleted"` everything is
+  shown as deleted (the `del` lines of `hunks` or the text of `readFile(file, baseRev || "HEAD")`). A binary file
+  (`binary: true`, a text with a zero byte, or no text and nothing to show in `hunks`) gives the plate "Binary file, changed".
+  The window is in the middle of the map and closes by a click outside it, Esc or `closeDiff()`. Returns `true`.
+- `state()` - the view's state for saving (pinned cards), see "Dragging cards".
+  `update` takes a whole new graph and draws the difference with an animation: new nodes fly out of their class/module,
+  removed ones fade. Cards whose data did not change are not redrawn (the code's scroll place stays).
+- `studio.select(nodeId)` - a click on a card or class; `studio.open(file, line)` - a click on `file:line` in the card's
+  header; `studio.ask(text)` - the "?" button; `studio.readFile(file, rev?)` → `Promise<string>` - the full text of a file for
+  the code window (with `rev`, at that git revision).
+  Optional: `studio.viewState()` → the saved state of the view for this sheet (or `undefined`),
+  `studio.saveViewState(state)` - save it (see "Dragging cards").
+  `studio.codeQuery(what, args)` - questions about C# to the tab's server (the Roslyn index, see VIEWS.md): with them a click
+  on a name in an open `.cs` card draws ghosts: the code of the called method, the bubble of a call within the class, the list
+  of implementations, the callers (a layer above the map that pushes nobody). Without this method there are no ghosts.
+- The wheel over the code of an open card or the diff window scrolls the code, elsewhere it zooms the map (to the cursor).
+  Dragging empty space moves the map, dragging a card moves the card; a double click on empty space shows everything.
+  A hint about the controls is at the bottom of the legend.
+- The implementation is in `view-impl.js` (a classic script, sets `globalThis.FocusChangeMap3D`), the highlighting in
+  `vendor/prism-csharp.js` (Prism 1.30, MIT); `view.js` imports both.
