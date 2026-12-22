@@ -13,6 +13,7 @@
     "publish-server-mac": "dotnet publish ../server -c Release -r osx-arm64 --self-contained true -o ../server/publish/mac",
     "dist": "npm run build && electron-builder",
     "i18n-check": "node scripts/i18n-check.js",
+    "test": "node --test \"test/*.test.js\"",
     "release": "powershell -NoProfile -ExecutionPolicy Bypass -File ../tools/release.ps1"
   },
   "dependencies": {

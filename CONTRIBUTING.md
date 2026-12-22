@@ -27,6 +27,11 @@ If the check does not update, comment `recheck`.
 
 Only submit work that you wrote yourself and whose copyright you own. If any part of your pull request was written by someone else, or is copied from a third-party project, do not submit it as your Contribution: either leave it out, or clearly mark it in the pull request description as "Not a Contribution", naming its author, its source and its license, so the owner can decide whether it can be included. If you wrote the code as part of your job, make sure your employer has approved the agreement before you sign.
 
+## Tests
+
+In `app/`, with Node.js 22 or newer: `npm run build`, then `npm test` - some seconds, nothing starts but Node itself.
+`npm run i18n-check` looks over the interface texts; what the parts of the program are: [docs/architecture.md](docs/architecture.md).
+
 ## Review and merging
 
 All pull requests are reviewed by the project owner. A pull request is merged only after the owner's review and approval and a signed CLA from every contributor. The owner may ask for changes or decline a contribution.
