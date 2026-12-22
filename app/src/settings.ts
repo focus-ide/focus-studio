@@ -21,6 +21,8 @@ export interface SettingsApi {
   relaunch(): Promise<void>;
   guideGet(): Promise<boolean>;
   guideSet(on: boolean): Promise<void>;
+  trustTabsGet(): Promise<boolean>;
+  trustTabsSet(on: boolean): Promise<void>;
   autoPauseGet(): Promise<boolean>;
   autoPauseSet(on: boolean): Promise<void>;
   duoVersionsGet(): Promise<boolean>;
@@ -121,6 +123,7 @@ export function openSettings(api: SettingsApi) {
     await workDir();
     await guide();
     await autoPause();
+    await trustTabs();
     await duoVersions();
     await crashReports();
     await updates();
@@ -162,6 +165,19 @@ export function openSettings(api: SettingsApi) {
     box.addEventListener("change", () => void api.autoPauseSet(box.checked));
     row.append(box, h("span", "", t("set.autoPause")));
     field.append(row, h("p", "dlg-note", t("set.autoPauseNote")));
+    body.appendChild(field);
+  }
+
+  /** General -> trust: the CLIs do not ask about the tabs' own folders. */
+  async function trustTabs() {
+    const field = h("div", "dlg-field");
+    const row = h("label", "upd-auto");
+    const box = h("input") as HTMLInputElement;
+    box.type = "checkbox";
+    box.checked = await api.trustTabsGet();
+    box.addEventListener("change", () => void api.trustTabsSet(box.checked));
+    row.append(box, h("span", "", t("set.trustTabs")));
+    field.append(row, h("p", "dlg-note", t("set.trustTabsNote")));
     body.appendChild(field);
   }
 

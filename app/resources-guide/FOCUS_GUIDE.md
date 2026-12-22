@@ -121,8 +121,10 @@ at the chat's edge of the window (the chat at the left - the console left of it)
 There is one console at a time: another AI's one takes its place, `×` slides it back; its free edge is dragged. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
 consoles keep running.
 
-**Folder trust.** Claude Code and Codex ask once whether to trust a new folder. Focus never answers it: the question comes as
-a card in the chat, the answer is the user's.
+**Folder trust.** Claude Code and Codex ask once whether to trust a new folder, and each tab has a folder of its own. The question
+comes as a card in the chat, the answer is the user's; Focus never gives it by itself. The card's "Yes, and in all Focus tabs"
+(the same: Settings → General, "Trust the tabs' folders") answers for every tab at once: Focus makes those folders itself, empty,
+and neither program asks about them again. About a tab unpacked from an archive they still ask: its files came from elsewhere.
 
 **What ChatGPT may do without asking.** It works in the tab's folder, the folders of the user's projects and the work copies folder:
 reads, edits, runs commands there. When it needs more - to write anywhere else, to go to the network, to change a project's `.git`
@@ -978,6 +980,7 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
     conversations are kept.
   - "Work copies folder" — where the tabs' folders and the branches' copies live.
   - "Autopause" — pauses the AIs of an account whose usage limit runs low (see "The AIs of a tab").
+  - "Trust the tabs' folders" — Claude Code and Codex do not ask about each new tab's folder (see "Folder trust").
   - "Focus guide for Claude Code": on — Focus puts this guide as the skill `focus` into `~/.claude/skills/focus`, so any
     Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
   - "Updates": "Check for updates automatically", "Check now", "Download and install", current version; when a
@@ -1024,7 +1027,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   (and its other copies) into each tab's settings; with no decision yet the question comes once, in the folder where it
   is answered.
 - **"Do you trust this folder?" when a tab opens.** This is Claude Code's (Codex's) own safety question. Focus never
-  answers it; it stands in the chat as a card, the user answers it there (a new tab is a new folder, so it may come again).
+  answers it by itself; it stands in the chat as a card. "Yes, and in all Focus tabs" there ends it for every tab.
 - **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (`Projects`), or its own
   config says `sandbox_mode = "read-only"` or `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
 - **Push/pull fails with "Focus is not running…".** The project uses an HTTPS account; git takes the token from the

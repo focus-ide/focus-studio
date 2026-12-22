@@ -118,6 +118,8 @@ contextBridge.exposeInMainWorld("focusApi", {
   duoPause: (id: string, agent: string, paused: boolean) => ipcRenderer.send("duo-pause", id, agent, paused),
   onDuoPaused: (cb: (id: string, paused: unknown) => void) => ipcRenderer.on("duo-paused", (_e, id, p) => cb(id, p)),
   // autopause: one setting for the whole Focus; whom it holds now: Record<mid, { kind: "five" | "week", pct, until }>
+  trustTabsGet: () => ipcRenderer.invoke("trust-tabs-get"),
+  trustTabsSet: (on: boolean) => ipcRenderer.invoke("trust-tabs-set", on),
   autoPauseGet: () => ipcRenderer.invoke("auto-pause-get"),
   autoPauseSet: (on: boolean) => ipcRenderer.invoke("auto-pause-set", on),
   duoAuto: (id: string) => ipcRenderer.invoke("duo-auto", id),

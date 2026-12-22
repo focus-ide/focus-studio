@@ -17,6 +17,7 @@ import * as DT from "./duoTransfer";
 import * as DB from "./duoBoardStore";
 import { keepCopy, readJson, writeSafe } from "./safeFile";
 import { NAMES, nameParts, pickName } from "./names";
+import { trustForClaude, trustForCodex } from "./trust";
 import type { AllLimits, FramesInfo, LimitWin, MemberDoing, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes";
 
 // ---------- command line ----------
@@ -73,6 +74,8 @@ interface Settings {
   duoLayout?: unknown;
   /** The AI settled last in a new tab: the next one opened without a choice gets it. */
   lastKind?: MemberKind;
+  /** The person trusts the tabs' own folders, all of them: Claude and Codex do not ask about each (tabTrusted). */
+  trustTabs?: boolean;
   /** The names given to AIs last, in any tab. */
   lastNames?: string[];
   /** An AI near the end of its usage limits is paused until they renew: everywhere, unless turned off. */
@@ -1581,6 +1584,12 @@ function newHome(): string {
   }
 }
 
+/** The person has said to trust the tabs' folders, and this is one Focus made itself: not one unpacked from an archive,
+ *  whose files are somebody's. */
+function tabTrusted(dir: string): boolean {
+  return loadSettings().trustTabs === true && projectKey(path.dirname(path.resolve(dir))) === projectKey(homesRoot()) && !fs.existsSync(path.join(dir, ".duo", "imported"));
+}
+
 /** The own folder of a tab (kept after its tab is gone, so the last save still finds it). */
 const duoDirs = new Map<string, string>();
 const duoDirOf = (id: string): string | undefined => tabs.get(id)?.home ?? duoDirs.get(id);
@@ -2058,6 +2067,7 @@ async function duoImport(file: string, job: string): Promise<{ dir?: string; tit
   try {
     const r = await DT.importDuo({ zip: path.resolve(file), root: homesRoot(), homes: agentHomes(), onProgress: duoTransferProgress(job) });
     duoTransferFiles.add(r.dir);
+    fs.writeFileSync(path.join(duoOwn(r.dir), "imported"), ""); // its files came from elsewhere (tabTrusted)
     log(`duo imported: ${file} -> ${r.dir}${r.notes.length ? ` (${r.notes.map((n) => n.code).join(", ")})` : ""}`);
     return { dir: r.dir, title: r.title, notes: r.notes.map((n) => tr(`duo.xfer.${n.code}`, n.vars)) };
   } catch (e) {
@@ -4417,7 +4427,7 @@ function startCodex(m: Member, keep: boolean) {
   if (model) m.model = { name: model, id: model, effort: pick?.effort ?? m.model?.effort ?? own.effort ?? null };
   const args = [
     ...(resume ? ["resume"] : []),
-    "--no-alt-screen", "-C", tab.home, ...codexMode(),
+    "--no-alt-screen", "-C", tab.home, ...codexMode(), ...(tabTrusted(tab.home) ? trustForCodex(tab.home) : []),
     // where its sandbox lets it write besides the tab's folder (--add-dir would not let it start in a read-only folder)
     "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(), ...workDirs()])].map(toml).join(",")}]`,
     ...(pick ? ["-m", pick.model, "-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
@@ -4514,6 +4524,7 @@ function startClaude(m: Member, keep: boolean) {
   // Lazy require: native module, loaded only in main process.
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   const tab = m.tab, cfg = writeClaudeConfig(m), { resume, goesOn } = conversationOf(m, keep);
+  if (tabTrusted(tab.home)) { const why = trustForClaude(tab.home); if (why) log(`claude [${tab.id}:${m.id}]: the folder's trust is not written: ${why}`); }
   if (resume) ensureSessionIn(tab.home, resume); // claude looks for a conversation by the folder it starts in
   const pick = duoState(tab.id).models?.[m.id];
   const claudeArgs = [
@@ -7201,6 +7212,8 @@ async function main() {
   ipcMain.on("duo-pause", (_e, id: string, agent: string, paused: boolean) => duoPause(String(id), String(agent), paused === true));
   ipcMain.handle("duo-auto", (_e, id: string) => duoAutoView(String(id)));
   ipcMain.handle("auto-pause-get", () => autoPauseOn());
+  ipcMain.handle("trust-tabs-get", () => loadSettings().trustTabs === true);
+  ipcMain.handle("trust-tabs-set", (_e, on: boolean) => { saveSettings({ trustTabs: on === true }); log(`the tabs' folders: ${on === true ? "trusted by the person" : "asked about again"}`); });
   ipcMain.handle("auto-pause-set", (_e, on: boolean) => { saveSettings({ autoPause: !!on }); duoAutoAll(); }); // off: its pauses go; on: a look at once
   ipcMain.on("duo-react", (_e, id: string, n: number, like: number) => duoReact(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
   // which AIs show a menu for the person on their screens: nothing is typed into them; once answered, news goes on

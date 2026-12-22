@@ -2,9 +2,11 @@
   {
     "version": "0.1.87",
     "ru": [
+      "Вопрос «Trust this folder?» больше не нужно отвечать в каждой вкладке. Нажмите в нём «Да, и во всех вкладках Focus» один раз, и Claude с GPT перестанут спрашивать о папках вкладок. О вкладке, распакованной из архива, вопрос останется. Отменить можно в «Настройки → Общие».",
       "В кнопках над чатом имя ИИ и его модель стоят чуть ближе друг к другу и дальше от краёв."
     ],
     "en": [
+      "\"Trust this folder?\" no longer has to be answered in every tab. Press \"Yes, and in all Focus tabs\" in it once, and Claude and GPT stop asking about the tabs' folders. About a tab unpacked from an archive they still ask. To undo it: Settings → General.",
       "In the buttons above the chat the name of an AI and its model stand a little closer together, away from the edges."
     ]
   },

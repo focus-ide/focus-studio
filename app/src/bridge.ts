@@ -120,6 +120,7 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   onMemberReset(cb: (id: string, mid: string) => void): void;
   /** Starts it again with its installed update (MemberState.update), the conversation goes on: "" or why not. */
   memberRestart(id: string, mid: string): Promise<string>;
+  trustTabsSet(on: boolean): Promise<void>;
   memberStop(id: string, mid: string): void;
   memberOff(id: string, mid: string): void;
   memberOn(id: string, mid: string): void;

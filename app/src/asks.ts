@@ -226,6 +226,14 @@ export class Asks {
         });
         opts.append(b);
       }
+      // whether to trust the tab's folder: a yes for all of them, so that it is not asked in every new tab
+      const yes = /trust\s+(this|the)\s+(folder|files|contents|directory)/i.test(`${p.title}\n${p.about}`) ? p.options.find((o) => /\btrust\b/i.test(o.label) && !o.no) : undefined;
+      if (yes) {
+        const all = h("button", "duo-ask-opt", t("duo.askTrustAll"));
+        all.title = t("duo.askTrustAllTip");
+        all.addEventListener("click", () => { void this.api.trustTabsSet(true); void this.answer(a, p, yes, ""); });
+        opts.append(all);
+      }
     }
     el.append(opts);
     // words: for "Type something", or a "No" that goes on with what to do instead
