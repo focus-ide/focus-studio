@@ -30,6 +30,21 @@ npm run release -- -Bump minor   # или major; none — выпустить т�
 она сама берёт свежую версию из `latest.yml`, поэтому её адрес не меняется; `Focus-Setup.exe` рядом — ссылка на последний
 установщик. После выпуска — закоммитить `app/package.json` и `app/package-lock.json`.
 
+## Релиз на GitHub и сайт
+
+Метка `v<версия>` на коммите с этой версией запускает `.github/workflows/release.yml`: GitHub собирает установщик из этого
+коммита и кладёт в релизы `Focus-Setup-<версия>.exe`, его `.blockmap`, `latest.yml` и `Focus-Setup.exe` (одно имя у всех
+релизов), рядом — `.blockmap` прошлых версий, чтобы обновление качало только разницу.
+
+```
+git tag v0.1.87
+git push origin v0.1.87
+```
+
+Сайт — https://focusstudio.dev. Два его адреса ведут в последний релиз: `/download` — на `Focus-Setup.exe`, `/updates/…` — на
+файлы обновлений. `https://focusstudio.dev/updates/` и есть `FOCUS_UPDATE_URL` для выпуска. Прежний сервер обновлений
+получает каждую версию тем же `npm run release`: старые установки спрашивают его, пока не обновятся.
+
 ## Как обновляется программа
 
 - `app/src/updater.ts` (electron-updater, `publish: generic`): проверка через ~10 с после запуска и раз в 6 часов

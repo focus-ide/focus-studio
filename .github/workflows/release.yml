@@ -1,0 +1,51 @@
+# A version tag (v0.1.87) -> the Windows installer built from this very commit -> a GitHub release with it.
+# The website's Download button and the updates of installed copies read the files of the latest release.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    env:
+      FOCUS_UPDATE_URL: https://focusstudio.dev/updates/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+      - name: The tag must be the version of the program
+        run: |
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$ver" -ne $env:GITHUB_REF_NAME) { throw "the tag is $env:GITHUB_REF_NAME, app/package.json says $ver" }
+          "VER=$ver" >> $env:GITHUB_ENV
+      - run: npm ci
+      - run: npm run publish-server-win
+      - run: npm run dist -- --win --publish never
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = New-Item -ItemType Directory -Force ../build/release
+          $exe = "Focus-Setup-$env:VER.exe"
+          foreach ($f in @($exe, "$exe.blockmap", 'latest.yml')) { Copy-Item "../build/$f" $out }
+          Copy-Item "../build/$exe" (Join-Path $out 'Focus-Setup.exe')   # the same name in every release, for the website
+          # The block maps of earlier versions stay beside the latest one: an update downloads only what has changed.
+          $prev = gh release list --limit 1 --json tagName --jq '.[0].tagName'
+          if ($prev -and $prev -ne 'null') { gh release download $prev --pattern '*.blockmap' --dir $out --skip-existing }
+          $note = Get-Content release-notes.json -Raw | ConvertFrom-Json | Where-Object version -eq $env:VER
+          $note.en | ForEach-Object { "- $_" } | Set-Content (Join-Path $env:RUNNER_TEMP 'notes.md')
+          $files = Get-ChildItem $out -File | ForEach-Object FullName
+          gh release create $env:GITHUB_REF_NAME @files --title "Focus $env:VER" --notes-file (Join-Path $env:RUNNER_TEMP 'notes.md') --latest
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
