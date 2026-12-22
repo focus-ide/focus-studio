@@ -25,6 +25,8 @@ export interface ChatMedia { kind: "audio" | "video"; file: string; sec: number;
 export interface ChatMsg {
   n: number; from: MessageFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; dims?: [number, number][];
   media?: ChatMedia[]; quiet?: true; to?: string[]; ask?: true; now?: true;
+  /** The program of this family is not on the computer: the window offers help under the line. */
+  help?: MemberInfo["kind"];
 }
 /** The model and effort the user picked for an agent of the tab (applied at its start and on the fly). */
 export interface ModelPick { model: string; effort: string }

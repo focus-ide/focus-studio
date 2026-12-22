@@ -13,3 +13,17 @@ export const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLow
 
 /** An error in words. */
 export const words = (e: unknown) => String(e instanceof Error ? e.message : e);
+
+/** Text to the clipboard; false: it did not work. */
+export async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* no focus or no permission: the old way */ }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.cssText = "position:fixed;left:-9999px;top:0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { /* ignore */ }
+  ta.remove();
+  return ok;
+}

@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.88",
+    "ru": [
+      "Пять светлых скинов: «Лагуна», «Утро», «Ясное небо», «Лепестки» и «Бумага». В них светлое всё: чат, карта правок, доска, консоль. Выбрать: правый клик по вкладке, «Оформление…».",
+      "Если непонятно, с чего начать, или Claude с GPT не запустились, Focus предлагает строчку, которую можно скопировать и дать любому своему ИИ: он проведёт по шагам. Такая же строчка есть в установщике.",
+      "У Focus появился сайт: focusstudio.dev. Обновления теперь приходят оттуда."
+    ],
+    "en": [
+      "Five light skins: Lagoon, Morning, Fair sky, Petals and Paper. Everything in them is light: the chat, the change map, the board, the console. To choose one: right click on a tab, \"Look…\".",
+      "If it is not clear how to begin, or Claude or GPT did not start, Focus offers a line to copy and give to any AI of yours: it walks you through step by step. The installer has the same line.",
+      "Focus has a website: focusstudio.dev. Updates come from there now."
+    ]
+  },
+  {
     "version": "0.1.87",
     "ru": [
       "Вопрос «Trust this folder?» больше не нужно отвечать в каждой вкладке. Нажмите в нём «Да, и во всех вкладках Focus» один раз, и Claude с GPT перестанут спрашивать о папках вкладок. О вкладке, распакованной из архива, вопрос останется. Отменить можно в «Настройки → Общие».",

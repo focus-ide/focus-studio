@@ -12,7 +12,7 @@ import { keepClips } from "./chatMedia";
 import { markRead } from "./chatReading";
 import { type MemberId, type MessageFrom, type ChatMedia, type ChatMsg, saveTabState, tabState } from "./chatState";
 
-interface PostOpts { re?: number; images?: string[]; media?: ChatMedia[]; quiet?: boolean; ask?: boolean; now?: boolean; knows?: string }
+interface PostOpts { re?: number; images?: string[]; media?: ChatMedia[]; quiet?: boolean; ask?: boolean; now?: boolean; knows?: string; help?: ChatMsg["help"] }
 /** A message into the chat: shown in the tab, typed into the AIs it is for when they are free (knows: the AI that has it
  *  already, from its tool's answer). */
 export function postToChat(id: string, from: MessageFrom, text: string, o: PostOpts = {}): ChatMsg | string {
@@ -32,6 +32,7 @@ export function postToChat(id: string, from: MessageFrom, text: string, o: PostO
   if (o.quiet && from !== "user") m.quiet = true; // the user's word always wakes them
   if (o.ask) m.ask = true;
   if (o.now) m.now = true;
+  if (o.help) m.help = o.help;
   const to = from === "focus" ? undefined : addressed(id, from, body);
   if (to) m.to = to;
   st.msgs.push(m);
@@ -122,8 +123,10 @@ export function registerChatIpc() {
   // the tab's chat
   ipcMain.handle("chat-get", (_e, id: string) => tabState(String(id)).msgs);
   const strs = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
-  ipcMain.handle("chat-post", (_e, id: string, text: string, re?: number, images?: string[], media?: ChatMedia[]) =>
-    postToChat(String(id), "user", String(text ?? ""), { re, images: strs(images), media: Array.isArray(media) ? media.filter((m) => m && typeof m === "object") : [] }));
+  ipcMain.handle("chat-post", (_e, id: string, text: string, re?: number, images?: string[], media?: ChatMedia[]) => {
+    if (!loadSettings().started) saveSettings({ started: true });
+    return postToChat(String(id), "user", String(text ?? ""), { re, images: strs(images), media: Array.isArray(media) ? media.filter((m) => m && typeof m === "object") : [] });
+  });
   ipcMain.handle("chat-agent-post", (_e, id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean) => {
     if (!memberOf(String(id), String(agent))) return tabs.has(String(id)) ? "You are not in this tab's chat any more." : TAB_GONE;
     const m = postToChat(String(id), String(agent), String(text ?? ""), { re, images: strs(images), quiet: quiet === true, ask: ask === true });

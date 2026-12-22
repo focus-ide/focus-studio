@@ -4,7 +4,9 @@ import * as path from "path";
 import { quitting, setWin, win } from "../core/appState";
 import { log, mark } from "../core/log";
 import { appRoot } from "../core/paths";
+import { loadSettings } from "../core/settings";
 import { loadStrings, tr } from "../core/strings";
+import { loadProjects } from "../projects/projects";
 import { initCrashReports } from "../reports/crashReports";
 import { unlockPointer, tabResults, stopResult } from "../result/resultPage";
 import { listSkins } from "./skinStore";
@@ -67,7 +69,7 @@ export async function pickFolder(): Promise<string | undefined> {
 }
 
 export function registerWindowIpc() {
-  ipcMain.handle("get-config", () => ({ views: listViews(), strings: loadStrings(), skins: listSkins() }));
+  ipcMain.handle("get-config", () => ({ views: listViews(), strings: loadStrings(), skins: listSkins(), firstTime: !loadSettings().started && !loadProjects().length }));
   ipcMain.handle("relaunch", () => { if (uiState) writeState(); app.relaunch(); app.quit(); });
   ipcMain.handle("pick-dir", async (_e, start: string) => {
     const r = await dialog.showOpenDialog(win!, { title: tr("main.pickFolder"), defaultPath: start, properties: ["openDirectory", "createDirectory"] });

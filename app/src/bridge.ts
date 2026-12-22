@@ -57,6 +57,8 @@ export interface ChatMedia { kind: "audio" | "video"; file: string; sec: number;
 export interface ChatMsg {
   n: number; from: string; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; dims?: [number, number][];
   media?: ChatMedia[]; quiet?: boolean; to?: string[]; ask?: boolean;
+  /** Focus's word that the program of this family is not on the computer: help is offered under it. */
+  help?: "claude" | "codex";
 }
 /** Whom the autopause holds: which limit, how full, until when (unix seconds). */
 export type AutoHolds = Record<string, { kind: "five" | "week"; pct: number; until: number; off?: true } | undefined>;
@@ -67,7 +69,7 @@ export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: num
 export interface SlashItem { name: string; description?: string; source?: string }
 
 export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi, BoardApi {
-  getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[] }>;
+  getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[]; firstTime: boolean }>;
   getRecent(): Promise<string[]>;
   /** first: nothing to restore, a new tab opens. */
   startup(): Promise<{ project?: string; state?: UiState; recent: string[]; first?: boolean }>;

@@ -1,5 +1,6 @@
 // The empty screen: no tabs - a picture, a button to open a project and the recent folders.
 import { api } from "./boot.js";
+import { firstSteps } from "./firstSteps.js";
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
 import { projectTab } from "./plusMenu.js";
@@ -23,5 +24,6 @@ export async function showEmpty() {
 }
 
 export function wireEmptyScreen() {
+  document.getElementById("empty")!.append(firstSteps(api));
   document.getElementById("open-project")!.addEventListener("click", () => void projectTab());
 }

@@ -7,6 +7,8 @@ import type { ChatMedia, ChatMsg, FocusApi } from "../bridge.js";
 import type { MemberInfo } from "../tabTypes.js";
 import type { Asks } from "./asks.js";
 import type { BoardRef, BoardFrame } from "./boardFrame.js";
+import { cfg } from "./boot.js";
+import { firstSteps } from "./firstSteps.js";
 import { t } from "./i18n.js";
 import { familyClass, fullName, HELPERS, type Members } from "./members.js";
 import { whoEl, whoLine } from "./llmIcons.js";
@@ -308,7 +310,7 @@ export class ChatPane {
   private empty() {
     const none = !this.all.length;
     let hint = this.list.querySelector(".chat-empty");
-    if (none && !hint) { hint = h("div", "chat-empty", t("chat.empty")); this.list.insertBefore(hint, this.typing); }
+    if (none && !hint) { hint = h("div", "chat-empty", t("chat.empty")); if (cfg.firstTime) hint.append(firstSteps(this.api)); this.list.insertBefore(hint, this.typing); }
     if (!none) hint?.remove();
   }
 
@@ -359,6 +361,7 @@ export class ChatPane {
       const line = h("div", "chat-msg from-focus");
       line.append(whoLine(m.text, this.members.list));
       line.title = hhmm(m.at);
+      if (m.help) line.append(firstSteps(this.api, m.help));
       if (old) old.el.replaceWith(line); else this.list.insertBefore(line, before ?? this.typing);
       this.msgs.set(m.n, { m, el: line });
       return line;
@@ -582,6 +585,7 @@ export class ChatPane {
     const re = this.replyTo;
     this.setReply(undefined);
     this.onChange?.();
+    cfg.firstTime = false;
     await this.api.chatPost(this.id, text, re, images, media);
   }
 

@@ -37,6 +37,15 @@ edits.
 - `git`, and at least one AI: Claude Code (`claude` in `PATH`, logged in) or Codex (`codex` in `PATH`, or the Codex app).
 - Nothing else for the installed app (the C# server is bundled). Building from sources needs Node.js and .NET 9 SDK.
 
+### The first start
+
+Focus opens with one tab and Claude in it: write in the chat on the right what to do. For a person who does not know how to
+begin there is a hint with a button that copies a line to give to any AI they already talk to (it sends that AI to
+`https://focusstudio.dev/llms.txt`) and a link to the first steps, `https://focusstudio.dev/start`. The hint stands in the
+empty chat until the person's first message, on the screen without tabs, and under the line "Claude did not start" /
+"ChatGPT did not start", where the copied words also name the program that is missing. The installer has the same line on its page with
+the work copies folder.
+
 ## Window layout
 
 Top: **tab bar** — the tabs; `+`; `⚙` opens Settings; an update strip appears here when a new version is available (see
@@ -672,7 +681,7 @@ Views live in the `views` folder of the app, one folder each (`views/VIEWS.md` d
 
 ## Board
 
-A whiteboard shared by the user and the AIs (Excalidraw, built into Focus, works offline): dark, straight lines and the
+A whiteboard shared by the user and the AIs (Excalidraw, built into Focus, works offline): dark or light as the skin is, straight lines and the
 normal font by default, Excalidraw's own toolbar and shortcuts. Nothing on it leads outside Focus. The user draws and edits
 on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, references and outcomes of talks on it with the
 `board_*` tools (one frame per topic) and say so in the chat.
@@ -960,10 +969,11 @@ without C# still get the change map, git panel and canvas; only the code-index t
 ## Skins
 
 Each project can have its own skin (right click on any of its tabs, or in the projects window next to the project): every tab of that project wears
-it, which helps telling projects apart. Switching between tabs of different projects cross-fades. Skins: "Focus"
-(default), "Teal glass", "Sea wave", "Violet neon", "Amethyst", "Forge", "Factory dusk", "Brass", "Console",
-"Midnight", "Deep", "Indigo", "Daylight" (light), "Hazard", "Gear", "Helipad", "Storm rig", "Night rig",
-"Neon city", "Planet".
+it, which helps telling projects apart. Switching between tabs of different projects cross-fades. "Focus" is the
+default; the others are dark with a drawn or photographed picture ("Teal", "Forge", "Midnight", "Planet", "Aurora", "Earth",
+"Sakura", "Rain", ...), and five are light: "Lagoon", "Morning", "Fair sky", "Petals", "Paper". The list of skins shows a small
+picture of each. With a light skin everything in the tab is light: the chat, the map, the board; the console keeps the
+colours of the program in it, made readable on the light ground.
 Skins with a picture behind the panels show it blurred through the console; the git cards and the map let it through
 just as much (each skin in its own way), the YouTube player does not.
 

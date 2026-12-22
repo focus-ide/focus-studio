@@ -98,7 +98,7 @@ export function startClaude(m: Member, keep: boolean) {
   log(`claude [${tab.id}:${m.id}]: ${file} ${resume ? `resume ${resume}` : "new"}`);
   let p: IPty;
   try { p = pty.spawn(file, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env }); }
-  catch (e) { cannotStart(m, claude ? String(e instanceof Error ? e.message : e) : tr("main.noClaude")); return; }
+  catch (e) { cannotStart(m, claude ? String(e instanceof Error ? e.message : e) : tr("main.noClaude"), !claude); return; }
   m.pty = p;
   m.up = false;
   if (claude) noteProgram(m, claude);

@@ -23,6 +23,8 @@ interface Settings {
   lastNames?: string[];
   /** An AI near the end of its usage limits is paused until they renew: everywhere, unless turned off. */
   autoPause?: boolean;
+  /** The person has written to an AI at least once: the first hints are over. */
+  started?: boolean;
   /** Focus's own crashes sent to its developers on their own (on unless turned off). */
   crashReports?: boolean;
 }

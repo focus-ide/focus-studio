@@ -24,8 +24,8 @@ export function workDirs(): string[] {
   return [...uniq.values()];
 }
 /** An AI that cannot start says why in its terminal and, as that one is hidden, in the chat. */
-export function cannotStart(m: Member, why: string) {
+export function cannotStart(m: Member, why: string, missing = false) {
   log(`${m.kind} [${m.tab.id}:${m.id}]: ${why}`);
   toMember(m, `\x1b[33m${why}\x1b[0m\r\n`);
-  postToChat(m.tab.id, "focus", `${fullName(m)}: ${why}`, { quiet: true });
+  postToChat(m.tab.id, "focus", `${fullName(m)}: ${why}`, { quiet: true, ...(missing ? { help: m.kind } : {}) });
 }

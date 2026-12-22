@@ -25,7 +25,7 @@ const TRUST_ASKED = /do\s*you\s*trust|one\s*you\s*trust|trust\s*(the|this)\s*(fi
 
 export function startCodex(m: Member, keep: boolean) {
   const tab = m.tab, exe = findCodex();
-  if (!exe) { cannotStart(m, tr("main.noCodex")); return; }
+  if (!exe) { cannotStart(m, tr("main.noCodex"), true); return; }
   const { resume, goesOn } = conversationOf(m, keep);
   const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
   // the model the person picked for it: flags of this launch only (the user's Codex config is never written)

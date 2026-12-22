@@ -1,7 +1,7 @@
 // Review verdict card (review tab, top of the git column): Claude's review_verdict - can the branch be merged, impact
 // rows the project's review instructions ask for, and problem + fix pairs for the PR author, each copyable.
 import { t } from "./i18n.js";
-import { h } from "./helpers.js";
+import { copyText, h } from "./helpers.js";
 
 export type Effect = "worse" | "better" | "none";
 export interface Impact { name: string; effect: Effect; confidence: number }
@@ -44,19 +44,6 @@ const ICON = (body: string) =>
   `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const COPY = ICON('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.8a1.3 1.3 0 0 0-1.3-1.3H3.8a1.3 1.3 0 0 0-1.3 1.3v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/>');
 const DONE = ICON('<path d="M3 8.5 6.5 12 13 4.5"/>');
-
-async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* no focus or no permission: the old way */ }
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.cssText = "position:fixed;left:-9999px;top:0";
-  document.body.appendChild(ta);
-  ta.select();
-  let ok = false;
-  try { ok = document.execCommand("copy"); } catch { /* ignore */ }
-  ta.remove();
-  return ok;
-}
 
 /** Copy icon: copies what text() gives; a check mark for a moment says it is done. */
 function copyButton(tip: string, text: () => string): HTMLElement {
