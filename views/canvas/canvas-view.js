@@ -1,14 +1,14 @@
-/* Focus · вид «Холст» — сторона окна. Классический скрипт: кладёт render в globalThis.FocusCanvas
-   (view.js — ES-модуль по контракту плагинов — его импортирует).
-   Код Claude исполняется не здесь, а в sandbox.html: iframe sandbox="allow-scripts", без файлов и сети, связь — postMessage.
-   Песочница сама файлов не грузит: помощники (sandbox.js), Prism и three.js лежат здесь как функции (globalThis.FocusCanvasSrc),
-   их текст уходит в iframe сообщением 'boot' / 'lib'.
+/* Focus - the "Canvas" view, the window's side. A classic script: puts render into globalThis.FocusCanvas
+   (view.js, an ES module by the contract of views, imports it).
+   Claude's code does not run here but in sandbox.html: an iframe with sandbox="allow-scripts", no files or network, linked by postMessage.
+   The sandbox loads no files itself: the helpers (sandbox.js), Prism and three.js are here as functions (globalThis.FocusCanvasSrc),
+   their text goes into the iframe in a 'boot' / 'lib' message.
 
-   Данные приходят по каналу show_graph ("graph"):
-     graph.canvas = { req, mode: "2d"|"3d", code, title?, port?, tab?, sentAt? } — рисунок от canvas_draw;
-     без canvas — обычный граф nodes/edges, рисуется коробками и стрелками.
-   Ответ «нарисовано / ошибка» уходит серверу коротким своим WS-подключением как служебное выделение
-   { id: "__canvas_result", req, ok, error, line } — его ждёт CanvasTools; через 1.5 с выделение очищается. */
+   Data comes by the show_graph channel ("graph"):
+     graph.canvas = { req, mode: "2d"|"3d", code, title?, port?, tab?, sentAt? } - a drawing from canvas_draw;
+     without canvas - a plain graph of nodes/edges, drawn as boxes and arrows.
+   The answer "drawn / error" goes to the server over a short WS connection of its own as a service selection
+   { id: "__canvas_result", req, ok, error, line } - CanvasTools waits for it; the selection is cleared after 1.5 s. */
 (function (global) {
 'use strict';
 
@@ -53,7 +53,7 @@ function render(el, graph, studio, base) {
   function show(g) {
     if (!g) return;
     const c = g.canvas;
-    if (current && (g === current || (c && current.canvas && c.req && c.req === current.canvas.req))) return;  // тот же рисунок — не перерисовывать
+    if (current && (g === current || (c && current.canvas && c.req && c.req === current.canvas.req))) return;  // the same drawing - do not draw again
     let msg = null;
     if (c && typeof c.code === 'string') msg = { type: 'run', req: c.req || null, mode: c.mode === '3d' ? '3d' : '2d', code: c.code };
     else if (g.nodes && g.nodes.length) msg = { type: 'graph', graph: { nodes: g.nodes, edges: g.edges || [] } };
@@ -91,18 +91,18 @@ function render(el, graph, studio, base) {
   function reply(m) {
     const c = current && current.canvas;
     if (!c || !c.port || !c.tab || !c.req || c.req !== m.req) return;
-    if (c.sentAt && Math.abs(Date.now() - c.sentAt) > 20000) return;   // повтор после переподключения — ответ уже никто не ждёт
+    if (c.sentAt && Math.abs(Date.now() - c.sentAt) > 20000) return;   // a repeat after a reconnection - nobody waits for the answer any more
     try {
       const ws = new WebSocket(`ws://127.0.0.1:${c.port}/ws?tab=${encodeURIComponent(c.tab)}`);
       ws.onopen = () => {
         ws.send(JSON.stringify({ type: 'select', nodes: [{ id: RESULT_ID, req: c.req, ok: !!m.ok, error: m.error || null, line: m.line || null, info: m.info || null, hidden: m.hidden || null }] }));
-        setTimeout(() => { try { ws.send(JSON.stringify({ type: 'select', nodes: [] })); ws.close(); } catch (_) { /* ок */ } }, 1500);
+        setTimeout(() => { try { ws.send(JSON.stringify({ type: 'select', nodes: [] })); ws.close(); } catch (_) { /* fine */ } }, 1500);
       };
-      ws.onerror = () => { /* сервер недоступен — Claude получит таймаут */ };
-    } catch (_) { /* ок */ }
+      ws.onerror = () => { /* the server is not reachable - Claude gets a timeout */ };
+    } catch (_) { /* fine */ }
   }
 
-  // three.js (650 КБ) грузим в окно только когда нужен 3D: обёрнутый в функцию файл, текст которой уходит в песочницу
+  // three.js (650 KB) is loaded into the window only when 3D is needed: a file wrapped in a function whose text goes into the sandbox
   function loadLib(name) {
     const L = global.FocusCanvasSrc || {};
     if (L[name]) return Promise.resolve(String(L[name]));

@@ -1,4 +1,4 @@
-// Focus · «Метро»: the change graph -> a schematic transit map (pure data, no DOM).
+// Focus - Metro: the change graph -> a schematic transit map (pure data, no DOM).
 // Groups are lines, changes of one class/method are stations, shared changes are interchanges.
 // Layout: lines joined by shared stations form a block of lanes; stations sit in columns; segments are horizontal
 // or 45°. Lines of adjacent lanes that share stations run in parallel through one pill (a corridor); a station shared

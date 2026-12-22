@@ -1,4 +1,4 @@
-// Focus · view «Метро» (Metro): the branch as a Harry Beck style transit map.
+// Focus - the Metro view: the branch as a Harry Beck style transit map.
 // render(el, graph, studio) -> { update, select, reveal, state, destroy } (see views/VIEWS.md, README.md).
 // Plain SVG: nothing moves at rest; the camera changes only on wheel / drag / fit.
 import { buildMetro, roundPath, linkPts, GEO } from './layout.js';

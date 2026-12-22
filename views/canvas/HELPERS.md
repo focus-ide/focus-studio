@@ -1,47 +1,47 @@
-# Холст Focus — помощники для `canvas_draw`
+# Focus canvas: helpers for `canvas_draw`
 
-`canvas_draw(code, mode = "2d" | "3d", title?)` — код на JavaScript исполняется в песочнице окна Focus
-(iframe без доступа к файлам и сети). Ответ инструмента: «нарисовано» или текст ошибки с номером строки
-вашего кода — чините и вызывайте снова. Каждый вызов рисует с чистого листа. Код может быть `async`
-(`await` разрешён на верхнем уровне); на работу — до 8 с.
+`canvas_draw(code, mode = "2d" | "3d", title?)` runs JavaScript code in a sandbox of the Focus window (an iframe
+without access to files or network). The tool answers "drawn" or the error text with the line number in your code: fix
+it and call again. Every call draws on a clean sheet. The code may be `async` (`await` is allowed at the top level); it
+has up to 8 s to work.
 
-Холст — для разовых рисунков-объяснений. Для кода и правок есть карта правок.
+The canvas is for one-off explanatory drawings. For code and edits there is the change map.
 
-Цвета везде: имя из палитры — `violet blue cyan green yellow orange red pink gray white` — или любой цвет CSS.
-У каждого помощника есть `{ id }`: клик по такому объекту выделяет его в Focus (`get_selection` вернёт id).
+Colours everywhere: a palette name — `violet blue cyan green yellow orange red pink gray white` — or any CSS colour.
+Every helper takes `{ id }`: a click on such an object selects it in Focus (`get_selection` returns the id).
 
-## 2D (`mode: "2d"`, по умолчанию)
+## 2D (`mode: "2d"`, the default)
 
-Доступно: `canvas`, `ctx` (2D-контекст, координаты в пикселях экрана), `svg` (корень SVG поверх холста),
-`W`, `H` (размер), `color(c, alpha)` → строка цвета CSS.
+Available: `canvas`, `ctx` (2D context, coordinates in screen pixels), `svg` (the SVG root above the canvas),
+`W`, `H` (the size), `color(c, alpha)` → a CSS colour string.
 
-| помощник | что делает |
+| helper | what it does |
 |---|---|
-| `box(x, y, w, h, { label, sub, color, fill, radius, size, id })` | стеклянный прямоугольник с подписью (`\n` — перенос), `sub` — мелкая вторая строка. Возвращает `{x, y, w, h, cx, cy}` |
-| `arrow(a, b, { label, color, dashed, curve, both, head, width, id })` | стрелка между двумя `box`/`codeCard` (цепляется за края) или точками `[x, y]`; `curve` — изгиб в px (±) |
-| `text(x, y, str, { size, color, bold, mono, align, id })` | текст (левый верх в x, y); `mono: true` — моноширинный, для псевдографики |
-| `codeCard(file, start, end, { x, y, w, title, highlight: [from, to], color, id })` | окно кода: строки `start..end` файла проекта с подсветкой C#; `highlight` — подсветить часть |
-| `readFile(file)` | `Promise<string>` — текст файла проекта |
-| `clear()` | стереть всё |
+| `box(x, y, w, h, { label, sub, color, fill, radius, size, id })` | a glass rectangle with a label (`\n` — a line break), `sub` — a small second line. Returns `{x, y, w, h, cx, cy}` |
+| `arrow(a, b, { label, color, dashed, curve, both, head, width, id })` | an arrow between two `box`/`codeCard` (attaches to their edges) or points `[x, y]`; `curve` — the bend in px (±) |
+| `text(x, y, str, { size, color, bold, mono, align, id })` | text (top left at x, y); `mono: true` — monospaced, for pseudographics |
+| `codeCard(file, start, end, { x, y, w, title, highlight: [from, to], color, id })` | a code window: lines `start..end` of a project file with C# highlighting; `highlight` — light up a part |
+| `readFile(file)` | `Promise<string>` — the text of a project file |
+| `clear()` | erase everything |
 
-Векторные объекты (`box`, `arrow`, `text`, `codeCard`), вылезшие за край, вид сам ужмёт в окно.
-Пиксели на `ctx` рисуются в координатах экрана и не ужимаются.
+Vector objects (`box`, `arrow`, `text`, `codeCard`) that go over the edge are shrunk into the window by the view itself.
+Pixels on `ctx` are drawn in screen coordinates and are not shrunk.
 
 ## 3D (`mode: "3d"`)
 
-Доступно: `THREE` (three.js r159), `scene`, `world`, `camera`, `renderer`. Сцена, свет, сетка-пол и управление
-мышью уже есть (тянуть — вращать, ПКМ/Shift — сдвиг, колесо — ближе/дальше). После кода камера сама
-вписывает всё нарисованное; `keepCamera()` — не трогать камеру (если ставите её сами). Ось Y — вверх.
-Перерисовка — только при движении; `animate(fn)` — вызывать `fn(t)` каждый кадр (t — секунды).
+Available: `THREE` (three.js r159), `scene`, `world`, `camera`, `renderer`. The scene, light, floor grid and mouse
+control are already there (drag — rotate, right button/Shift — move, wheel — closer/farther). After the code the camera
+fits everything drawn; `keepCamera()` — leave the camera alone (if you place it yourself). The Y axis points up.
+It is redrawn only on movement; `animate(fn)` — call `fn(t)` every frame (t — seconds).
 
-| помощник | что делает |
+| helper | what it does |
 |---|---|
-| `plate(x, z, w, d, { label, color, y, h, id })` | стеклянная плита с центром в (x, z) на высоте `y` (0), толщина `h` (0.25); подпись — у заднего левого края |
-| `card3d(x, y, z, { title, text, badge, color, w, id })` | карточка с текстом, всегда лицом к камере; `w` — ширина в единицах сцены (3) |
-| `link3d(a, b, { label, color, lift, radius, id })` | светящаяся дуга между объектами (их центрами) или точками `[x, y, z]`; `lift` — высота дуги |
-| `lamp(x, y, z, { color, intensity, distance, size, id })` | точечный свет с видимой лампочкой |
-| `label3d(x, y, z, str, { size, color, align, scale, id })` | подпись, всегда лицом к камере |
-| `animate(fn)`, `fitCamera()`, `keepCamera()` | кадр за кадром; вписать камеру; не трогать камеру |
+| `plate(x, z, w, d, { label, color, y, h, id })` | a glass plate centred at (x, z) at height `y` (0), `h` thick (0.25); the label is at the back left edge |
+| `card3d(x, y, z, { title, text, badge, color, w, id })` | a card with text, always facing the camera; `w` — the width in scene units (3) |
+| `link3d(a, b, { label, color, lift, radius, id })` | a glowing arc between objects (their centres) or points `[x, y, z]`; `lift` — the arc's height |
+| `lamp(x, y, z, { color, intensity, distance, size, id })` | a point light with a visible bulb |
+| `label3d(x, y, z, str, { size, color, align, scale, id })` | a label, always facing the camera |
+| `animate(fn)`, `fitCamera()`, `keepCamera()` | frame by frame; fit the camera; leave the camera alone |
 
-Свои объекты three.js добавляйте в `world` (`world.add(mesh)`) — тогда камера впишет и их, а следующий
-рисунок их уберёт. `scene` — сама сцена (фон, туман, свет).
+Add your own three.js objects to `world` (`world.add(mesh)`): then the camera fits them too and the next drawing
+removes them. `scene` is the scene itself (background, fog, light).

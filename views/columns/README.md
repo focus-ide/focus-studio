@@ -1,4 +1,4 @@
-# Columns (Столбцы)
+# Columns
 
 The branch's changes as side-by-side lists of entities, one list per facet (after Jigsaw's List View, Stasko, Görg,
 Liu 2008). Ask the data by clicking: pick entries in any column, every other column shows what is connected to them.

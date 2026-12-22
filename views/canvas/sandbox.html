@@ -2,9 +2,9 @@
 <html>
 <head>
 <meta charset="utf-8">
-<!-- Песочница холста: iframe sandbox="allow-scripts" — «пустое» происхождение, файлы и сеть недоступны (connect-src 'none' по умолчанию,
-     картинки — только data:/blob:). Помощники, Prism и three.js присылает вид через postMessage (текст функций), здесь их исполняет
-     загрузчик ниже. Код Claude вставляется inline-скриптом ради номеров строк в ошибках. -->
+<!-- The canvas sandbox: an iframe with sandbox="allow-scripts" has an "empty" origin, files and network are closed (connect-src 'none' by
+     default, pictures only data:/blob:). The view sends the helpers, Prism and three.js by postMessage (the text of functions), the loader
+     below runs them. Claude's code is inserted as an inline script for the sake of line numbers in errors. -->
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:">
 <style>
@@ -24,7 +24,7 @@
 <canvas id="c2d"></canvas>
 <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
 <script>
-  // загрузчик: ждёт от вида { type: 'boot', scripts: [текст функции, ...] } и исполняет их по порядку
+  // the loader: waits for { type: 'boot', scripts: [text of a function, ...] } from the view and runs them in order
   window.addEventListener('message', function boot(e) {
     if (e.source !== window.parent || !e.data || e.data.type !== 'boot') return;
     window.removeEventListener('message', boot);

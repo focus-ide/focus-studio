@@ -1,4 +1,4 @@
-# Ring of links (Кольцо связей)
+# Ring of links
 
 An alternative view of a branch's changes (`"data": ["changes"]`, format: `views/change-map-3d/FORMAT.md`).
 
@@ -30,13 +30,13 @@ The same tree, colors per group, file-state colors, tooltips, click = `studio.se
 double-click on empty space = fit, Esc = reset. `variant(id)` swaps the drawing in place and keeps the selected change.
 
 - **Ring** (`ring`): the description above.
-- **Sunburst** (`sunburst`, «Солнце»): the hierarchy grows outward from a center disk (the branch name, the number of
+- **Sunburst** (`sunburst`): the hierarchy grows outward from a center disk (the branch name, the number of
   changes, lines added / deleted). The changes are the outermost petals: length = lines changed (square root of the
   sheet's largest), green part added, red part deleted, a state band at the base, the label along the petal. No links
   at rest: hovering a petal draws thin curves to its linked petals. Click a segment: it takes the full circle
   (animated once), its ancestors become full rings, the center says "← back" (click it, or the segment again, to go up).
   Wheel zooms, drag pans.
-- **Icicle** (`icicle`, «Сосульки»): bands top to bottom (group / sub-group / folder / class / method), widths by number
+- **Icicle** (`icicle`): bands top to bottom (group / sub-group / folder / class / method), widths by number
   of changes, horizontal labels cut with an ellipsis (a folder keeps the tail of its path). The bottom band is the
   changes: a state stripe, the label in up to two lines, `+N −M` when wide enough, a +/− bar, the first mark's dot.
   Links are arcs under the bottom band, a dash per kind, dimmed until a cell is hovered. Click a cell: zoom into it

@@ -1,4 +1,4 @@
-# Link fabric («Ткань связей»)
+# Link fabric
 
 A changes view that stays readable at 250 cards. It is BioFabric (Longabaugh 2012, biofabric.org): every change is
 a **horizontal row** and every link a **short vertical segment** in its own column, joining the two rows it links,

@@ -1,4 +1,4 @@
-// Focus view "X-ray" (Рентген): the whole branch on one screen, SeeSoft style (Eick 1992). See README.md.
+// Focus view "X-ray": the whole branch on one screen, SeeSoft style (Eick 1992). See README.md.
 // Every changed file is a column of thin stripes, one per source line (indent and length kept); changed lines glow.
 // One canvas, drawn only on a change or an interaction: no loop at rest. Files are read lazily through studio.readFile.
 

@@ -1,50 +1,50 @@
-/* Focus · «Карта правок» (2D) — реализация вида.
-   Классический скрипт: кладёт render в globalThis.FocusChangeMap3D (имя осталось от 3D-версии; точка входа — view.js).
+/* Focus - the "Change map" view (2D): the implementation.
+   A classic script: puts render into globalThis.FocusChangeMap3D (the name is left from the 3D version; the entry is view.js).
 
-   Устройство. Две плоскости. Спереди — мир (div), который сдвигается и масштабируется; в нём «пузыри»: карточки кода
-   (по умолчанию миниатюры), плашки классов, прямоугольники ассетов. Сзади — ореолы: у каждой карточки свой, цвета её
-   группы (слой map_group или папка); ореолы одной группы, оказавшиеся рядом, сливаются, как жидкость (SVG: размытие +
-   порог альфы, по фильтру на группу), над каждым слитым пятном — заголовок группы.
-   Лупа: одна-две карточки у курсора плавно растут; ореолы сами не растут — их раздвигают карточки. Карточку (и плашку
-   схлопнутой группы) можно утащить мышью — остальные стоят на местах, облако подстраивается; отпущенная остаётся там
-   (закреплена; двойной клик по заголовку — вернуть в раскладку).
-   Клик — раскрыть карточку (Ctrl — не сворачивать прежние), клик по пустому — свернуть всё. Колесо — плавный масштаб,
-   сдвиг — с инерцией и резиновыми краями. Кадры — только пока что-то движется.
-   Подсветка кода — Prism (vendor/prism-csharp.js), если он загружен. */
+   How it is built. Two planes. In front is the world (a div) that is moved and scaled; it holds "bubbles": code cards
+   (thumbnails by default), class plates, asset chips. Behind are the halos: every card has its own, in the colour of its
+   group (a map_group layer or a folder); halos of one group that come close merge like liquid (SVG: blur + an alpha
+   threshold, one filter per group), and every merged blob has the group's title above it.
+   Magnifier: one or two cards at the cursor grow smoothly; halos do not grow by themselves, the cards move them. A card (or
+   the plate of a collapsed group) can be dragged with the mouse: the others stay, the cloud reshapes; it stays where it is
+   released (pinned; a double click on its header puts it back into the layout).
+   Click - open a card (Ctrl - keep the open ones), click on empty space - close all. Wheel - smooth zoom,
+   move - with inertia and rubber edges. Frames run only while something moves.
+   Code highlighting is Prism (vendor/prism-csharp.js) when it is loaded. */
 (function (global) {
 'use strict';
 
 const CODE_ROWS = 20, ROW_H = 19;
-const BASE_S = 0.32;                 // миниатюра карточки кода
-const MAG = 0.11;                    // лупа: до ×(1+MAG) у курсора, спад — за одну-две карточки
+const BASE_S = 0.32;                 // the thumbnail of a code card
+const MAG = 0.11;                    // magnifier: up to ×(1+MAG) at the cursor, falls off over one or two cards
 const ASSET_MAG = 0.055, CHIP_MAG = 0.045;
-const MAG_REACH = 26, NEIGHBOR_MAG = 0.25;          // лупа: спад за пределами пузыря (px экрана), доля ближайшего соседа
+const MAG_REACH = 26, NEIGHBOR_MAG = 0.25;          // magnifier: fall-off outside the bubble (screen px), the share of the nearest neighbour
 const GAP = 16, GROUP_GAP = 46, LABEL_H = 30;
-const K_HOME = 0.11;                 // пружина к своему месту
+const K_HOME = 0.11;                 // the spring to its own place
 const LEGEND_W = 262;
-// Задняя плоскость: ореолы карточек, ровно под карточками (без параллакса); заголовки групп — 0.88 масштаба карты.
+// The back plane: card halos exactly under the cards (no parallax); group titles are 0.88 of the map's scale.
 const TITLE_K = 0.88;
 const LAYER_PAD = 30, LAYER_TITLE = 66, FOLDER_TITLE = 44, LAYER_GAP = 24;
-const HALO_OVER = 0.2;                                                    // запас ореолов за краем окна (доля окна)
-const HALO_PAD = 22, HALO_NEST = 40, HALO_MARGIN = 16, HALO_SIGMA = 24;   // поле ореола, прибавка на уровень вложенности, зазор, размытие
-// Порог альфы пологий (пятна тянутся друг к другу издалека); HALO_GROW — на столько он раздувает пятно, прямоугольник
-// ореола на столько же меньше. HALO_RIM — толщина кромки (px экрана), HALO_GLOW — размытие свечения наружу (единицы мира:
-// при отдалении сужается вместе с облаком), не шире HALO_GLOW_MAX px экрана при приближении. По кромке
-// медленно бежит перелив яркости: маска всего слоя ореолов едет (анимация композитора, фильтры не пересчитываются);
-// карта не видна — стоит.
+const HALO_OVER = 0.2;                                                    // spare halo area beyond the window's edge (a share of the window)
+const HALO_PAD = 22, HALO_NEST = 40, HALO_MARGIN = 16, HALO_SIGMA = 24;   // halo margin, extra per nesting level, gap, blur
+// The alpha threshold is gentle (blobs reach for each other from afar); HALO_GROW is how much it swells a blob, the halo's
+// rectangle is smaller by as much. HALO_RIM - rim width (screen px), HALO_GLOW - blur of the outer glow (world units:
+// it narrows with the cloud when zoomed out), at most HALO_GLOW_MAX screen px when zoomed in. A shimmer runs slowly
+// along the rim: the mask of the whole halo layer moves (a compositor animation, the filters are not recomputed);
+// it stands still while the map is not visible.
 const HALO_GLOW = 4, HALO_GLOW_MAX = 6, HALO_GROW = 7, HALO_RIM = 1;
 const GROUP_COLORS = ['#8b7bff', '#3fd6ea', '#ff9f5a', '#36d97f', '#ff74b8', '#4f8dff', '#ffd25a', '#c9a36b', '#b18cff', '#5ee0c0'];
 const FOLDER_HALO = '#8f9ac8', ASSET_HALO = '#e0a46a';
-const ASSET_FOLD = 12;                                                                 // облако ассетов больше — свёрнуто при первом показе
-const PILE_MIN = 6, PILE_ROW = 21, PILE_ROWS = 8, PILE_DIFF_ROWS = 15, AP_H = 260;                                       // пачка: ассетов одного типа в папке не меньше; строка списка (px), видно строк
-const CARD_LIMIT = 30, PLATE_GAP = 28;                                                // карточек кода больше — группы схлопнуты
-const ZOOM_TAU = 45, PAN_TAU = 130, RUBBER_TAU = 85;                    // мс: догон масштаба, затухание инерции, возврат от края
-// Рассказ (story): главы — облака верхнего уровня в порядке чтения, промежуток между ними — под широкую стрелку с подписью.
+const ASSET_FOLD = 12;                                                                 // an asset cloud with more than this starts collapsed
+const PILE_MIN = 6, PILE_ROW = 21, PILE_ROWS = 8, PILE_DIFF_ROWS = 15, AP_H = 260;                                       // a pile: at least this many assets of one type in a folder; list row (px), rows visible
+const CARD_LIMIT = 30, PLATE_GAP = 28;                                                // more code cards than this - groups are collapsed
+const ZOOM_TAU = 45, PAN_TAU = 130, RUBBER_TAU = 85;                    // ms: the zoom catching up, inertia fading, the return from an edge
+// The story: chapters are top-level clouds in reading order, the gap between them has room for a wide labelled arrow.
 const STORY_GAP = 190, NOTE_W = 260;
-// Статус файла — цвет рамки карточки, прямоугольника ассета и окна дифа (переменные скина, ниже — значения по умолчанию).
+// File status: the colour of the card's border, the asset chip and the diff window (skin variables, the defaults are below).
 const STATE_COLOR = { new: 'var(--view-st-new,#3fcf6e)', mod: 'var(--view-st-mod,#f2c230)', del: 'var(--view-st-del,#f2554f)' };
 let instSeq = 0;
-// смесь двух цветов #rgb/#rrggbb: доля t второго; не hex — второй как есть
+// a mix of two colours #rgb/#rrggbb: t is the share of the second; if one is not hex, the second as it is
 function mixHex(a, b, t) {
   const p = c => { const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c).trim()); if (!m) return null; let h = m[1]; if (h.length === 3) h = h.replace(/./g, '$&$&'); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
   const x = p(a), y = p(b);
@@ -63,7 +63,7 @@ const EDGE_KINDS = {
   inspector: { label: 'edge.inspector', color: '#ff74b8' },
 };
 const NEUTRAL = '#8b7bff';
-const NAT = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });   // Item_2 раньше Item_10
+const NAT = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });   // Item_2 before Item_10
 const CODE_EXT = new Set(('cs js mjs cjs ts tsx jsx py lua gd gdshader shader hlsl cginc compute glsl c h cpp hpp cc java kt go rs rb php ' +
   'sh ps1 bat cmd swift m mm').split(' '));
 const ASSET_TYPES = {
@@ -106,7 +106,7 @@ function plural(n, one, few, many) {
   return many;
 }
 
-// ---- подсветка C# в цветах Visual Studio Dark ----
+// ---- C# highlighting in the colours of Visual Studio Dark ----
 const CTRL = new Set('if else return for foreach while do switch case break continue throw try catch finally yield await goto when'.split(' '));
 const KW = new Set(('abstract as async await base bool break byte case catch char class const continue decimal default delegate do double else enum event ' +
   'explicit extern false finally fixed float for foreach get if implicit in int interface internal is lock long namespace new null object operator out override ' +
@@ -124,7 +124,7 @@ function hlFallback(src) {
   }
   return out;
 }
-// Весь текст → HTML по строкам. code=false — без подсветки (ассеты).
+// The whole text -> HTML by lines. code=false - no highlighting (assets).
 function hlLines(text, code) {
   if (!code) return text.split('\n').map(esc);
   const Pr = global.Prism;
@@ -150,13 +150,13 @@ function hlLines(text, code) {
 }
 const rowHTML = (cls, num, sign, html) =>
   `<div class="lcm-r ${cls}"><span class="lcm-n">${num}</span><span class="lcm-s">${sign}</span><span class="lcm-t">${html || ' '}</span></div>`;
-// Строки окна кода: list — HTML строк, nums — номер строки файла у каждой ('' у удалённых), wch — ширина самой длинной
-// (в символах, таб — 4): карточка держит в DOM только окно строк (см. paintRows), а html — весь текст разом.
+// Rows of a code window: list - the HTML of the rows, nums - each row's line number in the file ('' for deleted ones),
+// wch - the width of the longest (in characters, a tab is 4). A card keeps only a window of rows in the DOM (see paintRows); html is the whole text at once.
 function rowsOut(list, nums, wch, from, to, blocks, texts) {
   return { list, nums, texts, wch, from, to, rows: list.length, blocks, get html() { return list.join(''); } };
 }
-// Строка line другой версии файла (индекс кода сервера) в окне r: ближайшая к ней строка с тем же текстом (want);
-// нет такой — line как есть.
+// Line `line` of another version of the file (the server's code index) in window r: the nearest row with the same text (want);
+// none - line as it is.
 function fitLine(r, line, want) {
   const w = String(want || '').trim();
   if (!r || !r.texts || !w || !(line > 0)) return line;
@@ -169,8 +169,8 @@ function fitLine(r, line, want) {
 }
 const textW = t => { let n = 0; for (let i = 0; i < t.length; i++) n += t.charCodeAt(i) === 9 ? 4 : 1; return n; };
 
-// Полный файл + правка: удалённые строки — перед строкой at, добавленные — at..at+add-1; range — подсветка куска без дифа.
-// blocks — номера первых строк окна у каждого сплошного куска изменений (для «‹ предыдущее | следующее ›»).
+// The full file + the edit: deleted lines before line at, added ones at..at+add-1; range highlights a piece without a diff.
+// blocks - the first window row of each unbroken piece of changes (for "‹ previous | next ›").
 function buildFileRows(text, hunks, range, code) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
@@ -205,7 +205,7 @@ function buildSnippetRows(sn, code) {
   }
   return rowsOut(out, nums, wch, from, to, blocks, texts);
 }
-// Какой диф показывать: diffs[section] → свой hunks/rev → первый из diffs.
+// Which diff to show: diffs[section] -> the node's own hunks/rev -> the first of diffs.
 function diffOf(d, section) {
   const D = d.diffs || {};
   if (section && D[section]) return { section, hunks: D[section].hunks || [], rev: D[section].rev };
@@ -213,8 +213,8 @@ function diffOf(d, section) {
   for (const s of ['unstaged', 'staged', 'branch']) if (D[s]) return { section: s, hunks: D[s].hunks || [], rev: D[s].rev };
   return { section: null, hunks: [], rev: d.rev };
 }
-// Статус файла: new — добавлен / неотслеживаемый, del — удалён, mod — изменён. Поле fileState; без него — по дифу:
-// один кусок с первой строки, только добавления — новый файл.
+// File status: new - added / untracked, del - deleted, mod - modified. From fileState; without it, from the diff:
+// one piece from the first line with additions only is a new file.
 function fileStateOf(d, df) {
   const fs = d.fileState;
   if (fs === 'added' || fs === 'untracked' || fs === 'new') return 'new';
@@ -226,7 +226,7 @@ function fileStateOf(d, df) {
   return 'mod';
 }
 const isText = t => typeof t === 'string' && t.indexOf('\0') < 0;
-// Удалённый файл: все строки — удалённые.
+// A deleted file: every line is deleted.
 function buildDeletedRows(text, code) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
@@ -234,7 +234,7 @@ function buildDeletedRows(text, code) {
   return rowsOut(hl.map(h => rowHTML('od', '', '−', h)), lines.map(() => ''), lines.reduce((m, t) => Math.max(m, textW(t)), 0), 0, lines.length - 1, [0]);
 }
 
-// ---- стили ----
+// ---- styles ----
 const CSS = `
 .lcm-root{position:relative;isolation:isolate;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none;
  color:var(--view-text,#dfe4ff);font:13px/1.35 var(--font-ui,"Segoe UI",system-ui,sans-serif)}
@@ -253,23 +253,23 @@ const CSS = `
 .lcm-stage.drag{cursor:grabbing}
 .lcm-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .lcm-world>div,.lcm-world>svg{position:absolute;left:0;top:0}
-/* без will-change:transform: под ним Chromium не перерастеризует облака (свои слои) под новый масштаб — растягивает
-   старую картинку, край ступеньками */
+/* no will-change:transform: with it Chromium does not rasterize the clouds (layers of their own) again for a new scale, it
+   stretches the old picture and the edge gets steps */
 .lcm-back{position:absolute;inset:0;pointer-events:none}
 .lcm-shine{position:absolute;left:-20%;top:-20%;width:140%;height:140%;pointer-events:none;opacity:.6;
  --lcm-run:linear-gradient(105deg,rgba(0,0,0,.6) 0%,rgba(0,0,0,.6) 19%,rgba(0,0,0,.82) 23%,#000 25%,rgba(0,0,0,.82) 27%,rgba(0,0,0,.6) 31%,rgba(0,0,0,.6) 69%,rgba(0,0,0,.82) 73%,#000 75%,rgba(0,0,0,.82) 77%,rgba(0,0,0,.6) 81%,rgba(0,0,0,.6) 100%);
  }
-/* блик — один проход, когда на карте появилась новая группа (shineOnce); в покое облака ровно приглушены (.6 = фон маски).
-   Бесконечный блик перерисовывал весь слой в каждом кадре и держал видеокарту занятой. Маска не едет сама (mask-position
-   — перерисовка в каждом кадре, ~10 к/с на больших картах): её носитель .lcm-sh-m шириной в три окна сдвигается
-   transform-ом, а слой облаков .lcm-sh-c — обратно на столько же; обе анимации — у композитора, облака стоят. */
+/* the glint: one pass when a new group appears on the map (shineOnce); at rest the clouds are evenly dimmed (.6 = the mask's
+   background). An endless glint redrew the whole layer every frame and kept the GPU busy. The mask itself does not move (mask-position
+   redraws every frame, ~10 fps on big maps): its carrier .lcm-sh-m, three windows wide, is moved by
+   transform, and the cloud layer .lcm-sh-c is moved back by as much; the compositor runs both animations, the clouds stand still. */
 .lcm-sh-m{position:absolute;left:-100%;top:0;width:300%;height:100%;-webkit-mask-size:66.6667% 100%;mask-size:66.6667% 100%;-webkit-mask-repeat:repeat-x;mask-repeat:repeat-x;-webkit-mask-position:50% 0;mask-position:50% 0}
 .lcm-sh-c{position:absolute;left:33.3333%;top:0;width:33.3333%;height:100%}
 .lcm-shine.run{opacity:1}
 .lcm-shine.run .lcm-sh-m{-webkit-mask-image:var(--lcm-run);mask-image:var(--lcm-run);animation:lcm-sh 9s ease-in-out 1 both}
 .lcm-shine.run .lcm-sh-c{animation:lcm-sh-c 9s ease-in-out 1 both}
 .lcm-halos{position:absolute;inset:0;transform-origin:0 0}
-/* кадры масштаба: слой облаков растянут (renderHalos zoomMap) — без перерастеризации фильтров под каждый масштаб */
+/* zoom frames: the cloud layer is stretched (renderHalos zoomMap), the filters are not rasterized again for every scale */
 .lcm-halos.live .lcm-hs{will-change:transform,opacity}
 .lcm-hroot{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .lcm-hs{position:absolute;left:0;top:0;overflow:visible;will-change:opacity;transform-origin:0 0}
@@ -303,7 +303,7 @@ const CSS = `
  background:var(--view-title,#fff);border:2px solid var(--c,var(--st,#8b7bff));box-shadow:0 0 6px rgba(0,0,0,.5)}
 .lcm-items>.lcm-card.pinned::after{left:-16px;top:-16px;width:24px;height:24px;border-width:6px}
 .lcm-lines{overflow:visible;width:1px;height:1px;pointer-events:none}
-/* толщина линий — в пикселях экрана, при приближении растёт слабо (--sw ставит камера) */
+/* line width is in screen pixels and grows only a little when zoomed in (the camera sets --sw) */
 .lcm-lines path{fill:none;stroke-linecap:round}
 .lcm-lines .glow{stroke:var(--ec);stroke-width:calc(7px * var(--sw,1));stroke-opacity:.18}
 .lcm-lines .core{stroke:var(--ec);stroke-width:calc(1.8px * var(--sw,1))}
@@ -368,8 +368,8 @@ const CSS = `
  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 0 26px color-mix(in srgb,var(--c) 45%,transparent),0 14px 34px rgba(3,5,20,.55)}
 .lcm-card.exp{border-color:#fff;border-top-color:var(--c);box-shadow:0 0 0 2px #fff,0 0 44px color-mix(in srgb,var(--c) 75%,transparent),0 18px 40px rgba(3,5,20,.6);cursor:default}
 .lcm-card.sel:not(.exp){border-color:#fff;border-top-color:var(--c)}
-/* вспышка новой карточки: яркое кольцо и свечение — на слое ::before, гаснет прозрачностью (композитор); анимация самой
-   тени перерисовывала каждую новую карточку в каждом кадре */
+/* the flash of a new card: a bright ring and glow on the ::before layer that fades by opacity (compositor); animating the
+   shadow itself redrew every new card every frame */
 .lcm-card.born::before{content:'';position:absolute;inset:-7px -2px -2px;border-radius:inherit;pointer-events:none;z-index:-1;
  box-shadow:0 0 0 3px #fff,0 0 80px 14px var(--c);opacity:0;animation:lcm-born 1.3s ease-out 2}
 @keyframes lcm-born{0%{opacity:1}100%{opacity:0}}
@@ -423,7 +423,7 @@ const CSS = `
 .lcm-pop{position:absolute;z-index:7;width:640px;max-width:calc(100% - 40px);max-height:calc(100% - 40px);display:flex;flex-direction:column;border-radius:13px;cursor:default;
  background:var(--view-pop-bg,rgba(18,22,46,.98));border:1.5px solid var(--st);border-top-width:6px;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 20px 50px rgba(0,0,0,.6),0 0 30px color-mix(in srgb,var(--st) 30%,transparent)}
 .lcm-pop[hidden]{display:none}
-/* окно дифа — всегда по центру, остальная карта под лёгким затемнением; щелчок по нему закрывает окно */
+/* the diff window: always in the middle, the rest of the map slightly dimmed; a click on the dimmed part closes the window */
 .lcm-pop-dim{position:absolute;inset:0;z-index:6;background:rgba(0,0,0,.32);animation:lcm-dim-in .15s ease-out}
 .lcm-pop-dim[hidden]{display:none}
 @keyframes lcm-dim-in{from{opacity:0}}
@@ -491,7 +491,7 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-hg.grab{opacity:1}
 .lcm-hg.outer.grab{opacity:.85}
 .lcm-lh.grab{opacity:1;filter:brightness(1.3)}
-/* призраки: слой над картой (никого не толкают) — код вызванного метода, пузырёк вызова своего класса, вызывающие, реализации */
+/* ghosts: a layer above the map (they push nobody): the code of a called method, the bubble of a call within the class, callers, implementations */
 .lcm-rows{position:relative}
 .lcm-card.exp.cs .lcm-t .tk-function{cursor:pointer}
 .lcm-card.exp.cs .lcm-t .tk-function:hover{text-decoration:underline;text-decoration-color:rgba(220,220,170,.5)}
@@ -569,8 +569,8 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-gp .lcm-i{width:15px;height:15px}
 .lcm-gp.up .lcm-i{transform:rotate(180deg)}
 .lcm-gp:hover{color:var(--view-title,#fff);border-color:color-mix(in srgb,var(--view-text,#dfe4ff) 70%,transparent)}
-/* рассказ: главы, связи рассказа (скобки у строк кода, кривые с подписями), заметки; при связях рассказа автосвязи
-   карты не рисуются. Раскрытая карточка — над слоем рассказа, над ней — только её связи и заметки (слой .top). */
+/* the story: chapters, story links (braces at code lines, labelled curves), notes; with story links the map's automatic links
+   are not drawn. An open card is above the story layer, and above it are only its own links and notes (layer .top). */
 .lcm-lines.story{display:none}
 .lcm-world>.lcm-sl{z-index:5500;overflow:visible;width:1px;height:1px;pointer-events:none}
 .lcm-world>.lcm-sx{z-index:5600;width:0;height:0;pointer-events:none}
@@ -650,21 +650,21 @@ function render(el, graph, studio) {
   const $ = s => el.querySelector(s);
   const stage = $('.lcm-stage'), world = $('.lcm-world'), itemsL = $('.lcm-items'), back = $('.lcm-back');
   const haloRoot = $('.lcm-hroot'), haloTitles = $('.lcm-htitles'), halosEl = $('.lcm-halos');
-  let haloCam = null;                                         // камера последней отрисовки облаков (renderHalos)
-  // блик по облакам — один проход, когда появилась новая группа (не бесконечно: тот держал видеокарту занятой)
+  let haloCam = null;                                         // the camera of the last cloud drawing (renderHalos)
+  // the glint over the clouds: one pass when a new group appears (not endless: that kept the GPU busy)
   const shineEl = $('.lcm-shine');
   let haloSig = '';
   shineEl.addEventListener('animationend', () => shineEl.classList.remove('run'));
-  function shineOnce() {                                     // идёт — с начала (без чтения раскладки), нет — запустить
+  function shineOnce() {                                     // running - from the start (without reading layout), not running - start it
     if (shineEl.classList.contains('run')) { for (const a of shineEl.getAnimations({ subtree: true })) a.currentTime = 0; return; }
     shineEl.classList.add('run');
   }
   const svg = $('.lcm-lines'), gS = $('.lcm-gs'), gE = $('.lcm-ge');
   const tip = $('.lcm-tip'), legend = $('.lcm-legend'), subEl = $('.lcm-sub'), titleEl = $('.lcm-title');
   const popDim = $('.lcm-pop-dim'), pop = $('.lcm-pop'), popCode = pop.querySelector('.lcm-code'), popCt = pop.querySelector('.ct');
-  const UID = 'lcm' + (++instSeq);                          // id фильтров — свои у каждого экземпляра вида
+  const UID = 'lcm' + (++instSeq);                          // filter ids are separate for every instance of the view
   const warnEl = $('.lcm-warn');
-  // Лимит карточек кода: больше — группы схлопнуты. Окно может передать свой (настройка), иначе 30.
+  // The limit of code cards: more than this and groups are collapsed. The window may pass its own (a setting), else 30.
   const limitOf = () => {
     let v;
     try { v = typeof studio.setting === 'function' ? studio.setting('mapCardLimit') : studio.mapCardLimit; } catch (_) { v = undefined; }
@@ -678,19 +678,19 @@ function render(el, graph, studio) {
     folds: {}, foldOf: new Map(), dropCheck: null, piles: new Map(), pileOf: new Map(),
     story: [], links: [], notes: [], chOn: false, storyOn: false, ali: x => x };
   let foldSeq = 0;
-  S.seen = new Set();                                         // облака ассетов, уже показанные хоть раз
-  // экран = мир * z + (x, y); tx/ty — плавный перелёт; zT — целевой масштаб колеса, (ax, ay) — его точка на экране,
-  // (wx, wy) — точка мира под ней; vx/vy — инерция сдвига (px/мс)
+  S.seen = new Set();                                         // asset clouds already shown at least once
+  // screen = world * z + (x, y); tx/ty - a smooth flight; zT - the wheel's target scale, (ax, ay) - its point on the screen,
+  // (wx, wy) - the world point under it; vx/vy - inertia of the move (px/ms)
   const cam = { x: 0, y: 0, z: 1, zT: 1, tx: null, ty: null, vx: 0, vy: 0, ax: null, ay: null, wx: 0, wy: 0 };
   let vw = stage.clientWidth || 1, vh = stage.clientHeight || 1;
   let raf = 0, lastT = 0, destroyed = false, drag = null, mouse = null, overNote = false, noteIt = null, legendOpen = false, popItem = null, popTok = null, popBlocks = [], popIdx = 0;
   const pool = new Map();
-  let G = null, gSeq = 0;                                   // призраки: открытый набор (см. «призраки» ниже), счётчик запросов
-  let BK = null;                                            // «назад» после перехода к определению (showBack)
+  let G = null, gSeq = 0;                                   // ghosts: the open set (see "ghosts" below), a request counter
+  let BK = null;                                            // "back" after a jump to a definition (showBack)
   let used = null;
 
-  // ---------- данные ----------
-  const isBoxKind = k => k === 'class' || k === 'method';   // group — не плашка, а бабл задней плоскости (слой)
+  // ---------- data ----------
+  const isBoxKind = k => k === 'class' || k === 'method';   // group is not a plate but a bubble of the back plane (a layer)
   const markOf = name => S.marks.get(name) || { name, color: '#8a8fb5', title: '' };
   const isAssetFile = f => !!f && !CODE_EXT.has(extOf(f));
   function moduleOf(id) {
@@ -705,8 +705,8 @@ function render(el, graph, studio) {
     return null;
   }
 
-  // Данные → кластеры (группы Claude, папки, автогруппы) → «материализованные» пузыри: в DOM только карточки раскрытых
-  // групп и плашки схлопнутых. При большом числе карточек кода (больше лимита) группы по умолчанию схлопнуты.
+  // Data -> clusters (Claude's groups, folders, automatic groups) -> "materialized" bubbles: the DOM holds only the cards of
+  // expanded groups and the plates of collapsed ones. With many code cards (over the limit) groups are collapsed by default.
   function ingest(g, animate) {
     S.g = g;
     S.marks = new Map((g.marks || []).map(m => [m.name, m]));
@@ -721,10 +721,10 @@ function render(el, graph, studio) {
     updateHeader();
     buildLegend();
   }
-  // Одно окно на файл: правки одного файла кода (по методам) — одна карточка с общим списком кусков; её блоки
-  // («‹ 1 из N ›») — сплошные куски изменений, заголовок — файл и изменённые места. Плашек классов нет: карточка
-  // висит прямо на папке. Файл .meta изменённого ассета (или кода) — метка на его карточке, без своей карточки.
-  // id карточки — id первой правки файла; связи и состав групп переводятся на него.
+  // One window per file: the edits of one code file (by method) are one card with a common list of pieces; its blocks
+  // ("‹ 1 of N ›") are the unbroken pieces of changes, its title is the file and the changed places. No class plates: the card
+  // hangs right on the folder. The .meta of a changed asset (or script) is a tag on that card, without a card of its own.
+  // The card's id is the id of the file's first edit; links and group members are mapped to it.
   function joinFiles() {
     const N = S.nodes, alias = new Map(), kids = new Map(), byKey = new Map();
     for (const d of N.values()) if (d.kind === 'change') {
@@ -769,7 +769,7 @@ function render(el, graph, studio) {
     S.ali = ali;
     for (const d of [...N.values()]) if (d.kind === 'group' && Array.isArray(d.children))
       N.set(d.id, Object.assign({}, d, { children: [...new Set(d.children.flatMap(c => kids.has(c) ? kids.get(c).map(ali) : [ali(c)]))] }));
-    // Связи внутри одного файла (метод → метод того же файла) линией не нарисовать — их число пишется на карточке.
+    // Links inside one file (a method to a method of the same file) cannot be drawn as a line: their number is on the card.
     const seenE = new Set(), seenI = new Set(), inner = new Map();
     S.edges = S.edges.map(e => {
       const x = Object.assign({}, e, { from: ali(e.from), to: ali(e.to) });
@@ -787,8 +787,8 @@ function render(el, graph, studio) {
     });
     for (const [id, v] of inner) { const d = N.get(id); if (d) N.set(id, Object.assign({}, d, { _inner: v })); }
   }
-  // Рассказ: главы (порядок чтения), связи рассказа и заметки. id правок — через склейку файлов (одна карточка на файл);
-  // карточка — не больше чем в одной главе (первая по порядку); глава без карточек на карте — не глава.
+  // The story: chapters (reading order), story links and notes. Edit ids go through the merge by file (one card per file);
+  // a card is in one chapter at most (the first in order); a chapter without cards on the map is not a chapter.
   function readStory(g) {
     const card = id => { const d = id != null && S.nodes.get(S.ali(id)); return d && d.kind === 'change' ? d.id : null; };
     const lines = l => {
@@ -811,18 +811,18 @@ function render(el, graph, studio) {
       .filter(n => n && n.card && n.text);
     S.chOn = S.story.length > 0;
     S.storyOn = S.chOn || S.links.length > 0 || S.notes.length > 0;
-    // главы сменились (Claude разложил рассказ заново) — карта раскладывается целиком, см. layoutHomes
+    // the chapters changed (Claude laid out the story again) - the whole map is laid out anew, see layoutHomes
     const sig = S.story.length ? JSON.stringify(S.story.map(c => [c.id, c.cards])) : '';
     if (S.storySig !== undefined && sig !== S.storySig) S.relayout = true;
     S.storySig = sig;
   }
-  // Свёрнута ли группа по умолчанию: много карточек — да (кроме глав рассказа и их кусков: они всегда раскрыты).
+  // Is a group collapsed by default: yes when there are many cards (except story chapters and their pieces: always expanded).
   const shutByDefault = cl => S.collapseOn && !cl.story;
   const isOpen = cl => shutByDefault(cl) ? S.open.has(cl.id) : !S.shut.has(cl.id);
 
   function buildClusters() {
     const N = S.nodes, changes = [];
-    S.kidsOf = new Map();                                       // класс/метод → его правки
+    S.kidsOf = new Map();                                       // class/method -> its edits
     for (const d of N.values()) if (d.kind === 'change') {
       changes.push(d);
       if (!S.kidsOf.has(d.parent)) S.kidsOf.set(d.parent, []);
@@ -830,11 +830,11 @@ function render(el, graph, studio) {
     }
     const nCode = changes.filter(d => !isAssetFile(d.file)).length;
     S.nCode = nCode;
-    // рассказ: карточки глав уходят из обычной раскладки; свёрнутость по лимиту — только у остальных
+    // the story: chapter cards leave the usual layout; only the others are collapsed by the limit
     const chOf = new Map();
     if (S.chOn) for (const ch of S.story) for (const id of ch.cards) chOf.set(id, ch);
     S.collapseOn = (S.chOn ? changes.filter(d => !isAssetFile(d.file) && !chOf.has(d.id)).length : nCode) > S.limit;
-    // группы Claude (узлы group): вложенность только через parent
+    // Claude's groups (group nodes): nesting only through parent
     const LD = S.order.map(id => N.get(id)).filter(d => d.kind === 'group');
     const lids = new Set(LD.map(d => d.id)), upOf = new Map();
     for (const d of LD) {
@@ -859,7 +859,7 @@ function render(el, graph, studio) {
     for (const d of changes) { if (chOf.has(d.id)) continue; const l = layerOf.get(d.id); if (l) C.get('l:' + l).nodes.push(d.id); else rest.push(d); }
     const code = rest.filter(d => !isAssetFile(d.file)), assets = rest.filter(d => isAssetFile(d.file));
     const assetsByType = list => { const m = new Map(); for (const d of list) { const k = assetType(d.file)[0]; if (!m.has(k)) m.set(k, []); m.get(k).push(d.id); } return m; };
-    // Пачки: ассеты одного типа из одной папки (не меньше PILE_MIN) — одна карточка со списком файлов. id — тип + папка.
+    // Piles: assets of one type from one folder (at least PILE_MIN) are one card with a list of files. id - type + folder.
     S.piles = new Map(); S.pileOf = new Map();
     {
       const by = new Map();
@@ -874,12 +874,12 @@ function render(el, graph, studio) {
         for (const id of g.ids) S.pileOf.set(id, pid);
       }
     }
-    if (!S.collapseOn) {                                          // немного правок: папки (модули) и кучка ассетов, как раньше
+    if (!S.collapseOn) {                                          // few edits: folders (modules) and a cluster of assets, as before
       const byMod = new Map();
       for (const d of code) { const m = moduleOf(d.id), k = m ? m.id : '__loose'; if (!byMod.has(k)) byMod.set(k, []); byMod.get(k).push(d.id); }
       for (const [k, ids] of byMod) { const m = N.get(k); roots.push(Object.assign(mk('m:' + k, { kind: 'module', label: m ? m.label : T('mv.other'), color: FOLDER_HALO }), { nodes: ids })); }
       for (const [tk, ids] of assetsByType(assets)) roots.push(Object.assign(mk('a:assets/' + tk, { kind: 'assets', label: T(tk), color: assetType(S.nodes.get(ids[0]).file)[1] }), { nodes: ids }));
-    } else {                                                      // автогруппы: папки по уровням пути, пока в группе не станет ≤ лимита
+    } else {                                                      // automatic groups: folders by path levels until a group has ≤ limit
       const trie = { name: '', files: [], subs: new Map() };
       for (const d of code) {
         const parts = normPath(d.file || '').split('/').filter(Boolean);
@@ -891,7 +891,7 @@ function render(el, graph, studio) {
       const count = t => t.n ?? (t.n = t.files.length + [...t.subs.values()].reduce((s, u) => s + count(u), 0));
       const all = t => t.files.concat(...[...t.subs.values()].map(all));
       const chunk = (cl, ids, label) => {
-        const units = [], at = new Map();                       // пачка — одна единица, не делится между кусками
+        const units = [], at = new Map();                       // a pile is one unit, it is not divided between pieces
         for (const id of ids) {
           const p = S.pileOf.get(id);
           if (p && at.has(p)) { at.get(p).push(id); continue; }
@@ -926,17 +926,17 @@ function render(el, graph, studio) {
           if (top.files.length) { const cl = mk('a:./' + top.name, { kind: 'auto', label: top.name || '/', color: FOLDER_HALO }); chunk(cl, top.files, top.name || '/'); roots.push(cl); }
         }
       }
-      for (const [tk, ids] of assetsByType(assets)) {             // ассеты — по облаку на тип
+      for (const [tk, ids] of assetsByType(assets)) {             // assets: a cloud per type
         const cl = mk('a:assets/' + tk, { kind: 'assets', label: T(tk), color: assetType(S.nodes.get(ids[0]).file)[1] });
         chunk(cl, ids, T(tk));
         roots.push(cl);
       }
     }
-    // Облако типа ассетов больше ASSET_FOLD карточек при первом показе свёрнуто; дальше — как оставил пользователь.
+    // An asset type's cloud with more than ASSET_FOLD cards starts collapsed; after that it stays as the user left it.
     const assetFold = list => { for (const cl of list) if (cl.kind === 'assets' && !S.seen.has(cl.id)) { S.seen.add(cl.id); if (totOf(cl.nodes).n + cl.kids.reduce((s, k) => s + k.nodes.length, 0) > ASSET_FOLD) S.shut.add(cl.id); } };
     assetFold(roots);
-    // Рассказ: верхний уровень — главы в порядке чтения; внутри главы — обычные куски (группа Claude, папка, тип
-    // ассетов), один кусок — без своего облака (его имя — пометкой у главы). Остальное — последним блоком «Прочее».
+    // The story: the top level is chapters in reading order; inside a chapter are usual pieces (Claude's group, a folder, an asset
+    // type), a single piece has no cloud of its own (its name is a tag at the chapter). The rest is the last block, "Other".
     if (S.chOn) {
       const prune = list => list.filter(cl => { cl.kids = prune(cl.kids); return cl.nodes.length || cl.kids.length; });
       const restRoots = prune(roots);
@@ -962,7 +962,7 @@ function render(el, graph, studio) {
         roots.push(rc);
       }
     }
-    // глубина, итоги (файлы, +/−, статусы) — для плашек
+    // depth, totals (files, +/−, statuses) for the plates
     const sum = (cl, depth) => {
       cl.depth = depth;
       const t = totOf(cl.nodes);
@@ -978,7 +978,7 @@ function render(el, graph, studio) {
     S.layerRoots = [...C.values()].filter(cl => cl.kind === 'layer' && cl.tot && cl.tot.n);
   }
 
-  // Итоги по правкам (файлы, +/−, статусы) — для плашек групп и свёрнутых кусков.
+  // Totals of edits (files, +/−, statuses) for the plates of groups and of folded pieces.
   function totOf(ids) {
     const t = { n: 0, code: 0, add: 0, del: 0, new: 0, mod: 0, gone: 0 };
     for (const id of ids) {
@@ -989,10 +989,10 @@ function render(el, graph, studio) {
     }
     return t;
   }
-  // Свёрнутые куски (folds): кусок облака группы, свёрнутый «−» у его заголовка, — одна плашка со своим числом
-  // карточек; остальные куски той же группы живут сами по себе. { id: { cl: id группы, ids: [id правок] } }.
-  // Итоги куска облака: его карточки, свёрнутые куски и схлопнутые подгруппы внутри.
-  // Карточка файла (кода, ассета) или пачка — и правки, что за ней стоят.
+  // Folded pieces (folds): a piece of a group's cloud folded with the "−" at its title is one plate with its own number of
+  // cards; the group's other pieces live on their own. { id: { cl: group id, ids: [edit ids] } }.
+  // Totals of a cloud piece: its cards, folded pieces and collapsed subgroups inside.
+  // A file's card (code, asset) or a pile, and the edits behind it.
   const isFileItem = i => i.kind === 'code' || i.kind === 'asset' || i.kind === 'pile';
   const idsOf = i => i.kind === 'pile' ? i.ids || [] : [i.d.id];
   function pieceTot(items) {
@@ -1013,7 +1013,7 @@ function render(el, graph, studio) {
       for (const id of f.ids) S.foldOf.set(id, fid);
     }
   }
-  // Какие пузыри нужны сейчас: карточки раскрытых групп (+ плашки их классов), плашки схлопнутых групп и свёрнутых кусков.
+  // Which bubbles are needed now: cards of expanded groups (+ plates of their classes), plates of collapsed groups and folded pieces.
   function materialize(animate) {
     syncFolds();
     const want = new Map(), foldsByCl = new Map();
@@ -1030,7 +1030,7 @@ function render(el, graph, studio) {
       for (const k of cl.kids) walk(k);
     };
     for (const cl of S.roots) walk(cl);
-    for (const [pid, w] of want) if (w.kind === 'pile') {         // строки пачки: изменён, новый, удалён; имена — с числами по-человечески
+    for (const [pid, w] of want) if (w.kind === 'pile') {         // pile rows: modified, new, deleted; names in natural number order
       const rank = id => { const m = S.nodes.get(id), fs = fileStateOf(m, diffOf(m)); return fs === 'mod' ? 0 : fs === 'new' ? 1 : 2; };
       const rk = new Map(w.ids.map(id => [id, rank(id)]));
       w.ids.sort((a, b) => rk.get(a) - rk.get(b) || NAT.compare(basename(S.nodes.get(a).file), basename(S.nodes.get(b).file)));
@@ -1051,18 +1051,18 @@ function render(el, graph, studio) {
         createEl(it);
         const p = S.pins[id];
         if (Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])) { it.pin = [+p[0], +p[1]]; it.el.classList.add('pinned'); }
-      } else { if (it.dying) it.placed = false; it.dying = false; it.oT = 1; }   // вернулся — встанет заново, где нужно
+      } else { if (it.dying) it.placed = false; it.dying = false; it.oT = 1; }   // it came back - it will be placed anew where needed
       it.d = w.d; it.kind = w.kind; it.cl = w.cl; it.fold = w.fold || null; it.tot = w.tot || null; it.ids = w.ids || null;
       const sig = w.kind === 'plate' ? JSON.stringify([w.cl.label, w.tot || w.cl.tot, w.cl.kind, w.cl.type])
         : w.kind === 'pile' ? JSON.stringify([w.d, w.ids.map(id => S.nodes.get(id))])
         : JSON.stringify(w.d) + '|' + JSON.stringify((w.d.marks || []).map(markOf));
       if (sig !== it.sig) {
         it.sig = sig; it._tot = null; fill(it); it.codeReq = false; changed.push(it);
-        if (it.kind === 'pile' && popItem === it && !it.ids.includes(it.row)) closePop();   // файл ушёл из пачки — его диф закрыть
-        if (it.kind === 'pile' && it.pdId) { if (it.ids.includes(it.pdId)) openPileDiff(it, it.pdId, it.pdSection); else closePileDiff(it); }   // раскрытый файл — свежий диф
+        if (it.kind === 'pile' && popItem === it && !it.ids.includes(it.row)) closePop();   // the file left the pile - close its diff
+        if (it.kind === 'pile' && it.pdId) { if (it.ids.includes(it.pdId)) openPileDiff(it, it.pdId, it.pdSection); else closePileDiff(it); }   // the open file gets a fresh diff
       }
     }
-    for (const it of changed) measure(it);                      // одна раскладка на всех, а не по разу на пузырь
+    for (const it of changed) measure(it);                      // one layout for all, not one per bubble
     for (const [id, it] of S.items) if (!want.has(id) && !it.dying) { it.dying = true; it.oT = 0; it.exp = false; if (popItem === it) closePop(); }
     for (const it of S.items.values()) {
       if (it.dying) continue;
@@ -1075,25 +1075,25 @@ function render(el, graph, studio) {
     updateWarn();
     dirty();
   }
-  // Раскрыть / схлопнуть группу.
+  // Expand / collapse a group.
   function setOpen(cl, open, at) {
     const dflt = shutByDefault(cl), set = dflt ? S.open : S.shut;
     if (dflt === open) set.add(cl.id); else set.delete(cl.id);
     const from = S.items.get('p:' + cl.id);
     const before = new Set(S.items.keys());
-    // раскрытая группа встаёт на место своей плашки, схлопнутая плашка — на место карточек группы
+    // an expanded group takes the place of its plate, a collapsed plate the place of the group's cards
     let hint = from && !from.dying && from.placed ? { x: from.hx, y: from.hy } : null;
     if (!open) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const it of S.items.values()) if (!it.dying && it.placed && it.chain && it.chain.includes('c:' + cl.id)) {
         x0 = Math.min(x0, it.hx); y0 = Math.min(y0, it.hy); x1 = Math.max(x1, it.hx); y1 = Math.max(y1, it.hy);
       }
-      hint = at || (isFinite(x0) ? { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } : null);   // свернули «−» — под мышь
+      hint = at || (isFinite(x0) ? { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } : null);   // folded with "−" - under the mouse
     }
     materialize(true);
     saveState();
     layoutHomes(hint);
-    for (const it of S.items.values()) if (!before.has(it.id)) {      // новое вылетает из плашки группы
+    for (const it of S.items.values()) if (!before.has(it.id)) {      // new ones fly out of the group's plate
       it.born = false;
       const src = from && from.o > 0.02 ? from : null;
       it.x = src ? src.x : it.hx; it.y = src ? src.y : it.hy; it.px = it.x; it.py = it.y;
@@ -1101,7 +1101,7 @@ function render(el, graph, studio) {
     }
     kick();
   }
-  // Раскрыть все группы на пути к узлу (reveal / openDiff по файлу из схлопнутой группы).
+  // Expand every group on the way to a node (reveal / openDiff for a file in a collapsed group).
   function openTo(id) {
     let changed = false, hint = null;
     for (let cl = S.nodeCl.get(id), n = 0; cl && n < 64; cl = cl.parent, n++) if (!isOpen(cl)) {
@@ -1120,8 +1120,8 @@ function render(el, graph, studio) {
     if (!warnEl.hidden) warnEl.textContent = T('mv.tooMany', { n, limit: S.limit });
   }
 
-  // Ореолы задней плоскости. У каждой карточки — свой ореол в каждой раскрытой группе её цепочки; группа — слой SVG
-  // со своим фильтром «жидкости» (размытие + порог альфы): ореолы одной группы рядом сливаются, разных — нет.
+  // Halos of the back plane. Every card has a halo in each expanded group of its chain; a group is an SVG layer
+  // with its own "liquid" filter (blur + an alpha threshold): halos of one group merge when close, those of different groups do not.
   let haloSeq = 0;
   function buildHaloGroups() {
     const need = new Map();
@@ -1136,8 +1136,8 @@ function render(el, graph, studio) {
         filt.setAttribute('id', fid);
         filt.setAttribute('filterUnits', 'userSpaceOnUse');
         filt.setAttribute('color-interpolation-filters', 'sRGB');
-        // неон: тонкая чёткая кромка (крутой порог альфы + тонкий вычет эрозией), мягкое свечение только наружу,
-        // заливки почти нет. Толщина кромки и ширина свечения — в пикселях экрана (параметры ставит renderHalos).
+        // neon: a thin sharp rim (a steep alpha threshold + a thin subtraction by erosion), a soft glow only outwards,
+        // almost no fill. Rim width and glow width are in screen pixels (renderHalos sets the parameters).
         filt.innerHTML = '<feGaussianBlur in="SourceGraphic" stdDeviation="24" result="b"/>' +
           '<feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 40 -14.2" result="g"/>' +
           '<feMorphology in="g" operator="erode" radius="1.2" result="e"/>' +
@@ -1148,8 +1148,8 @@ function render(el, graph, studio) {
           '<feColorMatrix in="go" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .8 0" result="glow"/>' +
           '<feColorMatrix in="g" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .055 0" result="fill"/>' +
           '<feMerge><feMergeNode in="fill"/><feMergeNode in="glow"/><feMergeNode in="core"/></feMerge>';
-        // своё облако — свой svg в координатах мира и свой слой композитора: сдвиг камеры его не перерисовывает,
-        // правка одного облака (перетаскивание, наведение) не трогает остальные
+        // every cloud has its own svg in world coordinates and its own compositor layer: moving the camera does not redraw it,
+        // a change of one cloud (dragging, hovering) does not touch the others
         const svg = document.createElementNS(NSVG, 'svg'), defs = document.createElementNS(NSVG, 'defs');
         svg.setAttribute('class', 'lcm-hs');
         const grad = document.createElementNS(NSVG, 'linearGradient');
@@ -1170,7 +1170,7 @@ function render(el, graph, studio) {
       H.depth = cl.depth;
       H.color = cl.color;
       H.fold = cl.kind !== 'layer' && cl.kind !== 'chapter';
-      // цвет кромки — бирюза концепта с оттенком группы: сверху голубее, снизу зеленее
+      // the rim's colour: the concept's turquoise with a tint of the group: bluer at the top, greener at the bottom
       if (H.grad._c !== H.color) {
         H.grad._c = H.color;
         H.grad.firstChild.setAttribute('stop-color', mixHex('#3fd2e6', H.color, 0.15));
@@ -1191,7 +1191,7 @@ function render(el, graph, studio) {
     return `${icon}<span>${esc(n)}</span>${cl.kind === 'auto' || (cl.kind === 'assets' && S.collapseOn) ? `<em class="auto">${esc(T('mv.auto'))}</em>` : ''}`;
   };
   function haloTitleHTML(cl, tot = cl.tot) {
-    if (cl.kind === 'chapter') {                       // глава: номер, число правок, заголовок, подпись под ним
+    if (cl.kind === 'chapter') {                       // a chapter: number, number of edits, title, caption under it
       const ch = cl.ch, n = tot.code ? T('mv.edits', { n: tot.code }) : T('mv.files', { n: tot.n });
       return `<div class="ty">${ch ? `<span class="stp">${esc(ch.step)}</span>` : ICON.stack}<span>${esc(n)}</span>${cl.note ? `<small>· ${esc(cl.note)}</small>` : ''}` +
         `<b class="cl" data-collapse="${esc(cl.id)}" title="${esc(T('mv.collapseGroup'))}">−</b></div><div class="tt">${esc(cl.label)}</div>` +
@@ -1200,7 +1200,7 @@ function render(el, graph, studio) {
     const note = cl.kind === 'layer' && cl.d.note ? `<small>· ${esc(cl.d.note)}</small>` : '';
     return `<div class="ty">${clTypeHTML(cl, tot)}${note}<b class="cl" data-collapse="${esc(cl.id)}" title="${esc(T('mv.collapseGroup'))}">−</b></div><div class="tt">${esc(cl.label)}</div>`;
   }
-  // Ореол карточки под курсором (и выбранной) — ярче, заголовок — полной яркости; вместе с внешними.
+  // The halo of the card under the cursor (and of the selected one) is brighter, its title at full brightness; the outer ones too.
   function updateHot() {
     const hot = new Set();
     for (const id of [S.hover, S.selected]) { const it = id && S.items.get(id); if (it && it.chain) for (const k of it.chain) hot.add(k); }
@@ -1221,7 +1221,7 @@ function render(el, graph, studio) {
   }
 
   function assetType(f) { const x = extOf(f); return ASSET_TYPES[x] || [x || 'mv.file', '#8fb3c9']; }
-  // Метка прикреплённого .meta на карточке; клик — окно дифа этого .meta.
+  // The tag of an attached .meta on a card; a click opens the diff window of that .meta.
   const innerTag = d => {
     const v = d._inner;
     if (!v || !v.n) return '';
@@ -1237,7 +1237,7 @@ function render(el, graph, studio) {
 
   function fill(it) {
     const d = it.d, e = it.el;
-    if (it.kind === 'plate') {                         // схлопнутая группа: тип, имя, число файлов, +/−, полоска статусов
+    if (it.kind === 'plate') {                         // a collapsed group: type, name, number of files, +/−, a strip of statuses
       const cl = it.cl, t = it.tot || cl.tot, tot = Math.max(1, t.new + t.mod + t.gone);
       e.style.setProperty('--g', cl.color);
       e.title = T('mv.expandGroup');
@@ -1252,7 +1252,7 @@ function render(el, graph, studio) {
       e.innerHTML = `${icon}<span><span class="kw">${kw}</span>${esc(d.label)}</span>`;
       return;
     }
-    if (it.kind === 'pile') {                          // пачка: «число · папка», путь, список файлов с прокруткой
+    if (it.kind === 'pile') {                          // a pile: "number · folder", path, a scrolling list of files
       const [ty, color] = assetType(d.file), old = e.querySelector('.lcm-pls'), keep = old ? old.scrollTop : 0;
       const pd = it.pdiff, oldD = e.querySelector('.lcm-pdf'), keepD = oldD && pd && oldD.previousElementSibling && oldD.previousElementSibling.dataset.f === pd.id ? { t: oldD.scrollTop, l: oldD.scrollLeft } : null;
       const st = new Set();
@@ -1274,7 +1274,7 @@ function render(el, graph, studio) {
       e.classList.toggle('pd', !!pd);
       if (keep) e.querySelector('.lcm-pls').scrollTop = keep;
       const box = pd && e.querySelector('.lcm-pdf');
-      if (box && pd.ap) box.appendChild(pd.ap.node);   // живое превью переносится в новую разметку
+      if (box && pd.ap) box.appendChild(pd.ap.node);   // the live preview is moved into the new markup
       else if (box) { const k = keepD || pd.scroll; if (k) { box.scrollTop = k.t; box.scrollLeft = k.l || 0; } pd.scroll = null; }
       return;
     }
@@ -1288,7 +1288,7 @@ function render(el, graph, studio) {
         metaTag(d) + `<span class="pl">+${a}</span><span class="mi">−${r}</span></div>`;
       return;
     }
-    // Цвет карточки (рамка, полоса заголовка, бейдж) — статус файла; метка — полоса у новых строк кода (--mk).
+    // The card's colour (border, header strip, badge) is the file status; a mark is a strip at the new code lines (--mk).
     const marks = (d.marks || []).map(markOf);
     const df = diffOf(d, it.section), sn = d.snippet || [];
     const st = d.status || '', fs = st === 'code' ? null : fileStateOf(d, df);
@@ -1297,9 +1297,9 @@ function render(el, graph, studio) {
     const fileCode = !!d.file && (df.hunks.length > 0 || Array.isArray(d.range) || fs === 'del');
     const hasCode = fileCode || sn.length;
     const codeH = (fileCode ? CODE_ROWS : Math.min(CODE_ROWS, sn.length)) * ROW_H + 22;
-    // status: code — кусок кода, proposed — предложение (файл не тронут), past — правка из прошлой ревизии
+    // status: code - a piece of code, proposed - a proposal (the file is untouched), past - an edit from a past revision
     for (const s of ['code', 'proposed', 'past']) e.classList.toggle('st-' + s, st === s);
-    e.classList.toggle('cs', extOf(d.file) === 'cs');                // C#: клик по вызову / имени метода — призраки
+    e.classList.toggle('cs', extOf(d.file) === 'cs');                // C#: a click on a call / a method name - ghosts
     const badge = st === 'code' ? T('mv.badgeCode') : st === 'proposed' ? T('mv.badgeProposed')
       : st === 'past' ? T('mv.badgePast') + (d.rev ? ' · ' + String(d.rev).slice(0, 8) : '')
       : fs === 'new' ? T('mv.badgeNew') : fs === 'del' ? T('mv.badgeDeleted') : T('mv.badgeChanged');
@@ -1314,7 +1314,7 @@ function render(el, graph, studio) {
       (hasCode ? `<div class="lcm-code" style="height:${codeH}px"><div class="lcm-load">${esc(T('mv.loading', { name: basename(d.file) || T('mv.code') }))}</div></div>` : '');
   }
 
-  // Код карточки: весь файл через studio.readFile, правка — по центру окна; прокрутка запоминается.
+  // The card's code: the whole file through studio.readFile, the edit in the middle of the window; the scroll place is remembered.
   function loadCode(it) {
     const d = it.d, box = it.el.querySelector('.lcm-code');
     if (!box) return;
@@ -1326,9 +1326,9 @@ function render(el, graph, studio) {
       if (it.codeTok !== tok) return;
       mountRows(box, r, it);
       it.focus = r; it.codeKey = key; it.codeBusy = false;
-      if (S.storyOn) { storyDirty = true; kick(); }                              // строки на месте — скобки рассказа к ним
-      const gi = it.goLine ? r.nums.indexOf(+fitLine(r, it.goLine, it.goText)) : -1;   // переход сюда от призрака — к строке метода
-      const gs = it.goLines && rowSpan(r, it.goLines[0], it.goLines[1]);   // клик по сноске, пока код грузился
+      if (S.storyOn) { storyDirty = true; kick(); }                              // the rows are there - the story's braces go to them
+      const gi = it.goLine ? r.nums.indexOf(+fitLine(r, it.goLine, it.goText)) : -1;   // a jump here from a ghost - to the method's line
+      const gs = it.goLines && rowSpan(r, it.goLines[0], it.goLines[1]);   // a click on a note while the code was loading
       it.goLine = it.goLines = it.goText = null;
       if (gs) { const t = spanTop(box, gs); paintRows(box, t); box.scrollTop = t; }
       else if (gi >= 0) {
@@ -1345,7 +1345,7 @@ function render(el, graph, studio) {
       else { it.codeBusy = false; it.goLines = null; box.innerHTML = `<div class="lcm-load">${esc(why)}</div>`; }
     };
     const hasRange = Array.isArray(d.range);
-    if (d.status !== 'code' && fileStateOf(d, df) === 'del') {      // удалённый файл: всё — как удалённые строки
+    if (d.status !== 'code' && fileStateOf(d, df) === 'del') {      // a deleted file: everything as deleted lines
       const gone = df.hunks.flatMap(h => h.del || []);
       if (gone.length) put(buildDeletedRows(gone.join('\n'), true));
       else if (d.file && typeof studio.readFile === 'function') {
@@ -1366,17 +1366,17 @@ function render(el, graph, studio) {
     paintRows(box, t);
     box.scrollTop = t;
   }
-  // ---------- строки кода карточки: в DOM — только окно у видимой части ----------
-  // Код карточки — весь файл: тысячи строк на карточку, сотни тысяч узлов на карте, и каждая раскладка, пересчёт стилей
-  // и отрисовка при масштабе шли по всем. Строки одной высоты, поэтому в DOM — только окно строк у видимой части;
-  // высота и ширина .lcm-rows — как у всего файла, прокрутка та же. У раскрытой карточки окно только растёт (прокрутка,
-  // переход к строке) — строки, к которым привязаны призраки, не пропадают; схлопнулась — окно снова узкое.
+  // ---------- code rows of a card: the DOM holds only a window at the visible part ----------
+  // A card's code is the whole file: thousands of rows per card, hundreds of thousands of nodes on the map, and every layout,
+  // style pass and paint while zooming went over all of them. Rows have one height, so the DOM holds only a window of rows at the
+  // visible part; .lcm-rows has the height and width of the whole file, scrolling is the same. In an open card the window only grows
+  // (scrolling, a jump to a line), so rows that ghosts are tied to do not vanish; once the card closes the window is narrow again.
   const boxH = box => parseFloat(box.style.height) || box.clientHeight || CODE_ROWS * ROW_H + 22;
   function mountRows(box, r, it) {
     box.innerHTML = `<div class="lcm-rows" style="box-sizing:border-box;height:${r.rows * ROW_H}px;min-width:max(100%,calc(78px + ${r.wch || 0}ch))"></div>`;
     box._v = { r, el: box.firstChild, a: 0, b: 0, it };
   }
-  // top — прокрутка, под которую нужно окно (нет — нынешняя); need — строка, которая должна быть в окне.
+  // top - the scroll place the window is needed for (none - the present one); need - a row that must be in the window.
   function paintRows(box, top, need) {
     const v = box && box._v;
     if (!v || !v.el.isConnected) return;
@@ -1387,10 +1387,10 @@ function render(el, graph, studio) {
     if (grow && v.b > v.a) { na = Math.min(na, v.a); nb = Math.max(nb, v.b); }
     if (na === v.a && nb === v.b) return;
     const L = v.r.list, el = v.el, rows = el.querySelectorAll(':scope > .lcm-r');
-    if (nb <= v.a || na >= v.b) {                        // не пересекаются — окно заново (призраки у такой карточки уже закрыты)
+    if (nb <= v.a || na >= v.b) {                        // they do not overlap - a new window (the ghosts of such a card are already closed)
       for (const r of rows) r.remove();
       el.insertAdjacentHTML('afterbegin', L.slice(na, nb).join(''));
-    } else {                                             // края: лишнее — убрать, недостающее — дописать; середина остаётся
+    } else {                                             // the edges: remove what is extra, add what is missing; the middle stays
       for (let i = v.a; i < na; i++) rows[i - v.a].remove();
       for (let i = nb; i < v.b; i++) rows[i - v.a].remove();
       const first = rows[Math.max(0, na - v.a)], last = rows[Math.min(v.b, nb) - 1 - v.a];
@@ -1412,8 +1412,8 @@ function render(el, graph, studio) {
     it.w = it.el.offsetWidth;
     it.h = it.el.offsetHeight;
     st.transform = tr;
-    if (it.kind === 'pile' && !it.pdiff) { it.w0 = it.w; it.h0 = it.h; }   // размер без раскрытого файла — от него растёт линза
-    it._cg = null;                                       // окно кода (скобки рассказа) — перемерить
+    if (it.kind === 'pile' && !it.pdiff) { it.w0 = it.w; it.h0 = it.h; }   // the size without an open file: the lens grows from it
+    it._cg = null;                                       // the code window (story braces) - measure again
   }
 
   function updateHeader() {
@@ -1447,11 +1447,11 @@ function render(el, graph, studio) {
         `${typeof studio.codeQuery === 'function' ? '<br>C#: ' + esc(T('mv.hintGhost')) : ''}</div></div>`;
   }
 
-  // ---------- размеры и раскладка «домой» ----------
+  // ---------- sizes and the "home" layout ----------
   const baseS = it => it.kind === 'code' ? BASE_S : 1;
   const visItems = () => [...S.items.values()].filter(i => i.vis && !(i.dying && i.o < 0.02));
 
-  // Шапка главы (мир): заголовок и подпись, перенесённая по ширине облака W; высоту подписи меряет скрытый образец шапки.
+  // A chapter's header (world): the title and the caption wrapped to the cloud's width W; a hidden sample header measures its height.
   let probe = null;
   function chapterTitle(cl, W) {
     cl.capW = Math.max(160, W - 44);
@@ -1463,19 +1463,19 @@ function render(el, graph, studio) {
     c.textContent = cap;
     return (cl.titleH = LAYER_TITLE + Math.ceil((c.offsetHeight + 5) * TITLE_K));
   }
-  // Упаковка блоками: в кучке — плашка класса, под ней её карточки; кучки — полками, под пропорции окна.
-  // Группа (слой или папка) — блок из своей кучки и вложенных слоёв, с полями и полосой заголовка: карточки группы
-  // стоят плотно (их ореолы сразу слиты), между группами — промежуток. Закреплённые карточки держат своё место.
+  // Packing in blocks: a cluster is a class plate with its cards under it; clusters go on shelves, to the window's proportions.
+  // A group (a layer or a folder) is a block of its own cluster and nested layers, with margins and a title strip: a group's cards
+  // stand close (their halos are merged at once), with a gap between groups. Pinned cards keep their place.
   function layoutHomes(hint) {
-    // Claude разложил рассказ заново: прежние места (и закреплённые вручную) — от старой раскладки, по ним главы
-    // встали бы вперемешку. Всё раскладывается чисто, карточки плавно едут на новые места, камера — на всю карту.
+    // Claude laid out the story again: the old places (hand-pinned ones too) are from the old layout, and by them the chapters
+    // would be mixed up. Everything is laid out from scratch, cards glide to their new places, the camera shows the whole map.
     if (S.relayout) {
       S.relayout = false;
       for (const i of S.items.values()) { if (i.pin) unpin(i); i.placed = false; }
       for (const k of Object.keys(S.pins)) delete S.pins[k];
       S.fitAfter = true;
     }
-    function leaf(list, wide, gap = GAP) {                   // строки (плашка / ряд карточек) переносим по ширине
+    function leaf(list, wide, gap = GAP) {                   // rows (a plate / a row of cards) wrap to the width
       const rows = [], used = new Set();
       for (const c of list) if (c.kind === 'chip') {
         rows.push([c]);
@@ -1502,7 +1502,7 @@ function render(el, graph, studio) {
       }
       return { pos, w: wMax, h: Math.max(0, y - gap) };
     }
-    // Закреплённые не занимают места в кучке (она смыкается), но блок группы — прежнего размера: соседние группы не прыгают.
+    // Pinned ones take no room in the cluster (it closes up), but the group's block keeps its size: neighbour groups do not jump.
     function leafKeep(list, wide, gap = GAP) {
       const full = leaf(list, wide, gap), rest = list.filter(i => !i.pin);
       if (rest.length === list.length) return full;
@@ -1522,11 +1522,11 @@ function render(el, graph, studio) {
     }
     const shift = (b, dx, dy, dw, dh) => ({ pos: b.pos.map(([i, x, y]) => [i, x + dx, y + dy]), w: b.w + dw, h: b.h + dh });
     const framed = (b, title) => shift(b, LAYER_PAD, LAYER_PAD + title, 2 * LAYER_PAD, 2 * LAYER_PAD + title);
-    // Группа: раскрытая — блок из своей кучки, плашек схлопнутых подгрупп и раскрытых подгрупп, с полями и заголовком;
-    // схлопнутая — одна плашка. Схлопнутые верхнего уровня — одной кучкой плашек.
+    // A group: expanded - a block of its own cluster, the plates of collapsed subgroups and expanded subgroups, with margins and a title;
+    // collapsed - one plate. Collapsed top-level groups are one cluster of plates.
     const live = [...S.items.values()].filter(i => !i.dying), byCl = new Map();
     for (const i of live) if (i.kind !== 'plate' || i.fold) { if (!byCl.has(i.cl)) byCl.set(i.cl, []); byCl.get(i.cl).push(i); }
-    const ix = i => i.kind === 'pile' ? -1e9 + (S.orderIx.get(i.ids[0]) ?? 0) : S.orderIx.get(i.id) ?? 0;   // пачки — первыми
+    const ix = i => i.kind === 'pile' ? -1e9 + (S.orderIx.get(i.ids[0]) ?? 0) : S.orderIx.get(i.id) ?? 0;   // piles go first
     const plateOf = cl => S.items.get('p:' + cl.id);
     function clBlock(cl, depth) {
       const parts = [], own = (byCl.get(cl) || []).sort((a, b) => ix(a) - ix(b));
@@ -1538,8 +1538,8 @@ function render(el, graph, studio) {
       const b = parts.length === 1 ? parts[0] : shelf(parts, LAYER_GAP, 1.6);
       return framed(b, cl.kind === 'chapter' ? chapterTitle(cl, b.w + 2 * LAYER_PAD) : cl.kind === 'layer' ? LAYER_TITLE : FOLDER_TITLE);
     }
-    // рассказ: главы — в порядке чтения слева направо, рядами под пропорции окна, свёрнутая глава — плашкой на своём месте
-    // «Прочее» (всё вне глав) — не в общем ряду, а в стороне: справа от рассказа, через двойной промежуток
+    // the story: chapters in reading order from left to right, in rows to the window's proportions, a collapsed chapter as a plate in its place
+    // "Other" (all outside the chapters) is not in that row but aside: to the right of the story, after a double gap
     const blocks = [], tops = [];
     let rest = null;
     for (const cl of S.roots) {
@@ -1554,12 +1554,12 @@ function render(el, graph, studio) {
     if (main) for (const [i, x, y] of main.pos) ideal.set(i, [x, y]);
     if (rest) for (const [i, x, y] of rest.pos) ideal.set(i, [x + (main ? main.w + 2 * STORY_GAP : 0), y]);
     for (const i of live) if (i.pin) { i.hx = i.pin[0]; i.hy = i.pin[1]; i.placed = true; }
-    // Раскладка считается целиком только на старте: стоящие пузыри дальше не двигаются (перетащили один — остальные
-    // на местах). Новые (правки Claude, раскрытая группа, откреплённая карточка) встают блоками своей группы на
-    // ближайшее свободное место: туда, где их группа стоит сейчас (или на место плашки — hint), без наезда на стоящих.
+    // The whole layout is computed only at the start: standing bubbles do not move after that (one is dragged, the others
+    // stay). New ones (Claude's edits, an expanded group, an unpinned card) are placed as blocks of their group on
+    // the nearest free spot: where their group stands now (or at the plate's place - hint), not over standing ones.
     const old = live.filter(i => i.placed && !i.pin), fresh = live.filter(i => !i.placed && !i.pin && ideal.has(i));
     if (!fresh.length) return;
-    // чистая раскладка — только когда на карте ещё никто не стоит (ни свободных, ни закреплённых)
+    // a clean layout only while nobody stands on the map yet (neither free nor pinned)
     if (!old.length && !live.some(i => i.pin)) { for (const i of fresh) { [i.hx, i.hy] = ideal.get(i); i.placed = true; } return; }
     const pathOf = i => { const p = []; for (let c = i.cl, n = 0; c && n < 64; c = c.parent, n++) p.unshift(c); return p; };
     const oldCl = new Set();
@@ -1583,7 +1583,7 @@ function render(el, graph, studio) {
       let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
       for (const i of M) { const [x, y] = ideal.get(i), r = rectOf(i, x, y, 0); bx0 = Math.min(bx0, r[0]); by0 = Math.min(by0, r[1]); bx1 = Math.max(bx1, r[2]); by1 = Math.max(by1, r[3]); }
       if (hint) { dx = hint.x - (bx0 + bx1) / 2; dy = hint.y - (by0 + by1) / 2; }
-      else if (!kin.length && ref) {                     // своя группа стоит только закреплёнными — встать у неё
+      else if (!kin.length && ref) {                     // only pinned cards of its group are there - stand next to them
         const pk = occ.filter(i => i.pin && pathOf(i).includes(ref));
         if (pk.length) {
           let cx = 0, cy = 0;
@@ -1611,22 +1611,22 @@ function render(el, graph, studio) {
     }
   }
 
-  // ---------- физика ----------
-  // Лупа — только у передних карточек: растут одна-две у курсора (по расстоянию до центра карточки), плавно.
-  // Над легендой, окном дифа, кнопками и т.п. лупы нет (mouse = null).
-  // Близость — по расстоянию от курсора до прямоугольника пузыря в его нынешнем размере (выросший держит курсор до
-  // своего края): под курсором — полная лупа, ближайший сосед — чуть-чуть (NEIGHBOR_MAG), остальные не растут.
-  // Курсор над двумя сразу (выросший накрыл соседа) — лупа у того, что сверху (сильнее увеличен).
+  // ---------- physics ----------
+  // The magnifier is for front cards only: one or two at the cursor grow (by the distance to the card's centre), smoothly.
+  // Over the legend, the diff window, buttons etc. there is no magnifier (mouse = null).
+  // Closeness is the distance from the cursor to the bubble's rectangle in its present size (a grown one holds the cursor up to
+  // its own edge): under the cursor - full, the nearest neighbour - a little (NEIGHBOR_MAG), the rest do not grow.
+  // The cursor is over two at once (a grown one covers its neighbour) - the one on top (enlarged more) is magnified.
   function targets() {
     const m = mouse && !(drag && drag.moved) ? mouse : null;
     const raw = new Map();
-    // Над сноской её карточка держит лупу, если уже была под ней; карточки, что лежат под сноской, не растут (иначе
-    // выросшая соседка накрывает сноску, и клик уходит в неё).
+    // Over a note its card stays magnified if it already was; cards that lie under the note do not grow (otherwise
+    // a grown neighbour covers the note and takes its click).
     if (m && overNote) { if (noteIt && noteIt === lupaIt) raw.set(noteIt, 1); }
     else if (m) {
       const R = MAG_REACH;
       for (const it of S.items.values()) {
-        if (it.dying || !it.vis || it.exp || it.held || it.kind === 'pile') continue;   // пачка большая — без лупы
+        if (it.dying || !it.vis || it.exp || it.held || it.kind === 'pile') continue;   // a pile is big - no magnifier
         const hw = it.w * it.s * cam.z / 2, hh = it.h * it.s * cam.z / 2;
         const sx = it.x * cam.z + cam.x, sy = it.y * cam.z + cam.y;
         const d = Math.hypot(Math.max(0, Math.abs(m.x - sx) - hw), Math.max(0, Math.abs(m.y - sy) - hh));
@@ -1635,7 +1635,7 @@ function render(el, graph, studio) {
     }
     const rank = [...raw].sort((a, b) => b[1] - a[1] || b[0].s / baseS(b[0]) - a[0].s / baseS(a[0]));
     const fOf = new Map(rank.slice(0, 2).map(([it, f], i) => [it, i ? f * NEIGHBOR_MAG : f]));
-    // карточка под лупой — над стрелками и сносками соседей (их она и накрывает), её собственные — над ней
+    // the magnified card is above the arrows and notes of its neighbours (it covers them), its own are above it
     const hot = rank.length && rank[0][1] > 0.5 && rank[0][0].kind === 'code' ? rank[0][0] : null;
     if (hot !== lupaIt) { lupaIt = hot; storyDirty = true; }
     for (const it of S.items.values()) {
@@ -1647,7 +1647,7 @@ function render(el, graph, studio) {
       it.oT = 1;
     }
   }
-  // Зазор между карточками: в одной группе — GAP (ореолы слиты); в разных — чтобы их ореолы не налезали.
+  // The gap between cards: in one group - GAP (halos merged); in different ones - enough for their halos not to overlap.
   function gapOf(a, b) {
     const A = a.chain, B = b.chain;
     if (!A || !B) return GAP;
@@ -1659,19 +1659,19 @@ function render(el, graph, studio) {
     const pb = c < B.length ? HALO_PAD + (B.length - 1 - c) * HALO_NEST : 0;
     return pa + pb + HALO_MARGIN;
   }
-  // Линза: раскрытая карточка (и пачка с раскрытым файлом) раздвигает соседей, как лупа над газетой. Сдвиг карточки —
-  // функция только её своего места (прямоугольника) относительно линзы и того, насколько линза выросла сейчас: без
-  // попарных проверок между соседями и без итераций, поэтому никто никого не толкает и не ищет свободного места.
-  // Поле радиальное от центра линзы в «прямоугольной» мере ρ = max(|x|/bw, |y|/bh) (bw, bh — полуразмеры линзы до
-  // роста, ρ = 1 — её прежний край): ближняя точка карточки с ρ уходит на R(ρ). Внутри прежнего края — растяжение
-  // вместе с линзой (R = ρk), ближнее кольцо (до LENS_RIGID) — сдвиг целиком на рост (R = ρ + k − 1: зазор до линзы
-  // прежний), дальше сдвиг плавно затухает до нуля за LENS_FALL·(k − 1). R растёт монотонно (наклон не меньше ~0.57) —
-  // порядок карточек вдоль луча не меняется; R ≥ k — под линзу никто не заходит; на периферии возможно лёгкое
-  // наложение. Несколько линз — поля складываются. Размер линзы (ls, lw/lh) догоняет итоговый тем же ease-out, что и
-  // раскрытие, поэтому соседи едут синхронно с ростом.
+  // The lens: an open card (and a pile with an open file) moves its neighbours apart like a magnifying glass over a newspaper. A card's
+  // shift depends only on its own place (rectangle) relative to the lens and on how far the lens has grown: no pairwise
+  // checks between neighbours and no iterations, so nobody pushes anybody or looks for a free spot.
+  // The field is radial from the lens's centre in the "rectangular" measure ρ = max(|x|/bw, |y|/bh) (bw, bh - the lens's half-sizes
+  // before growth, ρ = 1 - its old edge): the card's nearest point with ρ goes to R(ρ). Inside the old edge it stretches
+  // with the lens (R = ρk), the near ring (up to LENS_RIGID) shifts by the whole growth (R = ρ + k − 1: the gap to the lens
+  // stays), further on the shift fades smoothly to zero over LENS_FALL·(k − 1). R grows monotonically (slope at least ~0.57):
+  // the order of cards along a ray does not change; R ≥ k: nobody gets under the lens; far out a slight overlap
+  // is possible. The fields of several lenses add up. The lens's size (ls, lw/lh) follows its final one with the same ease-out as
+  // the opening, so the neighbours move in step with the growth.
   const LENS_RIGID = 1.5, LENS_FALL = 3.5;
-  // Линза пузыря по его месту без линз (bx, by): центр, полуразмеры до роста, рост по осям; не растёт — null.
-  // fin — какой она станет, когда раскрытия доедут (место hx, hy и итоговый размер), а не какая сейчас.
+  // The lens of a bubble at its place without lenses (bx, by): centre, half-sizes before growth, growth by axes; not growing - null.
+  // fin - what it will be when the openings are over (place hx, hy and the final size), not what it is now.
   function lensOf(it, fin) {
     let bw, bh, cw, ch;
     if (it.kind === 'code') {
@@ -1686,25 +1686,25 @@ function render(el, graph, studio) {
     if (bw < 1 || bh < 1) return null;
     return { it, cx: fin ? it.hx : it.bx, cy: fin ? it.hy : it.by, bw, bh, kx: cw / bw, ky: ch / bh };
   }
-  // Сдвиг пузыря it (место без линз: bx, by) от линзы F; fin — по итоговым месту и размеру пузыря.
+  // The shift of bubble `it` (place without lenses: bx, by) by lens F; fin - by the bubble's final place and size.
   function lensShift(F, it, out, fin) {
     const s = it.kind === 'code' ? (fin ? (it.exp ? it.expS : baseS(it)) : (it.ls || baseS(it))) : 1, hw = it.w * s / 2, hh = it.h * s / 2;
     const dx = (fin ? it.hx : it.bx) - F.cx, dy = (fin ? it.hy : it.by) - F.cy;
-    // ближняя к центру линзы точка прямоугольника пузыря (в мере ρ она же — точка с наименьшим ρ)
+    // the point of the bubble's rectangle nearest to the lens's centre (in ρ it is also the point with the smallest ρ)
     const qx = Math.max(0, Math.abs(dx) - hw), qy = Math.max(0, Math.abs(dy) - hh);
     const ax = qx / F.bw, ay = qy / F.bh, rho = Math.max(ax, ay);
-    // рост по оси, к которой пузырь ближе (у карточки кода он одинаков); у диагонали — плавный переход
+    // growth along the axis the bubble is closer to (the same for a code card); near the diagonal a smooth change-over
     const t = ax + ay > 0 ? clamp((ax / (ax + ay) - 0.4) / 0.2, 0, 1) : 0.5, wx = t * t * (3 - 2 * t);
     const k = F.kx * wx + F.ky * (1 - wx), g = k - 1;
     if (g <= 0) return;
-    if (rho < 1e-6) { out.x += dx * g; out.y += dy * g; return; }   // пузырь накрывает центр линзы — растягивается с ней
+    if (rho < 1e-6) { out.x += dx * g; out.y += dy * g; return; }   // the bubble covers the lens's centre - it stretches with it
     let R;
     if (rho < 1) R = rho * k;
     else { const u = clamp((rho - LENS_RIGID) / Math.max(3, LENS_FALL * g), 0, 1); R = rho + g * (1 - u * u * (3 - 2 * u)); }
     const f = R / rho - 1;
     out.x += Math.sign(dx) * qx * f; out.y += Math.sign(dy) * qy * f;
   }
-  // Ход раскрытия (и линзы вместе с ним) — ease-out без отскоков, ~250 мс; к своему месту — пружиной.
+  // The opening (and the lens with it) is an ease-out without bounces, ~250 ms; the way to its own place is a spring.
   const PUSH_TAU = 70;
   function physics(dt = 16.7) {
     let moved = 0;
@@ -1714,7 +1714,7 @@ function render(el, graph, studio) {
       if (Math.abs(ds) > 0.002) { it.s += ds * (it.exp || it.s > baseS(it) * (1 + MAG) + 0.01 ? ks : 0.22); moved = Math.max(moved, 1); } else it.s = it.sT;
       const dO = it.oT - it.o;
       if (Math.abs(dO) > 0.01) { it.o += dO * 0.25; moved = Math.max(moved, 1); } else it.o = it.oT;
-      // размер линзы: у карточки кода — масштаб раскрытия без лупы наведения; у пачки — размер с раскрытым файлом
+      // the lens's size: for a code card - the opening's scale without the hover magnifier; for a pile - its size with the open file
       if (it.kind === 'code') {
         const b = baseS(it), lt = it.exp ? it.expS : b, l = it.ls || b;
         if (Math.abs(lt - l) > 0.001) { it.ls = l + (lt - l) * ks; moved = Math.max(moved, 1); } else it.ls = lt;
@@ -1726,11 +1726,11 @@ function render(el, graph, studio) {
     }
     const L = visItems();
     const kh = 1 - Math.pow(1 - K_HOME, dt / 16.7);
-    // место без линз (bx, by): у взятой — у мыши, у брошенной — инерция, у остальных — пружина к своему месту;
-    // показанное место — оно же плюс сдвиг линз (lx, ly)
+    // the place without lenses (bx, by): a held one - at the mouse, a thrown one - inertia, the rest - a spring to their place;
+    // the shown place is the same plus the shift of the lenses (lx, ly)
     for (const it of L) {
-      if (it.held) { /* позицию задаёт мышь */ }
-      else if (it.fling) {                                // бросок: лёгкая инерция, потом карточка остаётся, где упала
+      if (it.held) { /* the mouse sets the position */ }
+      else if (it.fling) {                                // a throw: slight inertia, then the card stays where it fell
         it.x += it.vx; it.y += it.vy; it.vx *= 0.84; it.vy *= 0.84;
         if (Math.hypot(it.vx, it.vy) < 0.08) { it.fling = false; pinAt(it); }
         moved = Math.max(moved, 1);
@@ -1739,7 +1739,7 @@ function render(el, graph, studio) {
       let bx = it.x - (it.lx || 0), by = it.y - (it.ly || 0);
       bx += (it.hx - bx) * kh; by += (it.hy - by) * kh;
       if (Math.abs(it.hx - bx) < 0.3 && Math.abs(it.hy - by) < 0.3) { bx = it.hx; by = it.hy; }
-      else moved = Math.max(moved, 1);                    // дойти до места, не застрять в долях пикселя
+      else moved = Math.max(moved, 1);                    // reach the place, do not hang in fractions of a pixel
       it.bx = bx; it.by = by;
     }
     const lenses = [];
@@ -1760,18 +1760,18 @@ function render(el, graph, studio) {
     return moved;
   }
 
-  // ---------- кадр ----------
-  // сдвиг камеры — целыми пикселями устройства: слой карты не пересэмплируется на долях пикселя (текст не дрожит)
+  // ---------- frame ----------
+  // the camera moves by whole device pixels: the map layer is not resampled at fractions of a pixel (text does not shake)
   const snapPx = v => { const d = window.devicePixelRatio || 1; return Math.round(v * d) / d; };
   function applyWorld() {
     world.style.transform = `translate(${snapPx(cam.x).toFixed(2)}px,${snapPx(cam.y).toFixed(2)}px) scale(${cam.z.toFixed(4)})`;
-    // линии — в слое мира (масштаб камеры их утолщает): толщина в мире = пиксели экрана × z^0.3 / z
+    // lines are in the world layer (the camera's scale thickens them): width in the world = screen pixels × z^0.3 / z
     const sw = (Math.pow(cam.z, 0.3) / cam.z).toFixed(4);
     if (sw !== world._sw) { world._sw = sw; for (const e of world.querySelectorAll('.lcm-lines,.lcm-sl')) e.style.setProperty('--sw', sw); }
   }
-  // live — карточки двигаются (лупа, бросок): та, что только едет (масштаб тот же), на это время — своим слоем
-  // композитора, сдвиг не перерастеризует её текст (иначе каждый кадр — заново все сдвинутые карточки), место —
-  // целыми пикселями устройства; в покое и когда меняется масштаб — снова в общем слое, чётко.
+  // live - cards are moving (magnifier, throw): one that only travels (same scale) gets its own compositor layer for that
+  // time, so a move does not rasterize its text again (else every frame does so for all moved cards), its place is in
+  // whole device pixels; at rest and when the scale changes it is back in the common layer, sharp.
   function applyItems(live = false) {
     const dz = cam.z * (window.devicePixelRatio || 1);
     for (const it of S.items.values()) {
@@ -1785,28 +1785,28 @@ function render(el, graph, studio) {
       if (lay) { x = Math.round(x * dz) / dz; y = Math.round(y * dz) / dz; }
       st.transform = `translate(${x.toFixed(lay ? 3 : 1)}px,${y.toFixed(lay ? 3 : 1)}px) scale(${it.s.toFixed(4)})`;
       st.opacity = it.o >= 0.995 ? '' : it.o.toFixed(3);
-      // выше — кто сильнее увеличен относительно своего размера: карточка под лупой — над плашками классов и соседями
+      // higher is the one enlarged more relative to its size: a magnified card is above class plates and neighbours
       st.zIndex = String(it.held || it.fling ? 6000 : it.exp ? 5800 : it === lupaIt ? 5700 : Math.min(4900, Math.round(it.s / baseS(it) * 1000)));
-      if (it.kind === "code" && !it.codeReq) {         // код миниатюры — лениво, когда карточка показалась в окне
+      if (it.kind === "code" && !it.codeReq) {         // thumbnail code is loaded lazily, when the card shows in the window
         const z = cam.z, sx = cam.x + it.x * z, sy = cam.y + it.y * z, hw = it.w * it.s * z / 2 + 40, hh = it.h * it.s * z / 2 + 40;
         if (sx + hw > 0 && sx - hw < vw && sy + hh > 0 && sy - hh < vh) { it.codeReq = true; loadCode(it); }
       }
     }
   }
   const setA = (e, k, v) => { if (e['_' + k] !== v) { e['_' + k] = v; e.setAttribute(k, v); } };
-  // Ореолы в координатах экрана: ровно вокруг карточки (те же центр, размер и масштаб, что у неё на экране),
-  // поле — одинаковое со всех сторон.
-  // Каждая перерисовка облака — заново фильтр «жидкости» (два размытия, эрозия, смеси) по всей его площади в
-  // видеокарте: на большой карте десятки мс на кадр. Поэтому облако перерисовывается, только когда его пятна
-  // поменялись не одним общим сдвигом (раскрытие, лупа, кусок разъехался). Пока что-то движется (exact=false),
-  // облако, чьи пятна разъехались ровно (в пределах полпикселя), не перерисовывается вовсе — его svg растягивается
-  // и сдвигается по пятнам (haloFit, композитор); остальные перерисовываются каждый кадр, а большие (HALO_LIVE_PX) —
-  // не чаще раза в HALO_STEP мс (redraw=false — без перерисовок) и между перерисовками стоят, как нарисованы: неточный
-  // подгон сдвинул бы и пятна, что стоят на месте. В покое — точно.
-  // zoomMap — кадр масштаба: облака не перерисовываются, их слой растягивается от камеры последней отрисовки до
-  // нынешней (заголовки — по нынешней камере); в конце масштаба — точная отрисовка.
-  // Подгон облака: сдвиг и растяжение по осям (МНК по краям пятен) от последней отрисовки до нынешних пятен;
-  // res — худшее отклонение края (мир). null — пятна поменялись не местом (прозрачность, скругление, состав).
+  // Halos in screen coordinates: exactly around the card (the same centre, size and scale it has on the screen),
+  // the margin is equal on all sides.
+  // Every redraw of a cloud runs the "liquid" filter (two blurs, an erosion, blends) over its whole area on the
+  // GPU: tens of ms per frame on a big map. So a cloud is redrawn only when its blobs
+  // changed in some way other than one common shift (an opening, the magnifier, a piece coming apart). While something moves
+  // (exact=false), a cloud whose blobs moved evenly (within half a pixel) is not redrawn at all: its svg is stretched
+  // and shifted to the blobs (haloFit, compositor); others are redrawn every frame, and big ones (HALO_LIVE_PX)
+  // at most once in HALO_STEP ms (redraw=false - no redraws), staying as drawn in between: an inexact
+  // fit would also move blobs that stand still. At rest - exactly.
+  // zoomMap - a zoom frame: clouds are not redrawn, their layer is stretched from the camera of the last drawing to
+  // the present one (titles - by the present camera); at the end of the zoom - an exact drawing.
+  // Fitting a cloud: a shift and a stretch by axes (least squares over the blobs' edges) from the last drawing to the present blobs;
+  // res - the worst error of an edge (world). null - the blobs changed not only in place (opacity, rounding, members).
   function haloFit(Q, wr) {
     let n = 0, px = 0, qx = 0, pxx = 0, pqx = 0, py = 0, qy = 0, pyy = 0, pqy = 0;
     for (const q of wr) {
@@ -1839,36 +1839,36 @@ function render(el, graph, studio) {
     }
     const z = cam.z, P = TITLE_K, sig = Math.max(1.2, HALO_SIGMA * z);
     const ofx = Math.round(vw * HALO_OVER), ofy = Math.round(vh * HALO_OVER);
-    if (zoomMap && haloCam) {                            // точка слоя L → L·k + t (см. выше): из камеры haloCam в нынешнюю
+    if (zoomMap && haloCam) {                            // a point of the layer L -> L·k + t (see above): from the camera haloCam to the present one
       const ox = haloCam.ox, oy = haloCam.oy;
       const k = z / haloCam.z, tx = snapPx(cam.x) + ox - (ox + snapPx(haloCam.x)) * k, ty = snapPx(cam.y) + oy - (oy + snapPx(haloCam.y)) * k;
       halosEl.style.transform = `translate(${tx.toFixed(2)}px,${ty.toFixed(2)}px) scale(${k.toFixed(5)})`;
       halosEl.classList.add('live');
     } else {
-      // облака — в координатах мира (слой задней плоскости начинается за краем окна); камера — целыми пикселями
+      // clouds are in world coordinates (the back plane's layer starts beyond the window's edge); the camera is in whole pixels
       haloRoot.style.transform = `translate(${(snapPx(cam.x) + ofx).toFixed(2)}px,${(snapPx(cam.y) + ofy).toFixed(2)}px) scale(${z.toFixed(4)})`;
       haloCam = { x: cam.x, y: cam.y, z, ox: ofx, oy: ofy };
-      // начало слоя облаков — тем же числом, что в сдвиге выше, а не долей окна в CSS: при ресайзе облака стоят до
-      // перерисовки, а не съезжают на долю прироста окна
+      // the start of the cloud layer uses the same number as the shift above, not a share of the window in CSS: on a resize the clouds stay
+      // until the redraw and do not slide by a share of the window's growth
       const sl = -ofx + 'px', st = -ofy + 'px';
       if (shineEl.style.left !== sl) shineEl.style.left = sl;
       if (shineEl.style.top !== st) shineEl.style.top = st;
       if (halosEl.style.transform) { halosEl.style.transform = ''; halosEl.classList.remove('live'); }
     }
     const sw = sig / z, GW = 256;
-    let stale = zoomMap;                                     // остались облака, нарисованные приближённо
+    let stale = zoomMap;                                     // some clouds are still drawn approximately
     for (const it of S.items.values()) {
       if (it.o <= 0.02 || !it.chain || (!it.vis && !it.dying)) { it.sr = null; continue; }
       const sx = cam.x + it.x * z, sy = cam.y + it.y * z;
       it.sr = [sx, sy, it.w * it.s * z / 2, it.h * it.s * z / 2];
-      // размер без лупы наведения (раскрытие — да): по нему шапка облака ищет своё место и не скачет от наведения
+      // the size without the hover magnifier (with the opening): the cloud's header finds its place by it and does not jump on hover
       const sa = it.kind === 'code' ? (it.ls || baseS(it)) : it.kind === 'pile' ? it.s : baseS(it);
       it.sa = [it.w * sa * z / 2, it.h * sa * z / 2];
     }
-    // шапка облака при отдалении мельчает медленнее карты: видимый размер — как корень из масштаба, подскейл не больше ×2
+    // zooming out, a cloud's header shrinks slower than the map: its visible size goes as the root of the scale, upscaled at most ×2
     const zb = z * P, ts = zb * clamp(Math.sqrt(P / zb), 1, 2), e = sig * 0.9;
-    // Видимая часть мира с запасом (HALO_OVER и хвост размытия), по сетке GW: фильтр облака считается только в ней.
-    // Цена фильтра — по его площади, а на близком масштабе облако бывает во много экранов: за краем окна — не рисовать.
+    // The visible part of the world with a reserve (HALO_OVER and the blur's tail), on the GW grid: a cloud's filter is computed only in it.
+    // A filter costs by its area, and close up a cloud can be many screens big: do not draw beyond the window's edge.
     const vmx = vw * HALO_OVER / z + 3 * sw, vmy = vh * HALO_OVER / z + 3 * sw;
     const vx0 = Math.floor((-cam.x / z - vmx) / GW) * GW, vy0 = Math.floor((-cam.y / z - vmy) / GW) * GW;
     const vx1 = Math.ceil(((vw - cam.x) / z + vmx) / GW) * GW, vy1 = Math.ceil(((vh - cam.y) / z + vmy) / GW) * GW;
@@ -1882,18 +1882,18 @@ function render(el, graph, studio) {
         const [cx, cy, hw, hh] = it.sr;
         const [aw, ah] = it.sa;
         const r = { x0: cx - hw - pad, y0: cy - hh - pad - top, x1: cx + hw + pad, y1: cy + hh + pad, p: null, it,
-          a0: cx - aw - pad, b0: cy - ah - pad - top, a1: cx + aw + pad, b1: cy + ah + pad,     // a/b — без лупы
+          a0: cx - aw - pad, b0: cy - ah - pad - top, a1: cx + aw + pad, b1: cy + ah + pad,     // a/b - without the magnifier
           ar: (2 * (aw + pad)) * (2 * (ah + pad) + top) };
         rs.push(r);
         seen.add(it.id);
-        // прямоугольник в мире, целыми единицами: при сдвиге камеры не меняется вовсе
+        // a rectangle in the world, in whole units: it does not change at all when the camera moves
         const wp = HALO_PAD - HALO_GROW + k * HALO_NEST, hw0 = it.w * it.s / 2, hh0 = it.h * it.s / 2;
         const q = [Math.round(it.x - hw0 - wp), Math.round(it.y - hh0 - wp - k * LAYER_TITLE), Math.round(it.x + hw0 + wp), Math.round(it.y + hh0 + wp), Math.round(Math.min(wp, 30)), Math.min(1, it.o).toFixed(2), it.id];
         wr.push(q);
         wx0 = Math.min(wx0, q[0]); wy0 = Math.min(wy0, q[1]); wx1 = Math.max(wx1, q[2]); wy1 = Math.max(wy1, q[3]);
       }
       if (wr.length) {
-        // общий сдвиг пятен с последней отрисовки облака (по центрам) и отличается ли от него хоть одно пятно
+        // the blobs' common shift since the cloud's last drawing (by centres) and whether at least one blob differs from it
         let mx = 0, my = 0;
         for (const q of wr) { mx += q[0] + q[2]; my += q[1] + q[3]; }
         mx /= 2 * wr.length; my /= 2 * wr.length;
@@ -1904,24 +1904,24 @@ function render(el, graph, studio) {
           if (!p || q[4] !== p[4] || q[5] !== p[5] || Math.abs(q[0] - p[0] - dx) > tol || Math.abs(q[1] - p[1] - dy) > tol
             || Math.abs(q[2] - p[2] - dx) > tol || Math.abs(q[3] - p[3] - dy) > tol) { need = true; break; }
         }
-        // в ходе — подгон растяжением, только если он неотличим от перерисовки (края — в пределах полпикселя экрана):
-        // иначе он сдвигает и пятна, что стоят на месте (соседний кусок облака дёргается, потом прыгает назад).
+        // in motion - fit by stretching only if it cannot be told from a redraw (edges within half a screen pixel):
+        // otherwise it also moves blobs that stand still (a neighbour piece of the cloud twitches, then jumps back).
         const fit = need && Q && !exact && Q.size === wr.length && H.sw0 === sw ? haloFit(Q, wr) : null;
         const good = fit && fit.res * z <= 0.5 && Math.abs(fit.ax - 1) <= 0.2 && Math.abs(fit.ay - 1) <= 0.2;
-        // не подгоняется — перерисовка каждый кадр (рост за лупой — плавный); реже (раз в HALO_STEP) — только у облака
-        // больше HALO_LIVE_PX пикселей экрана, а между перерисовками оно стоит, как нарисовано
-        // область фильтра: пятна с полем размытия, обрезанные видимой частью мира; обрезанный край стоит на сетке
-        // окна — сменился (камера ушла далеко) — перерисовать
+        // cannot be fitted - a redraw every frame (the growth under the magnifier is smooth); less often (once in HALO_STEP) only for a cloud
+        // bigger than HALO_LIVE_PX screen pixels, and between redraws it stays as drawn
+        // the filter's area: the blobs with a margin for the blur, cut by the visible part of the world; a cut edge lies on the window's
+        // grid - when it changes (the camera went far) redraw
         const m = sw * 3 + 24 / z;
         const rx0 = Math.max(Math.floor(wx0 - m), vx0), ry0 = Math.max(Math.floor(wy0 - m), vy0);
         const rx1 = Math.min(Math.ceil(wx1 + m), vx1), ry1 = Math.min(Math.ceil(wy1 + m), vy1);
         const clip = [wx0 - m < vx0 ? vx0 : '', wy0 - m < vy0 ? vy0 : '', wx1 + m > vx1 ? vx1 : '', wy1 + m > vy1 ? vy1 : ''].join(',');
         const reclip = !!Q && H.clip !== clip && !zoomMap;
         const small = Math.max(0, rx1 - rx0) * Math.max(0, ry1 - ry0) * z * z <= HALO_LIVE_PX;
-        const draw = reclip || (need && (!Q || exact || (!good && (redraw || (small && !zoomMap)))));   // первая — сразу; в кадрах масштаба — по шагу
+        const draw = reclip || (need && (!Q || exact || (!good && (redraw || (small && !zoomMap)))));   // the first one at once; in zoom frames - by the step
         if (need && !draw) stale = true;
         if (draw) {
-          // svg облака — по сетке мира (GW): размер и начало не меняются, пока кусок едет внутри клетки
+          // the cloud's svg is on the world grid (GW): its size and start do not change while a piece moves within a cell
           const ox = Math.floor((wx0 - m) / GW) * GW, oy = Math.floor((wy0 - m) / GW) * GW;
           const W = Math.ceil((wx1 + m) / GW) * GW - ox, Hh = Math.ceil((wy1 + m) / GW) * GW - oy;
           setA(H.svg, 'width', String(W)); setA(H.svg, 'height', String(Hh));
@@ -1941,9 +1941,9 @@ function render(el, graph, studio) {
           H.q0 = new Map(wr.map(q => [q[6], q])); H.m0 = [mx, my]; H.sw0 = sw;
         }
         const t = draw ? `translate(${H.ox}px,${H.oy}px)`
-          : !need ? `translate(${(H.ox + dx).toFixed(2)}px,${(H.oy + dy).toFixed(2)}px)`   // все пятна сдвинулись вместе
+          : !need ? `translate(${(H.ox + dx).toFixed(2)}px,${(H.oy + dy).toFixed(2)}px)`   // all blobs moved together
           : good ? `translate(${(fit.ax * H.ox + fit.bx).toFixed(2)}px,${(fit.ay * H.oy + fit.by).toFixed(2)}px) scale(${fit.ax.toFixed(4)},${fit.ay.toFixed(4)})`
-          : H.svg._t;                                    // большое облако между перерисовками — как нарисовано
+          : H.svg._t;                                    // a big cloud between redraws - as drawn
         if (t && H.svg._t !== t) { H.svg._t = t; H.svg.style.transform = t; }
       }
       H.comps = [];
@@ -1951,9 +1951,9 @@ function render(el, graph, studio) {
       H.svg.style.display = '';
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const r of rs) { x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0); x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1); }
-      // параметры фильтра — в единицах мира: кромка — постоянной ширины на экране, свечение — по миру (не раздувается при
-      // отдалении), но не шире HALO_GLOW_MAX px; меняются только с масштабом
-      if (!zoomMap && (redraw || !H.kz0)) {             // в кадрах масштаба — нет (слой растянут), в ходе — раз в HALO_STEP
+      // the filter's parameters are in world units: the rim has a constant width on the screen, the glow follows the world (does not swell when
+      // zoomed out) but is at most HALO_GLOW_MAX px wide; they change only with the scale
+      if (!zoomMap && (redraw || !H.kz0)) {             // not in zoom frames (the layer is stretched), in motion - once in HALO_STEP
         const kz = 40 * Math.max(1, z);
         H.kz0 = 1;
         setA(H.blur, 'stdDeviation', sw.toFixed(3));
@@ -1961,7 +1961,7 @@ function render(el, graph, studio) {
         setA(H.ero, 'radius', (HALO_RIM / z).toFixed(3));
         setA(H.soft, 'stdDeviation', Math.max(0.5 / z, Math.min(HALO_GLOW, HALO_GLOW_MAX / z)).toFixed(3));
       }
-      // слитые пятна группы (связные компоненты): заголовок — над большим, у остальных — маленькая подпись
+      // a group's merged blobs (connected components): the title is above the big one, the others get a small label
       const root = r => { while (r.p) r = r.p; return r; };
       for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
         const a = rs[i], b = rs[j];
@@ -1973,15 +1973,15 @@ function render(el, graph, studio) {
         let c = comps.get(c0);
         if (!c) comps.set(c0, c = { x0: r.a0, y0: r.b0, x1: r.a1, area: 0, items: [], rects: [], top: r });
         c.items.push(r.it); c.rects.push(r);
-        // шапка — на самом облаке: над верхним левым ореолом куска, а не в углу общей рамки (всё — по размерам без лупы)
+        // the header is on the cloud itself: above the piece's top-left halo, not in the corner of the common frame (all by sizes without the magnifier)
         if (r.b0 < c.top.b0 - 30 * z || (r.b0 < c.top.b0 + 30 * z && r.a0 < c.top.a0 - 0.5)) c.top = r;
         c.x0 = Math.min(c.x0, r.a0); c.y0 = Math.min(c.y0, r.b0); c.x1 = Math.max(c.x1, r.a1);
-        // площадь — из размеров, не из разности краёв на экране: та зависит от места камеры в последних знаках, и у
-        // одинаковых кусков порядок (а с ним главная шапка) менялся при каждом сдвиге камеры или куска
+        // the area comes from sizes, not from the difference of edges on the screen: that depends on the camera's place in the last digits, and
+        // for equal pieces the order (and with it the main header) changed on every move of the camera or a piece
         c.area += r.ar;
       }
       H.comps = [...comps.values()];
-      // заголовок — у кусков с карточками; кусок из одних свёрнутых плашек подписан самой плашкой
+      // a title is for pieces with cards; a piece of folded plates alone is named by the plate itself
       const list = H.comps.filter(c => c.items.some(i => !i.fold)).sort((a, b) => b.area - a.area);
       const chap = H.cl.kind === 'chapter', fold = H.fold, hCss = (chap ? H.cl.titleH || LAYER_TITLE : fold ? FOLDER_TITLE : LAYER_TITLE) / P;
       for (let i = 0; i < Math.max(list.length, H.titles.length); i++) {
@@ -1997,20 +1997,20 @@ function render(el, graph, studio) {
         }
         const c = list[i], st = t.el.style;
         t.el._comp = c; t.el._H = H;
-        const tot = pieceTot(c.items), key = tot.n + '|' + tot.code + '|' + H.html;   // число файлов — этого куска
+        const tot = pieceTot(c.items), key = tot.n + '|' + tot.code + '|' + H.html;   // the number of files is of this piece
         if (t.key !== key) { t.key = key; t.el.innerHTML = haloTitleHTML(H.cl, tot); }
         const shown = st.display !== 'none';
         st.display = '';
         st.zIndex = String(H.depth);
         const tr = c.top;
         st.maxWidth = (Math.max(200, (c.x1 - tr.a0) / ts + 40)).toFixed(0) + "px";
-        if (chap) {                                      // глава: высота шапки с подписью; подпись — по ширине облака (при отдалении шапка крупнее карты)
+        if (chap) {                                      // a chapter: the height of the header with the caption; the caption is as wide as the cloud (zoomed out, the header is larger than the map)
           const h = hCss.toFixed(1) + 'px', cap = t.el.querySelector('.cap'), cw = Math.max(140, (H.cl.capW || 300) * z / ts).toFixed(0) + 'px';
           if (st.height !== h) st.height = h;
           if (cap && cap.style.width !== cw) cap.style.width = cw;
         }
-        // место шапки — угол куска в мире; встала над другой карточкой (раскладка переставилась) — переезд с замедлением,
-        // а ход своей карточки (пружина, перетаскивание облака) — следом без задержки (placeTitles)
+        // the header's place is the piece's corner in the world; it moved above another card (the layout changed) - it travels with a slow-down,
+        // and follows the motion of its own card (spring, dragging the cloud) without delay (placeTitles)
         const wx = (tr.a0 - cam.x) / z, wy = (tr.b0 - cam.y) / z;
         if (t.wx == null || !shown) { t.ox = t.oy = 0; t.t0 = 0; }
         else if (t.aid !== tr.it.id && Math.hypot(wx - t.wx, wy - t.wy) * z > 4) {
@@ -2024,11 +2024,11 @@ function render(el, graph, studio) {
     placeTitles();
     return stale;
   }
-  // Шапки облаков: место — из renderHalos (мир), переезд после скачка — ease-out TITLE_MOVE мс; камера — та, с которой
-  // нарисованы облака (при одном сдвиге камеры задний слой едет целиком).
+  // Cloud headers: the place is from renderHalos (world), the travel after a jump is an ease-out of TITLE_MOVE ms; the camera is the one
+  // the clouds were drawn with (when only the camera moves the back layer moves as a whole).
   const TITLE_MOVE = 260;
   let titleCam = null, titleAnim = false;
-  function titleEase(t, now) {                           // какая доля отступа после скачка ещё осталась
+  function titleEase(t, now) {                           // what share of the offset after a jump is left
     if (!t.t0) return 0;
     const p = clamp((now - t.t0) / TITLE_MOVE, 0, 1);
     return (1 - p) * (1 - p) * (1 - p);
@@ -2066,10 +2066,10 @@ function render(el, graph, studio) {
     const qx = mx - (p2.y - p1.y) / len * len * bend, qy = my + (p2.x - p1.x) / len * len * bend;
     return { d: `M${f1(p1.x)},${f1(p1.y)} Q${f1(qx)},${f1(qy)} ${f1(p2.x)},${f1(p2.y)}`, p1, p2 };
   }
-  // Связи. Видимый конец связи — карточка, если она на карте, иначе плашка её схлопнутой группы. Все связи одной пары
-  // концов (карточек, плашек, в одном облаке или в разных) сводятся в одну линию: одна связь — линия её типа, несколько —
-  // сводная, толщина и число — сколько связей. Связи внутри одного файла (одна карточка) не рисуются.
-  // Пересчёт — только при смене состава карты или наведения, не каждый кадр.
+  // Links. The visible end of a link is the card if it is on the map, else the plate of its collapsed group. All links of one pair
+  // of ends (cards, plates, in one cloud or in different ones) become one line: a single link - the line of its kind, several -
+  // a summary line, its width and number say how many. Links inside one file (one card) are not drawn.
+  // Recomputed only when the map's members or the hover change, not every frame.
   function repOf(id) {
     const pid = S.pileOf.get(id), it = S.items.get(pid && !S.foldOf.has(id) ? pid : id);
     if (it && !it.dying) return it;
@@ -2104,7 +2104,7 @@ function render(el, graph, studio) {
   }
   function drawLines() {
     used = new Set();
-    for (const it of S.items.values()) {                  // карточка → её класс
+    for (const it of S.items.values()) {                  // a card -> its class
       if (it.kind !== 'code' || it.o < 0.02) continue;
       const p = S.items.get(it.d.parent);
       if (!p || p.o < 0.02 || p.kind !== 'chip') continue;
@@ -2148,16 +2148,16 @@ function render(el, graph, studio) {
     }
     for (const [k, e] of pool) if (!used.has(k)) { e.remove(); pool.delete(k); }
   }
-  // ---------- рассказ: скобки у строк кода, связи рассказа, заметки, стрелки между главами ----------
-  // Слой над карточками, в координатах мира (сдвиг камеры его не трогает). Перерисовка — когда двигаются пузыри,
-  // прокручивается код карточки со скобками, меняется масштаб (подписи и скобки держат видимый размер) или состав карты.
-  // Скобка — слева или справа от окна кода, со стороны другого конца связи (у заметки — со свободной); тянется от первой
-  // до последней строки куска, прижата к краям окна; кусок целиком за краем — короткая черта у края, несколько таких —
-  // стопкой наружу (ближняя по тексту — у угла). Нос — посередине видимой части. Перекрывающиеся куски — по дорожкам:
-  // короче — ближе к коду.
+  // ---------- the story: braces at code lines, story links, notes, arrows between chapters ----------
+  // A layer above the cards in world coordinates (moving the camera does not touch it). Redrawn when bubbles move, the code
+  // of a card with braces scrolls, the scale changes (labels and braces keep their visible size) or the map's members change.
+  // A brace is left or right of the code window, on the side of the link's other end (a note's - on the free side); it spans from the
+  // first to the last line of the piece, kept inside the window's edges; a piece wholly beyond an edge is a short dash at the edge, several
+  // of them are stacked outwards (the nearest in the text at the corner). The nose is in the middle of the visible part. Overlapping pieces
+  // go in tracks: the shorter, the closer to the code.
   const storySvg = $('.lcm-sl:not(.top)'), storyX = $('.lcm-sx:not(.top)'), storyTop = $('.lcm-sl.top'), storyXTop = $('.lcm-sx.top'), storyEls = new Map();
   let storyDirty = true, storyZ = 0;
-  // Окно кода карточки в её px (без масштаба): верх/лево внутренней части, ширина, видимая высота; кэш до смены раскрытия.
+  // A card's code window in its own px (unscaled): top/left of the inner part, width, visible height; cached until it opens or closes.
   function codeGeo(it) {
     let g = it._cg;
     if (g && g.exp === it.exp && g.box.isConnected && g.box._v && g.box._v.el.isConnected) return g;
@@ -2165,7 +2165,7 @@ function render(el, graph, studio) {
     if (!box || !box._v || !box._v.el.isConnected) return (it._cg = null);
     return (it._cg = { box, exp: it.exp, top: it.el.clientTop + box.offsetTop + box.clientTop, left: it.el.clientLeft + box.offsetLeft, w: box.offsetWidth, h: box.clientHeight });
   }
-  // Строки файла a..b → строки окна [ia, ib]; номера, которых нет, — к ближайшим внутри куска.
+  // File lines a..b -> window rows [ia, ib]; numbers that are not there go to the nearest ones inside the piece.
   function rowSpan(r, a, b) {
     const N = r.nums;
     if (!r._ix) { r._ix = new Map(); N.forEach((n, i) => { if (n !== '' && !r._ix.has(n)) r._ix.set(n, i); }); }
@@ -2174,13 +2174,13 @@ function render(el, graph, studio) {
     if (ib == null) { ib = -1; for (let i = N.length - 1; i >= 0; i--) if (N[i] !== '' && N[i] <= b) { ib = i; break; } }
     return ia >= 0 && ib >= ia ? [ia, ib] : null;
   }
-  // верхний слой истории — у раскрытых и у карточки под лупой: она над соседями и их стрелками, свои — поверх неё
+  // the story's upper layer is for open cards and the magnified one: it is above the neighbours and their arrows, its own are above it
   const upper = it => !!it && (it.exp || it === lupaIt);
-  // mk — пометка ревью у заметки с kind ({ name, color }): пузырь её цвета и её имя строкой над текстом
+  // mk - the review mark of a note with a kind ({ name, color }): a bubble of its colour with its name in a line above the text
   function storyEl(key, cls, text, used, top, mk) {
     used.add(key);
     let e = storyEls.get(key);
-    const host = top ? storyXTop : storyX;              // у раскрытой карточки — над ней
+    const host = top ? storyXTop : storyX;              // for an open card - above it
     if (!e) { e = document.createElement('div'); host.appendChild(e); storyEls.set(key, e); }
     else if (e.parentNode !== host) host.appendChild(e);
     const m = mk ? mk.name + '|' + mk.color : '';
@@ -2192,7 +2192,7 @@ function render(el, graph, studio) {
     }
     return e;
   }
-  // цвет и имя пометки ревью для заметки с kind: из списка пометок графа (имя — на языке окна), иначе — свои по виду
+  // the colour and name of the review mark for a note with a kind: from the graph's marks (the name in the window's language), else by kind
   const noteMark = n => !n.kind ? null
     : n.mark && S.marks.has(n.mark) ? markOf(n.mark)
     : { name: n.mark || n.kind, color: n.kind === 'issue' ? '#ff3b3b' : '#ffa53a' };
@@ -2210,16 +2210,16 @@ function render(el, graph, studio) {
       storyEls.clear();
       return;
     }
-    // u — мировых единиц на пиксель экрана, растущий при приближении слабо (как толщина линий); подписи — так же
+    // u - world units per screen pixel, growing only a little when zoomed in (like the line width); labels too
     const z = cam.z, u = Math.pow(z, 0.3) / z, k = z > 1 ? u : clamp(1 / Math.sqrt(z), 1, 2.2), f = v => v.toFixed(1);
     const live = it => !!it && !it.dying && it.o > 0.02;
-    // слой 0 — под раскрытыми карточками, 1 — над ними: связи, скобки и заметки раскрытых
+    // layer 0 is under open cards, 1 is above them: links, braces and notes of the open ones
     const LY = [0, 1].map(t => ({ top: !!t, br: '', ln: '', nc: '', ah: '', dt: '' }));
     let flow = '', flowHd = '', flowLn = '';
     const R = 2.4 * u, dot = (x, y) => `M${f(x - R)},${f(y)}a${f(R)},${f(R)} 0 1,0 ${f(2 * R)},0a${f(R)},${f(R)} 0 1,0 ${f(-2 * R)},0`;
-    const pills = [], obst = [];                         // подписи связей ставятся последними — в обход выносок и друг друга
+    const pills = [], obst = [];                         // link labels are placed last, around the notes and each other
     const head =(x, y, ux, uy, len, wd) => `M${f(x)},${f(y)}L${f(x - ux * len - uy * wd)},${f(y - uy * len + ux * wd)}L${f(x - ux * len + uy * wd)},${f(y - uy * len - ux * wd)}Z`;
-    // 1. концы связей и заметок → скобки (одна на кусок и сторону)
+    // 1. ends of links and notes -> braces (one per piece and side)
     const sides = new Map();
     const want = (it, id, lines, side) => {
       if (!lines || it.kind !== 'code' || it.d.id !== id) return null;
@@ -2235,18 +2235,18 @@ function render(el, graph, studio) {
     const links = [];
     for (const l of S.links) {
       const A = repOf(l.from.id), B = repOf(l.to.id);
-      if (!live(A) || !live(B) || (A === B && (A.kind === 'plate' || !(l.from.lines && l.to.lines)))) continue;   // оба конца в свёрнутом облаке — не рисуется
+      if (!live(A) || !live(B) || (A === B && (A.kind === 'plate' || !(l.from.lines && l.to.lines)))) continue;   // both ends are in a collapsed cloud - not drawn
       const sA = A === B || B.x >= A.x ? 'R' : 'L', sB = A === B || A.x >= B.x ? 'R' : 'L';
       links.push({ l, A, B, ba: want(A, l.from.id, l.from.lines, sA), bb: want(B, l.to.id, l.to.lines, sB) });
     }
     const notes = [];
     for (const n of S.notes) {
       const it = repOf(n.card);
-      if (!live(it) || it.kind === 'plate') continue;                 // карточка в свёрнутом облаке — заметка ждёт раскрытия
+      if (!live(it) || it.kind === 'plate') continue;                 // the card is in a collapsed cloud - the note waits for it to expand
       const s = sides.get(it.id), side = s && s.R.size > s.L.size ? 'L' : 'R';
       notes.push({ n, it, side, b: want(it, n.card, n.lines, side) });
     }
-    // 2. скобки: дорожки, прижатие к краям окна, стопки свёрнутых
+    // 2. braces: tracks, keeping inside the window's edges, stacks of the hidden ones
     for (const s of sides.values()) {
       const { it, g } = s, sc = it.s, st = g.box.scrollTop, Q = LY[upper(it) ? 1 : 0];
       const X0 = it.x - it.w * sc / 2, Y0 = it.y - it.h * sc / 2;
@@ -2283,7 +2283,7 @@ function render(el, graph, studio) {
         s['o' + side] = outer;
       }
     }
-    // 3. связи: кривая от носа к носу (или к краю карточки), выходит и входит поперёк края; стрелка — у «куда»
+    // 3. links: a curve from nose to nose (or to the card's edge), leaves and enters across the edge; the arrow is at "to"
     const endOf = (b, it, to) => {
       if (b && b.nx != null) return { x: b.nx, y: b.ny, ux: b.dir, uy: 0 };
       const p = edgePoint(it, to), hw = it.w * it.s / 2;
@@ -2295,7 +2295,7 @@ function render(el, graph, studio) {
       const pb = endOf(L.bb, L.B, { x: pa.x, y: pa.y });
       const dist = Math.hypot(pb.x - pa.x, pb.y - pa.y), kk = clamp(dist * 0.45, 26 / z, 420);
       const c1x = pa.x + pa.ux * kk, c1y = pa.y + pa.uy * kk, c2x = pb.x + pb.ux * kk, c2y = pb.y + pb.uy * kk;
-      const hl = 10 * u, ex = pb.x + pb.ux * hl * 0.6, ey = pb.y + pb.uy * hl * 0.6;   // кривая кончается у основания стрелки
+      const hl = 10 * u, ex = pb.x + pb.ux * hl * 0.6, ey = pb.y + pb.uy * hl * 0.6;   // the curve ends at the arrow's base
       Q.ln += `M${f(pa.x)},${f(pa.y)}C${f(c1x)},${f(c1y)} ${f(c2x)},${f(c2y)} ${f(ex)},${f(ey)}`;
       Q.ah += head(pb.x, pb.y, -pb.ux, -pb.uy, hl, 4.5 * u);
       Q.dt += dot(pa.x, pa.y);
@@ -2304,7 +2304,7 @@ function render(el, graph, studio) {
         pills.push({ e: storyEl('l:' + L.l.id, 'lcm-sp', L.l.label, used, Q.top), x: mx, y: my });
       }
     }
-    // 4. заметки: выноска сбоку на стороне скобки, короткая линия к носу; несколько у карточки — стопкой без наложения
+    // 4. notes: a callout on the brace's side, a short line to the nose; several of one card are stacked without overlap
     const byCard = new Map();
     for (const N of notes) { const key = N.it.id + N.side; if (!byCard.has(key)) byCard.set(key, []); byCard.get(key).push(N); }
     for (const list of byCard.values()) {
@@ -2325,9 +2325,9 @@ function render(el, graph, studio) {
         Q.dt += dot(N.a.x, N.a.y);
       }
     }
-    // 5. порядок чтения: широкая мягкая стрелка от главы к следующей, на ней — подпись next. Целится в шапку следующей
-    // главы (она — над верхним левым пузырём главы, как её рисует облако), выходит из ближайшего к шапке пузыря своей:
-    // углы общей рамки облака бывают пустыми.
+    // 5. reading order: a wide soft arrow from a chapter to the next one with the label next on it. It aims at the next chapter's
+    // header (above the chapter's top-left bubble, as its cloud draws it) and leaves the bubble of its own chapter nearest to that header:
+    // the corners of the cloud's common frame may be empty.
     const chs = S.roots.filter(c => c.kind === 'chapter' && !c.rest);
     if (chs.length > 1) {
       const R = new Map();
@@ -2340,8 +2340,8 @@ function render(el, graph, studio) {
         let r = R.get(c);
         if (!r) R.set(c, r = { rs: [], top: null, plate: null });
         r.rs.push(rc);
-        if (it.kind === 'plate' && !it.fold && it.cl === c) { r.plate = rc; continue; }   // свёрнутая глава: плашка — она же шапка
-        // облако главы вокруг пузыря (как его рисует renderHalos): поле растёт с вложенностью, сверху — шапки вложенных групп
+        if (it.kind === 'plate' && !it.fold && it.cl === c) { r.plate = rc; continue; }   // a collapsed chapter: the plate is also the header
+        // the chapter's cloud around a bubble (as renderHalos draws it): the margin grows with nesting, headers of nested groups on top
         const kk = it.chain ? Math.max(0, it.chain.length - 1 - it.chain.indexOf('c:' + c.id)) : 0;
         const pad = HALO_PAD - HALO_GROW + kk * HALO_NEST, hr = [rc[0] - pad, rc[1] - pad - kk * LAYER_TITLE];
         if (!r.top || hr[1] < r.top[1] - 30 || (hr[1] < r.top[1] + 30 && hr[0] < r.top[0])) r.top = hr;
@@ -2354,10 +2354,10 @@ function render(el, graph, studio) {
         if (!b.plate && !b.top) continue;
         const th = chs[i + 1].titleH || LAYER_TITLE;
         const hx0 = b.plate ? b.plate[0] : b.top[0] + 22, hy1 = b.plate ? b.plate[3] : b.top[1] + 8, hy0 = b.plate ? b.plate[1] : hy1 - th;
-        // ближний к шапке пузырь своей главы — с полем облака
+        // the bubble of its own chapter nearest to the header, with the cloud's margin
         const q = near(a.rs, hx0, (hy0 + hy1) / 2), P2 = HALO_PAD * 0.8, s0 = [q[0] - P2, q[1] - P2, q[2] + P2, q[3] + P2];
         let d, mx, my, tip, ux, uy;
-        if (s0[3] <= hy0 - 30) {                                          // шапка ниже: вниз, по промежутку, вниз в шапку сверху
+        if (s0[3] <= hy0 - 30) {                                          // the header is lower: down, along the gap, down into the header from above
           const ex = hx0 + 34, ey = hy0 - 4, sx = clamp(ex, s0[0] + 24, s0[2] - 24), sy = s0[3];
           const mid = Math.max(sy + 26, ey - Math.min(STORY_GAP * 0.5, (ey - sy) / 2)), sg = ex < sx ? -1 : 1;
           const rr = Math.min(60, Math.abs(ex - sx) / 2, (mid - sy) * 0.8, (ey - mid) * 0.8);
@@ -2365,7 +2365,7 @@ function render(el, graph, studio) {
           d = Math.abs(ex - sx) < 2 ? `M${f(sx)},${f(sy)}L${f(ex)},${f(ey - hl)}`
             : `M${f(sx)},${f(sy)}L${f(sx)},${f(mid - rr)}Q${f(sx)},${f(mid)} ${f(sx + sg * rr)},${f(mid)}L${f(ex - sg * rr)},${f(mid)}Q${f(ex)},${f(mid)} ${f(ex)},${f(mid + rr)}L${f(ex)},${f(ey - hl)}`;
           mx = (sx + ex) / 2; my = mid;
-        } else {                                                          // иначе — к началу шапки слева, мягкой кривой
+        } else {                                                          // otherwise to the start of the header on the left, by a soft curve
           const ex = hx0 - 6, ey = (hy0 + hy1) / 2;
           let sx, sy, sux = 0, suy = 0;
           if (ex >= s0[2]) { sx = s0[2]; sy = clamp(ey, s0[1] + 20, s0[3] - 20); sux = 1; }
@@ -2385,7 +2385,7 @@ function render(el, graph, studio) {
       }
       if (flow) flow = `<g class="flow"><path d="${flow}" style="stroke-width:${f(bw)}px"/><path class="hd" d="${flowHd}"/></g><path class="fl" d="${flowLn}"/>`;
     }
-    // подпись связи — у середины кривой; занято (выноска, другая подпись) — чуть выше или ниже, ближайшее свободное место
+    // a link's label is at the middle of the curve; taken (a note, another label) - a bit higher or lower, the nearest free place
     for (const P of pills) {
       const w = P.e._w * k + 6 * k, h = P.e._h * k + 4 * k;
       const hit = (x, y) => obst.some(r => x - w / 2 < r[2] && r[0] < x + w / 2 && y - h / 2 < r[3] && r[1] < y + h / 2);
@@ -2403,7 +2403,7 @@ function render(el, graph, studio) {
     if (top !== storyTop._h) { storyTop._h = top; storyTop.innerHTML = top; }
     for (const [key, e] of storyEls) if (!used.has(key)) { e.remove(); storyEls.delete(key); }
   }
-  // Окно дифа всегда по центру карты, что бы ни двигалось под ним (камера, сам блок).
+  // The diff window is always in the middle of the map, whatever moves under it (the camera, the block itself).
   function placePop() {
     if (pop.hidden) return;
     const pw = pop.offsetWidth || 640, ph = pop.offsetHeight || 450;
@@ -2412,14 +2412,14 @@ function render(el, graph, studio) {
   }
 
   function kick() { if (!raf && !destroyed) raf = requestAnimationFrame(frame); }
-  // Ореолы и линии перерисовываются, только когда двигаются пузыри или меняется масштаб; при одном сдвиге камеры
-  // задний слой просто едет вместе с картой (композитор, без перерисовки фильтров).
-  // Пока что-то движется (раскрытие, линза, масштаб), облако, что сдвинулось целиком или растянулось почти ровно,
-  // не перерисовывается (сдвиг/растяжение svg на композиторе); остальные перерисовываются каждый кадр, а облака
-  // больше HALO_LIVE_PX пикселей экрана — не чаще раза в HALO_STEP мс (renderHalos); карточки, что только едут, —
-  // своими слоями (applyItems).
+  // Halos and lines are redrawn only when bubbles move or the scale changes; when only the camera moves
+  // the back layer just travels with the map (compositor, the filters are not redrawn).
+  // While something moves (an opening, the lens, a zoom), a cloud that moved as a whole or stretched almost evenly
+  // is not redrawn (its svg is shifted/stretched on the compositor); others are redrawn every frame, and clouds
+  // bigger than HALO_LIVE_PX screen pixels at most once in HALO_STEP ms (renderHalos); cards that only travel are
+  // on layers of their own (applyItems).
   const HALO_STEP = 90, HALO_LIVE_PX = 400000;
-  let lupaIt = null;                                       // карточка под лупой (targets)
+  let lupaIt = null;                                       // the magnified card (targets)
   let hcam = null, linesDirty = true, haloT = -1e9, haloStale = false;
   const dirty = () => { hcam = null; linesDirty = true; storyDirty = true; };
   function frame(t) {
@@ -2435,23 +2435,23 @@ function render(el, graph, studio) {
     placeGhosts();
     if (itemsMoving || !hcam || hcam.z !== cam.z || (!moving && (haloStale || hcam.x !== cam.x || hcam.y !== cam.y))
       || Math.abs(cam.x - hcam.x) > vw * HALO_OVER * 0.8 || Math.abs(cam.y - hcam.y) > vh * HALO_OVER * 0.8) {
-      // в покое — точно; в ходе — перерисовка облаков не чаще раза в HALO_STEP, при масштабе слой облаков растянут от
-      // последней полной отрисовки, полная — когда масштаб или сдвиг ушли от неё далеко
+      // at rest - exactly; in motion - clouds are redrawn at most once in HALO_STEP; while zooming the cloud layer is stretched from the
+      // last full drawing, a full one comes when the scale or the shift went far from it
       const exact = !moving || !hcam, step = t - haloT >= HALO_STEP;
       const far = !!hcam && (cam.z / hcam.z < 0.8 || cam.z / hcam.z > 1.25
         || Math.abs(cam.x - hcam.x) > vw * HALO_OVER * 0.8 || Math.abs(cam.y - hcam.y) > vh * HALO_OVER * 0.8);
       const zoomMap = !exact && hcam.z !== cam.z && !(far && step), redraw = exact || step;
       if (redraw) haloT = t;
       haloStale = renderHalos(redraw, zoomMap, exact);
-      if (!zoomMap) hcam = { x: cam.x, y: cam.y, z: cam.z };   // растянутый слой — от прежней камеры: в покое перерисуется
+      if (!zoomMap) hcam = { x: cam.x, y: cam.y, z: cam.z };   // the stretched layer is from the old camera: it is redrawn at rest
       back.style.transform = '';
     } else {
       back.style.transform = `translate(${(snapPx(cam.x) - snapPx(hcam.x)).toFixed(2)}px,${(snapPx(cam.y) - snapPx(hcam.y)).toFixed(2)}px)`;
     }
     let titlesMoving = false;
-    if (titleAnim) { placeTitles(); titlesMoving = titleAnim; }     // шапка облака доезжает после скачка
-    // передний слой — отдельным слоем композитора (сдвиг без перерисовки карточек; в конце инерции слой не снимается,
-    // текст не перерастеризуется); при масштабе — без него, чтобы текст перерисовывался чётко
+    if (titleAnim) { placeTitles(); titlesMoving = titleAnim; }     // a cloud's header is still travelling after a jump
+    // the front layer is a compositor layer of its own (moves without redrawing the cards; at the end of inertia the layer stays and
+    // the text is not rasterized again); without it while zooming, so the text is redrawn sharp
     const camOnly = cam.zT === cam.z;
     if (camOnly !== !!world._wc) { world._wc = camOnly; world.style.willChange = camOnly ? 'transform' : ''; }
     if (S.storyOn ? itemsMoving || linesDirty || storyDirty || storyZ !== cam.z : storyEls.size || storySvg.firstChild || storyTop.firstChild) drawStory();
@@ -2464,17 +2464,17 @@ function render(el, graph, studio) {
     for (const [id, it] of S.items) if (it.dying && it.o <= 0.02) { if (it.kind === 'pile') dropPileAp(it); it.el.remove(); S.items.delete(id); }
   }
 
-  // ---------- камера ----------
-  // Колесо копит целевой масштаб (cam.zT), камера догоняет его экспоненциально (~150 мс), держа точку под курсором.
-  // Сдвиг — с инерцией после отпускания и «резиновыми» краями: за границы содержимого тянется с сопротивлением,
-  // потом пружинит обратно.
+  // ---------- camera ----------
+  // The wheel builds up the target scale (cam.zT), the camera follows it exponentially (~150 ms) and keeps the point under the cursor.
+  // A move has inertia after the release and "rubber" edges: past the content's bounds it pulls with resistance,
+  // then springs back.
   const setAnchor = (mx, my) => { cam.ax = mx; cam.ay = my; cam.wx = (mx - cam.x) / cam.z; cam.wy = (my - cam.y) / cam.z; };
-  // границы камеры — по местам карточек без лупы и толкания: увеличение под курсором не двигает камеру (иначе у края
-  // карты лупа и камера раскачивают друг друга — дёргается вся картинка)
+  // the camera's bounds come from the cards' places without the magnifier and pushing: enlarging under the cursor does not move the camera
+  // (otherwise at the map's edge the magnifier and the camera rock each other and the whole picture shakes)
   function camBounds() {
     const b = worldBox(true);
     if (!b) return null;
-    if (G) for (const e of G.els) if (e._s) {            // призраки — тоже содержимое: камера не отталкивает их за край
+    if (G) for (const e of G.els) if (e._s) {            // ghosts are content too: the camera does not push them off the edge
       b.x0 = Math.min(b.x0, e._x); b.y0 = Math.min(b.y0, e._y); b.x1 = Math.max(b.x1, e._x + e._w * e._s); b.y1 = Math.max(b.y1, e._y + e._h * e._s);
     }
     const z = cam.z;
@@ -2547,22 +2547,22 @@ function render(el, graph, studio) {
     if (immediate) { cam.x = x; cam.y = y; cam.tx = cam.ty = null; } else { cam.tx = x; cam.ty = y; }
     kick();
   }
-  // Где пузырь встанет, когда раскрытия доедут: его место плюс сдвиг от линз итогового размера. Пока соседняя
-  // раскрытая карточка сворачивается, пузырь ещё едет назад — камера целится туда, куда он приедет.
+  // Where a bubble will stand when the openings are over: its place plus the shift by lenses of the final size. While a neighbour
+  // open card is closing the bubble is still travelling back - the camera aims at where it will arrive.
   function settledAt(it) {
     if (it.held || it.fling || it.hx == null) return { x: it.x, y: it.y };
     const out = { x: 0, y: 0 };
     for (const o of visItems()) if (o !== it && !o.held && !o.fling && o.hx != null) { const F = lensOf(o, true); if (F) lensShift(F, it, out, true); }
     return { x: it.hx + out.x, y: it.hy + out.y };
   }
-  // Камера на прямоугольник мира после клика. Клик — значит, читаемо уже сейчас: камера никогда не приближает.
-  // Влезает в окно — сдвиг ровно настолько, чтобы стал виден целиком; не влезает — плавно отъезжает, пока не влезет.
+  // The camera to a rectangle of the world after a click. A click means it is readable already: the camera never zooms in.
+  // It fits the window - move just enough to see it whole; it does not - zoom out smoothly until it does.
   function revealRect(x0, y0, x1, y1) {
     if (cam.zT !== cam.z) { cam.z = cam.zT; cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z; }
     cam.vx = cam.vy = 0;
     const A = area(), z = cam.z, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const z2 = Math.max(0.08, Math.min(z, 0.97 * Math.min((A.r - A.l) / Math.max(1, x1 - x0), (A.b - A.t) / Math.max(1, y1 - y0))));
-    // отъезд — вокруг центра рамки (он остаётся на экране, где был), потом сдвиг, чтобы рамка целиком вошла в окно
+    // zoom out around the frame's centre (it stays where it was on the screen), then move so the whole frame is in the window
     let tx = (cam.tx ?? cam.x) + cx * (z - z2), ty = (cam.ty ?? cam.y) + cy * (z - z2);
     const X0 = x0 * z2 + tx, X1 = x1 * z2 + tx, Y0 = y0 * z2 + ty, Y1 = y1 * z2 + ty;
     if (X0 < A.l) tx += A.l - X0; else if (X1 > A.r) tx -= X1 - A.r;
@@ -2571,19 +2571,19 @@ function render(el, graph, studio) {
       if (Math.abs(tx - (cam.tx ?? cam.x)) < 1 && Math.abs(ty - (cam.ty ?? cam.y)) < 1) return;
       cam.tx = tx; cam.ty = ty; kick(); return;
     }
-    // масштаб и сдвиг одним ходом: неподвижная на экране точка мира, пока z → z2, приводит камеру ровно в (tx, ty)
+    // scale and move in one go: a world point that stands still on the screen while z -> z2 brings the camera exactly to (tx, ty)
     const wx = (tx - cam.x) / (z - z2), wy = (ty - cam.y) / (z - z2);
     cam.tx = cam.ty = null;
     cam.wx = wx; cam.wy = wy; cam.ax = cam.x + wx * z; cam.ay = cam.y + wy * z;
     cam.zT = z2;
     kick();
   }
-  // Пузырь размера s — там, где он встанет.
+  // A bubble of size s, where it will stand.
   function reveal2(it, s) {
     const p = settledAt(it), hw = it.w * s / 2, hh = it.h * s / 2;
     revealRect(p.x - hw, p.y - hh, p.x + hw, p.y + hh);
   }
-  // Все раскрытые карточки разом (с Ctrl их несколько), там, где они встанут.
+  // All open cards at once (with Ctrl there are several), where they will stand.
   function revealExp() {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const it of S.items.values()) {
@@ -2594,7 +2594,7 @@ function render(el, graph, studio) {
     if (isFinite(x0)) revealRect(x0, y0, x1, y1);
   }
 
-  // ---------- закрепление карточек (переживает перезапуск) ----------
+  // ---------- pinning cards (survives a restart) ----------
   const stateKey = () => 'lcm.view.' + ((S.g && (S.g.sheet || S.g.subtitle || S.g.title)) || 'map');
   function loadState() {
     let st = null;
@@ -2615,10 +2615,10 @@ function render(el, graph, studio) {
     try {
       if (typeof studio.saveViewState === 'function') studio.saveViewState(st);
       else localStorage.setItem(stateKey(), JSON.stringify(st));
-    } catch (_) { /* нет хранилища — закрепление живёт до закрытия */ }
+    } catch (_) { /* no storage - pins live until the view is closed */ }
   }
-  // Место без линз для показанного места пузыря (отпустили у раскрытой карточки): обратное поле — простым
-  // повторением b = p − сдвиг(b) (сдвиг вне прежнего края линзы меняется медленнее места, повторение сходится).
+  // The place without lenses for a bubble's shown place (released near an open card): the inverse field by a simple
+  // iteration b = p − shift(b) (outside the lens's old edge the shift changes slower than the place, so it converges).
   function unlens(it) {
     const lenses = [];
     for (const o of S.items.values()) if (o !== it && !o.dying && o.vis && o.bx != null) { const F = lensOf(o); if (F) lenses.push(F); }
@@ -2632,7 +2632,7 @@ function render(el, graph, studio) {
       it.bx = nx; it.by = ny;
       if (d < 0.1) { it.lx = off.x; it.ly = off.y; return; }
     }
-    it.bx = px; it.by = py;                              // не сошлось (отпустили на саму линзу) — место как есть
+    it.bx = px; it.by = py;                              // did not converge (released on the lens itself) - the place as it is
   }
   function pinAt(it) {
     unlens(it);
@@ -2646,7 +2646,7 @@ function render(el, graph, studio) {
   function unpin(it) {
     if (!it.pin) return;
     it.pin = null;
-    it.placed = false;                                   // встанет к своей группе на свободное место
+    it.placed = false;                                   // it goes to its group on a free spot
     delete S.pins[it.id];
     it.el.classList.remove('pinned');
     it.el.removeAttribute('title');
@@ -2657,15 +2657,15 @@ function render(el, graph, studio) {
     kick();
   }
 
-  // ---------- свёрнутые куски ----------
-  // Места карточек свёрнутого куска хранятся относительно его плашки: rel[id] = [dx, dy, закреплена].
+  // ---------- folded pieces ----------
+  // The places of a folded piece's cards are kept relative to its plate: rel[id] = [dx, dy, pinned].
   function absOfFold(f, plate) {
     const out = {};
     for (const [id, r] of Object.entries((f && f.rel) || {})) out[id] = [plate.hx + r[0], plate.hy + r[1], r[2]];
     return out;
   }
   const relTo = (abs, plate) => { const rel = {}; for (const [id, a] of Object.entries(abs)) rel[id] = [Math.round(a[0] - plate.hx), Math.round(a[1] - plate.hy), a[2] ? 1 : 0]; return rel; };
-  // Поставить пузыри на ближайшие свободные места от их нынешних (hx, hy), по очереди; стоящие не двигаются.
+  // Put bubbles on the nearest free spots from their present ones (hx, hy), one by one; standing ones do not move.
   function settleFree(list) {
     const mine = new Set(list), occ = [...S.items.values()].filter(o => !o.dying && o.placed && !mine.has(o)), STEP = 12;
     for (const i of list) {
@@ -2685,8 +2685,8 @@ function render(el, graph, studio) {
       occ.push(i);
     }
   }
-  // «−» у заголовка куска: свернуть только этот кусок (связное облако) в плашку — к шапке, под мышь (at; без него — в
-  // середину куска); места карточек — запомнить.
+  // "−" at a piece's title: fold only this piece (a connected cloud) into a plate - at the header, under the mouse (at; without it -
+  // in the piece's middle); remember the cards' places.
   function foldPiece(items, cl, at) {
     items = items.filter(i => !i.dying);
     const ids = [], abs = {};
@@ -2709,13 +2709,13 @@ function render(el, graph, studio) {
     if (p) {
       p.born = false; p.x = p.px = p.hx; p.y = p.py = p.hy; p.s = 0.05; p.o = 0;
       S.folds[fid].rel = relTo(abs, p);
-      if (pinned) pinAt(p);                              // кусок был утащен — плашка помнит место
+      if (pinned) pinAt(p);                              // the piece was dragged away - the plate remembers the place
     }
     saveState();
     kick();
   }
-  // Кусок, влитый в раскрытое облако: форма куска та же, но весь он встаёт вплотную к ближайшей карточке облака
-  // (обычный зазор группы) — со стороны, откуда его принесли; иначе развернулся бы на прежних местах и остался оторван.
+  // A piece poured into an expanded cloud: it keeps its shape but stands right next to the cloud's nearest card
+  // (the group's usual gap), on the side it was brought from; otherwise it would unfold at the old places and stay apart.
   function hugInto(list, targets) {
     const box = arr => {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -2727,15 +2727,15 @@ function render(el, graph, studio) {
     for (const t of targets) { const b = box([t]), d = Math.max(b.x0 - B.x1, B.x0 - b.x1, b.y0 - B.y1, B.y0 - b.y1); if (d < td) { td = d; T = b; } }
     if (!T) return;
     const sepX = Math.max(T.x0 - B.x1, B.x0 - T.x1), sepY = Math.max(T.y0 - B.y1, B.y0 - T.y1);
-    const side = (b0, b1, t0, t1) => (b0 + b1) / 2 < (t0 + t1) / 2 ? t0 - GAP - b1 : t1 + GAP - b0;   // вплотную сбоку
-    const span = (b0, b1, t0, t1) => b1 < t0 ? t0 - b0 : b0 > t1 ? t1 - b1 : 0;                          // поперёк — хоть краем напротив
+    const side = (b0, b1, t0, t1) => (b0 + b1) / 2 < (t0 + t1) / 2 ? t0 - GAP - b1 : t1 + GAP - b0;   // close at the side
+    const span = (b0, b1, t0, t1) => b1 < t0 ? t0 - b0 : b0 > t1 ? t1 - b1 : 0;                          // across - at least an edge opposite
     const dx = sepX >= sepY ? side(B.x0, B.x1, T.x0, T.x1) : span(B.x0, B.x1, T.x0, T.x1);
     const dy = sepX >= sepY ? span(B.y0, B.y1, T.y0, T.y1) : side(B.y0, B.y1, T.y0, T.y1);
     for (const i of list) { i.hx += dx; i.hy += dy; }
   }
-  // Развернуть свёрнутый кусок: карточки — ровно на свои места (относительно плашки, если её двигали); место занято —
-  // ближайшее свободное; без запомненного места — у плашки. Стоящие не двигаются. into — карточки раскрытого облака,
-  // в которое кусок влили: он встаёт вплотную к нему (hugInto).
+  // Unfold a folded piece: the cards go exactly to their places (relative to the plate if it was moved); a taken place -
+  // the nearest free one; no remembered place - at the plate. Standing ones do not move. into - the cards of the expanded cloud
+  // the piece was poured into: it stands right next to it (hugInto).
   function unfold(fid, hint, pinNew, into) {
     const from = S.items.get('f:' + fid), f = S.folds[fid];
     const abs = from && !from.dying ? absOfFold(f, from) : {};
@@ -2758,16 +2758,16 @@ function render(el, graph, studio) {
     saveState();
     kick();
   }
-  // Отпустили кусок рядом с куском той же группы — слить, как жидкость: свёрнутый со свёрнутым — одна плашка;
-  // свёрнутый в раскрытый — раскрывается в нём (пришедшие — на свободные места у края, облако стоит); раскрытый в
-  // свёрнутый — сворачивается в эту плашку.
+  // A piece was released next to a piece of the same group - merge like liquid: folded with folded - one plate;
+  // folded into expanded - it unfolds there (the new cards on free spots at the edge, the cloud stays); expanded into
+  // folded - it folds into that plate.
   const MERGE_D = 2 * (HALO_PAD - HALO_GROW) + 1.8 * HALO_SIGMA;
   function mergeDrop({ items, cl }) {
     items = items.filter(i => !i.dying);
     if (!items.length || !cl) return;
     const mine = new Set(items);
     const near = (a, b) => Math.max(Math.abs(a.x - b.x) - (a.w * a.s + b.w * b.s) / 2, Math.abs(a.y - b.y) - (a.h * a.s + b.h * b.s) / 2) < MERGE_D;
-    // сливаются только куски одного исходного облака: своё облако, не вложенное и не соседнее
+    // only pieces of one original cloud merge: the same cloud, not a nested or a neighbour one
     const ofCl = o => o.fold ? S.folds[o.fold] && S.folds[o.fold].cl === cl.id : isFileItem(o) && o.cl === cl;
     const hits = [...S.items.values()].filter(o => !o.dying && !mine.has(o) && ofCl(o) && items.some(i => near(i, o)));
     if (!hits.length) return;
@@ -2783,7 +2783,7 @@ function render(el, graph, studio) {
       if (!tgt) return;
       const into = S.folds[tgt.fold], abs = {};
       for (const i of items) {
-        if (i.fold ? !S.folds[i.fold] || S.folds[i.fold].cl !== cl.id : i.cl !== cl) continue;   // чужое облако не вливается
+        if (i.fold ? !S.folds[i.fold] || S.folds[i.fold].cl !== cl.id : i.cl !== cl) continue;   // another cloud does not merge in
         if (i.fold) { const f = S.folds[i.fold]; if (f && f !== into) { into.ids.push(...f.ids); Object.assign(abs, absOfFold(f, i)); delete S.folds[i.fold]; delete S.pins[i.id]; } }
         else if (isFileItem(i)) { into.ids.push(...idsOf(i)); abs[i.id] = [i.hx, i.hy, 1]; delete S.pins[i.id]; }
         else if (i.kind === 'chip') abs[i.id] = [i.hx, i.hy, 1];
@@ -2795,7 +2795,7 @@ function render(el, graph, studio) {
     saveState();
     kick();
   }
-  // Раскрытое облако под точкой экрана (за поле ореола): внутренние группы первыми; внешние области — только за заголовок.
+  // The expanded cloud under a screen point (by the halo's margin): inner groups first; outer areas only by the title.
   function haloAt(p) {
     const ox = hcam ? cam.x - hcam.x : 0, oy = hcam ? cam.y - hcam.y : 0, x = p.x - ox, y = p.y - oy;
     for (const H of [...S.halo.values()].sort((a, b) => b.depth - a.depth)) {
@@ -2805,7 +2805,7 @@ function render(el, graph, studio) {
     return null;
   }
 
-  // ---------- действия ----------
+  // ---------- actions ----------
   function select(id) {
     S.selected = id;
     if (BK && BK.it.id !== id) dropBack();
@@ -2819,7 +2819,7 @@ function render(el, graph, studio) {
     if (!keepOthers) for (const o of S.items.values()) if (o !== it && o.exp) collapse(o);
     if (it.exp) return;
     it.exp = true;
-    // раскрытая — читаемого размера (0.95 экрана), но не меньше, чем есть: приближен — уже читаемо, не растёт сверх
+    // an open one has a readable size (0.95 of the screen) but not less than it has: zoomed in it is readable already and does not grow more
     it.expS = clamp(0.95 / cam.zT, Math.max(it.s, baseS(it)), 2.4);
     it.el.classList.add('exp');
     cardNavUpdate(it);
@@ -2832,12 +2832,12 @@ function render(el, graph, studio) {
     if (BK && BK.it === it) dropBack();
     storyDirty = true;
     if (G && G.host === it) closeGhosts();
-    paintRows(it.el.querySelector('.lcm-code'));       // окно строк — снова у видимой части
+    paintRows(it.el.querySelector('.lcm-code'));       // the window of rows is at the visible part again
     kick();
   }
   function collapseAll() { for (const it of S.items.values()) if (it.exp) collapse(it); }
 
-  // Окно дифа: у ассета на карте (рядом с ним) или без блока (openDiff — закоммиченные, запушенные файлы).
+  // The diff window: of an asset on the map (next to it) or without a block (openDiff - committed, pushed files).
   function openAsset(it, section) {
     if (popItem && popItem !== it) closePop();
     if (section !== undefined && section !== it.section) { it.section = section; it.popScroll = null; fill(it); measure(it); }
@@ -2848,7 +2848,7 @@ function render(el, graph, studio) {
       baseRev: d.baseRev, binary: !!d.binary, code: !isAssetFile(d.file), scroll: it.popScroll, owner: it });
     reveal2(it, it.s);
   }
-  // Строка пачки: подсветить (и прокрутить список к ней); клик по строке — окно дифа этого файла у пачки.
+  // A pile's row: highlight it (and scroll the list to it); a click on a row - the diff window of that file at the pile.
   function markRow(it, id, scroll) {
     it.row = id;
     for (const r of it.el.querySelectorAll('.lcm-pr.on')) r.classList.remove('on');
@@ -2857,8 +2857,8 @@ function render(el, graph, studio) {
     r.classList.add('on');
     if (scroll) { const L = r.parentElement; L.scrollTop = Math.max(0, r.offsetTop - (L.clientHeight - r.offsetHeight) / 2); }
   }
-  // Файл пачки раскрывается прямо в пачке: под строкой — его диф (до PILE_DIFF_ROWS строк, дальше — прокрутка внутри).
-  // Раскрыт один файл за раз; пачка растёт, когда диф уже прочитан (соседи раздвигаются одним ходом).
+  // A pile's file opens right in the pile: its diff is under the row (up to PILE_DIFF_ROWS rows, then it scrolls inside).
+  // One file is open at a time; the pile grows once the diff is read (the neighbours move aside in one go).
   function openPileDiff(it, id, section, scroll) {
     const m = S.nodes.get(id);
     if (!m) return;
@@ -2876,9 +2876,9 @@ function render(el, graph, studio) {
     };
     const pk = previewKind(m.file), o = { file: m.file, hunks: df.hunks, rev: df.rev, section: df.section, snippet: m.snippet, state: fileStateOf(m, df), baseRev: m.baseRev, binary: !!m.binary, code: false };
     const apKey = pk && [id, df.section, df.rev, m.baseRev, o.state].join('|');
-    if (pk && same && it.pdiff.apKey === apKey) return;   // то же превью уже открыто
+    if (pk && same && it.pdiff.apKey === apKey) return;   // the same preview is already open
     dropPileAp(it);
-    if (pk) {                                            // картинка / звук / FBX: старая и новая версия рядом, AP_H высотой
+    if (pk) {                                            // picture / sound / FBX: the old and the new version side by side, AP_H high
       const ap = mountPreview(o, pk);
       it.pdiff = { id, html: '', ap, apKey, scroll: null };
       fill(it); measure(it);
@@ -2916,7 +2916,7 @@ function render(el, graph, studio) {
     const tok = popTok = {};
     dropPopAp();
     const pk = previewKind(file);
-    if (pk) {                                            // картинка / звук / FBX: старая и новая версия рядом
+    if (pk) {                                            // picture / sound / FBX: the old and the new version side by side
       popAp = mountPreview(o, pk);
       popCode.textContent = '';
       popCode.appendChild(popAp.node);
@@ -2934,8 +2934,8 @@ function render(el, graph, studio) {
       delRows: n => { if (popTok === tok) setTy(0, n); },
     });
   }
-  // Чтение и разметка дифа файла (окно дифа и раскрытый файл пачки): cb.show(строки), cb.plaque() — двоичный / без
-  // текста, cb.delRows(n) — число строк удалённого файла. Устаревшие ответы отсекает вызывающий.
+  // Reading a file's diff and its markup (the diff window and an open file of a pile): cb.show(rows), cb.plaque() - binary / no
+  // text, cb.delRows(n) - the number of rows of a deleted file. The caller drops stale answers.
   function loadDiff(o, cb) {
     const file = o.file || '', code = !!o.code;
     const noText = () => {
@@ -2945,7 +2945,7 @@ function render(el, graph, studio) {
     };
     const read = rev => Promise.resolve().then(() => studio.readFile(file, rev));
     if (o.binary) cb.plaque();
-    else if (o.state === 'del') {                         // удалённый файл: всё — как удалённые строки
+    else if (o.state === 'del') {                         // a deleted file: everything as deleted lines
       const gone = (o.hunks || []).flatMap(h => h.del || []);
       if (gone.length) cb.show(buildDeletedRows(gone.join('\n'), code));
       else if (file && typeof studio.readFile === 'function') {
@@ -2960,14 +2960,14 @@ function render(el, graph, studio) {
       read(o.rev).then(t => (isText(t) ? cb.show(buildFileRows(t, o.hunks, null, code)) : cb.plaque())).catch(noText);
     } else noText();
   }
-  // ---------- превью ассетов: старая и новая версия файла рядом (картинки, звук, FBX) ----------
-  // Только у тыкнутого файла: раскрытая строка пачки и окно ассета. Байты — studio.readBytes(file, rev, fetch):
-  // { data } | { missing } | { tooBig } | { lfs } (объект LFS ещё не скачан — второй вызов с fetch качает) | { error }.
+  // ---------- asset previews: the old and the new version of a file side by side (pictures, sound, FBX) ----------
+  // Only for the clicked file: an open row of a pile and the asset window. Bytes - studio.readBytes(file, rev, fetch):
+  // { data } | { missing } | { tooBig } | { lfs } (the LFS object is not downloaded yet, a second call with fetch gets it) | { error }.
   function sidesOf(o) {
     const st = o.state, rev = o.rev;
     let old;
     if (o.baseRev) old = o.baseRev;
-    else if (o.baseRev === '' && rev) old = null;              // коммит без родителя: слева пусто
+    else if (o.baseRev === '' && rev) old = null;              // a commit without a parent: the left side is empty
     else if (rev === ':') old = 'HEAD';
     else if (!rev) old = o.section === 'unstaged' ? ':' : 'HEAD';
     else old = rev + '^';
@@ -2988,7 +2988,7 @@ function render(el, graph, studio) {
     if (r.tooBig != null) throw new Error(T('mv.apTooBig', { size: fmtSize(r.tooBig) }));
     return r.data instanceof Uint8Array ? r.data : new Uint8Array(r.data);
   }
-  // TGA → ImageData: 8/16/24/32 бита, без сжатия и RLE (типы 2, 3, 10, 11); палитровые — ошибка.
+  // TGA -> ImageData: 8/16/24/32 bits, uncompressed and RLE (types 2, 3, 10, 11); palette ones - an error.
   function decodeTga(b) {
     const idLen = b[0], cmType = b[1], type = b[2], w = b[12] | b[13] << 8, h = b[14] | b[15] << 8, bpp = b[16], desc = b[17];
     if (![2, 3, 10, 11].includes(type) || ![8, 16, 24, 32].includes(bpp) || !w || !h) throw new Error(`TGA type ${type}, ${bpp} bit`);
@@ -3029,7 +3029,7 @@ function render(el, graph, studio) {
     }
     return cv;
   }
-  let meshLib = null;                                    // загрузка mesh-pair.js — один раз, по первому FBX
+  let meshLib = null;                                    // loading mesh-pair.js: once, at the first FBX
   function loadMeshLib() {
     if (global.lcmMeshPair) return Promise.resolve(global.lcmMeshPair);
     if (!meshLib) {
@@ -3043,7 +3043,7 @@ function render(el, graph, studio) {
     }
     return meshLib;
   }
-  // Превью файла: { node, dispose }. node живёт сам по себе: пачка переставляет его в свою разметку после fill.
+  // A file's preview: { node, dispose }. node lives on its own: a pile moves it into its own markup after fill.
   function mountPreview(o, kind) {
     const file = o.file, sides = sidesOf(o), urls = [];
     let dead = false, meshInst = null;
@@ -3119,7 +3119,7 @@ function render(el, graph, studio) {
       }).catch(e => say(i, T('mv.apError', { err: e.message || String(e) }))));
       return { node, dispose() { dead = true; for (const a of node.querySelectorAll('audio')) a.pause(); urls.forEach(u => URL.revokeObjectURL(u)); } };
     }
-    const host = node.querySelector('.ms');                // mesh: обе стороны рисует mesh-pair.js
+    const host = node.querySelector('.ms');                // mesh: mesh-pair.js draws both sides
     Promise.all(reads.map(p => p.catch(e => ({ err: e })))).then(async bs => {
       if (dead) return;
       const bad = bs.find(b => b && b.err);
@@ -3137,7 +3137,7 @@ function render(el, graph, studio) {
     if (typeof studio.readBytes !== 'function' || !file) return null;
     return /\.(png|jpe?g|tga|bmp|gif)$/i.test(file) ? 'image' : /\.(wav|ogg|mp3)$/i.test(file) ? 'audio' : /\.fbx$/i.test(file) ? 'mesh' : null;
   }
-  let popAp = null;                                      // превью в окне ассета
+  let popAp = null;                                      // the preview in the asset window
   function dropPopAp() { if (popAp) { popAp.dispose(); popAp = null; } }
 
   function closePop() {
@@ -3159,8 +3159,8 @@ function render(el, graph, studio) {
     popCode.scrollTop = Math.max(0, (popBlocks[popIdx] - 3) * ROW_H);
     navUpdate();
   }
-  // Стрелки ‹ ›: цель — ближайший кусок правок выше / ниже видимой части кода (и при одной правке: отскроллился —
-  // вернуться к ней). Стрелка гаснет, только когда её цели за краем нет — всё уже на экране.
+  // The ‹ › arrows: the target is the nearest piece of changes above / below the visible code (with a single edit too: scrolled away -
+  // go back to it). An arrow is dimmed only when none of its targets is off the edge: all is on the screen.
   function navTargets(box, blocks) {
     const top = (box.scrollTop - 4) / ROW_H, bot = (box.scrollTop + boxH(box) - 4) / ROW_H;
     let pv = -1, nx = -1;
@@ -3201,17 +3201,17 @@ function render(el, graph, studio) {
   pop.querySelector('.nx').addEventListener('click', () => { const t = navTargets(popCode, popBlocks); if (t.nx >= 0) goBlock(t.nx); });
   popCode.addEventListener('scroll', () => { if (!popCode._jump) syncIdx(); }, { passive: true });
 
-  // ---------- призраки (C#): код вызванного метода, вызов своего класса, вызывающие, реализации ----------
-  // Клик по имени в коде раскрытой карточки .cs — вопрос серверу вкладки (studio.codeQuery: индекс Roslyn), что там.
-  // Ответ — слой над картой (никого не толкает), в координатах мира и в масштабе карточки-хозяина; привязан к слову,
-  // по которому кликнули (едет с прокруткой кода). Один набор за раз: новый клик заменяет прежний; Esc, клик мимо,
-  // сворачивание хозяина — закрыть.
-  //  - вызов метода другого класса → серая карточка с его кодом справа от карточки, тонкая линия от вызова;
-  //  - вызов метода своего класса → пузырёк под вызовом (сигнатура и «→») и стрелка к определению: в этой же карточке —
-  //    короткая дуга к строке, в карточке на карте — кривая к ней; переход — только по клику на пузырёк;
-  //  - интерфейс / виртуальный: одна реализация — карточка; несколько — список «IName (N)»; кривая к реализации на карте
-  //    выходит из выбранной строки;
-  //  - имя самого метода (объявление) → вызывающие слева по CALLERS_PAGE, «⌄ ещё N» листает дальше.
+  // ---------- ghosts (C#): the code of a called method, a call within the class, callers, implementations ----------
+  // A click on a name in the code of an open .cs card asks the tab's server (studio.codeQuery: the Roslyn index) what it is.
+  // The answer is a layer above the map (pushes nobody), in world coordinates and at the scale of its host card, tied to the word
+  // that was clicked (it moves with the code's scrolling). One set at a time: a new click replaces the old one; Esc, a click elsewhere
+  // or closing the host closes it.
+  //  - a call of another class's method -> a grey card with its code to the right of the card, a thin line from the call;
+  //  - a call of a method of the same class -> a bubble under the call (signature and "→") and an arrow to the definition: in the same
+  //    card a short arc to the line, on another card of the map a curve to it; the jump is only by a click on the bubble;
+  //  - an interface / virtual one: a single implementation - a card; several - a list "IName (N)"; the curve to an implementation on the map
+  //    starts at the selected row;
+  //  - the method's own name (its declaration) -> callers on the left by CALLERS_PAGE, "⌄ N more" pages on.
   const ghostL = $('.lcm-ghosts'), gLines = $('.lcm-glines');
   const CALLERS_PAGE = 4;
   const isWordCh = c => !!c && /[\p{L}\p{N}_]/u.test(c);
@@ -3219,7 +3219,7 @@ function render(el, graph, studio) {
   const kindIcon = k => k === 'interface' ? ICON.braces : ICON.cube;
   const typeColor = name => { let h = 0; for (const c of String(name || '')) h = (h * 31 + c.charCodeAt(0)) | 0; return GROUP_COLORS[Math.abs(h) % GROUP_COLORS.length]; };
 
-  // Строка кода с номером line в окне кода (null — нет такой), её прокрутка «по центру», вспышка.
+  // The code row with number line in the code window (null - none), scrolling it to the middle, a flash.
   function rowOf(box, line) {
     const v = box && box._v;
     if (v && v.el.isConnected) { const i = v.r.nums.indexOf(+line); if (i < 0) return null; paintRows(box, null, i); return rowAt(box, i); }
@@ -3230,12 +3230,12 @@ function render(el, graph, studio) {
   }
   const rowTop = (box, row) => Math.max(0, row.offsetTop + 4 - (box.clientHeight - ROW_H) / 2);
   function flashRow(row) { row.classList.remove('gflash'); void row.offsetWidth; row.classList.add('gflash'); setTimeout(() => row.classList.remove('gflash'), 1600); }
-  // Карточка кода этого файла, видная на карте (не в схлопнутой группе).
+  // The code card of this file that is seen on the map (not in a collapsed group).
   function cardOf(file) {
     for (const it of S.items.values()) if (it.kind === 'code' && !it.dying && it.vis && it.d.file && sameFile(it.d.file, file)) return it;
     return null;
   }
-  // Позиция каретки под точкой экрана — смещение в тексте el; диапазон текста el по смещениям.
+  // The caret position under a screen point: an offset in el's text; a range of el's text by offsets.
   function caretOff(el, x, y) {
     const c = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
     if (!c || !el.contains(c.startContainer)) return -1;
@@ -3255,7 +3255,7 @@ function render(el, graph, studio) {
     }
     return null;
   }
-  // Точка содержимого окна кода (px строк, без прокрутки) карточки it → мир; прижата к видимой части окна.
+  // A point of the code window's content (row px, without scrolling) of card it -> world; kept inside the window's visible part.
   function codePt(it, box, cx, cy) {
     const s = it.s, top = box.scrollTop - 4;
     const vx = clamp(cx, box.scrollLeft, box.scrollLeft + box.clientWidth), vy = clamp(cy, top, top + box.clientHeight);
@@ -3263,13 +3263,13 @@ function render(el, graph, studio) {
     const ly = it.el.clientTop + box.offsetTop + box.clientTop + 4 + vy - box.scrollTop;
     return { x: it.x - it.w * s / 2 + lx * s, y: it.y - it.h * s / 2 + ly * s };
   }
-  // Слово под кликом: прямоугольник в px строк (без прокрутки) — к нему привязан набор.
+  // The word under the click: a rectangle in row px (without scrolling) - the set is tied to it.
   function anchorOf(it, row, rg) {
     const box = row.closest('.lcm-code'), rows = row.parentElement, k = it.s * cam.z || 1;
     const rr = rg.getBoundingClientRect(), rw = rows.getBoundingClientRect();
     return { box, rows, x0: (rr.left - rw.left) / k, x1: (rr.right - rw.left) / k, y0: row.offsetTop, y1: row.offsetTop + ROW_H };
   }
-  // x (px строк) имени метода в строке — туда упирается стрелка пузырька.
+  // x (row px) of the method's name in the row: the bubble's arrow points there.
   function nameX(row, name) {
     const tEl = row.querySelector('.lcm-t'), s = tEl ? tEl.textContent : '';
     let i = -1;
@@ -3305,7 +3305,7 @@ function render(el, graph, studio) {
     catch (e) { return { kind: 'none', reason: String((e && e.message) || e) }; }
   }
 
-  // Клик в коде раскрытой карточки: имя под курсором → вопрос серверу. Не по имени — закрыть набор.
+  // A click in the code of an open card: the name under the cursor -> a question to the server. Not on a name - close the set.
   function ghostClick(it, row, e) {
     const tEl = row.querySelector('.lcm-t'), nEl = row.querySelector('.lcm-n'), line = parseInt(nEl ? nEl.textContent : '', 10);
     const off = tEl && line > 0 ? caretOff(tEl, e.clientX, e.clientY) : -1;
@@ -3318,7 +3318,7 @@ function render(el, graph, studio) {
     if (!word || /^\p{N}/u.test(word) || KW.has(word)) return false;
     const rg = textRange(tEl, a, b), rr = rg && rg.getBoundingClientRect();
     if (!rr || e.clientX < rr.left - 2 || e.clientX > rr.right + 2) return false;
-    if (G && G.host === it && G.q.line === line && G.q.col === a) { closeGhosts(); return true; }   // второй клик по тому же слову
+    if (G && G.host === it && G.q.line === line && G.q.col === a) { closeGhosts(); return true; }   // a second click on the same word
     openGhosts(it, row, rg, { file: it.d.file, line, col: a, text: s, word });
     return true;
   }
@@ -3333,7 +3333,7 @@ function render(el, graph, studio) {
     G.mark = m;
     const r = await ask('at', q);
     if (!G || G.tok !== tok) return;
-    G.shift = r.line > 0 ? q.line - r.line : 0;          // карточка может показывать другую версию файла, чем индекс
+    G.shift = r.line > 0 ? q.line - r.line : 0;          // the card may show another version of the file than the index
     if (r.kind === 'decl') { showCallers(0); return; }
     if (r.kind !== 'call') { if (r.reason === 'loading') showMsg(T('mv.ghostLoading')); else closeGhosts(); return; }
     const defs = Array.isArray(r.defs) ? r.defs.filter(d => d && d.file) : [];
@@ -3349,7 +3349,7 @@ function render(el, graph, studio) {
     G.timer = setTimeout(() => { if (G && G.tok === tok) closeGhosts(); }, 2600);
     placeGhosts();
   }
-  // Серая карточка с кодом метода; from — строка списка реализаций, от которой она открыта (-1 — от слова).
+  // A grey card with a method's code; from - the row of the implementations list it was opened from (-1 - from the word).
   function showCard(def, from) {
     if (G.card) gDrop(G.card.el);
     const lines = String(def.code || '').split('\n'), hl = hlLines(lines.join('\n'), true);
@@ -3362,10 +3362,10 @@ function render(el, graph, studio) {
     G.revealed = false;
     placeGhosts();
   }
-  // Текст строки с именем определения (по нему строка ищется в карточке, если её версия файла другая, чем у индекса).
+  // The text of the line with the definition's name (the row is found by it when the card has another version of the file than the index).
   const nameText = def => String(def.code || '').split('\n')[def.nameLine - def.line] || '';
-  // Вызов своего класса: пузырёк, если определение есть на виду — строка в этой же карточке или карточка на карте.
-  // Нет ни того, ни другого — пузырёк вёл бы лишь к серой карточке: она открывается сразу.
+  // A call within the class: a bubble if the definition is in view - a row in the same card or a card on the map.
+  // Neither of them - the bubble would only lead to a grey card, so that opens at once.
   function showBubble(def) {
     const it = G.host;
     let row = null, T2 = null;
@@ -3395,10 +3395,10 @@ function render(el, graph, studio) {
       showBack(from, box, row);
       return;
     }
-    jumpTo(B.def.file, B.def.nameLine, nameText(B.def));   // 'item': карточка определения на карте
+    jumpTo(B.def.file, B.def.nameLine, nameText(B.def));   // 'item': the definition's card on the map
   }
-  // «Назад» после перехода к определению в этой же карточке: стрелка левее объявления; клик — код обратно к вызову.
-  // Гаснет по клику, при сворачивании карточки и когда выбрана другая (или никакая).
+  // "Back" after a jump to a definition in the same card: an arrow left of the declaration; a click returns the code to the call.
+  // It goes away on a click, when the card closes and when another one (or none) is selected.
   function dropBack() { if (BK) { BK.el.remove(); BK = null; } }
   function showBack(from, box, row) {
     dropBack();
@@ -3421,8 +3421,8 @@ function render(el, graph, studio) {
     rows.appendChild(e);
     BK = { el: e, it: from.it };
   }
-  // Перейти к строке файла: карточка на карте — раскрыть, камера к ней, код к строке; нет карточки — открыть в редакторе.
-  // line — по индексу кода; want — текст строки: карточка может показывать другую версию файла.
+  // Go to a line of a file: the card is on the map - open it, the camera to it, the code to the line; no card - open in the editor.
+  // line - by the code index; want - the line's text: the card may show another version of the file.
   function jumpTo(file, line, want) {
     const T2 = cardOf(file);
     closeGhosts();
@@ -3433,7 +3433,7 @@ function render(el, graph, studio) {
     if (row) { box.scrollTo({ top: rowTop(box, row), behavior: 'smooth' }); flashRow(row); }
     else if (!T2.focus) { T2.goLine = line; T2.goText = want; }
   }
-  // Несколько реализаций: список «IName (N)», выбранная строка подсвечена; к реализации на карте — кривая из строки.
+  // Several implementations: a list "IName (N)", the selected row is highlighted; to an implementation on the map - a curve from the row.
   function showMenu(r, defs) {
     const host = G.host;
     const e = gEl('lcm-gm', `<div class="hd">${kindIcon(r.ifaceKind)}<b>${esc(r.iface || r.name || '')}</b><span>(${defs.length})</span>${ICON.chev}</div>` +
@@ -3459,7 +3459,7 @@ function render(el, graph, studio) {
     if (T2 && T2 !== G.host) jumpTo(d.file, d.nameLine, nameText(d));
     else showCard(d, i);
   }
-  // Вызывающие: слева от карточки по CALLERS_PAGE, линии сходятся в одну точку на краю карточки; «⌄ ещё N» — дальше.
+  // Callers: left of the card by CALLERS_PAGE, the lines meet in one point on the card's edge; "⌄ N more" - further.
   async function showCallers(skip) {
     const tok = G.tok, r = await ask('callers', Object.assign({}, G.q, { skip, take: CALLERS_PAGE }));
     if (!G || G.tok !== tok) return;
@@ -3488,7 +3488,7 @@ function render(el, graph, studio) {
       `<div class="hd">${kindIcon(c.typeKind)}<b>${esc(c.type || '')}</b>${c.member && c.member !== c.type ? `<span>· ${esc(c.member)}</span>` : ''}</div>` +
       `<div class="cd">${lines.map(h => `<div class="lcm-t">${h}</div>`).join('')}</div></div>`;
   }
-  // Вход кривой в карточку T2: край со стороны fromX, по высоте — строка метода, если карточка раскрыта и строка видна.
+  // Where a curve enters card T2: the edge on the side of fromX; the height is the method's row when the card is open and the row is visible.
   function port(T2, line, fromX) {
     const s2 = T2.s, right = fromX > T2.x;
     let y = T2.y;
@@ -3500,7 +3500,7 @@ function render(el, graph, studio) {
     return { x: right ? T2.x + T2.w * s2 / 2 : T2.x - T2.w * s2 / 2, y };
   }
 
-  // Расстановка набора по хозяину и слову (каждый кадр, пока что-то движется, и при прокрутке кода) + линии.
+  // Placing the set by its host and word (every frame while something moves, and when the code scrolls) + the lines.
   function placeGhosts() {
     if (!G) return;
     const it = G.host, a = G.a;
@@ -3516,25 +3516,25 @@ function render(el, graph, studio) {
       out.push(`<path class="ah ${cls}" d="M${f2(x)},${f2(y)} L${f2(bx - dy * wd)},${f2(by + dx * wd)} L${f2(bx + dy * wd)},${f2(by - dx * wd)} Z"/>`);
     };
     const dot = (x, y, cls = '') => out.push(`<circle class="${cls}" cx="${f2(x)}" cy="${f2(y)}" r="${(3.2 * s).toFixed(2)}"/>`);
-    // кривая с горизонтальными концами (выходит и входит горизонтально)
+    // a curve with horizontal ends (leaves and enters horizontally)
     const curve = (x1, y1, x2, y2, cls, arrow) => {
       const d = Math.max(24 * s, Math.abs(x2 - x1) * 0.45), sd = x2 >= x1 ? 1 : -1, c1 = x1 + d * sd, c2 = x2 - d * sd;
       out.push(`<path class="${cls}" d="M${f2(x1)},${f2(y1)} C${f2(c1)},${f2(y1)} ${f2(c2)},${f2(y2)} ${f2(x2)},${f2(y2)}"/>`);
       if (arrow) head(c2, y2, x2, y2, cls);
     };
-    // пузырёк / сообщение — под словом, хвостик вверх к нему
+    // a bubble / a message is under the word, its tail up to it
     for (const e of [G.bubble && G.bubble.el, G.msg]) if (e) gPut(e, wA.x - 12 * s, wBot.y + 7 * s, s);
     const B = G.bubble;
-    if (B && B.to === 'self' && G.defRow && G.defRow.isConnected) {      // дуга к определению в этой же карточке
+    if (B && B.to === 'self' && G.defRow && G.defRow.isConnected) {      // an arc to the definition in the same card
       const e = B.el, sx = e._x, sy = e._y + e._h * s / 2, end = codePt(it, a.box, B.nx - 4, G.defRow.offsetTop + ROW_H / 2);
       const c = Math.min(sx, end.x) - 30 * s;
       out.push(`<path class="cn" d="M${f2(sx)},${f2(sy)} C${f2(c)},${f2(sy)} ${f2(c)},${f2(end.y)} ${f2(end.x)},${f2(end.y)}"/>`);
       head(c, end.y, end.x, end.y, 'cn');
-    } else if (B && B.to === 'item' && B.T && !B.T.dying) {                 // кривая к карточке на карте
+    } else if (B && B.to === 'item' && B.T && !B.T.dying) {                 // a curve to a card on the map
       const e = B.el, mid = e._x + e._w * s / 2, p = port(B.T, B.def.nameLine, mid);
       curve(p.x > mid ? e._x + e._w * s : e._x, e._y + e._h * s / 2, p.x, p.y, 'bz', true);
     }
-    // список реализаций — справа от слова, над кодом; кривая из выбранной строки к реализации на карте
+    // the list of implementations is right of the word, above the code; a curve from the selected row to an implementation on the map
     const M = G.menu;
     if (M) {
       const e = M.el;
@@ -3545,8 +3545,8 @@ function render(el, graph, studio) {
         curve(p.x > mid ? e._x + e._w * s : e._x, e._y + (ro.offsetTop + ro.offsetHeight / 2) * s, p.x, p.y, 'bz', true);
       }
     }
-    // серая карточка — справа от карточки (или от списка). От слова: полоса по его строке до края кода, линия — от рамки
-    // карточки на высоте строки (поверх кода ничего не ложится); от списка — линия из его строки.
+    // the grey card is right of the card (or of the list). From a word: a strip along its row to the code's edge, the line from the card's
+    // border at the row's height (nothing lies over the code); from a list - a line from its row.
     if (G.card) {
       const e = G.card.el, h = e._h * s;
       let sx = cR, sy = wA.y, x = cR + 28 * s, cls = 'gl';
@@ -3559,7 +3559,7 @@ function render(el, graph, studio) {
       curve(sx, sy, x, ey, cls, false);
       dot(sx, sy, cls); dot(x, ey, cls);
     } else showRail(false);
-    // вызывающие — слева, по центру на строке объявления; линии сходятся в точку на левом краю карточки
+    // callers are on the left, centred on the declaration's row; the lines meet in a point on the card's left edge
     if (G.callers) {
       const e = G.callers.el, w = e._w * s, h = e._h * s, x = cL - 56 * s - w, y = wA.y - h / 2;
       gPut(e, x, y, s);
@@ -3569,7 +3569,7 @@ function render(el, graph, studio) {
       dot(cL, wA.y);
     }
     gLines.innerHTML = out.join('');
-    if (!G.revealed) {                                    // новое — в окно (вместе со словом, от которого оно)
+    if (!G.revealed) {                                    // the new one goes into the window (with the word it came from)
       G.revealed = true;
       let x0 = wA.x - 30 * s, y0 = wTop.y - 20 * s, x1 = wB.x + 30 * s, y1 = wBot.y + 20 * s;
       for (const e of G.els) if (e._s) { x0 = Math.min(x0, e._x); y0 = Math.min(y0, e._y); x1 = Math.max(x1, e._x + e._w * e._s); y1 = Math.max(y1, e._y + e._h * e._s); }
@@ -3577,25 +3577,25 @@ function render(el, graph, studio) {
     }
   }
   function revealBox(x0, y0, x1, y1) { revealRect(x0, y0, x1, y1); }
-  // Полоса по строке слова — от его рамки до правого края кода: из этой строки выходит линия к серой карточке.
+  // A strip along the word's row, from its frame to the code's right edge: the line to the grey card leaves this row.
   function showRail(on) {
     if (!on) { if (G.rail) { G.rail.remove(); G.rail = null; } return; }
     const a = G.a, left = a.x1 + 2;
     if (!G.rail) {
       G.rail = document.createElement('div');
       G.rail.className = 'lcm-grail';
-      a.rows.insertBefore(G.rail, G.mark && G.mark.parentElement === a.rows ? G.mark : null);   // рамка слова — поверх
+      a.rows.insertBefore(G.rail, G.mark && G.mark.parentElement === a.rows ? G.mark : null);   // the word's frame is on top
     }
     const w = Math.max(0, Math.max(a.rows.scrollWidth, a.box.scrollLeft + a.box.clientWidth) - left);
     const css = `left:${left.toFixed(1)}px;top:${a.y0 + 1}px;width:${w.toFixed(1)}px;height:${ROW_H - 2}px`;
     if (G.rail._css !== css) { G.rail._css = css; G.rail.style.cssText = css; }
   }
 
-  // ---------- ввод ----------
+  // ---------- input ----------
   const on = (t, ev, fn, o) => t.addEventListener(ev, fn, o);
   const inLiveCode = t => { const c = t && t.closest && t.closest('.lcm-code'); return !!c && (!!c.closest('.lcm-pop') || !!c.closest('.lcm-card.exp') || !!c.closest('.lcm-pile') || !!c.closest('.lcm-gh')); };
   const overUi = t => !!(t && t.closest && t.closest('.lcm-legend, .lcm-pop, .lcm-hint, .lcm-tip, .lcm-ghosts, button'));
-  /** Курсор над сноской рассказа: запомнить её карточку (лупа — см. targets). */
+  /** The cursor is over a story note: remember its card (magnifier - see targets). */
   const seeNote = t => {
     const sn = t && t.closest && t.closest('.lcm-sn');
     overNote = !!sn;
@@ -3609,23 +3609,23 @@ function render(el, graph, studio) {
     legend.classList.toggle('min', !legendOpen);
   });
   on(stage, 'contextmenu', e => { if (!inLiveCode(e.target)) e.preventDefault(); });
-  // Затемнение под окном дифа: нажатие по нему закрывает окно и до карты не доходит; колесо карту не крутит.
+  // The dimmed area under the diff window: a press on it closes the window and does not reach the map; the wheel does not zoom the map.
   on(popDim, 'pointerdown', e => { e.stopPropagation(); e.preventDefault(); closePop(); });
   for (const ev of ['click', 'dblclick', 'contextmenu']) on(popDim, ev, e => { e.stopPropagation(); e.preventDefault(); });
   on(popDim, 'wheel', e => { e.stopPropagation(); e.preventDefault(); }, { passive: false });
-  // Выделенный где-то в окне текст: нажатие на карте внутри него начинало родное перетаскивание браузера — за мышью
-  // ехал снимок всей карты, а камера стояла. Перетаскивание с карты — только своё; текст тащится лишь из живого кода.
+  // With text selected somewhere in the window, a press on the map inside the selection started the browser's own drag: a picture of
+  // the whole map followed the mouse while the camera stood. Drags from the map are only our own; text is dragged only from live code.
   on(stage, 'dragstart', e => { if (!inLiveCode(e.target)) e.preventDefault(); });
   const stagePt = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   on(stage, 'pointerdown', e => {
     if (e.target.closest('.lcm-legend, .lcm-pop, .lcm-ghosts') || inLiveCode(e.target)) return;
-    if (e.target.classList && e.target.classList.contains('lcm-pls') && e.offsetX >= e.target.clientWidth) return;   // полоса прокрутки пачки
+    if (e.target.classList && e.target.classList.contains('lcm-pls') && e.offsetX >= e.target.clientWidth) return;   // a pile's scroll bar
     const sel = window.getSelection && window.getSelection();
-    if (sel && !sel.isCollapsed) sel.removeAllRanges();     // нажатие на карте снимает выделение текста, как везде
+    if (sel && !sel.isCollapsed) sel.removeAllRanges();     // a press on the map clears the text selection, as everywhere
     const host = e.button === 0 && !e.target.closest('.lcm-ask, .lcm-file') && e.target.closest('.lcm-items [data-id]');
     const it = host ? S.items.get(host.dataset.id) : null, p = stagePt(e);
     let grab = null;
-    if (!it && e.button === 0 && !e.target.closest('[data-collapse], .lcm-sn')) {   // со сноски — двигается камера
+    if (!it && e.button === 0 && !e.target.closest('[data-collapse], .lcm-sn')) {   // from a note the camera is moved
       const tEl = e.target.closest('.lcm-lh');
       grab = tEl && tEl._comp ? { H: tEl._H, c: tEl._comp } : haloAt(p);
     }
@@ -3639,7 +3639,7 @@ function render(el, graph, studio) {
     const p = stagePt(e);
     mouse = overUi(e.target) ? null : p;
     seeNote(e.target);
-    if (!drag) {                                         // облако, которое можно утащить (за шапку или пустое поле), — ярче
+    if (!drag) {                                         // a cloud that can be dragged (by its header or empty margin) is brighter
       const tEl = e.target.closest && e.target.closest('.lcm-lh');
       const H = tEl && tEl._H ? tEl._H : !overUi(e.target) && !hoverOf(e.target) ? (haloAt(p) || {}).H : null;
       setGrabHot(H || null);
@@ -3648,7 +3648,7 @@ function render(el, graph, studio) {
       if (!drag.moved) {
         if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
         drag.moved = true;
-        try { stage.setPointerCapture(drag.pid); } catch (_) { /* ок */ }
+        try { stage.setPointerCapture(drag.pid); } catch (_) { /* fine */ }
         stage.classList.add('drag');
         tip.style.display = 'none';
         if (drag.item) { drag.item.held = true; drag.item.el.classList.add('held'); }
@@ -3657,12 +3657,12 @@ function render(el, graph, studio) {
       }
       const dt = Math.max(1, e.timeStamp - drag.t), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag.x = e.clientX; drag.y = e.clientY; drag.t = e.timeStamp;
-      if (drag.group) {                                  // облако тащим целиком; остальные стоят
+      if (drag.group) {                                  // dragging a whole cloud; the others stay
         const nx = (p.x - cam.x) / cam.z, ny = (p.y - cam.y) / cam.z, dx = nx - drag.gx, dy = ny - drag.gy;
         drag.gx = nx; drag.gy = ny;
         drag.gvx = drag.gvx * 0.5 + dx * 16.7 / dt * 0.5; drag.gvy = drag.gvy * 0.5 + dy * 16.7 / dt * 0.5;
         for (const i of drag.group.items) { i.x += dx; i.y += dy; i.hx = i.x; i.hy = i.y; }
-      } else if (drag.item) {                            // карточку тащим; остальные стоят
+      } else if (drag.item) {                            // dragging a card; the others stay
         const it = drag.item, nx = (p.x - cam.x) / cam.z - drag.offX, ny = (p.y - cam.y) / cam.z - drag.offY;
         it.vx = it.vx * 0.5 + (nx - it.x) * 16.7 / dt * 0.5; it.vy = it.vy * 0.5 + (ny - it.y) * 16.7 / dt * 0.5;
         it.x = it.hx = nx; it.y = it.hy = ny;
@@ -3688,7 +3688,7 @@ function render(el, graph, studio) {
     }
     grabHot = H;
   }
-  // Окно дифа закрывается кликом мимо (и вне карты) и по Esc.
+  // The diff window closes on a click elsewhere (outside the map too) and on Esc.
   const outsideDown = e => { if (!pop.hidden && !stage.contains(e.target)) closePop(); };
   const escKey = e => {
     if (e.key !== 'Escape' || (pop.hidden && !G)) return;
@@ -3698,18 +3698,18 @@ function render(el, graph, studio) {
   };
   document.addEventListener('pointerdown', outsideDown, true);
   document.addEventListener('keydown', escKey);
-  // прокрутка кода раскрытой карточки — стрелки ‹ › гаснут / зажигаются по тому, что на экране
+  // the code of an open card scrolls - the ‹ › arrows dim / light up by what is on the screen
   on(itemsL, 'scroll', e => {
     const host = e.target.closest && e.target.closest('.lcm-items [data-id]'), it = host && S.items.get(host.dataset.id);
     if (e.target._v) paintRows(e.target);
     if (it && it.exp) cardNavUpdate(it);
-    if (S.storyOn && it && it.kind === 'code') { storyDirty = true; kick(); }   // скобки рассказа едут с кодом в том же кадре
+    if (S.storyOn && it && it.kind === 'code') { storyDirty = true; kick(); }   // the story's braces move with the code in the same frame
     if (G && G.host === it) placeGhosts();
   }, { capture: true, passive: true });
   const hoverOf =t => { const h = t && t.closest && t.closest('.lcm-items [data-id]'); return h ? h.dataset.id : null; };
   on(itemsL, 'pointerover', e => { const id = hoverOf(e.target); if (id !== S.hover) { S.hover = id; updateHot(); rebuildEdges(); kick(); } });
   on(itemsL, 'pointerout', e => { const id = hoverOf(e.relatedTarget); if (id !== S.hover) { S.hover = id; updateHot(); rebuildEdges(); kick(); } });
-  // клик по имени в коде раскрытой карточки .cs — призраки (выделение текста мышью — не клик)
+  // a click on a name in the code of an open .cs card - ghosts (selecting text with the mouse is not a click)
   on(itemsL, 'click', e => {
     if (e.button !== 0 || e.detail > 1 || !e.target.closest || typeof studio.codeQuery !== 'function') return;
     const row = e.target.closest('.lcm-r'), card = row && row.closest('.lcm-card.exp.cs'), it = card && S.items.get(card.dataset.id);
@@ -3740,8 +3740,8 @@ function render(el, graph, studio) {
     const d = drag;
     drag = null;
     stage.classList.remove('drag');
-    const fresh = e.timeStamp - d.t < 90;               // отпустили на ходу — инерция камеры
-    // у перетаскивания пузырей инерции нет: облако, карточка, свёрток встают ровно там, где их отпустили
+    const fresh = e.timeStamp - d.t < 90;               // released in motion - the camera's inertia
+    // dragged bubbles have no inertia: a cloud, a card, a folded piece stand exactly where they were released
     if (d.moved && d.group) {
       for (const i of d.group.items) {
         i.held = false; i.el.classList.remove('held');
@@ -3763,10 +3763,10 @@ function render(el, graph, studio) {
   };
   on(stage, 'pointerup', endDrag);
   on(stage, 'pointercancel', endDrag);
-  // Сноска: её карточка — как от клика по ней; описанные строки не в окне кода — прокрутка к ним.
-  // Код грузится (первый раз или заново) — строки сноски ждут его (loadCode ставит окно к ним сам); иначе окно кода
-  // едет к ним своей анимацией: каждый кадр — прямо scrollTop, так что прокрутку не сбивает ничто между кадрами.
-  // Видны целиком и не у самого края — окно стоит.
+  // A note: its card acts as if it was clicked; the described lines are not in the code window - scroll to them.
+  // The code is loading (the first time or again) - the note's lines wait for it (loadCode puts the window at them); otherwise the code
+  // window goes to them by its own animation: scrollTop directly every frame, so nothing between frames breaks the scrolling.
+  // Seen whole and not right at the edge - the window stays.
   function noteGo(n, ctrl) {
     const it = repOf(n.card);
     if (!it || !it.el) return;
@@ -3781,7 +3781,7 @@ function render(el, graph, studio) {
     if (y0 >= st + ROW_H && y1 <= st + h - ROW_H) return;
     glideCode(box, spanTop(box, sp));
   }
-  // Верх окна кода, при котором строки окна sp — посередине (длиннее окна — с первой, строкой выше).
+  // The top of the code window with rows sp in the middle (longer than the window - from the first, one row higher).
   function spanTop(box, sp) {
     const h = box.clientHeight || boxH(box), y0 = sp[0] * ROW_H + 4, y1 = (sp[1] + 1) * ROW_H + 4;
     return Math.max(0, Math.min(y1 - y0 > h - 2 * ROW_H ? y0 - ROW_H : (y0 + y1 - h) / 2, box.scrollHeight - h));
@@ -3800,11 +3800,11 @@ function render(el, graph, studio) {
     const sn = t.closest && t.closest('.lcm-sn');
     if (sn && sn._note) { noteGo(sn._note, ctrl); return; }
     const cb = t.closest && t.closest('[data-collapse]');
-    if (cb) {                                            // «−» у заголовка куска — свернуть только этот кусок, плашка — под мышь
+    if (cb) {                                            // "−" at a piece's title - fold only this piece, its plate under the mouse
       const tEl = cb.closest('.lcm-lh'), cl = S.clusters.get(cb.dataset.collapse);
       if (tEl && tEl._comp && tEl._H) {
-        // последний кусок с карточками — сворачивается вся группа в свою плашку (иначе облако вокруг одной её же
-        // плашки: «облако в облаке»); свёрнутые раньше куски — обратно в группу, раскроется целиком
+        // the last piece with cards - the whole group collapses into its plate (otherwise there is a cloud around its own only
+        // plate: "a cloud in a cloud"); pieces folded before go back into the group, it will expand whole
         const g = tEl._H.cl, piece = new Set(tEl._comp.items);
         const rest = [...S.items.values()].some(i => !i.dying && !piece.has(i) && i.chain && i.chain.includes('c:' + g.id) &&
           !(i.fold && S.folds[i.fold] && S.folds[i.fold].cl === g.id));
@@ -3817,7 +3817,7 @@ function render(el, graph, studio) {
     const it = host && S.items.get(host.dataset.id);
     if (it && t.closest('.lcm-ask')) { studio.ask(T('mv.ask', { label: it.d.label, where: it.d.file ? ` (${it.d.file}:${it.d.line || 1})` : '' })); return; }
     if (it && t.closest('.lcm-file') && it.d.file) { studio.open(it.d.file, it.d.line || 1); return; }
-    if (it && it.kind === 'pile') {                     // пачка: строка — диф файла (его .meta — диф .meta), мимо строк — выбор
+    if (it && it.kind === 'pile') {                     // a pile: a row - the file's diff (its .meta - the .meta diff), past the rows - a selection
       const row = t.closest('.lcm-pr'), id = row && row.dataset.f, m = id && S.nodes.get(id);
       if (m && t.closest('.lcm-meta') && m._meta) {
         const mm = m._meta, df = diffOf(mm);
@@ -3832,23 +3832,23 @@ function render(el, graph, studio) {
     }
     const nb = it && t.closest('.lcm-cnav button');
     if (nb) { if (!nb.disabled) cardNav(it, nb.classList.contains('pv') ? -1 : 1); return; }
-    if (it && t.closest('.lcm-meta') && it.d._meta) {   // прикреплённый .meta — его диф в окне дифа
+    if (it && t.closest('.lcm-meta') && it.d._meta) {   // an attached .meta - its diff in the diff window
       const m = it.d._meta, df = diffOf(m);
       closePop(); select(it.id);
       showDiff({ file: m.file, label: m.label, hunks: df.hunks, rev: df.rev, section: df.section, snippet: m.snippet, state: fileStateOf(m, df), baseRev: m.baseRev, binary: !!m.binary, code: false });
       return;
     }
-    if (!pop.hidden && it !== popItem) closePop();     // клик в любое другое место — окно дифа схлопывается
-    for (const p of S.items.values()) if (p.kind === 'pile' && p.pdId) closePileDiff(p);   // и раскрытый файл пачки
+    if (!pop.hidden && it !== popItem) closePop();     // a click anywhere else - the diff window closes
+    for (const p of S.items.values()) if (p.kind === 'pile' && p.pdId) closePileDiff(p);   // and a pile's open file
     if (!it) { collapseAll(); select(null); return; }
-    if (it.kind === 'plate') { if (it.fold) unfold(it.fold, { x: it.hx, y: it.hy }, !!it.pin); else setOpen(it.cl, true); return; }   // клик по плашке — раскрыть
+    if (it.kind === 'plate') { if (it.fold) unfold(it.fold, { x: it.hx, y: it.hy }, !!it.pin); else setOpen(it.cl, true); return; }   // a click on a plate - expand
     select(it.id);
     if (it.kind === 'code') expand(it, ctrl);
     else if (it.kind === 'asset') { if (popItem === it) closePop(); else openAsset(it); }
   }
   on(stage, 'dblclick', e => {
     const host = e.target.closest('.lcm-items [data-id]');
-    if (host) {                                          // двойной клик по заголовку — открепить, вернуть в раскладку
+    if (host) {                                          // a double click on the header - unpin, back into the layout
       const it = S.items.get(host.dataset.id);
       if (it && it.pin && !e.target.closest('.lcm-cnav') && (it.kind === 'code' ? e.target.closest('.lcm-ch, .lcm-ct') : it.kind !== 'pile' || e.target.closest('.lcm-ph, .lcm-pd'))) unpin(it);
       return;
@@ -3857,15 +3857,15 @@ function render(el, graph, studio) {
   });
   on(stage, 'wheel', e => {
     const p = stagePt(e), dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-    // над списком пачки (читаемой, не мелкой: на экране не меньше 0.45 своего размера) и над раскрытым в ней дифом —
-    // только прокрутка; в конце списка / дифа колесо ничего не делает. Мелкую пачку колесо масштабирует, как карту.
+    // over a pile's list (a readable one: at least 0.45 of its size on the screen) and over the diff open in it -
+    // only scrolling; at the end of the list / diff the wheel does nothing. A small pile is zoomed by the wheel like the map.
     const pl = e.target.closest && e.target.closest('.lcm-pls'), pit = pl && S.items.get(pl.closest('[data-id]').dataset.id);
     if (pl && pit && pit.s * cam.z >= 0.45) {
       const sc = e.target.closest('.lcm-pdf') || pl;
       if (!(dy < 0 ? sc.scrollTop > 0 : sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1)) e.preventDefault();
       return;
     }
-    if (!pl && inLiveCode(e.target)) return;          // колесо над кодом раскрытой карточки или дифом — прокрутка
+    if (!pl && inLiveCode(e.target)) return;          // the wheel over the code of an open card or a diff - scrolling
     e.preventDefault();
     if (cam.tx != null) cam.tx = cam.ty = null;
     cam.vx = cam.vy = 0;
@@ -3890,16 +3890,16 @@ function render(el, graph, studio) {
     tip.style.top = (e.clientY - r.top + 14) + 'px';
   });
   on(svg, 'pointerout', e => { const g = e.target.closest('.lcm-e'); if (g) g.classList.remove('hover'); tip.style.display = 'none'; });
-  // Размер окна меняется (тянут разделитель): камера та же — облака в мире на месте, слой облаков остаётся как есть;
-  // точная перерисовка (с новой видимой частью) — один раз, когда размер перестал меняться. Перерисовка облаков на
-  // каждом шаге разделителя — тяжёлый фильтр в каждом кадре: облака дёргаются.
+  // The window's size changes (a divider is dragged): the camera is the same - clouds stay in place in the world, their layer is left as it is;
+  // the exact redraw (with the new visible part) comes once, when the size stops changing. Redrawing clouds at
+  // every step of the divider is a heavy filter in every frame: the clouds shake.
   let resizeT = 0;
   const ro = new ResizeObserver(() => {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (w === vw && h === vh) return;
     vw = w || 1; vh = h || 1;
     linesDirty = true; storyDirty = true;
-    // облака — не на каждый пиксель ресайза, а не чаще раза в 120 мс и раз после него
+    // clouds: not at every pixel of a resize but at most once in 120 ms and once after it
     if (!resizeT) resizeT = setTimeout(() => { resizeT = 0; if (!destroyed) { dirty(); kick(); } }, 120);
     kick();
   });
@@ -3910,22 +3910,22 @@ function render(el, graph, studio) {
   if (io) io.observe(stage);
   document.addEventListener('visibilitychange', still);
 
-  // ---------- старт ----------
+  // ---------- start ----------
   S.g = graph || {};
   { const st = loadState(); S.pins = st.pins && typeof st.pins === 'object' ? Object.assign({}, st.pins) : {};
     if (st.folds && typeof st.folds === 'object') for (const [fid, f] of Object.entries(st.folds)) if (f && typeof f.cl === 'string' && Array.isArray(f.ids)) S.folds[fid] = { cl: f.cl, ids: f.ids.slice(), rel: f.rel && typeof f.rel === 'object' ? f.rel : {} };
     for (const k of ['shut', 'open', 'seen']) if (Array.isArray(st[k])) S[k] = new Set(st[k].filter(x => typeof x === 'string'));
-    S.storySig = typeof st.story === 'string' ? st.story : '';   // места сохранены при других главах — раскладка заново
+    S.storySig = typeof st.story === 'string' ? st.story : '';   // the places were saved with other chapters - lay out anew
   }
   ingest(graph || {}, false);
   layoutHomes();
-  if (S.fitAfter) { S.fitAfter = false; saveState(); }                  // камера и так встанет на всю карту ниже
+  if (S.fitAfter) { S.fitAfter = false; saveState(); }                  // the camera will show the whole map below anyway
   for (const it of S.items.values()) { it.x = it.hx; it.y = it.hy; it.s = it.sT = baseS(it); it.o = it.oT = it.vis ? 1 : 0; }
-  targets(); physics();                                                  // первая картинка — уже устоявшаяся
+  targets(); physics();                                                  // the first picture is already a settled one
   fit(true, false);
   applyWorld(); applyItems(); renderHalos(); drawLines(); drawStory();
 
-  // Блок файла: на карте — сам пузырь; в схлопнутой группе — раскрыть группы на пути к нему.
+  // A file's block: on the map - the bubble itself; in a collapsed group - expand the groups on the way to it.
   function findByFile(file) {
     const f = normPath(file);
     if (!f) return null;
@@ -3954,19 +3954,19 @@ function render(el, graph, studio) {
       const fresh = [...S.items.values()].filter(i => i.born);
       layoutHomes();
       if (S.fitAfter) { S.fitAfter = false; fit(false, true); saveState(); }
-      // новое вылетает из своей плашки класса или из центра группы
+      // a new one flies out of its class plate or the group's centre
       for (const it of fresh) {
         it.born = false;
         const p = S.items.get(it.d.parent);
         const src = p && p !== it && p.o > 0.02 ? p : null;
         it.x = src ? src.x : it.hx; it.y = src ? src.y : it.hy; it.px = it.x; it.py = it.y;
         it.s = 0.05; it.o = 0;
-        if (it.kind === 'code') { it.el.classList.add('born'); setTimeout(() => it.el.classList.remove('born'), 2800); }   // новая карточка — новый элемент: перезапуск не нужен
+        if (it.kind === 'code') { it.el.classList.add('born'); setTimeout(() => it.el.classList.remove('born'), 2800); }   // a new card is a new element: no restart is needed
       }
       kick();
     },
-    // Левая панель файлов: показать блок файла, если он есть на карте (из схлопнутой группы — раскрыв её).
-    // Нет блока — false (окно откроет openDiff).
+    // The file panel on the left: show the file's block if it is on the map (from a collapsed group - expanding it).
+    // No block - false (the window opens openDiff).
     reveal(file, section) {
       const it = findByFile(file);
       if (!it) return false;
@@ -3977,8 +3977,8 @@ function render(el, graph, studio) {
       select(it.id);
       return true;
     },
-    // Окно дифа без блока на карте: { file, section?, rev?, baseRev?, hunks?, state?, binary? }.
-    // Файл есть на карте в схлопнутой группе — группа раскрывается.
+    // The diff window without a block on the map: { file, section?, rev?, baseRev?, hunks?, state?, binary? }.
+    // The file is on the map in a collapsed group - the group expands.
     openDiff(o) {
       if (!o || !o.file) return false;
       closePop();
@@ -3991,7 +3991,7 @@ function render(el, graph, studio) {
       return true;
     },
     closeDiff() { closePop(); },
-    // Состояние вида для сохранения окном (закреплённые карточки): см. FORMAT.md.
+    // The view's state for the window to save (pinned cards): see FORMAT.md.
     state() { return viewState(); },
     destroy() {
       destroyed = true;

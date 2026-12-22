@@ -1,11 +1,11 @@
-// Focus · «Карта правок 3D» — две модели FBX рядом с общей камерой (старая слева, новая справа).
-// Обычный скрипт: ставит window.lcmMeshPair = { mount(el, left, right, { texts }) → Promise<{ dispose() }> }.
-// three.js + FBXLoader — локальная сборка vendor/three-fbx.min.js, грузится лениво при первом mount.
-// Один WebGL-контекст на пару: два вида через viewport/scissor, рендер только по событию.
+// Focus - the change map: two FBX models side by side with a shared camera (the old one left, the new one right).
+// A plain script: sets window.lcmMeshPair = { mount(el, left, right, { texts }) -> Promise<{ dispose() }> }.
+// three.js + FBXLoader is the local build vendor/three-fbx.min.js, loaded at the first mount.
+// One WebGL context per pair: two views by viewport/scissor, drawn only on an event.
 (function () {
   'use strict';
 
-  // Путь к себе: у классического скрипта — currentScript; при import как модуля — из стека вызова.
+  // The script's own path: currentScript for a classic script; from the call stack when imported as a module.
   const SELF = (document.currentScript && document.currentScript.src) || (function () {
     const m = String(new Error().stack || '').match(/((?:file|https?|app):\/\/[^\s)]*?mesh-pair\.js)/);
     return m ? m[1] : location.href;
@@ -38,10 +38,10 @@
     return d;
   }
 
-  // Разбор FBX: только геометрия, свои материалы «глина»; свет и камеры из файла выкидываются.
+  // Reading an FBX: geometry only, with our own "clay" materials; the file's lights and cameras are dropped.
   function parseFbx(T, buf, material) {
     const manager = new T.LoadingManager();
-    manager.setURLModifier(() => PIXEL); // текстуры из fbx не нужны — не ходим за файлами
+    manager.setURLModifier(() => PIXEL); // the fbx's textures are not needed - no requests for files
     const root = new T.FBXLoader(manager).parse(buf, '');
     const drop = [];
     let tris = 0, verts = 0, meshes = 0;
@@ -65,7 +65,7 @@
     return { root, box, tris, verts };
   }
 
-  // FBXLoader отдаёт неиндексированную геометрию — вершины считаем по уникальным позициям.
+  // FBXLoader gives geometry without an index - vertices are counted by unique positions.
   function countUniquePositions(pos) {
     const seen = new Set(), a = pos.array, n = pos.count, s = pos.itemSize;
     if (!pos.isInterleavedBufferAttribute && s === 3) {
@@ -83,7 +83,7 @@
       (opts && opts.texts) || {});
     const fmt = (n) => n.toLocaleString();
 
-    // --- разметка ---
+    // --- markup ---
     el.textContent = '';
     const root = div(el, { position: 'relative', width: '100%', height: '100%', minHeight: '160px', background: GAP_BG,
       userSelect: 'none', touchAction: 'none', overflow: 'hidden', borderRadius: '4px' });
@@ -113,7 +113,7 @@
       dispose() {
         if (disposed) return;
         disposed = true;
-        cleanups.splice(0).reverse().forEach((f) => { try { f(); } catch (_) { /* уже освобождено */ } });
+        cleanups.splice(0).reverse().forEach((f) => { try { f(); } catch (_) { /* already released */ } });
         root.remove();
       },
     };
@@ -130,7 +130,7 @@
     }
     if (disposed) return handle;
 
-    // --- модели ---
+    // --- models ---
     const material = new T.MeshStandardMaterial({ color: 0xc9c9c9, roughness: 0.85, metalness: 0, side: T.DoubleSide });
     cleanups.push(() => material.dispose());
     for (const s of sides) {
@@ -148,7 +148,7 @@
     cleanups.push(() => loaded.forEach((s) => s.model.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); })));
     if (!loaded.length) return handle;
 
-    // --- общий габарит, сцены ---
+    // --- common bounds, scenes ---
     const box = new T.Box3();
     loaded.forEach((s) => box.union(s.model.box));
     const target = box.getCenter(new T.Vector3());
@@ -170,7 +170,7 @@
       s.lights = [key, fill];
     }
 
-    // --- рендерер: один контекст на обе стороны ---
+    // --- renderer: one context for both sides ---
     let renderer;
     try {
       renderer = new T.WebGLRenderer({ canvas, antialias: true });
@@ -222,7 +222,7 @@
       }
     }
 
-    // --- управление: одна камера на обе стороны ---
+    // --- controls: one camera for both sides ---
     let drag = null;
     function on(target_, type, fn, o) {
       target_.addEventListener(type, fn, o);
@@ -239,7 +239,7 @@
       if (e.target === wireBtn) { e.stopPropagation(); return; }
       stop(e);
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: e.button === 0 && !e.shiftKey ? 'orbit' : 'pan' };
-      try { root.setPointerCapture(e.pointerId); } catch (_) { /* не критично */ }
+      try { root.setPointerCapture(e.pointerId); } catch (_) { /* not critical */ }
     });
     on(root, 'pointermove', (e) => {
       e.stopPropagation();
@@ -258,7 +258,7 @@
     const end = (e) => {
       e.stopPropagation();
       if (drag && e.pointerId === drag.id) {
-        try { root.releasePointerCapture(e.pointerId); } catch (_) { /* уже отпущен */ }
+        try { root.releasePointerCapture(e.pointerId); } catch (_) { /* already released */ }
         drag = null;
       }
     };

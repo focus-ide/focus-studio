@@ -1,4 +1,4 @@
-# X-ray (Рентген)
+# X-ray
 
 The whole branch on one screen, SeeSoft style (Eick, Steffen, Sumner, 1992).
 
