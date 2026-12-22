@@ -399,7 +399,7 @@ export class Members {
   menu(mid: string, x: number, y: number) {
     const m = this.get(mid);
     if (!m || m.gone) return;
-    const who = fullName(m), st = this.states.get(mid), paused = !!this.paused[mid], busy = this.busy(mid);
+    const st = this.states.get(mid), paused = !!this.paused[mid], busy = this.busy(mid);
     const cur = this.current(mid);
     const hold = paused ? this.holds[mid] : undefined;
     popup(x, y, (close) => {

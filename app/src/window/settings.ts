@@ -84,7 +84,7 @@ export function openSettings(api: SettingsApi) {
 async function generalPage(api: SettingsApi, body: HTMLElement) {
   body.replaceChildren();
   body.appendChild(h("h2", "", t("set.general")));
-  const { chosen, active } = await api.langGet();
+  const { chosen } = await api.langGet();
   const wrap = h("label", "dlg-field");
   const sel = h("select") as HTMLSelectElement;
   for (const [v, k] of [["system", "set.langSystem"], ["ru", "set.langRu"], ["en", "set.langEn"]]) {
@@ -103,79 +103,31 @@ async function generalPage(api: SettingsApi, body: HTMLElement) {
     note.textContent = t("set.langNote");
     restart.hidden = false;
   });
-  void active;
   body.append(wrap, note, restart);
   await workDir(api, body);
-  await guide(api, body);
-  await autoPause(api, body);
-  await trustTabs(api, body);
-  await versionsSwitch(api, body);
-  await crashReports(api, body);
+  // the Focus guide as a Claude Code skill in the user's ~/.claude/skills/focus (on by default)
+  await checkbox(body, "set.claudeGuide", api.guideGet, api.guideSet);
+  // the autopause: an AI is held before its account's limit runs out, and goes on when it renews
+  await checkbox(body, "set.autoPause", api.autoPauseGet, api.autoPauseSet);
+  // trust: the CLIs do not ask about the tabs' own folders
+  await checkbox(body, "set.trustTabs", api.trustTabsGet, api.trustTabsSet);
+  // versions: each tab's own folder a local git repository with a version per finished stage (off by default)
+  await checkbox(body, "set.versions", api.versionsOnGet, api.versionsOnSet);
+  // Focus's own crashes sent to its developers without asking (on by default)
+  await checkbox(body, "set.crashReports", api.crashReportsGet, api.crashReportsSet);
   await updates(api, body);
 }
 
-/** General -> Focus's own crashes sent to its developers without asking (on by default). */
-async function crashReports(api: SettingsApi, body: HTMLElement) {
+/** A setting that is on or off: a checkbox with its name (the key) and a note under it (the key + "Note"). */
+async function checkbox(body: HTMLElement, key: string, get: () => Promise<boolean>, set: (on: boolean) => Promise<unknown>) {
   const field = h("div", "dlg-field");
   const row = h("label", "upd-auto");
   const box = h("input") as HTMLInputElement;
   box.type = "checkbox";
-  box.checked = await api.crashReportsGet();
-  box.addEventListener("change", () => void api.crashReportsSet(box.checked));
-  row.append(box, h("span", "", t("set.crashReports")));
-  field.append(row, h("p", "dlg-note", t("set.crashReportsNote")));
-  body.appendChild(field);
-}
-
-/** General -> the Focus guide as a Claude Code skill in the user's ~/.claude/skills/focus (on by default). */
-async function guide(api: SettingsApi, body: HTMLElement) {
-  const field = h("div", "dlg-field");
-  const row = h("label", "upd-auto");
-  const box = h("input") as HTMLInputElement;
-  box.type = "checkbox";
-  box.checked = await api.guideGet();
-  box.addEventListener("change", () => void api.guideSet(box.checked));
-  row.append(box, h("span", "", t("set.claudeGuide")));
-  field.append(row, h("p", "dlg-note", t("set.claudeGuideNote")));
-  body.appendChild(field);
-}
-
-/** General -> the autopause: an AI is held before its account's limit runs out, and goes on when it renews. */
-async function autoPause(api: SettingsApi, body: HTMLElement) {
-  const field = h("div", "dlg-field");
-  const row = h("label", "upd-auto");
-  const box = h("input") as HTMLInputElement;
-  box.type = "checkbox";
-  box.checked = await api.autoPauseGet();
-  box.addEventListener("change", () => void api.autoPauseSet(box.checked));
-  row.append(box, h("span", "", t("set.autoPause")));
-  field.append(row, h("p", "dlg-note", t("set.autoPauseNote")));
-  body.appendChild(field);
-}
-
-/** General -> trust: the CLIs do not ask about the tabs' own folders. */
-async function trustTabs(api: SettingsApi, body: HTMLElement) {
-  const field = h("div", "dlg-field");
-  const row = h("label", "upd-auto");
-  const box = h("input") as HTMLInputElement;
-  box.type = "checkbox";
-  box.checked = await api.trustTabsGet();
-  box.addEventListener("change", () => void api.trustTabsSet(box.checked));
-  row.append(box, h("span", "", t("set.trustTabs")));
-  field.append(row, h("p", "dlg-note", t("set.trustTabsNote")));
-  body.appendChild(field);
-}
-
-/** General -> versions: each tab's own folder a local git repository with a version per finished stage (off by default). */
-async function versionsSwitch(api: SettingsApi, body: HTMLElement) {
-  const field = h("div", "dlg-field");
-  const row = h("label", "upd-auto");
-  const box = h("input") as HTMLInputElement;
-  box.type = "checkbox";
-  box.checked = await api.versionsOnGet();
-  box.addEventListener("change", () => void api.versionsOnSet(box.checked));
-  row.append(box, h("span", "", t("set.versions")));
-  field.append(row, h("p", "dlg-note", t("set.versionsNote")));
+  box.checked = await get();
+  box.addEventListener("change", () => void set(box.checked));
+  row.append(box, h("span", "", t(key)));
+  field.append(row, h("p", "dlg-note", t(`${key}Note`)));
   body.appendChild(field);
 }
 
