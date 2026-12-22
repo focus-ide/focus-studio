@@ -2,7 +2,7 @@
 // size) and its actions - open, rename, open the folder, move to the user's projects, export, delete to the Recycle Bin -
 // shared by the projects window, the "+" menu and the tab's own menu.
 import { lang, t } from "./i18n.js";
-import { confirmYesNo, showError } from "./filesPanel.js";
+import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { h } from "./helpers.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */

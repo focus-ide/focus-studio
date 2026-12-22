@@ -6,7 +6,7 @@ import type { AutoHolds, FocusApi } from "../bridge.js";
 import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "../tabTypes.js";
 import { lang, t } from "./i18n.js";
 import { familyName, llmIcon, whoEl, whoLine } from "./llmIcons.js";
-import { confirmYesNo, showError } from "./filesPanel.js";
+import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
 import { h } from "./helpers.js";
 

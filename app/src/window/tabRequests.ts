@@ -3,7 +3,7 @@
 import type { JumpAnswer } from "../bridge.js";
 import type { FrameKind, FrameSet } from "../tabTypes.js";
 import { api } from "./boot.js";
-import { showError } from "./filesPanel.js";
+import { showError } from "./confirmDialogs.js";
 import { SETS, SET_IDS } from "./frames.js";
 import { words } from "./helpers.js";
 import { t } from "./i18n.js";

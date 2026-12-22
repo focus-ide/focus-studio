@@ -5,7 +5,7 @@ import type { TabInfo } from "../tabTypes.js";
 import { api, setWindowSkin, tabStrip } from "./boot.js";
 import { cacheTake } from "./cache.js";
 import { showEmpty } from "./emptyScreen.js";
-import { showError } from "./filesPanel.js";
+import { showError } from "./confirmDialogs.js";
 import { t } from "./i18n.js";
 import { setsMenu } from "./setsMenu.js";
 import { DEFAULT_SKIN, initSkins, onTabSkins } from "./skins.js";

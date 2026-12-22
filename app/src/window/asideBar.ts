@@ -2,7 +2,7 @@
 // buttons Take, Discard and ×.
 import type { JumpAside } from "../bridge.js";
 import { api } from "./boot.js";
-import { showError } from "./filesPanel.js";
+import { showError } from "./confirmDialogs.js";
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
 import type { TabPage } from "./tabPage.js";

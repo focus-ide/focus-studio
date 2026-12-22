@@ -1,7 +1,7 @@
 // What the main process tells about the tabs: each word goes to its tab's page.
 import type { AllLimits } from "../tabTypes.js";
 import { api } from "./boot.js";
-import { showError } from "./filesPanel.js";
+import { showError } from "./confirmDialogs.js";
 import { earlyReady, pages } from "./tabs.js";
 
 /** The accounts' limits: one snapshot for the app. */

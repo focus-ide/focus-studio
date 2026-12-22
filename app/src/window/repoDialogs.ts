@@ -1,6 +1,6 @@
 // Projects window pages: create a new repository under an account, clone one of the account's repositories.
 import { t } from "./i18n.js";
-import type { AccountView } from "./settings.js";
+import type { AccountView } from "./accountForms.js";
 import { h } from "./helpers.js";
 
 export interface RepoInfo { owner: string; name: string; fullName: string; private: boolean; https: string; ssh: string; description?: string; defaultBranch?: string }

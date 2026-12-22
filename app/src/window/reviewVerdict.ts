@@ -1,8 +1,7 @@
-import { t } from "./i18n.js";
-import { h } from "./helpers.js";
-
 // Review verdict card (review tab, top of the git column): Claude's review_verdict - can the branch be merged, impact
 // rows the project's review instructions ask for, and problem + fix pairs for the PR author, each copyable.
+import { t } from "./i18n.js";
+import { h } from "./helpers.js";
 
 export type Effect = "worse" | "better" | "none";
 export interface Impact { name: string; effect: Effect; confidence: number }

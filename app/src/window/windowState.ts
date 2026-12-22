@@ -4,7 +4,7 @@ import type { SavedTab, UiState } from "../bridge.js";
 import { api } from "./boot.js";
 import { cacheKeep } from "./cache.js";
 import type { FontControl } from "./consoles.js";
-import { showError } from "./filesPanel.js";
+import { showError } from "./confirmDialogs.js";
 import { samePath, words } from "./helpers.js";
 import { t } from "./i18n.js";
 import { activate, barOrder, current, openTab, pages } from "./tabs.js";
