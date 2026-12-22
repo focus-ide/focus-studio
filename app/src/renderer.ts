@@ -522,6 +522,7 @@ class TabPage {
     this.refreshBackdrop();
     this.tabEl.style.setProperty("--tab-accent", skinAccent(s));
     this.consoles.setTheme();
+    this.board.setTheme();
     this.map.setTheme();
     if (current === this) setWindowSkin(s);
   }

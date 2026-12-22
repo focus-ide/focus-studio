@@ -846,6 +846,7 @@ body.resizing iframe { pointer-events: none; }
 .duo-board { display: flex; flex-direction: column; overflow: hidden; }
 .duo-bbody { flex: 1; min-height: 0; position: relative; }
 .duo-bframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #121212; }
+.duo-bframe.glass { background: none; } /* a picture behind the frames: the board draws its own background over it (static/board/board.js) */
 /* the AIs' names at the board header's right: bright while that AI changes the board and 5 s after, dimmed otherwise; the
    one the person follows has a ring in its colour, and the board an outline in it */
 .duo-who { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 1px 3px; overflow: hidden; }

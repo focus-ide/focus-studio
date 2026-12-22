@@ -75,6 +75,7 @@ let queue = Promise.resolve(); // the agents' calls, one at a time
 window.addEventListener("message", (e) => {
   if (e.source !== up || !e.data) return;
   if (e.data.type === "init") start(e.data);
+  else if (e.data.type === "glass") setGlass(Number(e.data.alpha));
   else if (e.data.type === "tool") { const m = e.data; queue = queue.then(() => run(m)); }
   else if (e.data.type === "follow") follow(e.data.agent);
   else if (e.data.type === "members") names = e.data.names ?? {};
@@ -116,6 +117,25 @@ function storeNew(files) {
   }
 }
 
+// ---------- the background ----------
+// In a skin with a picture behind the frames the board's background lets a little of it through ("glass", its opacity; the
+// panel tells it). Only on the screen: the scene is kept, and pictures of the board are made, with the plain colour.
+
+let glass = 1;
+const plainBg = (c) => (/^#[0-9a-f]{8}$/i.test(c ?? "") ? c.slice(0, 7) : c || "#ffffff");
+const glassBg = (c) => { const p = plainBg(c); return glass < 1 && /^#[0-9a-f]{6}$/i.test(p) ? p + Math.round(glass * 255).toString(16).padStart(2, "0") : p; };
+function setGlass(a) {
+  glass = a > 0 && a < 1 ? a : 1;
+  document.documentElement.classList.toggle("glass", glass < 1);
+  drawBg();
+}
+/** The background as it is to be now: plain while the dialog that saves the board as a picture is open. */
+function drawBg() {
+  if (!api) return;
+  const s = api.getAppState(), want = s.openDialog?.name === "imageExport" ? plainBg(s.viewBackgroundColor) : glassBg(s.viewBackgroundColor);
+  if (want !== s.viewBackgroundColor) api.updateScene({ appState: { viewBackgroundColor: want }, captureUpdate: CaptureUpdateAction.NEVER });
+}
+
 let started = false, fixedOnLoad = false;
 function start({ scene, files: pics, lang, labels }) {
   if (started) return;
@@ -146,8 +166,9 @@ function start({ scene, files: pics, lang, labels }) {
   appState.currentItemRoughness ??= 0; // straight lines; the user can still pick another style per element
   appState.currentItemFontFamily ??= FONT;
   delete appState.collaborators;
+  appState.viewBackgroundColor = glassBg(appState.viewBackgroundColor);
   createRoot(document.getElementById("app")).render(h(Excalidraw, {
-    excalidrawAPI: (a) => { if (a && !api) { api = a; setTimeout(() => loadedOk(), 5000); } }, // the first change says it sooner
+    excalidrawAPI: (a) => { if (a && !api) { api = a; drawBg(); setTimeout(() => loadedOk(), 5000); } }, // the first change says it sooner
     initialData: { elements, appState, files, scrollToContent: true },
     theme: "dark",
     langCode: lang === "ru" ? "ru-RU" : "en",
@@ -163,7 +184,8 @@ function start({ scene, files: pics, lang, labels }) {
 }
 
 let lastVersion = "", saveTimer = 0, idsTimer = 0;
-function changed(elements, _state, files) {
+function changed(elements, state, files) {
+  if (glass < 1 && (state.openDialog?.name === "imageExport") === (plainBg(state.viewBackgroundColor) !== state.viewBackgroundColor)) setTimeout(drawBg, 0); // another colour picked, that dialog opened or closed
   const v = `${getSceneVersion(elements)}:${Object.keys(files).length}`;
   if (v === lastVersion) return;
   const first = !lastVersion;
@@ -190,7 +212,7 @@ function save() {
   const files = {};
   for (const [id, f] of Object.entries(api.getFiles()))
     files[id] = { id, mimeType: f.mimeType, created: f.created, ...(stored.has(id) ? { size: stored.get(id) } : {}) };
-  const json = serializeAsJSON(api.getSceneElements(), api.getAppState(), files, "local");
+  const json = serializeAsJSON(api.getSceneElements(), { ...api.getAppState(), viewBackgroundColor: plainBg(api.getAppState().viewBackgroundColor) }, files, "local");
   // the id counters go with the scene (Excalidraw's own reader skips the field)
   post({ type: "save", json: json.replace("{", `{\n  "focus": ${JSON.stringify({ ids: nextNum })},`) });
 }
@@ -897,7 +919,7 @@ async function shot({ item, id, ids }) {
   }
   const blob = await exportToBlob({
     elements, files: api.getFiles(), mimeType: "image/png", exportPadding: crop ? 16 : 24,
-    appState: { exportBackground: true, viewBackgroundColor: api.getAppState().viewBackgroundColor, exportWithDarkMode: true },
+    appState: { exportBackground: true, viewBackgroundColor: plainBg(api.getAppState().viewBackgroundColor), exportWithDarkMode: true },
     getDimensions: (w, hh) => { const s = Math.min(2, 2000 / Math.max(w, hh, 1)); return { width: Math.round(w * s), height: Math.round(hh * s), scale: s }; },
   });
   return { text: `A picture of ${what}${note}`, png: new Uint8Array(await blob.arrayBuffer()) };

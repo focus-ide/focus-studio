@@ -91,6 +91,7 @@ export class DuoBoard {
         const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
         this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("duo.boardRef") } }, "*", bufs);
         this.tellMembers();
+        this.setTheme();
         // an oval clicked before the board was up
         if (this.followed) this.frame.contentWindow?.postMessage({ type: "follow", agent: this.followed }, "*");
         this.ready = true;
@@ -126,6 +127,13 @@ export class DuoBoard {
 
   /** The board itself loads when it is first needed: the person sees its frame, or an AI calls for it. */
   wake() { if (!this.frame.hasAttribute("src")) this.frame.src = new URL("board/board.html", location.href).href; }
+
+  /** The skin's word on how dense the board's background is: 1 where there is no picture behind the frames. */
+  setTheme() {
+    const glass = parseFloat(getComputedStyle(this.root).getPropertyValue("--glass-board"));
+    this.frame.classList.toggle("glass", glass < 1);
+    this.frame.contentWindow?.postMessage({ type: "glass", alpha: Number.isFinite(glass) ? glass : 1 }, "*");
+  }
 
   /** The AIs of the tab: an oval for each, their names for the board's own words. */
   setMembers(list: MemberInfo[]) {

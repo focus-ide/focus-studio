@@ -174,10 +174,13 @@ function layerAlpha(layer: string): number {
 
 const clamp01 = (x: number) => +Math.min(1, Math.max(0, x)).toFixed(3);
 
+/** How much more than the terminal the board lets through: its drawings are few and large. */
+const BOARD_CLEARER = 1.27;
+
 /** For skins with a window picture: opacities of the fills of the git cards (--glass-card), of the map card under the
  *  map (--glass-under) and of the map's own backdrop (--glass-view; views/change-map-3d), so that each lets the
  *  blurred picture through like the terminal (its --term-bg alpha). When the map backdrop alone is clearer than the
- *  terminal, part of the card fill stays under it. */
+ *  terminal, part of the card fill stays under it. --glass-board is the board's own background (static/board/board.js). */
 function glassVars() {
   const rules = skins.filter((s) => s.textures.window).map((s) => {
     const p = probe(s.id), cs = getComputedStyle(p);
@@ -186,7 +189,8 @@ function glassVars() {
     const view = layerAlpha(lastLayer(cs.getPropertyValue("--view-bg")));
     if (!(card > 0) || !(view > 0)) return "";
     const under = (1 - (1 - term) / Math.max(1 - view, 1e-3)) / card;
-    return `[data-skin="${s.id}"] { --glass-card: ${clamp01(term / card)}; --glass-under: ${clamp01(under)}; --glass-view: ${clamp01(term / view)}; }`;
+    const board = 1 - (1 - term) * BOARD_CLEARER / Math.max(1 - clamp01(under) * card, 1e-3);
+    return `[data-skin="${s.id}"] { --glass-board: ${clamp01(board)}; --glass-card: ${clamp01(term / card)}; --glass-under: ${clamp01(under)}; --glass-view: ${clamp01(term / view)}; }`;
   }).filter(Boolean);
   glassEl = sheet(glassEl, rules.join("\n"));
 }
