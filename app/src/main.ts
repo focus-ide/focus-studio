@@ -4192,11 +4192,14 @@ function codexOwnRoots(): string[] {
 }
 /** Codex only reads in a folder without git, as a tab's own is, and asks for every change: here it works in the tab's
  *  folder and the projects (workDirs) without a question; the rest of the disk and the network stay closed. On Windows it
- *  does so only with its Windows sandbox on; the kind taken here needs no administrator. What the person's own config says of
- *  either stands. */
+ *  does so only with its Windows sandbox on; the kind taken here needs no administrator. What it asks beyond that (another
+ *  folder, the network, a project's .git) goes to Codex's own automatic reviewer, not to the person. What the person's own
+ *  config says of any of these stands. */
 function codexMode(): string[] {
   const own = /^\s*(sandbox_mode|default_permissions)\s*=/m.test(codexOwn("")), win = /^\s*sandbox\s*=/m.test(codexOwn("windows")) || /^\s*windows(\.sandbox)?\s*=/m.test(codexOwn(""));
-  return [...(own ? [] : ["-c", `sandbox_mode="workspace-write"`]), ...(own || win || !isWin ? [] : ["-c", `windows.sandbox="unelevated"`])];
+  const asks = /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn(""));
+  return [...(own ? [] : ["-c", `sandbox_mode="workspace-write"`]), ...(own || win || !isWin ? [] : ["-c", `windows.sandbox="unelevated"`]),
+    ...(asks ? [] : ["-c", `approvals_reviewer="auto_review"`])];
 }
 
 /** A model Codex offers: slug, full name with version, effort levels, the default level, what it takes in. */

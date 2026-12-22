@@ -125,8 +125,11 @@ consoles keep running.
 a card in the chat, the answer is the user's.
 
 **What ChatGPT may do without asking.** It works in the tab's folder, the folders of the user's projects and the work copies folder:
-reads, edits, runs commands there. It asks before it writes anywhere else, goes to the network, or changes a project's `.git`
-(a commit in the main folder). A `sandbox_mode` in the user's own `~/.codex/config.toml` stands instead of this. On Windows
+reads, edits, runs commands there. When it needs more - to write anywhere else, to go to the network, to change a project's `.git`
+(a commit in the main folder) - Codex's automatic reviewer (a model of OpenAI's) answers instead of the user: it lets the harmless
+through and refuses the risky, and after several refusals in a row the turn stops. To be asked oneself: `approvals_reviewer = "user"`
+at the top of `~/.codex/config.toml`. That key, `approval_policy` and `sandbox_mode` in the user's own config stand instead of what
+Focus sets. On Windows
 Codex keeps to it with its Windows sandbox: the kind set in that config (`[windows] sandbox`), else `unelevated`, which needs no
 administrator. Its first command in a big folder may take up to a minute, once.
 
@@ -1023,7 +1026,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **"Do you trust this folder?" when a tab opens.** This is Claude Code's (Codex's) own safety question. Focus never
   answers it; it stands in the chat as a card, the user answers it there (a new tab is a new folder, so it may come again).
 - **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (`Projects`), or its own
-  config says `sandbox_mode = "read-only"`. What it may do is in "What ChatGPT may do without asking".
+  config says `sandbox_mode = "read-only"` or `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
 - **Push/pull fails with "Focus is not running…".** The project uses an HTTPS account; git takes the token from the
   running Focus. Start Focus and repeat the command (or switch the account to SSH).
 - **New computer: the account list is empty / "Add from disk" finds no account.** Choose "Create an account for this
