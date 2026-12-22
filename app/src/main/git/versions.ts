@@ -12,15 +12,15 @@ import * as path from "path";
 import { git, type GitResult } from "./git";
 
 /** Focus's own identity in such a repository: no person's name or e-mail. */
-const DUO_GIT_NAME = "Focus";
-const MAIL = "duo@focus.local";
+const GIT_NAME = "Focus";
+const MAIL = "duo@focus.local"; // the same one in every version already saved
 const IGNORE = [
   "# Focus's own files (the chat, the board, shots, version views) and the usual junk stay out of the versions",
   ".duo/", ".drafts/", "node_modules/", "*.log", ".DS_Store", "Thumbs.db", "",
 ].join("\n");
 /** Every git call here: files byte for byte (no line-ending changes), never a signing prompt, file names unquoted. */
 const OPTS = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "commit.gpgsign=false", "-c", "core.quotepath=false"];
-const ident = (who: string) => ({ GIT_AUTHOR_NAME: who, GIT_AUTHOR_EMAIL: MAIL, GIT_COMMITTER_NAME: DUO_GIT_NAME, GIT_COMMITTER_EMAIL: MAIL });
+const ident = (who: string) => ({ GIT_AUTHOR_NAME: who, GIT_AUTHOR_EMAIL: MAIL, GIT_COMMITTER_NAME: GIT_NAME, GIT_COMMITTER_EMAIL: MAIL });
 const run = (dir: string, args: string[], who?: string) => git(dir, [...OPTS, ...args], who ? ident(who) : undefined);
 const errOf = (r: GitResult) =>
   (r.err || r.out).split(/\r?\n/).filter((l) => l.trim() && !/^(warning|hint):/i.test(l)).slice(-3).join(" ").trim() || `git exited with ${r.code}`;
@@ -46,7 +46,7 @@ function queued<T>(dir: string, fn: () => Promise<T>): Promise<T> {
 }
 
 /** .duo/ must stay out of the versions (the chat and the board change all the time and are not the task's files). */
-function ignoreDuo(dir: string) {
+function ignoreTabData(dir: string) {
   const f = path.join(dir, ".gitignore");
   try {
     if (!fs.existsSync(f)) { fs.writeFileSync(f, IGNORE); return; }
@@ -80,11 +80,11 @@ async function ensureNow(dir: string, first: string): Promise<boolean> {
     if (r.code !== 0) r = await run(dir, ["init", "-q"]); // a git older than 2.28 has no -b
     if (r.code !== 0) return false;
     // the AIs' own commits work on a computer without git settings, never ask for a signing key, keep line endings
-    for (const [k, v] of [["user.name", DUO_GIT_NAME], ["user.email", MAIL], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]])
+    for (const [k, v] of [["user.name", GIT_NAME], ["user.email", MAIL], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]])
       await run(dir, ["config", k, v]);
   }
-  ignoreDuo(dir);
-  if ((await run(dir, ["rev-parse", "--verify", "--quiet", "HEAD"])).code !== 0) await commitNow(dir, DUO_GIT_NAME, first);
+  ignoreTabData(dir);
+  if ((await run(dir, ["rev-parse", "--verify", "--quiet", "HEAD"])).code !== 0) await commitNow(dir, GIT_NAME, first);
   return true;
 }
 
@@ -158,15 +158,15 @@ export function restore(dir: string, hash: string, first: string, auto: string, 
     if (!(await ensureNow(dir, first))) return { error: "no git" };
     const full = await fullOf(dir, hash);
     if (!full) return { error: `no version ${hash}` };
-    const was = await commitNow(dir, DUO_GIT_NAME, auto);
+    const was = await commitNow(dir, GIT_NAME, auto);
     if ("error" in was) return was;
     const before = (await run(dir, ["rev-parse", "--short", "HEAD"])).out.trim(); // the folder as it was, saved
     const r = await run(dir, ["read-tree", "-u", "--reset", full]);
     if (r.code !== 0) return { error: errOf(r) };
     const info = (await run(dir, ["log", "-1", "--format=%h%x1f%at%x1f%s", full])).out.trim().split("\x1f");
     // exactly the version's files (the index read-tree set): its own .gitignore may not hide what the current one did
-    const made = await commitNow(dir, DUO_GIT_NAME, back(info[0] || full.slice(0, 7)), false);
-    ignoreDuo(dir); // a version from before .duo/ was ignored: the line comes back for the next versions
+    const made = await commitNow(dir, GIT_NAME, back(info[0] || full.slice(0, 7)), false);
+    ignoreTabData(dir); // a version from before .duo/ was ignored: the line comes back for the next versions
     if ("error" in made) return made;
     if ("nothing" in made) return { same: true };
     return { hash: info[0] || full.slice(0, 7), before, at: Number(info[1]) * 1000, text: info[2] ?? "" };
@@ -216,7 +216,7 @@ export function forget(id: string) { stopView(id); }
 
 // ---------- the window's side ----------
 
-export interface DuoGitHost {
+export interface VersionsHost {
   /** Versions turned on in the settings (off by default): no repository, no duo_version, no Versions menu. */
   on(): boolean;
   /** The tab's own folder; undefined: no such tab. */
@@ -242,7 +242,7 @@ const when = (ms: number) => {
 };
 
 /** .duo/cover.jpg: the user's Result frame (when it is on the screen), else an AI's copy of the page, ~480 px wide. */
-async function cover(h: DuoGitHost, id: string, dir: string, agent: string, rect?: Rect) {
+async function cover(h: VersionsHost, id: string, dir: string, agent: string, rect?: Rect) {
   if (!h.pageOf(id)) return;
   let img: NativeImage | undefined;
   const w = h.window();
@@ -262,12 +262,12 @@ async function cover(h: DuoGitHost, id: string, dir: string, agent: string, rect
 }
 
 /** The cover now (a stage is done: the summary was updated), from an AI's running copy of the page. */
-export function coverNow(h: DuoGitHost, id: string, dir: string) { return cover(h, id, dir, ""); }
+export function coverNow(h: VersionsHost, id: string, dir: string) { return cover(h, id, dir, ""); }
 
-export function registerDuoGit(h: DuoGitHost) {
-  const first = () => h.tr("duo.verFirst");
+export function registerVersions(h: VersionsHost) {
+  const first = () => h.tr("versions.first");
   // duo_version: the answer at once; the cover is taken after it
-  ipcMain.handle("duo-version", async (_e, id: string, agent: string, message: string, rect?: Rect) => {
+  ipcMain.handle("version-save", async (_e, id: string, agent: string, message: string, rect?: Rect) => {
     const dir = h.dirOf(String(id));
     if (!dir) return "This Focus tab is closed.";
     const who = h.nameOf(String(id), String(agent));
@@ -284,19 +284,19 @@ export function registerDuoGit(h: DuoGitHost) {
       "Versions menu and may look at it or return the folder to it.";
   });
   // null: versions are off (the menu is not shown at all); false: on, but git is not installed
-  ipcMain.handle("duo-has-git", async () => (h.on() ? hasGit() : null));
-  ipcMain.handle("duo-versions", async (_e, id: string) => {
+  ipcMain.handle("versions-has-git", async () => (h.on() ? hasGit() : null));
+  ipcMain.handle("versions-list", async (_e, id: string) => {
     const dir = h.dirOf(String(id));
     return dir && (await hasGit()) ? list(dir) : [];
   });
   // "Show": the version's files in .duo/versions/<hash> (a detached worktree) on a port of their own; the page is the one
   // the Result frame has now (its path in the folder), else the version's index.html
-  ipcMain.handle("duo-version-view", async (_e, id: string, hash: string) => {
+  ipcMain.handle("version-view", async (_e, id: string, hash: string) => {
     const dir = h.dirOf(String(id));
-    if (!dir || !(await hasGit())) return { error: h.tr("duo.verNoGit") };
+    if (!dir || !(await hasGit())) return { error: h.tr("versions.noGit") };
     return queued(dir, async () => {
       const full = await fullOf(dir, String(hash));
-      if (!full) return { error: h.tr("duo.verMissing") };
+      if (!full) return { error: h.tr("versions.missing") };
       const root = path.join(versionsDir(dir), full.slice(0, 10));
       if (!fs.existsSync(path.join(root, ".git"))) {
         try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* checked by git below */ }
@@ -316,23 +316,23 @@ export function registerDuoGit(h: DuoGitHost) {
     });
   });
   // "Back to the current": the version's server and the version folders go (only .duo/versions/*)
-  ipcMain.handle("duo-version-back", async (_e, id: string) => {
+  ipcMain.handle("version-back", async (_e, id: string) => {
     const v = stopView(String(id));
     const dir = v?.dir ?? h.dirOf(String(id));
     if (dir) await queued(dir, () => dropViewsNow(dir));
   });
-  ipcMain.handle("duo-version-restore", async (_e, id: string, hash: string) => {
+  ipcMain.handle("version-restore", async (_e, id: string, hash: string) => {
     const dir = h.dirOf(String(id));
-    if (!dir || !(await hasGit())) return { error: h.tr("duo.verNoGit") };
-    const r = await restore(dir, String(hash), first(), h.tr("duo.verAuto"), (short) => h.tr("duo.verBackMsg", { hash: short }));
+    if (!dir || !(await hasGit())) return { error: h.tr("versions.noGit") };
+    const r = await restore(dir, String(hash), first(), h.tr("versions.auto"), (short) => h.tr("versions.backMsg", { hash: short }));
     if ("error" in r) return r;
-    if ("same" in r) return { text: h.tr("duo.verSame"), same: true };
-    h.post(String(id), h.tr("duo.verChat", { hash: r.hash, when: when(r.at), text: r.text, before: r.before }));
+    if ("same" in r) return { text: h.tr("versions.same"), same: true };
+    h.post(String(id), h.tr("versions.chat", { hash: r.hash, when: when(r.at), text: r.text, before: r.before }));
     return { text: "" };
   });
 }
 
 /** A tab's folder: its repository is made (or checked) in the background; the tab does not wait. */
 export function prepare(dir: string, tr: (key: string) => string) {
-  void ensure(dir, tr("duo.verFirst")).catch(() => undefined);
+  void ensure(dir, tr("versions.first")).catch(() => undefined);
 }

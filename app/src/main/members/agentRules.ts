@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import type { MemberKind } from "../../tabTypes";
 import { guideDir } from "../core/paths";
-import { duoVersionsOn } from "../core/settings";
+import { versionsOn } from "../core/settings";
 import { placeLine } from "../tabs/tabPlace";
 import { fullName, type Member, othersOf } from "../tabs/tabs";
 
@@ -86,7 +86,7 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "refs/heads refs/remotes/origin`; `git log --all -i --grep=<word>`; `git log --all -S<text>`; `git log --all -- <path>`; " +
     "`git branch -a --contains <commit>`; show the candidates with dates and ask which one. REVIEW of a branch (a PR, " +
     "someone's work): call review_branch(branch, base?) - the map shows its changes and the answer gives the steps.",
-    ...(!duoVersionsOn() ? [] : ["VERSIONS: the tab's folder is a local git repository of its own (no remote, never pushed; .duo, .drafts and " +
+    ...(!versionsOn() ? [] : ["VERSIONS: the tab's folder is a local git repository of its own (no remote, never pushed; .duo, .drafts and " +
       "branches' copies stay out). When a stage of work in this folder is done, call duo_version(message) - one line saying " +
       "what this version has; the user sees the versions in the Result frame and may look at an old one or return the folder " +
       "to it. Never rewrite its history: only the user rolls back. When the chat says the folder was returned to a version, " +

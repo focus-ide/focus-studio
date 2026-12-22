@@ -1,9 +1,9 @@
 // Autopause: an AI near the end of its account's limits is paused, told to wrap up, stopped, and let go again once they renew.
 import { ipcMain } from "electron";
 import type { MemberKind } from "../../tabTypes";
-import { duoPost } from "../chat/chatMessages";
-import { duoPause } from "../chat/chatReading";
-import { duoSave, duoState } from "../chat/chatState";
+import { postToChat } from "../chat/chatMessages";
+import { pauseMember } from "../chat/chatReading";
+import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { log } from "../core/log";
 import { loadSettings, saveSettings } from "../core/settings";
@@ -63,9 +63,9 @@ export function stopTurn(m: Member, sure = false) {
 function stopCodexHelpers(m: Member) {
   const id = m.tab.id;
   log(`codex [${id}:${m.id}]: ${helpersOf(m)} helpers stopped, its program starts again`);
-  (duoState(id).aside ??= {})[m.id] = "Your helpers (sub-agents) were stopped before they finished: Focus restarted your program with this conversation, " +
+  (tabState(id).aside ??= {})[m.id] = "Your helpers (sub-agents) were stopped before they finished: Focus restarted your program with this conversation, " +
     "so the commands you had running in the background are gone too. Do not wait for them.";
-  duoSave(id);
+  saveTabState(id);
   void startOver(m, true);
 }
 
@@ -101,30 +101,30 @@ function autoLast(m: Member, h: AutoHold) {
     h.off = true;
     log(`autopause [${key}]: works on at ${h.pct}% after a stop, switched off`);
     memberOff(m);
-    duoPost(m.tab.id, "focus", tr("main.autoOff", { names: fullName(m), time: autoWhen(h.until) }), { quiet: true });
+    postToChat(m.tab.id, "focus", tr("main.autoOff", { names: fullName(m), time: autoWhen(h.until) }), { quiet: true });
     return;
   }
   if (!h.stopped && autoStop(m, true)) h.stopped = true;
   clearTimeout(autoLooks.get(key));
-  autoLooks.set(key, setTimeout(() => { autoLooks.delete(key); duoAutoAll(m.kind); }, 9000));
+  autoLooks.set(key, setTimeout(() => { autoLooks.delete(key); autoCheckAll(m.kind); }, 9000));
 }
 
 /** One look at an AI's limits (every minute, and whenever new numbers come): over the soft line it is paused and, while it
  *  works, told to finish its step; over the hard line its turn is stopped (again if it starts working); at the very end it
  *  is switched off if it works on all the same; once the windows renew the pause goes and it is told to go on. The answer says what changed: the others hear it once for all. */
-export function duoAuto(m: Member): "held" | "back" | undefined {
+export function autoCheck(m: Member): "held" | "back" | undefined {
   const id = m.tab.id, agent = m.id;
-  const st = duoState(id), now = Date.now() / 1000, was = JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]);
+  const st = tabState(id), now = Date.now() / 1000, was = JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]);
   const let_ = (st.autoLet?.[agent] ?? []).filter((k) => Number(k.split(":")[1]) > now); // a renewed window is watched again
   if (let_.length) (st.autoLet ??= {})[agent] = let_; else delete st.autoLet?.[agent];
   let h = st.autoHold?.[agent];
-  if (!autoPauseOn()) return h && duoAutoLift(m, false) ? "back" : undefined;
+  if (!autoPauseOn()) return h && autoLift(m, false) ? "back" : undefined;
   const over = autoWindows(m.kind).filter((w) => w.pct >= AUTO_SOFT[w.kind] && !let_.some((k) => sameWindow(k, w)));
   if (!over.length) {
     const w = h && limits[m.kind]?.[h.kind]; // the window that held it is another one now: renewed before its time
     if (h && (now >= h.until + (m.limitAt ? 90 : 20) || // a moment after it: the account's server renews it too, Claude goes on by itself
-       (w && w.resets > h.until + 60))) return duoAutoLift(m, true) ? "back" : undefined;
-    if (JSON.stringify([h, st.autoLet?.[agent]]) !== was) duoSave(id);
+       (w && w.resets > h.until + 60))) return autoLift(m, true) ? "back" : undefined;
+    if (JSON.stringify([h, st.autoLet?.[agent]]) !== was) saveTabState(id);
     return undefined;
   }
   const top = over.reduce((a, b) => (b.resets > a.resets ? b : a)), hard = over.some((w) => w.pct >= AUTO_HARD[w.kind]);
@@ -134,7 +134,7 @@ export function duoAuto(m: Member): "held" | "back" | undefined {
     (st.autoHold ??= {})[agent] = h;
     if (!st.paused?.[agent]) {
       h.paused = held = true;
-      duoPause(id, agent, true, true);
+      pauseMember(id, agent, true, true);
     }
     log(`autopause [${id}] ${agent}: ${h.kind} ${h.pct}% until ${new Date(h.until * 1000).toISOString()}`);
   } else Object.assign(h, { kind: top.kind, pct: Math.round(top.pct), until: Math.max(...over.map((w) => w.resets)) });
@@ -148,49 +148,49 @@ export function duoAuto(m: Member): "held" | "back" | undefined {
       "When the limit renews Focus connects you again and tells you to go on.");
     h.noted = true;
   }
-  if (JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]) !== was) { duoSave(id); duoAutoShow(id); }
+  if (JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]) !== was) { saveTabState(id); autoShow(id); }
   return held ? "held" : undefined;
 }
 
 /** The autopause is over: its pause goes (not one of the person's), and with renewed limits the AI is told to go on.
  *  (Claude goes on by itself after a limit that ran out: one that did needs no word.) Turned off by the person, the
  *  pause just goes. true: it is in the chat again. */
-function duoAutoLift(m: Member, renewed: boolean): boolean {
-  const id = m.tab.id, st = duoState(id), h = st.autoHold?.[m.id], mine = !!h?.paused && !!st.paused?.[m.id];
+function autoLift(m: Member, renewed: boolean): boolean {
+  const id = m.tab.id, st = tabState(id), h = st.autoHold?.[m.id], mine = !!h?.paused && !!st.paused?.[m.id];
   if (!h) return false;
   delete st.autoHold![m.id];
   if (mine) {
     if (renewed && !isBusy(m) && (m.wentOnAt ?? 0) / 1000 < h.until) (st.autoBack ??= {})[m.id] = `Focus autopause: your usage limits renewed${h.off ? " (your program was " +
       `switched off when the ${AUTO_KIND_NAME[h.kind]} limit ran out: your step, your helpers and the commands you had running are gone)` :
       h.stopped ? ` (your turn was stopped when the ${AUTO_KIND_NAME[h.kind]} limit ran low)` : ""} - you are connected to the chat again; go on with the work you left.`;
-    duoPause(id, m.id, false, true);
+    pauseMember(id, m.id, false, true);
   }
   log(`autopause [${id}] ${m.id}: over (${renewed ? "limits renewed" : "turned off"})`);
-  duoSave(id);
+  saveTabState(id);
   if (h.off) memberOn(m);
-  duoAutoShow(id);
+  autoShow(id);
   return mine;
 }
 
 /** Whom the autopause holds, for the window. */
-const duoAutoView = (id: string) => duoState(id).autoHold ?? {};
-export function duoAutoShow(id: string) { win?.webContents.send("duo-auto", id, duoAutoView(id)); }
+const autoView = (id: string) => tabState(id).autoHold ?? {};
+export function autoShow(id: string) { win?.webContents.send("auto-holds", id, autoView(id)); }
 
 /** Every tab's AIs, one look each (of one account when its numbers came). The chat hears of a pause once: the AIs left in
  *  it do not wait for the held ones. */
-export function duoAutoAll(only?: MemberKind) {
+export function autoCheckAll(only?: MemberKind) {
   for (const t of tabs.values()) {
     if (t.starting) continue;
-    const did = presentIn(t).filter((m) => !only || m.kind === only).map((m) => ({ m, what: duoAuto(m) }));
+    const did = presentIn(t).filter((m) => !only || m.kind === only).map((m) => ({ m, what: autoCheck(m) }));
     const names = (what: string) => did.filter((x) => x.what === what).map((x) => fullName(x.m)).join(", ");
     const held = names("held"), back = names("back"), first = did.find((x) => x.what === "held");
-    if (held) duoPost(t.id, "focus", tr("main.autoHeld", { names: held, time: autoWhen(duoState(t.id).autoHold?.[first!.m.id]?.until ?? Date.now() / 1000) }));
-    if (back) duoPost(t.id, "focus", tr("main.autoBack", { names: back }), { quiet: true });
+    if (held) postToChat(t.id, "focus", tr("main.autoHeld", { names: held, time: autoWhen(tabState(t.id).autoHold?.[first!.m.id]?.until ?? Date.now() / 1000) }));
+    if (back) postToChat(t.id, "focus", tr("main.autoBack", { names: back }), { quiet: true });
   }
 }
 
 export function registerAutopauseIpc() {
-  ipcMain.handle("duo-auto", (_e, id: string) => duoAutoView(String(id)));
+  ipcMain.handle("auto-holds", (_e, id: string) => autoView(String(id)));
   ipcMain.handle("auto-pause-get", () => autoPauseOn());
-  ipcMain.handle("auto-pause-set", (_e, on: boolean) => { saveSettings({ autoPause: !!on }); duoAutoAll(); }); // off: its pauses go; on: a look at once
+  ipcMain.handle("auto-pause-set", (_e, on: boolean) => { saveSettings({ autoPause: !!on }); autoCheckAll(); }); // off: its pauses go; on: a look at once
 }

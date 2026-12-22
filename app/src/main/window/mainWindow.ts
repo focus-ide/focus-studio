@@ -6,7 +6,7 @@ import { log, mark } from "../core/log";
 import { appRoot } from "../core/paths";
 import { loadStrings, tr } from "../core/strings";
 import { initCrashReports } from "../reports/crashReports";
-import { duoPaneUnlock, duoResults, duoResultStop } from "../result/resultPage";
+import { unlockPointer, tabResults, stopResult } from "../result/resultPage";
 import { listSkins } from "./skinStore";
 import { listViews } from "./views";
 import { savedWindowBounds, trackWindowBounds, uiState, writeState } from "./windowState";
@@ -46,7 +46,7 @@ export function createWindow(): BrowserWindow {
   installYoutubeGuard(win); // mini-player under the git column: Referer for the embed, its links in the browser
   if (place?.maximized) win.maximize();
   trackWindowBounds(win);
-  win.on("closed", () => { setWin(undefined); for (const id of [...duoResults.keys()]) duoResultStop(id); }); // hidden copies would keep the app alive
+  win.on("closed", () => { setWin(undefined); for (const id of [...tabResults.keys()]) stopResult(id); }); // hidden copies would keep the app alive
   // Renderer errors go to the log (otherwise a broken view or module fails silently).
   win.webContents.on("console-message", (e: any, level: any, message: any, line: any, source: any) => {
     const lv = e?.level ?? level, msg = e?.message ?? message;
@@ -55,7 +55,7 @@ export function createWindow(): BrowserWindow {
   // The Result frame's game may take the mouse on a click (pointer lock: Electron allows it, no permission handler is
   // set); Esc gives it back. The page is a frame of another origin, out of the window's reach, so it is asked here.
   win.webContents.on("before-input-event", (_e, input) => {
-    if (input.type === "keyDown" && input.key === "Escape" && duoResults.size) duoPaneUnlock();
+    if (input.type === "keyDown" && input.key === "Escape" && tabResults.size) unlockPointer();
   });
   win.once("ready-to-show", () => mark("window ready-to-show"));
   return win;

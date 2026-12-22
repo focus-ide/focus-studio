@@ -1,6 +1,6 @@
 // Claude Code's hooks: how they are set to call Focus, and what each of them means for the tab.
-import { duoLastWord } from "../chat/chatMessages";
-import { duoState, saveMembers } from "../chat/chatState";
+import { postLastWords } from "../chat/chatMessages";
+import { tabState, saveMembers } from "../chat/chatState";
 import { log } from "../core/log";
 import { afterClaudeGit } from "../git/gitFetch";
 import { folderAccess, hookToServer, statusPort } from "../servers/toolAddress";
@@ -23,7 +23,7 @@ function cutQueued(m: Member) {
   setTimeout(() => {
     if (m.pty !== p || m.state !== "busy") return;
     if (Date.now() - (m.outAt ?? 0) > 1500) { m.stopAt = Date.now(); setMemberState(m, "done"); flush(m); }
-    else if (duoState(m.tab.id).autoHold?.[m.id]?.stopped) stopTurn(m);
+    else if (tabState(m.tab.id).autoHold?.[m.id]?.stopped) stopTurn(m);
   }, 3500);
 }
 
@@ -60,7 +60,7 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
     m.queued = false;
     setMemberState(m, "done");
     afterClaudeGit(m.tab);
-    duoLastWord(m, j?.last_assistant_message);
+    postLastWords(m, j?.last_assistant_message);
   }
   else if (e === "cut" && m.queued) cutQueued(m);
   else if (e === "failed" || e === "cut") { // the turn ended by an API error (a used up limit too), or was interrupted

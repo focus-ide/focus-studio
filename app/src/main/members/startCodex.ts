@@ -1,13 +1,13 @@
 // Starting ChatGPT (Codex) in an AI's terminal, with Focus's tools and rules.
 import * as fs from "fs";
 import type { IPty } from "@lydell/node-pty";
-import { duoState } from "../chat/chatState";
+import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { plain } from "../selftest/selftestTools";
 import { statusPort } from "../servers/toolAddress";
-import * as DT from "../tabs/duoTransfer";
+import * as TabArchive from "../tabs/tabArchive";
 import { tabTrusted } from "../tabs/tabFolders";
 import type { Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
@@ -29,7 +29,7 @@ export function startCodex(m: Member, keep: boolean) {
   const { resume, goesOn } = conversationOf(m, keep);
   const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
   // the model the person picked for it: flags of this launch only (the user's Codex config is never written)
-  const pick = duoState(tab.id).models?.[m.id], own = codexConfigModel(), model = pick?.model ?? m.model?.id ?? own.model;
+  const pick = tabState(tab.id).models?.[m.id], own = codexConfigModel(), model = pick?.model ?? m.model?.id ?? own.model;
   m.switchTo = undefined;
   if (model) m.model = { name: model, id: model, effort: pick?.effort ?? m.model?.effort ?? own.effort ?? null };
   const args = [
@@ -54,7 +54,7 @@ export function startCodex(m: Member, keep: boolean) {
   try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env: cliEnv() }); }
   catch (e) { cannotStart(m, String(e instanceof Error ? e.message : e)); return; }
   Object.assign(m, { pty: p, up: false, busy: false, blocked: false, ask: undefined, oscRest: undefined, started: Date.now(), recent: "",
-    rollout: resume ? DT.findCodexRollout(codexHome(), resume) : undefined, pos: 0, rest: "", eventAt: 0 });
+    rollout: resume ? TabArchive.findCodexRollout(codexHome(), resume) : undefined, pos: 0, rest: "", eventAt: 0 });
   if (m.rollout) { try { m.pos = fs.statSync(m.rollout).size; } catch { /* from the start */ } }
   noteProgram(m, exe);
   showMember(m);

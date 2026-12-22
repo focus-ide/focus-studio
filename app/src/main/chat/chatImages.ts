@@ -2,61 +2,61 @@
 import { clipboard, ipcMain, nativeImage } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import { duoDirOf, duoOwn, homesRoot } from "../tabs/tabFolders";
+import { tabFolderOf, tabDataDir, homesRoot } from "../tabs/tabFolders";
 import { tabs } from "../tabs/tabs";
-import { duoState, type DuoState } from "./chatState";
+import { tabState, type TabState } from "./chatState";
 
 /** Images of a tab's chat: copies in its own .duo folder (its AIs read there without asking). */
-export const duoImgDir = (id: string) => path.join(duoOwn(duoDirOf(id) ?? homesRoot()), "chat");
-const DUO_IMG = /\.(png|jpe?g|gif|webp|bmp)$/i;
-const DUO_MAX_IMAGES = 6;
+export const chatImageDir = (id: string) => path.join(tabDataDir(tabFolderOf(id) ?? homesRoot()), "chat");
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const MAX_IMAGES = 6;
 
 /** Copies of the message's images in the chat's folder; a path is the AI's (relative to the tab's
  *  folder, else to the project it works in), a pasted file, or '#54/2' (the 2nd image of message #54). Returns the copies and what was left out. */
-export function duoImages(id: string, n: number, files: string[]): { kept: string[]; skipped: string[] } {
+export function keepImages(id: string, n: number, files: string[]): { kept: string[]; skipped: string[] } {
   const kept: string[] = [], skipped: string[] = [], tab = tabs.get(id)!;
-  for (const f of files.slice(0, DUO_MAX_IMAGES)) {
+  for (const f of files.slice(0, MAX_IMAGES)) {
     const ref = /^#?(\d+)\/(\d+)$/.exec(String(f).trim());
-    const src = ref ? duoState(id).msgs.find((x) => x.n === Number(ref[1]))?.images?.[Number(ref[2]) - 1] ?? "?"
+    const src = ref ? tabState(id).msgs.find((x) => x.n === Number(ref[1]))?.images?.[Number(ref[2]) - 1] ?? "?"
       : [tab.home, tab.project].map((d) => path.resolve(d, String(f).trim())).find((x) => fs.existsSync(x)) ?? "?";
     try {
-      if (!DUO_IMG.test(src) || !fs.statSync(src).isFile() || fs.statSync(src).size > 25 * 1024 * 1024) throw new Error("not an image");
-      const dir = duoImgDir(id);
+      if (!IMAGE_FILE.test(src) || !fs.statSync(src).isFile() || fs.statSync(src).size > 25 * 1024 * 1024) throw new Error("not an image");
+      const dir = chatImageDir(id);
       fs.mkdirSync(dir, { recursive: true });
-      const file = duoKeepImage(src, path.join(dir, `${n}-${kept.length + 1}`));
+      const file = keepImage(src, path.join(dir, `${n}-${kept.length + 1}`));
       kept.push(file);
-      try { duoThumbMake(file); } catch { /* made when the window asks */ }
+      try { makeThumb(file); } catch { /* made when the window asks */ }
     } catch { skipped.push(String(f)); }
   }
-  skipped.push(...files.slice(DUO_MAX_IMAGES).map(String));
+  skipped.push(...files.slice(MAX_IMAGES).map(String));
   return { kept, skipped };
 }
 
 /** The long side of a chat image as it is kept (it is never enlarged). */
-const DUO_IMG_SIDE = 1600;
-/** A chat image as the chat keeps it (for good: it is the tab's history): the long side at most DUO_IMG_SIDE, as JPEG
+const IMAGE_SIDE = 1600;
+/** A chat image as the chat keeps it (for good: it is the tab's history): the long side at most IMAGE_SIDE, as JPEG
  *  85, or PNG when it has real transparency. A GIF (it may move), a file the decoder here does not read (WebP, BMP) and
  *  an image that would not get smaller stay as they are. `base` is the copy's path without its extension. */
-function duoKeepImage(src: string, base: string): string {
-  return duoLock(duoKeepImageAs(src, base));
+function keepImage(src: string, base: string): string {
+  return lockFile(keepImageAs(src, base));
 }
 
 /** A chat file (image, clip) is the record of what was discussed under it: read-only on disk, so an agent that redraws
  *  a picture cannot write over the one the talk was about (it saves a new file). Locked as kept and when a chat loads. */
-export function duoLock(file: string): string {
+export function lockFile(file: string): string {
   try { if (fs.statSync(file).mode & 0o222) fs.chmodSync(file, 0o444); } catch { /* gone: shown as it is */ }
   return file;
 }
 
-function duoKeepImageAs(src: string, base: string): string {
+function keepImageAs(src: string, base: string): string {
   const ext = path.extname(src).toLowerCase();
   const copy = () => { fs.copyFileSync(src, base + ext); return base + ext; };
   if (ext === ".gif") return copy();
   let img = nativeImage.createFromPath(src);
   if (img.isEmpty()) return copy();
-  const { width: w, height: hh } = img.getSize(), k = Math.min(1, DUO_IMG_SIDE / Math.max(w, hh, 1));
+  const { width: w, height: hh } = img.getSize(), k = Math.min(1, IMAGE_SIDE / Math.max(w, hh, 1));
   if (k < 1) img = img.resize({ width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(hh * k)), quality: "best" });
-  const alpha = duoHasAlpha(img);
+  const alpha = hasAlpha(img);
   const out = alpha ? img.toPNG() : img.toJPEG(85);
   if (k === 1 && out.length >= fs.statSync(src).size) return copy();
   const dst = base + (alpha ? ".png" : ".jpg");
@@ -65,69 +65,69 @@ function duoKeepImageAs(src: string, base: string): string {
 }
 
 /** Transparency that matters: more than half a percent of the pixels see-through (a sprite, a cut-out), not a stray edge. */
-function duoHasAlpha(img: Electron.NativeImage): boolean {
+function hasAlpha(img: Electron.NativeImage): boolean {
   const bmp = img.toBitmap();
   let clear = 0;
   for (let i = 3; i < bmp.length; i += 4) if (bmp[i] < 250) clear++;
   return clear > (bmp.length / 4) * 0.005;
 }
 
-/** A chat thumbnail fits this box: twice the largest the chat shows a picture (.duo-imgs img: 180×130 CSS px), so it
+/** A chat thumbnail fits this box: twice the largest the chat shows a picture (.chat-imgs img: 180×130 CSS px), so it
  *  stays sharp on HiDPI screens. */
-const DUO_THUMB_W = 360, DUO_THUMB_H = 260;
+const THUMB_W = 360, THUMB_H = 260;
 
 /** The thumbnail of a chat image, made when missing, in .duo/chat/thumbs (regenerable: never locked, made again when
  *  deleted): JPEG, or PNG when it has real transparency. A GIF (it moves), a file the decoder here does not read and an
  *  image already that small are shown as they are: their own path comes back. */
-function duoThumbMake(file: string): string {
+function makeThumb(file: string): string {
   const dir = path.join(path.dirname(file), "thumbs"), base = path.join(dir, path.basename(file));
   for (const e of [".jpg", ".png"]) if (fs.existsSync(base + e)) return base + e;
   if (/\.gif$/i.test(file)) return file;
-  const [w, hh] = duoImageSize(file);
-  if (w && hh && w <= DUO_THUMB_W && hh <= DUO_THUMB_H) return file;
+  const [w, hh] = imageSize(file);
+  if (w && hh && w <= THUMB_W && hh <= THUMB_H) return file;
   let img = nativeImage.createFromPath(file);
   if (img.isEmpty()) return file;
-  const s = img.getSize(), k = Math.min(1, DUO_THUMB_W / Math.max(1, s.width), DUO_THUMB_H / Math.max(1, s.height));
+  const s = img.getSize(), k = Math.min(1, THUMB_W / Math.max(1, s.width), THUMB_H / Math.max(1, s.height));
   if (k === 1) return file;
   img = img.resize({ width: Math.max(1, Math.round(s.width * k)), height: Math.max(1, Math.round(s.height * k)), quality: "good" });
-  const alpha = duoHasAlpha(img), dst = base + (alpha ? ".png" : ".jpg");
+  const alpha = hasAlpha(img), dst = base + (alpha ? ".png" : ".jpg");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(dst + ".part", alpha ? img.toPNG() : img.toJPEG(82));
   fs.renameSync(dst + ".part", dst); // whole or not there: the window never gets half a file
   return dst;
 }
 
-const duoThumbJobs = new Map<string, Promise<string>>();
-let duoThumbChain: Promise<unknown> = Promise.resolve();
+const thumbJobs = new Map<string, Promise<string>>();
+let thumbChain: Promise<unknown> = Promise.resolve();
 /** A chat image's thumbnail for the window. One already made comes at once; the rest are made one at a time, each after
  *  a turn of the event loop, so the first look at an old chat full of pictures does not hold the app up. Only images
  *  of a chat (.duo/chat) get one; any other path comes back as it is. */
-function duoThumb(file: string): Promise<string> {
+function thumbOf(file: string): Promise<string> {
   const f = path.resolve(file);
-  if (!DUO_IMG.test(f) || path.basename(path.dirname(f)) !== "chat" || path.basename(path.dirname(path.dirname(f))) !== ".duo")
+  if (!IMAGE_FILE.test(f) || path.basename(path.dirname(f)) !== "chat" || path.basename(path.dirname(path.dirname(f))) !== ".duo")
     return Promise.resolve(f);
   const base = path.join(path.dirname(f), "thumbs", path.basename(f));
   for (const e of [".jpg", ".png"]) if (fs.existsSync(base + e)) return Promise.resolve(base + e);
-  let job = duoThumbJobs.get(f);
+  let job = thumbJobs.get(f);
   if (!job) {
-    job = duoThumbChain.then(() => new Promise<string>((ok) => setImmediate(() => {
-      try { ok(duoThumbMake(f)); } catch { ok(f); }
-      duoThumbJobs.delete(f);
+    job = thumbChain.then(() => new Promise<string>((ok) => setImmediate(() => {
+      try { ok(makeThumb(f)); } catch { ok(f); }
+      thumbJobs.delete(f);
     })));
-    duoThumbChain = job;
-    duoThumbJobs.set(f, job);
+    thumbChain = job;
+    thumbJobs.set(f, job);
   }
   return job;
 }
 
 /** Messages kept before the sizes were recorded get them from their files' headers (nothing decoded). */
-export function duoFillSizes(st: DuoState): boolean {
+export function fillSizes(st: TabState): boolean {
   let changed = false;
   for (const m of st.msgs) {
-    if (m.images?.length && m.dims?.length !== m.images.length) { m.dims = m.images.map(duoImageSize); changed = true; }
+    if (m.images?.length && m.dims?.length !== m.images.length) { m.dims = m.images.map(imageSize); changed = true; }
     for (const x of m.media ?? []) {
       if (x.kind !== "video" || x.w != null || !x.frames?.[0]) continue;
-      [x.w, x.h] = duoImageSize(x.frames[0]); // its frames are the video's own shape
+      [x.w, x.h] = imageSize(x.frames[0]); // its frames are the video's own shape
       changed = true;
     }
   }
@@ -136,7 +136,7 @@ export function duoFillSizes(st: DuoState): boolean {
 
 /** An image's width and height as it shows, from its header alone (PNG, JPEG with its EXIF turn, GIF, WebP, BMP);
  *  [0, 0] when unknown. */
-export function duoImageSize(file: string): [number, number] {
+export function imageSize(file: string): [number, number] {
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, "r");
@@ -164,7 +164,7 @@ export function duoImageSize(file: string): [number, number] {
           const w = s.readUInt16BE(7), hh = s.readUInt16BE(5);
           return turned ? [hh, w] : [w, hh];
         }
-        if (mk === 0xe1) turned ||= duoExifTurned(at(pos + 4, Math.min(len - 2, 64 * 1024)));
+        if (mk === 0xe1) turned ||= exifTurned(at(pos + 4, Math.min(len - 2, 64 * 1024)));
         pos += 2 + len;
       }
     }
@@ -173,7 +173,7 @@ export function duoImageSize(file: string): [number, number] {
 }
 
 /** A JPEG's EXIF orientation 5-8: shown turned a quarter, its width and height swap (Chromium shows it so). */
-function duoExifTurned(x: Buffer): boolean {
+function exifTurned(x: Buffer): boolean {
   try {
     if (x.toString("latin1", 0, 4) !== "Exif") return false;
     const t = x.subarray(6), le = t.toString("latin1", 0, 2) === "II";
@@ -186,11 +186,11 @@ function duoExifTurned(x: Buffer): boolean {
 
 export function registerChatImageIpc() {
   // a chat image onto the clipboard as an image (the copy icon on it)
-  ipcMain.handle("duo-copy-image", (_e, file: string) => {
+  ipcMain.handle("chat-copy-image", (_e, file: string) => {
     const img = nativeImage.createFromPath(String(file ?? ""));
     if (img.isEmpty()) return false;
     clipboard.writeImage(img);
     return true;
   });
-  ipcMain.handle("duo-thumb", (_e, file: string) => duoThumb(String(file ?? "")));
+  ipcMain.handle("chat-thumb", (_e, file: string) => thumbOf(String(file ?? "")));
 }

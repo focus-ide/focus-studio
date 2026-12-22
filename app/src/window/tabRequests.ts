@@ -50,24 +50,25 @@ export class TabRequests {
       case "report_problem":
         return this.report(String(msg.text ?? ""), String(msg.summary ?? ""), String(msg.kind ?? ""), list(msg.images), Number(msg.pasted ?? 0));
       case "chat_post":
-        return api.duoAgentPost(id, agent, String(msg.text ?? ""), num(msg.reply_to), list(msg.images), msg.quiet === true, msg.ask === true, msg.helper === true);
-      case "chat_media": return api.duoMedia(id, agent, Number(msg.n), Number(msg.start) || 0, msg.helper === true);
-      case "chat_news": return api.duoNews(id, agent);
-      case "chat_history": return api.duoHistory(id, agent, num(msg.after), num(msg.last), msg.helper === true);
+        return api.chatAgentPost(id, agent, String(msg.text ?? ""), num(msg.reply_to), list(msg.images), msg.quiet === true, msg.ask === true, msg.helper === true);
+      case "chat_media": return api.chatMedia(id, agent, Number(msg.n), Number(msg.start) || 0, msg.helper === true);
+      case "chat_news": return api.chatNews(id, agent);
+      case "chat_history": return api.chatHistory(id, agent, num(msg.after), num(msg.last), msg.helper === true);
       case "result": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
-        const text = await api.duoResultTool(id, agent, String(op ?? ""), args);
-        return op === "open" && (await api.duoResultState(id).catch(() => undefined))?.url ? text + this.bring("result", agent) : text;
+        const text = await api.resultTool(id, agent, String(op ?? ""), args);
+        return op === "open" && (await api.resultState(id).catch(() => undefined))?.url ? text + this.bring("result", agent) : text;
       }
       case "board": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
         const unseen = op !== "get" && op !== "shot" ? this.bring("board", agent) : ""; // it draws, or shows something to the person
         return (await this.page.board.tool(String(op ?? ""), args, agent)) + unseen;
       }
-      case "duo_title": return api.duoTitle(id, String(msg.text ?? ""));
-      case "duo_summary": return api.duoSummary(id, String(msg.text ?? ""));
+      // these three are the names of the tools the AIs call
+      case "duo_title": return api.tabTitle(id, String(msg.text ?? ""));
+      case "duo_summary": return api.tabSummary(id, String(msg.text ?? ""));
       // the person's result frame goes with it for the tab's cover (when it is on the screen)
-      case "duo_version": return api.duoVersion(id, agent, String(msg.message ?? ""), this.page.result.coverRect());
+      case "duo_version": return api.versionSave(id, agent, String(msg.message ?? ""), this.page.result.coverRect());
       case "set_topic": {
         const w = this.page.setTopic(String(msg.word ?? ""));
         return w ? `Shown on the tab after its name: "${w}".` : "The tab's topic is cleared.";
@@ -156,7 +157,7 @@ export class TabRequests {
     const r = await openTab({ message: this.letter(message, agent), ...(this.page.info.repo ? { repo: this.page.info.repo } : {}),
       ...(kind === "claude" || kind === "codex" ? { kind } : {}) }, undefined, true);
     if (!(r instanceof TabPage)) return `The tab was not opened${typeof r === "string" ? `: ${r}` : "."}`;
-    if (name) { r.setName(name); api.duoSetTitle(r.info.id, name); }
+    if (name) { r.setName(name); api.tabSetTitle(r.info.id, name); }
     return `Tab "${r.title}" (id ${r.info.id}) is open in the background; its AI starts with your message - nothing to wait ` +
       "for. Its answers, if you asked for them, come here as messages headed with that id.";
   }

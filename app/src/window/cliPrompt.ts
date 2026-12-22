@@ -1,6 +1,6 @@
 // A choice an agent's CLI waits for, read off its terminal screen: Claude Code's and Codex's menus (permission and
 // approval prompts, questions with options, checkboxes, a folder-trust question). Pure text in, a description out: the
-// Duo chat draws it as a card and answers it with the keys the CLI itself shows.
+// chat draws it as a card and answers it with the keys the CLI itself shows.
 
 /** One option of a menu as the screen shows it. */
 export interface PromptOption {

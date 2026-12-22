@@ -2,8 +2,8 @@
 // on where they are.
 import * as fs from "fs";
 import * as path from "path";
-import { duoPost } from "../chat/chatMessages";
-import { duoSave, duoState } from "../chat/chatState";
+import { postToChat } from "../chat/chatMessages";
+import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
@@ -17,7 +17,7 @@ import { resolveReview } from "../git/reviewBranch";
 import { projectName } from "../projects/projects";
 import { acquireServer, releaseServer } from "../servers/servers";
 import { addRecent, writeState } from "../window/windowState";
-import * as DT from "./duoTransfer";
+import * as TabArchive from "./tabArchive";
 import { tabInfo } from "./openTab";
 import { type Place, type Tab, tabs } from "./tabs";
 
@@ -42,8 +42,8 @@ export async function placeFor(t: Tab, w: Partial<Place>, isNew = false): Promis
 export const placeFields = (p: Place): Place => ({ project: p.project, repo: p.repo, branch: p.branch, parent: p.parent, thin: p.thin,
   review: p.review, reviewBranch: p.reviewBranch, reviewRef: p.reviewRef, reviewBase: p.reviewBase });
 export function savePlace(t: Tab) {
-  duoState(t.id).place = placeFields(t);
-  duoSave(t.id);
+  tabState(t.id).place = placeFields(t);
+  saveTabState(t.id);
 }
 
 /** Where the tab looks, in the person's words. */
@@ -77,7 +77,7 @@ export async function setPlace(t: Tab, p: Place) {
 
 /** The tab's AIs hear that its place changed: a working one at once, an idle one with its next message; the one that did
  *  it (by) has it in its tool's answer. The person sees the line in the chat. */
-export const tellMoved = (t: Tab, text: string, by?: string) => duoPost(t.id, "focus", text, { quiet: true, now: true, knows: by });
+export const tellMoved = (t: Tab, text: string, by?: string) => postToChat(t.id, "focus", text, { quiet: true, now: true, knows: by });
 
 /** Moves of a tab go one after another, and only once it is up. */
 export async function settled(t: Tab) {
@@ -87,7 +87,7 @@ export async function settled(t: Tab) {
 /** The project's own rules, which an AI reads before it works there (its terminal stays in the tab's folder, so its program
  *  does not load them by itself). */
 export function readFirst(repo: string, dir: string): string {
-  const memory = path.join(DT.claudeProjectDir(path.join(home, ".claude", "projects"), repo), "memory", "MEMORY.md");
+  const memory = path.join(TabArchive.claudeProjectDir(path.join(home, ".claude", "projects"), repo), "memory", "MEMORY.md");
   const files = [...["CLAUDE.md", "AGENTS.md", path.join(".claude", "CLAUDE.md")].map((f) => path.join(dir, f)), memory].filter((f) => fs.existsSync(f));
   return files.length ? ` Before you work there read the project's own rules and notes (each AI for itself): ${files.join(", ")}.` : "";
 }

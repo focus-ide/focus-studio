@@ -3,27 +3,27 @@ import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import type { FramesInfo, MemberKind, TabInfo } from "../../tabTypes";
-import { duoPost } from "../chat/chatMessages";
-import { duoState, saveMembers } from "../chat/chatState";
+import { postToChat } from "../chat/chatMessages";
+import { tabState, saveMembers } from "../chat/chatState";
 import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log, mark } from "../core/log";
-import { duoVersionsOn, loadSettings, saveSettings } from "../core/settings";
+import { versionsOn, loadSettings, saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
 import { tabOfBranch } from "../git/branchCopies";
-import * as DG from "../git/duoGit";
+import * as Versions from "../git/versions";
 import * as G from "../git/git";
 import { healLfs, lfsChecked } from "../git/lfsHeal";
 import { tellCutMoves } from "../git/repoLock";
-import { duoAutoAll } from "../members/autopause";
+import { autoCheckAll } from "../members/autopause";
 import { startMember } from "../members/memberLifecycle";
 import { freeName } from "../members/memberNames";
 import { ensureProject, skinOf } from "../projects/projects";
 import { acquireServer, releaseServer } from "../servers/servers";
 import { addRecent, homeOfSaved, savedTabs } from "../window/windowState";
 import { closeTab } from "./closeTab";
-import { duoTabOf } from "./earlierTabs";
-import { duoDirs, isDuoDir, newHome } from "./tabFolders";
+import { tabOfFolder } from "./earlierTabs";
+import { tabFolders, isTabFolder, newHome } from "./tabFolders";
 import { placeFields, placeFor, placeWord, savePlace } from "./tabPlace";
 import { titleOf } from "./tabTitle";
 import { memberInfo, newMember, type Place, presentIn, type Tab, tabs } from "./tabs";
@@ -42,16 +42,16 @@ async function createTab(o: CreateOpts): Promise<TabInfo | { error: string }> {
   if (up) return tabInfo(up); // the window's page was loaded again
   const saved = o.restored && o.key ? savedTabs.get(o.key) : undefined;
   if (o.restored && !saved) return { error: tr("main.tabGone") };
-  if (o.home && !isDuoDir(o.home)) return { error: tr("duo.projGone") };
+  if (o.home && !isTabFolder(o.home)) return { error: tr("earlier.gone") };
   const repo = o.repo ? path.resolve(o.repo) : undefined, busy = repo && o.branch ? tabOfBranch(repo, o.branch) : undefined;
   if (busy) return { error: tr("main.branchOpen", { branch: o.branch!, title: titleOf(busy) }) };
   const parent = repo && o.branch && o.newBranch ? await G.createBranch(repo, o.branch, o.parent) : o.parent; // a bad name is reported right away
-  const dir = saved ? homeOfSaved(saved) : o.home ? path.resolve(o.home) : newHome(), open = duoTabOf(dir);
+  const dir = saved ? homeOfSaved(saved) : o.home ? path.resolve(o.home) : newHome(), open = tabOfFolder(dir);
   if (open) return { error: tr("main.tabOpen", { title: titleOf(open) }) };
   // Stable key: the servers keep the tab's sheets under it, so a tab of the last run gets its map back.
   const id = saved && !tabs.has(saved.key) ? saved.key : `t${Date.now().toString(36)}${++tabSeq}`;
-  duoDirs.set(id, dir);
-  const st = duoState(id), last = loadSettings();
+  tabFolders.set(id, dir);
+  const st = tabState(id), last = loadSettings();
   if (!st.members) {
     const kind = o.kind ?? last.lastKind ?? "claude";
     st.members = [{ id: "m1", kind, name: freeName([]), tint: 0 }];
@@ -62,7 +62,7 @@ async function createTab(o: CreateOpts): Promise<TabInfo | { error: string }> {
   tab.members = st.members.map((i) => newMember(tab, i));
   tabs.set(id, tab);
   saveMembers(tab);
-  if (duoVersionsOn()) DG.prepare(dir, tr); // its versions: a local git repository from the first moment (none without git)
+  if (versionsOn()) Versions.prepare(dir, tr); // its versions: a local git repository from the first moment (none without git)
   const folder = o.project ? path.resolve(o.project) : "";
   const want: Partial<Place> = repo
     ? { repo, ...(o.branch ? { branch: o.branch, parent } : o.review ? { review: true, reviewBranch: o.reviewBranch } : {}) }
@@ -101,11 +101,11 @@ async function prepareTab(tab: Tab, want: Partial<Place>, o: CreateOpts) {
     void healLfs(tab.repo, tab);
   }
   void tellCutMoves(tab).catch((e) => log(`moves: ${e}`));
-  if (lost) duoPost(tab.id, "focus", tr("main.placeLost", { why: lost, place: placeWord(tab) }), { quiet: true });
-  if (o.message) duoPost(tab.id, "focus", o.message);
-  if (o.review && !lost) duoPost(tab.id, "focus", tab.reviewBranch ? tr("main.reviewAsk", { branch: tab.reviewBranch }) : tr("main.reviewWhich"), { quiet: !tab.reviewBranch });
+  if (lost) postToChat(tab.id, "focus", tr("main.placeLost", { why: lost, place: placeWord(tab) }), { quiet: true });
+  if (o.message) postToChat(tab.id, "focus", o.message);
+  if (o.review && !lost) postToChat(tab.id, "focus", tab.reviewBranch ? tr("main.reviewAsk", { branch: tab.reviewBranch }) : tr("main.reviewWhich"), { quiet: !tab.reviewBranch });
   for (const m of presentIn(tab)) if (m.want) startMember(m);
-  duoAutoAll();
+  autoCheckAll();
 }
 
 export const tabInfo = (t: Tab): TabInfo => ({

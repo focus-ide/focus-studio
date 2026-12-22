@@ -7,7 +7,7 @@ import { log } from "../core/log";
 import { keepCopy, writeSafe } from "../core/safeFile";
 import { saveSettings } from "../core/settings";
 import * as G from "../git/git";
-import { isDuoDir } from "../tabs/tabFolders";
+import { isTabFolder } from "../tabs/tabFolders";
 
 // account: for pull requests; reviewInstructions: added to a review tab's prompt (what else to assess, impact rows)
 export interface Project { id: string; name: string; path: string; account?: string; skin?: string; reviewInstructions?: string }
@@ -68,7 +68,7 @@ export function saveProjects(list: Project[]) {
 export function ensureProject(dir: string) {
   try {
     if (!fs.existsSync(path.join(dir, ".git"))) return;
-    if (isDuoDir(dir)) return; // a tab's own folder with its versions, not a project
+    if (isTabFolder(dir)) return; // a tab's own folder with its versions, not a project
     const list = loadProjects();
     // Not read this time: adding to a stand-in could write over the real list - next tab will try again.
     if (!projectsReadOk || list.some((p) => projectKey(p.path) === projectKey(dir))) return;

@@ -1,6 +1,6 @@
 // Typing into an AI's terminal: when it is ready for it, and never over what the person is doing there.
-import { duoSteer, duoTake } from "../chat/chatDelivery";
-import { duoDue } from "../chat/chatReading";
+import { steersNow, takeNews } from "../chat/chatDelivery";
+import { chatDue } from "../chat/chatReading";
 import { type Member, tabs } from "../tabs/tabs";
 import { asksPerson, isBusy, showMember } from "./memberState";
 
@@ -27,9 +27,9 @@ export const flushLater = (m: Member, ms: number) => { clearTimeout(m.flushTimer
 export function flush(m: Member) {
   if (m.gone || !tabs.has(m.tab.id) || !m.pty || !m.up || asksPerson(m)) return;
   if (m.again && !isBusy(m)) return; // about to be restarted by the person: the new process takes them
-  const chat = () => duoDue(m);
+  const chat = () => chatDue(m);
   if (!m.inbox.length && !m.switchTo && !chat()) return;
-  const busy = isBusy(m), steer = busy && duoSteer(m);
+  const busy = isBusy(m), steer = busy && steersNow(m);
   if (busy && !steer) { // its turn's end asks again; a spinner alone (Claude) has no such end
     if (m.kind === "claude" && m.state !== "busy") flushLater(m, 1600);
     return;
@@ -53,7 +53,7 @@ export function flush(m: Member) {
     return;
   }
   // What came to the chat meanwhile goes in as one batch, made now (what it has read since is left out).
-  const text = !steer && m.inbox.length ? m.inbox.shift()! : duoTake(m);
+  const text = !steer && m.inbox.length ? m.inbox.shift()! : takeNews(m);
   if (!text) return;
   m.sentAt = Date.now();
   m.sentCmd = !steer && /^\/\w/.test(text);

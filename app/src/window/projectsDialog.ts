@@ -4,13 +4,13 @@ import { t } from "./i18n.js";
 import { skinPicker, tabSkinsChanged, DEFAULT_SKIN } from "./skins.js";
 import { chooseAccount, newAccountDialog, type AccountDraft, type AccountFormApi, type AccountView } from "./accountForms.js";
 import { showClone, showCreate, type RepoApi } from "./repoDialogs.js";
-import { duoProjectRow, importDuo, type DuoProject, type DuoProjectsApi } from "./duoProjects.js";
+import { earlierTabRow, importTab, type EarlierTab, type EarlierTabsApi } from "./earlierTabs.js";
 import { h } from "./helpers.js";
 
 export interface Project { id: string; name: string; path: string; account?: string; skin?: string; reviewInstructions?: string }
 export interface BranchList { local: string[]; remote: string[]; current?: string; default?: string; parent?: string; error?: string }
 
-export interface ProjectsApi extends RepoApi, AccountFormApi, DuoProjectsApi {
+export interface ProjectsApi extends RepoApi, AccountFormApi, EarlierTabsApi {
   /** A new account filled from the project's repository. */
   accountDraft(projectId: string): Promise<AccountDraft | { error: string }>;
   projectsList(): Promise<Project[]>;
@@ -90,21 +90,21 @@ function reviewNotes(api: ProjectsApi, p: Project): HTMLElement {
 /** Earlier tabs: a click opens it (or goes to it), right click or "⋯" - the rest of its actions. */
 async function earlierSection(w: Win, only: boolean): Promise<HTMLElement> {
   const { api, done } = w;
-  const sec = h("div", "dlg-duo");
+  const sec = h("div", "dlg-earlier");
   const list = h("div", "dlg-list");
   const host = {
-    open: (d: DuoProject) => done({ home: d.dir, title: d.title }),
+    open: (d: EarlierTab) => done({ home: d.dir, title: d.title }),
     changed: () => void showProjects(w, undefined, only),
   };
-  const all = await api.duoProjects().catch(() => [] as DuoProject[]);
-  for (const d of all) list.appendChild(duoProjectRow(api, d, host));
-  if (!all.length) list.appendChild(h("p", "dlg-note", t("proj.duoNone")));
-  if (!only) sec.appendChild(h("h3", "dlg-sub", t("proj.duoHead")));
+  const all = await api.earlierTabs().catch(() => [] as EarlierTab[]);
+  for (const d of all) list.appendChild(earlierTabRow(api, d, host));
+  if (!all.length) list.appendChild(h("p", "dlg-note", t("proj.earlierNone")));
+  if (!only) sec.appendChild(h("h3", "dlg-sub", t("proj.earlierHead")));
   // a tab exported on another computer (Export… in its menu): unpacked, then it opens
   const bar = h("div", "dlg-actions");
-  const imp = h("button", "dlg-secondary", t("duo.import"));
-  imp.title = t("duo.importTip");
-  imp.addEventListener("click", () => void importDuo(api, host));
+  const imp = h("button", "dlg-secondary", t("transfer.import"));
+  imp.title = t("transfer.importTip");
+  imp.addEventListener("click", () => void importTab(api, host));
   bar.appendChild(imp);
   sec.append(list, bar);
   return sec;
@@ -118,7 +118,7 @@ async function showProjects(w: Win, note?: string, only = false) {
     const head = h("div", "dlg-head");
     const all = h("button", "dlg-link", t("proj.allProjects"));
     all.addEventListener("click", () => void showProjects(w));
-    head.append(all, h("h2", "", t("proj.duoHead")));
+    head.append(all, h("h2", "", t("proj.earlierHead")));
     box.appendChild(head);
     if (note) box.appendChild(h("p", "dlg-err", note));
     box.appendChild(await earlierSection(w, true));

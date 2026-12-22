@@ -1,7 +1,7 @@
 // One move of branches at a time per repository, and the note of a move that a switched-off computer cut short.
 import { app } from "electron";
 import * as path from "path";
-import { duoPost } from "../chat/chatMessages";
+import { postToChat } from "../chat/chatMessages";
 import { projectKey } from "../core/folders";
 import { log, T0 } from "../core/log";
 import { sleep } from "../core/processes";
@@ -40,6 +40,6 @@ export async function tellCutMoves(t: Tab) {
     const left = (await G.git(n.repo, ["stash", "list", "--format=%gs"])).out.split(/\r?\n/).filter((l) => l.includes(n.stamp)).map((l) => l.replace(/^On [^:]*: /, ""));
     noteMove(n, true);
     log(`a move to ${n.branch} was cut short in ${n.repo}; ${left.length} stash entries`);
-    if (left.length) duoPost(t.id, "focus", tr("main.moveCut", { branch: n.branch, list: left.map((l) => `«${l}»`).join(", ") }));
+    if (left.length) postToChat(t.id, "focus", tr("main.moveCut", { branch: n.branch, list: left.map((l) => `«${l}»`).join(", ") }));
   }
 }

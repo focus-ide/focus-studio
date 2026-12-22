@@ -2,18 +2,18 @@
 import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import { duoShotName } from "../result/resultShots";
-import { duoDirOf, duoOwn } from "../tabs/tabFolders";
+import { shotName } from "../result/resultShots";
+import { tabFolderOf, tabDataDir } from "../tabs/tabFolders";
 import { presentIn, tabs } from "../tabs/tabs";
-import * as DB from "./duoBoardStore";
+import * as BoardStore from "./boardStore";
 
 /** The user's edits on a tab's board not yet told to each AI (the board reports them: what, which item, which frame). */
-interface DuoBoardEdit { frame: string | null; title: string; what: string; id: string }
-export const duoBoardEdits = new Map<string, Map<string, DuoBoardEdit[]>>();
-function duoBoardEdited(id: string, changes: unknown[]) {
+interface BoardEdit { frame: string | null; title: string; what: string; id: string }
+export const boardEdits = new Map<string, Map<string, BoardEdit[]>>();
+function boardEdited(id: string, changes: unknown[]) {
   const tab = tabs.get(id);
   if (!tab || !Array.isArray(changes)) return;
-  const list: DuoBoardEdit[] = [];
+  const list: BoardEdit[] = [];
   for (const c of changes) {
     const o = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
     if (typeof o.what !== "string" || typeof o.id !== "string") continue;
@@ -21,15 +21,15 @@ function duoBoardEdited(id: string, changes: unknown[]) {
       what: o.what, id: o.id });
   }
   if (!list.length) return;
-  const per = duoBoardEdits.get(id) ?? new Map<string, DuoBoardEdit[]>();
+  const per = boardEdits.get(id) ?? new Map<string, BoardEdit[]>();
   for (const m of presentIn(tab)) per.set(m.id, [...(per.get(m.id) ?? []), ...list].slice(-500));
-  duoBoardEdits.set(id, per);
+  boardEdits.set(id, per);
 }
 /** What the user changed on the tab's board since `agent` last heard of it, as one line for a quiet chat delivery ("" when
  *  nothing), e.g. 'The user changed the board - frame f2 «02 · Мельница»: moved 2 (c3, c4), edited 1 (t2); outside
  *  frames: added 1. board_get or board_shot shows it.' Taking it clears it for that agent. */
-export function duoBoardNote(id: string, agent: string): string {
-  const list = duoBoardEdits.get(id)?.get(agent)?.splice(0) ?? [];
+export function boardNote(id: string, agent: string): string {
+  const list = boardEdits.get(id)?.get(agent)?.splice(0) ?? [];
   if (!list.length) return "";
   const groups = new Map<string, { title: string; what: Map<string, Set<string>> }>();
   for (const e of list) {
@@ -52,32 +52,32 @@ export function duoBoardNote(id: string, agent: string): string {
 export function registerBoardIpc() {
   // the Board: its scene (.duo/board.excalidraw, pictures as files in .duo/board/), the pictures of board_shot, images
   // the agents put on it
-  ipcMain.handle("duo-board-load", (_e, id: string) => {
-    const dir = duoDirOf(String(id));
+  ipcMain.handle("board-load", (_e, id: string) => {
+    const dir = tabFolderOf(String(id));
     if (!dir) return { scene: "", files: [] };
-    try { return DB.boardLoad(duoOwn(dir)); } catch (e) { console.error("[duo] board load failed:", e); return { scene: "", files: [] }; }
+    try { return BoardStore.boardLoad(tabDataDir(dir)); } catch (e) { console.error("[board] load failed:", e); return { scene: "", files: [] }; }
   });
   // a picture new to the board (the user's, an agent's), written once; the scene saves only name it
-  ipcMain.on("duo-board-file", (_e, id: string, fileId: string, mime: string, bytes: Uint8Array) => {
-    const dir = duoDirOf(String(id));
+  ipcMain.on("board-file", (_e, id: string, fileId: string, mime: string, bytes: Uint8Array) => {
+    const dir = tabFolderOf(String(id));
     if (!dir || !(bytes instanceof Uint8Array)) return;
-    try { DB.boardSaveFile(duoOwn(dir), String(fileId), String(mime), bytes); }
-    catch (e) { console.error("[duo] board picture save failed:", e); }
+    try { BoardStore.boardSaveFile(tabDataDir(dir), String(fileId), String(mime), bytes); }
+    catch (e) { console.error("[board] picture save failed:", e); }
   });
-  ipcMain.on("duo-board-save", (_e, id: string, json: string) => {
-    const dir = duoDirOf(String(id));
+  ipcMain.on("board-save", (_e, id: string, json: string) => {
+    const dir = tabFolderOf(String(id));
     if (!dir || typeof json !== "string" || !json) return;
-    const file = path.join(duoOwn(dir), "board.excalidraw"), tmp = `${file}.tmp`;
+    const file = path.join(tabDataDir(dir), "board.excalidraw"), tmp = `${file}.tmp`;
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(tmp, json); fs.renameSync(tmp, file); }
-    catch (e) { console.error("[duo] board save failed:", e); }
+    catch (e) { console.error("[board] save failed:", e); }
   });
-  ipcMain.handle("duo-board-shot", (_e, id: string, png: Uint8Array) => {
-    const file = duoShotName(String(id), "board");
+  ipcMain.handle("board-shot", (_e, id: string, png: Uint8Array) => {
+    const file = shotName(String(id), "board");
     fs.writeFileSync(file, Buffer.from(png));
     return file;
   });
-  ipcMain.handle("duo-board-image", (_e, id: string, file: string) => {
-    const dir = duoDirOf(String(id));
+  ipcMain.handle("board-image", (_e, id: string, file: string) => {
+    const dir = tabFolderOf(String(id));
     if (!dir) return { error: "no tab" };
     const full = path.resolve(dir, String(file ?? ""));
     const mime = ({ ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
@@ -89,5 +89,5 @@ export function registerBoardIpc() {
       return { dataURL: `data:${mime};base64,${fs.readFileSync(full).toString("base64")}`, mimeType: mime };
     } catch { return { error: `no such file: ${full}` }; }
   });
-  ipcMain.on("duo-board-edited", (_e, id: string, changes: unknown[]) => duoBoardEdited(String(id), changes));
+  ipcMain.on("board-edited", (_e, id: string, changes: unknown[]) => boardEdited(String(id), changes));
 }

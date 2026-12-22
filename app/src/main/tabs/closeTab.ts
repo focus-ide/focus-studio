@@ -2,40 +2,40 @@
 import { dialog } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import { duoBoardEdits } from "../board/board";
-import { duoAsks } from "../chat/chatDelivery";
-import { duoTold } from "../chat/chatReading";
-import { duoSaveTimers, duoState, duoStates, duoUnreadable, duoWrite } from "../chat/chatState";
+import { boardEdits } from "../board/board";
+import { screenAsks } from "../chat/chatDelivery";
+import { toldUpTo } from "../chat/chatReading";
+import { saveTimers, tabState, tabStates, unreadableStates, writeTabState } from "../chat/chatState";
 import { setQuitting, win } from "../core/appState";
 import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { killTree, sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { dropCopyData, removeCopyWithRetry, waitGone, worktrees } from "../git/branchCopies";
-import * as DG from "../git/duoGit";
+import * as Versions from "../git/versions";
 import * as G from "../git/git";
 import { lastParts, treeCache } from "../git/gitPause";
 import { withRepoLock } from "../git/repoLock";
 import { autoStoppedAt } from "../members/autopause";
 import { sessionExists } from "../members/claudeSessions";
 import { stopMember } from "../members/memberLifecycle";
-import { duoResultStop } from "../result/resultPage";
+import { stopResult } from "../result/resultPage";
 import { releaseServer, servers } from "../servers/servers";
 import { savedTabs } from "../window/windowState";
-import { copiesIn, duoTabOf, homeEmpty } from "./earlierTabs";
-import { duoDirs, homesRoot } from "./tabFolders";
+import { copiesIn, tabOfFolder, homeEmpty } from "./earlierTabs";
+import { tabFolders, homesRoot } from "./tabFolders";
 import { titleOf } from "./tabTitle";
 import { tabs } from "./tabs";
 
 /** A closed tab: its chat is written now and leaves memory; nothing is deleted (the tab can be opened again). */
-function duoForget(id: string) {
-  if (duoSaveTimers.has(id)) { clearTimeout(duoSaveTimers.get(id)); duoSaveTimers.delete(id); duoWrite(id); }
-  duoStates.delete(id);
-  duoDirs.delete(id);
-  duoAsks.delete(id);
-  duoBoardEdits.delete(id);
-  duoUnreadable.delete(id);
-  for (const k of [...duoTold.keys(), ...autoStoppedAt.keys()]) if (k.startsWith(`${id}:`)) { duoTold.delete(k); autoStoppedAt.delete(k); }
+function forgetTab(id: string) {
+  if (saveTimers.has(id)) { clearTimeout(saveTimers.get(id)); saveTimers.delete(id); writeTabState(id); }
+  tabStates.delete(id);
+  tabFolders.delete(id);
+  screenAsks.delete(id);
+  boardEdits.delete(id);
+  unreadableStates.delete(id);
+  for (const k of [...toldUpTo.keys(), ...autoStoppedAt.keys()]) if (k.startsWith(`${id}:`)) { toldUpTo.delete(k); autoStoppedAt.delete(k); }
 }
 
 /** Closing a tab: its AIs stop, its chat is written, its folder stays (it can be opened again). Branch copies in it go when
@@ -44,11 +44,11 @@ export async function closeTab(id: string, atQuit = false) {
   const tab = tabs.get(id);
   if (!tab) return;
   const pids = tab.members.flatMap(stopMember), talked = tab.members.some((m) => m.session && (m.kind === "codex" || sessionExists(m.session)));
-  const empty = !atQuit && !talked && !!duoStates.get(id) && homeEmpty(tab.home, duoState(id));
+  const empty = !atQuit && !talked && !!tabStates.get(id) && homeEmpty(tab.home, tabState(id));
   savedTabs.set(id, { key: id, home: tab.home, title: titleOf(tab), skin: tab.skin });
-  duoResultStop(id);
-  DG.forget(id); // an old version on view: its server goes (its folder at the tab's next opening)
-  duoForget(id);
+  stopResult(id);
+  Versions.forget(id); // an old version on view: its server goes (its folder at the tab's next opening)
+  forgetTab(id);
   tabs.delete(id);
   lastParts.delete(id);
   treeCache.delete(id);
@@ -60,7 +60,7 @@ export async function closeTab(id: string, atQuit = false) {
   await sleep(800); // let the server release file handles
   for (const d of copies.values()) if (![...tabs.values()].some((t) => inFolder(d, t.project))) await tidyCopy(d);
   // a tab opened and left without a word leaves no folder behind
-  if (empty && homeEmpty(tab.home, { msgs: [] }) && projectKey(path.dirname(tab.home)) === projectKey(homesRoot()) && !duoTabOf(tab.home)) {
+  if (empty && homeEmpty(tab.home, { msgs: [] }) && projectKey(path.dirname(tab.home)) === projectKey(homesRoot()) && !tabOfFolder(tab.home)) {
     try { fs.rmSync(tab.home, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }); dropCopyData(tab.home); log(`empty tab folder removed: ${tab.home}`); }
     catch (e) { log(`empty tab folder stays: ${e}`); }
   }

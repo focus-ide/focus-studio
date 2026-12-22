@@ -1,7 +1,7 @@
 // The open tabs. A tab is a chat with its AIs (members) and the folder their tools look at now.
 import type { IPty } from "@lydell/node-pty";
 import type { FramesInfo, MemberDoing, MemberInfo, MemberState } from "../../tabTypes";
-import type { DuoModel } from "../chat/chatState";
+import type { ModelPick } from "../chat/chatState";
 import { tr } from "../core/strings";
 
 /** Where the tools of a tab (map, git, code) look now. No repo: the tab's own folder; a repo alone: the project's main
@@ -62,7 +62,7 @@ export interface Member extends MemberInfo {
   ctx?: number | null;
   model?: MemberState["model"];
   ask?: string;        // what it asks the person to approve (Codex)
-  switchTo?: DuoModel; // a picked model waiting until it is free (Codex refuses /model mid-turn)
+  switchTo?: ModelPick; // a picked model waiting until it is free (Codex refuses /model mid-turn)
   shown?: string;      // its state as the window has it (JSON)
   exe?: string;        // the program it was started from, that file's size and time then, its version
   exeSign?: string;

@@ -110,7 +110,7 @@ export class Asks {
       } else s.notified = undefined;
     }
     // Focus types the person's words into a working AI at once, but never into a menu on its screen
-    if (key !== this.waitingWas) this.api.duoWaits(this.id, who);
+    if (key !== this.waitingWas) this.api.membersWaiting(this.id, who);
     if (key === this.waitingWas && !fresh) return;
     this.waitingWas = key;
     this.onWait?.(who, fresh);
@@ -127,8 +127,8 @@ export class Asks {
         const key = `ans:${s.answered.at}`;
         if (s.key !== key) {
           s.el?.remove();
-          s.el = h("div", `duo-ask ${this.cls(a)} answered`);
-          s.el.append(h("div", "duo-ask-head", t("duo.askAnswered", { what: s.answered.text })));
+          s.el = h("div", `ask-card ${this.cls(a)} answered`);
+          s.el.append(h("div", "ask-head", t("ask.answered", { what: s.answered.text })));
           s.key = key;
         }
         clearTimeout(s.hold);
@@ -148,14 +148,14 @@ export class Asks {
 
   /** A wait the screen does not show as a menu: it says so and opens the console. */
   private plainCard(a: string): HTMLElement {
-    const el = h("div", `duo-ask ${this.cls(a)}`);
+    const el = h("div", `ask-card ${this.cls(a)}`);
     el.append(this.askHead(a));
     const ask = this.members.state(a)?.ask;
-    if (ask) el.append(h("div", "duo-ask-q", ask));
-    el.append(h("div", "duo-ask-note", t("duo.askInTerm")));
-    const open = h("button", "duo-ask-opt", t("duo.askOpen"));
+    if (ask) el.append(h("div", "ask-q", ask));
+    el.append(h("div", "ask-note", t("ask.inTerm")));
+    const open = h("button", "ask-opt", t("ask.open"));
     open.addEventListener("click", () => this.open(a));
-    const row = h("div", "duo-ask-opts");
+    const row = h("div", "ask-opts");
     row.append(open);
     el.append(row);
     return el;
@@ -164,12 +164,12 @@ export class Asks {
   private cls(a: string) { const m = this.members.get(a); return m ? familyClass(m) : ""; }
 
   private askHead(a: string): HTMLElement {
-    const head = h("div", "duo-ask-head");
+    const head = h("div", "ask-head");
     const who = h("b");
-    who.append(whoLine(t("duo.waitsYou", { who: this.members.name(a) }), this.members.list));
-    head.append(h("span", "duo-ask-dot"), who);
-    const term = h("button", "duo-ask-term", t("duo.askTerm"));
-    term.title = t("duo.askTermTip");
+    who.append(whoLine(t("chat.waitsYou", { who: this.members.name(a) }), this.members.list));
+    head.append(h("span", "ask-dot"), who);
+    const term = h("button", "ask-term", t("ask.term"));
+    term.title = t("ask.termTip");
     term.addEventListener("click", () => this.open(a));
     head.append(term);
     return head;
@@ -179,26 +179,26 @@ export class Asks {
    *  several), a field for words when an option takes them. */
   private promptCard(a: string, p: CliPrompt): HTMLElement {
     const s = this.of(a);
-    const el = h("div", `duo-ask ${this.cls(a)}`);
+    const el = h("div", `ask-card ${this.cls(a)}`);
     el.append(this.askHead(a));
-    if (p.title) el.append(h("div", "duo-ask-q", p.title));
+    if (p.title) el.append(h("div", "ask-q", p.title));
     if (p.about.trim()) {
-      const pre = h("pre", "duo-ask-about", p.about);
+      const pre = h("pre", "ask-about", p.about);
       el.append(pre);
       if (p.about.split("\n").length > 6 || p.about.length > 420) {
         pre.classList.add("cut");
-        const more = h("button", "duo-ask-more", t("duo.askMore"));
-        more.addEventListener("click", () => { const cut = pre.classList.toggle("cut"); more.textContent = t(cut ? "duo.askMore" : "duo.askLess"); });
+        const more = h("button", "ask-more", t("ask.more"));
+        more.addEventListener("click", () => { const cut = pre.classList.toggle("cut"); more.textContent = t(cut ? "ask.more" : "ask.less"); });
         el.append(more);
       }
     }
-    const opts = h("div", "duo-ask-opts" + (p.multi ? " multi" : ""));
+    const opts = h("div", "ask-opts" + (p.multi ? " multi" : ""));
     const wordsFor = p.options.find((o) => o.free && !o.no) ?? p.options.find((o) => o.free) ?? p.options.find((o) => o.no);
     if (p.multi) {
       if (s.picks?.sig !== p.sig) s.picks = { sig: p.sig, on: new Set(p.options.filter((o) => o.checked).map((o) => o.index)) };
       const picks = s.picks;
       for (const o of p.options.filter((x) => x.checked !== undefined)) {
-        const lab = h("label", "duo-ask-check");
+        const lab = h("label", "ask-check");
         const box = document.createElement("input");
         box.type = "checkbox";
         box.checked = picks.on.has(o.index);
@@ -207,12 +207,12 @@ export class Asks {
         if (o.hint) lab.title = o.hint;
         opts.append(lab);
       }
-      const done = h("button", "duo-ask-opt def", t("duo.askDone"));
+      const done = h("button", "ask-opt def", t("ask.done"));
       done.addEventListener("click", () => void this.answerMulti(a, p, words()));
       opts.append(done);
     } else {
       for (const o of p.options) {
-        const b = h("button", "duo-ask-opt" + (o.index === p.cursor ? " def" : ""), o.label);
+        const b = h("button", "ask-opt" + (o.index === p.cursor ? " def" : ""), o.label);
         b.dataset.i = String(o.index);
         if (o.hint) b.title = o.hint;
         b.addEventListener("click", () => {
@@ -224,8 +224,8 @@ export class Asks {
       // whether to trust the tab's folder: a yes for all of them, so that it is not asked in every new tab
       const yes = /trust\s+(this|the)\s+(folder|files|contents|directory)/i.test(`${p.title}\n${p.about}`) ? p.options.find((o) => /\btrust\b/i.test(o.label) && !o.no) : undefined;
       if (yes) {
-        const all = h("button", "duo-ask-opt", t("duo.askTrustAll"));
-        all.title = t("duo.askTrustAllTip");
+        const all = h("button", "ask-opt", t("ask.trustAll"));
+        all.title = t("ask.trustAllTip");
         all.addEventListener("click", () => { void this.api.trustTabsSet(true); void this.answer(a, p, yes, ""); });
         opts.append(all);
       }
@@ -235,25 +235,25 @@ export class Asks {
     let field: HTMLInputElement | undefined;
     const words = () => field?.value.trim() ?? "";
     if (wordsFor) {
-      const row = h("div", "duo-ask-words");
+      const row = h("div", "ask-words");
       field = document.createElement("input");
       field.type = "text";
-      field.placeholder = t(wordsFor.no ? "duo.askInstead" : "duo.askOwn");
-      const go = h("button", "duo-ask-opt", t(wordsFor.no ? "duo.askNoSay" : "duo.send"));
+      field.placeholder = t(wordsFor.no ? "ask.instead" : "ask.own");
+      const go = h("button", "ask-opt", t(wordsFor.no ? "ask.noSay" : "chat.send"));
       const send = () => { if (words()) void (p.multi ? this.answerMulti(a, p, words()) : this.answer(a, p, wordsFor, words())); };
       go.addEventListener("click", send);
       field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
       row.append(field, go);
       el.append(row);
     }
-    if (p.footer) el.append(h("div", "duo-ask-foot", p.footer));
+    if (p.footer) el.append(h("div", "ask-foot", p.footer));
     return el;
   }
 
   /** The CLI's cursor moved (the person used the console): the card's default follows it. */
   private markCursor(s: AskState) {
     const c = s.prompt?.cursor;
-    for (const b of Array.from(s.el?.querySelectorAll<HTMLElement>(".duo-ask-opt[data-i]") ?? [])) b.classList.toggle("def", Number(b.dataset.i) === c);
+    for (const b of Array.from(s.el?.querySelectorAll<HTMLElement>(".ask-opt[data-i]") ?? [])) b.classList.toggle("def", Number(b.dataset.i) === c);
   }
 
   private keys(a: string, d: string) { this.api.memberInput(this.id, a, d); }
@@ -343,7 +343,7 @@ export class Asks {
       }
       const submit = p.options.find((x) => x.submit);
       if (ok && submit && (await this.moveTo(a, p, submit.index))) {
-        s.answered = { text: p.options.filter((o) => picks.on.has(o.index)).map((o) => o.label).join(", ") || t("duo.askNone"), sig: p.sig, at: Date.now() };
+        s.answered = { text: p.options.filter((o) => picks.on.has(o.index)).map((o) => o.label).join(", ") || t("ask.none"), sig: p.sig, at: Date.now() };
         this.keys(a, "\r");
       } else ok = false;
     } finally {

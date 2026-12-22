@@ -5,7 +5,7 @@ import * as path from "path";
 import type { AllLimits, LimitWin, MemberKind } from "../../tabTypes";
 import { win } from "../core/appState";
 import { writeSafe } from "../core/safeFile";
-import { duoAutoAll } from "./autopause";
+import { autoCheckAll } from "./autopause";
 
 const limitsFile = () => path.join(app.getPath("userData"), "limits.json");
 /** The accounts' usage: one snapshot per account, whichever AI reported it last. */
@@ -40,7 +40,7 @@ export function takeLimits(kind: MemberKind, five: LimitWin | undefined, week: L
   limits = { ...limits, [kind]: next };
   if (same) return;
   win?.webContents.send("limits", limits);
-  duoAutoAll(kind);
+  autoCheckAll(kind);
   try { writeSafe(limitsFile(), JSON.stringify(limits)); } catch { /* next time */ }
 }
 

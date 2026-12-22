@@ -12,7 +12,7 @@ public sealed class PanelTools(TabContext ctx)
     {
         args["action"] = action;
         args["agent"] = ctx.Agent;
-        return await DuoNews.Append(hub, ctx, await hub.RequestAsync(ctx.Tab, args, TimeSpan.FromSeconds(20)));
+        return await ChatNews.Append(hub, ctx, await hub.RequestAsync(ctx.Tab, args, TimeSpan.FromSeconds(20)));
     }
 
     [McpServerTool(Name = "frames_set"), Description(

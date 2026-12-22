@@ -2,7 +2,7 @@
 import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import { type DuoAgent, duoSave, duoState } from "../chat/chatState";
+import { type MemberId, saveTabState, tabState } from "../chat/chatState";
 import { isWin } from "../core/env";
 import { log } from "../core/log";
 import { commonBinDirs, findExecutable, home } from "../core/processes";
@@ -96,13 +96,13 @@ function codexModels(): Promise<CodexModel[]> {
 }
 
 /** The person picked a model and effort for an AI: kept with the tab, applied now (or once it is free). */
-function duoSetModel(id: string, agent: DuoAgent, model: string, effort: string) {
+function setModel(id: string, agent: MemberId, model: string, effort: string) {
   const m = memberOf(id, agent);
   model = model.trim(); effort = effort.trim();
   if (!m || !/^[\w.\-\[\]]+$/.test(model) || !/^\w+$/.test(effort)) return;
-  const st = duoState(id), was = st.models?.[agent];
+  const st = tabState(id), was = st.models?.[agent];
   (st.models ??= {})[agent] = { model, effort };
-  duoSave(id);
+  saveTabState(id);
   if (!m.pty) return; // its next start takes them
   if (m.kind === "claude") {
     // Claude takes them between turns (its inbox waits for a free moment)
@@ -118,7 +118,7 @@ function duoSetModel(id: string, agent: DuoAgent, model: string, effort: string)
 export function registerModelIpc() {
   // the model menus of the chat's strip: Codex's models (asked once per start), the picks kept with the tab
   ipcMain.handle("codex-models", () => codexModels());
-  ipcMain.handle("duo-models", (_e, id: string) => duoState(String(id)).models ?? {});
-  ipcMain.on("duo-set-model", (_e, id: string, agent: string, model: string, effort: string) =>
-    duoSetModel(String(id), String(agent), String(model ?? ""), String(effort ?? "")));
+  ipcMain.handle("member-models", (_e, id: string) => tabState(String(id)).models ?? {});
+  ipcMain.on("member-set-model", (_e, id: string, agent: string, model: string, effort: string) =>
+    setModel(String(id), String(agent), String(model ?? ""), String(effort ?? "")));
 }

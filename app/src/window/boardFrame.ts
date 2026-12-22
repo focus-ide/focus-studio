@@ -23,14 +23,14 @@ import { h } from "./helpers.js";
 
 export interface BoardApi {
   /** The scene (pictures named only) and the pictures' bytes from .duo/board/. */
-  duoBoardLoad(id: string): Promise<{ scene: string; files: BoardFile[] }>;
-  duoBoardSave(id: string, json: string): void;
+  boardLoad(id: string): Promise<{ scene: string; files: BoardFile[] }>;
+  boardSave(id: string, json: string): void;
   /** A picture new to the board, written once beside the scene. */
-  duoBoardFile(id: string, fileId: string, mime: string, bytes: Uint8Array): void;
-  duoBoardShot(id: string, png: Uint8Array): Promise<string>;
-  duoBoardImage(id: string, file: string): Promise<{ dataURL?: string; mimeType?: string; error?: string }>;
+  boardFile(id: string, fileId: string, mime: string, bytes: Uint8Array): void;
+  boardShot(id: string, png: Uint8Array): Promise<string>;
+  boardImage(id: string, file: string): Promise<{ dataURL?: string; mimeType?: string; error?: string }>;
   /** The user's edits on the board (for the AIs' next chat delivery). */
-  duoBoardEdited(id: string, changes: unknown[]): void;
+  boardEdited(id: string, changes: unknown[]): void;
 }
 
 /** An item the user referenced on the board: its id, kind (image, card, frame...), text (its label, a frame's title, a
@@ -46,13 +46,13 @@ const READS = new Set(["get", "shot", "view"]);
 /** An AI's oval stays bright this long after its last change of the board. */
 const LIT_MS = 5000;
 
-export class DuoBoard {
-  readonly root = h("section", "duo-board");
-  readonly head = h("div", "duo-phead");
-  private readonly body = h("div", "duo-bbody");
+export class BoardFrame {
+  readonly root = h("section", "board-pane");
+  readonly head = h("div", "frame-head");
+  private readonly body = h("div", "board-body");
   private readonly frame = document.createElement("iframe");
   /** The AIs' ovals at the header's right. */
-  private readonly who = h("div", "duo-who");
+  private readonly who = h("div", "board-who");
   private members: MemberInfo[] = [];
   private readonly icons = new Map<string, { el: HTMLButtonElement; timer: number }>();
   /** The AI the user follows (the board's view goes with its changes), or null. */
@@ -80,10 +80,10 @@ export class DuoBoard {
     const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; changes?: unknown[];
       items?: BoardRef[]; ids?: string[]; fileId?: string; mimeType?: string; bytes?: Uint8Array };
     if (m.type === "ready") {
-      void this.api.duoBoardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
+      void this.api.boardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
         // the pictures' bytes move into the frame (not copied): it keeps them as blobs, not as base64 text
         const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
-        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("duo.boardRef") } }, "*", bufs);
+        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("board.ref") } }, "*", bufs);
         this.tellMembers();
         this.setTheme();
         // an oval clicked before the board was up
@@ -91,10 +91,10 @@ export class DuoBoard {
         this.ready = true;
         for (const w of this.waiters.splice(0)) w();
       });
-    } else if (m.type === "save" && typeof m.json === "string") this.api.duoBoardSave(this.id, m.json);
+    } else if (m.type === "save" && typeof m.json === "string") this.api.boardSave(this.id, m.json);
     else if (m.type === "file" && typeof m.fileId === "string" && m.bytes instanceof Uint8Array)
-      this.api.duoBoardFile(this.id, m.fileId, String(m.mimeType ?? ""), m.bytes);
-    else if (m.type === "edited" && Array.isArray(m.changes)) this.api.duoBoardEdited(this.id, m.changes);
+      this.api.boardFile(this.id, m.fileId, String(m.mimeType ?? ""), m.bytes);
+    else if (m.type === "edited" && Array.isArray(m.changes)) this.api.boardEdited(this.id, m.changes);
     else if (m.type === "notice" && m.text) for (const a of this.members) this.note(a.id, m.text);
     else if (m.type === "unfollow") this.follow(null, false); // the user moved the view by hand
     else if (m.type === "ref" && Array.isArray(m.items) && m.items.length) this.onRef?.(m.items);
@@ -112,8 +112,8 @@ export class DuoBoard {
   };
 
   constructor(private readonly id: string, private readonly api: BoardApi) {
-    this.head.append(h("span", "duo-ptitle", t("duo.board")), this.who);
-    this.frame.className = "duo-bframe";
+    this.head.append(h("span", "frame-title", t("board.title")), this.who);
+    this.frame.className = "board-frame";
     this.body.append(this.frame);
     this.root.append(this.head, this.body);
     window.addEventListener("message", this.onMessage);
@@ -135,7 +135,7 @@ export class DuoBoard {
     for (const [id, i] of this.icons) if (!this.members.some((m) => m.id === id)) { clearTimeout(i.timer); i.el.remove(); this.icons.delete(id); }
     for (const m of this.members) {
       if (this.icons.has(m.id)) continue;
-      const b = h("button", `duo-whob ${familyClass(m)}`) as HTMLButtonElement;
+      const b = h("button", `board-who-btn ${familyClass(m)}`) as HTMLButtonElement;
       b.append(whoEl(m, "oval"));
       b.addEventListener("click", () => this.follow(this.followed === m.id ? null : m.id));
       this.icons.set(m.id, { el: b, timer: 0 });
@@ -218,10 +218,10 @@ export class DuoBoard {
       b.classList.toggle("followed", on);
       b.setAttribute("aria-pressed", String(on));
       b.setAttribute("aria-label", name);
-      b.title = t(on ? "duo.boardFollowing" : "duo.boardFollow", { name });
+      b.title = t(on ? "board.following" : "board.follow", { name });
     }
     const m = this.members.find((x) => x.id === this.followed);
-    this.body.className = "duo-bbody" + (m ? ` follow ${familyClass(m)}` : "");
+    this.body.className = "board-body" + (m ? ` follow ${familyClass(m)}` : "");
   }
 
   /** The AI is changing the board: its oval is bright until LIT_MS after the last change. */
@@ -269,7 +269,7 @@ export class DuoBoard {
     if (change) this.lit(agent);
     const text = reply.text ?? "";
     if (op === "shot" && reply.png) {
-      const image = await this.api.duoBoardShot(this.id, reply.png).catch(() => "");
+      const image = await this.api.boardShot(this.id, reply.png).catch(() => "");
       return image ? JSON.stringify({ text, image }) : `${text} (could not save the picture)`;
     }
     return text;
@@ -279,7 +279,7 @@ export class DuoBoard {
    *  picture (file), and those of a batch's steps. Each gets dataURL and mimeType, or error. */
   private async pictures(op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const read = async (file: unknown) =>
-      await this.api.duoBoardImage(this.id, String(file)).catch((e) => ({ error: String(e) }));
+      await this.api.boardImage(this.id, String(file)).catch((e) => ({ error: String(e) }));
     if (op === "add" && Array.isArray(args.items)) {
       return { ...args, items: await Promise.all((args.items as Record<string, unknown>[]).map(async (it) => {
         if (String(it?.type ?? "").toLowerCase() !== "image") return it;

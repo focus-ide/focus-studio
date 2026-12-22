@@ -3,7 +3,7 @@
 import { app, BrowserWindow, ipcMain, screen } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import { duoReadState, type DuoState, duoStateFile } from "../chat/chatState";
+import { readTabState, type TabState, tabStateFile } from "../chat/chatState";
 import { projectKey } from "../core/folders";
 import { log, mark } from "../core/log";
 import { keepCopy, readJson, writeSafe } from "../core/safeFile";
@@ -11,12 +11,12 @@ import { tr } from "../core/strings";
 import { fetchDue, shownTab } from "../git/gitFetch";
 import { freeName } from "../members/memberNames";
 import { pullMissingAccounts } from "../projects/projectAccounts";
-import { isDuoDir, newHome } from "../tabs/tabFolders";
+import { isTabFolder, newHome } from "../tabs/tabFolders";
 import { titleOf } from "../tabs/tabTitle";
 import { tabs } from "../tabs/tabs";
 
 /** A tab in state.json: its folder and what the strip needs; the rest is in the folder itself (.duo/state.json). The
- *  fields after `verdict` are of tabs kept without a folder of their own (homeOfSaved). */
+ *  fields after `verdict` are of tabs kept without a folder of their own (homeOfSaved); duo: `project` is a tab's folder. */
 interface SavedTab {
   key: string; home?: string; title?: string; skin?: string; draft?: string;
   verdict?: unknown; // the last review_verdict (the window owns its format)
@@ -80,10 +80,10 @@ export function writeState() {
  *  conversation, its tools looking where the tab worked. */
 export function homeOfSaved(s: SavedTab): string {
   if (s.home) return fs.existsSync(s.home) ? s.home : newHome();
-  if (s.duo && s.project && isDuoDir(s.project)) return path.resolve(s.project);
+  if (s.duo && s.project && isTabFolder(s.project)) return path.resolve(s.project);
   const dir = newHome(), at = s.project && fs.existsSync(s.project) ? path.resolve(s.project) : undefined;
   const repo = s.repo ?? (!s.free && !s.duo && at && fs.existsSync(path.join(at, ".git")) ? at : undefined);
-  const st: DuoState = {
+  const st: TabState = {
     // its conversation goes on, but it was held in the terminal, not in the chat
     msgs: s.sessionId ? [{ n: 1, from: "focus", text: tr("main.oldTalk"), at: Date.now(), quiet: true }] : [],
     ...(repo ? { layout: { v: 1, by: { git: "focus" } } } : s.topic ? { title: s.topic } : {}),
@@ -92,7 +92,7 @@ export function homeOfSaved(s: SavedTab): string {
       : s.review ? { review: true, reviewBranch: s.reviewBranch, reviewRef: s.reviewRef, reviewBase: s.reviewBase } : {}) }
       : !s.free && !s.duo && at ? { project: at } : {},
   };
-  fs.writeFileSync(duoStateFile(dir), JSON.stringify(st));
+  fs.writeFileSync(tabStateFile(dir), JSON.stringify(st));
   log(`tab ${s.key}: its own folder is ${dir}`);
   return dir;
 }
@@ -116,9 +116,9 @@ export function registerWindowStateIpc(project: string | undefined) {
     if (saved) {
       // tabs kept by a Focus before the common tab: their list as it was stays next to it
       if (saved.tabs.some((t) => t.key && !t.home)) try { fs.copyFileSync(stateFile(), path.join(app.getPath("userData"), "state.old-tabs.json")); } catch { /* no copy */ }
-      const here = saved.tabs.filter((t) => t.key && (t.home ? fs.existsSync(t.home) : t.duo ? !!t.project && isDuoDir(t.project) : t.free || fs.existsSync(t.repo ?? t.project ?? "")));
+      const here = saved.tabs.filter((t) => t.key && (t.home ? fs.existsSync(t.home) : t.duo ? !!t.project && isTabFolder(t.project) : t.free || fs.existsSync(t.repo ?? t.project ?? "")));
       for (const t of here) savedTabs.set(t.key, t);
-      const repos = here.flatMap((t) => (t.home ? duoReadState(t.home)?.place?.repo : t.repo ?? t.project) ?? []);
+      const repos = here.flatMap((t) => (t.home ? readTabState(t.home)?.place?.repo : t.repo ?? t.project) ?? []);
       setTimeout(() => void pullMissingAccounts(repos), 3000);
       return { state: { ...saved, tabs: here.map((t) => ({ ...t, title: t.title || t.topic || "" })) }, recent };
     }

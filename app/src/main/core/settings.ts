@@ -8,6 +8,7 @@ import { readJson, writeSafe } from "./safeFile";
 
 /** Language chosen in Settings → General: "system" | "ru" | "en" (userData/settings.json). */
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
+/** The file is on users' disks, so its keys keep the names they were given (duoVersions, duoLayout). */
 interface Settings {
   lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string; lastSkin?: string;
   /** Versions: each tab's folder a local git repository with a version per finished stage (off unless turned on). */
@@ -32,7 +33,7 @@ export function loadSettings(): Settings {
   return r.value ?? (r.missing ? {} : settingsGood ?? {});
 }
 /** Versions (git in each tab's folder) are off unless the user turned them on in the settings. */
-export const duoVersionsOn = () => loadSettings().duoVersions === true;
+export const versionsOn = () => loadSettings().duoVersions === true;
 export function saveSettings(s: Settings) {
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   writeSafe(settingsFile(), JSON.stringify({ ...loadSettings(), ...s }, null, 2));

@@ -83,10 +83,10 @@
 .gp.active .gp-count { background: var(--btn-primary); color: var(--btn-primary-text); }
 .gp-tools { margin-left: auto; flex: none; display: flex; align-items: center; gap: 2px; }
 .gp-tools:empty { display: none; }
-.gp-list::-webkit-scrollbar, .confirm-list::-webkit-scrollbar, .duo-list::-webkit-scrollbar, .settings-body::-webkit-scrollbar { width: 8px; }
-.gp-list::-webkit-scrollbar-thumb, .confirm-list::-webkit-scrollbar-thumb, .duo-list::-webkit-scrollbar-thumb, .settings-body::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 4px; }
-.gp-list::-webkit-scrollbar-thumb:hover, .duo-list::-webkit-scrollbar-thumb:hover { background: var(--scroll-hi); }
-.gp-list::-webkit-scrollbar-track, .confirm-list::-webkit-scrollbar-track, .duo-list::-webkit-scrollbar-track, .settings-body::-webkit-scrollbar-track { background: transparent; }
+.gp-list::-webkit-scrollbar, .confirm-list::-webkit-scrollbar, .chat-list::-webkit-scrollbar, .settings-body::-webkit-scrollbar { width: 8px; }
+.gp-list::-webkit-scrollbar-thumb, .confirm-list::-webkit-scrollbar-thumb, .chat-list::-webkit-scrollbar-thumb, .settings-body::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 4px; }
+.gp-list::-webkit-scrollbar-thumb:hover, .chat-list::-webkit-scrollbar-thumb:hover { background: var(--scroll-hi); }
+.gp-list::-webkit-scrollbar-track, .confirm-list::-webkit-scrollbar-track, .chat-list::-webkit-scrollbar-track, .settings-body::-webkit-scrollbar-track { background: transparent; }
 .gp-btn { all: unset; cursor: pointer; font-size: 11px; color: var(--btn-text); padding: 2px 7px; border-radius: 4px; background: var(--btn-bg); white-space: nowrap;
   transition: background-color 150ms ease, color 150ms ease; }
 .gp-btn:hover { background: var(--btn-hover); color: var(--text-strong); }

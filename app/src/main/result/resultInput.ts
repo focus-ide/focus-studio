@@ -1,9 +1,9 @@
 // An AI's hands on its copy of the page: fingers, mouse, wheel, keys, JavaScript.
 import { sleep } from "../core/processes";
-import { DUO_DEVICES, type DuoCopy } from "./resultPage";
+import { DEVICES, type PageCopy } from "./resultPage";
 
 /** A key as the page sees it: key, code and Windows key code ("ArrowLeft", "Space", "a", "Enter"...). */
-export function duoKeyOf(k: string): { key: string; code: string; vk: number; text?: string } {
+export function keyOf(k: string): { key: string; code: string; vk: number; text?: string } {
   const named: Record<string, [string, string, number]> = {
     left: ["ArrowLeft", "ArrowLeft", 37], arrowleft: ["ArrowLeft", "ArrowLeft", 37], up: ["ArrowUp", "ArrowUp", 38],
     arrowup: ["ArrowUp", "ArrowUp", 38], right: ["ArrowRight", "ArrowRight", 39], arrowright: ["ArrowRight", "ArrowRight", 39],
@@ -25,11 +25,11 @@ export function duoKeyOf(k: string): { key: string; code: string; vk: number; te
   return f ? { key: "F" + f[1], code: "F" + f[1], vk: 111 + Number(f[1]) } : { key: k, code: k, vk: 0 };
 }
 
-export const duoTouchOf = (c: DuoCopy) => c.dbg && DUO_DEVICES[c.device].mobile;
+export const touchOf = (c: PageCopy) => c.dbg && DEVICES[c.device].mobile;
 
 /** A touch (phones) or a mouse press (desktop) on the copy: down at the first point, along the path, up at the last. */
-export async function duoCopyPointer(c: DuoCopy, pts: { x: number; y: number }[], ms: number) {
-  const wc = c.win.webContents, touch = duoTouchOf(c);
+export async function pointerInCopy(c: PageCopy, pts: { x: number; y: number }[], ms: number) {
+  const wc = c.win.webContents, touch = touchOf(c);
   const steps = pts.length > 1 ? Math.max(6, Math.round(ms / 16)) : 0;
   const at = (i: number) => {
     if (pts.length < 2) return pts[0];
@@ -60,10 +60,10 @@ export async function duoCopyPointer(c: DuoCopy, pts: { x: number; y: number }[]
 
 /** One phase of a held touch (result_touch): down, move (gliding over ms), up or cancel. Fingers by id; on desktop the
  *  mouse button is the one finger (a move with no button down just moves the mouse). */
-export async function duoCopyTouch(c: DuoCopy, phase: string, fid: number, p: { x: number; y: number } | undefined, ms = 0) {
+export async function touchInCopy(c: PageCopy, phase: string, fid: number, p: { x: number; y: number } | undefined, ms = 0) {
   const wc = c.win.webContents, held = c.touches;
-  if (phase === "cancel") { await duoCopyRelease(c); return; }
-  if (!duoTouchOf(c)) {
+  if (phase === "cancel") { await releaseInCopy(c); return; }
+  if (!touchOf(c)) {
     const cur = held.get(0);
     if (phase === "down") {
       if (cur) throw new Error("the mouse button is already down: move it or lift it (up) first");
@@ -113,29 +113,29 @@ export async function duoCopyTouch(c: DuoCopy, phase: string, fid: number, p: { 
 }
 
 /** Lifts every finger still held (a failed or cut short script, a reload): a touch cancel, or the mouse button up. */
-export async function duoCopyRelease(c: DuoCopy): Promise<number> {
+export async function releaseInCopy(c: PageCopy): Promise<number> {
   const n = c.touches.size, cur = c.touches.get(0);
   c.touches.clear();
   if (!n || c.win.isDestroyed()) return n;
   const wc = c.win.webContents;
-  if (duoTouchOf(c)) await wc.debugger.sendCommand("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] }).catch(() => undefined);
+  if (touchOf(c)) await wc.debugger.sendCommand("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] }).catch(() => undefined);
   else if (cur) wc.sendInputEvent({ type: "mouseUp", x: cur.x, y: cur.y, button: "left", clickCount: 1 });
   return n;
 }
 
 /** Two fingers around (x, y) going from `from` to `to` px apart; on desktop Ctrl + wheel (how a trackpad pinch arrives). */
-export async function duoCopyPinch(c: DuoCopy, x: number, y: number, from: number, to: number, ms: number) {
+export async function pinchInCopy(c: PageCopy, x: number, y: number, from: number, to: number, ms: number) {
   if (c.touches.size) throw new Error("fingers are held (result_touch): lift them first");
   const wc = c.win.webContents, steps = Math.max(4, Math.round(ms / 16));
-  if (!duoTouchOf(c)) {
+  if (!touchOf(c)) {
     const total = -100 * Math.log(Math.max(1, to) / Math.max(1, from));
     for (let i = 0; i < steps; i++) {
-      await duoCopyWheel(c, x, y, 0, total / steps, true);
+      await wheelInCopy(c, x, y, 0, total / steps, true);
       await sleep(ms / steps);
     }
     return;
   }
-  const d = DUO_DEVICES[c.device];
+  const d = DEVICES[c.device];
   const pts = (dist: number) => [0, 1].map((id) => ({
     id, y: Math.round(y), x: Math.round(Math.min(d.w - 1, Math.max(0, x + (id ? 1 : -1) * dist / 2))),
   }));
@@ -146,7 +146,7 @@ export async function duoCopyPinch(c: DuoCopy, x: number, y: number, from: numbe
   await send("touchEnd");
 }
 
-export async function duoCopyWheel(c: DuoCopy, x: number, y: number, dx: number, dy: number, ctrl: boolean) {
+export async function wheelInCopy(c: PageCopy, x: number, y: number, dx: number, dy: number, ctrl: boolean) {
   const wc = c.win.webContents;
   if (c.dbg) {
     await wc.debugger.sendCommand("Input.dispatchMouseEvent",
@@ -156,8 +156,8 @@ export async function duoCopyWheel(c: DuoCopy, x: number, y: number, dx: number,
   }
 }
 
-export async function duoCopyKey(c: DuoCopy, key: string, ms: number) {
-  const k = duoKeyOf(key), wc = c.win.webContents;
+export async function keyInCopy(c: PageCopy, key: string, ms: number) {
+  const k = keyOf(key), wc = c.win.webContents;
   if (c.dbg) {
     const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk };
     await wc.debugger.sendCommand("Input.dispatchKeyEvent", k.text ? { type: "keyDown", ...base, text: k.text } : { type: "rawKeyDown", ...base });
@@ -173,7 +173,7 @@ export async function duoCopyKey(c: DuoCopy, key: string, ms: number) {
 }
 
 /** JavaScript in the agent's own copy only: its value as JSON (cycles, elements and functions named), or the error. */
-export async function duoCopyEval(c: DuoCopy, js: string, ms: number): Promise<string> {
+export async function evalInCopy(c: PageCopy, js: string, ms: number): Promise<string> {
   const code = `(async () => {
   const src = ${JSON.stringify(js)};
   const seen = new WeakSet();
@@ -217,7 +217,7 @@ export async function duoCopyEval(c: DuoCopy, js: string, ms: number): Promise<s
 }
 
 /** A wait_for step: a console line with the text (logged after `since`), or an element matching the selector, visible. */
-export async function duoCopyWaitFor(c: DuoCopy, text: string, selector: string, ms: number, since: number): Promise<boolean> {
+export async function waitInCopy(c: PageCopy, text: string, selector: string, ms: number, since: number): Promise<boolean> {
   const end = Date.now() + ms;
   const probe = selector ? `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return false; ` +
     `const b = e.getBoundingClientRect(), s = getComputedStyle(e); return b.width > 0 && b.height > 0 && s.visibility !== "hidden"; })()` : "";

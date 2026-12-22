@@ -18,7 +18,7 @@ public sealed class ResultTools(TabContext ctx)
 
     /// <summary>Focus's answer with the "new in chat" line after it (a busy agent sees the user's word mid-turn).</summary>
     async Task<string> Ask(UiHub hub, string op, JsonObject args, int seconds = 60) =>
-        await DuoNews.Append(hub, ctx, await Raw(hub, op, args, seconds));
+        await ChatNews.Append(hub, ctx, await Raw(hub, op, args, seconds));
 
     Task<string?> Raw(UiHub hub, string op, JsonObject args, int seconds)
     {
@@ -36,7 +36,7 @@ public sealed class ResultTools(TabContext ctx)
         var answer = await Raw(hub, op, args, seconds);
         if (answer == null) { Say(hub.NoAnswer(ctx.Tab)); return result; }
         await AddImages(answer, result, Say);
-        await DuoNews.Append(hub, ctx, result);
+        await ChatNews.Append(hub, ctx, result);
         return result;
     }
 

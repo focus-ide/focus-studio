@@ -16,27 +16,28 @@ import { pipeline } from "stream/promises";
 import { pathToFileURL } from "url";
 import * as yauzl from "yauzl";
 import * as yazl from "yazl";
-import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/duoBoardStore";
+import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/boardStore";
 
 /** The archive's format; an archive of a newer one is refused (a newer Focus made it). */
 const FORMAT = 1;
 const MANIFEST = "__focus/manifest.json";
-/** The root of the Duo's own paths in an exported state.json. */
+/** The root of the tab's own paths in an exported state.json. It is written in archives already made, as are the other
+ *  marks below: they stay as they are. */
 const ROOT_MARK = "<duo>";
 /** Left out: Focus's temporary shots, version views, the old shots folder and the chat's thumbnails (remade when missing),
- *  from the Duo folder's top; node_modules anywhere. */
+ *  from the top of the tab's folder; node_modules anywhere. */
 const SKIP_TOP = new Set([".duo/tmp", ".duo/versions", ".duo/shots", ".duo/chat/thumbs"]);
 const SKIP_ANY = new Set(["node_modules"]);
 /** Already compressed: stored as they are. */
 const STORED = /\.(jpe?g|png|gif|webp|avif|heic|mp[34]|m4a|aac|webm|mov|mkv|ogg|opus|zip|7z|gz|tgz|bz2|xz|zst|rar|jar|pdf|woff2?|pack)$/i;
 
 export interface AgentMemory { session: string; at: number; file: string }
-export interface DuoManifest {
+export interface ArchiveManifest {
   format: number; app: string; focusVersion: string; title: string; folder: string; exportedAt: string; sourceDir: string;
   /** Every AI's conversation; claude and codex: an archive with one of each. */
   memory?: (AgentMemory & { kind: Kind })[];
   claude?: AgentMemory; codex?: AgentMemory;
-  /** Files (besides state.json) whose paths into the Duo folder were written as "<duo>…" (the board's links, if any). */
+  /** Files (besides state.json) whose paths into the tab's folder were written as "<duo>…" (the board's links, if any). */
   rebased?: string[];
 }
 type Kind = "claude" | "codex";
@@ -44,7 +45,7 @@ type Kind = "claude" | "codex";
 export interface AgentHomes { claudeProjects: string; codexHome: string }
 /** A note for the user after an import or export (tabTransfer.ts words it): claudeKept, codexKept, claudeFailed, ... */
 export interface Note { code: string; vars?: Record<string, string | number> }
-/** A refusal (tabTransfer.ts words it): notDuo, newer, unsafe, encrypted, noSpace, badZip, notDuoDir. */
+/** A refusal (tabTransfer.ts words it): notTab, newer, unsafe, encrypted, noSpace, badZip, notTabFolder. */
 export class TransferError extends Error {
   constructor(public code: string, public vars: Record<string, string | number> = {}) { super(code); }
 }
@@ -96,7 +97,7 @@ const findSession = (homes: AgentHomes, s: { kind: Kind; id: string }, dir: stri
 const winLike = process.platform === "win32" || process.platform === "darwin";
 const key = (p: string) => (winLike ? path.resolve(p).toLowerCase() : path.resolve(p));
 
-/** Paths inside the Duo folder become "<duo>/..." (messages' own words stay as written). */
+/** Paths inside the tab's folder become "<duo>/..." (messages' own words stay as written). */
 function rebaseOut(v: unknown, from: string): unknown {
   if (typeof v === "string") {
     if (v.length > 1000 || /[\r\n]/.test(v) || !path.isAbsolute(v)) return v;
@@ -111,7 +112,7 @@ function rebaseOut(v: unknown, from: string): unknown {
   return v;
 }
 
-/** "<duo>/..." becomes a path in the Duo's new place. */
+/** "<duo>/..." becomes a path in the tab's new place. */
 function rebaseIn(v: unknown, to: string): unknown {
   if (typeof v === "string") {
     if (v === ROOT_MARK) return to;
@@ -125,23 +126,23 @@ function rebaseIn(v: unknown, to: string): unknown {
   return v;
 }
 
-/** Files kept as they are except for paths into the Duo folder (the board: its pictures are files in .duo/board/, or
- *  in an older export data inside the scene, written out when it opens; but an item's link may name a file of the Duo). */
+/** Files kept as they are except for paths into the tab's folder (the board: its pictures are files in .duo/board/, or
+ *  in an older export data inside the scene, written out when it opens; but an item's link may name a file of the tab). */
 const TEXT_REBASED = new Set([".duo/board.excalidraw"]);
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** The Duo folder as it is written in a JSON text: native (escaped), with "/", as a file URL. */
+/** The tab's folder as it is written in a JSON text: native (escaped), with "/", as a file URL. */
 const textForms = (dir: string) => [
   { mark: "<duo>", text: JSON.stringify(dir).slice(1, -1) },
   { mark: "<duo/>", text: dir.split(path.sep).join("/") },
   { mark: "<duo-url>", text: pathToFileURL(dir).href },
 ];
-/** In a JSON text: the Duo folder (followed by a separator, a quote or a URL's end) -> its mark; nothing else changes. */
+/** In a JSON text: the tab's folder (followed by a separator, a quote or a URL's end) -> its mark; nothing else changes. */
 function textOut(text: string, dir: string): string {
   for (const f of textForms(dir).reverse()) // the URL first: it holds the "/" form
     text = text.replace(new RegExp(reEsc(f.text) + "(?=[\"/#?]|\\\\\\\\)", winLike ? "gi" : "g"), f.mark);
   return text;
 }
-/** The marks -> the Duo's new place. */
+/** The marks -> the tab's new place. */
 function textIn(text: string, dir: string): string {
   for (const f of textForms(dir)) text = text.split(f.mark).join(f.text);
   return text;
@@ -160,7 +161,7 @@ async function walkTree(root: string, skip: (rel: string, name: string, abs: str
     try { list = await fs.promises.readdir(abs, { withFileTypes: true }); } catch { return; }
     for (const e of list) {
       const r = rel ? `${rel}/${e.name}` : e.name, a = path.join(abs, e.name);
-      if (e.isSymbolicLink()) continue; // a link (a junction) points outside the Duo's own files
+      if (e.isSymbolicLink()) continue; // a link (a junction) points outside the tab's own files
       let st: fs.Stats;
       try { st = await fs.promises.stat(a); } catch { continue; } // gone meanwhile
       if (e.isDirectory()) {
@@ -179,12 +180,12 @@ async function walkTree(root: string, skip: (rel: string, name: string, abs: str
 
 /** A project branch's copy (git's linked worktree: its .git is a file): it belongs to a repository of this computer. */
 const isCopy = (abs: string) => { try { return fs.statSync(path.join(abs, ".git")).isFile(); } catch { return false; } };
-const duoSkip = (rel: string, name: string, abs: string) => SKIP_ANY.has(name) || SKIP_TOP.has(rel) || (!rel.includes("/") && isCopy(abs));
+const leftOut = (rel: string, name: string, abs: string) => SKIP_ANY.has(name) || SKIP_TOP.has(rel) || (!rel.includes("/") && isCopy(abs));
 
-/** The Duo's files for an export: of the board's pictures (.duo/board/) only those its scene uses, and not the old-format
+/** The tab's files for an export: of the board's pictures (.duo/board/) only those its scene uses, and not the old-format
  *  copy of the scene kept when the board moved to picture files. */
-async function duoTree(dir: string) {
-  const t = await walkTree(dir, duoSkip), pics = `.duo/${BOARD_DIR}/`;
+async function tabTree(dir: string) {
+  const t = await walkTree(dir, leftOut), pics = `.duo/${BOARD_DIR}/`;
   let used = new Set<string>();
   try { used = boardUsed(fs.readFileSync(path.join(dir, ".duo", BOARD_SCENE), "utf8")); } catch { /* no board */ }
   const files = t.files.filter((f) => f.rel !== `.duo/${BOARD_OLD}` && !/^\.duo\/state\.json\../.test(f.rel) && // (its spare copies)
@@ -192,11 +193,11 @@ async function duoTree(dir: string) {
   return { ...t, files, bytes: files.reduce((s, f) => s + f.size, 0) };
 }
 
-/** What an export of the Duo takes: its files' bytes and count, and whether each agent's conversation is there. */
+/** What an export of the tab takes: its files' bytes and count, and whether each agent's conversation is there. */
 export async function exportInfo(dir: string, homes: AgentHomes): Promise<{ bytes: number; files: number; claude: boolean; codex: boolean }> {
-  const list = await duoTree(path.resolve(dir));
+  const list = await tabTree(path.resolve(dir));
   let st: Record<string, unknown> = {};
-  try { st = JSON.parse(fs.readFileSync(path.join(dir, ".duo", "state.json"), "utf8")); } catch { throw new TransferError("notDuoDir"); }
+  try { st = JSON.parse(fs.readFileSync(path.join(dir, ".duo", "state.json"), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const has = (kind: Kind) => sessionsOf(st).some((s) => s.kind === kind && !!findSession(homes, s, dir));
   return { bytes: list.bytes, files: list.files.length, claude: has("claude"), codex: has("codex") };
 }
@@ -206,15 +207,15 @@ export interface ExportOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
-/** The Duo folder (and with memory, the agents' conversations) into the .zip at out: written beside it first, the
+/** The tab's folder (and with memory, the agents' conversations) into the .zip at out: written beside it first, the
  *  finished file takes its name only at the end. */
-export async function exportDuo(o: ExportOptions): Promise<{ bytes: number; files: number; skipped: number; claude: boolean; codex: boolean }> {
+export async function exportTab(o: ExportOptions): Promise<{ bytes: number; files: number; skipped: number; claude: boolean; codex: boolean }> {
   const dir = path.resolve(o.dir), folder = path.basename(dir);
   let state: Record<string, unknown>;
-  try { state = JSON.parse(fs.readFileSync(path.join(dir, ".duo", "state.json"), "utf8")); } catch { throw new TransferError("notDuoDir"); }
+  try { state = JSON.parse(fs.readFileSync(path.join(dir, ".duo", "state.json"), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const stateBuf = Buffer.from(JSON.stringify(rebaseOut(state, dir)));
-  const list = await duoTree(dir);
-  const manifest: DuoManifest = {
+  const list = await tabTree(dir);
+  const manifest: ArchiveManifest = {
     format: FORMAT, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir,
   };
   const memory: Item[] = [];
@@ -232,7 +233,7 @@ export async function exportDuo(o: ExportOptions): Promise<{ bytes: number; file
         for (const f of (await walkTree(extra, () => false)).files) memory.push({ ...f, rel: `__focus/claude/${s.id}/${f.rel}` });
     }
   }
-  // the board goes byte for byte, unless it names files of the Duo by their full path (those follow the new place)
+  // the board goes byte for byte, unless it names files of the tab by their full path (those follow the new place)
   const rebased = new Map<string, Buffer>();
   for (const f of list.files) {
     if (!TEXT_REBASED.has(f.rel)) continue;
@@ -335,14 +336,14 @@ function inside(root: string, rel: string): string {
   return p;
 }
 
-/** The archive's manifest and entries; refuses what is not a Duo export or comes from a newer Focus. */
-async function readHead(zf: yauzl.ZipFile): Promise<{ manifest: DuoManifest; entries: yauzl.Entry[] }> {
+/** The archive's manifest and entries; refuses what is not a tab's export or comes from a newer Focus. */
+async function readHead(zf: yauzl.ZipFile): Promise<{ manifest: ArchiveManifest; entries: yauzl.Entry[] }> {
   const entries = await readEntries(zf);
   const me = entries.find((e) => e.fileName === MANIFEST);
-  if (!me) throw new TransferError("notDuo");
-  let m: DuoManifest;
-  try { m = JSON.parse((await readBuffer(zf, me, 1 << 20)).toString("utf8")); } catch { throw new TransferError("notDuo"); }
-  if (!m || typeof m.format !== "number" || m.format < 1) throw new TransferError("notDuo");
+  if (!me) throw new TransferError("notTab");
+  let m: ArchiveManifest;
+  try { m = JSON.parse((await readBuffer(zf, me, 1 << 20)).toString("utf8")); } catch { throw new TransferError("notTab"); }
+  if (!m || typeof m.format !== "number" || m.format < 1) throw new TransferError("notTab");
   if (m.format > FORMAT) throw new TransferError("newer", { version: m.focusVersion || "?" });
   if (typeof m.folder !== "string" || unsafeName(m.folder) || m.folder.includes("/")) throw new TransferError("unsafe");
   if (typeof m.title !== "string") m.title = m.folder;
@@ -352,11 +353,11 @@ async function readHead(zf: yauzl.ZipFile): Promise<{ manifest: DuoManifest; ent
 }
 
 /** The conversations an archive carries. */
-const memoryOf = (m: DuoManifest): (AgentMemory & { kind: Kind })[] => (Array.isArray(m.memory) ? m.memory.filter((x) => x && typeof x === "object")
+const memoryOf = (m: ArchiveManifest): (AgentMemory & { kind: Kind })[] => (Array.isArray(m.memory) ? m.memory.filter((x) => x && typeof x === "object")
   : [...(m.claude ? [{ ...m.claude, kind: "claude" as const }] : []), ...(m.codex ? [{ ...m.codex, kind: "codex" as const }] : [])]);
 
 /** What the archive holds, read without unpacking: title, bytes unpacked, files, whether memory is in it. */
-export async function peekDuo(file: string): Promise<{ title: string; folder: string; bytes: number; files: number; memory: boolean; exportedAt: string }> {
+export async function peekTab(file: string): Promise<{ title: string; folder: string; bytes: number; files: number; memory: boolean; exportedAt: string }> {
   const zf = await openZip(file);
   try {
     const { manifest: m, entries } = await readHead(zf);
@@ -387,7 +388,7 @@ function plainGitConfig(text: string): string {
   return out.join("\n") + "\n";
 }
 
-/** A folder name for the Duo: the archive's, without characters a folder can't have. */
+/** A folder name for the tab: the archive's, without characters a folder can't have. */
 const folderName = (name: string) =>
   name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80) || "Focus";
 
@@ -414,7 +415,7 @@ export interface ImportOptions { zip: string; root: string; homes: AgentHomes; o
  *  new place; with memory, each agent's conversation where that agent finds it for the new folder, with its last work's
  *  time kept (so the one-day rule decides resume or a fresh start as it would have there). An existing folder or
  *  conversation is never written over. */
-export async function importDuo(o: ImportOptions): Promise<{ dir: string; title: string; notes: Note[] }> {
+export async function importTab(o: ImportOptions): Promise<{ dir: string; title: string; notes: Note[] }> {
   const zf = await openZip(o.zip);
   const notes: Note[] = [];
   let staging: string | undefined;
@@ -432,7 +433,7 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
     const counted = (s: Readable) => s.pipe(new Transform({
       transform(chunk: Buffer, _e, cb) { done += chunk.length; o.onProgress?.(done, total); cb(null, chunk); },
     }));
-    // unpacked beside the Duos under a hidden name first: a failed import leaves nothing, the list never shows half a Duo
+    // unpacked beside the tabs' folders under a hidden name first: a failed import leaves nothing, the list never shows half a tab
     staging = path.join(o.root, `.import-${crypto.randomBytes(4).toString("hex")}`);
     fs.mkdirSync(staging);
     let left = 0;
@@ -446,7 +447,7 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
       fs.mkdirSync(path.dirname(target), { recursive: true });
       if (rel === ".duo/state.json") { // as it came ("<duo>/..."): the real place is known after the move
         const buf = await readBuffer(zf, e, 1 << 30);
-        try { JSON.parse(buf.toString("utf8")); } catch { throw new TransferError("notDuo"); }
+        try { JSON.parse(buf.toString("utf8")); } catch { throw new TransferError("notTab"); }
         fs.writeFileSync(target, buf, { flag: "wx" });
         done += buf.length;
       } else if (GIT_CONFIG.test(rel)) {
@@ -460,7 +461,7 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
       try { const t = e.getLastModDate(); fs.utimesSync(target, t, t); } catch { /* the time is not essential */ }
     }
     const stateFile = path.join(staging, ".duo", "state.json");
-    if (!fs.existsSync(stateFile)) throw new TransferError("notDuo");
+    if (!fs.existsSync(stateFile)) throw new TransferError("notTab");
     if (left) notes.push({ code: "namesLeft", vars: { n: left } });
     // its place: the archive's folder name, never over an existing folder
     const base = path.join(o.root, folderName(m.folder));
@@ -475,7 +476,7 @@ export async function importDuo(o: ImportOptions): Promise<{ dir: string; title:
       fs.writeFileSync(sf, JSON.stringify(placeHere(rebaseIn(JSON.parse(fs.readFileSync(sf, "utf8")), dir))));
       fs.utimesSync(sf, at, at);
     } catch (e) { notes.push({ code: "stateFailed", vars: { error: String(e instanceof Error ? e.message : e) } }); }
-    for (const rel of Array.isArray(m.rebased) ? m.rebased : []) { // the board's links to the Duo's files, if it had any
+    for (const rel of Array.isArray(m.rebased) ? m.rebased : []) { // the board's links to the tab's files, if it had any
       if (typeof rel !== "string" || !TEXT_REBASED.has(rel)) continue;
       try {
         const f = inside(dir, rel), at = fs.statSync(f).mtime;

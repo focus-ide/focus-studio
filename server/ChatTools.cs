@@ -6,10 +6,11 @@ using ModelContextProtocol.Server;
 
 namespace Focus.Server;
 
-/// <summary>The tab's common chat of its AIs and the user. Focus keeps the chat; a message is shown in the tab and typed
-/// into the other AIs' consoles when they are free.</summary>
+/// <summary>The tab's common chat of its AIs and the user, the tab's title, summary and versions, its board. Focus keeps the
+/// chat; a message is shown in the tab and typed into the other AIs' consoles when they are free. The tools named duo_*
+/// keep the names the AIs know them by.</summary>
 [McpServerToolType]
-public sealed class DuoTools(TabContext ctx)
+public sealed class ChatTools(TabContext ctx)
 {
     [McpServerTool(Name = "chat_post"), Description(
         "Post a message to the tab's common chat: the user and every AI of the tab see it. This is the ONLY way to " +
@@ -84,7 +85,7 @@ public sealed class DuoTools(TabContext ctx)
     [McpServerTool(Name = "duo_title"), Description(
         "Name the task (a few words in the user's language). The tab shows it, and the user finds the task by it to " +
         "continue it later.")]
-    public async Task<string> DuoTitle(UiHub hub,
+    public async Task<string> TabTitle(UiHub hub,
         [Description("The task's name, a few words.")] string text)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject { ["action"] = "duo_title", ["text"] = text },
@@ -98,12 +99,12 @@ public sealed class DuoTools(TabContext ctx)
         "AI added to the tab and an AI that starts anew after a long pause begin from it, so keep it current: update " +
         "it when a stage is done and before the limits run out. It replaces the whole file: read it first and keep " +
         "what still holds.")]
-    public async Task<string> DuoSummary(UiHub hub,
+    public async Task<string> TabSummary(UiHub hub,
         [Description("The whole summary, Markdown.")] string text)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject { ["action"] = "duo_summary", ["text"] = text },
             TimeSpan.FromSeconds(20));
-        return await DuoNews.Append(hub, ctx, answer);
+        return await ChatNews.Append(hub, ctx, answer);
     }
 
     [McpServerTool(Name = "duo_version"), Description(
@@ -114,14 +115,14 @@ public sealed class DuoTools(TabContext ctx)
         "result panel and may look at an old one or return the folder to it. Never rewrite history (no reset, rebase, " +
         "amend or force): only the user rolls back. Returns the version's short hash and how many files changed, or " +
         "that nothing changed.")]
-    public async Task<string> DuoVersion(UiHub hub,
+    public async Task<string> SaveVersion(UiHub hub,
         [Description("One line: what this version has (the user reads it in the versions list).")] string message)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new JsonObject
         {
             ["action"] = "duo_version", ["agent"] = ctx.Agent, ["message"] = message,
         }, TimeSpan.FromSeconds(90));
-        return await DuoNews.Append(hub, ctx, answer);
+        return await ChatNews.Append(hub, ctx, answer);
     }
 
     // ---------- the Board: a whiteboard shared by the user and the tab's AIs (Excalidraw), kept with the tab ----------
@@ -131,7 +132,7 @@ public sealed class DuoTools(TabContext ctx)
     // the window has not started by the deadline is cancelled there, never done after this side gave up.
     /// <summary>The board's answer with the "new in chat" line (and the user's board edits) after it.</summary>
     async Task<string> Board(UiHub hub, string op, JsonObject args, int seconds = 40) =>
-        await DuoNews.Append(hub, ctx, await BoardRaw(hub, op, args, seconds));
+        await ChatNews.Append(hub, ctx, await BoardRaw(hub, op, args, seconds));
 
     async Task<string> BoardRaw(UiHub hub, string op, JsonObject args, int seconds = 40)
     {
@@ -306,7 +307,7 @@ public sealed class DuoTools(TabContext ctx)
             try { result.Content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(image), "image/png")); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("The picture could not be read."); }
         }
-        await DuoNews.Append(hub, ctx, result);
+        await ChatNews.Append(hub, ctx, result);
         return result;
     }
 
@@ -331,7 +332,7 @@ public sealed class DuoTools(TabContext ctx)
 /// and each message of the user in full (so a working agent sees the user's word mid-turn). Focus makes the line; the
 /// chat tools get it from Focus with their answer, the others (board_*, result_*, panel_*) add it with
 /// <see cref="Append(UiHub, TabContext, string?)"/> or <see cref="Append(UiHub, TabContext, CallToolResult)"/>.</summary>
-public static class DuoNews
+public static class ChatNews
 {
     static readonly TimeSpan Wait = TimeSpan.FromSeconds(4);
 

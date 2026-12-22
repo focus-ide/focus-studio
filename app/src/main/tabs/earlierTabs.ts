@@ -3,7 +3,7 @@ import { dialog, ipcMain, shell } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { pathToFileURL } from "url";
-import { duoReadState, type DuoState, duoStateFile } from "../chat/chatState";
+import { readTabState, type TabState, tabStateFile } from "../chat/chatState";
 import { win } from "../core/appState";
 import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
@@ -12,45 +12,45 @@ import { tr } from "../core/strings";
 import { dropCopyData } from "../git/branchCopies";
 import * as G from "../git/git";
 import { defaultParent } from "../projects/newProject";
-import { duoOwn, duoPlaces, homeDirs, homesRoot, isDuoDir, saveDuoPlaces } from "./tabFolders";
-import { duoSetTitle, duoTitleOf } from "./tabTitle";
+import { tabDataDir, movedFolders, homeDirs, homesRoot, isTabFolder, saveMovedFolders } from "./tabFolders";
+import { setTabTitle, titleFromText } from "./tabTitle";
 import { tabs } from "./tabs";
 
 /** A tab's folder as the window lists it. at: when it was last worked on (its state's last save); cover: its picture
- *  (.duo/cover.jpg) as a file URL; size: the folder's bytes when known (duoProjectSize computes it); moved: it lives
+ *  (.duo/cover.jpg) as a file URL; size: the folder's bytes when known (earlierTabSize computes it); moved: it lives
  *  outside Focus's own folder of tabs (Move to my projects). */
-interface DuoProject { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
+interface EarlierTab { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
 
 /** The tab open on this folder, if any. */
-export const duoTabOf = (dir: string) => [...tabs.values()].find((t) => projectKey(t.home) === projectKey(dir));
+export const tabOfFolder = (dir: string) => [...tabs.values()].find((t) => projectKey(t.home) === projectKey(dir));
 /** Some tab works in this folder (its own, or its tools look into it): it can't move or go now. */
 const tabInDir = (dir: string) => [...tabs.values()].some((t) => inFolder(dir, t.home) || inFolder(dir, t.project));
 /** A folder is a tab's Focus knows: in its folder of tabs or a moved one. */
-export const isDuoProject = (dir: string) => isDuoDir(dir) &&
-  (projectKey(path.dirname(path.resolve(dir))) === projectKey(homesRoot()) || duoPlaces().some((p) => projectKey(p) === projectKey(dir)));
+export const isEarlierTab = (dir: string) => isTabFolder(dir) &&
+  (projectKey(path.dirname(path.resolve(dir))) === projectKey(homesRoot()) || movedFolders().some((p) => projectKey(p) === projectKey(dir)));
 
 /** The tabs to open again, newest first. One opened and left without a word and without files is not listed (nothing to
  *  continue). */
-function duoProjects(): DuoProject[] {
-  const out: DuoProject[] = [];
+function earlierTabs(): EarlierTab[] {
+  const out: EarlierTab[] = [];
   for (const { dir, moved } of homeDirs()) {
     let at = 0;
-    try { at = fs.statSync(duoStateFile(dir)).mtimeMs; } catch { continue; }
-    const st = duoReadState(dir);
+    try { at = fs.statSync(tabStateFile(dir)).mtimeMs; } catch { continue; }
+    const st = readTabState(dir);
     if (!st || homeEmpty(dir, st)) continue;
     let cover: string | undefined;
-    try { const f = path.join(duoOwn(dir), "cover.jpg"); cover = `${pathToFileURL(f).href}?v=${Math.round(fs.statSync(f).mtimeMs)}`; }
+    try { const f = path.join(tabDataDir(dir), "cover.jpg"); cover = `${pathToFileURL(f).href}?v=${Math.round(fs.statSync(f).mtimeMs)}`; }
     catch { /* no cover yet */ }
-    const sz = duoSizes.get(projectKey(dir));
-    out.push({ dir, title: st.title || duoTitleOf(st.msgs.find((m) => m.from === "user")?.text ?? "") || st.place?.branch || path.basename(dir), at,
-      cover, size: sz && Date.now() - sz.at < DUO_SIZE_TTL ? sz.bytes : undefined, open: !!duoTabOf(dir), moved });
+    const sz = folderSizes.get(projectKey(dir));
+    out.push({ dir, title: st.title || titleFromText(st.msgs.find((m) => m.from === "user")?.text ?? "") || st.place?.branch || path.basename(dir), at,
+      cover, size: sz && Date.now() - sz.at < SIZE_TTL ? sz.bytes : undefined, open: !!tabOfFolder(dir), moved });
   }
   return out.sort((a, b) => b.at - a.at);
 }
 /** Nothing was ever said or made in this tab's folder: no word in the chat, no name, no files, no board. */
-export function homeEmpty(dir: string, st: DuoState): boolean {
+export function homeEmpty(dir: string, st: TabState): boolean {
   if (st.msgs.some((m) => m.from !== "focus") || st.title) return false;
-  try { return !fs.readdirSync(dir).some((n) => !/^\.(duo|git|gitignore)$/.test(n)) && !fs.readdirSync(duoOwn(dir)).some((n) => /^board/.test(n)); }
+  try { return !fs.readdirSync(dir).some((n) => !/^\.(duo|git|gitignore)$/.test(n)) && !fs.readdirSync(tabDataDir(dir)).some((n) => /^board/.test(n)); }
   catch { return false; } // unreadable: not known to be empty
 }
 /** Branch copies inside a tab's folder: git's linked worktrees (a .git file). */
@@ -62,9 +62,9 @@ export function copiesIn(dir: string): string[] {
 }
 
 /** Folder sizes of the tabs, computed in the background and kept a while (a folder may hold node_modules). */
-const DUO_SIZE_TTL = 10 * 60_000;
-const duoSizes = new Map<string, { bytes: number; at: number }>();
-const duoSizing = new Map<string, Promise<number>>();
+const SIZE_TTL = 10 * 60_000;
+const folderSizes = new Map<string, { bytes: number; at: number }>();
+const folderSizing = new Map<string, Promise<number>>();
 async function dirBytes(dir: string): Promise<number> {
   let sum = 0;
   const stack = [dir];
@@ -80,110 +80,110 @@ async function dirBytes(dir: string): Promise<number> {
   }
   return sum;
 }
-function duoProjectSize(dir: string): Promise<number> {
-  const k = projectKey(dir), sz = duoSizes.get(k);
-  if (sz && Date.now() - sz.at < DUO_SIZE_TTL) return Promise.resolve(sz.bytes);
-  let job = duoSizing.get(k);
+function earlierTabSize(dir: string): Promise<number> {
+  const k = projectKey(dir), sz = folderSizes.get(k);
+  if (sz && Date.now() - sz.at < SIZE_TTL) return Promise.resolve(sz.bytes);
+  let job = folderSizing.get(k);
   if (!job) {
-    job = dirBytes(dir).then((bytes) => { duoSizes.set(k, { bytes, at: Date.now() }); return bytes; })
-      .finally(() => duoSizing.delete(k));
-    duoSizing.set(k, job);
+    job = dirBytes(dir).then((bytes) => { folderSizes.set(k, { bytes, at: Date.now() }); return bytes; })
+      .finally(() => folderSizing.delete(k));
+    folderSizing.set(k, job);
   }
   return job;
 }
 
 /** Rename = the tab's title (it shows it when open). */
-function duoProjectRename(dir: string, title: string): string | undefined {
+function renameEarlierTab(dir: string, title: string): string | undefined {
   const v = title.replace(/\s+/g, " ").trim().slice(0, 60);
   if (!v) return undefined;
-  if (!isDuoProject(dir)) return tr("duo.projGone");
-  const t = duoTabOf(dir);
-  if (t) { duoSetTitle(t.id, v); return undefined; }
-  const st = duoReadState(dir);
-  if (!st) return tr("duo.projGone");
+  if (!isEarlierTab(dir)) return tr("earlier.gone");
+  const t = tabOfFolder(dir);
+  if (t) { setTabTitle(t.id, v); return undefined; }
+  const st = readTabState(dir);
+  if (!st) return tr("earlier.gone");
   st.title = v;
-  try { writeSafe(duoStateFile(dir), JSON.stringify(st)); return undefined; }
+  try { writeSafe(tabStateFile(dir), JSON.stringify(st)); return undefined; }
   catch (e) { return String(e instanceof Error ? e.message : e); }
 }
 
 /** The paths a tab keeps (chat images, clips, the result's page, a branch's copy) follow its folder to the new place. */
-function duoRebase(v: unknown, from: string, to: string): unknown {
+function rebasePaths(v: unknown, from: string, to: string): unknown {
   if (typeof v === "string") {
     if (v.length > 1000 || /[\r\n]/.test(v) || !path.isAbsolute(v)) return v;
     const k = projectKey(v), f = projectKey(from);
     return k === f ? to : k.startsWith(f + path.sep) ? to + path.resolve(v).slice(path.resolve(from).length) : v;
   }
-  if (Array.isArray(v)) return v.map((x) => duoRebase(x, from, to));
+  if (Array.isArray(v)) return v.map((x) => rebasePaths(x, from, to));
   if (v && typeof v === "object") // messages' own words stay as written
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "text" || k === "title" ? x : duoRebase(x, from, to)]));
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "text" || k === "title" ? x : rebasePaths(x, from, to)]));
   return v;
 }
 
 /** A folder name for a moved tab: its title without characters a folder can't have. */
-export const duoFolderName = (title: string, fallback: string) =>
+export const folderNameFor = (title: string, fallback: string) =>
   title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 60) || fallback;
 
 /** Move to my projects: the folder goes to a place the user picks (by default where their projects are); the tab keeps
  *  working from there and stays in the list. Never while it is open. */
-async function duoProjectMove(dir: string): Promise<{ dir?: string; error?: string }> {
+async function moveEarlierTab(dir: string): Promise<{ dir?: string; error?: string }> {
   const from = path.resolve(dir);
-  if (tabInDir(from)) return { error: tr("duo.projIsOpen") };
-  if (!isDuoProject(from)) return { error: tr("duo.projGone") };
-  const r = await dialog.showOpenDialog(win!, { title: tr("duo.moveTitle"), defaultPath: defaultParent(), properties: ["openDirectory", "createDirectory"] });
+  if (tabInDir(from)) return { error: tr("earlier.isOpen") };
+  if (!isEarlierTab(from)) return { error: tr("earlier.gone") };
+  const r = await dialog.showOpenDialog(win!, { title: tr("earlier.moveTitle"), defaultPath: defaultParent(), properties: ["openDirectory", "createDirectory"] });
   const parent = r.canceled ? undefined : r.filePaths[0];
   if (!parent) return {};
   const pk = projectKey(parent), fk = projectKey(from);
-  if (pk === fk || pk.startsWith(fk + path.sep)) return { error: tr("duo.moveInside") };
+  if (pk === fk || pk.startsWith(fk + path.sep)) return { error: tr("earlier.moveInside") };
   if (pk === projectKey(path.dirname(from))) return { dir: from }; // already there
-  const st = duoReadState(from);
-  const base = path.join(path.resolve(parent), duoFolderName(st?.title ?? "", path.basename(from)));
+  const st = readTabState(from);
+  const base = path.join(path.resolve(parent), folderNameFor(st?.title ?? "", path.basename(from)));
   let to = base;
   for (let i = 2; fs.existsSync(to); i++) to = `${base} ${i}`;
   try { fs.renameSync(from, to); }
   catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EXDEV") return { error: tr("duo.moveFailed", { error: String(e instanceof Error ? e.message : e) }) };
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") return { error: tr("earlier.moveFailed", { error: String(e instanceof Error ? e.message : e) }) };
     // another drive: copied whole first, the old folder goes only after the copy is complete
     try { await fs.promises.cp(from, to, { recursive: true, errorOnExist: true, force: false }); }
     catch (e2) {
       try { fs.rmSync(to, { recursive: true, force: true }); } catch { /* partial copy stays */ }
-      return { error: tr("duo.moveFailed", { error: String(e2 instanceof Error ? e2.message : e2) }) };
+      return { error: tr("earlier.moveFailed", { error: String(e2 instanceof Error ? e2.message : e2) }) };
     }
     try { fs.rmSync(from, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
-    catch (e3) { log(`duo move: the old folder stays: ${e3}`); }
+    catch (e3) { log(`a tab's folder moves: the old folder stays: ${e3}`); }
   }
   // the chat's images and clips, the result's page: kept as full paths, they follow the folder
-  const moved = duoReadState(to);
-  if (moved) try { writeSafe(duoStateFile(to), JSON.stringify(duoRebase(moved, from, to))); } catch (e) { log(`duo move: state: ${e}`); }
+  const moved = readTabState(to);
+  if (moved) try { writeSafe(tabStateFile(to), JSON.stringify(rebasePaths(moved, from, to))); } catch (e) { log(`a tab's folder moves: state: ${e}`); }
   for (const d of copiesIn(to)) await G.git(d, ["worktree", "repair"]).catch((e) => log(`move: ${d}: ${e}`)); // git finds the branches' copies again
   const inRoot = projectKey(path.dirname(to)) === projectKey(homesRoot());
-  saveDuoPlaces([...duoPlaces().filter((p) => projectKey(p) !== fk), ...(inRoot ? [] : [to])]);
-  const sz = duoSizes.get(fk);
-  if (sz) { duoSizes.delete(fk); duoSizes.set(projectKey(to), sz); }
+  saveMovedFolders([...movedFolders().filter((p) => projectKey(p) !== fk), ...(inRoot ? [] : [to])]);
+  const sz = folderSizes.get(fk);
+  if (sz) { folderSizes.delete(fk); folderSizes.set(projectKey(to), sz); }
   dropCopyData(from); // the code index of the old place
-  log(`duo moved: ${from} -> ${to}`);
+  log(`a tab's folder moved: ${from} -> ${to}`);
   return { dir: to };
 }
 
 /** Delete: the folder goes to the Recycle Bin (the window asked first). Never while its tab is open. */
-async function duoProjectDelete(dir: string): Promise<{ error?: string }> {
+async function deleteEarlierTab(dir: string): Promise<{ error?: string }> {
   const d = path.resolve(dir);
-  if (tabInDir(d)) return { error: tr("duo.projIsOpen") };
-  if (!isDuoProject(d)) return { error: tr("duo.projGone") };
+  if (tabInDir(d)) return { error: tr("earlier.isOpen") };
+  if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
   try { await shell.trashItem(d); }
-  catch (e) { return { error: tr("duo.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
-  saveDuoPlaces(duoPlaces().filter((p) => projectKey(p) !== projectKey(d)));
-  duoSizes.delete(projectKey(d));
+  catch (e) { return { error: tr("earlier.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
+  saveMovedFolders(movedFolders().filter((p) => projectKey(p) !== projectKey(d)));
+  folderSizes.delete(projectKey(d));
   dropCopyData(d);
-  log(`duo deleted (to the Recycle Bin): ${d}`);
+  log(`a tab deleted (to the Recycle Bin): ${d}`);
   return {};
 }
 
 export function registerEarlierTabsIpc() {
   // earlier tabs (the projects window): the list, folder sizes, rename, the folder, move, delete
-  ipcMain.handle("duo-projects", () => duoProjects());
-  ipcMain.handle("duo-project-size", (_e, dir: string) => duoProjectSize(String(dir)).catch(() => -1));
-  ipcMain.handle("duo-project-rename", (_e, dir: string, title: string) => duoProjectRename(String(dir), String(title ?? "")));
-  ipcMain.handle("duo-project-reveal", async (_e, dir: string) => { if (isDuoProject(String(dir))) await shell.openPath(String(dir)); });
-  ipcMain.handle("duo-project-move", (_e, dir: string) => duoProjectMove(String(dir)));
-  ipcMain.handle("duo-project-delete", (_e, dir: string) => duoProjectDelete(String(dir)));
+  ipcMain.handle("earlier-tabs", () => earlierTabs());
+  ipcMain.handle("earlier-tab-size", (_e, dir: string) => earlierTabSize(String(dir)).catch(() => -1));
+  ipcMain.handle("earlier-tab-rename", (_e, dir: string, title: string) => renameEarlierTab(String(dir), String(title ?? "")));
+  ipcMain.handle("earlier-tab-reveal", async (_e, dir: string) => { if (isEarlierTab(String(dir))) await shell.openPath(String(dir)); });
+  ipcMain.handle("earlier-tab-move", (_e, dir: string) => moveEarlierTab(String(dir)));
+  ipcMain.handle("earlier-tab-delete", (_e, dir: string) => deleteEarlierTab(String(dir)));
 }

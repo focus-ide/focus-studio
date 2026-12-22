@@ -30,7 +30,7 @@ builder.Services
     .WithTools<CanvasTools>()
     .WithTools<ChangeTools>()
     .WithTools<LayerTools>()
-    .WithTools<DuoTools>()
+    .WithTools<ChatTools>()
     .WithTools<ResultTools>()
     .WithTools<PanelTools>()
     // A tab whose branch folder was switched to another branch outside Focus: every tool answer ends with the warning

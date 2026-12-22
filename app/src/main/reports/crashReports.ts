@@ -6,7 +6,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { pathToFileURL } from "url";
-import { duoReadState } from "../chat/chatState";
+import { readTabState } from "../chat/chatState";
 import { argValue, screenshotPath } from "../core/env";
 import { log, logFile, T0 } from "../core/log";
 import { appRoot, serverDir } from "../core/paths";
@@ -60,7 +60,7 @@ function protectAppPaths(text: string): { text: string; restore: (s: string) => 
 function savedWords(): string[] {
   const st = loadState(), out: string[] = [];
   for (const t of st?.tabs ?? []) {
-    const p: Partial<Place> = (t.home ? duoReadState(t.home)?.place : t) ?? {};
+    const p: Partial<Place> = (t.home ? readTabState(t.home)?.place : t) ?? {};
     out.push(t.title ?? "", t.topic ?? "", path.basename(p.project ?? ""), path.basename(p.repo ?? ""), p.branch ?? "", p.parent ?? "", p.reviewBranch ?? "");
   }
   for (const p of st?.recent ?? []) out.push(path.basename(p));

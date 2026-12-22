@@ -9,7 +9,7 @@ import { tr } from "./main/core/strings";
 import { checkStaleLocks } from "./main/git/indexLock";
 import { repoWork, repoWorkOver } from "./main/git/repoLock";
 import { registerIpc } from "./main/ipc";
-import { duoAutoAll } from "./main/members/autopause";
+import { autoCheckAll } from "./main/members/autopause";
 import { loadLimits } from "./main/members/limits";
 import { checkUpdates, claudeVersionNow } from "./main/members/programs";
 import * as A from "./main/projects/accounts";
@@ -38,7 +38,7 @@ async function main() {
   claudeVersionNow(); // known by the time the first Claude starts
   refreshIconCache();
   loadLimits();
-  setInterval(() => duoAutoAll(), 60_000); // the autopause's look at every tab (resets come by the clock)
+  setInterval(() => autoCheckAll(), 60_000); // the autopause's look at every tab (resets come by the clock)
   setInterval(() => void checkUpdates(), 5 * 60_000); // a new version of an AI's program: it runs from its next start
   syncGuideSkill();
   watchUserSkins();

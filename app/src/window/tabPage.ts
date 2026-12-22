@@ -9,9 +9,9 @@ import { api, cfg, setWindowSkin, tabStrip } from "./boot.js";
 import { cacheGet, cachePut } from "./cache.js";
 import { ChatPane } from "./chatPane.js";
 import { Consoles } from "./consoles.js";
-import { DuoBoard } from "./duoBoard.js";
-import { duoProjectMenu, type DuoProject } from "./duoProjects.js";
-import { DuoResult } from "./duoResult.js";
+import { BoardFrame } from "./boardFrame.js";
+import { earlierTabMenu, type EarlierTab } from "./earlierTabs.js";
+import { ResultFrame } from "./resultFrame.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { FilesPanel } from "./filesPanel.js";
 import { Frames } from "./frames.js";
@@ -67,8 +67,8 @@ export class TabPage {
   readonly frames: Frames;
   readonly map: MapFrame;
   readonly files: FilesPanel;
-  readonly board: DuoBoard;
-  readonly result: DuoResult;
+  readonly board: BoardFrame;
+  readonly result: ResultFrame;
   /** The YouTube frame of this tab (the video itself is one for the window). */
   readonly video: HTMLElement;
   /** A review's verdict above the git panel's parts (review_verdict). */
@@ -106,8 +106,8 @@ export class TabPage {
     this.members = new Members(id, api);
     this.consoles = new Consoles(id, this.root, api, font);
     this.asks = new Asks(id, api, this.members, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
-    this.board = new DuoBoard(id, api);
-    this.result = new DuoResult(id, this.root, api);
+    this.board = new BoardFrame(id, api);
+    this.result = new ResultFrame(id, this.root, api);
     this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.board, [this.members.root, this.elsewhereEl, this.asideBar.root]);
     this.wireAis();
 
@@ -117,7 +117,7 @@ export class TabPage {
     this.video = player.frame();
     this.frames = new Frames(this.chat.root, this.consoles.root,
       { map: this.map.root, git: this.files.root, youtube: this.video, board: this.board.root, result: this.result.root },
-      (layout) => api.duoSetLayout(id, layout));
+      (layout) => api.tabSetLayout(id, layout));
     this.wireFrames();
     this.root.append(this.frames.root);
     document.getElementById("pages")!.appendChild(this.root);
@@ -127,7 +127,7 @@ export class TabPage {
     this.showCached();
     this.setMembers(info.members);
     this.place();
-    void api.duoLayout(id).catch(() => undefined).then((l) => {
+    void api.tabLayout(id).catch(() => undefined).then((l) => {
       this.frames.apply(l);
       if (this.frames.consoleWidth) this.consoles.setWidth(this.frames.consoleWidth);
     });
@@ -270,7 +270,7 @@ export class TabPage {
     const state = this.state();
     this.stateEl.className = "cl" + (state ? " cl-" + state : "");
     if (state) this.tabEl.dataset.cl = state; else delete this.tabEl.dataset.cl; // the tab's lower bar takes the state color
-    this.stateEl.title = state === "wait" ? this.waiting().map((mid) => t("duo.waitsYou", { who: this.members.name(mid) })).join("\n")
+    this.stateEl.title = state === "wait" ? this.waiting().map((mid) => t("chat.waitsYou", { who: this.members.name(mid) })).join("\n")
       : state ? t("cl." + state) : "";
     stateSummary();
   }
@@ -279,7 +279,7 @@ export class TabPage {
     player.pause();
     if (document.hasFocus()) return;
     try {
-      const n = new Notification(t("duo.waitNotify", { who: this.members.name(mid), title: this.title }), { body: text.slice(0, 300), silent: false });
+      const n = new Notification(t("chat.waitNotify", { who: this.members.name(mid), title: this.title }), { body: text.slice(0, 300), silent: false });
       n.onclick = () => { window.focus(); if (!this.closed) activate(this); };
     } catch { /* no notifications here */ }
   }
@@ -395,10 +395,10 @@ export class TabPage {
   /** The tab's own menu at (x, y): its look and its folder's actions (export, rename, folder…). */
   private async tabMenu(x: number, y: number) {
     const home = this.info.home;
-    const all = await api.duoProjects().catch(() => [] as DuoProject[]);
+    const all = await api.earlierTabs().catch(() => [] as EarlierTab[]);
     const found = all.find((d) => samePath(d.dir, home));
-    const p: DuoProject = found ? { ...found, open: true } : { dir: home, title: this.title, at: Date.now(), open: true, moved: false };
-    duoProjectMenu(api, p, x, y, tabHost, [[t("tab.skin"), () => skinMenuAt(x, y, this.skin, t("skin.ofTab", { name: this.title }),
+    const p: EarlierTab = found ? { ...found, open: true } : { dir: home, title: this.title, at: Date.now(), open: true, moved: false };
+    earlierTabMenu(api, p, x, y, tabHost, [[t("tab.skin"), () => skinMenuAt(x, y, this.skin, t("skin.ofTab", { name: this.title }),
       (id) => void api.tabSetSkin(this.info.id, id === DEFAULT_SKIN ? null : id).then(tabSkinsChanged))]]);
   }
 
@@ -552,7 +552,7 @@ export class TabPage {
       if (finished) return;
       finished = true;
       if (save && input.value.trim()) this.setName(input.value.trim());
-      if (save && input.value.trim()) api.duoSetTitle(this.info.id, input.value.trim());
+      if (save && input.value.trim()) api.tabSetTitle(this.info.id, input.value.trim());
       input.replaceWith(this.nameEl);
       this.tkEl.hidden = false;
       if (current === this) api.setTitle(`${this.title} — ${this.info.project}`);

@@ -1,6 +1,6 @@
 // The Board - a whiteboard shared by the user and the AIs of the tab (Excalidraw), inside the board panel's frame.
 // The user draws with Excalidraw's own tools; the agents work through Focus (the board_* tools): the panel passes each
-// call here as a message and gets the answer back. The scene is Excalidraw's own JSON, saved by Focus as the Duo's
+// call here as a message and gets the answer back. The scene is Excalidraw's own JSON, saved by Focus as the tab's
 // .duo/board.excalidraw (a short while after each change), its pictures as files of their own in .duo/board/ (see "the
 // pictures" below).
 //

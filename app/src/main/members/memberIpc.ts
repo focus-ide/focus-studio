@@ -1,8 +1,8 @@
 // The window's calls about the AIs of a tab and their terminals.
 import { ipcMain } from "electron";
-import { duoPost } from "../chat/chatMessages";
-import { duoPause } from "../chat/chatReading";
-import { duoState } from "../chat/chatState";
+import { postToChat } from "../chat/chatMessages";
+import { pauseMember } from "../chat/chatReading";
+import { tabState } from "../chat/chatState";
 import { tr } from "../core/strings";
 import { fullName, type Member, memberOf, presentIn, tabs } from "../tabs/tabs";
 import { stopTurn } from "./autopause";
@@ -46,13 +46,13 @@ export function registerMemberIpc() {
     const m = memberOf(String(id), String(mid));
     if (!m?.pty) return;
     memberOff(m);
-    duoPost(m.tab.id, "focus", tr("main.switchedOff", { names: fullName(m) }), { quiet: true });
+    postToChat(m.tab.id, "focus", tr("main.switchedOff", { names: fullName(m) }), { quiet: true });
   });
   ipcMain.on("member-on", (_e, id: string, mid: string) => {
     const m = memberOf(String(id), String(mid));
     if (!m || m.pty) return;
-    if (duoState(m.tab.id).autoHold?.[m.id]?.off) duoPause(m.tab.id, m.id, false); // before its limit renewed: as with "Resume"
+    if (tabState(m.tab.id).autoHold?.[m.id]?.off) pauseMember(m.tab.id, m.id, false); // before its limit renewed: as with "Resume"
     else memberOn(m);
-    duoPost(m.tab.id, "focus", tr("main.switchedOn", { names: fullName(m) }), { quiet: true });
+    postToChat(m.tab.id, "focus", tr("main.switchedOn", { names: fullName(m) }), { quiet: true });
   });
 }

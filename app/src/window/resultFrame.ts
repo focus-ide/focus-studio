@@ -3,49 +3,49 @@
 // when a file it loaded changes; with "Auto" off a badge offers the new version instead. Each AI looks and taps at
 // its own hidden copy (result_* tools), so this one is the user's.
 // "Frame to chat": the result, an area or the whole window goes to the chat as the user's message (frameToChat.ts).
-// "Versions": the folder's versions (duoVersions.ts); an old one is shown here read-only under a banner.
+// "Versions": the folder's versions (versionsMenu.ts); an old one is shown here read-only under a banner.
 import { t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { FrameToChat } from "./frameToChat.js";
-import { openVersionsMenu, versionTime, type VersionRow, type VersionsApi } from "./duoVersions.js";
+import { openVersionsMenu, versionTime, type VersionRow, type VersionsApi } from "./versionsMenu.js";
 import { h } from "./helpers.js";
 
 export type Device = "phone" | "phone-land" | "desktop";
 export interface ResultInfo { url?: string; file?: string; device: Device }
 export interface ResultApi extends VersionsApi {
-  duoResultState(id: string): Promise<ResultInfo>;
-  duoResultDevice(id: string, device: string): void;
-  duoResultRestart(id: string): Promise<unknown>;
-  duoResultGrab(rect: { x: number; y: number; width: number; height: number }): Promise<string>;
+  resultState(id: string): Promise<ResultInfo>;
+  resultDevice(id: string, device: string): void;
+  resultRestart(id: string): Promise<unknown>;
+  resultGrab(rect: { x: number; y: number; width: number; height: number }): Promise<string>;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
-  duoPost(id: string, text: string, re?: number, images?: string[]): Promise<unknown>;
+  chatPost(id: string, text: string, re?: number, images?: string[]): Promise<unknown>;
 }
 
 const DEVICES: Record<Device, { w: number; h: number; icon: string; key: string }> = {
-  phone: { w: 390, h: 844, icon: "▯", key: "duo.devPhone" },
-  "phone-land": { w: 844, h: 390, icon: "▭", key: "duo.devLand" },
-  desktop: { w: 1280, h: 800, icon: "🖥", key: "duo.devDesktop" },
+  phone: { w: 390, h: 844, icon: "▯", key: "result.devPhone" },
+  "phone-land": { w: 844, h: 390, icon: "▭", key: "result.devLand" },
+  desktop: { w: 1280, h: 800, icon: "🖥", key: "result.devDesktop" },
 };
 
 const btn = (text: string, tip: string, cls = "") => {
-  const b = h("button", "duo-rbtn" + (cls ? " " + cls : ""), text) as HTMLButtonElement;
+  const b = h("button", "result-btn" + (cls ? " " + cls : ""), text) as HTMLButtonElement;
   b.title = tip;
   return b;
 };
 
-export class DuoResult {
-  readonly root = h("section", "duo-result");
-  private readonly stage = h("div", "duo-rstage");
-  private readonly frameBox = h("div", "duo-rdev");
-  private readonly hint = h("div", "duo-rempty", "");
-  private readonly fileEl = h("span", "duo-rfile", "");
+export class ResultFrame {
+  readonly root = h("section", "result-pane");
+  private readonly stage = h("div", "result-stage");
+  private readonly frameBox = h("div", "result-device");
+  private readonly hint = h("div", "result-empty", "");
+  private readonly fileEl = h("span", "result-file", "");
   private readonly devBtns = new Map<Device, HTMLButtonElement>();
   private readonly autoBtn: HTMLButtonElement;
   /** "New version - reload": files the page loaded changed while "Auto" is off. */
   private readonly newBtn: HTMLButtonElement;
   private readonly changed = new Set<string>();
   /** The pane's bar: its title (the handle to move the pane) and its buttons. */
-  readonly head = h("div", "duo-rbar");
+  readonly head = h("div", "result-bar");
   private frame?: HTMLIFrameElement;
   /** The person sees the pane; the page is to be loaded once they do. */
   private shown = false;
@@ -54,54 +54,54 @@ export class DuoResult {
   private auto = true;
   /** "Versions ▾" and its menu; an old version shown in the pane (read-only) under the banner. */
   private readonly verBtn: HTMLButtonElement;
-  private readonly banner = h("div", "duo-rver");
-  private readonly bannerText = h("span", "duo-rver-text");
+  private readonly banner = h("div", "result-version");
+  private readonly bannerText = h("span", "result-version-text");
   private verClose?: () => void;
   private viewing?: { hash: string; short: string; at: number; page: string; url?: string };
   private git = true;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: ResultApi) {
     const bar = this.head;
-    const devs = h("div", "duo-rdevs");
+    const devs = h("div", "result-devices");
     for (const d of Object.keys(DEVICES) as Device[]) {
       const b = btn(DEVICES[d].icon, t(DEVICES[d].key));
       b.addEventListener("click", () => this.setDevice(d));
       this.devBtns.set(d, b);
       devs.appendChild(b);
     }
-    const reload = btn("⟳", t("duo.reloadTip"));
+    const reload = btn("⟳", t("result.reloadTip"));
     reload.addEventListener("click", () => this.reload(true));
-    const restart = btn("⏮", t("duo.restartTip"));
+    const restart = btn("⏮", t("result.restartTip"));
     restart.addEventListener("click", () => void this.restart());
-    this.autoBtn = btn(t("duo.auto"), t("duo.autoTip"), "on");
+    this.autoBtn = btn(t("result.auto"), t("result.autoTip"), "on");
     this.autoBtn.addEventListener("click", () => { this.auto = !this.auto; this.autoBtn.classList.toggle("on", this.auto); });
-    this.newBtn = btn(t("duo.newVersion"), "", "duo-rnew");
+    this.newBtn = btn(t("result.newVersion"), "", "result-new");
     this.newBtn.hidden = true;
     this.newBtn.addEventListener("click", () => this.load());
-    const grab = btn(`📷 ${t("duo.frameToChat")}`, t("duo.frameToChatTip"), "duo-rgrab");
+    const grab = btn(`📷 ${t("result.frameToChat")}`, t("result.frameToChatTip"), "result-grab");
     grab.addEventListener("click", () => void this.mark());
-    this.verBtn = btn(`${t("duo.versions")} ▾`, t("duo.versionsTip"), "duo-rvers");
+    this.verBtn = btn(`${t("versions.title")} ▾`, t("versions.tip"), "result-versions-btn");
     this.verBtn.addEventListener("click", () => void this.versions());
     this.verBtn.hidden = true; // shown when versions are on in the settings
-    void api.duoHasGit().then((ok) => {
+    void api.versionsHasGit().then((ok) => {
       if (ok === null) return;
       this.verBtn.hidden = false;
       this.git = ok;
       if (ok) return;
       this.verBtn.classList.add("off");
-      this.verBtn.title = this.head.title = t("duo.verNoGit"); // said once, in the pane's header
+      this.verBtn.title = this.head.title = t("versions.noGit"); // said once, in the pane's header
     }).catch(() => undefined);
-    bar.append(h("span", "duo-ptitle", t("duo.result")), devs, reload, restart, this.autoBtn, this.newBtn, this.fileEl, this.verBtn, grab);
-    const backBtn = btn(t("duo.verBack"), t("duo.verBackTip"), "duo-rver-back");
+    bar.append(h("span", "frame-title", t("result.title")), devs, reload, restart, this.autoBtn, this.newBtn, this.fileEl, this.verBtn, grab);
+    const backBtn = btn(t("versions.back"), t("versions.backTip"), "result-version-back");
     backBtn.addEventListener("click", () => void this.back());
     this.banner.append(this.bannerText, backBtn);
     this.banner.hidden = true;
-    this.hint.textContent = t("duo.resultEmpty");
+    this.hint.textContent = t("result.empty");
     this.stage.append(this.frameBox, this.hint);
     this.root.append(bar, this.banner, this.stage);
     new ResizeObserver(() => this.fit()).observe(this.stage);
     this.draw();
-    void api.duoResultState(id).then((i) => this.show(i)).catch(() => undefined);
+    void api.resultState(id).then((i) => this.show(i)).catch(() => undefined);
   }
 
   /** The person sees the pane or not (not in the set, another tab in front). A page that runs stays as it is; one that is
@@ -127,7 +127,7 @@ export class DuoResult {
     if (!this.info.url) return;
     for (const f of files) this.changed.add(f);
     const list = [...this.changed];
-    this.newBtn.title = t("duo.newVersionTip", { files: list.length > 6 ? `${list.slice(0, 6).join(", ")}…` : list.join(", ") || "—" });
+    this.newBtn.title = t("result.newVersionTip", { files: list.length > 6 ? `${list.slice(0, 6).join(", ")}…` : list.join(", ") || "—" });
     this.newBtn.hidden = false;
   }
 
@@ -144,7 +144,7 @@ export class DuoResult {
 
   private async versions() {
     if (this.verClose) { this.verClose(); return; }
-    const rows = this.git ? await this.api.duoVersions(this.id).catch(() => [] as VersionRow[]) : [];
+    const rows = this.git ? await this.api.versionsList(this.id).catch(() => [] as VersionRow[]) : [];
     if (this.verClose) return;
     this.verClose = openVersionsMenu(this.verBtn, rows, {
       git: this.git, viewing: this.viewing?.hash,
@@ -155,11 +155,11 @@ export class DuoResult {
 
   /** An old version in the pane, read-only: its files from .duo/versions/<hash>, served apart from the current ones. */
   private async view(r: VersionRow) {
-    const v = await this.api.duoVersionView(this.id, r.hash).catch((e) => ({ error: String(e) }));
-    if ("error" in v) { void showError(t("duo.verViewFailed"), v.error); return; }
+    const v = await this.api.versionView(this.id, r.hash).catch((e) => ({ error: String(e) }));
+    if ("error" in v) { void showError(t("versions.viewFailed"), v.error); return; }
     this.viewing = { hash: r.hash, ...v };
-    this.bannerText.textContent = t("duo.verBanner", { when: versionTime(v.at) }) +
-      (v.url ? "" : ` · ${t("duo.verNoPage", { page: v.page || "index.html" })}`);
+    this.bannerText.textContent = t("versions.banner", { when: versionTime(v.at) }) +
+      (v.url ? "" : ` · ${t("versions.noPage", { page: v.page || "index.html" })}`);
     this.bannerText.title = `${r.short} · ${r.who} · ${r.text}`;
     this.load();
     this.draw();
@@ -171,17 +171,17 @@ export class DuoResult {
     this.viewing = undefined;
     this.load();
     this.draw();
-    await this.api.duoVersionBack(this.id).catch(() => undefined);
+    await this.api.versionBack(this.id).catch(() => undefined);
   }
 
   /** "Return this version": asked first; the folder's files become the version's as a new version (what is there now
    *  is saved before), the AIs are told in the chat. */
   private async restore(r: VersionRow) {
-    const ok = await confirmYesNo(t("duo.verRestoreAsk", { when: versionTime(r.at) }), t("duo.verRestoreText"));
+    const ok = await confirmYesNo(t("versions.restoreAsk", { when: versionTime(r.at) }), t("versions.restoreText"));
     if (!ok) return;
     if (this.viewing) await this.back();
-    const res = await this.api.duoVersionRestore(this.id, r.hash).catch((e) => ({ error: String(e) }));
-    if ("error" in res) void showError(t("duo.verRestoreFailed"), res.error);
+    const res = await this.api.versionRestore(this.id, r.hash).catch((e) => ({ error: String(e) }));
+    if ("error" in res) void showError(t("versions.restoreFailed"), res.error);
     else if (res.same) void showError(res.text);
   }
 
@@ -207,7 +207,7 @@ export class DuoResult {
   }
 
   private async restart() {
-    await this.api.duoResultRestart(this.id).catch(() => undefined); // the page's saved data (progress, settings) goes
+    await this.api.resultRestart(this.id).catch(() => undefined); // the page's saved data (progress, settings) goes
     this.load();
   }
 
@@ -215,7 +215,7 @@ export class DuoResult {
   private setDevice(d: Device) {
     if (this.info.device === d) return;
     this.info.device = d;
-    this.api.duoResultDevice(this.id, d);
+    this.api.resultDevice(this.id, d);
     this.draw();
   }
 
@@ -253,7 +253,7 @@ export class DuoResult {
   private async mark() {
     if (!this.frame || !this.info.url) return;
     const fr = this.frame.getBoundingClientRect();
-    const data = await this.api.duoResultGrab({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }).catch(() => "");
+    const data = await this.api.resultGrab({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }).catch(() => "");
     if (!data) return;
     const full = new Image();
     full.src = data;

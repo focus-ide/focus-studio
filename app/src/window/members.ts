@@ -284,9 +284,9 @@ export class Members {
       })), close));
     });
     this.root.append(this.row);
-    void api.duoPaused(id).then((p) => this.setPaused(p)).catch(() => undefined);
-    void api.duoAuto(id).then((a) => this.setHolds(a)).catch(() => undefined);
-    void api.duoModels(id).then((p) => { this.picks = p ?? {}; }).catch(() => undefined);
+    void api.membersPaused(id).then((p) => this.setPaused(p)).catch(() => undefined);
+    void api.autoHolds(id).then((a) => this.setHolds(a)).catch(() => undefined);
+    void api.memberModels(id).then((p) => { this.picks = p ?? {}; }).catch(() => undefined);
     void codexModels(api).then((l) => { this.codex = l; });
   }
 
@@ -415,7 +415,7 @@ export class Members {
         { text: t(paused ? "member.resume" : "member.pause"),
           tip: (hold ? t("member.heldTip", { limit: t(hold.kind === "five" ? "member.limitFive" : "member.limitWeek"), n: Math.round(hold.pct), when: clock(hold.until * 1000) }) + "\n" : "") +
             t(paused ? "member.resumeTip" : "member.pauseTip"),
-          run: () => this.api.duoPause(this.id, mid, !paused) },
+          run: () => this.api.memberPause(this.id, mid, !paused) },
         { text: t("member.model", { what: cur ? `${this.modelName(m, cur.model)}${cur.effort ? ` · ${cur.effort}` : ""}` : "…" }) + (st?.next ? " …" : ""),
           tip: t("member.modelTip"), sub: () => this.modelBox(m, close) },
         { text: typeof st?.ctx === "number" ? t("member.compactPct", { n: Math.round(st.ctx) }) : t("member.compact"),
@@ -509,7 +509,7 @@ export class Members {
 
   private apply(mid: string, model: string, effort: string) {
     this.picks[mid] = { model, effort };
-    this.api.duoSetModel(this.id, mid, model, effort);
+    this.api.memberSetModel(this.id, mid, model, effort);
   }
 
   /** /compact now when the AI is free and asks nothing; else it waits for that (a second click while it waits takes

@@ -4,7 +4,7 @@ import * as path from "path";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { home } from "../core/processes";
-import * as DT from "../tabs/duoTransfer";
+import * as TabArchive from "../tabs/tabArchive";
 
 /** When an agent last worked in its conversation (its session file was written), if that conversation still exists. */
 export function claudeSessionAt(sessionId: string): number | undefined {
@@ -35,8 +35,8 @@ export function claudeWroteAt(sessionId: string | undefined): number {
 }
 /** An AI resumes its conversation only within a day of its last work there; later it starts fresh and reads the summary
  *  and the end of the chat (a long-closed conversation would cost its whole context again). */
-const DUO_RESUME_MS = 24 * 3600_000;
-export const duoResumable = (at: number | undefined) => at !== undefined && Date.now() - at < DUO_RESUME_MS;
+const RESUME_MS = 24 * 3600_000;
+export const resumable = (at: number | undefined) => at !== undefined && Date.now() - at < RESUME_MS;
 
 /** Does claude have this conversation anywhere? (An AI nobody talked to has an id but no conversation.) */
 export const sessionExists = (sessionId: string) => claudeSessionAt(sessionId) !== undefined;
@@ -49,7 +49,7 @@ export const sessionExists = (sessionId: string) => claudeSessionAt(sessionId) !
 export function ensureSessionIn(folder: string, sessionId: string) {
   try {
     const root = path.join(home, ".claude", "projects");
-    const target = DT.claudeProjectDir(root, folder), file = `${sessionId}.jsonl`;
+    const target = TabArchive.claudeProjectDir(root, folder), file = `${sessionId}.jsonl`;
     const copies = fs.readdirSync(root).map((d) => path.join(root, d)).flatMap((d) => {
       try { const s = fs.statSync(path.join(d, file)); return [{ d, at: s.mtimeMs, size: s.size }]; } catch { return []; }
     });

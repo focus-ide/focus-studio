@@ -1,21 +1,21 @@
 // The AIs of a tab: joining and leaving, start and stop, switched off and on, a new conversation, a restart.
 import * as fs from "fs";
 import type { MemberKind } from "../../tabTypes";
-import { duoAsks } from "../chat/chatDelivery";
-import { duoPost, duoReadAll } from "../chat/chatMessages";
-import { duoSave, duoState, saveMembers } from "../chat/chatState";
+import { screenAsks } from "../chat/chatDelivery";
+import { postToChat, markAllRead } from "../chat/chatMessages";
+import { saveTabState, tabState, saveMembers } from "../chat/chatState";
 import { win } from "../core/appState";
 import { log } from "../core/log";
 import { killAll, killTree } from "../core/processes";
 import { saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
 import { waitGone } from "../git/branchCopies";
-import { duoCopyClose } from "../result/resultCopies";
-import { duoResults } from "../result/resultPage";
-import * as DT from "../tabs/duoTransfer";
+import { closeCopy } from "../result/resultCopies";
+import { tabResults } from "../result/resultPage";
+import * as TabArchive from "../tabs/tabArchive";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, tabs } from "../tabs/tabs";
-import { duoAuto } from "./autopause";
-import { claudeSessionAt, duoResumable } from "./claudeSessions";
+import { autoCheck } from "./autopause";
+import { claudeSessionAt, resumable } from "./claudeSessions";
 import { codexHome } from "./codexProgram";
 import { freeName } from "./memberNames";
 import { asksPerson, isBusy, setMemberState, showMember, subagentsRun } from "./memberState";
@@ -47,20 +47,20 @@ export function stopMember(m: Member): number[] {
 export function startMember(m: Member, keep = false) {
   m.want = false;
   if (m.pty || m.gone) return;
-  if (duoState(m.tab.id).off?.[m.id]) { showMember(m); return; } // switched off: the window hears so
+  if (tabState(m.tab.id).off?.[m.id]) { showMember(m); return; } // switched off: the window hears so
   if (m.kind === "claude") startClaude(m, keep); else startCodex(m, keep);
 }
 
 /** Whether its conversation goes on: only within a day of its last work there, or when the tab has no chat to start from;
  *  otherwise it starts fresh, and its rules send it to the summary and the end of the chat first (goesOn). */
 export function conversationOf(m: Member, keep: boolean): { resume?: string; goesOn: boolean } {
-  const talked = duoState(m.tab.id).msgs.some((x) => x.from !== "focus");
+  const talked = tabState(m.tab.id).msgs.some((x) => x.from !== "focus");
   let at: number | undefined;
   if (m.session) {
     if (m.kind === "claude") at = claudeSessionAt(m.session);
-    else { const f = DT.findCodexRollout(codexHome(), m.session); try { if (f) at = fs.statSync(f).mtimeMs; } catch { /* gone */ } }
+    else { const f = TabArchive.findCodexRollout(codexHome(), m.session); try { if (f) at = fs.statSync(f).mtimeMs; } catch { /* gone */ } }
   }
-  const resume = at !== undefined && (keep || !talked || duoResumable(at)) ? m.session : undefined;
+  const resume = at !== undefined && (keep || !talked || resumable(at)) ? m.session : undefined;
   return { resume, goesOn: !resume && talked };
 }
 
@@ -94,8 +94,8 @@ export async function startOver(m: Member, keep: boolean) {
  *  stop reaches. Its conversation stays; the step it was on is lost. It is off until it is switched on. */
 export function memberOff(m: Member) {
   const id = m.tab.id, p = m.pty;
-  (duoState(id).off ??= {})[m.id] = true;
-  duoSave(id);
+  (tabState(id).off ??= {})[m.id] = true;
+  saveTabState(id);
   log(`${m.kind} [${id}:${m.id}]: switched off`);
   if (!p) { showMember(m); return; }
   quietExit.add(p);
@@ -104,8 +104,8 @@ export function memberOff(m: Member) {
 }
 /** Switched on again: its conversation goes on. */
 export function memberOn(m: Member) {
-  const st = duoState(m.tab.id);
-  if (st.off?.[m.id]) { delete st.off[m.id]; duoSave(m.tab.id); }
+  const st = tabState(m.tab.id);
+  if (st.off?.[m.id]) { delete st.off[m.id]; saveTabState(m.tab.id); }
   void startOver(m, true);
 }
 
@@ -113,7 +113,7 @@ export function memberOn(m: Member) {
 export async function memberReset(id: string, mid: string): Promise<boolean> {
   const m = memberOf(id, mid);
   if (!m) return false;
-  const st = duoState(id);
+  const st = tabState(id);
   delete st.off?.[mid];
   delete st.aside?.[mid];
   delete st.autoHold?.[mid]?.off;
@@ -137,10 +137,10 @@ export function memberAdd(id: string, kind: MemberKind): string {
   t.members.push(m);
   saveSettings({ lastKind: kind });
   saveMembers(t);
-  duoReadAll(id, m.id);
+  markAllRead(id, m.id);
   win?.webContents.send("members", id, t.members.map(memberInfo));
-  duoPost(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id });
-  duoAuto(m); // its account may be at its limit already
+  postToChat(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id });
+  autoCheck(m); // its account may be at its limit already
   log(`member ${m.id} (${kind}) joined ${id}`);
   return "";
 }
@@ -151,12 +151,12 @@ export function memberRemove(id: string, mid: string) {
   if (!t || !m) return;
   stopMember(m);
   m.gone = true;
-  const st = duoState(id), r = duoResults.get(id);
+  const st = tabState(id), r = tabResults.get(id);
   for (const k of ["paused", "missed", "autoHold", "off", "aside", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
-  duoAsks.get(id)?.delete(mid);
-  if (r) duoCopyClose(r, mid);
+  screenAsks.get(id)?.delete(mid);
+  if (r) closeCopy(r, mid);
   saveMembers(t);
   win?.webContents.send("members", id, t.members.map(memberInfo));
-  duoPost(id, "focus", tr("main.left", { name: fullName(m) }), { quiet: true });
+  postToChat(id, "focus", tr("main.left", { name: fullName(m) }), { quiet: true });
   log(`member ${mid} left ${id}`);
 }

@@ -76,7 +76,7 @@ export function boardLoad(own: string): { scene: string; files: { id: string; mi
     if (!pic) continue;
     const mime = typeof f.mimeType === "string" && f.mimeType ? f.mimeType : pic.mime;
     try { boardSaveFile(own, id, mime, pic.bytes); }
-    catch (e) { console.error("[duo] board picture not written:", e); continue; } // it stays inside; the frame stores it later
+    catch (e) { console.error("[board] picture not written:", e); continue; } // it stays inside; the frame stores it later
     files[id] = { id, mimeType: mime, created: f.created, size: pic.bytes.length };
     moved++;
   }
@@ -87,7 +87,7 @@ export function boardLoad(own: string): { scene: string; files: { id: string; mi
       fs.writeFileSync(tmp, scene);
       if (!fs.existsSync(old)) fs.renameSync(sceneFile, old);
       fs.renameSync(tmp, sceneFile);
-    } catch (e) { console.error("[duo] board scene not rewritten:", e); }
+    } catch (e) { console.error("[board] scene not rewritten:", e); }
   }
   const out: { id: string; mimeType: string; bytes: Uint8Array }[] = [];
   for (const [id, f] of Object.entries(files)) {

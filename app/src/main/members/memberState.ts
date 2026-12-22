@@ -1,8 +1,8 @@
 // What an AI does right now: its state and its live line, from Claude's hooks and Codex's session files (no tokens spent).
 import * as path from "path";
 import type { MemberDoing, MemberState } from "../../tabTypes";
-import { duoAsks } from "../chat/chatDelivery";
-import { duoState } from "../chat/chatState";
+import { screenAsks } from "../chat/chatDelivery";
+import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { type Member, tabs } from "../tabs/tabs";
 
@@ -14,7 +14,7 @@ export function showMember(m: Member) {
   win?.webContents.send("member-state", m.tab.id, m.id, st);
 }
 export const memberState = (m: Member): MemberState => ({
-  running: !!m.pty, ...(duoState(m.tab.id).off?.[m.id] ? { off: true as const } : {}), state: m.pty ? m.state : "", ...(m.state === "busy" && m.doing ? { doing: m.doing } : {}),
+  running: !!m.pty, ...(tabState(m.tab.id).off?.[m.id] ? { off: true as const } : {}), state: m.pty ? m.state : "", ...(m.state === "busy" && m.doing ? { doing: m.doing } : {}),
   ctx: m.ctx, model: m.model, ...(m.switchTo ? { next: m.switchTo } : {}), ...(m.ask ? { ask: m.ask } : {}),
   ...(m.update ? { update: true as const } : {}), ...(helpersOf(m) ? { helpers: helpersOf(m) } : {}),
 });
@@ -103,4 +103,4 @@ export const spinnerFresh = (m: Member, ms: number) => {
 export const isBusy = (m: Member) => (m.kind === "codex" ? !!m.busy || !!m.blocked || Date.now() - (m.spinnerAt ?? 0) < 1500
   : m.state === "busy" || m.state === "wait" || spinnerFresh(m, 1500));
 /** A menu or question for the person on its screen: nothing is typed into it then. */
-export const asksPerson = (m: Member) => m.state === "wait" || !!m.blocked || !!duoAsks.get(m.tab.id)?.has(m.id);
+export const asksPerson = (m: Member) => m.state === "wait" || !!m.blocked || !!screenAsks.get(m.tab.id)?.has(m.id);

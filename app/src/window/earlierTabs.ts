@@ -6,32 +6,32 @@ import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { h } from "./helpers.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
-export interface DuoProject { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
+export interface EarlierTab { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
 
-export interface DuoProjectsApi {
-  duoProjects(): Promise<DuoProject[]>;
+export interface EarlierTabsApi {
+  earlierTabs(): Promise<EarlierTab[]>;
   /** The folder's bytes (computed in the background, kept a while); -1 = unreadable. */
-  duoProjectSize(dir: string): Promise<number>;
-  duoProjectRename(dir: string, title: string): Promise<string | undefined>;
-  duoProjectReveal(dir: string): Promise<void>;
+  earlierTabSize(dir: string): Promise<number>;
+  earlierTabRename(dir: string, title: string): Promise<string | undefined>;
+  earlierTabReveal(dir: string): Promise<void>;
   /** Asks for the place itself; {} = cancelled. */
-  duoProjectMove(dir: string): Promise<{ dir?: string; error?: string }>;
-  duoProjectDelete(dir: string): Promise<{ error?: string }>;
+  earlierTabMove(dir: string): Promise<{ dir?: string; error?: string }>;
+  earlierTabDelete(dir: string): Promise<{ error?: string }>;
   /** What an export takes: the files' bytes and count (without node_modules and temporary shots), each family's memory there. */
-  duoProjectExportInfo(dir: string): Promise<{ bytes?: number; files?: number; claude?: boolean; codex?: boolean; error?: string }>;
+  tabExportInfo(dir: string): Promise<{ bytes?: number; files?: number; claude?: boolean; codex?: boolean; error?: string }>;
   /** Asks for the place itself; {} = cancelled. job: the progress events' id. */
-  duoProjectExport(dir: string, withMemory: boolean, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
+  tabExport(dir: string, withMemory: boolean, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
   /** Asks for the .zip and reads it (not unpacked); {} = cancelled. */
-  duoImportPick(): Promise<{ file?: string; title?: string; bytes?: number; memory?: boolean; error?: string }>;
-  duoImport(file: string, job: string): Promise<{ dir?: string; title?: string; notes?: string[]; error?: string }>;
-  duoTransferReveal(file: string): Promise<void>;
-  onDuoTransfer(cb: (job: string, pct: number) => void): void;
+  tabImportPick(): Promise<{ file?: string; title?: string; bytes?: number; memory?: boolean; error?: string }>;
+  tabImport(file: string, job: string): Promise<{ dir?: string; title?: string; notes?: string[]; error?: string }>;
+  tabTransferReveal(file: string): Promise<void>;
+  onTabTransfer(cb: (job: string, pct: number) => void): void;
 }
 
 /** What the menu's items do where it is shown. */
-export interface DuoProjectHost {
+export interface EarlierTabHost {
   /** Its tab (gone to, when open). */
-  open(p: DuoProject): void;
+  open(p: EarlierTab): void;
   /** Renamed, moved or deleted: show the list again. */
   changed(): void;
 }
@@ -39,9 +39,9 @@ export interface DuoProjectHost {
 export function fmtBytes(n?: number): string {
   if (n === undefined) return "…";
   if (n < 0) return "?";
-  if (n < 1024 * 1024) return t("duo.sizeKB", { n: Math.max(1, Math.round(n / 1024)) });
-  if (n < 1024 * 1024 * 1024) return t("duo.sizeMB", { n: (n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0) });
-  return t("duo.sizeGB", { n: (n / 1073741824).toFixed(1) });
+  if (n < 1024 * 1024) return t("earlier.sizeKB", { n: Math.max(1, Math.round(n / 1024)) });
+  if (n < 1024 * 1024 * 1024) return t("earlier.sizeMB", { n: (n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0) });
+  return t("earlier.sizeGB", { n: (n / 1073741824).toFixed(1) });
 }
 
 export function fmtWhen(ms: number): string {
@@ -50,29 +50,29 @@ export function fmtWhen(ms: number): string {
 }
 
 /** An earlier tab's row for a list: cover, title, last worked and size (the size fills in when computed). */
-export function duoProjectRow(api: DuoProjectsApi, p: DuoProject, host: DuoProjectHost): HTMLElement {
-  const row = h("div", "dlg-row duo-proj");
-  const item = h("button", "dlg-item duo-item");
-  const pic = h("span", "duo-cover");
+export function earlierTabRow(api: EarlierTabsApi, p: EarlierTab, host: EarlierTabHost): HTMLElement {
+  const row = h("div", "dlg-row earlier-row");
+  const item = h("button", "dlg-item earlier-item");
+  const pic = h("span", "earlier-cover");
   if (p.cover) pic.style.backgroundImage = `url("${p.cover}")`;
-  const text = h("span", "duo-text");
-  const info = h("small", "", `${p.open ? t("menu.duoOpen") : fmtWhen(p.at)} · ${fmtBytes(p.size)}`);
+  const text = h("span", "earlier-text");
+  const info = h("small", "", `${p.open ? t("menu.earlierOpen") : fmtWhen(p.at)} · ${fmtBytes(p.size)}`);
   text.append(h("b", "", p.title), info);
   item.append(pic, text);
   item.title = p.dir;
   item.addEventListener("click", () => host.open(p));
-  item.addEventListener("contextmenu", (e) => { e.preventDefault(); duoProjectMenu(api, p, e.clientX, e.clientY, host); });
+  item.addEventListener("contextmenu", (e) => { e.preventDefault(); earlierTabMenu(api, p, e.clientX, e.clientY, host); });
   const more = h("button", "dlg-x", "⋯");
-  more.title = t("duo.actions");
+  more.title = t("earlier.actions");
   more.addEventListener("click", (e) => {
     e.stopPropagation();
     const r = more.getBoundingClientRect();
-    duoProjectMenu(api, p, r.left, r.bottom + 2, host);
+    earlierTabMenu(api, p, r.left, r.bottom + 2, host);
   });
   row.append(item, more);
-  if (p.size === undefined) void api.duoProjectSize(p.dir).then((n) => {
+  if (p.size === undefined) void api.earlierTabSize(p.dir).then((n) => {
     p.size = n;
-    info.textContent = `${p.open ? t("menu.duoOpen") : fmtWhen(p.at)} · ${fmtBytes(n)}`;
+    info.textContent = `${p.open ? t("menu.earlierOpen") : fmtWhen(p.at)} · ${fmtBytes(n)}`;
   });
   return row;
 }
@@ -91,9 +91,9 @@ function closeMenu() {
 
 /** The actions of a tab's folder at (x, y): open, rename, folder, move, export, delete. own: the menu of its open tab,
  *  with items of that tab first. */
-export function duoProjectMenu(api: DuoProjectsApi, p: DuoProject, x: number, y: number, host: DuoProjectHost, own?: [string, () => void][]) {
+export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y: number, host: EarlierTabHost, own?: [string, () => void][]) {
   closeMenu();
-  const menu = h("div", "views-menu duo-menu");
+  const menu = h("div", "views-menu earlier-menu");
   menu.appendChild(h("div", "head", p.title));
   const item = (label: string, fn: () => void, tip?: string) => {
     const b = h("button", "", label);
@@ -101,29 +101,29 @@ export function duoProjectMenu(api: DuoProjectsApi, p: DuoProject, x: number, y:
     b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); fn(); });
     menu.appendChild(b);
   };
-  const refuseOpen = () => { void showError(t("duo.projIsOpenUi", { title: p.title })); };
+  const refuseOpen = () => { void showError(t("earlier.isOpenUi", { title: p.title })); };
   for (const [label, fn] of own ?? []) item(label, fn);
-  if (!own) item(p.open ? t("duo.toTab") : t("duo.open"), () => host.open(p));
-  item(t("duo.rename"), () => void (async () => {
-    const v = await askText(t("duo.renameTitle"), p.title);
+  if (!own) item(p.open ? t("earlier.toTab") : t("earlier.open"), () => host.open(p));
+  item(t("earlier.rename"), () => void (async () => {
+    const v = await askText(t("earlier.renameTitle"), p.title);
     if (v === undefined || v === p.title) return;
-    const err = await api.duoProjectRename(p.dir, v);
+    const err = await api.earlierTabRename(p.dir, v);
     if (err) await showError(err);
     host.changed();
   })());
-  item(t("duo.reveal"), () => void api.duoProjectReveal(p.dir));
-  item(t("duo.move"), () => void (async () => {
+  item(t("earlier.reveal"), () => void api.earlierTabReveal(p.dir));
+  item(t("earlier.move"), () => void (async () => {
     if (p.open) return refuseOpen();
-    const r = await api.duoProjectMove(p.dir);
+    const r = await api.earlierTabMove(p.dir);
     if (r.error) await showError(r.error);
     if (r.dir) host.changed();
-  })(), t("duo.projMoveTip"));
-  item(t("duo.export"), () => void exportDuo(api, p), t("duo.exportTip"));
-  item(t("duo.delete"), () => void (async () => {
+  })(), t("earlier.moveTip"));
+  item(t("transfer.export"), () => void exportTab(api, p), t("transfer.exportTip"));
+  item(t("earlier.delete"), () => void (async () => {
     if (p.open) return refuseOpen();
-    const size = p.size ?? (await api.duoProjectSize(p.dir));
-    if (!(await confirmYesNo(t("duo.deleteQ", { title: p.title }), t("duo.deleteText", { size: fmtBytes(size), dir: p.dir })))) return;
-    const r = await api.duoProjectDelete(p.dir);
+    const size = p.size ?? (await api.earlierTabSize(p.dir));
+    if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), t("earlier.deleteText", { size: fmtBytes(size), dir: p.dir })))) return;
+    const r = await api.earlierTabDelete(p.dir);
     if (r.error) await showError(r.error);
     host.changed();
   })());
@@ -181,24 +181,24 @@ function askText(title: string, value: string): Promise<string | undefined> {
 const BIG = 2 * 1024 * 1024 * 1024;
 
 /** The export's question: what goes in, with or without the AIs' memory. true / false = go, undefined = cancelled. */
-function askExport(p: DuoProject, info: { bytes?: number; files?: number; claude?: boolean; codex?: boolean }): Promise<boolean | undefined> {
+function askExport(p: EarlierTab, info: { bytes?: number; files?: number; claude?: boolean; codex?: boolean }): Promise<boolean | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
-    box.append(h("h2", "", t("duo.exportQ", { title: p.title })),
-      h("p", "dlg-note", t("duo.exportWhat", { size: fmtBytes(info.bytes), n: info.files ?? 0 })));
-    if ((info.bytes ?? 0) > BIG) box.appendChild(h("p", "dlg-err", t("duo.exportBig")));
+    box.append(h("h2", "", t("transfer.exportQ", { title: p.title })),
+      h("p", "dlg-note", t("transfer.exportWhat", { size: fmtBytes(info.bytes), n: info.files ?? 0 })));
+    if ((info.bytes ?? 0) > BIG) box.appendChild(h("p", "dlg-err", t("transfer.exportBig")));
     const row = h("label", "upd-auto");
     const mem = h("input") as HTMLInputElement;
     mem.type = "checkbox";
     const has = !!(info.claude || info.codex);
     mem.checked = has;
     mem.disabled = !has;
-    row.append(mem, h("span", "", t("duo.exportMemory")));
-    const note = has ? "" : t("duo.exportNoMemory");
-    box.append(row, h("p", "dlg-note", t("duo.exportMemoryNote") + (note ? " " + note : "")));
+    row.append(mem, h("span", "", t("transfer.exportMemory")));
+    const note = has ? "" : t("transfer.exportNoMemory");
+    box.append(row, h("p", "dlg-note", t("transfer.exportMemoryNote") + (note ? " " + note : "")));
     const bar = h("div", "confirm-bar");
-    const ok = h("button", "dlg-primary", t("duo.exportSave"));
+    const ok = h("button", "dlg-primary", t("transfer.exportSave"));
     const no = h("button", "dlg-secondary", t("common.cancel"));
     bar.append(ok, no);
     box.appendChild(bar);
@@ -223,10 +223,10 @@ function askExport(p: DuoProject, info: { bytes?: number; files?: number; claude
 /** A transfer's card in the window's corner: "Export… 40%" with a bar, then the result ("Show in folder") or the error. */
 const cards = new Map<string, { label: HTMLElement; fill: HTMLElement; what: string }>();
 let listening = false;
-function transferCard(api: DuoProjectsApi, what: string) {
+function transferCard(api: EarlierTabsApi, what: string) {
   if (!listening) {
     listening = true;
-    api.onDuoTransfer((job, pct) => {
+    api.onTabTransfer((job, pct) => {
       const c = cards.get(job);
       if (!c) return;
       c.label.textContent = `${c.what} ${pct}%`;
@@ -234,12 +234,12 @@ function transferCard(api: DuoProjectsApi, what: string) {
     });
   }
   const job = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const el = h("div", "duo-xfer");
-  const label = h("div", "duo-xfer-text", `${what} 0%`);
-  const track = h("div", "duo-xfer-bar"), fill = h("i");
+  const el = h("div", "transfer-card");
+  const label = h("div", "transfer-text", `${what} 0%`);
+  const track = h("div", "transfer-bar"), fill = h("i");
   track.appendChild(fill);
   el.append(label, track);
-  const host = document.getElementById("duo-xfers") ?? document.body.appendChild(Object.assign(h("div"), { id: "duo-xfers" }));
+  const host = document.getElementById("transfers") ?? document.body.appendChild(Object.assign(h("div"), { id: "transfers" }));
   host.appendChild(el);
   cards.set(job, { label, fill, what });
   const close = () => { cards.delete(job); el.remove(); };
@@ -249,11 +249,11 @@ function transferCard(api: DuoProjectsApi, what: string) {
     el.classList.toggle("err", !!opts.error);
     label.textContent = text;
     track.remove();
-    for (const n of opts.notes ?? []) el.appendChild(h("div", "duo-xfer-note", n));
-    const bar = h("div", "duo-xfer-acts");
+    for (const n of opts.notes ?? []) el.appendChild(h("div", "transfer-note", n));
+    const bar = h("div", "transfer-acts");
     if (opts.file) {
-      const show = h("button", "dlg-secondary small", t("duo.xferReveal"));
-      show.addEventListener("click", () => void api.duoTransferReveal(opts.file!));
+      const show = h("button", "dlg-secondary small", t("transfer.reveal"));
+      show.addEventListener("click", () => void api.tabTransferReveal(opts.file!));
       bar.appendChild(show);
     }
     const x = h("button", "dlg-secondary small", t("common.ok"));
@@ -266,29 +266,29 @@ function transferCard(api: DuoProjectsApi, what: string) {
 }
 
 /** Export: what goes (the dialog), where (the system's Save), then the card with its progress and result. */
-export async function exportDuo(api: DuoProjectsApi, p: DuoProject) {
-  const info = await api.duoProjectExportInfo(p.dir);
+export async function exportTab(api: EarlierTabsApi, p: EarlierTab) {
+  const info = await api.tabExportInfo(p.dir);
   if (info.error) return void showError(info.error);
   const withMemory = await askExport(p, info);
   if (withMemory === undefined) return;
-  const card = transferCard(api, t("duo.exporting", { title: p.title }));
-  const r = await api.duoProjectExport(p.dir, withMemory, card.job);
+  const card = transferCard(api, t("transfer.exporting", { title: p.title }));
+  const r = await api.tabExport(p.dir, withMemory, card.job);
   if (r.error) card.end(r.error, { error: true });
-  else if (!r.file) card.end(t("duo.xferCancelled"));
-  else card.end(t("duo.exported", { title: p.title, size: fmtBytes(r.bytes) }), { notes: r.notes, file: r.file });
+  else if (!r.file) card.end(t("transfer.cancelled"));
+  else card.end(t("transfer.exported", { title: p.title, size: fmtBytes(r.bytes) }), { notes: r.notes, file: r.file });
 }
 
 /** Import: the .zip (the system's Open), a question when it is big, then it unpacks as a new tab and opens. */
-export async function importDuo(api: DuoProjectsApi, host: DuoProjectHost) {
-  const pick = await api.duoImportPick();
+export async function importTab(api: EarlierTabsApi, host: EarlierTabHost) {
+  const pick = await api.tabImportPick();
   if (pick.error) return void showError(pick.error);
   if (!pick.file) return;
   if ((pick.bytes ?? 0) > BIG &&
-    !(await confirmYesNo(t("duo.importBigQ", { title: pick.title ?? "" }), t("duo.importBigText", { size: fmtBytes(pick.bytes) })))) return;
-  const card = transferCard(api, t("duo.importing", { title: pick.title ?? "" }));
-  const r = await api.duoImport(pick.file, card.job);
+    !(await confirmYesNo(t("transfer.importBigQ", { title: pick.title ?? "" }), t("transfer.importBigText", { size: fmtBytes(pick.bytes) })))) return;
+  const card = transferCard(api, t("transfer.importing", { title: pick.title ?? "" }));
+  const r = await api.tabImport(pick.file, card.job);
   if (r.error || !r.dir) return card.end(r.error ?? "?", { error: true });
-  card.end(t("duo.imported", { title: r.title ?? "" }), { notes: r.notes, file: r.dir });
+  card.end(t("transfer.imported", { title: r.title ?? "" }), { notes: r.notes, file: r.dir });
   host.changed();
   host.open({ dir: r.dir, title: r.title ?? "", at: Date.now(), open: false, moved: false });
 }

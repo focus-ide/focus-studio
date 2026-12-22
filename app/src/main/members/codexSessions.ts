@@ -2,7 +2,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { LimitWin, MemberDoing } from "../../tabTypes";
-import { duoLastWord } from "../chat/chatMessages";
+import { postLastWords } from "../chat/chatMessages";
 import { saveMembers } from "../chat/chatState";
 import { projectKey } from "../core/folders";
 import { afterClaudeGit } from "../git/gitFetch";
@@ -192,5 +192,5 @@ export function readRollout(m: Member) {
   }
   if (!changed) return;
   setMemberState(m, m.blocked ? "wait" : m.busy ? "busy" : m.state ? "done" : "");
-  if (ended && !m.busy) { afterClaudeGit(m.tab); duoLastWord(m, words); flush(m); }
+  if (ended && !m.busy) { afterClaudeGit(m.tab); postLastWords(m, words); flush(m); }
 }

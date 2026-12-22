@@ -8,14 +8,14 @@ export interface VersionRow { hash: string; short: string; at: number; who: stri
 export interface VersionView { short: string; at: number; page: string; url?: string }
 export interface VersionsApi {
   /** Whether git is installed (without it there are no versions). */
-  duoHasGit(): Promise<boolean | null>;
-  duoVersions(id: string): Promise<VersionRow[]>;
-  duoVersionView(id: string, hash: string): Promise<VersionView | { error: string }>;
-  duoVersionBack(id: string): Promise<void>;
+  versionsHasGit(): Promise<boolean | null>;
+  versionsList(id: string): Promise<VersionRow[]>;
+  versionView(id: string, hash: string): Promise<VersionView | { error: string }>;
+  versionBack(id: string): Promise<void>;
   /** same: the folder already was that version (nothing done; text says so). */
-  duoVersionRestore(id: string, hash: string): Promise<{ text: string; same?: boolean } | { error: string }>;
+  versionRestore(id: string, hash: string): Promise<{ text: string; same?: boolean } | { error: string }>;
   /** duo_version of an agent (the answer for the agent); rect: the user's Result pane on the screen, for the cover. */
-  duoVersion(id: string, agent: string, message: string, rect?: { x: number; y: number; width: number; height: number }): Promise<string>;
+  versionSave(id: string, agent: string, message: string, rect?: { x: number; y: number; width: number; height: number }): Promise<string>;
 }
 
 /** "12 Dec 14:05": a version's time. */
@@ -38,27 +38,27 @@ export interface MenuActions {
 
 /** The menu under its button; returns its close. Esc or a click outside closes it. */
 export function openVersionsMenu(anchor: HTMLElement, rows: VersionRow[], a: MenuActions): () => void {
-  const el = h("div", "mdl-menu duo-vmenu");
-  const head = h("div", "duo-vhead");
-  head.append(h("span", "hd", t("duo.versions")));
+  const el = h("div", "mdl-menu versions-menu");
+  const head = h("div", "versions-head");
+  head.append(h("span", "hd", t("versions.title")));
   el.append(head);
-  const list = h("div", "duo-vlist");
-  if (!a.git) list.append(h("div", "duo-vnone", t("duo.verNoGit")));
-  else if (!rows.length) list.append(h("div", "duo-vnone", t("duo.verNone")));
+  const list = h("div", "versions-list");
+  if (!a.git) list.append(h("div", "versions-none", t("versions.noGit")));
+  else if (!rows.length) list.append(h("div", "versions-none", t("versions.none")));
   rows.forEach((r, i) => {
-    const row = h("div", "duo-vrow" + (r.hash === a.viewing ? " on" : ""));
-    const meta = h("div", "duo-vmeta");
-    meta.append(h("span", "duo-vtime", versionTime(r.at)), h("span", "duo-vwho", r.who),
-      h("span", "duo-vfiles", t("duo.verFiles", { n: r.files })));
-    if (i === 0) meta.append(h("span", "duo-vlast", t("duo.verLast")));
+    const row = h("div", "version-row" + (r.hash === a.viewing ? " on" : ""));
+    const meta = h("div", "version-meta");
+    meta.append(h("span", "version-time", versionTime(r.at)), h("span", "version-who", r.who),
+      h("span", "version-files", t("versions.files", { n: r.files })));
+    if (i === 0) meta.append(h("span", "version-last", t("versions.last")));
     meta.title = r.short;
-    const text = h("div", "duo-vtext", textOf(r) || r.short);
+    const text = h("div", "version-text", textOf(r) || r.short);
     text.title = r.text;
-    const acts = h("div", "duo-vacts");
-    const show = h("button", "", t("duo.verShow")) as HTMLButtonElement;
-    show.title = t("duo.verShowTip");
-    const back = h("button", "", t("duo.verRestore")) as HTMLButtonElement;
-    back.title = t("duo.verRestoreTip");
+    const acts = h("div", "version-acts");
+    const show = h("button", "", t("versions.show")) as HTMLButtonElement;
+    show.title = t("versions.showTip");
+    const back = h("button", "", t("versions.restore")) as HTMLButtonElement;
+    back.title = t("versions.restoreTip");
     show.addEventListener("click", () => { close(); a.show(r); });
     back.addEventListener("click", () => { close(); a.restore(r); });
     acts.append(show, back);

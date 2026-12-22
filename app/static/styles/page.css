@@ -15,17 +15,17 @@
    picture of skins with one (--card-backdrop-layer, ", <still image fixed to the window>": src/window/skins.ts applyBackdrop;
    it ends the list, so the fill before it must be an image or gradient in such skins) - not a
    backdrop-filter, which blurred again in every frame while anything moved and took up to half of the GPU. */
-.gp, .right, .half.chat, .duo-board, .duo-result, .files-head, .gp-root, .files > .files-note.show {
+.gp, .right, .half.chat, .board-pane, .result-pane, .files-head, .gp-root, .files > .files-note.show {
   background: var(--tex-panel), var(--card-deco), var(--card-fill) var(--card-backdrop-layer,); border: 1px solid var(--card-border); border-radius: var(--card-radius); box-shadow: var(--card-shadow); box-sizing: border-box; }
 /* Glass: the git cards and the map card paint their fill on a layer under the content, at the opacity src/window/skins.ts
    glassVars gives skins with a window picture - the blurred picture shows through them as through the terminal.
    Other skins: opacity 1, as before. The layer repeats the card's shadows: the inset ones (bevels, the colored stripes of
    the git parts) would sink under the fill; its outer ones are cut by the card's overflow. */
-.gp, .right, .half.chat, .duo-board, .duo-result { position: relative; isolation: isolate; background: var(--card-backdrop, none); }
-.gp::before, .right::before, .half.chat::before, .duo-board::before, .duo-result::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; box-shadow: inherit;
+.gp, .right, .half.chat, .board-pane, .result-pane { position: relative; isolation: isolate; background: var(--card-backdrop, none); }
+.gp::before, .right::before, .half.chat::before, .board-pane::before, .result-pane::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; box-shadow: inherit;
   background: var(--tex-panel), var(--card-deco), var(--card-fill); }
 .gp::before { opacity: var(--glass-card, 1); }
-.right::before, .half.chat::before, .duo-board::before, .duo-result::before { opacity: var(--glass-under, 1); }
+.right::before, .half.chat::before, .board-pane::before, .result-pane::before { opacity: var(--glass-under, 1); }
 .right { display: flex; flex-direction: column; overflow: hidden; }
 .panel-head, .selection { padding: 6px 10px; background: var(--head-bg); display: flex; justify-content: space-between; gap: 8px; }
 .panel-head { border-bottom: 1px solid var(--card-border); }

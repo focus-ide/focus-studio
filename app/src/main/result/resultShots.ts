@@ -2,24 +2,24 @@
 import { nativeImage } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import type { DuoAgent } from "../chat/chatState";
-import { duoShotsDir } from "../tabs/tabFolders";
-import { DUO_DEVICES, type DuoCopy, type DuoDevice, type DuoResult, duoSizeName } from "./resultPage";
+import type { MemberId } from "../chat/chatState";
+import { tabShotsDir } from "../tabs/tabFolders";
+import { DEVICES, type PageCopy, type Device, type TabResult, sizeName } from "./resultPage";
 
-export function duoShotName(id: string, agent: DuoAgent | "board", suffix = "", ext = "png"): string {
-  const dir = duoShotsDir(id);
+export function shotName(id: string, agent: MemberId | "board", suffix = "", ext = "png"): string {
+  const dir = tabShotsDir(id);
   fs.mkdirSync(dir, { recursive: true });
   const n = new Date(), p2 = (x: number, l = 2) => String(x).padStart(l, "0");
   const stamp = `${p2(n.getHours())}${p2(n.getMinutes())}${p2(n.getSeconds())}-${p2(n.getMilliseconds(), 3)}`;
   return path.join(dir, `${agent}-${stamp}${suffix}.${ext}`);
 }
 /** A shot on disk: JPEG (quality 85) unless PNG is asked. */
-export function duoSaveShot(img: Electron.NativeImage, file: string) {
+export function saveShot(img: Electron.NativeImage, file: string) {
   fs.writeFileSync(file, file.endsWith(".png") ? img.toPNG() : img.toJPEG(85));
 }
 
 /** The digits and signs of a contact sheet's labels, 5x7 pixels each (rows of bits, top to bottom). */
-const DUO_GLYPHS: Record<string, string> = {
+const GLYPHS: Record<string, string> = {
   "0": "01110100011001110101110011000101110", "1": "00100011000010000100001000010001110",
   "2": "01110100010000100010001000100011111", "3": "11110000010000101110000010000111110",
   "4": "00010001100101010010111110001000010", "5": "11111100001111000001000011000101110",
@@ -32,7 +32,7 @@ const DUO_GLYPHS: Record<string, string> = {
 };
 
 /** One picture of many frames in a grid (at most about 1600 px a side), each with its label ("3 +412ms") under it. */
-export function duoSheet(pics: { img: Electron.NativeImage; label: string }[]): Electron.NativeImage {
+export function contactSheet(pics: { img: Electron.NativeImage; label: string }[]): Electron.NativeImage {
   const LBL = 20, GAP = 4, MAX = 1600, n = pics.length;
   const s0 = pics[0].img.getSize();
   let best = { cols: 1, k: 0 };
@@ -57,7 +57,7 @@ export function duoSheet(pics: { img: Electron.NativeImage; label: string }[]): 
     // the label: white 5x7 glyphs at twice their size
     let cx = x0 + 2;
     for (const ch of p.label) {
-      const g = DUO_GLYPHS[ch] ?? DUO_GLYPHS[" "];
+      const g = GLYPHS[ch] ?? GLYPHS[" "];
       for (let gy = 0; gy < 7; gy++) for (let gx = 0; gx < 5; gx++) {
         if (g[gy * 5 + gx] !== "1") continue;
         for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
@@ -73,7 +73,7 @@ export function duoSheet(pics: { img: Electron.NativeImage; label: string }[]): 
 }
 
 /** A new shot id with its size; the agent's latest. */
-export function duoShotId(r: DuoResult, agent: DuoAgent, device: DuoDevice): string {
+export function newShotId(r: TabResult, agent: MemberId, device: Device): string {
   const sid = `s${++r.shotN}`;
   r.shots.set(sid, device);
   r.lastShot.set(agent, sid);
@@ -82,13 +82,13 @@ export function duoShotId(r: DuoResult, agent: DuoAgent, device: DuoDevice): str
 }
 
 /** Points taken from a shot of another size land elsewhere: refused before anything reaches the page. */
-export function duoPointsCheck(r: DuoResult, agent: DuoAgent, c: DuoCopy, shot: unknown, pts: { x: number; y: number }[]): string | undefined {
-  const d = DUO_DEVICES[c.device], size = duoSizeName(c.device);
+export function checkPoints(r: TabResult, agent: MemberId, c: PageCopy, shot: unknown, pts: { x: number; y: number }[]): string | undefined {
+  const d = DEVICES[c.device], size = sizeName(c.device);
   const asked = shot != null && String(shot).trim() !== "" ? String(shot).trim().replace(/^#/, "") : undefined;
   const sid = asked ?? r.lastShot.get(agent), from = sid ? r.shots.get(sid) : undefined;
   if (asked && !from) return `No shot '${asked}': give the id a result_shot answer named (s7), or none.`;
   if (from && from !== c.device) {
-    return `Not sent: the points come from shot ${sid} (${duoSizeName(from)}), but your copy is ${size} now - the same ` +
+    return `Not sent: the points come from shot ${sid} (${sizeName(from)}), but your copy is ${size} now - the same ` +
       `point lands elsewhere. Take result_shot without device and use its points, or set your copy's size with ` +
       `result_device(${from === "phone-land" ? "phone-landscape" : from}).`;
   }
@@ -98,4 +98,4 @@ export function duoPointsCheck(r: DuoResult, agent: DuoAgent, c: DuoCopy, shot: 
 }
 
 /** An answer with pictures for the server: the text and the image files (it returns them as images). */
-export const duoWithImages = (text: string, images: string[]) => JSON.stringify({ text, images });
+export const withImages = (text: string, images: string[]) => JSON.stringify({ text, images });

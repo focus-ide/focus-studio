@@ -6,7 +6,7 @@
 import type { ChatMedia, ChatMsg, FocusApi } from "../bridge.js";
 import type { MemberInfo } from "../tabTypes.js";
 import type { Asks } from "./asks.js";
-import type { BoardRef, DuoBoard } from "./duoBoard.js";
+import type { BoardRef, BoardFrame } from "./boardFrame.js";
 import { t } from "./i18n.js";
 import { familyClass, fullName, HELPERS, type Members } from "./members.js";
 import { whoEl, whoLine } from "./llmIcons.js";
@@ -24,7 +24,7 @@ const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec %
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
 /** A local image file as an address the page may show (file: is allowed for images). */
 const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
-/** The largest a chat picture shows (.duo-imgs img in styles/chat.css) and a video (.duo-media video): each cell gets its
+/** The largest a chat picture shows (.chat-imgs img in styles/chat.css) and a video (.chat-media video): each cell gets its
  *  final size from the picture's known size before anything loads, so nothing moves as pictures come and go. */
 const IMG_W = 180, IMG_H = 130, VIDEO_H = 220;
 /** Messages drawn when the chat opens, and how many more each time the view nears the top. */
@@ -35,12 +35,12 @@ const IMG_MARGIN = "250% 0px 250% 0px";
 /** Chat image -> its thumbnail's path (asked of Focus once per run). */
 const thumbFor = new Map<string, Promise<string>>();
 /** A reference to board items in a message: [board: <what> #id #id] - "board" as the language of the chat had it then
- *  (duo.refWord: both words are here), <what> for the person (kind and text), the ids for the agents and for the chip. */
+ *  (board.refWord: both words are here), <what> for the person (kind and text), the ids for the agents and for the chip. */
 const REF = /\[(?:board|доска): ([^[\]#\n]*?)((?:[\s,]*#[\w-]+)+)\s*\]/gi; // i18n-ignore: the word in both languages
 /** A board item's kind as a reference names it. */
-const REF_KIND: Record<string, string> = { image: "duo.refImage", card: "duo.refCard", note: "duo.refNote", text: "duo.refText",
-  frame: "duo.refFrame", magicframe: "duo.refFrame", arrow: "duo.refArrow", line: "duo.refLine", rectangle: "duo.refShape",
-  diamond: "duo.refShape", ellipse: "duo.refShape", freedraw: "duo.refDrawing" };
+const REF_KIND: Record<string, string> = { image: "board.refImage", card: "board.refCard", note: "board.refNote", text: "board.refText",
+  frame: "board.refFrame", magicframe: "board.refFrame", arrow: "board.refArrow", line: "board.refLine", rectangle: "board.refShape",
+  diamond: "board.refShape", ellipse: "board.refShape", freedraw: "board.refDrawing" };
 /** A text for a reference: one line, without the reference's own marks ([ ] # « »), at most 40 characters. */
 const refText = (s: string) => {
   const x = s.replace(/[[\]#«»\s]+/g, " ").trim();
@@ -50,21 +50,21 @@ const refText = (s: string) => {
 const BOARD = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2" width="13" height="9.5" rx="1.5"/><path d="M4.5 8.5 7 6l2 2 2.5-2.5M6 14.5l2-3 2 3"/></svg>';
 
 export class ChatPane {
-  readonly root = h("section", "duo-chat");
-  private readonly list = h("div", "duo-list");
+  readonly root = h("section", "chat-pane");
+  private readonly list = h("div", "chat-list");
   /** The AIs' "typing…" bubbles and question cards: always the list's last child. */
-  private readonly typing = h("div", "duo-typing");
+  private readonly typing = h("div", "chat-working");
   private readonly bubbles = new Map<string, HTMLElement>();
   /** The same for its helpers. */
   private readonly helperBubbles = new Map<string, HTMLElement>();
   /** Until when an AI's bubble stays hidden: its message just came. */
   private readonly typingHold = new Map<string, number>();
-  private readonly replyBar = h("div", "duo-reply");
-  private readonly input = h("textarea", "duo-input") as HTMLTextAreaElement;
+  private readonly replyBar = h("div", "chat-reply");
+  private readonly input = h("textarea", "chat-input") as HTMLTextAreaElement;
   private readonly suggest: Suggest;
-  private readonly thumbs = h("div", "duo-thumbs");
+  private readonly thumbs = h("div", "chat-thumbs");
   /** A word about an attachment that was not taken (too long, too big, unreadable), above the input for a while. */
-  private readonly note = h("div", "duo-note");
+  private readonly note = h("div", "chat-note");
   private noteTimer?: number;
   /** Images and clips waiting in the input: saved files, sent with the next message. */
   private pending: { path: string; el: HTMLElement; media?: ChatMedia }[] = [];
@@ -96,16 +96,16 @@ export class ChatPane {
 
   /** top: what stands above the messages (the list of AIs, notices). */
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi,
-    private readonly members: Members, private readonly asks: Asks, private readonly board: DuoBoard, top: HTMLElement[]) {
+    private readonly members: Members, private readonly asks: Asks, private readonly board: BoardFrame, top: HTMLElement[]) {
     this.suggest = new Suggest(this.input, {
       files: () => api.listFiles(id), commands: () => api.listSlash(id), names: () => members.here().map((m) => ({ name: fullName(m), show: whoEl(m) })),
     }, () => this.onChange?.());
-    const box = h("div", "duo-compose");
-    const send = h("button", "dlg-primary duo-send", t("duo.send"));
+    const box = h("div", "chat-compose");
+    const send = h("button", "dlg-primary chat-send", t("chat.send"));
     this.input.placeholder = t("chat.placeholder");
     this.input.rows = 4;
     // the paperclip: files from a file dialog
-    const clip = h("button", "duo-clip");
+    const clip = h("button", "chat-clip");
     clip.innerHTML = CLIP;
     clip.title = t("chat.attach");
     const pick = document.createElement("input");
@@ -113,7 +113,7 @@ export class ChatPane {
     clip.addEventListener("click", () => pick.click());
     pick.addEventListener("change", () => { void this.addFiles(Array.from(pick.files ?? [])); pick.value = ""; this.input.focus(); });
     // the input takes the whole width; the paperclip, the accounts' limits and Send go under it
-    const bar = h("div", "duo-cbar");
+    const bar = h("div", "chat-compose-bar");
     bar.append(clip, pick, members.limitsBox, send);
     box.append(this.suggest.popup, this.input, bar);
     this.typing.hidden = true;
@@ -138,7 +138,7 @@ export class ChatPane {
     // the chat's half made narrower or wider (a frame opens, the border is dragged): a view at the end stays at the end
     this.sized = new ResizeObserver(() => { if (this.ended) this.scrollEnd(); });
     this.sized.observe(this.list);
-    void api.duoChat(id).then((all) => {
+    void api.chatGet(id).then((all) => {
       // a message that came meanwhile is newer than the loaded copy
       for (const m of this.all) all = [...all.filter((x) => x.n !== m.n), m];
       this.all = all.sort((a, b) => a.n - b.n);
@@ -183,7 +183,7 @@ export class ChatPane {
     this.onChange?.();
   }
 
-  private who(from: string): string { return from === "user" ? t("duo.you") : from === "focus" ? "Focus" : this.members.name(from); }
+  private who(from: string): string { return from === "user" ? t("chat.you") : from === "focus" ? "Focus" : this.members.name(from); }
 
   /** A message whose author still waits for the person's answer: nothing of the person came after it. */
   private open(m: ChatMsg): boolean {
@@ -226,7 +226,7 @@ export class ChatPane {
     this.drawTyping();
     if (atEnd || m.from === "user") this.scrollEnd();
     if (before) this.glide(before, el);
-    if (fresh && m.from === "user") for (const x of Array.from(this.list.querySelectorAll(".duo-msg.asking"))) x.classList.remove("asking");
+    if (fresh && m.from === "user") for (const x of Array.from(this.list.querySelectorAll(".chat-msg.asking"))) x.classList.remove("asking");
     if (fresh && (m.ask || m.from === "user")) this.onAsked?.(m.ask && m.from !== "user" ? m : undefined);
   }
 
@@ -263,10 +263,10 @@ export class ChatPane {
       if (now < (this.typingHold.get(m.id) ?? 0)) continue;
       let b = this.bubbles.get(m.id);
       if (!b) {
-        b = h("div", `duo-tbub ${familyClass(m)}`);
+        b = h("div", `chat-worker ${familyClass(m)}`);
         const says = h("span");
-        says.append(whoLine(t("duo.typing", { who: fullName(m) }), [m]));
-        b.append(says, this.dots(), this.stopOf(m, t("duo.stopTip", { who: fullName(m) })));
+        says.append(whoLine(t("chat.typing", { who: fullName(m) }), [m]));
+        b.append(says, this.dots(), this.stopOf(m, t("chat.stopTip", { who: fullName(m) })));
         this.bubbles.set(m.id, b);
       }
       want.push(b);
@@ -279,9 +279,9 @@ export class ChatPane {
     if (changed && atEnd) this.scrollEnd();
   }
 
-  private dots(): HTMLElement { const d = h("span", "duo-dots"); d.append(h("i"), h("i"), h("i")); return d; }
+  private dots(): HTMLElement { const d = h("span", "chat-dots"); d.append(h("i"), h("i"), h("i")); return d; }
   private stopOf(m: MemberInfo, tip: string): HTMLElement {
-    const stop = h("button", "duo-tstop", t("duo.stop"));
+    const stop = h("button", "chat-stop", t("chat.stop"));
     stop.title = tip;
     stop.addEventListener("click", (e) => { e.stopPropagation(); this.api.memberStop(this.id, m.id); });
     return stop;
@@ -290,15 +290,15 @@ export class ChatPane {
   private helpersBubble(m: MemberInfo, n: number): HTMLElement {
     let b = this.helperBubbles.get(m.id);
     if (!b) {
-      b = h("div", `duo-tbub helpers ${familyClass(m)}`);
-      const team = h("i", "duo-tteam"), says = h("span");
+      b = h("div", `chat-worker helpers ${familyClass(m)}`);
+      const team = h("i", "chat-team"), says = h("span");
       team.innerHTML = HELPERS;
-      b.append(team, says, this.dots(), this.stopOf(m, t("duo.stopHelpers", { who: fullName(m) })));
+      b.append(team, says, this.dots(), this.stopOf(m, t("chat.stopHelpers", { who: fullName(m) })));
       this.helperBubbles.set(m.id, b);
     }
     if (b.dataset.n !== String(n)) {
       b.dataset.n = String(n);
-      b.children[1].replaceChildren(whoLine(t(n > 1 ? "duo.helpersWork" : "duo.helperWorks", { who: fullName(m), n }), [m]));
+      b.children[1].replaceChildren(whoLine(t(n > 1 ? "chat.helpersWork" : "chat.helperWorks", { who: fullName(m), n }), [m]));
     }
     return b;
   }
@@ -307,8 +307,8 @@ export class ChatPane {
 
   private empty() {
     const none = !this.all.length;
-    let hint = this.list.querySelector(".duo-empty");
-    if (none && !hint) { hint = h("div", "duo-empty", t("chat.empty")); this.list.insertBefore(hint, this.typing); }
+    let hint = this.list.querySelector(".chat-empty");
+    if (none && !hint) { hint = h("div", "chat-empty", t("chat.empty")); this.list.insertBefore(hint, this.typing); }
     if (!none) hint?.remove();
   }
 
@@ -347,7 +347,7 @@ export class ChatPane {
     if (img.hasAttribute("src")) return;
     // a GIF moves: itself, its box known; so does an image whose thumbnail would not load
     let url = /\.gif$/i.test(file) || img.dataset.whole ? Promise.resolve(file) : thumbFor.get(file);
-    if (!url) { url = this.api.duoThumb(file).catch(() => file); thumbFor.set(file, url); }
+    if (!url) { url = this.api.chatThumb(file).catch(() => file); thumbFor.set(file, url); }
     void url.then((p) => { if (img.dataset.near && !img.hasAttribute("src")) img.src = fileUrl(p); });
   }
 
@@ -356,7 +356,7 @@ export class ChatPane {
   private put(m: ChatMsg, before?: Node): HTMLElement {
     const old = this.msgs.get(m.n);
     if (m.from === "focus") { // Focus's own word: a quiet line
-      const line = h("div", "duo-msg from-focus");
+      const line = h("div", "chat-msg from-focus");
       line.append(whoLine(m.text, this.members.list));
       line.title = hhmm(m.at);
       if (old) old.el.replaceWith(line); else this.list.insertBefore(line, before ?? this.typing);
@@ -364,16 +364,16 @@ export class ChatPane {
       return line;
     }
     const mem = this.members.get(m.from);
-    const el = h("div", `duo-msg ${m.from === "user" ? "from-user" : `from-ai ${mem ? familyClass(mem) : ""}`}`);
-    const meta = h("div", "duo-meta");
-    meta.append(mem ? whoEl(mem, "oval") : h("span", "oval", this.who(m.from)), h("span", "duo-n", `#${m.n}`), h("span", "duo-time", hhmm(m.at)));
+    const el = h("div", `chat-msg ${m.from === "user" ? "from-user" : `from-ai ${mem ? familyClass(mem) : ""}`}`);
+    const meta = h("div", "chat-meta");
+    meta.append(mem ? whoEl(mem, "oval") : h("span", "oval", this.who(m.from)), h("span", "chat-n", `#${m.n}`), h("span", "chat-time", hhmm(m.at)));
     if (m.ask && m.from !== "user") {
       el.classList.toggle("asking", this.open(m));
-      meta.append(h("span", "duo-asks", t("chat.asks")));
+      meta.append(h("span", "chat-asks", t("chat.asks")));
     }
     if (m.re != null) {
       const to = this.byN.get(m.re);
-      const re = h("span", "duo-re");
+      const re = h("span", "chat-re");
       re.append(whoLine(`↪ #${m.re}${to ? " " + this.who(to.from) : ""}`, this.members.list));
       re.addEventListener("click", (e) => { e.stopPropagation(); this.flash(m.re!); });
       meta.appendChild(re);
@@ -381,7 +381,7 @@ export class ChatPane {
     el.append(meta);
     if (m.text) el.appendChild(this.textOf(m.text));
     if (m.images?.length) {
-      const imgs = h("div", "duo-imgs");
+      const imgs = h("div", "chat-imgs");
       m.images.forEach((p, i) => {
         const img = document.createElement("img");
         // its final size first, from the image's size and the CSS limits (unknown: the largest box, the picture fit in it)
@@ -396,8 +396,8 @@ export class ChatPane {
         });
         img.addEventListener("click", (e) => { e.stopPropagation(); this.view(p); });
         // each image has its own copy icon: the picture itself onto the clipboard
-        const cell = h("span", "duo-img");
-        const copy = this.copyBtn("duo-imgcopy", t("duo.copyImage"), () => this.api.duoCopyImage(p));
+        const cell = h("span", "chat-img");
+        const copy = this.copyBtn("chat-img-copy", t("chat.copyImage"), () => this.api.chatCopyImage(p));
         cell.append(img, copy);
         imgs.appendChild(cell);
       });
@@ -405,7 +405,7 @@ export class ChatPane {
     }
     // audio and video clips play from the chat's copy of the original file
     for (const x of m.media ?? []) {
-      const box = h("div", "duo-media");
+      const box = h("div", "chat-media");
       const player = document.createElement(x.kind === "video" ? "video" : "audio");
       player.controls = true;
       player.preload = "metadata";
@@ -417,34 +417,34 @@ export class ChatPane {
         player.style.width = `min(100%, ${Math.round(VIDEO_H * a)}px)`;
       }
       player.addEventListener("click", (e) => e.stopPropagation());
-      box.append(player, h("span", "duo-media-len", `${x.kind === "video" ? "▶" : "♪"} ${mmss(x.sec)}`));
+      box.append(player, h("span", "chat-media-len", `${x.kind === "video" ? "▶" : "♪"} ${mmss(x.sec)}`));
       el.appendChild(box);
     }
     // copying the text, and answering a message (an agent's: one's own needs no answer) are their own buttons - a
     // click on the text only selects it (no reply by accident)
-    const acts = h("div", "duo-acts");
-    if (m.text) acts.appendChild(this.copyBtn("duo-like duo-copy", t("duo.copyText"), async () => {
+    const acts = h("div", "chat-acts");
+    if (m.text) acts.appendChild(this.copyBtn("chat-like chat-copy", t("chat.copyText"), async () => {
       await navigator.clipboard.writeText(m.text);
       return true;
     }));
     el.appendChild(acts);
     if (m.from !== "user") {
-      const reply = h("button", "duo-like duo-replybtn", `↩ ${t("duo.reply")}`);
-      reply.title = t("duo.replyTip");
+      const reply = h("button", "chat-like chat-reply-btn", `↩ ${t("chat.reply")}`);
+      reply.title = t("chat.replyTip");
       reply.addEventListener("click", (e) => { e.stopPropagation(); this.setReply(m.n); });
       acts.appendChild(reply);
-      const up = h("button", "duo-like" + (m.like === 1 ? " on" : ""), "👍");
-      const down = h("button", "duo-like" + (m.like === -1 ? " on" : ""), "👎");
-      up.title = t("duo.like");
-      down.title = t("duo.dislike");
-      up.addEventListener("click", (e) => { e.stopPropagation(); this.api.duoReact(this.id, m.n, m.like === 1 ? 0 : 1); });
-      down.addEventListener("click", (e) => { e.stopPropagation(); this.api.duoReact(this.id, m.n, m.like === -1 ? 0 : -1); });
+      const up = h("button", "chat-like" + (m.like === 1 ? " on" : ""), "👍");
+      const down = h("button", "chat-like" + (m.like === -1 ? " on" : ""), "👎");
+      up.title = t("chat.like");
+      down.title = t("chat.dislike");
+      up.addEventListener("click", (e) => { e.stopPropagation(); this.api.chatReact(this.id, m.n, m.like === 1 ? 0 : 1); });
+      down.addEventListener("click", (e) => { e.stopPropagation(); this.api.chatReact(this.id, m.n, m.like === -1 ? 0 : -1); });
       acts.append(up, down);
     }
     if (!acts.childElementCount) acts.remove(); // the user's images alone: each image has its own copy icon
     if (old) { this.unwatch(old.el); old.el.replaceWith(el); } else this.list.insertBefore(el, before ?? this.typing);
     this.msgs.set(m.n, { m, el });
-    for (const img of Array.from(el.querySelectorAll<HTMLImageElement>(".duo-imgs img"))) this.pics.observe(img);
+    for (const img of Array.from(el.querySelectorAll<HTMLImageElement>(".chat-imgs img"))) this.pics.observe(img);
     return el;
   }
 
@@ -460,7 +460,7 @@ export class ChatPane {
         if (!ok) return;
         b.classList.add("done");
         b.innerHTML = CHECK;
-        b.appendChild(h("span", "duo-copied", t("duo.copied")));
+        b.appendChild(h("span", "chat-copied", t("chat.copied")));
         clearTimeout(timer);
         timer = window.setTimeout(() => { b.classList.remove("done"); b.innerHTML = COPY; }, 1400);
       });
@@ -471,7 +471,7 @@ export class ChatPane {
   /** A message's text; its board references as chips (kind and text): a click brings the items into view on the board,
    *  a reference to items no longer there says so on hover and does nothing. The text itself stays as written. */
   private textOf(text: string): HTMLElement {
-    const el = h("div", "duo-text");
+    const el = h("div", "chat-text");
     let at = 0;
     for (const m of text.matchAll(REF)) {
       const ids = m[2].match(/[\w-]+/g) ?? [], i = m.index ?? 0;
@@ -483,14 +483,14 @@ export class ChatPane {
   }
 
   private refChip(label: string, ids: string[]): HTMLElement {
-    const b = h("button", "duo-ref");
+    const b = h("button", "chat-ref");
     b.innerHTML = BOARD;
     b.append(h("span", "", label));
     const look = () => { // what of it is on the board now
       const there = this.board.has(ids), gone = ids.filter((x) => !there.includes(x));
       b.classList.toggle("gone", !there.length);
-      b.title = !there.length ? t("duo.refGone")
-        : gone.length ? t("duo.refPart", { ids: gone.map((x) => `#${x}`).join(" ") }) : t("duo.refShow");
+      b.title = !there.length ? t("board.refGone")
+        : gone.length ? t("board.refPart", { ids: gone.map((x) => `#${x}`).join(" ") }) : t("board.refShow");
       return there;
     };
     look();
@@ -507,11 +507,11 @@ export class ChatPane {
    *  where needed) and the input gets the focus; nothing is copied or attached. */
   insertRef(items: BoardRef[]) {
     const what = (r: BoardRef) => {
-      const kind = t(REF_KIND[r.kind] ?? "duo.refItem"), text = refText(r.text ?? ""), frame = refText(r.frame ?? "");
-      return text ? `${kind} «${text}»` : frame ? t("duo.refIn", { what: kind, frame }) : kind;
+      const kind = t(REF_KIND[r.kind] ?? "board.refItem"), text = refText(r.text ?? ""), frame = refText(r.frame ?? "");
+      return text ? `${kind} «${text}»` : frame ? t("board.refIn", { what: kind, frame }) : kind;
     };
-    const head = items.length > 1 ? t("duo.refMore", { what: what(items[0]), n: items.length - 1 }) : what(items[0]);
-    const ref = `[${t("duo.refWord")}: ${head} ${items.map((r) => `#${r.id}`).join(" ")}]`;
+    const head = items.length > 1 ? t("board.refMore", { what: what(items[0]), n: items.length - 1 }) : what(items[0]);
+    const ref = `[${t("board.refWord")}: ${head} ${items.map((r) => `#${r.id}`).join(" ")}]`;
     const el = this.input, a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
     const before = el.value.slice(0, a), after = el.value.slice(b);
     el.focus();
@@ -534,12 +534,12 @@ export class ChatPane {
     this.replyBar.hidden = !m;
     if (m) {
       m.el.classList.add("replying");
-      const x = h("button", "duo-unreply", `✕ ${t("duo.cancelReply")}`);
+      const x = h("button", "chat-unreply", `✕ ${t("chat.cancelReply")}`);
       x.addEventListener("click", () => this.setReply(undefined));
       const to = h("span");
-      to.append(whoLine(t("duo.replyTo", { n: m.m.n, who: this.who(m.m.from) }), this.members.list));
+      to.append(whoLine(t("chat.replyTo", { n: m.m.n, who: this.who(m.m.from) }), this.members.list));
       this.replyBar.replaceChildren(to,
-        h("span", "duo-quote", m.m.text.replace(/\s+/g, " ").slice(0, 120)), x);
+        h("span", "chat-quote", m.m.text.replace(/\s+/g, " ").slice(0, 120)), x);
       this.input.focus();
     }
   }
@@ -565,7 +565,7 @@ export class ChatPane {
 
   private async send() {
     if (this.preparing.size) { // clips still being prepared: the message goes once they are ready
-      this.say(t("duo.preparing"));
+      this.say(t("chat.preparing"));
       await Promise.allSettled([...this.preparing]);
     }
     const text = this.input.value.trim();
@@ -582,7 +582,7 @@ export class ChatPane {
     const re = this.replyTo;
     this.setReply(undefined);
     this.onChange?.();
-    await this.api.duoPost(this.id, text, re, images, media);
+    await this.api.chatPost(this.id, text, re, images, media);
   }
 
   /** A line that is a command ("/compact", or "<name>, /compact") goes to that AI's console; true: it is not for the chat. */
@@ -615,7 +615,7 @@ export class ChatPane {
     for (const f of files) {
       if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) await this.addImage(f);
       else if (/^(audio|video)\//.test(f.type) || MEDIA_FILE.test(f.name)) {
-        const job = this.addClip(f).catch(() => this.say(t("duo.badMedia", { name: f.name })));
+        const job = this.addClip(f).catch(() => this.say(t("chat.badMedia", { name: f.name })));
         this.preparing.add(job);
         void job.finally(() => this.preparing.delete(job));
       } else {
@@ -635,7 +635,7 @@ export class ChatPane {
 
   /** An item waiting in the input: its thumbnail with × (removes it). */
   private addPending(item: { path: string; el: HTMLElement; media?: ChatMedia }, tip: string) {
-    const x = h("button", "duo-thumb-x", "×");
+    const x = h("button", "chat-thumb-x", "×");
     x.title = tip;
     x.addEventListener("click", () => {
       this.pending = this.pending.filter((p) => p !== item);
@@ -650,9 +650,9 @@ export class ChatPane {
    *  Focus and sent with the next message (the agents get them with chat_media). Over a limit: a word, nothing kept. */
   private async addClip(f: File) {
     const name = f.name || "clip";
-    if (f.size > MAX_BYTES) { this.say(t("duo.tooBig", { name })); return; }
-    const el = h("div", "duo-thumb duo-thumb-clip");
-    const label = h("span", "duo-clip-label", `${name} …`);
+    if (f.size > MAX_BYTES) { this.say(t("chat.tooBig", { name })); return; }
+    const el = h("div", "chat-thumb chat-thumb-clip");
+    const label = h("span", "chat-clip-label", `${name} …`);
     el.append(label);
     this.thumbs.appendChild(el);
     this.thumbs.hidden = false;
@@ -660,24 +660,24 @@ export class ChatPane {
     const url = URL.createObjectURL(f);
     try {
       const p = await probe(url);
-      if (!p) { drop(t("duo.badMedia", { name })); return; }
+      if (!p) { drop(t("chat.badMedia", { name })); return; }
       const isVideo = p.v.videoWidth > 0 && !f.type.startsWith("audio/");
       let sec = p.sec;
       if (sec > (isVideo ? MAX_VIDEO_SEC : MAX_AUDIO_SEC)) {
-        drop(t(isVideo ? "duo.tooLongVideo" : "duo.tooLongAudio", { name, len: mmss(sec) }));
+        drop(t(isVideo ? "chat.tooLongVideo" : "chat.tooLongAudio", { name, len: mmss(sec) }));
         return;
       }
       const bytes = new Uint8Array(await f.arrayBuffer());
       let sound: { wav: Uint8Array; sec: number } | undefined;
       try { sound = await toWav(bytes.slice().buffer); } catch { /* a video without sound */ }
-      if (!isVideo && !sound) { drop(t("duo.badMedia", { name })); return; }
+      if (!isVideo && !sound) { drop(t("chat.badMedia", { name })); return; }
       if (!sec && sound) sec = sound.sec;
       if (sec > (isVideo ? MAX_VIDEO_SEC : MAX_AUDIO_SEC)) {
-        drop(t(isVideo ? "duo.tooLongVideo" : "duo.tooLongAudio", { name, len: mmss(sec) }));
+        drop(t(isVideo ? "chat.tooLongVideo" : "chat.tooLongAudio", { name, len: mmss(sec) }));
         return;
       }
       const frames = isVideo ? await grabFrames(p.v, sec) : [];
-      if (isVideo && !frames.length) { drop(t("duo.badMedia", { name })); return; }
+      if (isVideo && !frames.length) { drop(t("chat.badMedia", { name })); return; }
       p.v.removeAttribute("src");
       const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1] || f.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || (isVideo ? "mp4" : "mp3");
       const file = await this.api.saveImage(bytes, ext);
@@ -693,7 +693,7 @@ export class ChatPane {
         img.src = fileUrl(shots[0]);
         el.prepend(img);
       }
-      this.addPending({ path: file, el, media }, t("duo.removeClip"));
+      this.addPending({ path: file, el, media }, t("chat.removeClip"));
     } catch (e) {
       drop();
       throw e;
@@ -708,21 +708,21 @@ export class ChatPane {
     this.showImage(await this.api.saveImage(new Uint8Array(await f.arrayBuffer()), ext));
   }
   private showImage(file: string) {
-    const el = h("div", "duo-thumb");
+    const el = h("div", "chat-thumb");
     const img = document.createElement("img");
     img.src = fileUrl(file);
     el.append(img);
     this.thumbs.appendChild(el);
     this.thumbs.hidden = false;
-    this.addPending({ path: file, el }, t("duo.removeImage"));
+    this.addPending({ path: file, el }, t("chat.removeImage"));
   }
 
   /** An image of the chat, large, over this tab (a click or Esc closes it). */
   private view(p: string) {
-    const back = h("div", "duo-view");
+    const back = h("div", "chat-view");
     const img = document.createElement("img");
     img.src = fileUrl(p);
-    back.title = t("duo.closeImage");
+    back.title = t("chat.closeImage");
     back.appendChild(img);
     const close = () => { document.removeEventListener("keydown", key, true); back.remove(); };
     const key = (e: KeyboardEvent) => {

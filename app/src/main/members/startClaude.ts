@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import type { IPty } from "@lydell/node-pty";
-import { duoState } from "../chat/chatState";
+import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { isWin, liveSelftest } from "../core/env";
 import { log, mark } from "../core/log";
@@ -66,7 +66,7 @@ export function startClaude(m: Member, keep: boolean) {
   const tab = m.tab, cfg = writeClaudeConfig(m), { resume, goesOn } = conversationOf(m, keep);
   if (tabTrusted(tab.home)) { const why = trustForClaude(tab.home); if (why) log(`claude [${tab.id}:${m.id}]: the folder's trust is not written: ${why}`); }
   if (resume) ensureSessionIn(tab.home, resume); // claude looks for a conversation by the folder it starts in
-  const pick = duoState(tab.id).models?.[m.id];
+  const pick = tabState(tab.id).models?.[m.id];
   const claudeArgs = [
     ...(resume ? ["--resume", resume] : []),
     "--settings", cfg.settings, "--append-system-prompt", rulesFor(m, goesOn), "--allowedTools", "mcp__focus", "--mcp-config", cfg.mcp,

@@ -5,8 +5,8 @@ import type { CodexModel } from "./window/models.js";
 import type { ProjectsApi } from "./window/projectsDialog.js";
 import type { FilesApi } from "./window/filesPanel.js";
 import type { SettingsApi, UpdateStatus } from "./window/settings.js";
-import type { ResultApi, ResultInfo } from "./window/duoResult.js";
-import type { BoardApi } from "./window/duoBoard.js";
+import type { ResultApi, ResultInfo } from "./window/resultFrame.js";
+import type { BoardApi } from "./window/boardFrame.js";
 import type { SkinInfo } from "./window/skins.js";
 import type { YtState } from "./window/youtube.js";
 import type { Verdict } from "./window/reviewVerdict.js";
@@ -126,49 +126,49 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   memberOn(id: string, mid: string): void;
   tabFrames(id: string, frames: FramesInfo): void;
   codexModels(): Promise<CodexModel[]>;
-  duoModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;
-  duoSetModel(id: string, mid: string, model: string, effort: string): void;
+  memberModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;
+  memberSetModel(id: string, mid: string, model: string, effort: string): void;
   /** Whom the person disconnected from the chat (they work on; nothing of the chat reaches them). */
-  duoPaused(id: string): Promise<Record<string, boolean>>;
-  duoPause(id: string, mid: string, paused: boolean): void;
-  onDuoPaused(cb: (id: string, paused: Record<string, boolean>) => void): void;
-  duoAuto(id: string): Promise<AutoHolds>;
-  onDuoAuto(cb: (id: string, holds: AutoHolds) => void): void;
+  membersPaused(id: string): Promise<Record<string, boolean>>;
+  memberPause(id: string, mid: string, paused: boolean): void;
+  onMembersPaused(cb: (id: string, paused: Record<string, boolean>) => void): void;
+  autoHolds(id: string): Promise<AutoHolds>;
+  onAutoHolds(cb: (id: string, holds: AutoHolds) => void): void;
   onLimits(cb: (l: AllLimits) => void): void;
   limitsGet(): Promise<AllLimits | null>;
   // ---- the chat ----
-  duoChat(id: string): Promise<ChatMsg[]>;
-  duoPost(id: string, text: string, re?: number, images?: string[], media?: ChatMedia[]): Promise<unknown>;
-  duoAgentPost(id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean): Promise<string>;
+  chatGet(id: string): Promise<ChatMsg[]>;
+  chatPost(id: string, text: string, re?: number, images?: string[], media?: ChatMedia[]): Promise<unknown>;
+  chatAgentPost(id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean): Promise<string>;
   /** chat_history: after = a message number, last = the latest N; neither = what the AI has not read. */
-  duoHistory(id: string, agent: string, after?: number, last?: number, helper?: boolean): Promise<string>;
+  chatHistory(id: string, agent: string, after?: number, last?: number, helper?: boolean): Promise<string>;
   /** The "New in chat" line a tool's answer ends with ("" when nothing is new for the AI). */
-  duoNews(id: string, agent: string): Promise<string>;
-  duoMedia(id: string, agent: string, n: number, start?: number, helper?: boolean): Promise<string>;
-  onDuoMsg(cb: (id: string, m: ChatMsg) => void): void;
+  chatNews(id: string, agent: string): Promise<string>;
+  chatMedia(id: string, agent: string, n: number, start?: number, helper?: boolean): Promise<string>;
+  onChatMsg(cb: (id: string, m: ChatMsg) => void): void;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
   /** A chat image onto the clipboard as an image. */
-  duoCopyImage(file: string): Promise<boolean>;
+  chatCopyImage(file: string): Promise<boolean>;
   /** A chat image's small copy to show in the chat (made by Focus the first time; a GIF or a small image: itself). */
-  duoThumb(file: string): Promise<string>;
-  duoReact(id: string, n: number, like: 1 | -1 | 0): void;
+  chatThumb(file: string): Promise<string>;
+  chatReact(id: string, n: number, like: 1 | -1 | 0): void;
   /** The AIs showing a menu or question for the person on their screens (nothing is typed into those). */
-  duoWaits(id: string, who: string[]): void;
-  duoTitle(id: string, text: string): Promise<string>;
-  duoSetTitle(id: string, text: string): void;
-  onDuoTitle(cb: (id: string, title: string) => void): void;
-  duoSummary(id: string, text: string): Promise<string>;
-  duoLayout(id: string): Promise<unknown>;
-  duoSetLayout(id: string, layout: unknown): void;
+  membersWaiting(id: string, who: string[]): void;
+  tabTitle(id: string, text: string): Promise<string>;
+  tabSetTitle(id: string, text: string): void;
+  onTabTitle(cb: (id: string, title: string) => void): void;
+  tabSummary(id: string, text: string): Promise<string>;
+  tabLayout(id: string): Promise<unknown>;
+  tabSetLayout(id: string, layout: unknown): void;
   /** Project files for "@"; a file from disk as "@" writes it; slash commands and skills of the tab's folder. */
   listFiles(id: string): Promise<string[]>;
   listSlash(id: string): Promise<SlashItem[]>;
   mentionPath(id: string, abs: string): Promise<string>;
   pathForFile(f: File): string;
   // ---- the result ----
-  duoResultTool(id: string, agent: string, op: string, args: Record<string, unknown>): Promise<string>;
-  onDuoResult(cb: (id: string, info: ResultInfo) => void): void;
-  onDuoResultReload(cb: (id: string, files: string[]) => void): void;
+  resultTool(id: string, agent: string, op: string, args: Record<string, unknown>): Promise<string>;
+  onResult(cb: (id: string, info: ResultInfo) => void): void;
+  onResultReload(cb: (id: string, files: string[]) => void): void;
   // ---- the rest ----
   /** report_focus_problem: Focus cleans the text and keeps it until the person's answer; reportSend sends it, reportDrop forgets it. */
   reportPrepare(text: string, kind: string, images: string[], extra: string[]):

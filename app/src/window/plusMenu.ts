@@ -1,7 +1,7 @@
 // The "+" of the tab bar: whom to settle in a new tab, a project or a branch, an earlier tab.
 import type { MemberKind } from "../tabTypes.js";
 import { api } from "./boot.js";
-import { duoProjectMenu, fmtWhen, importDuo, type DuoProject, type DuoProjectHost } from "./duoProjects.js";
+import { earlierTabMenu, fmtWhen, importTab, type EarlierTab, type EarlierTabHost } from "./earlierTabs.js";
 import { h, samePath } from "./helpers.js";
 import { t } from "./i18n.js";
 import { menuRows, popup } from "./members.js";
@@ -22,7 +22,7 @@ function openHome(home: string) {
 }
 
 /** The actions of a tab's folder from a tab's own menu and the "+" list: the same as in the projects window. */
-export const tabHost: DuoProjectHost = { open: (p) => openHome(p.dir), changed: () => { /* the list is read anew the next time it opens */ } };
+export const tabHost: EarlierTabHost = { open: (p) => openHome(p.dir), changed: () => { /* the list is read anew the next time it opens */ } };
 
 const EARLIER = 6; // rows of earlier tabs in the menu
 const plusBtn = document.getElementById("plus")!;
@@ -46,14 +46,14 @@ export function wirePlusMenu() {
         { kind: "codex", text: t("menu.codex"), tip: t("menu.codexTip"), run: kind("codex") },
         { text: t("menu.projects"), tip: t("menu.projectsTip"), run: () => void projectTab() },
       ], close), list);
-      void api.duoProjects().catch(() => [] as DuoProject[]).then((all) => {
+      void api.earlierTabs().catch(() => [] as EarlierTab[]).then((all) => {
         if (!box.isConnected) return;
         for (const p of [...all].sort((a, b) => b.at - a.at).slice(0, EARLIER)) {
           const open = [...pages.values()].some((x) => samePath(x.info.home, p.dir));
-          row(p.title, open ? t("menu.duoOpen") : fmtWhen(p.at), () => openHome(p.dir), (x, y) => duoProjectMenu(api, { ...p, open }, x, y, tabHost));
+          row(p.title, open ? t("menu.earlierOpen") : fmtWhen(p.at), () => openHome(p.dir), (x, y) => earlierTabMenu(api, { ...p, open }, x, y, tabHost));
         }
-        if (all.length > EARLIER) row(t("menu.duoAll"), "", () => void projectTab(true));
-        row(t("duo.import"), "", () => void importDuo(api, tabHost)); // a tab exported on another computer
+        if (all.length > EARLIER) row(t("menu.earlierAll"), "", () => void projectTab(true));
+        row(t("transfer.import"), "", () => void importTab(api, tabHost)); // a tab exported on another computer
       });
       return box;
     }, "plus-menu");

@@ -1,6 +1,6 @@
 // "Frame to chat" of the result frame: a picture of the window, of which the user sends only the result, an area of it or
 // all of it, with red numbered marks and a note - posted to the chat as the user's message.
-import type { ResultApi } from "./duoResult.js";
+import type { ResultApi } from "./resultFrame.js";
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
 
@@ -23,19 +23,19 @@ export class FrameToChat {
   private drag?: { x: number; y: number };
   private dragged = false;
 
-  private readonly back = h("div", "duo-mark");
+  private readonly back = h("div", "mark-window");
   private readonly modeBtns = new Map<GrabMode, HTMLButtonElement>();
-  private readonly sizeEl = h("span", "duo-mark-size");
-  private readonly pic = h("div", "duo-mark-pic");
+  private readonly sizeEl = h("span", "mark-size");
+  private readonly pic = h("div", "mark-pic");
   private readonly view = document.createElement("canvas");
-  private readonly sel = h("div", "duo-mark-sel");
-  private readonly note = h("input", "duo-mark-note") as HTMLInputElement;
-  private readonly hintEl = h("span", "duo-mark-hint", t("duo.markHint"));
-  private readonly send = h("button", "dlg-primary", t("duo.markSend")) as HTMLButtonElement;
+  private readonly sel = h("div", "mark-sel");
+  private readonly note = h("input", "mark-note") as HTMLInputElement;
+  private readonly hintEl = h("span", "mark-hint", t("mark.hint"));
+  private readonly send = h("button", "dlg-primary", t("mark.send")) as HTMLButtonElement;
 
   /** full: the window's picture; fr: the result's place in the window; page: the tab's page, the window opens in it. */
   constructor(private readonly full: HTMLImageElement, fr: DOMRect, private readonly page: HTMLElement,
-    private readonly id: string, private readonly api: Pick<ResultApi, "saveImage" | "duoPost">) {
+    private readonly id: string, private readonly api: Pick<ResultApi, "saveImage" | "chatPost">) {
     const k = this.k = full.naturalWidth / window.innerWidth;
     this.whole = { x: 0, y: 0, w: full.naturalWidth, h: full.naturalHeight };
     this.result = this.clip({ x: fr.left * k, y: fr.top * k, w: fr.width * k, h: fr.height * k });
@@ -52,28 +52,28 @@ export class FrameToChat {
   }
 
   private build() {
-    const card = h("div", "duo-mark-card");
-    const modes = h("div", "duo-mark-modes");
-    for (const [m, key] of [["result", "duo.grabResult"], ["area", "duo.grabArea"], ["window", "duo.grabWindow"]] as [GrabMode, string][]) {
+    const card = h("div", "mark-card");
+    const modes = h("div", "mark-modes");
+    for (const [m, key] of [["result", "mark.grabResult"], ["area", "mark.grabArea"], ["window", "mark.grabWindow"]] as [GrabMode, string][]) {
       const b = h("button", "", t(key)) as HTMLButtonElement;
       b.addEventListener("click", () => this.setMode(m));
       this.modeBtns.set(m, b);
       modes.appendChild(b);
     }
-    // what the agents get: full or 1/2..1/4 of the side (tokens and context go with the area); one choice for all Duos
+    // what the agents get: full or 1/2..1/4 of the side (tokens and context go with the area); one choice for all tabs
     const scaleEl = document.createElement("select");
-    scaleEl.className = "duo-mark-scale";
-    scaleEl.title = t("duo.frameScale");
-    for (const s of [1, 2, 3, 4]) scaleEl.add(new Option(s === 1 ? t("duo.frameScaleFull") : `1/${s}`, String(s)));
+    scaleEl.className = "mark-scale";
+    scaleEl.title = t("mark.frameScale");
+    for (const s of [1, 2, 3, 4]) scaleEl.add(new Option(s === 1 ? t("mark.frameScaleFull") : `1/${s}`, String(s)));
     scaleEl.value = String(frameScale());
     scaleEl.addEventListener("change", () => { try { localStorage.setItem(FRAME_SCALE_KEY, scaleEl.value); } catch { /* full */ } this.render(); });
     modes.append(this.sizeEl, scaleEl);
     this.sel.hidden = true;
     this.pic.append(this.view, this.sel);
-    this.note.placeholder = t("duo.markNote");
-    const row = h("div", "duo-mark-row");
-    const clear = h("button", "", t("duo.markClear"));
-    const cancel = h("button", "", t("duo.markCancel"));
+    this.note.placeholder = t("mark.note");
+    const row = h("div", "mark-row");
+    const clear = h("button", "", t("mark.clear"));
+    const cancel = h("button", "", t("mark.cancel"));
     row.append(this.hintEl, clear, cancel, this.send);
     card.append(modes, this.pic, this.note, row);
     this.back.appendChild(card);
@@ -153,9 +153,9 @@ export class FrameToChat {
     view.width = Math.round(crop.w);
     view.height = Math.round(crop.h);
     view.getContext("2d")!.drawImage(this.full, crop.x, crop.y, crop.w, crop.h, 0, 0, view.width, view.height);
-    for (const d of Array.from(pic.querySelectorAll(".duo-mark-dot"))) d.remove();
+    for (const d of Array.from(pic.querySelectorAll(".mark-dot"))) d.remove();
     this.marks.filter(this.inCrop).forEach((m, i) => {
-      const el = h("span", "duo-mark-dot");
+      const el = h("span", "mark-dot");
       el.dataset.n = String(i + 1);
       el.style.left = `${((m.x - crop.x) / crop.w) * 100}%`;
       el.style.top = `${((m.y - crop.y) / crop.h) * 100}%`;
@@ -163,8 +163,8 @@ export class FrameToChat {
     });
     for (const [m, b] of this.modeBtns) b.classList.toggle("on", m === mode);
     const s = frameScale();
-    this.sizeEl.textContent = `${Math.round(crop.w / s)}×${Math.round(crop.h / s)}${mode === "window" ? " · " + t("duo.grabWindowNote") : ""}`;
-    this.hintEl.textContent = this.picking() ? t("duo.grabAreaHint") : t("duo.markHint");
+    this.sizeEl.textContent = `${Math.round(crop.w / s)}×${Math.round(crop.h / s)}${mode === "window" ? " · " + t("mark.grabWindowNote") : ""}`;
+    this.hintEl.textContent = this.picking() ? t("mark.grabAreaHint") : t("mark.hint");
     pic.classList.toggle("picking", this.picking());
     this.send.disabled = this.picking();
   }
@@ -185,7 +185,7 @@ export class FrameToChat {
     try {
       const shown = this.marks.filter(this.inCrop).map((m) => ({ x: m.x - crop.x, y: m.y - crop.y }));
       const path = await this.api.saveImage(await burn(this.full, crop, shown, frameScale()), "png");
-      await this.api.duoPost(this.id, note.value.trim() || t("duo.markDefault"), undefined, [path]);
+      await this.api.chatPost(this.id, note.value.trim() || t("mark.default"), undefined, [path]);
       this.close();
     } catch { send.disabled = false; }
   }
@@ -194,7 +194,8 @@ export class FrameToChat {
 const boxOf = (a: { x: number; y: number }, b: { x: number; y: number }): Box =>
   ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 
-/** "Frame to chat" size: 1 = full, 2..4 = that part of the side. Kept for the whole app (every Duo, every run). */
+/** "Frame to chat" size: 1 = full, 2..4 = that part of the side. Kept for the whole app (every tab, every run),
+ *  under the key it has in the windows of users. */
 const FRAME_SCALE_KEY = "focus.duoFrameScale";
 function frameScale(): number {
   const s = Number(localStorage.getItem(FRAME_SCALE_KEY) ?? 2);

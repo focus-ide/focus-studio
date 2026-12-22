@@ -1,7 +1,7 @@
 // What the start of any AI's program needs: its environment, the folders it may work in, the word when it cannot start.
 import * as fs from "fs";
 import * as path from "path";
-import { duoPost } from "../chat/chatMessages";
+import { postToChat } from "../chat/chatMessages";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { loadProjects } from "../projects/projects";
@@ -27,5 +27,5 @@ export function workDirs(): string[] {
 export function cannotStart(m: Member, why: string) {
   log(`${m.kind} [${m.tab.id}:${m.id}]: ${why}`);
   toMember(m, `\x1b[33m${why}\x1b[0m\r\n`);
-  duoPost(m.tab.id, "focus", `${fullName(m)}: ${why}`, { quiet: true });
+  postToChat(m.tab.id, "focus", `${fullName(m)}: ${why}`, { quiet: true });
 }

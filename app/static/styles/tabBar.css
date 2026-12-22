@@ -75,18 +75,18 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .plus-earlier button:hover .ds-note { color: var(--sel-sub); }
 /* earlier tabs in the projects window: cover, title, last worked and size; their menu */
 .dlg-sub { margin: 10px 0 0; font-size: 13px; color: var(--text-dim); font-weight: 500; }
-.dlg-item.duo-item { flex-direction: row; align-items: center; gap: 10px; padding: 5px 10px; }
-.duo-item .duo-cover { flex: none; width: 56px; height: 36px; border-radius: 5px; background: var(--btn-hover) center / cover no-repeat; border: 1px solid var(--divider); }
-.duo-item .duo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.duo-item .duo-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.views-menu.duo-menu .head { padding: 3px 8px 4px; font-size: .85em; color: var(--text-dim); border-bottom: 1px solid var(--divider); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.views-menu.duo-menu button { padding-left: 8px; }
+.dlg-item.earlier-item { flex-direction: row; align-items: center; gap: 10px; padding: 5px 10px; }
+.earlier-item .earlier-cover { flex: none; width: 56px; height: 36px; border-radius: 5px; background: var(--btn-hover) center / cover no-repeat; border: 1px solid var(--divider); }
+.earlier-item .earlier-text { flex: 1; min-width: 0; display: flex; flex-direction: column; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; user-select: text; cursor: text; }
+.earlier-item .earlier-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.views-menu.earlier-menu .head { padding: 3px 8px 4px; font-size: .85em; color: var(--text-dim); border-bottom: 1px solid var(--divider); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.views-menu.earlier-menu button { padding-left: 8px; }
 /* a tab's export or import: a card in the window's corner with its progress, then the result */
-#duo-xfers { position: fixed; right: 14px; bottom: 14px; z-index: 80; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.duo-xfer { pointer-events: auto; width: 340px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: 8px; box-shadow: var(--pop-shadow); color: var(--text); }
-.duo-xfer.err .duo-xfer-text { color: var(--err-text); white-space: pre-wrap; }
-.duo-xfer-text { overflow-wrap: anywhere; }
-.duo-xfer-note { font-size: 12px; color: var(--text-dim); }
-.duo-xfer-bar { height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; }
-.duo-xfer-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 200ms ease; }
-.duo-xfer-acts { display: flex; gap: 6px; justify-content: flex-end; }
+#transfers { position: fixed; right: 14px; bottom: 14px; z-index: 80; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.transfer-card { pointer-events: auto; width: 340px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: 8px; box-shadow: var(--pop-shadow); color: var(--text); }
+.transfer-card.err .transfer-text { color: var(--err-text); white-space: pre-wrap; }
+.transfer-text { overflow-wrap: anywhere; }
+.transfer-note { font-size: 12px; color: var(--text-dim); }
+.transfer-bar { height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; }
+.transfer-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 200ms ease; }
+.transfer-acts { display: flex; gap: 6px; justify-content: flex-end; }

@@ -9,7 +9,7 @@ import { tr } from "../core/strings";
 import { projectName } from "../projects/projects";
 import { titleOf } from "../tabs/tabTitle";
 import { type Tab, tabs } from "../tabs/tabs";
-import * as DG from "./duoGit";
+import * as Versions from "./versions";
 import * as G from "./git";
 
 /** A copy's code index cache (projects/<name>-<hash>/) goes with the copy, or the caches pile up. */
@@ -118,7 +118,7 @@ export async function placeBranch(t: Tab, repo: string, branch: string): Promise
   }
   const dir = await copyDirFor(t, repo, branch), fresh = !fs.existsSync(dir);
   await restoreThinCopy(repo, branch, dir);
-  if (fresh) { await seedIndex(repo, dir, branch); DG.hideCopies(t.home); }
+  if (fresh) { await seedIndex(repo, dir, branch); Versions.hideCopies(t.home); }
   await healCopy(dir, branch);
   return { folder: dir, thin: true };
 }

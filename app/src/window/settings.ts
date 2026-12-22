@@ -18,8 +18,8 @@ export interface SettingsApi {
   trustTabsSet(on: boolean): Promise<void>;
   autoPauseGet(): Promise<boolean>;
   autoPauseSet(on: boolean): Promise<void>;
-  duoVersionsGet(): Promise<boolean>;
-  duoVersionsSet(on: boolean): Promise<void>;
+  versionsOnGet(): Promise<boolean>;
+  versionsOnSet(on: boolean): Promise<void>;
   crashReportsGet(): Promise<boolean>;
   crashReportsSet(on: boolean): Promise<void>;
   workDirGet(): Promise<string>;
@@ -109,7 +109,7 @@ async function generalPage(api: SettingsApi, body: HTMLElement) {
   await guide(api, body);
   await autoPause(api, body);
   await trustTabs(api, body);
-  await duoVersions(api, body);
+  await versionsSwitch(api, body);
   await crashReports(api, body);
   await updates(api, body);
 }
@@ -167,15 +167,15 @@ async function trustTabs(api: SettingsApi, body: HTMLElement) {
 }
 
 /** General -> versions: each tab's own folder a local git repository with a version per finished stage (off by default). */
-async function duoVersions(api: SettingsApi, body: HTMLElement) {
+async function versionsSwitch(api: SettingsApi, body: HTMLElement) {
   const field = h("div", "dlg-field");
   const row = h("label", "upd-auto");
   const box = h("input") as HTMLInputElement;
   box.type = "checkbox";
-  box.checked = await api.duoVersionsGet();
-  box.addEventListener("change", () => void api.duoVersionsSet(box.checked));
-  row.append(box, h("span", "", t("set.duoVersions")));
-  field.append(row, h("p", "dlg-note", t("set.duoVersionsNote")));
+  box.checked = await api.versionsOnGet();
+  box.addEventListener("change", () => void api.versionsOnSet(box.checked));
+  row.append(box, h("span", "", t("set.versions")));
+  field.append(row, h("p", "dlg-note", t("set.versionsNote")));
   body.appendChild(field);
 }
 

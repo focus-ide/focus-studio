@@ -31,10 +31,10 @@ export function wireTabEvents() {
   api.onMemberData((id, mid, d) => pages.get(id)?.memberData(mid, d));
   api.onMemberExit((id, mid, code) => pages.get(id)?.memberExit(mid, code));
   api.onMemberReset((id, mid) => pages.get(id)?.memberReset(mid));
-  api.onDuoMsg((id, m) => pages.get(id)?.message(m));
-  api.onDuoResult((id, info) => pages.get(id)?.result.show(info));
-  api.onDuoResultReload((id, files) => pages.get(id)?.result.reload(false, files));
-  api.onDuoTitle((id, title) => pages.get(id)?.setTitle(title));
-  api.onDuoPaused((id, p) => pages.get(id)?.members.setPaused(p));
-  api.onDuoAuto((id, a) => pages.get(id)?.members.setHolds(a));
+  api.onChatMsg((id, m) => pages.get(id)?.message(m));
+  api.onResult((id, info) => pages.get(id)?.result.show(info));
+  api.onResultReload((id, files) => pages.get(id)?.result.reload(false, files));
+  api.onTabTitle((id, title) => pages.get(id)?.setTitle(title));
+  api.onMembersPaused((id, p) => pages.get(id)?.members.setPaused(p));
+  api.onAutoHolds((id, a) => pages.get(id)?.members.setHolds(a));
 }
