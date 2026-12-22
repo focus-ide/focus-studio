@@ -44,7 +44,7 @@ const ICON: Record<string, string> = {
 };
 const icon = (k: string) => `<svg class="i-${k}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[k] ?? ICON.tool}</svg>`;
 /** Two people before the number of an AI's helpers. */
-const HELPERS = '<svg viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.6" cy="4.6" r="2.7"/><path d="M1.4 14.4c0-3.3 2-5.2 5.2-5.2s5.2 1.9 5.2 5.2z"/><path d="M12.2 2.2a2.6 2.6 0 0 1 0 4.9M14 9.8c1.8.7 2.7 2.3 2.7 4.6"/></svg>';
+export const HELPERS = '<svg viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.6" cy="4.6" r="2.7"/><path d="M1.4 14.4c0-3.3 2-5.2 5.2-5.2s5.2 1.9 5.2 5.2z"/><path d="M12.2 2.2a2.6 2.6 0 0 1 0 4.9M14 9.8c1.8.7 2.7 2.3 2.7 4.6"/></svg>';
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>';
 
 /** "Claude John", "GPT Colin": the family word and the AI's own name in the tab, for texts and hints; the person sees the
@@ -299,6 +299,8 @@ export class Members {
   get(mid: string): MemberInfo | undefined { return this.list.find((m) => m.id === mid); }
   state(mid: string): MemberState | undefined { return this.states.get(mid); }
   busy(mid: string): boolean { const s = this.states.get(mid); return !!s?.running && s.state === "busy"; }
+  /** How many helpers (subagents) of it are at work. */
+  helpers(mid: string): number { const s = this.states.get(mid); return (s?.running && s.helpers) || 0; }
   name(mid: string): string { const m = this.get(mid); return m ? fullName(m) : mid; }
 
   set(list: MemberInfo[]) {
@@ -411,7 +413,7 @@ export class Members {
       head.append(whoEl(m, "oval"));
       box.append(head, menuRows([
         { text: t(this.open === mid ? "member.consoleHide" : "member.console"), run: () => this.onConsole?.(mid) },
-        { text: t("member.stop"), tip: t("member.stopTip"), off: !busy && !this.waits(mid), run: () => this.api.memberStop(this.id, mid) },
+        { text: t("member.stop"), tip: t("member.stopTip"), off: !busy && !this.waits(mid) && !(m.kind === "claude" && this.helpers(mid)), run: () => this.api.memberStop(this.id, mid) },
         st?.off || (!st?.running && this.ran.has(mid))
           ? { text: t("member.switchOn"), tip: t("member.switchOnTip"), run: () => this.api.memberOn(this.id, mid) }
           : { text: t("member.switchOff"), tip: t("member.switchOffTip"), off: !st?.running, run: () => this.api.memberOff(this.id, mid) },

@@ -8,7 +8,7 @@ import type { MemberInfo } from "./tabTypes.js";
 import type { Asks } from "./asks.js";
 import type { BoardRef, DuoBoard } from "./duoBoard.js";
 import { t } from "./i18n.js";
-import { familyClass, fullName, type Members } from "./members.js";
+import { familyClass, fullName, HELPERS, type Members } from "./members.js";
 import { whoEl, whoLine } from "./llmIcons.js";
 import { Suggest, afterName } from "./suggest.js";
 import { toWav, probe, grabFrames, IMAGE_FILE, MEDIA_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC } from "./clips.js";
@@ -60,6 +60,8 @@ export class ChatPane {
   /** The AIs' "typing…" bubbles and question cards: always the list's last child. */
   private readonly typing = h("div", "duo-typing");
   private readonly bubbles = new Map<string, HTMLElement>();
+  /** The same for its helpers. */
+  private readonly helperBubbles = new Map<string, HTMLElement>();
   /** Until when an AI's bubble stays hidden: its message just came. */
   private readonly typingHold = new Map<string, number>();
   private readonly replyBar = h("div", "duo-reply");
@@ -255,25 +257,21 @@ export class ChatPane {
       { ...o, duration: 300, delay: 30, fill: "backwards" });
   }
 
-  /** At the end of the list, one per AI: its question's card, or "… is typing" in its colours while it works. A
-   *  message of it that just came hides its bubble for a moment (the message took its place). */
+  /** At the end of the list, one per AI: its question's card, or "… is typing" in its colours while it works, or that its
+   *  helpers work while it is free itself. A message of it that just came hides its bubble for a moment (the message took its place). */
   drawTyping() {
     const atEnd = this.atEnd(), now = Date.now(), want: HTMLElement[] = [];
     for (const m of this.members.here()) {
       const card = this.asks.card(m.id);
       if (card) { want.push(card); continue; }
-      if (!this.members.busy(m.id) || now < (this.typingHold.get(m.id) ?? 0)) continue;
+      if (!this.members.busy(m.id)) { const n = this.members.helpers(m.id); if (n) want.push(this.helpersBubble(m, n)); continue; }
+      if (now < (this.typingHold.get(m.id) ?? 0)) continue;
       let b = this.bubbles.get(m.id);
       if (!b) {
         b = h("div", `duo-tbub ${familyClass(m)}`);
-        const dots = h("span", "duo-dots");
-        dots.append(h("i"), h("i"), h("i"));
-        const stop = h("button", "duo-tstop", t("duo.stop"));
-        stop.title = t("duo.stopTip", { who: fullName(m) });
-        stop.addEventListener("click", (e) => { e.stopPropagation(); this.api.memberStop(this.id, m.id); });
         const says = h("span");
         says.append(whoLine(t("duo.typing", { who: fullName(m) }), [m]));
-        b.append(says, dots, stop);
+        b.append(says, this.dots(), this.stopOf(m, t("duo.stopTip", { who: fullName(m) })));
         this.bubbles.set(m.id, b);
       }
       want.push(b);
@@ -284,6 +282,31 @@ export class ChatPane {
     while (this.typing.childElementCount > want.length) { this.typing.lastElementChild!.remove(); changed = true; }
     this.typing.hidden = !want.length;
     if (changed && atEnd) this.scrollEnd();
+  }
+
+  private dots(): HTMLElement { const d = h("span", "duo-dots"); d.append(h("i"), h("i"), h("i")); return d; }
+  private stopOf(m: MemberInfo, tip: string): HTMLElement {
+    const stop = h("button", "duo-tstop", t("duo.stop"));
+    stop.title = tip;
+    stop.addEventListener("click", (e) => { e.stopPropagation(); this.api.memberStop(this.id, m.id); });
+    return stop;
+  }
+  /** "Agents of John are at work: 3", for an AI that is free itself. ChatGPT's helpers have no stop of their own. */
+  private helpersBubble(m: MemberInfo, n: number): HTMLElement {
+    let b = this.helperBubbles.get(m.id);
+    if (!b) {
+      b = h("div", `duo-tbub helpers ${familyClass(m)}`);
+      const team = h("i", "duo-tteam"), says = h("span");
+      team.innerHTML = HELPERS;
+      b.append(team, says, this.dots());
+      if (m.kind === "claude") b.append(this.stopOf(m, t("duo.stopHelpers", { who: fullName(m) })));
+      this.helperBubbles.set(m.id, b);
+    }
+    if (b.dataset.n !== String(n)) {
+      b.dataset.n = String(n);
+      b.children[1].replaceChildren(whoLine(t(n > 1 ? "duo.helpersWork" : "duo.helperWorks", { who: fullName(m), n }), [m]));
+    }
+    return b;
   }
 
   private atEnd() { return this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40; }

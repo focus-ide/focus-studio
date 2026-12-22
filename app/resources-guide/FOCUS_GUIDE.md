@@ -174,7 +174,8 @@ The one place to talk: everything the user writes goes there, everything the AIs
   to the clipboard).
 - The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
-  its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once.
+  its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once. When an AI is free itself but its helpers are at work, a
+  bubble with a dashed frame and two people says so, with their number; "Stop" there stops them (Claude's only).
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
   checkboxes, folder trust) shows a card in the chat: the question, what it is about and the options as buttons, as the
   console shows them. A click types into the console what the program expects; nothing is ever answered without the click.
