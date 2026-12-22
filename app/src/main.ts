@@ -4176,14 +4176,27 @@ function codexConfigModel(): { model?: string; effort?: string } {
   } catch { return {}; }
 }
 
-/** The folders the person's own Codex config lets it write in: Focus's list for a launch would replace them. */
-function codexOwnRoots(): string[] {
+/** The lines of one table of the person's own Codex config ("": those before the first table). */
+function codexOwn(table: string): string {
   try {
     const text = fs.readFileSync(path.join(codexHome(), "config.toml"), "utf8");
-    const table = /^\s*\[sandbox_workspace_write\]\s*$([\s\S]*?)(?=^\s*\[[^\]\n]+\]\s*$|(?![\s\S]))/m.exec(text)?.[1] ?? "";
-    const list = /^\s*writable_roots\s*=\s*\[([^\]]*)\]/m.exec(table)?.[1] ?? "";
-    return [...list.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((x) => (x[2] !== undefined ? x[2] : JSON.parse(`"${x[1]}"`) as string));
-  } catch { return []; }
+    if (!table) return text.split(/^\s*\[/m, 1)[0];
+    return new RegExp(`^\\s*\\[${table}\\]\\s*$([\\s\\S]*?)(?=^\\s*\\[[^\\]\\n]+\\]\\s*$|(?![\\s\\S]))`, "m").exec(text)?.[1] ?? "";
+  } catch { return ""; }
+}
+/** The folders the person's own Codex config lets it write in: Focus's list for a launch would replace them. */
+function codexOwnRoots(): string[] {
+  const list = /^\s*writable_roots\s*=\s*\[([^\]]*)\]/m.exec(codexOwn("sandbox_workspace_write"))?.[1] ?? "";
+  try { return [...list.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((x) => (x[2] !== undefined ? x[2] : JSON.parse(`"${x[1]}"`) as string)); }
+  catch { return []; }
+}
+/** Codex only reads in a folder without git, as a tab's own is, and asks for every change: here it works in the tab's
+ *  folder and the projects (workDirs) without a question; the rest of the disk and the network stay closed. On Windows it
+ *  does so only with its Windows sandbox on; the kind taken here needs no administrator. What the person's own config says of
+ *  either stands. */
+function codexMode(): string[] {
+  const own = /^\s*(sandbox_mode|default_permissions)\s*=/m.test(codexOwn("")), win = /^\s*sandbox\s*=/m.test(codexOwn("windows")) || /^\s*windows(\.sandbox)?\s*=/m.test(codexOwn(""));
+  return [...(own ? [] : ["-c", `sandbox_mode="workspace-write"`]), ...(own || win || !isWin ? [] : ["-c", `windows.sandbox="unelevated"`])];
 }
 
 /** A model Codex offers: slug, full name with version, effort levels, the default level, what it takes in. */
@@ -4401,7 +4414,7 @@ function startCodex(m: Member, keep: boolean) {
   if (model) m.model = { name: model, id: model, effort: pick?.effort ?? m.model?.effort ?? own.effort ?? null };
   const args = [
     ...(resume ? ["resume"] : []),
-    "--no-alt-screen", "-C", tab.home,
+    "--no-alt-screen", "-C", tab.home, ...codexMode(),
     // where its sandbox lets it write besides the tab's folder (--add-dir would not let it start in a read-only folder)
     "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(), ...workDirs()])].map(toml).join(",")}]`,
     ...(pick ? ["-m", pick.model, "-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),

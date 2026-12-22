@@ -124,6 +124,12 @@ consoles keep running.
 **Folder trust.** Claude Code and Codex ask once whether to trust a new folder. Focus never answers it: the question comes as
 a card in the chat, the answer is the user's.
 
+**What ChatGPT may do without asking.** It works in the tab's folder, the folders of the user's projects and the work copies folder:
+reads, edits, runs commands there. It asks before it writes anywhere else, goes to the network, or changes a project's `.git`
+(a commit in the main folder). A `sandbox_mode` in the user's own `~/.codex/config.toml` stands instead of this. On Windows
+Codex keeps to it with its Windows sandbox: the kind set in that config (`[windows] sandbox`), else `unelevated`, which needs no
+administrator. Its first command in a big folder may take up to a minute, once.
+
 **Pause** disconnects an AI from the chat without stopping it: no message is typed into it, nothing wakes it; its own
 `chat_post` and `chat_history` still work. When it goes on, the missed messages are not pushed in: it gets one line naming
 them.
@@ -1016,6 +1022,8 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   is answered.
 - **"Do you trust this folder?" when a tab opens.** This is Claude Code's (Codex's) own safety question. Focus never
   answers it; it stands in the chat as a card, the user answers it there (a new tab is a new folder, so it may come again).
+- **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (`Projects`), or its own
+  config says `sandbox_mode = "read-only"`. What it may do is in "What ChatGPT may do without asking".
 - **Push/pull fails with "Focus is not running…".** The project uses an HTTPS account; git takes the token from the
   running Focus. Start Focus and repeat the command (or switch the account to SSH).
 - **New computer: the account list is empty / "Add from disk" finds no account.** Choose "Create an account for this
