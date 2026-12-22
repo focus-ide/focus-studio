@@ -93,7 +93,7 @@ function treeGeo(tree: BranchTree | undefined, items: TreeItem[]): TreeGeo {
   return { lanes, width: lanes[1] ? 36 : 22 };
 }
 
-/** Commit time, short: "сейчас", "12 мин", "2 ч", "вчера", "3 дн", then the date. */
+/** Commit time, short: "now", "12 min", "2 h", "yesterday", "3 d", then the date. */
 function ago(sec: number): string {
   const d = Date.now() / 1000 - sec;
   if (d < 60) return t("time.now");
@@ -284,7 +284,7 @@ export class FilesPanel {
     P.unstaged.button("stage", t("git.stageAll"), () => void this.act("stage", "unstaged", P.unstaged.files), "all");
     P.unstaged.button("revert", t("git.revertAllChanges"), () => void this.revert("unstaged", P.unstaged.files), "all danger");
 
-    // Commit box lives at the bottom of "Застейджено"; shown only while that part is active (text is kept).
+    // Commit box lives at the bottom of "Staged"; shown only while that part is active (text is kept).
     this.msg.placeholder = t("git.commitPh");
     this.msg.addEventListener("input", () => { this.updateCommit(); this.onChange?.(); });
     this.msg.addEventListener("click", (e) => e.stopPropagation());

@@ -34,7 +34,7 @@ export function showError(message: string, details?: string): Promise<void> {
   });
 }
 
-/** Focus-style question: title, a short explanation ("" = none), Да / Нет; Esc or a click outside = Нет. */
+/** Focus-style question: title, a short explanation ("" = none), Yes / No; Esc or a click outside = No. */
 export function confirmYesNo(title: string | Node, text: string): Promise<boolean> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");
@@ -64,7 +64,7 @@ export function confirmYesNo(title: string | Node, text: string): Promise<boolea
   });
 }
 
-/** Focus-style confirmation: list of files (new ones "будет удалён"), Да / Нет, Esc = Нет; peek gives a row its diff popup. */
+/** Focus-style confirmation: list of files (new ones "will be deleted"), Yes / No, Esc = No; peek gives a row its diff popup. */
 export function confirmRevert(title: string, files: FileEntry[], peek?: (row: HTMLElement, f: FileEntry) => void): Promise<boolean> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");

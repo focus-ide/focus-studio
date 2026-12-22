@@ -1,60 +1,63 @@
-# Выпуск версии и автообновление (Windows)
+# Releasing a version, and updates (Windows)
 
-Focus для Windows ставится установщиком NSIS с шагами (только для текущего пользователя, без админа, в `%LOCALAPPDATA%\Programs\Focus`,
-ярлыки на рабочем столе и в «Пуске») и сам обновляется с сервера обновлений (открытая папка, без пароля; её адрес
-вшивается в сборку из переменной `FOCUS_UPDATE_URL`). Данные — `%APPDATA%\Focus`, установщик и
-обновления их не трогают. Мак не обновляется сам (без подписи Apple не работает) — там сборка `dir`.
+Focus for Windows is installed by an NSIS installer with steps (for the current user only, no admin rights, into
+`%LOCALAPPDATA%\Programs\Focus`, shortcuts on the desktop and in the Start menu) and updates itself from an update server
+(an open folder without a password; its address is built in from the variable `FOCUS_UPDATE_URL`). The data is in
+`%APPDATA%\Focus`; the installer and the updates do not touch it. On a Mac it does not update itself (that does not work
+without an Apple signature): the build there is `dir`.
 
-## Выпустить версию
+## Release a version
 
-Сначала — запись о новой версии в `app/release-notes.json` (сверху, новая версия первой):
-`{ "version": "0.1.2", "ru": ["…"], "en": ["…"] }`. Пункты — коротко и по-деловому, о том, что заметит
-пользователь («Доработка отображения схем», а не перечень исправленных мелочей). Без записи для выпускаемой версии
-скрипт не начинает. Файл целиком уходит в `latest.yml` (`build.releaseInfo.releaseNotesFile`); программа показывает
-в Настройках → Обновления («Что нового») записи всех версий между установленной и предложенной.
+First an entry about the new version in `app/release-notes.json` (at the top, the newest version first):
+`{ "version": "0.1.2", "ru": ["…"], "en": ["…"] }`. The points are short and to the matter, about what the user will
+notice ("Better display of diagrams", not a list of small fixes). Without an entry for the version being released the
+script does not start. The whole file goes into `latest.yml` (`build.releaseInfo.releaseNotesFile`); the program shows
+in Settings → Updates ("What's new") the entries of all versions between the installed one and the offered one.
 
 ```
 cd app
 npm run release                  # patch: 0.1.0 -> 0.1.1
-npm run release -- -Bump minor   # или major; none — выпустить текущую версию как есть
+npm run release -- -Bump minor   # or major; none: release the current version as it is
 ```
 
-Нужны переменные: `FOCUS_RELEASE_HOST` — ssh-хост сервера обновлений (годится псевдоним из `~/.ssh/config`),
-`FOCUS_RELEASE_DIR` — папка обновлений на нём, `FOCUS_UPDATE_URL` — её адрес снаружи (с `/` на конце); `npm` в `PATH`
-или переменная `NODE_HOME` — папка Node.js.
+Variables it needs: `FOCUS_RELEASE_HOST`, the ssh host of the update server (an alias from `~/.ssh/config` will do),
+`FOCUS_RELEASE_DIR`, the folder of the updates on it, `FOCUS_UPDATE_URL`, that folder's address from outside (with `/` at
+the end); `npm` in `PATH` or the variable `NODE_HOME`, the folder of Node.js.
 
-Скрипт `tools/release.ps1`: поднимает версию в `app/package.json`, собирает сервер (`publish-server-win`) и установщик
-(`build/Focus-Setup-<версия>.exe`, `.blockmap`, `latest.yml`), заливает на сервер — сначала установщик, потом `latest.yml`
-(под другим именем и переименованием, чтобы клиент не увидел версию раньше файла), и удаляет на сервере всё старше двух
-последних версий. Вместе с ними кладёт страницу для скачивания (`tools/download-page/index.html`, адрес папки обновлений):
-она сама берёт свежую версию из `latest.yml`, поэтому её адрес не меняется; `Focus-Setup.exe` рядом — ссылка на последний
-установщик. После выпуска — закоммитить `app/package.json` и `app/package-lock.json`.
+The script `tools/release.ps1` raises the version in `app/package.json`, builds the server (`publish-server-win`) and the
+installer (`build/Focus-Setup-<version>.exe`, `.blockmap`, `latest.yml`), uploads them, the installer first, then
+`latest.yml` (under another name and then renamed, so that no client sees the version before the file), and deletes from
+the server everything older than the last two versions. With them it puts the download page
+(`tools/download-page/index.html`, at the address of the updates folder): the page takes the newest version from
+`latest.yml` itself, so its address does not change; `Focus-Setup.exe` beside it is a link to the last installer. After a
+release commit `app/package.json` and `app/package-lock.json`.
 
-## Как обновляется программа
+## How the program updates itself
 
-- `app/src/updater.ts` (electron-updater, `publish: generic`): проверка через ~10 с после запуска и раз в 6 часов
-  (выключается в Настройках → Общие → «Проверять обновления автоматически»; там же «Проверить сейчас» и текущая версия).
-- Найдено → плашка в полосе вкладок «Доступна версия X» и кнопка «Скачать и поставить»; до нажатия ничего не
-  скачивается. Нажатие проверяет сервер ещё раз: там другая версия — меняется только надпись; та же — загрузка с
-  процентами, затем состояние вкладок сохраняется как при обычном закрытии, установщик ставит тихо и запускает Focus,
-  вкладки и разговоры возвращаются.
-- «Что нового» в Настройках → Обновления — записи `app/release-notes.json` из `latest.yml` после установленной версии
-  до предложенной.
-- Подписи кода нет: скачанный установщик проверяется по sha512 из `latest.yml` (в `app-update.yml` нет `publisherName`,
-  поэтому проверки подписи нет).
-- Сборка `dir` (`build/win-unpacked`) и запуск из исходников сами не обновляются — в настройках так и написано.
-  Отключить обновления: переменная `FOCUS_NO_UPDATE=1`.
+- `app/src/main/core/updater.ts` (electron-updater, `publish: generic`): a check about 10 s after the start and every 6
+  hours (turned off in Settings → General → "Check for updates automatically"; "Check now" and the current version are
+  there too).
+- Found: a strip in the tab bar, "Version X is available", with the button "Download and install"; nothing is downloaded
+  before the click. The click checks the server once more: another version there only changes the words; the same one is
+  downloaded with its percent, then the state of the tabs is saved as at an ordinary close, the installer installs
+  silently and starts Focus, the tabs and the talks come back.
+- "What's new" in Settings → Updates is the entries of `app/release-notes.json` from `latest.yml` after the installed
+  version up to the offered one.
+- There is no code signature: the downloaded installer is checked by the sha512 in `latest.yml` (`app-update.yml` has no
+  `publisherName`, so no signature is checked).
+- A `dir` build (`build/win-unpacked`) and a run from the sources do not update themselves; the settings say so. To turn
+  the updates off: the variable `FOCUS_NO_UPDATE=1`.
 
-## Откат
+## Going back
 
-Выложить старую версию нельзя «поверх» (клиент обновляется только вверх): выпустить новую patch-версию из нужного
-коммита. Снять выпуск с раздачи — удалить на сервере `latest.yml` (клиенты перестанут видеть обновления).
+An old version cannot be put out "over" a newer one (a client updates only upwards): release a new patch version from the
+commit you need. To take a release down, delete `latest.yml` on the server (the clients stop seeing updates).
 
-## Установщик, данные и рабочие копии
+## The installer, the data and the working copies
 
-- Установщик с шагами (`app/installer/focus.nsh`, подключён через `nsis.include`): всегда «только для меня», своя
-  страница «Папка рабочих копий веток» — по умолчанию `D:\FocusWork` (без диска D: — `%LOCALAPPDATA%\Focus\work`),
-  выбор пишется в `HKCU\Software\Focus\WorkDir`. Тихие обновления (/S) страницу не показывают и значение не трогают.
-- Папка рабочих копий: Настройки → Общие (только для новых копий) → иначе выбор установщика → иначе по умолчанию.
-  Никогда не рядом с exe: сборка чистит `build/win-unpacked`, установщик и обновление — папку программы.
-- Данные — `%APPDATA%\Focus`.
+- The installer with steps (`app/installer/focus.nsh`, included by `nsis.include`): always "only for me", with a page of
+  its own, "Branch work copies folder": by default `D:\FocusWork` (without a drive D: `%LOCALAPPDATA%\Focus\work`), the
+  choice is written to `HKCU\Software\Focus\WorkDir`. Silent updates (/S) do not show the page and leave the value alone.
+- The folder of the working copies: Settings → General (for new copies only) → else the installer's choice → else the
+  default. Never beside the exe: a build cleans `build/win-unpacked`, the installer and an update clean the program's folder.
+- The data is in `%APPDATA%\Focus`.

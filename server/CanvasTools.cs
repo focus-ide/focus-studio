@@ -5,7 +5,7 @@ using ModelContextProtocol.Server;
 namespace Focus.Server;
 
 /// <summary>
-/// canvas_draw: JavaScript for the "Холст" view. Sent over the same channel as show_graph (graph.canvas),
+/// canvas_draw: JavaScript for the "Canvas" view. Sent over the same channel as show_graph (graph.canvas),
 /// the view runs it in a sandboxed iframe and answers with a service selection
 /// { id: "__canvas_result", req, ok, error, line } through its own short WebSocket to /ws?tab=...
 /// </summary>

@@ -49,7 +49,7 @@ async function selftestEdit(tab: Tab, item: string, sessionId: string, mark?: st
 
   const r = await mcpCall(tab.port, tab.id, "tools/call", {
     name: "annotate_change",
-    arguments: { file: rel, line: ret + 1, why: `проверка вкладки ${titleOf(tab)}: правка ${method}`, marks: mark ? [mark] : [] }, // i18n-ignore (self-test)
+    arguments: { file: rel, line: ret + 1, why: `check of the tab ${titleOf(tab)}: edit of ${method}`, marks: mark ? [mark] : [] },
   }, 10);
   log(`selftest annotate [${tab.id}]: ${r.result?.content?.[0]?.text ?? JSON.stringify(r)}`);
 }
@@ -69,9 +69,9 @@ async function liveFlow(tab: Tab, spec: string, wc: Electron.WebContents) {
 
   // Image comes via env: some argv values crash Chromium start-up.
   const img = process.env.FOCUS_SELFTEST_IMAGE;
-  const text = `Добавь комментарий-строку в начало метода ${method} в файле ${rel}.\n` + // i18n-ignore (self-test)
-    `Текст комментария: // Focus: проверка панели ввода\n` + // i18n-ignore (self-test)
-    `Картинку ниже просто назови одним словом в ответе, больше ничего не делай.`; // i18n-ignore (self-test)
+  const text = `Add a one-line comment at the start of the method ${method} in the file ${rel}.\n` +
+    `The comment's text: // Focus: check of the input panel\n` +
+    `Just name the picture below in one word in your answer, do nothing else.`;
   const mark = m.output.length;
   wc.send("selftest-input", { tab: tab.id, text, image: img ? saveImage(fs.readFileSync(img), path.extname(img).slice(1)) : undefined });
   log("selftest-live: request sent through the input panel");
@@ -137,7 +137,7 @@ async function screenshotFlow(file: string, firstTab: string) {
 /** --selftest-accounts: remote URL parsing (incl. ssh aliases) and the account choice; no network requests. */
 async function accountsFlow(file: string, wc: Electron.WebContents) {
   for (const a of loadAccounts()) deleteAccount(a.id);
-  saveAccount({ host: "bitbucket", label: "Личный", login: "me@example.invalid", owner: "", token: "t2" }); // i18n-ignore (self-test)
+  saveAccount({ host: "bitbucket", label: "Personal", login: "me@example.invalid", owner: "", token: "t2" });
   saveAccount({ host: "github", label: "GitHub", login: "me", owner: "", token: "t3" });
   const urls = [
     "ssh://git@bitbucket.org/myspace/tool.git", "git@github.com:me/focus.git", "https://github.com/me/focus",
@@ -145,8 +145,8 @@ async function accountsFlow(file: string, wc: Electron.WebContents) {
   for (const url of urls) {
     const r = await parseRemote(url);
     const fit = r ? accountsFor(r).map((a) => a.label).join(", ") : "";
-    const chosen = r ? pickAccount("C:/nonexistent-project", r)?.label ?? "спросить" : "-"; // i18n-ignore (self-test)
-    log(`selftest remote ${url} -> ${r ? `${r.host} ${r.owner}/${r.repo}` : "не распознан"}; подходят: [${fit}]; выбор: ${chosen}`); // i18n-ignore (self-test)
+    const chosen = r ? pickAccount("C:/nonexistent-project", r)?.label ?? "ask" : "-";
+    log(`selftest remote ${url} -> ${r ? `${r.host} ${r.owner}/${r.repo}` : "not recognized"}; fit: [${fit}]; choice: ${chosen}`);
   }
   await sleep(500);
   await wc.executeJavaScript(`window.__focusSettings && window.__focusSettings()`);
@@ -168,15 +168,15 @@ async function resumeFlow(file: string, resumeKey: string, wc: Electron.WebConte
     await sleep(3000);
     return plain(m.output.slice(mark));
   };
-  await talk("Запомни кодовое слово: лимон. Ответь одним словом: ок."); // i18n-ignore (self-test)
+  await talk("Remember the code word: lemon. Answer with one word: ok.");
   await waitFor("session id", () => !!m.session, 20_000);
   const pid = m.pty?.pid;
   log(`selftest resume: session ${m.session} at ${t.project}`);
   const err = await jumpTo(resumeKey);
   log(`selftest resume: jump ${err ? err.message + " " + (err.details ?? "") : "ok"}; now at ${t.project}; same process: ${m.pty?.pid === pid}`);
   m.output = "";
-  const answer = await talk("Какое кодовое слово я просил запомнить? Ответь одним словом."); // i18n-ignore (self-test)
-  log(`selftest resume: answer mentions лимон: ${/лимон/i.test(answer)}`); // i18n-ignore (self-test)
+  const answer = await talk("Which code word did I ask you to remember? Answer with one word.");
+  log(`selftest resume: answer mentions lemon: ${/lemon/i.test(answer)}`);
   await snap(wc, file);
 }
 

@@ -105,7 +105,7 @@ public sealed partial class ChangeMap
         title = (title ?? "").Trim();
         if (step < 1) return "step starts at 1.";
         if (title.Length == 0) return "Give the chapter a title.";
-        // шапка главы на карте — одной строкой над облаком: длинное не влезает и закрывает соседей
+        // a chapter's head on the map is one line over its cloud: a long one does not fit and covers its neighbours
         var tooLong = TooLong("title", title, MaxTitle) ?? TooLong("caption", caption, MaxCaption) ?? TooLong("next", next, MaxLabel);
         if (tooLong != null) return tooLong;
         var specs = (members ?? Array.Empty<string>()).Where(m => !string.IsNullOrWhiteSpace(m)).Select(NormalizeStorySpec).Distinct().ToList();
@@ -260,7 +260,7 @@ public sealed partial class ChangeMap
 
     private static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    // Пределы текста рассказа (символов): на карте шапка, подпись, стрелка и заметка видны целиком, без многоточий.
+    // Limits of the story's texts (characters): on the map a head, a caption, an arrow and a note are seen whole, with no ellipsis.
     public const int MaxTitle = 24, MaxCaption = 70, MaxLabel = 22, MaxNote = 90;
 
     private static string? TooLong(string what, string? s, int max)

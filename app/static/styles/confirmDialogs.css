@@ -47,7 +47,7 @@
 .report-list small.report-warn { color: var(--warn); }
 .report-shots { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .report-shots img { max-width: 150px; max-height: 94px; border-radius: 4px; border: 1px solid var(--field-border); object-fit: contain; background: var(--field-bg); }
-/* «Свернуть» at the head's right: back to the pill, the report waits */
+/* "Fold" at the head's right: back to the pill, the report waits */
 .report-fold { all: unset; margin-left: auto; flex: none; display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 5px;
   color: var(--text-mute); font-size: 12px; cursor: pointer; }
 .report-fold svg { width: 14px; height: 14px; }

@@ -26,7 +26,7 @@ function boardEdited(id: string, changes: unknown[]) {
   boardEdits.set(id, per);
 }
 /** What the user changed on the tab's board since `agent` last heard of it, as one line for a quiet chat delivery ("" when
- *  nothing), e.g. 'The user changed the board - frame f2 «02 · Мельница»: moved 2 (c3, c4), edited 1 (t2); outside
+ *  nothing), e.g. 'The user changed the board - frame f2 «02 · The mill»: moved 2 (c3, c4), edited 1 (t2); outside
  *  frames: added 1. board_get or board_shot shows it.' Taking it clears it for that agent. */
 export function boardNote(id: string, agent: string): string {
   const list = boardEdits.get(id)?.get(agent)?.splice(0) ?? [];

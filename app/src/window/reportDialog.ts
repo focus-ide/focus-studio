@@ -2,8 +2,8 @@
 // the report itself becomes a small pill in its tab page's corner and a bug badge on its tab. Nothing pops up and nothing
 // takes focus: a report that grabbed the keyboard got closed by the next typed key. Only a deliberate mouse click on the
 // pill (or the badge) opens the view: what this is, what went wrong in one sentence of the person's language, which tab;
-// what goes with it and what Focus cut out; the exact English text, folded; Отправить / Отправить без снимков / Не
-// отправлять. The view never answers to keys: Esc, a click outside or «Свернуть» only fold it back to the pill, and only
+// what goes with it and what Focus cut out; the exact English text, folded; Send / Send without screenshots /
+// Don't send. The view never answers to keys: Esc, a click outside or "Fold" only fold it back to the pill, and only
 // a mouse click on one of the three buttons decides. Several reports: the pill counts them, the view shows them in turn.
 import { t } from "./i18n.js";
 import { h } from "./helpers.js";
@@ -56,7 +56,7 @@ function mouseOnly<T extends HTMLElement>(e: T, act: () => void): T {
   return e;
 }
 
-/** The view of one report: the same content the person always saw, with «Свернуть» in the head. */
+/** The view of one report: the same content the person always saw, with "Fold" in the head. */
 function buildView(r: ReportView, at: number, of: number, answer: (a: ReportAnswer) => void, fold: () => void): HTMLElement {
   const box = h("div", "dlg report-dlg");
   box.setAttribute("role", "dialog");
@@ -114,7 +114,7 @@ function buildView(r: ReportView, at: number, of: number, answer: (a: ReportAnsw
 }
 
 /** The reports waiting in one tab: the pill in its page, the badge on its tab, the view opened by a click. decide gets
- *  the person's answer and returns the outcome in English ("Sent to…" / "Not sent: …"); "" for Не отправлять. */
+ *  the person's answer and returns the outcome in English ("Sent to…" / "Not sent: …"); "" for Don't send. */
 export class ReportNotice {
   private readonly list: Pending[] = [];
   /** Texts being prepared right now: a repeat that comes meanwhile is not queued twice either. */
