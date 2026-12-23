@@ -25,14 +25,9 @@ const LEGEND_W = 262;
 // The back plane: card halos exactly under the cards (no parallax); group titles are 0.88 of the map's scale.
 const TITLE_K = 0.88;
 const LAYER_PAD = 30, LAYER_TITLE = 66, FOLDER_TITLE = 44, LAYER_GAP = 24;
-const HALO_OVER = 0.2;                                                    // spare halo area beyond the window's edge (a share of the window)
 const HALO_PAD = 22, HALO_NEST = 40, HALO_MARGIN = 16, HALO_SIGMA = 24;   // halo margin, extra per nesting level, gap, blur
-// The alpha threshold is gentle (blobs reach for each other from afar); HALO_GROW is how much it swells a blob, the halo's
-// rectangle is smaller by as much. HALO_RIM - rim width (screen px), HALO_GLOW - blur of the outer glow (world units:
-// it narrows with the cloud when zoomed out), at most HALO_GLOW_MAX screen px when zoomed in. A shimmer runs slowly
-// along the rim: the mask of the whole halo layer moves (a compositor animation, the filters are not recomputed);
-// it stands still while the map is not visible.
-const HALO_GLOW = 4, HALO_GLOW_MAX = 6, HALO_GROW = 7, HALO_RIM = 1;
+// The outline of a cloud is made by clouds.js: it swells a card's rectangle by HALO_GROW, the rectangle is smaller by as much.
+const HALO_GROW = 7;
 const GROUP_COLORS = ['#8b7bff', '#3fd6ea', '#ff9f5a', '#36d97f', '#ff74b8', '#4f8dff', '#ffd25a', '#c9a36b', '#b18cff', '#5ee0c0'];
 const FOLDER_HALO = '#8f9ac8', ASSET_HALO = '#e0a46a';
 const ASSET_FOLD = 12;                                                                 // an asset cloud with more than this starts collapsed
@@ -43,7 +38,6 @@ const ZOOM_TAU = 45, PAN_TAU = 130, RUBBER_TAU = 85;                    // ms: t
 const STORY_GAP = 190, NOTE_W = 260;
 // File status: the colour of the card's border, the asset chip and the diff window (skin variables, the defaults are below).
 const STATE_COLOR = { new: 'var(--view-st-new,#3fcf6e)', mod: 'var(--view-st-mod,#f2c230)', del: 'var(--view-st-del,#f2554f)' };
-let instSeq = 0;
 // a mix of two colours #rgb/#rrggbb: t is the share of the second; if one is not hex, the second as it is
 function mixHex(a, b, t) {
   const p = c => { const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c).trim()); if (!m) return null; let h = m[1]; if (h.length === 3) h = h.replace(/./g, '$&$&'); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
@@ -253,33 +247,9 @@ const CSS = `
 .lcm-stage.drag{cursor:grabbing}
 .lcm-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
 .lcm-world>div,.lcm-world>svg{position:absolute;left:0;top:0}
-/* no will-change:transform: with it Chromium does not rasterize the clouds (layers of their own) again for a new scale, it
-   stretches the old picture and the edge gets steps */
+/* the clouds: one canvas of the window's size under the cards, drawn with the present camera on every frame in which anything moves */
 .lcm-back{position:absolute;inset:0;pointer-events:none}
-.lcm-shine{position:absolute;left:-20%;top:-20%;width:140%;height:140%;pointer-events:none;opacity:.6;
- --lcm-run:linear-gradient(105deg,rgba(0,0,0,.6) 0%,rgba(0,0,0,.6) 19%,rgba(0,0,0,.82) 23%,#000 25%,rgba(0,0,0,.82) 27%,rgba(0,0,0,.6) 31%,rgba(0,0,0,.6) 69%,rgba(0,0,0,.82) 73%,#000 75%,rgba(0,0,0,.82) 77%,rgba(0,0,0,.6) 81%,rgba(0,0,0,.6) 100%);
- }
-/* the glint: one pass when a new group appears on the map (shineOnce); at rest the clouds are evenly dimmed (.6 = the mask's
-   background). An endless glint redrew the whole layer every frame and kept the GPU busy. The mask itself does not move (mask-position
-   redraws every frame, ~10 fps on big maps): its carrier .lcm-sh-m, three windows wide, is moved by
-   transform, and the cloud layer .lcm-sh-c is moved back by as much; the compositor runs both animations, the clouds stand still. */
-.lcm-sh-m{position:absolute;left:-100%;top:0;width:300%;height:100%;-webkit-mask-size:66.6667% 100%;mask-size:66.6667% 100%;-webkit-mask-repeat:repeat-x;mask-repeat:repeat-x;-webkit-mask-position:50% 0;mask-position:50% 0}
-.lcm-sh-c{position:absolute;left:33.3333%;top:0;width:33.3333%;height:100%}
-.lcm-shine.run{opacity:1}
-.lcm-shine.run .lcm-sh-m{-webkit-mask-image:var(--lcm-run);mask-image:var(--lcm-run);animation:lcm-sh 9s ease-in-out 1 both}
-.lcm-shine.run .lcm-sh-c{animation:lcm-sh-c 9s ease-in-out 1 both}
-.lcm-halos{position:absolute;inset:0;transform-origin:0 0}
-/* zoom frames: the cloud layer is stretched (renderHalos zoomMap), the filters are not rasterized again for every scale */
-.lcm-halos.live .lcm-hs{will-change:transform,opacity}
-.lcm-hroot{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
-.lcm-hs{position:absolute;left:0;top:0;overflow:visible;will-change:opacity;transform-origin:0 0}
-.lcm-root.still .lcm-sh-m,.lcm-root.still .lcm-sh-c{animation-play-state:paused}
-@keyframes lcm-sh{from{transform:translateX(0)}to{transform:translateX(33.3333%)}}
-@keyframes lcm-sh-c{from{transform:translateX(0)}to{transform:translateX(-100%)}}
-.lcm-hs{opacity:.85;transition:opacity .25s}
-.lcm-hs.hot{opacity:1}
-.lcm-hs.outer{opacity:.45}
-.lcm-hs.outer.hot{opacity:.62}
+.lcm-clouds{position:absolute;left:0;top:0}
 .lcm-htitles{position:absolute;inset:0}
 .lcm-lh{position:absolute;left:0;top:0;height:${(LAYER_TITLE / TITLE_K).toFixed(1)}px;box-sizing:border-box;padding:0 0 12px;display:flex;flex-direction:column;justify-content:flex-end;
  white-space:nowrap;transform-origin:0 100%;opacity:.72;transition:opacity .2s}
@@ -488,8 +458,6 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 .lcm-lines.many .lcm-agg:not(.hot) .core{stroke-width:calc(var(--w,1.2) * 1px * var(--sw,1));stroke-opacity:.45}
 .lcm-cnav{margin-left:0;display:none}
 .lcm-card.exp .lcm-cnav{display:flex}
-.lcm-hg.grab{opacity:1}
-.lcm-hg.outer.grab{opacity:.85}
 .lcm-lh.grab{opacity:1;filter:brightness(1.3)}
 /* ghosts: a layer above the map (they push nobody): the code of a called method, the bubble of a call within the class, callers, implementations */
 .lcm-rows{position:relative}
@@ -572,21 +540,12 @@ em.auto{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.04em;pa
 /* the story: chapters, story links (braces at code lines, labelled curves), notes; with story links the map's automatic links
    are not drawn. An open card is above the story layer, and above it are only its own links and notes (layer .top). */
 .lcm-lines.story{display:none}
-.lcm-world>.lcm-sl{z-index:5500;overflow:visible;width:1px;height:1px;pointer-events:none}
+/* the story's lines are on canvases of the window's size (paintStory): the cards under them are not drawn again when a line moves. The
+   canvas reads the skin's colours from its own color (links, notes) and outline-color (reading order) */
+.lcm-world>.lcm-sl{position:absolute;left:0;top:0;transform-origin:0 0;z-index:5500;pointer-events:none;color:var(--view-story,#ffd25a);outline:0 solid var(--view-title,#e8ebff)}
 .lcm-world>.lcm-sx{z-index:5600;width:0;height:0;pointer-events:none}
 .lcm-world>.lcm-sl.top{z-index:5900}
 .lcm-world>.lcm-sx.top{z-index:5950}
-.lcm-sl path{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.lcm-sl .cs{stroke:rgba(0,0,0,.5);stroke-width:calc(3.6px * var(--sw,1))}
-.lcm-sl .co{stroke:var(--view-story,#ffd25a);stroke-width:calc(1.6px * var(--sw,1))}
-.lcm-sl .gl{stroke:var(--view-story,#ffd25a);stroke-opacity:.2;stroke-width:calc(7px * var(--sw,1))}
-.lcm-sl .nc{stroke:var(--view-story,#ffd25a);stroke-width:calc(1.1px * var(--sw,1));stroke-dasharray:calc(3px * var(--sw,1)) calc(3px * var(--sw,1))}
-.lcm-sl .ah{fill:var(--view-story,#ffd25a);stroke:rgba(0,0,0,.5);stroke-width:calc(.8px * var(--sw,1))}
-.lcm-sl .dt{fill:var(--view-story,#ffd25a);stroke:rgba(0,0,0,.55);stroke-width:calc(.8px * var(--sw,1))}
-.lcm-sl .flow{opacity:.2}
-.lcm-sl .flow path{stroke:var(--view-title,#e8ebff)}
-.lcm-sl .flow .hd{fill:var(--view-title,#e8ebff);stroke:none}
-.lcm-sl .fl{stroke:var(--view-title,#e8ebff);stroke-opacity:.5;stroke-width:calc(1.3px * var(--sw,1));stroke-dasharray:calc(1px * var(--sw,1)) calc(7px * var(--sw,1))}
 .lcm-sx>*{position:absolute;left:0;top:0;transform-origin:0 0;box-sizing:border-box;font:600 12.5px/1.3 var(--font-ui,"Segoe UI",system-ui,sans-serif)}
 .lcm-sp{padding:3px 10px 4px 9px;border-radius:999px;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis;color:var(--view-title,#f3f4ff);
  background:color-mix(in srgb,var(--view-bg-solid,#0b0e1b) 90%,transparent);border:1.5px solid var(--view-story,#ffd25a);box-shadow:0 2px 10px rgba(0,0,0,.35)}
@@ -619,13 +578,13 @@ const TEMPLATE = () => `
   <button class="lcm-ib lcm-fit" title="${T('mv.fit')}">${ICON.target}</button>
 </div>
 <div class="lcm-stage">
-  <div class="lcm-back"><div class="lcm-shine"><div class="lcm-sh-m"><div class="lcm-sh-c"><div class="lcm-halos"><div class="lcm-hroot"></div></div></div></div></div><div class="lcm-htitles"></div></div>
+  <div class="lcm-back"><canvas class="lcm-clouds"></canvas><div class="lcm-htitles"></div></div>
   <div class="lcm-world">
     <svg class="lcm-lines"><g class="lcm-gs"></g><g class="lcm-ge"></g></svg>
     <div class="lcm-items"></div>
-    <svg class="lcm-sl"></svg>
+    <canvas class="lcm-sl" hidden></canvas>
     <div class="lcm-sx"></div>
-    <svg class="lcm-sl top"></svg>
+    <canvas class="lcm-sl top" hidden></canvas>
     <div class="lcm-sx top"></div>
     <svg class="lcm-glines"></svg>
     <div class="lcm-ghosts"></div>
@@ -648,21 +607,11 @@ function render(el, graph, studio) {
   el.classList.add('lcm-root');
   el.innerHTML = TEMPLATE();
   const $ = s => el.querySelector(s);
-  const stage = $('.lcm-stage'), world = $('.lcm-world'), itemsL = $('.lcm-items'), back = $('.lcm-back');
-  const haloRoot = $('.lcm-hroot'), haloTitles = $('.lcm-htitles'), halosEl = $('.lcm-halos');
-  let haloCam = null;                                         // the camera of the last cloud drawing (renderHalos)
-  // the glint over the clouds: one pass when a new group appears (not endless: that kept the GPU busy)
-  const shineEl = $('.lcm-shine');
-  let haloSig = '';
-  shineEl.addEventListener('animationend', () => shineEl.classList.remove('run'));
-  function shineOnce() {                                     // running - from the start (without reading layout), not running - start it
-    if (shineEl.classList.contains('run')) { for (const a of shineEl.getAnimations({ subtree: true })) a.currentTime = 0; return; }
-    shineEl.classList.add('run');
-  }
+  const stage = $('.lcm-stage'), world = $('.lcm-world'), itemsL = $('.lcm-items');
+  const haloTitles = $('.lcm-htitles'), cloudsEl = $('.lcm-clouds'), cloudCtx = cloudsEl.getContext('2d');
   const svg = $('.lcm-lines'), gS = $('.lcm-gs'), gE = $('.lcm-ge');
   const tip = $('.lcm-tip'), legend = $('.lcm-legend'), subEl = $('.lcm-sub'), titleEl = $('.lcm-title');
   const popDim = $('.lcm-pop-dim'), pop = $('.lcm-pop'), popCode = pop.querySelector('.lcm-code'), popCt = pop.querySelector('.ct');
-  const UID = 'lcm' + (++instSeq);                          // filter ids are separate for every instance of the view
   const warnEl = $('.lcm-warn');
   // The limit of code cards: more than this and groups are collapsed. The window may pass its own (a setting), else 30.
   const limitOf = () => {
@@ -1120,68 +1069,28 @@ function render(el, graph, studio) {
     if (!warnEl.hidden) warnEl.textContent = T('mv.tooMany', { n, limit: S.limit });
   }
 
-  // Halos of the back plane. Every card has a halo in each expanded group of its chain; a group is an SVG layer
-  // with its own "liquid" filter (blur + an alpha threshold): halos of one group merge when close, those of different groups do not.
-  let haloSeq = 0;
+  // Clouds of the back plane. Every card has a blob in each expanded group of its chain; blobs of one group merge when close
+  // (clouds.js), those of different groups do not. A group that is gone fades out (cloudsGone).
   function buildHaloGroups() {
     const need = new Map();
     for (const it of S.items.values()) if (!it.dying && it.chain) for (const k of it.chain) if (!need.has(k)) need.set(k, S.clusters.get(k.slice(2)));
     for (const it of S.items.values()) if (it.dying && it.chain && !it.chain.every(k => need.has(k))) it.chain = null;
-    for (const [k, H] of S.halo) if (!need.has(k)) { H.svg.remove(); for (const t of H.titles) t.el.remove(); S.halo.delete(k); }
+    for (const [k, H] of S.halo) if (!need.has(k)) { if (H.path && H.a > 0.02) cloudsGone.push(H); for (const t of H.titles) t.el.remove(); S.halo.delete(k); }
     for (const [k, cl] of need) {
       let H = S.halo.get(k);
       if (!H) {
-        const fid = `${UID}-h${++haloSeq}`;
-        const filt = document.createElementNS(NSVG, 'filter');
-        filt.setAttribute('id', fid);
-        filt.setAttribute('filterUnits', 'userSpaceOnUse');
-        filt.setAttribute('color-interpolation-filters', 'sRGB');
-        // neon: a thin sharp rim (a steep alpha threshold + a thin subtraction by erosion), a soft glow only outwards,
-        // almost no fill. Rim width and glow width are in screen pixels (renderHalos sets the parameters).
-        filt.innerHTML = '<feGaussianBlur in="SourceGraphic" stdDeviation="24" result="b"/>' +
-          '<feColorMatrix in="b" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 40 -14.2" result="g"/>' +
-          '<feMorphology in="g" operator="erode" radius="1.2" result="e"/>' +
-          '<feComposite in="g" in2="e" operator="out" result="rim"/>' +
-          '<feColorMatrix in="rim" type="matrix" values="1 0 0 0 .06  0 1 0 0 .06  0 0 1 0 .06  0 0 0 1 0" result="core"/>' +
-          '<feGaussianBlur in="g" stdDeviation="7" result="glow0"/>' +
-          '<feComposite in="glow0" in2="g" operator="out" result="go"/>' +
-          '<feColorMatrix in="go" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .8 0" result="glow"/>' +
-          '<feColorMatrix in="g" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .055 0" result="fill"/>' +
-          '<feMerge><feMergeNode in="fill"/><feMergeNode in="glow"/><feMergeNode in="core"/></feMerge>';
-        // every cloud has its own svg in world coordinates and its own compositor layer: moving the camera does not redraw it,
-        // a change of one cloud (dragging, hovering) does not touch the others
-        const svg = document.createElementNS(NSVG, 'svg'), defs = document.createElementNS(NSVG, 'defs');
-        svg.setAttribute('class', 'lcm-hs');
-        const grad = document.createElementNS(NSVG, 'linearGradient');
-        grad.setAttribute('id', fid + 'c');
-        grad.setAttribute('gradientUnits', 'userSpaceOnUse');
-        grad.innerHTML = '<stop offset="0"/><stop offset="1"/>';
-        defs.appendChild(grad); defs.appendChild(filt); svg.appendChild(defs);
-        const g = document.createElementNS(NSVG, 'g');
-        g.setAttribute('class', 'lcm-hg');
-        g.setAttribute('filter', `url(#${fid})`);
-        g.setAttribute('fill', `url(#${fid}c)`);
-        svg.appendChild(g);
-        H = { key: k, svg, g, filt, grad, blur: filt.firstChild, thr: filt.querySelector('[result="g"]'), ero: filt.querySelector('feMorphology'),
-          soft: filt.querySelector('[result="glow0"]'), rects: new Map(), titles: [], html: '' };
+        H = { key: k, titles: [], html: '', path: null, rects: new Map(), a: 0, hot: false, grab: false, glint: 1 };
         S.halo.set(k, H);
       }
       H.cl = cl;
       H.depth = cl.depth;
-      H.color = cl.color;
+      if (H.color !== cl.color) { H.color = cl.color; H.paint = null; cloudsDirty = true; }
       H.fold = cl.kind !== 'layer' && cl.kind !== 'chapter';
-      // the rim's colour: the concept's turquoise with a tint of the group: bluer at the top, greener at the bottom
-      if (H.grad._c !== H.color) {
-        H.grad._c = H.color;
-        H.grad.firstChild.setAttribute('stop-color', mixHex('#3fd2e6', H.color, 0.15));
-        H.grad.lastChild.setAttribute('stop-color', mixHex('#3ff0b0', H.color, 0.15));
-      }
-      H.g.classList.toggle('outer', cl.kids.some(isOpen));
-      H.svg.classList.toggle('outer', H.g.classList.contains('outer'));
+      H.outer = cl.kids.some(isOpen);
       const html = haloTitleHTML(cl);
       if (html !== H.html) { H.html = html; for (const t of H.titles) t.key = null; }
     }
-    for (const H of [...S.halo.values()].sort((a, b) => a.depth - b.depth)) haloRoot.appendChild(H.svg);
+    cloudOrder = [...S.halo.values()].sort((a, b) => a.depth - b.depth);
     updateHot();
   }
   const clTypeHTML = (cl, tot = cl.tot) => {
@@ -1206,8 +1115,7 @@ function render(el, graph, studio) {
     for (const id of [S.hover, S.selected]) { const it = id && S.items.get(id); if (it && it.chain) for (const k of it.chain) hot.add(k); }
     for (const H of S.halo.values()) {
       const h = hot.has(H.key);
-      H.g.classList.toggle('hot', h);
-      H.svg.classList.toggle('hot', h);
+      if (H.hot !== h) { H.hot = h; cloudsDirty = true; }
       for (const t of H.titles) t.el.classList.toggle('hot', h);
     }
   }
@@ -1767,7 +1675,7 @@ function render(el, graph, studio) {
     world.style.transform = `translate(${snapPx(cam.x).toFixed(2)}px,${snapPx(cam.y).toFixed(2)}px) scale(${cam.z.toFixed(4)})`;
     // lines are in the world layer (the camera's scale thickens them): width in the world = screen pixels × z^0.3 / z
     const sw = (Math.pow(cam.z, 0.3) / cam.z).toFixed(4);
-    if (sw !== world._sw) { world._sw = sw; for (const e of world.querySelectorAll('.lcm-lines,.lcm-sl')) e.style.setProperty('--sw', sw); }
+    if (sw !== world._sw) { world._sw = sw; svg.style.setProperty('--sw', sw); }
   }
   // live - cards are moving (magnifier, throw): one that only travels (same scale) gets its own compositor layer for that
   // time, so a move does not rasterize its text again (else every frame does so for all moved cards), its place is in
@@ -1793,70 +1701,11 @@ function render(el, graph, studio) {
       }
     }
   }
-  const setA = (e, k, v) => { if (e['_' + k] !== v) { e['_' + k] = v; e.setAttribute(k, v); } };
-  // Halos in screen coordinates: exactly around the card (the same centre, size and scale it has on the screen),
-  // the margin is equal on all sides.
-  // Every redraw of a cloud runs the "liquid" filter (two blurs, an erosion, blends) over its whole area on the
-  // GPU: tens of ms per frame on a big map. So a cloud is redrawn only when its blobs
-  // changed in some way other than one common shift (an opening, the magnifier, a piece coming apart). While something moves
-  // (exact=false), a cloud whose blobs moved evenly (within half a pixel) is not redrawn at all: its svg is stretched
-  // and shifted to the blobs (haloFit, compositor); others are redrawn every frame, and big ones (HALO_LIVE_PX)
-  // at most once in HALO_STEP ms (redraw=false - no redraws), staying as drawn in between: an inexact
-  // fit would also move blobs that stand still. At rest - exactly.
-  // zoomMap - a zoom frame: clouds are not redrawn, their layer is stretched from the camera of the last drawing to
-  // the present one (titles - by the present camera); at the end of the zoom - an exact drawing.
-  // Fitting a cloud: a shift and a stretch by axes (least squares over the blobs' edges) from the last drawing to the present blobs;
-  // res - the worst error of an edge (world). null - the blobs changed not only in place (opacity, rounding, members).
-  function haloFit(Q, wr) {
-    let n = 0, px = 0, qx = 0, pxx = 0, pqx = 0, py = 0, qy = 0, pyy = 0, pqy = 0;
-    for (const q of wr) {
-      const p = Q.get(q[6]);
-      if (!p || q[4] !== p[4] || q[5] !== p[5]) return null;
-      for (let j = 0; j < 4; j += 2) {
-        const a = p[j], b = q[j], c = p[j + 1], d = q[j + 1];
-        px += a; qx += b; pxx += a * a; pqx += a * b;
-        py += c; qy += d; pyy += c * c; pqy += c * d; n++;
-      }
-    }
-    const vx = pxx - px * px / n, vy = pyy - py * py / n;
-    const ax = vx > 1 ? (pqx - px * qx / n) / vx : 1, ay = vy > 1 ? (pqy - py * qy / n) / vy : 1;
-    if (!(ax > 0.5 && ax < 2 && ay > 0.5 && ay < 2)) return null;
-    const bx = (qx - ax * px) / n, by = (qy - ay * py) / n;
-    let res = 0;
-    for (const q of wr) {
-      const p = Q.get(q[6]);
-      res = Math.max(res, Math.abs(ax * p[0] + bx - q[0]), Math.abs(ax * p[2] + bx - q[2]), Math.abs(ay * p[1] + by - q[1]), Math.abs(ay * p[3] + by - q[3]));
-    }
-    return { ax, bx, ay, by, res };
-  }
-  function renderHalos(redraw = true, zoomMap = false, exact = true) {
-    const keys = [...S.halo.keys()], hsig = keys.join('\u0001');
-    if (hsig !== haloSig) {
-      const before = haloSig.split('\u0001');
-      const grew = keys.some((k) => !before.includes(k));
-      haloSig = hsig;
-      if (grew) shineOnce();
-    }
+  // Clouds and their headers. layoutHalos: the blobs of every group (world), the outline made anew only when its blobs moved, the
+  // merged pieces and the headers' places (screen, by the camera hcam). drawClouds: the outlines with the present camera - a few
+  // strokes a cloud, so they are drawn on every frame together with the cards and never lag behind them.
+  function layoutHalos() {
     const z = cam.z, P = TITLE_K, sig = Math.max(1.2, HALO_SIGMA * z);
-    const ofx = Math.round(vw * HALO_OVER), ofy = Math.round(vh * HALO_OVER);
-    if (zoomMap && haloCam) {                            // a point of the layer L -> L·k + t (see above): from the camera haloCam to the present one
-      const ox = haloCam.ox, oy = haloCam.oy;
-      const k = z / haloCam.z, tx = snapPx(cam.x) + ox - (ox + snapPx(haloCam.x)) * k, ty = snapPx(cam.y) + oy - (oy + snapPx(haloCam.y)) * k;
-      halosEl.style.transform = `translate(${tx.toFixed(2)}px,${ty.toFixed(2)}px) scale(${k.toFixed(5)})`;
-      halosEl.classList.add('live');
-    } else {
-      // clouds are in world coordinates (the back plane's layer starts beyond the window's edge); the camera is in whole pixels
-      haloRoot.style.transform = `translate(${(snapPx(cam.x) + ofx).toFixed(2)}px,${(snapPx(cam.y) + ofy).toFixed(2)}px) scale(${z.toFixed(4)})`;
-      haloCam = { x: cam.x, y: cam.y, z, ox: ofx, oy: ofy };
-      // the start of the cloud layer uses the same number as the shift above, not a share of the window in CSS: on a resize the clouds stay
-      // until the redraw and do not slide by a share of the window's growth
-      const sl = -ofx + 'px', st = -ofy + 'px';
-      if (shineEl.style.left !== sl) shineEl.style.left = sl;
-      if (shineEl.style.top !== st) shineEl.style.top = st;
-      if (halosEl.style.transform) { halosEl.style.transform = ''; halosEl.classList.remove('live'); }
-    }
-    const sw = sig / z, GW = 256;
-    let stale = zoomMap;                                     // some clouds are still drawn approximately
     for (const it of S.items.values()) {
       if (it.o <= 0.02 || !it.chain || (!it.vis && !it.dying)) { it.sr = null; continue; }
       const sx = cam.x + it.x * z, sy = cam.y + it.y * z;
@@ -1867,14 +1716,9 @@ function render(el, graph, studio) {
     }
     // zooming out, a cloud's header shrinks slower than the map: its visible size goes as the root of the scale, upscaled at most ×2
     const zb = z * P, ts = zb * clamp(Math.sqrt(P / zb), 1, 2), e = sig * 0.9;
-    // The visible part of the world with a reserve (HALO_OVER and the blur's tail), on the GW grid: a cloud's filter is computed only in it.
-    // A filter costs by its area, and close up a cloud can be many screens big: do not draw beyond the window's edge.
-    const vmx = vw * HALO_OVER / z + 3 * sw, vmy = vh * HALO_OVER / z + 3 * sw;
-    const vx0 = Math.floor((-cam.x / z - vmx) / GW) * GW, vy0 = Math.floor((-cam.y / z - vmy) / GW) * GW;
-    const vx1 = Math.ceil(((vw - cam.x) / z + vmx) / GW) * GW, vy1 = Math.ceil(((vh - cam.y) / z + vmy) / GW) * GW;
     for (const H of S.halo.values()) {
-      const rs = [], seen = new Set(), wr = [];
-      let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity;
+      const rs = [], old = H.rects, blobs = new Map();
+      let changed = false;
       for (const it of S.items.values()) {
         const ix = it.sr ? it.chain.indexOf(H.key) : -1;
         if (ix < 0) continue;
@@ -1885,82 +1729,20 @@ function render(el, graph, studio) {
           a0: cx - aw - pad, b0: cy - ah - pad - top, a1: cx + aw + pad, b1: cy + ah + pad,     // a/b - without the magnifier
           ar: (2 * (aw + pad)) * (2 * (ah + pad) + top) };
         rs.push(r);
-        seen.add(it.id);
-        // a rectangle in the world, in whole units: it does not change at all when the camera moves
-        const wp = HALO_PAD - HALO_GROW + k * HALO_NEST, hw0 = it.w * it.s / 2, hh0 = it.h * it.s / 2;
-        const q = [Math.round(it.x - hw0 - wp), Math.round(it.y - hh0 - wp - k * LAYER_TITLE), Math.round(it.x + hw0 + wp), Math.round(it.y + hh0 + wp), Math.round(Math.min(wp, 30)), Math.min(1, it.o).toFixed(2), it.id];
-        wr.push(q);
-        wx0 = Math.min(wx0, q[0]); wy0 = Math.min(wy0, q[1]); wx1 = Math.max(wx1, q[2]); wy1 = Math.max(wy1, q[3]);
+        const wp = HALO_PAD - HALO_GROW + k * HALO_NEST, hw0 = it.w * it.s / 2, hh0 = it.h * it.s / 2, p = old.get(it.id);
+        const q = [it.x - hw0 - wp, it.y - hh0 - wp - k * LAYER_TITLE, it.x + hw0 + wp, it.y + hh0 + wp, Math.min(1, it.o)];
+        if (p && q.every((v, i) => Math.abs(v - p[i]) < 0.02)) blobs.set(it.id, p); else { blobs.set(it.id, q); changed = true; }
       }
-      if (wr.length) {
-        // the blobs' common shift since the cloud's last drawing (by centres) and whether at least one blob differs from it
-        let mx = 0, my = 0;
-        for (const q of wr) { mx += q[0] + q[2]; my += q[1] + q[3]; }
-        mx /= 2 * wr.length; my /= 2 * wr.length;
-        const Q = H.q0, dx = Q ? mx - H.m0[0] : 0, dy = Q ? my - H.m0[1] : 0, tol = Math.max(1.5, 0.75 / z);
-        let need = !Q || Q.size !== wr.length || H.sw0 !== sw;
-        if (!need) for (const q of wr) {
-          const p = Q.get(q[6]);
-          if (!p || q[4] !== p[4] || q[5] !== p[5] || Math.abs(q[0] - p[0] - dx) > tol || Math.abs(q[1] - p[1] - dy) > tol
-            || Math.abs(q[2] - p[2] - dx) > tol || Math.abs(q[3] - p[3] - dy) > tol) { need = true; break; }
-        }
-        // in motion - fit by stretching only if it cannot be told from a redraw (edges within half a screen pixel):
-        // otherwise it also moves blobs that stand still (a neighbour piece of the cloud twitches, then jumps back).
-        const fit = need && Q && !exact && Q.size === wr.length && H.sw0 === sw ? haloFit(Q, wr) : null;
-        const good = fit && fit.res * z <= 0.5 && Math.abs(fit.ax - 1) <= 0.2 && Math.abs(fit.ay - 1) <= 0.2;
-        // cannot be fitted - a redraw every frame (the growth under the magnifier is smooth); less often (once in HALO_STEP) only for a cloud
-        // bigger than HALO_LIVE_PX screen pixels, and between redraws it stays as drawn
-        // the filter's area: the blobs with a margin for the blur, cut by the visible part of the world; a cut edge lies on the window's
-        // grid - when it changes (the camera went far) redraw
-        const m = sw * 3 + 24 / z;
-        const rx0 = Math.max(Math.floor(wx0 - m), vx0), ry0 = Math.max(Math.floor(wy0 - m), vy0);
-        const rx1 = Math.min(Math.ceil(wx1 + m), vx1), ry1 = Math.min(Math.ceil(wy1 + m), vy1);
-        const clip = [wx0 - m < vx0 ? vx0 : '', wy0 - m < vy0 ? vy0 : '', wx1 + m > vx1 ? vx1 : '', wy1 + m > vy1 ? vy1 : ''].join(',');
-        const reclip = !!Q && H.clip !== clip && !zoomMap;
-        const small = Math.max(0, rx1 - rx0) * Math.max(0, ry1 - ry0) * z * z <= HALO_LIVE_PX;
-        const draw = reclip || (need && (!Q || exact || (!good && (redraw || (small && !zoomMap)))));   // the first one at once; in zoom frames - by the step
-        if (need && !draw) stale = true;
-        if (draw) {
-          // the cloud's svg is on the world grid (GW): its size and start do not change while a piece moves within a cell
-          const ox = Math.floor((wx0 - m) / GW) * GW, oy = Math.floor((wy0 - m) / GW) * GW;
-          const W = Math.ceil((wx1 + m) / GW) * GW - ox, Hh = Math.ceil((wy1 + m) / GW) * GW - oy;
-          setA(H.svg, 'width', String(W)); setA(H.svg, 'height', String(Hh));
-          H.ox = ox; H.oy = oy; H.clip = clip;
-          setA(H.filt, 'x', String(rx0 - ox)); setA(H.filt, 'y', String(ry0 - oy));
-          setA(H.filt, 'width', String(Math.max(1, rx1 - rx0))); setA(H.filt, 'height', String(Math.max(1, ry1 - ry0)));
-          setA(H.grad, 'x1', String(Math.round(W * 0.25))); setA(H.grad, 'y1', String(Math.round(wy0 - oy)));
-          setA(H.grad, 'x2', String(Math.round(W * 0.6))); setA(H.grad, 'y2', String(Math.round(wy1 - oy)));
-          for (const [x0, y0, x1, y1, rr, op, id] of wr) {
-            let el = H.rects.get(id);
-            if (!el) { el = document.createElementNS(NSVG, 'rect'); H.g.appendChild(el); H.rects.set(id, el); }
-            setA(el, 'x', String(x0 - ox)); setA(el, 'y', String(y0 - oy));
-            setA(el, 'width', String(x1 - x0)); setA(el, 'height', String(y1 - y0));
-            setA(el, 'rx', String(rr)); setA(el, 'fill-opacity', op);
-          }
-          for (const [id, el] of H.rects) if (!seen.has(id)) { el.remove(); H.rects.delete(id); }
-          H.q0 = new Map(wr.map(q => [q[6], q])); H.m0 = [mx, my]; H.sw0 = sw;
-        }
-        const t = draw ? `translate(${H.ox}px,${H.oy}px)`
-          : !need ? `translate(${(H.ox + dx).toFixed(2)}px,${(H.oy + dy).toFixed(2)}px)`   // all blobs moved together
-          : good ? `translate(${(fit.ax * H.ox + fit.bx).toFixed(2)}px,${(fit.ay * H.oy + fit.by).toFixed(2)}px) scale(${fit.ax.toFixed(4)},${fit.ay.toFixed(4)})`
-          : H.svg._t;                                    // a big cloud between redraws - as drawn
-        if (t && H.svg._t !== t) { H.svg._t = t; H.svg.style.transform = t; }
+      if (changed || blobs.size !== old.size) {
+        H.rects = blobs;
+        H.paint = null;
+        H.path = blobs.size ? globalThis.FocusClouds.outline([...blobs.values()]) : null;
+        cloudsDirty = true;
       }
       H.comps = [];
-      if (!rs.length) { H.svg.style.display = 'none'; for (const t of H.titles) t.el.style.display = 'none'; continue; }
-      H.svg.style.display = '';
+      if (!rs.length) { for (const t of H.titles) t.el.style.display = 'none'; continue; }
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const r of rs) { x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0); x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1); }
-      // the filter's parameters are in world units: the rim has a constant width on the screen, the glow follows the world (does not swell when
-      // zoomed out) but is at most HALO_GLOW_MAX px wide; they change only with the scale
-      if (!zoomMap && (redraw || !H.kz0)) {             // not in zoom frames (the layer is stretched), in motion - once in HALO_STEP
-        const kz = 40 * Math.max(1, z);
-        H.kz0 = 1;
-        setA(H.blur, 'stdDeviation', sw.toFixed(3));
-        setA(H.thr, 'values', `1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 ${kz.toFixed(2)} ${(0.5 - kz * 0.367).toFixed(3)}`);
-        setA(H.ero, 'radius', (HALO_RIM / z).toFixed(3));
-        setA(H.soft, 'stdDeviation', Math.max(0.5 / z, Math.min(HALO_GLOW, HALO_GLOW_MAX / z)).toFixed(3));
-      }
       // a group's merged blobs (connected components): the title is above the big one, the others get a small label
       const root = r => { while (r.p) r = r.p; return r; };
       for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
@@ -1993,7 +1775,7 @@ function render(el, graph, studio) {
           el.style.setProperty('--lg', H.color);
           haloTitles.appendChild(el);
           H.titles.push(t = { el, main: !i });
-          el.classList.toggle('hot', H.g.classList.contains('hot'));
+          el.classList.toggle('hot', H.hot);
         }
         const c = list[i], st = t.el.style;
         t.el._comp = c; t.el._H = H;
@@ -2022,10 +1804,49 @@ function render(el, graph, studio) {
     }
     titleCam = { x: cam.x, y: cam.y, z };
     placeTitles();
-    return stale;
   }
-  // Cloud headers: the place is from renderHalos (world), the travel after a jump is an ease-out of TITLE_MOVE ms; the camera is the one
-  // the clouds were drawn with (when only the camera moves the back layer moves as a whole).
+  let cloudOrder = [], cloudsGone = [], cloudsDirty = true, cloudCam = '';
+  // Brightness goes to its target smoothly (hover, a grab, a group that appears or leaves); true - still on the way.
+  function drawClouds(dt) {
+    const d = window.devicePixelRatio || 1, W = Math.round(vw * d), H = Math.round(vh * d), z = cam.z;
+    const x = snapPx(cam.x), y = snapPx(cam.y), key = [x, y, z, W, H].join();
+    let on = false;
+    const step = 1 - Math.exp(-dt / 90), slow = Math.exp(-dt / 500);
+    for (const G of cloudOrder) {
+      const to = G.grab ? 1 : G.outer ? (G.hot ? .62 : .45) : G.hot ? 1 : .8;
+      if (G.a !== to || G.glint) { G.a = Math.abs(to - G.a) < .01 ? to : G.a + (to - G.a) * step; G.glint = G.glint < .01 ? 0 : G.glint * slow; on = true; }
+    }
+    for (const G of cloudsGone) { G.a *= 1 - step; on = true; }
+    cloudsGone = cloudsGone.filter(G => G.a > .02);
+    if (!on && !cloudsDirty && key === cloudCam) return false;
+    cloudsDirty = false; cloudCam = key;
+    if (cloudsEl.width !== W || cloudsEl.height !== H) { cloudsEl.width = W; cloudsEl.height = H; cloudsEl.style.width = W / d + 'px'; cloudsEl.style.height = H / d + 'px'; }
+    cloudCtx.setTransform(1, 0, 0, 1, 0, 0);
+    cloudCtx.clearRect(0, 0, W, H);
+    cloudCtx.setTransform(z * d, 0, 0, z * d, x * d, y * d);
+    cloudCtx.lineJoin = 'round';
+    for (const G of cloudsGone.concat(cloudOrder)) if (G.path) paintCloud(cloudCtx, G, z);
+    return on;
+  }
+  // The look: a faint fill, a soft glow (wide translucent strokes) and a thin bright rim, in the turquoise of the map with a tint of the
+  // group's colour, bluer at the top and greener at the bottom. Widths are in screen pixels.
+  const CLOUD_LINES = [[9, .05], [5, .1], [2.6, .18], [1.2, .62]];
+  function paintCloud(c, G, z) {
+    const a = Math.min(1, G.a + G.glint * .35);
+    if (!G.paint) {
+      let y0 = Infinity, y1 = -Infinity;
+      for (const r of G.rects.values()) { y0 = Math.min(y0, r[1]); y1 = Math.max(y1, r[3]); }
+      G.paint = c.createLinearGradient(0, y0, 0, y1);
+      G.paint.addColorStop(0, mixHex('#3fd2e6', G.color, .15));
+      G.paint.addColorStop(1, mixHex('#3ff0b0', G.color, .15));
+    }
+    c.fillStyle = c.strokeStyle = G.paint;
+    c.globalAlpha = .045 * a;
+    c.fill(G.path);
+    for (const [w, o] of CLOUD_LINES) { c.lineWidth = w / z; c.globalAlpha = o * a; c.stroke(G.path); }
+  }
+  // Cloud headers: the place is from layoutHalos (world), the travel after a jump is an ease-out of TITLE_MOVE ms; the camera is that of
+  // the layout (when only the camera moves, their layer moves as a whole).
   const TITLE_MOVE = 260;
   let titleCam = null, titleAnim = false;
   function titleEase(t, now) {                           // what share of the offset after a jump is left
@@ -2155,8 +1976,9 @@ function render(el, graph, studio) {
   // first to the last line of the piece, kept inside the window's edges; a piece wholly beyond an edge is a short dash at the edge, several
   // of them are stacked outwards (the nearest in the text at the corner). The nose is in the middle of the visible part. Overlapping pieces
   // go in tracks: the shorter, the closer to the code.
-  const storySvg = $('.lcm-sl:not(.top)'), storyX = $('.lcm-sx:not(.top)'), storyTop = $('.lcm-sl.top'), storyXTop = $('.lcm-sx.top'), storyEls = new Map();
-  let storyDirty = true, storyZ = 0;
+  const storyX = $('.lcm-sx:not(.top)'), storyXTop = $('.lcm-sx.top'), storyEls = new Map();
+  const storyLy = [$('.lcm-sl:not(.top)'), $('.lcm-sl.top')].map(c => ({ c, x: c.getContext('2d'), q: null, on: false }));
+  let storyDirty = true, storyZ = 0, storyFlow = null, storyCam = '', storyCol = null;
   // A card's code window in its own px (unscaled): top/left of the inner part, width, visible height; cached until it opens or closes.
   function codeGeo(it) {
     let g = it._cg;
@@ -2204,8 +2026,8 @@ function render(el, graph, studio) {
     storyDirty = false; storyZ = cam.z;
     const used = new Set();
     if (!S.storyOn) {
-      if (storySvg.firstChild) storySvg.innerHTML = '';
-      if (storyTop.firstChild) { storyTop.innerHTML = ''; storyTop._h = ''; }
+      storyFlow = null; storyCam = '';
+      for (const L of storyLy) L.q = null;
       for (const e of storyEls.values()) e.remove();
       storyEls.clear();
       return;
@@ -2215,7 +2037,8 @@ function render(el, graph, studio) {
     const live = it => !!it && !it.dying && it.o > 0.02;
     // layer 0 is under open cards, 1 is above them: links, braces and notes of the open ones
     const LY = [0, 1].map(t => ({ top: !!t, br: '', ln: '', nc: '', ah: '', dt: '' }));
-    let flow = '', flowHd = '', flowLn = '';
+    let flow = '', flowHd = '';
+    storyFlow = null; storyCam = '';
     const R = 2.4 * u, dot = (x, y) => `M${f(x - R)},${f(y)}a${f(R)},${f(R)} 0 1,0 ${f(2 * R)},0a${f(R)},${f(R)} 0 1,0 ${f(-2 * R)},0`;
     const pills = [], obst = [];                         // link labels are placed last, around the notes and each other
     const head =(x, y, ux, uy, len, wd) => `M${f(x)},${f(y)}L${f(x - ux * len - uy * wd)},${f(y - uy * len + ux * wd)}L${f(x - ux * len + uy * wd)},${f(y - uy * len - ux * wd)}Z`;
@@ -2341,7 +2164,7 @@ function render(el, graph, studio) {
         if (!r) R.set(c, r = { rs: [], top: null, plate: null });
         r.rs.push(rc);
         if (it.kind === 'plate' && !it.fold && it.cl === c) { r.plate = rc; continue; }   // a collapsed chapter: the plate is also the header
-        // the chapter's cloud around a bubble (as renderHalos draws it): the margin grows with nesting, headers of nested groups on top
+        // the chapter's cloud around a bubble (as layoutHalos makes it): the margin grows with nesting, headers of nested groups on top
         const kk = it.chain ? Math.max(0, it.chain.length - 1 - it.chain.indexOf('c:' + c.id)) : 0;
         const pad = HALO_PAD - HALO_GROW + kk * HALO_NEST, hr = [rc[0] - pad, rc[1] - pad - kk * LAYER_TITLE];
         if (!r.top || hr[1] < r.top[1] - 30 || (hr[1] < r.top[1] + 30 && hr[0] < r.top[0])) r.top = hr;
@@ -2379,11 +2202,10 @@ function render(el, graph, studio) {
           mx = (sx + 3 * c1x + 3 * c2x + bx) / 8; my = (sy + 3 * c1y + 3 * c2y + ey) / 8;
         }
         flow += d;
-        flowLn += d;
         flowHd += head(tip.x, tip.y, ux, uy, hl, hw2);
         if (next) { const e = storyEl('c:' + chs[i].id, 'lcm-sp next', next, used); storyPut(e, mx, my, k, true); obst.push([mx - e._w * k / 2, my - e._h * k / 2, mx + e._w * k / 2, my + e._h * k / 2]); }
       }
-      if (flow) flow = `<g class="flow"><path d="${flow}" style="stroke-width:${f(bw)}px"/><path class="hd" d="${flowHd}"/></g><path class="fl" d="${flowLn}"/>`;
+      if (flow) storyFlow = { d: new Path2D(flow), hd: new Path2D(flowHd), w: bw };
     }
     // a link's label is at the middle of the curve; taken (a note, another label) - a bit higher or lower, the nearest free place
     for (const P of pills) {
@@ -2395,13 +2217,43 @@ function render(el, graph, studio) {
       obst.push([P.x - w / 2, y - h / 2, P.x + w / 2, y + h / 2]);
       storyPut(P.e, P.x, y, k, true);
     }
-    const paths = q => (q.ln ? `<path class="gl" d="${q.ln}"/>` : '') +
-      (q.br || q.ln ? `<path class="cs" d="${q.br}${q.ln}"/><path class="co" d="${q.br}${q.ln}"/>` : '') +
-      (q.nc ? `<path class="nc" d="${q.nc}"/>` : '') + (q.ah ? `<path class="ah" d="${q.ah}"/>` : '') + (q.dt ? `<path class="dt" d="${q.dt}"/>` : '');
-    storySvg.innerHTML = flow + paths(LY[0]);
-    const top = paths(LY[1]);
-    if (top !== storyTop._h) { storyTop._h = top; storyTop.innerHTML = top; }
+    const path = d => d ? new Path2D(d) : null;
+    LY.forEach((q, i) => { storyLy[i].q = q.br || q.ln || q.nc || q.ah || q.dt ? { gl: path(q.ln), co: path(q.br + q.ln), nc: path(q.nc), ah: path(q.ah), dt: path(q.dt) } : null; });
     for (const [key, e] of storyEls) if (!used.has(key)) { e.remove(); storyEls.delete(key); }
+  }
+  // The story's lines with the present camera. The canvas lies in the world among the cards (its place in their order), so the world's
+  // transform is undone on it: it stands still in the window, pixel to pixel.
+  function paintStory() {
+    const d = window.devicePixelRatio || 1, W = Math.round(vw * d), H = Math.round(vh * d), z = cam.z, wz = +z.toFixed(4);
+    const x = snapPx(cam.x), y = snapPx(cam.y), key = [x, y, z, W, H].join();
+    if (key === storyCam) return;
+    storyCam = key;
+    if (!storyCol) { const cs = getComputedStyle(storyLy[0].c); storyCol = { a: cs.color, b: cs.outlineColor }; }
+    const sw = Math.pow(z, 0.3) / z;
+    storyLy.forEach(({ c, x: g, q }, i) => {
+      const flow = i ? null : storyFlow, on = !!(q || flow);
+      if (c.hidden === on) c.hidden = !on;
+      if (!on) return;
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = W / d + 'px'; c.style.height = H / d + 'px'; }
+      c.style.transform = `scale(${1 / wz}) translate(${-x.toFixed(2)}px,${-y.toFixed(2)}px)`;
+      const line = (p, w, col, o = 1) => { g.globalAlpha = o; g.strokeStyle = col; g.lineWidth = w; g.stroke(p); };
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, W, H);
+      const world = () => g.setTransform(z * d, 0, 0, z * d, x * d, y * d);
+      world();
+      g.lineCap = g.lineJoin = 'round';
+      if (flow) {                                          // the wide arrows: solid first, then the whole canvas is made translucent (no darker overlaps)
+        g.fillStyle = storyCol.b; line(flow.d, flow.w, storyCol.b); g.fill(flow.hd);
+        g.globalCompositeOperation = 'destination-in'; g.globalAlpha = 0.2; g.setTransform(1, 0, 0, 1, 0, 0); g.fillRect(0, 0, W, H);
+        g.globalCompositeOperation = 'source-over'; world();
+        g.setLineDash([sw, 7 * sw]); line(flow.d, 1.3 * sw, storyCol.b, 0.5); g.setLineDash([]);
+      }
+      if (!q) return;
+      if (q.gl) line(q.gl, 7 * sw, storyCol.a, 0.2);
+      if (q.co) { line(q.co, 3.6 * sw, 'rgba(0,0,0,.5)'); line(q.co, 1.6 * sw, storyCol.a); }
+      if (q.nc) { g.setLineDash([3 * sw, 3 * sw]); line(q.nc, 1.1 * sw, storyCol.a); g.setLineDash([]); }
+      for (const [p, o] of [[q.ah, .5], [q.dt, .55]]) if (p) { g.globalAlpha = 1; g.fillStyle = storyCol.a; g.fill(p); line(p, .8 * sw, `rgba(0,0,0,${o})`); }
+    });
   }
   // The diff window is always in the middle of the map, whatever moves under it (the camera, the block itself).
   function placePop() {
@@ -2412,15 +2264,10 @@ function render(el, graph, studio) {
   }
 
   function kick() { if (!raf && !destroyed) raf = requestAnimationFrame(frame); }
-  // Halos and lines are redrawn only when bubbles move or the scale changes; when only the camera moves
-  // the back layer just travels with the map (compositor, the filters are not redrawn).
-  // While something moves (an opening, the lens, a zoom), a cloud that moved as a whole or stretched almost evenly
-  // is not redrawn (its svg is shifted/stretched on the compositor); others are redrawn every frame, and clouds
-  // bigger than HALO_LIVE_PX screen pixels at most once in HALO_STEP ms (renderHalos); cards that only travel are
-  // on layers of their own (applyItems).
-  const HALO_STEP = 90, HALO_LIVE_PX = 400000;
+  // Headers of the clouds and lines are laid out only when bubbles move or the scale changes; when only the camera moves the headers'
+  // layer travels with the map. The clouds themselves are drawn on every frame (drawClouds).
   let lupaIt = null;                                       // the magnified card (targets)
-  let hcam = null, linesDirty = true, haloT = -1e9, haloStale = false;
+  let hcam = null, linesDirty = true;
   const dirty = () => { hcam = null; linesDirty = true; storyDirty = true; };
   function frame(t) {
     raf = 0;
@@ -2433,32 +2280,24 @@ function render(el, graph, studio) {
     applyWorld();
     applyItems(itemsMoving);
     placeGhosts();
-    if (itemsMoving || !hcam || hcam.z !== cam.z || (!moving && (haloStale || hcam.x !== cam.x || hcam.y !== cam.y))
-      || Math.abs(cam.x - hcam.x) > vw * HALO_OVER * 0.8 || Math.abs(cam.y - hcam.y) > vh * HALO_OVER * 0.8) {
-      // at rest - exactly; in motion - clouds are redrawn at most once in HALO_STEP; while zooming the cloud layer is stretched from the
-      // last full drawing, a full one comes when the scale or the shift went far from it
-      const exact = !moving || !hcam, step = t - haloT >= HALO_STEP;
-      const far = !!hcam && (cam.z / hcam.z < 0.8 || cam.z / hcam.z > 1.25
-        || Math.abs(cam.x - hcam.x) > vw * HALO_OVER * 0.8 || Math.abs(cam.y - hcam.y) > vh * HALO_OVER * 0.8);
-      const zoomMap = !exact && hcam.z !== cam.z && !(far && step), redraw = exact || step;
-      if (redraw) haloT = t;
-      haloStale = renderHalos(redraw, zoomMap, exact);
-      if (!zoomMap) hcam = { x: cam.x, y: cam.y, z: cam.z };   // the stretched layer is from the old camera: it is redrawn at rest
-      back.style.transform = '';
-    } else {
-      back.style.transform = `translate(${(snapPx(cam.x) - snapPx(hcam.x)).toFixed(2)}px,${(snapPx(cam.y) - snapPx(hcam.y)).toFixed(2)}px)`;
-    }
+    if (itemsMoving || !hcam || hcam.z !== cam.z || (!moving && (hcam.x !== cam.x || hcam.y !== cam.y))) {
+      layoutHalos();
+      hcam = { x: cam.x, y: cam.y, z: cam.z };
+      haloTitles.style.transform = '';
+    } else haloTitles.style.transform = `translate(${(snapPx(cam.x) - snapPx(hcam.x)).toFixed(2)}px,${(snapPx(cam.y) - snapPx(hcam.y)).toFixed(2)}px)`;
+    const cloudsMoving = drawClouds(dt);
     let titlesMoving = false;
     if (titleAnim) { placeTitles(); titlesMoving = titleAnim; }     // a cloud's header is still travelling after a jump
     // the front layer is a compositor layer of its own (moves without redrawing the cards; at the end of inertia the layer stays and
     // the text is not rasterized again); without it while zooming, so the text is redrawn sharp
     const camOnly = cam.zT === cam.z;
     if (camOnly !== !!world._wc) { world._wc = camOnly; world.style.willChange = camOnly ? 'transform' : ''; }
-    if (S.storyOn ? itemsMoving || linesDirty || storyDirty || storyZ !== cam.z : storyEls.size || storySvg.firstChild || storyTop.firstChild) drawStory();
+    if (S.storyOn ? itemsMoving || linesDirty || storyDirty || storyZ !== cam.z : storyEls.size || storyFlow || storyLy.some(L => L.q)) drawStory();
+    paintStory();
     if (itemsMoving || linesDirty) { drawLines(); linesDirty = false; }
     placePop();
     if (S.dropCheck && !S.dropCheck.items.some(i => i.fling || i.held)) { const dc = S.dropCheck; S.dropCheck = null; mergeDrop(dc); moving = true; }
-    if (moving || titlesMoving) kick(); else { lastT = 0; reap(); }
+    if (moving || titlesMoving || cloudsMoving) kick(); else { lastT = 0; reap(); }
   }
   function reap() {
     for (const [id, it] of S.items) if (it.dying && it.o <= 0.02) { if (it.kind === 'pile') dropPileAp(it); it.el.remove(); S.items.delete(id); }
@@ -2799,7 +2638,7 @@ function render(el, graph, studio) {
   function haloAt(p) {
     const ox = hcam ? cam.x - hcam.x : 0, oy = hcam ? cam.y - hcam.y : 0, x = p.x - ox, y = p.y - oy;
     for (const H of [...S.halo.values()].sort((a, b) => b.depth - a.depth)) {
-      if (H.g.classList.contains('outer') || H.svg.style.display === 'none' || !H.comps) continue;
+      if (H.outer || !H.comps) continue;
       for (const c of H.comps) if (c.items.some(i => !i.fold) && c.rects.some(r => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1)) return { H, c };
     }
     return null;
@@ -3683,10 +3522,11 @@ function render(el, graph, studio) {
     if (H === grabHot) return;
     for (const G of [grabHot, H]) if (G) {
       const on = G === H;
-      G.g.classList.toggle('grab', on);
+      G.grab = on; cloudsDirty = true;
       for (const t of G.titles) t.el.classList.toggle('grab', on);
     }
     grabHot = H;
+    kick();
   }
   // The diff window closes on a click elsewhere (outside the map too) and on Esc.
   const outsideDown = e => { if (!pop.hidden && !stage.contains(e.target)) closePop(); };
@@ -3890,25 +3730,23 @@ function render(el, graph, studio) {
     tip.style.top = (e.clientY - r.top + 14) + 'px';
   });
   on(svg, 'pointerout', e => { const g = e.target.closest('.lcm-e'); if (g) g.classList.remove('hover'); tip.style.display = 'none'; });
-  // The window's size changes (a divider is dragged): the camera is the same - clouds stay in place in the world, their layer is left as it is;
-  // the exact redraw (with the new visible part) comes once, when the size stops changing. Redrawing clouds at
-  // every step of the divider is a heavy filter in every frame: the clouds shake.
+  // The window's size changes (a divider is dragged): the camera is the same, the clouds are drawn at once for the new size,
+  // the headers and lines are laid out once, when the size stops changing.
   let resizeT = 0;
   const ro = new ResizeObserver(() => {
     const w = stage.clientWidth, h = stage.clientHeight;
     if (w === vw && h === vh) return;
     vw = w || 1; vh = h || 1;
     linesDirty = true; storyDirty = true;
-    // clouds: not at every pixel of a resize but at most once in 120 ms and once after it
+    drawClouds(0); paintStory();
     if (!resizeT) resizeT = setTimeout(() => { resizeT = 0; if (!destroyed) { dirty(); kick(); } }, 120);
     kick();
   });
   ro.observe(stage);
-  let shown = true;
-  const still = () => el.classList.toggle('still', !shown || document.hidden);
-  const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(es => { shown = es[es.length - 1].isIntersecting; still(); }) : null;
-  if (io) io.observe(stage);
-  document.addEventListener('visibilitychange', still);
+  for (const c of [cloudsEl, ...storyLy.map(L => L.c)]) on(c, 'contextrestored', () => { cloudsDirty = true; storyCam = ''; kick(); });   // the GPU was reset: the picture is gone
+  // another skin: the story's lines take its colours
+  const skinned = new MutationObserver(() => { storyCol = null; storyCam = ''; kick(); });
+  skinned.observe(el.closest('[data-skin]') || document.documentElement, { attributes: true, attributeFilter: ['data-skin', 'class', 'style'] });
 
   // ---------- start ----------
   S.g = graph || {};
@@ -3923,7 +3761,7 @@ function render(el, graph, studio) {
   for (const it of S.items.values()) { it.x = it.hx; it.y = it.hy; it.s = it.sT = baseS(it); it.o = it.oT = it.vis ? 1 : 0; }
   targets(); physics();                                                  // the first picture is already a settled one
   fit(true, false);
-  applyWorld(); applyItems(); renderHalos(); drawLines(); drawStory();
+  applyWorld(); applyItems(); layoutHalos(); drawClouds(0); drawLines(); drawStory(); paintStory();
 
   // A file's block: on the map - the bubble itself; in a collapsed group - expand the groups on the way to it.
   function findByFile(file) {
@@ -4000,8 +3838,7 @@ function render(el, graph, studio) {
       for (const it of S.items.values()) if (it.kind === 'pile') dropPileAp(it);
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
-      if (io) io.disconnect();
-      document.removeEventListener('visibilitychange', still);
+      skinned.disconnect();
       document.removeEventListener('pointerdown', outsideDown, true);
       document.removeEventListener('keydown', escKey);
       el.innerHTML = '';

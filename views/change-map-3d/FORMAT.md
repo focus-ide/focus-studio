@@ -38,13 +38,13 @@ The view gets `graph`, a JSON object:
 ### Groups and halos: `group` nodes
 
 There are two planes: cards in front, halos behind. **Every** card (a class plate and an asset too) has its own halo, a
-rounded shape slightly larger than the card. Halos of one group that come close merge like liquid (an SVG filter per
-group: blur + a steep alpha threshold). They look like neon: a thin sharp rim (about 1 screen px) in turquoise with a tint
-of the group, bluer at the top and greener at the bottom, a soft glow only outwards, almost no fill. Every cloud is an
-svg of its own in world coordinates and a compositor layer of its own: moving the camera does not redraw the clouds, an
-edit or a hover on one cloud does not touch the others. A shimmer runs slowly along the rims (one animation for the whole
-halo layer, the compositor moves the mask; it stands still while the map is not visible). Blobs of one group start
-reaching for each other from afar; halos of different groups do not merge. The camera moves by whole screen pixels and the
+rounded shape slightly larger than the card. Halos of one group that come close merge like liquid: `clouds.js`
+puts the group's cards on a coarse grid, blurs it and takes the outline at a threshold as a smooth curve. It is made anew
+only when the group's cards move, and drawn on every frame on one canvas under the cards, so a cloud never lags behind its
+cards. Clouds look like neon: a thin rim (about 1 screen px) in turquoise with a tint of the group, bluer at the top and
+greener at the bottom, a soft glow, almost no fill. A new group lights up and settles, a group that is gone fades out,
+brightness changes smoothly. Blobs of one group start reaching for each other from afar; halos of different groups do not
+merge. The camera moves by whole screen pixels and the
 card layer stays during a move and its inertia, so the text is not rasterized again at the end of the motion.
 Cards outside groups are gathered by folder (`module`), their halos are neutral; assets outside groups make one cloud per
 type (the caption is the type, the halo has the type's colour).
@@ -88,8 +88,8 @@ summary line whose width and number say how many. Links inside one file are not 
 chip in the card's header ("3 links inside"). The lines of the card under the cursor (or the selected one) are brighter,
 the rest are dimmed; with more than 40 lines they are thinner, more transparent and without a glow. Thumbnail code is
 loaded when the card shows in the window.
-Halos and lines are redrawn only when bubbles move or the scale changes; when the camera moves the back layer travels as a
-whole (the filters are not redrawn).
+Lines and the clouds' headers are laid out again only when bubbles move or the scale changes; when only the camera moves
+their layers travel as a whole.
 
 ### Dragging cards
 
@@ -266,8 +266,8 @@ it is without a story.
   in its own `marks`; the text does not go into its `why`. A note without `kind` is an ordinary one, in the story's colours.
 - When there are story links, they and the notes replace the other lines: automatic links (`edges`) are barely visible and
   show fully only for the card under the cursor or the selected one, "card → class" lines are not drawn.
-- The story layer is above the cards, in world coordinates: moving the camera does not redraw it; it is redrawn when bubbles
-  move, a card's code scrolls, the scale or the map's members change. Zoomed out, labels and callouts shrink slower than the
+- The story's lines are on canvases of their own above the cards (one more above an open card), so a line that moves does not
+  redraw the cards; the lines are laid out again when bubbles move, a card's code scrolls, the scale or the map's members change. Zoomed out, labels and callouts shrink slower than the
   map (up to ×2.2).
 
 ## marks

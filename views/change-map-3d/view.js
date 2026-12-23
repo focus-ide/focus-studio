@@ -3,6 +3,7 @@
 // The implementation is in view-impl.js (a classic script);
 // C# highlighting is a local copy of Prism in vendor/.
 import './vendor/prism-csharp.js';
+import './clouds.js';
 import './view-impl.js';
 
 // The view's folder: view-impl.js loads mesh-pair.js (FBX previews) from here at the first mesh.

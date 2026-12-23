@@ -611,7 +611,7 @@ space — show all.
 Behind the cards there is a back plane: every card has its own **halo** in the color of its group; halos of one group
 that are close merge like liquid into one blob with the group title above it (if a group is pulled apart into several
 blobs, the biggest gets the full title, the others a small name). Halos look like neon: a thin bright edge in the group's color with
-a soft glow and almost no fill; a slow, subtle shimmer runs along the edges. Halos sit evenly around each card, and
+a soft glow and almost no fill; a new group lights up for a moment. Halos sit evenly around each card, and
 blobs start reaching for each other from some distance. A card dragged far away takes its halo along, and it
 merges back when returned. Halos do not grow under the mouse — only the cards move them.
 Group kinds: GameObject, Prefab, Scene (a concrete object or asset of a game) and Area, Namespace (a part of the
