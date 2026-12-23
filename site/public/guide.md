@@ -156,7 +156,7 @@ about, as a card in the chat, by the permission mode and the rules of the user's
 reads them, never writes them.
 
 **Pause** disconnects an AI from the chat without stopping it: no message is typed into it, nothing wakes it; its own
-`chat_post` and `chat_history` still work. When it goes on, the missed messages are not pushed in: it gets one line naming
+`chat_post` and `chat_history` still work. A line in the chat tells the others of it, and of its end. When it goes on, the missed messages are not pushed in: it gets one line naming
 them.
 
 **Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
@@ -683,10 +683,14 @@ on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, refer
   picture: it can be moved, scaled and drawn over; what is inside is changed by asking the AI, and the picture keeps its place.
 - **Text and tables**: formatted text (tables, lists, comparisons) an AI puts on the board as a page (`board_page`). It is one
   picture too and looks like the explanations.
+- The panel at the left (colours, strokes, opacity, layers) shows for selected shapes and text, not for pictures and frames alone.
 - **Selecting words**: on pages and explanations the words can be selected with the mouse, as on a web page: over a word the cursor
   turns into a text one; drag to select, double click for a word, triple for a paragraph, Shift+click to extend; Ctrl+C or the
   right-click menu copies, Esc clears. Cells of a table are copied with tabs between them. A plain click on a word selects the whole picture; it is moved by
   dragging any place without words. This works with the selection tool, not on ordinary pictures (files, screenshots).
+- **Export as PDF** (☰ at the board's upper left): the whole board on one page of its own size, in the colours it has on the
+  screen. Texts, tables and explanations are text in it: sharp at any zoom, they can be selected and searched; screenshots and
+  other files stay pictures. Next to it "Export image" saves a PNG or SVG. Both are the user's; the AIs have `board_shot`.
 - The user's edits reach the AIs as a short line with their next chat delivery, without waking them ("The user changed the
   board - frame f2 «02 · Mill»: moved 2 (c3, c4), edited 1 (t2)"); `board_get` and `board_shot` show the board itself.
 - **Reference in message** (the first item of the right-click menu): puts a reference to the clicked item - or the whole
