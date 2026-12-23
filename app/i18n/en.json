@@ -148,6 +148,8 @@
   "main.autoHeld": "Paused until {time}: {names}. The account's usage limit is almost spent.",
   "main.autoBack": "The limit is renewed, back at work: {names}.",
   "main.autoOff": "Switched off until {time}: {names}. The limit is all but spent, and the work went on after a stop.",
+  "main.paused": "Paused: {names}. New messages do not reach it until it is resumed.",
+  "main.resumed": "Resumed, reads the chat again: {names}.",
   "main.switchedOff": "Switched off: {names}.",
   "main.switchedOn": "Switched on again: {names}.",
   "main.joined": "{name} joined the chat.",

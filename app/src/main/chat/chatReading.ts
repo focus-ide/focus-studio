@@ -1,13 +1,14 @@
 // What each AI has read of the chat, and the person's pause: an AI disconnected from the chat for a while.
 import { ipcMain } from "electron";
 import { win } from "../core/appState";
+import { tr } from "../core/strings";
 import { AUTO_SOFT, autoWindows, autoShow } from "../members/autopause";
 import { memberOn } from "../members/memberLifecycle";
 import { isBusy } from "../members/memberState";
-import { type Member, memberOf } from "../tabs/tabs";
+import { fullName, type Member, memberOf } from "../tabs/tabs";
 import { wakes } from "./chatAddressing";
 import { wakeMember } from "./chatDelivery";
-import { markAllRead } from "./chatMessages";
+import { markAllRead, postToChat } from "./chatMessages";
 import { type MemberId, type ChatMsg, saveTabState, type TabState, tabState } from "./chatState";
 
 /** What an AI has not taken yet: the others' messages after its read cursor that it does not have in full. */
@@ -98,5 +99,12 @@ export function missedNote(id: string, agent: MemberId): string {
 export function registerChatPauseIpc() {
   // the play/pause button of an AI's row: disconnected from the chat or connected again (kept with the tab)
   ipcMain.handle("members-paused", (_e, id: string) => tabState(String(id)).paused ?? {});
-  ipcMain.on("member-pause", (_e, id: string, agent: string, paused: boolean) => pauseMember(String(id), String(agent), paused === true));
+  ipcMain.on("member-pause", (_e, id: string, agent: string, paused: boolean) => {
+    const m = memberOf(String(id), String(agent)), on = paused === true;
+    if (!m) return;
+    const was = !!tabState(m.tab.id).paused?.[m.id];
+    pauseMember(m.tab.id, m.id, on);
+    // the others do not wait for its answer
+    if (on !== was) postToChat(m.tab.id, "focus", tr(on ? "main.paused" : "main.resumed", { names: fullName(m) }), { quiet: true, knows: m.id });
+  });
 }
