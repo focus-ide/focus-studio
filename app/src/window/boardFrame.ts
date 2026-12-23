@@ -29,7 +29,8 @@ export interface BoardApi {
   boardSave(id: string, json: string): void;
   /** A picture new to the board, written once beside the scene. */
   boardFile(id: string, fileId: string, mime: string, bytes: Uint8Array): void;
-  boardShot(id: string, png: Uint8Array): Promise<string>;
+  /** A picture for the AIs in .duo/tmp; its path. kind: what it is of ("board" when omitted). */
+  boardShot(id: string, png: Uint8Array, kind?: "canvas"): Promise<string>;
   boardImage(id: string, file: string): Promise<{ dataURL?: string; mimeType?: string; error?: string }>;
   /** The user's edits on the board (for the AIs' next chat delivery). */
   boardEdited(id: string, changes: unknown[]): void;

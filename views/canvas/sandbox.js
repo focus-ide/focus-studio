@@ -444,6 +444,33 @@ function execute(code, A) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/** The drawing as a PNG of the screen's size (at most 1600 px a side): canvas_draw answers with it. */
+async function picture() {
+  const w = innerWidth, h = innerHeight, k = Math.min(1, 1600 / Math.max(w, h));
+  const cv = document.createElement('canvas'), g = cv.getContext('2d');
+  cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+  g.scale(k, k);
+  if (three) {
+    three.renderer.render(three.scene, three.camera);   // its buffer is readable only right after a render
+    g.drawImage(three.renderer.domElement, 0, 0, w, h);
+  } else {
+    g.fillStyle = clearColor ? rgbOnly(clearColor) : '#0d1124';
+    g.fillRect(0, 0, w, h);
+    g.drawImage(c2d, 0, 0, w, h);
+    const copy = svg.cloneNode(true), css = document.createElementNS(NS, 'style');
+    css.textContent = document.querySelector('style').textContent;
+    copy.removeAttribute('id'); copy.setAttribute('width', w); copy.setAttribute('height', h);
+    copy.prepend(css);
+    const img = new Image();
+    await new Promise((ok, bad) => {
+      img.onload = ok; img.onerror = bad;
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+    });
+    g.drawImage(img, 0, 0, w, h);
+  }
+  return (await new Promise(r => cv.toBlob(r, 'image/png'))).arrayBuffer();
+}
+
 async function run(m) {
   last = m;
   if (!m.rerun) answered = false;
@@ -461,8 +488,10 @@ async function run(m) {
     if (three) { if (!three.manual) three.fit(); else three.render(); }
     else finish2d();
     const count = three ? three.user.children.length : layer.childNodes.length;
+    const png = m.rerun ? null : await Promise.race([picture(), sleep(3000)]).catch(() => null);
+    if (my !== runNo) return;
     answered = true;
-    send({ type: 'done', req: m.req, rerun: !!m.rerun, ok: true, info: `${m.mode === '3d' ? '3d' : '2d'}, objects: ${count}`, size: [innerWidth, innerHeight] });
+    send({ type: 'done', req: m.req, rerun: !!m.rerun, ok: true, info: `${m.mode === '3d' ? '3d' : '2d'}, objects: ${count}`, size: [innerWidth, innerHeight], png: png || null });
   } catch (err) {
     if (my !== runNo) return;
     answered = true;

@@ -1,8 +1,8 @@
 # Focus canvas: helpers for `canvas_draw`
 
 `canvas_draw(code, mode = "2d" | "3d", title?)` runs JavaScript code in a sandbox of the Focus window (an iframe
-without access to files or network). The tool answers "drawn" or the error text with the line number in your code: fix
-it and call again. Every call draws on a clean sheet. The code may be `async` (`await` is allowed at the top level); it
+without access to files or network). The tool answers with a picture of what came out, or with the error text and the
+line number in your code: fix it and call again. Every call draws on a clean sheet. The code may be `async` (`await` is allowed at the top level); it
 has up to 8 s to work.
 
 The canvas is for one-off explanatory drawings. For code and edits there is the change map.

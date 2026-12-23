@@ -25,6 +25,8 @@ interface Studio {
   variant?(): string | undefined;
   /** C# code questions for the tab's server ("at": what a click points at, "callers": call sites, paged). */
   codeQuery?(what: string, args: Record<string, string | number>): Promise<unknown>;
+  /** Saves a PNG of the view for the AIs (.duo/tmp, 30 minutes); gives its path. */
+  savePicture?(png: Uint8Array): Promise<string>;
 }
 interface ViewInstance {
   update(graph: AnyGraph): void; destroy(): void; select?(id: string): void;
@@ -97,6 +99,7 @@ export class MapFrame {
       codeQuery: (what, args) => api.codeQuery(id, what, args),
       t: (key: string, vars?: Record<string, string | number>) => t(key, vars), // UI strings for views (app/i18n)
       theme: () => themeOf(page),
+      savePicture: (png) => api.boardShot(id, png, "canvas"),
     };
     for (const v of list) {
       const b = el("button", "", v.name);

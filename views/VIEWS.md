@@ -116,6 +116,7 @@ How the window calls you:
 | `select(nodeId)` | the user picked a node: the window shows it under the panel and tells Claude. |
 | `open(file, line?)` | open the file at a line (status line for now). |
 | `ask(text)` | put a question into the input panel (not sent). |
+| `savePicture(png)` → `Promise<string>` | saves a PNG of the view (`Uint8Array`) for the AIs, returns its path; gone after 30 minutes. |
 | `readFile(file, rev?)` → `Promise<string>` | full text of a file (with `rev`: that git revision, `":"` = index). May reject. |
 | `readBytes(file, rev?, fetch?)` → `Promise<{data}|{missing}|{tooBig}|{lfs}|{error}>` | bytes for asset previews. |
 | `theme()` | resolved skin variables (for iframes / canvas / WebGL that cannot read CSS). |

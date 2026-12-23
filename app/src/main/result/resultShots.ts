@@ -6,7 +6,7 @@ import type { MemberId } from "../chat/chatState";
 import { tabShotsDir } from "../tabs/tabFolders";
 import { DEVICES, type PageCopy, type Device, type TabResult, sizeName } from "./resultPage";
 
-export function shotName(id: string, agent: MemberId | "board", suffix = "", ext = "png"): string {
+export function shotName(id: string, agent: MemberId | "board" | "canvas", suffix = "", ext = "png"): string {
   const dir = tabShotsDir(id);
   fs.mkdirSync(dir, { recursive: true });
   const n = new Date(), p2 = (x: number, l = 2) => String(x).padStart(l, "0");

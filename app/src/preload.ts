@@ -146,7 +146,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   boardLoad: (id: string) => ipcRenderer.invoke("board-load", id),
   boardSave: (id: string, json: string) => ipcRenderer.send("board-save", id, json),
   boardFile: (id: string, fileId: string, mime: string, bytes: Uint8Array) => ipcRenderer.send("board-file", id, fileId, mime, bytes),
-  boardShot: (id: string, png: Uint8Array) => ipcRenderer.invoke("board-shot", id, png),
+  boardShot: (id: string, png: Uint8Array, kind?: string) => ipcRenderer.invoke("board-shot", id, png, kind),
   boardImage: (id: string, file: string) => ipcRenderer.invoke("board-image", id, file),
   boardEdited: (id: string, changes: unknown[]) => ipcRenderer.send("board-edited", id, changes),
   onChatMsg: (cb: (id: string, m: unknown) => void) => ipcRenderer.on("chat-msg", (_e, id, m) => cb(id, m)),

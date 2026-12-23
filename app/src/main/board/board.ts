@@ -71,8 +71,8 @@ export function registerBoardIpc() {
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(tmp, json); fs.renameSync(tmp, file); }
     catch (e) { console.error("[board] save failed:", e); }
   });
-  ipcMain.handle("board-shot", (_e, id: string, png: Uint8Array) => {
-    const file = shotName(String(id), "board");
+  ipcMain.handle("board-shot", (_e, id: string, png: Uint8Array, kind?: string) => {
+    const file = shotName(String(id), kind === "canvas" ? "canvas" : "board");
     fs.writeFileSync(file, Buffer.from(png));
     return file;
   });

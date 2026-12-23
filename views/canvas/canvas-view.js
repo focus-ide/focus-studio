@@ -8,7 +8,8 @@
      graph.canvas = { req, mode: "2d"|"3d", code, title?, port?, tab?, sentAt? } - a drawing from canvas_draw;
      without canvas - a plain graph of nodes/edges, drawn as boxes and arrows.
    The answer "drawn / error" goes to the server over a short WS connection of its own as a service selection
-   { id: "__canvas_result", req, ok, error, line } - CanvasTools waits for it; the selection is cleared after 1.5 s. */
+   { id: "__canvas_result", req, ok, error, line, image } - CanvasTools waits for it; the selection is cleared after 1.5 s.
+   image: the file with the picture of the drawing (studio.savePicture), Claude gets it with the answer. */
 (function (global) {
 'use strict';
 
@@ -95,7 +96,7 @@ function render(el, graph, studio, base) {
     try {
       const ws = new WebSocket(`ws://127.0.0.1:${c.port}/ws?tab=${encodeURIComponent(c.tab)}`);
       ws.onopen = () => {
-        ws.send(JSON.stringify({ type: 'select', nodes: [{ id: RESULT_ID, req: c.req, ok: !!m.ok, error: m.error || null, line: m.line || null, info: m.info || null, hidden: m.hidden || null }] }));
+        ws.send(JSON.stringify({ type: 'select', nodes: [{ id: RESULT_ID, req: c.req, ok: !!m.ok, error: m.error || null, line: m.line || null, info: m.info || null, hidden: m.hidden || null, image: m.image || null }] }));
         setTimeout(() => { try { ws.send(JSON.stringify({ type: 'select', nodes: [] })); ws.close(); } catch (_) { /* fine */ } }, 1500);
       };
       ws.onerror = () => { /* the server is not reachable - Claude gets a timeout */ };
@@ -130,7 +131,9 @@ function render(el, graph, studio, base) {
       if (!m.rerun) {
         // Claude is told what the user really sees: a drawing that is not on screen is reported as such, not as "drawn".
         const v = m.ok ? visibility(m.size) : {};
-        reply(v.hidden ? Object.assign({}, m, { hidden: v.hidden }) : Object.assign({}, m, { info: [m.info, v.info].filter(Boolean).join(', ') }));
+        const said = v.hidden ? Object.assign({}, m, { hidden: v.hidden }) : Object.assign({}, m, { info: [m.info, v.info].filter(Boolean).join(', ') });
+        const saved = m.png && studio.savePicture ? Promise.resolve(studio.savePicture(new Uint8Array(m.png))).catch(() => '') : Promise.resolve('');
+        saved.then(image => reply(Object.assign(said, { image })));
       }
     }
     else if (m.type === 'error') status(T('cv.error', { err: m.error }), true);
