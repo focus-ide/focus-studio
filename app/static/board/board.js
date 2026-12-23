@@ -38,7 +38,7 @@
 window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/", location.href).href; // read when the fonts register: set first
 const X = await import("./vendor/excalidraw.js");
 const { Words } = await import("./words.js");
-const { Excalidraw, MainMenu, createElement: h, createRoot, convertToExcalidrawElements, exportToBlob, serializeAsJSON,
+const { Excalidraw, MainMenu, createElement: h, createRoot, convertToExcalidrawElements, exportToBlob, exportToSvg, serializeAsJSON,
   newElementWith, CaptureUpdateAction, FONT_FAMILY, getSceneVersion, getCommonBounds, loadMermaid,
   viewportCoordsToSceneCoords } = X;
 
@@ -83,6 +83,7 @@ window.addEventListener("message", (e) => {
   else if (e.data.type === "follow") follow(e.data.agent);
   else if (e.data.type === "members") names = e.data.names ?? {};
   else if (e.data.type === "show") void show(e.data.ids);
+  else if (e.data.type === "toast") api?.setToast(e.data.text ? { message: String(e.data.text), closable: true, duration: 6000 } : null);
   else if (e.data.type === "flush") { userEdits(); save(); }
 });
 window.addEventListener("pagehide", () => { if (saveTimer) save(); }); // the panel closed before the save was due
@@ -150,6 +151,7 @@ function start({ scene, files: pics, lang, labels }) {
   started = true;
   if (labels?.ref) refLabel = String(labels.ref);
   if (labels?.copy) copyLabel = String(labels.copy);
+  const pdfLabel = String(labels?.pdf ?? "PDF");
   let data = null;
   try { data = scene ? JSON.parse(scene) : null; } catch { data = null; }
   // the scene's pictures: from their files; one still inside the scene (old format, not written out) stays as it is
@@ -190,7 +192,8 @@ function start({ scene, files: pics, lang, labels }) {
     aiEnabled: false,
     validateEmbeddable: false,
     UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: null, export: false, clearCanvas: false } },
-  }, h(MainMenu, null, h(MainMenu.DefaultItems.SaveAsImage), h(MainMenu.DefaultItems.ChangeCanvasBackground))));
+  }, h(MainMenu, null, h(MainMenu.DefaultItems.SaveAsImage),
+    h(MainMenu.Item, { icon: pdfIcon(), onSelect: () => void pdf() }, pdfLabel), h(MainMenu.DefaultItems.ChangeCanvasBackground))));
   draw();
 }
 
@@ -969,6 +972,59 @@ async function shot({ item, id, ids }) {
     getDimensions: (w, hh) => { const s = Math.min(2, 2000 / Math.max(w, hh, 1)); return { width: Math.round(w * s), height: Math.round(hh * s), scale: s }; },
   });
   return { text: `A picture of ${what}${note}`, png: new Uint8Array(await blob.arrayBuffer()) };
+}
+
+// ---------- the PDF ----------
+// "Export as PDF" in the menu: the whole board as one SVG, its lines, shapes and texts as they are, in the colours of the
+// screen. Pictures go by name (focus-picture:<id>:<type>, Focus has their files). In the place of a picture that Focus drew
+// from a text (board_page, board_explain) stands <!--page id width height-->the picture<!--/page-->, and its text goes along: the
+// panel lays it out there anew, so that in the PDF it is text.
+
+const pdfIcon = () => h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" },
+  h("path", { d: "M14 3v5h5" }), h("path", { d: "M19 8v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7z" }), h("path", { d: "M9 13h6M9 17h4" }));
+
+async function pdf() {
+  const scene = live();
+  if (!scene.length) return;
+  const files = {}, pages = {};
+  for (const [id, f] of Object.entries(api.getFiles())) files[id] = { ...f, dataURL: `focus-picture:${id}:${f.mimeType}` };
+  const svg = await exportToSvg({ elements: scene, files, exportPadding: 24,
+    appState: { exportBackground: true, viewBackgroundColor: plainBg(api.getAppState().viewBackgroundColor), exportWithDarkMode: false } });
+  if (!light) darken(svg);
+  for (const e of scene) {
+    const c = e.customData;
+    if (e.type !== "image" || !c?.explain || e.crop || e.scale?.some((v) => v < 0) || pages[e.fileId]) continue;
+    pages[e.fileId] = { text: c.explain, page: !!c.page, width: c.drawn };
+    for (const use of svg.querySelectorAll(`use[href="#image-${e.fileId}"]:not([transform])`)) {
+      const g = document.createElementNS(svg.namespaceURI, "g");
+      g.setAttribute("opacity", use.getAttribute("opacity") ?? "1");
+      use.removeAttribute("opacity");
+      use.replaceWith(g);
+      g.append(document.createComment(`page ${e.fileId} ${use.getAttribute("width")} ${use.getAttribute("height")}`), use, document.createComment("/page"));
+    }
+  }
+  post({ type: "pdf", paper: { svg: svg.outerHTML, width: svg.width.baseVal.value, height: svg.height.baseVal.value, pages } });
+}
+
+/** The colours of a dark board. On the screen Excalidraw turns them with a filter, invert(93%) hue-rotate(180deg); in a PDF a
+ *  filter would make a picture of everything under it, so each colour is worked out here. */
+function darken(svg) {
+  const ink = document.createElement("canvas").getContext("2d"), known = new Map();
+  const turned = (c) => {
+    ink.fillStyle = c;
+    const s = ink.fillStyle, rgba = s[0] === "#" ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : s.match(/[\d.]+/g).map(Number);
+    const [r, g, b] = rgba.map((v) => v / 255 * -.86 + .93), a = rgba[3] ?? 1;
+    const out = [-.574 * r + 1.43 * g + .144 * b, .426 * r + .43 * g + .144 * b, .426 * r + 1.43 * g - .856 * b];
+    return `rgba(${out.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(", ")}, ${a})`;
+  };
+  for (const name of ["fill", "stroke"]) {
+    for (const el of svg.querySelectorAll(`[${name}]`)) {
+      const c = el.getAttribute(name);
+      if (c === "none" || c === "transparent" || !CSS.supports("color", c) || el.closest("mask")) continue;
+      if (!known.has(c)) known.set(c, turned(c));
+      el.setAttribute(name, known.get(c));
+    }
+  }
 }
 
 // ---------- the view ----------

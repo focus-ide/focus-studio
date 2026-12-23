@@ -18,6 +18,8 @@ export const BOARD_OLD = "board.excalidraw.old";
 const validFileId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 /** A picture's file name in .duo/board/: its id and an extension from its type. */
 const boardFileName = (id: string, mime: string) => `${id}.${EXT[mime] ?? "bin"}`;
+/** Where a picture of the board is (own: the tab's .duo folder). */
+export const boardFile = (own: string, id: string, mime: string) => path.join(own, BOARD_DIR, boardFileName(id, mime));
 
 interface SceneFile { id?: unknown; mimeType?: unknown; dataURL?: unknown; created?: unknown; size?: unknown }
 const sceneFiles = (data: unknown): Record<string, SceneFile> => {

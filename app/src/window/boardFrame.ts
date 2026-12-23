@@ -32,6 +32,8 @@ export interface BoardApi {
   /** A picture for the AIs in .duo/tmp; its path. kind: what it is of ("board" when omitted). */
   boardShot(id: string, png: Uint8Array, kind?: "canvas"): Promise<string>;
   boardImage(id: string, file: string): Promise<{ dataURL?: string; mimeType?: string; error?: string }>;
+  /** The board as a PDF: the place is asked, the file is made; {} when cancelled. */
+  boardPdf(id: string, svg: string, width: number, height: number): Promise<{ file?: string; error?: string }>;
   /** The user's edits on the board (for the AIs' next chat delivery). */
   boardEdited(id: string, changes: unknown[]): void;
 }
@@ -41,6 +43,8 @@ export interface BoardApi {
 export interface BoardRef { id: string; kind: string; text: string; frame: string }
 /** done: the change was made (false: the answer says why not); width: what an explanation was drawn at. */
 interface Reply { text?: string; png?: Uint8Array; done?: boolean; width?: number }
+/** The board for its PDF: an SVG and, by the pictures' ids, the texts Focus drew them from. */
+interface BoardPaper { svg: string; width: number; height: number; pages: Record<string, { text: string; page: boolean; width: number }> }
 export interface BoardFile { id: string; mimeType: string; bytes: Uint8Array }
 
 /** A change waiting or running longer than this is answered "queued" (the server waits 40 s and more). */
@@ -82,12 +86,12 @@ export class BoardFrame {
     if (!e.source || (e.source !== this.frame.contentWindow && e.source !== this.win) || !e.data || typeof e.data !== "object") return;
     this.win = e.source;
     const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; done?: boolean; width?: number; changes?: unknown[];
-      items?: BoardRef[]; ids?: string[]; fileId?: string; mimeType?: string; bytes?: Uint8Array };
+      items?: BoardRef[]; ids?: string[]; paper?: BoardPaper; fileId?: string; mimeType?: string; bytes?: Uint8Array };
     if (m.type === "ready") {
       void this.api.boardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
         // the pictures' bytes move into the frame (not copied): it keeps them as blobs, not as base64 text
         const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
-        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("board.ref"), copy: t("board.copyWords") } }, "*", bufs);
+        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("board.ref"), copy: t("board.copyWords"), pdf: t("board.pdf") } }, "*", bufs);
         this.tellMembers();
         this.setTheme();
         // an oval clicked before the board was up
@@ -102,6 +106,7 @@ export class BoardFrame {
     else if (m.type === "notice" && m.text) for (const a of this.members) this.note(a.id, m.text);
     else if (m.type === "unfollow") this.follow(null, false); // the user moved the view by hand
     else if (m.type === "ref" && Array.isArray(m.items) && m.items.length) this.onRef?.(m.items);
+    else if (m.type === "pdf" && m.paper) void this.pdf(m.paper);
     else if (m.type === "ids" && Array.isArray(m.ids)) this.ids = new Set(m.ids);
     else if (m.type === "reply" && typeof m.id === "number") {
       const done = this.calls.get(m.id);
@@ -130,7 +135,30 @@ export class BoardFrame {
   setTheme() {
     const glass = parseFloat(getComputedStyle(this.root).getPropertyValue("--glass-board"));
     this.frame.classList.toggle("glass", glass < 1);
-    this.frame.contentWindow?.postMessage({ type: "glass", alpha: Number.isFinite(glass) ? glass : 1, light: !!this.root.closest("[data-skin]")?.hasAttribute("data-light") }, "*");
+    this.frame.contentWindow?.postMessage({ type: "glass", alpha: Number.isFinite(glass) ? glass : 1, light: this.light() }, "*");
+  }
+  private light() { return !!this.root.closest("[data-skin]")?.hasAttribute("data-light"); }
+
+  /** "Export as PDF" in the board's menu. The pictures Focus drew from a text are laid out anew in their places, so that
+   *  their text is text in the PDF; one that does not draw any more stays a picture. */
+  private async pdf({ svg, width, height, pages }: BoardPaper) {
+    const say = (text: string) => this.frame.contentWindow?.postMessage({ type: "toast", text }, "*");
+    say(t("board.pdfMaking"));
+    try {
+      const drawn = new Map<string, { html: string; width: number; height: number }>();
+      for (const [id, p] of Object.entries(pages)) {
+        const d = await (p.page ? page : explain)(p.text, { width: p.width, light: this.light(), markup: true });
+        if (!("errors" in d)) drawn.set(id, d);
+      }
+      const whole = svg.replace(/<!--page (\S+) (\S+) (\S+)-->[\s\S]*?<!--\/page-->/g, (picture: string, id: string, w: string, hh: string) => {
+        const d = drawn.get(id);
+        return d ? `<svg width="${w}" height="${hh}" viewBox="0 0 ${d.width} ${d.height}" preserveAspectRatio="xMinYMin meet">` +
+          `<foreignObject width="${d.width}" height="${d.height}"><div><template shadowrootmode="open">${d.html}</template></div></foreignObject></svg>` : picture;
+      });
+      const r = await this.api.boardPdf(this.id, whole, width, height);
+      if (r.file) say(t("board.pdfSaved", { file: r.file }));
+      else say(r.error ? t("board.pdfFailed", { error: r.error }) : "");
+    } catch (e) { say(t("board.pdfFailed", { error: String(e) })); }
   }
 
   /** The AIs of the tab: an oval for each, their names for the board's own words. */
@@ -307,8 +335,7 @@ export class BoardFrame {
     }
     // as wide as the board is on the screen, so that it is read without zooming out; an unseen board has no width
     if (!width && this.frame.clientWidth) width = Math.min(1100, Math.max(760, this.frame.clientWidth - 40));
-    const light = !!this.root.closest("[data-skin]")?.hasAttribute("data-light");
-    const drawn = await (op === "page" ? page : explain)(text, { width, light });
+    const drawn = await (op === "page" ? page : explain)(text, { width, light: this.light() });
     if ("errors" in drawn) return `Not drawn, the board is as it was. Fix and call again${op === "page" ? "" : " (board_explain without arguments gives the format)"}:\n` +
       drawn.errors.map((e) => `  line ${e.line}: ${e.text}`).join("\n");
     const { png, small, warnings, name, words } = drawn;

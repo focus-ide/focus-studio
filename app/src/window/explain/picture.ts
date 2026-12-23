@@ -28,12 +28,15 @@ export interface Picture {
   name: string; width: number; height: number; warnings: string[];
   /** Where its words are, for selecting them on the board (words.ts). */
   words: string;
+  /** The page itself with its styles: in the board's PDF its text stays text. */
+  html: string;
   /** For the board, twice the size; for the AI that drew it, as it is. */
   png: Blob; small: Blob;
 }
 
 const WIDTH = 1100, NARROW = 640, MAX_HEIGHT = 5000;
-interface Look { width?: number; light?: boolean }
+/** markup: only the page itself is wanted, no PNGs are painted. */
+interface Look { width?: number; light?: boolean; markup?: boolean }
 type Answer = Picture | { errors: Problem[] };
 
 export async function explain(text: string, o: Look): Promise<Answer> {
@@ -75,8 +78,8 @@ async function picture(o: Look, kind: string, css: string, warnings: string[], f
     if (height > MAX_HEIGHT) return { errors: [{ line: 1, text: `the picture is ${height} px high (at most ${MAX_HEIGHT}): draw several` }] };
     const advice = high(height, narrow);
     if (advice) warnings.push(`the picture is ${height} px high: it will not be seen at once. ${advice}`);
-    const at = words(root), [png, small] = await paint(sheet, width, height);
-    return { name, width, height, warnings, words: at, png, small };
+    const at = words(root), html = sheet.outerHTML, [png, small] = o.markup ? [new Blob(), new Blob()] : await paint(sheet, width, height);
+    return { name, width, height, warnings, words: at, html, png, small };
   } finally { host.remove(); }
 }
 

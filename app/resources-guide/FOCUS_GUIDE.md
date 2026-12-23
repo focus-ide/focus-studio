@@ -688,6 +688,9 @@ on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, refer
   turns into a text one; drag to select, double click for a word, triple for a paragraph, Shift+click to extend; Ctrl+C or the
   right-click menu copies, Esc clears. Cells of a table are copied with tabs between them. A plain click on a word selects the whole picture; it is moved by
   dragging any place without words. This works with the selection tool, not on ordinary pictures (files, screenshots).
+- **Export as PDF** (☰ at the board's upper left): the whole board on one page of its own size, in the colours it has on the
+  screen. Texts, tables and explanations are text in it: sharp at any zoom, they can be selected and searched; screenshots and
+  other files stay pictures. Next to it "Export image" saves a PNG or SVG. Both are the user's; the AIs have `board_shot`.
 - The user's edits reach the AIs as a short line with their next chat delivery, without waking them ("The user changed the
   board - frame f2 «02 · Mill»: moved 2 (c3, c4), edited 1 (t2)"); `board_get` and `board_shot` show the board itself.
 - **Reference in message** (the first item of the right-click menu): puts a reference to the clicked item - or the whole

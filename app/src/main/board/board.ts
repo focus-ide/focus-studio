@@ -2,9 +2,11 @@
 import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
+import { tabStates } from "../chat/chatState";
 import { shotName } from "../result/resultShots";
 import { tabFolderOf, tabDataDir } from "../tabs/tabFolders";
 import { presentIn, tabs } from "../tabs/tabs";
+import { boardPdf } from "./boardPdf";
 import * as BoardStore from "./boardStore";
 
 /** The user's edits on a tab's board not yet told to each AI (the board reports them: what, which item, which frame). */
@@ -88,6 +90,11 @@ export function registerBoardIpc() {
       if (size > 15 * 1024 * 1024) return { error: `too big (${Math.round(size / 1048576)} MB; up to 15 MB): ${file}` };
       return { dataURL: `data:${mime};base64,${fs.readFileSync(full).toString("base64")}`, mimeType: mime };
     } catch { return { error: `no such file: ${full}` }; }
+  });
+  ipcMain.handle("board-pdf", (_e, id: string, svg: string, width: number, height: number) => {
+    const dir = tabFolderOf(String(id));
+    if (!dir) return { error: "no tab" };
+    return boardPdf(tabDataDir(dir), tabStates.get(String(id))?.title ?? "", String(svg), Number(width), Number(height));
   });
   ipcMain.on("board-edited", (_e, id: string, changes: unknown[]) => boardEdited(String(id), changes));
 }
