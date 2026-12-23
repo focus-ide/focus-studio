@@ -15,6 +15,16 @@ import type { Socket } from "./tabServer.js";
 import { player, saveSoon } from "./windowState.js";
 import { parseYoutube } from "./youtube.js";
 
+/** Words added to a board's answer: into the text of one that comes with a picture (JSON {text, image}). */
+function withWords(answer: string, more: string): string {
+  if (!more) return answer;
+  try {
+    const o = JSON.parse(answer);
+    if (typeof o?.text === "string" && o.image) return JSON.stringify({ ...o, text: o.text + more });
+  } catch { /* plain words */ }
+  return answer + more;
+}
+
 export class TabRequests {
   constructor(private readonly page: TabPage) {}
 
@@ -62,7 +72,7 @@ export class TabRequests {
       case "board": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
         const unseen = op !== "get" && op !== "shot" ? this.bring("board", agent) : ""; // it draws, or shows something to the person
-        return (await this.page.board.tool(String(op ?? ""), args, agent)) + unseen;
+        return withWords(await this.page.board.tool(String(op ?? ""), args, agent), unseen);
       }
       // these three are the names of the tools the AIs call
       case "duo_title": return api.tabTitle(id, String(msg.text ?? ""));
