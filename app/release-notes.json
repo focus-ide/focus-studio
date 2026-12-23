@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.92",
+    "ru": [
+      "Общие правки качества и безопасности."
+    ],
+    "en": [
+      "General quality and security fixes."
+    ]
+  },
+  {
     "version": "0.1.91",
     "ru": [
       "Поддержка Gemini.",
