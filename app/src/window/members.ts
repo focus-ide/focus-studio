@@ -13,7 +13,7 @@ import { h } from "./helpers.js";
 /** Shades a family's messages take in turn (styles/members.css .fam-<kind>.tint-N). */
 const TINTS = 4;
 /** The kinds of AIs, in the order of the menus, and the words that add one. */
-const KINDS: MemberKind[] = ["claude", "codex", "gemini"];
+export const KINDS: MemberKind[] = ["claude", "codex", "gemini"];
 const ADD: Record<MemberKind, string> = { claude: "member.addClaude", codex: "member.addCodex", gemini: "member.addGemini" };
 /** A question's words in a hint, at most. */
 const HINT_MAX = 240;

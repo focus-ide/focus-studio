@@ -116,7 +116,8 @@ they may work on while the AI itself is free. Nothing there: no helpers.
 Resting the mouse on one shows it in words ("Edits Login.cs"; for one that waits, its question). This comes from the programs'
 own hooks and session files: it costs no tokens and nothing of it reaches the AIs.
 - **`+` after them** adds an AI (Claude, ChatGPT or Gemini; as many of each as wanted). It gets a name at random, one no AI of the other open tabs has, reads the summary and
-  the end of the chat and is up to date. The others see a note in the chat.
+  the end of the chat and is up to date. The others see a note in the chat. An AI of the tab can add others too, up to six in the tab:
+  when asked ("call ChatGPT and Gemini here") or after a yes to its question. The note then says who invited them and by what words.
 - **Left click on a name** puts an address to that AI into the message box.
 - **Right click on a name**: "Open the console", "Stop", "Switch off" / "Switch on", "Pause" / "Resume", "Model" (the model and the effort), "Compact the
   context" (with how much of it is used), "Start a new conversation", "Remove from the tab". A removed AI's messages stay in
@@ -826,8 +827,10 @@ Frames of the AIs' half:
 - `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
 
 Other tabs:
-- `open_chat(message, title?)` — open a new tab in the background (the current tab stays on screen) with its own AI; its chat
-  starts with `message`. The message says what to do and whether and how to report back. Returns the new tab's id.
+- `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`), `request` — the user's
+  words that ask for it or agree. Only at the user's word (also passed on by another AI, tab or session). Returns their names.
+- `open_chat(message, title?, kinds?)` — open a new tab in the background (the current tab stays on screen) with an AI like the
+  caller, or with those in `kinds` (up to six); its chat starts with `message`. The message says what to do and whether and how to report back. Returns the new tab's id.
 - `send_to_tab(tab, message)` — a message into another tab's chat, by its id or name. An unknown name gets the list of
   open tabs.
 

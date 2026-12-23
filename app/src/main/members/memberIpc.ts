@@ -7,7 +7,7 @@ import { tr } from "../core/strings";
 import { fullName, type Member, memberOf, presentIn, tabs } from "../tabs/tabs";
 import { stopTurn } from "./autopause";
 import {
-  memberAdd, memberOff, memberOn, memberRemove, memberReset, memberRestart, startMember,
+  memberAdd, memberInvite, memberOff, memberOn, memberRemove, memberReset, memberRestart, startMember,
 } from "./memberLifecycle";
 import { memberState } from "./memberState";
 
@@ -19,6 +19,7 @@ export function registerMemberIpc() {
     try { m.pty?.resize(m.cols, m.rows); } catch { /* exited */ }
   };
   ipcMain.handle("member-add", (_e, id: string, kind: string) => memberAdd(String(id), kind === "codex" || kind === "gemini" ? kind : "claude"));
+  ipcMain.handle("member-invite", (_e, id: string, by: string, kinds: string[], request: string) => memberInvite(String(id), String(by), kinds, String(request ?? "")));
   ipcMain.handle("member-remove", (_e, id: string, mid: string) => memberRemove(String(id), String(mid)));
   ipcMain.handle("member-states", (_e, id: string) => {
     const t = tabs.get(String(id));

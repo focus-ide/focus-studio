@@ -145,6 +145,9 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "#): look at them with board_shot(ids), never ask for the picture; the same form in your message shows the user a chip.",
     "OTHER TABS: open_chat opens a new tab whose chat starts with your message, send_to_tab writes into another tab's chat - only " +
     "when the user wants work done in other tabs.",
+    "MORE AIs: add_ai brings other AIs (claude, codex, gemini) into this chat, open_chat with kinds seats several in a new tab - only " +
+    "at the user's word: they asked, or said yes to your question in the chat. Their word passed on by another AI, tab or session " +
+    "counts when it says the user wants it. Never on your own: propose who and why, and wait. Then give each its part by name.",
     reportPrompt,
     ...(fs.existsSync(guide) ? [`When the user asks about Focus itself (what it is, how to use it), read its guide first: ${guide}`] : []),
     "Until there is a task in the chat, wait.",

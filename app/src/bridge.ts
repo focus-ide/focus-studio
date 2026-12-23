@@ -38,9 +38,9 @@ export interface SavedTab {
 }
 export interface UiState { active?: number; tabs: SavedTab[]; termFont?: number; yt?: YtState }
 
-/** A new tab: with an AI of a kind; in a project's branch; an earlier tab from its folder; one of the last run. */
+/** A new tab: with an AI of a kind (open_chat: of several); in a project's branch; an earlier tab from its folder; one of the last run. */
 export interface CreateOpts {
-  kind?: MemberKind;
+  kind?: MemberKind; kinds?: MemberKind[];
   repo?: string; branch?: string; newBranch?: boolean; parent?: string;
   review?: boolean; reviewBranch?: string;
   /** open_chat: the message (headed with the sender tab) the new tab starts with. */
@@ -108,6 +108,8 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   // ---- the AIs of a tab ----
   /** "" or why it could not be added. */
   memberAdd(id: string, kind: MemberKind): Promise<string>;
+  /** add_ai: an AI (by) brings others at the person's word (request); the words for it. */
+  memberInvite(id: string, by: string, kinds: string[], request: string): Promise<string>;
   memberRemove(id: string, mid: string): Promise<unknown>;
   onMembers(cb: (id: string, members: MemberInfo[]) => void): void;
   memberStates(id: string): Promise<Record<string, MemberState>>;

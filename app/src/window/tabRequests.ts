@@ -1,12 +1,13 @@
 // What the AIs of a tab ask Focus for (their tools' calls, brought by the tab's server): a frame on the page, a project or
 // a branch, another tab, the board, the result, the chat, a report. Each request gets an answer in words for the AI.
 import type { JumpAnswer } from "../bridge.js";
-import type { FrameKind, FrameSet } from "../tabTypes.js";
+import type { FrameKind, FrameSet, MemberKind } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { showError } from "./confirmDialogs.js";
 import { SETS, SET_IDS } from "./frames.js";
 import { words } from "./helpers.js";
 import { t } from "./i18n.js";
+import { fullName, KINDS } from "./members.js";
 import { ReportNotice } from "./reportDialog.js";
 import { toVerdict } from "./reviewVerdict.js";
 import { TabPage } from "./tabPage.js";
@@ -24,6 +25,9 @@ function withWords(answer: string, more: string): string {
   } catch { /* plain words */ }
   return answer + more;
 }
+
+/** As many AIs as open_chat seats in a new tab. */
+const TEAM = 6;
 
 export class TabRequests {
   constructor(private readonly page: TabPage) {}
@@ -55,7 +59,8 @@ export class TabRequests {
         else if (wanted && this.page.info.branch && (this.page.info !== was || this.page.info.branch === wanted)) this.page.frames.open("git", agent);
         return told(r);
       }
-      case "open_chat": return this.openChat(String(msg.message ?? ""), String(msg.title ?? ""), agent, msg.kind);
+      case "open_chat": return this.openChat(String(msg.message ?? ""), String(msg.title ?? ""), agent, list(msg.kinds));
+      case "add_ai": return api.memberInvite(id, agent, list(msg.kinds), String(msg.request ?? ""));
       case "send_to_tab": return this.sendTo(String(msg.tab ?? ""), String(msg.message ?? ""), agent);
       case "report_problem":
         return this.report(String(msg.text ?? ""), String(msg.summary ?? ""), String(msg.kind ?? ""), list(msg.images), Number(msg.pasted ?? 0));
@@ -161,15 +166,18 @@ export class TabRequests {
   }
 
   /** open_chat: a new tab of this project opens in the background; its chat starts with the message. */
-  private async openChat(message: string, title: string, agent: string, kind: unknown): Promise<string> {
+  private async openChat(message: string, title: string, agent: string, asked: string[]): Promise<string> {
     if (!message.trim()) return "open_chat needs a message: the task for the new tab.";
+    const kinds = KINDS.filter((k) => asked.includes(k)).length === new Set(asked).size ? (asked as MemberKind[]) : [];
+    if (asked.length && (!kinds.length || kinds.length > TEAM)) return `The tab was not opened. kinds: one entry for each AI, ${KINDS.join(", ")}, up to ${TEAM} of them.`;
+    const own = this.page.info.members.find((m) => m.id === agent)?.kind;
     const name = title.replace(/\s+/g, " ").trim().slice(0, 40);
     const r = await openTab({ message: this.letter(message, agent), ...(this.page.info.repo ? { repo: this.page.info.repo } : {}),
-      ...(kind === "claude" || kind === "codex" || kind === "gemini" ? { kind } : {}) }, undefined, true);
+      kinds: kinds.length ? kinds : own && [own] }, undefined, true);
     if (!(r instanceof TabPage)) return `The tab was not opened${typeof r === "string" ? `: ${r}` : "."}`;
     if (name) { r.setName(name); api.tabSetTitle(r.info.id, name); }
-    return `Tab "${r.title}" (id ${r.info.id}) is open in the background; its AI starts with your message - nothing to wait ` +
-      "for. Its answers, if you asked for them, come here as messages headed with that id.";
+    return `Tab "${r.title}" (id ${r.info.id}) is open in the background with ${r.info.members.map(fullName).join(", ")}: your ` +
+      "message is the first in its chat - nothing to wait for. Its answers, if you asked for them, come here as messages headed with that id.";
   }
 
   /** send_to_tab: the target by its id or its name; it comes into that tab's chat. */

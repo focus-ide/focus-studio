@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   codeQuery: (id: string, what: string, args: unknown) => ipcRenderer.invoke("code-query", id, what, args),
   // ---- the AIs of a tab: `mid` is the member's id (MemberInfo in tabTypes.ts) ----
   memberAdd: (id: string, kind: string) => ipcRenderer.invoke("member-add", id, kind),             // "" or why not
+  memberInvite: (id: string, by: string, kinds: string[], request: string) => ipcRenderer.invoke("member-invite", id, by, kinds, request),
   memberRemove: (id: string, mid: string) => ipcRenderer.invoke("member-remove", id, mid),
   onMembers: (cb: (id: string, members: unknown) => void) => ipcRenderer.on("members", (_e, id, m) => cb(id, m)),
   memberStates: (id: string) => ipcRenderer.invoke("member-states", id),                            // Record<mid, MemberState>

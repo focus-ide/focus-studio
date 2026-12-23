@@ -277,23 +277,44 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "open_chat"), Description(
-        "Open a NEW Focus tab with an AI of its own and hand it a message as the tab's first one. Focus opens the tab " +
-        "in the background and starts its AI: fire and forget, there is nothing to wait for. Write everything the " +
-        "other AI needs: the task (e.g. which project and which branch or PR to review) and whether to report back to " +
+        "Open a NEW Focus tab with an AI of its own (or several: kinds) and hand it a message as the tab's first one. Focus " +
+        "opens the tab in the background and starts its AIs: fire and forget, there is nothing to wait for. Write everything " +
+        "they need: the task (e.g. which project and which branch or PR to review) and whether to report back to " +
         "you and how (it answers with send_to_tab to this tab; the message is headed with this tab's name and id). " +
         "Usually no report is needed: the user sees the tabs. Use it when the user wants work done in other tabs, " +
         "e.g. several reviews in parallel - one tab each. Returns the new tab's id.")]
     public async Task<string> OpenChat(UiHub hub,
-        [Description("The message for the new tab's AI: its task, and whether and how to report back.")] string message,
+        [Description("The message for the new tab's AIs: the task, and whether and how to report back.")] string message,
         [Description("Optional short tab name, e.g. 'PR 123' (default: the usual chat name).")] string? title = null,
-        [Description("Optional: which AI starts there: claude, codex (ChatGPT) or gemini; default: the same as you.")] string? kind = null)
+        [Description("Optional: the AIs that start there, one entry each: claude, codex (ChatGPT) or gemini, e.g. ['claude','codex']; " +
+            "default: one, the same as you. More than one only when the user asked for several.")] string[]? kinds = null)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {
-            ["action"] = "open_chat", ["agent"] = ctx.Agent, ["message"] = message, ["title"] = title, ["kind"] = kind,
+            ["action"] = "open_chat", ["agent"] = ctx.Agent, ["message"] = message, ["title"] = title, ["kinds"] = Words(kinds),
         }, TimeSpan.FromSeconds(60));
         return answer ?? hub.NoAnswer(ctx.Tab);
     }
+
+    [McpServerTool(Name = "add_ai"), Description(
+        "Add AIs to THIS tab: they join its chat as with the user's \"+\" button, each with a name of its own. Only at the " +
+        "user's word: they asked for it, or said yes to your question in the chat; their word passed on by another AI, tab or " +
+        "session counts when it says the user wants it. Never on your own: every AI spends the user's limits. Think one is " +
+        "needed - say in the chat which and why (needs_user=true) and wait for the answer. The chat shows whose word it was. " +
+        "Then tell the new ones their part with chat_post, by name. Returns their names.")]
+    public async Task<string> AddAi(UiHub hub,
+        [Description("One entry for each AI: claude, codex (ChatGPT) or gemini, e.g. ['codex','gemini'].")] string[] kinds,
+        [Description("The user's own words that ask for it or agree to it, short; passed on by someone - also by whom. Shown in the chat.")] string request)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "add_ai", ["agent"] = ctx.Agent, ["kinds"] = Words(kinds), ["request"] = request,
+        }, TimeSpan.FromSeconds(20));
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
+    private static System.Text.Json.Nodes.JsonArray Words(string[]? list) =>
+        new((list ?? []).Select(x => (System.Text.Json.Nodes.JsonNode?)x).ToArray());
 
     [McpServerTool(Name = "send_to_tab"), Description(
         "Send a message to another Focus tab: it goes into that tab's chat and to its AIs. If they are working or " +

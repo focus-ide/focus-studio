@@ -17,7 +17,7 @@ import { healLfs, lfsChecked } from "../git/lfsHeal";
 import { tellCutMoves } from "../git/repoLock";
 import { autoCheckAll } from "../members/autopause";
 import { startMember } from "../members/memberLifecycle";
-import { freeName } from "../members/memberNames";
+import { firstMembers } from "../members/memberNames";
 import { ensureProject, skinOf } from "../projects/projects";
 import { acquireServer, releaseServer } from "../servers/servers";
 import { addRecent, homeOfSaved, savedTabs } from "../window/windowState";
@@ -28,10 +28,10 @@ import { placeFields, placeFor, placeWord, savePlace } from "./tabPlace";
 import { titleOf } from "./tabTitle";
 import { memberInfo, newMember, type Place, presentIn, type Tab, tabs } from "./tabs";
 
-/** What the window asks for (one of): a kind of AI for an empty tab; a project, its branch or a review; a message from
+/** What the window asks for (one of): a kind of AI for an empty tab (kinds: several, for an AI's open_chat); a project, its branch or a review; a message from
  *  another tab; an earlier tab by its folder; a tab of the last run by its key; a folder (--project). */
 interface CreateOpts {
-  kind?: MemberKind; message?: string; home?: string; restored?: boolean; key?: string; project?: string;
+  kind?: MemberKind; kinds?: MemberKind[]; message?: string; home?: string; restored?: boolean; key?: string; project?: string;
   repo?: string; branch?: string; newBranch?: boolean; parent?: string; review?: boolean; reviewBranch?: string;
 }
 
@@ -53,8 +53,7 @@ async function createTab(o: CreateOpts): Promise<TabInfo | { error: string }> {
   tabFolders.set(id, dir);
   const st = tabState(id), last = loadSettings();
   if (!st.members) {
-    const kind = o.kind ?? last.lastKind ?? "claude";
-    st.members = [{ id: "m1", kind, name: freeName([]), tint: 0 }];
+    st.members = firstMembers(o.kinds?.length ? o.kinds : [o.kind ?? last.lastKind ?? "claude"]);
     if (o.kind) saveSettings({ lastKind: o.kind });
   }
   const tab: Tab = { id, home: dir, project: dir, thin: false, port: 0, members: [], starting: true,

@@ -156,6 +156,7 @@
   "main.switchedOff": "Switched off: {names}.",
   "main.switchedOn": "Switched on again: {names}.",
   "main.joined": "{name} joined the chat.",
+  "main.joinedBy": "{names} joined the chat, invited by {by}. The request: “{said}”",
   "main.left": "{name} left the chat.",
   "main.noCodex": "ChatGPT did not start: the Codex program is not found on this computer. It comes with the Codex app or with npm i -g @openai/codex.",
   "main.noClaude": "Claude did not start: the Claude Code program is not found on this computer.",

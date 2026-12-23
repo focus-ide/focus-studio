@@ -13,7 +13,7 @@ import { waitGone } from "../git/branchCopies";
 import { closeCopy } from "../result/resultCopies";
 import { tabResults } from "../result/resultPage";
 import * as TabArchive from "../tabs/tabArchive";
-import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, tabs } from "../tabs/tabs";
+import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, TAB_GONE, tabs } from "../tabs/tabs";
 import { autoCheck } from "./autopause";
 import { claudeSessionAt, resumable } from "./claudeSessions";
 import { codexHome } from "./codexProgram";
@@ -129,23 +129,53 @@ export async function memberReset(id: string, mid: string): Promise<boolean> {
 }
 
 /** An AI joins the tab: with its own name, the chat so far behind it (it reads the summary and the chat's end itself). */
-export function memberAdd(id: string, kind: MemberKind): string {
-  const t = tabs.get(id);
-  if (!t) return tr("main.noTab");
+function join(t: Tab, kind: MemberKind): Member {
   const n = Math.max(0, ...t.members.map((m) => Number(/^m(\d+)$/.exec(m.id)?.[1]) || 0)) + 1;
   const tints = presentIn(t).filter((m) => m.kind === kind).map((m) => m.tint);
   let tint = 0;
   while (tints.includes(tint)) tint++;
   const m = newMember(t, { id: `m${n}`, kind, name: freeName(t.members.map((x) => x.name)), tint });
   t.members.push(m);
-  saveSettings({ lastKind: kind });
   saveMembers(t);
-  markAllRead(id, m.id);
-  win?.webContents.send("members", id, t.members.map(memberInfo));
+  markAllRead(t.id, m.id);
+  win?.webContents.send("members", t.id, t.members.map(memberInfo));
+  log(`member ${m.id} (${kind}) joined ${t.id}`);
+  return m;
+}
+
+/** The person's "+". */
+export function memberAdd(id: string, kind: MemberKind): string {
+  const t = tabs.get(id);
+  if (!t) return tr("main.noTab");
+  const m = join(t, kind);
+  saveSettings({ lastKind: kind });
   postToChat(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id });
   autoCheck(m); // its account may be at its limit already
-  log(`member ${m.id} (${kind}) joined ${id}`);
   return "";
+}
+
+/** Past this many AIs in a tab only the person adds more. */
+const INVITE_TILL = 6;
+/** add_ai: an AI brings others into its tab, at the person's word only (request: their words, shown in the chat). */
+export function memberInvite(id: string, by: string, asked: unknown, request: string): string {
+  const t = tabs.get(id), host = memberOf(id, by);
+  if (!t || !host) return TAB_GONE;
+  const kinds = kindsOf(asked), said = request.replace(/\s+/g, " ").trim();
+  if (!kinds) return "Nobody was added. kinds: one entry for each AI, claude, codex or gemini.";
+  if (!said) return "Nobody was added: the user decides who joins. Ask in the chat (chat_post with needs_user=true: which AI and why); " +
+    "after their yes call add_ai again with their words in request.";
+  const room = INVITE_TILL - presentIn(t).length;
+  if (kinds.length > room) return `Nobody was added: ${room > 0 ? `there is room for ${room} more` : "the tab is full"} (an AI can bring a tab ` +
+    `up to ${INVITE_TILL} of them). More are added by the user themself, with "+" beside the AIs.`;
+  const joined = kinds.map((k) => join(t, k)), names = joined.map(fullName).join(", ");
+  postToChat(id, "focus", tr("main.joinedBy", { names, by: fullName(host), said: said.length > 160 ? `${said.slice(0, 159)}…` : said }), { quiet: true });
+  for (const m of joined) { markAllRead(id, m.id); autoCheck(m); }
+  return `In the chat now: ${names}. They start by themselves and wait: give each its part with chat_post, by name.`;
+}
+/** The kinds an AI named in a tool's call; undefined: none, or a word that is not a kind. */
+function kindsOf(list: unknown): MemberKind[] | undefined {
+  const words = (Array.isArray(list) ? list : []).map((x) => String(x).trim().toLowerCase());
+  return words.length && words.every((x): x is MemberKind => x === "claude" || x === "codex" || x === "gemini") ? words : undefined;
 }
 
 /** An AI leaves the tab: its process stops, its messages stay. */

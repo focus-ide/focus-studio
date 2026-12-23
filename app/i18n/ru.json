@@ -156,6 +156,7 @@
   "main.switchedOff": "Выключен: {names}.",
   "main.switchedOn": "Снова включён: {names}.",
   "main.joined": "{name} теперь в чате.",
+  "main.joinedBy": "{names} теперь в чате. Позвал ИИ {by} по просьбе: «{said}»",
   "main.left": "{name} больше не в чате.",
   "main.noCodex": "ChatGPT не запустился: на этом компьютере не нашлась программа Codex. Она ставится вместе с приложением Codex или командой npm i -g @openai/codex.",
   "main.noClaude": "Claude не запустился: на этом компьютере не нашлась программа Claude Code.",
