@@ -6,7 +6,7 @@ import * as path from "path";
 import { tabStateFile } from "../chat/chatState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
-import { writeSafe } from "../core/safeFile";
+import { newest, writeSafe } from "../core/safeFile";
 import { loadSettings } from "../core/settings";
 import { workRoot } from "../projects/workFolder";
 import { tabs } from "./tabs";
@@ -37,7 +37,7 @@ export function newHome(): string {
 const movedFoldersFile = () => path.join(app.getPath("userData"), "duo-projects.json");
 export function movedFolders(): string[] {
   try {
-    const v = JSON.parse(fs.readFileSync(movedFoldersFile(), "utf8").replace(/^﻿/, ""));
+    const v = JSON.parse(fs.readFileSync(newest(movedFoldersFile()), "utf8").replace(/^﻿/, ""));
     return Array.isArray(v?.places) ? v.places.filter((x: unknown) => typeof x === "string") : [];
   } catch { return []; }
 }

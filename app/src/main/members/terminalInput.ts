@@ -1,17 +1,23 @@
 // Typing into an AI's terminal: when it is ready for it, and never over what the person is doing there.
 import { steersNow, takeNews } from "../chat/chatDelivery";
 import { chatDue } from "../chat/chatReading";
+import { log } from "../core/log";
 import { type Member, tabs } from "../tabs/tabs";
 import { startOver } from "./memberLifecycle";
 import { asksPerson, helpersOf, isBusy, showMember } from "./memberState";
 
-/** Typed as a paste, then Enter (as a person's message goes in). */
-export function typeIn(m: Member, text: string) {
+/** Typed as a paste, then Enter (as a person's message goes in). over: whether the Enter went to the terminal the text was
+ *  put into (it may have ended or been started again in between). */
+export function typeIn(m: Member, text: string, over?: (sent: boolean) => void) {
   const p = m.pty;
-  if (!p) return;
+  if (!p) { over?.(false); return; }
   // control characters in a text could end the paste and act as keys
   p.write(`\x1b[200~${text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "")}\x1b[201~`);
-  setTimeout(() => { if (m.pty === p) p.write("\r"); }, 150);
+  setTimeout(() => {
+    const sent = m.pty === p;
+    if (sent) p.write("\r");
+    over?.(sent);
+  }, 150);
 }
 
 /** A line for an AI (a slash command, Focus's word), typed in once it is up and free. */
@@ -55,12 +61,17 @@ export function flush(m: Member) {
     more();
     return;
   }
-  // What came to the chat meanwhile goes in as one batch, made now (what it has read since is left out).
-  const text = !steer && m.inbox.length ? m.inbox.shift()! : takeNews(m);
-  if (!text) return;
+  // What came to the chat meanwhile goes in as one batch, made now (what it has read since is left out). It waits on, and so
+  // does a line of the inbox, until its Enter is in.
+  const box = m.inbox, next = !steer && box.length ? { text: box[0], over: (sent: boolean) => { if (sent) box.shift(); } } : takeNews(m);
+  if (!next) return;
+  const text = next.text;
   m.sentAt = Date.now();
   m.sentCmd = !steer && /^\/\w/.test(text);
   if (m.kind === "codex" && !steer && !m.sentCmd && m.rollout) m.busy = true; // its task_started follows; task_complete frees it
-  typeIn(m, text);
-  more();
+  typeIn(m, text, (sent) => {
+    next.over(sent);
+    if (!sent) log(`${m.kind} [${m.tab.id}:${m.id}]: its terminal went before the Enter; what was typed in waits for the next one`);
+    if (!m.gone && tabs.has(m.tab.id)) more();
+  });
 }

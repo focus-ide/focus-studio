@@ -4,7 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
-import { keepCopy, writeSafe } from "../core/safeFile";
+import { keepCopy, newest, writeSafe } from "../core/safeFile";
 import { saveSettings } from "../core/settings";
 import * as G from "../git/git";
 import { isTabFolder } from "../tabs/tabFolders";
@@ -34,7 +34,7 @@ let projectsReadOk = true;
 export function loadProjects(): Project[] {
   const file = projectsFile();
   for (let i = 0; i < 3; i++) {
-    const list = readProjects(file);
+    const list = readProjects(newest(file));
     if (list) { projectsReadOk = true; return (projectsGood = list); }
     if (!fs.existsSync(file)) break;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);

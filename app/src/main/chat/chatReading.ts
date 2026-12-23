@@ -83,17 +83,20 @@ export function pauseMember(id: string, agent: MemberId, on: boolean, byAuto = f
   if (!on) wakeMember(id, agent); // the note goes at once when it is free
 }
 
-/** The line an AI connected again gets once, with its next delivery: what went by while it was disconnected. */
-export function missedNote(id: string, agent: MemberId): string {
+/** The line an AI connected again gets once, with its next delivery: what went by while it was disconnected. told: it got
+ *  the line, which is not repeated. */
+export function missedNote(id: string, agent: MemberId): { line: string; told: () => void } {
   const st = tabState(id), r = st.missed?.[agent], back = st.autoBack?.[agent], aside = st.aside?.[agent];
-  if ((!r && !back && !aside) || st.paused?.[agent]) return "";
-  if (r) delete st.missed![agent];
-  if (back) delete st.autoBack![agent];
-  if (aside) delete st.aside![agent];
-  saveTabState(id);
+  if ((!r && !back && !aside) || st.paused?.[agent]) return { line: "", told: () => {} };
+  const told = () => { // (one that came meanwhile stays)
+    if (r && st.missed?.[agent] === r) delete st.missed[agent];
+    if (back && st.autoBack?.[agent] === back) delete st.autoBack[agent];
+    if (aside && st.aside?.[agent] === aside) delete st.aside[agent];
+    saveTabState(id);
+  };
   const gone = r ? `While you were disconnected from the chat, ${r[0] === r[1] ? `message #${r[0]}` : `messages #${r[0]}-#${r[1]}`} ` +
     `went by; chat_history(after=${r[0] - 1}) shows them if you need them.` : "";
-  return [back, aside, gone].filter(Boolean).join(" ");
+  return { line: [back, aside, gone].filter(Boolean).join(" "), told };
 }
 
 export function registerChatPauseIpc() {

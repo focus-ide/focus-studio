@@ -107,20 +107,45 @@ export function tabState(id: string): TabState {
 
 /** Tabs whose chat was there but could not be read: that file is set aside before anything is written in its place. */
 export const unreadableStates = new Set<string>();
-export function writeTabState(id: string) {
+/** A tab's chat goes to disk. false: it could not; it stays unsaved (its timer stands) and is tried again, after a longer
+ *  pause each time. */
+export function writeTabState(id: string): boolean {
+  if (putTabState(id)) { saveWaits.delete(id); return true; }
+  const ms = Math.min(60_000, (saveWaits.get(id) ?? 500) * 2);
+  saveWaits.set(id, ms);
+  saveLater(id, ms);
+  return false;
+}
+const saveWaits = new Map<string, number>(); // the pause before the next try, after a write that failed
+function putTabState(id: string): boolean {
   const st = tabStates.get(id), dir = tabFolderOf(id);
-  if (!st || !dir) return;
+  if (!st || !dir) return true; // nothing to write
   if (unreadableStates.has(id)) {
     try { fs.copyFileSync(tabStateFile(dir), `${tabStateFile(dir)}.unread-${Date.now()}`); unreadableStates.delete(id); }
-    catch (e) { log(`chat save: the unread one cannot be set aside: ${e}`); return; }
+    catch (e) { log(`chat save: the unread one cannot be set aside: ${e}`); return false; }
   }
-  try { fs.mkdirSync(tabDataDir(dir), { recursive: true }); writeSafe(tabStateFile(dir), JSON.stringify(st)); }
-  catch (e) { log(`chat save: ${e}`); }
+  try {
+    fs.mkdirSync(tabDataDir(dir), { recursive: true });
+    if (writeSafe(tabStateFile(dir), JSON.stringify(st))) return true;
+    log("chat save: its file is held, the new one waits beside it");
+  } catch (e) { log(`chat save: ${e}`); }
+  return false;
 }
 
-export function saveTabState(id: string) {
+function saveLater(id: string, ms: number) {
   clearTimeout(saveTimers.get(id));
-  saveTimers.set(id, setTimeout(() => { saveTimers.delete(id); writeTabState(id); }, 400));
+  saveTimers.set(id, setTimeout(() => { saveTimers.delete(id); writeTabState(id); }, ms));
+}
+export const saveTabState = (id: string) => saveLater(id, 400);
+
+/** A tab's chat leaves memory: what is not on disk yet is written now, once more after a failure. */
+export function dropTabState(id: string) {
+  if (saveTimers.has(id) && !writeTabState(id)) writeTabState(id);
+  clearTimeout(saveTimers.get(id));
+  saveTimers.delete(id);
+  saveWaits.delete(id);
+  unreadableStates.delete(id);
+  tabStates.delete(id);
 }
 
 /** The tab's AIs and where it looks, for its next opening. */

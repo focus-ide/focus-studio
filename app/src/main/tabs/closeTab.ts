@@ -5,7 +5,7 @@ import * as path from "path";
 import { boardEdits } from "../board/board";
 import { screenAsks } from "../chat/chatDelivery";
 import { toldUpTo } from "../chat/chatReading";
-import { saveTimers, tabState, tabStates, unreadableStates, writeTabState } from "../chat/chatState";
+import { dropTabState, tabState, tabStates } from "../chat/chatState";
 import { setQuitting, win } from "../core/appState";
 import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
@@ -29,12 +29,10 @@ import { tabs } from "./tabs";
 
 /** A closed tab: its chat is written now and leaves memory; nothing is deleted (the tab can be opened again). */
 function forgetTab(id: string) {
-  if (saveTimers.has(id)) { clearTimeout(saveTimers.get(id)); saveTimers.delete(id); writeTabState(id); }
-  tabStates.delete(id);
+  dropTabState(id);
   tabFolders.delete(id);
   screenAsks.delete(id);
   boardEdits.delete(id);
-  unreadableStates.delete(id);
   for (const k of [...toldUpTo.keys(), ...autoStoppedAt.keys()]) if (k.startsWith(`${id}:`)) { toldUpTo.delete(k); autoStoppedAt.delete(k); }
 }
 

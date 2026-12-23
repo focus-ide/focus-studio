@@ -1,6 +1,6 @@
-// Whom a chat message is addressed to.
+// Whom a chat message is addressed to, and when it counts as read.
 const assert = require("node:assert/strict");
-const { test } = require("node:test");
+const { mock, test } = require("node:test");
 const { addTab, main } = require("./setup");
 const { addressed, wakes } = main("chat/chatAddressing");
 
@@ -64,4 +64,32 @@ test("whom a message wakes", () => {
   assert.equal(wakes({ ...m, to: ["m2"] }, "m1"), false);
   assert.equal(wakes({ ...m, to: ["m2"] }, "m2"), true);
   assert.equal(wakes({ ...m, quiet: true }, "m1"), false);
+});
+
+test("a message is read once its Enter went to the terminal it was typed into; else it goes to the next one, once", () => {
+  const { postToChat } = main("chat/chatMessages"), { newsFor } = main("chat/chatReading"), { chatNews } = main("chat/chatDelivery");
+  const { flush, memberSend } = main("members/terminalInput"), { tabState } = main("chat/chatState");
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2030, 0, 1) });
+  const wait = () => { for (let i = 0; i < 100; i++) mock.timers.tick(100); };
+  try {
+    for (const kind of ["claude", "codex"]) {
+      const id = `d-${kind}`, m = addTab(id, [["m1", kind, "John"]]).members[0], typed = { old: [], new: [] };
+      const terminal = (name) => ({ pid: 0, write: (s) => typed[name].push(s), kill() {} });
+      const unread = () => newsFor(id, "m1").map((x) => x.n), pasted = (name, text) => typed[name].filter((s) => s.includes(text)).length;
+      Object.assign(tabState(id), { title: "a tab", missed: { m1: [7, 9] } });
+      Object.assign(m, { pty: terminal("old"), up: true });
+      postToChat(id, "user", "hello");
+      flush(m);
+      assert.equal(chatNews(id, "m1"), ""); // on its way: a tool's answer does not bring it too
+      m.pty = terminal("new");
+      mock.timers.tick(150);
+      assert.deepEqual([pasted("old", "hello"), typed.old.includes("\r"), unread(), tabState(id).read?.m1 ?? 0], [1, false, [1], 0], kind);
+      wait();
+      assert.deepEqual([pasted("new", "hello"), pasted("new", "#7-#9"), typed.new.filter((s) => s === "\r").length, unread(), tabState(id).read.m1], [1, 1, 1, [], 1], kind);
+      memberSend(m, "a line");
+      m.pty = terminal("old");
+      wait();
+      assert.deepEqual([pasted("new", "a line"), pasted("old", "a line"), m.inbox], [1, 1, []], kind);
+    }
+  } finally { mock.timers.reset(); }
 });

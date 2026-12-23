@@ -1,6 +1,6 @@
 // Delivery: what is typed into an AI when something came for it, and when it is woken.
 import { ipcMain } from "electron";
-import { boardNote } from "../board/board";
+import { boardEdits, boardNote } from "../board/board";
 import { isBusy } from "../members/memberState";
 import { flush } from "../members/terminalInput";
 import { type Member, memberOf } from "../tabs/tabs";
@@ -18,39 +18,56 @@ export const steersNow = (m: Member) => newsFor(m.tab.id, m.id).some((x) => (x.f
 
 /** What is typed into an AI's terminal: everything that came meanwhile in ONE go, the user's messages first. Claude gets
  *  a single line naming them (their text comes with chat_history, the authors set by Focus, not as typed text; a short
- *  one-line message of the user or Focus alone comes whole); the others get them in full. */
-export function takeNews(m: Member): string | undefined {
+ *  one-line message of the user or Focus alone comes whole); the others get them in full. over: whether its Enter went to
+ *  the terminal the text was put into; only then it counts as read, else all of it still waits. */
+export function takeNews(m: Member): { text: string; over: (sent: boolean) => void } | undefined {
   const id = m.tab.id, sep = m.kind === "claude" ? " | " : "\n"; // Claude's notice stays one line
   if (tabState(id).paused?.[m.id]) return undefined;
   const chat = takeChat(m), back = missedNote(id, m.id);
   // what it missed while disconnected rides along as a line, or goes alone when nothing new came
-  const text = !back ? chat : chat === undefined ? `[Focus chat] ${back}` : `${chat}${sep}${back}`;
+  const text = !back.line ? chat?.text : !chat ? `[Focus chat] ${back.line}` : `${chat.text}${sep}${back.line}`;
   if (text === undefined) return undefined;
   const unsaid = m.unsaid ? "Your last answer was only in your terminal, Focus put it into the chat: answer with chat_post." : "";
-  m.unsaid = undefined;
   // the user's board edits and the open frames ride along (they never wake an AI by themselves)
-  return [text, unsaid, boardNote(id, m.id), framesNote(m)].filter(Boolean).join(sep);
+  const edits = [...(boardEdits.get(id)?.get(m.id) ?? [])], frames = m.tab.framesTold?.get(m.id);
+  const all = [text, unsaid, boardNote(id, m.id), framesNote(m)].filter(Boolean).join(sep);
+  goingIn.add(m);
+  const over = (sent: boolean) => {
+    goingIn.delete(m);
+    if (sent) {
+      chat?.told();
+      back.told();
+      if (unsaid) m.unsaid = undefined;
+      return;
+    }
+    boardEdits.get(id)?.get(m.id)?.unshift(...edits);
+    if (frames === undefined) m.tab.framesTold?.delete(m.id); else m.tab.framesTold?.set(m.id, frames);
+  };
+  return { text: all, over };
 }
-function takeChat(m: Member): string | undefined {
+/** AIs whose news is being typed in at this moment (its Enter is still to come): a tool's answer does not bring it too. */
+const goingIn = new WeakSet<Member>();
+function takeChat(m: Member): { text: string; told: () => void } | undefined {
   const id = m.tab.id, agent = m.id, fresh = newsFor(id, agent);
   if (!fresh.some((x) => wakes(x, agent) || (x.now && isBusy(m)))) return undefined;
   const st = tabState(id);
-  noteHeard(m, fresh);
   const order = [...fresh.filter((x) => x.from === "user"), ...fresh.filter((x) => x.from !== "user")];
   if (m.kind !== "claude") {
-    markRead(id, agent, order.map((x) => x.n));
-    return `[Focus chat] ${order.length === 1 ? "A new message" : `${order.length} new messages, the user's first`}:\n` +
-      order.map((x) => messageLine(id, x, st, agent)).join("\n");
+    return {
+      text: `[Focus chat] ${order.length === 1 ? "A new message" : `${order.length} new messages, the user's first`}:\n` +
+        order.map((x) => messageLine(id, x, st, agent)).join("\n"),
+      told: () => { noteHeard(m, fresh); markRead(id, agent, order.map((x) => x.n)); },
+    };
   }
-  toldUpTo.set(`${id}:${agent}`, Math.max(...fresh.map((x) => x.n)));
+  const told = () => { noteHeard(m, fresh); toldUpTo.set(`${id}:${agent}`, Math.max(...fresh.map((x) => x.n))); };
   const one = order.length === 1 ? order[0] : undefined;
   if (one && (one.from === "user" || one.from === "focus") && !one.images?.length && !one.media?.length && one.text.length <= 240 && !/[\r\n]/.test(one.text)) {
-    markRead(id, agent, [one.n]);
-    return `[Focus chat] ${messageLine(id, one, st, agent)}`;
+    return { text: `[Focus chat] ${messageLine(id, one, st, agent)}`, told: () => { told(); markRead(id, agent, [one.n]); } };
   }
   const all = unreadBy(st, agent).length;
-  return `[Focus chat] new: ${order.map((x) => `#${x.n} ${nameOf(id, x.from)}${x.to?.includes(agent) ? " to you" : ""}`).join(", ")}` +
+  const text = `[Focus chat] new: ${order.map((x) => `#${x.n} ${nameOf(id, x.from)}${x.to?.includes(agent) ? " to you" : ""}`).join(", ")}` +
     `${all > order.length ? ` (${all} unread in all)` : ""} - read them with chat_history`;
+  return { text, told };
 }
 
 /** The set of frames in the AIs' half, told to an AI when it changed since it last heard: "" else. */
@@ -79,10 +96,11 @@ export function wakeMember(id: string, agent: MemberId) {
  *  when nothing is new. The server adds it to its tools' answers, the chat's answers get it here. */
 export function chatNews(id: string, agent: MemberId): string {
   const m = memberOf(id, agent);
-  if (!m) return "";
+  if (!m || goingIn.has(m)) return "";
   const st = tabState(id), notes = [boardNote(id, agent), framesNote(m)];
   if (st.paused?.[agent]) return notes.filter(Boolean).join("\n"); // disconnected from the chat: nothing of it comes (chat_history still works)
-  const list = unreadBy(st, agent), tail = [missedNote(id, agent), ...notes].filter(Boolean).join("\n");
+  const list = unreadBy(st, agent), missed = missedNote(id, agent), tail = [missed.line, ...notes].filter(Boolean).join("\n");
+  missed.told();
   if (!list.length) return tail;
   const full = list.filter((x) => (x.from === "user" && wakes(x, agent)) || x.now);
   if (full.length) markRead(id, agent, full.map((x) => x.n));

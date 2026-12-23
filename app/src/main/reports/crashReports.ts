@@ -125,6 +125,7 @@ async function flushCrashes() {
       st.queue = (st.queue ?? []).filter((q) => Date.now() - q.at < 7 * 86_400_000);
       const next = st.queue[0];
       if (!next) { saveCrashState(st); return; }
+      if (!crashOn()) { log("crash report: switched off, the rest is not sent"); return; } // asked before each one
       const body = Buffer.from(JSON.stringify({
         v: 1, install: installId(), kind: "crash", focus: app.getVersion(), claude: claudeVersion.slice(0, 64),
         os: `${process.platform} ${os.release()}`.slice(0, 64), text: next.text,
