@@ -6,7 +6,7 @@ import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { nameParts, NAMES } from "../members/names";
 import { relToTab } from "../tabs/tabFolders";
-import { memberOf, othersOf } from "../tabs/tabs";
+import { othersOf } from "../tabs/tabs";
 import { chatImageDir, lockFile } from "./chatImages";
 import { clipsNote } from "./chatMedia";
 import { type MemberId, type MessageFrom, type ChatMsg, type TabState, nameOf } from "./chatState";
@@ -18,7 +18,7 @@ export function messageLine(id: string, m: ChatMsg, st: TabState, agent: MemberI
   const re = m.re != null ? st.msgs.find((x) => x.n === m.re) : undefined;
   const lines = m.text ? m.text.split(/\r?\n/) : [];
   const extra = [
-    ...(m.images?.length ? [`[images: ${m.images.map((p) => relToTab(id, p)).join(", ")} - ${memberOf(id, agent)?.kind === "gemini" ? "read_file opens each" : `chat_media(${m.n}) shows them`}]`] : []),
+    ...(m.images?.length ? [`[images: ${m.images.map((p) => relToTab(id, p)).join(", ")} - chat_media(${m.n}) shows them]`] : []),
     ...(m.media?.length ? clipsNote(id, m, agent).split("\n") : []),
   ];
   const about = [m.to ? `to ${m.to.map((x) => (x === agent ? "you" : nameOf(id, x))).join(", ")}` : "", re ? `reply to #${re.n} ${nameOf(id, re.from)}` : ""]
