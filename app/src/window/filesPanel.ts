@@ -55,7 +55,8 @@ function middle(s: string, n: number): string {
 }
 
 // File lists: by kind of change (conflicts, changed, new, renamed, deleted), then scripts before other files (others
-// grouped by extension), then by path.
+// grouped by extension), then by path. A .meta file (Unity) stands right after its file, a folder's .meta before the first
+// listed file of that folder; only a .meta with neither in the list is sorted on its own.
 const STATUS_ORDER = "UMA?RCD";
 const SCRIPT_EXT = new Set(["cs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "gd", "c", "cc", "cpp", "h", "hpp", "java",
   "kt", "go", "rs", "swift", "lua", "shader", "hlsl", "cginc", "compute", "glsl"]);
@@ -63,7 +64,27 @@ const extOf = (p: string) => { const n = p.slice(p.lastIndexOf("/") + 1), d = n.
 function sortFiles<T extends FileEntry>(list: T[]): T[] {
   const st = (f: T) => { const i = STATUS_ORDER.indexOf(f.status[0] ?? ""); return i < 0 ? STATUS_ORDER.length : i; };
   const ty = (f: T) => (SCRIPT_EXT.has(extOf(f.path)) ? "" : "~" + extOf(f.path));
-  return [...list].sort((a, b) => st(a) - st(b) || ty(a).localeCompare(ty(b)) || a.path.localeCompare(b.path, undefined, { sensitivity: "base", numeric: true }));
+  const byPath = (a: T, b: T) => a.path.localeCompare(b.path, undefined, { sensitivity: "base", numeric: true });
+  const order = (a: T, b: T) => st(a) - st(b) || ty(a).localeCompare(ty(b)) || byPath(a, b);
+
+  const isMeta = (f: T) => f.path.endsWith(".meta");
+  const files = list.filter((f) => !isMeta(f)).sort(order);
+  const listed = new Set(files.map((f) => f.path));
+  const firstIn = new Map<string, string>(); // folder -> its first listed file
+  for (const { path } of files) {
+    for (let i = path.lastIndexOf("/"); i > 0; i = path.lastIndexOf("/", i - 1)) {
+      if (!firstIn.has(path.slice(0, i))) firstIn.set(path.slice(0, i), path);
+    }
+  }
+  const before = new Map<string, T[]>(), after = new Map<string, T[]>(), alone: T[] = [];
+  for (const meta of list.filter(isMeta).sort(byPath)) {
+    const owner = meta.path.slice(0, -".meta".length);
+    const inside = firstIn.get(owner);
+    if (listed.has(owner)) after.set(owner, [meta]);
+    else if (inside) before.set(inside, [...(before.get(inside) ?? []), meta]);
+    else alone.push(meta);
+  }
+  return [...files, ...alone].sort(order).flatMap((f) => [...(before.get(f.path) ?? []), f, ...(after.get(f.path) ?? [])]);
 }
 
 // ---- branch tree geometry ----

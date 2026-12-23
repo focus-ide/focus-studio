@@ -437,7 +437,8 @@ edge can be dragged from 15 % to 50 % (the same for all tabs, kept between runs)
 click a part to make it active (the others shrink; that first click only opens it, nothing inside is picked), click
 its header again or press Esc to return to equal sizes.
 File rows show the folder (small, grey) before the name; lists are sorted by kind of change (conflict, changed, new,
-renamed, deleted), then scripts before other files (those grouped by extension), then by path. The parts:
+renamed, deleted), then scripts before other files (those grouped by extension), then by path. A Unity `.meta` stands
+right after its file, a folder's `.meta` before the first listed file of that folder. The parts:
 
 1. **"Branch" <name>** — the branch's commit tree, newest on top, down to the row "branched off <parent>" (the merge
    base with the parent). The line is the branch's first-parent history; merges from the parent are ordinary dots on it.
