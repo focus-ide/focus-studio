@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.91",
+    "ru": [
+      "Поддержка Gemini.",
+      "Улучшение работы с доской.",
+      "Небольшие правки."
+    ],
+    "en": [
+      "Gemini support.",
+      "Improved work with the board.",
+      "Minor fixes."
+    ]
+  },
+  {
     "version": "0.1.90",
     "ru": [
       "Улучшение работы с доской.",
