@@ -37,6 +37,7 @@
 
 window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/", location.href).href; // read when the fonts register: set first
 const X = await import("./vendor/excalidraw.js");
+const { Words } = await import("./words.js");
 const { Excalidraw, MainMenu, createElement: h, createRoot, convertToExcalidrawElements, exportToBlob, serializeAsJSON,
   newElementWith, CaptureUpdateAction, FONT_FAMILY, getSceneVersion, getCommonBounds, loadMermaid,
   viewportCoordsToSceneCoords } = X;
@@ -65,6 +66,8 @@ for (const [f, unicodeRange] of NUNITO) {
 }
 
 let api;
+/** Selecting the words of the pictures that Focus drew from a text (words.js), once the board is up. */
+let words;
 let loadedOk;
 /** The scene is loaded (Excalidraw takes its initial data a moment after it is up): the agents' calls wait for it. */
 const loaded = new Promise((r) => { loadedOk = r; });
@@ -146,6 +149,7 @@ function start({ scene, files: pics, lang, labels }) {
   if (started) return;
   started = true;
   if (labels?.ref) refLabel = String(labels.ref);
+  if (labels?.copy) copyLabel = String(labels.copy);
   let data = null;
   try { data = scene ? JSON.parse(scene) : null; } catch { data = null; }
   // the scene's pictures: from their files; one still inside the scene (old format, not written out) stays as it is
@@ -192,6 +196,8 @@ function start({ scene, files: pics, lang, labels }) {
 
 let lastVersion = "", saveTimer = 0, idsTimer = 0;
 function changed(elements, state, files) {
+  words ??= new Words(api, live, (e) => { const p = viewportCoordsToSceneCoords(e, api.getAppState()); return [p.x, p.y]; });
+  words.follow();
   if (glass < 1 && (state.openDialog?.name === "imageExport") === (plainBg(state.viewBackgroundColor) !== state.viewBackgroundColor)) setTimeout(drawBg, 0); // another colour picked, that dialog opened or closed
   const v = `${getSceneVersion(elements)}:${Object.keys(files).length}`;
   if (v === lastVersion) return;
@@ -394,7 +400,7 @@ function describe(e, all) {
   const out = [e.id, kindOf(e)];
   const text = textOf(e, all);
   if (text) out.push(quote(text));
-  if (e.customData?.explain) out.push(`${quote(e.customData.file)} (made by board_explain)`);
+  if (e.customData?.explain) out.push(`${quote(e.customData.file)} (made by ${e.customData.page ? "board_page" : "board_explain"})`);
   if (e.type === "arrow" || e.type === "line") {
     const from = e.startBinding?.elementId, to = e.endBinding?.elementId;
     if (from || to) out.push(`${from ?? "(free end)"} -> ${to ?? "(free end)"}`);
@@ -767,8 +773,9 @@ async function update(a) {
     else if (w || hh) { nw = w ?? hh / r; nh = hh ?? w * r; }
     else { const s = Math.min(now.width / pic.nw, now.height / pic.nh); nw = pic.nw * s; nh = pic.nh * s; }
     const nx = w || hh ? now.x : now.x + (now.width - nw) / 2, ny = w || hh ? now.y : now.y + (now.height - nh) / 2;
+    const { explain: _text, drawn: _width, page: _page, words: _words, ...rest } = cur(e.id).customData ?? {}; // the old picture's own
     set(e, { fileId: pic.fileId, status: "saved", x: nx, y: ny, width: nw, height: nh,
-      customData: a.explain ? explained(a) : { ...(e.customData ?? {}), file: fileName(a.file) } });
+      customData: a.explain ? explained(a) : { ...rest, file: fileName(a.file) } });
     done.push(`picture ${quote(a.explain ? a.name : fileName(a.file))} at ${r0(nx)},${r0(ny)} size ${r0(nw)}x${r0(nh)}`);
   } else if ((w || hh) && e.type !== "arrow" && e.type !== "line") {
     set(e, { width: w ?? e.width, height: hh ?? e.height });
@@ -903,18 +910,19 @@ async function flow({ mermaid, title, frame, x, y }) {
 
 // ---------- explanations ----------
 
-/** What an explanation's picture keeps with it: its point as the name, the text it was drawn from and at what width. */
-const explained = (a) => ({ file: String(a.name ?? ""), explain: String(a.explain), drawn: a.drawn });
+/** What an explanation's picture keeps with it: its point as the name, the text it was drawn from and at what width,
+ *  whether it is a page (board_page), and where its words are (words.js; one string, so that copies of the item share it). */
+const explained = (a) => ({ file: String(a.name ?? ""), explain: String(a.explain), drawn: a.drawn, ...(a.page ? { page: true } : {}), words: a.words });
 
-/** board_explain: the panel drew the text (a.png), the picture goes on the board like any other and keeps its text;
+/** board_explain, board_page: the panel drew the text (a.png), the picture goes on the board like any other and keeps its text;
  *  with an item it is drawn anew in that picture's place; an item without a text: its text is given. */
-async function explain({ item, text, png, name, width, frame, x, y }) {
+async function explain({ item, text, png, name, width, page, words, frame, x, y }) {
   const e = item != null && item !== "" ? resolve(mapOf(live()), item) : undefined;
   if (item != null && item !== "" && !e?.customData?.explain)
-    return { text: `${item} is not a picture made by board_explain (board_get lists them).` };
+    return { text: `${item} is not a picture made by board_explain or board_page (board_get lists them).` };
   if (!png) return { text: `The text of ${e.id}:\n${e.customData.explain}`, width: e.customData.drawn };
   const url = URL.createObjectURL(new Blob([png], { type: "image/png" }));
-  const made = { dataURL: url, contentId: await contentId(`${text}|${width}|${light}`), mimeType: "image/png", explain: text, name, drawn: width };
+  const made = { dataURL: url, contentId: await contentId(`${text}|${width}|${light}|${words}`), mimeType: "image/png", explain: text, name, drawn: width, page, words };
   try { // one the user made smaller or bigger stays so
     const res = e ? await update({ ...made, item: e.id, width: e.width * width / e.customData.drawn, x, y, frame })
       : await add({ items: [{ ...made, type: "image", width, x, y, frame }] });
@@ -1056,7 +1064,7 @@ function aim(box, mode, zoom) {
   }
   return centred([(x1 + x2) / 2, (y1 + y2) / 2], nz);
 }
-/** The view that lets a person read a picture made by board_explain: as wide as the screen's free part, at most 100%; one
+/** The view that lets a person read a picture made by board_explain or board_page: as wide as the screen's free part, at most 100%; one
  *  higher than that part is shown from its top. */
 function reading([x1, y1, x2, y2]) {
   const { w, h } = viewNow(), z = clampZoom(Math.min(1, w / Math.max(1, x2 - x1)));
@@ -1172,7 +1180,7 @@ function view({ ids, x, y, zoom }, agent) {
 // ([board: image «cat.png» #i7]); the agents look at those ids with board_shot or board_get. A click on a reference in
 // the chat brings its items into view here (show).
 
-let refLabel = "Reference in message";
+let refLabel = "Reference in message", copyLabel = "Copy the selected text";
 /** Where the last right-click was, in board px. */
 let menuAt = null;
 window.addEventListener("contextmenu", (e) => {
@@ -1186,12 +1194,14 @@ function frameAt(p) {
   return live().filter((f) => isFrame(f) && p[0] >= f.x && p[0] <= f.x + f.width && p[1] >= f.y && p[1] <= f.y + f.height)
     .sort((a, b) => a.width * a.height - b.width * b.height)[0];
 }
-/** Focus's items of the right-click menu (excalidraw.js asks, see the top): "element" - the selection, "canvas" - the
- *  frame under the click, if any. An action Excalidraw runs as its own; false: nothing for Excalidraw to change. */
+/** Focus's items of the right-click menu (excalidraw.js asks, see the top): "element" - the selection (before it, the words
+ *  selected on a picture), "canvas" - the frame under the click, if any. An action Excalidraw runs as its own; false: nothing for Excalidraw to change. */
 window.focusMenu = (type) => {
   if (!api) return [];
   const item = (ids) => ({ name: "focusReference", focusLabel: refLabel, perform: (_els, st) => { refer(ids(st)); return false; } });
-  if (type === "element") return [item((st) => Object.keys(st.selectedElementIds ?? {}).filter((id) => st.selectedElementIds[id]))];
+  if (type === "element") return [
+    ...(words?.text() ? [{ name: "focusCopyWords", focusLabel: copyLabel, perform: () => { document.execCommand("copy"); return false; } }] : []),
+    item((st) => Object.keys(st.selectedElementIds ?? {}).filter((id) => st.selectedElementIds[id]))];
   const f = frameAt(menuAt);
   return f ? [item(() => [f.id])] : [];
 };
@@ -1199,7 +1209,7 @@ window.focusMenu = (type) => {
 /** The right-click menu keeps only these of Excalidraw's items (excalidraw.js hands its lists here, see the top; the
  *  shortcuts all stay): a short menu of everyday moves, nothing that leaves the board or changes how it looks. */
 const MENU_KEEP = {
-  element: new Set(["focusReference", "copy", "paste", "copyAsPng", "duplicateSelection", "deleteSelectedElements",
+  element: new Set(["focusCopyWords", "focusReference", "copy", "paste", "copyAsPng", "duplicateSelection", "deleteSelectedElements",
     "bringToFront", "sendToBack", "group", "ungroup", "toggleElementLock"]),
   canvas: new Set(["focusReference", "paste", "selectAll", "unlockAllElements"]), // the last one only when something is locked
 };

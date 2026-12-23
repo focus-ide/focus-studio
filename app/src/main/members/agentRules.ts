@@ -129,6 +129,8 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "BOARD: a whiteboard shared with the user, kept with the tab. Put on it what is easier to see than to read: a plan, flows, a " +
     "structure, references, the outcome of a discussion. To explain something (how it works, what changed, why it breaks) or " +
     "when asked for a scheme: board_explain - a short text becomes a clear picture; call it without arguments for the format. " +
+    "A table, a list, a comparison, any formatted text: board_page (Markdown, HTML tags) - the user selects and copies its " +
+    "words; never put a picture of text or of a table that you rendered yourself. " +
     "What the user will move and edit by hand: board_add (cards, notes, shapes, texts, images, frames), board_link, board_flow " +
     "(a diagram from Mermaid text), board_update, board_remove, board_batch. board_get lists everything with ids, " +
     "board_shot shows it - look before you build on what is there. One frame per topic, short texts. The view is the user's: " +

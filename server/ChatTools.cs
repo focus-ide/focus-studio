@@ -272,7 +272,7 @@ public sealed class ChatTools(TabContext ctx)
         "first: it gives the format. Returns the picture - look at it - with its id and warnings; then show it to the user " +
         "(board_view with the id) and say the main thing in the chat in a sentence or two. id alone gives a picture's " +
         "text, id with a text draws it anew in the same place. It is one picture: when the user wants to move the boxes " +
-        "themself, use board_add or board_flow; for curves, charts and 3D, canvas_draw.")]
+        "themself, use board_add or board_flow; for curves, charts and 3D, canvas_draw; for text and tables to read, board_page.")]
     public Task<CallToolResult> BoardExplain(UiHub hub,
         [Description("The text of the explanation; its first line is 'form: the point in one sentence'. Omit it to get the format.")] string? text = null,
         [Description("Optional: a picture made by board_explain, to change it (i7).")] string? id = null,
@@ -281,6 +281,26 @@ public sealed class ChatTools(TabContext ctx)
         [Description("Optional x of its top-left corner; without x and y it goes below what is on the board.")] double? x = null,
         [Description("Optional y of its top-left corner.")] double? y = null) =>
         BoardPicture(hub, "explain", new JsonObject
+        {
+            ["text"] = text, ["item"] = id, ["width"] = width, ["frame"] = frame, ["x"] = x, ["y"] = y,
+        });
+
+    [McpServerTool(Name = "board_page"), Description(
+        "Put formatted text on the Board: a table, a comparison, a list, a long note - what the user will read, select and " +
+        "copy word by word. Always this for text and tables, never an image you rendered yourself: in that one nothing can " +
+        "be selected. The text is Markdown: # title, ## headings, lists, **bold**, `code`, tables (in a cell '- one<br>- two' " +
+        "is a list), quotes, code blocks. HTML tags work in it too, with style, colspan and rowspan: take <table> when the " +
+        "cells hold much. The look (fonts, lines, dark or light) is the board's; class=\"good\", \"bad\", \"warn\" or \"dim\" on a cell, " +
+        "a paragraph or a <span> colours it. No scripts, no images. Returns the picture - look at it - with its id and " +
+        "warnings. id alone gives a page's text, id with a text draws it anew in the same place.")]
+    public Task<CallToolResult> BoardPage(UiHub hub,
+        [Description("The page: Markdown, HTML tags allowed.")] string? text = null,
+        [Description("Optional: a page made by board_page, to change it (i7).")] string? id = null,
+        [Description("Optional width in board pixels (360-1600), by default as the board is on the screen (760-1100); a table of many columns wants more.")] double? width = null,
+        [Description("Optional existing frame to put it in (id or title).")] string? frame = null,
+        [Description("Optional x of its top-left corner; without x and y it goes below what is on the board.")] double? x = null,
+        [Description("Optional y of its top-left corner.")] double? y = null) =>
+        BoardPicture(hub, "page", new JsonObject
         {
             ["text"] = text, ["item"] = id, ["width"] = width, ["frame"] = frame, ["x"] = x, ["y"] = y,
         });
@@ -412,7 +432,7 @@ public sealed class BoardItem
     public string? Color { get; set; }
     [JsonPropertyName("fill"), Description("Optional fill: red, green, blue, yellow, orange, violet, pink, teal, grey, white, none or #rrggbb.")]
     public string? Fill { get; set; }
-    [JsonPropertyName("file"), Description("For an image: the file (png, jpg, gif, webp, svg), absolute or relative to the tab's folder.")]
+    [JsonPropertyName("file"), Description("For an image: the file (png, jpg, gif, webp, svg), absolute or relative to the tab's folder. Not for text or tables: board_page.")]
     public string? File { get; set; }
     [JsonPropertyName("frame"), Description("Optional frame to put it in: an existing frame's id or title, or the text of a frame added in the same call.")]
     public string? Frame { get; set; }

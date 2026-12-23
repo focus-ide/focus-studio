@@ -15,7 +15,7 @@
 // References: the board's right-click menu starts with "Reference in message" (the board asks Excalidraw for it): the
 // items clicked come here (onRef) and the chat puts a reference to them into its input; a reference clicked in the chat
 // comes back (show) and brings them into view. The board tells which items it has (has()), for references to removed ones.
-import { explain } from "./explain/picture.js";
+import { explain, page } from "./explain/picture.js";
 import { HELP } from "./explain/help.js";
 import { t, lang } from "./i18n.js";
 import type { MemberInfo } from "../tabTypes.js";
@@ -87,7 +87,7 @@ export class BoardFrame {
       void this.api.boardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
         // the pictures' bytes move into the frame (not copied): it keeps them as blobs, not as base64 text
         const bufs = files.map((f) => f.bytes.buffer).filter((b, i, a) => b instanceof ArrayBuffer && a.indexOf(b) === i) as ArrayBuffer[];
-        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("board.ref") } }, "*", bufs);
+        this.frame.contentWindow?.postMessage({ type: "init", scene, files, lang: lang(), labels: { ref: t("board.ref"), copy: t("board.copyWords") } }, "*", bufs);
         this.tellMembers();
         this.setTheme();
         // an oval clicked before the board was up
@@ -259,10 +259,11 @@ export class BoardFrame {
       if (!ok) return "The board did not load: nothing was changed. Try again in a moment.";
     }
     let small: Blob | undefined, warnings = "";
-    if (op === "explain") {
-      const drawn = await this.explain(args, (a) => this.ask(op, a, agent, label));
+    if (op === "explain" || op === "page") {
+      const drawn = await this.drawn(op, args, (a) => this.ask("explain", a, agent, label));
       if (typeof drawn === "string") return drawn;
       ({ args, small, warnings } = drawn);
+      op = "explain"; // the board puts both on in one way
     }
     args = await this.pictures(op, args);
     const change = !READS.has(op);
@@ -292,12 +293,12 @@ export class BoardFrame {
     });
   }
 
-  /** board_explain: the text drawn as a picture for the board, or the answer when there is nothing to draw (no text: the
-   *  format; an id alone goes on to the board, which knows the picture's text). A picture drawn anew keeps its width. */
-  private async explain(args: Record<string, unknown>, ask: (args: Record<string, unknown>) => Promise<Reply>):
+  /** board_explain, board_page: the text drawn as a picture for the board, or the answer when there is nothing to draw (no
+   *  text: the format; an id alone goes on to the board, which knows the picture's text). One drawn anew keeps its width. */
+  private async drawn(op: "explain" | "page", args: Record<string, unknown>, ask: (args: Record<string, unknown>) => Promise<Reply>):
     Promise<string | { args: Record<string, unknown>; small?: Blob; warnings: string }> {
     const text = typeof args.text === "string" ? args.text : "";
-    if (!text.trim()) return args.item ? { args, warnings: "" } : HELP;
+    if (!text.trim()) return args.item ? { args, warnings: "" } : op === "page" ? "Give the text, or the id of a page to get its text." : HELP;
     let width = Number(args.width) || undefined;
     if (args.item) {
       const was = await ask({ item: args.item });
@@ -307,11 +308,11 @@ export class BoardFrame {
     // as wide as the board is on the screen, so that it is read without zooming out; an unseen board has no width
     if (!width && this.frame.clientWidth) width = Math.min(1100, Math.max(760, this.frame.clientWidth - 40));
     const light = !!this.root.closest("[data-skin]")?.hasAttribute("data-light");
-    const drawn = await explain(text, { width, light });
-    if ("errors" in drawn) return "Not drawn, the board is as it was. Fix and call again (board_explain without arguments gives the format):\n" +
+    const drawn = await (op === "page" ? page : explain)(text, { width, light });
+    if ("errors" in drawn) return `Not drawn, the board is as it was. Fix and call again${op === "page" ? "" : " (board_explain without arguments gives the format)"}:\n` +
       drawn.errors.map((e) => `  line ${e.line}: ${e.text}`).join("\n");
-    const { png, small, warnings } = drawn;
-    return { small, args: { ...args, png: new Uint8Array(await png.arrayBuffer()), name: drawn.point, width: drawn.width },
+    const { png, small, warnings, name, words } = drawn;
+    return { small, args: { ...args, png: new Uint8Array(await png.arrayBuffer()), name, width: drawn.width, page: op === "page", words },
       warnings: warnings.length ? `\nLook at:\n${warnings.map((w) => `  - ${w}`).join("\n")}` : "" };
   }
 

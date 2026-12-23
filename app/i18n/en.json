@@ -707,6 +707,7 @@
   "board.follow": "{name}\nClick: go to its last change on the board and follow its changes",
   "board.following": "{name} · you follow its changes: the view goes to each of them, and only it may move the view. Click to stop (moving or zooming the board yourself stops it too)",
   "board.ref": "Reference in message",
+  "board.copyWords": "Copy the selected text",
   "board.refWord": "board",
   "board.refImage": "image",
   "board.refCard": "card",

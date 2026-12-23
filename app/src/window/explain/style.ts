@@ -1,5 +1,6 @@
 // The look of an explanation: its own colours, dark or light as the board is. --c is the colour of one thing or party.
-export const CSS = `
+/** Of every page: the colours, the title, the lines at the bottom. */
+export const BASE = `
 .root{
   --bg:#10141d; --pn:#171d29; --ln:#2b3446; --tx:#e6eaf4; --dim:#98a3ba; --mute:#6c768c; --ok:#46c98b; --no:#f06a6a; --wa:#e5b445; --mix:#fff; box-sizing:border-box;
   background:var(--bg); color:var(--tx); font:400 15px/1.38 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; -webkit-font-smoothing:antialiased
@@ -14,6 +15,9 @@ export const CSS = `
 .ft{margin-top:22px;padding-top:12px;border-top:1px solid var(--ln);color:var(--dim);font-size:13.5px}
 .ft p{margin:3px 0}
 .ft .src{color:var(--mute);font-family:Consolas,monospace;font-size:12.5px}
+`;
+/** Of the forms of an explanation. */
+export const FORMS_CSS = `
 .num{
   flex:none; display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%; font-size:12.5px; font-weight:650; color:var(--dim);
   background:color-mix(in srgb,var(--mix) 9%,transparent)

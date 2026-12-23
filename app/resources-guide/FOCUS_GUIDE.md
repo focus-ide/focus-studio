@@ -670,6 +670,12 @@ on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, refer
 - **Explanations**: asked to explain something or to draw a scheme, an AI puts a picture on the board (`board_explain`): what
   lies where after each step, who does what, before and after, how long things take, thresholds, values that decide, a choice. It is one whole
   picture: it can be moved, scaled and drawn over; what is inside is changed by asking the AI, and the picture keeps its place.
+- **Text and tables**: formatted text (tables, lists, comparisons) an AI puts on the board as a page (`board_page`). It is one
+  picture too and looks like the explanations.
+- **Selecting words**: on pages and explanations the words can be selected with the mouse, as on a web page: over a word the cursor
+  turns into a text one; drag to select, double click for a word, triple for a paragraph, Shift+click to extend; Ctrl+C or the
+  right-click menu copies, Esc clears. Cells of a table are copied with tabs between them. A plain click on a word selects the whole picture; it is moved by
+  dragging any place without words. This works with the selection tool, not on ordinary pictures (files, screenshots).
 - The user's edits reach the AIs as a short line with their next chat delivery, without waking them ("The user changed the
   board - frame f2 «02 · Mill»: moved 2 (c3, c4), edited 1 (t2)"); `board_get` and `board_shot` show the board itself.
 - **Reference in message** (the first item of the right-click menu): puts a reference to the clicked item - or the whole
@@ -867,12 +873,17 @@ The chat, the board, the result:
   (values that decide), `flow` (choices). Without arguments it returns the format. Returns the picture with its id and warnings, or what is wrong in the text and in which line.
   `id` alone returns the text of a picture made before, `id` with a text draws it anew in the same place. By
   default it is as wide as the board is on the screen (760-1100); a `width` under 640 gives one narrow column.
+- `board_page(text?, id?, width?, frame?, x?, y?)` — formatted text as a page whose words the user can select and copy: Markdown
+  (headings, lists, tables, code, quotes) with HTML tags where Markdown is not enough (`<table>` with lists in cells, `colspan`,
+  `style`); `class="good|bad|warn|dim"` colours a cell, a paragraph or a word. No scripts, no images. Returns the picture with
+  its id and warnings; `id` alone returns a page's text, `id` with a text draws it anew in the same place. Width 360-1600, by
+  default as the board is on the screen (760-1100); at most 5000 high.
 - `board_flow(mermaid, title?, frame?, x?, y?)` — a diagram from Mermaid text (flowchart without subgraphs, sequence,
   class diagram; other kinds and subgraphs come as a picture), made of ordinary board items; `title` wraps it in a new
   frame.
 - `board_view(ids?, x?, y?, zoom?)` — moves the user's view of the Board (see
   "Board"): `ids` = items, exact texts or frame titles brought into view (zoomed out only if they do not fit; a
-  view zoomed out below 50% comes in to at most 100%; one picture of `board_explain` by its width, a high one from its
+  view zoomed out below 50% comes in to at most 100%; one picture of `board_explain` or `board_page` by its width, a high one from its
   top); `x`, `y` = a board point put in the middle; `zoom` = 1 for
   100% (0.1–30), alone it keeps the middle; nothing = the whole board (at most 100%). Refused while the user follows
   another AI; waits while the user is drawing or the Board is off the screen; answers what the view shows now
