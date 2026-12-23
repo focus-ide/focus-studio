@@ -1,51 +1,72 @@
+<div align="center">
+
+<img src="site/public/icon.png" width="76" alt="">
+
 # Focus
 
-Focus is a Windows desktop app in which one person works with several AI assistants at once: any number of Claudes
-(Claude Code) and ChatGPTs (Codex) in one shared chat. It is for people who already use these programs to write code, make
-small games or build pages, and want to see what the AIs do and steer them from one window.
+**A desktop studio where several AIs work on your project together.**<br>
+One chat, one board, one folder, and you see everything they do.
 
-Focus does not replace Claude Code or Codex. Behind each AI is its real command-line program, running under your own account.
+<a href="https://focusstudio.dev/download"><img src="docs/images/download.webp" height="50" alt="Download for Windows"></a>
 
-## What you can do with it
+[Website](https://focusstudio.dev) &nbsp;·&nbsp; [First steps](https://focusstudio.dev/start) &nbsp;·&nbsp; [Guide](https://focusstudio.dev/guide) &nbsp;·&nbsp; [Versions](https://github.com/focus-ide/focus-studio/releases)
 
-**Talk to several AIs in one place.** A tab is a chat. Each AI in it has a name (Claude John, GPT Colin); write to one by its
-name or to all of them. They see the same chat and work in the same folder. When a program asks for a permission or an answer,
-the question comes to the chat as a card with buttons.
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/windows.webp"><img src="docs/images/windows-day.webp" alt="Five Focus windows: a 3D island, a chart of rain, a map of changes, a board"></picture>
 
-**See the work beside the chat.** The AIs open the frames that fit the work, or you pick them:
+</div>
 
-- **Git**: the branch's commits and changed files; stage, revert, commit, push, open a pull request (GitHub, Bitbucket).
-- **Map of changes**: every changed file is a card with its diff and, from the AI, a short "why". Cards can be grouped, linked and laid
-  out as a story. The same changes can be shown in other views, and there is a canvas for 2D and 3D drawings.
-- **Board**: a whiteboard (Excalidraw) that you and the AIs draw on together.
-- **Result**: the page being made, such as a game, a 3D scene, an animation or a site, at phone or desktop size. Each AI tests
-  its own hidden copy of the page.
-- **Versions**: if turned on in the settings, the AIs save versions of the tab's folder; you can look at an old one and return
-  to it.
+Focus runs [Claude Code](https://claude.com/claude-code) and [Codex](https://openai.com/codex), the real command-line programs, under your own accounts. Settle as
+many of them in a tab as the job needs. Each has a name, they share a chat and a folder, and what they make opens beside the talk.
 
-**Work on branches.** Each branch can be opened in its own copy of the project (a git worktree), so several tabs work on one
-repository without getting in each other's way. "Jump" moves a branch into the project's main folder. An AI can also review a
-branch and put its remarks on the map.
+<table>
+<tr>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/chat.webp"><img src="docs/images/chat-day.webp" alt="The chat of a tab"></picture>
+<h3>One chat for the whole crew</h3>
+Write to everyone, or to one of them by name. They answer each other and split the work. Questions and permissions come to the chat as cards with buttons.
+</td>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/board.webp"><img src="docs/images/board-day.webp" alt="The shared board"></picture>
+<h3>A board you share</h3>
+Sketch, drop pictures, move notes around. They draw on the same board and read what you drew.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/map.webp"><img src="docs/images/map-day.webp" alt="The map of changes"></picture>
+<h3>A map of the changes</h3>
+Every edit is a card with its diff and a short reason. The cards are laid out as a story, so a branch reads from beginning to end.
+</td>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/result.webp"><img src="docs/images/result-day.webp" alt="The running result"></picture>
+<h3>The result, running</h3>
+A page, a game, a scene or a chart opens in the window, at phone size or full width. Mark a spot on it and send it to the chat.
+</td>
+</tr>
+</table>
 
-**Ask about C# code.** For C# projects, Unity and Godot included, a local server indexes the code, so the AIs can find who
-calls what and where a script is attached.
+<sub>Gemini and GLM are in the pictures ahead of time. Today Focus works with Claude Code and Codex.</sub>
 
-**Keep an eye on helpers and limits.** You see what each AI is doing and how many helpers (subagents) it has at work, and how
-much of the accounts' usage limits is spent. Close to a limit the autopause stops the AIs of that account and lets them go on
-when the limit renews.
+## Also inside
 
-**Change the look.** Skins can be chosen per tab and per project, and you can [make your own](app/skins/SKINS.md). The interface is in English
-and Russian.
-
-The full guide is [app/resources-guide/FOCUS_GUIDE.md](app/resources-guide/FOCUS_GUIDE.md). It is written for the AIs, so that
-they can answer questions about Focus, and reads well for people too.
+- **Branches.** Each tab can open a branch in its own copy of the project, so five tasks go on at once.
+- **Git.** Stage, commit, push, open pull requests on GitHub and Bitbucket, review someone else's branch on the map.
+- **Limits.** How much of each account is spent. Close to the limit the crew pauses, and goes on when it renews.
+- **C# index.** In C#, Unity and Godot projects the AIs can ask who calls what and where a script is attached.
+- **Skins.** 59 of them, dark and light, for a tab or a project. You can [make your own](app/skins/SKINS.md).
+- **Languages.** The interface is in English and Russian.
 
 ## What you need
 
 - Windows 10 or 11. A macOS build can be made from the sources, but it does not update itself.
-- Claude Code (`claude` in `PATH`), Codex (`codex` in `PATH`, or the Codex app), or both, installed and signed in with your
-  own account.
+- Claude Code, Codex, or both, installed and signed in with your own account.
 - git is optional: branches, versions and the git panel need it, the rest works without it.
+
+Guide for your AI:
+
+```
+Read https://focusstudio.dev/llms.txt and show me how to work in Focus
+```
 
 ## Build from source
 
