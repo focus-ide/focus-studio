@@ -44,6 +44,7 @@ export function wirePlusMenu() {
       box.append(menuRows([
         { kind: "claude", text: t("menu.claude"), tip: t("menu.claudeTip"), run: kind("claude") },
         { kind: "codex", text: t("menu.codex"), tip: t("menu.codexTip"), run: kind("codex") },
+        { kind: "gemini", text: t("menu.gemini"), tip: t("menu.geminiTip"), run: kind("gemini") },
         { text: t("menu.projects"), tip: t("menu.projectsTip"), run: () => void projectTab() },
       ], close), list);
       void api.earlierTabs().catch(() => [] as EarlierTab[]).then((all) => {

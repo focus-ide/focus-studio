@@ -43,7 +43,7 @@ function forgetTab(id: string) {
 export async function closeTab(id: string, atQuit = false) {
   const tab = tabs.get(id);
   if (!tab) return;
-  const pids = tab.members.flatMap(stopMember), talked = tab.members.some((m) => m.session && (m.kind === "codex" || sessionExists(m.session)));
+  const pids = tab.members.flatMap(stopMember), talked = tab.members.some((m) => m.session && (m.kind !== "claude" || sessionExists(m.session)));
   const empty = !atQuit && !talked && !!tabStates.get(id) && homeEmpty(tab.home, tabState(id));
   savedTabs.set(id, { key: id, home: tab.home, title: titleOf(tab), skin: tab.skin });
   stopResult(id);

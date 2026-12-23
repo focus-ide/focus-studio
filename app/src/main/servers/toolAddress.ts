@@ -7,6 +7,7 @@ import { log } from "../core/log";
 import { sleep } from "../core/processes";
 import { claudeHook } from "../members/claudeHooks";
 import { takeStatusLine } from "../members/claudeStatusLine";
+import { geminiHook, takeGeminiLine } from "../members/geminiState";
 import { tellPlace } from "../tabs/tabPlace";
 import { type Member, memberOf, type Tab, tabs } from "../tabs/tabs";
 import { acquireServer, type Server, servers } from "./servers";
@@ -15,8 +16,8 @@ export let statusPort = 0;
 
 /**
  * An AI is started once, with this address in its settings: whatever folder the tab's tools look at now, its calls find
- * the server of that folder. /mcp - the 'focus' tools (the tab in the X-Focus-Tab header); /hook?tab=&m=&e= - Claude's hooks
- * (JSON in, the answer back); /line?tab=&m= - Claude's status line (its JSON; the empty answer leaves Claude's own line empty).
+ * the server of that folder. /mcp - the 'focus' tools (the tab in the X-Focus-Tab header); /hook?tab=&m=&e= - the hooks of
+ * Claude and Gemini (JSON in, the answer back); /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty).
  */
 /** A call by a program of this computer to this very address. A web page always names its origin, and one that made its own
  *  name point here (DNS rebinding) comes with that name as the host. */
@@ -35,8 +36,8 @@ export function startStatusServer(): Promise<void> {
       req.on("end", () => {
         const body = Buffer.concat(chunks).toString("utf8");
         if (!m || (u.pathname !== "/line" && u.pathname !== "/hook")) { res.writeHead(204).end(); return; }
-        if (u.pathname === "/line") { res.writeHead(204).end(); takeStatusLine(m, body); return; }
-        claudeHook(m, u.searchParams.get("e") ?? "", body).then((answer) => {
+        if (u.pathname === "/line") { res.writeHead(204).end(); (m.kind === "gemini" ? takeGeminiLine : takeStatusLine)(m, body); return; }
+        (m.kind === "gemini" ? geminiHook : claudeHook)(m, u.searchParams.get("e") ?? "", body).then((answer) => {
           if (answer) res.writeHead(200, { "Content-Type": "application/json" }).end(answer); else res.writeHead(204).end();
         }).catch((e) => { log(`hook: ${e}`); if (!res.headersSent) res.writeHead(204).end(); });
       });
@@ -79,16 +80,19 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   try { for await (const c of req) chunks.push(c as Buffer); } catch (e) { over(); throw e; }
   const body = Buffer.concat(chunks), agent = String(req.headers["x-focus-agent"] ?? ""), head = body.toString("latin1", 0, 8000);
   if (/"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head)) tab.mover = mover = agent;
-  const calls = memberOf(tab.id, agent)?.subCalls;
-  const call = calls?.size ? /"claudecode\/toolUseId"\s*:\s*"([^"]+)"/.exec(body.toString("latin1"))?.[1] : undefined;
-  const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, ...(call && calls!.has(call) ? { "x-focus-helper": "1" } : {}) };
+  const m = memberOf(tab.id, agent), calls = m?.subCalls, meta = calls?.size || m?.kind === "gemini" ? body.toString("latin1") : "";
+  const call = calls?.size ? /"claudecode\/toolUseId"\s*:\s*"([^"]+)"/.exec(meta)?.[1] : undefined;
+  // Gemini names the conversation of the call and the one it was begun in: a helper's differ
+  const conv = (k: string) => new RegExp(`"antigravity\\.google/${k}"\\s*:\\s*"([^"]+)"`).exec(meta)?.[1];
+  const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : !!call && calls!.has(call);
+  const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, ...(helper ? { "x-focus-helper": "1" } : {}) };
   if (body.length) { delete headers["transfer-encoding"]; headers["content-length"] = body.length; }
   const out = http.request({ host: "127.0.0.1", port: s.port, method: req.method, path: req.url, headers }, (r) => {
     res.writeHead(r.statusCode ?? 502, r.headers);
     r.pipe(res);
   });
   out.on("error", (e) => { over(); if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" }).end(String(e.message)); else res.destroy(); });
-  res.on("close", () => { over(); out.destroy(); });
+  res.on("close", () => { over(); out.destroy(); if (m && /"method"\s*:\s*"tools\/list"/.test(head)) m.toolsAt = Date.now(); });
   out.end(body);
 }
 

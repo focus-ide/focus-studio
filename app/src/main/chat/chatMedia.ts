@@ -39,10 +39,10 @@ export function keepClips(id: string, n: number, list: ChatMedia[]): ChatMedia[]
 
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 
-/** Who in the tab can hear a clip (ChatGPT can, Claude cannot), as a note for one that cannot. */
+/** Who in the tab can hear a clip (Claude cannot), as a note for one that cannot. */
 function hearer(id: string): string {
-  const m = tabs.get(id) && presentIn(tabs.get(id)!).find((x) => x.kind === "codex");
-  return m ? `you cannot hear its sound, ${fullName(m)} can` : "you cannot hear its sound; a ChatGPT in the tab could";
+  const m = tabs.get(id) && presentIn(tabs.get(id)!).find((x) => x.kind !== "claude");
+  return m ? `you cannot hear its sound, ${fullName(m)} can` : "you cannot hear its sound; a ChatGPT or a Gemini in the tab could";
 }
 /** The line about a message's clips as an AI gets it: what there is and how to get it. */
 export function clipsNote(id: string, m: ChatMsg, agent: MemberId): string {
@@ -50,7 +50,9 @@ export function clipsNote(id: string, m: ChatMsg, agent: MemberId): string {
     const what = x.kind === "video"
       ? `video ${mmss(x.sec)}, ${x.frames?.length ?? 0} frames${x.audio ? ", with sound" : ", no sound"}`
       : `audio ${mmss(x.sec)}`;
-    const how = memberOf(id, agent)?.kind === "codex"
+    const kind = memberOf(id, agent)?.kind;
+    const how = kind === "gemini" ? `read_file opens the ${x.kind} itself, with its sound${x.kind === "video" ? `; chat_media(${m.n}) shows its frames` : ""}`
+      : kind === "codex"
       ? (x.kind === "video" ? `chat_media(${m.n}) shows its frames and plays its sound` : `chat_media(${m.n}) plays it to you`)
       : x.kind === "video" ? `mcp__focus__chat_media(${m.n}) shows its frames${x.audio ? `; ${hearer(id)}` : ""}`
         : hearer(id);
@@ -58,13 +60,14 @@ export function clipsNote(id: string, m: ChatMsg, agent: MemberId): string {
   }).join("\n");
 }
 
-const CLAUDE_FRAMES = 12; // frames per chat_media call for Claude (its tool answers have a size cap)
-/** chat_media for an AI: JSON for the server - text, frame files (Claude: a page of them), the WAV (ChatGPT only). */
+const FRAMES_PAGE = 12; // frames per chat_media call (Claude's tool answers have a size cap; ChatGPT gets them all)
+/** chat_media for an AI: JSON for the server - text, frame files (a page of them; ChatGPT: all), the WAV (ChatGPT only). */
 function mediaFor(id: string, agent: MemberId, n: number, start: number): string {
   const m = tabState(id).msgs.find((x) => x.n === n);
   if (!m) return JSON.stringify({ text: `There is no message #${n} in the chat.` });
   if (!m.media?.length && !m.images?.length) return JSON.stringify({ text: `Message #${n} has no images, audio or video.` });
-  const text: string[] = [], frames: string[] = [], audio: string[] = [];
+  const text: string[] = [], frames: string[] = [], audio: string[] = [], kind = memberOf(id, agent)?.kind;
+  const sound = kind === "gemini" ? "open the file with read_file to hear it" : hearer(id);
   // its images first (on the first page): '#n/1', '#n/2'... are how chat_post and the board take them again
   if (m.images?.length && start === 0) {
     text.push(`Images of #${n}, in order: ${m.images.map((p, i) => `#${n}/${i + 1} (${relToTab(id, p)})`).join(", ")}.`);
@@ -73,19 +76,19 @@ function mediaFor(id: string, agent: MemberId, n: number, start: number): string
   (m.media ?? []).forEach((x, i) => {
     const head = `Clip ${i + 1} of #${n}: ${x.kind} ${mmss(x.sec)}, file ${relToTab(id, x.file)}`;
     const all = x.frames ?? [];
-    if (memberOf(id, agent)?.kind === "codex") {
+    if (kind === "codex") {
       text.push(`${head}.` + (all.length ? ` ${all.length} frames follow, one every ${(x.sec / all.length).toFixed(1)} s, in order.` : "") +
         (x.audio ? " Its sound follows as audio." : x.kind === "video" ? " It has no sound." : ""));
       frames.push(...all);
       if (x.audio) audio.push(x.audio);
       return;
     }
-    if (x.kind === "audio") { text.push(`${head}. Audio only: ${hearer(id)}.`); return; }
-    const from = Math.max(0, Math.min(start, all.length)), page = all.slice(from, from + CLAUDE_FRAMES);
+    if (x.kind === "audio") { text.push(`${head}. Audio only: ${sound}.`); return; }
+    const from = Math.max(0, Math.min(start, all.length)), page = all.slice(from, from + FRAMES_PAGE);
     text.push(`${head}. Frames ${page.length ? `${from + 1}-${from + page.length}` : "none"} of ${all.length}, one every ` +
       `${(x.sec / Math.max(1, all.length)).toFixed(1)} s, follow in order.` +
       (from + page.length < all.length ? ` Next: chat_media(${n}, start=${from + page.length}).` : "") +
-      (x.audio ? ` It has sound: ${hearer(id)}.` : " It has no sound."));
+      (x.audio ? ` It has sound: ${sound}.` : " It has no sound."));
     frames.push(...page);
   });
   return JSON.stringify({ text: text.join("\n"), frames, audio });

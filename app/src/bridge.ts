@@ -58,7 +58,7 @@ export interface ChatMsg {
   n: number; from: string; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; dims?: [number, number][];
   media?: ChatMedia[]; quiet?: boolean; to?: string[]; ask?: boolean;
   /** Focus's word that the program of this family is not on the computer: help is offered under it. */
-  help?: "claude" | "codex";
+  help?: "claude" | "codex" | "gemini";
 }
 /** Whom the autopause holds: which limit, how full, until when (unix seconds). */
 export type AutoHolds = Record<string, { kind: "five" | "week"; pct: number; until: number; off?: true } | undefined>;
@@ -127,6 +127,7 @@ export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi,
   memberOn(id: string, mid: string): void;
   tabFrames(id: string, frames: FramesInfo): void;
   codexModels(): Promise<CodexModel[]>;
+  geminiModels(): Promise<CodexModel[]>;
   memberModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;
   memberSetModel(id: string, mid: string, model: string, effort: string): void;
   /** Whom the person disconnected from the chat (they work on; nothing of the chat reaches them). */

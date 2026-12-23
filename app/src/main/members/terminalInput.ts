@@ -2,7 +2,8 @@
 import { steersNow, takeNews } from "../chat/chatDelivery";
 import { chatDue } from "../chat/chatReading";
 import { type Member, tabs } from "../tabs/tabs";
-import { asksPerson, isBusy, showMember } from "./memberState";
+import { startOver } from "./memberLifecycle";
+import { asksPerson, helpersOf, isBusy, showMember } from "./memberState";
 
 /** Typed as a paste, then Enter (as a person's message goes in). */
 export function typeIn(m: Member, text: string) {
@@ -39,7 +40,9 @@ export function flush(m: Member) {
   const wait = (m.sentAt ?? 0) + (steer || m.sentCmd ? 1500 : 4000) - Date.now();
   if (wait > 0) { flushLater(m, wait); return; }
   const more = () => { if (m.inbox.length || m.switchTo || chat()) flushLater(m, m.sentCmd ? 1600 : 4500); };
-  if (!steer && m.switchTo) {
+  // Gemini would keep a model named in its console as the person's own setting: it starts again with it, its conversation goes on
+  if (!steer && m.switchTo && m.kind === "gemini" && !helpersOf(m)) { void startOver(m, true); return; }
+  if (!steer && m.switchTo && m.kind !== "gemini") {
     const s = m.switchTo;
     m.switchTo = undefined;
     m.sentAt = Date.now();

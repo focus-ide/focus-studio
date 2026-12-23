@@ -18,7 +18,7 @@ export const steersNow = (m: Member) => newsFor(m.tab.id, m.id).some((x) => (x.f
 
 /** What is typed into an AI's terminal: everything that came meanwhile in ONE go, the user's messages first. Claude gets
  *  a single line naming them (their text comes with chat_history, the authors set by Focus, not as typed text; a short
- *  one-line message of the user or Focus alone comes whole); Codex gets them in full. */
+ *  one-line message of the user or Focus alone comes whole); the others get them in full. */
 export function takeNews(m: Member): string | undefined {
   const id = m.tab.id, sep = m.kind === "claude" ? " | " : "\n"; // Claude's notice stays one line
   if (tabState(id).paused?.[m.id]) return undefined;
@@ -37,7 +37,7 @@ function takeChat(m: Member): string | undefined {
   const st = tabState(id);
   noteHeard(m, fresh);
   const order = [...fresh.filter((x) => x.from === "user"), ...fresh.filter((x) => x.from !== "user")];
-  if (m.kind === "codex") {
+  if (m.kind !== "claude") {
     markRead(id, agent, order.map((x) => x.n));
     return `[Focus chat] ${order.length === 1 ? "A new message" : `${order.length} new messages, the user's first`}:\n` +
       order.map((x) => messageLine(id, x, st, agent)).join("\n");

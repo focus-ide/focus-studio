@@ -1,6 +1,6 @@
-// The question of Claude Code and Codex whether to trust a folder, for the tabs' own folders: Focus makes each of them itself,
+// The question of the AIs' programs whether to trust a folder, for the tabs' own folders: Focus makes each of them itself,
 // empty. The person answers once for all of them (the question's card, Settings -> General); from then on the answer is given
-// where each CLI keeps it: Claude's in its settings file, Codex's with its launch. Nothing here decides by itself.
+// where each CLI keeps it: Claude's in its settings file, Codex's and Gemini's with their launch. Nothing here decides by itself.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

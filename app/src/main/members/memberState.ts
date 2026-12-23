@@ -1,4 +1,4 @@
-// What an AI does right now: its state and its live line, from Claude's hooks and Codex's session files (no tokens spent).
+// What an AI does right now: its state and its live line, from Claude's hooks, Codex's session files, Gemini's own states (no tokens spent).
 import * as path from "path";
 import type { MemberDoing, MemberState } from "../../tabTypes";
 import { screenAsks } from "../chat/chatDelivery";
@@ -15,7 +15,7 @@ export function showMember(m: Member) {
 }
 export const memberState = (m: Member): MemberState => ({
   running: !!m.pty, ...(tabState(m.tab.id).off?.[m.id] ? { off: true as const } : {}), state: m.pty ? m.state : "", ...(m.state === "busy" && m.doing ? { doing: m.doing } : {}),
-  ctx: m.ctx, model: m.model, ...(m.switchTo ? { next: m.switchTo } : {}), ...(m.ask ? { ask: m.ask } : {}),
+  ctx: m.ctx, model: m.model, ...(m.switchTo ? { next: m.switchTo } : {}), ...(m.ask ? { ask: m.ask } : {}), ...(m.byHand ? { byHand: true as const } : {}),
   ...(m.update ? { update: true as const } : {}), ...(helpersOf(m) ? { helpers: helpersOf(m) } : {}),
 });
 export function setMemberState(m: Member, st: MemberState["state"]) {
@@ -81,6 +81,7 @@ export function subagentsRun(m: Member): boolean {
 export function helpersOf(m: Member): number {
   if (!m.pty) return 0;
   if (m.kind === "claude") { subagentsRun(m); return m.subagents?.size ?? 0; }
+  if (m.kind === "gemini") return m.team ?? 0;
   return [...(m.kids?.values() ?? [])].filter((k) => k.busy && Date.now() - k.at < SUBAGENT_SILENT_MS).length;
 }
 
@@ -100,7 +101,7 @@ export const spinnerFresh = (m: Member, ms: number) => {
   return Date.now() - at < ms && at > (m.stopAt ?? 0) + 1000;
 };
 /** Its turn runs (or waits for the person). */
-export const isBusy = (m: Member) => (m.kind === "codex" ? !!m.busy || !!m.blocked || Date.now() - (m.spinnerAt ?? 0) < 1500
+export const isBusy = (m: Member) => (m.kind !== "claude" ? !!m.busy || !!m.blocked || Date.now() - (m.spinnerAt ?? 0) < 1500
   : m.state === "busy" || m.state === "wait" || spinnerFresh(m, 1500));
 /** A menu or question for the person on its screen: nothing is typed into it then. */
 export const asksPerson = (m: Member) => m.state === "wait" || !!m.blocked || !!screenAsks.get(m.tab.id)?.has(m.id);

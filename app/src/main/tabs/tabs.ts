@@ -35,8 +35,8 @@ export interface Tab extends Place {
 }
 
 /**
- * An AI of a tab: Claude Code or ChatGPT (Codex) in its own terminal, started once in the tab's own folder and never
- * restarted by anything the tab does. Its working state comes from Claude's hooks or from Codex's session file.
+ * An AI of a tab: Claude Code, ChatGPT (Codex) or Gemini (the Antigravity CLI) in its own terminal, started once in the tab's own folder and never
+ * restarted by anything the tab does. Its working state comes from Claude's hooks, Codex's session file, the states Gemini writes into its terminal.
  */
 export interface Member extends MemberInfo {
   tab: Tab;
@@ -46,7 +46,7 @@ export interface Member extends MemberInfo {
   rows: number;
   want?: boolean;      // the window asked for it before the tab was ready
   fresh?: boolean;     // it joined while Focus runs (not a tab's restore)
-  tmpDir?: string;     // Claude: its settings and MCP config files
+  tmpDir?: string;     // Claude: its settings and MCP config files; Gemini: a plugin with its tools, hooks and rules
   up?: boolean;        // started: its input takes typed messages
   inbox: string[];     // lines waiting to be typed in once it is free
   sentAt?: number;     // when the last one was typed in (its prompt hook may not have come yet)
@@ -61,8 +61,8 @@ export interface Member extends MemberInfo {
   running?: Map<string, MemberDoing>; // its tool calls under way (several can run side by side): call id -> what it does
   ctx?: number | null;
   model?: MemberState["model"];
-  ask?: string;        // what it asks the person to approve (Codex)
-  switchTo?: ModelPick; // a picked model waiting until it is free (Codex refuses /model mid-turn)
+  ask?: string;        // what it asks the person to approve (Codex, Gemini)
+  switchTo?: ModelPick; // a picked model waiting until it is free (Codex refuses /model mid-turn, Gemini starts again with it)
   shown?: string;      // its state as the window has it (JSON)
   exe?: string;        // the program it was started from, that file's size and time then, its version
   exeSign?: string;
@@ -80,9 +80,9 @@ export interface Member extends MemberInfo {
   subagents?: Map<string, number>; // running subagents (SubagentStart..SubagentStop): agent_id -> last event
   subEnd?: number;     // when the last of them stopped
   subCalls?: Set<string>; // their calls of Focus's tools under way (tool_use_id)
-  // Codex
+  // Codex, Gemini
   started: number;
-  busy?: boolean;      // a turn is running (its session file)
+  busy?: boolean;      // a turn is running (its session file, its state)
   blocked?: boolean;   // it waits for the person in its terminal (an approval, a question): nothing is typed into it
   oscRest?: string;    // the start of a terminal-state sequence cut between two chunks of its output
   recent: string;      // the last output, plain (the trust question)
@@ -93,6 +93,12 @@ export interface Member extends MemberInfo {
   pos: number;
   rest: string;
   eventAt: number;
+  byHand?: true;       // what it waits with is gone through in its console only (a sign-in, a first run)
+  transcript?: string; // the log of its conversation
+  team?: number;       // its helpers at work
+  turnAt?: number;     // when its last turn began
+  toolsAt?: number;    // when its program was given the list of Focus's tools
+  linking?: object;    // it is being led to ask for that list (linkTools): this very attempt
 }
 
 /** A helper of a Codex: how far its session file is read, whether it is in a turn, its last word. */

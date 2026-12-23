@@ -595,7 +595,7 @@ export class ChatPane {
     const word = /^\/([\w:.-]+)(?=\s|$)/.exec(line.rest)?.[1];
     if (!word) return false;
     const named = here.find((m) => fullName(m) === line.name), claudes = here.filter((m) => m.kind === "claude");
-    if (named?.kind !== "codex" && !(await this.suggest.commands()).some((c) => c.name === word)) return false;
+    if ((!named || named.kind === "claude") && !(await this.suggest.commands()).some((c) => c.name === word)) return false;
     const to = named ?? (claudes.length === 1 ? claudes[0] : undefined);
     if (!to) { this.say(t(claudes.length ? "chat.cmdWhom" : "chat.cmdNoClaude")); return true; }
     if (this.asks.waiting(to.id)) { this.say(t("chat.cmdWaits", { who: fullName(to) })); return true; }

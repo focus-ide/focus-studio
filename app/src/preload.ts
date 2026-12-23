@@ -111,6 +111,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   chatThumb: (file: string) => ipcRenderer.invoke("chat-thumb", file),
   chatMedia: (id: string, agent: string, n: number, start?: number, helper?: boolean) => ipcRenderer.invoke("chat-media", id, agent, n, start, helper),
   codexModels: () => ipcRenderer.invoke("codex-models"),
+  geminiModels: () => ipcRenderer.invoke("gemini-models"),
   memberModels: (id: string) => ipcRenderer.invoke("member-models", id),
   memberSetModel: (id: string, agent: string, model: string, effort: string) => ipcRenderer.send("member-set-model", id, agent, model, effort),
   membersPaused: (id: string) => ipcRenderer.invoke("members-paused", id),

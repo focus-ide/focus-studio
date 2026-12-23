@@ -73,6 +73,9 @@ export class Asks {
   }
 
   private read(mid: string): CliPrompt | null {
+    // Gemini says itself when it waits; its sign-in and first run (Google's terms) are gone through in its console
+    const st = this.members.state(mid);
+    if (this.members.get(mid)?.kind === "gemini" && (st?.state !== "wait" || st.byHand)) return null;
     try { return parsePrompt(this.screen(mid)); } catch { return null; }
   }
 

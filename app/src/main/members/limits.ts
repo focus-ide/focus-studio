@@ -14,7 +14,7 @@ export let limits: AllLimits = {};
 export function loadLimits() {
   try {
     const j = JSON.parse(fs.readFileSync(limitsFile(), "utf8"));
-    limits = j?.claude || j?.codex ? { claude: j.claude, codex: j.codex } : j?.five || j?.week ? { claude: j } : {};
+    limits = j?.claude || j?.codex || j?.gemini ? { claude: j.claude, codex: j.codex, gemini: j.gemini } : j?.five || j?.week ? { claude: j } : {};
   } catch { limits = {}; }
 }
 

@@ -286,7 +286,7 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     public async Task<string> OpenChat(UiHub hub,
         [Description("The message for the new tab's AI: its task, and whether and how to report back.")] string message,
         [Description("Optional short tab name, e.g. 'PR 123' (default: the usual chat name).")] string? title = null,
-        [Description("Optional: which AI starts there, claude or codex (ChatGPT); default: the same as you.")] string? kind = null)
+        [Description("Optional: which AI starts there: claude, codex (ChatGPT) or gemini; default: the same as you.")] string? kind = null)
     {
         var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
         {

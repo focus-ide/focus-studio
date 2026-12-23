@@ -23,4 +23,4 @@ export function firstSteps(api: FocusApi, missing?: ChatMsg["help"]): HTMLElemen
 }
 
 const line = (missing?: ChatMsg["help"]) =>
-  t(missing === "claude" ? "help.lineClaude" : missing === "codex" ? "help.lineCodex" : "help.line");
+  t(missing === "claude" ? "help.lineClaude" : missing === "codex" ? "help.lineCodex" : missing === "gemini" ? "help.lineGemini" : "help.line");

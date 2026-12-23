@@ -10,12 +10,12 @@ import { fullName, type Member, othersOf } from "../tabs/tabs";
 /** An AI's mark in its rules: Codex's session file is known by it. */
 export const memberMark = (m: Member) => `[focus ${m.tab.id}/${m.id}]`;
 
-const KIND_NAME: Record<MemberKind, string> = { claude: "Claude (Anthropic, Claude Code)", codex: "ChatGPT (OpenAI, Codex)" };
+const KIND_NAME: Record<MemberKind, string> = { claude: "Claude (Anthropic, Claude Code)", codex: "ChatGPT (OpenAI, Codex)", gemini: "Gemini (Google, Antigravity CLI)" };
 
 /** What an AI is told at its start: who is here, the chat, where the work is, Focus's tools. The steps of a review come
  *  with review_branch's answer, a project's own rules with the answer that opens it. */
 export function rulesFor(m: Member, goesOn: boolean): string {
-  const t = m.tab, claude = m.kind === "claude", others = othersOf(t.id, m.id), guide = path.join(guideDir(), "FOCUS_GUIDE.md");
+  const t = m.tab, claude = m.kind === "claude", gemini = m.kind === "gemini", others = othersOf(t.id, m.id), guide = path.join(guideDir(), "FOCUS_GUIDE.md");
   const list = others.map((x) => `${fullName(x)} - ${KIND_NAME[x.kind]}`).join("; ");
   return [
     `${memberMark(m)} You work in Focus: a tab where the user (a developer) and one or several AIs share one chat. You are ` +
@@ -23,7 +23,11 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     (list ? `Also here: ${list}. ` : "You are the only AI here now. ") +
     "AIs join and leave: the chat says so. Each works in its own terminal, which the user usually does not see. The user's word " +
     "decides, and the user's messages come first." +
-    (claude ? " Focus's tools are the mcp__focus__* ones; below they go by their short names." : " Focus's tools are those of the 'focus' MCP server."),
+    (claude ? " Focus's tools are the mcp__focus__* ones; below they go by their short names."
+      : gemini ? " Focus's tools are those of the MCP server focus_focus, below by their short names: chat_post and " +
+        "chat_history are among your own tools as mcp_focus_focus_<name>, the rest go with call_mcp_tool. What you answer in the terminal " +
+        "reaches nobody: answer with chat_post."
+        : " Focus's tools are those of the 'focus' MCP server."),
     "CHAT: the chat is the ONLY channel between you, the other AIs and the user - nobody reads your terminal, it is your " +
     "workbench. Post with chat_post (reply_to = the number of the message you answer). " +
     (claude
@@ -60,7 +64,9 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "<paths>]'; chat_media(n) shows those of message #n - look at them before you answer about them. Those files are the " +
     "chat's record: read-only, never write over them - to change a picture, save a new file (outside .duo/chat). AUDIO AND " +
     "VIDEO: '[audio ...]' or '[video ...]' after a text is a clip from the user; chat_media(n) gives " +
-    (claude ? "a video's frames (about one per second, a page at a time). You cannot hear: a ChatGPT in the tab can, ask it what is said."
+    (claude ? "a video's frames (about one per second, a page at a time). You cannot hear: a ChatGPT or a Gemini in the tab can, ask it what is said."
+      : gemini ? "a video's frames (about one per second, a page at a time) and the clip's file: read_file opens the audio or the video itself, with its " +
+        "sound. Claude cannot hear: tell it what is said when that matters."
       : "it to you: you hear the audio, a video comes as its frames (about one per second) and its sound. Claude cannot hear: " +
         "tell it what is said when that matters."),
     "TOGETHER: when there are several of you and the user gives a task, agree in the chat on who does what, in a line or two; " +
@@ -108,7 +114,7 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "link: what they watched last): they watch while you work, and it pauses itself when somebody needs them; youtube_pause, " +
     "youtube_play, youtube_fold when they ask.",
     "MAP: a live map of code. " +
-    (claude ? "Your file edits appear on it by themselves; after a code edit call annotate_change once for the edited place: why = one " +
+    (claude || gemini ? "Your file edits appear on it by themselves; after a code edit call annotate_change once for the edited place: why = one " +
       "short phrase in the user's language; marks = only names from the Focus marks list (default Network, CPU, GPU) that the " +
       "change really affects. " : "Your file edits are not recorded on it by themselves: show your work with map_show_git. ") +
     "Use it to SHOW code: what you are going to change (map_show_proposed, the file stays untouched), any piece of code " +

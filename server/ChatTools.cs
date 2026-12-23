@@ -12,7 +12,10 @@ namespace Focus.Server;
 [McpServerToolType]
 public sealed class ChatTools(TabContext ctx)
 {
-    [McpServerTool(Name = "chat_post"), Description(
+    /// <summary>Gemini's program shows its AI only the tools marked so; the rest it looks up when it needs them.</summary>
+    private const string AlwaysLoad = "antigravity/alwaysLoad";
+
+    [McpServerTool(Name = "chat_post"), McpMeta(AlwaysLoad, true), Description(
         "Post a message to the tab's common chat: the user and every AI of the tab see it. This is the ONLY way to " +
         "talk to them - your console is hidden, what you write there nobody reads. A message that names one or " +
         "several AIs (their names in the chat, e.g. 'Claude John, ...') wakes only those; without a name it wakes " +
@@ -359,7 +362,7 @@ public sealed class ChatTools(TabContext ctx)
         return result;
     }
 
-    [McpServerTool(Name = "chat_history"), Description(
+    [McpServerTool(Name = "chat_history"), McpMeta(AlwaysLoad, true), Description(
         "Messages of the shared chat (number, author set by Focus, reply target, the user's likes/dislikes; " +
         "a message's further lines are indented). With no arguments: the messages you have not read yet - what it " +
         "returns counts as read and is never delivered to you again. after = the messages following #after; last = the " +

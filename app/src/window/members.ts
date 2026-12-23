@@ -10,8 +10,11 @@ import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
 import { h } from "./helpers.js";
 
-/** Shades a family's messages take in turn (styles/members.css .fam-claude.tint-N, .fam-codex.tint-N). */
+/** Shades a family's messages take in turn (styles/members.css .fam-<kind>.tint-N). */
 const TINTS = 4;
+/** The kinds of AIs, in the order of the menus, and the words that add one. */
+const KINDS: MemberKind[] = ["claude", "codex", "gemini"];
+const ADD: Record<MemberKind, string> = { claude: "member.addClaude", codex: "member.addCodex", gemini: "member.addGemini" };
 /** A question's words in a hint, at most. */
 const HINT_MAX = 240;
 
@@ -154,7 +157,7 @@ const heat = (pct: number) => (pct >= LIM_HOT ? " hot" : pct >= LIM_WARM ? " war
  *  the week (an account without the first has the second only). The percents and the moments they renew are in the hint. */
 export function limitLines(l: AllLimits, kinds: Set<MemberKind>): HTMLElement[] {
   const out: HTMLElement[] = [];
-  for (const kind of ["claude", "codex"] as MemberKind[]) {
+  for (const kind of KINDS) {
     const a = l[kind];
     if (!a || !kinds.has(kind)) continue;
     const wins = ([["limits.five", a.five], ["limits.week", a.week]] as [string, LimitWin | undefined][])
@@ -231,10 +234,13 @@ export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
   return box;
 }
 
-let codexOnce: Promise<CodexModel[]> | undefined;
-/** ChatGPT's models, asked of Codex once per run (again after an empty answer). */
-function codexModels(api: FocusApi): Promise<CodexModel[]> {
-  return (codexOnce ??= api.codexModels().then((l) => { if (!l.length) codexOnce = undefined; return l; }, () => { codexOnce = undefined; return []; }));
+/** Whose models their own program names. */
+type Asked = Exclude<MemberKind, "claude">;
+const asking: Partial<Record<Asked, Promise<CodexModel[]>>> = {};
+/** The models of ChatGPT or Gemini, asked of its program once per run (again after an empty answer). */
+function askModels(api: FocusApi, kind: Asked): Promise<CodexModel[]> {
+  const none = (): CodexModel[] => { delete asking[kind]; return []; };
+  return (asking[kind] ??= (kind === "codex" ? api.codexModels() : api.geminiModels()).then((l) => (l.length ? l : none()), none));
 }
 
 export class Members {
@@ -252,7 +258,7 @@ export class Members {
   private holds: AutoHolds = {};
   private picks: Record<string, { model: string; effort: string } | undefined> = {};
   private limits: AllLimits = {};
-  private codex: CodexModel[] = [];
+  private readonly models: Record<Asked, CodexModel[]> = { codex: [], gemini: [] };
   /** /compact asked for while the AI worked: typed in when it is free. */
   private readonly compactNext = new Set<string>();
   private readonly cells = new Map<string, { el: HTMLElement; name: HTMLElement; model: HTMLElement; upd: HTMLElement; act: HTMLElement; team: HTMLElement; k: string; text: string }>();
@@ -279,15 +285,15 @@ export class Members {
     this.plus.title = t("member.addTip");
     this.plus.addEventListener("click", () => {
       const r = this.plus.getBoundingClientRect();
-      popup(r.left, r.bottom + 4, (close) => menuRows((["claude", "codex"] as MemberKind[]).map((kind) => ({
-        kind, text: t(kind === "claude" ? "member.addClaude" : "member.addCodex"), run: () => void this.add(kind),
+      popup(r.left, r.bottom + 4, (close) => menuRows(KINDS.map((kind) => ({
+        kind, text: t(ADD[kind]), run: () => void this.add(kind),
       })), close));
     });
     this.root.append(this.row);
     void api.membersPaused(id).then((p) => this.setPaused(p)).catch(() => undefined);
     void api.autoHolds(id).then((a) => this.setHolds(a)).catch(() => undefined);
     void api.memberModels(id).then((p) => { this.picks = p ?? {}; }).catch(() => undefined);
-    void codexModels(api).then((l) => { this.codex = l; });
+    void this.loadModels("codex");
   }
 
   here(): MemberInfo[] { return this.list.filter((m) => !m.gone); }
@@ -303,6 +309,7 @@ export class Members {
     for (const mid of [...this.states.keys()]) if (!this.here().some((m) => m.id === mid)) this.states.delete(mid);
     this.draw();
     this.drawLimits(); // an account shows while the tab has AIs of it
+    if (!this.models.gemini.length && this.here().some((m) => m.kind === "gemini")) void this.loadModels("gemini");
     this.onChange?.();
   }
   setState(mid: string, st: MemberState) {
@@ -452,8 +459,13 @@ export class Members {
     const md = this.states.get(m.id)?.model, id = md?.id?.toLowerCase().replace(/\[.*$/, "") || md?.name || this.picks[m.id]?.model;
     return id ? this.modelName(m, id).replace(/\s*\(.*$/, "") : "";
   }
+  private async loadModels(kind: Asked) { this.models[kind] = await askModels(this.api, kind); this.draw(); }
   private modelName(m: MemberInfo, id: string): string {
-    if (m.kind === "codex") return this.codex.find((x) => x.slug === id)?.name ?? niceSlug(id);
+    if (m.kind === "codex") return this.models.codex.find((x) => x.slug === id)?.name ?? niceSlug(id);
+    if (m.kind === "gemini") {
+      const md = this.states.get(m.id)?.model;
+      return this.models.gemini.find((x) => x.slug === id)?.name ?? (md?.id === id ? md.name : niceSlug(id).replace(/-/g, " "));
+    }
     return claudeModelName(id) ?? (this.states.get(m.id)?.model?.name || id);
   }
 
@@ -479,12 +491,13 @@ export class Members {
         picked = id;
         fill();
       };
-      if (m.kind === "codex") {
-        if (!this.codex.length) box.append(h("div", "mdl-none", t(codexOnce ? "member.modelsLoading" : "member.modelsNone")));
+      if (m.kind !== "claude") {
+        const all = this.models[m.kind];
+        if (!all.length) box.append(h("div", "mdl-none", t(asking[m.kind] ? "member.modelsLoading" : "member.modelsNone")));
         const r = h("div", "row");
-        for (const x of this.codex) r.append(button(x.name, x.slug === model, () => pick(x.slug, x.efforts, x.def)));
+        for (const x of all) r.append(button(x.name, x.slug === model, () => pick(x.slug, x.efforts, x.def)));
         box.append(r);
-        const x = this.codex.find((y) => y.slug === model);
+        const x = all.find((y) => y.slug === model);
         efforts = x?.efforts ?? (cur?.effort ? [cur.effort] : []);
         def = x?.def;
       } else { // one row per family, newest first: every button names the version ("Opus 5.5")
@@ -502,8 +515,9 @@ export class Members {
       for (const e of efforts) r.append(button(e, e === effort, () => { this.apply(m.id, model, e); close(); }));
       box.append(r);
     };
+    const { kind } = m;
+    if (kind !== "claude" && !this.models[kind].length) void this.loadModels(kind).then(() => { if (box.isConnected) fill(); });
     fill();
-    if (m.kind === "codex" && !this.codex.length) void codexModels(this.api).then((l) => { this.codex = l; if (box.isConnected) fill(); });
     return box;
   }
 

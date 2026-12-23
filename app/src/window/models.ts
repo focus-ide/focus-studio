@@ -49,7 +49,7 @@ export function claudeModelName(id: string): string | undefined {
   return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[3] ? `${m[2]}.${m[3]}` : m[2]}`;
 }
 
-/** A model ChatGPT's Codex offers ("codex debug models"): slug, full name with version, its effort levels and default. */
+/** A model ChatGPT's Codex or Gemini's CLI offers ("codex debug models", "agy models"): slug, full name with version, its effort levels and default. */
 export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
 /** "gpt-6.3-astra" -> "GPT-6.3 Astra" (a model Codex's list does not name). */
 export const niceSlug = (s: string) => s.replace(/^gpt-/i, "GPT-").replace(/^(GPT-[\d.]+)-(?=[a-z])/i, "$1 ")

@@ -51,9 +51,9 @@ export function postToChat(id: string, from: MessageFrom, text: string, o: PostO
 
 /** A turn is over. The user's message reached the AI, but it posted nothing: its last words, written only in its terminal
  *  (an old conversation held there goes on that way), come to the chat as its answer. */
-export function postLastWords(m: Member, words: unknown) {
+export function postLastWords(m: Member, words: unknown, began = 0) {
   const h = m.heard;
-  if (!h || m.gone || Date.now() - h.at < 1500) return; // just typed in: it belongs to the next turn
+  if (!h || m.gone || (Date.now() - h.at < 1500 && h.at > began)) return; // just typed in: it belongs to the next turn
   m.heard = undefined;
   if (typeof words !== "string" || !words.trim() || tabState(m.tab.id).paused?.[m.id]) return;
   m.unsaid = true;

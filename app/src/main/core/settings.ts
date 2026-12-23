@@ -17,7 +17,7 @@ interface Settings {
   duoLayout?: unknown;
   /** The AI settled last in a new tab: the next one opened without a choice gets it. */
   lastKind?: MemberKind;
-  /** The person trusts the tabs' own folders, all of them: Claude and Codex do not ask about each (tabTrusted). */
+  /** The person trusts the tabs' own folders, all of them: the CLIs do not ask about each (tabTrusted). */
   trustTabs?: boolean;
   /** The names given to AIs last, in any tab. */
   lastNames?: string[];

@@ -34,7 +34,7 @@ export function autoWindows(kind: MemberKind): { kind: AutoKind; pct: number; re
   return (["five", "week"] as const).flatMap((k) => (l?.[k] ? [{ kind: k, ...l[k]! }] : [])).filter((w) => w.resets > now);
 }
 
-/** Its turn runs right now: by Claude's hooks or its spinner, by Codex's task. */
+/** Its turn runs right now: by Claude's hooks or its spinner, by the turn of the others. */
 const autoWorking = (m: Member) => !!m.pty && (m.kind === "claude" ? m.state === "busy" || spinnerFresh(m, 3000) : !!m.busy || Date.now() - (m.spinnerAt ?? 0) < 3000);
 /** The same usage window: the moment it renews is told with some seconds' difference. */
 const sameWindow = (key: string, w: { kind: AutoKind; resets: number }) => { const [k, at] = key.split(":"); return k === w.kind && Math.abs(Number(at) - w.resets) < 120; };
@@ -50,19 +50,19 @@ export function stopTurn(m: Member, sure = false) {
   const p = m.pty;
   if (!p) return;
   const works = autoWorking(m) || m.state === "busy";
-  if (works || (sure && (m.kind === "claude" || !helpersOf(m)))) p.write("\x1b"); // (a free Codex takes Esc for "edit the last message")
-  if (m.kind === "codex" && helpersOf(m)) setTimeout(() => { if (m.pty === p && !autoWorking(m) && helpersOf(m)) stopCodexHelpers(m); }, works ? 4500 : 0); // once its own turn has ended
+  if (works || (sure && (m.kind === "claude" || !helpersOf(m)))) p.write("\x1b"); // (a free one of the others takes Esc for "edit the last message")
+  if (m.kind !== "claude" && helpersOf(m)) setTimeout(() => { if (m.pty === p && !autoWorking(m) && helpersOf(m)) stopHelpers(m); }, works ? 4500 : 0); // once its own turn has ended
   if (m.kind !== "claude" || !subagentsRun(m)) return;
   for (const ms of [600, 1100]) setTimeout(() => { if (m.pty === p) p.write("\x18\x0b"); }, ms);
   // a stopped helper may say nothing of its end; one that lives on counts again with its next step
   setTimeout(() => { if (m.pty === p) { m.subagents = undefined; showMember(m); } }, 4000);
 }
 
-/** ChatGPT's helpers have no stop from outside: Esc reaches only the conversation on the screen. They end with its program,
- *  and being free itself it loses nothing by that: it starts again at once with its conversation. */
-function stopCodexHelpers(m: Member) {
+/** The helpers of ChatGPT and Gemini have no stop from outside: Esc reaches only the conversation on the screen. They end with
+ *  its program, and being free itself it loses nothing by that: it starts again at once with its conversation. */
+function stopHelpers(m: Member) {
   const id = m.tab.id;
-  log(`codex [${id}:${m.id}]: ${helpersOf(m)} helpers stopped, its program starts again`);
+  log(`${m.kind} [${id}:${m.id}]: ${helpersOf(m)} helpers stopped, its program starts again`);
   (tabState(id).aside ??= {})[m.id] = "Your helpers (sub-agents) were stopped before they finished: Focus restarted your program with this conversation, " +
     "so the commands you had running in the background are gone too. Do not wait for them.";
   saveTabState(id);

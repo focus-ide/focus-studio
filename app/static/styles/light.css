@@ -14,6 +14,10 @@
 [data-light] .fam-codex.tint-1 { --m-mark: #46761f; --m-line: #6aa63c; --m-base: #f9fdf4; --m-glow: #dcf0c6; --m-soft: #eef7e3; --m-edge: #bedaa0; }
 [data-light] .fam-codex.tint-2 { --m-mark: #0f6b79; --m-line: #2aa5b7; --m-base: #f4fcfd; --m-glow: #c5ebf1; --m-soft: #e2f5f8; --m-edge: #a0d6df; }
 [data-light] .fam-codex.tint-3 { --m-mark: #66701a; --m-line: #9aab3a; --m-base: #fcfdf3; --m-glow: #eaf0bd; --m-soft: #f5f8dd; --m-edge: #d2dc98; }
+[data-light] .fam-gemini { --m-name: #5a34b0; --m-mark: #5a34b0; --m-oval: #6a48c2; --m-line: #9470e8; --m-base: #faf8ff; --m-glow: #e2d6fb; --m-soft: #f1ebfd; --m-edge: #cbb8f0; }
+[data-light] .fam-gemini.tint-1 { --m-mark: #8c2f97; --m-line: #bd63c6; --m-base: #fef8fe; --m-glow: #f3d4f6; --m-soft: #fbeafc; --m-edge: #e3b6e7; }
+[data-light] .fam-gemini.tint-2 { --m-mark: #3f49a6; --m-line: #7a86dc; --m-base: #f8f9ff; --m-glow: #d7dbf9; --m-soft: #ebedfc; --m-edge: #b9bfee; }
+[data-light] .fam-gemini.tint-3 { --m-mark: #6b4a80; --m-line: #a384b8; --m-base: #fcfafd; --m-glow: #e6d9ee; --m-soft: #f3edf7; --m-edge: #d0bddb; }
 [data-light] .chat-msg { color: var(--text); box-shadow: 0 3px 10px color-mix(in srgb, var(--m-line, transparent) 14%, transparent); }
 [data-light] .chat-msg.from-user { border-color: #6ea6f5; background: linear-gradient(135deg, #dbe9ff, #f3f8ff); }
 [data-light] .chat-meta { color: var(--text-mute); }

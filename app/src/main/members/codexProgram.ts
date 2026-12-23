@@ -7,6 +7,7 @@ import { isWin } from "../core/env";
 import { log } from "../core/log";
 import { commonBinDirs, findExecutable, home } from "../core/processes";
 import { memberOf } from "../tabs/tabs";
+import { geminiModels } from "./geminiProgram";
 import { showMember } from "./memberState";
 import { flush, memberSend } from "./terminalInput";
 
@@ -64,8 +65,8 @@ export function codexMode(): string[] {
     ...(asks ? [] : ["-c", `approvals_reviewer="auto_review"`])];
 }
 
-/** A model Codex offers: slug, full name with version, effort levels, the default level, what it takes in. */
-interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
+/** A model an AI's program offers: slug, full name with version, effort levels, the default level, what it takes in. */
+export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
 let codexModelList: Promise<CodexModel[]> | undefined;
 /** The models Codex offers ("codex debug models"), asked once per app start. */
 function codexModels(): Promise<CodexModel[]> {
@@ -112,12 +113,13 @@ function setModel(id: string, agent: MemberId, model: string, effort: string) {
   }
   m.switchTo = { model, effort };
   flush(m);
-  showMember(m); // still waiting: Codex is working (or starting); shown on its button until it is typed
+  showMember(m); // still waiting: it is working (or starting); shown on its button until it is switched
 }
 
 export function registerModelIpc() {
-  // the model menus of the chat's strip: Codex's models (asked once per start), the picks kept with the tab
+  // the model menus of the chat's strip: Codex's and Gemini's models (asked once per start), the picks kept with the tab
   ipcMain.handle("codex-models", () => codexModels());
+  ipcMain.handle("gemini-models", () => geminiModels());
   ipcMain.handle("member-models", (_e, id: string) => tabState(String(id)).models ?? {});
   ipcMain.on("member-set-model", (_e, id: string, agent: string, model: string, effort: string) =>
     setModel(String(id), String(agent), String(model ?? ""), String(effort ?? "")));

@@ -17,10 +17,12 @@ import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, tabs
 import { autoCheck } from "./autopause";
 import { claudeSessionAt, resumable } from "./claudeSessions";
 import { codexHome } from "./codexProgram";
+import { geminiSessionAt } from "./geminiProgram";
 import { freeName } from "./memberNames";
-import { asksPerson, isBusy, setMemberState, showMember, subagentsRun } from "./memberState";
+import { asksPerson, helpersOf, isBusy, setMemberState, showMember, subagentsRun } from "./memberState";
 import { startClaude } from "./startClaude";
 import { startCodex } from "./startCodex";
+import { startGemini } from "./startGemini";
 
 /** Processes Focus stopped itself: their exit is not shown. */
 export const quietExit = new WeakSet<object>();
@@ -32,7 +34,7 @@ export function stopMember(m: Member): number[] {
   const p = m.pty, pid = p?.pid;
   if (p) quietExit.add(p);
   Object.assign(m, { again: undefined, pty: undefined, up: false, busy: false, blocked: false, ask: undefined, update: undefined, subagents: undefined, subCalls: undefined, kids: undefined,
-    subEnd: undefined, stopAt: undefined, limitAt: undefined, wentOnAt: undefined, queued: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, output: "" });
+    subEnd: undefined, stopAt: undefined, limitAt: undefined, wentOnAt: undefined, queued: undefined, spinnerAt: undefined, sentAt: undefined, sentCmd: undefined, byHand: undefined, transcript: undefined, team: undefined, toolsAt: undefined, linking: undefined, output: "" });
   setMemberState(m, "");
   try { p?.kill(); } catch { /* gone */ }
   killTree(pid);
@@ -48,7 +50,7 @@ export function startMember(m: Member, keep = false) {
   m.want = false;
   if (m.pty || m.gone) return;
   if (tabState(m.tab.id).off?.[m.id]) { showMember(m); return; } // switched off: the window hears so
-  if (m.kind === "claude") startClaude(m, keep); else startCodex(m, keep);
+  ({ claude: startClaude, codex: startCodex, gemini: startGemini })[m.kind](m, keep);
 }
 
 /** Whether its conversation goes on: only within a day of its last work there, or when the tab has no chat to start from;
@@ -58,6 +60,7 @@ export function conversationOf(m: Member, keep: boolean): { resume?: string; goe
   let at: number | undefined;
   if (m.session) {
     if (m.kind === "claude") at = claudeSessionAt(m.session);
+    else if (m.kind === "gemini") at = geminiSessionAt(m.session);
     else { const f = TabArchive.findCodexRollout(codexHome(), m.session); try { if (f) at = fs.statSync(f).mtimeMs; } catch { /* gone */ } }
   }
   const resume = at !== undefined && (keep || !talked || resumable(at)) ? m.session : undefined;
@@ -73,7 +76,7 @@ export function memberRestart(id: string, mid: string): string {
   if (m.again) return "";
   let calm = 0;
   m.again = setInterval(() => {
-    const working = isBusy(m) || asksPerson(m) || (m.kind === "claude" && subagentsRun(m)) || Date.now() - (m.sentAt ?? 0) < 4000;
+    const working = isBusy(m) || asksPerson(m) || (m.kind === "claude" ? subagentsRun(m) : m.kind === "gemini" && helpersOf(m) > 0) || Date.now() - (m.sentAt ?? 0) < 4000;
     calm = working ? 0 : calm + 1;
     if (calm < 2) return;
     log(`${m.kind} [${id}:${mid}]: restarted by the person, for its update`);

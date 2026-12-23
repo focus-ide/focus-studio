@@ -155,7 +155,7 @@ export class TabRequests {
     if (!message.trim()) return "open_chat needs a message: the task for the new tab.";
     const name = title.replace(/\s+/g, " ").trim().slice(0, 40);
     const r = await openTab({ message: this.letter(message, agent), ...(this.page.info.repo ? { repo: this.page.info.repo } : {}),
-      ...(kind === "claude" || kind === "codex" ? { kind } : {}) }, undefined, true);
+      ...(kind === "claude" || kind === "codex" || kind === "gemini" ? { kind } : {}) }, undefined, true);
     if (!(r instanceof TabPage)) return `The tab was not opened${typeof r === "string" ? `: ${r}` : "."}`;
     if (name) { r.setName(name); api.tabSetTitle(r.info.id, name); }
     return `Tab "${r.title}" (id ${r.info.id}) is open in the background; its AI starts with your message - nothing to wait ` +

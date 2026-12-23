@@ -18,7 +18,7 @@ export function registerMemberIpc() {
     m.cols = Math.round(cols); m.rows = Math.round(rows);
     try { m.pty?.resize(m.cols, m.rows); } catch { /* exited */ }
   };
-  ipcMain.handle("member-add", (_e, id: string, kind: string) => memberAdd(String(id), kind === "codex" ? "codex" : "claude"));
+  ipcMain.handle("member-add", (_e, id: string, kind: string) => memberAdd(String(id), kind === "codex" || kind === "gemini" ? kind : "claude"));
   ipcMain.handle("member-remove", (_e, id: string, mid: string) => memberRemove(String(id), String(mid)));
   ipcMain.handle("member-states", (_e, id: string) => {
     const t = tabs.get(String(id));

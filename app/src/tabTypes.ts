@@ -1,7 +1,7 @@
 // Shapes shared by the main process and the window (types only: nothing of this file is left after compilation).
 
-/** What an AI of a tab is: Claude Code, or ChatGPT (Codex). */
-export type MemberKind = "claude" | "codex";
+/** What an AI of a tab is: Claude Code, ChatGPT (Codex), or Gemini (the Antigravity CLI). */
+export type MemberKind = "claude" | "codex" | "gemini";
 
 /** An AI settled in a tab. `gone`: it left the tab (its old messages keep their author's name and colour). */
 export interface MemberInfo {
@@ -26,7 +26,8 @@ export interface MemberState {
   ctx?: number | null;                   // context used, percent
   model?: { name: string; id: string; effort: string | null; fast?: boolean } | null;
   next?: { model: string; effort: string }; // a picked model waiting until the AI is free
-  ask?: string;                          // what it asks the person to approve, in its own words (ChatGPT)
+  ask?: string;                          // what it asks the person to approve, in its own words (ChatGPT, Gemini)
+  byHand?: true;                         // what it waits with is gone through in its console only (a sign-in, a first run)
   helpers?: number;                      // its helpers (subagents) at work now
   update?: true;                         // a newer version of its program is installed: it runs from its next start
 }
@@ -37,6 +38,7 @@ export interface LimitWin { pct: number; resets: number; len?: number }
 export interface AllLimits {
   claude?: { five?: LimitWin; week?: LimitWin; at: number };
   codex?: { five?: LimitWin; week?: LimitWin; at: number };
+  gemini?: { five?: LimitWin; week?: LimitWin; at: number };
 }
 
 /** The frames of the AIs' half of the tab, and the ready sets they stand in (src/window/frames.ts). */
