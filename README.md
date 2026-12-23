@@ -45,8 +45,6 @@ A page, a game, a scene or a chart opens in the window, at phone size or full wi
 </tr>
 </table>
 
-<sub>Gemini and GLM are in the pictures ahead of time. Today Focus works with Claude Code and Codex.</sub>
-
 ## Also inside
 
 - **Branches.** Each tab can open a branch in its own copy of the project, so five tasks go on at once.
