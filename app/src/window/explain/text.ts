@@ -1,7 +1,7 @@
 // The text of an explanation (board_explain): "form: the point in one sentence", then lines; what belongs to a line is
 // indented under it. Here it becomes a tree of lines, with errors and warnings by line number.
 
-export const FORMS = ["steps", "lanes", "stairs", "compare", "table", "flow"] as const;
+export const FORMS = ["steps", "lanes", "stairs", "compare", "table", "time", "flow"] as const;
 export type Form = (typeof FORMS)[number];
 
 export interface Line { n: number; indent: number; t: string; kids: Line[] }

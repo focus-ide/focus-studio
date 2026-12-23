@@ -7,6 +7,7 @@ import { drawLanes, readLanes } from "./lanes.js";
 import { drawStairs, readStairs } from "./stairs.js";
 import { drawCompare, readCompare } from "./compare.js";
 import { drawTable, readTable } from "./table.js";
+import { drawTime, readTime } from "./time.js";
 
 type Draw = (el: HTMLElement, narrow: boolean, width: number) => void;
 /** Reads the lines of a form (problems go to src) and says how to draw them. */
@@ -17,6 +18,7 @@ const READ: Record<Form, (src: Source) => Draw> = {
   stairs: (src) => { const m = readStairs(src); return (el, narrow) => drawStairs(src, m, el, narrow); },
   compare: (src) => { const m = readCompare(src); return (el, narrow) => drawCompare(src, m, el, narrow); },
   table: (src) => { const m = readTable(src); return (el, narrow) => drawTable(src, m, el, narrow); },
+  time: (src) => { const m = readTime(src); return (el, narrow, width) => drawTime(src, m, el, narrow, width); },
 };
 
 export interface Picture {

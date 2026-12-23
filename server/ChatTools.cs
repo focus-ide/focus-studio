@@ -268,7 +268,7 @@ public sealed class ChatTools(TabContext ctx)
         "for every 'show me', 'explain', 'draw a scheme' - not board_flow, whose chain of equal boxes explains little. " +
         "You write a short text without coordinates or colours to work out, the tool lays it out and draws the arrows. " +
         "Forms: steps (what lies where after each step), lanes (who does what, who sends what to whom), stairs " +
-        "(thresholds), compare (before and after), table (values that decide), flow (choices). Call it without arguments " +
+        "(thresholds), compare (before and after), time (how long, what overlaps), table (values that decide), flow (choices). Call it without arguments " +
         "first: it gives the format. Returns the picture - look at it - with its id and warnings; then show it to the user " +
         "(board_view with the id) and say the main thing in the chat in a sentence or two. id alone gives a picture's " +
         "text, id with a text draws it anew in the same place. It is one picture: when the user wants to move the boxes " +

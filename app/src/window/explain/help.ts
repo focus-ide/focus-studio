@@ -10,6 +10,7 @@ steps    things move between places (folders, processes, lists, owners)
 lanes    several parties act in turn, a message travels, someone waits
 stairs   the higher a number, the stronger the measure
 compare  what you changed: the same scene before and after
+time     how long each thing takes, what overlaps, who is late
 table    values decide, or one of them is wrong; three and more conditions
 flow     the subject really is choices and nothing moves
 
@@ -88,6 +89,21 @@ win B green | 3 | 0 | 2 | 5
   goes from the second street
 
 "win" marks the row that is chosen; "5 != 6" marks a wrong value (it is 5, should be 6).
+
+--- time
+time: The outline is ready within its frame, the blur was three frames late
+scale: ms
+rows: old "Before" red | new "Now" green
+old 0-45: blurs every pixel
+old 45-90 waits: not more often than once in 90 ms
+  note the cards have already moved on
+old 90-135: blurs again
+new every 17 for 1: the outline
+line 17: the frame is due
+
+After a row's name: "0-45", "45-" (goes on to the end), "17" (one moment), "every 17 for 1"; then waits (nothing is done) or blocked (it
+failed) if so. Rows overlap in time freely. "line 17: ..." crosses all rows. The axis fits by itself; "scale: ms 0-200" sets it. Clock
+times work too: "10:05-10:20", then without a unit. Lengths are written by the tool.
 
 --- flow
 Like steps without places and things.

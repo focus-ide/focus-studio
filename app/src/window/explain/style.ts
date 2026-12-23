@@ -227,4 +227,31 @@ td small,.kv small{display:block;font-size:12.5px;font-weight:400;color:var(--di
 .kv.sum span{color:var(--tx);font-weight:600}
 .kv.sum b{font-size:19px}
 .kv.dim b{color:var(--mute)}
+/* time */
+.tm{position:relative}
+.tm>div{position:absolute}
+.t-k{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.t-g{width:1px;background:color-mix(in srgb,var(--mix) 7%,transparent)}
+.t-b{border-radius:12px;background:color-mix(in srgb,var(--mix) 3.4%,transparent)}
+.t-n{font-weight:650;font-size:15.5px;line-height:1.25;color:color-mix(in srgb,var(--c) 70%,var(--tx))}
+.t-r{
+  border-radius:7px; background:color-mix(in srgb,var(--c) 34%,var(--bg)); border:1px solid color-mix(in srgb,var(--c) 75%,var(--bg));
+  display:flex; align-items:center; overflow:hidden
+}
+.t-r>span{position:relative;z-index:3;display:block;width:100%;padding:0 9px;font-size:14px;line-height:1.2}
+.t-r u,.t-l u{color:color-mix(in srgb,var(--tx) 62%,var(--bg));white-space:nowrap}
+.t-r small,.t-l small{display:block;font-size:12.5px;color:var(--dim)}
+.t-r.waits{
+  border-style:dashed; border-color:var(--ln);
+  background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--mix) 7%,transparent) 0 5px,transparent 5px 11px)
+}
+.t-r.blocked,.t-p.blocked{--c:var(--no)!important}
+.t-r.on{border-right-color:transparent;border-radius:7px 0 0 7px;-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent)}
+.t-p{width:14px;height:14px;border-radius:4px;transform:rotate(45deg);background:var(--c)}
+.t-l{z-index:3;background:color-mix(in srgb,var(--mix) 3.4%,var(--bg));width:max-content;font-size:14px;line-height:1.28;padding:0 3px 2px 5px}
+.t-l.waits{color:var(--dim)}
+.t-l.blocked{color:color-mix(in srgb,var(--no) 60%,var(--tx))}
+.t-l.mk{background:var(--bg);color:color-mix(in srgb,var(--wa) 75%,var(--tx));font-size:13.5px}
+.t-d{width:1px;background:color-mix(in srgb,var(--c) 60%,var(--bg))}
+.t-m{z-index:2;width:0;border-left:1.5px dashed color-mix(in srgb,var(--wa) 75%,var(--bg))}
 `;

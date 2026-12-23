@@ -668,7 +668,7 @@ normal font by default, Excalidraw's own toolbar and shortcuts. Nothing on it le
 on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, references and outcomes of talks on it with the
 `board_*` tools (one frame per topic) and say so in the chat.
 - **Explanations**: asked to explain something or to draw a scheme, an AI puts a picture on the board (`board_explain`): what
-  lies where after each step, who does what, before and after, thresholds, values that decide, a choice. It is one whole
+  lies where after each step, who does what, before and after, how long things take, thresholds, values that decide, a choice. It is one whole
   picture: it can be moved, scaled and drawn over; what is inside is changed by asking the AI, and the picture keeps its place.
 - The user's edits reach the AIs as a short line with their next chat delivery, without waking them ("The user changed the
   board - frame f2 «02 · Mill»: moved 2 (c3, c4), edited 1 (t2)"); `board_get` and `board_shot` show the board itself.
@@ -766,7 +766,8 @@ Code index (C#, Roslyn):
 
 Panel:
 - `show_graph(nodes, edges, title?, meta?)` — draw a diagram of nodes and edges.
-- `canvas_draw(code, mode?, title?)` — draw with JavaScript in 2D or 3D; returns "drawn" or the error with its line.
+- `canvas_draw(code, mode?, title?)` — draw with JavaScript in 2D or 3D; returns a picture of what came out or the error with
+  its line.
 - `get_selection()` — what the user has clicked in the panel.
 
 Git and the place the tools look at:
@@ -862,8 +863,8 @@ The chat, the board, the result:
   board brings them back.
 - `board_explain(text?, id?, width?, frame?, x?, y?)` — a clear picture that explains something, made from a short text
   without coordinates: `steps` (what lies where after each step), `lanes` (who does what, who sends what to whom),
-  `stairs` (thresholds), `compare` (before and after), `table` (values that decide), `flow` (choices). Without arguments
-  it returns the format. Returns the picture with its id and warnings, or what is wrong in the text and in which line.
+  `stairs` (thresholds), `compare` (before and after), `time` (how long each thing takes, what overlaps), `table`
+  (values that decide), `flow` (choices). Without arguments it returns the format. Returns the picture with its id and warnings, or what is wrong in the text and in which line.
   `id` alone returns the text of a picture made before, `id` with a text draws it anew in the same place. By
   default it is as wide as the board is on the screen (760-1100); a `width` under 640 gives one narrow column.
 - `board_flow(mermaid, title?, frame?, x?, y?)` — a diagram from Mermaid text (flowchart without subgraphs, sequence,
