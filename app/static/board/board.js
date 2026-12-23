@@ -394,6 +394,7 @@ function describe(e, all) {
   const out = [e.id, kindOf(e)];
   const text = textOf(e, all);
   if (text) out.push(quote(text));
+  if (e.customData?.explain) out.push(`${quote(e.customData.file)} (made by board_explain)`);
   if (e.type === "arrow" || e.type === "line") {
     const from = e.startBinding?.elementId, to = e.endBinding?.elementId;
     if (from || to) out.push(`${from ?? "(free end)"} -> ${to ?? "(free end)"}`);
@@ -454,7 +455,7 @@ async function makeItem(it, taken, files) {
     const { nw, nh, fileId } = await picture(it, files);
     const s = w ? w / nw : hh ? hh / nh : Math.min(1, 480 / Math.max(nw, nh));
     sk = { type: "image", id, x: 0, y: 0, width: nw * s, height: nh * s, fileId, status: "saved", roughness: 0, strokeColor: "transparent",
-      customData: it.file ? { file: fileName(it.file) } : undefined }; // its name, for references
+      customData: it.explain ? explained(it) : it.file ? { file: fileName(it.file) } : undefined }; // its name, for references
   }
   const els = convertToExcalidrawElements([sk], { regenerateIds: false });
   const main = els[0];
@@ -481,7 +482,7 @@ async function picture(it, files) {
     img.src = it.dataURL;
   });
   // the file's id comes from its content (Excalidraw's way): two pictures never share one, the same picture is kept once
-  const fileId = await contentId(it.dataURL);
+  const fileId = it.contentId ?? await contentId(it.dataURL);
   const mimeType = it.mimeType || "image/png";
   // kept as a blob like the board's other pictures (see "the pictures"); one the board already has is not made again
   const have = api.getFiles()[fileId];
@@ -715,7 +716,7 @@ async function update(a) {
   if (!e0) return { text: `No item '${ref}' on the board (board_get lists them).` };
   // a new picture is loaded first (it takes a moment); the scene is read after that, as it is then
   let pic, files = [];
-  if (a.file != null && a.file !== "") {
+  if (a.explain || (a.file != null && a.file !== "")) {
     if (e0.type !== "image") return { text: `${e0.id} is a ${kindOf(e0)}, not an image: only an image takes a new picture (file).` };
     try { pic = await picture(a, files); } catch (err) { return { text: `${e0.id}: the picture was not changed - ${err?.message ?? err}` }; }
   }
@@ -767,8 +768,8 @@ async function update(a) {
     else { const s = Math.min(now.width / pic.nw, now.height / pic.nh); nw = pic.nw * s; nh = pic.nh * s; }
     const nx = w || hh ? now.x : now.x + (now.width - nw) / 2, ny = w || hh ? now.y : now.y + (now.height - nh) / 2;
     set(e, { fileId: pic.fileId, status: "saved", x: nx, y: ny, width: nw, height: nh,
-      customData: { ...(e.customData ?? {}), file: fileName(a.file) } });
-    done.push(`picture ${quote(fileName(a.file))} at ${r0(nx)},${r0(ny)} size ${r0(nw)}x${r0(nh)}`);
+      customData: a.explain ? explained(a) : { ...(e.customData ?? {}), file: fileName(a.file) } });
+    done.push(`picture ${quote(a.explain ? a.name : fileName(a.file))} at ${r0(nx)},${r0(ny)} size ${r0(nw)}x${r0(nh)}`);
   } else if ((w || hh) && e.type !== "arrow" && e.type !== "line") {
     set(e, { width: w ?? e.width, height: hh ?? e.height });
     done.push(`size ${r0(w ?? e.width)}x${r0(hh ?? e.height)}`);
@@ -898,6 +899,27 @@ async function flow({ mermaid, title, frame, x, y }) {
       "only flowcharts without subgraphs, sequence and class diagrams convert. For groups use frames (title, or board_add frames)." };
   return { text: `Diagram placed${where} at ${r0(block.bx)},${r0(block.by)} size ${r0(block.w)}x${r0(block.h)}: ${shapes} shapes, ` +
     `${arrows} arrows (board_get lists their ids).${notes.length ? ` Note: ${notes.join("; ")}` : ""}` };
+}
+
+// ---------- explanations ----------
+
+/** What an explanation's picture keeps with it: its point as the name, the text it was drawn from and at what width. */
+const explained = (a) => ({ file: String(a.name ?? ""), explain: String(a.explain), drawn: a.drawn });
+
+/** board_explain: the panel drew the text (a.png), the picture goes on the board like any other and keeps its text;
+ *  with an item it is drawn anew in that picture's place; an item without a text: its text is given. */
+async function explain({ item, text, png, name, width, frame, x, y }) {
+  const e = item != null && item !== "" ? resolve(mapOf(live()), item) : undefined;
+  if (item != null && item !== "" && !e?.customData?.explain)
+    return { text: `${item} is not a picture made by board_explain (board_get lists them).` };
+  if (!png) return { text: `The text of ${e.id}:\n${e.customData.explain}`, width: e.customData.drawn };
+  const url = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+  const made = { dataURL: url, contentId: await contentId(`${text}|${width}|${light}`), mimeType: "image/png", explain: text, name, drawn: width };
+  try { // one the user made smaller or bigger stays so
+    const res = e ? await update({ ...made, item: e.id, width: e.width * width / e.customData.drawn, x, y, frame })
+      : await add({ items: [{ ...made, type: "image", width, x, y, frame }] });
+    return { text: res.text, done: true };
+  } finally { URL.revokeObjectURL(url); }
 }
 
 // ---------- pictures ----------
@@ -1034,6 +1056,13 @@ function aim(box, mode, zoom) {
   }
   return centred([(x1 + x2) / 2, (y1 + y2) / 2], nz);
 }
+/** The view that lets a person read a picture made by board_explain: as wide as the screen's free part, at most 100%; one
+ *  higher than that part is shown from its top. */
+function reading([x1, y1, x2, y2]) {
+  const { w, h } = viewNow(), z = clampZoom(Math.min(1, w / Math.max(1, x2 - x1)));
+  const v = centred([(x1 + x2) / 2, (y1 + y2) / 2], z);
+  return (y2 - y1) * z > h ? { ...v, y: EDGE.t / z - y1 } : v;
+}
 
 /** Moves the view for `agent` to what aimFn gives (worked out when it moves): now, or once the user lets go of the board;
  *  dropped when by then the user follows another agent or has moved the view. Returns the view it moves to now, "later",
@@ -1110,7 +1139,11 @@ function view({ ids, x, y, zoom }, agent) {
     for (const r of refs) { const e = resolve(all, r); if (e && !found.includes(e)) found.push(e); else if (!e) missing.push(r); }
     if (!found.length) return { text: `No item ${missing.map(quote).join(", ")} on the board (board_get lists them).` };
     const keep = new Set(found.map((e) => e.id));
-    aimFn = () => { const els = live().filter((e) => keep.has(e.id)); return els.length ? aim(getCommonBounds(els), "go", z) : null; };
+    aimFn = () => {
+      const els = live().filter((e) => keep.has(e.id));
+      if (z === undefined && els.length === 1 && els[0].customData?.explain) return reading(getCommonBounds(els));
+      return els.length ? aim(getCommonBounds(els), "go", z) : null;
+    };
     what = found.map((e) => e.id).join(", ");
     if (missing.length) note = ` Not on the board: ${missing.join(", ")}.`;
   } else if (px !== undefined || py !== undefined) {
@@ -1222,4 +1255,4 @@ async function show(ids) {
   });
 }
 
-const TOOLS = { get, add, link, update, remove, flow, shot, view, batch };
+const TOOLS = { get, add, link, update, remove, flow, explain, shot, view, batch };

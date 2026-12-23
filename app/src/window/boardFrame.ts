@@ -15,6 +15,8 @@
 // References: the board's right-click menu starts with "Reference in message" (the board asks Excalidraw for it): the
 // items clicked come here (onRef) and the chat puts a reference to them into its input; a reference clicked in the chat
 // comes back (show) and brings them into view. The board tells which items it has (has()), for references to removed ones.
+import { explain } from "./explain/picture.js";
+import { HELP } from "./explain/help.js";
 import { t, lang } from "./i18n.js";
 import type { MemberInfo } from "../tabTypes.js";
 import { familyClass, fullName } from "./members.js";
@@ -36,7 +38,8 @@ export interface BoardApi {
 /** An item the user referenced on the board: its id, kind (image, card, frame...), text (its label, a frame's title, a
  *  picture's file name) and the title of the frame it is in. */
 export interface BoardRef { id: string; kind: string; text: string; frame: string }
-interface Reply { text?: string; png?: Uint8Array }
+/** done: the change was made (false: the answer says why not); width: what an explanation was drawn at. */
+interface Reply { text?: string; png?: Uint8Array; done?: boolean; width?: number }
 export interface BoardFile { id: string; mimeType: string; bytes: Uint8Array }
 
 /** A change waiting or running longer than this is answered "queued" (the server waits 40 s and more). */
@@ -77,7 +80,7 @@ export class BoardFrame {
   private readonly onMessage = (e: MessageEvent) => {
     if (!e.source || (e.source !== this.frame.contentWindow && e.source !== this.win) || !e.data || typeof e.data !== "object") return;
     this.win = e.source;
-    const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; changes?: unknown[];
+    const m = e.data as { type?: string; id?: number; json?: string; text?: string; png?: Uint8Array; done?: boolean; width?: number; changes?: unknown[];
       items?: BoardRef[]; ids?: string[]; fileId?: string; mimeType?: string; bytes?: Uint8Array };
     if (m.type === "ready") {
       void this.api.boardLoad(this.id).catch(() => ({ scene: "", files: [] as BoardFile[] })).then(({ scene, files }) => {
@@ -102,7 +105,7 @@ export class BoardFrame {
     else if (m.type === "reply" && typeof m.id === "number") {
       const done = this.calls.get(m.id);
       this.calls.delete(m.id);
-      if (done) done({ text: m.text, png: m.png });
+      if (done) done({ text: m.text, png: m.png, done: m.done, width: m.width });
       else {
         const late = this.lateOf.get(m.id);
         this.lateOf.delete(m.id);
@@ -254,10 +257,30 @@ export class BoardFrame {
       });
       if (!ok) return "The board did not load: nothing was changed. Try again in a moment.";
     }
+    let small: Blob | undefined, warnings = "";
+    if (op === "explain") {
+      const drawn = await this.explain(args, (a) => this.ask(op, a, agent, label));
+      if (typeof drawn === "string") return drawn;
+      ({ args, small, warnings } = drawn);
+    }
     args = await this.pictures(op, args);
-    const n = ++this.seq, change = !READS.has(op);
+    const change = !READS.has(op);
     if (change) this.lit(agent);
-    const reply = await new Promise<Reply>((res) => {
+    const reply = await this.ask(op, args, agent, label);
+    if (change) this.lit(agent);
+    const text = (reply.text ?? "") + warnings;
+    const png = reply.png ?? (small && reply.done ? new Uint8Array(await small.arrayBuffer()) : undefined);
+    if (png) {
+      const image = await this.api.boardShot(this.id, png).catch(() => "");
+      return image ? JSON.stringify({ text, image }) : `${text} (could not save the picture)`;
+    }
+    return text;
+  }
+
+  /** The frame is asked, and its answer awaited. */
+  private ask(op: string, args: Record<string, unknown>, agent: string, label: string): Promise<Reply> {
+    const n = ++this.seq;
+    return new Promise<Reply>((res) => {
       const timer = setTimeout(() => { // the board itself is stuck: its answer, if it ever comes, is told later
         this.calls.delete(n);
         this.lateOf.set(n, { agent, label });
@@ -266,13 +289,29 @@ export class BoardFrame {
       this.calls.set(n, (r) => { clearTimeout(timer); res(r); });
       this.frame.contentWindow?.postMessage({ type: "tool", id: n, op, args, agent }, "*");
     });
-    if (change) this.lit(agent);
-    const text = reply.text ?? "";
-    if (op === "shot" && reply.png) {
-      const image = await this.api.boardShot(this.id, reply.png).catch(() => "");
-      return image ? JSON.stringify({ text, image }) : `${text} (could not save the picture)`;
+  }
+
+  /** board_explain: the text drawn as a picture for the board, or the answer when there is nothing to draw (no text: the
+   *  format; an id alone goes on to the board, which knows the picture's text). A picture drawn anew keeps its width. */
+  private async explain(args: Record<string, unknown>, ask: (args: Record<string, unknown>) => Promise<Reply>):
+    Promise<string | { args: Record<string, unknown>; small?: Blob; warnings: string }> {
+    const text = typeof args.text === "string" ? args.text : "";
+    if (!text.trim()) return args.item ? { args, warnings: "" } : HELP;
+    let width = Number(args.width) || undefined;
+    if (args.item) {
+      const was = await ask({ item: args.item });
+      if (!was.width) return was.text ?? "";
+      width ??= was.width;
     }
-    return text;
+    // as wide as the board is on the screen, so that it is read without zooming out; an unseen board has no width
+    if (!width && this.frame.clientWidth) width = Math.min(1100, Math.max(760, this.frame.clientWidth - 40));
+    const light = !!this.root.closest("[data-skin]")?.hasAttribute("data-light");
+    const drawn = await explain(text, { width, light });
+    if ("errors" in drawn) return "Not drawn, the board is as it was. Fix and call again (board_explain without arguments gives the format):\n" +
+      drawn.errors.map((e) => `  line ${e.line}: ${e.text}`).join("\n");
+    const { png, small, warnings } = drawn;
+    return { small, args: { ...args, png: new Uint8Array(await png.arrayBuffer()), name: drawn.point, width: drawn.width },
+      warnings: warnings.length ? `\nLook at:\n${warnings.map((w) => `  - ${w}`).join("\n")}` : "" };
   }
 
   /** Images are read from disk on this side (the board's page cannot read files): an add's image items, an update's new

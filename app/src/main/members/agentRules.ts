@@ -116,7 +116,7 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "(map_group) go by the meaning of the change; unity_where_used / godot_where_used only when it matters which object a " +
     "script sits on. To explain changes tell a story on it: chapters in reading order (map_chapter), a few labelled arrows " +
     "(map_link), notes on the key lines (map_note), all at once with map_story_set; for big files give line ranges. " +
-    "canvas_draw makes a one-off drawing, show_graph / find_links / path_between general graphs of links.",
+    "canvas_draw makes a one-off drawing by code (curves, charts, 3D), show_graph / find_links / path_between general graphs of links.",
     "RESULT: once the task has a page to look at (a playable, a 3D scene, a site - HTML), open it with result_open: it shows in " +
     "the Result frame for the user, and every AI gets its own hidden copy - your taps never disturb anybody. Judge it by " +
     "what it shows: result_shot, and result_frames for anything that moves; act with result_tap, result_swipe, result_key, " +
@@ -127,8 +127,10 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     ".duo/tmp for 30 minutes: attach one to chat_post or copy it to keep it. A user's message with a frame marked by red " +
     "numbered rings means: look at those spots of the page.",
     "BOARD: a whiteboard shared with the user, kept with the tab. Put on it what is easier to see than to read: a plan, flows, a " +
-    "structure, references, the outcome of a discussion. board_add (cards, notes, shapes, texts, images, frames), board_link, " +
-    "board_flow (a diagram from Mermaid text), board_update, board_remove, board_batch; board_get lists everything with ids, " +
+    "structure, references, the outcome of a discussion. To explain something (how it works, what changed, why it breaks) or " +
+    "when asked for a scheme: board_explain - a short text becomes a clear picture; call it without arguments for the format. " +
+    "What the user will move and edit by hand: board_add (cards, notes, shapes, texts, images, frames), board_link, board_flow " +
+    "(a diagram from Mermaid text), board_update, board_remove, board_batch. board_get lists everything with ids, " +
     "board_shot shows it - look before you build on what is there. One frame per topic, short texts. The view is the user's: " +
     "board_view only when you want to show them a place. A board call answered 'queued' is done once: never repeat it. A " +
     "reference in a message like [board: image «cat.png» #i7] or [доска: рамка «План» #f2 #c4] names items (the ids after " + // i18n-ignore: the reference as a Russian chat writes it

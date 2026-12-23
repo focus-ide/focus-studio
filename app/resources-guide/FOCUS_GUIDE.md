@@ -229,7 +229,7 @@ and switch only after a yes. "The AIs choose the frames" at the bottom of that m
 
 - **Git** — a narrow column at the edge away from the chat (see "Git panel"), of one width in all sets. A tab that is in no
   project has no git column beside the map.
-- **Map** — the change map and the other views (see "Change map", "Canvas"). **Board** — a whiteboard shared with the AIs.
+- **Map** — the change map and, when an AI has drawn there, the canvas (see "Change map", "Canvas"). **Board** — a whiteboard shared with the AIs.
   **Result** — the task's page: a game, a site, a 3D scene. Two big frames stand side by side, in a narrow place one above
   the other; their border is kept for each set.
 - **YouTube** — in every set. With git it stands under it: unfolded it takes a part of git's height, folded it is a thin bar.
@@ -650,36 +650,16 @@ current sheet survives restarts. Nothing of the map is written into the reposito
 
 ## Canvas
 
-The second view, "Canvas". Claude draws one-off explanatory pictures here with `canvas_draw`: 2D schemes (boxes,
+A drawing in the map's frame. Claude draws one-off pictures here with `canvas_draw`: 2D schemes (boxes,
 arrows, text, code windows, charts, pseudographics) or 3D scenes (plates, cards, links; mouse: drag — rotate, right
 button/Shift — pan, wheel — zoom). The code runs in a sandbox without files or network. Diagrams of nodes and edges
 (`show_graph`, `find_links`, `path_between`) are also shown here as boxes and arrows. Objects with an id can be clicked;
 the selection appears under the panel ("Selected: …") and Claude can read it (`get_selection`), so the user can say
 "explain this one". Header shows the title, the mode (2D/3D/graph) and status ("drawing…", "drawn", "error: …").
 
-When Claude sends a diagram, the panel switches to it; map updates only highlight the "Change map" button.
-
-## Other views of the changes
-
-The same sheet (cards, meaning groups, links, marks) can be shown in other ways: the view panel header shows the change
-map, the active view and the last used as buttons, the rest are in the "▾" menu. A click on a change selects it like on
-the map ("Selected: …", Claude sees it); a double click opens the file at its line; the wheel zooms, dragging moves, a
-double click on empty space shows everything. A view keeps its state when you switch away and back. A right click on
-a view opens its variations; the choice is remembered for all tabs.
-
-- **X-ray** — the whole branch on one screen: every changed file is a column of line stripes, changed lines glow
-  (added green, changed amber, deleted a red tick). Hover shows the real lines around the place. Variations: *Columns*;
-  *Mosaic* (files as tiles of a map sized by their length, the code silhouette inside); *Changed only* (just the changed
-  places with a few lines around, the rest folded into "··· 120"; zoom in and the stripes become the code itself).
-- **Ring of links** — groups, folders, classes and methods as rings, changes on the rim, links bundled through the
-  middle. Click a segment to widen it. Variations: *Ring*; *Sunburst* (the hierarchy grows outward from the center,
-  changes are petals as long as the lines changed, links on hover); *Icicle* (the hierarchy as bands, changes as cells
-  with their +/− lines, links as arcs).
-- **Archipelago** — groups are islands, classes plots, changes lights; places stay put between updates, new changes
-  wash up at the shore. Variations: *Islands*; *Countries* (groups as countries filling the panel, changes as towns);
-  *Relief* (every change raises a hill, so the places with the most work read as mountains).
-
-Views live in the `views` folder of the app, one folder each (`views/VIEWS.md` describes how to write one).
+When Claude sends a drawing, the panel switches to it and shows two buttons at the top: "Change map" and "Canvas". Map
+updates meanwhile only highlight the "Change map" button. While there is no drawing, there are no buttons: the frame is the
+map.
 
 ## Board
 
@@ -687,6 +667,9 @@ A whiteboard shared by the user and the AIs (Excalidraw, built into Focus, works
 normal font by default, Excalidraw's own toolbar and shortcuts. Nothing on it leads outside Focus. The user draws and edits
 on it as in Excalidraw; the AIs put plans, flows, block diagrams, stories, references and outcomes of talks on it with the
 `board_*` tools (one frame per topic) and say so in the chat.
+- **Explanations**: asked to explain something or to draw a scheme, an AI puts a picture on the board (`board_explain`): what
+  lies where after each step, who does what, before and after, thresholds, values that decide, a choice. It is one whole
+  picture: it can be moved, scaled and drawn over; what is inside is changed by asking the AI, and the picture keeps its place.
 - The user's edits reach the AIs as a short line with their next chat delivery, without waking them ("The user changed the
   board - frame f2 «02 · Mill»: moved 2 (c3, c4), edited 1 (t2)"); `board_get` and `board_shot` show the board itself.
 - **Reference in message** (the first item of the right-click menu): puts a reference to the clicked item - or the whole
@@ -877,12 +860,19 @@ The chat, the board, the result:
   then the view goes once to all the batch changed.
 - `board_remove(ids)` — removes items (a frame with what it holds, attached arrows with their items); Ctrl+Z on the
   board brings them back.
+- `board_explain(text?, id?, width?, frame?, x?, y?)` — a clear picture that explains something, made from a short text
+  without coordinates: `steps` (what lies where after each step), `lanes` (who does what, who sends what to whom),
+  `stairs` (thresholds), `compare` (before and after), `table` (values that decide), `flow` (choices). Without arguments
+  it returns the format. Returns the picture with its id and warnings, or what is wrong in the text and in which line.
+  `id` alone returns the text of a picture made before, `id` with a text draws it anew in the same place. By
+  default it is as wide as the board is on the screen (760-1100); a `width` under 640 gives one narrow column.
 - `board_flow(mermaid, title?, frame?, x?, y?)` — a diagram from Mermaid text (flowchart without subgraphs, sequence,
   class diagram; other kinds and subgraphs come as a picture), made of ordinary board items; `title` wraps it in a new
   frame.
 - `board_view(ids?, x?, y?, zoom?)` — moves the user's view of the Board (see
   "Board"): `ids` = items, exact texts or frame titles brought into view (zoomed out only if they do not fit; a
-  view zoomed out below 50% comes in to at most 100%); `x`, `y` = a board point put in the middle; `zoom` = 1 for
+  view zoomed out below 50% comes in to at most 100%; one picture of `board_explain` by its width, a high one from its
+  top); `x`, `y` = a board point put in the middle; `zoom` = 1 for
   100% (0.1–30), alone it keeps the middle; nothing = the whole board (at most 100%). Refused while the user follows
   another AI; waits while the user is drawing or the Board is off the screen; answers what the view shows now
   and at what zoom. On a busy board it answers "busy, ask again" like the looks.

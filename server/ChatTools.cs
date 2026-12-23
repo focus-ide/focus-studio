@@ -250,10 +250,10 @@ public sealed class ChatTools(TabContext ctx)
     }
 
     [McpServerTool(Name = "board_flow"), Description(
-        "A diagram on the Board from Mermaid text - the quick way to a flowchart, a block diagram or a " +
-        "sequence (flowchart TD/LR with A[box] --> B{choice} -->|label| C(round), sequenceDiagram, classDiagram; no " +
-        "subgraphs - those come as a picture, group with frames instead). It is " +
-        "made of ordinary board items the user and you can edit afterwards. Placed below what is on the board unless " +
+        "A diagram on the Board from Mermaid text, for one the user will move and edit by hand (to explain something " +
+        "take board_explain): a flowchart, a block diagram or a sequence (flowchart TD/LR with A[box] --> B{choice} " +
+        "-->|label| C(round), sequenceDiagram, classDiagram; no subgraphs - those come as a picture, group with frames " +
+        "instead). It is made of ordinary board items the user and you can edit afterwards. Placed below what is on the board unless " +
         "x/y or a frame is given; title wraps it in a new frame with that title.")]
     public Task<string> BoardFlow(UiHub hub,
         [Description("The diagram in Mermaid syntax.")] string mermaid,
@@ -262,6 +262,28 @@ public sealed class ChatTools(TabContext ctx)
         [Description("Optional x of its top-left corner.")] double? x = null,
         [Description("Optional y of its top-left corner.")] double? y = null) =>
         Board(hub, "flow", new JsonObject { ["mermaid"] = mermaid, ["title"] = title, ["frame"] = frame, ["x"] = x, ["y"] = y }, 60);
+
+    [McpServerTool(Name = "board_explain"), Description(
+        "Explain something with a clear picture on the Board: how it works, what you changed, why it breaks. Take this " +
+        "for every 'show me', 'explain', 'draw a scheme' - not board_flow, whose chain of equal boxes explains little. " +
+        "You write a short text without coordinates or colours to work out, the tool lays it out and draws the arrows. " +
+        "Forms: steps (what lies where after each step), lanes (who does what, who sends what to whom), stairs " +
+        "(thresholds), compare (before and after), table (values that decide), flow (choices). Call it without arguments " +
+        "first: it gives the format. Returns the picture - look at it - with its id and warnings; then show it to the user " +
+        "(board_view with the id) and say the main thing in the chat in a sentence or two. id alone gives a picture's " +
+        "text, id with a text draws it anew in the same place. It is one picture: when the user wants to move the boxes " +
+        "themself, use board_add or board_flow; for curves, charts and 3D, canvas_draw.")]
+    public Task<CallToolResult> BoardExplain(UiHub hub,
+        [Description("The text of the explanation; its first line is 'form: the point in one sentence'. Omit it to get the format.")] string? text = null,
+        [Description("Optional: a picture made by board_explain, to change it (i7).")] string? id = null,
+        [Description("Optional width in board pixels, by default as the board is on the screen (760-1100); under 640 it becomes one narrow column.")] double? width = null,
+        [Description("Optional existing frame to put it in (id or title).")] string? frame = null,
+        [Description("Optional x of its top-left corner; without x and y it goes below what is on the board.")] double? x = null,
+        [Description("Optional y of its top-left corner.")] double? y = null) =>
+        BoardPicture(hub, "explain", new JsonObject
+        {
+            ["text"] = text, ["item"] = id, ["width"] = width, ["frame"] = frame, ["x"] = x, ["y"] = y,
+        });
 
     [McpServerTool(Name = "board_view"), Description(
         "Move the user's view of the Board (scroll and zoom) to show them something. The view is the user's: " +
@@ -288,22 +310,28 @@ public sealed class ChatTools(TabContext ctx)
         "of just them - e.g. the ids of a '[board: ... #id]' reference in a user's message). Returns the image and its PNG " +
         "path (attach it to chat_post images to show it). The file is temporary (gone after 30 minutes): attach it to the " +
         "chat or copy it into the task folder to keep it.")]
-    public async Task<CallToolResult> BoardShot(UiHub hub,
+    public Task<CallToolResult> BoardShot(UiHub hub,
         [Description("Optional frame or item id, e.g. f7 (or its exact text); the whole board when omitted.")] string? id = null,
         [Description("Optional several items (ids or exact texts): one picture of just them, a frame with what it holds.")] string[]? ids = null)
     {
-        var result = new CallToolResult { Content = [] };
-        void Say(string text) => result.Content.Add(new TextContentBlock { Text = text });
         var list = new JsonArray();
         foreach (var i in ids ?? []) list.Add(i);
-        var answer = await BoardRaw(hub, "shot", new JsonObject { ["item"] = id, ["ids"] = list }, 60); // "item": see board_update
+        return BoardPicture(hub, "shot", new JsonObject { ["item"] = id, ["ids"] = list }); // "item": see board_update
+    }
+
+    /// <summary>A board call that answers with a picture (JSON {text, image}: the PNG's path) or with plain words.</summary>
+    async Task<CallToolResult> BoardPicture(UiHub hub, string op, JsonObject args)
+    {
+        var result = new CallToolResult { Content = [] };
+        void Say(string text) => result.Content.Add(new TextContentBlock { Text = text });
+        var answer = await BoardRaw(hub, op, args, 60);
         JsonObject? o = null;
         try { o = JsonNode.Parse(answer) as JsonObject; } catch (System.Text.Json.JsonException) { /* a plain answer */ }
         var image = o?["image"]?.GetValue<string>();
         if (o == null || image == null) Say(answer);
         else
         {
-            Say($"{o["text"]?.GetValue<string>() ?? "The board"}: {image}");
+            Say($"{o["text"]?.GetValue<string>() ?? "The board"}\nPicture: {image}");
             try { result.Content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(image), "image/png")); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say("The picture could not be read."); }
         }
