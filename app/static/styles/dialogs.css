@@ -23,3 +23,10 @@
 .dlg-new { display: flex; gap: 8px; }
 .dlg input { flex: 1; padding: 6px 9px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field-bg); color: var(--field-text); font: inherit; outline: none; }
 .dlg input:focus { border-color: var(--accent); }
+.dlg input[type=checkbox] { flex: none; margin: 0; }
+/* the export's question: an AI a line, under the checkbox's words */
+.export-ais { display: grid; grid-template-columns: 20px auto 1fr; gap: 7px 9px; align-items: center; padding: 2px 0 4px 24px; font-size: 13px; color: var(--text-mute); }
+.export-ais:empty { display: none; }
+.export-ais .llm { width: 18px; height: 18px; margin: 0; }
+.export-ais b { font-weight: 600; color: var(--text); }
+.export-ais .stays { color: var(--text-strong); }

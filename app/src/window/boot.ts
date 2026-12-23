@@ -6,7 +6,7 @@ import { DEFAULT_SKIN, initSkins, wear } from "./skins.js";
 import { TabStrip } from "./tabStrip.js";
 
 /** The tab bar: two sets of tabs and "+", laid out by its own code (src/window/tabStrip.ts). */
-export const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!);
+export const tabStrip = new TabStrip(document.getElementById("tabs")!, document.getElementById("plus-group")!, document.getElementById("more-tabs")!);
 
 export const api = (window as any).focusApi as FocusApi;
 // Uncaught renderer errors go to the main log, and to Focus's crash reports (main decides whether one is sent).

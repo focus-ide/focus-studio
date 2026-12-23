@@ -54,6 +54,7 @@ export function openSettings(api: SettingsApi) {
   const nav = h("nav", "settings-nav");
   const body = h("div", "settings-body");
   const close = h("button", "settings-close", "×");
+  close.setAttribute("aria-label", t("common.close"));
   win.append(nav, body, close);
   back.appendChild(win);
   document.body.appendChild(back);

@@ -12,6 +12,9 @@ export interface MemberInfo {
   gone?: true;
 }
 
+/** An AI of a tab in its export: whether its conversation goes into the archive. */
+export interface AiMemory { kind: MemberKind; name: string; memory: boolean }
+
 /** What an AI does right now, as its line in the participants list shows it (from its hooks or session file). */
 export interface MemberDoing {
   k: "think" | "edit" | "read" | "search" | "run" | "build" | "test" | "git" | "web" | "look" | "plan" | "agents" | "tool" | "chat";

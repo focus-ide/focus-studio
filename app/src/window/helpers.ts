@@ -8,6 +8,13 @@ export const h = (tag: string, cls?: string, text?: string) => {
   return e;
 };
 
+/** What a button with only a sign on it does: its hint, and its name for a screen reader (which would read the sign). */
+export function named<T extends HTMLElement>(el: T, text: string): T {
+  el.title = text;
+  el.setAttribute("aria-label", text);
+  return el;
+}
+
 /** The same folder, whatever its letters' case and the slash at its end. */
 export const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
 

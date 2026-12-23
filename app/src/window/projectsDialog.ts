@@ -5,7 +5,7 @@ import { skinPicker, tabSkinsChanged, DEFAULT_SKIN } from "./skins.js";
 import { chooseAccount, newAccountDialog, type AccountDraft, type AccountFormApi, type AccountView } from "./accountForms.js";
 import { showClone, showCreate, type RepoApi } from "./repoDialogs.js";
 import { earlierTabRow, importTab, type EarlierTab, type EarlierTabsApi } from "./earlierTabs.js";
-import { h } from "./helpers.js";
+import { h, named } from "./helpers.js";
 
 export interface Project { id: string; name: string; path: string; account?: string; skin?: string; reviewInstructions?: string }
 export interface BranchList { local: string[]; remote: string[]; current?: string; default?: string; parent?: string; error?: string }
@@ -144,7 +144,7 @@ function addProject(w: Win, list: HTMLElement, p: Project, accounts: AccountView
   name.append(h("b", "", p.name), h("small", "", p.path));
   name.addEventListener("click", () => void showBranches(w, p));
   const x = h("button", "dlg-x", "×");
-  x.title = t("proj.removeTip");
+  named(x, t("proj.removeTip"));
   x.addEventListener("click", async () => { await api.projectsRemove(p.id); void showProjects(w); });
   // Skin of the project: every tab of it wears this look (helps telling projects apart).
   const skin = skinPicker(p.skin, (id) => void api.projectSetSkin(p.id, id === DEFAULT_SKIN ? null : id).then(tabSkinsChanged));

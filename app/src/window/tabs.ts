@@ -7,6 +7,7 @@ import { cacheTake } from "./cache.js";
 import { showEmpty } from "./emptyScreen.js";
 import { showError } from "./confirmDialogs.js";
 import { t } from "./i18n.js";
+import { moreTabs } from "./moreTabs.js";
 import { setsMenu } from "./setsMenu.js";
 import { DEFAULT_SKIN, initSkins, onTabSkins } from "./skins.js";
 import { TabPage, draftKey } from "./tabPage.js";
@@ -83,6 +84,7 @@ export function barOrder(): TabPage[] {
 }
 
 export function wireTabBar() {
+  moreTabs(document.getElementById("more-tabs")!, tabStrip, (el) => [...pages.values()].find((p) => p.tabEl === el), activate);
   setsMenu(setsBtn, () => current?.frames);
   swapBtn.addEventListener("click", () => current?.frames.swap());
   // A tab dragged to a new place: the pages follow the bar's order (saved state, switching by keys, the next tab after

@@ -7,7 +7,7 @@ import { familyClass } from "./members.js";
 import { llmIcon } from "./llmIcons.js";
 import { t } from "./i18n.js";
 import { terminalTheme } from "./skins.js";
-import { h } from "./helpers.js";
+import { h, named } from "./helpers.js";
 
 declare const Terminal: any;
 declare const FitAddon: any;
@@ -63,7 +63,7 @@ export class Consoles {
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi, private readonly font: FontControl) {
     const head = h("header", "con-head"), x = h("button", "con-x", "×"), grip = h("div", "con-grip");
-    x.title = t("member.consoleHide");
+    named(x, t("member.consoleHide"));
     x.addEventListener("click", () => this.close());
     head.append(this.oval, h("span", "con-word", t("member.consoleWord")), x);
     this.root.append(grip, head, this.body);

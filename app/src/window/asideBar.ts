@@ -3,7 +3,7 @@
 import type { JumpAside } from "../bridge.js";
 import { api } from "./boot.js";
 import { showError } from "./confirmDialogs.js";
-import { h } from "./helpers.js";
+import { h, named } from "./helpers.js";
 import { t } from "./i18n.js";
 import type { TabPage } from "./tabPage.js";
 
@@ -37,7 +37,7 @@ export class AsideBar {
     // "Discard" asks once more on the button itself (no window): the changes would be gone for good
     let armed = 0;
     const hide = button("×", () => { this.aside = undefined; this.draw(); }, "gp-btn jump-close");
-    hide.title = t("tab.asideHide");
+    named(hide, t("tab.asideHide"));
     bar.append(h("span", "jump-text", t("tab.asideText", { n: String(a.files), label: a.label })),
       button(t("tab.asideTake"), (b) => act("take", b)),
       button(t("tab.asideDrop"), (b) => {

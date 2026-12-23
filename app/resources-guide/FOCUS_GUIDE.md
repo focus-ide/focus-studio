@@ -64,6 +64,9 @@ nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of 
   user renames it with a double click. A tab on a branch also shows the branch.
 - `×` or middle click closes the tab after a 5-second red wave over it; a click on the tab during the wave (the `×` too)
   keeps it. Drag a tab along the bar to change the order.
+- Tabs that do not fit in the bar with readable names wait in a list: the button "5 more" before `+`. A yellow dot on it - a tab
+  of the list has news or waits for the user. A click on a row goes to that tab, and it takes the last place in the bar;
+  the tab on the screen is always in the bar.
 - The tab's icon and lower bar show its AIs together: blue spinning ring - someone works; yellow "!" - someone needs the
   person (a question, a permission, a message that waits for an answer); green check - finished while you were
   elsewhere. The tab bar shows a yellow chip "1 waiting" (click — the next tab that waits) and grey "2 working".
@@ -92,7 +95,8 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 - **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
   folder with its chat, board, result and summary; `node_modules`, temporary shots and version views stay out; above 2
   GB it warns) and the checkbox for the AIs' memory (on by default): their conversations go in too - the file then holds
-  the whole conversation, keep it private.
+  the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
+  ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
   is. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big

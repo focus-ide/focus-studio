@@ -8,6 +8,7 @@ import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { home } from "../core/processes";
 import { tr } from "../core/strings";
+import type { AiMemory } from "../../tabTypes";
 import { codexHome } from "../members/codexProgram";
 import * as TabArchive from "./tabArchive";
 import { folderNameFor, tabOfFolder, isEarlierTab } from "./earlierTabs";
@@ -45,7 +46,7 @@ function flushState(dir: string) {
 }
 
 /** What an export takes (shown in its dialog before the place is asked). */
-async function earlierTabExportInfo(dir: string): Promise<{ bytes?: number; files?: number; claude?: boolean; codex?: boolean; error?: string }> {
+async function earlierTabExportInfo(dir: string): Promise<{ bytes?: number; files?: number; ais?: AiMemory[]; error?: string }> {
   const d = path.resolve(dir);
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
   flushState(d);
@@ -73,8 +74,9 @@ async function exportToZip(dir: string, withMemory: boolean, job: string): Promi
     transferFiles.add(out);
     const notes: string[] = [];
     if (x.skipped) notes.push(tr("transfer.skipped", { n: x.skipped }));
-    if (withMemory && (!x.claude || !x.codex)) notes.push(tr(!x.claude && !x.codex ? "transfer.noMemory" : !x.claude ? "transfer.noClaude" : "transfer.noCodex"));
-    log(`a tab exported: ${d} -> ${out} (${x.bytes} bytes, ${x.files} files${withMemory ? `, memory: claude ${x.claude}, codex ${x.codex}` : ""})`);
+    const left = x.ais.filter((a) => !a.memory).map((a) => `${{ claude: "Claude", codex: "GPT", gemini: "Gemini" }[a.kind]} ${a.name}`.trim());
+    if (withMemory && left.length) notes.push(tr("transfer.noMemoryOf", { who: left.join(", ") }));
+    log(`a tab exported: ${d} -> ${out} (${x.bytes} bytes, ${x.files} files${withMemory ? `, memory: ${x.ais.map((a) => `${a.kind} ${a.memory}`).join(", ")}` : ""})`);
     return { file: out, bytes: x.bytes, notes };
   } catch (e) {
     log(`a tab's export failed: ${e}`);

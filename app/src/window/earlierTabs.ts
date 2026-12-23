@@ -3,7 +3,9 @@
 // shared by the projects window, the "+" menu and the tab's own menu.
 import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
-import { h } from "./helpers.js";
+import { h, named } from "./helpers.js";
+import { familyName, llmIcon } from "./llmIcons.js";
+import type { AiMemory } from "../tabTypes.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
 export interface EarlierTab { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
@@ -17,8 +19,8 @@ export interface EarlierTabsApi {
   /** Asks for the place itself; {} = cancelled. */
   earlierTabMove(dir: string): Promise<{ dir?: string; error?: string }>;
   earlierTabDelete(dir: string): Promise<{ error?: string }>;
-  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), each family's memory there. */
-  tabExportInfo(dir: string): Promise<{ bytes?: number; files?: number; claude?: boolean; codex?: boolean; error?: string }>;
+  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), and its AIs. */
+  tabExportInfo(dir: string): Promise<{ bytes?: number; files?: number; ais?: AiMemory[]; error?: string }>;
   /** Asks for the place itself; {} = cancelled. job: the progress events' id. */
   tabExport(dir: string, withMemory: boolean, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
   /** Asks for the .zip and reads it (not unpacked); {} = cancelled. */
@@ -63,7 +65,7 @@ export function earlierTabRow(api: EarlierTabsApi, p: EarlierTab, host: EarlierT
   item.addEventListener("click", () => host.open(p));
   item.addEventListener("contextmenu", (e) => { e.preventDefault(); earlierTabMenu(api, p, e.clientX, e.clientY, host); });
   const more = h("button", "dlg-x", "⋯");
-  more.title = t("earlier.actions");
+  named(more, t("earlier.actions"));
   more.addEventListener("click", (e) => {
     e.stopPropagation();
     const r = more.getBoundingClientRect();
@@ -180,8 +182,9 @@ function askText(title: string, value: string): Promise<string | undefined> {
 /** Above this an export or import asks first (it takes a while and a lot of disk). */
 const BIG = 2 * 1024 * 1024 * 1024;
 
-/** The export's question: what goes in, with or without the AIs' memory. true / false = go, undefined = cancelled. */
-function askExport(p: EarlierTab, info: { bytes?: number; files?: number; claude?: boolean; codex?: boolean }): Promise<boolean | undefined> {
+/** The export's question: what goes in, with or without the AIs' memory (a line for each of them). true / false = go,
+ *  undefined = cancelled. */
+function askExport(p: EarlierTab, info: { bytes?: number; files?: number; ais?: AiMemory[] }): Promise<boolean | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
@@ -191,12 +194,19 @@ function askExport(p: EarlierTab, info: { bytes?: number; files?: number; claude
     const row = h("label", "upd-auto");
     const mem = h("input") as HTMLInputElement;
     mem.type = "checkbox";
-    const has = !!(info.claude || info.codex);
+    const ais = info.ais ?? [], has = ais.some((a) => a.memory);
     mem.checked = has;
     mem.disabled = !has;
     row.append(mem, h("span", "", t("transfer.exportMemory")));
-    const note = has ? "" : t("transfer.exportNoMemory");
-    box.append(row, h("p", "dlg-note", t("transfer.exportMemoryNote") + (note ? " " + note : "")));
+    const lines = h("div", "export-ais");
+    const draw = () => lines.replaceChildren(...ais.flatMap((a) => {
+      const goes = a.memory && mem.checked;
+      return [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), h("span", goes ? "" : "stays",
+        t(goes ? "transfer.aiGoes" : a.memory ? "transfer.aiWithout" : a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone"))];
+    }));
+    draw();
+    mem.addEventListener("change", draw);
+    box.append(row, lines, h("p", "dlg-note", t(has ? "transfer.exportMemoryNote" : "transfer.exportNoMemory")));
     const bar = h("div", "confirm-bar");
     const ok = h("button", "dlg-primary", t("transfer.exportSave"));
     const no = h("button", "dlg-secondary", t("common.cancel"));

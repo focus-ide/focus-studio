@@ -8,7 +8,7 @@ import { t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { FrameToChat } from "./frameToChat.js";
 import { openVersionsMenu, versionTime, type VersionRow, type VersionsApi } from "./versionsMenu.js";
-import { h } from "./helpers.js";
+import { h, named } from "./helpers.js";
 
 export type Device = "phone" | "phone-land" | "desktop";
 export interface ResultInfo { url?: string; file?: string; device: Device }
@@ -64,14 +64,14 @@ export class ResultFrame {
     const bar = this.head;
     const devs = h("div", "result-devices");
     for (const d of Object.keys(DEVICES) as Device[]) {
-      const b = btn(DEVICES[d].icon, t(DEVICES[d].key));
+      const b = named(btn(DEVICES[d].icon, ""), t(DEVICES[d].key));
       b.addEventListener("click", () => this.setDevice(d));
       this.devBtns.set(d, b);
       devs.appendChild(b);
     }
-    const reload = btn("⟳", t("result.reloadTip"));
+    const reload = named(btn("⟳", ""), t("result.reloadTip"));
     reload.addEventListener("click", () => this.reload(true));
-    const restart = btn("⏮", t("result.restartTip"));
+    const restart = named(btn("⏮", ""), t("result.restartTip"));
     restart.addEventListener("click", () => void this.restart());
     this.autoBtn = btn(t("result.auto"), t("result.autoTip"), "on");
     this.autoBtn.addEventListener("click", () => { this.auto = !this.auto; this.autoBtn.classList.toggle("on", this.auto); });

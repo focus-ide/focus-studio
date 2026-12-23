@@ -15,8 +15,8 @@ One chat, one board, one folder, and you see everything they do.
 
 </div>
 
-Focus runs [Claude Code](https://claude.com/claude-code) and [Codex](https://openai.com/codex), the real command-line programs, under your own accounts. Settle as
-many of them in a tab as the job needs. Each has a name, they share a chat and a folder, and what they make opens beside the talk.
+Focus runs Claude, ChatGPT and Gemini as their real command-line programs, [Claude Code](https://claude.com/claude-code), [Codex](https://openai.com/codex) and
+[Antigravity CLI](https://antigravity.google/), under your own accounts. Settle as many of them in a tab as the job needs. Each has a name, they share a chat and a folder, and what they make opens beside the talk.
 
 <table>
 <tr>
@@ -57,7 +57,7 @@ A page, a game, a scene or a chart opens in the window, at phone size or full wi
 ## What you need
 
 - Windows 10 or 11. A macOS build can be made from the sources, but it does not update itself.
-- Claude Code, Codex, or both, installed and signed in with your own account.
+- At least one of Claude Code, Codex and Antigravity CLI, installed and signed in with your own account.
 - git is optional: branches, versions and the git panel need it, the rest works without it.
 
 Guide for your AI:
