@@ -89,6 +89,9 @@ app.MapPost("/hook/{phase}", async (string phase, HttpContext ctx, ChangeMaps ma
 // git command has finished. ms=0 = go on; the pause also ends by itself.
 app.MapPost("/git-pause", async (int ms, ChangeMaps maps) => { await maps.PauseGitAsync(ms); return Results.Ok(); });
 
+// Focus is about to stop this server (the folder's last tab closes, the quit): the maps go to their files first.
+app.MapPost("/save", (ChangeMaps maps) => { maps.SaveAll(); return Results.Ok(); });
+
 app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
 {
     if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
@@ -120,6 +123,9 @@ app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
     await run;
 });
 
+void SaveMaps() => app.Services.GetRequiredService<ChangeMaps>().SaveAll();
+app.Lifetime.ApplicationStopping.Register(SaveMaps);
+
 // Exit together with the window process (no orphaned servers).
 if (opts.ParentPid is int ppid)
 {
@@ -131,6 +137,7 @@ if (opts.ParentPid is int ppid)
             try { using var p = Process.GetProcessById(ppid); if (p.HasExited) break; }
             catch { break; }
         }
+        SaveMaps();
         Environment.Exit(0);
     });
 }

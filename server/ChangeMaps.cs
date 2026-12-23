@@ -60,6 +60,14 @@ public sealed class ChangeMaps(ServerOptions opts, UiHub hub, CodeIndex index, I
         }
     }
 
+    /// <summary>Every map to its file now (Focus stops this server): what the half-second's rest before a save still holds.</summary>
+    public void SaveAll()
+    {
+        List<ChangeMap> all;
+        lock (_lock) all = _maps.Values.ToList();
+        foreach (var m in all) m.SaveNow();
+    }
+
     private bool _hooked;
 
     /// <summary>Review tab: the window names the reviewed branch ref and its base; a new branch starts a new sheet.</summary>

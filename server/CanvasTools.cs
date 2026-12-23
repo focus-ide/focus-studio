@@ -38,7 +38,7 @@ public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
         string? title = null)
     {
         mode = string.Equals(mode?.Trim(), "3d", StringComparison.OrdinalIgnoreCase) ? "3d" : "2d";
-        var tab = ctx.Tab;
+        string tab = ctx.Tab, shots = ctx.Shots ?? "";
         var req = Guid.NewGuid().ToString("N")[..12];
         var graph = new JsonObject
         {
@@ -75,7 +75,7 @@ public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
                 if (o["ok"] is JsonValue okv && okv.TryGetValue<bool>(out var ok) && ok)
                 {
                     var drawn = Text($"Drawn and visible ({(Str(o["info"]) is { Length: > 0 } info ? (info.StartsWith(mode) ? info : mode + ", " + info) : mode)}).");
-                    if (Str(o["image"]) is { Length: > 0 } image)
+                    if (Str(o["image"]) is { Length: > 0 } image && IsShot(image, shots))
                         try { drawn.Content.Add(ImageContentBlock.FromBytes(await File.ReadAllBytesAsync(image), "image/png")); }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the words are enough */ }
                     return drawn;
@@ -85,6 +85,19 @@ public sealed class CanvasTools(UiHub hub, TabContext ctx, ServerOptions opts)
             }
         }
         return Text("No answer from the canvas within 10 s: the panel may show another view, or the code is still running (endless loop?).");
+    }
+
+    /// <summary>A picture the window itself has just written (canvas-*.png right in the tab's temp folder): the answer comes
+    /// from a page, a path to anything else is not opened.</summary>
+    private static bool IsShot(string file, string shots)
+    {
+        try
+        {
+            var full = Path.GetFullPath(file);
+            return shots.Length > 0 && string.Equals(Path.GetDirectoryName(full), shots, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)
+                && Path.GetFileName(full) is var name && name.StartsWith("canvas-", StringComparison.Ordinal) && name.EndsWith(".png", StringComparison.Ordinal);
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException) { return false; }
     }
 
     private static CallToolResult Text(string text) => new() { Content = [new TextContentBlock { Text = text }] };

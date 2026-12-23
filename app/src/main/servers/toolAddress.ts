@@ -85,7 +85,8 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   // Gemini names the conversation of the call and the one it was begun in: a helper's differ
   const conv = (k: string) => new RegExp(`"antigravity\\.google/${k}"\\s*:\\s*"([^"]+)"`).exec(meta)?.[1];
   const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : !!call && calls!.has(call);
-  const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, ...(helper ? { "x-focus-helper": "1" } : {}) };
+  // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there
+  const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, "x-focus-home": encodeURIComponent(tab.home), ...(helper ? { "x-focus-helper": "1" } : {}) };
   if (body.length) { delete headers["transfer-encoding"]; headers["content-length"] = body.length; }
   const out = http.request({ host: "127.0.0.1", port: s.port, method: req.method, path: req.url, headers }, (r) => {
     res.writeHead(r.statusCode ?? 502, r.headers);

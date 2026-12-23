@@ -231,6 +231,17 @@ public sealed class TabContext(IHttpContextAccessor http)
         }
     }
 
+    /// <summary>Where the tab's window writes the pictures it makes for the AIs: .duo/tmp of the tab's own folder (header
+    /// X-Focus-Home, set by Focus on the way); null when the call did not come through Focus.</summary>
+    public string? Shots
+    {
+        get
+        {
+            var h = http.HttpContext?.Request.Headers["X-Focus-Home"].ToString();
+            return string.IsNullOrWhiteSpace(h) ? null : Path.GetFullPath(Path.Combine(Uri.UnescapeDataString(h), ".duo", "tmp"));
+        }
+    }
+
     /// <summary>The call is of a helper (subagent) of that AI (header X-Focus-Helper, set by Focus on the way).</summary>
     public bool Helper => http.HttpContext?.Request.Headers.ContainsKey("X-Focus-Helper") == true;
 

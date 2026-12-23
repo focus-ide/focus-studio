@@ -111,7 +111,8 @@ export function releaseServer(project: string, now = false): Server | undefined 
     if (servers.get(key) !== s || s.users > 0) return;
     if (!now && s.flying > 0) { s.drop = setTimeout(stop, 1000); return; }
     servers.delete(key);
-    killTree(s.proc.pid);
+    // the change maps go to their files first; a server that does not answer is stopped all the same
+    void fetch(`http://127.0.0.1:${s.port}/save`, { method: "POST", signal: AbortSignal.timeout(1000) }).catch(() => undefined).finally(() => killTree(s.proc.pid));
   };
   clearTimeout(s.drop);
   if (now) stop(); else s.drop = setTimeout(stop, 3000);
