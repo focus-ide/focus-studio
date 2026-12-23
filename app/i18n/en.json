@@ -7,7 +7,6 @@
   "view.changeMap": "Change map",
   "view.graph": "Graph",
   "view.canvas": "Canvas",
-  "view.more": "Other views",
   "tab.jump": "Jump to this branch: it moves into the project's main folder",
   "tab.jumpHere": "The branch is already in the main folder (switched there outside Focus): the jump moves the tab there",
   "tab.tipThin": "branch {branch} · thin copy: {path}",

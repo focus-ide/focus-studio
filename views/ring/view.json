@@ -1,4 +1,4 @@
-{ "name": { "en": "Ring of links", "ru": "Кольцо связей" }, "data": ["changes"],
+{ "hidden": true, "name": { "en": "Ring of links", "ru": "Кольцо связей" }, "data": ["changes"],
   "variants": [
     { "id": "ring", "name": { "en": "Ring", "ru": "Кольцо" } },
     { "id": "sunburst", "name": { "en": "Sunburst", "ru": "Солнце" } },

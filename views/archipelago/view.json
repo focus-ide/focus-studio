@@ -1,4 +1,4 @@
-{ "name": { "en": "Archipelago", "ru": "Архипелаг" }, "nameKey": "arch.name", "data": ["changes"],
+{ "hidden": true, "name": { "en": "Archipelago", "ru": "Архипелаг" }, "nameKey": "arch.name", "data": ["changes"],
   "variants": [
     { "id": "islands", "name": { "en": "Islands", "ru": "Острова" } },
     { "id": "countries", "name": { "en": "Countries", "ru": "Страны" } },

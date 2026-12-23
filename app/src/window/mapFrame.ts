@@ -60,8 +60,8 @@ export class MapFrame {
   readonly host = el("div", "view");
   private readonly statusEl = el("span", "status");
   private readonly switcher = el("nav", "views");
+  private readonly head = el("header", "panel-head");
   private readonly selectionEl = el("footer", "selection", t("sel.none"));
-  private readonly moreBtn = el("button", "more", "▾");
   private readonly views = new Map<string, { info: ViewInfo; host: HTMLElement; mount: HTMLElement; btn: HTMLElement; inst?: ViewInstance; seen?: AnyGraph }>();
   /** The last graph of each kind ("changes", "graph"). */
   readonly data: Record<string, AnyGraph> = {};
@@ -86,9 +86,8 @@ export class MapFrame {
   /** ask: a view puts words into the chat's input. */
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi,
     private readonly list: ViewInfo[], ask: (text: string) => void) {
-    const head = el("header", "panel-head");
-    head.append(this.switcher, this.statusEl);
-    this.root.append(head, this.host, this.selectionEl);
+    this.head.append(this.switcher, this.statusEl);
+    this.root.append(this.head, this.host, this.selectionEl);
     this.studio = {
       select: (nodeId) => this.sendSelection(nodeId),
       open: (file, line) => this.status(t("view.open", { where: `${file}${line ? ":" + line : ""}` })),
@@ -103,8 +102,7 @@ export class MapFrame {
       const b = el("button", "", v.name);
       b.dataset.id = v.id;
       b.title = v.name;
-      // the active view's button opens the list too: views replace one another, they are not tabs
-      b.onclick = (e) => { if (v.id !== this.activeView) void this.showView(v.id); else { e.stopPropagation(); this.menu ? this.closeMenu() : this.openMenu(); } };
+      b.onclick = () => { if (v.id !== this.activeView) void this.showView(v.id); };
       this.switcher.appendChild(b);
       // host = the absolute frame the switcher shows/hides; mount = what the view gets. A view styling its root
       // (position: relative...) cannot pull its frame into the flow and push the other views out of the panel.
@@ -121,14 +119,11 @@ export class MapFrame {
         this.openVariantMenu(v.id, e.clientX, e.clientY);
       });
     }
-    this.moreBtn.title = t("view.more");
-    this.moreBtn.onclick = (e) => { e.stopPropagation(); this.menu ? this.closeMenu() : this.openMenu(); };
-    this.switcher.appendChild(this.moreBtn);
     this.layoutSwitcher();
     if (!list.length) this.host.textContent = t("view.none");
   }
 
-  status(s: string) { this.statusEl.textContent = s; }
+  status(s: string) { this.statusEl.textContent = s; this.layoutSwitcher(); }
 
   /** The person sees the frame or not (closed, another tab in front): a view is mounted the first time it is seen, and
    *  what came meanwhile is drawn. */
@@ -184,28 +179,14 @@ export class MapFrame {
     this.onSelect?.(node);
   }
 
-  /** One view at a time: the switcher shows only the active view's button and "▾" with the list of all views. */
+  /** The change map alone needs no header. An AI's drawing is a view beside it: while there is one, the header has a
+   *  button for each. */
   private layoutSwitcher() {
-    const active = this.activeView ?? this.list[0]?.id;
-    let freshHidden = false;
-    for (const [vid, v] of this.views) {
-      v.btn.hidden = vid !== active;
-      if (v.btn.hidden && v.btn.classList.contains("fresh")) freshHidden = true;
-    }
-    this.moreBtn.hidden = this.list.length < 2;
-    this.moreBtn.classList.toggle("fresh", freshHidden);
-  }
-
-  private openMenu() {
-    const menu = el("div", "views-menu");
-    for (const [vid, v] of this.views) {
-      const cls = [vid === this.activeView ? "on" : "", v.btn.classList.contains("fresh") ? "fresh" : ""].filter(Boolean).join(" ");
-      const b = el("button", cls, v.info.name);
-      b.onclick = () => { this.closeMenu(); if (vid !== this.activeView) void this.showView(vid); };
-      menu.appendChild(b);
-    }
-    const r = this.moreBtn.getBoundingClientRect();
-    this.popMenu(menu, r.left, r.bottom + 4, this.moreBtn);
+    const drawn = (v: ViewInfo) => dataKey(v) !== "graph" || !!this.data.graph || this.activeView === v.id;
+    let shown = 0;
+    for (const v of this.views.values()) { v.btn.hidden = !drawn(v.info); if (!v.btn.hidden) shown++; }
+    this.switcher.hidden = shown < 2;
+    this.head.hidden = shown < 2 && !this.statusEl.textContent;
   }
 
   /** The variations of a view at the mouse; the current one is checked. */
@@ -224,8 +205,8 @@ export class MapFrame {
     this.popMenu(menu, x, y);
   }
 
-  /** Shows a menu at (x, y) inside the tab (wears its skin); closes on Esc or a press outside it (and outside `toggle`). */
-  private popMenu(menu: HTMLElement, x: number, y: number, toggle?: HTMLElement) {
+  /** Shows a menu at (x, y) inside the tab (wears its skin); closes on Esc or a press outside it. */
+  private popMenu(menu: HTMLElement, x: number, y: number) {
     this.page.appendChild(menu);
     const r = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
@@ -233,7 +214,7 @@ export class MapFrame {
     this.menu = menu;
     this.menuOff = (e: Event) => {
       const t = e.target as Node;
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !menu.contains(t) && !toggle?.contains(t)) this.closeMenu();
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !menu.contains(t)) this.closeMenu();
     };
     document.addEventListener("mousedown", this.menuOff, true);
     document.addEventListener("keydown", this.menuOff, true);

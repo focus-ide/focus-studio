@@ -68,10 +68,10 @@ a tab live in one document.
   one with `studio.variant()`; on a switch Focus calls the instance's `variant(id)` if it has one (keep camera and
   selection), else destroys the view and renders it anew. In the harness: `variant=<id>` in the query (`--variant`).
 - `data` — what the view gets: `["changes"]` = the change graph; `["graph"]` = Claude's explicit diagram (canvas).
-- `hidden: true` — stays on disk, not offered.
+- `hidden: true` — stays on disk, not offered (the archipelago, the ring and the X-ray are kept this way).
 
-Order in the switcher: the change map first (main and default), then the other `changes` views by name, then the rest.
-A narrow panel shows the main view, the active one and the last used as buttons; the rest are in the "▾" menu.
+The panel has buttons only when there is something to choose: the change map first (main and default), then the other
+`changes` views by name, then the canvas once Claude has drawn on it. With the change map alone there are no buttons.
 
 ## Contract
 
