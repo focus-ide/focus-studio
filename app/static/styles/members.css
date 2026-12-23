@@ -44,7 +44,7 @@
 .mem-team { flex: none; width: 34px; margin-left: -3px; display: flex; align-items: center; gap: 3px; color: var(--text-strong); opacity: 0; transition: opacity .25s; }
 .mem-cell.team .mem-team { opacity: 1; }
 .mem-team svg { flex: none; width: 16px; height: 14px; opacity: .8; }
-.mem-team b { font: 600 12.5px/1 var(--font-ui); font-variant-numeric: tabular-nums; }
+.mem-team b { font: 600 12.5px/1 var(--font-ui); font-variant-numeric: tabular-nums; text-box: trim-both cap alphabetic; } /* the middle of the digits, not of the line: every font has its own */
 .mem-cell.wait .mem-act { color: var(--cl-wait); }
 .mem-cell.paused:not(.busy) .mem-act, .mem-cell.off .mem-act { color: var(--text-mute); }
 .mem-act .a, .mem-act .b { transform-box: view-box; }
