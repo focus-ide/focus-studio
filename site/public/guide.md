@@ -64,6 +64,9 @@ nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of 
   user renames it with a double click. A tab on a branch also shows the branch.
 - `×` or middle click closes the tab after a 5-second red wave over it; a click on the tab during the wave (the `×` too)
   keeps it. Drag a tab along the bar to change the order.
+- Tabs that do not fit in the bar with readable names wait in a list: the button "5 more" before `+`. A yellow dot on it - a tab
+  of the list has news or waits for the user. A click on a row goes to that tab, and it takes the last place in the bar;
+  the tab on the screen is always in the bar.
 - The tab's icon and lower bar show its AIs together: blue spinning ring - someone works; yellow "!" - someone needs the
   person (a question, a permission, a message that waits for an answer); green check - finished while you were
   elsewhere. The tab bar shows a yellow chip "1 waiting" (click — the next tab that waits) and grey "2 working".
@@ -92,7 +95,8 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 - **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
   folder with its chat, board, result and summary; `node_modules`, temporary shots and version views stay out; above 2
   GB it warns) and the checkbox for the AIs' memory (on by default): their conversations go in too - the file then holds
-  the whole conversation, keep it private.
+  the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
+  ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
   is. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
@@ -112,7 +116,8 @@ they may work on while the AI itself is free. Nothing there: no helpers.
 Resting the mouse on one shows it in words ("Edits Login.cs"; for one that waits, its question). This comes from the programs'
 own hooks and session files: it costs no tokens and nothing of it reaches the AIs.
 - **`+` after them** adds an AI (Claude, ChatGPT or Gemini; as many of each as wanted). It gets a name at random, one no AI of the other open tabs has, reads the summary and
-  the end of the chat and is up to date. The others see a note in the chat.
+  the end of the chat and is up to date. The others see a note in the chat. An AI of the tab can add others too, up to six in the tab:
+  when asked ("call ChatGPT and Gemini here") or after a yes to its question. The note then says who invited them and by what words.
 - **Left click on a name** puts an address to that AI into the message box.
 - **Right click on a name**: "Open the console", "Stop", "Switch off" / "Switch on", "Pause" / "Resume", "Model" (the model and the effort), "Compact the
   context" (with how much of it is used), "Start a new conversation", "Remove from the tab". A removed AI's messages stay in
@@ -822,8 +827,10 @@ Frames of the AIs' half:
 - `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
 
 Other tabs:
-- `open_chat(message, title?)` — open a new tab in the background (the current tab stays on screen) with its own AI; its chat
-  starts with `message`. The message says what to do and whether and how to report back. Returns the new tab's id.
+- `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`), `request` — the user's
+  words that ask for it or agree. Only at the user's word (also passed on by another AI, tab or session). Returns their names.
+- `open_chat(message, title?, kinds?)` — open a new tab in the background (the current tab stays on screen) with an AI like the
+  caller, or with those in `kinds` (up to six); its chat starts with `message`. The message says what to do and whether and how to report back. Returns the new tab's id.
 - `send_to_tab(tab, message)` — a message into another tab's chat, by its id or name. An unknown name gets the list of
   open tabs.
 

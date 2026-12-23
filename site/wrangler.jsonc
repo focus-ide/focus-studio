@@ -3,6 +3,6 @@
   // Cloudflare puts out site/public on every push to master that changes this folder.
   "name": "focus-site", // the Worker's name at Cloudflare: a build with another one fails
   "compatibility_date": "2026-12-22",
-  "assets": { "directory": "./public" },
+  "assets": { "directory": "./public", "not_found_handling": "404-page" },
   "routes": [{ "pattern": "focusstudio.dev", "custom_domain": true }]
 }
