@@ -2,6 +2,7 @@
 // AIs' requests (tabRequests.ts), each answered by the connection it came by.
 import { t } from "./i18n.js";
 import { words } from "./helpers.js";
+import type { AnyGraph } from "./mapFrame.js";
 import type { TabPage } from "./tabPage.js";
 import { current } from "./tabs.js";
 import { saveSoon } from "./windowState.js";
@@ -9,6 +10,9 @@ import { saveSoon } from "./windowState.js";
 /** A connection to the tab's server. A tab that moves to another folder opens a new one; the old one lives until every
  *  request that came by it is answered. */
 export interface Socket { ws: WebSocket; url: string; port: number; open: number; retired?: boolean }
+
+/** The cards of a change map, to tell whether something in them is new. */
+const cardsOf = (g: AnyGraph) => JSON.stringify((g.nodes ?? []).filter((x) => x.kind === "change").map((x) => [x.id, x.hunks, x.snippet, x.why]));
 
 export class TabServer {
   private sock?: Socket;
@@ -58,8 +62,10 @@ export class TabServer {
   private event(msg: any) {
     if (msg.type === "graph" || msg.type === "changes") {
       this.by = String(msg.agent ?? "") || this.by;
+      const was = this.page.map.data.changes;
       this.page.map.onData(msg.type, msg.graph, !!msg.replay);
-      if (msg.type === "changes" && current !== this.page) this.page.tabEl.classList.add("fresh");
+      // news is a card that came or changed; the sheet as it was, sent at the start, is not
+      if (msg.type === "changes" && was && current !== this.page && cardsOf(was) !== cardsOf(msg.graph)) this.page.tabEl.classList.add("fresh");
       if (msg.type === "changes") void this.page.files.refresh(); // edits arrive by hooks: the file list follows
     }
     // the server's git tick: is the folder still on this tab's branch? (a message for the branch it had before a move is old)
