@@ -7,7 +7,7 @@ on:
 
 # explicitly configure permissions, in case your GITHUB_TOKEN workflow permissions are set to read-only in repository settings
 permissions:
-  actions: write
+  actions: write # a signature by a comment runs the pull request's failed check again
   contents: write # signatures are stored in this repository
   pull-requests: write
   statuses: write

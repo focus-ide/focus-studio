@@ -1,5 +1,6 @@
 # A version tag (v0.1.87) -> the Windows installer built from this very commit -> a GitHub release with it.
 # The website's Download button and the updates of installed copies read the files of the latest release.
+# A trial version (v0.1.87-dev.1) becomes a pre-release: it is never the latest one.
 name: Release
 on:
   push:
@@ -29,8 +30,11 @@ jobs:
           $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ("v$ver" -ne $env:GITHUB_REF_NAME) { throw "the tag is $env:GITHUB_REF_NAME, app/package.json says $ver" }
           "VER=$ver" >> $env:GITHUB_ENV
+          $note = Get-Content release-notes.json -Raw | ConvertFrom-Json | Where-Object version -eq ($ver -replace '-.*')
+          if ($ver -notmatch '-' -and !($note.en -and $note.ru)) { throw "app/release-notes.json has no words about $ver" }
       - run: npm ci
       - run: npm run build
+      - run: npm run i18n-check
       - run: npm test
       - run: npm run publish-server-win
       - run: npm run dist -- --win --publish never
@@ -41,13 +45,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $out = New-Item -ItemType Directory -Force ../build/release
           $exe = "Focus-Setup-$env:VER.exe"
-          foreach ($f in @($exe, "$exe.blockmap", 'latest.yml')) { Copy-Item "../build/$f" $out }
+          $trial = if ($env:VER -match '-([a-z]+)') { $Matches[1] }   # its update file is named after it: dev.yml
+          foreach ($f in @($exe, "$exe.blockmap", $(if ($trial) { "$trial.yml" } else { 'latest.yml' }))) { Copy-Item "../build/$f" $out }
           Copy-Item "../build/$exe" (Join-Path $out 'Focus-Setup.exe')   # the same name in every release, for the website
           # The block maps of earlier versions stay beside the latest one: an update downloads only what has changed.
-          $prev = gh release list --limit 1 --json tagName --jq '.[0].tagName'
+          $prev = gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName'
           if ($prev -and $prev -ne 'null') { gh release download $prev --pattern '*.blockmap' --dir $out --skip-existing }
           $note = Get-Content release-notes.json -Raw | ConvertFrom-Json | Where-Object version -eq $env:VER
-          $note.en | ForEach-Object { "- $_" } | Set-Content (Join-Path $env:RUNNER_TEMP 'notes.md')
+          $words = if ($note.en) { $note.en | ForEach-Object { "- $_" } } else { 'A trial version.' }
+          $words | Set-Content (Join-Path $env:RUNNER_TEMP 'notes.md')
           $files = Get-ChildItem $out -File | ForEach-Object FullName
-          gh release create $env:GITHUB_REF_NAME @files --title "Focus $env:VER" --notes-file (Join-Path $env:RUNNER_TEMP 'notes.md') --latest
+          gh release create $env:GITHUB_REF_NAME @files --title "Focus $env:VER" --notes-file (Join-Path $env:RUNNER_TEMP 'notes.md') $(if ($trial) { '--prerelease' } else { '--latest' })
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
