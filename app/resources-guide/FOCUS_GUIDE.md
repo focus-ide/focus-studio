@@ -154,6 +154,7 @@ What it may do without asking: read and edit in the tab's folder, the folders of
 (there, not the projects' `.git` and the settings folders of the AIs), and use Focus's tools. Commands and all the rest it asks
 about, as a card in the chat, by the permission mode and the rules of the user's own Antigravity settings (`~/.gemini`): Focus
 reads them, never writes them.
+A picture in a tool's answer (the board, the chat's images) comes to it as a file, which it opens itself.
 
 **Pause** disconnects an AI from the chat without stopping it: no message is typed into it, nothing wakes it; its own
 `chat_post` and `chat_history` still work. When it goes on, the missed messages are not pushed in: it gets one line naming

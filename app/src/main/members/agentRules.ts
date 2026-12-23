@@ -25,7 +25,9 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "decides, and the user's messages come first." +
     (claude ? " Focus's tools are the mcp__focus__* ones; below they go by their short names."
       : gemini ? " Focus's tools are those of the MCP server focus_focus, below by their short names: chat_post and " +
-        "chat_history are among your own tools as mcp_focus_focus_<name>, the rest go with call_mcp_tool. What you answer in the terminal " +
+        "chat_history are among your own tools as mcp_focus_focus_<name>, the rest go with call_mcp_tool. A picture in a tool's " +
+        "answer (board_shot, chat_media and others) comes to you as a file only ('Picture: <path>', 'Resource offloaded to file:///<path>'): " +
+        "open it with read_file - until then you have not seen it, so never tell what is on it. What you answer in the terminal " +
         "reaches nobody: answer with chat_post."
         : " Focus's tools are those of the 'focus' MCP server."),
     "CHAT: the chat is the ONLY channel between you, the other AIs and the user - nobody reads your terminal, it is your " +
