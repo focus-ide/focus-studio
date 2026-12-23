@@ -15,6 +15,8 @@
   .excalidraw .dropdown-menu-group:has(a[href*="github.com"]), .excalidraw .library-menu-browse-button,
   .excalidraw .help-icon, .excalidraw .HelpDialog__header,
   .excalidraw [data-testid="lib-dropdown--remove"] { display: none !important; }
+  /* only pictures are selected (board.js, onlyPictures) */
+  .only-pictures .excalidraw .selected-shape-actions { display: none; }
   /* selected words of a picture (words.js): above the board, below the panels */
   .on-words canvas.interactive { cursor: text !important; }
   .words { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; transform-origin: 0 0; }

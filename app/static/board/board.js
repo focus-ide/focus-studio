@@ -198,6 +198,7 @@ let lastVersion = "", saveTimer = 0, idsTimer = 0;
 function changed(elements, state, files) {
   words ??= new Words(api, live, (e) => { const p = viewportCoordsToSceneCoords(e, api.getAppState()); return [p.x, p.y]; });
   words.follow();
+  document.documentElement.classList.toggle("only-pictures", onlyPictures(elements, state));
   if (glass < 1 && (state.openDialog?.name === "imageExport") === (plainBg(state.viewBackgroundColor) !== state.viewBackgroundColor)) setTimeout(drawBg, 0); // another colour picked, that dialog opened or closed
   const v = `${getSceneVersion(elements)}:${Object.keys(files).length}`;
   if (v === lastVersion) return;
@@ -215,6 +216,14 @@ function changed(elements, state, files) {
   saveTimer = setTimeout(save, 700);
   clearTimeout(editTimer);
   editTimer = setTimeout(userEdits, 1500);
+}
+/** Nothing but pictures (sheets, explanations, files) and frames is selected: the panel of colours and strokes has nothing to
+ *  say of them and stays away (board.html); layers, copying and deleting are in the right-click menu and on the keyboard. */
+function onlyPictures(elements, state) {
+  const ids = Object.keys(state.selectedElementIds ?? {}).filter((id) => state.selectedElementIds[id]);
+  if (!ids.length || state.activeTool?.type !== "selection") return false;
+  const want = new Set(ids);
+  return elements.every((e) => !want.has(e.id) || e.type === "image" || isFrame(e));
 }
 function save() {
   clearTimeout(saveTimer);
