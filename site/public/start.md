@@ -25,19 +25,19 @@ Download: https://focusstudio.dev/download (`Focus-Setup.exe`, about 160 MB, Win
 
 ## The first start
 
-Focus opens with one tab and Claude in it: the chat on the right, the work on the left, empty at first. The empty chat has a button that copies the link to this guide for your AI.
+Focus opens on its start screen: a picture, and under it Claude, GPT and Gemini. An AI whose program is not on this computer is grey and says "not installed"; a click on it opens its developers' installation page. When it is installed, come back to Focus: the AI is no longer grey. Below is a button that copies the link to this guide for your AI.
 
-1. If Claude Code is not installed: press **`+`** in the tab bar and choose **GPT** or **Gemini**. A second tab opens; the first can be closed.
+1. Press the AI you have. A tab opens with it: the chat on the right, the work on the left, empty at first.
 2. A card may ask **"Do you trust this folder?"**. It is the AI's own safety question about the tab's folder. A new tab's folder is empty. "Yes, and in all Focus tabs" stops the question from coming back in every tab.
 3. Write the task in the box at the bottom of the chat, in any language. For example: "make a page with a clock that shows the time in Tokyo and Lima". The AI works in the tab's own folder and shows the result beside the chat.
 
-To work on an existing project instead: `+`, then **A project or a branch…**, and add its folder.
+To work on an existing project instead, name its folder in the chat: "add the project in D:\work\my-app and open it". It has to be a git repository.
 
-To bring in a second AI: the small `+` after the AI's name above the chat. They share the chat and the folder.
+To bring in a second AI: the small `+` after the AI's name above the chat. They share the chat and the folder. Once several AIs have worked together in a tab, the start screen and the `+` in the tab bar offer the same set, above the single AIs.
 
 ## If something is wrong
 
-- **"Claude did not start: the Claude Code program is not found on this computer"**, or the same about ChatGPT and Codex, Gemini and the Antigravity CLI. The program is not installed, or was installed after Focus started. Install it, check it in a terminal, close Focus and start it again.
+- **"Claude did not start: the Claude Code program is not found on this computer"**, or the same about ChatGPT and Codex, Gemini and the Antigravity CLI. The program is not installed. Install it and check it in a terminal. If the AI stays grey in Focus, close Focus and start it again.
 - **The AI does not answer.** It may be waiting for a sign-in. Right click on its name above the chat, "Open the console": what it asks is there.
 - **"Git is not installed".** Install Git and restart Focus. The chat works without it; branches and versions do not.
 - **The interface is in the wrong language.** The gear in the top corner, General, Language, then Restart.
