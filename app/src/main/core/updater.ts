@@ -5,10 +5,13 @@
 // changes and the click is awaited again; the same -> download -> state saved -> silent install + relaunch.
 // What's new: latest.yml carries app/release-notes.json whole (build.releaseInfo); the status gets the entries between
 // the installed version and the offered one, so a jump over several releases lists all of them.
+// Trial builds: a computer whose settings.json names their folder (trialUpdates) is offered them too (updatePlaces.ts).
 
 import { app, BrowserWindow } from "electron";
 import * as fs from "fs";
 import * as path from "path";
+import { loadSettings } from "./settings";
+import { isTrial, newer } from "./versionOrder";
 
 export type UpdateState = "idle" | "checking" | "none" | "available" | "downloading" | "ready" | "error" | "unsupported";
 export interface ReleaseNote { version: string; en?: string[]; ru?: string[] }
@@ -24,13 +27,6 @@ let updater: import("electron-updater").AppUpdater | undefined;
 let getWin: () => BrowserWindow | undefined = () => undefined;
 let log: (m: string) => void = () => {};
 let notes: ReleaseNote[] = [];
-
-/** a > b for "x.y.z" versions. */
-function newer(a: string, b: string): boolean {
-  const x = a.split(".").map(Number), y = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
-  return false;
-}
 
 /** Entries of the release notes after the installed version up to `to`, newest first. */
 function takeNotes(raw: unknown, to: string) {
@@ -55,6 +51,37 @@ function set(s: UpdateStatus) {
   if (s.state === "available" || s.state === "downloading" || s.state === "ready") s.notes = notes;
   status = s;
   getWin()?.webContents.send("update-status", status);
+}
+
+/** A line of resources/app-update.yml, which electron-builder puts into the installed program. */
+function builtIn(key: string): string | undefined {
+  const yml = fs.readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8");
+  return new RegExp(`^${key}:\\s*(\\S+)`, "m").exec(yml)?.[1];
+}
+
+/** The folder of the trial builds, with "/" at the end; "" when the settings name none. */
+export function trialPlace(raw: unknown = loadSettings().trialUpdates): string {
+  if (!raw) return "";
+  try {
+    const u = new URL(String(raw));
+    if (!u.pathname.endsWith("/")) u.pathname += "/";
+    if (u.protocol === "https:") return u.href;
+  } catch { /* said below */ }
+  log("update: trialUpdates in settings.json is not an https address");
+  return "";
+}
+
+let aimed: string | undefined; // the trial folder asked now; undefined: the updater asks the built-in place by itself
+/** Asks for the newest version where it can be: the built-in place, and the folder of the trial builds if the settings name
+ *  one. A trial build must be sent to the releases: by itself it would look for the next trial there (dev.yml). */
+function check(u: import("electron-updater").AppUpdater) {
+  const trial = trialPlace();
+  if (trial !== (aimed ?? "") || (aimed === undefined && isTrial(app.getVersion()))) try {
+    const { UpdatePlaces } = require("./updatePlaces") as typeof import("./updatePlaces");
+    u.setFeedURL({ provider: "custom", updateProvider: UpdatePlaces as any, usual: builtIn("url"), trial, current: app.getVersion(), log });
+    aimed = trial;
+  } catch (e) { log(`update: where to look: ${(e as Error)?.message ?? e}`); }
+  return u.checkForUpdates();
 }
 
 function ensure() {
@@ -94,8 +121,7 @@ function ensure() {
  */
 function dropCachedBlockmap() {
   try {
-    const yml = fs.readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8");
-    const dir = /^updaterCacheDirName:\s*(\S+)/m.exec(yml)?.[1];
+    const dir = builtIn("updaterCacheDirName");
     if (dir && process.env.LOCALAPPDATA) fs.rmSync(path.join(process.env.LOCALAPPDATA, dir, "current.blockmap"), { force: true });
   } catch (e) { log(`update: cached blockmap: ${(e as Error)?.message ?? e}`); }
 }
@@ -111,7 +137,7 @@ export function checkNow() {
   const u = ensure();
   if (!u) { set({ state: "unsupported" }); return; }
   if (status.state === "ready" || status.state === "downloading") { set(status); return; }
-  u.checkForUpdates().catch((e) => log(`update check: ${e?.message ?? e}`));
+  check(u).catch((e) => log(`update check: ${e?.message ?? e}`));
 }
 
 /** Automatic checks: ~10 s after start (off the start-up path), then every 6 hours. */
@@ -143,7 +169,7 @@ export async function fetchPromised(): Promise<"ready" | "changed" | "failed"> {
   if (!u || status.state !== "available" || !status.version) return "failed";
   const promised = status.version;
   try {
-    const r = await Promise.race([u.checkForUpdates(), new Promise<null>((res) => setTimeout(() => res(null), 15_000))]);
+    const r = await Promise.race([check(u), new Promise<null>((res) => setTimeout(() => res(null), 15_000))]);
     if (!r) { set({ state: "available", version: promised }); return "failed"; }
     if (!r.isUpdateAvailable || r.updateInfo.version !== promised) {
       if (r.isUpdateAvailable) { takeNotes(r.updateInfo.releaseNotes, r.updateInfo.version); set({ state: "available", version: r.updateInfo.version, percent: 0 }); }

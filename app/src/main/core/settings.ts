@@ -25,6 +25,8 @@ interface Settings {
   autoPause?: boolean;
   /** The person has written to an AI at least once: the first hints are over. */
   started?: boolean;
+  /** The https address of a folder with trial builds: this computer is offered them too. Written by hand, not shown. */
+  trialUpdates?: string;
   /** Focus's own crashes sent to its developers on their own (on unless turned off). */
   crashReports?: boolean;
 }

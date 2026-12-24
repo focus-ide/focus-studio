@@ -88,7 +88,8 @@ public static class ExeIcon {
         try { EnumResourceLanguages(lib, RT_VERSION, (IntPtr)1, (h, t, n, l, p) => { lang = l; return false; }, IntPtr.Zero); }
         finally { FreeLibrary(lib); }
 
-        var parts = (version + ".0.0.0").Split('.');
+        // numbers only: 0.1.93-dev.2 -> 0.1.93.2
+        var parts = (System.Text.RegularExpressions.Regex.Replace(version, "[^0-9.]", "") + ".0.0.0").Split('.');
         ushort v0 = ushort.Parse(parts[0]), v1 = ushort.Parse(parts[1]), v2 = ushort.Parse(parts[2]), v3 = ushort.Parse(parts[3]);
         var strings = new[] {
             new[] { "CompanyName", product }, new[] { "FileDescription", product }, new[] { "FileVersion", version },
