@@ -211,8 +211,11 @@ export class TabRequests {
    *  did got closed by the next typed key). summary: its one sentence for the person in their language (shown,
    *  never sent). pasted: how many of the latest images the person sent in this tab go along. */
   private async report(text: string, summary: string, kind: string, images: string[], pasted: number): Promise<string> {
-    const waits = "The report waits in the Focus window until the person decides (a bug badge on this tab); nothing is " +
-      "sent without their yes. Do not wait for it and do not offer it again.";
+    const waits = kind === "user"
+      ? "The report is ready but NOT sent yet. Tell the person so now, in one line: it goes when they click the bug badge " +
+        "on this tab and press Send. Then go on, do not wait for it."
+      : "The report waits in the Focus window until the person decides (a bug badge on this tab); nothing is " +
+        "sent without their yes. Do not wait for it and do not offer it again.";
     const notice = this.reports ??= new ReportNotice(this.page.root, this.page.tabEl, this.page.stateEl,
       (token, a) => a === "no" ? (api.reportDrop(token), Promise.resolve("")) : api.reportSend(token, a === "yes"));
     if (!notice.reserve(text)) return waits; // the same report again: it already waits

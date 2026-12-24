@@ -998,7 +998,8 @@ Problems of Focus itself:
   it is shown in the window and never sent (without it the window shows the first sentence of the text). Before
   anything is sent Focus replaces every name it knows (open projects, folders, branches, remotes, tab names, the user's
   and the computer's names) and anything shaped like a path, link, email, task id, commit or file name. Claude gets its
-  answer at once and goes on; the report waits in that tab without popping up or taking the keyboard: a bug badge on the
+  answer at once and goes on (about a report the person asked for it says that it goes only when they press "Send");
+  the report waits in that tab without popping up or taking the keyboard: a bug badge on the
   tab and a small "Focus problem report" pill in the page's top right corner (with a count when several wait; the same
   text twice is kept once). A mouse click on the pill or the badge opens the report's view over that tab's page: a
   warning-colored header with the tab's name; it says that Claude found a Focus failure (or that the person asked to

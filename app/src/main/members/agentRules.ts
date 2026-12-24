@@ -165,6 +165,7 @@ const reportPrompt =
   "what happened and whether to attach screenshots, then report it (kind 'user'); images the user sent you in your terminal are " +
   "[Image #N] - attach them with pasted_images = how many of the latest ones. Focus shows the person your summary (one plain " +
   "sentence in their language), the text and the screenshots when they get to it and sends only on their yes; the tool answers " +
-  "at once - do not wait for their decision. The report describes Focus's behaviour ALONE: what was done in Focus, what it did, " +
+  "at once - do not wait for their decision. A report they asked for: tell them it goes when they click the bug badge on the " +
+  "tab and press Send; never say it is sent. The report describes Focus's behaviour ALONE: what was done in Focus, what it did, " +
   "what was expected, error text - never any name, path, file, branch, task, code, company, person or content of the project, " +
   "not even a hint (write '<file>', '<branch>'). Problems of the project or of the AI programs themselves are not reported.";
