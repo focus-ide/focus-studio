@@ -67,8 +67,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: focus-mac-check-x64
-          path: build/mac-check/
+          path: build/mac-check/check-x64.html
+          archive: false
       - uses: actions/upload-artifact@v7
         with:
           name: focus-mac-x64
@@ -108,8 +108,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: focus-mac-check-arm64
-          path: build/mac-check/
+          path: build/mac-check/check-arm64.html
+          archive: false
   release:
     if: startsWith(github.ref, 'refs/tags/mac-')
     needs: build

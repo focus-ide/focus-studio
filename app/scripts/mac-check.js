@@ -1,5 +1,6 @@
 // The packed Focus on a Mac without a person at it: it starts from its own disk image, opens a tab with Claude Code, and
-// each step leaves a picture and a line in build/mac-check/. Fails when the window, the server or the console is not there.
+// each step leaves a picture and a line in build/mac-check/; check-<processor>.html there is all of it on one page.
+// Fails when the window, the server or the console is not there.
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -45,14 +46,17 @@ const say = (s) => { console.log(s); lines.push(s); };
   const js = async (expression) => (await ask("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
   const shot = async (name) => fs.writeFileSync(path.join(out, name), Buffer.from((await ask("Page.captureScreenshot", { format: "png" })).result.data, "base64"));
 
+  const screen = (name) => { try { execFileSync("screencapture", ["-x", path.join(out, name)], { timeout: 15000 }); } catch (e) { say(`no picture of the screen: ${e.message.slice(0, 80)}`); } };
   await wait(3000);
   await shot("1-start.png");
+  screen("2-screen.png");
   say(`window: ${await js("document.title + ', ' + innerWidth + 'x' + innerHeight")}`);
   await js(`[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Claude")?.click()`);
   let text = "";
   for (let i = 0; i < 40 && !/claude/i.test(text); i++) { await wait(1000); text = await js(`document.querySelector(".page.on .xterm-rows")?.innerText ?? ""`) ?? ""; }
   await wait(4000);
-  await shot("2-claude.png");
+  await shot("3-claude.png");
+  screen("4-screen.png");
   text = await js(`document.querySelector(".page.on .xterm-rows")?.innerText ?? ""`) ?? "";
   say(`console: ${text.replace(/\s+/g, " ").trim().slice(0, 200) || "empty"}`);
   const seen = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
@@ -61,4 +65,11 @@ const say = (s) => { console.log(s); lines.push(s); };
   app.kill();
   await wait(2000);
   if (!/claude \[.*\] pid \d+/.test(seen)) throw new Error("Claude Code did not start in its console");
-})().then(() => 0, (e) => { say(`FAILED: ${e.message}`); return 1; }).then((code) => { fs.writeFileSync(path.join(out, "check.txt"), lines.join("\n") + "\n"); process.exit(code); });
+})().then(() => 0, (e) => { say(`FAILED: ${e.message}`); return 1; }).then((code) => {
+  fs.writeFileSync(path.join(out, "check.txt"), lines.join("\n") + "\n");
+  const text = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;"), read = (n) => text(fs.readFileSync(path.join(out, n), "utf8"));
+  const files = fs.readdirSync(out).filter((n) => !n.endsWith(".html")).sort();
+  fs.writeFileSync(path.join(out, `check-${process.arch}.html`), `<!doctype html><meta charset="utf-8"><title>Focus on a Mac, ${process.arch}</title>` +
+    files.map((n) => `<h3>${n}</h3>` + (n.endsWith(".png") ? `<img width="1200" src="data:image/png;base64,${fs.readFileSync(path.join(out, n), "base64")}">` : `<pre>${read(n)}</pre>`)).join("\n"));
+  process.exit(code);
+});
