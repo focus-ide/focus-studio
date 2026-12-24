@@ -31,12 +31,17 @@ export function createWindow(): BrowserWindow {
     },
   });
   setWin(win);
-  // The menu is never seen, its shortcuts work: the page's size and the whole screen. Reload and close are not among them:
-  // a key pressed by habit must not end the work of every tab. (macOS needs its own menu for copy and paste.)
-  if (process.platform !== "darwin") Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: "View", submenu: [
-    { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" },
-    ...(app.isPackaged ? [] : [{ role: "reload" as const }, { role: "toggleDevTools" as const }]),
-  ] }]));
+  // The menu is never seen on Windows, its shortcuts work: the page's size and the whole screen. Reload and close are not
+  // among them: a key pressed by habit must not end the work of every tab. macOS shows it, and copy and paste need it there.
+  const mac = process.platform === "darwin";
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{ role: "appMenu" as const }, { role: "editMenu" as const }] : []),
+    { label: "View", submenu: [
+      { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" },
+      ...(app.isPackaged ? [] : [{ role: "reload" as const }, { role: "toggleDevTools" as const }]),
+    ] },
+    ...(mac ? [{ role: "windowMenu" as const }] : []),
+  ]));
   win.setMenuBarVisibility(false);
   // A page that died comes back with the tabs that are open (not over and over).
   let revivedAt = 0;

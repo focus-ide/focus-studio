@@ -124,8 +124,13 @@
       }
     ],
     "mac": {
-      "target": "dir",
-      "category": "public.app-category.developer-tools"
+      "target": "dmg",
+      "category": "public.app-category.developer-tools",
+      "icon": "static/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false,
+      "artifactName": "Focus-${version}-mac-${arch}.${ext}"
     }
   }
 }

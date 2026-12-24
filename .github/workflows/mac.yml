@@ -1,0 +1,47 @@
+# A trial build for Apple Silicon, from the branch "mac" only: not signed by Apple, without updates. The disk image and
+# pictures of the program running there are kept with the run.
+name: Mac trial
+on:
+  push:
+    branches: [mac]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    env:
+      FOCUS_UPDATE_URL: https://focusstudio.dev/updates/
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+        continue-on-error: true
+      - run: npm run publish-server-mac
+      - run: npm run dist -- --mac --arm64 --publish never -c.extraMetadata.version=0.1.94-mac.${{ github.run_number }}
+      - name: Does it start and work
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          node scripts/mac-check.js
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: focus-mac-check
+          path: build/mac-check/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: focus-mac-arm64
+          path: build/*.dmg
+          compression-level: 0
