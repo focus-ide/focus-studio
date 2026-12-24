@@ -38,6 +38,8 @@ export interface CliPrompt {
   footer: string;
   /** Same prompt on the screen: same question, what it is about and options (ticks, the cursor and line breaks aside). */
   sig: string;
+  /** Gemini: the helper that asks. Its box has no menu: Ctrl+K says yes, a no is given in the helper's own view. */
+  helper?: string;
 }
 
 const MARK = "[›❯>▸▶➤→]";
@@ -50,6 +52,44 @@ const FREE = /(type something|something else|^other\b|tell (?:\w+ )+what to do|w
 const NO = /^(no\b|deny|reject|decline|cancel|don'?t\b)/i;
 const SUBMIT = /^(submit|done|confirm|continue|next)\b/i;
 const FOOT = /(enter|esc|↑|↓|tab to|to navigate|to select|to confirm|to cancel)/i;
+
+const BAR = /^\s*┃ ?/;
+const solid = (s: string) => s.replace(/\s+/g, "");
+
+/** A helper of Gemini asks for a permission: a box behind a bar on the main screen - who needs approval for what, a
+ *  rule, the command, "ctrl+k approve · alt+j manage". Only when all of it shows: its yes covers every line of it. */
+export function parseHelperAsk(screen: string[]): CliPrompt | null {
+  let last = screen.length - 1;
+  while (last >= 0 && !BAR.test(screen[last])) last--;
+  let first = last;
+  while (first > 0 && BAR.test(screen[first - 1])) first--;
+  if (first < 1) return null; // none, or its top is above the screen
+  const box = screen.slice(first, last + 1).map((l) => l.replace(BAR, "").trimEnd());
+  const rule = box.findIndex((l) => SOLID.test(l) && BOX.test(l));
+  const title = box.slice(0, Math.max(0, rule)).map((l) => l.trim()).join(" ");
+  const helper = /^(.+?) needs approval for \S/.exec(title)?.[1], footer = box[box.length - 1].trim();
+  if (!helper || !/\bctrl\+k approve\b/i.test(footer)) return null;
+  const about = box.slice(rule + 1, -1).join("\n").replace(/^\s*\n|\s+$/g, "");
+  const options: PromptOption[] = [{ index: 0, label: "Yes, approve" }, { index: 1, label: "No, deny", no: true }];
+  return { title, about, options, cursor: 0, multi: false, numbered: false, footer, sig: `${solid(title)}\n${solid(about)}`, helper };
+}
+
+/** The view of one helper of Gemini ("main › self: Release helper"), or null when another screen shows; asks: the
+ *  command it wants a permission for (its beginning, no spaces), when its yes and no show there. */
+export function helperView(screen: string[]): { who: string; asks?: string } | null {
+  const who = screen.map((l) => /^\s*main › (\S.*)$/.exec(l)?.[1].trim()).find((x) => x);
+  if (!who) return null;
+  const at = screen.findIndex((l) => /^\s*⚠ Approval Required\s*$/.test(l));
+  const yes = screen.findIndex((l, y) => y > at && /^\s*>?\s*1\. Yes\b/.test(l));
+  if (at < 0 || yes < 0 || !/^\s*>?\s*2\. No\b/.test(screen[yes + 1] ?? "")) return { who };
+  return { who, asks: solid(screen.slice(at + 2, yes).join("")).replace(/(?:…|\.{3})$/, "") }; // under "> Bash"
+}
+
+/** The helper's view asks the same as its box on the main screen. */
+export function sameAsk(v: { who: string; asks?: string } | null, p: CliPrompt): boolean {
+  const who = v?.who.replace(/\s*(?:…|\.{3})$/, "");
+  return !!who && !!v?.asks && !!p.helper?.startsWith(who) && solid(p.about).startsWith(v.asks);
+}
 
 interface Row { y: number; mark: boolean; num?: number; text: string; indent: number }
 

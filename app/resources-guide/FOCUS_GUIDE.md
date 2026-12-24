@@ -218,6 +218,7 @@ The one place to talk: everything the user writes goes there, everything the AIs
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
   checkboxes, folder trust) shows a card in the chat: the question, what it is about and the options as buttons, as the
   console shows them. A click types into the console what the program expects; nothing is ever answered without the click.
+  A permission that a helper of Gemini asks for gets the same card, with a yes and a no.
   A "No" or "Type something" option has a text field; checkboxes are ticked in the card and sent with "Done". A wait Focus
   sees but cannot read shows a button that opens the console. While someone waits, YouTube is paused and the tab is marked;
   with Focus's window in the background there is one system notification.

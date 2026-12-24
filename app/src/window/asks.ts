@@ -6,7 +6,7 @@ import type { Members } from "./members.js";
 import { familyClass } from "./members.js";
 import { whoLine } from "./llmIcons.js";
 import { t } from "./i18n.js";
-import { parsePrompt, type CliPrompt, type PromptOption } from "./cliPrompt.js";
+import { helperView, parseHelperAsk, parsePrompt, sameAsk, type CliPrompt, type PromptOption } from "./cliPrompt.js";
 import { h } from "./helpers.js";
 
 /** What an AI's program waits for: the menu read off its screen (null: a wait the screen does not show as a menu);
@@ -16,6 +16,8 @@ interface AskState {
   timer?: number;
   answered?: { text: string; sig: string; at: number };
   busy?: boolean;
+  /** A no is being given in another view of its program: what shows on the way there and back is no question of its own. */
+  steps?: boolean;
   /** Waiting as last drawn. */
   on?: boolean;
   hold?: number;
@@ -26,7 +28,7 @@ interface AskState {
   notified?: string;
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const UP = "\x1b[A", DOWN = "\x1b[B";
+const UP = "\x1b[A", DOWN = "\x1b[B", ESC = "\x1b", CTRL_K = "\x0b", ALT_J = "\x1bj";
 const SCAN_MS = 150;
 
 export class Asks {
@@ -53,7 +55,7 @@ export class Asks {
   private flag(mid: string) { return this.members.state(mid)?.state === "wait"; }
 
   /** Waits for the person: a menu on its screen, or its own signal. */
-  waiting(mid: string) { return !!this.asks.get(mid)?.prompt || this.flag(mid); }
+  waiting(mid: string) { const s = this.asks.get(mid); return !!s?.prompt || !!s?.steps || this.flag(mid); }
 
   /** The words it waits with. */
   question(mid: string): string | undefined { return this.waiting(mid) ? this.asks.get(mid)?.prompt?.title || this.members.state(mid)?.ask : undefined; }
@@ -75,14 +77,16 @@ export class Asks {
   private read(mid: string): CliPrompt | null {
     // Gemini says itself when it waits; its sign-in and first run (Google's terms) are gone through in its console
     const st = this.members.state(mid);
-    if (this.members.get(mid)?.kind === "gemini" && (st?.state !== "wait" || st.byHand)) return null;
-    try { return parsePrompt(this.screen(mid)); } catch { return null; }
+    const gemini = this.members.get(mid)?.kind === "gemini";
+    if (gemini && (st?.state !== "wait" || st.byHand)) return null;
+    try { const lines = this.screen(mid); return (gemini && parseHelperAsk(lines)) || parsePrompt(lines); } catch { return null; }
   }
 
   /** The menu read again; the card, the list of AIs and the tab follow it. */
   scan(mid: string) {
     if (!this.members.here().some((m) => m.id === mid)) return;
     const s = this.of(mid);
+    if (s.steps) return;
     const was = s.prompt?.sig ?? "";
     s.prompt = this.read(mid);
     const now = s.prompt?.sig ?? "", on = this.waiting(mid);
@@ -126,7 +130,7 @@ export class Asks {
     // after a click: "answered: …" until the screen moves on (at least a moment; back to the card if nothing moved)
     if (s.answered) {
       const same = p?.sig === s.answered.sig;
-      if ((same && now - s.answered.at < 4000) || now - s.answered.at < 1200) {
+      if (s.steps || (same && now - s.answered.at < 4000) || now - s.answered.at < 1200) {
         const key = `ans:${s.answered.at}`;
         if (s.key !== key) {
           s.el?.remove();
@@ -135,7 +139,7 @@ export class Asks {
           s.key = key;
         }
         clearTimeout(s.hold);
-        s.hold = window.setTimeout(() => this.onDraw?.(), (same ? 4050 : 1250) - (now - s.answered.at));
+        s.hold = window.setTimeout(() => this.onDraw?.(), Math.max(200, (same ? 4050 : 1250) - (now - s.answered.at)));
         return s.el ?? null;
       }
       s.answered = undefined;
@@ -303,7 +307,9 @@ export class Asks {
         return;
       }
       const k = o.key && this.members.get(a)?.kind === "codex" ? (o.key === "esc" ? "\x1b" : /^[a-z]$/.test(o.key) ? o.key : "") : "";
-      if (k) this.keys(a, k);
+      if (now.helper !== undefined && o.no) { if (!(await this.helperNo(a, s, now))) { s.answered = undefined; this.open(a); return; } }
+      else if (now.helper !== undefined) this.keys(a, CTRL_K);
+      else if (k) this.keys(a, k);
       else if (o.num !== undefined && o.num <= 9) this.keys(a, String(o.num));
       else if (await this.moveTo(a, now, o.index)) this.keys(a, "\r");
       else return;
@@ -313,9 +319,25 @@ export class Asks {
       for (let i = 0; i < 8 && this.read(a); i++) await sleep(250);
       if (this.read(a)) this.onWords?.(a, text); else await this.typeWords(a, text);
     } finally {
-      s.busy = false;
+      s.busy = s.steps = false;
       window.setTimeout(() => this.scan(a), 300);
     }
+  }
+
+  /** A no to a helper of Gemini: its view is opened, the same request found there and refused, and the main screen comes
+   *  back. false: the screens did not follow; the person goes on in the console. */
+  private async helperNo(a: string, s: AskState, p: CliPrompt): Promise<boolean> {
+    const view = () => helperView(this.screen(a));
+    const until = async (ok: () => boolean) => { for (let i = 0; i < 25 && !ok(); i++) await sleep(100); return ok(); };
+    s.steps = true;
+    this.keys(a, ALT_J);
+    let done = await until(() => sameAsk(view(), p));
+    if (done) {
+      this.keys(a, "2");
+      done = await until(() => { const v = view(); return !!v && !v.asks; });
+    }
+    if (view()) this.keys(a, ESC); // only from the helper's view: on the main screen Esc stops the turn
+    return (await until(() => !view())) && done;
   }
 
   /** Checkboxes: each one to change gets the cursor and Space (Enter when Space did not tick it), each checked on the
