@@ -49,7 +49,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          npm install -g @anthropic-ai/claude-code
+          curl -fsSL https://claude.ai/install.sh | bash
+          npm install -g --prefix "$HOME/elsewhere" @openai/codex
+          echo 'export PATH="$HOME/elsewhere/bin:$PATH"' >> ~/.zshrc
           node scripts/mac-check.js
       - name: Disk image for Apple silicon
         env:
@@ -100,7 +102,9 @@ jobs:
       - name: Does it start and work
         timeout-minutes: 6
         run: |
-          npm install -g @anthropic-ai/claude-code
+          curl -fsSL https://claude.ai/install.sh | bash
+          npm install -g --prefix "$HOME/elsewhere" @openai/codex
+          echo 'export PATH="$HOME/elsewhere/bin:$PATH"' >> ~/.zshrc
           node app/scripts/mac-check.js
       - name: What the check saw
         if: always()

@@ -2,7 +2,6 @@
 import { execFile } from "child_process";
 import * as fs from "fs";
 import type { MemberKind } from "../../tabTypes";
-import { isWin } from "../core/env";
 import { log } from "../core/log";
 import { commonBinDirs, findExecutable } from "../core/processes";
 import { type Member, presentIn, tabs } from "../tabs/tabs";
@@ -11,9 +10,9 @@ import { findGemini } from "./geminiProgram";
 import { showMember } from "./memberState";
 
 /** The kinds whose programs are on the computer now. Only files are looked at, nothing is started: asked each time a menu
- *  opens. (Outside Windows a claude not found this way may still be known to the login shell: startClaude.) */
+ *  opens. */
 export const installedKinds = (): Record<MemberKind, boolean> => ({
-  claude: !isWin || !!findExecutable("claude", commonBinDirs), codex: codexIsHere(), gemini: !!findGemini(),
+  claude: !!findExecutable("claude", commonBinDirs), codex: codexIsHere(), gemini: !!findGemini(),
 });
 
 /** A program's file as it is now: another one in its place is an installed update. */

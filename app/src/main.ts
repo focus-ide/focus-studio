@@ -4,6 +4,7 @@ import * as path from "path";
 import { argValue, screenshotPath } from "./main/core/env";
 import { log, mark } from "./main/core/log";
 import { appRoot } from "./main/core/paths";
+import { takeShellPath } from "./main/core/shellPath";
 import { refreshIconCache } from "./main/core/shortcutIcons";
 import { tr } from "./main/core/strings";
 import { checkStaleLocks } from "./main/git/indexLock";
@@ -32,6 +33,7 @@ async function main() {
 
   mark("app ready");
   const win = createWindow();
+  await takeShellPath(); // before anything looks for a program
   A.init({ tr, log });
   A.startCredentialServer();
   await startStatusServer();

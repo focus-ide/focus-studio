@@ -25,7 +25,7 @@ const say = (s) => { console.log(s); lines.push(s); };
   const data = path.join(dir, "data"), log = path.join(out, "focus.log");
   fs.mkdirSync(data);
   fs.writeFileSync(path.join(data, "settings.json"), JSON.stringify({ started: true, trustTabs: true }));
-  // the short PATH of a program opened from the Finder
+  // the short PATH of a program opened from the Finder: Claude Code is where its installer puts it, Codex only on the shell's own PATH
   const app = spawn(path.join(dir, "Focus.app", "Contents", "MacOS", "Focus"), ["--remote-debugging-port=9333"], { stdio: "inherit",
     env: { HOME: os.homedir(), USER: os.userInfo().username, TMPDIR: os.tmpdir(), SHELL: "/bin/zsh", PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "en_US.UTF-8",
       FOCUS_USER_DATA: data, FOCUS_LOG: log, FOCUS_LANG: "en" } });
@@ -51,20 +51,22 @@ const say = (s) => { console.log(s); lines.push(s); };
   await shot("1-start.png");
   screen("2-screen.png");
   say(`window: ${await js("document.title + ', ' + innerWidth + 'x' + innerHeight")}`);
+  const offered = await js(`[...document.querySelectorAll("button")].map((b) => b.innerText.replace(/\\s+/g, " ").trim()).filter((s) => /^(Claude|GPT|Gemini)/.test(s)).join(", ")`);
+  say(`offered: ${offered}`);
   await js(`[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Claude")?.click()`);
-  let text = "";
-  for (let i = 0; i < 40 && !/claude/i.test(text); i++) { await wait(1000); text = await js(`document.querySelector(".page.on .xterm-rows")?.innerText ?? ""`) ?? ""; }
-  await wait(4000);
+  const read = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "");
+  for (let i = 0; i < 40 && !/claude \[.*\] pid \d+/.test(read()); i++) await wait(1000);
+  await wait(12000); // long enough for one that cannot live to be gone
   await shot("3-claude.png");
   screen("4-screen.png");
-  text = await js(`document.querySelector(".page.on .xterm-rows")?.innerText ?? ""`) ?? "";
-  say(`console: ${text.replace(/\s+/g, " ").trim().slice(0, 200) || "empty"}`);
-  const seen = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
-  say(`claude started: ${/claude \[.*\] pid \d+/.test(seen)}, server: ${/server: .*Focus\.Server/.test(seen) && !/server exited/.test(seen)}`);
+  const seen = read(), alive = /claude \[.*\] pid \d+/.test(seen) && !/claude \[.*\] exited/.test(seen);
+  say(`the tab says: ${(await js(`document.querySelector(".page.on")?.innerText ?? ""`) ?? "").replace(/\s+/g, " ").trim().slice(0, 250)}`);
+  say(`claude lives: ${alive}, server: ${/server ready on/.test(seen) && !/server exited/.test(seen)}`);
   ws.close();
   app.kill();
   await wait(2000);
-  if (!/claude \[.*\] pid \d+/.test(seen)) throw new Error("Claude Code did not start in its console");
+  if (!alive) throw new Error("Claude Code did not start, or ended at once");
+  if (!/GPT(?! not)/.test(offered)) throw new Error("Codex, on the shell's PATH, is not seen");
 })().then(() => 0, (e) => { say(`FAILED: ${e.message}`); return 1; }).then((code) => {
   fs.writeFileSync(path.join(out, "check.txt"), lines.join("\n") + "\n");
   const text = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;"), read = (n) => text(fs.readFileSync(path.join(out, n), "utf8"));
