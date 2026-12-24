@@ -97,7 +97,7 @@ export function startGemini(m: Member, keep: boolean) {
     toMember(m, d);
     if (m.pty !== p) return;
     screenMoved(m);
-    if (d.includes("\x1b]") || m.oscRest) geminiSignals(m, d);
+    if (d.includes("\x1b]") || d.endsWith("\x1b") || m.oscRest) geminiSignals(m, d);
   });
   p.onExit(({ exitCode }) => {
     log(`gemini [${tab.id}:${m.id}] exited (${exitCode})`);

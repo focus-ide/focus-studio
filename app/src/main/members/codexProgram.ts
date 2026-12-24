@@ -11,7 +11,7 @@ import { memberOf } from "../tabs/tabs";
 import { geminiModels } from "./geminiProgram";
 import { showMember } from "./memberState";
 import { cliEnv } from "./startCommon";
-import { codexHome, subOf } from "./subscriptions";
+import { codexHome, subOf, subs } from "./subscriptions";
 import { flush, memberSend } from "./terminalInput";
 
 let codexExe: string | null | undefined, codexAsked = 0;
@@ -138,8 +138,8 @@ function setModel(id: string, agent: MemberId, model: string, effort: string) {
 export function registerModelIpc() {
   // the model menus of the chat's strip: Codex's and Gemini's models (asked once per start), the picks kept with the tab
   ipcMain.handle("codex-models", (_e, sub?: string) => codexModels(sub && subOf("codex", String(sub)) ? String(sub) : undefined));
-  // Settings -> General: ChatGPT asks the person; own: the person's Codex config decides it instead
-  ipcMain.handle("gpt-asks-get", () => ({ on: loadSettings().gptAsks === true, own: codexOwnAsks() }));
+  // Settings -> General: ChatGPT asks the person; own: the person's Codex config decides it instead, under every subscription
+  ipcMain.handle("gpt-asks-get", () => ({ on: loadSettings().gptAsks === true, own: [undefined, ...subs().filter((x) => x.kind === "codex" && x.id).map((x) => x.id)].every((x) => codexOwnAsks(x)) }));
   ipcMain.handle("gpt-asks-set", (_e, on: boolean) => { saveSettings({ gptAsks: on === true }); log(`ChatGPT asks ${on === true ? "the person" : "its automatic reviewer"}`); });
   ipcMain.handle("gemini-models", () => geminiModels());
   ipcMain.handle("member-models", (_e, id: string) => tabState(String(id)).models ?? {});

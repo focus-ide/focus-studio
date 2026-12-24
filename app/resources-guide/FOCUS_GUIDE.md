@@ -107,7 +107,8 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 - **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
   folder with its chat, board, result and summary; `node_modules`, `.tmp`, temporary shots and version views stay out; above 2
   GB it warns), the biggest folders with their sizes when there are any over 100 MB (an unticked one stays out; those that
-  programs make anew, such as Unity's `Library` or a build's `obj`, are unticked at first) and the checkbox for the AIs' memory (on by default): their
+  programs make anew, such as Unity's `Library` or a build's `obj`, are unticked at first; what a git repository in the tab has already
+  recorded of a folder goes with its `.git`) and the checkbox for the AIs' memory (on by default): their
   conversations go in too - the file then holds the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
   ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
   Subscriptions do not go along: on the other computer the AIs work under the login that is there.
@@ -117,7 +118,7 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   chat asks one of the AIs to move there what is temporary.
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
-  is. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
+  is, and when another tab here works in it, the AI of the new tab starts from the chat's summary. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
   one (over 2 GB unpacked) asks first.
 
 ## The AIs of a tab
@@ -220,9 +221,12 @@ order is the user's own).
   leave it running. "Cancel" and `×` delete it. The switch in its line turns it off and on again: on, it counts its whole length from then.
 - **"Message"** — the text goes to the chat as the user's own, marked "alarm". "Wake those on pause" first resumes the paused AIs (only
   those the text names, if it names any); without a text the alarm only wakes. An AI paused by the autopause stays so until its limits renew.
-- **"Pause"** — pauses everyone or the chosen AIs and stops their turns, until they are resumed (by hand or by another alarm).
-  With "Warn 2 minutes before" those at work are told to finish their step and save the work.
+- **"Pause"** — pauses everyone in this tab or the chosen AIs and switches their programs off with everything they started, until they are resumed (by hand
+  or by another alarm): nothing can wake them meanwhile, and they spend nothing. One at work gets a stop first and up to 8 seconds to end its turn; a question that
+  stands open is closed. Resumed, an AI starts again with its conversation; its step and the commands it had running are lost, and it is told so.
+  The other tabs go on: each has alarms of its own. With "Warn 2 minutes before" those at work are told to finish their step and save the work.
 - **"Add an AI"** — an AI joins the chat; its name is known at once and kept for it, so the first message can already be addressed to it.
+  When the subscription chosen for it has been removed by then, nobody is added and a line in the chat says so.
 - After it rings an alarm stays in the list, switched off, with its length. It rings once: there are no daily repeats.
 - **The AIs** can set alarms for themselves ("check the build in 20 minutes"): a line in the chat says so, with "Take off". Such an
   alarm only sends its text, stands in the same list with its author's name and goes once it has rung.

@@ -84,18 +84,19 @@ export function clock(ms: number): string {
 }
 
 /** A small window of words at an element while the mouse is on it: under it, or above it where there is no room. */
-let hintEl: HTMLElement | undefined;
+let hintEl: HTMLElement | undefined, hintLook = 0;
 function hint(el: HTMLElement, fill: (box: HTMLElement) => void, cls = "") {
   const show = () => {
-    hintEl?.remove();
+    hide();
     const box = (hintEl = h("div", `hint ${cls}`.trim()));
     fill(box);
     document.body.append(box); // over everything, the video too; the window wears the shown tab's skin
     const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
     box.style.left = `${Math.max(4, Math.min(r.left, innerWidth - b.width - 4))}px`;
     box.style.top = `${r.bottom + 6 + b.height > innerHeight ? r.top - b.height - 6 : r.bottom + 6}px`;
+    hintLook = window.setInterval(() => { if (!el.isConnected || !el.offsetParent) hide(); }, 250); // drawn anew or its tab left: no "mouseleave" comes
   };
-  const hide = () => { if (!hintEl) return; hintEl.remove(); hintEl = undefined; };
+  const hide = () => { window.clearInterval(hintLook); hintEl?.remove(); hintEl = undefined; };
   el.addEventListener("mouseenter", show);
   el.addEventListener("mouseleave", hide);
   el.addEventListener("mousedown", hide);

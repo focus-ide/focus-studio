@@ -29,6 +29,7 @@ export function geminiSignals(m: Member, d: string) {
   // an unfinished sequence at the end waits for the next chunk
   const at = s.lastIndexOf("\x1b]");
   if (at >= 0 && s.length - at < 20_000 && !/\x07|\x1b\\/.test(s.slice(at))) m.oscRest = s.slice(at);
+  else if (s.endsWith("\x1b")) m.oscRest = "\x1b"; // cut right after its first character
 }
 
 function takeState(m: Member, s: string) {

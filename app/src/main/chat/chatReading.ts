@@ -80,6 +80,7 @@ export function pauseMember(id: string, agent: MemberId, on: boolean, byAuto = f
     saveTabState(id);
   }
   win?.webContents.send("members-paused", id, st.paused ?? {});
+  if (!on && st.alarmOff?.[agent]) memberOn(m);
   if (!on) wakeMember(id, agent); // the note goes at once when it is free
 }
 

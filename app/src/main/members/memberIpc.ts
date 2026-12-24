@@ -54,7 +54,8 @@ export function registerMemberIpc() {
   ipcMain.on("member-on", (_e, id: string, mid: string) => {
     const m = memberOf(String(id), String(mid));
     if (!m || m.pty) return;
-    if (tabState(m.tab.id).autoHold?.[m.id]?.off) pauseMember(m.tab.id, m.id, false); // before its limit renewed: as with "Resume"
+    const st = tabState(m.tab.id);
+    if (st.autoHold?.[m.id]?.off || st.alarmOff?.[m.id]) pauseMember(m.tab.id, m.id, false); // before its limit renewed, or paused by an alarm: as with "Resume"
     else memberOn(m);
     postToChat(m.tab.id, "focus", tr("main.switchedOn", { names: fullName(m) }), { quiet: true });
   });

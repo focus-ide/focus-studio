@@ -56,6 +56,8 @@ export interface TabState {
   autoHold?: Record<string, AutoHold | undefined>;
   /** AIs switched off, by the person or by the autopause: their programs do not start with the tab. */
   off?: Record<string, true | undefined>;
+  /** Those an alarm's pause switched off: lifting the pause switches them on again. */
+  alarmOff?: Record<string, true | undefined>;
   /** Usage windows ("five:<reset>") the person let an AI go on in (play during its autopause): left alone until they
    *  renew. */
   autoLet?: Record<string, string[] | undefined>;
@@ -105,8 +107,8 @@ export function tabState(id: string): TabState {
   st = read ?? { msgs: [] };
   for (const m of st.msgs) for (const f of [...(m.images ?? []), ...(m.media ?? []).map((x) => x.file)]) if (f) lockFile(f); // kept before the lock
   if (fillSizes(st)) saveTabState(id); // a chat kept before the sizes: saved once with them
-  // a chat kept before the read cursors: everything in it was delivered then
-  if (!st.read && st.msgs.length) { const top = st.msgs.at(-1)!.n; st.read = Object.fromEntries((st.members ?? []).map((m) => [m.id, top])); }
+  // a chat kept before the read cursors: everything in it was delivered then. A new one has them from its first message on
+  if (!st.read) { const top = st.msgs.at(-1)?.n; st.read = top ? Object.fromEntries((st.members ?? []).map((m) => [m.id, top])) : {}; }
   tabStates.set(id, st);
   return st;
 }
@@ -123,16 +125,23 @@ export function writeTabState(id: string): boolean {
   return false;
 }
 const saveWaits = new Map<string, number>(); // the pause before the next try, after a write that failed
+/** Tabs whose chat is nowhere on the disk as it is now: the last write failed altogether (a full disk). */
+const unkept = new Set<string>();
+/** What is not on disk yet is written now. false: it cannot be, and nothing on the disk holds it. */
+export const keptNow = (id: string): boolean => !saveTimers.has(id) || writeTabState(id) || !unkept.has(id);
 function putTabState(id: string): boolean {
+  unkept.add(id);
   const st = tabStates.get(id), dir = tabFolderOf(id);
-  if (!st || !dir) return true; // nothing to write
+  if (!st || !dir) { unkept.delete(id); return true; } // nothing to write
   if (unreadableStates.has(id)) {
     try { fs.copyFileSync(tabStateFile(dir), `${tabStateFile(dir)}.unread-${Date.now()}`); unreadableStates.delete(id); }
     catch (e) { log(`chat save: the unread one cannot be set aside: ${e}`); return false; }
   }
   try {
     fs.mkdirSync(tabDataDir(dir), { recursive: true });
-    if (writeSafe(tabStateFile(dir), JSON.stringify(st))) return true;
+    const there = writeSafe(tabStateFile(dir), JSON.stringify(st));
+    unkept.delete(id);
+    if (there) return true;
     log("chat save: its file is held, the new one waits beside it");
   } catch (e) { log(`chat save: ${e}`); }
   return false;
@@ -151,6 +160,7 @@ export function dropTabState(id: string) {
   saveTimers.delete(id);
   saveWaits.delete(id);
   unreadableStates.delete(id);
+  unkept.delete(id);
   tabStates.delete(id);
 }
 

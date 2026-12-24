@@ -9,6 +9,8 @@ import { postToChat } from "./chatMessages";
 
 /** The last notification of each tab: held here, also when it has gone to the system's list, or its click is lost. */
 const shown = new Map<string, Notification>();
+/** Those of them that stay on the screen and are there still: another one of the tab does not take their place. */
+const standing = new WeakSet<Notification>();
 function drop(id: string) {
   const n = shown.get(id);
   shown.delete(id);
@@ -18,6 +20,8 @@ function drop(id: string) {
 /** stays: on the screen until the person clicks it or closes it. */
 function notify(id: string, title: string, body: string, stays: boolean) {
   if (!Notification.isSupported()) { log("no system notifications here"); return; }
+  const was = shown.get(id);
+  if (!stays && was && standing.has(was)) return; // the person is called to this tab already
   drop(id);
   const n = new Notification({ title, body: body.slice(0, 300), timeoutType: stays ? "never" : "default" });
   n.on("click", () => {
@@ -29,6 +33,8 @@ function notify(id: string, title: string, body: string, stays: boolean) {
     win.focus();
     win.webContents.send("tab-show", id);
   });
+  n.on("close", () => standing.delete(n));
+  if (stays) standing.add(n);
   n.on("failed", (_e, why) => log(`notification: ${why}`));
   shown.set(id, n);
   n.show();

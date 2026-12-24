@@ -49,6 +49,19 @@ test("a tab goes into an archive and comes out in a new place with its paths mov
   assert.equal(twice.dir, `${back.dir} 2`); // never over a folder that is there
 });
 
+test("a copy on the same computer leaves the conversations to the first tab, and an autopause to its account", async () => {
+  const from = path.join(tmp, "two", "2030-01-02-1200"), out = path.join(tmp, "two.zip"), session = "11111111-2222-3333-4444-555555555555";
+  fs.mkdirSync(path.join(from, ".duo"), { recursive: true });
+  fs.writeFileSync(path.join(from, ".duo", "state.json"), JSON.stringify({ msgs: [{ n: 1, from: "user", text: "hello", at: 1 }],
+    members: [{ id: "m1", kind: "claude", name: "John", session }, { id: "m2", kind: "gemini", name: "Mary", session: "g1" }],
+    paused: { m1: true, m2: true }, off: { m1: true }, autoHold: { m1: { kind: "five", pct: 99, until: 5, paused: true, off: true } }, autoLet: { m2: ["five:5"] } }));
+  await exportTab({ dir: from, out, title: "Two", withMemory: false, homes, focusVersion: "0.0.0" });
+  const back = await importTab({ zip: out, root: path.join(tmp, "new2"), homes });
+  const st = JSON.parse(fs.readFileSync(path.join(back.dir, ".duo", "state.json"), "utf8"));
+  assert.deepEqual(st.members.map((m) => [m.name, m.session]), [["John", undefined], ["Mary", undefined]]);
+  assert.deepEqual([st.paused, st.off, st.autoHold, st.autoLet], [{ m2: true }, {}, undefined, undefined]);
+});
+
 test("what is no tab is refused", async () => {
   const empty = path.join(tmp, "empty");
   fs.mkdirSync(empty);

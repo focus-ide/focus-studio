@@ -5,7 +5,7 @@ import * as path from "path";
 import { boardEdits } from "../board/board";
 import { screenAsks } from "../chat/chatDelivery";
 import { toldUpTo } from "../chat/chatReading";
-import { dropTabState, tabState, tabStates } from "../chat/chatState";
+import { dropTabState, keptNow, tabState, tabStates } from "../chat/chatState";
 import { setQuitting, win } from "../core/appState";
 import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
@@ -36,6 +36,18 @@ function forgetTab(id: string) {
   for (const k of [...toldUpTo.keys(), ...autoStoppedAt.keys()]) if (k.startsWith(`${id}:`)) { toldUpTo.delete(k); autoStoppedAt.delete(k); }
 }
 
+/** The chat's last messages are on the disk before the tab goes. When they cannot be written (a full disk) the person hears so
+ *  and may make room; it is their word to lose them. */
+function keepChat(id: string, title: string) {
+  while (!keptNow(id)) {
+    const r = dialog.showMessageBoxSync({
+      type: "warning", buttons: [tr("main.tryAgain"), tr("main.closeUnsaved")], defaultId: 0, cancelId: 0, noLink: true,
+      message: tr("main.chatNotSaved", { title }), detail: tr("main.chatNotSavedWhy"),
+    });
+    if (r === 1) return;
+  }
+}
+
 /** Closing a tab: its AIs stop, its chat is written, its folder stays (it can be opened again). Branch copies in it go when
  *  they hold nothing uncommitted or unpushed; otherwise the person is asked. */
 export async function closeTab(id: string, atQuit = false) {
@@ -45,6 +57,7 @@ export async function closeTab(id: string, atQuit = false) {
   const empty = !atQuit && !talked && !!tabStates.get(id) && homeEmpty(tab.home, tabState(id));
   savedTabs.set(id, { key: id, home: tab.home, title: titleOf(tab), skin: tab.skin });
   stopResult(id);
+  keepChat(id, titleOf(tab));
   Versions.forget(id); // an old version on view: its server goes (its folder at the tab's next opening)
   forgetTab(id);
   tabs.delete(id);

@@ -206,11 +206,14 @@ async function tabTree(dir: string, choice: PartChoice[] = []) {
   return { files, dirs: t.dirs.filter((d) => goes(d.rel)), bytes: files.reduce((s, f) => s + f.size, 0) };
 }
 
-/** The subscriptions are this computer's: elsewhere the tab's AIs work under the login they find there. The alarms go switched
- *  off: the tab and its copy would ring both. */
+/** The subscriptions are this computer's: elsewhere the tab's AIs work under the login they find there. So are the marks of an
+ *  autopause: another account has limits of its own (a pause of the person's stays). The alarms go switched off: the tab and its
+ *  copy would ring both. */
 const withoutSubs = (st: Record<string, unknown>) => {
+  const { autoHold, autoLet: _let, ...rest } = st, auto = (autoHold ?? {}) as Record<string, { paused?: boolean; off?: boolean } | undefined>;
+  const without = (v: unknown, fn: (mid: string) => boolean) => (v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([mid]) => !fn(mid))) : v);
   const each = (list: unknown, fn: (x: Record<string, unknown>) => object) => (Array.isArray(list) ? list.map((x) => (x && typeof x === "object" ? fn(x) : x)) : list);
-  return { ...st, members: each(st.members, (m) => ({ ...m, sub: undefined })),
+  return { ...rest, paused: without(st.paused, (mid) => !!auto[mid]?.paused), off: without(st.off, (mid) => !!auto[mid]?.off), members: each(st.members, (m) => ({ ...m, sub: undefined })),
     alarms: each(st.alarms, (a) => ({ ...a, at: undefined, warned: undefined, missed: undefined, ...(a.ai ? { ai: { ...a.ai, sub: undefined } } : {}) })) };
 };
 
@@ -497,11 +500,18 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     for (let i = 2; fs.existsSync(dir); i++) dir = `${base} ${i}`;
     await renameRetry(staging, dir);
     staging = undefined;
+    // the conversations first: an AI goes on only with one that came along, not with one another tab here has already
+    const own = new Set<string>();
+    for (const a of memoryOf(m)) {
+      const said = await (a.kind === "claude" ? placeClaude : placeCodex)(zf, entries, a, dir, o.homes, counted);
+      if (!said.length || (said.every((x) => x.code.endsWith("Kept")) && !usedElsewhere(a.session, o.root, dir, m.sourceDir))) own.add(a.session);
+      notes.push(...said);
+    }
     // the chat's images and clips, the result's page: "<duo>/..." -> the new place (the state keeps its old time)
     const sf = path.join(dir, ".duo", "state.json");
     try {
       const at = fs.statSync(sf).mtime;
-      fs.writeFileSync(sf, JSON.stringify(withoutSubs(placeHere(rebaseIn(JSON.parse(fs.readFileSync(sf, "utf8")), dir)) as Record<string, unknown>)));
+      fs.writeFileSync(sf, JSON.stringify(onlyOwn(withoutSubs(placeHere(rebaseIn(JSON.parse(fs.readFileSync(sf, "utf8")), dir)) as Record<string, unknown>), own)));
       fs.utimesSync(sf, at, at);
     } catch (e) { notes.push({ code: "stateFailed", vars: { error: String(e instanceof Error ? e.message : e) } }); }
     for (const rel of Array.isArray(m.rebased) ? m.rebased : []) { // the board's links to the tab's files, if it had any
@@ -512,12 +522,28 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
         fs.utimesSync(f, at, at);
       } catch (e) { notes.push({ code: "stateFailed", vars: { error: String(e instanceof Error ? e.message : e) } }); }
     }
-    for (const a of memoryOf(m)) notes.push(...await (a.kind === "claude" ? placeClaude : placeCodex)(zf, entries, a, dir, o.homes, counted));
     return { dir, title: m.title || path.basename(dir), notes };
   } catch (e) {
     if (staging) try { fs.rmSync(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }); } catch { /* stays hidden */ }
     throw zipError(e);
   } finally { zf.close(); }
+}
+
+/** An AI without a conversation of its own here starts from the chat's summary. */
+function onlyOwn(st: Record<string, unknown>, own: Set<string>): Record<string, unknown> {
+  const has = (v: unknown) => typeof v === "string" && own.has(v);
+  for (const k of ["claudeSession", "codexSession"]) if (!has(st[k])) delete st[k];
+  if (Array.isArray(st.members)) for (const x of st.members) if (x && typeof x === "object" && !has(x.session)) delete x.session;
+  return st;
+}
+/** Another tab of this computer works in this conversation: two of them in one would write over each other. */
+function usedElsewhere(session: string, root: string, dir: string, source: unknown): boolean {
+  let near: string[] = [];
+  try { near = fs.readdirSync(root).map((d) => path.join(root, d)); } catch { /* none */ }
+  return [...near, ...(typeof source === "string" ? [source] : [])].some((d) => {
+    if (key(d) === key(dir)) return false;
+    try { return fs.readFileSync(path.join(d, ".duo", "state.json"), "utf8").includes(`"${session}"`); } catch { return false; }
+  });
 }
 
 /** A project the tab worked in that is not on this computer: the tab opens in its own folder. */

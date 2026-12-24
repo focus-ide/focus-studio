@@ -99,6 +99,7 @@ export class FrameToChat {
       sel.hidden = this.small(b);
       this.showSel(b);
     });
+    pic.addEventListener("pointercancel", () => { this.drag = undefined; sel.hidden = true; });
     pic.addEventListener("pointerup", (e) => {
       if (!this.drag) return;
       const from = this.drag, b = this.clip(boxOf(from, this.at(e))), small = this.small(b);

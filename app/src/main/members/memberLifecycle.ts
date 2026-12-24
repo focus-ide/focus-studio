@@ -110,7 +110,7 @@ export function memberOff(m: Member) {
 /** Switched on again: its conversation goes on. */
 export function memberOn(m: Member) {
   const st = tabState(m.tab.id);
-  if (st.off?.[m.id]) { delete st.off[m.id]; saveTabState(m.tab.id); }
+  if (st.off?.[m.id] || st.alarmOff?.[m.id]) { delete st.off?.[m.id]; delete st.alarmOff?.[m.id]; saveTabState(m.tab.id); }
   void startOver(m, true);
 }
 
@@ -120,6 +120,7 @@ export async function memberReset(id: string, mid: string): Promise<boolean> {
   if (!m) return false;
   const st = tabState(id);
   delete st.off?.[mid];
+  delete st.alarmOff?.[mid];
   delete st.aside?.[mid];
   delete st.autoHold?.[mid]?.off;
   m.session = undefined;
@@ -197,7 +198,7 @@ export function memberRemove(id: string, mid: string) {
   stopMember(m);
   m.gone = true;
   const st = tabState(id), r = tabResults.get(id);
-  for (const k of ["paused", "missed", "autoHold", "off", "aside", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
+  for (const k of ["paused", "missed", "autoHold", "off", "alarmOff", "aside", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
   screenAsks.get(id)?.delete(mid);
   alarmsWithout(id, mid);
   if (r) closeCopy(r, mid);

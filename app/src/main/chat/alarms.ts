@@ -8,10 +8,10 @@ import { log } from "../core/log";
 import { loadSettings } from "../core/settings";
 import { tr, uiLang } from "../core/strings";
 import { autoShow, autoStop } from "../members/autopause";
-import { memberAdd } from "../members/memberLifecycle";
+import { memberAdd, memberOff } from "../members/memberLifecycle";
 import { freeName } from "../members/memberNames";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
-import { hasSubs, isSubId, lastPick } from "../members/subscriptions";
+import { hasSubs, isSubId, lastPick, subGone } from "../members/subscriptions";
 import { typeIn } from "../members/terminalInput";
 import { fullName, type Member, memberOf, presentIn, type Tab, TAB_GONE, tabs } from "../tabs/tabs";
 import { addressed, mentions, renamed } from "./chatAddressing";
@@ -117,7 +117,11 @@ function say(id: string, a: AlarmInfo) {
   if (a.wake) for (const m of presentIn(tabs.get(id)!)) {
     if (!st.paused?.[m.id] || (to && !to.includes(m.id))) continue;
     const h = st.autoHold?.[m.id];
-    if (h) { h.paused = true; continue; }
+    if (h) {
+      h.paused = true;
+      if (st.alarmOff?.[m.id]) { delete st.alarmOff[m.id]; h.off = true; }
+      continue;
+    }
     if (!text) (st.autoBack ??= {})[m.id] = "The user's alarm connected you to the chat again: if you left work unfinished, go on with it.";
     pauseMember(id, m.id, false);
     woken.push(m);
@@ -142,35 +146,48 @@ const works = (m: Member) => !!m.pty && !asksPerson(m) && (isBusy(m) || helpersO
 function warn(id: string, a: AlarmInfo) {
   a.warned = true;
   const at = a.at!, list = at - Date.now() >= WARN_LEAST ? aimed(id, a).filter(works) : [];
-  for (const m of list) typeIn(m, `[Focus alarm] At ${moment(at)}, in ${Math.max(1, Math.round((at - Date.now()) / 60_000))} min, the user's alarm pauses you and stops ` +
-    "your turn. Finish the step you are on, leave the work so it can be picked up again, and end your turn - start nothing new.");
+  for (const m of list) typeIn(m, `[Focus alarm] At ${moment(at)}, in ${Math.max(1, Math.round((at - Date.now()) / 60_000))} min, the user's alarm switches ` +
+    "your program off, with the commands and helpers you have running. Finish the step you are on, leave the work so it can be picked up again, and end your turn - start nothing new.");
   if (list.length) line(id, a, a.who.length ? tr("main.alarmWarnOf", { time: moment(at, uiLang()), names: names(list) }) : tr("main.alarmWarn", { time: moment(at, uiLang()) }));
   changed(id);
 }
 
-/** The AIs are disconnected from the chat and their turns stopped, until the person (or another alarm) connects them. */
+/** The pause holds whatever happens: the AIs are disconnected from the chat and their programs switched off, until the person
+ *  (or another alarm) connects them. One that only had its turn stopped could be woken again, by a command of its own that ended. */
 function pause(id: string, a: AlarmInfo) {
   const st = tabState(id), done: Member[] = [];
   for (const m of aimed(id, a)) {
-    const was = !!st.paused?.[m.id], h = st.autoHold?.[m.id], busy = works(m);
-    if (h?.paused) { delete h.paused; autoShow(id); } // the person's own from now on: renewed limits do not lift it
+    const was = !!st.paused?.[m.id], ran = !!m.pty, h = st.autoHold?.[m.id];
+    const own = !!st.off?.[m.id] && !h?.off && !st.alarmOff?.[m.id]; // the person switched it off themself: it stays so afterwards
+    if (h) { delete h.paused; delete h.off; autoShow(id); } // the person's own from now on: renewed limits do not lift it
     if (!was) pauseMember(id, m.id, true);
-    if (busy) {
-      aside(id, m.id, `At ${moment(Date.now())} the user's alarm stopped your turn: the step you were on may be unfinished.`);
-      stop(m);
-    }
-    if (!was || busy) done.push(m);
+    if (!own) switchOff(m);
+    if (!was || ran) done.push(m);
   }
   line(id, a, done.length ? tr("main.alarmPaused", { names: names(done) }) : tr("main.alarmNoPause"));
 }
-/** Its turn stops; once more a moment later, if it took a message that waited in its console and went on with that. */
-function stop(m: Member) {
-  autoStop(m);
-  setTimeout(() => { if (memberOf(m.tab.id, m.id) === m && tabState(m.tab.id).paused?.[m.id] && works(m)) autoStop(m); }, 16_000);
+/** How long a turn has to end after its stop; then the program goes with it. */
+const STOP_MS = 8000;
+/** An AI's program is switched off with everything it started; at work, its turn is stopped first, so that no file is left half
+ *  written. Lifting the pause switches it on again (pauseMember). */
+function switchOff(m: Member) {
+  const id = m.tab.id, busy = works(m), asks = !!m.pty && asksPerson(m), till = Date.now() + STOP_MS;
+  (tabState(id).alarmOff ??= {})[m.id] = true;
+  if (m.pty) aside(id, m.id, `At ${moment(Date.now())} the user's alarm ${busy || asks ? "stopped your turn and " : ""}switched your program off: ` +
+    `${asks ? "your question to the user is closed without an answer, " : ""}${busy || asks ? "the step you were on may be unfinished, " : ""}` +
+    "the commands and helpers you had running are gone.");
+  if (busy) autoStop(m);
+  const look = () => {
+    if (memberOf(id, m.id) !== m || !tabState(id).alarmOff?.[m.id]) return; // gone, or resumed meanwhile
+    if (works(m) && Date.now() < till) setTimeout(look, 500);
+    else memberOff(m);
+  };
+  if (busy) setTimeout(look, 1000); else look();
 }
 
 /** The AI joins under the name kept for it, the text is its first message; the alarm keeps a new name for the next one. */
 function add(id: string, a: AlarmInfo) {
+  if (a.ai && subGone(a.ai)) { line(id, a, tr("main.alarmSubGone")); return; } // never under another one
   if (!a.name || tabs.get(id)!.members.some((m) => m.name === a.name)) rename(id, a);
   const name = a.name!, text = a.text.trim();
   memberAdd(id, a.ai ?? usual(), { alarm: a.id, name });
@@ -229,7 +246,7 @@ export function alarmsWithout(id: string, mid: MemberId) {
   const st = tabState(id);
   if (!st.alarms?.length) return;
   st.alarms = st.alarms.filter((a) => a.by !== mid);
-  for (const a of st.alarms) if (a.who.includes(mid)) { a.who = a.who.filter((x) => x !== mid); if (!a.who.length) off(a); }
+  for (const a of st.alarms) if (a.who.includes(mid)) { a.who = a.who.filter((x) => x !== mid); if (!a.who.length && a.act === "pause") off(a); }
   changed(id);
 }
 

@@ -184,8 +184,12 @@ export function autoCheckAll(only?: string) {
     if (t.starting) continue;
     const did = presentIn(t).filter((m) => !only || aiKey(m) === only).map((m) => ({ m, what: autoCheck(m) }));
     const names = (what: string) => did.filter((x) => x.what === what).map((x) => fullName(x.m)).join(", ");
-    const held = names("held"), back = names("back"), first = did.find((x) => x.what === "held");
-    if (held) postToChat(t.id, "focus", tr("main.autoHeld", { names: held, time: autoWhen(tabState(t.id).autoHold?.[first!.m.id]?.until ?? Date.now() / 1000, uiLang()) }));
+    const back = names("back"), held = new Map<string, string[]>(); // each time and who waits for it
+    for (const x of did) if (x.what === "held") {
+      const time = autoWhen(tabState(t.id).autoHold?.[x.m.id]?.until ?? Date.now() / 1000, uiLang());
+      held.set(time, [...(held.get(time) ?? []), fullName(x.m)]);
+    }
+    for (const [time, who] of held) postToChat(t.id, "focus", tr("main.autoHeld", { names: who.join(", "), time }));
     if (back) postToChat(t.id, "focus", tr("main.autoBack", { names: back }), { quiet: true });
   }
 }

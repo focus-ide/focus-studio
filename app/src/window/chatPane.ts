@@ -171,6 +171,8 @@ export class ChatPane {
     void api.chatGet(id).then((all) => {
       // a message that came meanwhile is newer than the loaded copy
       for (const m of this.all) all = [...all.filter((x) => x.n !== m.n), m];
+      this.drop(this.shown, this.till);
+      this.shown = this.till = 0;
       this.all = all.sort((a, b) => a.n - b.n);
       this.byN.clear();
       for (const m of this.all) this.byN.set(m.n, m);
@@ -258,7 +260,8 @@ export class ChatPane {
       setTimeout(() => this.drawTyping(), 3600);
     }
     this.drawTyping();
-    if (atEnd || m.from === "user") { this.scrollEnd(); this.thin(true); }
+    if (atEnd || m.from === "user") this.scrollEnd();
+    this.thin(true); // (a view above the end keeps its place)
     if (before && el) this.glide(before, el);
     if (fresh && m.from === "user") for (const x of Array.from(this.list.querySelectorAll(".chat-msg.asking"))) x.classList.remove("asking");
     if (fresh && (m.ask || m.from === "user")) this.onAsked?.(m.ask && m.from !== "user" ? m : undefined);

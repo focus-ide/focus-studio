@@ -99,8 +99,9 @@ export function chatHistory(id: string, agent: MemberId, o: { after?: number; la
   let list: ChatMsg[], more = 0;
   if (o.last && o.last > 0) list = st.msgs.slice(-Math.min(200, Math.floor(o.last)));
   else {
-    const after = o.after != null && o.after >= 0 ? Math.floor(o.after) : st.read?.[agent] ?? 0;
-    const rest = st.msgs.filter((m) => m.n > after);
+    const from = o.after != null && o.after >= 0 ? Math.floor(o.after) : undefined, after = from ?? st.read?.[agent] ?? 0;
+    const has = new Set(from === undefined && !o.helper ? st.seen?.[agent] : []); // what came to it in full already is not told again
+    const rest = st.msgs.filter((m) => m.n > after && !has.has(m.n));
     if (!rest.length) return news(`Nothing after #${after} (the chat has #1-#${top}); chat_history(last=10) shows the latest.`);
     list = rest.slice(0, HISTORY_MAX);
     more = rest.length - list.length;

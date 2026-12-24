@@ -84,6 +84,15 @@ test("the user's word comes to everyone, a name in it or not; an AI's to those i
   assert.deepEqual(due(), ["m2"]);
 });
 
+test("the first words of a new tab are news to its AIs, whatever is saved before them", () => {
+  const { postToChat } = main("chat/chatMessages"), { newsFor } = main("chat/chatReading"), { dropTabState, tabState } = main("chat/chatState");
+  addTab("first", [["m1", "claude", "John"]]);
+  assert.deepEqual(tabState("first").read, {});
+  postToChat("first", "user", "hello");
+  dropTabState("first"); // written, and read anew
+  assert.deepEqual(newsFor("first", "m1").map((x) => x.n), [1]);
+});
+
 test("a message is read once its Enter went to the terminal it was typed into; else it goes to the next one, once", () => {
   const { postToChat } = main("chat/chatMessages"), { newsFor } = main("chat/chatReading"), { chatNews } = main("chat/chatDelivery");
   const { flush, memberSend } = main("members/terminalInput"), { tabState } = main("chat/chatState");

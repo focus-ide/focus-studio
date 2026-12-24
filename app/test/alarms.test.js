@@ -68,7 +68,7 @@ test("the autopause's pause is not lifted; the user's own under it goes when the
   assert.equal(state().autoHold.m1.paused, true);
 });
 
-test("a pause: a warning 2 minutes before to those at work, then their turns are stopped", () => {
+test("a pause: a warning 2 minutes before to those at work, then a stop, and every program is off until it is lifted", () => {
   john.state = "busy";
   alarm(600, { act: "pause" });
   mock.timers.tick(8 * MIN);
@@ -77,9 +77,35 @@ test("a pause: a warning 2 minutes before to those at work, then their turns are
   mock.timers.tick(2 * MIN);
   assert.deepEqual(state().paused, { m1: true, m2: true });
   assert.ok(typed.includes("\x1b"));
-  assert.match(state().aside.m1, /the user's alarm stopped your turn/);
-  assert.equal(state().aside.m2, undefined);
-  assert.match(texts("focus").at(-1), /^Paused by the alarm: Claude John, .*Mary\.$/);
+  assert.match(state().aside.m1, /the user's alarm stopped your turn and switched your program off/);
+  assert.equal(state().aside.m2, undefined); // it did not run
+  assert.match(texts("focus").at(-1), /^Paused by the alarm, programs switched off: Claude John, .*Mary\.$/);
+  assert.deepEqual(state().off, { m2: true });
+  mock.timers.tick(9000); // the turn does not end by its stop
+  assert.deepEqual([state().off, state().alarmOff], [{ m1: true, m2: true }, { m1: true, m2: true }]);
+  pauseMember(tab.id, "m1", false);
+  assert.deepEqual([state().off, state().alarmOff], [{ m2: true }, { m2: true }]);
+});
+
+test("a pause at an open question closes it at once; an AI the person switched off stays off when it is lifted", () => {
+  Object.assign(john, { state: "wait" });
+  state().off = { m2: true };
+  alarm(60, { act: "pause" });
+  mock.timers.tick(MIN);
+  assert.deepEqual([state().off, state().alarmOff], [{ m1: true, m2: true }, { m1: true }]);
+  pauseMember(tab.id, "m1", false);
+  pauseMember(tab.id, "m2", false);
+  assert.deepEqual(state().off, { m2: true });
+});
+
+test("a pause over an autopause: renewed limits do not start the program; an alarm that wakes leaves that to them", () => {
+  Object.assign(state(), { paused: { m1: true }, off: { m1: true }, autoHold: { m1: { kind: "five", pct: 99, until: Date.now() / 1000 + 3600, paused: true, off: true } } });
+  alarm(60, { act: "pause", who: ["m1"] });
+  mock.timers.tick(MIN);
+  assert.deepEqual([state().autoHold.m1.paused, state().autoHold.m1.off, state().alarmOff], [undefined, undefined, { m1: true }]);
+  alarm(60);
+  mock.timers.tick(MIN);
+  assert.deepEqual([state().autoHold.m1.paused, state().autoHold.m1.off, state().alarmOff, state().off], [true, true, {}, { m1: true }]);
 });
 
 test("a pause for one AI leaves the others; that AI gone, the alarm stops", () => {
@@ -91,6 +117,17 @@ test("a pause for one AI leaves the others; that AI gone, the alarm stops", () =
   calls["alarm-run"](tab.id, a.id, true);
   mock.timers.tick(MIN);
   assert.deepEqual(state().paused, { m1: true });
+});
+
+test("an AI gone from a message to it leaves the message running; one with a removed subscription is not added", () => {
+  const say = alarm(600, { text: "hello", who: ["m2"] });
+  alarmsWithout(tab.id, "m2");
+  assert.ok(say.at);
+  alarm(60, { act: "add", ai: { kind: "claude", sub: "gone" } });
+  state().alarms.at(-1).ai = { kind: "claude", sub: "gone" };
+  mock.timers.tick(MIN);
+  assert.equal(tab.members.length, 2);
+  assert.match(texts("focus").at(-1), /subscription/i);
 });
 
 test("an AI is added under the name kept for it, the alarm takes another one, in its text too", () => {

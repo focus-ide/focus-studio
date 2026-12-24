@@ -1,10 +1,10 @@
-# Releasing a version, and updates (Windows)
+# Releasing a version, and updates
 
 Focus for Windows is installed by an NSIS installer with steps (for the current user only, no admin rights, into
 `%LOCALAPPDATA%\Programs\Focus`, shortcuts on the desktop and in the Start menu) and updates itself from
 https://focusstudio.dev/updates/ (the address is built in from the variable `FOCUS_UPDATE_URL`). The data is in
 `%APPDATA%\Focus`; the installer and the updates do not touch it. On a Mac it does not update itself (that does not work
-without an Apple signature): the build there is `dir`.
+without an Apple signature); its disk images are made and put out apart, see [The Mac](#the-mac).
 
 There are two kinds of builds:
 
@@ -68,6 +68,25 @@ A copy of Focus is offered trial builds when its `%APPDATA%\Focus\settings.json`
 It then asks both places at every check and offers the newer version: 0.1.92 < 0.1.93-dev.1 < 0.1.93-dev.2 < 0.1.93 <
 0.1.94-dev.1, so the release follows its trial builds by itself. Only an https address counts. Without the line a copy sees
 releases only; a trial build installed there is followed by the next release.
+
+## The Mac
+
+The version for the Mac lives in the branch `mac`: `master` merged into it, and what the Mac needs on top. A push there starts
+`.github/workflows/mac.yml`: disk images (`.dmg`) for Intel and for Apple silicon, each opened and tried on a Mac of its kind;
+the images and the pictures of the program running are kept with the run. The version is the one in `app/package.json` with
+`-mac.<number of the run>`.
+
+The tag `mac-<version>-<n>` on that commit starts `mac-release.yml`: it puts out the images of the run for this very commit, and
+only when the program was seen working on both kinds:
+
+```
+git tag mac-0.1.94-3 mac
+git push origin mac-0.1.94-3
+```
+
+They come out as a pre-release of their own (`Focus-mac-arm64.dmg`, `Focus-mac-intel.dmg`), so the latest release stays the one
+for Windows; the website's buttons for the Mac name the tag. The images are not signed: how to open the program the first time is at
+https://focusstudio.dev/start#on-a-mac.
 
 ## How the program updates itself
 

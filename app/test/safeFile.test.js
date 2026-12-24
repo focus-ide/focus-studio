@@ -19,7 +19,7 @@ test("a write leaves the file alone, no temporary one beside it", () => {
 
 test("a write cut short leaves the former file whole", () => {
   writeSafe(file, '{"a":1}');
-  fs.writeFileSync(`${file}.tmp`, '{"a":'); // what a killed process leaves
+  fs.writeFileSync(`${file}.new`, '{"a":'); // what a killed process leaves
   assert.deepEqual(readJson(file), { value: { a: 1 } });
   writeSafe(file, '{"a":2}');
   assert.deepEqual(readJson(file), { value: { a: 2 } });
@@ -52,9 +52,9 @@ test("no file; a broken one without a copy; a byte order mark", () => {
 
 /** Runs with one function of fs failing for a file. */
 function failing(name, bad, code, run) {
-  const m = mock.method(fs, name, (...a) => {
+  const real = fs[name], m = mock.method(fs, name, (...a) => {
     if (a.includes(bad)) throw Object.assign(new Error(code), { code });
-    return m.mock.original.apply(fs, a);
+    return real.apply(fs, a);
   });
   try { return run(); } finally { m.mock.restore(); }
 }
@@ -83,7 +83,7 @@ test("a chat that could not be written is tried again, after a longer pause each
     mock.timers.tick(400);
     assert.equal(onDisk(), 1);
     postToChat("t1", "user", "two");
-    failing("openSync", `${chat}.tmp`, "ENOSPC", () => { mock.timers.tick(400); mock.timers.tick(1000); });
+    failing("openSync", `${chat}.new`, "ENOSPC", () => { mock.timers.tick(400); mock.timers.tick(1000); });
     assert.equal(onDisk(), 1);
     assert.ok(saveTimers.has("t1"));
     mock.timers.tick(1999);
@@ -92,7 +92,7 @@ test("a chat that could not be written is tried again, after a longer pause each
     assert.equal(onDisk(), 2);
     assert.ok(!saveTimers.has("t1"));
     postToChat("t1", "user", "three");
-    failing("openSync", `${chat}.tmp`, "ENOSPC", () => mock.timers.tick(400));
+    failing("openSync", `${chat}.new`, "ENOSPC", () => mock.timers.tick(400));
     void main("tabs/closeTab").closeTab("t1", true);
     assert.equal(onDisk(), 3);
     assert.ok(!saveTimers.has("t1"));

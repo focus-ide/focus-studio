@@ -1021,7 +1021,7 @@ function darken(svg) {
   for (const name of ["fill", "stroke"]) {
     for (const el of svg.querySelectorAll(`[${name}]`)) {
       const c = el.getAttribute(name);
-      if (c === "none" || c === "transparent" || !CSS.supports("color", c) || el.closest("mask")) continue;
+      if (c === "none" || c === "transparent" || /^(currentcolor|inherit)$/i.test(c) || !CSS.supports("color", c) || el.closest("mask")) continue;
       if (!known.has(c)) known.set(c, turned(c));
       el.setAttribute(name, known.get(c));
     }

@@ -301,20 +301,22 @@ export class Asks {
     const now = this.stillShown(a, p);
     if (!now) { this.scan(a); return; }
     s.busy = true;
+    // the option could not be reached: the person answers in the console, their words come back to them
+    const failed = () => { s.answered = undefined; this.open(a); if (text) this.onWords?.(a, text); };
     try {
       s.answered = { text: o.label + (text ? ` — ${text}` : ""), sig: p.sig, at: Date.now() };
       this.onDraw?.();
       if (o.free && !o.no && text) { // the option is a text field of the menu: go onto it and type
-        if (await this.moveTo(a, now, o.index)) { await sleep(150); await this.typeWords(a, text); }
+        if (await this.moveTo(a, now, o.index)) { await sleep(150); await this.typeWords(a, text); } else failed();
         return;
       }
       const k = o.key && this.members.get(a)?.kind === "codex" ? (o.key === "esc" ? "\x1b" : /^[a-z]$/.test(o.key) ? o.key : "") : "";
-      if (now.helper !== undefined && o.no) { if (!(await this.helperNo(a, s, now))) { s.answered = undefined; this.open(a); return; } }
+      if (now.helper !== undefined && o.no) { if (!(await this.helperNo(a, s, now))) { failed(); return; } }
       else if (now.helper !== undefined) this.keys(a, CTRL_K);
       else if (k) this.keys(a, k);
       else if (o.num !== undefined && o.num <= 9) this.keys(a, String(o.num));
       else if (await this.moveTo(a, now, o.index)) this.keys(a, "\r");
-      else return;
+      else { failed(); return; }
       if (!text) return;
       // after a no: what to do instead, as its next message - never into a menu (the words and Enter would pick in it)
       await sleep(900);

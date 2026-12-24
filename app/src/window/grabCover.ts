@@ -16,6 +16,8 @@ export class GrabCover {
   private readonly root = h("div", "grab-cover");
   private readonly rect = h("div", "mark-rect");
   private from?: { x: number; y: number };
+  /** The mark is made: the cover goes by itself once the picture is there. */
+  private made = false;
 
   /** over: the page's box; grab: the window's picture; done: it with the first mark. */
   constructor(over: HTMLElement, private readonly grab: () => Promise<HTMLCanvasElement | undefined>, private readonly done: (full: HTMLCanvasElement, first: Mark) => void) {
@@ -35,16 +37,21 @@ export class GrabCover {
     root.addEventListener("pointermove", (e) => { if (this.from) this.draw(boxOf(this.from, this.inside(e))); });
     root.addEventListener("pointerup", async (e) => {
       if (!this.from || !picture) return;
+      this.made = true;
       const b = boxOf(this.from, this.inside(e)), first = b.w < LEAST && b.h < LEAST ? { ...this.from, w: 0, h: 0 } : b;
       const full = await picture;
       if (full) this.done(full, first);
-      root.remove();
+      this.end();
     });
-    root.addEventListener("pointercancel", () => root.remove());
+    // the button's release may never come (Alt+Tab while a rectangle is drawn): the page is not left under the cover
+    for (const e of ["pointercancel", "lostpointercapture"]) root.addEventListener(e, this.lost);
+    window.addEventListener("blur", this.lost);
   }
+  private readonly lost = () => { if (!this.made) this.end(); };
+  private end() { this.root.remove(); window.removeEventListener("blur", this.lost); }
 
   /** The key is let go: the cover goes, unless a mark is being made. */
-  release() { if (!this.from) this.root.remove(); }
+  release() { if (!this.from) this.end(); }
 
   /** The window as it is, without the cover's own frame; then that picture lies over the page. */
   private async shoot() {

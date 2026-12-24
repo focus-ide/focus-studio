@@ -126,11 +126,21 @@ function blocks(src: string[]): string {
   return out;
 }
 
+/** A style as the browser reads it (escapes and comments undone), without what would load a file. */
+function plainStyle(el: HTMLElement) {
+  for (const p of Array.from(el.style ?? []))
+    if (p.startsWith("--") || /(url|image|image-set|src|element|expression)\s*\(|\\/i.test(el.style.getPropertyValue(p))) el.style.removeProperty(p);
+  const css = el.style?.cssText;
+  if (css) el.setAttribute("style", css); else el.removeAttribute("style");
+}
+
 /** The page's elements. */
 export function markdown(text: string): Node[] {
   const clean = text.replace(/\r/g, "").replace(/[\u0000-\u0008\u000b-\u001f\ufffe\uffff]/g, "").replace(/\t/g, "    ");
   const { body } = new DOMParser().parseFromString(`<!doctype html><body>${blocks(clean.split("\n"))}`, "text/html");
-  for (const el of Array.from(body.querySelectorAll("*"))) for (const a of Array.from(el.attributes))
-    if (!ATTRIBUTES.has(a.name) || (a.name === "style" && /url\s*\(|image-set|expression/i.test(a.value))) el.removeAttribute(a.name);
+  for (const el of Array.from(body.querySelectorAll<HTMLElement>("*"))) {
+    for (const a of Array.from(el.attributes)) if (!ATTRIBUTES.has(a.name)) el.removeAttribute(a.name);
+    if (el.hasAttribute("style")) plainStyle(el);
+  }
   return Array.from(body.childNodes);
 }
