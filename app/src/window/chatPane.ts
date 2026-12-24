@@ -21,6 +21,8 @@ const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-
 const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>';
 /** New messages and the typing bubbles move this way: quick start, soft landing. */
 const EASE = "cubic-bezier(.2,.8,.2,1)";
+/** By then every such movement is over, or is ended. */
+const MOVE_MS = 700;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
@@ -247,26 +249,32 @@ export class ChatPane {
     if (fresh && (m.ask || m.from === "user")) this.onAsked?.(m.ask && m.from !== "user" ? m : undefined);
   }
 
-  /** Where the list's last items are on screen (before a change). */
+  /** Where the list's last items are on screen (before a change); one that is hidden is nowhere. */
   private snap(): Map<Element, number> {
     const out = new Map<Element, number>();
-    for (const k of Array.from(this.list.children).slice(-30)) out.set(k, k.getBoundingClientRect().top);
+    for (const k of Array.from(this.list.children).slice(-30)) if (k.getClientRects().length) out.set(k, k.getBoundingClientRect().top);
     return out;
   }
 
-  /** After a change: what moved slides from its old place to the new one; the new bubble fades in rising. */
+  /** After a change: what moved slides from its old place to the new one; the new bubble fades in rising. What is hidden
+   *  before or after it (the typing bubbles, for a moment) does not slide: its way would be the whole height of the list. */
   private glide(before: Map<Element, number>, el: HTMLElement) {
     const o = { duration: 280, easing: EASE };
     const view = this.list.getBoundingClientRect();
     for (const [k, top] of before) {
-      if (k === el || !k.isConnected) continue;
+      if (k === el || !k.getClientRects().length) continue;
       const now = k.getBoundingClientRect();
       const d = top - now.top;
       if (Math.abs(d) < 0.5 || now.bottom + Math.abs(d) < view.top || now.top - Math.abs(d) > view.bottom) continue;
-      k.animate([{ transform: `translateY(${d}px)` }, { transform: "none" }], o);
+      this.move(k, [{ transform: `translateY(${d}px)` }, { transform: "none" }], o);
     }
-    el.animate([{ opacity: 0, transform: "translateY(14px) scale(.98)" }, { opacity: 1, transform: "none" }],
+    this.move(el, [{ opacity: 0, transform: "translateY(14px) scale(.98)" }, { opacity: 1, transform: "none" }],
       { ...o, duration: 300, delay: 30, fill: "backwards" });
+  }
+  /** Moves for a moment and no longer: a movement held back in a busy window would leave a thing unseen or out of its place. */
+  private move(el: Element, frames: Keyframe[], o: KeyframeAnimationOptions) {
+    const a = el.animate(frames, o);
+    setTimeout(() => a.cancel(), MOVE_MS);
   }
 
   /** At the end of the list, one per AI: its question's card, or "… is typing" in its colours while it works, or that its
