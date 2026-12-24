@@ -1,6 +1,6 @@
 # Focus for the Mac: not signed by Apple, without updates. A push to the branch "mac" builds the disk images, for Apple
 # silicon and for Intel, and tries the program; the images and the pictures of it running are kept with the run. Both are
-# made on an Intel Mac: GitHub is often short of the others. A tag mac-0.1.94-1 on the same branch also puts the images out
+# made on an Intel Mac: GitHub is often short of the others, and of these too, so two kinds are asked for and one is enough. A tag mac-0.1.94-1 on the same branch also puts the images out
 # as a pre-release of their own: the latest release, that of Windows, stays the latest.
 name: Mac trial
 on:
@@ -14,7 +14,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
     timeout-minutes: 45
     defaults:
       run:
@@ -71,16 +76,19 @@ jobs:
         with:
           path: build/mac-check/check-x64.html
           archive: false
+          overwrite: true
       - uses: actions/upload-artifact@v7
         with:
           name: focus-mac-x64
           path: build/*-x64.dmg
           compression-level: 0
+          overwrite: true
       - uses: actions/upload-artifact@v7
         with:
           name: focus-mac-arm64
           path: build/*-arm64.dmg
           compression-level: 0
+          overwrite: true
       - name: The program must have started
         if: steps.check.outcome != 'success'
         run: exit 1
