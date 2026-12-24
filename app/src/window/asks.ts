@@ -28,6 +28,8 @@ interface AskState {
   notified?: string;
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** A program that has not drawn a key by then (ms) has not taken it. */
+const SLOWEST = 4000;
 const UP = "\x1b[A", DOWN = "\x1b[B", ESC = "\x1b", CTRL_K = "\x0b", ALT_J = "\x1bj";
 const SCAN_MS = 150;
 
@@ -271,17 +273,17 @@ export class Asks {
     return now && now.sig === p.sig ? now : null;
   }
 
-  /** The cursor onto an option with the arrow keys, one key at a time, checked on the screen. */
+  /** The cursor onto an option with the arrow keys, each next one only once the screen shows what the last one did: a key
+   *  sent again to a program that is slow to draw moves past the option, and Enter takes the one beside it. */
   private async moveTo(a: string, p: CliPrompt, i: number): Promise<boolean> {
-    for (let tries = 0; tries < 3; tries++) {
-      const now = this.stillShown(a, p);
-      if (!now) return false;
-      const d = i - now.cursor;
-      if (!d) return true;
-      for (let k = 0; k < Math.abs(d); k++) { this.keys(a, d > 0 ? DOWN : UP); await sleep(45); }
-      await sleep(220);
+    for (let left = 40; left; left--) {
+      const at = this.stillShown(a, p)?.cursor;
+      if (at === undefined) return false;
+      if (at === i) return true;
+      this.keys(a, i > at ? DOWN : UP);
+      for (let ms = 0; this.stillShown(a, p)?.cursor === at; ms += 40) { if (ms > SLOWEST) return false; await sleep(40); }
     }
-    return this.stillShown(a, p)?.cursor === i;
+    return false;
   }
 
   /** Words typed into the agent's input as a paste, then Enter. */
