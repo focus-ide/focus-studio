@@ -112,7 +112,7 @@ public sealed class ChatTools(TabContext ctx)
 
     [McpServerTool(Name = "duo_version"), Description(
         "Save a version of the tab's folder - a commit of everything in it to the folder's own local git repository " +
-        "(no remote, never pushed; .duo, .drafts, node_modules and the projects' own folders stay out). For work that " +
+        "(no remote, never pushed; .duo, .tmp, .drafts, node_modules and the projects' own folders stay out). For work that " +
         "lives in the tab's folder itself, not in a project's branch: there commit to the branch. Call it right " +
         "before each 'done' of a stage, with one line saying what this version has; the user sees the versions in the " +
         "result panel and may look at an old one or return the folder to it. Never rewrite history (no reset, rebase, " +

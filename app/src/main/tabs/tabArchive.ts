@@ -2,8 +2,8 @@
 // optionally with its AIs' conversations ("memory") and a small manifest under __focus/. No electron here: tabTransfer.ts gives
 // the places (the tabs' root, Claude's and Codex's folders) and turns the error and note codes into words.
 //
-// The archive: <folder>/... = the tab's folder without Focus's temporary shots, version views, node_modules and the
-// projects' branch copies; its .duo/state.json keeps the paths inside the folder as "<duo>/..." (the new place fills them
+// The archive: <folder>/... = the tab's folder without its .tmp, Focus's temporary shots, version views, node_modules, the
+// projects' branch copies and the heavy folders the person left out; its .duo/state.json keeps the paths inside the folder as "<duo>/..." (the new place fills them
 // in); __focus/manifest.json = format, title, folder, when, the AIs' sessions and their last work; __focus/claude/<id>.jsonl
 // (+ <id>/) = a Claude's conversation; __focus/codex/rollout-*.jsonl = a Codex's.
 import * as crypto from "crypto";
@@ -18,7 +18,9 @@ import * as yauzl from "yauzl";
 import * as yazl from "yazl";
 import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/boardStore";
 import { newest } from "../core/safeFile";
-import type { AiMemory, MemberKind } from "../../tabTypes";
+import type { AiMemory, HeavyPart, MemberKind, PartChoice } from "../../tabTypes";
+import { SCRATCH, SCRATCH_SEEN } from "./tabScratch";
+import { goesAlong, heavyParts } from "./tabWeight";
 
 /** The archive's format; an archive of a newer one is refused (a newer Focus made it). */
 const FORMAT = 1;
@@ -26,9 +28,9 @@ const MANIFEST = "__focus/manifest.json";
 /** The root of the tab's own paths in an exported state.json. It is written in archives already made, as are the other
  *  marks below: they stay as they are. */
 const ROOT_MARK = "<duo>";
-/** Left out: Focus's temporary shots, version views, the old shots folder and the chat's thumbnails (remade when missing),
+/** Left out: the folder for temporary things, Focus's temporary shots, version views, the old shots folder and the chat's thumbnails (remade when missing),
  *  from the top of the tab's folder; node_modules anywhere. */
-const SKIP_TOP = new Set([".duo/tmp", ".duo/versions", ".duo/shots", ".duo/chat/thumbs"]);
+const SKIP_TOP = new Set([SCRATCH, ".duo/tmp", ".duo/versions", ".duo/shots", ".duo/chat/thumbs"]);
 const SKIP_ANY = new Set(["node_modules"]);
 /** Already compressed: stored as they are. */
 const STORED = /\.(jpe?g|png|gif|webp|avif|heic|mp[34]|m4a|aac|webm|mov|mkv|ogg|opus|zip|7z|gz|tgz|bz2|xz|zst|rar|jar|pdf|woff2?|pack)$/i;
@@ -163,7 +165,7 @@ function textIn(text: string, dir: string): string {
 interface Item { rel: string; abs: string; size: number; mtime: Date; mode: number }
 
 /** The files and folders of a tree (rel with "/"), links not followed; skip(rel, name, path) leaves a folder out. */
-async function walkTree(root: string, skip: (rel: string, name: string, abs: string) => boolean) {
+export async function walkTree(root: string, skip: (rel: string, name: string, abs: string) => boolean) {
   const files: Item[] = [], dirs: { rel: string; mtime: Date }[] = [];
   let bytes = 0;
   const walk = async (abs: string, rel: string) => {
@@ -189,35 +191,42 @@ async function walkTree(root: string, skip: (rel: string, name: string, abs: str
 }
 
 /** A project branch's copy (git's linked worktree: its .git is a file): it belongs to a repository of this computer. */
-const isCopy = (abs: string) => { try { return fs.statSync(path.join(abs, ".git")).isFile(); } catch { return false; } };
+export const isCopy = (abs: string) => { try { return fs.statSync(path.join(abs, ".git")).isFile(); } catch { return false; } };
 const leftOut = (rel: string, name: string, abs: string) => SKIP_ANY.has(name) || SKIP_TOP.has(rel) || (!rel.includes("/") && isCopy(abs));
 
-/** The tab's files for an export: of the board's pictures (.duo/board/) only those its scene uses, and not the old-format
- *  copy of the scene kept when the board moved to picture files. */
-async function tabTree(dir: string) {
+/** The tab's files for an export: without the heavy folders left out; of the board's pictures (.duo/board/) only those its
+ *  scene uses, and not the old-format copy of the scene kept when the board moved to picture files. */
+async function tabTree(dir: string, choice: PartChoice[] = []) {
+  const goes = goesAlong(choice);
   const t = await walkTree(dir, leftOut), pics = `.duo/${BOARD_DIR}/`;
   let used = new Set<string>();
   try { used = boardUsed(fs.readFileSync(path.join(dir, ".duo", BOARD_SCENE), "utf8")); } catch { /* no board */ }
-  const files = t.files.filter((f) => f.rel !== `.duo/${BOARD_OLD}` && !/^\.duo\/state\.json\../.test(f.rel) && // (its spare copies)
+  const files = t.files.filter((f) => goes(f.rel) && f.rel !== `.duo/${BOARD_OLD}` && f.rel !== `.duo/${SCRATCH_SEEN}` && !/^\.duo\/state\.json\../.test(f.rel) && // (its spare copies)
      (!f.rel.startsWith(pics) || used.has(f.rel.slice(pics.length))));
-  return { ...t, files, bytes: files.reduce((s, f) => s + f.size, 0) };
+  return { files, dirs: t.dirs.filter((d) => goes(d.rel)), bytes: files.reduce((s, f) => s + f.size, 0) };
 }
 
 /** The subscriptions are this computer's: elsewhere the tab's AIs work under the login they find there. */
 const withoutSubs = (st: Record<string, unknown>) => (Array.isArray(st.members)
   ? { ...st, members: st.members.map((m) => (m && typeof m === "object" ? { ...m, sub: undefined } : m)) } : st);
 
-/** What an export of the tab takes: its files' bytes and count, and each of its AIs: whether its conversation can go along. */
-export async function exportInfo(dir: string, homes: AgentHomes): Promise<{ bytes: number; files: number; ais: AiMemory[] }> {
+/** What an export of the tab takes: its files' bytes and count with every heavy folder, these folders, the bytes of .tmp that stay
+ *  here, and each of its AIs: whether its conversation can go along. */
+export interface ExportInfo { bytes: number; files: number; tmp: number; parts: HeavyPart[]; ais: AiMemory[] }
+export async function exportInfo(dir: string, homes: AgentHomes): Promise<ExportInfo> {
   const list = await tabTree(path.resolve(dir));
   let st: Record<string, unknown> = {};
   try { st = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const ais = aisOf(st).map(({ kind, name, id, sub }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!findSession(homes, { kind, id, sub }, dir) }));
-  return { bytes: list.bytes, files: list.files.length, ais };
+  const page = (st.result as { target?: unknown } | undefined)?.target, rel = typeof page === "string" && path.isAbsolute(page) ? path.relative(dir, page) : "";
+  const keep = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : undefined;
+  return { bytes: list.bytes, files: list.files.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(list.files, keep), ais };
 }
 
 export interface ExportOptions {
   dir: string; out: string; title: string; withMemory: boolean; homes: AgentHomes; focusVersion: string;
+  /** The heavy folders and whether each goes along; what is not named goes. */
+  parts?: PartChoice[];
   onProgress?: (done: number, total: number) => void;
 }
 
@@ -228,7 +237,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   let state: Record<string, unknown>;
   try { state = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const stateBuf = Buffer.from(JSON.stringify(rebaseOut(withoutSubs(state), dir)));
-  const list = await tabTree(dir);
+  const list = await tabTree(dir, o.parts);
   const manifest: ArchiveManifest = {
     format: FORMAT, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir,
   };

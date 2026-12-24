@@ -23,6 +23,16 @@ Download: https://focusstudio.dev/download (`Focus-Setup.exe`, about 160 MB, Win
 - **"Branch work copies folder"**: where Focus keeps the folders of its tabs and its copies of branches. It can be changed later in Settings.
 - The same page has the link to this guide for your AI. Then "Install" and "Finish".
 
+## On a Mac
+
+Download: https://focusstudio.dev/download-mac (a `.dmg` file; Apple silicon, that is M1 or later). An older Mac with an Intel processor: https://focusstudio.dev/download-mac-intel. Both need macOS 13 or later. It is an early version and does not update itself: a new one is downloaded and installed the same way.
+
+1. Open the downloaded file and drag Focus into Applications.
+2. Start Focus. macOS answers that it could not verify it: Focus is not signed with Apple's paid certificate yet. Press "Done", not "Move to Trash".
+3. Open System Settings, Privacy & Security, scroll down to the line about Focus and press "Open Anyway", then confirm. This is needed once.
+
+The files are built by GitHub from the public source code, like the Windows installer.
+
 ## The first start
 
 Focus opens on its start screen: a picture, and under it Claude, GPT and Gemini. An AI whose program is not on this computer is grey and says "not installed"; a click on it opens its developers' installation page. When it is installed, come back to Focus: the AI is no longer grey. Below is a button that copies the link to this guide for your AI.

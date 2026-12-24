@@ -66,7 +66,8 @@ export function copiesIn(dir: string): string[] {
 const SIZE_TTL = 10 * 60_000;
 const folderSizes = new Map<string, { bytes: number; at: number }>();
 const folderSizing = new Map<string, Promise<number>>();
-async function dirBytes(dir: string): Promise<number> {
+/** skip(rel, name, path) leaves a folder out. */
+export async function dirBytes(dir: string, skip?: (rel: string, name: string, abs: string) => boolean): Promise<number> {
   let sum = 0;
   const stack = [dir];
   while (stack.length) {
@@ -75,7 +76,7 @@ async function dirBytes(dir: string): Promise<number> {
     try { list = await fs.promises.readdir(d, { withFileTypes: true }); } catch { continue; }
     for (const e of list) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) stack.push(p);
+      if (e.isDirectory()) { if (!skip?.(path.relative(dir, p).split(path.sep).join("/"), e.name, p)) stack.push(p); }
       else if (e.isFile()) { try { sum += (await fs.promises.stat(p)).size; } catch { /* gone meanwhile */ } }
     }
   }

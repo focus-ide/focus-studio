@@ -55,14 +55,15 @@ function ignoreTabData(dir: string) {
   } catch { /* read-only: the versions still work, .duo may show up in them */ }
 }
 
-/** Branches' copies lying in the folder (git's linked worktrees: their .git is a file) stay out of its versions and its
- *  status; the list is the repository's own exclude file, the user's .gitignore is not touched. */
+/** The folder for temporary things (tabScratch.ts) and the branches' copies lying in the tab's folder (git's linked
+ *  worktrees: their .git is a file) stay out of its versions and its status; the list is the repository's own exclude file,
+ *  the user's .gitignore is not touched. */
 export function hideCopies(dir: string) {
   const file = path.join(dir, ".git", "info", "exclude");
   try {
     if (!fs.existsSync(path.join(dir, ".git"))) return;
-    const copies = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("."))
-      .filter((d) => { try { return fs.statSync(path.join(dir, d.name, ".git")).isFile(); } catch { return false; } }).map((d) => `/${d.name}/`);
+    const copies = ["/.tmp/", ...fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("."))
+      .filter((d) => { try { return fs.statSync(path.join(dir, d.name, ".git")).isFile(); } catch { return false; } }).map((d) => `/${d.name}/`)];
     const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "", have = new Set(text.split(/\r?\n/));
     const add = copies.filter((c) => !have.has(c));
     if (!add.length) return;

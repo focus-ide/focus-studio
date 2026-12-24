@@ -127,6 +127,7 @@
 .mem-limits[hidden] { display: none; }
 .lim { min-width: 0; padding-right: 8px; display: flex; align-items: center; gap: 7px; white-space: nowrap; cursor: default; }
 .lim .llm { width: 20px; height: 20px; margin: 0; }
+.lim.idle :is(.llm, .sub-ic, .lim-bar) { filter: grayscale(1); opacity: .75; }
 .lim-wins { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(16px, 64px) auto; grid-auto-rows: 11px; justify-content: start; align-items: center; column-gap: 6px; }
 .lim-w { display: contents; font-size: 10px; line-height: 11px; }
 .lim-w .lim-bar { width: auto; }

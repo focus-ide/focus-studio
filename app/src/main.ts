@@ -20,12 +20,14 @@ import { runReposSelftest } from "./main/selftest/selftestRepos";
 import { startStatusServer } from "./main/servers/toolAddress";
 import { cleanup } from "./main/tabs/closeTab";
 import { startTmpSweep } from "./main/tabs/tabFolders";
+import { startUpkeep } from "./main/tabs/tabUpkeep";
 import { syncGuideSkill } from "./main/window/guide";
 import { createWindow } from "./main/window/mainWindow";
 import { watchUserSkins } from "./main/window/skinStore";
 
 watchUncaughtErrors();
 startTmpSweep();
+startUpkeep();
 
 async function main() {
   let project = argValue("--project");

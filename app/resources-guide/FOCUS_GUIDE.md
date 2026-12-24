@@ -104,11 +104,16 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   images, the result page and Claude's conversations are found there); **Delete…** (asks, naming it and its size; the
   folder goes to the Recycle Bin); **Export…**. Move and Delete are refused while the tab is open.
 - **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
-  folder with its chat, board, result and summary; `node_modules`, temporary shots and version views stay out; above 2
-  GB it warns) and the checkbox for the AIs' memory (on by default): their conversations go in too - the file then holds
-  the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
+  folder with its chat, board, result and summary; `node_modules`, `.tmp`, temporary shots and version views stay out; above 2
+  GB it warns), the biggest folders with their sizes when there are any over 100 MB (an unticked one stays out; those that
+  programs make anew, such as Unity's `Library` or a build's `obj`, are unticked at first) and the checkbox for the AIs' memory (on by default): their
+  conversations go in too - the file then holds the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
   ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
   Subscriptions do not go along: on the other computer the AIs work under the login that is there.
+- **Temporary files** live in `.tmp` of the tab's folder: the AIs put there what may go at any moment (check shots, tries,
+  intermediate builds). Focus deletes from it what nobody touched for a week (a folder moved into it gets its week from then; a
+  git repository in it is left alone). When the rest of the folder grows over 5 GB, and each time it doubles, a line in the
+  chat asks one of the AIs to move there what is temporary.
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
   is. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
@@ -191,7 +196,8 @@ about, as a card in the chat, by the permission mode and the rules of the user's
 reads them, never writes them.
 
 **Pause** disconnects an AI from the chat without stopping it: no message is typed into it, nothing wakes it; its own
-`chat_post` and `chat_history` still work. A line in the chat tells the others of it, and of its end. When it goes on, the missed messages are not pushed in: it gets one line naming
+`chat_post` and `chat_history` still work. Its button goes grey, and so do the limits of its account under the message box
+when all the tab's AIs of that account are paused or switched off. A line in the chat tells the others of it, and of its end. When it goes on, the missed messages are not pushed in: it gets one line naming
 them.
 
 **Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
@@ -750,7 +756,7 @@ data work; each tab's page has its own storage).
   window.
 - ⟳ reloads the page (what it saved stays); ⏮ erases what the page saved and opens it from scratch. The page reloads by
   itself only when a file it loaded changes, once, a second after the last write of a burst; other files and dot-folders
-  (`.duo`, `.git`, `.drafts` - the AIs keep drafts there) never reload it. "Auto" off pins the page: instead of reloading,
+  (`.duo`, `.git`, `.tmp`, `.drafts` - the AIs keep drafts there) never reload it. "Auto" off pins the page: instead of reloading,
   the toolbar shows "New version - reload".
 - The page's sound plays; it cannot leave the frame (no popups, no dialogs). A game may take the mouse on a click; Esc gives
   it back.

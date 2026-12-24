@@ -61,7 +61,7 @@ public sealed class ResultTools(TabContext ctx)
         "Open the task's page in the tab's result panel - for the user and in every AI's own " +
         "copy. An .html file (or its folder: index.html), absolute or relative to the tab's folder; its task folder is " +
         "served over http on this computer (modules and fetch work). When a file the page loaded changes, the page " +
-        "reloads (a burst of writes is one reload); other files and dot-folders such as .drafts/ never reload it. " +
+        "reloads (a burst of writes is one reload); other files and dot-folders such as .drafts/ and .tmp/ never reload it. " +
         "A local dev server address (http://127.0.0.1:<port>/) works too. Pointer lock: in the user's pane a click " +
         "may take the real mouse (Esc gives it back); your hidden copy cannot hold a real mouse, so there it is played - " +
         "requestPointerLock() makes document.pointerLockElement that element and fires pointerlockchange (never " +

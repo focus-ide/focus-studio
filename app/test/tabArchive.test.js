@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { main, tmp } = require("./setup");
-const { exportTab, importTab, peekTab } = main("tabs/tabArchive");
+const { exportInfo, exportTab, importTab, peekTab } = main("tabs/tabArchive");
+const { heavyParts } = main("tabs/tabWeight");
 
 const homes = { claudeProjects: path.join(tmp, "claude"), codexHome: path.join(tmp, "codex") };
 const dir = path.join(tmp, "old", "2030-01-01-1200"), zip = path.join(tmp, "tab.zip"), root = path.join(tmp, "new");
@@ -14,11 +15,16 @@ test("a tab goes into an archive and comes out in a new place with its paths mov
   const picture = put(".duo/chat/1-1.png", "picture");
   put(".duo/tmp/shot.jpg", "a passing shot");
   put("game/index.html", "<p>hello");
+  put(".tmp/try/shot.png", "a try");
+  put("builds/old/a.bin", "heavy");
+  put("builds/keep/b.bin", "heavy too");
   const outside = path.join(tmp, "elsewhere.png"), said = `see ${picture}`;
   put(".duo/state.json", JSON.stringify({ msgs: [{ n: 1, from: "user", text: said, at: 1, images: [picture, outside] }],
     result: { target: path.join(dir, "game", "index.html"), device: "phone" } }));
 
-  const made = await exportTab({ dir, out: zip, title: "My game", withMemory: false, homes, focusVersion: "0.0.0" });
+  assert.equal((await exportInfo(dir, homes)).tmp, 5);
+  const parts = [{ path: "builds", on: false }, { path: "builds/keep", on: true }];
+  const made = await exportTab({ dir, out: zip, title: "My game", withMemory: false, parts, homes, focusVersion: "0.0.0" });
   assert.equal(made.skipped, 0);
   const seen = await peekTab(zip);
   assert.equal(seen.title, "My game");
@@ -34,6 +40,8 @@ test("a tab goes into an archive and comes out in a new place with its paths mov
   assert.equal(st.msgs[0].text, said); // the words of a message stay as written
   assert.equal(fs.readFileSync(st.msgs[0].images[0], "utf8"), "picture");
   assert.equal(fs.existsSync(path.join(back.dir, ".duo", "tmp")), false);
+  assert.deepEqual(fs.readdirSync(back.dir).sort(), [".duo", "builds", "game"]); // no .tmp
+  assert.deepEqual(fs.readdirSync(path.join(back.dir, "builds")), ["keep"]);
 
   const twice = await importTab({ zip, root, homes });
   assert.equal(twice.dir, `${back.dir} 2`); // never over a folder that is there
@@ -46,4 +54,13 @@ test("what is no tab is refused", async () => {
   const text = path.join(tmp, "text.zip");
   fs.writeFileSync(text, "not a zip");
   await assert.rejects(peekTab(text), (e) => typeof e.code === "string");
+});
+
+test("the heavy folders are named once each, those made anew apart", () => {
+  const MB = 1024 * 1024, f = (rel, mb) => ({ rel, size: mb * MB });
+  const list = heavyParts([f("build/shots/1.png", 900), f("build/notes.txt", 1), f(".drafts/a/1.bin", 300), f(".drafts/b/1.bin", 300), f(".drafts/c/1.bin", 300),
+    f(".drafts/d/1.bin", 300), f("game/Assets/a.fbx", 400), f("game/ProjectSettings/p.asset", 1), f("game/Library/x", 700), f("tool/tool.csproj", 1),
+    f("tool/bin/tool.exe", 200), f("bin/sound.wav", 150), f(".git/objects/1", 800), f("small/a", 20)], "tool/bin/index.html");
+  assert.deepEqual(list.map((x) => [x.path, x.bytes / MB, x.remade]), [[".drafts", 1200, false], ["build/shots", 900, false], ["game/Library", 700, true],
+    ["game/Assets", 400, false], ["tool/bin", 200, false], ["bin", 150, false]]); // tool/bin holds the result's page
 });

@@ -13,6 +13,7 @@ If a person has just downloaded Focus, or asks about the installer or the first 
 ## Get it
 
 - [Installer for Windows 10 and 11](https://focusstudio.dev/download): needs at least one supported AI command-line tool; Git is optional, see "Requirements" in the guide
+- [Early version for Mac](https://focusstudio.dev/download-mac): Apple silicon (M1 or later), macOS 13 or later; [for Intel](https://focusstudio.dev/download-mac-intel); how to open it the first time: "On a Mac" in "First steps"
 
 ## Source
 

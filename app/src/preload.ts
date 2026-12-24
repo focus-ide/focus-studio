@@ -154,7 +154,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   earlierTabMove: (dir: string) => ipcRenderer.invoke("earlier-tab-move", dir),
   earlierTabDelete: (dir: string) => ipcRenderer.invoke("earlier-tab-delete", dir),
   tabExportInfo: (dir: string) => ipcRenderer.invoke("tab-export-info", dir),
-  tabExport: (dir: string, withMemory: boolean, job: string) => ipcRenderer.invoke("tab-export", dir, withMemory, job),
+  tabExport: (dir: string, withMemory: boolean, parts: unknown, job: string) => ipcRenderer.invoke("tab-export", dir, withMemory, parts, job),
   tabImportPick: () => ipcRenderer.invoke("tab-import-pick"),
   tabImport: (file: string, job: string) => ipcRenderer.invoke("tab-import", file, job),
   tabTransferReveal: (file: string) => ipcRenderer.invoke("tab-transfer-reveal", file),

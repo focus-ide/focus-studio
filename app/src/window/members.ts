@@ -168,6 +168,7 @@ export function limitLines(l: AllLimits, here: AiPick[]): HTMLElement[] {
     const name = familyName(kind) + subWord(ai);
     const el = h("span", `lim fam-${kind}`), len = (x: { key: string; w: LimitWin }) => x.w.len ?? WIN_LEN[x.key];
     el.setAttribute("aria-label", name);
+    el.dataset.ai = aiKey(ai);
     const mark = aiMark(ai);
     untitled(mark); // the meter has its own hint
     const rows = h("span", "lim-wins");
@@ -417,12 +418,19 @@ export class Members {
       c.upd.hidden = !st?.update;
       if (c.el.parentElement !== this.row) this.row.insertBefore(c.el, this.plus);
     }
+    this.greyLimits();
   }
 
   private drawLimits() {
     this.limitsBox.replaceChildren(...limitLines(this.limits, this.here()));
     this.limitsBox.style.setProperty("--n", String(this.limitsBox.childElementCount || 1));
     this.limitsBox.hidden = !this.limitsBox.childElementCount;
+    this.greyLimits();
+  }
+  /** The meter of an account whose AIs are all paused or switched off is grey, as they are above the chat. */
+  private greyLimits() {
+    const awake = new Set(this.here().filter((m) => this.states.get(m.id)?.running && (!this.paused[m.id] || this.busy(m.id))).map(aiKey));
+    for (const el of Array.from(this.limitsBox.children)) el.classList.toggle("idle", !awake.has((el as HTMLElement).dataset.ai ?? ""));
   }
 
   // ---------- the menu of one AI ----------
