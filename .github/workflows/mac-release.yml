@@ -1,5 +1,5 @@
-# A tag mac-0.1.94-1 puts out the disk images of the last run of "Mac trial" that has both, the very files tried there, as a
-# pre-release of their own: the latest release, that of Windows, stays the latest.
+# A tag like mac-0.1.94-1 puts out the disk images that "Mac trial" made of the same commit, the very files tried there on
+# both kinds of Macs, as a pre-release of their own: the latest release, that of Windows, stays the latest.
 name: Mac release
 on:
   push:
@@ -18,12 +18,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - run: |
-          for run in $(gh api "repos/$GH_REPO/actions/workflows/mac.yml/runs?branch=mac&per_page=10" --jq '.workflow_runs[].id'); do
-            n=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.expired | not) | .name | select(startswith("focus-mac-"))] | unique | length')
-            if [ "$n" = 2 ]; then break; fi
-            run=
-          done
-          test -n "$run"
+          run=$(gh api "repos/$GH_REPO/actions/workflows/mac.yml/runs?head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].id // empty')
+          test -n "$run" || { echo "::error::Mac trial has not run for this commit"; exit 1; }
+          tried=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" --jq '.jobs[] | select(.name == "apple-silicon") | .conclusion')
+          test "$tried" = success || { echo "::error::Run $run: the program was not seen working on Apple silicon ($tried)"; exit 1; }
           gh run download "$run" -n focus-mac-x64 -n focus-mac-arm64 -D dmg
           find dmg -name '*.dmg'
           mv "$(find dmg -name '*-arm64.dmg')" Focus-mac-arm64.dmg

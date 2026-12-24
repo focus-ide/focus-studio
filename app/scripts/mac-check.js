@@ -61,11 +61,13 @@ const say = (s) => { console.log(s); lines.push(s); };
   screen("4-screen.png");
   const seen = read(), alive = /claude \[.*\] pid \d+/.test(seen) && !/claude \[.*\] exited/.test(seen);
   say(`the tab says: ${(await js(`document.querySelector(".page.on")?.innerText ?? ""`) ?? "").replace(/\s+/g, " ").trim().slice(0, 250)}`);
-  say(`claude lives: ${alive}, server: ${/server ready on/.test(seen) && !/server exited/.test(seen)}`);
+  const server = /server ready on/.test(seen) && !/server exited/.test(seen);
+  say(`claude lives: ${alive}, server: ${server}`);
   ws.close();
   app.kill();
   await wait(2000);
   if (!alive) throw new Error("Claude Code did not start, or ended at once");
+  if (!server) throw new Error("Focus's own server did not start, or ended");
   if (!/GPT(?! not)/.test(offered)) throw new Error("Codex, on the shell's PATH, is not seen");
 })().then(() => 0, (e) => { say(`FAILED: ${e.message}`); return 1; }).then((code) => {
   fs.writeFileSync(path.join(out, "check.txt"), lines.join("\n") + "\n");

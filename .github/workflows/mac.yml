@@ -1,6 +1,7 @@
 # Focus for the Mac: not signed by Apple, without updates. A push to the branch "mac" builds the disk images, for Apple
 # silicon and for Intel, and tries the program; the images and the pictures of it running are kept with the run. Both are
 # made on an Intel Mac: GitHub is often short of the others, and of these too, so two kinds are asked for and one is enough.
+# Images are kept only when the program started there; the one for Apple silicon is tried on such a Mac afterwards.
 # mac-release.yml puts the images out.
 name: Mac trial
 on:
@@ -47,26 +48,14 @@ jobs:
       - name: Disk image for Intel
         run: |
           dotnet publish ../server -c Release -r osx-x64 --self-contained true -o ../server/publish/mac
-          npx electron-builder --mac --x64 --publish never -c.extraMetadata.version=0.1.94-mac.${{ github.run_number }}
+          npx electron-builder --mac --x64 --publish never "-c.extraMetadata.version=$(node -p "require('./package.json').version")-mac.${{ github.run_number }}"
       - name: Does it start and work
-        id: check
-        continue-on-error: true
         timeout-minutes: 6
         run: |
           curl -fsSL https://claude.ai/install.sh | bash
           npm install -g --prefix "$HOME/elsewhere" @openai/codex
           echo 'export PATH="$HOME/elsewhere/bin:$PATH"' >> ~/.zshrc
           node scripts/mac-check.js
-      - name: Disk image for Apple silicon
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-        run: |
-          rm -rf ../server/publish/mac
-          npm ci --cpu=arm64 --os=darwin --ignore-scripts
-          ls node_modules/@lydell
-          npm run publish-server-mac
-          npx electron-builder --mac --arm64 --publish never -c.extraMetadata.version=0.1.94-mac.${{ github.run_number }}
-          ls -l ../build/*.dmg
       - name: What the check saw
         if: always()
         run: head -9 ../build/mac-check/check.txt | while read -r l; do echo "::notice title=Intel::$l"; done
@@ -76,6 +65,16 @@ jobs:
           path: build/mac-check/check-x64.html
           archive: false
           overwrite: true
+      - name: Disk image for Apple silicon
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: |
+          rm -rf ../server/publish/mac
+          npm ci --cpu=arm64 --os=darwin --ignore-scripts
+          ls node_modules/@lydell
+          npm run publish-server-mac
+          npx electron-builder --mac --arm64 --publish never "-c.extraMetadata.version=$(node -p "require('./package.json').version")-mac.${{ github.run_number }}"
+          ls -l ../build/*.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: focus-mac-x64
@@ -88,11 +87,9 @@ jobs:
           path: build/*-arm64.dmg
           compression-level: 0
           overwrite: true
-      - name: The program must have started
-        if: steps.check.outcome != 'success'
-        run: exit 1
   apple-silicon:
     needs: build
+    if: always() # one of the two kinds above may never have come
     runs-on: macos-latest
     timeout-minutes: 12
     steps:
