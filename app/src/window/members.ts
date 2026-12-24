@@ -421,6 +421,7 @@ export class Members {
 
   private drawLimits() {
     this.limitsBox.replaceChildren(...limitLines(this.limits, this.here()));
+    this.limitsBox.style.setProperty("--n", String(this.limitsBox.childElementCount || 1));
     this.limitsBox.hidden = !this.limitsBox.childElementCount;
   }
 
