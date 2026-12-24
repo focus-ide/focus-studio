@@ -28,6 +28,7 @@
 // inserting a picture the board already has reads its data URL only when it is one (`/*Focus: ...*/`: ours are blob: URLs).
 // And getContextMenuItems hands both lists to `window.focusMenuTrim` (Excalidraw's menu cut down to a few items, see
 // MENU_KEEP), and the toolbar's web-embed tool is gone (it loads outside sites), both marked `/*Focus: ...*/`.
+// And the view zooms out to 3% (Excalidraw's MIN_ZOOM is 10%), below 40% in finer steps, marked the same way.
 //
 // The agents' calls run one at a time, in order (each sees what the previous one made); their short ids (c4, f2, i7)
 // come from counters kept in the board file ("focus": {"ids": ...}), never handed out twice.
@@ -1092,7 +1093,7 @@ function viewChanged(sx, sy, zoom) {
   if (followed) { followed = null; post({ type: "unfollow" }); }
 }
 
-const clampZoom = (z) => Math.min(30, Math.max(0.1, z));
+const clampZoom = (z) => Math.min(30, Math.max(0.03, z)); // as in vendor/excalidraw.js
 /** The view as {x, y, z} (scrollX, scrollY, zoom) - during a glide, the one it ends at - and the screen's free part
  *  (without EDGE): w, h. */
 function viewNow() {

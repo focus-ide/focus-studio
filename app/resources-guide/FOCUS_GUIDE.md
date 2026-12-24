@@ -943,7 +943,7 @@ The chat, the board, the result:
   "Board"): `ids` = items, exact texts or frame titles brought into view (zoomed out only if they do not fit; a
   view zoomed out below 50% comes in to at most 100%; one picture of `board_explain` or `board_page` by its width, a high one from its
   top); `x`, `y` = a board point put in the middle; `zoom` = 1 for
-  100% (0.1–30), alone it keeps the middle; nothing = the whole board (at most 100%). Refused while the user follows
+  100% (0.03–30), alone it keeps the middle; nothing = the whole board (at most 100%). Refused while the user follows
   another AI; waits while the user is drawing or the Board is off the screen; answers what the view shows now
   and at what zoom. On a busy board it answers "busy, ask again" like the looks.
 - `board_shot(id?, ids?)` — a PNG of the whole board (no arguments), of one frame or item (`id`), or of several items

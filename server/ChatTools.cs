@@ -312,7 +312,7 @@ public sealed class ChatTools(TabContext ctx)
         "Move the user's view of the Board (scroll and zoom) to show them something. The view is the user's: " +
         "your board changes never move it, so call this only when you want the user to look at a place ('see frame f2'), " +
         "not after every change. ids: those items come into view (zoomed out only if they do not fit; a frame with what " +
-        "it holds); x and y: that board point goes to the middle; zoom: 1 = 100% (0.1-30), alone it keeps the middle; " +
+        "it holds); x and y: that board point goes to the middle; zoom: 1 = 100% (0.03-30), alone it keeps the middle; " +
         "nothing: the whole board. While the user follows another AI (they clicked its mark on the board) only " +
         "that AI moves the view: your call changes nothing and says so. While the user follows you, the view also goes " +
         "to each of your changes by itself. While the user is drawing (or the Board is off the screen) the move waits.")]
