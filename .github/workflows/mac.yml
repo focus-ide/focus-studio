@@ -1,6 +1,7 @@
-# Focus for Apple Silicon: not signed by Apple, without updates. A push to the branch "mac" builds the disk image and tries
-# the program on GitHub's Mac; the image and the pictures of it running are kept with the run. A tag mac-0.1.94-1 on the
-# same branch also puts the image out as a pre-release of its own: the latest release, that of Windows, stays the latest.
+# Focus for the Mac: not signed by Apple, without updates. A push to the branch "mac" builds the disk images, for Apple
+# silicon and for Intel, and tries the program; the images and the pictures of it running are kept with the run. Both are
+# made on an Intel Mac: GitHub is often short of the others. A tag mac-0.1.94-1 on the same branch also puts the images out
+# as a pre-release of their own: the latest release, that of Windows, stays the latest.
 name: Mac trial
 on:
   push:
@@ -12,9 +13,9 @@ concurrency:
   group: mac-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  mac:
-    runs-on: macos-15
-    timeout-minutes: 30
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: app
@@ -39,34 +40,88 @@ jobs:
           mkdir -p ../build/mac-check
           node --test --test-timeout=20000 --test-force-exit "test/*.test.js" > ../build/mac-check/tests.txt 2>&1 || true
           grep -E '^(ℹ (tests|pass|fail|cancelled)|\s*✖ )' ../build/mac-check/tests.txt | sort -u | head -9 | while read -r l; do echo "::notice title=tests::$l"; done
-      - run: npm run publish-server-mac
-      - run: npm run dist -- --mac --arm64 --publish never -c.extraMetadata.version=0.1.94-mac.${{ github.run_number }}
+      - name: Disk image for Intel
+        run: |
+          dotnet publish ../server -c Release -r osx-x64 --self-contained true -o ../server/publish/mac
+          npx electron-builder --mac --x64 --publish never -c.extraMetadata.version=0.1.94-mac.${{ github.run_number }}
       - name: Does it start and work
+        id: check
+        continue-on-error: true
         timeout-minutes: 6
         run: |
           npm install -g @anthropic-ai/claude-code
           node scripts/mac-check.js
+      - name: Disk image for Apple silicon
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: |
+          rm -rf ../server/publish/mac
+          npm ci --cpu=arm64 --os=darwin --ignore-scripts
+          ls node_modules/@lydell
+          npm run publish-server-mac
+          npx electron-builder --mac --arm64 --publish never -c.extraMetadata.version=0.1.94-mac.${{ github.run_number }}
+          ls -l ../build/*.dmg
       - name: What the check saw
         if: always()
-        run: head -9 ../build/mac-check/check.txt | while read -r l; do echo "::notice title=check::$l"; done
+        run: head -9 ../build/mac-check/check.txt | while read -r l; do echo "::notice title=Intel::$l"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: focus-mac-check
+          name: focus-mac-check-x64
           path: build/mac-check/
       - uses: actions/upload-artifact@v7
         with:
-          name: focus-mac-arm64
-          path: build/*.dmg
+          name: focus-mac-x64
+          path: build/*-x64.dmg
           compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: focus-mac-arm64
+          path: build/*-arm64.dmg
+          compression-level: 0
+      - name: The program must have started
+        if: steps.check.outcome != 'success'
+        run: exit 1
+  apple-silicon:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v7
+        with:
+          name: focus-mac-arm64
+          path: build
+      - name: Does it start and work
+        timeout-minutes: 6
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          node app/scripts/mac-check.js
+      - name: What the check saw
+        if: always()
+        run: head -9 build/mac-check/check.txt | while read -r l; do echo "::notice title=Apple silicon::$l"; done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: focus-mac-check-arm64
+          path: build/mac-check/
   release:
     if: startsWith(github.ref, 'refs/tags/mac-')
-    needs: mac
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: focus-mac-x64
+          path: dmg
       - uses: actions/download-artifact@v7
         with:
           name: focus-mac-arm64
@@ -75,6 +130,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mv dmg/*.dmg Focus-mac-arm64.dmg
-          printf '%s\n' 'An early version for Macs with Apple silicon (M1 or later), macOS 13 or later. It does not update itself.' '' 'How to open it the first time: https://focusstudio.dev/start#on-a-mac' > notes.md
-          gh release create "$GITHUB_REF_NAME" Focus-mac-arm64.dmg --prerelease --latest=false --title "Focus for Mac, early version (${GITHUB_REF_NAME#mac-})" --notes-file notes.md
+          mv dmg/*-arm64.dmg Focus-mac-arm64.dmg
+          mv dmg/*-x64.dmg Focus-mac-intel.dmg
+          printf '%s\n' 'An early version for the Mac, macOS 13 or later. It does not update itself.' '' '- `Focus-mac-arm64.dmg`: Apple silicon, M1 or later' '- `Focus-mac-intel.dmg`: Intel' '' 'How to open it the first time: https://focusstudio.dev/start#on-a-mac' > notes.md
+          gh release create "$GITHUB_REF_NAME" Focus-mac-arm64.dmg Focus-mac-intel.dmg --prerelease --latest=false --title "Focus for Mac, early version (${GITHUB_REF_NAME#mac-})" --notes-file notes.md

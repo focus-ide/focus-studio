@@ -12,7 +12,7 @@ const say = (s) => { console.log(s); lines.push(s); };
 
 (async () => {
   fs.mkdirSync(out, { recursive: true });
-  const dmg = fs.readdirSync(build).find((f) => f.endsWith(".dmg"));
+  const dmg = fs.readdirSync(build).find((f) => f.endsWith(`-${process.arch}.dmg`));
   const mount = fs.mkdtempSync(path.join(os.tmpdir(), "focus-dmg-")), dir = fs.mkdtempSync(path.join(os.tmpdir(), "focus-app-"));
   execFileSync("hdiutil", ["attach", path.join(build, dmg), "-nobrowse", "-mountpoint", mount]);
   execFileSync("ditto", [path.join(mount, "Focus.app"), path.join(dir, "Focus.app")]);
