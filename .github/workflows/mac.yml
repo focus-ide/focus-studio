@@ -1,11 +1,16 @@
-# A trial build for Apple Silicon, from the branch "mac" only: not signed by Apple, without updates. The disk image and
-# pictures of the program running there are kept with the run.
+# Focus for Apple Silicon: not signed by Apple, without updates. A push to the branch "mac" builds the disk image and tries
+# the program on GitHub's Mac; the image and the pictures of it running are kept with the run. A tag mac-0.1.94-1 on the
+# same branch also puts the image out as a pre-release of its own: the latest release, that of Windows, stays the latest.
 name: Mac trial
 on:
   push:
     branches: [mac]
+    tags: ['mac-*']
 permissions:
   contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   mac:
     runs-on: macos-latest
@@ -27,14 +32,23 @@ jobs:
           dotnet-version: 9.0.x
       - run: npm ci
       - run: npm run build
-      - run: npm test
+      - name: Tests
         continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          mkdir -p ../build/mac-check
+          node --test --test-timeout=20000 --test-force-exit "test/*.test.js" > ../build/mac-check/tests.txt 2>&1 || true
+          grep -E '^(ℹ (tests|pass|fail|cancelled)|\s*✖ )' ../build/mac-check/tests.txt | sort -u | head -9 | while read -r l; do echo "::notice title=tests::$l"; done
       - run: npm run publish-server-mac
       - run: npm run dist -- --mac --arm64 --publish never -c.extraMetadata.version=0.1.94-mac.${{ github.run_number }}
       - name: Does it start and work
+        timeout-minutes: 6
         run: |
           npm install -g @anthropic-ai/claude-code
           node scripts/mac-check.js
+      - name: What the check saw
+        if: always()
+        run: head -9 ../build/mac-check/check.txt | while read -r l; do echo "::notice title=check::$l"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -45,3 +59,22 @@ jobs:
           name: focus-mac-arm64
           path: build/*.dmg
           compression-level: 0
+  release:
+    if: startsWith(github.ref, 'refs/tags/mac-')
+    needs: mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: focus-mac-arm64
+          path: dmg
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv dmg/*.dmg Focus-mac-arm64.dmg
+          printf '%s\n' 'An early version for Macs with Apple silicon (M1 or later), macOS 13 or later. It does not update itself.' '' 'How to open it the first time: https://focusstudio.dev/start#on-a-mac' > notes.md
+          gh release create "$GITHUB_REF_NAME" Focus-mac-arm64.dmg --prerelease --latest=false --title "Focus for Mac, early version (${GITHUB_REF_NAME#mac-})" --notes-file notes.md

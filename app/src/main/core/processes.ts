@@ -48,7 +48,8 @@ export const commonBinDirs = [
 /** A process with everything it started, at once. done: when they are gone (or could not be reached). */
 export function killAll(pid: number, done: () => void) {
   if (isWin) { execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: 8000, windowsHide: true }, () => done()); return; }
-  for (const p of [-pid, pid]) try { process.kill(p, "SIGKILL"); } catch { /* already gone */ } // a terminal's program leads its group
+  // a terminal's program leads its group; group 0 would be our own
+  if (pid > 0) for (const p of [-pid, pid]) try { process.kill(p, "SIGKILL"); } catch { /* already gone */ }
   done();
 }
 
