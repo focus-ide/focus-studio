@@ -56,7 +56,7 @@ A page, a game, a scene or a chart opens in the window, at phone size or full wi
 
 ## What you need
 
-- Windows 10 or 11. A macOS build can be made from the sources, but it does not update itself.
+- Windows 10 or 11, or a Mac with macOS 13 or later: an [early version](https://focusstudio.dev/start#on-a-mac) that does not update itself.
 - At least one of Claude Code, Codex and Antigravity CLI, installed and signed in with your own account.
 - git is optional: branches, versions and the git panel need it, the rest works without it.
 

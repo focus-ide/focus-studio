@@ -33,7 +33,8 @@ record edits.
 
 ## Requirements
 
-- Windows 10/11. (A macOS build can be made from sources but does not update itself.)
+- Windows 10/11, or a Mac (Apple silicon or Intel) with macOS 13 or later: an early version that does not update itself, a new
+  one is downloaded from https://focusstudio.dev and installed over the old.
 - At least one AI: Claude Code (`claude` in `PATH`, logged in), Codex (`codex` in `PATH`, or the Codex app) or Google's
   Antigravity CLI (`agy`; in PowerShell `irm https://antigravity.google/cli/install.ps1 | iex`; see "Gemini").
 - `git` is optional: branches, versions and the git panel need it, the chat and the tabs work without it.
