@@ -353,7 +353,8 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "Report a problem of Focus itself (this app: its tools, tabs, panels, map, updates) to the Focus developers. Focus " +
         "removes names it knows and leaves the report in this tab (a bug badge; it never pops up) with your summary, the exact " +
         "text (and screenshots); it is sent only when the person clicks Send, whenever they get to it. The answer comes at " +
-        "once: do not wait for the person's decision, do not ask them about it and do not offer the same report again. " +
+        "once: do not wait for the person's decision and do not offer the same report again. When the person asked for the " +
+        "report, tell them it is not sent yet and goes when they click the bug badge and press Send; one of your own needs no word. " +
         "Always fill summary: one plain sentence for the person, in the language " +
         "you speak with them. The text must describe Focus's behaviour ALONE: what was done in Focus, what Focus did, " +
         "what was expected, the error text with names cut out. NEVER anything about the project, its code, files, paths, " +
