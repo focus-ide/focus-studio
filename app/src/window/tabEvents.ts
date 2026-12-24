@@ -2,7 +2,7 @@
 import type { AllLimits } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { showError } from "./confirmDialogs.js";
-import { earlyReady, pages } from "./tabs.js";
+import { activate, current, earlyReady, pages } from "./tabs.js";
 
 /** The accounts' limits: one snapshot for the app. */
 export let limits: AllLimits = {};
@@ -33,6 +33,9 @@ export function wireTabEvents() {
   api.onChatMsg((id, m) => pages.get(id)?.message(m));
   api.onResult((id, info) => pages.get(id)?.result.show(info));
   api.onResultReload((id, files) => pages.get(id)?.result.reload(false, files));
+  // a click on a tab's notification; the person back at the window sees the tab that is in front
+  api.onTabShow((id) => { const p = pages.get(id); if (p) activate(p); });
+  window.addEventListener("focus", () => current?.came());
   api.onTabTitle((id, title) => pages.get(id)?.setTitle(title));
   api.onMembersPaused((id, p) => pages.get(id)?.members.setPaused(p));
   api.onAutoHolds((id, a) => pages.get(id)?.members.setHolds(a));

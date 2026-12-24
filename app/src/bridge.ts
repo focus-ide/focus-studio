@@ -159,6 +159,13 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   tabTitle(id: string, text: string): Promise<string>;
   tabSetTitle(id: string, text: string): void;
   onTabTitle(cb: (id: string, title: string) => void): void;
+  /** call_user: the line in the chat about the call; "" or why nobody is called. */
+  callLine(id: string, mid: string, text: string, request: string): Promise<string>;
+  /** A system notification of a tab; stays: until the person clicks or closes it. A click brings the window up (onTabShow). */
+  notify(id: string, title: string, body: string, stays: boolean): void;
+  /** The person came to the tab: its notification goes. */
+  notifySeen(id: string): void;
+  onTabShow(cb: (id: string) => void): void;
   tabSummary(id: string, text: string): Promise<string>;
   tabLayout(id: string): Promise<unknown>;
   tabSetLayout(id: string, layout: unknown): void;

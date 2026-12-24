@@ -58,6 +58,7 @@ export class TabPage {
   readonly stateEl = h("span", "cl");
   /** An AI finished while the tab was not looked at. */
   private done = false;
+  private called = ""; // the AI that has called the person here, until they come
   /** Loading rings of the parts until each is up: git panel, map. */
   private loaded = { files: () => {}, map: () => {} };
   readonly members: Members;
@@ -259,7 +260,7 @@ export class TabPage {
   /** The state the tab shows: an AI waits for the person (a question in its console or in the chat), someone works, or
    *  something was finished while the tab was not looked at. */
   state(): "" | "busy" | "wait" | "done" {
-    if (this.waiting().length) return "wait";
+    if (this.called || this.waiting().length) return "wait";
     if (this.members.here().some((m) => this.members.busy(m.id))) return "busy";
     return this.done ? "done" : "";
   }
@@ -271,18 +272,36 @@ export class TabPage {
     const state = this.state();
     this.stateEl.className = "cl" + (state ? " cl-" + state : "");
     if (state) this.tabEl.dataset.cl = state; else delete this.tabEl.dataset.cl; // the tab's lower bar takes the state color
-    this.stateEl.title = state === "wait" ? this.waiting().map((mid) => t("chat.waitsYou", { who: this.members.name(mid) })).join("\n")
+    this.stateEl.title = state === "wait"
+      ? [...(this.called ? [t("chat.callsYou", { who: this.members.name(this.called) })] : []),
+        ...this.waiting().map((mid) => t("chat.waitsYou", { who: this.members.name(mid) }))].join("\n")
       : state ? t("cl." + state) : "";
     stateSummary();
   }
   /** An AI cannot go on without the person: the video pauses; with the window not in focus a system notification. */
   private needsPerson(mid: string, text: string) {
     player.pause();
-    if (document.hasFocus()) return;
-    try {
-      const n = new Notification(t("chat.waitNotify", { who: this.members.name(mid), title: this.title }), { body: text.slice(0, 300), silent: false });
-      n.onclick = () => { window.focus(); if (!this.closed) activate(this); };
-    } catch { /* no notifications here */ }
+    if (!document.hasFocus()) api.notify(this.info.id, t("chat.waitNotify", { who: this.members.name(mid), title: this.title }), text, false);
+  }
+  /** call_user: an AI calls the person, at their word. The chat keeps the line; unless they look at this very tab, it is
+   *  marked until they come and a notification stays on the screen. */
+  async callPerson(mid: string, text: string, request: string): Promise<string> {
+    if (this.called) return "The user has been called to this tab already and has not come yet: they are not called twice.";
+    const why = await api.callLine(this.info.id, mid, text, request);
+    if (why) return why;
+    if (current === this && document.hasFocus()) return "The user is looking at this tab: the call is a line in the chat, no notification was needed.";
+    this.called = mid;
+    this.drawState();
+    player.pause();
+    api.notify(this.info.id, t("chat.callNotify", { who: this.members.name(mid), title: this.title }), text, true);
+    return "The user is called: a notification with your words is on their screen, the tab is marked until they come. Once is enough.";
+  }
+  /** The person is at the window with this tab in front: the call is answered. */
+  came() {
+    if (!this.called || !document.hasFocus()) return;
+    this.called = "";
+    api.notifySeen(this.info.id);
+    this.drawState();
   }
 
   message(m: ChatMsg) { this.chat.message(m); this.drawState(); }
@@ -457,6 +476,7 @@ export class TabPage {
   /** The tab came to the front: what was finished in it is seen, the video lies over its frame. */
   looked() {
     this.done = false;
+    this.came();
     this.drawState();
     player.show(this.frames.has("youtube") ? this.video : null);
     this.coverVideo();

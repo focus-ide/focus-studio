@@ -316,6 +316,23 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     private static System.Text.Json.Nodes.JsonArray Words(string[]? list) =>
         new((list ?? []).Select(x => (System.Text.Json.Nodes.JsonNode?)x).ToArray());
 
+    [McpServerTool(Name = "call_user"), Description(
+        "Call the user to this tab: a system notification with your words that stays on their screen, a click on it opens Focus " +
+        "at this tab. ONLY when the user asked to be called ('call me when it is done', 'ring me if the build fails'), once for " +
+        "each such request, never on your own: ordinary news go to the chat. Post the result with chat_post first, then call. " +
+        "A question you cannot go on without needs no call: chat_post with needs_user=true already rings. Returns whether the " +
+        "user was called.")]
+    public async Task<string> CallUser(UiHub hub,
+        [Description("One line the user reads in the notification: what is ready or what happened, in their language.")] string text,
+        [Description("The user's own words that ask for the call, short.")] string request)
+    {
+        var answer = await hub.RequestAsync(ctx.Tab, new System.Text.Json.Nodes.JsonObject
+        {
+            ["action"] = "call_user", ["agent"] = ctx.Agent, ["text"] = text, ["request"] = request,
+        }, TimeSpan.FromSeconds(20));
+        return answer ?? hub.NoAnswer(ctx.Tab);
+    }
+
     [McpServerTool(Name = "send_to_tab"), Description(
         "Send a message to another Focus tab: it goes into that tab's chat and to its AIs. If they are working or " +
         "still starting, it waits and goes in when their turn is over - it never interrupts. The message arrives " +

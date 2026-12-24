@@ -220,6 +220,11 @@ The one place to talk: everything the user writes goes there, everything the AIs
   A "No" or "Type something" option has a text field; checkboxes are ticked in the card and sent with "Done". A wait Focus
   sees but cannot read shows a button that opens the console. While someone waits, YouTube is paused and the tab is marked;
   with Focus's window in the background there is one system notification.
+- **Being called.** Ask an AI in the chat to call you ("call me when it is done", "ring me if a test fails"), and it does so once: a
+  system notification with its name, the tab and a line about what happened, which stays on the screen until it is clicked or closed; a
+  click brings Focus to the front at that tab. The tab is marked until then, YouTube is paused, the chat keeps a line about the call. When
+  that very tab is being looked at, only the line in the chat comes. The AIs do not call on their own. In Windows' "Do not disturb"
+  mode the notification goes silently to the notification center.
 - **Commands**: "/" at the start offers Claude Code's commands; a command goes to that Claude's console, which slides out
   (with several Claudes start with the name of one). "@" offers files and the AIs' names.
 - **Images**: paste them or drop image files onto the chat; they wait as thumbnails (× removes one) and go with the next
@@ -836,6 +841,8 @@ Other tabs:
   words that ask for it or agree. Only at the user's word (also passed on by another AI, tab or session). Returns their names.
 - `open_chat(message, title?, kinds?)` — open a new tab in the background (the current tab stays on screen) with an AI like the
   caller, or with those in `kinds` (up to six); its chat starts with `message`. The message says what to do and whether and how to report back. Returns the new tab's id.
+- `call_user(text, request)` — a system notification that calls the user to this tab: `text` — the line they read, `request` — their
+  words that ask for the call. Only when they asked, once per request; without `request` it is refused.
 - `send_to_tab(tab, message)` — a message into another tab's chat, by its id or name. An unknown name gets the list of
   open tabs.
 

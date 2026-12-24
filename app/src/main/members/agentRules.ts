@@ -53,7 +53,9 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "answer it with send_to_tab only if it asks for a report.",
     "QUESTIONS: ask the user in the chat, not in a menu of your terminal. When you cannot go on without the answer, post with " +
     "needs_user=true: Focus calls the user (it also pauses their video). QUIET: a message only for the record ('saved', 'put X on " +
-    "the board') goes with quiet=true: shown, but it wakes nobody.",
+    "the board') goes with quiet=true: shown, but it wakes nobody. CALLING: call_user rings the user with a system notification - only " +
+    "when they asked to be called ('call me when it is done'), once for each such request, after the result is in the chat; of " +
+    "several AIs on one task the one that finishes it calls.",
     "PAUSES: the user may disconnect you from the chat for a while: you keep working, but nothing of the chat reaches you; when " +
     "you are connected again, a line names the messages you missed. Focus's autopause does the same when your account's usage " +
     "limits run low: it tells you to finish your step and end your turn, may stop your turn, and connects you again when " +

@@ -62,6 +62,7 @@ export class TabRequests {
       }
       case "open_chat": return this.openChat(String(msg.message ?? ""), String(msg.title ?? ""), agent, list(msg.kinds));
       case "add_ai": return api.memberInvite(id, agent, list(msg.kinds), String(msg.request ?? ""));
+      case "call_user": return this.page.callPerson(agent, String(msg.text ?? ""), String(msg.request ?? ""));
       case "send_to_tab": return this.sendTo(String(msg.tab ?? ""), String(msg.message ?? ""), agent);
       case "report_problem":
         return this.report(String(msg.text ?? ""), String(msg.summary ?? ""), String(msg.kind ?? ""), list(msg.images), Number(msg.pasted ?? 0));

@@ -1,5 +1,6 @@
 // Every call the window may make (preload.ts names them), registered before its page is loaded. Each subject registers its own.
 import { registerBoardIpc } from "./board/board";
+import { registerCallIpc } from "./chat/callPerson";
 import { registerDeliveryIpc } from "./chat/chatDelivery";
 import { registerChatImageIpc } from "./chat/chatImages";
 import { registerChatMediaIpc } from "./chat/chatMedia";
@@ -40,6 +41,7 @@ import { registerWindowStateIpc } from "./window/windowState";
 /** project: a folder given on the command line, opened alone. */
 export function registerIpc(project: string | undefined) {
   registerWindowIpc();
+  registerCallIpc();
   registerSettingsIpc();
   registerLanguageIpc();
   registerSkinsIpc();

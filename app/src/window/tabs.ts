@@ -33,6 +33,7 @@ export function activate(t: TabPage) {
 
 export function removeTab(t: TabPage) {
   pages.delete(t.info.id);
+  api.notifySeen(t.info.id); // its notification would lead nowhere
   if (current === t) {
     const next = [...pages.values()].pop();
     if (next) activate(next); else { current = undefined; drawSwap(); setWindowSkin(DEFAULT_SKIN); player.show(null); player.cover(undefined); }
