@@ -52,6 +52,10 @@ function keepImageAs(src: string, base: string): string {
   const ext = path.extname(src).toLowerCase();
   const copy = () => { fs.copyFileSync(src, base + ext); return base + ext; };
   if (ext === ".gif") return copy();
+  if (/^\.jpe?g$/.test(ext) && fs.statSync(src).size < 1024 * 1024) { // small enough already ("Frame to chat" makes it so)
+    const side = Math.max(...imageSize(src));
+    if (side > 0 && side <= IMAGE_SIDE) return copy();
+  }
   let img = nativeImage.createFromPath(src);
   if (img.isEmpty()) return copy();
   const { width: w, height: hh } = img.getSize(), k = Math.min(1, IMAGE_SIDE / Math.max(w, hh, 1));

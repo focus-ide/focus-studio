@@ -19,7 +19,7 @@ export interface ResultApi extends VersionsApi {
   resultDevice(id: string, device: string): void;
   resultRestart(id: string): Promise<unknown>;
   grabKeyGet(): Promise<GrabKey>;
-  resultGrab(rect: { x: number; y: number; width: number; height: number }): Promise<string>;
+  resultGrab(rect: { x: number; y: number; width: number; height: number }): Promise<{ width: number; height: number; bgra: Uint8Array } | undefined>;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
   chatPost(id: string, text: string, re?: number, images?: string[]): Promise<unknown>;
 }
@@ -263,7 +263,7 @@ export class ResultFrame {
     if (full) this.toChat(full);
   }
   /** The window opens over the tab; first: a mark that is there already. */
-  private toChat(full: HTMLImageElement, first?: Mark) {
+  private toChat(full: HTMLCanvasElement, first?: Mark) {
     if (this.frame) new FrameToChat(full, this.frame.getBoundingClientRect(), this.page, this.id, this.api, first).open();
   }
 
@@ -275,12 +275,14 @@ export class ResultFrame {
       this.cover = new GrabCover(this.frameBox, () => this.grab(), (full, first) => this.toChat(full, first));
   }
 
-  private async grab(): Promise<HTMLImageElement | undefined> {
-    const data = await this.api.resultGrab({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }).catch(() => "");
-    if (!data) return undefined;
-    const full = new Image();
-    full.src = data;
-    await full.decode().catch(() => undefined);
-    return full.naturalWidth ? full : undefined;
+  private async grab(): Promise<HTMLCanvasElement | undefined> {
+    const got = await this.api.resultGrab({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }).catch(() => undefined);
+    if (!got) return undefined;
+    const full = document.createElement("canvas"), px = new Uint32Array(got.bgra.slice().buffer);
+    full.width = got.width;
+    full.height = got.height;
+    for (let i = 0; i < px.length; i++) { const v = px[i]; px[i] = 0xff000000 | (v & 0xff00) | ((v >>> 16) & 0xff) | ((v & 0xff) << 16); } // to RGBA, opaque
+    full.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), got.width, got.height), 0, 0);
+    return full;
   }
 }

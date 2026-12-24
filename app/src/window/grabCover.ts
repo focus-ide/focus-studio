@@ -18,13 +18,13 @@ export class GrabCover {
   private from?: { x: number; y: number };
 
   /** over: the page's box; grab: the window's picture; done: it with the first mark. */
-  constructor(over: HTMLElement, private readonly grab: () => Promise<HTMLImageElement | undefined>, private readonly done: (full: HTMLImageElement, first: Mark) => void) {
+  constructor(over: HTMLElement, private readonly grab: () => Promise<HTMLCanvasElement | undefined>, private readonly done: (full: HTMLCanvasElement, first: Mark) => void) {
     const { root, rect } = this;
     rect.dataset.n = "1";
     rect.hidden = true;
     root.append(rect);
     over.append(root);
-    let picture: Promise<HTMLImageElement | undefined> | undefined;
+    let picture: Promise<HTMLCanvasElement | undefined> | undefined;
     root.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || this.from) return;
       e.preventDefault(); // the keyboard stays where it is until the note takes it

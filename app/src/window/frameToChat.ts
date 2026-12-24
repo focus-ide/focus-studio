@@ -35,10 +35,10 @@ export class FrameToChat {
 
   /** full: the window's picture; fr: the result's place in the window; page: the tab's page, the window opens in it;
    *  first: a mark made over the result, in the window's pixels. */
-  constructor(private readonly full: HTMLImageElement, fr: DOMRect, private readonly page: HTMLElement,
+  constructor(private readonly full: HTMLCanvasElement, fr: DOMRect, private readonly page: HTMLElement,
     private readonly id: string, private readonly api: Pick<ResultApi, "saveImage" | "chatPost">, first?: Mark) {
-    const k = this.k = full.naturalWidth / window.innerWidth;
-    this.whole = { x: 0, y: 0, w: full.naturalWidth, h: full.naturalHeight };
+    const k = this.k = full.width / window.innerWidth;
+    this.whole = { x: 0, y: 0, w: full.width, h: full.height };
     this.result = this.clip({ x: fr.left * k, y: fr.top * k, w: fr.width * k, h: fr.height * k });
     this.crop = this.result;
     if (first) this.marks.push({ x: first.x * k, y: first.y * k, w: first.w * k, h: first.h * k });
@@ -190,7 +190,7 @@ export class FrameToChat {
     if (send.disabled) return; // the area is still being drawn, or it is on its way
     send.disabled = true;
     try {
-      const path = await this.api.saveImage(await burn(this.full, crop, this.shownMarks(), frameScale()), "png");
+      const path = await this.api.saveImage(await burn(this.full, crop, this.shownMarks(), frameScale()), "jpg");
       await this.api.chatPost(this.id, note.value.trim() || t("mark.default"), undefined, [path]);
       this.close();
     } catch { send.disabled = false; }
@@ -205,9 +205,12 @@ function frameScale(): number {
   return [1, 2, 3, 4].includes(s) ? s : 2;
 }
 
+/** The long side of an image as the chat keeps it (chatImages.ts): a larger one would only be made smaller there. */
+const IMAGE_SIDE = 1600;
 /** The chosen part of the grab, made `scale` times smaller, with its marks burnt in: a red ring or rectangle with a white
  *  edge and its number (drawn at the final size, so they stay readable). */
-async function burn(img: HTMLImageElement, crop: Box, marks: Box[], scale = 1): Promise<Uint8Array> {
+async function burn(img: HTMLCanvasElement, crop: Box, marks: Box[], scale: number): Promise<Uint8Array> {
+  scale = Math.max(scale, Math.max(crop.w, crop.h) / IMAGE_SIDE);
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(crop.w / scale));
   c.height = Math.max(1, Math.round(crop.h / scale));
@@ -238,7 +241,7 @@ async function burn(img: HTMLImageElement, crop: Box, marks: Box[], scale = 1): 
     g.fillStyle = "#fff";
     g.fillText(String(i + 1), lx, ly + 1);
   });
-  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.9));
   if (!blob) throw new Error("no image");
   return new Uint8Array(await blob.arrayBuffer());
 }

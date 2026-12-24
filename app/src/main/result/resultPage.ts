@@ -259,10 +259,11 @@ export function registerResultIpc() {
     if (r?.port) await session.defaultSession.clearStorageData({ origin: `http://127.0.0.1:${r.port}` }).catch(() => undefined);
   });
   ipcMain.handle("result-grab", async (_e, rect: { x: number; y: number; width: number; height: number }) => {
-    if (!win || !rect) return "";
+    if (!win || !rect) return undefined;
     const z = win.webContents.getZoomFactor() || 1;
     const img = await win.webContents.capturePage({ x: Math.round(rect.x * z), y: Math.round(rect.y * z),
       width: Math.max(1, Math.round(rect.width * z)), height: Math.max(1, Math.round(rect.height * z)) }).catch(() => undefined);
-    return img && !img.isEmpty() ? img.toDataURL() : "";
+    // the pixels as they are: a PNG of a large window holds everything up for a second or two
+    return img && !img.isEmpty() ? { ...img.getSize(), bgra: img.toBitmap() } : undefined;
   });
 }
