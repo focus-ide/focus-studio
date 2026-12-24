@@ -201,10 +201,11 @@ its whole context).
 ## The chat
 
 The one place to talk: everything the user writes goes there, everything the AIs say comes there.
-- **Who gets a message.** A message that names someone ("John, look at the menu", `@Colin`) wakes only those named; a
-  message without a name wakes everyone. The names are English in every language of the interface; their Russian spellings work
-  too ("Джон, …"). Everyone sees the whole chat either way. The AIs name each other the same way
-  and agree among themselves who does what.
+- **Who gets a message.** The user's message comes to every AI of the tab, with a name in it or without. A name says who is
+  to answer ("John, look at the menu"): the others read it and leave it to that one. The AIs' own messages wake only those
+  they name ("Mary, check this", `@Colin`), one without a name wakes everyone; everyone sees the whole chat either way. The
+  names are English in every language of the interface; their Russian spellings work too ("Джон, …"). The AIs agree among
+  themselves who does what.
 - Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
   👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
   to the clipboard).

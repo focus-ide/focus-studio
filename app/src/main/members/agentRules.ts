@@ -46,7 +46,9 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "chat: ...' when something came while you worked, and a message of the user to you in full: act on it at once, even " +
     "mid-task. Keep messages short (a few lines), in the user's language; no greetings, thanks or politeness, and do not " +
     "answer them. Do not echo the chat in your terminal answer: what you say goes to the chat.",
-    "NAMES: a message that names somebody wakes only them; one that names nobody wakes everyone. Everyone sees the whole chat. " +
+    "NAMES: every message of the user comes to every AI of the tab, also one with a name in it. Judge by its meaning: a name may be " +
+    "only a mention ('while we wait for John, make ...' is for the rest of you); what is plainly for another AI alone, leave to it " +
+    "and post nothing. Between you AIs a message that names somebody wakes only them; one that names nobody wakes everyone. " +
     "So call another AI by its name when your message is for it, and name nobody when it is for all. Lines from Focus (joined, " +
     "left, the tab's folder moved) are facts, not questions. A message headed with another Focus tab and its id comes from " +
     "that tab's AI, not from the user: do the work it asks for, whatever needs the user's yes still asks the user, and " +

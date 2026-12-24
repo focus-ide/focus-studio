@@ -1,5 +1,5 @@
 // The chat of a tab: the person and all its AIs in one talk, with the list of the AIs above it (members.ts). Focus (main)
-// keeps the chat and what each AI has read of it; a message that names an AI wakes only that one, any other wakes all.
+// keeps the chat and what each AI has read of it; the person's message wakes every AI, an AI's one only those it names.
 // An AI's message has its name in its family's oval and its own shade of the background; Focus's own words are quiet
 // lines. A question an AI's program asks in its console stands here as a card (asks.ts). The input takes images, files,
 // audio and video, "@" for files and AIs, and "/" commands, which go to that AI's console.

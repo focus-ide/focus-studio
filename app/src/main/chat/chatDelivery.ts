@@ -65,7 +65,7 @@ function takeChat(m: Member): { text: string; told: () => void } | undefined {
     return { text: `[Focus chat] ${messageLine(id, one, st, agent)}`, told: () => { told(); markRead(id, agent, [one.n]); } };
   }
   const all = unreadBy(st, agent).length;
-  const text = `[Focus chat] new: ${order.map((x) => `#${x.n} ${nameOf(id, x.from)}${x.to?.includes(agent) ? " to you" : ""}`).join(", ")}` +
+  const text = `[Focus chat] new: ${order.map((x) => `#${x.n} ${nameOf(id, x.from)}${x.from !== "user" && x.to?.includes(agent) ? " to you" : ""}`).join(", ")}` +
     `${all > order.length ? ` (${all} unread in all)` : ""} - read them with chat_history`;
   return { text, told };
 }

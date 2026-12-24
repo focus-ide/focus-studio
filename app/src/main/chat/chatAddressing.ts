@@ -21,7 +21,7 @@ export function messageLine(id: string, m: ChatMsg, st: TabState, agent: MemberI
     ...(m.images?.length ? [`[images: ${m.images.map((p) => relToTab(id, p)).join(", ")} - chat_media(${m.n}) shows them]`] : []),
     ...(m.media?.length ? clipsNote(id, m, agent).split("\n") : []),
   ];
-  const about = [m.to ? `to ${m.to.map((x) => (x === agent ? "you" : nameOf(id, x))).join(", ")}` : "", re ? `reply to #${re.n} ${nameOf(id, re.from)}` : ""]
+  const about = [m.to && m.from !== "user" ? `to ${m.to.map((x) => (x === agent ? "you" : nameOf(id, x))).join(", ")}` : "", re ? `reply to #${re.n} ${nameOf(id, re.from)}` : ""]
     .filter(Boolean).join("; ");
   const head = `#${m.n} ${nameOf(id, m.from)}${about ? ` (${about})` : ""}` +
     `${m.like ? ` [the user ${m.like > 0 ? "👍" : "👎"}]` : ""}:`;
@@ -38,7 +38,7 @@ function nameRe(name: string): RegExp {
 }
 const FAMILY: Record<MemberKind, string> = { claude: "claude|клод(?:а|у|ы)?", codex: "chatgpt|gpt|codex|чатгпт|жпт|кодекс", // i18n-ignore: how they are called
   gemini: "gemini|antigravity|дж[еи]мин[аеи]й?|гемини" }; // i18n-ignore: how they are called
-/** Whom a message names: only they are woken. An AI's name anywhere in it; a message that begins with a family's word
+/** Whom a message names: an AI's message wakes only them, the user's wakes everyone all the same. An AI's name anywhere in it; a message that begins with a family's word
  *  ("Claude, ..." or "Claude and GPT, ...") speaks to all of that family. Nobody named: undefined, everyone wakes. */
 export function addressed(id: string, from: MessageFrom, text: string): string[] | undefined {
   const list = othersOf(id, from), hits = new Set<string>();
@@ -59,8 +59,10 @@ export function addressed(id: string, from: MessageFrom, text: string): string[]
   }
   return hits.size ? list.filter((m) => hits.has(m.id)).map((m) => m.id) : undefined;
 }
-/** The message wakes this AI. */
-export const wakes = (m: ChatMsg, mid: string) => !m.quiet && (!m.to || m.to.includes(mid));
+/** The message wakes this AI: the user's word every one of them (a name in it may be only a mention), an AI's only those it names. */
+export const wakes = (m: ChatMsg, mid: string) => !m.quiet && (m.from === "user" || named(m, mid));
+/** The message names this AI, or nobody: an answer is expected of it. */
+export const named = (m: ChatMsg, mid: string) => !m.to || m.to.includes(mid);
 
 const TEXT_MAX = 20_000;
 /** A message's text as the chat holds it: one longer than the chat takes goes whole into a file of the chat, its beginning and

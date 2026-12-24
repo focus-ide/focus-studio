@@ -6,7 +6,7 @@ import { memberSend } from "../members/terminalInput";
 import { setTabTitle, titleFromText } from "../tabs/tabTitle";
 import { type Member, memberOf, othersOf, TAB_GONE, tabs } from "../tabs/tabs";
 import { noteTeam } from "../tabs/teams";
-import { addressed, messageBody, messageLine, wakes } from "./chatAddressing";
+import { addressed, messageBody, messageLine, named } from "./chatAddressing";
 import { wakeMember, withNews } from "./chatDelivery";
 import { keepImages, imageSize } from "./chatImages";
 import { keepClips } from "./chatMedia";
@@ -61,9 +61,9 @@ export function postLastWords(m: Member, words: unknown, began = 0) {
   m.unsaid = true;
   postToChat(m.tab.id, m.id, words, { re: h.n });
 }
-/** The user's messages that wake an AI came to it. */
+/** The user's messages came to an AI. One that names only others needs no answer of it: its last words stay in its terminal. */
 export function noteHeard(m: Member, list: ChatMsg[]) {
-  const n = Math.max(0, ...list.filter((x) => x.from === "user" && wakes(x, m.id)).map((x) => x.n));
+  const n = Math.max(0, ...list.filter((x) => x.from === "user" && named(x, m.id)).map((x) => x.n));
   if (n) m.heard = { n, at: Date.now() };
 }
 

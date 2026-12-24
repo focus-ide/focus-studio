@@ -59,11 +59,29 @@ test("an AI does not address itself", () => {
 });
 
 test("whom a message wakes", () => {
-  const m = { n: 1, from: "user", text: "", at: 0 };
+  const m = { n: 1, from: "m3", text: "", at: 0 };
   assert.equal(wakes(m, "m1"), true);
   assert.equal(wakes({ ...m, to: ["m2"] }, "m1"), false);
   assert.equal(wakes({ ...m, to: ["m2"] }, "m2"), true);
   assert.equal(wakes({ ...m, quiet: true }, "m1"), false);
+});
+
+test("the user's word comes to everyone, a name in it or not; an AI's to those it names", () => {
+  const { postToChat } = main("chat/chatMessages"), { chatDue } = main("chat/chatReading"), { tabs } = main("tabs/tabs");
+  const { chatNews } = main("chat/chatDelivery");
+  addTab("t3", [["m1", "claude", "John"], ["m2", "codex", "Mary"], ["m3", "gemini", "Ernest"]]);
+  const due = () => tabs.get("t3").members.filter(chatDue).map((m) => m.id);
+  const [john, , ernest] = tabs.get("t3").members;
+  postToChat("t3", "user", "Пока ждём Эрнеста, гайз, нужен ещё один вариант");
+  assert.deepEqual(due(), ["m1", "m2", "m3"]);
+  assert.match(chatNews("t3", "m1"), /#1 [^(]*: Пока ждём/); // no "(to Ernest)": the name is only a mention
+  chatNews("t3", "m3");
+  assert.equal(john.heard, undefined, "no answer is asked of the one it does not name");
+  assert.equal(ernest.heard.n, 1);
+  chatNews("t3", "m2");
+  assert.deepEqual(due(), []);
+  postToChat("t3", "m1", "Mary, check it");
+  assert.deepEqual(due(), ["m2"]);
 });
 
 test("a message is read once its Enter went to the terminal it was typed into; else it goes to the next one, once", () => {
