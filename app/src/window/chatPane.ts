@@ -33,8 +33,9 @@ const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").repl
 const IMG_W = 180, IMG_H = 130, VIDEO_H = 220;
 /** The input dragged by the line above it: the least height, and the most as a share of the window (as in chat.css). */
 const INPUT_MIN = 40, INPUT_SHARE = 0.6;
-/** Messages drawn when the chat opens, and how many more each time the view nears the top. */
-const FIRST_MSGS = 150, MORE_MSGS = 100;
+/** Messages drawn when the chat opens, how many more each time the view nears an end of them, and the most at once: with
+ *  a long chat drawn whole every frame of the window takes many times longer. */
+const FIRST_MSGS = 150, MORE_MSGS = 100, MOST_MSGS = 300;
 /** Pictures within this of the view (the list's height: two and a half screens up and down) have their thumbnails;
  *  farther ones drop them, so their decoded pixels can go. */
 const IMG_MARGIN = "250% 0px 250% 0px";
@@ -76,12 +77,16 @@ export class ChatPane {
   private pending: { path: string; el: HTMLElement; media?: ChatMedia }[] = [];
   /** Clips still being prepared (frames, sound): the message waits for them. */
   private preparing = new Set<Promise<unknown>>();
-  /** The messages drawn: only the chat's tail, from all[shown] on (older ones are drawn as the view nears the top). */
+  /** The messages drawn: a part of the chat around the view, all[shown] to all[till - 1] (its end, when the chat opens). */
   private readonly msgs = new Map<number, { m: ChatMsg; el: HTMLElement }>();
   /** The whole chat in order, and by number. */
   private all: ChatMsg[] = [];
   private readonly byN = new Map<number, ChatMsg>();
   private shown = 0;
+  private till = 0;
+  /** Where the view was scrolled to last; Infinity once the list itself was drawn or scrolled by the program, so that this
+   *  is never taken for the person's own leap to the bottom. */
+  private lastTop = Infinity;
   /** Loads and drops the pictures' thumbnails as they come near the view and go far from it. */
   private readonly pics: IntersectionObserver;
   /** The view stood at the chat's end when it was last scrolled. */
@@ -151,7 +156,13 @@ export class ChatPane {
     this.input.addEventListener("keydown", (e) => this.key(e));
     this.pics = new IntersectionObserver((es) => { for (const e of es) this.picture(e.target as HTMLImageElement, e.isIntersecting); },
       { root: this.list, rootMargin: IMG_MARGIN });
-    this.list.addEventListener("scroll", () => { this.ended = this.atEnd(); this.fill(); }, { passive: true });
+    this.list.addEventListener("scroll", () => {
+      const l = this.list, by = l.scrollTop - this.lastTop;
+      this.lastTop = l.scrollTop;
+      this.ended = this.atEnd();
+      // thrown to the bottom of what is drawn (the scrollbar's thumb): the chat's end is meant
+      if (by > l.clientHeight * 2 && this.till < this.all.length && this.below() < 40) { this.drawEnd(); this.scrollEnd(); } else this.fill();
+    }, { passive: true });
     // the chat's half made narrower or wider (a frame opens, the border is dragged): a view at the end stays at the end
     this.sized = new ResizeObserver(() => { if (this.ended) this.scrollEnd(); });
     this.sized.observe(this.list);
@@ -161,10 +172,7 @@ export class ChatPane {
       this.all = all.sort((a, b) => a.n - b.n);
       this.byN.clear();
       for (const m of this.all) this.byN.set(m.n, m);
-      for (const { el } of this.msgs.values()) { this.unwatch(el); el.remove(); }
-      this.msgs.clear();
-      this.shown = Math.max(0, this.all.length - FIRST_MSGS);
-      for (const m of this.all.slice(this.shown)) this.put(m);
+      this.drawEnd();
       this.empty();
       this.scrollEnd();
       this.fill();
@@ -234,17 +242,22 @@ export class ChatPane {
     const atEnd = this.atEnd(), fresh = !this.byN.has(m.n);
     this.byN.set(m.n, m);
     if (fresh) this.all.push(m); else this.all[this.all.findIndex((x) => x.n === m.n)] = m;
-    if (!fresh && !this.msgs.has(m.n)) return; // a like on a message not drawn yet: it is drawn with it
-    const before = fresh && !still() && this.list.offsetParent ? this.snap() : undefined;
-    const el = this.put(m);
+    if (!fresh && !this.msgs.has(m.n)) return; // a like on a message not drawn now: it is drawn with it
+    let before: Map<Element, number> | undefined, el: HTMLElement | undefined;
+    if (!fresh) this.put(m);
+    else if (this.till === this.all.length - 1) {
+      if (atEnd && !still() && this.list.offsetParent) before = this.snap(); // from far above the end nothing slides: it is a leap
+      el = this.put(m);
+      this.till++;
+    } else if (m.from === "user") this.drawEnd(); // sent while reading far above; another's waits below, drawn when the view comes to it
     this.empty();
     if (fresh && m.from !== "user" && m.from !== "focus") { // its message takes the place of its "typing…" bubble for a moment
       this.typingHold.set(m.from, Date.now() + 3500);
       setTimeout(() => this.drawTyping(), 3600);
     }
     this.drawTyping();
-    if (atEnd || m.from === "user") this.scrollEnd();
-    if (before) this.glide(before, el);
+    if (atEnd || m.from === "user") { this.scrollEnd(); this.thin(true); }
+    if (before && el) this.glide(before, el);
     if (fresh && m.from === "user") for (const x of Array.from(this.list.querySelectorAll(".chat-msg.asking"))) x.classList.remove("asking");
     if (fresh && (m.ask || m.from === "user")) this.onAsked?.(m.ask && m.from !== "user" ? m : undefined);
   }
@@ -328,7 +341,9 @@ export class ChatPane {
     return b;
   }
 
-  private atEnd() { return this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40; }
+  /** How much of what is drawn lies below the view. */
+  private below() { return this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight; }
+  private atEnd() { return this.till >= this.all.length && this.below() < 40; }
 
   private empty() {
     const none = !this.all.length;
@@ -337,29 +352,80 @@ export class ChatPane {
     if (!none) hint?.remove();
   }
 
-  /** Older messages while the view is within two screens of the top (or the list does not fill the view yet). */
+  /** More messages while the view is within two screens of either end of the drawn ones (or they do not fill it yet). */
   private fill() {
-    const l = this.list;
-    if (this.shown > 0 && l.offsetParent && l.scrollTop < l.clientHeight * 2) { this.older(); requestAnimationFrame(() => this.fill()); }
+    const l = this.list, near = l.clientHeight * 2;
+    if (!l.offsetParent) return;
+    if (this.shown > 0 && l.scrollTop < near) this.older();
+    else if (this.till < this.all.length && this.below() < near) this.newer();
+    else return;
+    requestAnimationFrame(() => this.fill());
   }
 
-  /** The chunk before the drawn messages (back to all[upTo] when given), put above them without the view moving: the
-   *  first drawn message stays where it was on screen. */
+  private elAt(i: number) { return this.msgs.get(this.all[i]?.n)?.el; }
+  private drop(from: number, to: number) {
+    for (const m of this.all.slice(from, to)) {
+      const el = this.msgs.get(m.n)?.el;
+      if (el) { this.unwatch(el); el.remove(); }
+      this.msgs.delete(m.n);
+    }
+  }
+  /** all[from] to all[to - 1] drawn instead of what is. */
+  private draw(from: number, to: number) {
+    this.drop(this.shown, this.till);
+    this.lastTop = Infinity;
+    this.shown = Math.max(0, from);
+    this.till = Math.min(this.all.length, to);
+    for (const m of this.all.slice(this.shown, this.till)) this.put(m);
+  }
+  private drawEnd() { this.draw(this.all.length - FIRST_MSGS, this.all.length); }
+
+  /** A change above the view without the view moving: `el` stays where it was on screen. Every cell has its final size
+   *  already, so one correction holds (zero when the browser's scroll anchoring did it). */
+  private hold(el: HTMLElement | undefined, change: () => void) {
+    const top = el?.getBoundingClientRect().top ?? 0;
+    change();
+    if (!el) return;
+    this.list.scrollTop += el.getBoundingClientRect().top - top;
+    this.lastTop = Infinity;
+  }
+
+  /** The chunk before the drawn messages (back to all[upTo] when given). */
   private older(upTo = Infinity) {
     if (this.shown <= 0) return;
-    const from = Math.max(0, Math.min(upTo, this.shown - MORE_MSGS));
-    const anchor = this.msgs.get(this.all[this.shown]?.n)?.el, top = anchor?.getBoundingClientRect().top ?? 0;
-    for (const m of this.all.slice(from, this.shown)) this.put(m, anchor);
+    const from = Math.max(0, Math.min(upTo, this.shown - MORE_MSGS)), first = this.elAt(this.shown);
+    this.hold(first, () => { for (const m of this.all.slice(from, this.shown)) this.put(m, first); });
     this.shown = from;
-    // every cell has its final size already, so one correction holds (zero when the browser's scroll anchoring did it)
-    if (anchor) this.list.scrollTop += anchor.getBoundingClientRect().top - top;
+    this.thin(false);
+  }
+  /** The chunk after them. */
+  private newer() {
+    const to = Math.min(this.all.length, this.till + MORE_MSGS);
+    for (const m of this.all.slice(this.till, to)) this.put(m);
+    this.till = to;
+    this.thin(true);
   }
 
-  /** Message #n drawn (with everything between it and the drawn ones), for a jump to an old one. */
+  /** Too many drawn: some at the top (or the bottom) go, but none within three screens of the view, and no clip that plays. */
+  private thin(top: boolean) {
+    if (this.till - this.shown <= MOST_MSGS) return;
+    const view = this.list.getBoundingClientRect(), far = view.height * 3;
+    const goes = (i: number) => {
+      const el = this.elAt(i), r = el?.getBoundingClientRect();
+      return !!el && !!r && (top ? r.bottom < view.top - far : r.top > view.bottom + far) &&
+        !Array.from(el.querySelectorAll<HTMLMediaElement>("audio, video")).some((x) => !x.paused);
+    };
+    let i = top ? this.shown : this.till;
+    for (let over = this.till - this.shown - (MOST_MSGS - MORE_MSGS); over > 0 && goes(top ? i : i - 1); over--) i += top ? 1 : -1;
+    if (top) { this.hold(this.elAt(i), () => this.drop(this.shown, i)); this.shown = i; } else { this.drop(i, this.till); this.till = i; }
+  }
+
+  /** Message #n drawn, for a jump to it: with everything between when it is near, else with its own surroundings alone. */
   private reveal(n: number): HTMLElement | undefined {
     if (!this.msgs.has(n)) {
       const i = this.all.findIndex((m) => m.n === n);
-      if (i >= 0 && i < this.shown) this.older(Math.max(0, i - 5)); // a few before it for context
+      if (i >= 0 && i < this.shown && this.shown - i <= MORE_MSGS) this.older(i - 5); // a few before it for context
+      else if (i >= 0) this.draw(i - MORE_MSGS / 2, i + MORE_MSGS);
     }
     return this.msgs.get(n)?.el;
   }
@@ -468,6 +534,7 @@ export class ChatPane {
       acts.append(up, down);
     }
     if (!acts.childElementCount) acts.remove(); // the user's images alone: each image has its own copy icon
+    if (m.n === this.replyTo) el.classList.add("replying");
     if (old) { this.unwatch(old.el); old.el.replaceWith(el); } else this.list.insertBefore(el, before ?? this.typing);
     this.msgs.set(m.n, { m, el });
     for (const img of Array.from(el.querySelectorAll<HTMLImageElement>(".chat-imgs img"))) this.pics.observe(img);
@@ -762,5 +829,5 @@ export class ChatPane {
     this.page.appendChild(back);
   }
 
-  private scrollEnd() { this.ended = true; this.list.scrollTop = this.list.scrollHeight; }
+  private scrollEnd() { this.ended = true; this.lastTop = Infinity; this.list.scrollTop = this.list.scrollHeight; }
 }
