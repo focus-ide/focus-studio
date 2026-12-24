@@ -1,6 +1,6 @@
 // Reports of a problem in Focus (report_focus_problem): cleaned of every private name, shown to the person, sent only on
 // their yes. The cleaning serves crash reports too.
-import { app, ipcMain, nativeImage } from "electron";
+import { app, ipcMain, nativeImage, net } from "electron";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
@@ -172,8 +172,9 @@ async function sendReport(token: string, withImages: boolean): Promise<string> {
 /** One report to the server with its price paid; throws when the server does not answer. */
 export async function postReport(url: string, body: Buffer<ArrayBuffer>): Promise<{ ok: boolean; status: number; id: string }> {
   const ts = Date.now(), pow = await reportPow(crypto.createHash("sha256").update(body).digest("hex"), ts);
-  const res = await fetch(url, {
-    method: "POST", body, signal: AbortSignal.timeout(30_000),
+  // Chromium's network, not Node's: it knows the system's proxy and certificates, and a redirect does not lose the body
+  const res = await net.fetch(url, {
+    method: "POST", body, credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(30_000),
     headers: { "Content-Type": "application/json", "X-Focus-Ts": String(ts), "X-Focus-Pow": pow },
   });
   const id = res.ok ? String(((await res.json()) as { id?: string }).id ?? "") : "";
