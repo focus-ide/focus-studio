@@ -39,12 +39,19 @@
 .version-text { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); }
 .version-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 4px; align-items: center; }
 .versions-menu .version-acts button { padding: 2px 8px; }
+/* the key of "Frame to chat" is held: a cover over the page (src/window/grabCover.ts); its frame waits a moment, not to blink at Alt+Tab */
+.grab-cover { position: absolute; inset: 0; z-index: 2; overflow: hidden; cursor: crosshair; }
+.grab-cover::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--accent); border-radius: 6px; pointer-events: none; animation: grab-in .12s .12s both; }
+.grab-cover.clear::after, .grab-cover.clear > *, .mark-rect[hidden] { display: none; }
+.grab-cover > img { position: absolute; }
+@keyframes grab-in { from { opacity: 0; } }
 .mark-window { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--backdrop); }
 .mark-card { display: flex; flex-direction: column; gap: 8px; max-width: 100%; max-height: 100%; padding: 12px; border-radius: 10px; background: var(--pop-bg); box-shadow: var(--pop-shadow); }
 .mark-pic { position: relative; flex: 1; min-height: 0; align-self: center; cursor: crosshair; line-height: 0; }
 .mark-pic canvas { display: block; max-width: 80vw; max-height: calc(100vh - 260px); border-radius: 4px; }
 .mark-pic.picking { cursor: cell; }
 .mark-sel { position: absolute; box-sizing: border-box; border: 2px dashed var(--accent); background: #ffffff22; pointer-events: none; }
+.mark-sel.marking { border: 3px solid #ff2d2d; box-shadow: 0 0 0 2px #fff; background: none; }
 .mark-sel[hidden] { display: none; }
 .mark-modes { display: flex; gap: 4px; align-items: center; font-size: 12px; }
 .mark-modes > button { all: unset; cursor: pointer; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--text-mute); }
@@ -53,7 +60,8 @@
 .mark-size { flex: 1; text-align: right; color: var(--text-mute); }
 .mark-scale { padding: 3px 6px; border: 1px solid var(--btn-border); border-radius: 6px; background: var(--btn-bg); color: var(--text); font: inherit; outline: none; cursor: pointer; }
 .mark-dot { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; box-sizing: border-box; border: 3px solid #ff2d2d; border-radius: 50%; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
-.mark-dot::after { content: attr(data-n); position: absolute; right: -13px; top: -13px; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: #ff2d2d; color: #fff; font: bold 11px/16px sans-serif; text-align: center; }
+.mark-rect { position: absolute; box-sizing: border-box; border: 3px solid #ff2d2d; border-radius: 3px; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+.mark-dot::after, .mark-rect::after { content: attr(data-n); position: absolute; right: -13px; top: -13px; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: #ff2d2d; color: #fff; font: bold 11px/16px sans-serif; text-align: center; }
 .mark-note { box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font: inherit; outline: none; }
 .mark-note:focus { border-color: var(--accent); }
 .mark-row { display: flex; gap: 8px; align-items: center; }

@@ -3,6 +3,7 @@
 
 import { accountsPage, type AccountInput, type AccountView } from "./accountForms.js";
 import type { FilesApi } from "./filesPanel.js";
+import type { GrabKey } from "../tabTypes.js";
 import { lang, t } from "./i18n.js";
 import { h } from "./helpers.js";
 import { projectsPage, type ProjectsApi } from "./projectsPage.js";
@@ -23,6 +24,8 @@ export interface SettingsApi {
   /** ChatGPT asks the person for permission; own: the person's own Codex config decides that. */
   gptAsksGet(): Promise<{ on: boolean; own: boolean }>;
   gptAsksSet(on: boolean): Promise<void>;
+  grabKeyGet(): Promise<GrabKey>;
+  grabKeySet(k: GrabKey): Promise<void>;
   autoPauseGet(): Promise<boolean>;
   autoPauseSet(on: boolean): Promise<void>;
   versionsOnGet(): Promise<boolean>;
@@ -56,7 +59,7 @@ export function updateText(s: UpdateStatus): string {
 }
 
 /** page: the one shown first, General when not said. */
-export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<FilesApi, "openExternal">, page: "general" | "projects" | "subs" | "accounts" = "general") {
+export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<FilesApi, "openExternal">, page: "general" | "projects" | "subs" | "accounts" | "keys" = "general") {
   const back = h("div", "dlg-back focus-confirm settings-back");
   const win = h("div", "settings");
   const nav = h("nav", "settings-nav");
@@ -82,6 +85,7 @@ export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<Fil
     projects: [t("proj.title"), () => void projectsPage(api, body)],
     subs: [t("subs.title"), () => void subsPage(api, body)],
     accounts: [t("acc.title"), () => void accountsPage(api, body)],
+    keys: [t("keys.title"), () => void keysPage(api, body)],
   };
   for (const [id, [title, show]] of Object.entries(pages)) {
     const b = h("button", "settings-tab", title);
@@ -95,6 +99,16 @@ export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<Fil
     nav.appendChild(b);
     if (id === page) b.click();
   }
+}
+
+/** Hotkeys. */
+async function keysPage(api: SettingsApi, body: HTMLElement) {
+  const field = h("label", "dlg-field"), sel = h("select") as HTMLSelectElement;
+  for (const [v, name] of [["alt", "Alt"], ["ctrl", "Ctrl"], ["off", t("keys.off")]]) sel.add(new Option(name, v));
+  sel.value = await api.grabKeyGet();
+  sel.addEventListener("change", () => void api.grabKeySet(sel.value as GrabKey));
+  field.append(h("span", "", t("result.frameToChat")), sel);
+  body.replaceChildren(h("h2", "", t("keys.title")), field, h("p", "dlg-note", t("keys.grabNote")));
 }
 
 /** General: interface language (applied after a restart; the button restarts Focus with the tabs as they are). */

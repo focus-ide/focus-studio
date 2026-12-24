@@ -760,8 +760,10 @@ data work; each tab's page has its own storage).
   its copy and reads the console. Shots live in `.duo/tmp` for 30 minutes; one attached to the chat or put on the board
   stays. A copy pauses after a minute without calls and closes after ten (the next call opens it again).
 - **"Frame to chat"** (📷): grabs the window and opens it large: "Result only", "Area" or "Whole window", and the size of
-  what goes ("Full size", 1/2, 1/3, 1/4 of the side). Each click on the picture puts a red numbered ring; a note goes under
-  it. The picture with the rings goes to the chat as the user's message.
+  what goes ("Full size", 1/2, 1/3, 1/4 of the side). Each click on the picture puts a red numbered ring, a rectangle dragged over it is a
+  numbered mark too; a note goes under it. The picture with the marks goes to the chat as the user's message.
+  Faster: hold **Alt** and click the result - the same window opens with mark 1 at that spot, the caret in the note; with Alt held and
+  the mouse dragged mark 1 is a rectangle. While Alt is held the result has a frame around it and its page gets no clicks. The key: Settings → "Hotkeys".
 - **Versions** (off by default; Settings → General): the tab's folder becomes a git repository of its own on this computer (no
   remote, never pushed), and the AIs save a version with `duo_version` before each "done" of a stage. "Versions ▾" lists
   them: "Show" opens an old one read-only with a banner "Version <time> - view only · Back to the current"; "Return" asks
@@ -1064,6 +1066,7 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
 - **Projects** — the projects Focus knows and their settings (see "Projects").
 - **AI subscriptions** — a second Claude or ChatGPT beside the computer's own login (see "Subscriptions" in "The AIs of a tab").
 - **Accounts** — the hosting accounts, see above.
+- **Hotkeys** — "Frame to chat": the key held over the result (Alt, Ctrl or off; see "Result").
 
 ## Updates
 
@@ -1171,6 +1174,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - The whole window: Ctrl+plus / Ctrl+minus / Ctrl+0 — its size; F11 — full screen. No key closes or reloads it.
 - Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply; drag the line above it — its height (double-click — the usual one). "Stop" on the typing bubble — interrupt that AI.
 - AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI.
+- Result: hold Alt and click or drag a rectangle — "Frame to chat" with the first mark there.
 - Git panel: click a part — enlarge it; Esc or its header again — back; click a file — show it on the map.
 - Change map: drag empty space — move; drag a card — place it (double-click its header — put back); wheel — zoom
   (scroll over open code); click card — open; Ctrl+click — open one more; click empty — close all; double-click empty —

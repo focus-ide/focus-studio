@@ -62,6 +62,8 @@ export type FrameSet = "none" | "git" | "code" | "code_result" | "result" | "boa
 /** What the page shows, as the AIs are told of it (YouTube aside, it is in every set): the set, its frames, who chose it
  *  (a member's id; "user", "focus"), and whether it is the person's own choice, which the AIs leave alone. */
 export interface FramesInfo { set: FrameSet; frames: FrameKind[]; by: string; locked: boolean }
+/** The key held over the result for "Frame to chat" (Settings -> Hotkeys). */
+export type GrabKey = "alt" | "ctrl" | "off";
 
 /** A tab as the window knows it. The folder fields say where the tab's tools (map, git, code) look now: they change
  *  while its AIs work on, nothing restarts. */

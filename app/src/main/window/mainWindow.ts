@@ -8,6 +8,7 @@ import { loadSettings } from "../core/settings";
 import { loadStrings, tr } from "../core/strings";
 import { loadProjects } from "../projects/projects";
 import { initCrashReports } from "../reports/crashReports";
+import { watchGrabKey } from "../result/grabKey";
 import { unlockPointer, tabResults, stopResult } from "../result/resultPage";
 import { listSkins } from "./skinStore";
 import { listViews } from "./views";
@@ -59,6 +60,7 @@ export function createWindow(): BrowserWindow {
   win.webContents.on("before-input-event", (_e, input) => {
     if (input.type === "keyDown" && input.key === "Escape" && tabResults.size) unlockPointer();
   });
+  watchGrabKey(win);
   win.once("ready-to-show", () => mark("window ready-to-show"));
   return win;
 }

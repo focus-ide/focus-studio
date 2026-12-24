@@ -1,14 +1,15 @@
 // "Frame to chat" of the result frame: a picture of the window, of which the user sends only the result, an area of it or
 // all of it, with red numbered marks and a note - posted to the chat as the user's message.
 import type { ResultApi } from "./resultFrame.js";
+import { boxOf, LEAST, type Mark } from "./grabCover.js";
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
 
 /** A rectangle in the window grab's pixels. */
-interface Box { x: number; y: number; w: number; h: number }
+type Box = Mark;
 type GrabMode = "result" | "area" | "window";
 
-/** The marking window: marks stand where the user clicks (they keep their places when the choice changes). */
+/** The marking window: a click puts a ring, a rectangle is drawn with the mouse held (marks keep their places when the choice changes). */
 export class FrameToChat {
   /** The grab's pixels in one pixel of the window. */
   private readonly k: number;
@@ -17,11 +18,10 @@ export class FrameToChat {
   private mode: GrabMode = "result";
   private crop: Box;
   private area?: Box;
-  /** Marks in the grab's pixels: a mark outside the chosen part is not shown and not sent. */
-  private readonly marks: { x: number; y: number }[] = [];
-  /** Where the drawing of an area began. */
+  /** Marks in the grab's pixels, a spot without a size: a mark outside the chosen part is not shown and not sent. */
+  private readonly marks: Box[] = [];
+  /** Where the mouse was pressed. */
   private drag?: { x: number; y: number };
-  private dragged = false;
 
   private readonly back = h("div", "mark-window");
   private readonly modeBtns = new Map<GrabMode, HTMLButtonElement>();
@@ -33,13 +33,15 @@ export class FrameToChat {
   private readonly hintEl = h("span", "mark-hint", t("mark.hint"));
   private readonly send = h("button", "dlg-primary", t("mark.send")) as HTMLButtonElement;
 
-  /** full: the window's picture; fr: the result's place in the window; page: the tab's page, the window opens in it. */
+  /** full: the window's picture; fr: the result's place in the window; page: the tab's page, the window opens in it;
+   *  first: a mark made over the result, in the window's pixels. */
   constructor(private readonly full: HTMLImageElement, fr: DOMRect, private readonly page: HTMLElement,
-    private readonly id: string, private readonly api: Pick<ResultApi, "saveImage" | "chatPost">) {
+    private readonly id: string, private readonly api: Pick<ResultApi, "saveImage" | "chatPost">, first?: Mark) {
     const k = this.k = full.naturalWidth / window.innerWidth;
     this.whole = { x: 0, y: 0, w: full.naturalWidth, h: full.naturalHeight };
     this.result = this.clip({ x: fr.left * k, y: fr.top * k, w: fr.width * k, h: fr.height * k });
     this.crop = this.result;
+    if (first) this.marks.push({ x: first.x * k, y: first.y * k, w: first.w * k, h: first.h * k });
     this.build();
     this.wirePicture();
   }
@@ -83,43 +85,46 @@ export class FrameToChat {
     this.back.addEventListener("click", (e) => { if (e.target === this.back) this.close(); });
   }
 
-  /** On the picture: the area is drawn with the mouse held, then a click puts a mark. */
+  /** On the picture: the area is drawn with the mouse held; after that a click or a rectangle is a mark. */
   private wirePicture() {
     const { pic, sel } = this;
     pic.addEventListener("pointerdown", (e) => {
-      if (!this.picking()) return;
+      if (e.button !== 0) return;
       this.drag = this.at(e);
-      this.showSel({ ...this.drag, w: 0, h: 0 });
-      sel.hidden = false;
       pic.setPointerCapture(e.pointerId);
     });
-    pic.addEventListener("pointermove", (e) => { if (this.drag) this.showSel(boxOf(this.drag, this.at(e))); });
+    pic.addEventListener("pointermove", (e) => {
+      if (!this.drag) return;
+      const b = boxOf(this.drag, this.at(e));
+      sel.hidden = this.small(b);
+      this.showSel(b);
+    });
     pic.addEventListener("pointerup", (e) => {
       if (!this.drag) return;
-      const b = this.clip(boxOf(this.drag, this.at(e)));
+      const from = this.drag, b = this.clip(boxOf(from, this.at(e))), small = this.small(b);
       this.drag = undefined;
       sel.hidden = true;
-      this.dragged = true;
-      if (b.w >= 8 * this.k && b.h >= 8 * this.k) { this.area = b; this.crop = b; this.render(); }
-    });
-    pic.addEventListener("click", (e) => {
-      if (this.dragged) { this.dragged = false; return; } // the end of drawing the area, not a mark
-      if (this.picking()) return;
-      const p = this.at(e);
-      if (!this.inCrop(p)) return;
-      this.marks.push(p);
+      if (!this.picking()) this.marks.push(small ? { ...from, w: 0, h: 0 } : b);
+      else if (!small) this.area = this.crop = b;
       this.render();
       this.note.focus();
     });
   }
 
+  /** Too small for a rectangle on the screen: a click. */
+  private small(b: Box) { const px = this.crop.w / this.view.getBoundingClientRect().width; return b.w < LEAST * px && b.h < LEAST * px; }
+
   /** Drawing the area, not marking yet. */
   private picking() { return this.mode === "area" && !this.area; }
 
-  private inCrop = (m: { x: number; y: number }) => {
-    const crop = this.crop;
-    return m.x >= crop.x && m.y >= crop.y && m.x < crop.x + crop.w && m.y < crop.y + crop.h;
-  };
+  /** The marks of the chosen part, in its own pixels. */
+  private shownMarks(): Box[] {
+    const c = this.crop, right = c.x + c.w, bottom = c.y + c.h;
+    return this.marks.filter((m) => m.x < right && m.y < bottom && m.x + m.w >= c.x && m.y + m.h >= c.y).map((m) => {
+      const x = Math.max(m.x, c.x), y = Math.max(m.y, c.y);
+      return { x: x - c.x, y: y - c.y, w: Math.min(m.x + m.w, right) - x, h: Math.min(m.y + m.h, bottom) - y };
+    });
+  }
 
   private clip(b: Box): Box {
     const FW = this.whole.w, FH = this.whole.h;
@@ -153,12 +158,13 @@ export class FrameToChat {
     view.width = Math.round(crop.w);
     view.height = Math.round(crop.h);
     view.getContext("2d")!.drawImage(this.full, crop.x, crop.y, crop.w, crop.h, 0, 0, view.width, view.height);
-    for (const d of Array.from(pic.querySelectorAll(".mark-dot"))) d.remove();
-    this.marks.filter(this.inCrop).forEach((m, i) => {
-      const el = h("span", "mark-dot");
+    for (const d of Array.from(pic.querySelectorAll(".mark-dot, .mark-rect"))) d.remove();
+    this.shownMarks().forEach((m, i) => {
+      const box = m.w > 0 || m.h > 0, el = h("span", box ? "mark-rect" : "mark-dot"), pc = (v: number, of: number) => `${(v / of) * 100}%`;
       el.dataset.n = String(i + 1);
-      el.style.left = `${((m.x - crop.x) / crop.w) * 100}%`;
-      el.style.top = `${((m.y - crop.y) / crop.h) * 100}%`;
+      el.style.left = pc(m.x, crop.w);
+      el.style.top = pc(m.y, crop.h);
+      if (box) { el.style.width = pc(m.w, crop.w); el.style.height = pc(m.h, crop.h); }
       pic.appendChild(el);
     });
     for (const [m, b] of this.modeBtns) b.classList.toggle("on", m === mode);
@@ -166,6 +172,7 @@ export class FrameToChat {
     this.sizeEl.textContent = `${Math.round(crop.w / s)}×${Math.round(crop.h / s)}${mode === "window" ? " · " + t("mark.grabWindowNote") : ""}`;
     this.hintEl.textContent = this.picking() ? t("mark.grabAreaHint") : t("mark.hint");
     pic.classList.toggle("picking", this.picking());
+    this.sel.classList.toggle("marking", !this.picking());
     this.send.disabled = this.picking();
   }
 
@@ -183,16 +190,12 @@ export class FrameToChat {
     if (send.disabled) return; // the area is still being drawn, or it is on its way
     send.disabled = true;
     try {
-      const shown = this.marks.filter(this.inCrop).map((m) => ({ x: m.x - crop.x, y: m.y - crop.y }));
-      const path = await this.api.saveImage(await burn(this.full, crop, shown, frameScale()), "png");
+      const path = await this.api.saveImage(await burn(this.full, crop, this.shownMarks(), frameScale()), "png");
       await this.api.chatPost(this.id, note.value.trim() || t("mark.default"), undefined, [path]);
       this.close();
     } catch { send.disabled = false; }
   }
 }
-
-const boxOf = (a: { x: number; y: number }, b: { x: number; y: number }): Box =>
-  ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
 
 /** "Frame to chat" size: 1 = full, 2..4 = that part of the side. Kept for the whole app (every tab, every run),
  *  under the key it has in the windows of users. */
@@ -202,9 +205,9 @@ function frameScale(): number {
   return [1, 2, 3, 4].includes(s) ? s : 2;
 }
 
-/** The chosen part of the grab, made `scale` times smaller, with its marks burnt in: a red ring with a white edge and
- *  its number at each spot (drawn at the final size, so they stay readable). */
-async function burn(img: HTMLImageElement, crop: Box, marks: { x: number; y: number }[], scale = 1): Promise<Uint8Array> {
+/** The chosen part of the grab, made `scale` times smaller, with its marks burnt in: a red ring or rectangle with a white
+ *  edge and its number (drawn at the final size, so they stay readable). */
+async function burn(img: HTMLImageElement, crop: Box, marks: Box[], scale = 1): Promise<Uint8Array> {
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(crop.w / scale));
   c.height = Math.max(1, Math.round(crop.h / scale));
@@ -213,17 +216,23 @@ async function burn(img: HTMLImageElement, crop: Box, marks: { x: number; y: num
   g.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, c.width, c.height);
   const R = Math.max(14, Math.round(Math.min(c.width, c.height) * 0.045));
   marks.forEach((m, i) => {
-    const x = m.x / scale, y = m.y / scale;
-    g.lineWidth = Math.max(3, R / 4);
-    g.strokeStyle = "#fff";
-    g.beginPath(); g.arc(x, y, R + g.lineWidth / 2, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = "#ff2d2d";
-    g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.stroke();
-    const fs = Math.max(12, Math.round(R * 0.9));
+    const x = m.x / scale, y = m.y / scale, w = m.w / scale, hh = m.h / scale, box = w > 0 || hh > 0;
+    // a rectangle's line is thin and stands around what it marks, not over it
+    const lw = g.lineWidth = box ? Math.max(3, Math.round(R / 9)) : Math.max(3, R / 4), at = box ? lw / 2 : 0;
+    const line = (color: string, out: number) => {
+      g.strokeStyle = color;
+      g.beginPath();
+      if (box) g.rect(x - out, y - out, w + 2 * out, hh + 2 * out); else g.arc(x, y, R + out, 0, Math.PI * 2);
+      g.stroke();
+    };
+    line("#fff", at + lw / 2);
+    line("#ff2d2d", at);
+    const fs = Math.max(12, Math.round(R * 0.9)), edge = fs * 0.7 + 1;
     g.font = `bold ${fs}px sans-serif`;
     g.textBaseline = "middle";
     g.textAlign = "center";
-    const lx = x + R * 0.9, ly = y - R * 0.9;
+    // the number at the right top corner, inside the picture
+    const lx = Math.min(c.width - edge, box ? x + w : x + R * 0.9), ly = Math.max(edge, box ? y : y - R * 0.9);
     g.fillStyle = "#ff2d2d";
     g.beginPath(); g.arc(lx, ly, fs * 0.7, 0, Math.PI * 2); g.fill();
     g.fillStyle = "#fff";

@@ -2,7 +2,7 @@
 import { app, ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import type { MemberKind, SubInfo } from "../../tabTypes";
+import type { GrabKey, MemberKind, SubInfo } from "../../tabTypes";
 import { log } from "./log";
 import { readJson, writeSafe } from "./safeFile";
 
@@ -25,6 +25,8 @@ interface Settings {
   trustTabs?: boolean;
   /** What ChatGPT needs beyond its folders it asks the person, not Codex's automatic reviewer (codexMode). */
   gptAsks?: boolean;
+  /** The key held over the result for "Frame to chat" (alt when not said). */
+  grabKey?: GrabKey;
   /** The names given to AIs last, in any tab. */
   lastNames?: string[];
   /** An AI near the end of its usage limits is paused until they renew: everywhere, unless turned off. */

@@ -8,7 +8,9 @@ import { t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { FrameToChat } from "./frameToChat.js";
 import { openVersionsMenu, versionTime, type VersionRow, type VersionsApi } from "./versionsMenu.js";
+import { GrabCover, type Mark } from "./grabCover.js";
 import { h, named } from "./helpers.js";
+import type { GrabKey } from "../tabTypes.js";
 
 export type Device = "phone" | "phone-land" | "desktop";
 export interface ResultInfo { url?: string; file?: string; device: Device }
@@ -16,6 +18,7 @@ export interface ResultApi extends VersionsApi {
   resultState(id: string): Promise<ResultInfo>;
   resultDevice(id: string, device: string): void;
   resultRestart(id: string): Promise<unknown>;
+  grabKeyGet(): Promise<GrabKey>;
   resultGrab(rect: { x: number; y: number; width: number; height: number }): Promise<string>;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
   chatPost(id: string, text: string, re?: number, images?: string[]): Promise<unknown>;
@@ -59,6 +62,7 @@ export class ResultFrame {
   private verClose?: () => void;
   private viewing?: { hash: string; short: string; at: number; page: string; url?: string };
   private git = true;
+  private cover?: GrabCover;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: ResultApi) {
     const bar = this.head;
@@ -80,6 +84,10 @@ export class ResultFrame {
     this.newBtn.addEventListener("click", () => this.load());
     const grab = btn(`📷 ${t("result.frameToChat")}`, t("result.frameToChatTip"), "result-grab");
     grab.addEventListener("click", () => void this.mark());
+    // the key that does the same, as it is set now
+    grab.addEventListener("pointerenter", () => void api.grabKeyGet().then((k) => {
+      grab.title = t("result.frameToChatTip") + (k === "off" ? "" : `\n${t("result.frameToChatKey", { key: k === "ctrl" ? "Ctrl" : "Alt" })}`);
+    }));
     this.verBtn = btn(`${t("versions.title")} ▾`, t("versions.tip"), "result-versions-btn");
     this.verBtn.addEventListener("click", () => void this.versions());
     this.verBtn.hidden = true; // shown when versions are on in the settings
@@ -251,14 +259,28 @@ export class ResultFrame {
 
   /** "Frame to chat": the whole window is grabbed once; what of it goes, the marks and the note are chosen over it. */
   private async mark() {
-    if (!this.frame || !this.info.url) return;
-    const fr = this.frame.getBoundingClientRect();
+    const full = this.frame && this.info.url ? await this.grab() : undefined;
+    if (full) this.toChat(full);
+  }
+  /** The window opens over the tab; first: a mark that is there already. */
+  private toChat(full: HTMLImageElement, first?: Mark) {
+    if (this.frame) new FrameToChat(full, this.frame.getBoundingClientRect(), this.page, this.id, this.api, first).open();
+  }
+
+  /** The key of "Frame to chat" goes down or is let go: held, a click on the page or a rectangle drawn over it is the first mark. */
+  hold(on: boolean) {
+    this.cover?.release();
+    this.cover = undefined;
+    if (on && this.shown && this.frame && this.info.url && !this.page.querySelector(".mark-window") && !document.querySelector(".dlg-back"))
+      this.cover = new GrabCover(this.frameBox, () => this.grab(), (full, first) => this.toChat(full, first));
+  }
+
+  private async grab(): Promise<HTMLImageElement | undefined> {
     const data = await this.api.resultGrab({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }).catch(() => "");
-    if (!data) return;
+    if (!data) return undefined;
     const full = new Image();
     full.src = data;
     await full.decode().catch(() => undefined);
-    if (!full.naturalWidth) return;
-    new FrameToChat(full, fr, this.page, this.id, this.api).open();
+    return full.naturalWidth ? full : undefined;
   }
 }

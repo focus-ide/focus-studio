@@ -27,6 +27,7 @@ import { registerProjectsIpc } from "./projects/projects";
 import { registerSlashIpc } from "./projects/slashCommands";
 import { registerWorkFolderIpc } from "./projects/workFolder";
 import { registerReportIpc } from "./reports/problemReports";
+import { registerGrabKeyIpc } from "./result/grabKey";
 import { registerResultIpc } from "./result/resultPage";
 import { registerResultToolsIpc } from "./result/resultTools";
 import { registerEarlierTabsIpc } from "./tabs/earlierTabs";
@@ -72,6 +73,7 @@ export function registerIpc(project: string | undefined) {
 
   registerBoardIpc();
   registerResultIpc();
+  registerGrabKeyIpc();
   registerResultToolsIpc();
 
   registerProjectsIpc();

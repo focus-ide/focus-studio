@@ -182,6 +182,9 @@ contextBridge.exposeInMainWorld("focusApi", {
   versionView: (id: string, hash: string) => ipcRenderer.invoke("version-view", id, hash),
   versionBack: (id: string) => ipcRenderer.invoke("version-back", id),
   versionRestore: (id: string, hash: string) => ipcRenderer.invoke("version-restore", id, hash),
+  grabKeyGet: () => ipcRenderer.invoke("grab-key-get"),
+  grabKeySet: (k: string) => ipcRenderer.invoke("grab-key-set", k),
+  onGrabKey: (cb: (held: boolean) => void) => ipcRenderer.on("grab-key", (_e, held) => cb(held === true)),
   onResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("result", (_e, id, i) => cb(id, i)),
   onResultReload: (cb: (id: string, files: string[]) => void) =>
     ipcRenderer.on("result-reload", (_e, id, files) => cb(id, Array.isArray(files) ? files.map(String) : [])),

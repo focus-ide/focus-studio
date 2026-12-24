@@ -177,6 +177,7 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   pathForFile(f: File): string;
   // ---- the result ----
   resultTool(id: string, agent: string, op: string, args: Record<string, unknown>): Promise<string>;
+  onGrabKey(cb: (held: boolean) => void): void;
   onResult(cb: (id: string, info: ResultInfo) => void): void;
   onResultReload(cb: (id: string, files: string[]) => void): void;
   // ---- the rest ----
