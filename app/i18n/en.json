@@ -631,6 +631,7 @@
   "main.staleLockDetail": "Project: {dir}\nFile: {file}\nIt has not changed for a while and no git process works on this folder. Remove it only if git and programs using this repository (Unity, SourceTree, an IDE) are not doing anything now.",
   "main.jumpNotStarted": "The jump did not start: {why}. Nothing was touched.",
   "main.jumpConflicts": "{dir} has unresolved merge conflicts",
+  "main.jumpSubmodule": "folder {path} is a submodule now, and in branch {branch} it holds ordinary files: git does not put them over the submodule. Take the submodule out of the folder first (git submodule deinit {path})",
   "main.jumpCantStash": "git cannot put aside the changes in {dir}",
   "main.jumpBranchBusy": "branch {branch} is already checked out in another folder: {dir}",
   "main.jumpUnfinished": "{dir} has a merge, a cherry-pick, a revert or a rebase not finished: finish it or abort it first",

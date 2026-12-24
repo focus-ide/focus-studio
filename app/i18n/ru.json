@@ -631,6 +631,7 @@
   "main.staleLockDetail": "Проект: {dir}\nФайл: {file}\nЕго давно никто не обновлял, и ни один git не работает с этой папкой. Удаляй, только если git и программы с этим репозиторием (Unity, SourceTree, IDE) сейчас ничего не делают.",
   "main.jumpNotStarted": "Прыжок не начат: {why}. Ничего не тронуто.",
   "main.jumpConflicts": "в {dir} есть неразрешённые конфликты слияния",
+  "main.jumpSubmodule": "папка {path} сейчас сабмодуль, а в ветке {branch} в ней обычные файлы: git не кладёт их поверх сабмодуля. Сначала уберите сабмодуль из папки (git submodule deinit {path})",
   "main.jumpCantStash": "git не может отложить правки в {dir}",
   "main.jumpBranchBusy": "ветка {branch} уже открыта в другой папке: {dir}",
   "main.jumpUnfinished": "в {dir} не закончено слияние, перенос коммитов или rebase: сначала завершите его или отмените",

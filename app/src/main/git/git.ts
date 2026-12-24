@@ -264,13 +264,30 @@ export async function stashApply(dir: string, sha: string): Promise<void> {
   }
 }
 
+/** The file lies in a repository of its own inside the folder: a submodule, or one git knows nothing of. */
+function inOtherRepo(dir: string, p: string): boolean {
+  for (let d = path.posix.dirname(p); d !== "."; d = path.posix.dirname(d)) if (fs.existsSync(path.join(dir, d, ".git"))) return true;
+  return false;
+}
+/** The first submodule here (its files are in the folder) that branch `branch` has as ordinary files: git does not check
+ *  them out over the submodule's own. */
+export async function submoduleInTheWay(dir: string, branch: string): Promise<string | undefined> {
+  const subs = (await git(dir, ["ls-files", "-s", "-z"])).out.split("\0").filter((l) => l.startsWith("160000 ")).map((l) => l.slice(l.indexOf("\t") + 1));
+  for (const p of subs) {
+    if (!fs.existsSync(path.join(dir, p, ".git"))) continue;
+    if (/^\d+ (?:tree|blob) /.test((await git(dir, ["ls-tree", branch, "--", p])).out)) return p;
+  }
+  return undefined;
+}
+
 /** Takes away new files that a move brought into a folder and that are not wanted there after all: each only while git does
- *  not track it there and it is still exactly the blob it came from. Whatever else lies in the folder is not touched. */
+ *  not track it there and it is still exactly the blob it came from. Whatever else lies in the folder is not touched, and
+ *  nothing of a submodule: its files are not tracked here either, and may well be the same as the branch's. */
 async function dropNewFiles(dir: string, list: { sha: string; p: string }[]) {
   const here = list.filter((f) => !f.p.includes("\n") && fs.existsSync(path.join(dir, f.p)));
   if (!here.length) return;
   const tracked = new Set((await git(dir, ["ls-files", "-z"])).out.split("\0"));
-  const loose = here.filter((f) => !tracked.has(f.p));
+  const loose = here.filter((f) => !tracked.has(f.p) && !inOtherRepo(dir, f.p));
   if (!loose.length) return;
   const now = (await git(dir, ["hash-object", "--stdin-paths"], undefined, loose.map((f) => f.p).join("\n") + "\n")).out.split(/\r?\n/);
   loose.forEach((f, i) => { if (now[i] === f.sha) try { fs.unlinkSync(path.join(dir, f.p)); } catch { /* held: it stays */ } });
