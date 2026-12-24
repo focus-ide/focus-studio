@@ -1,12 +1,11 @@
 # Focus for the Mac: not signed by Apple, without updates. A push to the branch "mac" builds the disk images, for Apple
 # silicon and for Intel, and tries the program; the images and the pictures of it running are kept with the run. Both are
-# made on an Intel Mac: GitHub is often short of the others, and of these too, so two kinds are asked for and one is enough. A tag mac-0.1.94-1 on the same branch also puts the images out
-# as a pre-release of their own: the latest release, that of Windows, stays the latest.
+# made on an Intel Mac: GitHub is often short of the others, and of these too, so two kinds are asked for and one is enough.
+# mac-release.yml puts the images out.
 name: Mac trial
 on:
   push:
     branches: [mac]
-    tags: ['mac-*']
 permissions:
   contents: read
 concurrency:
@@ -122,27 +121,3 @@ jobs:
         with:
           path: build/mac-check/check-arm64.html
           archive: false
-  release:
-    if: startsWith(github.ref, 'refs/tags/mac-')
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: focus-mac-x64
-          path: dmg
-      - uses: actions/download-artifact@v7
-        with:
-          name: focus-mac-arm64
-          path: dmg
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          mv dmg/*-arm64.dmg Focus-mac-arm64.dmg
-          mv dmg/*-x64.dmg Focus-mac-intel.dmg
-          printf '%s\n' 'An early version for the Mac, macOS 13 or later. It does not update itself.' '' '- `Focus-mac-arm64.dmg`: Apple silicon, M1 or later' '- `Focus-mac-intel.dmg`: Intel' '' 'How to open it the first time: https://focusstudio.dev/start#on-a-mac' > notes.md
-          gh release create "$GITHUB_REF_NAME" Focus-mac-arm64.dmg Focus-mac-intel.dmg --prerelease --latest=false --title "Focus for Mac, early version (${GITHUB_REF_NAME#mac-})" --notes-file notes.md
