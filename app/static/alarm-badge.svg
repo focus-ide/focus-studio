@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 128" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3b2fc4"/><stop offset=".45" stop-color="#4a24a8"/><stop offset="1" stop-color="#6d1f95"/></linearGradient>
+    <linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset=".3" stop-color="#2c0a78" stop-opacity="0"/><stop offset="1" stop-color="#2c0a78" stop-opacity=".85"/></linearGradient>
+    <radialGradient id="blue" gradientUnits="userSpaceOnUse" cx="52" cy="4" r="118" gradientTransform="matrix(1.2 0 0 .72 -10 0)"><stop offset="0" stop-color="#4279ff"/><stop offset="1" stop-color="#4279ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lilac" gradientUnits="userSpaceOnUse" cx="190" cy="0" r="100" gradientTransform="matrix(1.2 0 0 .7 -38 0)"><stop offset="0" stop-color="#7a48e0"/><stop offset="1" stop-color="#7a48e0" stop-opacity="0"/></radialGradient>
+    <radialGradient id="rose" gradientUnits="userSpaceOnUse" cx="310" cy="14" r="110"><stop offset="0" stop-color="#bd4a9c"/><stop offset="1" stop-color="#bd4a9c" stop-opacity="0"/></radialGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d36ee"/><stop offset=".5" stop-color="#9a45f7"/><stop offset="1" stop-color="#c040f2"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6b2fe6"/><stop offset="1" stop-color="#7d43fb"/></linearGradient>
+    <linearGradient id="rimTop" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8fb2ff"/><stop offset=".45" stop-color="#d79bff"/><stop offset="1" stop-color="#ff8dc4"/></linearGradient>
+    <linearGradient id="rimLow" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7a1fdc"/><stop offset=".5" stop-color="#8a2df0"/><stop offset="1" stop-color="#8d57ff"/></linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset=".1" stop-color="#fff"/><stop offset=".62" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <mask id="upper"><rect width="340" height="128" fill="url(#fade)"/></mask>
+    <clipPath id="pill"><rect width="340" height="128" rx="64"/></clipPath>
+  </defs>
+  <g clip-path="url(#pill)">
+    <rect width="340" height="128" fill="url(#base)"/><rect width="340" height="128" fill="url(#lilac)"/><rect width="340" height="128" fill="url(#rose)"/><rect width="340" height="128" fill="url(#deep)"/><rect width="340" height="128" fill="url(#blue)"/>
+    <path d="M122 128C150 106 172 97 197 97C224 97 240 105 262 104C304 101 302 52 340 40V128Z" fill="url(#back)"/>
+    <path d="M122 128C150 106 172 97 197 97C224 97 240 105 262 104C304 101 302 52 340 40" fill="none" stroke="#f08bff" stroke-opacity=".75" stroke-width="2"/>
+    <path d="M156 128C172 116 184 112 200 112C222 112 236 117 258 115C300 110 312 80 340 74V128Z" fill="url(#front)" fill-opacity=".8"/>
+    <path d="M214 128C250 122 276 116 298 101C314 90 326 78 340 74V128Z" fill="#6a4bff" fill-opacity=".45"/>
+  </g>
+  <rect x="2.6" y="2.6" width="334.8" height="122.8" rx="61.4" fill="none" stroke="url(#rimLow)" stroke-width="5.2"/>
+  <rect x="2.6" y="2.6" width="334.8" height="122.8" rx="61.4" fill="none" stroke="url(#rimTop)" stroke-width="5.2" mask="url(#upper)"/>
+</svg>

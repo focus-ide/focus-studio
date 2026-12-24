@@ -11,6 +11,9 @@ import { startChoices } from "./pickAi.js";
 import { picksOf } from "./subs.js";
 
 const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+/** The badge's own clock, heavier than the one of the lines. */
+const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.4" r="8.6"/><path d="M12 9v4.7h3.2" stroke-width="2"/>'
+  + '<path fill="currentColor" stroke="none" d="M2.4 7.3C.5 6.5.7 3.3 2.9 1.9 5 .6 7.5 1 8 2.3 8.2 3 6 3.6 4.6 4.8 3.3 5.9 3 7.5 2.4 7.3ZM21.6 7.3C23.5 6.5 23.3 3.3 21.1 1.9 19 .6 16.5 1 16 2.3 15.8 3 18 3.6 19.4 4.8 20.7 5.9 21 7.5 21.6 7.3Z"/></svg>';
 const WHY = { closed: "alarm.whyClosed", tab: "alarm.whyTab", asleep: "alarm.whyAsleep" } as const;
 /** From the window to the edges of Focus (points); how long a line opens (ms, styles/alarms.css). */
 const EDGE = 8, UNFOLD_MS = 210;
@@ -34,7 +37,7 @@ export class Alarms implements AlarmHost {
   onClosed?: () => void;
 
   constructor(readonly id: string, readonly api: FocusApi, readonly members: Members) {
-    this.bell.innerHTML = CLOCK;
+    this.bell.innerHTML = BELL;
     this.bell.append(h("span"));
     this.bell.addEventListener("click", () => { if (this.box) this.close(); else this.open(); });
     this.add.innerHTML = PLUS;

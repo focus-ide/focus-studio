@@ -1,13 +1,17 @@
 /* The alarms of a tab: the clock at the end of the AIs' bar, the window with a line for each alarm and one of them open with its
    drums, their lines and cards in the chat (src/window/alarms.ts, alarmRow.ts, drum.ts). Light skins: light.css. */
 
-/* golden always; while an alarm is set, with a ring of its own and the time */
-.alarm-bell { --gold: #ffc45e; all: unset; flex: none; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 5px; padding: 0 10px 0 5px; border: 1.5px solid color-mix(in srgb, var(--gold) 62%, var(--field-border)); border-radius: 15px;
-  background: var(--field-bg); color: var(--gold); font: 600 13px var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
-.alarm-bell svg { flex: none; width: 20px; height: 20px; }
-.alarm-bell.none { width: 30px; padding: 0; justify-content: center; background: none; border-color: var(--field-border); }
+/* the badge: while an alarm is set, filled (alarm-badge.svg) and with the time; with none, a ring of the same colours */
+.alarm-bell { all: unset; position: relative; flex: none; height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px 0 10px; border-radius: 15px;
+  background: url("../alarm-badge.svg") 0 0 / 100% 100%; color: #fff; font: 700 12.5px var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
+.alarm-bell svg { flex: none; width: 16px; height: 16px; }
+.alarm-bell span { margin-left: 6px; padding-left: 6px; border-left: 1px solid #f3c6ffb0; line-height: 13px; padding-bottom: 2px; }
+.alarm-bell.none { width: 30px; padding: 0; justify-content: center; background: none; color: #a98cff; }
 .alarm-bell.none span { display: none; }
-.alarm-bell:hover { background: var(--hover); }
+.alarm-bell.none::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; background: linear-gradient(120deg, #5f8cff, #9a4dff 50%, #ff7fc0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.alarm-bell:hover { filter: brightness(1.15); }
+.alarm-bell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .alarm-pop {
   --al-card: color-mix(in srgb, var(--pop-bg) 45%, #0c0b12); --al-key: linear-gradient(color-mix(in srgb, var(--text) 10%, var(--pop-bg)), color-mix(in srgb, var(--text) 3%, var(--pop-bg)));

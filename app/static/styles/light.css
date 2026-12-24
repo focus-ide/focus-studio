@@ -28,7 +28,7 @@
   --al-well: color-mix(in srgb, var(--accent) 12%, #dfe3ea); --al-side: color-mix(in srgb, var(--accent) 8%, #dde1e9); --al-face: #fff; --al-band: rgba(30, 40, 70, .05); --al-band-edge: rgba(30, 40, 70, .13);
   --al-sign: var(--text-mute); --al-zero: var(--text-mute); }
 [data-light] .alarm-you { color: #1f5fbf; }
-[data-light] .alarm-bell { --gold: #a86400; }
+[data-light] .alarm-bell.none { color: #6a3fd6; }
 [data-light] .alarm-drum:focus::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 38%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)); }
 [data-light] .alarm-pop .alarm-who button { box-shadow: none; }
 [data-light] .alarm-sw { box-shadow: inset 0 1px 2px rgba(0, 0, 0, .2); }
