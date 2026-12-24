@@ -228,7 +228,8 @@ The one place to talk: everything the user writes goes there, everything the AIs
 - Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
   👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
   to the clipboard).
-- The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. A message over 20 000 characters stands in
+- The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. The line above the box is dragged up for a
+  higher one (up to 60% of the window), a double click on the line gives the usual height back; the tab keeps it, new tabs take the last one. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
   its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once. When an AI is free itself but its helpers are at work, a
   bubble with a dashed frame and two people says so, with their number; "Stop" there stops them. The helpers of ChatGPT
@@ -1168,7 +1169,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 
 - Tabs: click — switch; double-click title — rename; middle click or `×` — close after a 5 s red wave (click the tab to keep it); drag along the bar — another place. Jump — the button in the git panel head.
 - The whole window: Ctrl+plus / Ctrl+minus / Ctrl+0 — its size; F11 — full screen. No key closes or reloads it.
-- Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply. "Stop" on the typing bubble — interrupt that AI.
+- Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply; drag the line above it — its height (double-click — the usual one). "Stop" on the typing bubble — interrupt that AI.
 - AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI.
 - Git panel: click a part — enlarge it; Esc or its header again — back; click a file — show it on the map.
 - Change map: drag empty space — move; drag a card — place it (double-click its header — put back); wheel — zoom

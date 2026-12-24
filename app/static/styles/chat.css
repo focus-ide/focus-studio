@@ -109,8 +109,11 @@
 .chat-reply-btn:hover { color: var(--text); background: var(--sel); }
 /* the input over the whole width; under it the paperclip (left) and Send (right) */
 .chat-compose { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--card-border); }
+/* the line above the input, dragged for a higher one */
+.chat-grip { position: absolute; left: 0; right: 0; top: -5px; z-index: 1; height: 9px; cursor: row-resize; }
+.chat-grip:hover { background: linear-gradient(var(--split-hi), var(--split-hi)) center / 60% 2px no-repeat; }
 .chat-compose-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.chat-input { flex: none; width: 100%; min-height: 40px; max-height: 40vh; resize: vertical; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font-family: inherit; font-size: 13px; line-height: 1.45; outline: none; }
+.chat-input { flex: none; width: 100%; min-height: 40px; max-height: 60vh; resize: vertical; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font-family: inherit; font-size: 13px; line-height: 1.45; outline: none; }
 .chat-input:focus { border-color: var(--accent); }
 .chat-input::placeholder { color: var(--placeholder); }
 .chat-send { flex: none; }

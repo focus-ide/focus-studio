@@ -9,6 +9,7 @@
 // then from the frames. Every frame stays one element for the tab's life and is only placed (a page inside an iframe
 // starts over when its element is moved in the document).
 import type { FrameKind, FrameSet, FramesInfo } from "../tabTypes.js";
+import { drag } from "./helpers.js";
 import { t } from "./i18n.js";
 
 type Big = "map" | "board" | "result";
@@ -50,6 +51,8 @@ interface Layout {
   /** YouTube unfolded; its height under git and its width when it floats, in pixels. */
   yt: { open: boolean; h?: number; w?: number };
   consoleW?: number;
+  /** The message box's height, in pixels. */
+  input?: number;
 }
 interface Rect { x: number; y: number; w: number; h: number }
 /** A border that is dragged: to: the mouse, from the left top corner of the AIs' half; reset: the usual size again. */
@@ -203,12 +206,15 @@ export class Frames {
   get consoleWidth() { return this.layout.consoleW; }
   set consoleWidth(px: number | undefined) { this.layout.consoleW = px; this.save(); }
 
+  get inputHeight() { return this.layout.input; }
+  set inputHeight(px: number | undefined) { this.layout.input = px; this.save(); }
+
   /** The layout kept with the tab. What was asked for before it came is shown too. */
   apply(v: any) {
     if (v && typeof v === "object" && v.v >= 1 && v.v <= 4) {
       const l: Layout = {
         v: 4, swap: v.v === 1 || !!v.swap, set: "none", by: "focus", locked: false, split: {}, yt: { open: false },
-        chat: size(v.chat, 2, 98), consoleW: Number(v.consoleW) || undefined, // version 1: the chat stood at the left unless it was swapped
+        chat: size(v.chat, 2, 98), consoleW: Number(v.consoleW) || undefined, input: size(v.input, 40, 10_000), // version 1: the chat stood at the left unless it was swapped
       };
       if (v.v === 4) {
         if (Object.hasOwn(SETS, v.set)) { l.set = v.set; l.by = String(v.by ?? "focus"); l.locked = !!v.locked; }
@@ -342,18 +348,4 @@ export class Frames {
     this.onChange?.(this.info);
   }
   private save() { if (!this.early) this.keep(this.layout); }
-}
-
-/** A border held by the mouse until it is let go. */
-function drag(e: MouseEvent, move: (e: MouseEvent) => void, done: () => void) {
-  if (e.button !== 0) return;
-  e.preventDefault();
-  document.body.classList.add("resizing");
-  const up = () => {
-    window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
-    document.body.classList.remove("resizing");
-    done();
-  };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
 }

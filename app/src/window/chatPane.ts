@@ -14,7 +14,7 @@ import { familyClass, fullName, HELPERS, type Members } from "./members.js";
 import { whoEl, whoLine } from "./llmIcons.js";
 import { Suggest, afterName } from "./suggest.js";
 import { toWav, probe, grabFrames, IMAGE_FILE, MEDIA_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC } from "./clips.js";
-import { h, named } from "./helpers.js";
+import { drag, h, named } from "./helpers.js";
 
 const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
 const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.6"/><path d="M10.5 3.2V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.3"/></svg>';
@@ -29,6 +29,8 @@ const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").repl
 /** The largest a chat picture shows (.chat-imgs img in styles/chat.css) and a video (.chat-media video): each cell gets its
  *  final size from the picture's known size before anything loads, so nothing moves as pictures come and go. */
 const IMG_W = 180, IMG_H = 130, VIDEO_H = 220;
+/** The input dragged by the line above it: the least height, and the most as a share of the window (as in chat.css). */
+const INPUT_MIN = 40, INPUT_SHARE = 0.6;
 /** Messages drawn when the chat opens, and how many more each time the view nears the top. */
 const FIRST_MSGS = 150, MORE_MSGS = 100;
 /** Pictures within this of the view (the list's height: two and a half screens up and down) have their thumbnails;
@@ -93,6 +95,8 @@ export class ChatPane {
   onAsked?: (fresh?: ChatMsg) => void;
   /** A click on a reference to board items: the board has to be on the page. */
   onBoard?: () => void;
+  /** The input was dragged to another height; none: the usual one again. */
+  onHeight?: (px?: number) => void;
   /** A command for an AI's console. */
   onCommand?: (mid: string, text: string) => void;
 
@@ -117,7 +121,16 @@ export class ChatPane {
     // the input takes the whole width; the paperclip, the accounts' limits and Send go under it
     const bar = h("div", "chat-compose-bar");
     bar.append(clip, pick, members.limitsBox, send);
-    box.append(this.suggest.popup, this.input, bar);
+    // the line above the input is dragged: a higher input; a double click gives it its usual height back
+    const grip = h("div", "chat-grip");
+    grip.addEventListener("mousedown", (e) => {
+      const y0 = e.clientY, h0 = this.input.offsetHeight;
+      let moved = false;
+      drag(e, (ev) => { moved = true; this.inputHeight = Math.max(INPUT_MIN, Math.min(innerHeight * INPUT_SHARE, h0 + y0 - ev.clientY)); },
+        () => { if (moved) this.onHeight?.(this.input.offsetHeight); });
+    });
+    grip.addEventListener("dblclick", () => { this.inputHeight = undefined; this.onHeight?.(); });
+    box.append(grip, this.suggest.popup, this.input, bar);
     this.typing.hidden = true;
     this.list.append(this.typing);
     this.replyBar.hidden = true;
@@ -160,6 +173,8 @@ export class ChatPane {
   get value() { return this.input.value; }
   set value(v: string) { this.input.value = v; }
   focus() { this.input.focus(); }
+  /** In pixels; none: the usual one, of four lines. */
+  set inputHeight(px: number | undefined) { this.input.style.height = px ? `${Math.round(px)}px` : ""; }
   dispose() { clearTimeout(this.noteTimer); this.pics.disconnect(); this.sized.disconnect(); }
   /** The tab looks at another folder: "@" and "/" offer what is there. */
   folderChanged() { this.suggest.forget(); }

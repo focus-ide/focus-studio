@@ -34,3 +34,17 @@ export async function copyText(text: string): Promise<boolean> {
   ta.remove();
   return ok;
 }
+
+/** A border held by the mouse until it is let go. */
+export function drag(e: MouseEvent, move: (e: MouseEvent) => void, done: () => void) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  document.body.classList.add("resizing");
+  const up = () => {
+    window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+    document.body.classList.remove("resizing");
+    done();
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}

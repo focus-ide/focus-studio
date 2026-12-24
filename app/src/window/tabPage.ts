@@ -131,6 +131,7 @@ export class TabPage {
     void api.tabLayout(id).catch(() => undefined).then((l) => {
       this.frames.apply(l);
       if (this.frames.consoleWidth) this.consoles.setWidth(this.frames.consoleWidth);
+      this.chat.inputHeight = this.frames.inputHeight;
     });
     void api.memberStates(id).catch(() => ({})).then((all) => { for (const [mid, st] of Object.entries(all ?? {})) this.setMember(mid, st); });
   }
@@ -176,6 +177,7 @@ export class TabPage {
     this.frames.setProject(!!this.info.repo);
     this.frames.onChange = (now) => { api.tabFrames(this.info.id, now); this.requests.unseen.clear(); drawSwap(); };
     this.frames.onMoved = () => this.coverVideo();
+    this.chat.onHeight = (px) => { this.frames.inputHeight = px; };
     this.consoles.onMoved = () => this.coverVideo();
     this.consoles.onSize = () => this.frames.setConsole(!!this.consoles.current, this.consoles.width);
     this.consoles.onWidth = () => { this.frames.consoleWidth = this.consoles.width; };
