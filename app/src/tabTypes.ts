@@ -29,6 +29,10 @@ export interface MemberInfo {
 
 /** An AI of a tab in its export: whether its conversation goes into the archive. */
 export interface AiMemory { kind: MemberKind; name: string; memory: boolean }
+/** A heavy folder of a tab (path from the tab's folder, with "/"). remade: programs make it anew. */
+export interface HeavyPart { path: string; bytes: number; files: number; remade: boolean }
+/** The export's choice: whether a heavy folder goes along. */
+export interface PartChoice { path: string; on: boolean }
 
 /** What an AI does right now, as its line in the participants list shows it (from its hooks or session file). */
 export interface MemberDoing {

@@ -5,10 +5,12 @@ import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { h, named } from "./helpers.js";
 import { familyName, llmIcon } from "./llmIcons.js";
-import type { AiMemory } from "../tabTypes.js";
+import type { AiMemory, HeavyPart, PartChoice } from "../tabTypes.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
 export interface EarlierTab { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
+
+interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[] }
 
 export interface EarlierTabsApi {
   earlierTabs(): Promise<EarlierTab[]>;
@@ -19,10 +21,11 @@ export interface EarlierTabsApi {
   /** Asks for the place itself; {} = cancelled. */
   earlierTabMove(dir: string): Promise<{ dir?: string; error?: string }>;
   earlierTabDelete(dir: string): Promise<{ error?: string }>;
-  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), and its AIs. */
-  tabExportInfo(dir: string): Promise<{ bytes?: number; files?: number; ais?: AiMemory[]; error?: string }>;
+  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), its heavy folders (counted in
+   *  them), the bytes of the folder for temporary things that stay here, and its AIs. */
+  tabExportInfo(dir: string): Promise<ExportInfo & { error?: string }>;
   /** Asks for the place itself; {} = cancelled. job: the progress events' id. */
-  tabExport(dir: string, withMemory: boolean, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
+  tabExport(dir: string, withMemory: boolean, parts: PartChoice[], job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
   /** Asks for the .zip and reads it (not unpacked); {} = cancelled. */
   tabImportPick(): Promise<{ file?: string; title?: string; bytes?: number; memory?: boolean; error?: string }>;
   tabImport(file: string, job: string): Promise<{ dir?: string; title?: string; notes?: string[]; error?: string }>;
@@ -206,15 +209,35 @@ function askText(title: string, value: string): Promise<string | undefined> {
 /** Above this an export or import asks first (it takes a while and a lot of disk). */
 const BIG = 2 * 1024 * 1024 * 1024;
 
-/** The export's question: what goes in, with or without the AIs' memory (a line for each of them). true / false = go,
- *  undefined = cancelled. */
-function askExport(p: EarlierTab, info: { bytes?: number; files?: number; ais?: AiMemory[] }): Promise<boolean | undefined> {
+/** The export's question: what goes in - which of the heavy folders (what programs make anew is left out unless ticked), with
+ *  or without the AIs' memory (a line for each of them). undefined = cancelled. */
+interface ExportChoice { memory: boolean; parts: PartChoice[] }
+function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
-    box.append(h("h2", "", t("transfer.exportQ", { title: p.title })),
-      h("p", "dlg-note", t("transfer.exportWhat", { size: fmtBytes(info.bytes), n: info.files ?? 0 })));
-    if ((info.bytes ?? 0) > BIG) box.appendChild(h("p", "dlg-err", t("transfer.exportBig")));
+    const what = h("p", "dlg-note"), long = h("p", "dlg-err", t("transfer.exportBig")), heavy = h("div", "export-parts");
+    const parts = (info.parts ?? []).map((x) => ({ ...x, on: !x.remade }));
+    const count = () => {
+      const left = parts.filter((x) => !x.on), bytes = left.reduce((n, x) => n - x.bytes, info.bytes ?? 0);
+      what.textContent = t("transfer.exportWhat", { size: fmtBytes(bytes), n: left.reduce((n, x) => n - x.files, info.files ?? 0) });
+      long.hidden = bytes <= BIG;
+    };
+    for (const x of parts) {
+      const line = h("label", "export-part"), tick = h("input") as HTMLInputElement;
+      tick.type = "checkbox";
+      tick.checked = x.on;
+      tick.addEventListener("change", () => { x.on = tick.checked; count(); });
+      const name = h("span", "export-path", x.path);
+      name.title = x.path;
+      line.append(tick, name, h("small", "", x.remade ? t("transfer.exportRemade") : ""), h("span", "export-size", fmtBytes(x.bytes)));
+      heavy.append(line);
+    }
+    count();
+    box.append(h("h2", "", t("transfer.exportQ", { title: p.title })), what);
+    if (parts.length) box.append(h("p", "dlg-note", t("transfer.exportHeavy")), heavy);
+    if (info.tmp) box.append(h("p", "dlg-note", t("transfer.exportTmp", { size: fmtBytes(info.tmp) })));
+    box.append(long);
     const row = h("label", "upd-auto");
     const mem = h("input") as HTMLInputElement;
     mem.type = "checkbox";
@@ -239,7 +262,7 @@ function askExport(p: EarlierTab, info: { bytes?: number; files?: number; ais?: 
     back.appendChild(box);
     document.body.appendChild(back);
     requestAnimationFrame(() => back.classList.add("in"));
-    const done = (v?: boolean) => {
+    const done = (v?: ExportChoice) => {
       document.removeEventListener("keydown", key, true);
       back.classList.remove("in");
       setTimeout(() => back.remove(), 160);
@@ -247,7 +270,7 @@ function askExport(p: EarlierTab, info: { bytes?: number; files?: number; ais?: 
     };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } };
     document.addEventListener("keydown", key, true);
-    ok.addEventListener("click", () => done(mem.checked));
+    ok.addEventListener("click", () => done({ memory: mem.checked, parts: parts.map(({ path, on }) => ({ path, on })) }));
     no.addEventListener("click", () => done());
     back.addEventListener("mousedown", (e) => { if (e.target === back) done(); });
     ok.focus();
@@ -303,10 +326,10 @@ function transferCard(api: EarlierTabsApi, what: string) {
 export async function exportTab(api: EarlierTabsApi, p: EarlierTab) {
   const info = await api.tabExportInfo(p.dir);
   if (info.error) return void showError(info.error);
-  const withMemory = await askExport(p, info);
-  if (withMemory === undefined) return;
+  const choice = await askExport(p, info);
+  if (!choice) return;
   const card = transferCard(api, t("transfer.exporting", { title: p.title }));
-  const r = await api.tabExport(p.dir, withMemory, card.job);
+  const r = await api.tabExport(p.dir, choice.memory, choice.parts, card.job);
   if (r.error) card.end(r.error, { error: true });
   else if (!r.file) card.end(t("transfer.cancelled"));
   else card.end(t("transfer.exported", { title: p.title, size: fmtBytes(r.bytes) }), { notes: r.notes, file: r.file });

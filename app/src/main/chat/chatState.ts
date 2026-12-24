@@ -61,6 +61,8 @@ export interface TabState {
   aside?: Record<string, string | undefined>;
   /** The line an AI gets with its next delivery once its autopause is over. */
   autoBack?: Record<string, string | undefined>;
+  /** The folder's size in bytes when its AIs were last asked to go through it (tabUpkeep.ts). */
+  grown?: number;
   /** The panels as the user left them (the window's own shape: order, widths, terminals shown). */
   layout?: unknown;
 }

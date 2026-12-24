@@ -96,11 +96,15 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "refs/heads refs/remotes/origin`; `git log --all -i --grep=<word>`; `git log --all -S<text>`; `git log --all -- <path>`; " +
     "`git branch -a --contains <commit>`; show the candidates with dates and ask which one. REVIEW of a branch (a PR, " +
     "someone's work): call review_branch(branch, base?) - the map shows its changes and the answer gives the steps.",
-    ...(!versionsOn() ? [] : ["VERSIONS: the tab's folder is a local git repository of its own (no remote, never pushed; .duo, .drafts and " +
+    ...(!versionsOn() ? [] : ["VERSIONS: the tab's folder is a local git repository of its own (no remote, never pushed; .duo, .tmp, .drafts and " +
       "branches' copies stay out). When a stage of work in this folder is done, call duo_version(message) - one line saying " +
       "what this version has; the user sees the versions in the Result frame and may look at an old one or return the folder " +
       "to it. Never rewrite its history: only the user rolls back. When the chat says the folder was returned to a version, " +
       "go on from it and do not bring back what was undone."]),
+    "TEMPORARY FILES go into .tmp/ of the tab's folder: check shots and recordings, tries, intermediate builds, logs, unpacked " +
+    "downloads - all that may be deleted at any moment without breaking anything. Focus deletes there what nobody touched " +
+    "for a week, and neither the versions nor an export of the tab take it. What is needed to build again or to go on " +
+    "(sources, scripts, data) never goes there. Do not leave temporary files elsewhere in the folder: they pile up to gigabytes.",
     "SUMMARY: keep the tab's summary current with duo_summary(text) - Markdown: what the task is, what is done, decisions, what " +
     "is left, where things are. It replaces the whole of .duo/summary.md: read it first and keep what still holds. An AI " +
     "that joins later, or a tab opened again after a pause, starts from it.",
@@ -133,7 +137,7 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "result_wheel, result_pinch, result_touch (points in the shot's pixels; shot=<id> has them checked); a whole check in one " +
     "call: result_script. result_device changes your copy's size, result_eval runs code in it, result_open or result_reload " +
     "with clean=true give it empty storage, result_pin keeps it from reloading during a long check. After every change look " +
-    "at result_console. A change of a file the page loaded reloads it; keep drafts in .drafts/ of the folder. Shots live in " +
+    "at result_console. A change of a file the page loaded reloads it; keep drafts worth keeping in .drafts/ of the folder. Shots live in " +
     ".duo/tmp for 30 minutes: attach one to chat_post or copy it to keep it. A user's message with a frame marked by red " +
     "numbered rings means: look at those spots of the page.",
     "BOARD: a whiteboard shared with the user, kept with the tab. Put on it what is easier to see than to read: a plan, flows, a " +
