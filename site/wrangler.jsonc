@@ -1,8 +1,9 @@
 {
-  // The website, https://focusstudio.dev: files only, no code runs on the server.
+  // The website, https://focusstudio.dev: files, and worker.js for what is not one.
   // Cloudflare puts out site/public on every push to master that changes this folder.
   "name": "focus-site", // the Worker's name at Cloudflare: a build with another one fails
   "compatibility_date": "2026-12-22",
-  "assets": { "directory": "./public", "not_found_handling": "404-page" },
+  "main": "./worker.js",
+  "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "404-page" },
   "routes": [{ "pattern": "focusstudio.dev", "custom_domain": true }]
 }

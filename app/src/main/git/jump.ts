@@ -35,9 +35,16 @@ export function liveIn(repo: string, head?: string): Tab | undefined {
  */
 async function jumpCheck(x: Tab, repo: string, already: boolean): Promise<JumpResult> {
   for (const d of [repo, x.project]) { const why = await canStash(d); if (why) return why; }
+  const sub = already ? undefined : await submoduleBlocks(repo, x.branch!);
+  if (sub) return sub;
   const other = (await worktrees(repo)).find((w) => w.branch === x.branch && projectKey(w.dir) !== projectKey(x.project)
     && !(already && projectKey(w.dir) === projectKey(repo)));
   return other ? { message: tr("main.jumpNotStarted", { why: tr("main.jumpBranchBusy", { branch: x.branch ?? "", dir: other.dir }) }) } : undefined;
+}
+/** The main folder has a submodule where the branch has ordinary files: no checkout until the submodule is out of the way. */
+export async function submoduleBlocks(repo: string, branch: string): Promise<JumpResult> {
+  const p = await G.submoduleInTheWay(repo, branch);
+  return p ? { message: tr("main.jumpNotStarted", { why: tr("main.jumpSubmodule", { path: p, branch }) }) } : undefined;
 }
 /** Git can set this folder's work aside now, or why not. */
 export async function canStash(d: string): Promise<JumpResult> {

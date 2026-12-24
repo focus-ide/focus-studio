@@ -24,7 +24,7 @@ const electron = {
     getPreferredSystemLanguages: () => ["en"], whenReady: () => new Promise(nothing), on: nothing, setPath: nothing, quit: nothing,
   },
   ipcMain: { handle: nothing, on: nothing },
-  BrowserWindow: class {}, nativeImage: {}, session: {}, shell: {}, dialog: {}, clipboard: {}, Menu: {}, safeStorage: {},
+  BrowserWindow: class {}, nativeImage: {}, net: { fetch: (...a) => fetch(...a) }, session: {}, shell: {}, dialog: {}, clipboard: {}, Menu: {}, safeStorage: {},
 };
 /** Programs the code wanted to start: each a list of the program and its arguments; none of them starts. */
 const started = [];

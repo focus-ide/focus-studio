@@ -14,7 +14,7 @@ import {
 import * as G from "./git";
 import { shownTab } from "./gitFetch";
 import { pauseGit, resumeGit } from "./gitPause";
-import { askJump, canStash, type JumpError, liveIn, type MoveAnswer } from "./jump";
+import { askJump, canStash, type JumpError, liveIn, type MoveAnswer, submoduleBlocks } from "./jump";
 import { healLfs, lfsHeals } from "./lfsHeal";
 import { backTo, letGo, tellMainTaken, undone, type UndoStep } from "./moveSteps";
 import { noteMove, withRepoLock } from "./repoLock";
@@ -98,7 +98,7 @@ async function takeMain(repo: string, branch: string, x: Tab): Promise<JumpError
   const holder = liveIn(repo, cur), hb = holder?.branch;
   if (hb && hb !== cur)
     return { message: tr("main.jumpNotStarted", { why: tr("main.mainSwitched", { branch: cur, own: hb, title: titleOf(holder!) }) }) };
-  const why = await canStash(repo);
+  const why = (await canStash(repo)) ?? (await submoduleBlocks(repo, branch));
   if (why) return why;
   await lfsHeals.get(projectKey(repo));
   await releaseCopyBranch(repo, branch); // a copy left holding B lets it go: one branch, one folder
