@@ -135,8 +135,8 @@ async function flushCrashes() {
         log(`crash report: not sent, kept for the next start (${e instanceof Error ? e.message : e})`);
         return;
       }
-      // busy or full: try again on the next start; refused as it is: it would be refused again
-      if (!res.ok && (res.status === 429 || res.status >= 500)) { log(`crash report: not sent (${res.status}), kept for the next start`); return; }
+      // refused as it is (400, 413): it would be refused again; anything else (busy, full, nobody at the address) goes next time
+      if (!res.ok && res.status !== 400 && res.status !== 413) { log(`crash report: not sent (${res.status}), kept for the next start`); return; }
       log(res.ok ? `crash report sent: ${res.id}` : `crash report: refused by the server (${res.status}), dropped`);
       const now = loadCrashState();
       now.queue = (now.queue ?? []).filter((q) => q.at !== next.at || q.text !== next.text);

@@ -222,11 +222,14 @@ export class ReportNotice {
     this.list.splice(i, 1);
     if (this.list.length && this.back) this.show(); else this.fold();
     const out = await this.decide(p.token, a);
-    if (a !== "no") this.note(out);
+    if (a === "no") return;
+    if (out.startsWith("Not sent")) this.list.unshift(p); // it did not go: it waits on, to be sent again
+    this.note(out);
   }
 
   /** The outcome of a send, for a few seconds on the pill: sent, or why not. */
   private note(out: string) {
+    this.badge.hidden = !this.list.length;
     const ok = out.startsWith("Sent"); // sendReport's words: "Sent to the Focus developers…" / "Not sent: …"
     clearTimeout(this.noteTimer);
     this.noteTimer = setTimeout(() => { this.noteTimer = undefined; this.paint(); }, ok ? 4000 : 9000);

@@ -146,7 +146,6 @@ async function reportPow(hex: string, ts: number): Promise<string> {
 
 async function sendReport(token: string, withImages: boolean): Promise<string> {
   const r = preparedReports.get(token), url = reportUrl();
-  preparedReports.delete(token);
   if (!r || !url) return "The report is gone (Focus restarted?): nothing was sent.";
   const images = withImages ? r.images.map((b) => ({ type: "image/jpeg", data: b.toString("base64") })) : [];
   const body = Buffer.from(JSON.stringify({
@@ -156,13 +155,16 @@ async function sendReport(token: string, withImages: boolean): Promise<string> {
   try {
     const res = await postReport(url, body);
     if (res.ok) {
+      preparedReports.delete(token); // one that did not go stays: the person can send it again
       log(`problem report sent: ${res.id}`);
       return `Sent to the Focus developers (report ${res.id}), ${images.length ? `with ${images.length} screenshot(s)` : "without screenshots"}.`;
     }
     const why = res.status === 429 ? "too many reports from this computer today" : res.status === 507 ? "the report box on the server is full"
       : res.status === 413 ? "too big" : `the server refused it (${res.status})`;
+    log(`problem report not sent: ${why}`);
     return `Not sent: ${why}.`;
   } catch (e) {
+    log(`problem report not sent: ${e instanceof Error ? e.message : e}`);
     return `Not sent: the server did not answer (${e instanceof Error ? e.message : e}).`;
   }
 }

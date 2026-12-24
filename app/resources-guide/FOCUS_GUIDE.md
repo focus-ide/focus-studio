@@ -983,7 +983,8 @@ Problems of Focus itself:
   keeps the exact text folded under "Exactly what goes". Buttons: "Send", "Send without screenshots" (when there are
   screenshots), "Don't send" - mouse clicks only; keys never answer. Esc, a click outside or "Fold" fold the view back
   to the pill, and the focus stays where the person was typing. Several reports are shown one after another. After a
-  send the pill says for a few seconds whether it went. Nothing leaves without a click on a Send button.
+  send the pill says for a few seconds whether it went; one that did not go waits on and can be sent again. Nothing
+  leaves without a click on a Send button.
   With the text go only the Focus, Claude Code and system versions and a random number of the installation. Screenshots
   (up to 3) are re-encoded (their metadata dropped) but not cleaned - the person looks at them in the window.
 - Crash reports: when Focus itself fails (its main process, window, GPU process or a project's C# server, or the
