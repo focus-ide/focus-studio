@@ -32,8 +32,9 @@ A TypeScript file begins with a comment saying what it is for.
 
 They talk inside this computer only (`127.0.0.1`). An AI is started once, with one fixed address
 (`main/servers/toolAddress.ts`); main passes its calls on to the server of the folder the tab looks at now, so a tab can move between branches and projects while
-its AIs work on. A tool that concerns the tab itself (the chat, the board, a branch) goes from the server to the window
-(`server/UiHub.cs`, `window/tabRequests.ts`), from there to main, and the answer comes back the same way.
+its AIs work on. A tool that concerns the tab itself (the board, the result, a branch) goes from the server to the window
+(`server/UiHub.cs`, `window/tabRequests.ts`), from there to main, and the answer comes back the same way. The chat needs no
+window: the server asks main for it (`main/chat/chatCalls.ts`).
 
 ## The folders
 

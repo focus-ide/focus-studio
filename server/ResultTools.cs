@@ -36,7 +36,7 @@ public sealed class ResultTools(TabContext ctx)
         var answer = await Raw(hub, op, args, seconds);
         if (answer == null) { Say(hub.NoAnswer(ctx.Tab)); return result; }
         await AddImages(answer, result, Say);
-        await ChatNews.Append(hub, ctx, result);
+        await ChatNews.Append(ctx, result);
         return result;
     }
 

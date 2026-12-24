@@ -1,5 +1,5 @@
 // Audio and video clips of a chat: kept in the tab's folder, given to each AI in the form it can take.
-import { app, ipcMain } from "electron";
+import { app } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { relToTab } from "../tabs/tabFolders";
@@ -94,11 +94,9 @@ function mediaFor(id: string, agent: MemberId, n: number, start: number): string
   return JSON.stringify({ text: text.join("\n"), frames, audio });
 }
 
-export function registerChatMediaIpc() {
-  ipcMain.handle("chat-media", (_e, id: string, agent: string, n: number, start?: number, helper?: boolean) => {
-    const out = mediaFor(String(id), String(agent), Number(n), Math.max(0, Number(start) || 0));
-    const news = helper ? "" : chatNews(String(id), String(agent));
-    if (!news) return out;
-    try { const j = JSON.parse(out); j.text = `${j.text ?? ""}\n\n${news}`; return JSON.stringify(j); } catch { return out; }
-  });
+/** chat_media's answer, with the chat's news after its text. */
+export function chatMedia(id: string, agent: MemberId, n: number, start: number, helper: boolean): string {
+  const out = mediaFor(id, agent, n, start), news = helper ? "" : chatNews(id, agent);
+  if (!news) return out;
+  try { const j = JSON.parse(out); j.text = `${j.text ?? ""}\n\n${news}`; return JSON.stringify(j); } catch { return out; }
 }

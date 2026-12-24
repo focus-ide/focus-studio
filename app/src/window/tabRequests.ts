@@ -36,7 +36,6 @@ export class TabRequests {
   /** What an AI asked for; the answer for it. */
   async act(msg: any, s: Socket): Promise<string> {
     const id = this.page.info.id, agent = String(msg.agent ?? ""), str = (v: unknown) => (v ? String(v) : undefined);
-    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
     const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
     /** The answer of a move or a project's action; the person hears of an error too. */
     const told = (r: string | JumpAnswer) => {
@@ -66,11 +65,6 @@ export class TabRequests {
       case "send_to_tab": return this.sendTo(String(msg.tab ?? ""), String(msg.message ?? ""), agent);
       case "report_problem":
         return this.report(String(msg.text ?? ""), String(msg.summary ?? ""), String(msg.kind ?? ""), list(msg.images), Number(msg.pasted ?? 0));
-      case "chat_post":
-        return api.chatAgentPost(id, agent, String(msg.text ?? ""), num(msg.reply_to), list(msg.images), msg.quiet === true, msg.ask === true, msg.helper === true);
-      case "chat_media": return api.chatMedia(id, agent, Number(msg.n), Number(msg.start) || 0, msg.helper === true);
-      case "chat_news": return api.chatNews(id, agent);
-      case "chat_history": return api.chatHistory(id, agent, num(msg.after), num(msg.last), msg.helper === true);
       case "result": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
         const text = await api.resultTool(id, agent, String(op ?? ""), args);

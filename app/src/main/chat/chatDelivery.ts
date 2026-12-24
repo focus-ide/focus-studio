@@ -115,8 +115,6 @@ export const withNews = (id: string, agent: MemberId, answer: string) => {
 };
 
 export function registerDeliveryIpc() {
-  // the "New in chat" line of the board's and result's answers (the server's ChatNews asks for it)
-  ipcMain.handle("chat-news", (_e, id: string, agent?: string) => chatNews(String(id), String(agent ?? "")));
   // which AIs show a menu for the person on their screens: nothing is typed into them; once answered, news goes on
   ipcMain.on("members-waiting", (_e, id: string, who: unknown) => {
     id = String(id);

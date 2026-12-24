@@ -142,12 +142,6 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   // ---- the chat ----
   chatGet(id: string): Promise<ChatMsg[]>;
   chatPost(id: string, text: string, re?: number, images?: string[], media?: ChatMedia[]): Promise<unknown>;
-  chatAgentPost(id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean): Promise<string>;
-  /** chat_history: after = a message number, last = the latest N; neither = what the AI has not read. */
-  chatHistory(id: string, agent: string, after?: number, last?: number, helper?: boolean): Promise<string>;
-  /** The "New in chat" line a tool's answer ends with ("" when nothing is new for the AI). */
-  chatNews(id: string, agent: string): Promise<string>;
-  chatMedia(id: string, agent: string, n: number, start?: number, helper?: boolean): Promise<string>;
   onChatMsg(cb: (id: string, m: ChatMsg) => void): void;
   saveImage(bytes: Uint8Array, ext: string): Promise<string>;
   /** A chat image onto the clipboard as an image. */

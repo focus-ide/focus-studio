@@ -20,7 +20,8 @@ public sealed class UiHub
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    private sealed record Client(WebSocket Ws, SemaphoreSlim Send, string Tab)
+    /// <summary>Window: the tab's page itself, which does the requests; else a view's own short connection.</summary>
+    private sealed record Client(WebSocket Ws, SemaphoreSlim Send, string Tab, bool Window)
     {
         public long ChangesNo; // number of the last change map sent to it (only under Send)
     }
@@ -89,22 +90,25 @@ public sealed class UiHub
         return await BroadcastAsync(tab, msg, no);
     }
 
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _pending = new();
+    private sealed record Pending(string Tab, string Text, TaskCompletionSource<string> Answer);
+    private readonly ConcurrentDictionary<string, Pending> _pending = new();
 
-    /// <summary>Ask the tab's window to do something (e.g. create a PR with stored credentials) and wait for its answer.</summary>
+    /// <summary>Ask the tab's window to do something (e.g. create a PR with stored credentials) and wait for its answer. A window
+    /// that connects anew meanwhile (another folder, a lost connection) gets the request once more: what was on its way by the
+    /// old connection may not have come. The window does each request once and gives its answer to both.</summary>
     public async Task<string?> RequestAsync(string tab, JsonObject msg, TimeSpan timeout)
     {
         var id = Guid.NewGuid().ToString("N");
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pending[id] = tcs;
+        msg["type"] = "request";
+        msg["id"] = id;
+        var text = msg.ToJsonString();
+        _pending[id] = new(tab, text, tcs);
         try
         {
-            msg["type"] = "request";
-            msg["id"] = id;
-            var text = msg.ToJsonString();
             // The tab's window may be starting or reconnecting (it reconnects every second): wait for it a little.
             var until = DateTime.UtcNow + WindowWait;
-            while (await BroadcastAsync(tab, text) == 0)
+            while (await BroadcastAsync(tab, text, windowOnly: true) == 0)
             {
                 if (DateTime.UtcNow >= until) { _miss[tab] = NoWindow; return null; }
                 await Task.Delay(300);
@@ -128,13 +132,13 @@ public sealed class UiHub
     /// <summary>Any message for the tab's window (e.g. a commit message to put into the field).</summary>
     public Task<int> SendToTabAsync(string tab, JsonObject msg) => BroadcastAsync(tab, msg.ToJsonString());
 
-    private async Task<int> BroadcastAsync(string tab, string text, long changesNo = 0)
+    private async Task<int> BroadcastAsync(string tab, string text, long changesNo = 0, bool windowOnly = false)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
         int sent = 0;
         foreach (var (id, c) in _clients)
         {
-            if (c.Tab != tab) continue;
+            if (c.Tab != tab || (windowOnly && !c.Window)) continue;
             if (c.Ws.State != WebSocketState.Open) { _clients.TryRemove(id, out _); continue; }
             try { await SendAsync(c, bytes, CancellationToken.None, changesNo); sent++; }
             catch
@@ -160,13 +164,16 @@ public sealed class UiHub
         finally { c.Send.Release(); }
     }
 
-    public async Task RunClientAsync(WebSocket ws, string tab, CancellationToken ct)
+    public async Task RunClientAsync(WebSocket ws, string tab, bool window, CancellationToken ct)
     {
         var id = Guid.NewGuid();
-        var client = new Client(ws, new SemaphoreSlim(1, 1), tab);
+        var client = new Client(ws, new SemaphoreSlim(1, 1), tab, window);
         _clients[id] = client;
         try
         {
+            if (window)
+                foreach (var p in _pending.Values.Where(p => p.Tab == tab))
+                    await SendAsync(client, Encoding.UTF8.GetBytes(p.Text), ct);
             // Replay the tab's last data to a freshly connected panel.
             var replay = new List<(string Text, long ChangesNo)>();
             lock (_lock)
@@ -206,7 +213,7 @@ public sealed class UiHub
         {
             if (JsonNode.Parse(text) is not JsonObject msg) return;
             if ((string?)msg["type"] == "response" && (string?)msg["id"] is { } rid && _pending.TryGetValue(rid, out var waiter))
-                waiter.TrySetResult((string?)msg["text"] ?? "");
+                waiter.Answer.TrySetResult((string?)msg["text"] ?? "");
             if ((string?)msg["type"] is "review") ClientMessage?.Invoke(tab, msg);
             if ((string?)msg["type"] == "select")
             {
@@ -240,6 +247,24 @@ public sealed class TabContext(IHttpContextAccessor http)
             var h = http.HttpContext?.Request.Headers["X-Focus-Home"].ToString();
             return string.IsNullOrWhiteSpace(h) ? null : Path.GetFullPath(Path.Combine(Uri.UnescapeDataString(h), ".duo", "tmp"));
         }
+    }
+
+    public const string NoChat = "Focus did not answer. Call again.";
+    private static readonly HttpClient Focus = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(30) };
+
+    /// <summary>A call of the chat (post, history, media, news): asked of Focus itself (its address is in the header
+    /// X-Focus-Chat, set by Focus on the way), not of the window, which may be starting or busy. null = no answer.</summary>
+    public async Task<string?> ChatAsync(System.Text.Json.Nodes.JsonObject msg)
+    {
+        var to = http.HttpContext?.Request.Headers["X-Focus-Chat"].ToString();
+        if (string.IsNullOrWhiteSpace(to)) return null;
+        try
+        {
+            using var body = new StringContent(msg.ToJsonString(), Encoding.UTF8, "application/json");
+            using var r = await Focus.PostAsync(to, body);
+            return r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync() : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return null; }
     }
 
     /// <summary>The call is of a helper (subagent) of that AI (header X-Focus-Helper, set by Focus on the way).</summary>

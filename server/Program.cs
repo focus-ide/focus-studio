@@ -116,7 +116,7 @@ app.Map("/ws", async (HttpContext ctx, UiHub hub, ChangeMaps maps) =>
     var branch = ctx.Request.Query["branch"].ToString();
     if (!string.IsNullOrWhiteSpace(branch)) maps.Get(tab).Branch = branch; // the folder may be switched to another branch
     // the window is registered at once (requests from Claude reach it), then the tab's sheet comes
-    var run = hub.RunClientAsync(ws, tab, ctx.RequestAborted);
+    var run = hub.RunClientAsync(ws, tab, review || ctx.Request.Query.ContainsKey("branch"), ctx.RequestAborted);
     // the tab's own connection: whether its folder is on its branch is told on the next git tick
     if (review || ctx.Request.Query.ContainsKey("branch")) map.TellFolderAgain();
     await map.ShowAsync();

@@ -4,6 +4,7 @@ import * as net from "net";
 import * as path from "path";
 import { inFolder, projectKey, realPath } from "../core/folders";
 import { log } from "../core/log";
+import { chatCall } from "../chat/chatCalls";
 import { sleep } from "../core/processes";
 import { claudeHook } from "../members/claudeHooks";
 import { takeStatusLine } from "../members/claudeStatusLine";
@@ -17,7 +18,7 @@ export let statusPort = 0;
 /**
  * An AI is started once, with this address in its settings: whatever folder the tab's tools look at now, its calls find
  * the server of that folder. /mcp - the 'focus' tools (the tab in the X-Focus-Tab header); /hook?tab=&m=&e= - the hooks of
- * Claude and Gemini (JSON in, the answer back); /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty).
+ * Claude and Gemini (JSON in, the answer back); /chat?tab= - the chat's calls, from the tab's server; /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty).
  */
 /** A call by a program of this computer to this very address. A web page always names its origin, and one that made its own
  *  name point here (DNS rebinding) comes with that name as the host. */
@@ -35,6 +36,12 @@ export function startStatusServer(): Promise<void> {
       req.on("data", (c: Buffer) => chunks.push(c));
       req.on("end", () => {
         const body = Buffer.concat(chunks).toString("utf8");
+        if (u.pathname === "/chat") {
+          let text: string;
+          try { text = chatCall(u.searchParams.get("tab") ?? "", JSON.parse(body)); } catch (e) { log(`chat call: ${e}`); text = `Focus failed: ${e instanceof Error ? e.message : e}`; }
+          res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(text);
+          return;
+        }
         if (!m || (u.pathname !== "/line" && u.pathname !== "/hook")) { res.writeHead(204).end(); return; }
         if (u.pathname === "/line") { res.writeHead(204).end(); (m.kind === "gemini" ? takeGeminiLine : takeStatusLine)(m, body); return; }
         (m.kind === "gemini" ? geminiHook : claudeHook)(m, u.searchParams.get("e") ?? "", body).then((answer) => {
@@ -85,8 +92,10 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   // Gemini names the conversation of the call and the one it was begun in: a helper's differ
   const conv = (k: string) => new RegExp(`"antigravity\\.google/${k}"\\s*:\\s*"([^"]+)"`).exec(meta)?.[1];
   const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : !!call && calls!.has(call);
-  // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there
-  const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, "x-focus-home": encodeURIComponent(tab.home), ...(helper ? { "x-focus-helper": "1" } : {}) };
+  // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there; x-focus-chat: where the server
+  // asks for the chat
+  const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, "x-focus-home": encodeURIComponent(tab.home),
+    "x-focus-chat": `http://127.0.0.1:${statusPort}/chat?tab=${encodeURIComponent(tab.id)}`, ...(helper ? { "x-focus-helper": "1" } : {}) };
   if (body.length) { delete headers["transfer-encoding"]; headers["content-length"] = body.length; }
   const out = http.request({ host: "127.0.0.1", port: s.port, method: req.method, path: req.url, headers }, (r) => {
     res.writeHead(r.statusCode ?? 502, r.headers);

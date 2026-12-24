@@ -3,7 +3,6 @@ import { registerBoardIpc } from "./board/board";
 import { registerCallIpc } from "./chat/callPerson";
 import { registerDeliveryIpc } from "./chat/chatDelivery";
 import { registerChatImageIpc } from "./chat/chatImages";
-import { registerChatMediaIpc } from "./chat/chatMedia";
 import { registerChatIpc } from "./chat/chatMessages";
 import { registerChatPauseIpc } from "./chat/chatReading";
 import { registerSettingsIpc } from "./core/settings";
@@ -67,7 +66,6 @@ export function registerIpc(project: string | undefined) {
 
   registerChatIpc();
   registerChatImageIpc();
-  registerChatMediaIpc();
   registerChatPauseIpc();
   registerDeliveryIpc();
 

@@ -114,13 +114,8 @@ contextBridge.exposeInMainWorld("focusApi", {
   sendToTab: (id: string, text: string) => ipcRenderer.invoke("send-to-tab", id, text),
   chatGet: (id: string) => ipcRenderer.invoke("chat-get", id),
   chatPost: (id: string, text: string, re?: number, images?: string[], media?: unknown[]) => ipcRenderer.invoke("chat-post", id, text, re, images, media),
-  chatAgentPost: (id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean) =>
-    ipcRenderer.invoke("chat-agent-post", id, agent, text, re, images, quiet, ask, helper),
-  chatHistory: (id: string, agent: string, after?: number, last?: number, helper?: boolean) => ipcRenderer.invoke("chat-history", id, agent, after, last, helper),
-  chatNews: (id: string, agent: string) => ipcRenderer.invoke("chat-news", id, agent),
   chatCopyImage: (file: string) => ipcRenderer.invoke("chat-copy-image", file),
   chatThumb: (file: string) => ipcRenderer.invoke("chat-thumb", file),
-  chatMedia: (id: string, agent: string, n: number, start?: number, helper?: boolean) => ipcRenderer.invoke("chat-media", id, agent, n, start, helper),
   codexModels: (sub?: string) => ipcRenderer.invoke("codex-models", sub),
   geminiModels: () => ipcRenderer.invoke("gemini-models"),
   memberModels: (id: string) => ipcRenderer.invoke("member-models", id),

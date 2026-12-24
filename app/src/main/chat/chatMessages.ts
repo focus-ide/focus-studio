@@ -69,6 +69,7 @@ export function noteHeard(m: Member, list: ChatMsg[]) {
 
 /** Images an AI asked for that could not be attached (told to it in chat_post's answer). */
 const skippedImages = new WeakMap<ChatMsg, string[]>();
+export const notAttached = (m: ChatMsg): string[] => skippedImages.get(m) ?? [];
 
 /** The user's like (1), dislike (-1) or neither (0) on an AI's message; the AI hears of a new one. */
 function reactTo(id: string, n: number, like: 1 | -1 | 0) {
@@ -86,7 +87,7 @@ const HISTORY_MAX = 60;
 /** chat_history: by default what the AI has not read (after its cursor), else what follows message #after, or the
  *  latest `last` for context. What it returns counts as read; viewing the end never skips what is unread before it
  *  (the answer's "New in chat" line names those). */
-function chatHistory(id: string, agent: MemberId, o: { after?: number; last?: number; helper?: boolean } = {}): string {
+export function chatHistory(id: string, agent: MemberId, o: { after?: number; last?: number; helper?: boolean } = {}): string {
   const news = (text: string) => (o.helper ? text : withNews(id, agent, text)); // a helper only looks: nothing counts as read by its AI
   const st = tabState(id);
   if (!st.msgs.length) return "The chat is empty.";
@@ -129,20 +130,6 @@ export function registerChatIpc() {
     if (!loadSettings().started) saveSettings({ started: true });
     return postToChat(String(id), "user", String(text ?? ""), { re, images: strs(images), media: Array.isArray(media) ? media.filter((m) => m && typeof m === "object") : [] });
   });
-  ipcMain.handle("chat-agent-post", (_e, id: string, agent: string, text: string, re?: number, images?: string[], quiet?: boolean, ask?: boolean, helper?: boolean) => {
-    if (!memberOf(String(id), String(agent))) return tabs.has(String(id)) ? "You are not in this tab's chat any more." : TAB_GONE;
-    const m = postToChat(String(id), String(agent), String(text ?? ""), { re, images: strs(images), quiet: quiet === true, ask: ask === true });
-    if (typeof m === "string") return m;
-    const skipped = skippedImages.get(m);
-    return (helper ? (x: string) => x : (x: string) => withNews(String(id), String(agent), x))(`Posted to the chat as #${m.n}` +
-      (m.images?.length ? ` with ${m.images.length} image(s)` : "") + (m.quiet ? " (quiet: it wakes nobody)" : "") +
-      (skipped?.length ? `; not attached (not readable image files): ${skipped.join(", ")}` : "") + ".");
-  });
-  ipcMain.handle("chat-history", (_e, id: string, agent?: string, after?: number, last?: number, helper?: boolean) =>
-    chatHistory(String(id), String(agent ?? ""), {
-      after: typeof after === "number" && Number.isFinite(after) ? after : undefined,
-      last: typeof last === "number" && Number.isFinite(last) ? last : undefined, helper: helper === true,
-    }));
   ipcMain.on("chat-react", (_e, id: string, n: number, like: number) => reactTo(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
   ipcMain.handle("tab-layout", (_e, id: string) => tabState(String(id)).layout ?? loadSettings().duoLayout ?? null);
   ipcMain.on("tab-set-layout", (_e, id: string, layout: unknown) => {
