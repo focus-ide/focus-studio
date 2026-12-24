@@ -13,7 +13,7 @@ const HOUR = 3600;
 let start = Date.UTC(2030, 0, 1), n = 0, tab, john, typed;
 const now = () => Date.now() / 1000;
 /** The account's 5-hour window at a percent, renewing at a moment. */
-const five = (pct, resets) => takeLimits("claude", { pct, resets }, undefined);
+const five = (pct, resets) => takeLimits({ kind: "claude" }, { pct, resets }, undefined);
 const state = () => tabState(tab.id);
 
 beforeEach(() => {

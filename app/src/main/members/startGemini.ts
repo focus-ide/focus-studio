@@ -81,7 +81,7 @@ export function startGemini(m: Member, keep: boolean) {
     ...(pick ? ["--model", pick.model, ...(pick.effort === NO_EFFORT ? [] : ["--effort", pick.effort])] : []),
     ...(resume ? ["--conversation", resume] : []),
   ];
-  const env = cliEnv();
+  const env = cliEnv(m);
   env.AGY_CLI_OSC7501 = "on"; // its state in its output (geminiSignals)
   env.AGY_CLI_OSC94 = "off";
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");

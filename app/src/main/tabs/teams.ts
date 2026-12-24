@@ -1,18 +1,19 @@
-// The AIs that worked together in a tab: each kind once, kept for the last tabs that had several (userData/teams.json). The
+// The AIs that worked together in a tab: each kind once (once for each subscription it works under), kept for the last tabs that had several (userData/teams.json). The
 // start screen and the "+" menu offer the most frequent of them. A tab stays counted after its folder is deleted.
 import { app, ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import type { MemberKind, StartChoices } from "../../tabTypes";
+import type { AiPick, MemberKind, StartChoices } from "../../tabTypes";
 import { readTabState, type TabState, tabState, tabStateFile } from "../chat/chatState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { readJson, writeSafe } from "../core/safeFile";
 import { installedKinds } from "../members/programs";
+import { aiKey, isSubId, subGone } from "../members/subscriptions";
 import { homeDirs, tabFolderOf } from "./tabFolders";
 
-/** dir: the tab's folder (projectKey); at: the last word of an AI in it (ms). */
-export interface Team { dir: string; kinds: MemberKind[]; at: number }
+/** dir: the tab's folder (projectKey); kinds: its AIs (aiKey); at: the last word of an AI in it (ms). */
+export interface Team { dir: string; kinds: string[]; at: number }
 
 /** So many tabs with several kinds are kept: those used last. */
 const KEEP = 50;
@@ -21,21 +22,30 @@ const SAVE_EVERY = 5000;
 const ORDER: MemberKind[] = ["claude", "codex", "gemini"];
 const file = () => path.join(app.getPath("userData"), "teams.json");
 
-/** The kinds of AIs that said at least a word in a tab, those that left it too. */
-export function kindsAtWork(st: Pick<TabState, "msgs" | "members">): MemberKind[] {
+/** An AI by its key (aiKey); undefined: not one. */
+function aiOf(key: unknown): AiPick | undefined {
+  const [kind, sub] = String(key).split(":");
+  return (ORDER as string[]).includes(kind) && (sub === undefined || isSubId(sub)) ? { kind: kind as MemberKind, ...(sub ? { sub } : {}) } : undefined;
+}
+/** Each once, in the order of the menus. */
+const inOrder = (keys: string[]) => [...new Set(keys)].sort((a, b) => ORDER.indexOf(aiOf(a)!.kind) - ORDER.indexOf(aiOf(b)!.kind) || (a < b ? -1 : 1));
+
+/** The AIs (aiKey) that said at least a word in a tab, those that left it too. */
+export function kindsAtWork(st: Pick<TabState, "msgs" | "members">): string[] {
   const spoke = new Set(st.msgs.map((m) => m.from));
-  return ORDER.filter((k) => st.members?.some((m) => m.kind === k && spoke.has(m.id)));
+  return inOrder((st.members ?? []).filter((m) => spoke.has(m.id)).map(aiKey));
 }
 
-/** The kinds that worked together, the most frequent first, of equal ones the last used; without those that need a program
- *  the computer has not. */
-export function rankTeams(list: Team[], installed: Record<MemberKind, boolean>): MemberKind[][] {
-  const by = new Map<string, { kinds: MemberKind[]; n: number; at: number }>();
+/** The AIs that worked together, the most frequent first, of equal ones the last used; without those that need a program
+ *  the computer has not or a subscription that was deleted. */
+export function rankTeams(list: Team[], installed: Record<MemberKind, boolean>): AiPick[][] {
+  const by = new Map<string, { kinds: string[]; n: number; at: number }>();
   for (const x of list) {
     const key = x.kinds.join(), was = by.get(key);
     by.set(key, { kinds: x.kinds, n: (was?.n ?? 0) + 1, at: Math.max(was?.at ?? 0, x.at) });
   }
-  return [...by.values()].filter((x) => x.kinds.every((k) => installed[k])).sort((a, b) => b.n - a.n || b.at - a.at).map((x) => x.kinds);
+  return [...by.values()].sort((a, b) => b.n - a.n || b.at - a.at).map((x) => x.kinds.map((k) => aiOf(k)!))
+    .filter((ais) => ais.every((x) => installed[x.kind] && !subGone(x)));
 }
 
 let known: Team[] | undefined;
@@ -56,7 +66,7 @@ function teams(): Team[] {
   const r = readJson<{ teams: Team[] }>(file(), (v) => Array.isArray(v?.teams));
   if (r.value) {
     return (known = newestOf(r.value.teams.flatMap((x) => {
-      const kinds = ORDER.filter((k) => Array.isArray(x?.kinds) && x.kinds.includes(k));
+      const kinds = inOrder(Array.isArray(x?.kinds) ? x.kinds.map(String).filter(aiOf) : []);
       return typeof x?.dir === "string" && kinds.length > 1 ? [{ dir: x.dir, kinds, at: Number(x.at) || 0 }] : [];
     })));
   }
@@ -74,7 +84,7 @@ function save() {
   try { writeSafe(file(), JSON.stringify({ teams: known })); } catch (e) { log(`teams: ${e}`); }
 }
 
-/** An AI said something in a tab: which kinds work in it is noted once there are several. */
+/** An AI said something in a tab: which AIs work in it is noted once there are several. */
 export function noteTeam(id: string) {
   const dir = tabFolderOf(id), kinds = dir ? kindsAtWork(tabState(id)) : [];
   if (!dir || kinds.length < 2) return;

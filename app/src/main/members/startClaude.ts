@@ -64,8 +64,8 @@ export function startClaude(m: Member, keep: boolean) {
   // Lazy require: native module, loaded only in main process.
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   const tab = m.tab, cfg = writeClaudeConfig(m), { resume, goesOn } = conversationOf(m, keep);
-  if (tabTrusted(tab.home)) { const why = trustForClaude(tab.home); if (why) log(`claude [${tab.id}:${m.id}]: the folder's trust is not written: ${why}`); }
-  if (resume) ensureSessionIn(tab.home, resume); // claude looks for a conversation by the folder it starts in
+  if (tabTrusted(tab.home)) { const why = trustForClaude(tab.home, m.sub); if (why) log(`claude [${tab.id}:${m.id}]: the folder's trust is not written: ${why}`); }
+  if (resume) ensureSessionIn(tab.home, resume, m.sub); // claude looks for a conversation by the folder it starts in
   const pick = tabState(tab.id).models?.[m.id];
   const claudeArgs = [
     ...(resume ? ["--resume", resume] : []),
@@ -75,7 +75,7 @@ export function startClaude(m: Member, keep: boolean) {
     // Live self-test runs unattended on a temp copy: accept file edits without prompts.
     ...(liveSelftest ? ["--permission-mode", "acceptEdits"] : []),
   ];
-  const env = cliEnv();
+  const env = cliEnv(m);
   // Claude's classic renderer: the conversation goes into the terminal's history (scrollbar, wheel back to the start).
   // The full-screen one draws on the alternate screen, which has no history; the wheel goes to claude.
   env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = "1";

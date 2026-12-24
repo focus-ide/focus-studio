@@ -22,6 +22,7 @@
 [data-light] .chat-msg.from-user { border-color: #6ea6f5; background: linear-gradient(135deg, #dbe9ff, #f3f8ff); }
 [data-light] .chat-meta { color: var(--text-mute); }
 [data-light] .from-ai .chat-copy:not(.done), [data-light] .from-ai .chat-reply-btn { color: var(--text-dim); }
+[data-light] .aim { --sub-shadow: rgba(0, 0, 0, .28); }
 [data-light] .lim-bar u { box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); }
 /* code on the change map */
 [data-light] .lcm-t { color: #26313d; }

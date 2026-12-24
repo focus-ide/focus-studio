@@ -2,8 +2,8 @@
 import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import { home } from "../core/processes";
-import { tabOf } from "../tabs/tabs";
+import { claudeHome } from "../members/subscriptions";
+import { presentIn, type Tab, tabOf } from "../tabs/tabs";
 
 interface SlashItem { name: string; description: string; source: string }
 
@@ -32,11 +32,14 @@ function frontMatter(text: string): { name?: string; description?: string; body:
   return { name: get("name"), description: get("description"), body: m[2] };
 }
 
-function listSlash(project: string): SlashItem[] {
+/** The user's own ones are those of the tab's Claudes, each by the subscription it works under. */
+function listSlash(t: Tab): SlashItem[] {
+  const project = t.home, claudes = presentIn(t).filter((m) => m.kind === "claude").map((m) => m.sub);
+  const homes = [...new Set(claudes.length ? claudes : [undefined])].map((sub) => claudeHome(sub));
   const out: SlashItem[] = builtinCommands.map(([name, description]) => ({ name, description, source: "claude" }));
   const add = (item: SlashItem) => { if (!out.some((x) => x.name === item.name)) out.push(item); };
   const firstLine = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#")) ?? "";
-  const cmdDirs: [string, string][] = [[path.join(project, ".claude", "commands"), "project"], [path.join(home, ".claude", "commands"), "user"]];
+  const cmdDirs: [string, string][] = [[path.join(project, ".claude", "commands"), "project"], ...homes.map((d): [string, string] => [path.join(d, "commands"), "user"])];
   for (const [dir, source] of cmdDirs) {
     const walk = (d: string, prefix: string) => {
       let entries: fs.Dirent[] = [];
@@ -53,7 +56,7 @@ function listSlash(project: string): SlashItem[] {
     };
     walk(dir, "");
   }
-  const skillDirs: [string, string][] = [[path.join(project, ".claude", "skills"), "project skill"], [path.join(home, ".claude", "skills"), "skill"]];
+  const skillDirs: [string, string][] = [[path.join(project, ".claude", "skills"), "project skill"], ...homes.map((d): [string, string] => [path.join(d, "skills"), "skill"])];
   for (const [dir, source] of skillDirs) {
     let entries: string[] = [];
     try { entries = fs.readdirSync(dir); } catch { continue; }
@@ -68,5 +71,5 @@ function listSlash(project: string): SlashItem[] {
 }
 
 export function registerSlashIpc() {
-  ipcMain.handle("list-slash", (_e, id: string) => listSlash(tabOf(id).home));
+  ipcMain.handle("list-slash", (_e, id: string) => listSlash(tabOf(id)));
 }

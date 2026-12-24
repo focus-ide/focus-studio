@@ -11,12 +11,13 @@ import * as TabArchive from "../tabs/tabArchive";
 import { tabTrusted } from "../tabs/tabFolders";
 import type { Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
-import { codexConfigModel, codexHome, codexMode, codexOwnRoots, findCodex } from "./codexProgram";
+import { codexConfigModel, codexMode, codexOwnRoots, findCodex } from "./codexProgram";
 import { codexSignals, codexState, readHelpers, readRollout } from "./codexSessions";
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { screenMoved, showMember } from "./memberState";
 import { noteProgram } from "./programs";
 import { cannotStart, cliEnv, workDirs } from "./startCommon";
+import { codexHome } from "./subscriptions";
 import { flush } from "./terminalInput";
 import { trustForCodex } from "./trust";
 
@@ -29,14 +30,14 @@ export function startCodex(m: Member, keep: boolean) {
   const { resume, goesOn } = conversationOf(m, keep);
   const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
   // the model the person picked for it: flags of this launch only (the user's Codex config is never written)
-  const pick = tabState(tab.id).models?.[m.id], own = codexConfigModel(), model = pick?.model ?? m.model?.id ?? own.model;
+  const pick = tabState(tab.id).models?.[m.id], own = codexConfigModel(m.sub), model = pick?.model ?? m.model?.id ?? own.model;
   m.switchTo = undefined;
   if (model) m.model = { name: model, id: model, effort: pick?.effort ?? m.model?.effort ?? own.effort ?? null };
   const args = [
     ...(resume ? ["resume"] : []),
-    "--no-alt-screen", "-C", tab.home, ...codexMode(), ...(tabTrusted(tab.home) ? trustForCodex(tab.home) : []),
+    "--no-alt-screen", "-C", tab.home, ...codexMode(m.sub), ...(tabTrusted(tab.home) ? trustForCodex(tab.home) : []),
     // where its sandbox lets it write besides the tab's folder (--add-dir would not let it start in a read-only folder)
-    "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(), ...workDirs()])].map(toml).join(",")}]`,
+    "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs()])].map(toml).join(",")}]`,
     ...(pick ? ["-m", pick.model, "-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
     "-c", `developer_instructions=${toml(rulesFor(m, goesOn))}`,
     "-c", `mcp_servers.focus.url=${toml(`http://127.0.0.1:${statusPort}/mcp`)}`,
@@ -51,10 +52,10 @@ export function startCodex(m: Member, keep: boolean) {
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   log(`codex [${tab.id}:${m.id}]: ${exe} ${resume ? `resume ${resume}` : "new"}`);
   let p: IPty;
-  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env: cliEnv() }); }
+  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env: cliEnv(m) }); }
   catch (e) { cannotStart(m, String(e instanceof Error ? e.message : e)); return; }
   Object.assign(m, { pty: p, up: false, busy: false, blocked: false, ask: undefined, oscRest: undefined, started: Date.now(), recent: "",
-    rollout: resume ? TabArchive.findCodexRollout(codexHome(), resume) : undefined, pos: 0, rest: "", eventAt: 0 });
+    rollout: resume ? TabArchive.findCodexRollout(codexHome(m.sub), resume) : undefined, pos: 0, rest: "", eventAt: 0 });
   if (m.rollout) { try { m.pos = fs.statSync(m.rollout).size; } catch { /* from the start */ } }
   noteProgram(m, exe);
   showMember(m);

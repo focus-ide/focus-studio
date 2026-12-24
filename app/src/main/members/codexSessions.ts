@@ -8,9 +8,9 @@ import { projectKey } from "../core/folders";
 import { afterClaudeGit } from "../git/gitFetch";
 import { type Member, presentIn, tabs } from "../tabs/tabs";
 import { memberMark } from "./agentRules";
-import { codexHome } from "./codexProgram";
 import { takeLimits } from "./limits";
 import { cut, doingOfCommand, doingOfFocusTool, setMemberState, showMember } from "./memberState";
+import { codexHome } from "./subscriptions";
 import { flush } from "./terminalInput";
 
 // Codex (ChatGPT): working or not, its live line and its numbers come from its session file
@@ -57,11 +57,11 @@ function rolloutHead(file: string, word: string): { id?: string; cwd?: string; a
   } catch { return undefined; } // not a session file or still being written
 }
 
-/** Codex's session files of today and yesterday (a file stands in the folder of the day it began). */
-function newRollouts(): string[] {
+/** Codex's session files of today and yesterday (a file stands in the folder of the day it began) under its subscription. */
+function newRollouts(sub?: string): string[] {
   const now = new Date(), out: string[] = [];
   for (const d of [now, new Date(now.getTime() - 86_400_000)]) {
-    const dir = path.join(codexHome(), "sessions", String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"));
+    const dir = path.join(codexHome(sub), "sessions", String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"));
     try { for (const n of fs.readdirSync(dir)) if (n.startsWith("rollout-") && n.endsWith(".jsonl")) out.push(path.join(dir, n)); } catch { /* no such day */ }
   }
   return out;
@@ -71,9 +71,9 @@ function newRollouts(): string[] {
  *  carry its mark (several may run in one folder). */
 function findRollout(m: Member): string | undefined {
   const taken = new Set([...tabs.values()].flatMap((t) => t.members).filter((x) => x !== m).map((x) => x.rollout));
-  const alone = presentIn(m.tab).filter((x) => x.kind === "codex").length === 1;
+  const alone = presentIn(m.tab).filter((x) => x.kind === "codex" && x.sub === m.sub).length === 1;
   let best: { p: string; at: number; id?: string } | undefined;
-  for (const p of newRollouts()) {
+  for (const p of newRollouts(m.sub)) {
     if (taken.has(p)) continue;
     try { if (fs.statSync(p).mtimeMs < m.started - 2000) continue; } catch { continue; }
     const h = rolloutHead(p, memberMark(m));
@@ -128,7 +128,7 @@ const helperRoots = new Map<string, string>();
 export function readHelpers(m: Member) {
   if (!m.session) return;
   const kids = (m.kids ??= new Map());
-  for (const p of newRollouts()) {
+  for (const p of newRollouts(m.sub)) {
     if (kids.has(p) || p === m.rollout) continue;
     let root = helperRoots.get(p);
     if (root !== undefined && root !== m.session) continue;
@@ -186,7 +186,7 @@ export function readRollout(m: Member) {
         if (min > 0 && typeof w.used_percent === "number")
           wins[min <= 24 * 60 ? "five" : "week"] = { pct: w.used_percent, resets: Number(w.resets_at) || Math.round(Date.now() / 1000) + min * 60, len: min * 60 };
       }
-      takeLimits("codex", wins.five, wins.week);
+      takeLimits(m, wins.five, wins.week);
       changed = true;
     }
   }

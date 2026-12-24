@@ -5,6 +5,7 @@ import { h } from "./helpers.js";
 import { itemButton, type MenuItem } from "./members.js";
 import { startChoices } from "./pickAi.js";
 import { newTabItems } from "./plusMenu.js";
+import { allSubs } from "./subs.js";
 import { pages } from "./tabs.js";
 
 let drawn = "";      // the choices as they are on the screen
@@ -13,7 +14,7 @@ let opening = false; // a tab is on its way: a second click opens no other
 export async function showEmpty() {
   const box = document.getElementById("empty")!;
   if (!pages.size) {
-    const c = await startChoices(api), key = JSON.stringify(c);
+    const c = await startChoices(api), key = JSON.stringify([c, allSubs()]);
     if (key !== drawn) {
       drawn = key;
       const { teams, ais } = newTabItems(c);

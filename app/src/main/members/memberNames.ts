@@ -1,5 +1,5 @@
 // The names AIs get in a tab.
-import type { MemberInfo, MemberKind } from "../../tabTypes";
+import type { AiPick, MemberInfo } from "../../tabTypes";
 import { loadSettings, saveSettings } from "../core/settings";
 import { tabs } from "../tabs/tabs";
 import { nameParts, NAMES, pickName } from "./names";
@@ -13,11 +13,11 @@ export function freeName(taken: string[]): string {
   saveSettings({ lastNames: [...last, name].slice(-NAMES_KEPT) });
   return name;
 }
-/** The AIs a new tab starts with, one of each kind given: named, those of one kind in different tints. */
-export function firstMembers(kinds: MemberKind[]): MemberInfo[] {
+/** The AIs a new tab starts with, one for each given: named, those of one kind in different tints. */
+export function firstMembers(ais: AiPick[]): MemberInfo[] {
   const list: MemberInfo[] = [];
-  for (const kind of kinds)
-    list.push({ id: `m${list.length + 1}`, kind, name: freeName(list.map((x) => x.name)), tint: list.filter((x) => x.kind === kind).length });
+  for (const { kind, sub } of ais)
+    list.push({ id: `m${list.length + 1}`, kind, name: freeName(list.map((x) => x.name)), tint: list.filter((x) => x.kind === kind).length, ...(sub ? { sub } : {}) });
   return list;
 }
 export function nameMembers(list: MemberInfo[]) {

@@ -5,11 +5,13 @@ import * as path from "path";
 import { type MemberId, saveTabState, tabState } from "../chat/chatState";
 import { isWin } from "../core/env";
 import { log } from "../core/log";
-import { commonBinDirs, findExecutable, home } from "../core/processes";
+import { commonBinDirs, findExecutable } from "../core/processes";
 import { loadSettings, saveSettings } from "../core/settings";
 import { memberOf } from "../tabs/tabs";
 import { geminiModels } from "./geminiProgram";
 import { showMember } from "./memberState";
+import { cliEnv } from "./startCommon";
+import { codexHome, subOf } from "./subscriptions";
 import { flush, memberSend } from "./terminalInput";
 
 let codexExe: string | null | undefined, codexAsked = 0;
@@ -39,54 +41,56 @@ export function codexIsHere(): boolean {
   return here;
 }
 
-export const codexHome = () => process.env.CODEX_HOME || path.join(home, ".codex");
+// sub: the subscription a ChatGPT works under, each with a config of its own.
 
 /** The model and effort of the user's own Codex config (read only, never written): what Codex runs without our flags. */
-export function codexConfigModel(): { model?: string; effort?: string } {
+export function codexConfigModel(sub?: string): { model?: string; effort?: string } {
   try {
-    const top = fs.readFileSync(path.join(codexHome(), "config.toml"), "utf8").split(/^\s*\[/m)[0]; // before any [table]
+    const top = fs.readFileSync(path.join(codexHome(sub), "config.toml"), "utf8").split(/^\s*\[/m)[0]; // before any [table]
     const val = (k: string) => new RegExp(`^\\s*${k}\\s*=\\s*["']([^"'\\r\\n]+)["']`, "m").exec(top)?.[1];
     return { model: val("model"), effort: val("model_reasoning_effort") };
   } catch { return {}; }
 }
 
 /** The lines of one table of the person's own Codex config ("": those before the first table). */
-function codexOwn(table: string): string {
+function codexOwn(table: string, sub?: string): string {
   try {
-    const text = fs.readFileSync(path.join(codexHome(), "config.toml"), "utf8");
+    const text = fs.readFileSync(path.join(codexHome(sub), "config.toml"), "utf8");
     if (!table) return text.split(/^\s*\[/m, 1)[0];
     return new RegExp(`^\\s*\\[${table}\\]\\s*$([\\s\\S]*?)(?=^\\s*\\[[^\\]\\n]+\\]\\s*$|(?![\\s\\S]))`, "m").exec(text)?.[1] ?? "";
   } catch { return ""; }
 }
 /** The folders the person's own Codex config lets it write in: Focus's list for a launch would replace them. */
-export function codexOwnRoots(): string[] {
-  const list = /^\s*writable_roots\s*=\s*\[([^\]]*)\]/m.exec(codexOwn("sandbox_workspace_write"))?.[1] ?? "";
+export function codexOwnRoots(sub?: string): string[] {
+  const list = /^\s*writable_roots\s*=\s*\[([^\]]*)\]/m.exec(codexOwn("sandbox_workspace_write", sub))?.[1] ?? "";
   try { return [...list.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((x) => (x[2] !== undefined ? x[2] : JSON.parse(`"${x[1]}"`) as string)); }
   catch { return []; }
 }
 /** The person's own Codex config says who answers its questions: that stands. */
-const codexOwnAsks = () => /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn(""));
+const codexOwnAsks = (sub?: string) => /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn("", sub));
 
 /** Codex only reads in a folder without git, as a tab's own is, and asks for every change: here it works in the tab's
  *  folder and the projects (workDirs) without a question; the rest of the disk and the network stay closed. On Windows it
  *  does so only with its Windows sandbox on; the kind taken here needs no administrator. What it asks beyond that (another
  *  folder, the network, a project's .git) goes to Codex's own automatic reviewer, or to the person if the settings say so.
  *  What the person's own config says of any of these stands. */
-export function codexMode(): string[] {
-  const own = /^\s*(sandbox_mode|default_permissions)\s*=/m.test(codexOwn("")), win = /^\s*sandbox\s*=/m.test(codexOwn("windows")) || /^\s*windows(\.sandbox)?\s*=/m.test(codexOwn(""));
+export function codexMode(sub?: string): string[] {
+  const top = codexOwn("", sub), own = /^\s*(sandbox_mode|default_permissions)\s*=/m.test(top), win = /^\s*sandbox\s*=/m.test(codexOwn("windows", sub)) || /^\s*windows(\.sandbox)?\s*=/m.test(top);
   return [...(own ? [] : ["-c", `sandbox_mode="workspace-write"`]), ...(own || win || !isWin ? [] : ["-c", `windows.sandbox="unelevated"`]),
-    ...(codexOwnAsks() ? [] : ["-c", `approvals_reviewer="${loadSettings().gptAsks ? "user" : "auto_review"}"`])];
+    ...(codexOwnAsks(sub) ? [] : ["-c", `approvals_reviewer="${loadSettings().gptAsks ? "user" : "auto_review"}"`])];
 }
 
 /** A model an AI's program offers: slug, full name with version, effort levels, the default level, what it takes in. */
 export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
-let codexModelList: Promise<CodexModel[]> | undefined;
-/** The models Codex offers ("codex debug models"), asked once per app start. */
-function codexModels(): Promise<CodexModel[]> {
-  return (codexModelList ??= new Promise<CodexModel[]>((resolve) => {
+const codexModelLists = new Map<string, Promise<CodexModel[]>>();
+/** The models Codex offers under a subscription ("codex debug models"), asked once per app start. */
+function codexModels(sub?: string): Promise<CodexModel[]> {
+  const known = codexModelLists.get(sub ?? "");
+  if (known) return known;
+  const asked = new Promise<CodexModel[]>((resolve) => {
     const exe = findCodex();
     if (!exe) { resolve([]); return; }
-    require("child_process").execFile(exe, ["debug", "models"], { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 << 20 },
+    require("child_process").execFile(exe, ["debug", "models"], { env: cliEnv({ kind: "codex", sub }), encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 << 20 },
       (err: Error | null, out: string) => {
         let list: CodexModel[] = [];
         try {
@@ -103,10 +107,12 @@ function codexModels(): Promise<CodexModel[]> {
             input: Array.isArray(m.input_modalities) ? m.input_modalities.map(String) : [],
           }));
         } catch { if (err) log(`codex debug models: ${err.message}`); }
-        if (!list.length) codexModelList = undefined; // asked again next time
+        if (!list.length) codexModelLists.delete(sub ?? ""); // asked again next time
         resolve(list);
       });
-  }));
+  });
+  codexModelLists.set(sub ?? "", asked);
+  return asked;
 }
 
 /** The person picked a model and effort for an AI: kept with the tab, applied now (or once it is free). */
@@ -131,7 +137,7 @@ function setModel(id: string, agent: MemberId, model: string, effort: string) {
 
 export function registerModelIpc() {
   // the model menus of the chat's strip: Codex's and Gemini's models (asked once per start), the picks kept with the tab
-  ipcMain.handle("codex-models", () => codexModels());
+  ipcMain.handle("codex-models", (_e, sub?: string) => codexModels(sub && subOf("codex", String(sub)) ? String(sub) : undefined));
   // Settings -> General: ChatGPT asks the person; own: the person's Codex config decides it instead
   ipcMain.handle("gpt-asks-get", () => ({ on: loadSettings().gptAsks === true, own: codexOwnAsks() }));
   ipcMain.handle("gpt-asks-set", (_e, on: boolean) => { saveSettings({ gptAsks: on === true }); log(`ChatGPT asks ${on === true ? "the person" : "its automatic reviewer"}`); });

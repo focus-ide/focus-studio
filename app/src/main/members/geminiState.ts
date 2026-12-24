@@ -155,12 +155,12 @@ export function takeGeminiLine(m: Member, body: string) {
   m.team = (Array.isArray(j?.subagents) ? j.subagents : []).filter((x: any) => !/^(idle|done|complete|finish|stop|fail|error|cancel)/i.test(String(x?.status ?? "done"))).length;
   showMember(m);
   if (had && !m.team) flushLater(m, 500); // a picked model waits for them
-  takeQuota(j?.quota);
+  takeQuota(m, j?.quota);
 }
 
 /** The account's windows ("gemini-weekly", the 5-hour ones): of several of one length the fullest. Models of other makers in the
  *  same program have buckets of their own, left out. */
-function takeQuota(q: unknown) {
+function takeQuota(m: Member, q: unknown) {
   const now = Date.now() / 1000, wins: { five?: LimitWin; week?: LimitWin } = {};
   for (const [id, b] of Object.entries((q && typeof q === "object" ? q : {}) as Record<string, any>)) {
     if (!/^gemini/i.test(id) || !b || b.disabled || typeof b.remaining_fraction !== "number") continue;
@@ -169,5 +169,5 @@ function takeQuota(q: unknown) {
     const k = /week/i.test(id) || resets - now > 24 * 3600 ? "week" : "five", pct = Math.min(100, Math.max(0, (1 - b.remaining_fraction) * 100));
     if (!wins[k] || pct > wins[k]!.pct) wins[k] = { pct, resets };
   }
-  takeLimits("gemini", wins.five, wins.week);
+  takeLimits(m, wins.five, wins.week);
 }

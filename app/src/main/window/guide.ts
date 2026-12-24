@@ -1,21 +1,21 @@
-// The guide to Focus for Claude Code (resources-guide): kept as a skill in the user's Claude Code folder.
+// The guide to Focus for Claude Code (resources-guide): kept as a skill in the user's Claude Code folder, and in that of each
+// Claude subscription added beside it.
 import { ipcMain } from "electron";
 import * as crypto from "crypto";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { log } from "../core/log";
 import { guideDir } from "../core/paths";
 import { loadSettings, saveSettings } from "../core/settings";
+import { claudeHome, subs } from "../members/subscriptions";
 
 const GUIDE_FILES = ["FOCUS_GUIDE.md", "SKILL.md"];
 
-/** The user's Claude Code skill folder of Focus (CLAUDE_CONFIG_DIR is Claude Code's own config folder variable). */
-const guideSkillDir = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "skills", "focus");
-
 /** Settings -> General "Focus guide for Claude Code": on = keep the skill copied (updated when it changes), off = remove it. */
 export function syncGuideSkill() {
-  const dst = guideSkillDir();
+  for (const x of subs()) if (x.kind === "claude") syncGuide(path.join(claudeHome(x.id), "skills", "focus"));
+}
+function syncGuide(dst: string) {
   try {
     if (loadSettings().claudeGuide === false) {
       if (fs.existsSync(dst)) { fs.rmSync(dst, { recursive: true, force: true }); log(`guide skill removed: ${dst}`); }

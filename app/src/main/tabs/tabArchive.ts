@@ -44,7 +44,8 @@ export interface ArchiveManifest {
 }
 type Kind = "claude" | "codex";
 /** Where the AIs keep their conversations: Claude's projects folder (~/.claude/projects) and Codex's home (~/.codex). */
-export interface AgentHomes { claudeProjects: string; codexHome: string }
+/** Where the AIs' programs keep their conversations. subs: the folder of each subscription added beside the computer's own login. */
+export interface AgentHomes { claudeProjects: string; codexHome: string; subs?: Record<string, string> }
 /** A note for the user after an import or export (tabTransfer.ts words it): claudeKept, codexKept, claudeFailed, ... */
 export interface Note { code: string; vars?: Record<string, string | number> }
 /** A refusal (tabTransfer.ts words it): notTab, newer, unsafe, encrypted, noSpace, badZip, notTabFolder. */
@@ -86,17 +87,20 @@ export function findCodexRollout(codexHome: string, id: string): string | undefi
 }
 
 /** The AIs in a tab's state (those who left are not carried) and their conversations' ids. */
-function aisOf(st: Record<string, unknown>): { kind: MemberKind; name: string; id?: string }[] {
+function aisOf(st: Record<string, unknown>): { kind: MemberKind; name: string; id?: string; sub?: string }[] {
   if (!Array.isArray(st.members)) return [{ kind: "claude", name: "", id: validId(st.claudeSession) }, { kind: "codex", name: "", id: validId(st.codexSession) }];
   return (st.members as Record<string, unknown>[]).filter((m) => m && !m.gone && (m.kind === "claude" || m.kind === "codex" || m.kind === "gemini"))
-    .map((m) => ({ kind: m.kind as MemberKind, name: typeof m.name === "string" ? m.name : "", id: validId(m.session) }));
+    .map((m) => ({ kind: m.kind as MemberKind, name: typeof m.name === "string" ? m.name : "", id: validId(m.session), ...(typeof m.sub === "string" ? { sub: m.sub } : {}) }));
 }
 /** The conversations an archive can carry: Claude's and Codex's are files of their own; Gemini's stay in its own database. */
-function sessionsOf(st: Record<string, unknown>): { kind: Kind; id: string }[] {
+function sessionsOf(st: Record<string, unknown>): { kind: Kind; id: string; sub?: string }[] {
   return aisOf(st).filter((x): x is { kind: Kind; name: string; id: string } => !!x.id && x.kind !== "gemini");
 }
-const findSession = (homes: AgentHomes, s: { kind: Kind; id: string }, dir: string) =>
-  s.kind === "claude" ? findClaudeSession(homes.claudeProjects, s.id, dir) : findCodexRollout(homes.codexHome, s.id);
+function findSession(homes: AgentHomes, s: { kind: Kind; id: string; sub?: string }, dir: string): string | undefined {
+  const own = s.sub ? homes.subs?.[s.sub] : undefined;
+  if (s.sub && !own) return undefined; // its subscription is deleted, its conversations with it
+  return s.kind === "claude" ? findClaudeSession(own ? path.join(own, "projects") : homes.claudeProjects, s.id, dir) : findCodexRollout(own ?? homes.codexHome, s.id);
+}
 
 // ---------- the folder's own paths ----------
 
@@ -199,12 +203,16 @@ async function tabTree(dir: string) {
   return { ...t, files, bytes: files.reduce((s, f) => s + f.size, 0) };
 }
 
+/** The subscriptions are this computer's: elsewhere the tab's AIs work under the login they find there. */
+const withoutSubs = (st: Record<string, unknown>) => (Array.isArray(st.members)
+  ? { ...st, members: st.members.map((m) => (m && typeof m === "object" ? { ...m, sub: undefined } : m)) } : st);
+
 /** What an export of the tab takes: its files' bytes and count, and each of its AIs: whether its conversation can go along. */
 export async function exportInfo(dir: string, homes: AgentHomes): Promise<{ bytes: number; files: number; ais: AiMemory[] }> {
   const list = await tabTree(path.resolve(dir));
   let st: Record<string, unknown> = {};
   try { st = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
-  const ais = aisOf(st).map(({ kind, name, id }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!findSession(homes, { kind, id }, dir) }));
+  const ais = aisOf(st).map(({ kind, name, id, sub }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!findSession(homes, { kind, id, sub }, dir) }));
   return { bytes: list.bytes, files: list.files.length, ais };
 }
 
@@ -219,7 +227,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   const dir = path.resolve(o.dir), folder = path.basename(dir);
   let state: Record<string, unknown>;
   try { state = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
-  const stateBuf = Buffer.from(JSON.stringify(rebaseOut(state, dir)));
+  const stateBuf = Buffer.from(JSON.stringify(rebaseOut(withoutSubs(state), dir)));
   const list = await tabTree(dir);
   const manifest: ArchiveManifest = {
     format: FORMAT, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir,
@@ -480,7 +488,7 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     const sf = path.join(dir, ".duo", "state.json");
     try {
       const at = fs.statSync(sf).mtime;
-      fs.writeFileSync(sf, JSON.stringify(placeHere(rebaseIn(JSON.parse(fs.readFileSync(sf, "utf8")), dir))));
+      fs.writeFileSync(sf, JSON.stringify(withoutSubs(placeHere(rebaseIn(JSON.parse(fs.readFileSync(sf, "utf8")), dir)) as Record<string, unknown>)));
       fs.utimesSync(sf, at, at);
     } catch (e) { notes.push({ code: "stateFailed", vars: { error: String(e instanceof Error ? e.message : e) } }); }
     for (const rel of Array.isArray(m.rebased) ? m.rebased : []) { // the board's links to the tab's files, if it had any

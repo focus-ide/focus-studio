@@ -3,9 +3,19 @@
 /** What an AI of a tab is: Claude Code, ChatGPT (Codex), or Gemini (the Antigravity CLI). */
 export type MemberKind = "claude" | "codex" | "gemini";
 
-/** What a new tab can start with: the kinds whose programs are on the computer now; the kinds that worked together in a tab,
+/** An AI to settle: its kind and the subscription it works under (none: the login that is on the computer). */
+export interface AiPick { kind: MemberKind; sub?: string }
+
+/** A subscription of the AIs: the computer's own login (id "") or one added beside it. icon: a picture of static/sub. */
+export interface SubInfo { id: string; kind: "claude" | "codex"; name: string; icon?: string }
+/** Who is signed in to one of them. */
+export interface SubStatus { in: boolean; email?: string; plan?: string }
+/** How a sign-in goes on: its page's address; done; why it did not work. */
+export interface SubLogin { url?: string; done?: true; error?: string }
+
+/** What a new tab can start with: the kinds whose programs are on the computer now; the AIs that worked together in a tab,
  *  the most frequent first. */
-export interface StartChoices { installed: Record<MemberKind, boolean>; teams: MemberKind[][] }
+export interface StartChoices { installed: Record<MemberKind, boolean>; teams: AiPick[][] }
 
 /** An AI settled in a tab. `gone`: it left the tab (its old messages keep their author's name and colour). */
 export interface MemberInfo {
@@ -13,6 +23,7 @@ export interface MemberInfo {
   kind: MemberKind;
   name: string;      // its own name in the tab, without the family word: "John"
   tint: number;      // 0, 1, 2...: which shade of its family's colour its messages have
+  sub?: string;      // the subscription it works under; none: the computer's own login
   gone?: true;
 }
 
@@ -41,12 +52,9 @@ export interface MemberState {
 
 /** One usage window of an account: percent used, the reset moment (unix seconds). */
 export interface LimitWin { pct: number; resets: number; len?: number }
-/** The accounts' usage, one line per account for the whole app. */
-export interface AllLimits {
-  claude?: { five?: LimitWin; week?: LimitWin; at: number };
-  codex?: { five?: LimitWin; week?: LimitWin; at: number };
-  gemini?: { five?: LimitWin; week?: LimitWin; at: number };
-}
+/** The accounts' usage, one line per account for the whole app: "claude", "codex", "gemini", and "<kind>:<subscription>"
+ *  for one added in the settings. */
+export type AllLimits = Record<string, { five?: LimitWin; week?: LimitWin; at: number } | undefined>;
 
 /** The frames of the AIs' half of the tab, and the ready sets they stand in (src/window/frames.ts). */
 export type FrameKind = "map" | "git" | "youtube" | "board" | "result";

@@ -64,7 +64,7 @@ async function reviewBranch(id: string, name: string, base?: string): Promise<Mo
   const notes = reviewNotesOf(repo);
   return {
     text: `The map shows branch '${r.branch}' (${r.ref}) against ${r.base}: merge-base ${r.mb.slice(0, 10)}, ${r.files} changed files. ` +
-      `The project's main folder: ${repo}.${leftWord(was)}${readFirst(repo, repo)}\n${reviewSteps}${notes ? `\n${reviewNotesPrompt(notes)}` : ""}`,
+      `The project's main folder: ${repo}.${leftWord(was)}${readFirst(x, repo, repo)}\n${reviewSteps}${notes ? `\n${reviewNotesPrompt(notes)}` : ""}`,
     branch: r.branch, ref: r.ref, base: r.base, title: titleOf(x),
   };
 }

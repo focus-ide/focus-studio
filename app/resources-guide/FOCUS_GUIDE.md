@@ -44,7 +44,7 @@ record edits.
 Focus opens with the start screen: **Claude**, **GPT** and **Gemini** side by side, one click opens a tab with that AI, then write in the
 chat on the right what to do. An AI whose program is not on the computer stands last, grey, "not installed": a click opens the page of its
 developers that tells how to install it, and the start screen sees the program once it is there. Above the three stand the AIs that
-worked together before (see "The `+` button"). The start screen is there whenever no tab is open; no tab opens by itself. The line
+worked together before (see "The `+` button"). With two subscriptions of one AI it stands there once for each (see "Subscriptions"). The start screen is there whenever no tab is open; no tab opens by itself. The line
 "Guide for your AI:" has a button that copies words to paste to any other AI (they send it to
 `https://focusstudio.dev/llms.txt`) and a link to the first steps, `https://focusstudio.dev/start`. It stands in the
 empty chat until the person's first message, on the start screen, and under the line "Claude did not start" /
@@ -86,7 +86,8 @@ nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of 
   last 50 tabs in which AIs of several kinds wrote something, deleted tabs too; the most frequent ones are first. A set with an AI
   that is not on the computer is not shown;
 - **Claude**, **GPT** (ChatGPT), **Gemini** - a new tab with this AI (more can be added in the tab at any time). One that is not on the
-  computer stands below the others, grey, "not installed"; a click opens the page that tells how to install it;
+  computer stands below the others, grey, "not installed"; a click opens the page that tells how to install it. With two
+  subscriptions of one AI there is a line for each (see "Subscriptions");
 - **Open an earlier one** - the last earlier tabs, **All earlier tabs…** (a window with all of them) and **Import…**.
 
 A project is not chosen here: name it in the chat (see "Projects").
@@ -107,6 +108,7 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   GB it warns) and the checkbox for the AIs' memory (on by default): their conversations go in too - the file then holds
   the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
   ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
+  Subscriptions do not go along: on the other computer the AIs work under the login that is there.
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
   is. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
@@ -152,6 +154,23 @@ comes as a card in the chat, the answer is the user's; Focus never gives it by i
 (the same: Settings → General, "Trust the tabs' folders") answers for every tab at once: Focus makes those folders itself, empty,
 and none of the programs asks about them again. About a tab unpacked from an archive they still ask: its files came from elsewhere.
 
+**Subscriptions.** Claude and ChatGPT work under the login that is on the computer. Settings → "AI subscriptions" adds more of
+them beside it, e.g. one for work, and AIs under both work at the same time, in one tab too. "Add a Claude subscription" / "Add a GPT
+subscription": a name, an icon if wanted, "Sign in"; the AI's own program opens its sign-in page in the browser, the user signs in
+there with the other email (the browser may be signed in with the first one: sign out there or use a private window), and the
+subscription appears in the list with its plan and email. Focus sees neither the password nor the login. If Claude's page shows a
+code, it is pasted into the field in Settings.
+- **Which is which**: the icon stands at the AI's mark above the chat, at the limits, in both `+` menus and on the start screen; in the
+  menus a subscription without an icon shows its name ("Add Claude · Personal"). The mouse on an AI or its limits tells the name too.
+  "Edit" changes the name and the icon, also of the computer's own login ("Personal").
+- **Apart from each other**: each has its own limits and autopause, and its own folder with the program's settings, skills, MCP servers,
+  memory and conversations: what is set up for the first is not there for the second. The guide of Focus is put into each Claude's skills.
+- An AI stays under the subscription it was added with; for the other one add another AI. An AI brought by another AI (`add_ai`) works
+  under the subscription of the one that called it, if they are of one kind.
+- **"Delete"** (asks first): its AIs leave the open tabs, its login on the computer is signed out, its folder goes to the Recycle Bin. In an
+  earlier tab an AI that worked under it does not start and says so. The computer's own login cannot be deleted there.
+- **Gemini** has one: Google's program keeps one login on a computer.
+
 **What ChatGPT may do without asking.** It works in the tab's folder, the folders of the user's projects and the work copies folder:
 reads, edits, runs commands there. When it needs more - to write anywhere else, to go to the network, to change a project's `.git`
 (a commit in the main folder) - Codex's automatic reviewer (a model of OpenAI's) answers instead of the user: it lets the harmless
@@ -179,13 +198,13 @@ them.
 5-hour and weekly windows; ChatGPT: Codex's own windows; Gemini: the windows its program shows). At 85% of the 5-hour window or 95% of the week the AIs of that
 account are paused: a working one is told once to finish its step (and its helpers theirs), the others in the tab hear
 not to wait for it. At 95% / 98% its turn is stopped, its helpers too. At 99% of either window an AI that works on
-after a stop is switched off with everything it started. Each family is judged by its own account's limits.
+after a stop is switched off with everything it started. Each AI is judged by the limits of its own account, of two subscriptions each by its own.
 Within a minute or so after the windows renew it is told to go on (one switched off starts again with its conversation), and
 gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window renews;
 a pause the user put on is never lifted by the autopause.
 
 **Limits** stand under the message box, between the paperclip and "Send": for each account that has AIs in the tab its family's
-mark and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
+mark (with the subscription's icon) and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
 what is used, the tick is the present moment within the window: a fill beyond the tick is spent faster than the time goes.
 Right of each is the time until it renews: `3d 4h`, `2h 15m`, `9m 5s`, `40s`. From 75% a meter is yellow, from 90% red. The
 mouse on it shows the percents and the time each window renews.
@@ -1042,7 +1061,8 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
   - "Updates": "Check for updates automatically", "Check now", "Download and install", current version; when a
     version is available, "What's new" lists the changes of every release between the installed version and it.
 - **Projects** — the projects Focus knows and their settings (see "Projects").
-- **Accounts** — see above.
+- **AI subscriptions** — a second Claude or ChatGPT beside the computer's own login (see "Subscriptions" in "The AIs of a tab").
+- **Accounts** — the hosting accounts, see above.
 
 ## Updates
 
@@ -1068,6 +1088,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
     `projects.json` (projects, their accounts and skins; every repository with an open tab is in it;
     `projects.json.bak` = the list before the last save, used when the file is missing, empty or broken -
     a broken one is kept as `projects.json.broken-<time>`), `accounts.json` (accounts; tokens encrypted by the OS),
+  - `ai-accounts/<id>/` (the added AI subscriptions: the login, settings, memory and conversations their programs keep),
   - `teams.json` (the AIs that worked together in the last 50 tabs that had several kinds),
   - `marks.json` (marks list),
   - `projects/<folder>-<hash>/` (code index cache and saved map sheets per folder),

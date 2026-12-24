@@ -18,6 +18,7 @@ import { registerAutopauseIpc } from "./members/autopause";
 import { registerModelIpc } from "./members/codexProgram";
 import { registerLimitsIpc } from "./members/limits";
 import { registerMemberIpc } from "./members/memberIpc";
+import { registerSubsIpc } from "./members/subLogin";
 import { registerNewProjectIpc } from "./projects/newProject";
 import { registerAccountsIpc } from "./projects/projectAccounts";
 import { registerFilesIpc } from "./projects/projectFiles";
@@ -59,6 +60,7 @@ export function registerIpc(project: string | undefined) {
 
   registerMemberIpc();
   registerModelIpc();
+  registerSubsIpc();
   registerLimitsIpc();
   registerAutopauseIpc();
 

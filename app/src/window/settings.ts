@@ -1,9 +1,12 @@
-// Settings window: tabs on the left, General here, the projects in projectsPage.ts, the accounts in accountForms.ts.
+// Settings window: tabs on the left, General here, the projects in projectsPage.ts, the AIs' subscriptions in
+// subsPage.ts, the accounts in accountForms.ts.
 
 import { accountsPage, type AccountInput, type AccountView } from "./accountForms.js";
+import type { FilesApi } from "./filesPanel.js";
 import { lang, t } from "./i18n.js";
 import { h } from "./helpers.js";
 import { projectsPage, type ProjectsApi } from "./projectsPage.js";
+import { subsPage, type SubsApi } from "./subsPage.js";
 
 export interface SettingsApi {
   accountsList(): Promise<AccountView[]>;
@@ -53,7 +56,7 @@ export function updateText(s: UpdateStatus): string {
 }
 
 /** page: the one shown first, General when not said. */
-export function openSettings(api: SettingsApi & ProjectsApi, page: "general" | "projects" | "accounts" = "general") {
+export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<FilesApi, "openExternal">, page: "general" | "projects" | "subs" | "accounts" = "general") {
   const back = h("div", "dlg-back focus-confirm settings-back");
   const win = h("div", "settings");
   const nav = h("nav", "settings-nav");
@@ -77,6 +80,7 @@ export function openSettings(api: SettingsApi & ProjectsApi, page: "general" | "
   const pages: Record<typeof page, [string, () => void]> = {
     general: [t("set.general"), () => void generalPage(api, body)],
     projects: [t("proj.title"), () => void projectsPage(api, body)],
+    subs: [t("subs.title"), () => void subsPage(api, body)],
     accounts: [t("acc.title"), () => void accountsPage(api, body)],
   };
   for (const [id, [title, show]] of Object.entries(pages)) {

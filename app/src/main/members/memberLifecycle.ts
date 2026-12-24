@@ -1,13 +1,12 @@
 // The AIs of a tab: joining and leaving, start and stop, switched off and on, a new conversation, a restart.
 import * as fs from "fs";
-import type { MemberKind } from "../../tabTypes";
+import type { AiPick, MemberKind } from "../../tabTypes";
 import { screenAsks } from "../chat/chatDelivery";
 import { postToChat, markAllRead } from "../chat/chatMessages";
 import { saveTabState, tabState, saveMembers } from "../chat/chatState";
 import { win } from "../core/appState";
 import { log } from "../core/log";
 import { killAll, killTree } from "../core/processes";
-import { saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
 import { waitGone } from "../git/branchCopies";
 import { closeCopy } from "../result/resultCopies";
@@ -16,13 +15,14 @@ import * as TabArchive from "../tabs/tabArchive";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, TAB_GONE, tabs } from "../tabs/tabs";
 import { autoCheck } from "./autopause";
 import { claudeSessionAt, resumable } from "./claudeSessions";
-import { codexHome } from "./codexProgram";
 import { geminiSessionAt } from "./geminiProgram";
 import { freeName } from "./memberNames";
 import { asksPerson, helpersOf, isBusy, setMemberState, showMember, subagentsRun } from "./memberState";
 import { startClaude } from "./startClaude";
 import { startCodex } from "./startCodex";
+import { cannotStart } from "./startCommon";
 import { startGemini } from "./startGemini";
+import { codexHome, lastPick, noteLast, subGone, subOf, subs } from "./subscriptions";
 
 /** Processes Focus stopped itself: their exit is not shown. */
 export const quietExit = new WeakSet<object>();
@@ -50,6 +50,7 @@ export function startMember(m: Member, keep = false) {
   m.want = false;
   if (m.pty || m.gone) return;
   if (tabState(m.tab.id).off?.[m.id]) { showMember(m); return; } // switched off: the window hears so
+  if (subGone(m)) { cannotStart(m, tr("main.subGone")); return; } // never under another one: its work may not belong there
   ({ claude: startClaude, codex: startCodex, gemini: startGemini })[m.kind](m, keep);
 }
 
@@ -59,9 +60,9 @@ export function conversationOf(m: Member, keep: boolean): { resume?: string; goe
   const talked = tabState(m.tab.id).msgs.some((x) => x.from !== "focus");
   let at: number | undefined;
   if (m.session) {
-    if (m.kind === "claude") at = claudeSessionAt(m.session);
+    if (m.kind === "claude") at = claudeSessionAt(m.session, m.sub);
     else if (m.kind === "gemini") at = geminiSessionAt(m.session);
-    else { const f = TabArchive.findCodexRollout(codexHome(), m.session); try { if (f) at = fs.statSync(f).mtimeMs; } catch { /* gone */ } }
+    else { const f = TabArchive.findCodexRollout(codexHome(m.sub), m.session); try { if (f) at = fs.statSync(f).mtimeMs; } catch { /* gone */ } }
   }
   const resume = at !== undefined && (keep || !talked || resumable(at)) ? m.session : undefined;
   return { resume, goesOn: !resume && talked };
@@ -129,29 +130,37 @@ export async function memberReset(id: string, mid: string): Promise<boolean> {
 }
 
 /** An AI joins the tab: with its own name, the chat so far behind it (it reads the summary and the chat's end itself). */
-function join(t: Tab, kind: MemberKind): Member {
+function join(t: Tab, { kind, sub }: AiPick): Member {
   const n = Math.max(0, ...t.members.map((m) => Number(/^m(\d+)$/.exec(m.id)?.[1]) || 0)) + 1;
   const tints = presentIn(t).filter((m) => m.kind === kind).map((m) => m.tint);
   let tint = 0;
   while (tints.includes(tint)) tint++;
-  const m = newMember(t, { id: `m${n}`, kind, name: freeName(t.members.map((x) => x.name)), tint });
+  const m = newMember(t, { id: `m${n}`, kind, name: freeName(t.members.map((x) => x.name)), tint, sub });
   t.members.push(m);
   saveMembers(t);
   markAllRead(t.id, m.id);
   win?.webContents.send("members", t.id, t.members.map(memberInfo));
-  log(`member ${m.id} (${kind}) joined ${t.id}`);
+  log(`member ${m.id} (${kind}${sub ? `, subscription ${sub}` : ""}) joined ${t.id}`);
   return m;
 }
 
 /** The person's "+". */
-export function memberAdd(id: string, kind: MemberKind): string {
+export function memberAdd(id: string, ai: AiPick): string {
   const t = tabs.get(id);
   if (!t) return tr("main.noTab");
-  const m = join(t, kind);
-  saveSettings({ lastKind: kind });
+  const m = join(t, subGone(ai) ? { kind: ai.kind } : ai);
+  noteLast(m);
   postToChat(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id });
   autoCheck(m); // its account may be at its limit already
   return "";
+}
+
+/** The subscription of an AI that another AI brings: the same as its own when they are of one kind, else that of the AI of this
+ *  kind in the tab, else the person's last choice. */
+export function pickFor(kind: MemberKind, id?: string, by?: string): AiPick {
+  const here = (tabs.has(id ?? "") ? presentIn(tabs.get(id!)!) : []).filter((m) => m.kind === kind && !subGone(m));
+  const near = here.find((m) => m.id === by) ?? here[0];
+  return near ? { kind, sub: near.sub } : lastPick(kind);
 }
 
 /** Past this many AIs in a tab only the person adds more. */
@@ -167,10 +176,12 @@ export function memberInvite(id: string, by: string, asked: unknown, request: st
   const room = INVITE_TILL - presentIn(t).length;
   if (kinds.length > room) return `Nobody was added: ${room > 0 ? `there is room for ${room} more` : "the tab is full"} (an AI can bring a tab ` +
     `up to ${INVITE_TILL} of them). More are added by the user themself, with "+" beside the AIs.`;
-  const joined = kinds.map((k) => join(t, k)), names = joined.map(fullName).join(", ");
+  const joined = kinds.map((k) => join(t, pickFor(k, id, by))), names = joined.map(fullName).join(", ");
   postToChat(id, "focus", tr("main.joinedBy", { names, by: fullName(host), said: said.length > 160 ? `${said.slice(0, 159)}…` : said }), { quiet: true });
   for (const m of joined) { markAllRead(id, m.id); autoCheck(m); }
-  return `In the chat now: ${names}. They start by themselves and wait: give each its part with chat_post, by name.`;
+  const under = joined.filter((m) => subs().filter((x) => x.kind === m.kind).length > 1).map((m) => `${fullName(m)} - "${subOf(m.kind, m.sub)?.name}"`);
+  return `In the chat now: ${names}. They start by themselves and wait: give each its part with chat_post, by name.` +
+    (under.length ? ` The subscriptions they work under: ${under.join(", ")}; an AI under another one is added by the user, with "+" beside the AIs.` : "");
 }
 /** The kinds an AI named in a tool's call; undefined: none, or a word that is not a kind. */
 function kindsOf(list: unknown): MemberKind[] | undefined {

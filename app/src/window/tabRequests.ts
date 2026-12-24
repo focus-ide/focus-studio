@@ -172,10 +172,10 @@ export class TabRequests {
     if (!message.trim()) return "open_chat needs a message: the task for the new tab.";
     const kinds = KINDS.filter((k) => asked.includes(k)).length === new Set(asked).size ? (asked as MemberKind[]) : [];
     if (asked.length && (!kinds.length || kinds.length > TEAM)) return `The tab was not opened. kinds: one entry for each AI, ${KINDS.join(", ")}, up to ${TEAM} of them.`;
-    const own = this.page.info.members.find((m) => m.id === agent)?.kind;
+    const own = this.page.members.get(agent)?.kind;
     const name = title.replace(/\s+/g, " ").trim().slice(0, 40);
     const r = await openTab({ message: this.letter(message, agent), ...(this.page.info.repo ? { repo: this.page.info.repo } : {}),
-      kinds: kinds.length ? kinds : own && [own] }, undefined, true);
+      kinds: kinds.length ? kinds : own && [own], by: { tab: this.page.info.id, ai: agent } }, undefined, true);
     if (!(r instanceof TabPage)) return `The tab was not opened${typeof r === "string" ? `: ${r}` : "."}`;
     if (name) { r.setName(name); api.tabSetTitle(r.info.id, name); }
     return `Tab "${r.title}" (id ${r.info.id}) is open in the background with ${r.info.members.map(fullName).join(", ")}: your ` +

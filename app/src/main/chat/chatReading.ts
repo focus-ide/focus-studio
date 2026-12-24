@@ -59,7 +59,7 @@ export function pauseMember(id: string, agent: MemberId, on: boolean, byAuto = f
   if (!m) return;
   const st = tabState(id), held = byAuto || !!st.autoHold?.[agent];
   if (!on && !byAuto && st.autoHold?.[agent]) {
-    const keys = autoWindows(m.kind).filter((w) => w.pct >= AUTO_SOFT[w.kind]).map((w) => `${w.kind}:${w.resets}`), h = st.autoHold[agent]!;
+    const keys = autoWindows(m).filter((w) => w.pct >= AUTO_SOFT[w.kind]).map((w) => `${w.kind}:${w.resets}`), h = st.autoHold[agent]!;
     if (h.noted || h.stopped || h.off) (st.autoBack ??= {})[agent] = "The user has connected you to the chat again before your usage limit renewed: go on with the work you left.";
     (st.autoLet ??= {})[agent] = [...new Set([...(st.autoLet[agent] ?? []), ...keys])];
     delete st.autoHold[agent];

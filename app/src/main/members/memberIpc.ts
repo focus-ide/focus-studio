@@ -10,6 +10,7 @@ import {
   memberAdd, memberInvite, memberOff, memberOn, memberRemove, memberReset, memberRestart, startMember,
 } from "./memberLifecycle";
 import { memberState } from "./memberState";
+import { isSubId } from "./subscriptions";
 
 export function registerMemberIpc() {
   // the AIs of a tab
@@ -18,7 +19,8 @@ export function registerMemberIpc() {
     m.cols = Math.round(cols); m.rows = Math.round(rows);
     try { m.pty?.resize(m.cols, m.rows); } catch { /* exited */ }
   };
-  ipcMain.handle("member-add", (_e, id: string, kind: string) => memberAdd(String(id), kind === "codex" || kind === "gemini" ? kind : "claude"));
+  ipcMain.handle("member-add", (_e, id: string, kind: string, sub?: string) =>
+    memberAdd(String(id), { kind: kind === "codex" || kind === "gemini" ? kind : "claude", ...(isSubId(sub) ? { sub } : {}) }));
   ipcMain.handle("member-invite", (_e, id: string, by: string, kinds: string[], request: string) => memberInvite(String(id), String(by), kinds, String(request ?? "")));
   ipcMain.handle("member-remove", (_e, id: string, mid: string) => memberRemove(String(id), String(mid)));
   ipcMain.handle("member-states", (_e, id: string) => {

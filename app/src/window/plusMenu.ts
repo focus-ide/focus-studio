@@ -7,6 +7,7 @@ import { t } from "./i18n.js";
 import { familyName } from "./llmIcons.js";
 import { menuRows, popup, type MenuItem } from "./members.js";
 import { aiItems, startChoices } from "./pickAi.js";
+import { subLine, subWord } from "./subs.js";
 import { activate, openTab, pages } from "./tabs.js";
 
 /** An earlier tab by its folder: gone to when open, else opened again (its chat, board, frames and AIs come back). */
@@ -19,11 +20,11 @@ function openHome(home: string) {
 export const tabHost: EarlierTabHost = { open: (p) => openHome(p.dir), changed: () => { /* the list is read anew the next time it opens */ } };
 
 const TIP: Record<MemberKind, string> = { claude: "menu.claudeTip", codex: "menu.codexTip", gemini: "menu.geminiTip" };
-/** What a new tab can start with. teams: the AIs that worked together, one of each kind; ais: one AI. */
+/** What a new tab can start with. teams: the AIs that worked together, one of each kind or subscription; ais: one AI. */
 export function newTabItems(c: StartChoices): { teams: MenuItem[]; ais: MenuItem[] } {
   return {
-    teams: c.teams.map((kinds) => ({ kinds, tip: t("menu.teamTip", { names: kinds.map(familyName).join(", ") }), run: () => openTab({ kinds }) })),
-    ais: aiItems(api, c, (kind) => ({ kinds: [kind], tip: t(TIP[kind]), run: () => openTab({ kind }) })),
+    teams: c.teams.map((ais) => ({ ais, tip: t("menu.teamTip", { names: ais.map((x) => familyName(x.kind) + subWord(x)).join(", ") }), run: () => openTab({ ais }) })),
+    ais: aiItems(api, c, (ai) => ({ ais: [ai], tip: [t(TIP[ai.kind]), subLine(ai)].filter(Boolean).join("\n"), run: () => openTab({ kind: ai.kind, sub: ai.sub }) })),
   };
 }
 

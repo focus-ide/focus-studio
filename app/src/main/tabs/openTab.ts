@@ -2,7 +2,7 @@
 import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import type { FramesInfo, MemberKind, TabInfo } from "../../tabTypes";
+import type { AiPick, FramesInfo, MemberKind, TabInfo } from "../../tabTypes";
 import { postToChat } from "../chat/chatMessages";
 import { tabState, saveMembers } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -14,8 +14,9 @@ import * as Versions from "../git/versions";
 import { healLfs, lfsChecked } from "../git/lfsHeal";
 import { tellCutMoves } from "../git/repoLock";
 import { autoCheckAll } from "../members/autopause";
-import { startMember } from "../members/memberLifecycle";
+import { pickFor, startMember } from "../members/memberLifecycle";
 import { firstMembers } from "../members/memberNames";
+import { lastPick, noteLast, subGone } from "../members/subscriptions";
 import { ensureProject, skinOf } from "../projects/projects";
 import { acquireServer, releaseServer } from "../servers/servers";
 import { addRecent, homeOfSaved, savedTabs } from "../window/windowState";
@@ -26,10 +27,10 @@ import { placeFields, placeFor, placeWord, savePlace } from "./tabPlace";
 import { titleOf } from "./tabTitle";
 import { memberInfo, newMember, type Place, presentIn, type Tab, tabs } from "./tabs";
 
-/** What the window asks for (one of): a kind of AI for an empty tab (kinds: several); a message from another tab, in its
- *  project; an earlier tab by its folder; a tab of the last run by its key; a folder (--project). */
+/** What the window asks for (one of): the AIs of an empty tab (one: kind and sub); a message from another tab, in its project
+ *  (kinds: the AIs the sender, by, wants for it); an earlier tab by its folder; a tab of the last run by its key; a folder (--project). */
 interface CreateOpts {
-  kind?: MemberKind; kinds?: MemberKind[]; message?: string; home?: string; restored?: boolean; key?: string; project?: string; repo?: string;
+  kind?: MemberKind; sub?: string; ais?: AiPick[]; kinds?: MemberKind[]; by?: { tab: string; ai: string }; message?: string; home?: string; restored?: boolean; key?: string; project?: string; repo?: string;
 }
 
 let tabSeq = 0;
@@ -48,8 +49,10 @@ async function createTab(o: CreateOpts): Promise<TabInfo | { error: string }> {
   tabFolders.set(id, dir);
   const st = tabState(id), last = loadSettings();
   if (!st.members) {
-    st.members = firstMembers(o.kinds?.length ? o.kinds : [o.kind ?? last.lastKind ?? "claude"]);
-    if (o.kind) saveSettings({ lastKind: o.kind });
+    const ais = o.ais?.length ? o.ais : o.kinds?.length ? o.kinds.map((k) => pickFor(k, o.by?.tab, o.by?.ai))
+      : [o.kind ? { kind: o.kind, sub: o.sub } : lastPick(last.lastKind ?? "claude")];
+    st.members = firstMembers(ais.map((x) => (subGone(x) ? { kind: x.kind } : x)));
+    if (o.kind) noteLast(st.members[0]);
   }
   const tab: Tab = { id, home: dir, project: dir, thin: false, port: 0, members: [], starting: true,
     skin: saved ? saved.skin ?? skinOf(repo ?? st.place?.repo) : last.lastSkin ?? skinOf(repo) };

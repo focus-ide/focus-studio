@@ -1,6 +1,6 @@
 // Autopause: an AI near the end of its account's limits is paused, told to wrap up, stopped, and let go again once they renew.
 import { ipcMain } from "electron";
-import type { MemberKind } from "../../tabTypes";
+import type { AiPick } from "../../tabTypes";
 import { postToChat } from "../chat/chatMessages";
 import { pauseMember } from "../chat/chatReading";
 import { saveTabState, tabState } from "../chat/chatState";
@@ -13,6 +13,7 @@ import { claudeWroteAt } from "./claudeSessions";
 import { limits } from "./limits";
 import { memberOff, memberOn, startOver } from "./memberLifecycle";
 import { asksPerson, helpersOf, isBusy, showMember, spinnerFresh, subagentsRun } from "./memberState";
+import { aiKey } from "./subscriptions";
 import { typeIn } from "./terminalInput";
 
 /** Percent of a usage window at which the autopause pauses an AI and tells it to wrap up its step (soft), at which it
@@ -29,8 +30,8 @@ const AUTO_KIND_NAME: Record<AutoKind, string> = { five: "5-hour", week: "weekly
 const autoPauseOn = () => loadSettings().autoPause !== false;
 
 /** The usage windows of an account still running (a window past its reset is renewed). */
-export function autoWindows(kind: MemberKind): { kind: AutoKind; pct: number; resets: number }[] {
-  const l = limits[kind], now = Date.now() / 1000;
+export function autoWindows(ai: AiPick): { kind: AutoKind; pct: number; resets: number }[] {
+  const l = limits[aiKey(ai)], now = Date.now() / 1000;
   return (["five", "week"] as const).flatMap((k) => (l?.[k] ? [{ kind: k, ...l[k]! }] : [])).filter((w) => w.resets > now);
 }
 
@@ -88,7 +89,7 @@ function worksInFact(m: Member): boolean {
   if (now - m.started > 15_000 && now - out < 2500 && out - (m.outSince ?? out) > 4000) return true; // (its start draws for long too)
   // the end of a turn is written too: only what comes after it counts
   const after = Math.max(now - 30_000, (m.stopAt ?? 0) + 5000, (autoStoppedAt.get(`${m.tab.id}:${m.id}`) ?? 0) + 4000);
-  return (m.kind === "claude" ? claudeWroteAt(m.session) : Math.max(m.eventAt, ...[...(m.kids?.values() ?? [])].map((k) => k.at))) > after;
+  return (m.kind === "claude" ? claudeWroteAt(m.session, m.sub) : Math.max(m.eventAt, ...[...(m.kids?.values() ?? [])].map((k) => k.at))) > after;
 }
 
 /** The next look at an AI just told to stop at the very end of a limit. */
@@ -106,7 +107,7 @@ function autoLast(m: Member, h: AutoHold) {
   }
   if (!h.stopped && autoStop(m, true)) h.stopped = true;
   clearTimeout(autoLooks.get(key));
-  autoLooks.set(key, setTimeout(() => { autoLooks.delete(key); autoCheckAll(m.kind); }, 9000));
+  autoLooks.set(key, setTimeout(() => { autoLooks.delete(key); autoCheckAll(aiKey(m)); }, 9000));
 }
 
 /** One look at an AI's limits (every minute, and whenever new numbers come): over the soft line it is paused and, while it
@@ -119,9 +120,9 @@ export function autoCheck(m: Member): "held" | "back" | undefined {
   if (let_.length) (st.autoLet ??= {})[agent] = let_; else delete st.autoLet?.[agent];
   let h = st.autoHold?.[agent];
   if (!autoPauseOn()) return h && autoLift(m, false) ? "back" : undefined;
-  const over = autoWindows(m.kind).filter((w) => w.pct >= AUTO_SOFT[w.kind] && !let_.some((k) => sameWindow(k, w)));
+  const over = autoWindows(m).filter((w) => w.pct >= AUTO_SOFT[w.kind] && !let_.some((k) => sameWindow(k, w)));
   if (!over.length) {
-    const w = h && limits[m.kind]?.[h.kind]; // the window that held it is another one now: renewed before its time
+    const w = h && limits[aiKey(m)]?.[h.kind]; // the window that held it is another one now: renewed before its time
     if (h && (now >= h.until + (m.limitAt ? 90 : 20) || // a moment after it: the account's server renews it too, Claude goes on by itself
        (w && w.resets > h.until + 60))) return autoLift(m, true) ? "back" : undefined;
     if (JSON.stringify([h, st.autoLet?.[agent]]) !== was) saveTabState(id);
@@ -176,12 +177,12 @@ function autoLift(m: Member, renewed: boolean): boolean {
 const autoView = (id: string) => tabState(id).autoHold ?? {};
 export function autoShow(id: string) { win?.webContents.send("auto-holds", id, autoView(id)); }
 
-/** Every tab's AIs, one look each (of one account when its numbers came). The chat hears of a pause once: the AIs left in
+/** Every tab's AIs, one look each (only: of the account, by its aiKey, whose numbers came). The chat hears of a pause once: the AIs left in
  *  it do not wait for the held ones. */
-export function autoCheckAll(only?: MemberKind) {
+export function autoCheckAll(only?: string) {
   for (const t of tabs.values()) {
     if (t.starting) continue;
-    const did = presentIn(t).filter((m) => !only || m.kind === only).map((m) => ({ m, what: autoCheck(m) }));
+    const did = presentIn(t).filter((m) => !only || aiKey(m) === only).map((m) => ({ m, what: autoCheck(m) }));
     const names = (what: string) => did.filter((x) => x.what === what).map((x) => fullName(x.m)).join(", ");
     const held = names("held"), back = names("back"), first = did.find((x) => x.what === "held");
     if (held) postToChat(t.id, "focus", tr("main.autoHeld", { names: held, time: autoWhen(tabState(t.id).autoHold?.[first!.m.id]?.until ?? Date.now() / 1000, uiLang()) }));

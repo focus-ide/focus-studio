@@ -3,13 +3,14 @@
 // under the chat's input), and the menu of each. A left click addresses it in the chat's input, a right click opens the
 // menu: its console, stop, pause, model and effort, compact, a new conversation, out of the tab.
 import type { AutoHolds, FocusApi } from "../bridge.js";
-import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "../tabTypes.js";
+import type { AiPick, AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "../tabTypes.js";
 import { lang, t } from "./i18n.js";
-import { familyName, KINDS, llmIcon, whoEl, whoLine } from "./llmIcons.js";
+import { familyName, KINDS, whoEl, whoLine } from "./llmIcons.js";
 import { aiItems, startChoices } from "./pickAi.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
 import { h } from "./helpers.js";
+import { aiKey, aiMark, picksOf, subLine, subOf, subWord } from "./subs.js";
 
 /** Shades a family's messages take in turn (styles/members.css .fam-<kind>.tint-N). */
 const TINTS = 4;
@@ -153,27 +154,28 @@ function limWin(w: LimitWin, len: number): HTMLElement {
 }
 const heat = (pct: number) => (pct >= LIM_HOT ? " hot" : pct >= LIM_WARM ? " warm" : "");
 
-/** The accounts' limits, for each account that has AIs in the tab: its mark and a short meter per window, the 5 hours over
- *  the week (an account without the first has the second only). The percents and the moments they renew are in the hint. */
-export function limitLines(l: AllLimits, kinds: Set<MemberKind>): HTMLElement[] {
-  const out: HTMLElement[] = [];
-  for (const kind of KINDS) {
-    const a = l[kind];
-    if (!a || !kinds.has(kind)) continue;
+/** The accounts' limits, for each account (a kind's subscription) that has AIs in the tab: its mark and a short meter per window,
+ *  the 5 hours over the week (an account without the first has the second only). The percents and the moments they renew are in the
+ *  hint. */
+export function limitLines(l: AllLimits, here: AiPick[]): HTMLElement[] {
+  const out: HTMLElement[] = [], keys = new Set(here.map(aiKey));
+  for (const ai of KINDS.flatMap(picksOf)) {
+    const { kind } = ai, a = l[aiKey(ai)];
+    if (!a || !keys.has(aiKey(ai))) continue;
     const wins = ([["limits.five", a.five], ["limits.week", a.week]] as [string, LimitWin | undefined][])
       .flatMap(([key, w]) => (w ? [{ key, w }] : []));
     if (!wins.length) continue;
-    const name = familyName(kind);
+    const name = familyName(kind) + subWord(ai);
     const el = h("span", `lim fam-${kind}`), len = (x: { key: string; w: LimitWin }) => x.w.len ?? WIN_LEN[x.key];
     el.setAttribute("aria-label", name);
-    const mark = llmIcon(kind);
-    mark.title = ""; // the meter has its own hint
+    const mark = aiMark(ai);
+    untitled(mark); // the meter has its own hint
     const rows = h("span", "lim-wins");
     rows.append(...wins.map((x) => limWin(x.w, len(x))));
     el.append(mark, rows);
     hint(el, (box) => {
       const head = h("b", `fam-${kind}`);
-      head.append(llmIcon(kind), name);
+      head.append(aiMark(ai), name);
       box.append(head);
       for (const x of wins) {
         const { key, w } = x, { pct, till, gone } = winNow(w, len(x)), bar = limBar(pct, gone);
@@ -193,13 +195,17 @@ function clamp(el: HTMLElement, x: number, y: number) {
   el.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
 }
 
-/** kinds: the marks of these families, each with its name (one with a text: the mark before the text); note: small words at
+/** ais: these AIs, each as its mark and its family's name (one with a text: the mark before the text); note: small words at
  *  the end; grey: it cannot be taken as it is; sub: its click shows this in the menu's place. */
-export interface MenuItem { text?: string; kinds?: MemberKind[]; note?: string; grey?: boolean; tip?: string; off?: boolean; run?: () => unknown; sub?: () => HTMLElement }
+export interface MenuItem { text?: string; ais?: AiPick[]; note?: string; grey?: boolean; tip?: string; off?: boolean; run?: () => unknown; sub?: () => HTMLElement }
 /** Such an item as a button; what its click does is up to the place it stands in. */
 export function itemButton(it: MenuItem): HTMLButtonElement {
   const b = h("button", it.grey ? "grey" : "") as HTMLButtonElement;
-  if (it.kinds) it.kinds.forEach((kind, i) => b.append(i ? " + " : "", whoEl({ kind, name: it.text ?? familyName(kind) })));
+  if (it.ais) it.ais.forEach((ai, i) => {
+    const who = h("span", "who");
+    who.append(aiMark(ai), (it.text ?? familyName(ai.kind)) + (subOf(ai)?.icon ? "" : subWord(ai))); // the icon says it
+    b.append(i ? " + " : "", who);
+  });
   else b.append(it.text ?? "");
   if (it.note) b.append(h("small", "", it.note));
   if (it.tip) b.title = it.tip;
@@ -242,14 +248,14 @@ export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
   return box;
 }
 
-/** Whose models their own program names. */
-type Asked = Exclude<MemberKind, "claude">;
-const asking: Partial<Record<Asked, Promise<CodexModel[]>>> = {};
-/** The models of ChatGPT or Gemini, asked of its program once per run (again after an empty answer). */
-function askModels(api: FocusApi, kind: Asked): Promise<CodexModel[]> {
-  const none = (): CodexModel[] => { delete asking[kind]; return []; };
-  return (asking[kind] ??= (kind === "codex" ? api.codexModels() : api.geminiModels()).then((l) => (l.length ? l : none()), none));
+const asking: Record<string, Promise<CodexModel[]> | undefined> = {};
+/** The models of ChatGPT or Gemini, asked of its program once per run for each subscription (again after an empty answer). */
+function askModels(api: FocusApi, ai: AiPick): Promise<CodexModel[]> {
+  const key = aiKey(ai), none = (): CodexModel[] => { delete asking[key]; return []; };
+  return (asking[key] ??= (ai.kind === "codex" ? api.codexModels(ai.sub) : api.geminiModels()).then((l) => (l.length ? l : none()), none));
 }
+/** No hint of the mark's own: what it stands in has one. */
+function untitled(mark: HTMLElement) { mark.title = ""; mark.querySelectorAll<HTMLElement>("[title]").forEach((x) => { x.title = ""; }); }
 
 export class Members {
   /** The list above the chat. */
@@ -266,10 +272,10 @@ export class Members {
   private holds: AutoHolds = {};
   private picks: Record<string, { model: string; effort: string } | undefined> = {};
   private limits: AllLimits = {};
-  private readonly models: Record<Asked, CodexModel[]> = { codex: [], gemini: [] };
+  private readonly models = new Map<string, CodexModel[]>(); // by the account (aiKey)
   /** /compact asked for while the AI worked: typed in when it is free. */
   private readonly compactNext = new Set<string>();
-  private readonly cells = new Map<string, { el: HTMLElement; name: HTMLElement; model: HTMLElement; upd: HTMLElement; act: HTMLElement; team: HTMLElement; k: string; text: string }>();
+  private readonly cells = new Map<string, { el: HTMLElement; mark: HTMLElement; icon?: string; name: HTMLElement; model: HTMLElement; upd: HTMLElement; act: HTMLElement; team: HTMLElement; k: string; text: string }>();
   private open?: string;
   /** At work, but nothing new came to its screen for STILL_MS. */
   private readonly still = new Set<string>();
@@ -293,13 +299,13 @@ export class Members {
     this.plus.title = t("member.addTip");
     this.plus.addEventListener("click", () => void startChoices(api).then((c) => {
       const r = this.plus.getBoundingClientRect();
-      popup(r.left, r.bottom + 4, (close) => menuRows(aiItems(api, c, (kind) => ({ kinds: [kind], text: t(ADD[kind]), run: () => this.add(kind) })), close));
+      popup(r.left, r.bottom + 4, (close) => menuRows(aiItems(api, c, (ai) => ({ ais: [ai], text: t(ADD[ai.kind]), tip: subLine(ai), run: () => this.add(ai) })), close));
     }));
     this.root.append(this.row);
     void api.membersPaused(id).then((p) => this.setPaused(p)).catch(() => undefined);
     void api.autoHolds(id).then((a) => this.setHolds(a)).catch(() => undefined);
     void api.memberModels(id).then((p) => { this.picks = p ?? {}; }).catch(() => undefined);
-    void this.loadModels("codex");
+    void this.loadModels({ kind: "codex" });
   }
 
   here(): MemberInfo[] { return this.list.filter((m) => !m.gone); }
@@ -315,7 +321,7 @@ export class Members {
     for (const mid of [...this.states.keys()]) if (!this.here().some((m) => m.id === mid)) this.states.delete(mid);
     this.draw();
     this.drawLimits(); // an account shows while the tab has AIs of it
-    if (!this.models.gemini.length && this.here().some((m) => m.kind === "gemini")) void this.loadModels("gemini");
+    for (const m of this.here()) if (m.kind !== "claude" && !this.modelsOf(m).length) void this.loadModels(m);
     this.onChange?.();
   }
   setState(mid: string, st: MemberState) {
@@ -336,12 +342,14 @@ export class Members {
   setPaused(p: Record<string, boolean> | undefined) { this.paused = p ?? {}; this.draw(); }
   setHolds(a: AutoHolds | undefined) { this.holds = a ?? {}; this.draw(); }
   setLimits(l: AllLimits | null | undefined) { this.limits = l ?? {}; this.drawLimits(); }
+  /** A subscription got another name or icon, one came or went. */
+  subsChanged() { this.draw(); this.drawLimits(); }
   /** Whose console is open: its cell gets a frame. */
   setOpen(mid: string | undefined) { this.open = mid; this.draw(); }
   redraw() { this.flushCompact(); this.draw(); }
 
-  async add(kind: MemberKind) {
-    const why = await this.api.memberAdd(this.id, kind);
+  async add(ai: AiPick) {
+    const why = await this.api.memberAdd(this.id, ai.kind, ai.sub);
     if (why) void showError(why);
   }
 
@@ -352,8 +360,7 @@ export class Members {
     for (const m of here) {
       let c = this.cells.get(m.id);
       if (!c) {
-        const el = h("button", "mem-cell"), mark = llmIcon(m.kind), who = h("span", "mem-who"), name = h("b", "mem-name"), model = h("small", "mem-model"), act = h("i", "mem-act");
-        mark.title = ""; // the cell has its own hint
+        const el = h("button", "mem-cell"), mark = h("span"), who = h("span", "mem-who"), name = h("b", "mem-name"), model = h("small", "mem-model"), act = h("i", "mem-act");
         who.append(name, model);
         // its program has an update that starts with its next run: a mark after the name
         const upd = h("i", "mem-upd", "↑");
@@ -363,11 +370,13 @@ export class Members {
         team.innerHTML = HELPERS;
         team.append(count);
         el.append(mark, who, upd, act, team);
-        const cell = (c = { el, name, model, upd, act, team: count, k: "", text: "" });
+        const cell = (c = { el, mark, icon: "-", name, model, upd, act, team: count, k: "", text: "" });
         el.addEventListener("click", () => this.onAddress?.(m));
         el.addEventListener("contextmenu", (e) => { e.preventDefault(); this.menu(m.id, e.clientX, e.clientY); });
         hint(el, (box) => {
           box.append(h("div", "", cell.text));
+          const sub = subLine(m);
+          if (sub) box.append(h("div", "hint-more", sub));
           const n = this.states.get(m.id)?.helpers;
           if (n) box.append(h("div", "", t("member.helpers", { n })));
           const q = cell.k === "wait" ? this.question(m.id)?.replace(/\s+/g, " ").trim() : "";
@@ -377,6 +386,14 @@ export class Members {
           box.append(h("small", "", t("member.cellTip")));
         });
         this.cells.set(m.id, c);
+      }
+      const sign = subOf(m)?.icon;
+      if (c.icon !== sign) { // its mark, with the icon of its subscription
+        const mark = aiMark(m);
+        untitled(mark); // the cell has its own hint
+        c.mark.replaceWith(mark);
+        c.mark = mark;
+        c.icon = sign;
       }
       const st = this.states.get(m.id), waits = this.waits(m.id) || (this.asked(m.id) && !this.busy(m.id)), paused = !!this.paused[m.id], hold = paused ? this.holds[m.id] : undefined;
       c.el.className = `mem-cell ${familyClass(m)}`;
@@ -403,7 +420,7 @@ export class Members {
   }
 
   private drawLimits() {
-    this.limitsBox.replaceChildren(...limitLines(this.limits, new Set(this.here().map((m) => m.kind))));
+    this.limitsBox.replaceChildren(...limitLines(this.limits, this.here()));
     this.limitsBox.hidden = !this.limitsBox.childElementCount;
   }
 
@@ -465,12 +482,13 @@ export class Members {
     const md = this.states.get(m.id)?.model, id = md?.id?.toLowerCase().replace(/\[.*$/, "") || md?.name || this.picks[m.id]?.model;
     return id ? this.modelName(m, id).replace(/\s*\(.*$/, "") : "";
   }
-  private async loadModels(kind: Asked) { this.models[kind] = await askModels(this.api, kind); this.draw(); }
+  private modelsOf(ai: AiPick): CodexModel[] { return this.models.get(aiKey(ai)) ?? []; }
+  private async loadModels(ai: AiPick) { this.models.set(aiKey(ai), await askModels(this.api, ai)); this.draw(); }
   private modelName(m: MemberInfo, id: string): string {
-    if (m.kind === "codex") return this.models.codex.find((x) => x.slug === id)?.name ?? niceSlug(id);
+    if (m.kind === "codex") return this.modelsOf(m).find((x) => x.slug === id)?.name ?? niceSlug(id);
     if (m.kind === "gemini") {
       const md = this.states.get(m.id)?.model;
-      return this.models.gemini.find((x) => x.slug === id)?.name ?? (md?.id === id ? md.name : niceSlug(id).replace(/-/g, " "));
+      return this.modelsOf(m).find((x) => x.slug === id)?.name ?? (md?.id === id ? md.name : niceSlug(id).replace(/-/g, " "));
     }
     return claudeModelName(id) ?? (this.states.get(m.id)?.model?.name || id);
   }
@@ -498,8 +516,8 @@ export class Members {
         fill();
       };
       if (m.kind !== "claude") {
-        const all = this.models[m.kind];
-        if (!all.length) box.append(h("div", "mdl-none", t(asking[m.kind] ? "member.modelsLoading" : "member.modelsNone")));
+        const all = this.modelsOf(m);
+        if (!all.length) box.append(h("div", "mdl-none", t(asking[aiKey(m)] ? "member.modelsLoading" : "member.modelsNone")));
         const r = h("div", "row");
         for (const x of all) r.append(button(x.name, x.slug === model, () => pick(x.slug, x.efforts, x.def)));
         box.append(r);
@@ -521,8 +539,7 @@ export class Members {
       for (const e of efforts) r.append(button(e, e === effort, () => { this.apply(m.id, model, e); close(); }));
       box.append(r);
     };
-    const { kind } = m;
-    if (kind !== "claude" && !this.models[kind].length) void this.loadModels(kind).then(() => { if (box.isConnected) fill(); });
+    if (m.kind !== "claude" && !this.modelsOf(m).length) void this.loadModels(m).then(() => { if (box.isConnected) fill(); });
     fill();
     return box;
   }

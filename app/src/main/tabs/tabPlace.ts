@@ -7,7 +7,7 @@ import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
-import { home, sleep } from "../core/processes";
+import { sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { placeBranch } from "../git/branchCopies";
 import * as G from "../git/git";
@@ -19,7 +19,8 @@ import { acquireServer, releaseServer } from "../servers/servers";
 import { addRecent, writeState } from "../window/windowState";
 import * as TabArchive from "./tabArchive";
 import { tabInfo } from "./openTab";
-import { type Place, type Tab, tabs } from "./tabs";
+import { claudeHome } from "../members/subscriptions";
+import { fullName, type Place, presentIn, type Tab, tabs } from "./tabs";
 
 /** A place as it can be taken now (a branch gets its folder), or an error in the person's words. */
 export async function placeFor(t: Tab, w: Partial<Place>): Promise<Place> {
@@ -85,15 +86,19 @@ export async function settled(t: Tab) {
 }
 
 /** The project's own rules, which an AI reads before it works there (its terminal stays in the tab's folder, so its program
- *  does not load them by itself). */
-export function readFirst(repo: string, dir: string): string {
-  const memory = path.join(TabArchive.claudeProjectDir(path.join(home, ".claude", "projects"), repo), "memory", "MEMORY.md");
-  const files = [...["CLAUDE.md", "AGENTS.md", path.join(".claude", "CLAUDE.md")].map((f) => path.join(dir, f)), memory].filter((f) => fs.existsSync(f));
+ *  does not load them by itself). Claude's memory of the project is that of the subscription the tab's Claude works under;
+ *  with several of them in the tab each is named with whose it is. */
+export function readFirst(t: Tab, repo: string, dir: string): string {
+  const claudes = presentIn(t).filter((m) => m.kind === "claude"), homes = [...new Set(claudes.length ? claudes.map((m) => m.sub) : [undefined])];
+  const memories = homes.map((sub) => ({ sub, file: path.join(TabArchive.claudeProjectDir(path.join(claudeHome(sub), "projects"), repo), "memory", "MEMORY.md") }))
+    .filter((x) => fs.existsSync(x.file))
+    .map((x) => (homes.length > 1 ? `${x.file} (only for ${claudes.filter((m) => m.sub === x.sub).map(fullName).join(", ")})` : x.file));
+  const files = [...["CLAUDE.md", "AGENTS.md", path.join(".claude", "CLAUDE.md")].map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f)), ...memories];
   return files.length ? ` Before you work there read the project's own rules and notes (each AI for itself): ${files.join(", ")}.` : "";
 }
 /** What a move's answer says of the new place. */
 export const placeAnswer = (t: Tab) => `Focus's tools look now at ${placeLine(t)}. Nothing restarted and your terminal is where it was: ` +
-  `go on in this same answer with that path.${t.repo ? readFirst(t.repo, t.project) : ""}`;
+  `go on in this same answer with that path.${t.repo ? readFirst(t, t.repo, t.project) : ""}`;
 /** What the tab leaves behind. */
 export const leftWord = (was: Place) => (was.branch ? ` Branch '${was.branch}' stays as it is in ${was.project}, its uncommitted work included.` : "");
 

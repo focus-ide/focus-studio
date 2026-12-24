@@ -34,6 +34,17 @@ contextBridge.exposeInMainWorld("focusApi", {
   addProjectAt: (id: string, dir: string) => ipcRenderer.invoke("add-project-at", id, dir),
   openBranch: (id: string, branch: string, create?: boolean, base?: string, jump?: boolean) => ipcRenderer.invoke("open-branch", id, branch, create, base, jump),
   reviewBranch: (id: string, branch: string, base?: string) => ipcRenderer.invoke("review-branch", id, branch, base),
+  // the subscriptions the AIs work under (SubInfo in tabTypes.ts)
+  subsGet: () => ipcRenderer.invoke("subs-get"),
+  onSubs: (cb: (list: unknown) => void) => ipcRenderer.on("subs", (_e, list) => cb(list)),
+  subStatus: (kind: string, id: string) => ipcRenderer.invoke("sub-status", kind, id),
+  subSave: (sub: unknown) => ipcRenderer.invoke("sub-save", sub),
+  subLogin: (sub: unknown) => ipcRenderer.invoke("sub-login", sub),
+  subLoginNow: () => ipcRenderer.invoke("sub-login-now"),
+  subLoginCode: (code: string) => ipcRenderer.send("sub-login-code", code),
+  subLoginStop: () => ipcRenderer.invoke("sub-login-stop"),
+  onSubLogin: (cb: (x: unknown) => void) => ipcRenderer.on("sub-login", (_e, x) => cb(x)),
+  subDelete: (id: string) => ipcRenderer.invoke("sub-delete", id),
   accountsList: () => ipcRenderer.invoke("accounts-list"),
   accountSave: (a: unknown) => ipcRenderer.invoke("account-save", a),
   accountDelete: (id: string) => ipcRenderer.invoke("account-delete", id),
@@ -78,7 +89,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   readBytes: (id: string, file: string, rev?: string, fetch?: boolean) => ipcRenderer.invoke("read-bytes", id, file, rev, fetch),
   codeQuery: (id: string, what: string, args: unknown) => ipcRenderer.invoke("code-query", id, what, args),
   // ---- the AIs of a tab: `mid` is the member's id (MemberInfo in tabTypes.ts) ----
-  memberAdd: (id: string, kind: string) => ipcRenderer.invoke("member-add", id, kind),             // "" or why not
+  memberAdd: (id: string, kind: string, sub?: string) => ipcRenderer.invoke("member-add", id, kind, sub),             // "" or why not
   memberInvite: (id: string, by: string, kinds: string[], request: string) => ipcRenderer.invoke("member-invite", id, by, kinds, request),
   memberRemove: (id: string, mid: string) => ipcRenderer.invoke("member-remove", id, mid),
   onMembers: (cb: (id: string, members: unknown) => void) => ipcRenderer.on("members", (_e, id, m) => cb(id, m)),
@@ -110,7 +121,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   chatCopyImage: (file: string) => ipcRenderer.invoke("chat-copy-image", file),
   chatThumb: (file: string) => ipcRenderer.invoke("chat-thumb", file),
   chatMedia: (id: string, agent: string, n: number, start?: number, helper?: boolean) => ipcRenderer.invoke("chat-media", id, agent, n, start, helper),
-  codexModels: () => ipcRenderer.invoke("codex-models"),
+  codexModels: (sub?: string) => ipcRenderer.invoke("codex-models", sub),
   geminiModels: () => ipcRenderer.invoke("gemini-models"),
   memberModels: (id: string) => ipcRenderer.invoke("member-models", id),
   memberSetModel: (id: string, agent: string, model: string, effort: string) => ipcRenderer.send("member-set-model", id, agent, model, effort),

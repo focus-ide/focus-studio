@@ -15,5 +15,5 @@ export function takeStatusLine(m: Member, body: string) {
   if (md && (md.display_name || md.id))
     m.model = { name: String(md.display_name || md.id), id: String(md.id || ""), effort: typeof eff === "string" ? eff : null, fast: j?.fast_mode === true };
   showMember(m);
-  takeLimits("claude", limitWin(j?.rate_limits?.five_hour), limitWin(j?.rate_limits?.seven_day));
+  takeLimits(m, limitWin(j?.rate_limits?.five_hour), limitWin(j?.rate_limits?.seven_day));
 }

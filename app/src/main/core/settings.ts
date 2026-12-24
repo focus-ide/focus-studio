@@ -2,7 +2,7 @@
 import { app, ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import type { MemberKind } from "../../tabTypes";
+import type { MemberKind, SubInfo } from "../../tabTypes";
 import { log } from "./log";
 import { readJson, writeSafe } from "./safeFile";
 
@@ -17,6 +17,10 @@ interface Settings {
   duoLayout?: unknown;
   /** The AI settled last in a new tab: the next one opened without a choice gets it. */
   lastKind?: MemberKind;
+  /** The subscription chosen last for each kind of AI ("": the computer's own login). */
+  lastSub?: Partial<Record<MemberKind, string>>;
+  /** The subscriptions added in the settings; with an empty id: the name and icon of the computer's own login. */
+  aiSubs?: SubInfo[];
   /** The person trusts the tabs' own folders, all of them: the CLIs do not ask about each (tabTrusted). */
   trustTabs?: boolean;
   /** What ChatGPT needs beyond its folders it asks the person, not Codex's automatic reviewer (codexMode). */

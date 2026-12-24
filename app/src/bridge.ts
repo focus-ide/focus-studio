@@ -1,11 +1,12 @@
 // What the window sees of Focus's main process (window.focusApi, src/preload.ts). Types only: nothing of this file is left
 // after compilation.
-import type { AllLimits, FramesInfo, MemberInfo, MemberKind, MemberState, StartChoices, TabInfo } from "./tabTypes.js";
+import type { AiPick, AllLimits, FramesInfo, MemberInfo, MemberKind, MemberState, StartChoices, TabInfo } from "./tabTypes.js";
 import type { CodexModel } from "./window/models.js";
 import type { ProjectsApi } from "./window/projectsPage.js";
 import type { EarlierTabsApi } from "./window/earlierTabs.js";
 import type { FilesApi } from "./window/filesPanel.js";
 import type { SettingsApi, UpdateStatus } from "./window/settings.js";
+import type { SubsApi } from "./window/subsPage.js";
 import type { ResultApi, ResultInfo } from "./window/resultFrame.js";
 import type { BoardApi } from "./window/boardFrame.js";
 import type { SkinInfo } from "./window/skins.js";
@@ -39,9 +40,9 @@ export interface SavedTab {
 }
 export interface UiState { active?: number; tabs: SavedTab[]; termFont?: number; yt?: YtState }
 
-/** A new tab: with an AI of a kind or of several; an earlier tab from its folder; one of the last run; in a folder (--project). */
+/** A new tab: with an AI (kind, sub) or several; kinds: those an AI of another tab (by) wants for it; an earlier tab from its folder; one of the last run; in a folder (--project). */
 export interface CreateOpts {
-  kind?: MemberKind; kinds?: MemberKind[];
+  kind?: MemberKind; sub?: string; ais?: AiPick[]; kinds?: MemberKind[]; by?: { tab: string; ai: string };
   /** open_chat: the message (headed with the sender tab) the new tab starts with, and the project that tab is in. */
   message?: string; repo?: string;
   home?: string;
@@ -67,7 +68,7 @@ export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: num
 
 export interface SlashItem { name: string; description?: string; source?: string }
 
-export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, ResultApi, BoardApi {
+export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, SubsApi, ResultApi, BoardApi {
   getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[]; firstTime: boolean }>;
   startup(): Promise<{ project?: string; state?: UiState }>;
   saveState(s: UiState): void;
@@ -104,8 +105,8 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   readBytes(id: string, file: string, rev?: string, fetch?: boolean): Promise<FileBytes>;
   codeQuery(id: string, what: string, args: Record<string, string | number>): Promise<unknown>;
   // ---- the AIs of a tab ----
-  /** "" or why it could not be added. */
-  memberAdd(id: string, kind: MemberKind): Promise<string>;
+  /** "" or why it could not be added. sub: the subscription it works under, none: the computer's own login. */
+  memberAdd(id: string, kind: MemberKind, sub?: string): Promise<string>;
   /** add_ai: an AI (by) brings others at the person's word (request); the words for it. */
   memberInvite(id: string, by: string, kinds: string[], request: string): Promise<string>;
   memberRemove(id: string, mid: string): Promise<unknown>;
@@ -126,7 +127,7 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   memberOff(id: string, mid: string): void;
   memberOn(id: string, mid: string): void;
   tabFrames(id: string, frames: FramesInfo): void;
-  codexModels(): Promise<CodexModel[]>;
+  codexModels(sub?: string): Promise<CodexModel[]>;
   geminiModels(): Promise<CodexModel[]>;
   memberModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;
   memberSetModel(id: string, mid: string, model: string, effort: string): void;

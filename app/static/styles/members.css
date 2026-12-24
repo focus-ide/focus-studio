@@ -21,6 +21,13 @@
 .llm { width: 1.3em; height: 1.3em; margin-right: .4em; vertical-align: -.27em; }
 .oval .llm { width: 1.15em; height: 1.15em; vertical-align: -.2em; filter: brightness(0) invert(1); }
 .who { white-space: nowrap; }
+/* an AI under one of several subscriptions (src/window/subs.ts): that one's icon over the mark's lower right corner */
+.aim { position: relative; flex: none; display: inline-block; margin-right: 9px; }
+.aim .llm { display: block; margin: 0; }
+.sub-ic { flex: none; width: 14px; height: 14px; }
+.aim .sub-ic { position: absolute; left: calc(100% - 7px); bottom: -1.5px; pointer-events: none; filter: drop-shadow(0 1px 1.2px var(--sub-shadow, rgba(0, 0, 0, .55))); }
+.who .aim { margin-right: 12px; vertical-align: -.27em; }
+.who .aim .sub-ic { width: 13px; height: 13px; bottom: -2px; }
 /* one small chip per AI: a thin ring in its colour, its family's mark and its name, what it does as an icon (the words are in the hint). Dark
    and empty inside, so that it is not taken for a message. */
 .mem { flex: none; padding: 9px 12px 8px; border-bottom: 1px solid var(--divider); }
@@ -31,6 +38,8 @@
 .mem-cell.open { background: var(--m-soft); box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-line) 45%, transparent); }
 /* its family's mark, right of it the name over the model, both from one left edge */
 .mem-cell > .llm { flex: none; width: 21px; height: 21px; margin: 0 -1px 0 0; }
+.mem-cell > .aim .llm { width: 21px; height: 21px; }
+.mem-cell > .aim .sub-ic { bottom: .5px; }
 .mem-who { flex: 0 1 auto; min-width: 34px; display: flex; flex-direction: column; align-items: flex-start; }
 .mem-name, .mem-model { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mem-name { position: relative; top: 1px; font: 600 13px/14px var(--font-ui); color: var(--m-name); }
@@ -99,7 +108,7 @@
 .mem-cell.paused, .mem-cell.off { border-color: var(--field-border); color: var(--text-mute); }
 .mem-cell.paused .mem-name, .mem-cell.off .mem-name { color: var(--text-dim); }
 .mem-cell.paused:not(.busy) .mem-model, .mem-cell.off .mem-model { color: var(--text-mute); }
-.mem-cell.paused:not(.busy) .llm, .mem-cell.off .llm { filter: grayscale(1); opacity: .75; }
+.mem-cell.paused:not(.busy) :is(.llm, .sub-ic), .mem-cell.off :is(.llm, .sub-ic) { filter: grayscale(1); opacity: .75; }
 .mem-cell.busy { border-color: var(--m-line); color: var(--m-mark); }
 .mem-cell.busy .mem-name { color: var(--m-name); }
 .mem-cell.wait { border-color: var(--cl-wait); color: var(--cl-wait); }

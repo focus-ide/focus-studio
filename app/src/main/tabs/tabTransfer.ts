@@ -6,16 +6,16 @@ import { readTabState, saveTimers, tabStates, writeTabState } from "../chat/chat
 import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
-import { home } from "../core/processes";
 import { tr } from "../core/strings";
 import type { AiMemory } from "../../tabTypes";
-import { codexHome } from "../members/codexProgram";
+import { claudeHome, codexHome, subDir, subs } from "../members/subscriptions";
 import * as TabArchive from "./tabArchive";
 import { folderNameFor, tabOfFolder, isEarlierTab } from "./earlierTabs";
 import { tabDataDir, homesRoot } from "./tabFolders";
 import { titleFromText } from "./tabTitle";
 
-const agentHomes = (): TabArchive.AgentHomes => ({ claudeProjects: path.join(home, ".claude", "projects"), codexHome: codexHome() });
+const agentHomes = (): TabArchive.AgentHomes => ({ claudeProjects: path.join(claudeHome(), "projects"), codexHome: codexHome(),
+  subs: Object.fromEntries(subs().filter((x) => x.id).map((x) => [x.id, subDir(x.id)])) });
 /** Files an export or import made: "Show in folder" reveals only these. */
 const transferFiles = new Set<string>();
 /** A transfer's progress to the window (job: the window's own id for it), at most a few times a second. */

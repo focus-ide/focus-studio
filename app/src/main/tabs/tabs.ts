@@ -3,6 +3,7 @@ import type { IPty } from "@lydell/node-pty";
 import type { FramesInfo, MemberDoing, MemberInfo, MemberState } from "../../tabTypes";
 import type { ModelPick } from "../chat/chatState";
 import { tr } from "../core/strings";
+import { isSubId } from "../members/subscriptions";
 
 /** Where the tools of a tab (map, git, code) look now. No repo: the tab's own folder; a repo alone: the project's main
  *  folder; a branch: its copy (thin) or the main folder; review: the main folder, the map shows the reviewed branch. */
@@ -107,14 +108,14 @@ interface Helper { pos: number; rest: string; busy: boolean; at: number }
 export const tabs = new Map<string, Tab>();
 
 export const newMember = (tab: Tab, i: MemberInfo & { session?: string }): Member => ({
-  id: i.id, kind: i.kind, name: i.name, tint: i.tint, ...(i.gone ? { gone: true as const } : {}), session: i.session,
+  id: i.id, kind: i.kind, name: i.name, tint: i.tint, ...(isSubId(i.sub) ? { sub: i.sub } : {}), ...(i.gone ? { gone: true as const } : {}), session: i.session,
   tab, cols: 120, rows: 40, inbox: [], output: "", state: "", started: 0, recent: "", pos: 0, rest: "", eventAt: 0,
 });
 /** The AIs settled in the tab now. */
 export const presentIn = (t: Tab) => t.members.filter((m) => !m.gone);
 export const memberOf = (id: string, mid: string): Member | undefined => tabs.get(id)?.members.find((m) => m.id === mid && !m.gone);
 export const othersOf = (id: string, mid: string): Member[] => (tabs.has(id) ? presentIn(tabs.get(id)!).filter((m) => m.id !== mid) : []);
-export const memberInfo = (m: Member): MemberInfo => ({ id: m.id, kind: m.kind, name: m.name, tint: m.tint, ...(m.gone ? { gone: true as const } : {}) });
+export const memberInfo = (m: Member): MemberInfo => ({ id: m.id, kind: m.kind, name: m.name, tint: m.tint, ...(m.sub ? { sub: m.sub } : {}), ...(m.gone ? { gone: true as const } : {}) });
 /** Its full name as the person sees it and as the AIs call each other: "Claude John". */
 export const fullName = (m: MemberInfo) => `${tr(`member.${m.kind}`)} ${m.name}`.trim();
 

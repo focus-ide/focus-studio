@@ -1,7 +1,9 @@
 // What the main process tells about the tabs: each word goes to its tab's page.
-import type { AllLimits } from "../tabTypes.js";
+import type { AllLimits, SubInfo } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { showError } from "./confirmDialogs.js";
+import { showEmpty } from "./emptyScreen.js";
+import { setSubs } from "./subs.js";
 import { activate, current, earlyReady, pages } from "./tabs.js";
 
 /** The accounts' limits: one snapshot for the app. */
@@ -11,7 +13,16 @@ function gotLimits(l: AllLimits | null) {
   for (const p of pages.values()) p.members.setLimits(limits);
 }
 
+/** The AIs' subscriptions: their icons and names stand wherever an AI is chosen or shown. */
+function gotSubs(list: SubInfo[]) {
+  setSubs(list);
+  for (const p of pages.values()) p.members.subsChanged();
+  if (!document.getElementById("empty")!.hidden) void showEmpty(); // the start screen offers them
+}
+
 export function wireTabEvents() {
+  api.onSubs(gotSubs);
+  void api.subsGet().then(gotSubs).catch(() => undefined);
   api.onTabMoved((info) => pages.get(info.id)?.moved(info));
   // A background fetch or an AI's git moved refs: panels of that repository's tabs re-read git (hidden ones too).
   api.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
