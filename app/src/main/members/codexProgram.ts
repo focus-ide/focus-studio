@@ -28,6 +28,16 @@ export function findCodex(): string | null {
   return (codexExe = found ?? null);
 }
 
+/** Whether codex is on the computer, by its files alone (findCodex asks PowerShell for the app's folder; the app's data
+ *  folder tells of it at once). One that has come since findCodex looked is looked for again. */
+export function codexIsHere(): boolean {
+  const local = process.env.LOCALAPPDATA;
+  let here = !!findExecutable("codex", commonBinDirs);
+  if (!here && isWin && local) try { here = fs.readdirSync(path.join(local, "Packages")).some((n) => /^OpenAI\.Codex_/i.test(n)); } catch { /* no Store apps */ }
+  if (here && codexExe === null) codexExe = undefined;
+  return here;
+}
+
 export const codexHome = () => process.env.CODEX_HOME || path.join(home, ".codex");
 
 /** The model and effort of the user's own Codex config (read only, never written): what Codex runs without our flags. */

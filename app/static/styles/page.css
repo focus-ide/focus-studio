@@ -83,14 +83,15 @@
 .suggest .detail { color: var(--text-mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .suggest li.on .detail { color: var(--sel-sub); }
 
-/* no tabs: placeholder picture, open button, recent folders */
+/* the start screen, no tabs: a picture, the AIs that worked together, under a line each AI alone, the guide for the person's AI */
 #empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--tex-window), var(--win-art), var(--bg); overflow: auto; }
 #empty[hidden] { display: none; }
-#empty img { width: 440px; max-width: 80%; height: auto; }
-#open-project { all: unset; cursor: pointer; padding: 9px 26px; border-radius: 7px; background: var(--btn-primary); color: var(--btn-primary-text); border: 1px solid var(--btn-primary-border); box-shadow: var(--btn-primary-glow); font-size: 14px; }
-#open-project:hover { background: var(--btn-primary-hi); }
-#recent-title { color: var(--text-mute); font-size: 12px; margin-top: 8px; }
-#recent-title[hidden] { display: none; }
-#recent { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-#recent button { all: unset; cursor: pointer; color: var(--link); padding: 3px 10px; border-radius: 4px; font-size: 12.5px; }
-#recent button:hover { background: var(--hover); color: var(--text-strong); }
+#empty > img { width: 440px; max-width: 80%; height: auto; }
+#start-ais { max-width: 92%; }
+.start-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.start-row + .start-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--divider); }
+.start-row button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; white-space: pre; padding: 9px 18px; border-radius: 8px;
+  border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--btn-text); font-size: 14px; }
+.start-row button:hover { background: var(--btn-hover); color: var(--text-strong); }
+.start-row button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.start-row button.grey { background: none; }

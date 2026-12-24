@@ -1,6 +1,5 @@
-/* Windows over the page: their frame, lists, fields and buttons, and the projects window made of them. */
+/* Windows over the page: their frame, lists, fields and buttons, and the settings' page of projects made of them. */
 
-/* projects window / branch chooser */
 .dlg-back { position: fixed; inset: 0; background: var(--backdrop); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; }
 .dlg { width: 560px; max-height: 76vh; overflow: auto; background: var(--tex-panel), var(--pop-bg); border: 1px solid var(--pop-border); border-radius: var(--pop-radius); box-shadow: var(--pop-shadow); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; color: var(--text); }
 .dlg h2 { margin: 0; font-size: 16px; color: var(--text-strong); font-weight: var(--title-weight); }
@@ -15,14 +14,20 @@
 .dlg-item:hover b { color: var(--sel-text); }
 .dlg-item small { color: var(--text-mute); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
 .dlg-item:hover small { color: var(--sel-sub); }
+/* Settings -> Projects: the page, a project's name and folder in its row */
+.proj-page { display: flex; flex-direction: column; gap: 10px; }
+.proj-name { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 7px 10px; }
+.proj-name b { color: var(--text); font-weight: 500; }
+.proj-name small { color: var(--text-mute); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; user-select: text; }
 .dlg-x { all: unset; cursor: pointer; width: 28px; text-align: center; color: var(--text-mute); border-radius: 6px; }
 .dlg-x:hover { background: var(--btn-hover); color: var(--text-strong); }
 .dlg-primary { all: unset; cursor: pointer; align-self: flex-start; padding: 6px 16px; border-radius: 6px; background: var(--btn-primary); color: var(--btn-primary-text); border: 1px solid var(--btn-primary-border); box-shadow: var(--btn-primary-glow); }
 .dlg-primary:hover { background: var(--btn-primary-hi); }
+.dlg-primary[hidden], .dlg-secondary[hidden] { display: none; }
 .dlg-link { all: unset; cursor: pointer; color: var(--link); }
 .dlg-new { display: flex; gap: 8px; }
-.dlg input { flex: 1; padding: 6px 9px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field-bg); color: var(--field-text); font: inherit; outline: none; }
-.dlg input:focus { border-color: var(--accent); }
+.dlg input, .proj-page input { flex: 1; padding: 6px 9px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field-bg); color: var(--field-text); font: inherit; outline: none; }
+.dlg input:focus, .proj-page input:focus { border-color: var(--accent); }
 .dlg input[type=checkbox] { flex: none; margin: 0; }
 /* the export's question: an AI a line, under the checkbox's words */
 .export-ais { display: grid; grid-template-columns: 20px auto 1fr; gap: 7px 9px; align-items: center; padding: 2px 0 4px 24px; font-size: 13px; color: var(--text-mute); }

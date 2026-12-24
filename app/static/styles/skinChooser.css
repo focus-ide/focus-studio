@@ -1,6 +1,6 @@
 /* The skin chooser: a preview of each skin, the menu and its tiles. */
 
-/* skin chooser in the projects window: a small live preview of each skin */
+/* skin chooser in Settings -> Projects: a small live preview of each skin */
 .skin-btn { all: unset; cursor: pointer; flex: none; align-self: center; display: flex; align-items: center; gap: 7px; padding: 4px 6px 4px 5px; border-radius: 6px; color: var(--text-dim); font-size: 12px; max-width: 190px; }
 .skin-btn:hover, .skin-btn.open { background: var(--hover); color: var(--text-strong); }
 .skin-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

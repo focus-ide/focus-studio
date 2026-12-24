@@ -72,7 +72,7 @@ async function useProject(id: string, name: string, branch?: string, create = fa
     "before you change files there, open a branch for the work (open_branch), unless the user wants it done right there." };
 }
 
-/** add_project: a git repository on disk joins Focus's projects (as "Add from disk" in the projects window). */
+/** add_project: a git repository on disk joins Focus's projects (as "Add from disk" in Settings -> Projects). */
 async function addProjectAt(id: string, dir: string): Promise<string> {
   const raw = dir.trim().replace(/^["']|["']$/g, "");
   if (!raw) return "add_project needs the folder of a git repository.";

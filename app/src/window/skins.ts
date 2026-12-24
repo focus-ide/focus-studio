@@ -396,7 +396,7 @@ export function skinMenuAt(x: number, y: number, current: string | undefined, ti
 document.addEventListener("mousedown", () => closeMenu());
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && menuEl) { e.stopPropagation(); closeMenu(); } }, true);
 
-/** The projects window tells the open tabs when a project's skin changes. */
+/** Settings -> Projects tells the open tabs when a project's skin changes. */
 let onChanged: ((tabSkins: Record<string, string>) => void) | undefined;
 export function onTabSkins(cb: (tabSkins: Record<string, string>) => void) { onChanged = cb; }
 export function tabSkinsChanged(map: Record<string, string>) { onChanged?.(map); }

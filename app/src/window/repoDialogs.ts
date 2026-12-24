@@ -1,4 +1,4 @@
-// Projects window pages: create a new repository under an account, clone one of the account's repositories.
+// Settings -> Projects: create a new repository under an account, clone one of the account's repositories.
 import { t } from "./i18n.js";
 import type { AccountView } from "./accountForms.js";
 import { h } from "./helpers.js";
@@ -66,7 +66,8 @@ function folderRow(box: HTMLElement, parent: string) {
   return { setName: set, value: () => dir.value.trim() };
 }
 
-export async function showCreate(box: HTMLElement, api: RepoApi, back: () => void, finish: (repo: string, branch: string) => void) {
+/** back: to the list of projects, the new one is in it. */
+export async function showCreate(box: HTMLElement, api: RepoApi, back: () => void) {
   api0 = api;
   const accounts = await head(box, t("repo.createTitle"), back);
   if (!accounts) return;
@@ -104,13 +105,13 @@ export async function showCreate(box: HTMLElement, api: RepoApi, back: () => voi
     const r = await api.projectCreate({ account: acc.value, owner: owner.value, name: name.value.trim(), private: vis.value === "private", dir: folder.value(), gitignore: gi.value });
     go.textContent = t("repo.create");
     go.style.pointerEvents = "";
-    if (isErr(r)) err.textContent = r.error; else finish(r.path, r.branch);
+    if (isErr(r)) err.textContent = r.error; else back();
   });
   void loadOwners();
   name.focus();
 }
 
-export async function showClone(box: HTMLElement, api: RepoApi, back: () => void, finish: (repo: string, branch: string) => void) {
+export async function showClone(box: HTMLElement, api: RepoApi, back: () => void) {
   api0 = api;
   const accounts = await head(box, t("repo.cloneTitle"), back);
   if (!accounts) return;
@@ -155,7 +156,7 @@ export async function showClone(box: HTMLElement, api: RepoApi, back: () => void
     const r = await api.projectClone({ account: acc.value, repo: chosen, dir: folder.value() });
     go.textContent = t("repo.clone");
     go.style.pointerEvents = "";
-    if (isErr(r)) err.textContent = r.error; else finish(r.path, r.branch);
+    if (isErr(r)) err.textContent = r.error; else back();
   });
   void load();
   filter.focus();

@@ -1,8 +1,9 @@
-// Settings window: tabs on the left, General here, the accounts for pull requests in accountForms.ts.
+// Settings window: tabs on the left, General here, the projects in projectsPage.ts, the accounts in accountForms.ts.
 
 import { accountsPage, type AccountInput, type AccountView } from "./accountForms.js";
 import { lang, t } from "./i18n.js";
 import { h } from "./helpers.js";
+import { projectsPage, type ProjectsApi } from "./projectsPage.js";
 
 export interface SettingsApi {
   accountsList(): Promise<AccountView[]>;
@@ -48,11 +49,12 @@ export function updateText(s: UpdateStatus): string {
   }
 }
 
-export function openSettings(api: SettingsApi) {
+/** page: the one shown first, General when not said. */
+export function openSettings(api: SettingsApi & ProjectsApi, page: "general" | "projects" | "accounts" = "general") {
   const back = h("div", "dlg-back focus-confirm settings-back");
   const win = h("div", "settings");
   const nav = h("nav", "settings-nav");
-  const body = h("div", "settings-body");
+  let body = h("div", "settings-body");
   const close = h("button", "settings-close", "×");
   close.setAttribute("aria-label", t("common.close"));
   win.append(nav, body, close);
@@ -69,16 +71,23 @@ export function openSettings(api: SettingsApi) {
   close.addEventListener("click", done);
   back.addEventListener("mousedown", (e) => { if (e.target === back) done(); });
 
-  const pages: [string, () => void][] = [[t("set.general"), () => void generalPage(api, body)], [t("acc.title"), () => void accountsPage(api, body)]];
-  for (const [title, show] of pages) {
+  const pages: Record<typeof page, [string, () => void]> = {
+    general: [t("set.general"), () => void generalPage(api, body)],
+    projects: [t("proj.title"), () => void projectsPage(api, body)],
+    accounts: [t("acc.title"), () => void accountsPage(api, body)],
+  };
+  for (const [id, [title, show]] of Object.entries(pages)) {
     const b = h("button", "settings-tab", title);
     b.addEventListener("click", () => {
       for (const x of Array.from(nav.children)) x.classList.toggle("on", x === b);
+      const fresh = h("div", "settings-body"); // the page before may still be filling its own
+      body.replaceWith(fresh);
+      body = fresh;
       show();
     });
     nav.appendChild(b);
+    if (id === page) b.click();
   }
-  (nav.firstChild as HTMLElement).click();
 }
 
 /** General: interface language (applied after a restart; the button restarts Focus with the tabs as they are). */

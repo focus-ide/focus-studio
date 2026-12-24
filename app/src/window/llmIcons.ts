@@ -11,6 +11,8 @@ export const LLM: Record<string, string> = {
   step: "Step", mimo: "MiMo", granite: "Granite", jamba: "Jamba", falcon: "Falcon", reka: "Reka", composer: "Composer",
   internlm: "InternLM", baichuan: "Baichuan", spark: "Spark", sarvam: "Sarvam", longcat: "LongCat", smollm: "SmolLM", other: "AI",
 };
+/** The kinds of AIs, in the order of the menus. */
+export const KINDS: MemberKind[] = ["claude", "codex", "gemini"];
 const FAMILY: Record<MemberKind, string> = { claude: "claude", codex: "gpt", gemini: "gemini" };
 /** The family's word of an AI: "Claude", "GPT", "Gemini". */
 export const familyName = (kind: MemberKind) => LLM[FAMILY[kind]];

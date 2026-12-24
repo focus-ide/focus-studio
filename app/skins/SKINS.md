@@ -11,7 +11,7 @@ built-in skin folders next to this file; no Focus sources are required.
   the folder on first start; "Open skins folder…" at the bottom of every skin list opens it.
 
 Every subfolder with a `skin.json` and a `skin.css` is one skin. Your skins appear in every skin list (right click on
-a tab; the skin chooser in the projects window) after the built-in ones.
+a tab; the skin chooser in Settings → Projects) after the built-in ones.
 
 **Live editing**: Focus watches your skins folder. Save `skin.css`, `skin.json` or a picture and every tab wearing that
 skin changes at once, without a restart. A broken `skin.json` (invalid JSON) hides the skin until it is fixed.
@@ -198,5 +198,5 @@ Without a window picture there is nothing to show through and all fills are draw
 
 - Text stays readable on every card (contrast of `--text` against `--card-fill` and `--term-bg`).
 - Hover and selection (`--hover`, `--sel`) are visible but do not hide text.
-- Open a dialog (projects window), a menu, the settings: `--pop-*` and `--field-*` fit the skin.
+- Open a dialog (all earlier tabs), a menu, the settings: `--pop-*` and `--field-*` fit the skin.
 - Look at the change map: `--view-*` match the rest.

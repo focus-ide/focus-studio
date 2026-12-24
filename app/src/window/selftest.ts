@@ -1,7 +1,6 @@
 // Hooks for Focus's self-test (--screenshot): the main process calls them from outside the window.
 import type { FrameKind, FrameSet } from "../tabTypes.js";
 import { api, setWindowSkin } from "./boot.js";
-import { chooseBranch } from "./projectsDialog.js";
 import { openSettings } from "./settings.js";
 import { contrastReport, skinList } from "./skins.js";
 import { activate, current, openTab, pages } from "./tabs.js";
@@ -14,7 +13,7 @@ export function wireSelftest() {
     if (what === "activate" && arg) { const t = pages.get(arg); if (t) activate(t); }
   });
   (window as any).__focusSelect = (id: string) => { current?.frames.open("map", "focus"); return current?.map.selectForTest(id); };
-  (window as any).__focusProjects = () => void chooseBranch(api);
+  (window as any).__focusProjects = () => openSettings(api, "projects");
   (window as any).__focusCards = (id: string) => pages.get(id)?.changeCards() ?? -1;
   /** Opens a frame on the active tab (the panel tool without an AI). */
   (window as any).__focusPanel = (kind: FrameKind) => current?.frames.open(kind, "focus");

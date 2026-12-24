@@ -31,6 +31,7 @@ import { registerEarlierTabsIpc } from "./tabs/earlierTabs";
 import { registerTabIpc } from "./tabs/openTab";
 import { registerTitleIpc } from "./tabs/tabTitle";
 import { registerTransferIpc } from "./tabs/tabTransfer";
+import { registerTeamsIpc } from "./tabs/teams";
 import { registerGuideIpc } from "./window/guide";
 import { registerWindowIpc } from "./window/mainWindow";
 import { registerSkinsIpc } from "./window/skinStore";
@@ -51,6 +52,7 @@ export function registerIpc(project: string | undefined) {
   registerTitleIpc();
   registerEarlierTabsIpc();
   registerTransferIpc();
+  registerTeamsIpc();
   registerVersionsIpc();
 
   registerMemberIpc();

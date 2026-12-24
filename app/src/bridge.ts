@@ -1,8 +1,9 @@
 // What the window sees of Focus's main process (window.focusApi, src/preload.ts). Types only: nothing of this file is left
 // after compilation.
-import type { AllLimits, FramesInfo, MemberInfo, MemberKind, MemberState, TabInfo } from "./tabTypes.js";
+import type { AllLimits, FramesInfo, MemberInfo, MemberKind, MemberState, StartChoices, TabInfo } from "./tabTypes.js";
 import type { CodexModel } from "./window/models.js";
-import type { ProjectsApi } from "./window/projectsDialog.js";
+import type { ProjectsApi } from "./window/projectsPage.js";
+import type { EarlierTabsApi } from "./window/earlierTabs.js";
 import type { FilesApi } from "./window/filesPanel.js";
 import type { SettingsApi, UpdateStatus } from "./window/settings.js";
 import type { ResultApi, ResultInfo } from "./window/resultFrame.js";
@@ -38,13 +39,11 @@ export interface SavedTab {
 }
 export interface UiState { active?: number; tabs: SavedTab[]; termFont?: number; yt?: YtState }
 
-/** A new tab: with an AI of a kind (open_chat: of several); in a project's branch; an earlier tab from its folder; one of the last run. */
+/** A new tab: with an AI of a kind or of several; an earlier tab from its folder; one of the last run; in a folder (--project). */
 export interface CreateOpts {
   kind?: MemberKind; kinds?: MemberKind[];
-  repo?: string; branch?: string; newBranch?: boolean; parent?: string;
-  review?: boolean; reviewBranch?: string;
-  /** open_chat: the message (headed with the sender tab) the new tab starts with. */
-  message?: string;
+  /** open_chat: the message (headed with the sender tab) the new tab starts with, and the project that tab is in. */
+  message?: string; repo?: string;
   home?: string;
   project?: string;
   restored?: boolean; key?: string;
@@ -68,14 +67,13 @@ export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: num
 
 export interface SlashItem { name: string; description?: string; source?: string }
 
-export interface FocusApi extends ProjectsApi, FilesApi, SettingsApi, ResultApi, BoardApi {
+export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, ResultApi, BoardApi {
   getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[]; firstTime: boolean }>;
-  getRecent(): Promise<string[]>;
-  /** first: nothing to restore, a new tab opens. */
-  startup(): Promise<{ project?: string; state?: UiState; recent: string[]; first?: boolean }>;
+  startup(): Promise<{ project?: string; state?: UiState }>;
   saveState(s: UiState): void;
   saveStateSync(s: UiState): void;
   // ---- tabs ----
+  startChoices(): Promise<StartChoices>;
   createTab(opts: CreateOpts): Promise<(TabInfo & { error?: string }) | { error: string } | undefined>;
   closeTab(id: string): Promise<void>;
   tabShown(id: string): void;

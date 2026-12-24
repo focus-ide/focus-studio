@@ -248,8 +248,8 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
     }
 
     [McpServerTool(Name = "add_project"), Description(
-        "Only when the user asks: add a git repository on disk to Focus's projects (as 'Add from disk' in the " +
-        "projects window); its account is found by origin. To clone, clone with git into a folder the user agrees to, " +
+        "Only when the user asks: add a git repository on disk to Focus's projects (as 'Add from disk' in " +
+        "Settings -> Projects); its account is found by origin. To clone, clone with git into a folder the user agrees to, " +
         "then add it. Then use_project takes it into this tab.")]
     public async Task<string> AddProject(UiHub hub,
         [Description("Full path of the repository folder.")] string path)

@@ -5,6 +5,7 @@ import { loadSettings, saveSettings } from "../core/settings";
 import { memberSend } from "../members/terminalInput";
 import { setTabTitle, titleFromText } from "../tabs/tabTitle";
 import { type Member, memberOf, othersOf, TAB_GONE, tabs } from "../tabs/tabs";
+import { noteTeam } from "../tabs/teams";
 import { addressed, messageBody, messageLine, wakes } from "./chatAddressing";
 import { wakeMember, withNews } from "./chatDelivery";
 import { keepImages, imageSize } from "./chatImages";
@@ -43,6 +44,7 @@ export function postToChat(id: string, from: MessageFrom, text: string, o: PostO
     markRead(id, from, []); // its own message: its cursor steps over it
     const own = memberOf(id, from);
     if (own) own.heard = undefined;
+    noteTeam(id);
   }
   if (o.knows) markRead(id, o.knows, [n]);
   if (!m.quiet || m.now) for (const x of othersOf(id, from)) if (!st.paused?.[x.id] && x.id !== o.knows) wakeMember(id, x.id);

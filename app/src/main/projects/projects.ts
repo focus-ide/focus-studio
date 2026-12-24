@@ -6,7 +6,6 @@ import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { keepCopy, newest, writeSafe } from "../core/safeFile";
 import { saveSettings } from "../core/settings";
-import * as G from "../git/git";
 import { isTabFolder } from "../tabs/tabFolders";
 
 // account: for pull requests; reviewInstructions: added to a review tab's prompt (what else to assess, impact rows)
@@ -87,7 +86,7 @@ export function skinOf(repo: string | undefined): string {
 }
 
 export function registerProjectsIpc() {
-  // Review instructions of a project (projects window): kept in projects.json, never in the project folder.
+  // Review instructions of a project (Settings -> Projects): kept in projects.json, never in the project folder.
   ipcMain.handle("project-set-review", (_e, projectId: string, text: string) => {
     const v = String(text ?? "").trim().slice(0, 4000);
     saveProjects(loadProjects().map((p) => (p.id === projectId ? { ...p, reviewInstructions: v || undefined } : p)));
@@ -103,11 +102,5 @@ export function registerProjectsIpc() {
     const list = loadProjects().filter((p) => p.id !== id);
     saveProjects(list);
     return list;
-  });
-  ipcMain.handle("branches", async (_e, repo: string) => {
-    try {
-      const b = await G.listBranches(repo);
-      return { ...b, default: await G.defaultBranch(repo), parent: await G.parentRef(repo) };
-    } catch (e) { return { local: [], remote: [], error: String(e) }; }
   });
 }

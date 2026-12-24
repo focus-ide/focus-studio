@@ -1,29 +1,46 @@
-// The empty screen: no tabs - a picture, a button to open a project and the recent folders.
+// The start screen, shown while no tab is open: a picture, the AIs a new tab can start with, the guide for the person's AI.
 import { api } from "./boot.js";
 import { firstSteps } from "./firstSteps.js";
 import { h } from "./helpers.js";
-import { t } from "./i18n.js";
-import { projectTab } from "./plusMenu.js";
-import { openTab, pages } from "./tabs.js";
+import { itemButton, type MenuItem } from "./members.js";
+import { startChoices } from "./pickAi.js";
+import { newTabItems } from "./plusMenu.js";
+import { pages } from "./tabs.js";
+
+let drawn = "";      // the choices as they are on the screen
+let opening = false; // a tab is on its way: a second click opens no other
 
 export async function showEmpty() {
   const box = document.getElementById("empty")!;
-  const none = pages.size === 0;
-  box.hidden = !none;
-  if (!none) return;
-  const list = document.getElementById("recent")!;
-  list.innerHTML = "";
-  const recent = await api.getRecent();
-  for (const p of recent) {
-    const b = h("button", "", p);
-    b.title = t("empty.openFolder", { path: p });
-    b.addEventListener("click", () => void openTab({ project: p }));
-    list.appendChild(b);
+  if (!pages.size) {
+    const c = await startChoices(api), key = JSON.stringify(c);
+    if (key !== drawn) {
+      drawn = key;
+      const { teams, ais } = newTabItems(c);
+      document.getElementById("start-ais")!.replaceChildren(...[teams, ais].filter((x) => x.length).map(buttons));
+    }
   }
-  document.getElementById("recent-title")!.hidden = recent.length === 0;
+  box.hidden = pages.size > 0; // as it is after the wait
+}
+
+/** The same rows as in the "+" menu, as buttons side by side. */
+function buttons(items: MenuItem[]): HTMLElement {
+  const row = h("div", "start-row");
+  row.append(...items.map((it) => {
+    const b = itemButton(it);
+    b.addEventListener("click", () => {
+      if (opening) return;
+      opening = true;
+      void Promise.resolve(it.run?.()).finally(() => { opening = false; });
+    });
+    return b;
+  }));
+  return row;
 }
 
 export function wireEmptyScreen() {
-  document.getElementById("empty")!.append(firstSteps(api));
-  document.getElementById("open-project")!.addEventListener("click", () => void projectTab());
+  const box = document.getElementById("empty")!;
+  box.append(firstSteps(api));
+  // back from the browser or a console: a program may have been installed meanwhile
+  window.addEventListener("focus", () => { if (!box.hidden) void showEmpty(); });
 }

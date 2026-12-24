@@ -87,16 +87,6 @@ export async function defaultBranch(repo: string): Promise<string> {
   return m ? m[1] : "master";
 }
 
-export async function listBranches(repo: string): Promise<{ local: string[]; remote: string[]; current?: string }> {
-  const out = await gitOk(repo, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"]);
-  const local: string[] = [], remote: string[] = [];
-  for (const ref of out.split(/\r?\n/).filter(Boolean)) {
-    if (ref.startsWith("refs/heads/")) local.push(ref.slice(11));
-    else if (ref.startsWith("refs/remotes/origin/") && !ref.endsWith("/HEAD")) remote.push(ref.slice(20));
-  }
-  return { local, remote: remote.filter((r) => !local.includes(r)), current: await currentBranch(repo) };
-}
-
 /**
  * Fresh branch from base, by default from origin/<default> (an origin base is fetched first; no merges, so no
  * conflicts); from the local default without a remote. Returns the parent ref.

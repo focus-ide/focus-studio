@@ -15,6 +15,7 @@ import { defaultParent } from "../projects/newProject";
 import { tabDataDir, movedFolders, homeDirs, homesRoot, isTabFolder, saveMovedFolders } from "./tabFolders";
 import { setTabTitle, titleFromText } from "./tabTitle";
 import { tabs } from "./tabs";
+import { teamMoved } from "./teams";
 
 /** A tab's folder as the window lists it. at: when it was last worked on (its state's last save); cover: its picture
  *  (.duo/cover.jpg) as a file URL; size: the folder's bytes when known (earlierTabSize computes it); moved: it lives
@@ -160,6 +161,7 @@ async function moveEarlierTab(dir: string): Promise<{ dir?: string; error?: stri
   const sz = folderSizes.get(fk);
   if (sz) { folderSizes.delete(fk); folderSizes.set(projectKey(to), sz); }
   dropCopyData(from); // the code index of the old place
+  teamMoved(from, to);
   log(`a tab's folder moved: ${from} -> ${to}`);
   return { dir: to };
 }
@@ -179,7 +181,7 @@ async function deleteEarlierTab(dir: string): Promise<{ error?: string }> {
 }
 
 export function registerEarlierTabsIpc() {
-  // earlier tabs (the projects window): the list, folder sizes, rename, the folder, move, delete
+  // earlier tabs: the list, folder sizes, rename, the folder, move, delete
   ipcMain.handle("earlier-tabs", () => earlierTabs());
   ipcMain.handle("earlier-tab-size", (_e, dir: string) => earlierTabSize(String(dir)).catch(() => -1));
   ipcMain.handle("earlier-tab-rename", (_e, dir: string, title: string) => renameEarlierTab(String(dir), String(title ?? "")));

@@ -5,15 +5,15 @@
 import type { AutoHolds, FocusApi } from "../bridge.js";
 import type { AllLimits, LimitWin, MemberInfo, MemberKind, MemberState } from "../tabTypes.js";
 import { lang, t } from "./i18n.js";
-import { familyName, llmIcon, whoEl, whoLine } from "./llmIcons.js";
+import { familyName, KINDS, llmIcon, whoEl, whoLine } from "./llmIcons.js";
+import { aiItems, startChoices } from "./pickAi.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
 import { h } from "./helpers.js";
 
 /** Shades a family's messages take in turn (styles/members.css .fam-<kind>.tint-N). */
 const TINTS = 4;
-/** The kinds of AIs, in the order of the menus, and the words that add one. */
-export const KINDS: MemberKind[] = ["claude", "codex", "gemini"];
+/** The words that add an AI. */
 const ADD: Record<MemberKind, string> = { claude: "member.addClaude", codex: "member.addCodex", gemini: "member.addGemini" };
 /** A question's words in a hint, at most. */
 const HINT_MAX = 240;
@@ -193,8 +193,19 @@ function clamp(el: HTMLElement, x: number, y: number) {
   el.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
 }
 
-/** kind: that family's mark before the words; sub: its click shows this in the menu's place. */
-export interface MenuItem { text: string; kind?: MemberKind; tip?: string; off?: boolean; run?: () => void; sub?: () => HTMLElement }
+/** kinds: the marks of these families, each with its name (one with a text: the mark before the text); note: small words at
+ *  the end; grey: it cannot be taken as it is; sub: its click shows this in the menu's place. */
+export interface MenuItem { text?: string; kinds?: MemberKind[]; note?: string; grey?: boolean; tip?: string; off?: boolean; run?: () => unknown; sub?: () => HTMLElement }
+/** Such an item as a button; what its click does is up to the place it stands in. */
+export function itemButton(it: MenuItem): HTMLButtonElement {
+  const b = h("button", it.grey ? "grey" : "") as HTMLButtonElement;
+  if (it.kinds) it.kinds.forEach((kind, i) => b.append(i ? " + " : "", whoEl({ kind, name: it.text ?? familyName(kind) })));
+  else b.append(it.text ?? "");
+  if (it.note) b.append(h("small", "", it.note));
+  if (it.tip) b.title = it.tip;
+  b.disabled = !!it.off;
+  return b;
+}
 let openPopup: (() => void) | undefined;
 /** A small menu at (x, y); closes on Esc, a press outside it, or an item's click. */
 export function popup(x: number, y: number, build: (close: () => void) => HTMLElement, cls = ""): () => void {
@@ -219,10 +230,7 @@ export function popup(x: number, y: number, build: (close: () => void) => HTMLEl
 export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
   const box = h("div", "mem-menu-rows");
   for (const it of items) {
-    const b = h("button", "", it.text) as HTMLButtonElement;
-    if (it.kind) b.prepend(llmIcon(it.kind));
-    if (it.tip) b.title = it.tip;
-    b.disabled = !!it.off;
+    const b = itemButton(it);
     b.addEventListener("click", () => {
       if (!it.sub) { close(); it.run?.(); return; }
       const menu = box.closest<HTMLElement>(".mem-menu"), at = menu?.getBoundingClientRect();
@@ -283,12 +291,10 @@ export class Members {
   constructor(private readonly id: string, private readonly api: FocusApi) {
     this.plus.innerHTML = PLUS;
     this.plus.title = t("member.addTip");
-    this.plus.addEventListener("click", () => {
+    this.plus.addEventListener("click", () => void startChoices(api).then((c) => {
       const r = this.plus.getBoundingClientRect();
-      popup(r.left, r.bottom + 4, (close) => menuRows(KINDS.map((kind) => ({
-        kind, text: t(ADD[kind]), run: () => void this.add(kind),
-      })), close));
-    });
+      popup(r.left, r.bottom + 4, (close) => menuRows(aiItems(api, c, (kind) => ({ kinds: [kind], text: t(ADD[kind]), run: () => this.add(kind) })), close));
+    }));
     this.root.append(this.row);
     void api.membersPaused(id).then((p) => this.setPaused(p)).catch(() => undefined);
     void api.autoHolds(id).then((a) => this.setHolds(a)).catch(() => undefined);

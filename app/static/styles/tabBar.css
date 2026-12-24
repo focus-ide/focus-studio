@@ -78,16 +78,16 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 #plus-group > button { all: unset; cursor: pointer; width: 30px; display: grid; place-items: center; color: var(--tab-text); }
 #plus-group svg { width: 16px; height: 16px; }
 #plus-group > button:hover { background: var(--tab-hover); color: var(--text-strong); }
-/* the menu of "+": whom to settle in a new tab, a project or a branch; earlier tabs under a line */
+/* the menu of "+": the AIs that worked together, each AI alone, earlier tabs, with a line between them */
 .plus-menu { min-width: 270px; }
-.plus-earlier { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--divider); }
+.plus-earlier { display: flex; flex-direction: column; gap: 2px; }
+.plus-menu .mem-menu-rows + * { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--divider); }
 .plus-earlier .head { padding: 3px 12px; font-size: 11.5px; color: var(--text-mute); }
 .views-menu.plus-menu .plus-earlier button { display: flex; gap: 12px; align-items: baseline; padding: 6px 12px; }
 .plus-earlier .ds-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plus-earlier .ds-note { flex: none; font-size: 11.5px; color: var(--text-mute); }
 .plus-earlier button:hover .ds-note { color: var(--sel-sub); }
-/* earlier tabs in the projects window: cover, title, last worked and size; their menu */
-.dlg-sub { margin: 10px 0 0; font-size: 13px; color: var(--text-dim); font-weight: 500; }
+/* the window of all earlier tabs: cover, title, last worked and size; their menu */
 .dlg-item.earlier-item { flex-direction: row; align-items: center; gap: 10px; padding: 5px 10px; }
 .earlier-item .earlier-cover { flex: none; width: 56px; height: 36px; border-radius: 5px; background: var(--btn-hover) center / cover no-repeat; border: 1px solid var(--divider); }
 .earlier-item .earlier-text { flex: 1; min-width: 0; display: flex; flex-direction: column; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; user-select: text; cursor: text; }

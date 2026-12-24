@@ -249,7 +249,7 @@ async function windowFlow(file: string, t1: Tab, wc: Electron.WebContents) {
     log(`selftest skin ${id}: ${ok ? "applied" : "NOT applied"}; contrast ${contrast}`);
     await snap(wc, file.replace(/\.png$/i, `-skin-${id}.png`));
   }
-  // FOCUS_SELFTEST_PICKER=1: the projects window with the skin menu of the first project open (<file>-picker.png).
+  // FOCUS_SELFTEST_PICKER=1: Settings -> Projects with the skin menu of the first project open (<file>-picker.png).
   if (process.env.FOCUS_SELFTEST_PICKER) {
     await wc.executeJavaScript(`window.__focusProjects && window.__focusProjects()`);
     await sleep(800);

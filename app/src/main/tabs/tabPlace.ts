@@ -22,13 +22,13 @@ import { tabInfo } from "./openTab";
 import { type Place, type Tab, tabs } from "./tabs";
 
 /** A place as it can be taken now (a branch gets its folder), or an error in the person's words. */
-export async function placeFor(t: Tab, w: Partial<Place>, isNew = false): Promise<Place> {
+export async function placeFor(t: Tab, w: Partial<Place>): Promise<Place> {
   if (!w.repo) return { project: w.project && fs.existsSync(w.project) ? path.resolve(w.project) : t.home, thin: false };
   const repo = path.resolve(w.repo);
   if (!fs.existsSync(repo) || !(await G.isRepo(repo))) throw new Error(tr("main.repoGone", { path: repo }));
   if (w.branch) {
     const branch = w.branch;
-    if (!isNew) await G.ensureLocalBranch(repo, branch);
+    await G.ensureLocalBranch(repo, branch);
     const parent = w.parent ?? await G.parentRef(repo), at = await withRepoLock(repo, () => placeBranch(t, repo, branch));
     return { project: at.folder, repo, branch, parent, thin: at.thin };
   }

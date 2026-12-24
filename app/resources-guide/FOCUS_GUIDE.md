@@ -41,10 +41,13 @@ record edits.
 
 ### The first start
 
-Focus opens with one tab and Claude in it: write in the chat on the right what to do. The line
+Focus opens with the start screen: **Claude**, **GPT** and **Gemini** side by side, one click opens a tab with that AI, then write in the
+chat on the right what to do. An AI whose program is not on the computer stands last, grey, "not installed": a click opens the page of its
+developers that tells how to install it, and the start screen sees the program once it is there. Above the three stand the AIs that
+worked together before (see "The `+` button"). The start screen is there whenever no tab is open; no tab opens by itself. The line
 "Guide for your AI:" has a button that copies words to paste to any other AI (they send it to
 `https://focusstudio.dev/llms.txt`) and a link to the first steps, `https://focusstudio.dev/start`. It stands in the
-empty chat until the person's first message, on the screen without tabs, and under the line "Claude did not start" /
+empty chat until the person's first message, on the start screen, and under the line "Claude did not start" /
 "ChatGPT did not start" / "Gemini did not start", where the copied words also name the program that is missing. The installer has the same line on its page with
 the work copies folder.
 
@@ -78,15 +81,22 @@ nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of 
 
 ### The `+` button
 
-`+` opens a menu: **Claude**, **GPT** (ChatGPT) or **Gemini** - a new tab with this AI settled in it (more can be added in the tab at any
-time); **A project or a branch…** - the projects window, the tab opens right there; **Open an earlier one**; **Import…**.
+`+` opens a menu, from the top:
+- the AIs that worked together in one tab, e.g. **Claude + GPT**: a new tab with one AI of each of these kinds. Focus remembers them for the
+  last 50 tabs in which AIs of several kinds wrote something, deleted tabs too; the most frequent ones are first. A set with an AI
+  that is not on the computer is not shown;
+- **Claude**, **GPT** (ChatGPT), **Gemini** - a new tab with this AI (more can be added in the tab at any time). One that is not on the
+  computer stands below the others, grey, "not installed"; a click opens the page that tells how to install it;
+- **Open an earlier one** - the last earlier tabs, **All earlier tabs…** (a window with all of them) and **Import…**.
+
+A project is not chosen here: name it in the chat (see "Projects").
 
 Right click on a tab: its look (skin) and what can be done with its folder.
 
 ### Earlier tabs
 
 Every tab has its own folder in Focus's work folder and stays there after the tab is closed. The list of earlier tabs (in
-`+` and in the projects window) shows each with its cover picture (`.duo/cover.jpg` when there is one), name, when it was
+`+` → "All earlier tabs…") shows each with its cover picture (`.duo/cover.jpg` when there is one), name, when it was
 last worked on (or "open") and the folder's size. A tab left without a message or a file is not listed.
 - A click opens it again with its chat, AIs, board, result page and layout.
 - Right click (or `⋯`): **Open**; **Rename…**; **Open folder**; **Move…** (the folder moves to the picked place; the chat's
@@ -115,7 +125,7 @@ Two people and a number after that icon: so many helpers (subagents) of this AI 
 they may work on while the AI itself is free. Nothing there: no helpers.
 Resting the mouse on one shows it in words ("Edits Login.cs"; for one that waits, its question). This comes from the programs'
 own hooks and session files: it costs no tokens and nothing of it reaches the AIs.
-- **`+` after them** adds an AI (Claude, ChatGPT or Gemini; as many of each as wanted). It gets a name at random, one no AI of the other open tabs has, reads the summary and
+- **`+` after them** adds an AI (Claude, ChatGPT or Gemini; as many of each as wanted; one that is not installed is grey, as in the tab bar's `+`). It gets a name at random, one no AI of the other open tabs has, reads the summary and
   the end of the chat and is up to date. The others see a note in the chat. An AI of the tab can add others too, up to six in the tab:
   when asked ("call ChatGPT and Gemini here") or after a yes to its question. The note then says who invited them and by what words.
 - **Left click on a name** puts an address to that AI into the message box.
@@ -258,16 +268,16 @@ and switch only after a yes. "The AIs choose the frames" at the bottom of that m
 
 The user can simply name the project in the chat: an AI looks at the projects Focus knows (`focus_projects`) and points the
 tab at it (`use_project`); a repository Focus does not know yet is added on the user's word (`add_project`), or cloned
-first. The projects window (in the `+` menu, or "Open project" on the empty screen) is for the list itself.
+first. A branch is opened the same way: name it, a part of its name or what was done in it, or ask for a new one.
 
-It shows each project (name and path) with:
+Settings (`⚙`) → "Projects" holds the list and each project's settings; nothing is opened from there. It shows each project (name and path) with:
 - a skin picker (each project can have its own look);
 - `×` — "Remove from the list (the folder stays)";
 - "Account:" — which hosting account the project works under ("none (git as it is)" = Focus does not touch git access);
   "+ New account" creates one filled from this repository;
 - "Review instructions" — what else is assessed when a branch of this project is reviewed (see "Reviewing a branch").
 
-Three ways to get a project (buttons under the list):
+Three ways to add a project (buttons under the list):
 - **"Add from disk"** — pick a folder that is a git repository. Focus detects the account: the one already bound,
   else by origin (ssh alias, user name in the URL, `credential.username`, owner). One clear match is bound
   automatically; several — it asks "Which account should this project work under?"; none (for example on a new
@@ -277,15 +287,9 @@ Three ways to get a project (buttons under the list):
 - **"Create new"** — creates a repository on the hosting through the account's API: account, owner (personal or an
   organization/workspace), name (letters, digits, `.`, `_`, `-`), visibility (private/public), `.gitignore` template
   (none, Unity, Godot, .NET, Node), folder on disk (must be empty or new). Focus runs `git init`, makes the first
-  commit on `main`, pushes it and opens the project. Needs an account with a token.
+  commit on `main`, pushes it; the project is in the list. Needs an account with a token.
 - **"Clone"** — lists the account's repositories (own and organizations'/workspaces'), with a search box; pick one and a
-  folder; Focus clones it under the account and opens it. Needs an account with a token.
-
-Click a project to see its **branches**: a search box ("Find a branch…"), local and origin branches (the one checked out
-in the main folder is marked "in the main folder"), and a field "New branch from <parent>" with "Create". Picking a
-branch opens a new tab on it. "Open without a branch" opens a tab in the project's main folder: talk, find a branch, choose
-a task - the AI opens a branch once you agree on it. "Review a branch" opens a tab for a review: tell the AI which branch. A
-branch remembered only by what was done there is found by asking in the chat.
+  folder; Focus clones it under the account, and it is in the list. Needs an account with a token.
 
 **Parent branch.** New branches grow from `origin/<default branch>` (fetched first); without a remote, from the local
 default branch (master/main/develop). The parent is where the branch tree starts ("branched off") and where pull requests
@@ -321,7 +325,7 @@ Account fields:
 Tokens are stored only encrypted by the operating system (Windows DPAPI). If system encryption is unavailable, tokens
 are not saved.
 
-**Binding.** Choosing an account for a project (projects window, "Account:") rewrites the repository's config: author,
+**Binding.** Choosing an account for a project (Settings → "Projects", "Account:") rewrites the repository's config: author,
 origin URL in the account's form (HTTPS URL, or `git@<alias>:owner/repo.git` for SSH), credential helper or ssh
 command. Choosing "none" removes what Focus added, the author too. Deleting an account removes its access from its projects.
 
@@ -402,7 +406,7 @@ branch, an AI opens it with `open_branch`.
 the PR author: problem + fix pairs. The copy icon of an item puts "problem — fix" on the clipboard; the icon in the block
 head copies all items in that form. The card is kept with the tab across restarts; reviewing another branch clears it.
 
-**Review instructions** (projects window, under a project's account line, collapsed by default; a dot shows they are
+**Review instructions** (Settings → "Projects", under a project's account line, collapsed by default; a dot shows they are
 set): free text such as "what else to assess in a review, e.g. the impact on performance". It comes with every
 `review_branch` answer; the impact rows of the verdict card come from it. It is kept in Focus's own data
 (`projects.json`), never in the project folder.
@@ -802,7 +806,7 @@ Git and the place the tools look at:
 - `use_project(project, branch?, create?, base?)` — the tab's tools look at this project from now on: its main folder, or
   with a branch what `open_branch` does; `project` is a name or path from `focus_projects`.
 - `add_project(path)` — on the user's word: adds a git repository on disk to Focus's projects (its hosting account is found
-  by origin, as in the projects window).
+  by origin, as with "Add from disk" in Settings → "Projects").
 - `open_branch(branch, create?, base?, jump?)` — the tab works on this branch from now on; `create` makes a new one from
   `base` (default: the project's main branch) first. `jump` (the user wants the branch in the main folder): the main folder
   switches to it at once, as the Jump does. The answer gives the folder the branch is in; nothing restarts and the same
@@ -994,7 +998,7 @@ without C# still get the change map, git panel and canvas; only the code-index t
 
 ## Skins
 
-Each project can have its own skin (right click on any of its tabs, or in the projects window next to the project): every tab of that project wears
+Each project can have its own skin (right click on any of its tabs, or in Settings → "Projects" next to the project): every tab of that project wears
 it, which helps telling projects apart. Switching between tabs of different projects cross-fades. "Focus" is the
 default; the others are dark with a drawn or photographed picture ("Teal", "Forge", "Midnight", "Planet", "Aurora", "Earth",
 "Sakura", "Rain", ...), and five are light: "Lagoon", "Morning", "Fair sky", "Petals", "Paper". The list of skins shows a small
@@ -1024,6 +1028,7 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
     Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
   - "Updates": "Check for updates automatically", "Check now", "Download and install", current version; when a
     version is available, "What's new" lists the changes of every release between the installed version and it.
+- **Projects** — the projects Focus knows and their settings (see "Projects").
 - **Accounts** — see above.
 
 ## Updates
@@ -1050,6 +1055,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
     `projects.json` (projects, their accounts and skins; every repository with an open tab is in it;
     `projects.json.bak` = the list before the last save, used when the file is missing, empty or broken -
     a broken one is kept as `projects.json.broken-<time>`), `accounts.json` (accounts; tokens encrypted by the OS),
+  - `teams.json` (the AIs that worked together in the last 50 tabs that had several kinds),
   - `marks.json` (marks list),
   - `projects/<folder>-<hash>/` (code index cache and saved map sheets per folder),
   - `paste/` (pasted images), the git credential helper files.
@@ -1067,7 +1073,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   is answered.
 - **"Do you trust this folder?" when a tab opens.** This is the AI program's own safety question. Focus never
   answers it by itself; it stands in the chat as a card. "Yes, and in all Focus tabs" there ends it for every tab.
-- **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (`Projects`), or its own
+- **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (Settings → "Projects"), or its own
   config says `sandbox_mode = "read-only"` or `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
 - **Gemini waits for a sign-in or shows its first questions.** Open its console (the card's button, or right click on its name) and go
   through them there: Google's sign-in opens in the browser.
@@ -1081,7 +1087,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **"Account "…" has no token" / "has no email".** Edit the account: add the token; for Bitbucket also the Atlassian
   email.
 - **"Unknown hosting for origin".** Pull requests and accounts support GitHub and Bitbucket only.
-- **"This repository's account was deleted in Focus".** Choose another account for the project in the projects window.
+- **"This repository's account was deleted in Focus".** Choose another account for the project in Settings → "Projects".
 - **"Branch X is already open in "…""**. Another tab works on it; use that tab.
 - **"The main folder is on branch X, but tab "…" works there as branch Y".** The main folder was switched to X
   outside Focus while that tab still works in it. Put that tab back on its branch (ask in its chat: `open_branch(Y)`)

@@ -28,11 +28,11 @@ wireSelftest();
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => e.preventDefault());
 
-// Start-up: restore the saved tabs, or open the folder from --project, or a new tab.
+// Start-up: the saved tabs come back, or the folder from --project opens; with neither, the start screen.
 const start = await api.startup();
 if (start.state) await restoreTabs(start.state);
 tabsAreBack();
-if (!pages.size) await openTab(start.project ? { project: start.project } : {});
+if (start.project && !pages.size) await openTab({ project: start.project });
 await showEmpty();
 api.mark("all tabs created");
 requestAnimationFrame(() => requestAnimationFrame(() => api.mark("first frame with tabs")));

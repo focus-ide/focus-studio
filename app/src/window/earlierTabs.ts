@@ -1,6 +1,6 @@
 // Earlier tabs: every tab has a folder of its own that stays after it is closed. Its row (cover, title, last worked, folder
 // size) and its actions - open, rename, open the folder, move to the user's projects, export, delete to the Recycle Bin -
-// shared by the projects window, the "+" menu and the tab's own menu.
+// shared by the "+" menu, the window with all of them and the tab's own menu.
 import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { h, named } from "./helpers.js";
@@ -77,6 +77,30 @@ export function earlierTabRow(api: EarlierTabsApi, p: EarlierTab, host: EarlierT
     info.textContent = `${p.open ? t("menu.earlierOpen") : fmtWhen(p.at)} · ${fmtBytes(n)}`;
   });
   return row;
+}
+
+/** All of them in a window of their own; one opened from it closes it. */
+export function showEarlierTabs(api: EarlierTabsApi, host: EarlierTabHost) {
+  const back = h("div", "dlg-back"), box = h("div", "dlg");
+  back.append(box);
+  document.body.append(back);
+  const close = () => { document.removeEventListener("keydown", key); back.remove(); };
+  const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", key);
+  back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
+  const here: EarlierTabHost = { open: (p) => { close(); host.open(p); }, changed: () => void draw() };
+  const draw = async () => {
+    const all = await api.earlierTabs().catch(() => [] as EarlierTab[]);
+    const list = h("div", "dlg-list"), bar = h("div", "dlg-actions"), imp = h("button", "dlg-secondary", t("transfer.import"));
+    list.append(...(all.length ? all.map((p) => earlierTabRow(api, p, here)) : [h("p", "dlg-note", t("earlier.none"))]));
+    imp.title = t("transfer.importTip");
+    imp.addEventListener("click", () => void importTab(api, here));
+    bar.append(imp);
+    const at = box.scrollTop;
+    box.replaceChildren(h("h2", "", t("earlier.all")), list, bar);
+    box.scrollTop = at;
+  };
+  void draw();
 }
 
 let menuEl: HTMLElement | undefined;

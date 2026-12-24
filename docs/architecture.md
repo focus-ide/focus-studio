@@ -71,7 +71,7 @@ its AIs work on. A tool that concerns the tab itself (the chat, the board, a bra
 
 **Focus's data**, `%APPDATA%\Focus` (macOS: `~/Library/Application Support/Focus`):
 `settings.json`; `state.json`, the open tabs; `projects.json`; `accounts.json`; `limits.json`; `duo-projects.json`, the tabs'
-folders moved elsewhere; `skins/`, the user's own skins; `projects/`, the code index of each project (macOS: `~/.config/Focus/projects`); `focus.log`. Such files
+folders moved elsewhere; `teams.json`, the AIs that worked together in the last tabs; `skins/`, the user's own skins; `projects/`, the code index of each project (macOS: `~/.config/Focus/projects`); `focus.log`. Such files
 are written whole or not at all (`main/core/safeFile.ts`).
 
 **The work folder** (Settings → General; `main/projects/workFolder.ts`): `duo/<date-time>/` is a tab's own folder. Its AIs start

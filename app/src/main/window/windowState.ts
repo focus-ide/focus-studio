@@ -99,7 +99,7 @@ export function homeOfSaved(s: SavedTab): string {
 
 /** project: a folder given on the command line, opened alone instead of the saved tabs. */
 export function registerWindowStateIpc(project: string | undefined) {
-  // Start-up: --project opens just that folder; otherwise restore the saved tabs; the very first run opens a new tab.
+  // Start-up: --project opens just that folder; otherwise the saved tabs come back; with none the window shows its start screen.
   const saved = loadState(true);
   recent = saved?.recent ?? [];
   ipcMain.handle("startup", async () => {
@@ -110,9 +110,9 @@ export function registerWindowStateIpc(project: string | undefined) {
       const open = [...tabs.values()].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
       const list = open.map((t) => ({ ...s.tabs.find((x) => x.key === t.id), key: t.id, home: t.home, title: titleOf(t), skin: t.skin }));
       for (const t of list) savedTabs.set(t.key, t);
-      return { state: { ...s, tabs: list, active: Math.max(0, open.findIndex((t) => t.id === shownTab)) }, recent };
+      return { state: { ...s, tabs: list, active: Math.max(0, open.findIndex((t) => t.id === shownTab)) } };
     }
-    if (project && fs.existsSync(project)) return { project, recent };
+    if (project && fs.existsSync(project)) return { project };
     if (saved) {
       // tabs kept by a Focus before the common tab: their list as it was stays next to it
       if (saved.tabs.some((t) => t.key && !t.home)) try { fs.copyFileSync(stateFile(), path.join(app.getPath("userData"), "state.old-tabs.json")); } catch { /* no copy */ }
@@ -120,13 +120,12 @@ export function registerWindowStateIpc(project: string | undefined) {
       for (const t of here) savedTabs.set(t.key, t);
       const repos = here.flatMap((t) => (t.home ? readTabState(t.home)?.place?.repo : t.repo ?? t.project) ?? []);
       setTimeout(() => void pullMissingAccounts(repos), 3000);
-      return { state: { ...saved, tabs: here.map((t) => ({ ...t, title: t.title || t.topic || "" })) }, recent };
+      return { state: { ...saved, tabs: here.map((t) => ({ ...t, title: t.title || t.topic || "" })) } };
     }
-    return { recent, first: true }; // nothing saved yet: the window opens a new tab
+    return {}; // nothing saved yet
   });
   ipcMain.on("save-state", (_e, s: UiState) => { uiState = s; writeState(); });
   ipcMain.on("save-state-sync", (e, s: UiState) => { uiState = s; writeState(); e.returnValue = true; });
-  ipcMain.handle("get-recent", () => recent);
   const fetchTimer = setInterval(fetchDue, 15_000);
   app.on("before-quit", () => { clearInterval(fetchTimer); if (uiState) writeState(); });
 }

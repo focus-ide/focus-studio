@@ -3,6 +3,10 @@
 /** What an AI of a tab is: Claude Code, ChatGPT (Codex), or Gemini (the Antigravity CLI). */
 export type MemberKind = "claude" | "codex" | "gemini";
 
+/** What a new tab can start with: the kinds whose programs are on the computer now; the kinds that worked together in a tab,
+ *  the most frequent first. */
+export interface StartChoices { installed: Record<MemberKind, boolean>; teams: MemberKind[][] }
+
 /** An AI settled in a tab. `gone`: it left the tab (its old messages keep their author's name and colour). */
 export interface MemberInfo {
   id: string;        // "claude", "codex" for the first of a kind in older chats, else "m1", "m2"...

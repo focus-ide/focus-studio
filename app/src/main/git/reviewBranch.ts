@@ -69,7 +69,7 @@ async function reviewBranch(id: string, name: string, base?: string): Promise<Mo
   };
 }
 
-/** The project's review instructions (projects window): what else Claude assesses in a review; "" if none. */
+/** The project's review instructions (Settings -> Projects): what else Claude assesses in a review; "" if none. */
 function reviewNotesOf(repo: string | undefined): string {
   if (!repo) return "";
   return (loadProjects().find((p) => projectKey(p.path) === projectKey(repo))?.reviewInstructions ?? "").trim();
