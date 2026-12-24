@@ -138,6 +138,11 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: var(--font-size) var(--font-ui); overflow: hidden; }
 body { display: flex; flex-direction: column; }
 /* every scroll bar is thin and in the skin's colours; a list may set its own (--scroll above) */
+/* An open drop-down list is drawn by the system on its own ground, white unless told: a skin's see-through button colour there
+   left light words on white. So the list has the solid ground of the skin's menus. */
+select { color-scheme: dark; }
+[data-light] select { color-scheme: light; }
+select option { background-color: var(--pop-bg); color: var(--text); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-hi); }
