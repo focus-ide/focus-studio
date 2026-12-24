@@ -17,6 +17,9 @@ export interface SettingsApi {
   guideSet(on: boolean): Promise<void>;
   trustTabsGet(): Promise<boolean>;
   trustTabsSet(on: boolean): Promise<void>;
+  /** ChatGPT asks the person for permission; own: the person's own Codex config decides that. */
+  gptAsksGet(): Promise<{ on: boolean; own: boolean }>;
+  gptAsksSet(on: boolean): Promise<void>;
   autoPauseGet(): Promise<boolean>;
   autoPauseSet(on: boolean): Promise<void>;
   versionsOnGet(): Promise<boolean>;
@@ -121,6 +124,9 @@ async function generalPage(api: SettingsApi, body: HTMLElement) {
   await checkbox(body, "set.autoPause", api.autoPauseGet, api.autoPauseSet);
   // trust: the CLIs do not ask about the tabs' own folders
   await checkbox(body, "set.trustTabs", api.trustTabsGet, api.trustTabsSet);
+  // who answers when ChatGPT needs more than its folders: the person or Codex's automatic reviewer (off by default)
+  const gpt = await api.gptAsksGet(), asks = await checkbox(body, "set.gptAsks", async () => gpt.on, api.gptAsksSet);
+  if (gpt.own) { asks.box.disabled = true; asks.note.textContent = t("set.gptAsksOwn"); }
   // versions: each tab's own folder a local git repository with a version per finished stage (off by default)
   await checkbox(body, "set.versions", api.versionsOnGet, api.versionsOnSet);
   // Focus's own crashes sent to its developers without asking (on by default)
@@ -137,8 +143,10 @@ async function checkbox(body: HTMLElement, key: string, get: () => Promise<boole
   box.checked = await get();
   box.addEventListener("change", () => void set(box.checked));
   row.append(box, h("span", "", t(key)));
-  field.append(row, h("p", "dlg-note", t(`${key}Note`)));
+  const note = h("p", "dlg-note", t(`${key}Note`));
+  field.append(row, note);
   body.appendChild(field);
+  return { box, note };
 }
 
 /** General -> folder for thin copies of branches (a change applies to new copies only). */

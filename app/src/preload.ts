@@ -120,6 +120,8 @@ contextBridge.exposeInMainWorld("focusApi", {
   // autopause: one setting for the whole Focus; whom it holds now: Record<mid, { kind: "five" | "week", pct, until }>
   trustTabsGet: () => ipcRenderer.invoke("trust-tabs-get"),
   trustTabsSet: (on: boolean) => ipcRenderer.invoke("trust-tabs-set", on),
+  gptAsksGet: () => ipcRenderer.invoke("gpt-asks-get"),
+  gptAsksSet: (on: boolean) => ipcRenderer.invoke("gpt-asks-set", on),
   autoPauseGet: () => ipcRenderer.invoke("auto-pause-get"),
   autoPauseSet: (on: boolean) => ipcRenderer.invoke("auto-pause-set", on),
   autoHolds: (id: string) => ipcRenderer.invoke("auto-holds", id),

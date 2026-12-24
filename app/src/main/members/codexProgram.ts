@@ -6,6 +6,7 @@ import { type MemberId, saveTabState, tabState } from "../chat/chatState";
 import { isWin } from "../core/env";
 import { log } from "../core/log";
 import { commonBinDirs, findExecutable, home } from "../core/processes";
+import { loadSettings, saveSettings } from "../core/settings";
 import { memberOf } from "../tabs/tabs";
 import { geminiModels } from "./geminiProgram";
 import { showMember } from "./memberState";
@@ -63,16 +64,18 @@ export function codexOwnRoots(): string[] {
   try { return [...list.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((x) => (x[2] !== undefined ? x[2] : JSON.parse(`"${x[1]}"`) as string)); }
   catch { return []; }
 }
+/** The person's own Codex config says who answers its questions: that stands. */
+const codexOwnAsks = () => /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn(""));
+
 /** Codex only reads in a folder without git, as a tab's own is, and asks for every change: here it works in the tab's
  *  folder and the projects (workDirs) without a question; the rest of the disk and the network stay closed. On Windows it
  *  does so only with its Windows sandbox on; the kind taken here needs no administrator. What it asks beyond that (another
- *  folder, the network, a project's .git) goes to Codex's own automatic reviewer, not to the person. What the person's own
- *  config says of any of these stands. */
+ *  folder, the network, a project's .git) goes to Codex's own automatic reviewer, or to the person if the settings say so.
+ *  What the person's own config says of any of these stands. */
 export function codexMode(): string[] {
   const own = /^\s*(sandbox_mode|default_permissions)\s*=/m.test(codexOwn("")), win = /^\s*sandbox\s*=/m.test(codexOwn("windows")) || /^\s*windows(\.sandbox)?\s*=/m.test(codexOwn(""));
-  const asks = /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn(""));
   return [...(own ? [] : ["-c", `sandbox_mode="workspace-write"`]), ...(own || win || !isWin ? [] : ["-c", `windows.sandbox="unelevated"`]),
-    ...(asks ? [] : ["-c", `approvals_reviewer="auto_review"`])];
+    ...(codexOwnAsks() ? [] : ["-c", `approvals_reviewer="${loadSettings().gptAsks ? "user" : "auto_review"}"`])];
 }
 
 /** A model an AI's program offers: slug, full name with version, effort levels, the default level, what it takes in. */
@@ -129,6 +132,9 @@ function setModel(id: string, agent: MemberId, model: string, effort: string) {
 export function registerModelIpc() {
   // the model menus of the chat's strip: Codex's and Gemini's models (asked once per start), the picks kept with the tab
   ipcMain.handle("codex-models", () => codexModels());
+  // Settings -> General: ChatGPT asks the person; own: the person's Codex config decides it instead
+  ipcMain.handle("gpt-asks-get", () => ({ on: loadSettings().gptAsks === true, own: codexOwnAsks() }));
+  ipcMain.handle("gpt-asks-set", (_e, on: boolean) => { saveSettings({ gptAsks: on === true }); log(`ChatGPT asks ${on === true ? "the person" : "its automatic reviewer"}`); });
   ipcMain.handle("gemini-models", () => geminiModels());
   ipcMain.handle("member-models", (_e, id: string) => tabState(String(id)).models ?? {});
   ipcMain.on("member-set-model", (_e, id: string, agent: string, model: string, effort: string) =>

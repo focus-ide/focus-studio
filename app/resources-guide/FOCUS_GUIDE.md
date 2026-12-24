@@ -155,9 +155,10 @@ and none of the programs asks about them again. About a tab unpacked from an arc
 **What ChatGPT may do without asking.** It works in the tab's folder, the folders of the user's projects and the work copies folder:
 reads, edits, runs commands there. When it needs more - to write anywhere else, to go to the network, to change a project's `.git`
 (a commit in the main folder) - Codex's automatic reviewer (a model of OpenAI's) answers instead of the user: it lets the harmless
-through and refuses the risky, and after several refusals in a row the turn stops. To be asked oneself: `approvals_reviewer = "user"`
-at the top of `~/.codex/config.toml`. That key, `approval_policy` and `sandbox_mode` in the user's own config stand instead of what
-Focus sets. On Windows
+through and refuses the risky, and after several refusals in a row the turn stops. To be asked oneself: Settings → General, "GPT asks
+me for permission"; the questions then come as cards in the chat, from every ChatGPT started after that (one that runs: turn it off
+and on). `approvals_reviewer`, `approval_policy` and `sandbox_mode` in the user's own `~/.codex/config.toml` stand instead of what
+Focus sets; with one of the first two there the switch is grey. On Windows
 Codex keeps to it with its Windows sandbox: the kind set in that config (`[windows] sandbox`), else `unelevated`, which needs no
 administrator. Its first command in a big folder may take up to a minute, once.
 
@@ -1024,6 +1025,8 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
   - "Work copies folder" — where the tabs' folders and the branches' copies live.
   - "Autopause" — pauses the AIs of an account whose usage limit runs low (see "The AIs of a tab").
   - "Trust the tabs' folders" — Claude Code, Codex and the Antigravity CLI do not ask about each new tab's folder (see "Folder trust").
+  - "GPT asks me for permission" (off by default) — what ChatGPT needs beyond its folders it asks the user, not OpenAI's automatic
+    reviewer (see "What ChatGPT may do without asking").
   - "Focus guide for Claude Code": on — Focus puts this guide as the skill `focus` into `~/.claude/skills/focus`, so any
     Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
   - "Updates": "Check for updates automatically", "Check now", "Download and install", current version; when a
@@ -1074,7 +1077,8 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **"Do you trust this folder?" when a tab opens.** This is the AI program's own safety question. Focus never
   answers it by itself; it stands in the chat as a card. "Yes, and in all Focus tabs" there ends it for every tab.
 - **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (Settings → "Projects"), or its own
-  config says `sandbox_mode = "read-only"` or `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
+  config says `sandbox_mode = "read-only"`. If it asks only about the network, other folders and commits, "GPT asks me for permission"
+  is on in Settings → General, or its config says `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
 - **Gemini waits for a sign-in or shows its first questions.** Open its console (the card's button, or right click on its name) and go
   through them there: Google's sign-in opens in the browser.
 - **Push/pull fails with "Focus is not running…".** The project uses an HTTPS account; git takes the token from the

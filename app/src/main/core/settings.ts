@@ -19,6 +19,8 @@ interface Settings {
   lastKind?: MemberKind;
   /** The person trusts the tabs' own folders, all of them: the CLIs do not ask about each (tabTrusted). */
   trustTabs?: boolean;
+  /** What ChatGPT needs beyond its folders it asks the person, not Codex's automatic reviewer (codexMode). */
+  gptAsks?: boolean;
   /** The names given to AIs last, in any tab. */
   lastNames?: string[];
   /** An AI near the end of its usage limits is paused until they renew: everywhere, unless turned off. */
