@@ -48,9 +48,9 @@ function earlierTabs(): EarlierTab[] {
   }
   return out.sort((a, b) => b.at - a.at);
 }
-/** Nothing was ever said or made in this tab's folder: no word in the chat, no name, no files, no board. */
+/** Nothing was ever said or made in this tab's folder: no word in the chat, no name, no alarm, no files, no board. */
 export function homeEmpty(dir: string, st: TabState): boolean {
-  if (st.msgs.some((m) => m.from !== "focus") || st.title) return false;
+  if (st.msgs.some((m) => m.from !== "focus") || st.title || st.alarms?.length) return false;
   try { return !fs.readdirSync(dir).some((n) => !/^\.(duo|git|gitignore)$/.test(n)) && !fs.readdirSync(tabDataDir(dir)).some((n) => /^board/.test(n)); }
   catch { return false; } // unreadable: not known to be empty
 }

@@ -1,6 +1,6 @@
 // What the window sees of Focus's main process (window.focusApi, src/preload.ts). Types only: nothing of this file is left
 // after compilation.
-import type { AiPick, AllLimits, FramesInfo, MemberInfo, MemberKind, MemberState, StartChoices, TabInfo } from "./tabTypes.js";
+import type { AiPick, AlarmInfo, AllLimits, FramesInfo, MemberInfo, MemberKind, MemberState, StartChoices, TabInfo } from "./tabTypes.js";
 import type { CodexModel } from "./window/models.js";
 import type { ProjectsApi } from "./window/projectsPage.js";
 import type { EarlierTabsApi } from "./window/earlierTabs.js";
@@ -59,6 +59,8 @@ export interface ChatMsg {
   media?: ChatMedia[]; quiet?: boolean; to?: string[]; ask?: boolean;
   /** Focus's word that the program of this family is not on the computer: help is offered under it. */
   help?: "claude" | "codex" | "gemini";
+  /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
+  alarm?: string;
 }
 /** Whom the autopause holds: which limit, how full, until when (unix seconds). */
 export type AutoHolds = Record<string, { kind: "five" | "week"; pct: number; until: number; off?: true } | undefined>;
@@ -137,6 +139,20 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   onMembersPaused(cb: (id: string, paused: Record<string, boolean>) => void): void;
   autoHolds(id: string): Promise<AutoHolds>;
   onAutoHolds(cb: (id: string, holds: AutoHolds) => void): void;
+  // ---- the tab's alarms ----
+  alarmsGet(id: string): Promise<AlarmInfo[]>;
+  onAlarms(cb: (id: string, list: AlarmInfo[]) => void): void;
+  /** A new one at the end, switched off: its id. */
+  alarmNew(id: string): Promise<string | undefined>;
+  /** What was changed in it; another time stops it. */
+  alarmSet(id: string, aid: string, p: Partial<AlarmInfo>): Promise<void>;
+  /** On: it rings its length from now. */
+  alarmRun(id: string, aid: string, on: boolean): Promise<void>;
+  alarmDel(id: string, aid: string): Promise<void>;
+  /** A missed one: done now (true) or let be. */
+  alarmMissed(id: string, aid: string, now: boolean): Promise<void>;
+  /** Their order in the window. */
+  alarmOrder(id: string, ids: string[]): void;
   onLimits(cb: (l: AllLimits) => void): void;
   limitsGet(): Promise<AllLimits | null>;
   // ---- the chat ----

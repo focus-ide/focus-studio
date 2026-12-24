@@ -13,9 +13,12 @@ import { keepClips } from "./chatMedia";
 import { markRead } from "./chatReading";
 import { type MemberId, type MessageFrom, type ChatMedia, type ChatMsg, saveTabState, tabState } from "./chatState";
 
-interface PostOpts { re?: number; images?: string[]; media?: ChatMedia[]; quiet?: boolean; ask?: boolean; now?: boolean; knows?: string; help?: ChatMsg["help"] }
+interface PostOpts {
+  re?: number; images?: string[]; media?: ChatMedia[]; quiet?: boolean; ask?: boolean; now?: boolean; knows?: string; help?: ChatMsg["help"];
+  to?: string[]; alarm?: string;
+}
 /** A message into the chat: shown in the tab, typed into the AIs it is for when they are free (knows: the AI that has it
- *  already, from its tool's answer). */
+ *  already, from its tool's answer; to: whom Focus's own word is for, when not everyone). */
 export function postToChat(id: string, from: MessageFrom, text: string, o: PostOpts = {}): ChatMsg | string {
   const tab = tabs.get(id);
   if (!tab) return TAB_GONE;
@@ -34,7 +37,8 @@ export function postToChat(id: string, from: MessageFrom, text: string, o: PostO
   if (o.ask) m.ask = true;
   if (o.now) m.now = true;
   if (o.help) m.help = o.help;
-  const to = from === "focus" ? undefined : addressed(id, from, body);
+  if (o.alarm) m.alarm = o.alarm;
+  const to = o.to ?? (from === "focus" ? undefined : addressed(id, from, body));
   if (to) m.to = to;
   st.msgs.push(m);
   if (!st.title && from === "user" && body) setTabTitle(id, titleFromText(body)); // the task is named by its first message

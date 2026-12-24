@@ -20,7 +20,8 @@ test("a tab goes into an archive and comes out in a new place with its paths mov
   put("builds/keep/b.bin", "heavy too");
   const outside = path.join(tmp, "elsewhere.png"), said = `see ${picture}`;
   put(".duo/state.json", JSON.stringify({ msgs: [{ n: 1, from: "user", text: said, at: 1, images: [picture, outside] }],
-    result: { target: path.join(dir, "game", "index.html"), device: "phone" } }));
+    result: { target: path.join(dir, "game", "index.html"), device: "phone" },
+    alarms: [{ id: "a1", secs: 600, at: 5, act: "say", text: "look", wake: true, warn: true, who: [] }] }));
 
   assert.equal((await exportInfo(dir, homes)).tmp, 5);
   const parts = [{ path: "builds", on: false }, { path: "builds/keep", on: true }];
@@ -38,6 +39,7 @@ test("a tab goes into an archive and comes out in a new place with its paths mov
   assert.equal(st.result.target, path.join(back.dir, "game", "index.html"));
   assert.deepEqual(st.msgs[0].images, [path.join(back.dir, ".duo", "chat", "1-1.png"), outside]);
   assert.equal(st.msgs[0].text, said); // the words of a message stay as written
+  assert.deepEqual([st.alarms[0].secs, st.alarms[0].at], [600, undefined]); // the tab and its copy do not ring both
   assert.equal(fs.readFileSync(st.msgs[0].images[0], "utf8"), "picture");
   assert.equal(fs.existsSync(path.join(back.dir, ".duo", "tmp")), false);
   assert.deepEqual(fs.readdirSync(back.dir).sort(), [".duo", "builds", "game"]); // no .tmp

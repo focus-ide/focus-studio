@@ -1,7 +1,8 @@
-// The chat's own calls of the AIs (chat_post, chat_history, chat_media and the news their other tools' answers end with).
+// The chat's own calls of the AIs (chat_post, chat_history, chat_media, set_alarm and the news their other tools' answers end with).
 // The tab's server asks Focus itself for them (toolAddress.ts), not the window: that may be starting, busy or connecting
 // again, and the chat is kept here anyway.
 import { memberOf, TAB_GONE, tabs } from "../tabs/tabs";
+import { alarmByAi } from "./alarms";
 import { chatNews, withNews } from "./chatDelivery";
 import { chatMedia } from "./chatMedia";
 import { chatHistory, notAttached, postToChat } from "./chatMessages";
@@ -24,6 +25,10 @@ export function chatCall(id: string, msg: any): string {
     }
     case "chat_history": return chatHistory(id, agent, { after: num(msg.after), last: num(msg.last), helper });
     case "chat_media": return chatMedia(id, agent, Number(msg.n), Math.max(0, Number(msg.start) || 0), helper);
+    case "set_alarm": {
+      const answer = alarmByAi(id, agent, { minutes: num(msg.minutes), text: msg.text, cancel: msg.cancel });
+      return helper ? answer : withNews(id, agent, answer);
+    }
     case "chat_news": return chatNews(id, agent);
     default: return `Focus does not know the request "${msg?.action}".`;
   }

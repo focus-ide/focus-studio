@@ -61,8 +61,11 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "PAUSES: the user may disconnect you from the chat for a while: you keep working, but nothing of the chat reaches you; when " +
     "you are connected again, a line names the messages you missed. Focus's autopause does the same when your account's usage " +
     "limits run low: it tells you to finish your step and end your turn, may stop your turn, and connects you again when " +
-    "they renew. Before the limits or the time run out, update the summary and post what is done and what is left. The " +
+    "they renew. A line '[Focus alarm] ...' says that the user's alarm pauses you in 2 minutes: finish your step and end your turn. Before the limits or the time run out, update the summary and post what is done and what is left. The " +
     "user's likes and dislikes of your messages come as a line - a signal to keep or change course.",
+    "ALARMS: when there is something to look at later (a long build, a download, a service to come back), do not wait or sleep: " +
+    "set_alarm(minutes, text) and end your turn - the text wakes you in the chat then. A message of the user marked 'by an alarm " +
+    "the user set earlier' is the user's word as any other; they wrote it before, so look at what has changed since.",
     "IMAGES: attach image files to chat_post (images = file paths, or '#54/2' = the 2nd image of message #54) to show a frame, " +
     "a screenshot, a sketch instead of describing it. Images in the chat are listed after a message's text as '[images: " +
     "<paths>]'; chat_media(n) shows those of message #n - look at them before you answer about them. Those files are the " +

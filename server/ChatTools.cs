@@ -373,6 +373,20 @@ public sealed class ChatTools(TabContext ctx)
         {
             ["action"] = "chat_history", ["agent"] = ctx.Agent, ["after"] = after, ["last"] = last, ["helper"] = ctx.Helper,
         }) ?? TabContext.NoChat;
+
+    [McpServerTool(Name = "set_alarm"), Description(
+        "Set an alarm for yourself: in so many minutes its text comes to you as a message in the chat and wakes you, so end your " +
+        "turn instead of waiting (a long build, a download, a limit of a service, 'look again in an hour'). Without arguments: your " +
+        "alarms with their ids. cancel takes one off. Up to 5 at a time; it rings once, only while Focus runs with this tab open. The " +
+        "user sees your alarms and may take them off.")]
+    public async Task<string> SetAlarm(
+        [Description("In how many minutes it rings, from 1 to 142560 (99 days).")] double? minutes = null,
+        [Description("What to do or check then, one line up to 500 characters, in the user's language. A name of another AI in it wakes that one too.")] string? text = null,
+        [Description("The id of your alarm to take off.")] string? cancel = null) =>
+        await ctx.ChatAsync(new JsonObject
+        {
+            ["action"] = "set_alarm", ["agent"] = ctx.Agent, ["minutes"] = minutes, ["text"] = text, ["cancel"] = cancel, ["helper"] = ctx.Helper,
+        }) ?? "Focus did not answer: the alarm may be set or not. Look with set_alarm() before you set it again.";
 }
 
 /// <summary>The "New in chat" line these tools' answers end with: how many messages came for this agent and whose,

@@ -3,6 +3,7 @@
 // tabRequests.ts.
 import type { ChatMsg, JumpError, SavedTab } from "../bridge.js";
 import type { FrameKind, MemberInfo, MemberState, TabInfo } from "../tabTypes.js";
+import { Alarms } from "./alarms.js";
 import { AsideBar } from "./asideBar.js";
 import { Asks } from "./asks.js";
 import { api, cfg, setWindowSkin, tabStrip } from "./boot.js";
@@ -62,6 +63,7 @@ export class TabPage {
   /** Loading rings of the parts until each is up: git panel, map. */
   private loaded = { files: () => {}, map: () => {} };
   readonly members: Members;
+  readonly alarms: Alarms;
   readonly consoles: Consoles;
   private readonly asks: Asks;
   readonly chat: ChatPane;
@@ -105,11 +107,13 @@ export class TabPage {
 
     // the AIs: their list above the chat, their consoles at the chat's edge, their questions as cards in the chat
     this.members = new Members(id, api);
+    this.alarms = new Alarms(id, api, this.members);
+    this.members.root.append(this.alarms.bell);
     this.consoles = new Consoles(id, this.root, api, font);
     this.asks = new Asks(id, api, this.members, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
     this.board = new BoardFrame(id, api);
     this.result = new ResultFrame(id, this.root, api);
-    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.board, [this.members.root, this.elsewhereEl, this.asideBar.root]);
+    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.alarms, this.board, [this.members.root, this.elsewhereEl, this.asideBar.root]);
     this.wireAis();
 
     // the frames
@@ -145,6 +149,8 @@ export class TabPage {
     this.members.onConsole = (mid) => this.consoles.toggle(mid);
     this.members.onChange = () => { this.chat.drawTyping(); this.drawState(); };
     this.members.setLimits(limits);
+    this.alarms.onChange = () => this.chat.alarmsChanged();
+    this.alarms.onClosed = () => { if (current === this) this.chat.focus(); };
     this.consoles.onChange = (mid) => { this.frames.setConsole(!!mid, this.consoles.width); this.members.setOpen(mid); if (!mid && current === this) this.chat.focus(); };
     this.consoles.onScreen = (mid) => { this.asks.scanSoon(mid); this.members.alive(mid); };
     // a question about trust at an AI's start that did not become a card is answered in its console; the keyboard stays
@@ -234,6 +240,7 @@ export class TabPage {
   setMembers(list: MemberInfo[]) {
     this.info.members = list;
     this.members.set(list);
+    this.alarms.membersChanged();
     this.board.setMembers(list);
     this.asks.left();
     if (this.started) this.consoles.sync(list, true);
@@ -468,6 +475,7 @@ export class TabPage {
       setTimeout(() => this.root.classList.remove("leaving"), 220);
     }
     this.seen();
+    if (!on) this.alarms.close();
     if (on) {
       requestAnimationFrame(() => { this.consoles.refit(true); this.chat.focus(); });
       api.setTitle(`${this.title} — ${this.info.project}`);
@@ -532,6 +540,7 @@ export class TabPage {
     clearTimeout(this.closeTimer);
     this.closed = true;
     if (this.chat.value.trim()) cachePut(draftKey(this.info.home), this.chat.value, 0); // the tab opened again has it
+    this.alarms.close();
     this.requests.dispose();
     this.files.stop();
     this.server.close();

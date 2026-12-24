@@ -30,8 +30,8 @@
 .who .aim .sub-ic { width: 13px; height: 13px; bottom: -2px; }
 /* one small chip per AI: a thin ring in its colour, its family's mark and its name, what it does as an icon (the words are in the hint). Dark
    and empty inside, so that it is not taken for a message. */
-.mem { flex: none; padding: 9px 12px 8px; border-bottom: 1px solid var(--divider); }
-.mem-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mem { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 8px; border-bottom: 1px solid var(--divider); }
+.mem-row { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mem-cell { all: unset; flex: 0 1 auto; max-width: 100%; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 7px; border: 1.5px solid var(--m-line); border-radius: 15px; background: var(--field-bg); color: var(--m-mark); cursor: pointer; display: flex; align-items: center; gap: 7px; }
 .mem-cell:hover { background: var(--hover); }
 .mem-cell:focus-visible, .mem-plus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

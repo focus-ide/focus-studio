@@ -27,6 +27,27 @@ export interface MemberInfo {
   gone?: true;
 }
 
+/** An alarm of a tab. secs: how long after it is switched on it rings; at: the moment, while it is on (ms). act: what it does then -
+ *  writes to the chat (wake: those on pause are connected again), pauses the AIs named in who (none: all of them; warn: tells
+ *  them 2 minutes before), or adds an AI (ai) under a name kept for it since the choice, with text as its first message.
+ *  by: the AI that set it for itself (none: the person); such a one only writes, and goes once it rang.
+ *  missed: it was due while Focus was closed, its tab was closed, or the computer slept: the chat asks what to do with it. */
+export interface AlarmInfo {
+  id: string;
+  secs: number;
+  at?: number;
+  act: "say" | "pause" | "add";
+  text: string;
+  wake: boolean;
+  warn: boolean;
+  who: string[];
+  ai?: AiPick;
+  name?: string;
+  by?: string;
+  warned?: true;
+  missed?: { at: number; why: "closed" | "tab" | "asleep" };
+}
+
 /** An AI of a tab in its export: whether its conversation goes into the archive. */
 export interface AiMemory { kind: MemberKind; name: string; memory: boolean }
 /** A heavy folder of a tab (path from the tab's folder, with "/"). remade: programs make it anew. */

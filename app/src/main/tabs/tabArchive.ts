@@ -206,9 +206,13 @@ async function tabTree(dir: string, choice: PartChoice[] = []) {
   return { files, dirs: t.dirs.filter((d) => goes(d.rel)), bytes: files.reduce((s, f) => s + f.size, 0) };
 }
 
-/** The subscriptions are this computer's: elsewhere the tab's AIs work under the login they find there. */
-const withoutSubs = (st: Record<string, unknown>) => (Array.isArray(st.members)
-  ? { ...st, members: st.members.map((m) => (m && typeof m === "object" ? { ...m, sub: undefined } : m)) } : st);
+/** The subscriptions are this computer's: elsewhere the tab's AIs work under the login they find there. The alarms go switched
+ *  off: the tab and its copy would ring both. */
+const withoutSubs = (st: Record<string, unknown>) => {
+  const each = (list: unknown, fn: (x: Record<string, unknown>) => object) => (Array.isArray(list) ? list.map((x) => (x && typeof x === "object" ? fn(x) : x)) : list);
+  return { ...st, members: each(st.members, (m) => ({ ...m, sub: undefined })),
+    alarms: each(st.alarms, (a) => ({ ...a, at: undefined, warned: undefined, missed: undefined, ...(a.ai ? { ai: { ...a.ai, sub: undefined } } : {}) })) };
+};
 
 /** What an export of the tab takes: its files' bytes and count with every heavy folder, these folders, the bytes of .tmp that stay
  *  here, and each of its AIs: whether its conversation can go along. */

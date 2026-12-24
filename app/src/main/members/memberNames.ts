@@ -1,15 +1,18 @@
 // The names AIs get in a tab.
 import type { AiPick, MemberInfo } from "../../tabTypes";
+import { tabStates } from "../chat/chatState";
 import { loadSettings, saveSettings } from "../core/settings";
 import { tabs } from "../tabs/tabs";
 import { nameParts, NAMES, pickName } from "./names";
 
 /** How many of the names given last are not given again: the tabs closed lately keep theirs to themselves. */
 const NAMES_KEPT = 100;
-/** A name nobody in the tab has or had, nor anyone in the other tabs. */
+/** The names kept for the AIs that alarms are to add. */
+const keptNames = () => [...tabStates.values()].flatMap((st) => (st.alarms ?? []).flatMap((a) => a.name ?? []));
+/** A name nobody in the tab has or had, nor anyone in the other tabs; never one that an alarm keeps. */
 export function freeName(taken: string[]): string {
   const last = loadSettings().lastNames ?? Object.keys(NAMES).slice(0, 20); // the old list: every earlier tab has names of it
-  const name = pickName(taken, [...last, ...[...tabs.values()].flatMap((t) => t.members.map((m) => m.name))]);
+  const name = pickName([...taken, ...keptNames()], [...last, ...[...tabs.values()].flatMap((t) => t.members.map((m) => m.name))]);
   saveSettings({ lastNames: [...last, name].slice(-NAMES_KEPT) });
   return name;
 }

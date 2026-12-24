@@ -3,6 +3,7 @@ import { ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import type { AiPick, FramesInfo, MemberKind, TabInfo } from "../../tabTypes";
+import { alarmsOpened } from "../chat/alarms";
 import { postToChat } from "../chat/chatMessages";
 import { tabState, saveMembers } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -101,6 +102,7 @@ async function prepareTab(tab: Tab, want: Partial<Place>, o: CreateOpts) {
   if (o.message) postToChat(tab.id, "focus", o.message);
   for (const m of presentIn(tab)) if (m.want) startMember(m);
   autoCheckAll();
+  alarmsOpened(tab);
 }
 
 export const tabInfo = (t: Tab): TabInfo => ({

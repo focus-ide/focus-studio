@@ -1,0 +1,137 @@
+/* The alarms of a tab: the clock at the end of the AIs' bar, the window with a line for each alarm and one of them open with its
+   drums, their lines and cards in the chat (src/window/alarms.ts, alarmRow.ts, drum.ts). Light skins: light.css. */
+
+/* golden always; while an alarm is set, with a ring of its own and the time */
+.alarm-bell { --gold: #ffc45e; all: unset; flex: none; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 5px; padding: 0 10px 0 5px; border: 1.5px solid color-mix(in srgb, var(--gold) 62%, var(--field-border)); border-radius: 15px;
+  background: var(--field-bg); color: var(--gold); font: 600 13px var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
+.alarm-bell svg { flex: none; width: 20px; height: 20px; }
+.alarm-bell.none { width: 30px; padding: 0; justify-content: center; background: none; border-color: var(--field-border); }
+.alarm-bell.none span { display: none; }
+.alarm-bell:hover { background: var(--hover); }
+
+.alarm-pop {
+  --al-card: color-mix(in srgb, var(--pop-bg) 45%, #0c0b12); --al-key: linear-gradient(color-mix(in srgb, var(--text) 10%, var(--pop-bg)), color-mix(in srgb, var(--text) 3%, var(--pop-bg)));
+  --al-go: var(--btn-primary); --al-ink: var(--text-strong); --al-edge-lit: #ffffff14; --al-drop: #000a;
+  --al-well: #0b0b0f; --al-side: #121118; --al-face: color-mix(in srgb, var(--accent) 9%, #2a282f); --al-band: #ffffff08; --al-band-edge: #ffffff17; --al-sign: #b9b5d2; --al-zero: #a5a2b8;
+  position: fixed; z-index: 1000; box-sizing: border-box; width: min(416px, calc(100vw - 16px)); overflow: hidden auto; user-select: none;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--pop-border)); border-radius: 14px; color: var(--text); font: 13px/1.4 var(--font-ui);
+  background: linear-gradient(color-mix(in srgb, var(--accent) 9%, var(--pop-bg)), color-mix(in srgb, var(--accent) 4%, color-mix(in srgb, var(--pop-bg) 78%, var(--al-card))));
+  box-shadow: var(--pop-shadow), 0 0 26px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+[data-skin="focus"] .alarm-pop { --al-go: linear-gradient(#7466f6, #4a3bd0); }
+.alarm-pop button { all: unset; box-sizing: border-box; cursor: pointer; }
+.alarm-pop :is(button, .alarm-head):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.alarm-pop svg { flex: none; display: block; }
+
+/* ---- a line: the grip, the time left, what it does, its switch, × ---- */
+.alarm-row { position: relative; }
+.alarm-row + .alarm-row::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 1px; background: var(--divider); }
+.alarm-row.open::before, .alarm-row.open + .alarm-row::before { content: none; }
+.alarm-head { display: grid; grid-template-columns: 8px 74px 18px 1fr 30px 16px; gap: 10px; align-items: center; min-height: 50px; padding: 0 12px 0 11px; cursor: pointer; touch-action: none; }
+.alarm-row:not(.open) .alarm-head:hover { background: var(--hover); }
+.alarm-grip { width: 7px; height: 20px; box-sizing: border-box; border: solid var(--text-mute); border-width: 0 2px; border-radius: 1px; opacity: .55; cursor: grab; }
+.alarm-head:hover .alarm-grip { opacity: 1; }
+.alarm-head time { color: var(--text-strong); font: 600 15px/16px var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.alarm-head time small { display: block; font: 500 10.5px/12px var(--font-ui); color: var(--text-mute); }
+.alarm-head .alarm-ic svg { width: 16px; height: 16px; color: var(--text-dim); }
+.alarm-words { min-width: 0; }
+.alarm-words p { margin: 0; line-height: 18px; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alarm-words p.none { color: var(--text-mute); }
+.alarm-by { display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; font-size: 11.5px; line-height: 14px; color: var(--text-mute); }
+.alarm-by :is(b, .who) { font-weight: 600; }
+.alarm-you { color: #7db2ff; }
+.alarm-pop .who { color: var(--m-mark); }
+.alarm-by .llm { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
+.alarm-by .aim { margin-right: 8px; vertical-align: -2px; }
+.alarm-by .aim .llm { margin: 0; }
+.alarm-by .aim .sub-ic { width: 10px; height: 10px; }
+.alarm-row.off .alarm-head > :not(.alarm-sw, .alarm-x, .alarm-grip) { opacity: .45; }
+.alarm-pop .alarm-sw { position: relative; width: 30px; height: 17px; border-radius: 9px; background: color-mix(in srgb, var(--text-mute) 55%, var(--pop-bg)); box-shadow: inset 0 1px 2px #0007; transition: background .15s; }
+.alarm-sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: linear-gradient(#fff, #d5d6e2); box-shadow: 0 1px 3px #0008; transition: left .15s; }
+.alarm-pop .alarm-sw.on { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 72%, #000), var(--accent)); box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 48%, transparent); }
+.alarm-sw.on::after { left: 15px; }
+.alarm-pop .alarm-x { color: var(--text-mute); text-align: center; font-size: 17px; line-height: 18px; opacity: 0; }
+.alarm-head:hover .alarm-x, .alarm-row.open .alarm-x, .alarm-pop .alarm-x:focus-visible { opacity: 1; }
+.alarm-pop .alarm-x:hover { color: var(--text-strong); }
+/* in the hand */
+.alarm-row.drag { z-index: 5; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, var(--pop-bg)); box-shadow: 0 8px 24px var(--al-drop); }
+.alarm-row.drag .alarm-head { cursor: grabbing; }
+
+/* ---- the open one: a card of its own in a glowing frame ---- */
+.alarm-row.open { margin: 8px 8px 10px; border: 1.5px solid #0000; border-radius: 12px; box-shadow: 0 8px 26px var(--al-drop), 0 0 20px color-mix(in srgb, var(--accent) 30%, transparent);
+  background: linear-gradient(var(--al-card), var(--al-card)) padding-box,
+    linear-gradient(165deg, color-mix(in srgb, var(--accent) 62%, #fff), var(--accent) 22%, color-mix(in srgb, var(--accent) 62%, #000) 60%, var(--accent)) border-box; }
+.alarm-row.open .alarm-head { padding: 0 5px 0 3px; border-radius: 11px 11px 0 0; background: radial-gradient(90% 130% at 50% -30%, color-mix(in srgb, var(--accent) 34%, transparent), transparent); }
+.alarm-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .2s ease; }
+.alarm-row.open .alarm-fold { grid-template-rows: 1fr; }
+.alarm-fold > div { min-height: 0; overflow: hidden; border-radius: 0 0 11px 11px; }
+.alarm-in { padding: 4px 12px 12px; }
+
+/* the sky of the hour it rings at, at both sides of the drums; an hour's picture comes up over the one before it */
+.alarm-sky { position: relative; display: flex; justify-content: center; margin: 0 -12px 12px; padding: 12px 0; overflow: hidden; }
+.alarm-sky i { position: absolute; inset: -14px; background-size: 100% 100%; animation: alarm-sky .9s ease-in-out both; mask-composite: intersect;
+  mask-image: linear-gradient(#0000 10%, #000 34%, #000 66%, #0000 90%), linear-gradient(90deg, #0003 3%, #000 13%, #000 87%, #0003 97%); }
+@keyframes alarm-sky { from { opacity: 0; } }
+.alarm-sky::after { --half: color-mix(in srgb, var(--al-card) 50%, transparent); content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 14%, var(--half) 19%, var(--half) 81%, transparent 86%); }
+.alarm-drums { position: relative; z-index: 1; box-sizing: border-box; width: 282px; height: 88px; display: flex; justify-content: space-between; padding: 0 5px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--pop-border)); border-radius: 18px; background: var(--al-well); box-shadow: 0 4px 16px var(--al-drop), inset 0 1px 0 var(--al-edge-lit); }
+.alarm-drum { position: relative; flex: 1; height: 86px; margin: 0 3px; overflow: hidden; cursor: ns-resize; touch-action: none; outline: none; color: var(--al-ink); font: 600 23px/28px var(--font-ui); font-variant-numeric: tabular-nums;
+  background: linear-gradient(var(--al-well), transparent 30%, transparent 70%, var(--al-well)), linear-gradient(90deg, var(--al-side), color-mix(in srgb, var(--al-face) 88%, var(--al-side)) 14%, var(--al-face) 50%, color-mix(in srgb, var(--al-face) 88%, var(--al-side)) 86%, var(--al-side)); }
+/* the place of the chosen number; lit in the one that takes the keyboard */
+.alarm-drum::before { content: ""; position: absolute; left: 0; right: 0; top: 27px; height: 32px; box-sizing: border-box; border: solid var(--al-band-edge); border-width: 1px 0; background: var(--al-band); }
+.alarm-drum:hover::before { background: var(--al-band-edge); }
+.alarm-drum:focus::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 85%, transparent), color-mix(in srgb, var(--accent) 22%, transparent)); }
+.alarm-roll { position: absolute; inset: 0; mask-image: linear-gradient(#0000 8px, #000a 25px, #000 29px, #000 57px, #000a 61px, #0000 78px); }
+.alarm-roll span { position: absolute; right: 50%; top: 29px; width: 40px; height: 28px; margin-right: -10px; text-align: right; transform-origin: 78% 50%; will-change: transform, opacity; }
+.alarm-drum b { position: absolute; left: 50%; top: 30px; margin-left: 15px; font: 600 13px/28px var(--font-ui); color: var(--al-sign); }
+.alarm-drums.zero .alarm-roll span:nth-child(3) { color: var(--al-zero); }
+
+/* what it does, for whom, its words */
+.alarm-acts { display: grid; grid-template-columns: 1fr 1fr 1.22fr; gap: 5px; margin-bottom: 10px; }
+.alarm-pop .alarm-acts button { height: 32px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 7px; color: var(--btn-text); font-weight: 500; white-space: nowrap; }
+.alarm-acts svg { width: 16px; height: 16px; }
+.alarm-pop :is(.alarm-acts, .alarm-foot) button { background: var(--al-key); box-shadow: inset 0 1px 0 var(--al-edge-lit), 0 1px 3px color-mix(in srgb, var(--al-drop) 60%, transparent); }
+.alarm-pop :is(.alarm-acts, .alarm-foot) button:hover { filter: brightness(1.15); }
+.alarm-pop .alarm-acts button.on { background: var(--al-go); color: var(--btn-primary-text); box-shadow: inset 0 1px 0 #ffffff47, 0 0 13px color-mix(in srgb, var(--accent) 42%, transparent); }
+.alarm-in textarea { display: block; box-sizing: border-box; width: 100%; height: 58px; margin-bottom: 7px; padding: 7px 10px; resize: none; outline: none; user-select: text; color: var(--field-text); font: 13px/1.45 var(--font-ui);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--field-border)); border-radius: 8px; background: var(--field-bg); box-shadow: inset 0 1px 4px color-mix(in srgb, var(--al-drop) 75%, transparent); }
+.alarm-in textarea:focus { border-color: var(--accent); }
+.alarm-in textarea::placeholder { color: var(--placeholder); }
+.alarm-who { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.alarm-pop .alarm-who button { --c: var(--m-mark, var(--text-strong)); display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 7px; border: 1.5px solid var(--c); border-radius: 13px; color: var(--c);
+  font-weight: 600; font-size: 12.5px; background: color-mix(in srgb, var(--c) 11%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--c) 26%, transparent); }
+.alarm-pop .alarm-who button.every { padding: 0 11px; }
+.alarm-pop .alarm-who button.no { border-color: var(--field-border); color: var(--text-mute); background: var(--al-band); box-shadow: none; }
+.alarm-pop .alarm-who button.no.other { color: var(--text-dim); }
+.alarm-pop .alarm-who button.no:hover { background: var(--al-band-edge); }
+.alarm-who .llm { width: 15px; height: 15px; margin: 0; }
+.alarm-who .aim { margin-right: 5px; }
+.alarm-who .aim .sub-ic { width: 13px; height: 13px; }
+.alarm-who .no:not(.other) :is(.llm, .sub-ic) { filter: grayscale(1); opacity: .55; }
+.alarm-check { display: inline-flex; align-items: center; gap: 8px; height: 26px; cursor: pointer; }
+.alarm-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 45%, transparent)); }
+.alarm-note { margin: -1px 0 0 2px; font-size: 11.5px; line-height: 15px; color: var(--text-mute); }
+.alarm-note.in { margin-left: 23px; }
+.alarm-born { margin: -1px 0 9px 2px; color: var(--text-dim); }
+.alarm-born b { font-weight: 600; font-size: 14px; }
+.alarm-born .llm { width: 17px; height: 17px; vertical-align: -4px; }
+.alarm-born .aim { vertical-align: -4px; }
+.alarm-born .aim .llm { vertical-align: 0; }
+.alarm-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; color: var(--text-dim); }
+.alarm-pop .alarm-foot button { flex: none; padding: 6px 18px; border-radius: 8px; color: var(--btn-text); font-weight: 600; }
+
+.alarm-pop .alarm-new { display: flex; align-items: center; gap: 9px; width: 100%; padding: 12px 14px; font-weight: 500; }
+.alarm-pop .alarm-new:hover { background: var(--hover); }
+.alarm-pop .alarm-new svg { box-sizing: border-box; width: 20px; height: 20px; padding: 2px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--accent-text); }
+
+/* ---- in the chat ---- */
+.chat-list .alarm-ic svg { width: 14px; height: 14px; vertical-align: -2.5px; margin-right: 4px; }
+.chat-takeoff { all: unset; cursor: pointer; color: var(--accent-text); text-decoration: underline dotted; text-underline-offset: 2px; }
+.chat-takeoff:hover, .chat-takeoff:focus-visible { color: var(--text-strong); }
+.chat-alarm { display: inline-flex; align-items: center; gap: 3px; }
+.chat-alarm svg { width: 14px; height: 14px; }
+/* one that was missed: yellow, as whatever waits for the person's answer */
+.ask-card.alarm-missed { --member-color: var(--cl-wait); }
+.alarm-missed .alarm-ic { color: var(--cl-wait); }
+.alarm-missed .alarm-ic svg { width: 16px; height: 16px; margin: 0; }
+.alarm-missed .who { color: var(--m-mark); }

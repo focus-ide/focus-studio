@@ -210,6 +210,25 @@ Within a minute or so after the windows renew it is told to go on (one switched 
 gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window renews;
 a pause the user put on is never lifted by the autopause.
 
+**Alarms.** The clock at the right end of the AIs' bar opens the alarms of this tab; next to it stands the time of the nearest one.
+"New alarm" adds one at the end of the list, a click on a line opens it in place, a drag by any point of the line moves it (the
+order is the user's own).
+- **The time** is a length: in how many days, hours, minutes and seconds it rings. The four drums turn by dragging (up is more), by the wheel and by the
+  arrow keys; a click on one takes digits from the keyboard, Backspace erases the last. The line under them says when that is.
+- **There is nothing to press to start it.** An alarm with a time turned on the drums is on, and it counts from the moment its card is folded, the window
+  of the alarms is closed or another program comes to the front. Another time set on a running alarm starts it anew; other changes
+  leave it running. "Cancel" and `×` delete it. The switch in its line turns it off and on again: on, it counts its whole length from then.
+- **"Message"** — the text goes to the chat as the user's own, marked "alarm". "Wake those on pause" first resumes the paused AIs (only
+  those the text names, if it names any); without a text the alarm only wakes. An AI paused by the autopause stays so until its limits renew.
+- **"Pause"** — pauses everyone or the chosen AIs and stops their turns, until they are resumed (by hand or by another alarm).
+  With "Warn 2 minutes before" those at work are told to finish their step and save the work.
+- **"Add an AI"** — an AI joins the chat; its name is known at once and kept for it, so the first message can already be addressed to it.
+- After it rings an alarm stays in the list, switched off, with its length. It rings once: there are no daily repeats.
+- **The AIs** can set alarms for themselves ("check the build in 20 minutes"): a line in the chat says so, with "Take off". Such an
+  alarm only sends its text, stands in the same list with its author's name and goes once it has rung.
+- Alarms work while Focus runs, their tab is open and the computer is awake. One that was due meanwhile rings if it is less than 5 minutes late;
+  later a yellow card in the chat asks: "Do it now" or "Dismiss". A pause missed because Focus or the tab was closed just goes off. In an exported tab the alarms are switched off.
+
 **Limits** stand under the message box, between the paperclip and "Send": for each account that has AIs in the tab its family's
 mark (with the subscription's icon) and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
 what is used, the tick is the present moment within the window: a fill beyond the tick is spent faster than the time goes.
@@ -898,6 +917,9 @@ The chat, the board, the result:
 - A tool's answer ends with `New in chat: N (#33 the user, #34 GPT Colin)` when messages came for the agent, and
   the user's messages among them in full (those count as read). A call by an AI's own helper (a subagent) gets no
   such line and marks nothing as read: the chat is its AI's.
+- `set_alarm(minutes?, text?, cancel?)` — the agent's alarm for itself: in so many minutes (1 to 142 560, that is 99 days) the text (up to 500 characters)
+  comes to it as a message in the chat and wakes it, and those the text names. Without arguments: its alarms with their ids; `cancel` = the id of one to
+  take off. At most 5 at a time for an AI; the user sees them and may take them off (the AI is told).
 - `duo_title(text)` — names the task (a few words): the tab and the list of earlier tabs show it.
 - `duo_summary(text)` — replaces the tab's summary `.duo/summary.md` with this Markdown: what the task is, what is done,
   the decisions, what is left, where things are. The rules ask to update it after each stage and before limits run
@@ -1181,7 +1203,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - Tabs: click — switch; double-click title — rename; middle click or `×` — close after a 5 s red wave (click the tab to keep it); drag along the bar — another place. Jump — the button in the git panel head.
 - The whole window: Ctrl+plus / Ctrl+minus / Ctrl+0 — its size; F11 — full screen. No key closes or reloads it.
 - Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply; drag the line above it — its height (double-click — the usual one). "Stop" on the typing bubble — interrupt that AI.
-- AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI.
+- AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI; the clock at the right — the alarms.
 - Result: hold Alt and click or drag a rectangle — "Frame to chat" with the first mark there.
 - Git panel: click a part — enlarge it; Esc or its header again — back; click a file — show it on the map.
 - Change map: drag empty space — move; drag a card — place it (double-click its header — put back); wheel — zoom

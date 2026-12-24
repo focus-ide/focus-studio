@@ -5,6 +5,8 @@
 // audio and video, "@" for files and AIs, and "/" commands, which go to that AI's console.
 import type { ChatMedia, ChatMsg, FocusApi } from "../bridge.js";
 import type { MemberInfo } from "../tabTypes.js";
+import { CLOCK } from "./alarmRow.js";
+import type { Alarms } from "./alarms.js";
 import type { Asks } from "./asks.js";
 import type { BoardRef, BoardFrame } from "./boardFrame.js";
 import { cfg } from "./boot.js";
@@ -109,7 +111,7 @@ export class ChatPane {
 
   /** top: what stands above the messages (the list of AIs, notices). */
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FocusApi,
-    private readonly members: Members, private readonly asks: Asks, private readonly board: BoardFrame, top: HTMLElement[]) {
+    private readonly members: Members, private readonly asks: Asks, private readonly alarms: Alarms, private readonly board: BoardFrame, top: HTMLElement[]) {
     this.suggest = new Suggest(this.input, {
       files: () => api.listFiles(id), commands: () => api.listSlash(id), names: () => members.here().map((m) => ({ name: fullName(m), show: whoEl(m) })),
     }, () => this.onChange?.());
@@ -290,10 +292,16 @@ export class ChatPane {
     setTimeout(() => a.cancel(), MOVE_MS);
   }
 
-  /** At the end of the list, one per AI: its question's card, or "… is typing" in its colours while it works, or that its
+  /** The tab's alarms are others now: the cards of the missed ones, and "Take off" at an AI's that is there. */
+  alarmsChanged() {
+    for (const { m, el } of [...this.msgs.values()]) if (m.alarm && m.from === "focus" && !!el.querySelector(".chat-takeoff") !== !!this.alarms.get(m.alarm)?.by) this.put(m);
+    this.drawTyping();
+  }
+
+  /** At the end of the list the cards of the missed alarms, then one per AI: its question's card, or "… is typing" in its colours while it works, or that its
    *  helpers work while it is free itself. A message of it that just came hides its bubble for a moment (the message took its place). */
   drawTyping() {
-    const atEnd = this.atEnd(), now = Date.now(), want: HTMLElement[] = [];
+    const atEnd = this.atEnd(), now = Date.now(), want = this.alarms.cards();
     for (const m of this.members.here()) {
       const card = this.asks.card(m.id);
       if (card) { want.push(card); continue; }
@@ -450,6 +458,7 @@ export class ChatPane {
       const line = h("div", "chat-msg from-focus");
       line.append(whoLine(m.text, this.members.list));
       line.title = hhmm(m.at);
+      if (m.alarm) this.alarmLine(line, m.alarm);
       if (m.help) line.append(firstSteps(this.api, m.help));
       if (old) old.el.replaceWith(line); else this.list.insertBefore(line, before ?? this.typing);
       this.msgs.set(m.n, { m, el: line });
@@ -459,6 +468,7 @@ export class ChatPane {
     const el = h("div", `chat-msg ${m.from === "user" ? "from-user" : `from-ai ${mem ? familyClass(mem) : ""}`}`);
     const meta = h("div", "chat-meta");
     meta.append(mem ? whoEl(mem, "oval") : h("span", "oval", this.who(m.from)), h("span", "chat-n", `#${m.n}`), h("span", "chat-time", hhmm(m.at)));
+    if (m.alarm) { const mark = h("span", "chat-alarm"); mark.innerHTML = CLOCK; mark.append(t("alarm.mark")); meta.append(mark); }
     if (m.ask && m.from !== "user") {
       el.classList.toggle("asking", this.open(m));
       meta.append(h("span", "chat-asks", t("chat.asks")));
@@ -539,6 +549,17 @@ export class ChatPane {
     this.msgs.set(m.n, { m, el });
     for (const img of Array.from(el.querySelectorAll<HTMLImageElement>(".chat-imgs img"))) this.pics.observe(img);
     return el;
+  }
+
+  /** Focus's line of an alarm: the clock before it, after an AI's own that is still to ring - the person's way to take it off. */
+  private alarmLine(line: HTMLElement, aid: string) {
+    const icon = h("span", "alarm-ic");
+    icon.innerHTML = CLOCK;
+    line.prepend(icon);
+    if (!this.alarms.get(aid)?.by) return;
+    const off = h("button", "chat-takeoff", t("alarm.takeOff"));
+    off.addEventListener("click", () => void this.api.alarmDel(this.id, aid));
+    line.append(" ", off);
   }
 
   /** A small copy icon; after a copy it says so for a moment. */

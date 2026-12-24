@@ -77,7 +77,7 @@ function doingIcon(st: MemberState | undefined, waits: boolean, paused: boolean)
 }
 
 /** A moment (ms): the time today, else the day and the time. */
-function clock(ms: number): string {
+export function clock(ms: number): string {
   const d = new Date(ms);
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5)
     : d.toLocaleString(lang(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

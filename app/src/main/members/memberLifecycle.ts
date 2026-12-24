@@ -1,6 +1,7 @@
 // The AIs of a tab: joining and leaving, start and stop, switched off and on, a new conversation, a restart.
 import * as fs from "fs";
 import type { AiPick, MemberKind } from "../../tabTypes";
+import { alarmsWithout } from "../chat/alarms";
 import { screenAsks } from "../chat/chatDelivery";
 import { postToChat, markAllRead } from "../chat/chatMessages";
 import { saveTabState, tabState, saveMembers } from "../chat/chatState";
@@ -130,12 +131,12 @@ export async function memberReset(id: string, mid: string): Promise<boolean> {
 }
 
 /** An AI joins the tab: with its own name, the chat so far behind it (it reads the summary and the chat's end itself). */
-function join(t: Tab, { kind, sub }: AiPick): Member {
+function join(t: Tab, { kind, sub }: AiPick, name = freeName(t.members.map((x) => x.name))): Member {
   const n = Math.max(0, ...t.members.map((m) => Number(/^m(\d+)$/.exec(m.id)?.[1]) || 0)) + 1;
   const tints = presentIn(t).filter((m) => m.kind === kind).map((m) => m.tint);
   let tint = 0;
   while (tints.includes(tint)) tint++;
-  const m = newMember(t, { id: `m${n}`, kind, name: freeName(t.members.map((x) => x.name)), tint, sub });
+  const m = newMember(t, { id: `m${n}`, kind, name, tint, sub });
   t.members.push(m);
   saveMembers(t);
   markAllRead(t.id, m.id);
@@ -144,13 +145,13 @@ function join(t: Tab, { kind, sub }: AiPick): Member {
   return m;
 }
 
-/** The person's "+". */
-export function memberAdd(id: string, ai: AiPick): string {
+/** The person's "+", or their alarm (the name it kept for the AI). */
+export function memberAdd(id: string, ai: AiPick, by?: { alarm: string; name: string }): string {
   const t = tabs.get(id);
   if (!t) return tr("main.noTab");
-  const m = join(t, subGone(ai) ? { kind: ai.kind } : ai);
-  noteLast(m);
-  postToChat(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id });
+  const m = join(t, subGone(ai) ? { kind: ai.kind } : ai, by?.name);
+  if (!by) noteLast(m);
+  postToChat(id, "focus", tr("main.joined", { name: fullName(m) }), { quiet: true, knows: m.id, alarm: by?.alarm });
   autoCheck(m); // its account may be at its limit already
   return "";
 }
@@ -198,6 +199,7 @@ export function memberRemove(id: string, mid: string) {
   const st = tabState(id), r = tabResults.get(id);
   for (const k of ["paused", "missed", "autoHold", "off", "aside", "autoLet", "autoBack", "seen", "models"] as const) delete st[k]?.[mid];
   screenAsks.get(id)?.delete(mid);
+  alarmsWithout(id, mid);
   if (r) closeCopy(r, mid);
   saveMembers(t);
   win?.webContents.send("members", id, t.members.map(memberInfo));

@@ -1,7 +1,7 @@
 // A tab's chat and picks as kept on disk (<home>/.duo/state.json): their shape, reading and saving.
 import * as fs from "fs";
 import * as path from "path";
-import type { MemberInfo } from "../../tabTypes";
+import type { AlarmInfo, MemberInfo } from "../../tabTypes";
 import { log } from "../core/log";
 import { keepCopy, readJson, writeSafe } from "../core/safeFile";
 import type { AutoHold } from "../members/autopause";
@@ -27,6 +27,8 @@ export interface ChatMsg {
   media?: ChatMedia[]; quiet?: true; to?: string[]; ask?: true; now?: true;
   /** The program of this family is not on the computer: the window offers help under the line. */
   help?: MemberInfo["kind"];
+  /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
+  alarm?: string;
 }
 /** The model and effort the user picked for an agent of the tab (applied at its start and on the fly). */
 export interface ModelPick { model: string; effort: string }
@@ -61,6 +63,8 @@ export interface TabState {
   aside?: Record<string, string | undefined>;
   /** The line an AI gets with its next delivery once its autopause is over. */
   autoBack?: Record<string, string | undefined>;
+  /** The tab's alarms (alarms.ts), in the person's own order. */
+  alarms?: AlarmInfo[];
   /** The folder's size in bytes when its AIs were last asked to go through it (tabUpkeep.ts). */
   grown?: number;
   /** The panels as the user left them (the window's own shape: order, widths, terminals shown). */

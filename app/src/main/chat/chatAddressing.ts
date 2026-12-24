@@ -21,7 +21,8 @@ export function messageLine(id: string, m: ChatMsg, st: TabState, agent: MemberI
     ...(m.images?.length ? [`[images: ${m.images.map((p) => relToTab(id, p)).join(", ")} - chat_media(${m.n}) shows them]`] : []),
     ...(m.media?.length ? clipsNote(id, m, agent).split("\n") : []),
   ];
-  const about = [m.to && m.from !== "user" ? `to ${m.to.map((x) => (x === agent ? "you" : nameOf(id, x))).join(", ")}` : "", re ? `reply to #${re.n} ${nameOf(id, re.from)}` : ""]
+  const about = [m.to && m.from !== "user" ? `to ${m.to.map((x) => (x === agent ? "you" : nameOf(id, x))).join(", ")}` : "", re ? `reply to #${re.n} ${nameOf(id, re.from)}` : "",
+    m.alarm && m.from === "user" ? "by an alarm the user set earlier" : ""]
     .filter(Boolean).join("; ");
   const head = `#${m.n} ${nameOf(id, m.from)}${about ? ` (${about})` : ""}` +
     `${m.like ? ` [the user ${m.like > 0 ? "👍" : "👎"}]` : ""}:`;
@@ -35,6 +36,13 @@ function nameRe(name: string): RegExp {
   const forms = [base, ...(NAMES[base]?.split("|") ?? [])]
     .map((n) => (/[ая]$/i.test(n) ? `${escRe(n.slice(0, -1))}(?:а|я|ы|и|е|у|ю|ой|ей)` : `${escRe(n)}(?:а|у|ом|ем|е)?`)); // i18n-ignore: endings
   return new RegExp(`(?<![\\p{L}\\p{N}])@?(?:${forms.join("|")})${num}(?![\\p{L}\\p{N}])`, "giu");
+}
+/** The text names this AI. */
+export const mentions = (text: string, name: string) => nameRe(name).test(text);
+/** The text with another name in place of this one, in the alphabet each place has. */
+export function renamed(text: string, was: string, name: string): string {
+  const [base, num] = nameParts(name), ru = NAMES[base]?.split("|")[0];
+  return text.replace(nameRe(was), (x) => (x.startsWith("@") ? "@" : "") + (ru && /\p{Script=Cyrillic}/u.test(x) ? ru + num : name));
 }
 const FAMILY: Record<MemberKind, string> = { claude: "claude|клод(?:а|у|ы)?", codex: "chatgpt|gpt|codex|чатгпт|жпт|кодекс", // i18n-ignore: how they are called
   gemini: "gemini|antigravity|дж[еи]мин[аеи]й?|гемини" }; // i18n-ignore: how they are called

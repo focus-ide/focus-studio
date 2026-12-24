@@ -42,7 +42,7 @@ window: the server asks main for it (`main/chat/chatCalls.ts`).
 |---|---|
 | `app/src/main/` | the main process, a folder per subject: `tabs`, `chat`, `members` (the AIs), `result` (the task's page), `board`, `git`, `projects` (with accounts), `servers`, `reports`, `window`, `core` (settings, files, log, updates), `selftest` |
 | `app/src/window/` | the window: the tab's page, the chat, the frames, the dialogs |
-| `app/static/` | the page, the style sheets (`styles/`, one per subject), the board (`board/`, Excalidraw in a frame) |
+| `app/static/` | the page, the style sheets (`styles/`, one per subject), the pictures behind the drums of an alarm (`sky/`, one per hour), the board (`board/`, Excalidraw in a frame) |
 | `app/i18n/` | the interface's texts in English and Russian |
 | `app/skins/` | the built-in skins; `SKINS.md` says how to make one |
 | `app/resources-guide/` | the guide to Focus that the AIs read |
@@ -60,6 +60,7 @@ window: the server asks main for it (`main/chat/chatCalls.ts`).
 | starting an AI, what it is told | `main/members/startClaude.ts`, `startCodex.ts`, `agentRules.ts` |
 | an AI's question shown as a card | `window/cliPrompt.ts` (reads the screen), `window/asks.ts` |
 | the pause near the end of the usage limits | `main/members/autopause.ts` |
+| the alarms of a tab | `main/chat/alarms.ts`; in the window `alarms.ts`, `alarmRow.ts`, `drum.ts` |
 | a tool of the AIs | `server/*Tools.cs`, then `window/tabRequests.ts`, then main |
 | branches, copies, Jump | `main/git/openBranch.ts`, `branchCopies.ts`, `jump.ts` |
 | the change map | `server/ChangeMap*.cs`, `views/change-map-3d/`, `window/mapFrame.ts` |
@@ -81,7 +82,7 @@ Focus's:
 
 | in `.duo` | |
 |---|---|
-| `state.json` | the chat, the AIs, the picks, the layout |
+| `state.json` | the chat, the AIs, the picks, the alarms, the layout |
 | `chat/` | the pictures and clips of the messages |
 | `board.excalidraw`, `board/` | the board and its pictures |
 | `summary.md` | the AIs' summary of the task |

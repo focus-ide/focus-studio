@@ -72,7 +72,7 @@ function stopHelpers(m: Member) {
 
 /** When the autopause last stopped an AI ("<tab>:<id>"): a second Esc soon after the first opens Claude's rewind. */
 export const autoStoppedAt = new Map<string, number>();
-function autoStop(m: Member, sure = false): boolean {
+export function autoStop(m: Member, sure = false): boolean {
   const key = `${m.tab.id}:${m.id}`;
   if (!m.pty || Date.now() - (autoStoppedAt.get(key) ?? 0) < 15_000) return false;
   autoStoppedAt.set(key, Date.now());
