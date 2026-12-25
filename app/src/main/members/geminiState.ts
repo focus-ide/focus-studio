@@ -138,7 +138,7 @@ export async function geminiHook(m: Member, e: string, body: string): Promise<st
     const why = await holdWrite(m, name, typeof args.Path === "string" ? path.resolve(m.tab.home, args.Path) : undefined, mine ? "" : conv);
     if (why) return JSON.stringify({ decision: "deny", reason: why });
     if (mine && (m.turns !== turn || m.pty !== p)) return ""; // interrupted while it waited
-  } else m.toolAt = Date.now();
+  } else if (mine) m.toolAt = Date.now();
   if (mine) { toolRuns(m, String(j?.toolCall?.id ?? ""), e === "pre" ? doingOfGemini(name, args) : undefined); showMember(m); }
   if (e === "post" && name === "run_command") afterClaudeGit(m.tab);
   if ((EDITS.test(name) || name === "read_file") && typeof args.Path === "string" && !(e === "post" && j?.error)) {

@@ -66,7 +66,7 @@ export interface Member extends MemberInfo {
   turns?: number;      // how many times a turn of its began or ended
   toolAt?: number;     // when a tool call of it ended last
   knows: Map<string, number>; // the tab's moves it has heard of (Tab.moves): it itself ("") and each of its helpers
-  refused?: { at: number; n: number }; // its last call not let through for that
+  refused?: { agent: string; at: number; n: number }; // the calls of one answer not let through for that: the last of them, how many
   ctx?: number | null;
   model?: MemberState["model"];
   ask?: string;        // what it asks the person to approve (Codex, Gemini)

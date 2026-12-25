@@ -34,7 +34,9 @@ test("an edit waits for the end of a move; after it the AI hears once where its 
   m.toolAt = Date.now();
   assert.match(await holdWrite(m, "Edit", file), /Not done/); // so is this one, after a long call between them
   read(m);
-  assert.equal(await holdWrite(m, "Edit", path.join(copy, "a.cs")), undefined);
+  assert.equal(await holdWrite(m, "Read", path.join(copy, "a.cs")), undefined);
+  m.toolAt = Date.now();
+  assert.equal(await holdWrite(m, "Edit", path.join(copy, "a.cs")), undefined); // right after another tool, but of the next answer
 });
 
 test("one that comes after the move is told as well, by the former path too; a move that did not happen holds nobody", async () => {

@@ -47,7 +47,7 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
       if (why) return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
       if (!agent && (m.turns !== turn || m.pty !== p)) return ""; // interrupted while it waited: nobody runs it any more
     }
-    else m.toolAt = Date.now();
+    else if (!agent) m.toolAt = Date.now();
     // a helper's call of a Focus tool: known by this when it comes to the tool (proxyMcp)
     if (agent && /^mcp__focus__/.test(String(j?.tool_name ?? ""))) { if (e === "pre") (m.subCalls ??= new Set()).add(String(j.tool_use_id)); else m.subCalls?.delete(String(j.tool_use_id)); }
     // Subagents' tool calls go on after the main turn's Stop while Claude only waits for its background agents: they
