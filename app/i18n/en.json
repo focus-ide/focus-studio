@@ -687,6 +687,7 @@
   "ask.none": "nothing ticked",
   "chat.stop": "Stop",
   "chat.stopTip": "Stop {who}",
+  "chat.toEnd": "To the latest messages",
   "chat.stopHelpers": "Stop the agents of {who}",
   "chat.copyText": "Copy the message text",
   "chat.copyImage": "Copy the image",

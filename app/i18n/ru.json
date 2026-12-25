@@ -687,6 +687,7 @@
   "ask.none": "ничего не отмечено",
   "chat.stop": "Стоп",
   "chat.stopTip": "Остановить {who}",
+  "chat.toEnd": "К последним сообщениям",
   "chat.stopHelpers": "Остановить агентов {who}",
   "chat.copyText": "Скопировать текст сообщения",
   "chat.copyImage": "Скопировать картинку",

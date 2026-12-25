@@ -257,7 +257,7 @@ The one place to talk: everything the user writes goes there, everything the AIs
   themselves who does what.
 - Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
   👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
-  to the clipboard).
+  to the clipboard). Scrolled up from the end, the chat shows a round arrow at the middle of its lower edge: a click takes to the latest messages.
 - The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. The line above the box is dragged up for a
   higher one (up to 60% of the window), a double click on the line gives the usual height back; the tab keeps it, new tabs take the last one. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in

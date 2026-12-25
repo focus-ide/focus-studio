@@ -25,6 +25,9 @@ const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke
 const EASE = "cubic-bezier(.2,.8,.2,1)";
 /** By then every such movement is over, or is ended. */
 const MOVE_MS = 700;
+const DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v13.5M6 12.8l6 6 6-6"/></svg>';
+/** The arrow is there from so many points above the chat's end; its glide lasts so long at most. */
+const DOWN_FROM = 160, GLIDE_MS = 700;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
@@ -94,6 +97,8 @@ export class ChatPane {
   /** The view stood at the chat's end when it was last scrolled. */
   private ended = true;
   private readonly sized: ResizeObserver;
+  /** Down to the chat's end: a drop over the list's lower edge while the view is away from it. */
+  private readonly down = named(h("button", "chat-down"), t("chat.toEnd"));
   private replyTo?: number;
   /** The person's place in their own earlier messages (Up and Down in the input), and what was typed before that. */
   private back = 0;
@@ -145,7 +150,11 @@ export class ChatPane {
     this.replyBar.hidden = true;
     this.thumbs.hidden = true;
     this.note.hidden = true;
-    this.root.append(...top, this.list, this.replyBar, this.thumbs, this.note, box);
+    this.down.innerHTML = `<span class="chat-drop">${DOWN}</span>`;
+    this.down.addEventListener("click", () => this.glideEnd());
+    const over = h("div", "chat-over");
+    over.append(this.down);
+    this.root.append(...top, this.list, over, this.replyBar, this.thumbs, this.note, box);
     // files: pasted into the input or dropped anywhere on the tab
     this.input.addEventListener("paste", (e) => {
       const files = Array.from(e.clipboardData?.files ?? []);
@@ -164,9 +173,11 @@ export class ChatPane {
       this.ended = this.atEnd();
       // thrown to the bottom of what is drawn (the scrollbar's thumb): the chat's end is meant
       if (by > l.clientHeight * 2 && this.till < this.all.length && this.below() < 40) { this.drawEnd(); this.scrollEnd(); } else this.fill();
+      this.showDown();
     }, { passive: true });
+    this.list.addEventListener("wheel", () => { this.gliding = false; }, { passive: true });
     // the chat's half made narrower or wider (a frame opens, the border is dragged): a view at the end stays at the end
-    this.sized = new ResizeObserver(() => { if (this.ended) this.scrollEnd(); });
+    this.sized = new ResizeObserver(() => { if (this.ended) this.scrollEnd(); this.showDown(); });
     this.sized.observe(this.list);
     void api.chatGet(id).then((all) => {
       // a message that came meanwhile is newer than the loaded copy
@@ -326,6 +337,7 @@ export class ChatPane {
     while (this.typing.childElementCount > want.length) { this.typing.lastElementChild!.remove(); changed = true; }
     this.typing.hidden = !want.length;
     if (changed && atEnd) this.scrollEnd();
+    this.showDown();
   }
 
   private dots(): HTMLElement { const d = h("span", "chat-dots"); d.append(h("i"), h("i"), h("i")); return d; }
@@ -854,4 +866,18 @@ export class ChatPane {
   }
 
   private scrollEnd() { this.ended = true; this.lastTop = Infinity; this.list.scrollTop = this.list.scrollHeight; }
+
+  private showDown() { this.down.classList.toggle("on", !!this.list.offsetParent && (this.till < this.all.length || this.below() > DOWN_FROM)); }
+  private gliding = false;
+  /** The arrow: from far away a leap to the last screen but one, then a glide to the end. */
+  private glideEnd() {
+    const l = this.list, screen = l.clientHeight;
+    if (this.till < this.all.length) { this.drawEnd(); l.scrollTop = 0; }
+    this.lastTop = Infinity;
+    if (still()) { this.scrollEnd(); return; }
+    if (this.below() > screen) l.scrollTop = l.scrollHeight - 2 * screen;
+    this.gliding = true;
+    l.scrollTo({ top: l.scrollHeight, behavior: "smooth" });
+    setTimeout(() => { if (this.gliding) this.scrollEnd(); this.gliding = false; }, GLIDE_MS); // whatever came meanwhile is above the end
+  }
 }
