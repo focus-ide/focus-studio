@@ -65,8 +65,8 @@ export function createWindow(): BrowserWindow {
   return win;
 }
 
-export async function pickFolder(): Promise<string | undefined> {
-  const r = await dialog.showOpenDialog(win!, { title: tr("main.pickFolder"), properties: ["openDirectory"] });
+export async function pickFolder(start: string): Promise<string | undefined> {
+  const r = await dialog.showOpenDialog(win!, { title: tr("main.pickFolder"), defaultPath: start, properties: ["openDirectory"] });
   return r.canceled ? undefined : r.filePaths[0];
 }
 

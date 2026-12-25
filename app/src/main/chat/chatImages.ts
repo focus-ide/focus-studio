@@ -1,5 +1,5 @@
 // Images of a chat: copies kept in the tab's folder, their thumbnails and sizes.
-import { clipboard, ipcMain, nativeImage } from "electron";
+import { clipboard, ClipboardItem, ipcMain, nativeImage } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { tabFolderOf, tabDataDir, homesRoot } from "../tabs/tabFolders";
@@ -190,11 +190,11 @@ function exifTurned(x: Buffer): boolean {
 
 export function registerChatImageIpc() {
   // a chat image onto the clipboard as an image (the copy icon on it)
-  ipcMain.handle("chat-copy-image", (_e, file: string) => {
+  ipcMain.handle("chat-copy-image", async (_e, file: string) => {
     const img = nativeImage.createFromPath(String(file ?? ""));
     if (img.isEmpty()) return false;
-    clipboard.writeImage(img);
-    return true;
+    const png = new Blob([new Uint8Array(img.toPNG())], { type: "image/png" });
+    return clipboard.write([new ClipboardItem({ "image/png": png })]).then(() => true, () => false);
   });
   ipcMain.handle("chat-thumb", (_e, file: string) => thumbOf(String(file ?? "")));
 }

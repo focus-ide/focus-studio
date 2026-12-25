@@ -74,7 +74,7 @@ export function registerNewProjectIpc() {
   ipcMain.handle("project-clone", (_e, o: Parameters<typeof cloneProject>[0]) => wrap(() => cloneProject(o)));
   // Add from disk: the account is found by origin (and Focus's mark); unclear -> the window asks.
   ipcMain.handle("projects-add", async () => {
-    const dir = await pickFolder();
+    const dir = await pickFolder(defaultParent());
     if (!dir) return { list: loadProjects() };
     if (!(await G.isRepo(dir))) return { list: loadProjects(), error: tr("main.notRepo") };
     const found = await A.detectAccount(dir);
