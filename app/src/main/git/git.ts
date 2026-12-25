@@ -1,7 +1,8 @@
 // Git helpers for the main process: projects, branches, thin worktree copies, branch file lists.
-import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
+import { runGit } from "./gitExe";
+import { branchAt, gitDirAt, thinAt } from "./gitFiles";
 
 export interface GitResult { code: number; out: string; err: string }
 
@@ -24,22 +25,14 @@ export async function git(cwd: string, args: string[], env?: Record<string, stri
 
 // GIT_LFS_SKIP_SMUDGE is never inherited from Focus's own environment: in the main folder it would leave Git LFS files
 // as bare pointers (the editor then breaks). Thin copies pass it explicitly (lfsOff).
-function gitEnv(env?: Record<string, string>): NodeJS.ProcessEnv {
-  const e = { ...process.env };
-  delete e.GIT_LFS_SKIP_SMUDGE;
-  return { ...e, ...env };
-}
+const gitEnv = (env?: Record<string, string>): NodeJS.ProcessEnv => ({ GIT_LFS_SKIP_SMUDGE: undefined, ...env });
 
 /** For every call: file names as they are (not "\320\242..."), paths longer than 260 characters. */
 const ALWAYS = ["-c", "core.quotepath=false", "-c", "core.longpaths=true"];
 
-function gitOnce(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<GitResult> {
-  return new Promise((resolve) => {
-    const child = execFile("git", [...ALWAYS, ...args], {
-      cwd, env: gitEnv(env), maxBuffer: 256 * 1024 * 1024, windowsHide: true, encoding: "utf8",
-    }, (err, out, errOut) => resolve({ code: err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0, out: out ?? "", err: errOut ?? "" }));
-    if (input !== undefined) child.stdin?.end(input);
-  });
+async function gitOnce(cwd: string, args: string[], env?: Record<string, string>, input?: string): Promise<GitResult> {
+  const { err, out, errOut } = await runGit<string>([...ALWAYS, ...args], { cwd, env: gitEnv(env), maxBuffer: 256 * 1024 * 1024, encoding: "utf8", input });
+  return { code: err ? (typeof err.code === "number" ? err.code : 1) : 0, out: out ?? "", err: errOut ?? "" };
 }
 
 /** Like git(), but throws with git's message on failure. */
@@ -54,6 +47,8 @@ export async function isRepo(dir: string): Promise<boolean> {
 }
 
 export async function currentBranch(dir: string): Promise<string | undefined> {
+  const at = branchAt(dir);
+  if (at !== undefined) return at || undefined;
   const r = await git(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   return r.code === 0 ? r.out.trim() : undefined;
 }
@@ -141,7 +136,7 @@ export async function createThinCopy(repo: string, branch: string, dir: string, 
 }
 
 export async function isThinCopy(dir: string): Promise<boolean> {
-  return (await git(dir, ["config", "--get", "core.sparseCheckout"])).out.trim() === "true";
+  return thinAt(dir) || (await git(dir, ["config", "--get", "core.sparseCheckout"])).out.trim() === "true";
 }
 
 /** Uncommitted changes (incl. untracked) or commits not on any remote. */
@@ -218,7 +213,7 @@ export async function dirtyFiles(dir: string): Promise<string[]> {
 
 /** What git has begun in the folder and not finished: a merge, a rebase... Setting work aside would lose that it was one. */
 export async function unfinished(dir: string): Promise<boolean> {
-  const gd = (await git(dir, ["rev-parse", "--absolute-git-dir"])).out.trim();
+  const gd = gitDirAt(dir) ?? (await git(dir, ["rev-parse", "--absolute-git-dir"])).out.trim();
   return !!gd && ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].some((f) => fs.existsSync(path.join(gd, f)));
 }
 
@@ -339,14 +334,6 @@ export async function branchParts(dir: string, parent: string, branch: string | 
   return { tree, staged: st.staged, unstaged: st.unstaged, hasUpstream };
 }
 
-/** Branch checked out in a main folder, read from .git/HEAD without running git; undefined = detached or unknown. */
-export async function mainHeadBranch(repo: string): Promise<string | undefined> {
-  try {
-    const m = /^ref: refs\/heads\/(.+)$/m.exec(fs.readFileSync(path.join(repo, ".git", "HEAD"), "utf8"));
-    return m ? m[1].trim() : undefined;
-  } catch { return currentBranch(repo); } // .git is a file (a linked worktree): ask git
-}
-
 /**
  * Quiet background fetch of origin: no prompts (env), killed after timeoutMs. Returns origin's refs before and after
  * (equal = nothing moved), or an error text.
@@ -354,12 +341,8 @@ export async function mainHeadBranch(repo: string): Promise<string | undefined> 
 export async function fetchOrigin(repo: string, env: Record<string, string>, timeoutMs: number): Promise<{ moved: boolean } | { error: string }> {
   const refs = async () => (await git(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin"])).out;
   const before = await refs();
-  const r = await new Promise<GitResult>((resolve) => {
-    execFile("git", ["fetch", "-q", "--no-write-fetch-head", "origin"], {
-      cwd: repo, env: { ...process.env, ...env }, timeout: timeoutMs, windowsHide: true, encoding: "utf8",
-    }, (err, out, errOut) => resolve({ code: err ? 1 : 0, out: out ?? "", err: errOut || (err ? String(err.message) : "") }));
-  });
-  if (r.code !== 0) return { error: r.err.trim().split(/\r?\n/).pop() ?? "failed" };
+  const { err, errOut } = await runGit<string>(["fetch", "-q", "--no-write-fetch-head", "origin"], { cwd: repo, env, timeout: timeoutMs, encoding: "utf8" });
+  if (err) return { error: (errOut || err.message).trim().split(/\r?\n/).pop() ?? "failed" };
   return { moved: (await refs()) !== before };
 }
 
@@ -525,13 +508,10 @@ const LFS_POINTER = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\r?\noid s
 export type FileBytes = { data: Buffer } | { missing: true } | { tooBig: number } | { lfs: { oid: string; size: number } };
 
 /** Run git with binary stdin/stdout; throws with git's message on failure. */
-function gitBytes(cwd: string, args: string[], opts: { input?: Buffer; env?: NodeJS.ProcessEnv } = {}): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const child = execFile("git", args, {
-      cwd, env: opts.env ?? process.env, maxBuffer: BYTES_MAX + 1024 * 1024, windowsHide: true, encoding: "buffer",
-    }, (err, out, errOut) => (err ? reject(new Error(`git ${args[0]} ${args[1] ?? ""}: ${String(errOut || err.message).trim()}`)) : resolve(out)));
-    if (opts.input) child.stdin?.end(opts.input); else child.stdin?.end();
-  });
+async function gitBytes(cwd: string, args: string[], opts: { input?: Buffer; env?: NodeJS.ProcessEnv } = {}): Promise<Buffer> {
+  const { err, out, errOut } = await runGit<Buffer>(args, { cwd, env: opts.env, maxBuffer: BYTES_MAX + 1024 * 1024, encoding: "buffer", input: opts.input ?? "" });
+  if (err) throw new Error(`git ${args[0]} ${args[1] ?? ""}: ${String(errOut || err.message).trim()}`);
+  return out;
 }
 
 const lfsFetches = new Map<string, Promise<Buffer>>();
@@ -566,9 +546,7 @@ export async function readFileBytes(root: string, rel: string, rev: string | und
   if (!fetch) return { lfs: { oid, size } };
   let job = lfsFetches.get(oid);
   if (!job) {
-    const env = { ...process.env };
-    delete env.GIT_LFS_SKIP_SMUDGE;
-    job = gitBytes(root, ["lfs", "smudge", "--", rel], { input: raw, env }).then((out) => {
+    job = gitBytes(root, ["lfs", "smudge", "--", rel], { input: raw, env: gitEnv() }).then((out) => {
       if (out.length !== size) throw new Error(`git lfs smudge: got ${out.length} of ${size} bytes`);
       fs.mkdirSync(cacheDir, { recursive: true });
       const tmp = `${cached}.${process.pid}.tmp`;
@@ -602,12 +580,14 @@ async function lfsPointerFiles(dir: string): Promise<string[]> {
 /**
  * A full folder (the main one) must hold real LFS content: pointers left there (by a step that skipped smudge) are
  * replaced from the local LFS store (`git lfs checkout`, no network), objects missing locally come with `git lfs pull`.
- * undefined: not an LFS repository or git-lfs missing (nothing to do); else what was found and what is left.
+ * undefined: not an LFS repository (nothing to do); else what was found and what is left. mayWrite: asked before the files are
+ * written.
  */
-export async function lfsRepair(dir: string, noPrompt?: Record<string, string>): Promise<{ found: number; left: string[]; pulled: boolean } | undefined> {
-  if ((await git(dir, ["grep", "-q", "filter=lfs", "--", ":(glob)**/.gitattributes"])).code !== 0 || (await git(dir, ["lfs", "version"])).code !== 0) return undefined;
-  const found = await lfsPointerFiles(dir);
-  if (!found.length) return { found: 0, left: [], pulled: false };
+export async function lfsRepair(dir: string, mayWrite: () => boolean, noPrompt?: Record<string, string>): Promise<{ found: number; left: string[]; pulled: boolean } | undefined> {
+  if ((await git(dir, ["grep", "-q", "filter=lfs", "--", ":(glob)**/.gitattributes"])).code !== 0) return undefined;
+  let found: string[];
+  try { found = await lfsPointerFiles(dir); } catch (e) { if ((await git(dir, ["lfs", "version"])).code !== 0) return undefined; throw e; } // git-lfs is not installed
+  if (!found.length || !mayWrite()) return { found: 0, left: [], pulled: false };
   await git(dir, ["lfs", "checkout"]);
   let left = await lfsPointerFiles(dir), pulled = false;
   if (left.length && (await hasOrigin(dir))) {

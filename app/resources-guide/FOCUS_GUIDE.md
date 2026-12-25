@@ -494,11 +494,19 @@ The jump starts at once and restarts nobody: the AIs keep their conversations an
    or running a command at that moment, or has helpers at work, holds the jump up. Also: no merge, rebase, cherry-pick or revert unfinished, the
    project's git is not locked (a lock taken for a moment by Unity, an IDE or SourceTree is waited for, about 10 s), the branch
    is not checked out in a folder of the user's own, the uncommitted work of its copy goes together with the commits made on
-   the branch elsewhere. While the folders change, a message to an idle AI of the project waits (some seconds). Any problem: "The jump did not start: …. Nothing was touched."
+   the branch elsewhere. Any problem: "The jump did not start: …. Nothing was touched."
 2. The uncommitted work of both folders is written into the project's git first. Then the main folder's files that differ are
    replaced by those of the jumping branch with its uncommitted work: what was staged stays staged, new files come along.
 3. The tab whose branch was in the main folder gets it with its uncommitted work in a copy; its AIs read a note about it in
    their chat.
+
+A jump takes a few seconds, more on a big project, a slow disk or a computer short of memory, and as long as the download lasts
+when the branch has large files that are not on this computer. All that time it is shown in every tab of the project: "Switching to
+branch X" over the top of the chat and in the head of the git panel, with what is being done now and the seconds; the panel's
+lists and the jump button cannot be clicked meanwhile. A message to an idle AI of the project waits and reaches it right after the
+jump. An AI that asks for the main folder at that moment is answered at once: which tab takes which branch there, that its own
+request was not started, and to look again in about ten seconds. At the end a tick stands there for two seconds: "Branch X is in the
+main folder". A branch opened in a copy of its own is shown the same way, only in its own tab, and nobody waits for it.
 
 The main folder may have been switched to another branch outside Focus; the jump works all the same. The tab whose branch was
 there gets a copy of it and a note in the chat. If the main folder is on the jumping branch already, its changes stay and the

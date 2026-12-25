@@ -27,11 +27,8 @@ export function wireTabEvents() {
   // A background fetch or an AI's git moved refs: panels of that repository's tabs re-read git (hidden ones too).
   api.onPanelsRefresh((ids) => { for (const id of ids) void pages.get(id)?.files.refresh(); });
   api.onTabReady((info) => { const p = pages.get(info.id); if (p) p.tabReady(info); else earlyReady.set(info.id, info); });
-  api.onTabJump((id, state, error) => {
-    const p = pages.get(id);
-    if (p) p.jumpState(state, error);
-    else if (error) void showError(error.message, error.details); // the tab is gone: the reason still reaches the person
-  });
+  api.onTabJump((_id, error) => void showError(error.message, error.details));
+  api.onBranchWay((ids, way, over) => { for (const id of ids) pages.get(id)?.branchWay(way, over); });
   api.onTabAside((id, a) => pages.get(id)?.asideBar.set(a));
   api.onLimits((l) => gotLimits(l));
   void api.limitsGet().then((l) => gotLimits(l));

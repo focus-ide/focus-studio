@@ -10,10 +10,11 @@ import { sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { loadProjects } from "../projects/projects";
 import * as G from "./git";
+import { gitDirAt } from "./gitFiles";
 
 /** .git/index.lock of a folder (a thin copy has its own under .git/worktrees/<name>). */
 async function indexLockOf(dir: string): Promise<string | undefined> {
-  const gd = (await G.git(dir, ["rev-parse", "--absolute-git-dir"])).out.trim();
+  const gd = gitDirAt(dir) ?? (await G.git(dir, ["rev-parse", "--absolute-git-dir"])).out.trim();
   return gd ? path.join(gd, "index.lock") : undefined;
 }
 

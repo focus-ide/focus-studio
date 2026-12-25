@@ -26,7 +26,8 @@ contextBridge.exposeInMainWorld("focusApi", {
   jumpAsk: (id: string) => ipcRenderer.invoke("jump-ask", id),
   asideDo: (id: string, sha: string, how: string) => ipcRenderer.invoke("aside-do", id, sha, how),
   // a jump of the tab: "run" while it moves, "" once it is over; error = why it did not happen (JumpError)
-  onTabJump: (cb: (id: string, state: string, error: unknown) => void) => ipcRenderer.on("tab-jump", (_e, id, state, error) => cb(id, state, error)),
+  onTabJump: (cb: (id: string, error: unknown) => void) => ipcRenderer.on("tab-jump", (_e, id, error) => cb(id, error)),
+  onBranchWay: (cb: (ids: string[], way: unknown, over: string) => void) => ipcRenderer.on("branch-way", (_e, ids, way, over) => cb(ids, way, over)),
   onTabAside: (cb: (id: string, aside: unknown) => void) => ipcRenderer.on("tab-aside", (_e, id, aside) => cb(id, aside)),
   focusProjects: (id: string) => ipcRenderer.invoke("focus-projects", id),
   useProject: (id: string, project: string, branch?: string, create?: boolean, base?: string) =>

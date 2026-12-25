@@ -24,6 +24,8 @@ export interface JumpError { message: string; details?: string }
 /** The main folder's changes of no tab that a jump set aside in git stash: the stash commit, its label, how many files. */
 export interface JumpAside { sha: string; label: string; files: number }
 /** An answer for an AI's tool; error: the person sees it too. */
+/** A branch on its way: of the tab, to the main folder or to a folder of its own; step: what goes on now, when it may last. */
+export interface BranchWay { tab: string; title: string; branch: string; main: boolean; at: number; step: "" | "fetch" | "copy" | "files" }
 export interface JumpAnswer { text: string; error?: JumpError }
 
 /** What the window keeps of a tab between runs, in the strip's order (the rest main knows itself). */
@@ -90,10 +92,13 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   onSkinsChanged(cb: (list: SkinInfo[]) => void): void;
   setTitle(t: string): void;
   signalReady(id: string): void;
-  /** The jump button: an error to show, or undefined (onTabJump: "run" while it moves, "" once over). */
+  /** The jump button: an error to show, or undefined. */
   jumpTab(id: string): Promise<JumpError | undefined>;
   jumpAsk(id: string): Promise<JumpAnswer>;
-  onTabJump(cb: (id: string, state: string, error: JumpError | null) => void): void;
+  /** What came up after a jump was over. */
+  onTabJump(cb: (id: string, error: JumpError) => void): void;
+  /** A branch is on its way (over: "done", or "not": it stays where it was); ids: the tabs that show it. */
+  onBranchWay(cb: (ids: string[], way: BranchWay, over: "" | "done" | "not") => void): void;
   onTabAside(cb: (id: string, aside: JumpAside) => void): void;
   /** The notice after a jump set aside the main folder's changes of no tab: take them into the tab, or drop them. */
   asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpError | undefined>;

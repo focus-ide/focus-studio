@@ -9,8 +9,17 @@ import { keepLoose } from "./branchCopies";
 import { git, gitOk, isDirty } from "./git";
 import { gitDirOf, type HeldFolder, HeldFiles, holdFolder, isDirtyState, KEPT, keepState, layState, putBack, readState, showStaged, stateOf, together } from "./workState";
 
-/** The submodules a commit or a tree has: folder -> the commit it stands at. */
-export async function submodulesOf(repo: string, tree: string): Promise<Map<string, string>> {
+const known = new Map<string, ReturnType<typeof readSubmodules>>(); // of the last commits asked about: they do not change
+/** The submodules a commit has: folder -> the commit it stands at. */
+export function submodulesOf(repo: string, commit: string): Promise<Map<string, string>> {
+  const key = `${repo}|${commit}`, got = known.get(key) ?? readSubmodules(repo, commit);
+  known.delete(key);
+  known.set(key, got);
+  got.catch(() => known.delete(key));
+  if (known.size > 12) known.delete(known.keys().next().value!);
+  return got;
+}
+async function readSubmodules(repo: string, tree: string): Promise<Map<string, string>> {
   const r = await git(repo, ["config", "--blob", `${tree}:.gitmodules`, "--get-regexp", "^submodule\\..*\\.path$"]);
   const at = r.out.split(/\r?\n/).filter(Boolean).map((l) => l.slice(l.indexOf(" ") + 1));
   const out = new Map<string, string>();

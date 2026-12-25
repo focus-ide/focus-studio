@@ -43,7 +43,7 @@ const branchFilesOf = async (t: Tab, id: string) => {
   }
   const r = await G.branchParts(t.project, t.parent, t.branch ?? st2?.head, st2, k.key, cache);
   // The main folder may have been switched to this branch outside Focus (by Claude, SourceTree...): no jump then.
-  if (t.thin && t.repo && t.branch) r.mainHere = (await G.mainHeadBranch(t.repo)) === t.branch;
+  if (t.thin && t.repo && t.branch) r.mainHere = (await G.currentBranch(t.repo)) === t.branch;
   if (process.env.FOCUS_LOG) log(`branch files [${id}]: ${r.tree.rows.length}/${r.staged.length}/${r.unstaged.length}`);
   return r;
 };

@@ -7,8 +7,9 @@ import * as A from "../projects/accounts";
 import { projectName } from "../projects/projects";
 import { allSettled, leftWord, placeAnswer, placeFields, setPlace, settled, tellMoved } from "../tabs/tabPlace";
 import { titleOf } from "../tabs/tabTitle";
-import { TAB_GONE, tabs } from "../tabs/tabs";
+import { type Tab, TAB_GONE, tabs } from "../tabs/tabs";
 import { folderElsewhere, placeBranch, tabOfBranch } from "./branchCopies";
+import { onItsWay, underWay } from "./branchWay";
 import * as G from "./git";
 import { shownTab } from "./gitFetch";
 import { askJump, type MoveAnswer } from "./jump";
@@ -25,24 +26,31 @@ export async function openBranch(id: string, name: string, create = false, base?
   const x = tabs.get(id);
   if (!x) return { text: TAB_GONE };
   await settled(x);
-  const repo = toRepo ?? x.repo, by = x.mover;
+  const repo = toRepo ?? x.repo;
   if (!repo) return { text: "This tab is not in a project yet: call use_project(project, branch) instead (focus_projects lists the projects)." };
   const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
   let branch = name.trim().replace(/^refs\/(heads|remotes)\//, "");
   if (branch.startsWith("origin/") && !(await has(`refs/heads/${branch}`))) branch = branch.slice(7);
   if (!branch || branch.startsWith("-")) return { text: tr("main.openNoBranch", { branch: name }) };
+  const here = !!x.repo && projectKey(x.repo) === projectKey(repo) && x.branch === branch;
+  const at = here ? await folderElsewhere(x) : undefined; // its folder may be on another branch by now
+  if (here && !create && jump && x.thin && !at) return askJump(id);
+  if (here && !create && at === undefined) return { text: `This tab is on branch '${branch}' already: ${x.project}.` };
+  const other = jump ? underWay(repo, x) : undefined;
+  if (other) return other;
+  return onItsWay(x, repo, branch, jump, () => openIt(x, repo, branch, { name, create, base, jump, here }), () => x.branch === branch && !!x.repo && projectKey(x.repo) === projectKey(repo));
+}
+async function openIt(x: Tab, repo: string, branch: string, o: { name: string; create: boolean; base?: string; jump: boolean; here: boolean }): Promise<MoveAnswer> {
+  const { name, create, base, jump, here } = o, by = x.mover;
+  const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
   const exists = async () => (await has(`refs/heads/${branch}`)) || (await has(`refs/remotes/origin/${branch}`));
   if (!create && !(await exists())) {
     if (await G.hasOrigin(repo)) await G.git(repo, ["fetch", "-q", "origin"], A.noPrompt); // pushed a moment ago
     if (!(await exists())) return { text: tr("main.openNoBranch", { branch: name }) };
   }
   if (create && (await exists())) return { text: tr("main.openExists", { branch }) };
-  const here = !!x.repo && projectKey(x.repo) === projectKey(repo) && x.branch === branch;
-  const at = here ? await folderElsewhere(x) : undefined; // its folder may be on another branch by now
-  if (here && jump && x.thin && !at) return askJump(id);
-  if (here && at === undefined) return { text: `This tab is on branch '${branch}' already: ${x.project}.` };
   const open = tabOfBranch(repo, branch, x);
-  if (open) return { text: tr(shownTab === id ? "main.openAlready" : "main.openElsewhere", { title: titleOf(open) }), activate: open.id };
+  if (open) return { text: tr(shownTab === x.id ? "main.openAlready" : "main.openElsewhere", { title: titleOf(open) }), activate: open.id };
   // a new branch starts from the given base (origin's one when it is there: fresh after the fetch), else from the main branch
   let from: string | undefined;
   const b = base?.trim().replace(/^refs\/(heads|remotes)\//, "");

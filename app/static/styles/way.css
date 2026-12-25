@@ -1,0 +1,46 @@
+/* A branch on its way to another folder: over the top of the chat, and in the head of the git panel in place of its name. */
+
+.way { --way: color-mix(in srgb, var(--accent) 45%, var(--text-strong)); display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--text); }
+.way-words { min-width: 0; }
+.way-first { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.way-text { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-strong); }
+.way-more { flex: none; font-size: 11.5px; font-weight: 400; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.way-more:empty { display: none; }
+.way-note { display: none; margin-top: 1px; font-size: 11.5px; color: var(--text-dim); }
+.way.all .way-note { display: block; }
+.way.done .way-note { display: none; }
+.way.done { justify-content: center; }
+
+/* from one folder to the other, again and again; at the end a tick */
+.way-ic { flex: none; width: 34px; height: 16px; overflow: visible; fill: none; stroke: var(--way); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.way-line { opacity: .5; stroke-dasharray: 1.5 3.5; }
+.way-from, .way-to { opacity: .7; }
+.way-dot { fill: var(--way); stroke: none; animation: way-go 1.3s cubic-bezier(.6, 0, .3, 1) infinite; }
+.way-ok { opacity: 0; stroke: var(--ok); stroke-width: 2.2; stroke-dasharray: 20; stroke-dashoffset: 20; }
+.way.done .way-dot { animation: none; }
+.way.done :is(.way-line, .way-from, .way-to, .way-dot) { opacity: 0; transition: opacity .15s; }
+.way.done .way-ok { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .3s .1s ease-out; }
+@keyframes way-go { 0% { transform: none; opacity: 0; } 12% { opacity: 1; } 78% { transform: translateX(25px); opacity: 1; } 100% { transform: translateX(25px); opacity: 0; } }
+
+/* where the name of the branch leaves no room, what goes on now is on the next line */
+.way-over .way-first { flex-wrap: wrap; row-gap: 1px; }
+
+/* over the chat: nothing below it moves when it comes and goes */
+.way-over { position: relative; z-index: 3; flex: none; height: 0; display: flex; justify-content: center; pointer-events: none; }
+.way-over .way { position: absolute; top: 10px; max-width: calc(100% - 28px); box-sizing: border-box; padding: 8px 16px 9px 13px; border-radius: 14px; font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--pop-border)); background: color-mix(in srgb, var(--accent) 10%, var(--pop-bg)); box-shadow: var(--pop-shadow);
+  opacity: 0; transform: translateY(-14px) scale(.97); visibility: hidden; transition: opacity .22s ease-in, transform .22s ease-in, visibility .22s; }
+.way-over .way.on { opacity: 1; transform: none; visibility: visible; transition: opacity .2s ease-out, transform .34s cubic-bezier(.2, 1.3, .4, 1); }
+
+/* the git panel's head keeps its height: the words take the place of its name */
+.files-head { position: relative; }
+.files-head .way { position: absolute; left: 10px; right: 40px; top: 0; bottom: 0; font-size: 12px; opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s; }
+.files-head .way.on { opacity: 1; visibility: visible; }
+.files-head .way.on .way-words { flex: 1; }
+.files-title { transition: opacity .18s; }
+.files-head:has(.way.on) .files-title { opacity: 0; }
+/* what is shown there is about to change: nothing of it is clicked meanwhile */
+.gp-stack { transition: opacity .2s; }
+.files.moving .gp-stack { opacity: .45; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) { .way-dot { animation: none; transform: translateX(12px); } }

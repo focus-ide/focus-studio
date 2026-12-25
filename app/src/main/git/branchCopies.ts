@@ -12,8 +12,10 @@ import { homeDirs } from "../tabs/tabFolders";
 import { titleOf } from "../tabs/tabTitle";
 import { type Tab, tabs } from "../tabs/tabs";
 import * as Versions from "./versions";
+import { wayStep } from "./branchWay";
 import * as G from "./git";
-import { between, type HeldFolder, HeldFiles, type Kept, layState, openPaths, putBack, readAgain, readState, showStaged, together, type WorkState } from "./workState";
+import { commitAt, gitDirAt, worktreesAt } from "./gitFiles";
+import { between, type Change, type HeldFolder, HeldFiles, type Kept, layState, openPaths, putBack, readAgain, readState, showStaged, together, type WorkState } from "./workState";
 
 /** Focus made this copy: one of the person's own is not Focus's to empty or delete. (Those of a time before the mark lie in a
  *  tab's folder or in Focus's work folder.) */
@@ -64,7 +66,7 @@ async function seedIndex(repo: string, copy: string, branch: string) {
 
 /** A project's worktrees: the main folder first, then the branches' copies ("" = detached, no branch). */
 export async function worktrees(repo: string): Promise<{ dir: string; branch: string }[]> {
-  return (await G.git(repo, ["worktree", "list", "--porcelain"])).out.split(/\r?\n\r?\n/).flatMap((b) => {
+  return worktreesAt(repo) ?? (await G.git(repo, ["worktree", "list", "--porcelain"])).out.split(/\r?\n\r?\n/).flatMap((b) => {
     const dir = /^worktree (.+)$/m.exec(b)?.[1];
     return dir ? [{ dir: path.resolve(dir), branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" }] : [];
   });
@@ -74,48 +76,72 @@ export async function worktrees(repo: string): Promise<{ dir: string; branch: st
  * The copy of a branch: the one that holds it wherever it lies, else an idle copy it had before (detached, clean, no tab
  * looks there), else a new place inside the tab's own folder.
  */
-export async function copyDirFor(t: Tab, repo: string, branch: string): Promise<string> {
+export const copyDirFor = async (t: Tab, repo: string, branch: string) => (await findCopy(t, repo, branch)).dir;
+/** clean: it is there, and was looked at (thin: that, too). */
+export async function findCopy(t: Tab, repo: string, branch: string): Promise<{ dir: string; clean?: boolean; thin?: boolean }> {
   const base = `${G.sanitize(projectName(repo))}-${G.sanitize(branch)}`, low = base.toLowerCase();
   const list = (await worktrees(repo)).filter((w) => projectKey(w.dir) !== projectKey(repo) && fs.existsSync(w.dir));
   const held = list.find((w) => w.branch === branch);
-  if (held) return held.dir;
+  if (held) return { dir: held.dir };
   for (const w of list) {
     if (w.branch || path.basename(w.dir).toLowerCase().replace(/~\d+$/, "") !== low || !ownCopy(w.dir)) continue;
     if ([...tabs.values()].some((o) => o !== t && inFolder(w.dir, o.project))) continue;
-    if (!(await G.isDirty(w.dir))) return w.dir;
+    const [dirty, thin] = await Promise.all([G.isDirty(w.dir), G.isThinCopy(w.dir)]);
+    if (!dirty) return { dir: w.dir, clean: true, thin };
   }
   for (let i = 1; ; i++) {
     const d = path.join(t.home, i === 1 ? base : `${base}~${i}`);
-    if (!fs.existsSync(d)) return d;
+    if (!fs.existsSync(d)) return { dir: d };
   }
 }
 
 /** The copy a branch leaves (s: its work, which went with the branch): on no branch now, and clean. What was written there since
- *  its work was read stays: those files are returned. */
-export async function leaveCopy(f: HeldFolder, s: WorkState, branch: string): Promise<string[]> {
-  const [{ tree: now }, on] = await together([readAgain(f, s.index, s.tree), G.currentBranch(f.dir)]), late = (await between(f.dir, s.tree, now)).map((c) => c.p);
+ *  its work was read stays: those files are returned. look: the copy read once more, begun already. */
+export async function leaveCopy(f: HeldFolder, s: WorkState, branch: string, look = readAgain(f, s.index, s.tree)): Promise<string[]> {
+  const { tree: now } = await look, late = (await between(f.dir, s.tree, now)).map((c) => c.p);
   if (late.length) await f.ok(["read-tree", "-m", "-i", now, s.tree]);
-  if (on === branch) await G.gitOk(f.dir, ["update-ref", "--no-deref", "HEAD", s.head]);
-  const r = await layState(f, s.tree, s.base, { leave: new Set(late), stay: true });
+  const off = (await G.currentBranch(f.dir)) === branch ? G.gitOk(f.dir, ["update-ref", "--no-deref", "HEAD", s.head]) : undefined;
+  const [r] = await together([layState(f, s.tree, s.base, { leave: new Set(late), stay: true }), off]);
   if (r.held.length) log(`the former copy ${f.dir}: files in use stay: ${r.held.join(", ")}`);
   await f.swap();
   return [...late, ...r.strays];
 }
-/** The copy of the branch that left the main folder gets its work (s), and the branch. again: it may have some of it already. */
-export async function fillCopy(f: HeldFolder, s: WorkState, branch: string, kept: Kept[], again = false) {
-  const now = again ? await readState(f) : undefined;
-  const tip = again ? (await G.gitOk(f.dir, ["rev-parse", `refs/heads/${branch}`])).trim() : s.head;
-  if (now && (now.head !== s.head || tip !== s.head || (now.index !== s.base && now.index !== s.index))) throw new Error(`${f.dir} is something else by now`);
-  if (now?.tree !== s.tree || now.index !== s.index) {
-    await f.fresh();
-    if (now && now.index !== s.base) await f.ok(["read-tree", "-m", "-i", now.index, s.base]);
-    await openPaths(f, (await between(f.dir, s.base, s.tree)).map((c) => c.p));
-    const r = await layState(f, s.base, s.tree, { kept, mixed: again });
-    if (r.held.length) { await putBack(f, s.base, s.tree); throw new HeldFiles(f.dir, r.held); }
-    await showStaged(f, s.tree, s.index);
-    await f.swap();
-  }
+/** A clean copy at the commit of the branch that is to leave the main folder gets ready for the files of a work: they. */
+export async function openCopy(f: HeldFolder, s: WorkState): Promise<Change[]> {
+  const [differ] = await together([between(f.dir, s.base, s.tree), f.fresh()]);
+  await openPaths(f, differ.map((c) => c.p));
+  return differ;
+}
+/** And it gets them (opened: ready for that very work). takeCopy() ends it. */
+export async function fillCopy(f: HeldFolder, s: WorkState, kept: Kept[], opened?: Change[], mixed = false) {
+  const differ = opened ?? (await openCopy(f, s));
+  const r = await layState(f, s.base, s.tree, { kept, mixed, differ });
+  if (r.held.length) { await putBack(f, s.base, s.tree); throw new HeldFiles(f.dir, r.held); }
+  await showStaged(f, s.tree, s.index);
+}
+/** The main folder let the branch go: its copy, filled, takes it. */
+export async function takeCopy(f: HeldFolder, branch: string, filled = true) {
+  if (filled) await f.swap();
   await G.gitOk(f.dir, ["symbolic-ref", "HEAD", `refs/heads/${branch}`]); // last: with it the copy has everything
+}
+/** Both, of a move cut short: the copy may have some of the work already, or all of it. */
+export async function fillAgain(f: HeldFolder, s: WorkState, branch: string, kept: Kept[]) {
+  const [now, tip] = await together([readState(f), G.gitOk(f.dir, ["rev-parse", `refs/heads/${branch}`])]);
+  if (now.head !== s.head || tip.trim() !== s.head || (now.index !== s.base && now.index !== s.index)) throw new Error(`${f.dir} is something else by now`);
+  const all = now.tree === s.tree && now.index === s.index;
+  if (!all) {
+    const differ = await openCopy(f, s);
+    if (now.index !== s.base) await f.ok(["read-tree", "-m", "-i", now.index, s.base]);
+    await fillCopy(f, s, kept, differ, true);
+  }
+  await takeCopy(f, branch, !all);
+}
+/** The move is undone: the copy it had begun to fill is clean again (one that is something else by now stays). */
+export async function unfillCopy(f: HeldFolder, s: WorkState) {
+  const gd = gitDirAt(f.dir);
+  if ((await G.currentBranch(f.dir)) !== undefined || (gd && commitAt(gd, "HEAD") !== s.head)) return;
+  const left = await putBack(f, s.base, s.tree, { stay: true });
+  if (left.length) log(`the copy ${f.dir} is not clean again: ${left.join(", ")}`);
 }
 
 /** A copy left behind by commits made in another folder gets back to its branch (see G.healStaleIndex). */
@@ -155,6 +181,7 @@ export async function placeBranch(t: Tab, repo: string, branch: string): Promise
     return { folder: repo, thin: false };
   }
   const dir = await copyDirFor(t, repo, branch), fresh = !fs.existsSync(dir);
+  if (fresh) wayStep(t.id, "copy");
   await restoreThinCopy(repo, branch, dir);
   if (fresh) { await seedIndex(repo, dir, branch); Versions.hideCopies(t.home); }
   await healCopy(dir, branch);
@@ -208,11 +235,11 @@ async function clearPlace(repo: string, dir: string) {
 
 /** A copy at the commit the main folder stands at (at), on no branch: the branch that leaves the folder comes to it with its
  *  work (mainMove.ts). */
-export async function copyOfMain(t: Tab, repo: string, dir: string, at: string) {
-  if (fs.existsSync(path.join(dir, ".git")) && (await G.isRepo(dir))) {
-    const [dirty, on] = await Promise.all([G.isDirty(dir), G.gitOk(dir, ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"])]);
-    if (dirty) throw new Error(tr("main.copyDirty", { dir }));
-    if (on.trim().split(/\s+/).join() === `${at},HEAD`) return;
+export async function copyOfMain(t: Tab, repo: string, { dir, clean }: { dir: string; clean?: boolean }, at: string) {
+  const gd = gitDirAt(dir);
+  if (gd || (fs.existsSync(path.join(dir, ".git")) && (await G.isRepo(dir)))) {
+    if (!clean && (await G.isDirty(dir))) throw new Error(tr("main.copyDirty", { dir }));
+    if (gd && commitAt(gd, "HEAD") === at && !(await G.currentBranch(dir))) return;
     await keepLoose(dir, path.basename(dir));
     await G.gitOk(dir, ["checkout", "-q", "-f", "--detach", at], { GIT_LFS_SKIP_SMUDGE: "1" });
     return;

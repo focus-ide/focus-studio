@@ -10,7 +10,7 @@ import { tr } from "../core/strings";
 import type { Tab } from "../tabs/tabs";
 import * as G from "./git";
 import { gitProcessesOn } from "./indexLock";
-import { fillCopy, leaveCopy, looseName, looseOf } from "./branchCopies";
+import { fillAgain, leaveCopy, looseName, looseOf, unfillCopy } from "./branchCopies";
 import { cutMoves as cut, type MoveNote, noteMove } from "./repoLock";
 import { fillSubmodules } from "./submodules";
 import { emptyBin, giveUp, type HeldFolder, HeldFiles, hide, holdFolder, type Kept, KEPT, showStaged, stateOf, toStash } from "./workState";
@@ -38,6 +38,11 @@ export function stuckMove(repo: string): { message: string; details: string } | 
 async function undoCut(n: MoveNote) {
   if (!fs.existsSync(n.repo)) return; // (a drive that is not there now)
   const own = n.run === T0, l = n.laying, kept: Kept[] = n.aside ?? [];
+  const work = async <T>(dir: string, fn: (c: HeldFolder) => Promise<T>) => {
+    const c = await holdFolder(dir);
+    if (typeof c === "string") throw new Error(c);
+    try { return await fn(c); } finally { c.release(); emptyBin(c.gd); }
+  };
   if (!own) {
     if (l) for (const end = Date.now() + 20_000; Date.now() < end && (await gitProcessesOn(n.repo)); ) await sleep(500); // git started by the Focus that is no more
     for (const lock of n.locks ?? []) try { if (fs.statSync(lock).mtimeMs < T0) fs.rmSync(lock, { force: true }); } catch { /* gone */ } // its own, left behind
@@ -51,12 +56,13 @@ async function undoCut(n: MoveNote) {
       const left = await giveUp(f, l.ours.tree, l.to, new Set(l.hidden.map((h) => h.slice(2))), kept);
       if (left.length) { noteMove({ ...n, aside: kept }); throw new HeldFiles(n.repo, left); }
       await itsIndex(f, l.ours.tree, l.ours.index, l.hidden);
+      if (n.copy && fs.existsSync(n.copy)) await work(n.copy, (c) => unfillCopy(c, l.ours)).catch((e) => log(`the copy ${n.copy}: ${e}`));
       over = "back";
     } else if (l && on === n.branch) { // the branch is there, its files too; the folder's index may still be the former branch's
       if (!n.done) await itsIndex(f, l.to, l.index, l.hidden);
       over = "done";
     } // else somebody has put the folder on another branch since: it stays as it is
-    if (over !== "back") stashed = await theCopies(f, n);
+    if (over !== "back") stashed = await theCopies(f, n, work);
     if (over === "done" && l && !l.cur) await looseOf(n.repo, l.ours.head, false);
     for (const name of ["main", "copy"]) await G.git(n.repo, ["update-ref", "-d", ref(n, name)]);
   } finally {
@@ -81,17 +87,12 @@ async function itsIndex(f: HeldFolder, tree: string, index: string, hidden: stri
 }
 /** The rest of a move whose branch is in the main folder: its former copy is emptied, the branch that was there gets its own
  *  copy with its work. What does not get to its place is in git stash from now on (true). */
-async function theCopies(f: HeldFolder, n: MoveNote): Promise<boolean> {
-  const work = async <T>(dir: string, fn: (c: HeldFolder) => Promise<T>) => {
-    const c = await holdFolder(dir);
-    if (typeof c === "string") throw new Error(c);
-    try { return await fn(c); } finally { c.release(); emptyBin(c.gd); }
-  };
+async function theCopies(f: HeldFolder, n: MoveNote, work: (dir: string, fn: (c: HeldFolder) => Promise<unknown>) => Promise<unknown>): Promise<boolean> {
   const on = await G.currentBranch(n.repo);
   if (n.old && (n.done || on === n.branch)) await work(n.old.dir, (c) => leaveCopy(c, n.old!.s, n.branch)).catch((e) => log(`the former copy ${n.old!.dir}: ${e}`));
   const s = await stateOf(n.repo, ref(n, "main")), l = n.laying;
   if (n.copy && l?.cur && on !== l.cur) try {
-    if ((await G.currentBranch(n.copy)) !== l.cur) await work(n.copy, (c) => fillCopy(c, l.ours, l.cur!, n.aside ?? [], true));
+    if ((await G.currentBranch(n.copy)) !== l.cur) await work(n.copy, (c) => fillAgain(c, l.ours, l.cur!, n.aside ?? []));
     return false;
   } catch (e) { log(`${l.cur}: its work did not get into ${n.copy}: ${e}`); }
   if (s) await toStash(f, s, s.label);

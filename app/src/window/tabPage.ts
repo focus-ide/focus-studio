@@ -1,10 +1,11 @@
 // A tab: its page (the chat with its AIs on one half, the frames the AIs open on the other) and its card in the tab bar.
 // It owns the parts and passes the news between them; its server and the AIs' requests are in tabServer.ts and
 // tabRequests.ts.
-import type { ChatMsg, JumpError, SavedTab } from "../bridge.js";
+import type { BranchWay, ChatMsg, JumpError, SavedTab } from "../bridge.js";
 import type { FrameKind, MemberInfo, MemberState, TabInfo } from "../tabTypes.js";
 import { Alarms } from "./alarms.js";
 import { AsideBar } from "./asideBar.js";
+import { WayBar } from "./wayBar.js";
 import { Asks } from "./asks.js";
 import { api, cfg, setWindowSkin, tabStrip } from "./boot.js";
 import { cacheGet, cachePut } from "./cache.js";
@@ -50,6 +51,8 @@ export class TabPage {
   private elsewhere?: string;
   /** Above the chat: what a jump set aside in git stash (Take / Discard). */
   readonly asideBar = new AsideBar(this);
+  /** Over the top of the chat: a branch on its way. */
+  private readonly wayBar: WayBar;
   /** The connection to the tab's server and what the AIs ask for by it. */
   private readonly server = new TabServer(this);
   readonly requests = new TabRequests(this);
@@ -113,7 +116,10 @@ export class TabPage {
     this.asks = new Asks(id, api, this.members, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
     this.board = new BoardFrame(id, api);
     this.result = new ResultFrame(id, this.root, api);
-    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.alarms, this.board, [this.members.root, this.elsewhereEl, this.asideBar.root]);
+    this.wayBar = new WayBar(id, true);
+    const over = h("div", "way-over");
+    over.append(this.wayBar.root);
+    this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.alarms, this.board, [this.members.root, this.elsewhereEl, this.asideBar.root, over]);
     this.wireAis();
 
     // the frames
@@ -390,7 +396,7 @@ export class TabPage {
       : i.repo ? t("tab.tipProject", { path: i.project }) : t("tab.tipHome", { path: i.home });
     if (this.elsewhereEl.textContent) this.tabEl.title += "\n" + this.elsewhereEl.textContent;
     this.tabEl.classList.toggle("thin", i.thin);
-    this.files.setJumpEnabled(i.thin && !this.jumping);
+    this.files.setJumpEnabled(i.thin);
   }
 
   /** The server's git tick: a branch tab's folder is on another branch ("HEAD" = detached; undefined = in order). The
@@ -407,18 +413,19 @@ export class TabPage {
     void this.files.refresh(); // its parts follow (a hidden tab's panel too)
   }
 
-  private jumping = false;
   /** The Jump button: this tab's branch goes to the project's main folder; its AIs work on. */
   private async jump() {
-    if (!this.info.thin || this.jumping) return;
+    if (!this.info.thin || this.ways.size) return;
     const r = await api.jumpTab(this.info.id).catch((e): JumpError => ({ message: words(e) }));
     if (r) void showError(r.message, r.details);
   }
-  /** Focus about this tab's jump: "run" while it moves, "" once over (an error says why it did not happen). */
-  jumpState(state: string, error: JumpError | null) {
-    this.jumping = state === "run";
-    this.describe();
-    if (error) void showError(error.message, error.details);
+  private readonly ways = new Map<string, BranchWay>(); // branches on their way that this tab has to do with, by their tabs
+  /** The chat and the git panel show one: the tab's own first. */
+  branchWay(way: BranchWay, over: "" | "done" | "not") {
+    if (over) this.ways.delete(way.tab); else this.ways.set(way.tab, way);
+    const now = this.ways.get(this.info.id) ?? [...this.ways.values()][0];
+    for (const bar of [this.wayBar, this.files.wayBar]) if (now) bar.set(now); else bar.over(over === "done");
+    this.files.setMoving(!!now);
   }
 
   /** The tab's own menu at (x, y): its look and its folder's actions (export, rename, folder…). */

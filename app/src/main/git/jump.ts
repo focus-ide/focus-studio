@@ -8,6 +8,7 @@ import { allSettled, placeAnswer, setPlace, settled, tellMoved } from "../tabs/t
 import { titleOf } from "../tabs/tabTitle";
 import { type Tab, TAB_GONE, tabs } from "../tabs/tabs";
 import { folderElsewhere, tabOfBranch } from "./branchCopies";
+import { onItsWay, underWay, wayToMain } from "./branchWay";
 import * as G from "./git";
 import { refreshPanels } from "./gitFetch";
 import { withGitPaused } from "./gitPause";
@@ -23,9 +24,12 @@ export type MoveAnswer = { text: string; error?: JumpError; activate?: string };
 export async function jumpTo(id: string): Promise<JumpResult> {
   const x = tabs.get(id);
   if (!x) return { message: tr("main.noTab") };
-  await allSettled();
-  return x.repo ? withRepoLock(x.repo, () => runJump(x)) : { message: tr("main.notBranchTab") };
+  if (!x.repo) return { message: tr("main.notBranchTab") };
+  const other = wayToMain(x.repo);
+  return other ? { message: tr("main.jumpUnderWay", { branch: other.branch }) } : jumpShown(x, x.repo);
 }
+const jumpShown = (x: Tab, repo: string, by?: string) =>
+  onItsWay(x, repo, x.branch ?? "", true, async () => { await allSettled(); return withRepoLock(repo, () => runJump(x, by)); }, (e) => !e);
 
 /** An AI's jump_here (on the user's word). */
 export async function askJump(id: string): Promise<MoveAnswer> {
@@ -33,9 +37,9 @@ export async function askJump(id: string): Promise<MoveAnswer> {
   if (!x) return { text: TAB_GONE };
   await settled(x);
   if (x.repo && x.branch && !x.thin && (await folderElsewhere(x)) === undefined) return { text: `This tab already works in the project's main folder (${x.repo}): nothing to jump.` };
-  await allSettled();
-  const old = x.project, by = x.mover;
-  const error = x.repo ? await withRepoLock(x.repo, () => runJump(x, by)) : { message: tr("main.notBranchTab") };
+  const other = x.repo && underWay(x.repo, x);
+  if (other) return other;
+  const old = x.project, error = x.repo ? await jumpShown(x, x.repo, x.mover) : { message: tr("main.notBranchTab") };
   if (error) return { text: `The jump did not happen: ${error.message} ${error.details ?? ""}`.trim() + " The user sees the same message.", error };
   return { text: `Done: the project's main folder is on branch '${x.branch}' now, its uncommitted work came along. ${placeAnswer(x)} ` +
     (projectKey(old) === projectKey(x.project) ? "" : `The copy it was in (${old}) is not the branch's any more: do not work there.`) };
@@ -56,17 +60,14 @@ async function runJump(x: Tab, by?: string): Promise<JumpResult> {
     const other = tabOfBranch(repo, branch, x);
     if (other) return no(tr("main.jumpNotStarted", { why: tr("main.copySwitched", { branch, title: titleOf(other) }) }));
   }
-  win?.webContents.send("tab-jump", x.id, "run", null);
-  try {
-    const took = await takeMain(x, repo, branch, by);
-    if (isNo(took)) { log(`jump [${x.id}]: ${took.message} ${took.details ?? ""}`); return took; }
-    await setPlace(x, { ...x, branch, project: repo, thin: false });
-    const old = from ?? took.from, late = took.late;
-    tellMoved(x, tr(old ? "main.jumpedHere" : "main.jumpedBack", { branch, path: repo, old: old ?? "" }) + (late.length ? " " + tr("main.jumpLate", { path: old ?? "", files: late.slice(0, 8).join(", ") }) : ""),
-      late.length ? undefined : by);
-    if (took.aside) win?.webContents.send("tab-aside", x.id, took.aside);
-    return undefined;
-  } finally { win?.webContents.send("tab-jump", x.id, "", null); } // the error, if any, is the call's answer
+  const took = await takeMain(x, repo, branch, by);
+  if (isNo(took)) { log(`jump [${x.id}]: ${took.message} ${took.details ?? ""}`); return took; }
+  await setPlace(x, { ...x, branch, project: repo, thin: false });
+  const old = from ?? took.from, late = took.late;
+  tellMoved(x, tr(old ? "main.jumpedHere" : "main.jumpedBack", { branch, path: repo, old: old ?? "" }) + (late.length ? " " + tr("main.jumpLate", { path: old ?? "", files: late.slice(0, 8).join(", ") }) : ""),
+    late.length ? undefined : by);
+  if (took.aside) win?.webContents.send("tab-aside", x.id, took.aside);
+  return undefined;
 }
 
 /**

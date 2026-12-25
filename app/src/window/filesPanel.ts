@@ -6,6 +6,7 @@ import { cachePut } from "./cache.js";
 import { confirmRevert } from "./confirmDialogs.js";
 import { diffPeek, dropPeekCache, type PeekApi, type PeekSource } from "./diffPeek.js";
 import { h } from "./helpers.js";
+import { WayBar } from "./wayBar.js";
 
 export interface FileEntry { path: string; status: string }
 /** A file of the part "Changes": +/- line counts. */
@@ -280,6 +281,8 @@ export class FilesPanel {
   /** "Jump" in the panel head: this branch into the main folder (only a tab in a thin copy can). */
   onJump?: () => void;
   private readonly jumpBtn: HTMLButtonElement;
+  /** In the panel's head, in place of its name: a branch on its way. */
+  readonly wayBar: WayBar;
   /** Called whenever the parts are drawn (the first time = the panel is up). */
   onShow?: () => void;
 
@@ -289,7 +292,8 @@ export class FilesPanel {
     this.jumpBtn.disabled = true;
     const tools = h("div", "files-tools");
     tools.append(this.jumpBtn);
-    head.append(h("span", "", t("git.title")), tools);
+    this.wayBar = new WayBar(tabId);
+    head.append(h("span", "files-title", t("git.title")), this.wayBar.root, tools);
 
     const mk = (id: "staged" | "unstaged", title: string) => new Part(id, title, (f) => this.fileRow(f, id, id));
     this.files = { staged: mk("staged", t("git.staged")), unstaged: mk("unstaged", t("git.changes")) };
@@ -429,9 +433,12 @@ export class FilesPanel {
   /** The main folder is on this branch already (switched outside Focus): the jump just moves the tab there. */
   private mainHere = false;
   setJumpEnabled(on: boolean) { this.thin = on; this.updateJump(); }
+  private moving = false;
+  /** A branch is on its way: what is shown here is about to change, nothing of it is to be clicked. */
+  setMoving(on: boolean) { this.moving = on; this.root.classList.toggle("moving", on); this.updateJump(); }
   private updateJump() {
-    this.jumpBtn.disabled = !this.thin;
-    this.jumpBtn.title = this.thin && this.mainHere ? t("tab.jumpHere") : t("tab.jump");
+    this.jumpBtn.disabled = !this.thin || this.moving;
+    this.jumpBtn.title = this.moving ? t("way.wait") : this.thin && this.mainHere ? t("tab.jumpHere") : t("tab.jump");
   }
 
   async refresh() {

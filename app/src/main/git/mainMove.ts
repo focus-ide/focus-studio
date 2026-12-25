@@ -1,5 +1,6 @@
 // A branch takes the project's main folder: with its uncommitted work, while the branch that was there goes into a copy of its
 // own with its. All that can fail or last is done before the main folder is touched; a step that fails there puts it back.
+import * as fs from "fs";
 import * as path from "path";
 import type { Tab } from "../tabs/tabs";
 import { tabs } from "../tabs/tabs";
@@ -13,16 +14,18 @@ import { projectName } from "../projects/projects";
 import { setPlace, tellMoved } from "../tabs/tabPlace";
 import { titleOf } from "../tabs/tabTitle";
 import { atWork } from "./atWork";
-import { copyDirFor, copyOfMain, fillCopy, keepLoose, leaveCopy, looseName, looseOf, ownCopy, placeBranch, worktrees } from "./branchCopies";
+import { wayStep } from "./branchWay";
+import { copyOfMain, fillCopy, findCopy, openCopy, keepLoose, leaveCopy, looseName, looseOf, ownCopy, placeBranch, takeCopy, unfillCopy, worktrees } from "./branchCopies";
 import { stuckMove, undoCutMoves } from "./cutMoves";
 import * as G from "./git";
+import { commitAt, gitDirAt } from "./gitFiles";
 import { pauseGit, resumeGit } from "./gitPause";
-import { fetchLfs, healLfs, lfsHeals } from "./lfsHeal";
+import { bigFiles, fetchLfs, healLfs, lfsWriting } from "./lfsHeal";
 import { type MoveNote, moving, noteMove } from "./repoLock";
 import { fillSubmodules, keepSubmodule, leavingSubmodules, moveOut } from "./submodules";
 import {
-  between, emptyBin, gitDirOf, giveUp, HeldFiles, type HeldFolder, hide, holdFolder, isDirtyState, joinTrees, type Kept, KEPT, keepState, layState, readAgain,
-  readState, settleIndex, showStaged, together, toStash, type WorkState,
+  between, emptyBin, giveUp, HeldFiles, type HeldFolder, hide, holdFolder, isDirtyState, joinTrees, type Kept, KEPT, layState, readAgain,
+  readState, settleIndex, showStaged, stashEntry, stateCommit, together, toStash, type WorkState,
 } from "./workState";
 
 /** A jump error for the window: a plain sentence, git's own words under "Details". */
@@ -56,10 +59,19 @@ export async function moveGhosts(repo: string, but?: Tab, why = (t: Tab) => `${s
   }
 }
 
-/** Git's own business in a folder that forbids to move its work; undefined: none. */
-async function busyGit(dir: string): Promise<JumpError | undefined> {
-  const [clash, half] = await Promise.all([G.git(dir, ["ls-files", "-u"]), G.unfinished(dir)]);
-  return clash.out.trim() ? no(tr("main.jumpConflicts", { dir })) : half ? no(tr("main.jumpUnfinished", { dir })) : undefined;
+/** Git's own business in a folder that forbids to move its work; undefined: none. unmerged: it has files with conflicts. */
+async function busyGit(dir: string, unmerged: boolean): Promise<JumpError | undefined> {
+  return unmerged ? no(tr("main.jumpConflicts", { dir })) : (await G.unfinished(dir)) ? no(tr("main.jumpUnfinished", { dir })) : undefined;
+}
+/** The main folder's: that, and the files the person has hidden from git (skip-worktree, assume-unchanged): "S path". */
+async function mainGit(dir: string) {
+  const all = (await G.gitOk(dir, ["ls-files", "-v", "-z"])).split("\0");
+  return { why: await busyGit(dir, all.some((l) => /^m /i.test(l))), hidden: all.filter((l) => /^([a-ln-z]|S) /.test(l)) };
+}
+/** That of the copy the branch lies in. staged: it has something staged. */
+async function copyGit(dir: string) {
+  const staged = (await G.git(dir, ["diff", "--cached", "--quiet"])).code !== 0;
+  return { why: await busyGit(dir, staged && !!(await G.git(dir, ["ls-files", "-u"])).out.trim()), staged };
 }
 
 /** A copy left on no branch, with commits made there on top of its branch: they are the branch's (unless the main folder is on
@@ -76,15 +88,18 @@ async function catchUp(repo: string, dir: string, branch: string, inMainFolder: 
 }
 
 /** What a move is decided by: the main folder's commit and branch, the commit of the branch that comes, where its copy stands. */
-interface Spot { head: string; tip: string; cur?: string; all: string }
+interface Spot { head: string; tip: string; cur?: string; copy?: string; all: string }
 async function spotOf(repo: string, branch: string, from?: string): Promise<Spot> {
-  const at = (dir: string, ...refs: string[]) => G.gitOk(dir, ["rev-parse", "HEAD", ...refs, "--symbolic-full-name", "HEAD"]);
-  const [main, copy] = await Promise.all([at(repo, `refs/heads/${branch}`), from ? at(from) : ""]);
-  const [head, tip, on] = main.trim().split(/\s+/);
-  return { head, tip, cur: on.startsWith("refs/heads/") ? on.slice(11) : undefined, all: main + copy };
+  const at = async (dir: string, ...refs: string[]) => {
+    const gd = gitDirAt(dir), on = await G.currentBranch(dir), got = refs.map((r) => gd && commitAt(gd, r));
+    return { on, at: got.every((c) => c) ? got as string[] : (await G.gitOk(dir, ["rev-parse", ...refs])).trim().split(/\s+/) };
+  };
+  const [main, copy] = await Promise.all([at(repo, "HEAD", `refs/heads/${branch}`), from ? at(from, "HEAD") : undefined]);
+  return { head: main.at[0], tip: main.at[1], cur: main.on, copy: copy?.at[0], all: JSON.stringify([main, copy]) };
 }
-/** Somebody switched a branch or committed while the move was being prepared: it starts over. */
-class Moved extends Error {}
+/** Somebody switched a branch or committed while the move was being prepared: it starts over. first: something is to come to this
+ *  computer before that. */
+class Moved extends Error { constructor(readonly first?: () => Promise<void>) { super(); } }
 
 /** A move under way: its folders, held; what of their work is kept in git until it is in its place. */
 interface Move {
@@ -99,21 +114,27 @@ interface Move {
   half: boolean;    // it failed, and not everything could be put back
   aside: Kept[];    // files of nobody's that lay in the way
   loose?: string;   // the branch made for commits the copy had on no branch
+  big?: ReturnType<typeof bigFiles>; // the big files the branch that comes has over the one that leaves
+  trees: Promise<string[]>; // of the main folder's commit and of the branch's
+  hidden: string[]; // files of the main folder the person has hidden from git: "S path"
+  spare: string[];  // names in git nobody needs any more
   note: MoveNote;
 }
-async function keep(v: Move, f: HeldFolder, s: WorkState, name: string, label: string) {
-  const ref = `refs/focus/moves/${v.stamp}/${name}`;
-  v.kept = v.kept.filter((k) => k.name !== name);
-  if (!isDirtyState(s)) return;
-  await keepState(f, s, ref, label);
-  v.kept.push({ name, f, s, ref, label });
+async function keep(v: Move, ...works: { name: string; f: HeldFolder; s: WorkState; label: string }[]) {
+  v.kept = v.kept.filter((k) => !works.some((w) => w.name === k.name));
+  const own = works.filter((w) => isDirtyState(w.s)).map((w) => ({ ...w, ref: `refs/focus/moves/${v.stamp}/${w.name}` }));
+  if (!own.length) return;
+  const at = await together(own.map((w) => stateCommit(w.f, w.s, w.label)));
+  await G.gitOk(v.repo, ["update-ref", "--stdin"], undefined, own.map((w, i) => `update ${w.ref} ${at[i]}\n`).join(""));
+  v.kept.push(...own);
 }
 /** That work is where it belongs. */
-async function placed(v: Move, name: string) {
+function placed(v: Move, name: string) {
   const k = v.kept.find((x) => x.name === name);
   v.kept = v.kept.filter((x) => x !== k);
-  if (k) await G.git(v.repo, ["update-ref", "-d", k.ref]);
+  if (k) v.spare.push(k.ref);
 }
+const dropRefs = (repo: string, refs: string[]) => (refs.length ? G.git(repo, ["update-ref", "--stdin"], undefined, refs.map((r) => `delete ${r}\n`).join("")) : undefined);
 
 /**
  * The project's main folder takes branch B for tab X (by: the AI that asked, if one did). B's work comes from the copy that
@@ -124,15 +145,19 @@ async function placed(v: Move, name: string) {
 export async function takeMain(x: Tab, repo: string, branch: string, by?: string): Promise<JumpError | Took> {
   const busy = heldUp(x, repo, by);
   if (busy) return busy;
-  const last = ending.get(projectKey(repo)); // the files of the move before this one may still be coming
-  if (last && !(await Promise.race([last.then(() => true), sleep(60_000)]))) return no(tr("main.jumpFilling"));
+  const key = projectKey(repo), last = ending.get(key); // the files of the move before this one may still be coming
+  hurry.add(key);
+  const over = !last || (await Promise.race([last.then(() => true), sleep(60_000)]));
+  hurry.delete(key);
+  if (!over) return no(tr("main.jumpFilling"));
   await undoCutMoves();
   const stuck = stuckMove(repo); // the folder is still between two branches: its files are no work of anybody
   if (stuck) return stuck;
-  for (let i = 0; i < 3; i++) {
-    const r = await tryMove(x, repo, branch, by);
+  const asked = new Set<string>(); // commits whose big files were sent for already
+  for (let i = 0; i < 4; i++) {
+    const r = await tryMove(x, repo, branch, asked, by);
     if (r) return r;
-    log(`jump: a branch or a commit of ${repo} changed meanwhile; once more`);
+    log(`jump to ${branch} in ${repo}: once more`);
   }
   return no(tr("main.jumpUnsteady", { dir: repo }));
 }
@@ -143,9 +168,10 @@ function heldUp(x: Tab, repo: string, by?: string): JumpError | undefined {
   return who && { message: tr(who.here ? "main.jumpAtWorkHere" : who.asks ? "main.jumpAsks" : "main.jumpAtWork", { title: who.title, ai: who.ai }) };
 }
 const ending = new Map<string, Promise<unknown>>(); // a project's last move: what still goes on after its answer
+const hurry = new Set<string>(); // the next one waits for that: what can be left undone is
 
 /** Undefined: what it began with is not so any more; nothing was touched. */
-async function tryMove(x: Tab, repo: string, branch: string, by?: string): Promise<JumpError | Took | undefined> {
+async function tryMove(x: Tab, repo: string, branch: string, asked: Set<string>, by?: string): Promise<JumpError | Took | undefined> {
   const [all, before] = await Promise.all([worktrees(repo), spotOf(repo, branch)]), cur = before.cur;
   const list = all.filter((w) => projectKey(w.dir) !== projectKey(repo));
   let from = list.find((w) => w.branch === branch)?.dir ?? (x.thin && x.branch === branch ? list.find((w) => !w.branch && projectKey(w.dir) === projectKey(x.project))?.dir : undefined);
@@ -153,53 +179,63 @@ async function tryMove(x: Tab, repo: string, branch: string, by?: string): Promi
     if (cur !== branch) return no(tr("main.jumpBranchBusy", { branch, dir: from }));
     from = undefined; // the main folder has the branch as well: the person's own copy stays as it is
   }
-  const [why, whyCopy] = await together([busyGit(repo), from ? busyGit(from) : undefined, lfsHeals.get(projectKey(repo))]); // (an LFS repair still writing the main folder ends first)
-  if (why ?? whyCopy) return why ?? whyCopy;
+  // everything that only asks goes at the same time: each start of git costs, up to 0.2 s where an antivirus looks at it
+  const key = projectKey(repo), holder = cur && cur !== branch ? inMain(repo).find((t) => t.branch === cur) : undefined;
+  let big = cur === branch ? undefined : bigFiles(repo, before.head, before.tip);
+  const found = holder && findCopy(holder, repo, cur!), thin = [G.isThinCopy(repo), from ? G.isThinCopy(from) : undefined];
+  for (const p of [big, found]) p?.catch(() => undefined); // (told of below)
+  const treesOf = (s: Spot) => { const p = G.gitOk(repo, ["rev-parse", `${s.head}^{tree}`, `${s.tip}^{tree}`]).then((o) => o.trim().split(/\s+/)); p.catch(() => undefined); return p; };
+  let trees = treesOf(before);
+  const [main, old] = await together([mainGit(repo), from ? copyGit(from) : undefined, lfsWriting(repo)]); // (an LFS repair still writing the main folder ends first)
+  if (main.why ?? old?.why) return main.why ?? old?.why;
   let loose: string | undefined;
   if (from) {
-    try { await G.healStaleIndex(from, branch); } catch (e) { return no(tr("main.copyBehind", { branch, dir: from }), String(e)); }
+    try { if (old!.staged) await G.healStaleIndex(from, branch); } catch (e) { return no(tr("main.copyBehind", { branch, dir: from }), String(e)); }
     loose = await catchUp(repo, from, branch, cur === branch);
   }
   const at = await spotOf(repo, branch, from);
   if (at.cur !== cur || at.head !== before.head) return undefined;
-  const holder = cur && cur !== branch ? inMain(repo).find((t) => t.branch === cur) : undefined;
-  const makeCopy = async (t: Tab) => { const dir = await copyDirFor(t, repo, cur!); await copyOfMain(t, repo, dir, at.head); return dir; };
-  const [out] = await together([holder ? makeCopy(holder) : "", cur === branch ? undefined : fetchLfs(repo, at.head, at.tip)]);
+  if (at.tip !== before.tip) { trees = treesOf(at); big = undefined; } // (commits made in its copy are its own now: git lays them)
+  const copy = await found;
+  if (copy && !fs.existsSync(copy.dir)) wayStep(x.id, "copy");
+  if (copy) await copyOfMain(holder!, repo, copy, at.head);
+  const out = copy?.dir ?? "";
 
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-"), dirs = [repo, from, out].filter((d): d is string => !!d), gits = await Promise.all(dirs.map(gitDirOf));
-  const held: HeldFolder[] = [], key = projectKey(repo);
-  let v: Move | undefined, came: Came | JumpError | undefined;
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-"), dirs = [repo, from, out].filter((d): d is string => !!d);
+  const isThin = (d: string) => (d === repo ? thin[0] : d === from ? thin[1] : copy?.thin === undefined ? undefined : Promise.resolve(copy.thin));
+  const held: HeldFolder[] = [];
+  let v: Move | undefined, came: Came | JumpError | undefined, first: Moved["first"];
   await pauseGit(repo); // the project's background git reads wait
   moving.add(key); // whoever is free now stays so until the folders are what the tabs are told of
   try {
-    const got = await Promise.allSettled(dirs.map((d, i) => holdFolder(d, gits[i])));
+    const got = await Promise.allSettled(dirs.map((d) => holdFolder(d, isThin(d))));
     for (const g of got) if (g.status === "fulfilled" && typeof g.value !== "string") held.push(g.value);
     for (const g of got) if (g.status === "rejected") throw g.reason; else if (typeof g.value === "string") return no(g.value);
     const busy = heldUp(x, repo, by); // somebody may have begun while the move was being prepared
     if (busy) return busy;
     const note: MoveNote = { repo, stamp, branch, locks: held.map((f) => path.join(f.gd, "index.lock")), copy: out || undefined };
-    v = { x, repo, branch, stamp, from, at, cur, holder, main: held[0], old: from ? held[1] : undefined, copy: out ? held.at(-1) : undefined, kept: [], touched: false, half: false, aside: [], loose, note };
+    v = { x, repo, branch, stamp, from, at, cur, holder, main: held[0], old: from ? held[1] : undefined, copy: out ? held.at(-1) : undefined, kept: [], touched: false, half: false, aside: [], loose, big, trees, hidden: main.hidden, spare: [], note };
     noteMove(note);
-    came = await carry(v);
+    came = await carry(v, asked.has(at.tip));
   } catch (e) {
-    log(`jump failed: ${e}`);
-    if (!(e instanceof Moved)) came = failed(v, e);
+    if (e instanceof Moved) first = e.first; else { log(`jump failed: ${e}`); came = failed(v, e); }
   } finally {
     for (const f of held) { f.release(); emptyBin(f.gd); }
     if (v) {
-      if (!v.touched) await Promise.all(v.kept.map((k) => G.git(repo, ["update-ref", "-d", k.ref])));
+      if (!v.touched) await dropRefs(repo, v.kept.map((k) => k.ref));
       const half = v.touched && (v.half || v.kept.length > 0); // cutMoves.ts goes on with it
       noteMove(half ? { ...v.note, half } : v.note, !half);
     }
     resumeGit(repo);
     if (!came || isNo(came)) moving.delete(key);
   }
+  if (first) { asked.add(at.tip); wayStep(x.id, "fetch"); await first(); }
   if (!came || isNo(came)) return came;
   log(`jump: ${branch} -> main folder${out ? `, ${cur} -> ${came.stuck ? "git stash" : out}` : ""}${came.aside ? `; set aside: ${came.aside.files} files "${came.aside.label}"` : ""}`);
   try { await tellOthers(v!, came, out); } catch (e) { log(`jump: ${e}`); } finally { moving.delete(key); }
-  const end = Promise.all([afterMove(v!), ...dirs.map((d) => settleIndex(d).catch((e) => log(`index of ${d}: ${e}`)))]).finally(() => { if (ending.get(key) === end) ending.delete(key); });
+  const fill = afterMove(v!), end = Promise.all([fill, dropRefs(repo, v!.spare), ...dirs.map((d) => settleIndex(d, () => hurry.has(key)).catch((e) => log(`index of ${d}: ${e}`)))]).finally(() => { if (ending.get(key) === end) ending.delete(key); });
   ending.set(key, end);
-  await Promise.race([end, sleep(20_000)]);
+  await Promise.race([fill, sleep(20_000)]); // (the index is nobody's to wait for)
   return { from, late: came.late, own: holder === x && !came.stuck ? out : undefined, aside: came.aside };
 }
 
@@ -208,48 +244,64 @@ async function tryMove(x: Tab, repo: string, branch: string, by?: string): Promi
  *  branch that left. */
 interface Came { late: string[]; aside?: Took["aside"]; stuck?: string; loose?: string; subs?: boolean }
 
-async function carry(v: Move): Promise<Came | JumpError> {
+/** sent: the big files that were not here were sent for already. */
+async function carry(v: Move, sent: boolean): Promise<Came | JumpError> {
   const { repo, branch, at, cur, holder, main: m, old, copy } = v, already = cur === branch;
   const steady = async () => { if ((await spotOf(repo, branch, v.from)).all !== at.all) throw new Moved(); };
   const name = (b: string, t?: Tab) => tr("main.stashTab", { branch: b, title: t ? titleOf(t) : projectName(repo), stamp: v.stamp });
   const label = already ? name(branch) : holder ? name(cur!, holder) : tr("main.stashForeignLabel", { branch, stamp: v.stamp });
-  const [ours, theirs, text] = await together([readState(m), old ? readState(old) : undefined, G.gitOk(repo, ["rev-parse", `${at.tip}^{tree}`]).then((o) => o.trim()), steady()]);
-  await together([keep(v, m, ours, "main", label), theirs ? keep(v, old!, theirs, "copy", name(branch, v.x)) : undefined]);
+  const [base, text] = await v.trees;
+  const [ours, theirs] = await together([readState(m, { head: at.head, base }), old ? readState(old, at.copy === at.tip ? { head: at.tip, base: text } : undefined) : undefined, steady()]);
 
   // What the folder is to hold: the branch with its work. On that branch already, its own changes stay and the work of the copy
   // joins them; where the two do not go together the copy's is there and the folder's own is set aside.
   let to = already ? ours.tree : text, index = already ? ours.index : text;
   const clash = new Set<string>();
-  if (theirs && isDirtyState(theirs)) {
+  const aim = async () => {
+    if (!theirs || !isDirtyState(theirs)) return;
     if (theirs.base === to) to = theirs.tree;
     else { const j = await joinTrees(repo, theirs.base, to, theirs.tree, "theirs"); to = j.tree; for (const p of j.clash) clash.add(p); }
     if (theirs.base === index) index = theirs.index;
     else { const j = await joinTrees(repo, theirs.base, index, theirs.index, "theirs"); index = j.tree; for (const p of j.clash) clash.add(p); }
-    if (clash.size && !already) return no(tr("main.copyBehind", { branch, dir: v.from! }), [...clash].slice(0, 200).join("\n")); // (its copy stood on older commits)
-  }
-
-  const [leaving, flags] = await together([already ? [] : leavingSubmodules(m, ours.head, at.tip, ours.nested), m.thin ? "" : m.ok(["ls-files", "-v", "-z"])]);
+  };
+  const subs = ours.nested.length > 0 || fs.existsSync(path.join(repo, ".gitmodules")); // (their folders may change under a look at the files)
+  const opening = copy && holder ? { tree: ours.tree, done: openCopy(copy, ours).catch(() => undefined) } : undefined;
+  const works = [{ name: "main", f: m, s: ours, label }, ...(theirs ? [{ name: "copy", f: old!, s: theirs, label: name(branch, v.x) }] : [])];
+  const [leaving, look, big] = await together([already ? [] : leavingSubmodules(m, ours.head, at.tip, ours.nested),
+    subs ? undefined : readAgain(m, ours.index, ours.tree),
+    v.big, opening?.done, aim(), keep(v, ...works)]);
+  if (big?.lack && !sent) throw new Moved(() => fetchLfs(repo, at.tip, big.lack));
+  if (clash.size && !already) return no(tr("main.copyBehind", { branch, dir: v.from! }), [...clash].slice(0, 200).join("\n")); // (its copy stood on older commits)
   if (typeof leaving === "string") return no(tr("main.jumpSubmodule", { path: leaving, branch }));
   // files the person has hidden from git (skip-worktree, assume-unchanged) stay as they are
-  const hidden = flags.split("\0").filter((l) => /^[a-zS] /.test(l)), leave = hidden.map((l) => l.slice(2));
+  const hidden = m.thin ? [] : v.hidden, leave = hidden.map((l) => l.slice(2));
 
   const back: (() => void)[] = [], own = cur ?? looseName(ours.head);
   let started = false, inSubs = false;
+  // the copy for the branch that leaves is filled while the main folder changes its files; it gets the branch at the end
+  const outAside: Kept[] = [], bare = ({ head, base, index: i, tree }: WorkState): WorkState => ({ head, base, index: i, tree });
+  let filled: Promise<unknown> | undefined, seen: ReturnType<typeof readAgain> | undefined, entry: Promise<string> | undefined;
+  const settled = () => Promise.allSettled([filled, seen, entry]);
   try {
     for (const s of leaving) if (await keepSubmodule(`${repo}/${s.p}`, own, s.own)) inSubs = true;
     // what was written meanwhile goes along: again until the folder holds still for the time of one look (an editor may never)
     for (let i = 0; i < 6; i++) {
-      const [more] = await together([readAgain(m, ours.index, ours.tree), steady()]);
+      const more = (i === 0 && !leaving.length && look) || (await readAgain(m, ours.index, ours.tree));
+      await steady();
       if (more.tree === ours.tree) break;
       if (already) { const j = await joinTrees(repo, ours.tree, to, more.tree); to = j.tree; for (const p of j.clash) clash.add(p); }
       ours.tree = more.tree;
-      await keep(v, m, ours, "main", label);
+      await keep(v, works[0]);
     }
-    const bare = ({ head, base, index: i, tree }: WorkState): WorkState => ({ head, base, index: i, tree });
     noteMove(v.note = { ...v.note, laying: { cur, ours: bare(ours), to, index, hidden }, old: old && theirs ? { dir: old.dir, s: bare(theirs) } : undefined });
     started = v.touched = true;
+    wayStep(v.x.id, "files");
+    if (copy && holder) filled = fillCopy(copy, ours, outAside, opening!.tree === ours.tree ? await opening!.done : undefined).then(() => "", (e) => e);
+    else if (isDirtyState(ours) && !already) entry = stashEntry(m, ours, label);
+    if (old && theirs) seen = readAgain(old, theirs.index, theirs.tree);
+    void settled();
     for (const s of leaving) if (s.gone) back.unshift(moveOut(m, s.p));
-    const r = await layState(m, ours.tree, to, { leave: new Set(leave), kept: v.aside, moved: () => noteMove(v.note = { ...v.note, aside: v.aside }) });
+    const r = await layState(m, ours.tree, to, { leave: new Set(leave), kept: v.aside, big: big?.here, moved: () => noteMove(v.note = { ...v.note, aside: v.aside }) });
     if (r.held.length) throw new HeldFiles(repo, r.held);
     if (screenshotPath && process.env.FOCUS_SELFTEST_JUMP_FAIL === "after-checkout") throw new Error("test failure after checkout");
     await showStaged(m, to, index);
@@ -261,9 +313,10 @@ async function carry(v: Move): Promise<Came | JumpError> {
     }
   } catch (e) {
     log(`jump failed: ${e instanceof Error ? e.message : e}${started && !v.half ? "; putting back" : ""}`);
+    await settled();
     if (v.half) throw e;
     if (started) {
-      const left = await giveUp(m, ours.tree, to, leave, v.aside);
+      const [left] = await together([giveUp(m, ours.tree, to, leave, v.aside), filled && unfillCopy(copy!, ours).catch((u) => log(`the copy ${copy!.dir}: ${u}`))]);
       for (const fn of back) try { fn(); } catch (u) { left.push(String(u)); }
       if (left.length) log(`not put back: ${left.join(", ")}`);
       v.half = v.touched = left.length > 0;
@@ -272,22 +325,23 @@ async function carry(v: Move): Promise<Came | JumpError> {
     if (leaving.length) { const bad = await fillSubmodules(repo, ours.head, own, true).catch((u) => [String(u)]); if (bad.length) log(`submodules of ${repo}: ${bad.join("; ")}`); } // what waited in them
     throw e;
   }
-  if (already && !clash.size) await placed(v, "main"); // it is in the folder, joined with what came
+  if (already && !clash.size) placed(v, "main"); // it is in the folder, joined with what came
   noteMove(v.note = { ...v.note, done: true });
 
   // The main folder is done. What follows does not undo it: work that does not get to its place stays in git stash.
   const came: Came = { late: [], subs: inSubs };
+  const take = async () => { const e = await filled; v.aside.push(...outAside); if (e) throw e; await takeCopy(copy!, cur!); };
   await Promise.all([
-    old && theirs ? leaveCopy(old, theirs, branch).then((late) => { came.late = late; }).catch((e) => log(`the former copy ${old.dir}: ${e}`)).then(() => placed(v, "copy")) : undefined,
-    copy && holder ? fillCopy(copy, ours, cur!, v.aside).catch((e) => { log(`${cur}: its work did not get into ${copy.dir}: ${e}`); if (isDirtyState(ours)) came.stuck = label; }) : undefined,
+    old && theirs ? leaveCopy(old, theirs, branch, seen).then((late) => { came.late = late; }).catch((e) => log(`the former copy ${old.dir}: ${e}`)).then(() => placed(v, "copy")) : undefined,
+    filled ? take().catch((e) => { log(`${cur}: its work did not get into ${copy!.dir}: ${e}`); if (isDirtyState(ours)) came.stuck = label; }) : undefined,
   ]);
   try {
     if (came.stuck) await toStash(m, ours, label);
     else if (!(copy && holder) && isDirtyState(ours) && (!already || clash.size)) {
       const files = already ? clash : new Set([...(await between(repo, ours.base, ours.tree)), ...(await between(repo, ours.base, ours.index))].map((c) => c.p));
-      came.aside = { sha: await toStash(m, ours, label), label, files: files.size };
+      came.aside = { sha: await toStash(m, ours, label, entry), label, files: files.size };
     }
-    await placed(v, "main");
+    placed(v, "main");
   } catch (e) { log(`"${label}" is not in git stash yet: ${e}`); } // git keeps it: cutMoves.ts puts it there
   if (!cur) came.loose = await looseOf(repo, ours.head, inSubs);
   return came;
@@ -319,8 +373,8 @@ async function tellOthers(v: Move, came: Came, out: string) {
 
 /** The branch being in place: the submodules it has are filled, LFS files left as pointers get their content; what did not work
  *  is told in the tab. */
-async function afterMove({ x, repo, branch }: Move) {
-  const bad = await fillSubmodules(repo, `refs/heads/${branch}`, branch).catch((e) => [String(e)]);
-  if (bad.length) { log(`submodules of ${repo}: ${bad.join("; ")}`); win?.webContents.send("tab-jump", x.id, "", { message: tr("main.submoduleNotFilled"), details: bad.join("\n") }); }
+async function afterMove({ x, repo, branch, at }: Move) {
+  const bad = await fillSubmodules(repo, at.tip, branch).catch((e) => [String(e)]);
+  if (bad.length) { log(`submodules of ${repo}: ${bad.join("; ")}`); win?.webContents.send("tab-jump", x.id, { message: tr("main.submoduleNotFilled"), details: bad.join("\n") }); }
   void healLfs(repo, x);
 }
