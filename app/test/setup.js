@@ -28,7 +28,12 @@ const electron = {
 };
 /** Programs the code wanted to start: each a list of the program and its arguments; none of them starts. */
 const started = [];
+const real = require("node:child_process").execFile;
+let git = false;
+/** The tests of moves work with real git, in their temporary folder. */
+const withGit = () => { git = true; };
 const start = (file, args, ...rest) => {
+  if (git && file === "git") return real(file, args, ...rest);
   started.push([file, ...(Array.isArray(args) ? args : [])]);
   const done = [args, ...rest].find((x) => typeof x === "function");
   if (done) setImmediate(() => done(new Error("no programs in the tests"), "", ""));
@@ -62,4 +67,4 @@ function addTab(id, members) {
   return tab;
 }
 
-module.exports = { addTab, main, out, started, tmp };
+module.exports = { addTab, main, out, started, tmp, withGit };

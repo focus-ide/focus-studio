@@ -1,0 +1,169 @@
+// Uncommitted work carried between branches and folders: real git, in a temporary folder.
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { test } = require("node:test");
+const { main, tmp, withGit } = require("./setup");
+
+withGit();
+process.env.GIT_CONFIG_COUNT = "3"; // the person's own settings must not decide what these tests see
+for (const [i, [k, v]] of [["core.autocrlf", "false"], ["protocol.file.allow", "always"], ["user.name", "t"]].entries()) { process.env[`GIT_CONFIG_KEY_${i}`] = k; process.env[`GIT_CONFIG_VALUE_${i}`] = v; }
+const W = main("git/workState"), S = main("git/submodules");
+const git = (dir, ...args) => execFileSync("git", ["-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8", stdio: "pipe" });
+const write = (dir, files) => { for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); } };
+const save = (dir) => { git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "x"); };
+const repo = (name) => { const d = path.join(tmp, name); fs.mkdirSync(d); git(d, "init", "-q", "-b", "main"); return d; };
+const read = (dir, f) => { try { return fs.readFileSync(path.join(dir, f), "utf8"); } catch { return undefined; } };
+const status = (dir) => git(dir, "-c", "core.quotepath=false", "status", "--porcelain", "-uall");
+const held = async (dir, fn) => { const f = await W.holdFolder(dir); assert.equal(typeof f, "object"); try { return await fn(f); } finally { f.release(); } };
+
+test("a folder goes to another state and back: what is staged, what is not, new and deleted files", async () => {
+  const d = repo("state");
+  write(d, { "a.txt": "a\n", "b.txt": "b\n", "in/c.txt": "c\n", "Case.txt": "x\n" });
+  save(d);
+  write(d, { "a.txt": "a staged\n", "new staged.txt": "n\n" });
+  git(d, "add", "-A");
+  write(d, { "a.txt": "a staged\nand not\n", "новый.txt": "ё\n" });
+  fs.rmSync(path.join(d, "in"), { recursive: true });
+  const before = status(d);
+  await held(d, async (f) => {
+    const s = await W.readState(f);
+    assert.equal(W.isDirtyState(s), true);
+    const other = git(d, "commit-tree", s.base, "-m", "clean").trim();
+    assert.deepEqual(await W.layState(f, s.tree, `${other}^{tree}`), { held: [], strays: [] });
+    await f.swap();
+    assert.equal(read(d, "новый.txt"), undefined);
+    assert.equal(read(d, "a.txt"), "a\n");
+    assert.equal(read(d, "in/c.txt"), "c\n");
+    await W.keepState(f, s, "refs/focus/moves/t/main", "label");
+  });
+  assert.equal(status(d), "");
+  await held(d, async (f) => {
+    const s = await W.stateOf(d, "refs/focus/moves/t/main");
+    assert.equal(s.label, "label");
+    await f.fresh();
+    await W.layState(f, s.base, s.tree);
+    await W.showStaged(f, s.tree, s.index);
+    await f.swap();
+  });
+  assert.equal(status(d), before);
+  assert.equal(read(d, "a.txt"), "a staged\nand not\n");
+  assert.equal(fs.existsSync(path.join(d, ".git", "index.lock")), false);
+});
+
+test("a move stopped half way is put back, a file git ignores in the way is kept", async () => {
+  const d = repo("back");
+  write(d, { "a.txt": "a\n", ".gitignore": "*.tmp\n" });
+  save(d);
+  git(d, "checkout", "-q", "-b", "other");
+  write(d, { "a.txt": "other\n", "b.txt": "b\n", "c.tmp": "of the branch\n" });
+  git(d, "add", "-f", "c.tmp");
+  save(d);
+  git(d, "checkout", "-q", "main");
+  write(d, { "a.txt": "mine\n", "c.tmp": "mine, ignored\n" });
+  const to = git(d, "rev-parse", "other^{tree}").trim();
+  await held(d, async (f) => {
+    const s = await W.readState(f), kept = [];
+    write(d, { "a.txt": "mine, later\n" }); // by an editor, after the folder was read
+    const r = await W.layState(f, s.tree, to, { kept });
+    assert.deepEqual(r, { held: [], strays: ["a.txt", "c.tmp"] });
+    assert.equal(read(d, "a.txt"), "other\n");
+    assert.equal(read(d, "c.tmp"), "of the branch\n");
+    assert.equal(read(path.join(d, ".git", W.KEPT), "c.tmp"), "mine, ignored\n");
+    assert.deepEqual([await W.giveUp(f, s.tree, to, [], kept), kept], [[], []]);
+  });
+  assert.equal(read(d, "a.txt"), "mine, later\n");
+  assert.equal(read(d, "c.tmp"), "mine, ignored\n");
+  assert.equal(read(d, "b.txt"), undefined);
+  assert.equal(status(d), " M a.txt\n");
+});
+
+test("a folder of ignored files where the branch has a file, a file where it has a folder, a file only announced to git", async () => {
+  const d = repo("ways");
+  write(d, { "tool/run.txt": "r\n", ".gitignore": "*.tmp\nout\n" });
+  save(d);
+  git(d, "checkout", "-q", "-b", "other");
+  fs.rmSync(path.join(d, "tool"), { recursive: true });
+  write(d, { "tool": "a file\n", "out/list.txt": "of the branch\n" });
+  git(d, "add", "-f", "out/list.txt");
+  save(d);
+  git(d, "checkout", "-q", "main");
+  write(d, { "tool/cache.tmp": "ignored\n", "out": "ignored as well\n", "later.txt": "l\n" });
+  git(d, "add", "-N", "later.txt");
+  const to = git(d, "rev-parse", "other^{tree}").trim();
+  await held(d, async (f) => {
+    const s = await W.readState(f), kept = [];
+    assert.deepEqual((await W.layState(f, s.tree, to, { kept })).held, []);
+    assert.deepEqual(["tool", "out/list.txt", "later.txt"].map((p) => read(d, p)), ["a file\n", "of the branch\n", undefined]);
+    assert.deepEqual(kept.map((k) => k.p).sort(), ["out", "tool"]);
+    assert.deepEqual([await W.giveUp(f, s.tree, to, [], kept), kept], [[], []]);
+  });
+  assert.deepEqual(["tool/run.txt", "tool/cache.tmp", "out", "later.txt"].map((p) => read(d, p)), ["r\n", "ignored\n", "ignored as well\n", "l\n"]);
+  assert.equal(status(d), " A later.txt\n");
+});
+
+test("a set-aside work joins the folder's own; a file changed differently in both stays the folder's", async () => {
+  const d = repo("join"), long = Array.from({ length: 20 }, (_, i) => `${i}\n`);
+  write(d, { "both.txt": long.join(""), "clash.txt": "1\n", "x.txt": "x\n" });
+  save(d);
+  write(d, { "both.txt": ["first\n", ...long].join(""), "clash.txt": "aside\n", "new.txt": "new\n" });
+  const sha = await held(d, async (f) => { const s = await W.readState(f); return W.toStash(f, s, "aside"); });
+  assert.match(git(d, "stash", "list"), /aside/);
+  git(d, "checkout", "-q", "--", ".");
+  fs.rmSync(path.join(d, "new.txt"));
+  git(d, "stash", "apply", "-q"); // git takes it as an entry of its own
+  assert.equal(status(d), " M both.txt\n M clash.txt\n?? new.txt\n");
+  git(d, "checkout", "-q", "--", ".");
+  fs.rmSync(path.join(d, "new.txt"));
+  write(d, { "both.txt": [...long, "last\n"].join(""), "clash.txt": "mine\n" });
+  await held(d, async (f) => {
+    const now = await W.readState(f), s = await W.fromStash(d, sha), { tree, clash } = await W.joinTrees(d, s.base, now.tree, s.tree);
+    assert.deepEqual(clash, ["clash.txt"]);
+    await W.layState(f, now.tree, tree);
+    await W.showStaged(f, tree, now.index);
+    await f.swap();
+  });
+  assert.equal(read(d, "both.txt"), ["first\n", ...long, "last\n"].join(""));
+  assert.equal(read(d, "clash.txt"), "mine\n");
+  assert.equal(status(d), " M both.txt\n M clash.txt\n?? new.txt\n");
+});
+
+test("a submodule leaves with its branch and comes back with the work in it", async () => {
+  const lib = repo("lib"), d = repo("sub"), files = { "a.txt": "one\n", "in/b.txt": "two\n" };
+  write(lib, files);
+  save(lib);
+  write(d, { "readme.txt": "r\n" });
+  save(d);
+  git(d, "checkout", "-q", "-b", "plain"); // the same folder, ordinary files
+  write(path.join(d, "lib"), { "a.txt": "plain\n" });
+  save(d);
+  git(d, "checkout", "-q", "main");
+  git(d, "submodule", "add", "-q", lib, "lib");
+  save(d);
+  write(path.join(d, "lib"), { "a.txt": "mine\n" });
+  fs.appendFileSync(path.join(d, ".git/modules/lib/info/exclude"), "*.tmp\n");
+  write(path.join(d, "lib"), { "cache.tmp": "ignored\n" });
+  const [from, to] = ["main", "plain"].map((b) => git(d, "rev-parse", b).trim());
+  await held(d, async (f) => {
+    const s = await W.readState(f), out = await S.leavingSubmodules(f, from, to, s.nested);
+    assert.deepEqual(out, [{ p: "lib", own: out[0].own, gone: true }]);
+    assert.equal(await S.keepSubmodule(path.join(d, "lib"), "main", out[0].own), true);
+    S.moveOut(f, "lib");
+    assert.deepEqual((await W.layState(f, s.tree, `${to}^{tree}`)).held, []);
+    git(d, "symbolic-ref", "HEAD", "refs/heads/plain");
+    await f.swap();
+  });
+  assert.equal(read(d, "lib/a.txt"), "plain\n");
+  assert.equal(status(d), "");
+  await held(d, async (f) => {
+    const s = await W.readState(f);
+    await W.layState(f, s.tree, `${from}^{tree}`);
+    git(d, "symbolic-ref", "HEAD", "refs/heads/main");
+    await f.swap();
+  });
+  assert.deepEqual(await S.fillSubmodules(d, "refs/heads/main", "main"), []);
+  assert.equal(read(d, "lib/cache.tmp"), "ignored\n");
+  assert.equal(read(d, "lib/a.txt"), "mine\n");
+  assert.equal(read(d, "lib/in/b.txt"), "two\n");
+});

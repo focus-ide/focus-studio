@@ -113,6 +113,8 @@ const CODE_PATTERNS = [
   "*.shader", "*.hlsl", "*.cginc", "*.compute", "*.glsl", "*.uss", "*.uxml", "*.template",
   "*.js", "*.ts", "*.py", "*.java", "*.h", "*.c", "*.cpp", "*.mm", "*.m", "*.gradle", "*.html", "*.css",
   "*.sh", "*.bat", "*.cmd", "*.ps1", ".gitignore", ".gitattributes", ".gitmodules",
+  // Unity's ids of the code and of folders: a file moved without its .meta gets a new id, and what refers to it breaks
+  "*.meta", "!*.*.meta", "*.cs.meta", "*.asmdef.meta", "*.asmref.meta",
 ];
 
 export function sanitize(name: string): string {
@@ -121,20 +123,20 @@ export function sanitize(name: string): string {
 
 const lfsOff = { GIT_LFS_SKIP_SMUDGE: "1" };
 
-/** git worktree without checkout + non-cone sparse checkout of code files. */
-export async function createThinCopy(repo: string, branch: string, dir: string): Promise<void> {
+/** git worktree without checkout + non-cone sparse checkout of code files. detach: at the commit `branch` names, on no branch. */
+export async function createThinCopy(repo: string, branch: string, dir: string, detach = false): Promise<void> {
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  await gitOk(repo, ["worktree", "add", "--no-checkout", dir, branch], lfsOff);
+  await gitOk(repo, ["worktree", "add", "--no-checkout", ...(detach ? ["--detach"] : []), dir, branch], lfsOff);
   try {
     await gitOk(dir, ["sparse-checkout", "set", "--no-cone", ...CODE_PATTERNS], lfsOff);
-    await gitOk(dir, ["checkout", "-f", branch], lfsOff);
+    await gitOk(dir, ["checkout", "-q", "-f", ...(detach ? ["--detach"] : []), branch], lfsOff);
   } catch (e) {
     await git(repo, ["worktree", "remove", "--force", dir]);
     throw e;
   }
 }
 
-async function isThinCopy(dir: string): Promise<boolean> {
+export async function isThinCopy(dir: string): Promise<boolean> {
   return (await git(dir, ["config", "--get", "core.sparseCheckout"])).out.trim() === "true";
 }
 
@@ -155,11 +157,9 @@ export async function branchHasWork(dir: string): Promise<{ dirty: boolean; unpu
  */
 export async function healStaleIndex(dir: string, branch: string): Promise<string | undefined> {
   if ((await git(dir, ["diff", "--cached", "--quiet"])).code === 0) return undefined;   // nothing staged
-  if ((await currentBranch(dir)) !== branch) return undefined;
-  const t = await git(dir, ["write-tree"]);
+  const [at, t, log] = await Promise.all([currentBranch(dir), git(dir, ["write-tree"]), git(dir, ["log", "-n", "400", "--format=%H %T", "HEAD"])]);
   const tree = t.code === 0 ? t.out.trim() : "";
-  if (!tree) return undefined;
-  const log = await git(dir, ["log", "-n", "400", "--format=%H %T", "HEAD"]);
+  if (at !== branch || !tree) return undefined;
   const rows = log.out.split(/\r?\n/).filter(Boolean).map((l) => l.split(" "));
   if (!rows.length || rows[0][1] === tree) return undefined;
   const old = rows.find((r) => r[1] === tree)?.[0];
@@ -199,10 +199,9 @@ async function unlinkFolders(dir: string) {
   }
 }
 
-// ---------- stash helpers (jump between tabs) ----------
+// ---------- a folder's work (jump between tabs) ----------
 
-// Submodules left out: git stash does not take them and a checkout does not touch them, so a dirty submodule must not
-// count as work to carry (the jump stopped with "stash did not record the changes").
+// Submodules left out: what is changed inside one is not the folder's own work (see submodules.ts).
 const STATUS = ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"];
 
 export async function isDirty(dir: string): Promise<boolean> {
@@ -211,125 +210,6 @@ export async function isDirty(dir: string): Promise<boolean> {
 
 export async function dirtyFiles(dir: string): Promise<string[]> {
   return (await git(dir, STATUS)).out.split(/\r?\n/).filter(Boolean);
-}
-
-// LFS smudge is skipped only in thin copies: git stash resets the folder to HEAD (and apply writes files), so in the
-// main folder a skipped smudge leaves every touched LFS file as a bare pointer that git status shows clean.
-async function lfsFor(dir: string): Promise<Record<string, string> | undefined> {
-  return (await isThinCopy(dir)) ? lfsOff : undefined;
-}
-
-/** Stash everything (incl. untracked); returns the stash commit or undefined when clean. Stays in the stash list. */
-export async function stashPush(dir: string, message: string): Promise<string | undefined> {
-  const dirty = await dirtyFiles(dir);
-  if (!dirty.length) return undefined;
-  const top = async () => (await git(dir, ["rev-parse", "-q", "--verify", "refs/stash"])).out.trim();
-  const before = await top(), env = await lfsFor(dir), args = ["stash", "push", "--include-untracked", "-m", message];
-  let r = await gitOnce(dir, args, env);
-  for (const ms of [200, 400, 800, 1600, 3200, 3800]) {
-    if (r.code === 0 || !isLockError(r.err)) break;
-    await new Promise((res) => setTimeout(res, ms));
-    // the work is in the stash already, only the folder was not cleaned: a second push would split it over two entries
-    r = (await top()) !== before ? await gitOnce(dir, ["reset", "-q", "--hard", "HEAD"], env) : await gitOnce(dir, args, env);
-  }
-  if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${(r.err || r.out).trim()}`);
-  const out = r.out, after = await top();
-  if (!after || after === before) {
-    // git status sees changes that git stash does not take: name them, so it is clear what holds the folder.
-    const list = dirty.slice(0, 12).join("\n") + (dirty.length > 12 ? `\n... +${dirty.length - 12}` : "");
-    throw new Error(`stash did not record the changes in ${dir}:\n${list}\n${out.trim()}`);
-  }
-  return after;
-}
-
-/** Paths a stash touches (tracked and untracked). */
-async function stashPaths(dir: string, sha: string): Promise<string[]> {
-  const tracked = (await git(dir, ["diff", "--name-only", `${sha}^1`, sha])).out.split(/\r?\n/).filter(Boolean);
-  const u = await git(dir, ["rev-parse", "-q", "--verify", `${sha}^3`]);
-  const untracked = u.code === 0 ? (await git(dir, ["ls-tree", "-r", "--name-only", `${sha}^3`])).out.split(/\r?\n/).filter(Boolean) : [];
-  return [...new Set([...tracked, ...untracked])];
-}
-
-/** Apply a stash commit (index too). In a thin copy its paths are checked out first. */
-export async function stashApply(dir: string, sha: string): Promise<void> {
-  const thin = await isThinCopy(dir), env = thin ? lfsOff : undefined;
-  if (thin) {
-    const paths = await stashPaths(dir, sha);
-    if (paths.length) await gitOk(dir, ["sparse-checkout", "add", ...paths.map((p) => "/" + p.replace(/([*?[\]!#\\])/g, "\\$1"))], lfsOff);
-  }
-  const r = await git(dir, ["stash", "apply", "--index", sha], env);
-  if (r.code !== 0) {
-    const r2 = await git(dir, ["stash", "apply", sha], env); // index could not be restored: keep the content at least
-    if (r2.code !== 0) throw new Error(`stash apply: ${(r.err || r.out).trim()}`);
-  }
-}
-
-/** The file lies in a repository of its own inside the folder: a submodule, or one git knows nothing of. */
-function inOtherRepo(dir: string, p: string): boolean {
-  for (let d = path.posix.dirname(p); d !== "."; d = path.posix.dirname(d)) if (fs.existsSync(path.join(dir, d, ".git"))) return true;
-  return false;
-}
-/** The first submodule here (its files are in the folder) that branch `branch` has as ordinary files: git does not check
- *  them out over the submodule's own. */
-export async function submoduleInTheWay(dir: string, branch: string): Promise<string | undefined> {
-  const subs = (await git(dir, ["ls-files", "-s", "-z"])).out.split("\0").filter((l) => l.startsWith("160000 ")).map((l) => l.slice(l.indexOf("\t") + 1));
-  for (const p of subs) {
-    if (!fs.existsSync(path.join(dir, p, ".git"))) continue;
-    if (/^\d+ (?:tree|blob) /.test((await git(dir, ["ls-tree", branch, "--", p])).out)) return p;
-  }
-  return undefined;
-}
-
-/** Takes away new files that a move brought into a folder and that are not wanted there after all: each only while git does
- *  not track it there and it is still exactly the blob it came from. Whatever else lies in the folder is not touched, and
- *  nothing of a submodule: its files are not tracked here either, and may well be the same as the branch's. */
-async function dropNewFiles(dir: string, list: { sha: string; p: string }[]) {
-  const here = list.filter((f) => !f.p.includes("\n") && fs.existsSync(path.join(dir, f.p)));
-  if (!here.length) return;
-  const tracked = new Set((await git(dir, ["ls-files", "-z"])).out.split("\0"));
-  const loose = here.filter((f) => !tracked.has(f.p) && !inOtherRepo(dir, f.p));
-  if (!loose.length) return;
-  const now = (await git(dir, ["hash-object", "--stdin-paths"], undefined, loose.map((f) => f.p).join("\n") + "\n")).out.split(/\r?\n/);
-  loose.forEach((f, i) => { if (now[i] === f.sha) try { fs.unlinkSync(path.join(dir, f.p)); } catch { /* held: it stays */ } });
-}
-/** The new (untracked) files a stash brought. */
-export async function dropStashFiles(dir: string, sha: string) {
-  const r = await git(dir, ["ls-tree", "-r", "-z", `${sha}^3`]);
-  if (r.code !== 0) return; // it holds none
-  await dropNewFiles(dir, r.out.split("\0").flatMap((l) => { const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(l); return m ? [{ sha: m[1], p: m[2] }] : []; }));
-}
-/** The files branch `to` has over branch `from`, left by a checkout that stopped half way. */
-export async function dropBranchFiles(dir: string, from: string, to: string) {
-  const parts = (await git(dir, ["diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--diff-filter=A", from, to])).out.split("\0");
-  const list: { sha: string; p: string }[] = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) { const sha = parts[i].split(" ")[3]; if (sha) list.push({ sha, p: parts[i + 1] }); }
-  await dropNewFiles(dir, list);
-}
-
-/** Checks out a branch in a folder without changes of its own, and makes sure of it: a file another program holds keeps the
- *  former branch's text, git goes on and calls that success - the file would look like somebody's edit undoing the branch.
- *  Such files are tried again for some seconds; still held, it throws and names them. force: the folder's changes go. from:
- *  the branch it leaves, when HEAD does not tell it. */
-export async function switchTo(dir: string, branch: string, force = false, from = "HEAD"): Promise<void> {
-  const was = (await git(dir, ["rev-parse", from])).out.trim();
-  const r = await git(dir, ["checkout", "-q", ...(force ? ["-f"] : []), branch]);
-  // (on the way back a file held all the while has the right text already: git complains of it all the same)
-  if (r.code !== 0 && !(force && (await currentBranch(dir)) === branch)) throw new Error(`git checkout ${branch}: ${(r.err || r.out).trim()}`);
-  let held: string[] = [];
-  for (const ms of [0, 300, 700, 1500, 3000]) {
-    if (ms) await new Promise((res) => setTimeout(res, ms));
-    if (held.length) await git(dir, ["checkout", "-q", "HEAD", "--", ...held.slice(0, 100)]);
-    held = [];
-    const dirty = (await git(dir, ["diff", "--name-only", "-z", "--ignore-submodules=all"])).out.split("\0").filter(Boolean);
-    if (!dirty.length) return;
-    const old = new Map<string, string>(); // what these files were on the former branch
-    for (const l of (await git(dir, ["ls-tree", "-z", was, "--", ...dirty.slice(0, 200)])).out.split("\0")) { const m = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(l); if (m) old.set(m[2], m[1]); }
-    const ask = [...old.keys()].filter((p) => !p.includes("\n") && fs.existsSync(path.join(dir, p)));
-    const now = ask.length ? (await git(dir, ["hash-object", "--stdin-paths"], undefined, ask.join("\n") + "\n")).out.split(/\r?\n/) : [];
-    held = ask.filter((p, i) => now[i] === old.get(p));
-    if (!held.length) return; // changes of another kind (line endings): not files left behind
-  }
-  throw new Error(`another program holds files of ${dir}: ${held.slice(0, 8).join(", ")}${held.length > 8 ? ` and ${held.length - 8} more` : ""}`);
 }
 
 /** What git has begun in the folder and not finished: a merge, a rebase... Setting work aside would lose that it was one. */
@@ -721,9 +601,7 @@ async function lfsPointerFiles(dir: string): Promise<string[]> {
  * undefined: not an LFS repository or git-lfs missing (nothing to do); else what was found and what is left.
  */
 export async function lfsRepair(dir: string, noPrompt?: Record<string, string>): Promise<{ found: number; left: string[]; pulled: boolean } | undefined> {
-  let attrs = "";
-  try { attrs = fs.readFileSync(path.join(dir, ".gitattributes"), "utf8"); } catch { return undefined; }
-  if (!/filter=lfs/.test(attrs) || (await git(dir, ["lfs", "version"])).code !== 0) return undefined;
+  if ((await git(dir, ["grep", "-q", "filter=lfs", "--", ":(glob)**/.gitattributes"])).code !== 0 || (await git(dir, ["lfs", "version"])).code !== 0) return undefined;
   const found = await lfsPointerFiles(dir);
   if (!found.length) return { found: 0, left: [], pulled: false };
   await git(dir, ["lfs", "checkout"]);

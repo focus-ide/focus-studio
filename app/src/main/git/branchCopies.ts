@@ -157,23 +157,45 @@ export async function restoreThinCopy(repo: string, branch: string, dir: string)
     }
     throw new Error(tr("main.copyDirty", { dir }));
   }
+  await clearPlace(repo, dir);
+  await G.createThinCopy(repo, branch, dir);
+}
+async function clearPlace(repo: string, dir: string) {
   if (fs.existsSync(dir)) {
     try { fs.rmdirSync(dir); } // empty
     catch { const old = `${dir}.old-${Date.now().toString(36)}`; fs.renameSync(dir, old); log(`${dir} is no copy of git's any more: kept as ${old}`); }
   }
   await G.git(repo, ["worktree", "prune"]);
-  await G.createThinCopy(repo, branch, dir);
 }
 
-/** Commits made in a detached copy that no branch has get a branch of their own before the copy moves on. */
-async function keepLoose(dir: string, branch: string) {
-  if (await G.currentBranch(dir)) return;
-  const held = await G.git(dir, ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes"]);
-  if (held.code !== 0 || held.out.trim()) return;
+/** A copy at the commit the main folder stands at (at), on no branch: the branch that leaves the folder comes to it with its
+ *  work (mainMove.ts). */
+export async function copyOfMain(t: Tab, repo: string, dir: string, at: string) {
+  if (fs.existsSync(path.join(dir, ".git")) && (await G.isRepo(dir))) {
+    const [dirty, on] = await Promise.all([G.isDirty(dir), G.gitOk(dir, ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"])]);
+    if (dirty) throw new Error(tr("main.copyDirty", { dir }));
+    if (on.trim().split(/\s+/).join() === `${at},HEAD`) return;
+    await keepLoose(dir, path.basename(dir));
+    await G.gitOk(dir, ["checkout", "-q", "-f", "--detach", at], { GIT_LFS_SKIP_SMUDGE: "1" });
+    return;
+  }
+  await clearPlace(repo, dir);
+  await G.createThinCopy(repo, at, dir, true);
+  await seedIndex(repo, dir, at);
+  Versions.hideCopies(t.home);
+}
+
+/** Commits made on no branch (a detached folder), which no branch has, get a branch of their own before the folder moves on:
+ *  its name. */
+export async function keepLoose(dir: string, branch: string): Promise<string | undefined> {
+  if (await G.currentBranch(dir)) return undefined;
+  const held = await G.git(dir, ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"]);
+  if (held.code !== 0 || held.out.trim()) return undefined;
   const name = `${branch}-kept-${(await G.git(dir, ["rev-parse", "--short=8", "HEAD"])).out.trim()}`;
   const r = await G.git(dir, ["branch", name, "HEAD"]);
   log(`${dir}: commits of no branch ${r.code === 0 ? `kept as ${name}` : `not kept: ${r.err.trim()}`}`);
   if (r.code !== 0) throw new Error(tr("main.copyDirty", { dir }));
+  return name;
 }
 
 /**

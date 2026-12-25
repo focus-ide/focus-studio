@@ -18,7 +18,7 @@ async function indexLockOf(dir: string): Promise<string | undefined> {
 }
 
 /** Running git processes whose command line names this folder (cwd of other programs cannot be read). */
-function gitProcessesOn(dir: string): Promise<number> {
+export function gitProcessesOn(dir: string): Promise<number> {
   const needles = [path.resolve(dir).toLowerCase(), path.resolve(dir).toLowerCase().split(path.sep).join("/")];
   // one that writes and names no folder may work in this one
   const writes = /\bgit(\.exe)?["']?\s+(?!.*\s-C\s)(.*\s)?(add|commit|checkout|switch|merge|rebase|stash|reset|pull|cherry-pick|revert|restore|rm|mv|am|apply|gc|lfs)\b/i;

@@ -1,0 +1,429 @@
+// A folder's uncommitted work read into git's objects, and a folder brought from one such state to another. The work is safe
+// before anything in the folder is touched; only the files that differ between the two states are written, one by one, so a file
+// another program holds is known by its name. (git stash empties the folder first, keeps one numbered list for everybody and
+// stops half way at a held file.)
+import * as fs from "fs";
+import * as path from "path";
+import { log } from "../core/log";
+import { sleep } from "../core/processes";
+import { git, gitOk, isThinCopy } from "./git";
+import { freeIndexLock } from "./indexLock";
+
+/** index: the tree of what is staged; tree: of everything in the folder, new files too; base: of its commit, head. */
+export interface WorkState { head: string; base: string; index: string; tree: string }
+export interface Entry { mode: string; sha: string }
+export interface Change { p: string; was?: Entry; now?: Entry }
+
+const LINK = "160000", NONE = "0".repeat(40);
+const isLink = (c: Change) => c.was?.mode === LINK || c.now?.mode === LINK;
+export const isDirtyState = (s: WorkState) => s.tree !== s.base || s.index !== s.base;
+const lines = (list: string[]) => list.map((l) => l + "\0").join("");
+/** Commits made here are never of a branch: they need no name of the person's (who may have set none). */
+const BY = { GIT_AUTHOR_NAME: "Focus", GIT_AUTHOR_EMAIL: "focus@localhost", GIT_COMMITTER_NAME: "Focus", GIT_COMMITTER_EMAIL: "focus@localhost" };
+
+/** All at once, and none goes on when one has failed: a git of a step that failed must not work in a folder let go. */
+export async function together<T extends readonly unknown[]>(jobs: readonly [...T]): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+  const got = await Promise.allSettled(jobs);
+  for (const g of got) if (g.status === "rejected") throw g.reason;
+  return got.map((g) => (g as PromiseFulfilledResult<unknown>).value) as { -readonly [K in keyof T]: Awaited<T[K]> };
+}
+
+/** Files another program holds: the message names them. */
+export class HeldFiles extends Error {
+  constructor(readonly dir: string, readonly files: string[]) {
+    super(`another program holds files of ${dir}: ${files.slice(0, 8).join(", ")}${files.length > 8 ? ` and ${files.length - 8} more` : ""}`);
+  }
+}
+
+/**
+ * A folder whose index.lock Focus holds, as git's own commands do: the git of others waits or refuses while the folder is on
+ * its way. The work goes on in an index of Focus's own beside it; swap() puts that one in its place, release() leaves the
+ * folder's as it was.
+ */
+export class HeldFolder {
+  readonly idx: string;
+  readonly env: Record<string, string>;
+  /** The project's git folder (that of a copy lies inside it and goes with the copy). */
+  readonly common: string;
+  private locked = true;
+  /** heldAt: when the lock was taken, by the clock of the drive. */
+  constructor(readonly dir: string, readonly gd: string, readonly thin: boolean, private readonly heldAt: Date) {
+    this.idx = path.join(gd, "focus-index");
+    // a big file whose content cannot be had now stays a pointer and is told of (lfsHeal.ts): it does not stop the rest;
+    // a branch's copy does without the content of all of them
+    const copy = path.basename(path.dirname(gd)) === "worktrees";
+    this.common = copy ? path.dirname(path.dirname(gd)) : gd;
+    this.env = { ...BY, GIT_INDEX_FILE: this.idx, GIT_LFS_SKIP_DOWNLOAD_ERRORS: "1", ...(thin && copy ? { GIT_LFS_SKIP_SMUDGE: "1" } : {}) };
+  }
+  ok(args: string[], input?: string) { return gitOk(this.dir, args, this.env, input); }
+  run(args: string[], input?: string, env?: Record<string, string>) { return git(this.dir, args, { ...this.env, ...env }, input); }
+  /** Focus's own index starts as the folder's. */
+  async fresh() {
+    const own = path.join(this.gd, "index");
+    fs.rmSync(`${this.idx}.lock`, { force: true }); // of a git killed with Focus
+    if (fs.existsSync(own)) {
+      await fs.promises.copyFile(own, this.idx);
+      fs.utimesSync(this.idx, new Date(), fs.statSync(own).mtime);
+    } else await this.ok(["read-tree", "--empty"]);
+  }
+  /** Git reads a file again whose time is not older than the index's own: it may have been written since. now(): the clock of
+   *  this drive; dated(): the index holds what the files were at that moment. */
+  now(): Date {
+    const f = path.join(this.gd, "focus-clock");
+    fs.writeFileSync(f, "");
+    return fs.statSync(f).mtime;
+  }
+  dated(at: Date) { fs.utimesSync(this.idx, at, at); }
+  /** The files Focus itself is writing are not read again at every step (each big one through its filter). */
+  trust() { this.dated(new Date(Date.now() + 60_000)); }
+  async swap() {
+    const lock = path.join(this.gd, "index.lock");
+    await fs.promises.copyFile(this.idx, lock);
+    fs.utimesSync(lock, this.heldAt, this.heldAt); // whatever was written since is looked at by the next git status
+    await this.put(lock);
+    this.locked = false;
+  }
+  /** A file becomes the folder's index. */
+  async put(file: string) {
+    for (let i = 0; ; i++) {
+      try { fs.renameSync(file, path.join(this.gd, "index")); return; } // (a program reading the old one holds it for a moment)
+      catch (e) { if (i >= 50) throw e; await sleep(100); }
+    }
+  }
+  release() {
+    if (this.locked) try { fs.rmSync(path.join(this.gd, "index.lock"), { force: true }); } catch (e) { log(`index.lock of ${this.dir}: ${e}`); }
+    this.locked = false;
+    for (const f of [this.idx, `${this.idx}.lock`, path.join(this.gd, "focus-clock")]) try { fs.rmSync(f, { force: true }); } catch { /* the next one writes over it */ }
+  }
+}
+
+export const gitDirOf = async (dir: string) => path.resolve((await gitOk(dir, ["rev-parse", "--absolute-git-dir"])).trim());
+
+/** Takes the folder's index.lock; a string: why not. One that comes and goes (an editor looking at git) is outwaited. */
+export async function holdFolder(dir: string, its?: string): Promise<HeldFolder | string> {
+  const [gd, thin] = await Promise.all([its ?? gitDirOf(dir), isThinCopy(dir)]), lock = path.join(gd, "index.lock");
+  for (const end = Date.now() + 10_000; ; ) {
+    try { fs.writeFileSync(lock, "", { flag: "wx" }); return new HeldFolder(dir, gd, thin, fs.statSync(lock).mtime); }
+    catch (e) { if (!/EEXIST|EPERM|EBUSY|EACCES/.test(String((e as NodeJS.ErrnoException).code))) throw e; }
+    let age = 0;
+    try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* gone again */ }
+    if (age > 10_000 || Date.now() > end) { const why = await freeIndexLock(dir); if (why) return why; }
+    else await sleep(40);
+  }
+}
+
+/** What differs between two trees. */
+export async function between(dir: string, from: string, to: string): Promise<Change[]> {
+  if (from === to) return [];
+  return parseRaw(await gitOk(dir, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", from, to]));
+}
+function parseRaw(out: string): Change[] {
+  const parts = out.split("\0"), list: Change[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [m1, m2, s1, s2] = parts[i].replace(/^:/, "").split(" ");
+    list.push({ p: parts[i + 1], ...(/^0+$/.test(m1) ? {} : { was: { mode: m1, sha: s1 } }), ...(/^0+$/.test(m2) ? {} : { now: { mode: m2, sha: s2 } }) });
+  }
+  return list;
+}
+const infoLine = (p: string, e?: Entry) => (e ? `${e.mode} ${e.sha} 0\t${p}` : `0 ${NONE} 0\t${p}`);
+
+/** The folder's state now, its files left alone. Focus's own index is the whole of it after that. nested: repositories lying in
+ *  the folder that git does not know here (they are not its work). */
+export async function readState(f: HeldFolder): Promise<WorkState & { nested: string[] }> {
+  await f.fresh();
+  const [at, index] = (await together([f.ok(["rev-parse", "HEAD", "HEAD^{tree}"]), f.ok(["write-tree"])])).map((o) => o.trim()), [head, base] = at.split(/\s+/);
+  return { head, base, index, ...(await readAgain(f, index)) };
+}
+/** The same once more: what was written since comes in. */
+export async function readAgain(f: HeldFolder, index: string, was = index): Promise<{ tree: string; nested: string[] }> {
+  const at = f.now(), done = (tree: string, nested: string[] = []) => { f.dated(at); return { tree, nested }; };
+  const args = ["-c", "advice.addEmbeddedRepo=false", "-c", "core.safecrlf=false", "add", "-A", "--ignore-errors", ...(f.thin ? ["--sparse"] : [])];
+  for (const ms of [300, 700, 1500, 3000, 0]) {
+    const r = await f.run(args);
+    if (r.code === 0) break;
+    const shut = [...r.err.matchAll(/unable to index file '(.+)'/g)].map((x) => x[1]);
+    if (!shut.length) throw new Error(`git add: ${r.err.trim()}`);
+    const known = new Set((await f.ok(["ls-files", "-z", "--", ...shut.slice(0, 100).map((p) => `:(literal)${p}`)])).split("\0"));
+    if (!shut.some((p) => known.has(p))) { log(`files of ${f.dir} nobody else may read stay where they are: ${shut.join(", ")}`); break; }
+    if (!ms) throw new HeldFiles(f.dir, shut.filter((p) => known.has(p)));
+    await sleep(ms);
+  }
+  const now = (await f.ok(["write-tree"])).trim();
+  if (now === index || now === was) return done(now);
+  // submodules stay as the index had them: where one stands is not a change of the folder's files (submodules.ts)
+  const links = parseRaw(await f.ok(["diff-index", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", index])).filter(isLink);
+  if (!links.length) return done(now);
+  await f.ok(["update-index", "-z", "--index-info"], lines(links.map((c) => infoLine(c.p, c.was))));
+  return done((await f.ok(["write-tree"])).trim(), links.filter((c) => !c.was).map((c) => c.p));
+}
+
+/** A branch's copy has only the code out: these files of a work about to be laid there as well. */
+export async function openPaths(f: HeldFolder, files: string[]) {
+  if (f.thin && files.length) await f.ok(["sparse-checkout", "add", "--stdin"], files.map((p) => "/" + p.replace(/([*?[\]!#\\])/g, "\\$1") + "\n").join(""));
+}
+/** Focus's own index becomes that of a state whose files lie in the folder: what is staged, and what is not. */
+export async function showStaged(f: HeldFolder, tree: string, index: string) {
+  if (tree !== index) await f.ok(["read-tree", "-m", "-i", tree, index]);
+}
+
+/** When a file was last written and its size; empty: no file. */
+const stampOf = (p: string) => { try { const s = fs.lstatSync(p); return `${s.mtimeMs}:${s.size}`; } catch { return ""; } };
+const there = (p: string) => { try { fs.lstatSync(p); return true; } catch { return false; } };
+/** What the files are now, as git would store them ("": cannot be read); raw: to the byte. */
+async function hashes(f: HeldFolder, files: string[], raw: string[] = []): Promise<Map<string, string>> {
+  const out = new Map<string, string>(), ask = files.filter((p) => !p.includes("\n") && there(path.join(f.dir, p)));
+  for (let i = 0; i < ask.length; i += 500) {
+    const part = ask.slice(i, i + 500), got = (await f.run(["hash-object", ...raw, "--stdin-paths"], part.join("\n") + "\n")).out.split(/\r?\n/).filter(Boolean);
+    if (got.length === part.length) part.forEach((p, k) => out.set(p, got[k]));
+    else for (const p of part) out.set(p, (await f.run(["hash-object", ...raw, "--", p])).out.trim()); // one that cannot be read ends the whole list
+  }
+  return out;
+}
+/** Out of the way under another name: a program or a library in use cannot be deleted, but it can be moved. Where it is now. */
+function putAway(f: HeldFolder, p: string, into: string): string | undefined {
+  const from = path.join(f.dir, p);
+  let to = path.join(into, p);
+  try {
+    if (there(to)) to = `${to}.${Date.now().toString(36)}`;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    try { fs.renameSync(from, to); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+      fs.cpSync(from, to, { recursive: true }); // the copy lies on another drive than the project
+      fs.rmSync(from, { recursive: true });
+    }
+    return to;
+  } catch (e) { log(`${p} of ${f.dir} cannot be moved: ${e}`); return undefined; }
+}
+export const BIN = "focus-bin", KEPT = "focus-kept";
+export const emptyBin = (gd: string) => fs.rm(path.join(gd, BIN), { recursive: true, force: true }, () => undefined);
+/** A file somebody else has there, moved to the project's git folder (KEPT): p was its place, at is where it lies. first: it lay
+ *  there before anything was written (one found later may be a file of Focus's own, written by half). */
+export interface Kept { p: string; at: string; first: boolean }
+/** What was moved out of the way before anything was written goes back to its place, where nothing lies or only what state `to`
+ *  has there. Returned: those that did; `kept`: the rest. */
+async function unkeep(f: HeldFolder, kept: Kept[], to: string): Promise<Set<string>> {
+  const done = new Set<string>();
+  if (!kept.length) return done;
+  const mine = new Map((await f.ok(["ls-tree", "-r", "-z", to])).split("\0").map((l) => [l.slice(l.indexOf("\t") + 1), l.slice(0, l.indexOf("\t")).split(" ")[2]]));
+  const is = await hashes(f, kept.map((k) => k.p));
+  for (const k of kept.filter((x) => x.first)) try {
+    const at = path.join(f.dir, k.p);
+    if (is.get(k.p) && is.get(k.p) === mine.get(k.p)) fs.unlinkSync(at);
+    if (there(at)) continue;
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.renameSync(k.at, at);
+    done.add(k.p);
+  } catch (e) { log(`${k.p} stays in ${k.at}: ${e}`); }
+  kept.splice(0, kept.length, ...kept.filter((k) => !done.has(k.p)));
+  return done;
+}
+function remove(f: HeldFolder, p: string): boolean {
+  const full = path.join(f.dir, p);
+  try { fs.unlinkSync(full); } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && !putAway(f, p, path.join(f.gd, BIN))) return false;
+  }
+  for (let d = path.dirname(full); d.length > f.dir.length; d = path.dirname(d)) try { fs.rmdirSync(d); } catch { break; }
+  return true;
+}
+
+/** leave: files that are not touched. mixed: the folder is somewhere between the two states. stay: a file of somebody else's
+ *  stays where it is (and is left out), else it goes to KEPT and into `kept`. */
+export interface Lay { leave?: Set<string>; mixed?: boolean; stay?: boolean; kept?: Kept[] }
+/**
+ * Brings the folder's files from state `from` (its own index is at it) to state `to`. held: files another program did not let
+ * go for some seconds; they are as they were. strays: files that are neither the one nor the other, written by somebody since
+ * the folder was read or ignored by git: nothing is laid over them.
+ */
+export async function layState(f: HeldFolder, from: string, to: string, o: Lay = {}): Promise<{ held: string[]; strays: string[] }> {
+  if (from === to) return { held: [], strays: [] };
+  const begun = Date.now() - 100;
+  const [all, off] = await together([between(f.dir, from, to), o.mixed ? "" : f.ok(["diff-files", "--name-only", "-z", "--ignore-submodules=all"])]);
+  const touched = new Set(off.split("\0")), list = all.filter((c) => !isLink(c) && !o.leave?.has(c.p));
+  const seen = new Map(list.map((c) => [c.p, stampOf(path.join(f.dir, c.p))])); // each as it was when last looked at
+  for (const [p, x] of seen) if (x && Number(x.split(":")[0]) >= begun) touched.add(p);
+  f.trust();
+  await f.ok(["read-tree", "-m", "-i", from, to]);
+  f.trust();
+  const gone = new Set(list.filter((c) => !c.now).map((c) => c.p.toLowerCase())), want = new Map(list.map((c) => [c.p, c])), strays: string[] = [];
+  let dels = list.filter((c) => !c.now).map((c) => c.p), puts = list.filter((c) => c.now).map((c) => c.p), first = true;
+  const full = (p: string) => path.join(f.dir, p), isDir = (p: string) => { try { return fs.lstatSync(full(p)).isDirectory(); } catch { return false; } };
+
+  /** Somebody else's: out of the way, or left alone. False: it cannot be moved now. */
+  const aside = (p: string): boolean => {
+    if (!o.stay) {
+      const at = putAway(f, p, path.join(f.common, KEPT));
+      if (!at) return false;
+      o.kept?.push({ p, at, first });
+    } else puts = puts.filter((x) => x !== p);
+    dels = dels.filter((x) => x !== p); // (it is gone, or stays; one written there anew is somebody's again)
+    strays.push(p);
+    return true;
+  };
+  /** Files that are not what either state has. Returns those that stay in the way: not to be written over. */
+  const sort = async (files: string[]) => {
+    for (const p of files) seen.set(p, stampOf(full(p)));
+    const is = await hashes(f, files), known = (p: string, h?: string) => !!h && (h === want.get(p)!.was?.sha || h === want.get(p)!.now?.sha);
+    const odd = files.filter((p) => is.get(p) && !known(p, is.get(p))), bytes = await hashes(f, odd, ["--no-filters"]); // (one stored past the rules for its kind, line ends or LFS)
+    return { is, shut: new Set(odd.filter((p) => !known(p, bytes.get(p)) && !aside(p))) };
+  };
+  // a file where the state has a folder
+  const up = (p: string): string[] => { const d = path.posix.dirname(p); return d === "." ? [] : [d, ...up(d)]; };
+  for (const d of new Set(puts.flatMap(up))) if (!gone.has(d.toLowerCase()) && there(full(d)) && !isDir(d)) {
+    if (o.stay) { strays.push(d); puts = puts.filter((p) => !p.startsWith(d + "/")); } else if (!aside(d)) return { held: [d], strays };
+  }
+  const ask = [...dels, ...puts].filter((p) => (o.mixed || touched.has(p) || (!want.get(p)!.was && !gone.has(p.toLowerCase()))) && there(full(p)));
+  let shut = new Set<string>();
+  if (ask.length) { const a = await sort(ask); shut = a.shut; puts = puts.filter((p) => gone.has(p.toLowerCase()) || a.is.get(p) !== want.get(p)!.now!.sha); } // (one renamed in its letters alone goes with its old name, and is written anew)
+
+  for (const ms of [0, 300, 700, 1500, 3000]) {
+    if (ms) { // whoever held them may have written them
+      await sleep(ms);
+      first = false;
+      shut = (await sort([...dels, ...puts])).shut;
+      for (const p of puts) if (!shut.has(p) && there(full(p)) && !isDir(p)) putAway(f, p, path.join(f.gd, BIN));
+    }
+    const late = [...dels, ...puts].filter((p) => !shut.has(p) && stampOf(full(p)) !== seen.get(p)); // written since the look at them
+    if (late.length) for (const p of (await sort(late)).shut) shut.add(p);
+    dels = dels.filter((p) => shut.has(p) || !remove(f, p));
+    for (const p of puts) if (isDir(p) && (dels.some((d) => d.startsWith(p + "/")) || !aside(p))) shut.add(p); // a folder with files git ignores where the state has a file
+    const write = puts.filter((p) => !shut.has(p));
+    if (write.length) {
+      const args = ["checkout-index", "-f", "-u", "-q", "-z", "--stdin"];
+      let r = await f.run(args, lines(write));
+      if (r.code !== 0 && /smudge filter|external filter/i.test(r.err)) { log(`lfs: ${r.err.trim().slice(0, 300)}`); r = await f.run(args, lines(write), { GIT_LFS_SKIP_SMUDGE: "1" }); }
+      f.trust();
+      const left = new Set((await f.ok(["diff-files", "--name-only", "-z", "--ignore-submodules=all"])).split("\0")), miss = write.filter((p) => left.has(p) && !p.includes("\n")), is = await hashes(f, miss);
+      // not written, or by half; when git wrote them all, one that is something else was written over by another program since: its own
+      const old = miss.filter((p) => { const h = is.get(p); return h !== want.get(p)!.now!.sha && (r.code !== 0 || !h || h === want.get(p)!.was?.sha); }), bytes = await hashes(f, old, ["--no-filters"]);
+      puts = [...puts.filter((p) => shut.has(p)), ...old.filter((p) => !bytes.get(p) || bytes.get(p) !== want.get(p)!.now!.sha)];
+    }
+    if (!dels.length && !puts.length) break;
+  }
+  return { held: [...dels, ...puts], strays };
+}
+
+/** Files written anew may have another length than the folder's own index knows (their line ends), and git takes such a one for
+ *  changed without reading it: the index gets to know them again. Its lock is held, nobody else writes it. */
+async function knowAgain(f: HeldFolder) {
+  const own = path.join(f.gd, "index"), tmp = path.join(f.gd, "focus-again"), env = { GIT_INDEX_FILE: tmp };
+  if (!fs.existsSync(own)) return;
+  try {
+    await fs.promises.copyFile(own, tmp);
+    fs.utimesSync(tmp, new Date(), fs.statSync(own).mtime);
+    const off = parseRaw((await f.run(["diff-files", "--raw", "-z", "--no-abbrev", "--ignore-submodules=all"], undefined, env)).out).filter((c) => c.was && c.now?.mode === c.was.mode && !isLink(c));
+    const is = await hashes(f, off.map((c) => c.p)), same = off.filter((c) => is.get(c.p) === c.was!.sha);
+    if (!same.length || (await f.run(["update-index", "-z", "--index-info"], lines(same.map((c) => infoLine(c.p, c.was))), env)).code !== 0) return;
+    await f.run(["update-index", "-q", "--refresh"], undefined, env);
+    await f.put(tmp);
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+
+/** Whatever became of a folder on its way to state `to`: its files are those of `tree` again. What is not. */
+export async function putBack(f: HeldFolder, tree: string, to: string, o: Lay = {}): Promise<string[]> {
+  if (tree === to) return [];
+  try {
+    fs.rmSync(`${f.idx}.lock`, { force: true });
+    await f.ok(["read-tree", to]);
+    const { held } = await layState(f, to, tree, { ...o, mixed: true });
+    await knowAgain(f).catch((e) => log(`index of ${f.dir}: ${e}`));
+    return held;
+  } catch (e) { return [e instanceof Error ? e.message : String(e)]; }
+}
+
+/** A laying given up: the same, and what was moved out of its way lies in its place again (what does not is left in `kept`). */
+export async function giveUp(f: HeldFolder, tree: string, to: string, leave: Iterable<string>, kept: Kept[]): Promise<string[]> {
+  const back = (at: string) => unkeep(f, kept, at).catch((e) => { log(`${f.dir}: ${e}`); return new Set<string>(); });
+  const again = await back(to), late: Kept[] = [], left = await putBack(f, tree, to, { leave: new Set([...leave, ...again]), kept: late });
+  await back(tree); // (one in whose place the other state had a folder)
+  kept.push(...late);
+  return left;
+}
+
+/** The index of a folder just laid is dated before its files, and git would read each of them again at every look. That is
+ *  done once here, beside the folder's own index: its lock is taken for a moment only, nobody's git command meets it. */
+export async function settleIndex(dir: string) {
+  await sleep(1500); // (git tells times apart by the second)
+  const gd = await gitDirOf(dir), own = path.join(gd, "index"), tmp = path.join(gd, "focus-settle"), lock = path.join(gd, "index.lock");
+  try {
+    const was = fs.statSync(own);
+    await fs.promises.copyFile(own, tmp);
+    fs.utimesSync(tmp, was.atime, was.mtime);
+    if ((await git(dir, ["status", "--porcelain", "-uno", "--ignore-submodules=all"], { GIT_INDEX_FILE: tmp, GIT_OPTIONAL_LOCKS: "1" })).code !== 0) return;
+    fs.writeFileSync(lock, "", { flag: "wx" });
+    try { const now = fs.statSync(own); if (now.mtimeMs === was.mtimeMs && now.size === was.size) fs.renameSync(tmp, own); } finally { fs.rmSync(lock, { force: true }); }
+  } catch { /* in use: git reads them again */ } finally { fs.rmSync(tmp, { force: true }); }
+}
+
+/** A state kept under a name of Focus's own (refs/focus/...), which no git stash of anybody takes away. */
+export async function keepState(f: HeldFolder, s: WorkState, ref: string, label: string) {
+  const staged = s.index === s.base ? "" : (await f.ok(["commit-tree", s.index, "-p", s.head, "-m", "index"])).trim();
+  await f.ok(["update-ref", ref, (await f.ok(["commit-tree", s.tree, "-p", s.head, ...(staged ? ["-p", staged] : []), "-m", label])).trim()]);
+}
+/** The state a name of Focus's own keeps. */
+export async function stateOf(dir: string, ref: string): Promise<(WorkState & { label: string }) | undefined> {
+  const r = await git(dir, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]);
+  if (r.code !== 0) return undefined;
+  const [head, base, tree] = (await gitOk(dir, ["rev-parse", `${ref}^1`, `${ref}^1^{tree}`, `${ref}^{tree}`])).trim().split(/\s+/);
+  const staged = await git(dir, ["rev-parse", "-q", "--verify", `${ref}^2^{tree}`]);
+  return { head, base, index: staged.code === 0 ? staged.out.trim() : base, tree, label: (await gitOk(dir, ["log", "-1", "--format=%B", ref])).trim() };
+}
+
+/** A tree made of another one by a list of changes. */
+async function treeWith(dir: string, gd: string, tree: string | undefined, change: { p: string; e?: Entry }[]): Promise<string> {
+  const idx = path.join(gd, `focus-tree-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`), env = { GIT_INDEX_FILE: idx };
+  try {
+    await gitOk(dir, ["read-tree", tree ?? "--empty"], env);
+    if (change.length) await gitOk(dir, ["update-index", "-z", "--index-info"], env, lines(change.map((c) => infoLine(c.p, c.e))));
+    return (await gitOk(dir, ["write-tree"], env)).trim();
+  } finally { fs.rmSync(idx, { force: true }); }
+}
+
+/** A state as an entry of git stash, where the person finds it with any program (new files as git keeps them there). */
+export async function toStash(f: HeldFolder, s: WorkState, label: string): Promise<string> {
+  const fresh = (await between(f.dir, s.index, s.tree)).filter((c) => !c.was);
+  const tracked = fresh.length ? await treeWith(f.dir, f.gd, s.tree, fresh.map((c) => ({ p: c.p }))) : s.tree;
+  const make = async (tree: string, ...parents: string[]) => (await f.ok(["commit-tree", tree, ...parents.flatMap((p) => ["-p", p]), "-m", label])).trim();
+  const staged = await make(s.index, s.head), news = fresh.length ? await make(await treeWith(f.dir, f.gd, undefined, fresh.map((c) => ({ p: c.p, e: c.now })))) : "";
+  const sha = await make(tracked, s.head, staged, ...(news ? [news] : []));
+  await f.ok(["stash", "store", "-m", label, sha]);
+  return sha;
+}
+/** An entry of git stash as two trees: what it was made on, and everything it holds. */
+export async function fromStash(dir: string, sha: string): Promise<{ base: string; tree: string }> {
+  const [base, tracked] = (await gitOk(dir, ["rev-parse", `${sha}^1^{tree}`, `${sha}^{tree}`])).trim().split(/\s+/);
+  const r = await git(dir, ["ls-tree", "-r", "-z", `${sha}^3`]);
+  const news = r.code === 0 ? r.out.split("\0").flatMap((l) => { const m = /^(\d+) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(l); return m ? [{ p: m[3], e: { mode: m[1], sha: m[2] } }] : []; }) : [];
+  return { base, tree: news.length ? await treeWith(dir, await gitDirOf(dir), tracked, news) : tracked };
+}
+
+/**
+ * Two works on the same files put together: theirs onto ours, file by file, the text of one changed in both as git merges it.
+ * No merge program of the project's is started. clash: files that do not go together; there ours stays (or theirs, asked so).
+ */
+export async function joinTrees(dir: string, base: string, ours: string, theirs: string, prefer: "ours" | "theirs" = "ours"): Promise<{ tree: string; clash: string[] }> {
+  const mine = new Map((await between(dir, base, ours)).map((c) => [c.p, c])), take: { p: string; e?: Entry }[] = [], clash: string[] = [];
+  for (const c of await between(dir, base, theirs)) {
+    const o = mine.get(c.p);
+    if (!o) { take.push({ p: c.p, e: c.now }); continue; }
+    if (o.now?.sha === c.now?.sha) continue;
+    const e = o.now && c.now && o.was && !isLink(o) && !isLink(c) ? await joinFile(dir, o.was, o.now, c.now) : undefined;
+    if (e) { take.push({ p: c.p, e }); continue; }
+    clash.push(c.p);
+    if (prefer === "theirs") take.push({ p: c.p, e: c.now });
+  }
+  return { tree: take.length ? await treeWith(dir, await gitDirOf(dir), ours, take) : ours, clash };
+}
+async function joinFile(dir: string, base: Entry, ours: Entry, theirs: Entry): Promise<Entry | undefined> {
+  const tmp = fs.mkdtempSync(path.join(await gitDirOf(dir), "focus-join-"));
+  try {
+    const files = [ours, base, theirs].map((_, i) => path.join(tmp, String(i)));
+    for (const [i, e] of [ours, base, theirs].entries()) {
+      const text = await gitOk(dir, ["cat-file", "blob", e.sha]);
+      if (text.includes("\0") || text.includes("\uFFFD") || text.startsWith("version https://git-lfs")) return undefined; // not a text
+      fs.writeFileSync(files[i], text);
+    }
+    if ((await git(dir, ["merge-file", "-q", ...files])).code !== 0) return undefined;
+    return { mode: ours.mode, sha: (await gitOk(dir, ["hash-object", "-w", "--no-filters", "--", files[0]])).trim() };
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}

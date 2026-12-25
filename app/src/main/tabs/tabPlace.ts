@@ -10,6 +10,7 @@ import { log } from "../core/log";
 import { sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { placeBranch } from "../git/branchCopies";
+import { undoCutMoves } from "../git/cutMoves";
 import * as G from "../git/git";
 import { lastParts, treeCache } from "../git/gitPause";
 import { withRepoLock } from "../git/repoLock";
@@ -26,6 +27,7 @@ import { fullName, type Place, presentIn, type Tab, tabs } from "./tabs";
 export async function placeFor(t: Tab, w: Partial<Place>): Promise<Place> {
   if (!w.repo) return { project: w.project && fs.existsSync(w.project) ? path.resolve(w.project) : t.home, thin: false };
   const repo = path.resolve(w.repo);
+  await undoCutMoves(); // a move the computer cut short: the main folder is put in order first
   if (!fs.existsSync(repo) || !(await G.isRepo(repo))) throw new Error(tr("main.repoGone", { path: repo }));
   if (w.branch) {
     const branch = w.branch;
@@ -85,6 +87,9 @@ export async function settled(t: Tab) {
   while (t.starting && tabs.has(t.id)) await sleep(150);
 }
 
+/** Every tab knows its place (or half a minute is over): before a move looks whose branch is where. */
+export const allSettled = () => Promise.race([Promise.all([...tabs.values()].map(settled)), sleep(30_000)]);
+
 /** The project's own rules, which an AI reads before it works there (its terminal stays in the tab's folder, so its program
  *  does not load them by itself). Claude's memory of the project is that of the subscription the tab's Claude works under;
  *  with several of them in the tab each is named with whose it is. */
@@ -112,6 +117,6 @@ export function placeLine(t: Tab): string {
   if (t.repo) return `project ${p}, its main folder: ${t.repo}`;
   return projectKey(t.project) === projectKey(t.home) ? "this folder itself, no project yet" : `the folder ${t.project}`;
 }
-const THIN_HINT = "It is a thin copy: all code is there, but assets (prefab, asset, unity, png...) are checked out only when Claude reads " +
-  "or edits them; to search assets use git: `git grep <text> HEAD -- '*.prefab'`, `git ls-files`, and to get one " +
-  "`git checkout -- <file>`";
+const THIN_HINT = "It is a thin copy: all code is there, but assets (prefab, asset, unity, png...) are checked out only when they are " +
+  "asked for; to search assets use git: `git grep <text> HEAD -- '*.prefab'`, `git ls-files`, and to get one " +
+  "`git sparse-checkout add '/<path>' '/<path>.meta'` (from the copy's root)";

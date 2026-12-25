@@ -62,7 +62,7 @@ window: the server asks main for it (`main/chat/chatCalls.ts`).
 | the pause near the end of the usage limits | `main/members/autopause.ts` |
 | the alarms of a tab | `main/chat/alarms.ts`; in the window `alarms.ts`, `alarmRow.ts`, `drum.ts` |
 | a tool of the AIs | `server/*Tools.cs`, then `window/tabRequests.ts`, then main |
-| branches, copies, Jump | `main/git/openBranch.ts`, `branchCopies.ts`, `jump.ts` |
+| branches, copies, Jump | `main/git/openBranch.ts`, `branchCopies.ts`, `jump.ts`, `mainMove.ts` (the move itself), `workState.ts` (uncommitted work), `submodules.ts`, `cutMoves.ts` (a move the computer cut short) |
 | the change map | `server/ChangeMap*.cs`, `views/change-map-3d/`, `window/mapFrame.ts` |
 | a new setting | `main/core/settings.ts`, `window/settings.ts` |
 | a text of the interface | `app/i18n/README.md` |

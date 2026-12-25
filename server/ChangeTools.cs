@@ -265,8 +265,9 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
         "answer says where the branch is now: go on in the same answer, in that folder - nobody restarts. The main " +
         "folder checks out this branch with this tab's uncommitted work; the tab whose branch was there gets it in a " +
         "copy of its own with its work; changes of the main folder that belong to no tab are set aside in git stash. " +
-        "If an AI of the other tab is in the middle of its work, Focus waits for its turn to end, so the call may " +
-        "take minutes. If the jump cannot happen, the answer says why and nothing has moved. NEVER do it yourself " +
+        "While an AI of another tab is in the middle of its work in the main folder there is no jump: the answer names " +
+        "the tab and the AI; tell the user and end your turn, do not try again by yourself. If the jump cannot happen, " +
+        "the answer says why and nothing has moved. NEVER do it yourself " +
         "with git (checkout or switch in the main folder, detach or switch branches in Focus's copies): Focus keeps " +
         "every branch bound to its folder, and a branch moved behind its back leaves tabs broken.")]
     public async Task<string> JumpHere(UiHub hub)

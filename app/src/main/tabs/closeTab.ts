@@ -15,6 +15,7 @@ import { dropCopyData, removeCopyWithRetry, waitGone, worktrees } from "../git/b
 import * as Versions from "../git/versions";
 import * as G from "../git/git";
 import { lastParts, treeCache } from "../git/gitPause";
+import { ownCopy } from "../git/mainMove";
 import { withRepoLock } from "../git/repoLock";
 import { autoStoppedAt } from "../members/autopause";
 import { sessionExists } from "../members/claudeSessions";
@@ -81,27 +82,39 @@ export async function closeTab(id: string, atQuit = false) {
 async function tidyCopy(dir: string) {
   try {
     const repo = (await worktrees(dir))[0]?.dir;
-    if (!repo || projectKey(repo) === projectKey(dir) || !(await G.isRepo(dir))) return;
-    const branch = await G.currentBranch(dir), st = await G.git(dir, ["status", "--porcelain", "--untracked-files=all"]);
-    if (st.code !== 0) return; // git cannot say what is there: it stays
-    if (!branch) { // detached by a jump: its work went with the branch; a commit that no branch has keeps it
-      const held = await G.git(dir, ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes"]);
-      if (st.out.trim() || held.code !== 0 || !held.out.trim()) return;
-    } else {
-      const work = await G.branchHasWork(dir);
-      if (work.dirty || work.unpushed > 0) {
-        const what = [work.dirty ? tr("main.uncommitted") : "", work.unpushed ? tr("main.unpushed", { n: work.unpushed }) : ""].filter(Boolean).join(", ");
-        const r = await dialog.showMessageBox(win!, {
-          type: "question", buttons: [tr("main.keepCopy"), tr("main.deleteCopy")], defaultId: 0, cancelId: 0,
-          message: tr("main.branchHasWork", { branch, what }), detail: tr("main.copyStays"),
-        });
-        if (r.response !== 1 || [...tabs.values()].some((t) => inFolder(dir, t.project))) return;
-      }
-    }
-    await withRepoLock(repo, () => removeCopyWithRetry(repo, dir));
-    dropCopyData(dir);
-    log(`thin copy removed: ${dir}`);
+    if (!repo || projectKey(repo) === projectKey(dir) || !ownCopy(dir) || !(await G.isRepo(dir))) return;
+    const used = () => [...tabs.values()].some((t) => inFolder(dir, t.project));
+    const left = await withRepoLock(repo, () => dropIdle(repo, dir, used)); // no move gives the copy to a tab meanwhile
+    if (!left) return;
+    const r = await dialog.showMessageBox(win!, {
+      type: "question", buttons: [tr("main.keepCopy"), tr("main.deleteCopy")], defaultId: 0, cancelId: 0,
+      message: tr("main.branchHasWork", left), detail: tr("main.copyStays"),
+    });
+    if (r.response !== 1) return;
+    await withRepoLock(repo, async () => {
+      if (used() || (await G.currentBranch(dir)) !== left.branch) return; // it is another's by now
+      await removeCopyWithRetry(repo, dir);
+      dropCopyData(dir);
+      log(`thin copy removed: ${dir}`);
+    });
   } catch (e) { log(`thin copy stays: ${dir}: ${e}`); }
+}
+/** The copy goes when nothing would be lost with it; what would is returned, for the person to decide. */
+async function dropIdle(repo: string, dir: string, used: () => boolean): Promise<{ branch: string; what: string } | undefined> {
+  const branch = await G.currentBranch(dir), st = await G.git(dir, ["status", "--porcelain", "--untracked-files=all"]);
+  if (used() || st.code !== 0) return undefined; // git cannot say what is there: it stays
+  if (!branch) { // left by a jump: its work went with the branch; a commit that no branch has keeps it
+    const held = await G.git(dir, ["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes"]);
+    if (st.out.trim() || held.code !== 0 || !held.out.trim()) return undefined;
+  } else {
+    const work = await G.branchHasWork(dir);
+    if (work.dirty || work.unpushed > 0)
+      return { branch, what: [work.dirty ? tr("main.uncommitted") : "", work.unpushed ? tr("main.unpushed", { n: work.unpushed }) : ""].filter(Boolean).join(", ") };
+  }
+  await removeCopyWithRetry(repo, dir);
+  dropCopyData(dir);
+  log(`thin copy removed: ${dir}`);
+  return undefined;
 }
 
 export function cleanup() {

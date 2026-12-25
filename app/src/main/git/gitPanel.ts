@@ -9,7 +9,10 @@ import { type Tab, tabOf, tabs } from "../tabs/tabs";
 import { healCopy } from "./branchCopies";
 import * as G from "./git";
 import { gitPausedFor, gitReading, lastParts, repoOf, treeCache, withGitPaused } from "./gitPause";
+import { withRepoLock } from "./repoLock";
 
+/** A write of the panel waits for a move of branches to end: the tab's folder may be another one after it. */
+const writing = <T>(t: Tab, fn: () => Promise<T>) => withRepoLock(repoOf(t), () => withGitPaused(repoOf(t), fn));
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^git [^:]*: /, "");
 
 // A usual tick: one `git status` + one for-each-ref; the tree is rebuilt only when a tip it depends on moved.
@@ -106,14 +109,14 @@ export function registerGitPanelIpc() {
    */
   ipcMain.handle("file-action", async (_e, id: string, action: string, section: string, files: G.FileEntry[]) => {
     const t = tabOf(id);
-    return withGitPaused(repoOf(t), () => fileAction(t, action, section, files));
+    return writing(t, () => fileAction(t, action, section, files));
   });
   ipcMain.handle("git-commit", async (_e, id: string, message: string) => {
     const t = tabOf(id);
     if (!message.trim()) return tr("main.noCommitMsg");
     const staged = await G.git(t.project, ["diff", "--cached", "--quiet"]);
     if (staged.code === 0) return tr("main.nothingStaged");
-    try { await withGitPaused(repoOf(t), () => G.gitOk(t.project, ["commit", "-q", "-F", "-"], undefined, message)); return undefined; } catch (e) { return errText(e); }
+    try { await writing(t, () => G.gitOk(t.project, ["commit", "-q", "-F", "-"], undefined, message)); return undefined; } catch (e) { return errText(e); }
   });
   ipcMain.handle("git-push", async (_e, id: string) => {
     const t = tabOf(id);

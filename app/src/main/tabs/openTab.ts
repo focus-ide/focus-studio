@@ -13,7 +13,7 @@ import { versionsOn, loadSettings, saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
 import * as Versions from "../git/versions";
 import { healLfs, lfsChecked } from "../git/lfsHeal";
-import { tellCutMoves } from "../git/repoLock";
+import { tellCutMoves } from "../git/cutMoves";
 import { autoCheckAll } from "../members/autopause";
 import { pickFor, startMember } from "../members/memberLifecycle";
 import { firstMembers } from "../members/memberNames";
@@ -98,6 +98,8 @@ async function prepareTab(tab: Tab, want: Partial<Place>, o: CreateOpts) {
     void healLfs(tab.repo, tab);
   }
   void tellCutMoves(tab).catch((e) => log(`moves: ${e}`));
+  if (want.branch && want.thin === false && tab.thin) // it was in the main folder when Focus closed
+    postToChat(tab.id, "focus", tr("main.switchedOut", { branch: want.branch, path: tab.project }), { quiet: true });
   if (lost) postToChat(tab.id, "focus", tr("main.placeLost", { why: lost, place: placeWord(tab) }), { quiet: true });
   if (o.message) postToChat(tab.id, "focus", o.message);
   for (const m of presentIn(tab)) if (m.want) startMember(m);

@@ -6,6 +6,7 @@ import { log, mark } from "./main/core/log";
 import { appRoot } from "./main/core/paths";
 import { refreshIconCache } from "./main/core/shortcutIcons";
 import { tr } from "./main/core/strings";
+import { undoCutMoves } from "./main/git/cutMoves";
 import { checkStaleLocks } from "./main/git/indexLock";
 import { repoWork, repoWorkOver } from "./main/git/repoLock";
 import { registerIpc } from "./main/ipc";
@@ -49,7 +50,7 @@ async function main() {
 
   await win.loadFile(path.join(appRoot, "static", "index.html"));
   mark("page loaded");
-  if (!screenshotPath) void checkStaleLocks();
+  if (!screenshotPath) void undoCutMoves().then(checkStaleLocks);
   await runReposSelftest(win);
 }
 
