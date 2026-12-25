@@ -160,10 +160,12 @@ export class AlarmRow {
   }
   /** The person is done with it for now (folded it, closed the window, left Focus): one with a new time counts from here. */
   settle() {
-    for (const d of this.inside?.wheels ?? []) d.land();
+    this.land();
     if (this.armed && this.rings()) this.run(true); else this.flush();
     this.armed = false;
   }
+  /** The drums stop where they are. */
+  private land() { for (const d of this.inside?.wheels ?? []) d.land(); }
   private remove() {
     clearTimeout(this.timer);
     this.wait = {};
@@ -228,12 +230,19 @@ export class AlarmRow {
     this.paint();
     requestAnimationFrame(() => this.el.classList.toggle("open", this.opened));
   }
+  /** Folded by the person: what was set goes to the main process, and the chat is drawn anew, once it is folded (it would stutter). */
   close() {
-    this.settle();
+    this.land();
+    clearTimeout(this.timer);
     this.opened = false;
     this.el.classList.remove("open");
     this.paint();
-    window.setTimeout(() => { if (!this.opened) { this.inside = undefined; this.body.replaceChildren(); } }, FOLD_MS); // once it is folded
+    window.setTimeout(() => {
+      if (this.opened) return;
+      this.settle();
+      this.inside = undefined;
+      this.body.replaceChildren();
+    }, FOLD_MS);
   }
 
   private build(): HTMLElement {

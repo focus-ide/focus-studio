@@ -28,10 +28,10 @@
 .alarm-pop svg { flex: none; display: block; }
 
 /* ---- a line: the grip, the time left, what it does, its switch, × ---- */
-.alarm-row { position: relative; }
-.alarm-row + .alarm-row::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 1px; background: var(--divider); }
-.alarm-row.open::before, .alarm-row.open + .alarm-row::before { content: none; }
-.alarm-head { display: grid; grid-template-columns: 8px 74px 18px 1fr 30px 16px; gap: 10px; align-items: center; min-height: 50px; padding: 0 12px 0 11px; cursor: pointer; touch-action: none; }
+.alarm-row { position: relative; isolation: isolate; transition: margin .2s ease, padding .2s ease; }
+.alarm-row + .alarm-row::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 1px; background: var(--divider); transition: opacity .2s; }
+.alarm-row.open::before, .alarm-row.open + .alarm-row::before { opacity: 0; }
+.alarm-head { display: grid; grid-template-columns: 8px 74px 18px 1fr 30px 16px; gap: 10px; align-items: center; min-height: 50px; padding: 0 12px 0 11px; cursor: pointer; touch-action: none; transition: padding .2s ease; }
 .alarm-row:not(.open) .alarm-head:hover { background: var(--hover); }
 .alarm-grip { width: 7px; height: 20px; box-sizing: border-box; border: solid var(--text-mute); border-width: 0 2px; border-radius: 1px; opacity: .55; cursor: grab; }
 .alarm-head:hover .alarm-grip { opacity: 1; }
@@ -61,10 +61,13 @@
 .alarm-row.drag { z-index: 5; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, var(--pop-bg)); box-shadow: 0 8px 24px var(--al-drop); }
 .alarm-row.drag .alarm-head { cursor: grabbing; }
 
-/* ---- the open one: a card of its own in a glowing frame ---- */
-.alarm-row.open { margin: 8px 8px 10px; border: 1.5px solid #0000; border-radius: 12px; box-shadow: 0 8px 26px var(--al-drop), 0 0 20px color-mix(in srgb, var(--accent) 30%, transparent);
+/* ---- the open one: a card of its own in a glowing frame, which comes and goes in step with the folding ---- */
+.alarm-row.open { margin: 8px 8px 10px; padding: 1.5px; }
+.alarm-row::after { content: ""; position: absolute; z-index: -1; inset: 0; border: 1.5px solid #0000; border-radius: 12px; opacity: 0; transition: opacity .2s ease; pointer-events: none;
+  box-shadow: 0 8px 26px var(--al-drop), 0 0 20px color-mix(in srgb, var(--accent) 30%, transparent);
   background: linear-gradient(var(--al-card), var(--al-card)) padding-box,
     linear-gradient(165deg, color-mix(in srgb, var(--accent) 62%, #fff), var(--accent) 22%, color-mix(in srgb, var(--accent) 62%, #000) 60%, var(--accent)) border-box; }
+.alarm-row.open::after { opacity: 1; }
 .alarm-row.open .alarm-head { padding: 0 5px 0 3px; border-radius: 11px 11px 0 0; background: radial-gradient(90% 130% at 50% -30%, color-mix(in srgb, var(--accent) 34%, transparent), transparent); }
 .alarm-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .2s ease; }
 .alarm-row.open .alarm-fold { grid-template-rows: 1fr; }

@@ -90,7 +90,7 @@ export class Alarms implements AlarmHost {
     window.removeEventListener("resize", this.place);
     window.removeEventListener("blur", this.left);
     for (const r of this.rows.values()) {
-      if (r.opened) r.close();
+      r.settle();
       if (r.blank) void this.api.alarmDel(this.id, r.id); // made and left without a word
     }
     this.rows.clear();
@@ -105,7 +105,7 @@ export class Alarms implements AlarmHost {
   /** The person went to another program: the card they were at counts from now, and stays open. A press inside a frame (the map,
    *  a page) is not seen here: it comes as this too, and is a press outside. */
   private readonly left = () => {
-    for (const r of this.rows.values()) if (r.opened) r.settle();
+    for (const r of this.rows.values()) r.settle();
     if (/^(IFRAME|WEBVIEW)$/.test(document.activeElement?.tagName ?? "")) this.close(false);
   };
   /** Under the whole bar of the AIs (their names stay in sight, in however many lines), its right edge at the clock's. */
