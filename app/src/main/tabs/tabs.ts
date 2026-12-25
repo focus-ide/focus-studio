@@ -64,7 +64,9 @@ export interface Member extends MemberInfo {
   doing?: MemberDoing;
   running?: Map<string, MemberDoing>; // its tool calls under way (several can run side by side): call id -> what it does
   turns?: number;      // how many times a turn of its began or ended
+  toolAt?: number;     // when a tool call of it ended last
   knows: Map<string, number>; // the tab's moves it has heard of (Tab.moves): it itself ("") and each of its helpers
+  refused?: { at: number; n: number }; // its last call not let through for that
   ctx?: number | null;
   model?: MemberState["model"];
   ask?: string;        // what it asks the person to approve (Codex, Gemini)

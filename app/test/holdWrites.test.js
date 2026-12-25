@@ -16,18 +16,24 @@ function tab() {
   for (const m of t.members) m.pty = { write() {}, kill() {} };
   return t;
 }
+const read = (m) => { m.refused.at -= 5000; m.toolAt = undefined; }; // the AI has read the refusal and writes anew
 const moved = (t) => { t.moves = (t.moves ?? 0) + 1; t.formerly = t.project; };
 
 test("an edit waits for the end of a move; after it the AI hears once where its folder is", async () => {
   const t = tab(), [m] = t.members;
   moving.add(key);
   let done = false;
-  const wait = holdWrite(m, "Edit", file).then((r) => { done = true; return r; });
+  const wait = holdWrite(m, "Edit", file).then((r) => { done = true; return r; }), second = holdWrite(m, "Edit", file);
   await later(150);
   assert.equal(done, false);
   moved(t); Object.assign(t, { project: copy, thin: true });
   moving.delete(key);
   assert.match(await wait, /Not done/);
+  assert.match(await second, /Not done/); // of the same answer
+  read(m);
+  m.toolAt = Date.now();
+  assert.match(await holdWrite(m, "Edit", file), /Not done/); // so is this one, after a long call between them
+  read(m);
   assert.equal(await holdWrite(m, "Edit", path.join(copy, "a.cs")), undefined);
 });
 
@@ -51,7 +57,15 @@ test("the AI that asked has it in its answer, its helper has not", async () => {
   moved(t); hasHeard(t, "m1");
   assert.equal(await holdWrite(m, "Edit", file), undefined);
   assert.match(await holdWrite(m, "Edit", file, "h"), /Not done/);
+  read(m);
   assert.equal(await holdWrite(m, "Edit", file, "h"), undefined);
+});
+
+test("a move a helper asked for: its AI is told of it too", async () => {
+  const t = tab(), [m] = t.members;
+  t.moverHelps = true;
+  moved(t); hasHeard(t, "m1");
+  assert.match(await holdWrite(m, "Edit", file), /Not done/);
 });
 
 test("a tool whose turn was interrupted while it waited does not make the AI look busy", async () => {

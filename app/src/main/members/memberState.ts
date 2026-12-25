@@ -18,7 +18,9 @@ export const memberState = (m: Member): MemberState => ({
   ctx: m.ctx, model: m.model, ...(m.switchTo ? { next: m.switchTo } : {}), ...(m.ask ? { ask: m.ask } : {}), ...(m.byHand ? { byHand: true as const } : {}),
   ...(m.update ? { update: true as const } : {}), ...(helpersOf(m) ? { helpers: helpersOf(m) } : {}),
 });
+const inTurn = (st: MemberState["state"]) => st === "busy" || st === "wait";
 export function setMemberState(m: Member, st: MemberState["state"]) {
+  if (inTurn(st) !== inTurn(m.state)) m.turns = (m.turns ?? 0) + 1;
   m.state = st;
   if (st !== "busy") { m.doing = undefined; if (st !== "wait") m.running = undefined; }
   showMember(m);

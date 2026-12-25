@@ -9,11 +9,15 @@ import { moving } from "./repoLock";
 
 const WRITES = /^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|write_file|edit_file|run_command)$/;
 const WAIT_MS = 45_000; // (the hook itself is given 55 s)
+const STEP_MS = 1000;
+/** Of the same answer as the call just refused: such calls come one right after the end of another. What the AI writes after it
+ *  has read the refusal takes longer. (n: whatever it is, it does not go on for ever.) */
+const sameStep = (m: Member, came: number) => !!m.refused && m.refused.n < 10 && came - Math.max(m.refused.at, m.toolAt ?? 0) < STEP_MS;
 
 /** Undefined: go on. Else why the tool is not let begin. file: the one it is to change, whole path; a command names none.
  *  agent: the helper whose call it is. */
 export async function holdWrite(m: Member, tool: string, file?: string, agent = ""): Promise<string | undefined> {
-  const t = m.tab, repo = t.repo;
+  const t = m.tab, repo = t.repo, came = Date.now();
   if (!repo || !WRITES.test(tool)) return undefined;
   const inMain = !!file && inFolder(repo, file), key = projectKey(repo);
   if (file && !inMain && !inFolder(t.project, file) && !(t.formerly && inFolder(t.formerly, file))) return undefined; // the tab's own folder, somewhere else
@@ -21,7 +25,9 @@ export async function holdWrite(m: Member, tool: string, file?: string, agent = 
   const waits = moving.has(key) && (!t.thin || inMain || unheard() || wayToMain(repo)?.tab === t.id); // (in another branch's copy nothing changes)
   if (waits) for (const end = Date.now() + WAIT_MS; moving.has(key); await sleep(100))
     if (Date.now() > end) return "Not done: a branch is being switched in this project and it is not over yet. Nothing was written or run. Try once more a little later.";
-  if (unheard()) {
+  const same = sameStep(m, came);
+  if (same || unheard()) {
+    m.refused = { at: Date.now(), n: same ? m.refused!.n + 1 : 1 };
     m.knows.set(agent, t.moves ?? 0);
     return `Not done: a branch was switched in this project, and this tab's folder is another one now: ${t.project}` +
       `${t.branch ? ` (branch '${t.branch}')` : ""}. Nothing was written or run. If it is still needed, do it again there, by the new path.`;

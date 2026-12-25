@@ -21,6 +21,7 @@ function cutQueued(m: Member) {
   m.queued = false;
   m.running = undefined;
   m.doing = { k: "think" };
+  m.turns = (m.turns ?? 0) + 1;
   setMemberState(m, "busy");
   setTimeout(() => {
     if (m.pty !== p || m.state !== "busy") return;
@@ -46,6 +47,7 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
       if (why) return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
       if (!agent && (m.turns !== turn || m.pty !== p)) return ""; // interrupted while it waited: nobody runs it any more
     }
+    else m.toolAt = Date.now();
     // a helper's call of a Focus tool: known by this when it comes to the tool (proxyMcp)
     if (agent && /^mcp__focus__/.test(String(j?.tool_name ?? ""))) { if (e === "pre") (m.subCalls ??= new Set()).add(String(j.tool_use_id)); else m.subCalls?.delete(String(j.tool_use_id)); }
     // Subagents' tool calls go on after the main turn's Stop while Claude only waits for its background agents: they
@@ -63,7 +65,6 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
     return access;
   }
   if (m.limitAt && (e === "prompt" || e === "stop")) { m.limitAt = undefined; m.wentOnAt = Date.now(); }
-  if (/^(prompt|stop|failed|cut|start)$/.test(e) && !(e === "prompt" && m.state === "busy")) m.turns = (m.turns ?? 0) + 1;
   if (e === "prompt") { m.queued = m.state === "busy"; if (!m.queued) m.knows.set("", m.tab.moves ?? 0); m.running = undefined; m.doing = { k: "think" }; setMemberState(m, "busy"); }
   else if (e === "stop") {
     m.stopAt = Date.now();
