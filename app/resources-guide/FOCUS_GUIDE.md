@@ -38,7 +38,7 @@ record edits.
 - At least one AI: Claude Code (`claude` in `PATH`, logged in), Codex (`codex` in `PATH`, or the Codex app) or Google's
   Antigravity CLI (`agy`; in PowerShell `irm https://antigravity.google/cli/install.ps1 | iex`; see "Gemini").
 - `git` is optional: branches, versions and the git panel need it, the chat and the tabs work without it.
-- Nothing else for the installed app (the C# server is bundled). Building from sources needs Node.js and .NET 9 SDK.
+- Nothing else for the installed app (the C# server is bundled). Building from sources needs Node.js and .NET 10 SDK.
 
 ### The first start
 

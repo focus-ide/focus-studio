@@ -68,7 +68,7 @@ Read https://focusstudio.dev/llms.txt and show me how to work in Focus
 
 ## Build from source
 
-You also need [Node.js](https://nodejs.org/) with npm and the [.NET 9 SDK](https://dotnet.microsoft.com/download).
+You also need [Node.js](https://nodejs.org/) with npm and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 Run it from the sources:
 

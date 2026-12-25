@@ -21,7 +21,7 @@ jobs:
           node-version: 26
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
       - run: npm ci
       - run: npm run build
       - run: npm run i18n-check

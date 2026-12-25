@@ -24,7 +24,7 @@ jobs:
           node-version: 26
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
       - name: The tag must be the version of the program
         run: |
           if ($env:GITHUB_REF_NAME -match '-') { throw "$env:GITHUB_REF_NAME is a trial version: GitHub builds releases only, a trial is built by npm run release-dev" }

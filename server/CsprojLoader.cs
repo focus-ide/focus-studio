@@ -10,7 +10,7 @@ namespace Focus.Server;
 /// <summary>
 /// Opens .csproj files without MSBuild: reads the XML itself (Compile items, DLL references, project references,
 /// defines, language version) and builds an AdhocWorkspace with one project per .csproj. This is what Unity-generated
-/// projects need (old-style csproj that MSBuildWorkspace cannot open from .NET 9), and the fallback for any project
+/// projects need (old-style csproj that MSBuildWorkspace cannot open), and the fallback for any project
 /// MSBuildWorkspace fails on.
 /// </summary>
 internal static class CsprojLoader
