@@ -7,6 +7,7 @@ import { saveMembers } from "../chat/chatState";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { afterClaudeGit } from "../git/gitFetch";
+import { holdWrite } from "../git/holdWrites";
 import { hookToServer } from "../servers/toolAddress";
 import type { Member } from "../tabs/tabs";
 import { GEMINI_SERVER } from "./geminiProgram";
@@ -132,6 +133,10 @@ export async function geminiHook(m: Member, e: string, body: string): Promise<st
   m.eventAt = Date.now();
   if (e !== "pre" && e !== "post") return "";
   const name = String(j?.toolCall?.name ?? ""), args = j?.toolCall?.args && typeof j.toolCall.args === "object" ? j.toolCall.args : {};
+  if (e === "pre") {
+    const why = await holdWrite(m, name, typeof args.Path === "string" ? path.resolve(m.tab.home, args.Path) : undefined);
+    if (why) return JSON.stringify({ decision: "deny", reason: why });
+  }
   if (mine) { toolRuns(m, String(j?.toolCall?.id ?? ""), e === "pre" ? doingOfGemini(name, args) : undefined); showMember(m); }
   if (e === "post" && name === "run_command") afterClaudeGit(m.tab);
   if ((EDITS.test(name) || name === "read_file") && typeof args.Path === "string" && !(e === "post" && j?.error)) {

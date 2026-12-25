@@ -13,10 +13,10 @@ import { commonOf } from "./gitFiles";
 import { wayToMain } from "./branchWay";
 import { between, type BigFiles, gitDirOf } from "./workState";
 
-const heals = new Map<string, Promise<void>>(), writing = new Set<string>(), again = new Set<string>();
+const heals = new Map<string, Promise<void>>(), writing = new Map<string, Promise<void>>(), again = new Set<string>();
 /** A repair that is writing the main folder's files now. One that only looks at them does not hold up a move of branches: it
  *  writes nothing while the move goes on, and looks once more after it. */
-export const lfsWriting = (repo: string) => (writing.has(projectKey(repo)) ? heals.get(projectKey(repo)) : undefined);
+export const lfsWriting = (repo: string) => writing.get(projectKey(repo));
 export const lfsChecked = new Set<string>(); // projects whose main folder was checked when a tab opened it
 
 /** The big files branch `to` has over `from`. here: those whose content is on this computer (the blob git has -> its file);
@@ -25,7 +25,7 @@ export async function bigFiles(repo: string, from: string, to: string): Promise<
   const here: BigFiles = new Map(), none = { here, lack: 0 };
   const [has, differ] = await Promise.all([G.git(repo, ["grep", "-q", "filter=lfs", to, "--", ":(glob)**/.gitattributes"]), between(repo, from, to)]);
   if (has.code !== 0) return none;
-  const blobs = differ.flatMap((c) => (c.now && c.now.mode !== "160000" ? [c.now.sha] : []));
+  const blobs = [...new Set(differ.flatMap((c) => (c.now && c.now.mode !== "160000" ? [c.now.sha] : [])))];
   if (!blobs.length) return none;
   const small = (await G.gitOk(repo, ["cat-file", "--batch-check=%(objectname) %(objectsize)"], undefined, blobs.join("\n") + "\n"))
     .split(/\r?\n/).map((l) => l.split(" ")).filter((l) => Number(l[1]) > 0 && Number(l[1]) < 1024).map((l) => l[0]);
@@ -58,8 +58,10 @@ export function healLfs(repo: string, t?: Tab): Promise<void> {
   const key = projectKey(repo);
   const running = heals.get(key);
   if (running) { again.add(key); return running; }
-  const mayWrite = () => { if (wayToMain(repo)) { again.add(key); return false; } writing.add(key); return true; };
+  let over = () => {};
+  const mayWrite = () => { if (wayToMain(repo)) { again.add(key); return false; } writing.set(key, new Promise((r) => { over = r; })); return true; };
   const look = async () => {
+    while (wayToMain(repo)) await sleep(500);
     try {
       const r = await G.lfsRepair(repo, mayWrite, A.noPrompt);
       if (!r?.found) return;
@@ -71,7 +73,7 @@ export function healLfs(repo: string, t?: Tab): Promise<void> {
       log(`lfs: repair in ${repo} failed: ${e}`);
       if (t && tabs.has(t.id))
         win?.webContents.send("tab-jump", t.id, { message: tr("main.lfsRepairFailed"), details: e instanceof Error ? e.message : String(e) });
-    } finally { writing.delete(key); }
+    } finally { writing.delete(key); over(); }
   };
   const job = (async () => { do { again.delete(key); await look(); if (again.has(key)) await sleep(1500); } while (again.has(key)); heals.delete(key); })();
   heals.set(key, job);

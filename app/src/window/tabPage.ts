@@ -425,7 +425,8 @@ export class TabPage {
     if (over) this.ways.delete(way.tab); else this.ways.set(way.tab, way);
     const now = this.ways.get(this.info.id) ?? [...this.ways.values()][0];
     for (const bar of [this.wayBar, this.files.wayBar]) if (now) bar.set(now); else bar.over(over === "done");
-    this.files.setMoving(!!now);
+    this.files.setMoving(!!now && (now.tab === this.info.id || !this.info.thin)); // (another branch's copy stays as it is)
+    if (over) void this.files.refresh(); // git was not asked while it went on
   }
 
   /** The tab's own menu at (x, y): its look and its folder's actions (export, rename, folder…). */

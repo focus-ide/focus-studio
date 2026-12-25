@@ -64,7 +64,7 @@ window: the server asks main for it (`main/chat/chatCalls.ts`).
 | the alarms of a tab | `main/chat/alarms.ts`; in the window `alarms.ts`, `alarmRow.ts`, `drum.ts` |
 | a tool of the AIs | `server/*Tools.cs`, then `window/tabRequests.ts`, then main |
 | branches, copies, Jump | `main/git/openBranch.ts`, `branchCopies.ts`, `jump.ts`, `mainMove.ts` (the move itself), `workState.ts` (uncommitted work), `submodules.ts`, `lfsHeal.ts` (Git LFS content), `cutMoves.ts` (a move the computer cut short), `repoLock.ts` (one move at a time, the notes of moves), `atWork.ts` (who holds a move up) |
-| "a branch is being switched" | `main/git/branchWay.ts` (what is told to the tabs and to an AI that asks meanwhile); `window/wayBar.ts` draws it over the chat and in the git panel's head |
+| "a branch is being switched" | `main/git/branchWay.ts` (what is told to the tabs and to an AI that asks meanwhile), `holdWrites.ts` (an AI's edit or command waits for the end of it); `window/wayBar.ts` draws it over the chat and in the git panel's head |
 | running git | `main/git/git.ts`; `gitExe.ts` starts the real program instead of its launcher (on Windows each start costs), `gitFiles.ts` reads what git keeps in plain files without starting it |
 | the change map | `server/ChangeMap*.cs`, `views/change-map-3d/`, `window/mapFrame.ts` |
 | a new setting | `main/core/settings.ts`, `window/settings.ts` |

@@ -1,8 +1,10 @@
 // Claude Code's hooks: how they are set to call Focus, and what each of them means for the tab.
+import * as path from "path";
 import { postLastWords } from "../chat/chatMessages";
 import { tabState, saveMembers } from "../chat/chatState";
 import { log } from "../core/log";
 import { afterClaudeGit } from "../git/gitFetch";
+import { holdWrite } from "../git/holdWrites";
 import { folderAccess, hookToServer, statusPort } from "../servers/toolAddress";
 import type { Member } from "../tabs/tabs";
 import { stopTurn } from "./autopause";
@@ -37,6 +39,11 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
   if (agent && (e === "substart" || e === "pre" || m.subagents?.has(agent))) { (m.subagents ??= new Map()).set(agent, Date.now()); showMember(m); }
   if (e === "substart") return "";
   if (e === "pre" || e === "post" || e === "fail") {
+    if (e === "pre") { // before anything is told of it: a tool that waits does not work yet
+      const file = j?.tool_input?.file_path ?? j?.tool_input?.notebook_path;
+      const why = await holdWrite(m, String(j?.tool_name ?? ""), typeof file === "string" ? path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, file) : undefined);
+      if (why) return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
+    }
     // a helper's call of a Focus tool: known by this when it comes to the tool (proxyMcp)
     if (agent && /^mcp__focus__/.test(String(j?.tool_name ?? ""))) { if (e === "pre") (m.subCalls ??= new Set()).add(String(j.tool_use_id)); else m.subCalls?.delete(String(j.tool_use_id)); }
     // Subagents' tool calls go on after the main turn's Stop while Claude only waits for its background agents: they

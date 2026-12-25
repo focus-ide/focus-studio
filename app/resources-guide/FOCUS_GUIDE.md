@@ -502,10 +502,12 @@ The jump starts at once and restarts nobody: the AIs keep their conversations an
 
 A jump takes a few seconds, more on a big project, a slow disk or a computer short of memory, and as long as the download lasts
 when the branch has large files that are not on this computer. All that time it is shown in every tab of the project: "Switching to
-branch X" over the top of the chat and in the head of the git panel, with what is being done now and the seconds; the panel's
-lists and the jump button cannot be clicked meanwhile. A message to an idle AI of the project waits and reaches it right after the
-jump. An AI that asks for the main folder at that moment is answered at once: which tab takes which branch there, that its own
-request was not started, and to look again in about ten seconds. At the end a tick stands there for two seconds: "Branch X is in the
+branch X" over the top of the chat and in the head of the git panel, with what is being done now (also what it waits for: the end of the jump before it, git held by another program, origin, a file another
+program holds) and the seconds; in the tabs whose folder changes the panel's lists and the jump button cannot be clicked meanwhile. A
+message to an idle AI of the project waits and reaches it right after the jump. An edit or a command that a Claude or a Gemini begins at that
+moment in a folder that changes waits for the end of the jump too: it goes on if the folder is the same, else it is not done and
+the AI is told the tab's new folder. An AI that asks for the main folder meanwhile hears, within some eight seconds, that its own
+request was not started, and which branch the folder is on now, or what the jump is still busy with. At the end a tick stands there for two seconds: "Branch X is in the
 main folder". A branch opened in a copy of its own is shown the same way, only in its own tab, and nobody waits for it.
 
 The main folder may have been switched to another branch outside Focus; the jump works all the same. The tab whose branch was

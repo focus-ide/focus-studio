@@ -33,7 +33,7 @@ let git = false;
 /** The tests of moves work with real git, in their temporary folder. */
 const withGit = () => { git = true; };
 const start = (file, args, ...rest) => {
-  if (git && file === "git") return real(file, args, ...rest);
+  if (git && path.basename(file, ".exe") === "git") return real(file, args, ...rest);
   started.push([file, ...(Array.isArray(args) ? args : [])]);
   const done = [args, ...rest].find((x) => typeof x === "function");
   if (done) setImmediate(() => done(new Error("no programs in the tests"), "", ""));

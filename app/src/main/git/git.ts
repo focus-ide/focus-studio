@@ -143,9 +143,19 @@ export async function isThinCopy(dir: string): Promise<boolean> {
 export async function branchHasWork(dir: string): Promise<{ dirty: boolean; unpushed: number }> {
   const st = await git(dir, ["status", "--porcelain", "--untracked-files=all"]);
   const up = await git(dir, ["rev-list", "--count", "HEAD", "--not", "--remotes"]);
-  return { dirty: st.out.trim().length > 0, unpushed: parseInt(up.out.trim() || "0", 10) || 0 };
+  return { dirty: st.code !== 0 || st.out.trim().length > 0, unpushed: parseInt(up.out.trim() || "0", 10) || 0 };
 }
 
+/** The commit whose tree a folder's index still is though its branch moved on elsewhere; undefined: what is staged there is
+ *  somebody's work, or nothing is. */
+export async function staleAt(dir: string, tree: string): Promise<string | undefined> {
+  const rows = (await git(dir, ["log", "-n", "400", "--format=%H %T", "HEAD"])).out.split(/\r?\n/).filter(Boolean).map((l) => l.split(" "));
+  if (!rows.length || rows[0][1] === tree) return undefined;
+  const old = rows.find((r) => r[1] === tree)?.[0];
+  // the folder's own log of HEAD ends at the commit it holds now: that commit was made or checked out here, so the staged
+  // changes are somebody's work (a revert not committed yet), not an index left behind
+  return old && (await git(dir, ["log", "-g", "-1", "--format=%H", "HEAD"])).out.trim() !== rows[0][0] ? old : undefined;
+}
 /**
  * A copy whose branch moved on in another folder (the main folder checked the branch out outside Focus and committed):
  * its HEAD is the new commit, its index is still an older commit of the branch, so `git status` shows "staged" changes
@@ -156,16 +166,9 @@ export async function branchHasWork(dir: string): Promise<{ dirty: boolean; unpu
  */
 export async function healStaleIndex(dir: string, branch: string): Promise<string | undefined> {
   if ((await git(dir, ["diff", "--cached", "--quiet"])).code === 0) return undefined;   // nothing staged
-  const [at, t, log] = await Promise.all([currentBranch(dir), git(dir, ["write-tree"]), git(dir, ["log", "-n", "400", "--format=%H %T", "HEAD"])]);
-  const tree = t.code === 0 ? t.out.trim() : "";
-  if (at !== branch || !tree) return undefined;
-  const rows = log.out.split(/\r?\n/).filter(Boolean).map((l) => l.split(" "));
-  if (!rows.length || rows[0][1] === tree) return undefined;
-  const old = rows.find((r) => r[1] === tree)?.[0];
-  if (!old) return undefined;                                                          // real staged work
-  // the folder's own log of HEAD ends at the commit it holds now: that commit was made or checked out here, so the staged
-  // changes are somebody's work (a revert not committed yet), not an index left behind
-  if ((await git(dir, ["log", "-g", "-1", "--format=%H", "HEAD"])).out.trim() === rows[0][0]) return undefined;
+  const [at, t] = await Promise.all([currentBranch(dir), git(dir, ["write-tree"])]);
+  const old = at === branch && t.code === 0 ? await staleAt(dir, t.out.trim()) : undefined;
+  if (!old) return undefined;
   await gitOk(dir, ["checkout", "-q", "--detach", old], lfsOff);
   // The copy held the branch already; the other folder still may (then releaseCopyBranch lets it go).
   const back = await git(dir, ["checkout", "-q", "--ignore-other-worktrees", branch], lfsOff);
@@ -203,8 +206,10 @@ async function unlinkFolders(dir: string) {
 // Submodules left out: what is changed inside one is not the folder's own work (see submodules.ts).
 const STATUS = ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"];
 
+/** One git cannot tell of counts as changed. */
 export async function isDirty(dir: string): Promise<boolean> {
-  return (await git(dir, STATUS)).out.trim().length > 0;
+  const r = await git(dir, STATUS);
+  return r.code !== 0 || r.out.trim().length > 0;
 }
 
 export async function dirtyFiles(dir: string): Promise<string[]> {

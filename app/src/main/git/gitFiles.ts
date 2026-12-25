@@ -52,7 +52,7 @@ export function worktreesAt(dir: string): { dir: string; branch: string }[] | un
   try { names = fs.readdirSync(path.join(common, "worktrees")); } catch { /* none */ }
   for (const n of names) {
     const its = path.join(common, "worktrees", n), at = read(its, "gitdir")?.trim();
-    if (at && !add(its, path.dirname(path.resolve(its, at)))) return undefined;
+    if (!at || !add(its, path.dirname(path.resolve(its, at)))) return undefined;
   }
   return out;
 }

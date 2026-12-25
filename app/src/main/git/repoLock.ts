@@ -7,7 +7,9 @@ import { sleep } from "../core/processes";
 import { readJson, writeSafe } from "../core/safeFile";
 import type { Kept, WorkState } from "./workState";
 
-const repoLocks = new Map<string, Promise<unknown>>();
+const repoLocks = new Map<string, Promise<unknown>>(), queued = new Map<string, number>();
+/** Something of that kind goes on in the project now. */
+export const repoBusy = (repo: string) => (queued.get(projectKey(repo)) ?? 0) > 0;
 
 /** One worktree operation per repository at a time (git locks .git/worktrees). */
 export function withRepoLock<T>(repo: string, fn: () => Promise<T>): Promise<T> {
@@ -15,7 +17,8 @@ export function withRepoLock<T>(repo: string, fn: () => Promise<T>): Promise<T> 
   const run = (repoLocks.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
   repoLocks.set(key, run);
   repoWork++;
-  void run.catch(() => undefined).then(() => { repoWork--; });
+  queued.set(key, (queued.get(key) ?? 0) + 1);
+  void run.catch(() => undefined).then(() => { repoWork--; queued.set(key, queued.get(key)! - 1); });
   return run;
 }
 /** Projects whose folders are changing hands right now (their keys): no AI of theirs starts a turn meanwhile. */
@@ -33,14 +36,16 @@ export interface MoveNote {
   run?: number; pid?: number; at?: number; // the Focus it is of, and when it began
   locks?: string[]; // the index.lock files Focus holds
   /** The main folder's files are being changed: its branch and state before, the trees its files and its index are to be, the
-   *  files hidden from git by the person ("S path"), left alone. */
-  laying?: { cur?: string; ours: WorkState; to: string; index: string; hidden: string[] };
+   *  files hidden from git by the person ("S path"), left alone; label: what its work is called if it comes to git stash. */
+  laying?: { cur?: string; ours: WorkState; to: string; index: string; hidden: string[]; label?: string };
   old?: { dir: string; s: WorkState }; // the copy the branch leaves, and its work
   copy?: string;    // the copy for the branch that was in the main folder
   done?: boolean;   // the main folder has the branch: the work that was in it is on its way
   half?: boolean;   // it failed, and not everything could be put back: tried again at the next occasion
   over?: "back" | "done"; // cut short, and put in order since: undone, brought to its end
   aside?: Kept[];   // files that lay in the way, moved out of it
+  copyAside?: Kept[]; // those of the copy
+  subs?: boolean;   // it is over, but for the submodules of the main folder
 }
 const movesFile = () => path.join(app.getPath("userData"), "moves.json");
 export const moveNotes = (): MoveNote[] => readJson<MoveNote[]>(movesFile(), Array.isArray).value ?? [];

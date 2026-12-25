@@ -10,10 +10,10 @@ import { tr } from "../core/strings";
 import type { Tab } from "../tabs/tabs";
 import * as G from "./git";
 import { gitProcessesOn } from "./indexLock";
-import { fillAgain, leaveCopy, looseName, looseOf, unfillCopy } from "./branchCopies";
+import { fillAgain, leaveAgain, looseName, looseOf, unfillCopy } from "./branchCopies";
 import { cutMoves as cut, type MoveNote, noteMove } from "./repoLock";
 import { fillSubmodules } from "./submodules";
-import { emptyBin, giveUp, type HeldFolder, HeldFiles, hide, holdFolder, type Kept, KEPT, showStaged, stateOf, toStash } from "./workState";
+import { emptyBin, giveUp, type HeldFolder, HeldFiles, hide, holdFolder, isDirtyState, type Kept, KEPT, showStaged, stateOf, toStash } from "./workState";
 
 // Those that could not be put in order (a program holds a file): why, and when it was tried. The note stays, they are tried
 // again when a tab takes its place, at a jump and at the next start.
@@ -37,7 +37,8 @@ export function stuckMove(repo: string): { message: string; details: string } | 
 
 async function undoCut(n: MoveNote) {
   if (!fs.existsSync(n.repo)) return; // (a drive that is not there now)
-  const own = n.run === T0, l = n.laying, kept: Kept[] = n.aside ?? [];
+  if (n.subs) { await fillAll(n, false); noteMove(n, true); return; }
+  const own = n.run === T0, l = n.laying, kept: Kept[] = n.aside ?? [], outKept: Kept[] = n.copyAside ?? [];
   const work = async <T>(dir: string, fn: (c: HeldFolder) => Promise<T>) => {
     const c = await holdFolder(dir);
     if (typeof c === "string") throw new Error(c);
@@ -54,29 +55,34 @@ async function undoCut(n: MoveNote) {
     const [on, head] = await Promise.all([G.currentBranch(n.repo), G.gitOk(n.repo, ["rev-parse", "HEAD"]).then((o) => o.trim())]);
     if (l && !n.done && on === l.cur && head === l.ours.head) {
       const left = await giveUp(f, l.ours.tree, l.to, new Set(l.hidden.map((h) => h.slice(2))), kept);
-      if (left.length) { noteMove({ ...n, aside: kept }); throw new HeldFiles(n.repo, left); }
+      if (left.length) { noteMove({ ...n, aside: kept, copyAside: outKept }); throw new HeldFiles(n.repo, left); }
       await itsIndex(f, l.ours.tree, l.ours.index, l.hidden);
-      if (n.copy && fs.existsSync(n.copy)) await work(n.copy, (c) => unfillCopy(c, l.ours)).catch((e) => log(`the copy ${n.copy}: ${e}`));
+      if (n.copy && fs.existsSync(n.copy)) await work(n.copy, (c) => unfillCopy(c, l.ours, outKept)).catch((e) => log(`the copy ${n.copy}: ${e}`));
       over = "back";
     } else if (l && on === n.branch) { // the branch is there, its files too; the folder's index may still be the former branch's
       if (!n.done) await itsIndex(f, l.to, l.index, l.hidden);
       over = "done";
     } // else somebody has put the folder on another branch since: it stays as it is
-    if (over !== "back") stashed = await theCopies(f, n, work);
+    if (over !== "back") stashed = await theCopies(f, n, work, outKept);
     if (over === "done" && l && !l.cur) await looseOf(n.repo, l.ours.head, false);
-    for (const name of ["main", "copy"]) await G.git(n.repo, ["update-ref", "-d", ref(n, name)]);
+    const names = (await G.git(n.repo, ["for-each-ref", "--format=delete %(refname)", ref(n)])).out;
+    if (names.trim()) await G.git(n.repo, ["update-ref", "--stdin"], undefined, names);
   } finally {
     f.release();
     emptyBin(f.gd);
   }
-  // what was taken out of the submodules goes back, those of the branch that is there now are filled
-  const [at, head] = await Promise.all([G.currentBranch(n.repo), G.gitOk(n.repo, ["rev-parse", "HEAD"])]);
-  const bad = await fillSubmodules(n.repo, head.trim(), at ?? looseName(head), over === "back").catch((e) => [String(e)]);
-  if (bad.length) log(`submodules of ${n.repo}: ${bad.join("; ")}`);
+  await fillAll(n, over === "back");
+  kept.push(...outKept);
   log(`a move to ${n.branch} was cut short in ${n.repo}: ${over === "back" ? "undone" : over ? "brought to its end" : "the folder is on another branch, left as it is"}${kept.length ? `; moved out of the way: ${kept.map((k) => k.at).join(", ")}` : ""}`);
-  noteMove({ ...n, laying: undefined, locks: undefined, half: undefined, over, aside: kept }, own && !stashed);
+  noteMove({ ...n, laying: undefined, locks: undefined, half: undefined, over, aside: kept, copyAside: undefined }, own && !stashed);
 }
-const ref = (n: MoveNote, name: string) => `refs/focus/moves/${n.stamp}/${name}`;
+/** What was taken out of the submodules goes back, those of the branch that is there now are filled. */
+async function fillAll(n: MoveNote, undone: boolean) {
+  const [at, head] = await Promise.all([G.currentBranch(n.repo), G.gitOk(n.repo, ["rev-parse", "HEAD"])]);
+  const bad = await fillSubmodules(n.repo, head.trim(), at ?? looseName(head), undone).catch((e) => [String(e)]);
+  if (bad.length) log(`submodules of ${n.repo}: ${bad.join("; ")}`);
+}
+const ref = (n: MoveNote, name?: string) => `refs/focus/moves/${n.stamp}${name ? `/${name}` : ""}`;
 /** The folder's index is that of a state whose files lie in it. */
 async function itsIndex(f: HeldFolder, tree: string, index: string, hidden: string[]) {
   await f.ok(["read-tree", tree]);
@@ -87,12 +93,12 @@ async function itsIndex(f: HeldFolder, tree: string, index: string, hidden: stri
 }
 /** The rest of a move whose branch is in the main folder: its former copy is emptied, the branch that was there gets its own
  *  copy with its work. What does not get to its place is in git stash from now on (true). */
-async function theCopies(f: HeldFolder, n: MoveNote, work: (dir: string, fn: (c: HeldFolder) => Promise<unknown>) => Promise<unknown>): Promise<boolean> {
+async function theCopies(f: HeldFolder, n: MoveNote, work: (dir: string, fn: (c: HeldFolder) => Promise<unknown>) => Promise<unknown>, kept: Kept[]): Promise<boolean> {
   const on = await G.currentBranch(n.repo);
-  if (n.old && (n.done || on === n.branch)) await work(n.old.dir, (c) => leaveCopy(c, n.old!.s, n.branch)).catch((e) => log(`the former copy ${n.old!.dir}: ${e}`));
-  const s = await stateOf(n.repo, ref(n, "main")), l = n.laying;
+  if (n.old && (n.done || on === n.branch)) await work(n.old.dir, (c) => leaveAgain(c, n.old!.s, n.branch)).catch((e) => log(`the former copy ${n.old!.dir}: ${e}`));
+  const l = n.laying, s = l?.label && isDirtyState(l.ours) ? { ...l.ours, label: l.label } : await stateOf(n.repo, ref(n, "main")); // (the latter: of an older Focus)
   if (n.copy && l?.cur && on !== l.cur) try {
-    if ((await G.currentBranch(n.copy)) !== l.cur) await work(n.copy, (c) => fillAgain(c, l.ours, l.cur!, n.aside ?? []));
+    if ((await G.currentBranch(n.copy)) !== l.cur) await work(n.copy, (c) => fillAgain(c, l.ours, l.cur!, kept));
     return false;
   } catch (e) { log(`${l.cur}: its work did not get into ${n.copy}: ${e}`); }
   if (s) await toStash(f, s, s.label);

@@ -8,6 +8,10 @@ const DONE_MS = 2200; // "there" stays that long
 const ICON = `<svg class="way-ic" viewBox="0 0 34 16" aria-hidden="true"><path class="way-line" d="M7 8h20"/><circle class="way-from" cx="4.5" cy="8" r="2.7"/>
   <circle class="way-to" cx="29.5" cy="8" r="2.7"/><circle class="way-dot" cx="4.5" cy="8" r="2.9"/><path class="way-ok" d="M11 8.2l4 3.8 8-8.6"/></svg>`;
 
+const STEPS = {
+  "": "way.look", last: "way.last", lock: "way.lock", net: "way.net", fetch: "way.fetch", copy: "way.copy", files: "way.files", held: "way.held", back: "way.back", subs: "way.subs",
+} as const;
+
 export class WayBar {
   readonly root = h("div", "way");
   private readonly text = h("span", "way-text");
@@ -62,7 +66,7 @@ export class WayBar {
   private draw() {
     const w = this.way!, s = Math.round((Date.now() - w.at) / 1000);
     this.say(!w.main ? t("way.opens", { branch: w.branch }) : w.tab === this.tabId ? t("way.goes", { branch: w.branch }) : t("way.goesOther", { branch: w.branch, title: w.title }));
-    const step = w.step === "fetch" ? t("way.fetch") : w.step === "copy" ? t("way.copy") : w.step === "files" ? t("way.files") : t("way.look");
+    const step = t(STEPS[w.step]);
     this.more.textContent = s >= 3 ? `${step} · ${t("way.sec", { n: String(s) })}` : step;
   }
 }
