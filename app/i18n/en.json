@@ -959,7 +959,7 @@
   "lim.stopNote": "If the AI still works, its work is cut off at once, its helpers too.",
   "lim.off": "Off",
   "lim.offNote": "If the AI has not stopped even then, its program is switched off until the limit renews.",
-  "lim.earlier": "To let an AI go on earlier, right click its name above the chat.",
+  "lim.earlier": "To end a pause before the limit renews: right click the AI's name above the chat, then \"Resume\".",
   "set.gptAsks": "GPT asks me for permission",
   "set.gptAsksNote": "When GPT needs more than usual (the network, another folder, a commit in the project), its question comes as a card in the chat. When this is off, OpenAI's automatic reviewer answers such questions. Applies to every GPT started after the change.",
   "set.gptAsksOwn": "Your ~/.codex/config.toml already says who answers; that stands.",
