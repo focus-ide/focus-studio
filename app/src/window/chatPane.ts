@@ -7,6 +7,7 @@ import type { ChatMedia, ChatMsg, FocusApi } from "../bridge.js";
 import type { MemberInfo } from "../tabTypes.js";
 import { CLOCK } from "./alarmRow.js";
 import type { Alarms } from "./alarms.js";
+import { AskBar, type Move, openQuestions } from "./askBar.js";
 import type { Asks } from "./asks.js";
 import type { BoardRef, BoardFrame } from "./boardFrame.js";
 import { cfg } from "./boot.js";
@@ -28,6 +29,8 @@ const MOVE_MS = 700;
 const DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v13.5M6 12.8l6 6 6-6"/></svg>';
 /** The arrow is there from so many points above the chat's end; its glide lasts so long at most. */
 const DOWN_FROM = 160, GLIDE_MS = 700;
+/** A question counts as seen with so many points of it in the view. */
+const SEEN = 40;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
@@ -72,6 +75,17 @@ export class ChatPane {
   /** Until when an AI's bubble stays hidden: its message just came. */
   private readonly typingHold = new Map<string, number>();
   private readonly replyBar = h("div", "chat-reply");
+  /** The oldest question without an answer that went out of the view: it stays there until it is answered or put aside. */
+  private readonly askBar = new AskBar({
+    go: (m) => this.flash(m.n),
+    answer: (m) => { const who = this.members.get(m.from); if (who) { this.address(who); this.answering = m; } },
+    room: (change, by) => this.makeRoom(change, by),
+    aside: (m) => { m.aside = true; this.api.chatAside(this.id, m.n); this.drawAsks(); this.onAsked?.(); },
+  });
+  private open: ChatMsg[] = [];
+  /** The question the bar's "Reply" was pressed for: the message goes as a reply to it. */
+  private answering?: ChatMsg;
+  private askFrame = 0;
   private readonly input = h("textarea", "chat-input") as HTMLTextAreaElement;
   private readonly suggest: Suggest;
   private readonly thumbs = h("div", "chat-thumbs");
@@ -154,7 +168,7 @@ export class ChatPane {
     this.down.addEventListener("click", () => this.glideEnd());
     const over = h("div", "chat-over");
     over.append(this.down);
-    this.root.append(...top, this.list, over, this.replyBar, this.thumbs, this.note, box);
+    this.root.append(...top, this.list, over, this.askBar.root, this.replyBar, this.thumbs, this.note, box);
     // files: pasted into the input or dropped anywhere on the tab
     this.input.addEventListener("paste", (e) => {
       const files = Array.from(e.clipboardData?.files ?? []);
@@ -174,6 +188,7 @@ export class ChatPane {
       // thrown to the bottom of what is drawn (the scrollbar's thumb): the chat's end is meant
       if (by > l.clientHeight * 2 && this.till < this.all.length && this.below() < 40) { this.drawEnd(); this.scrollEnd(); } else this.fill();
       this.showDown();
+      if (this.open.length && !this.askBar.shown) this.asksSoon();
     }, { passive: true });
     this.list.addEventListener("wheel", () => { this.gliding = false; }, { passive: true });
     // the chat's half made narrower or wider (a frame opens, the border is dragged): a view at the end stays at the end
@@ -192,6 +207,7 @@ export class ChatPane {
       this.scrollEnd();
       this.fill();
       this.onAsked?.();
+      this.asksSoon();
     });
   }
 
@@ -200,7 +216,7 @@ export class ChatPane {
   focus() { this.input.focus(); }
   /** In pixels; none: the usual one, of four lines. */
   set inputHeight(px: number | undefined) { this.input.style.height = px ? `${Math.round(px)}px` : ""; }
-  dispose() { clearTimeout(this.noteTimer); this.pics.disconnect(); this.sized.disconnect(); }
+  dispose() { clearTimeout(this.noteTimer); cancelAnimationFrame(this.askFrame); this.pics.disconnect(); this.sized.disconnect(); }
   /** The tab looks at another folder: "@" and "/" offer what is there. */
   folderChanged() { this.suggest.forget(); }
 
@@ -214,36 +230,43 @@ export class ChatPane {
 
   /** An AI addressed: its name goes to the start of the text, after the names already there. */
   address(m: MemberInfo) {
-    const el = this.input, names = this.members.here().map(fullName), name = fullName(m);
-    let at = 0;
-    for (let n = afterName(el.value, names); n.name; n = afterName(el.value.slice(at), names)) {
-      if (n.name === name) { el.focus(); return; }
-      at += n.at;
-    }
+    const el = this.input, name = fullName(m), { names, at } = this.calls(el.value);
+    if (names.includes(name)) { el.focus(); return; }
     el.setRangeText(`${name}, `, at, at, el.value.length > at ? "preserve" : "end");
     el.focus();
     this.onChange?.();
   }
 
+  /** The names a text begins with, and where they end. */
+  private calls(text: string): { names: string[]; at: number } {
+    const all = this.members.here().map(fullName), names: string[] = [];
+    let at = 0;
+    for (let n = afterName(text, all); n.name; n = afterName(text.slice(at), all)) { names.push(n.name); at += n.at; }
+    return { names, at };
+  }
+
   private who(from: string): string { return from === "user" ? t("chat.you") : from === "focus" ? "Focus" : this.members.name(from); }
 
-  /** A message whose author still waits for the person's answer: nothing of the person came after it. */
-  private open(m: ChatMsg): boolean {
-    if (!m.ask || !this.members.here().some((x) => x.id === m.from)) return false;
-    for (let i = this.all.length - 1; i >= 0 && this.all[i].n > m.n; i--) if (this.all[i].from === "user") return false;
-    return true;
-  }
+  private questions(): ChatMsg[] { return openQuestions(this.all, this.byN, this.members.here().map((m) => m.id)); }
   /** The AIs whose question in the chat is not answered yet. */
-  asking(): string[] {
-    const out = new Set<string>();
-    for (let i = this.all.length - 1; i >= 0 && this.all[i].from !== "user"; i--) if (this.open(this.all[i])) out.add(this.all[i].from);
-    return [...out];
+  asking(): string[] { return [...new Set(this.questions().map((m) => m.from))]; }
+  /** The words of an AI's latest question that has no answer yet. */
+  question(mid: string): string | undefined { return this.questions().filter((m) => m.from === mid).at(-1)?.text; }
+  /** What waits for an answer is marked in the list; the bar shows one of them, once it is out of the view. */
+  private drawAsks() {
+    this.open = this.questions();
+    const open = new Set(this.open.map((m) => m.n)), view = this.list.getBoundingClientRect();
+    for (const { m, el } of this.msgs.values()) if (m.ask) el.classList.toggle("asking", open.has(m.n));
+    if (!view.height) return; // the tab is not shown
+    const seen = (m: ChatMsg) => {
+      const r = this.msgs.get(m.n)?.el.getBoundingClientRect();
+      return !!r && Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top) >= Math.min(SEEN, r.height);
+    };
+    const now = this.askBar.shown, m = this.open.find((x) => x.n === now?.n) ?? this.open.find((x) => !seen(x));
+    this.askBar.show(m, m && this.members.get(m.from));
   }
-  /** The words of an AI's question that has no answer yet. */
-  question(mid: string): string | undefined {
-    for (let i = this.all.length - 1; i >= 0 && this.all[i].from !== "user"; i--) if (this.all[i].from === mid && this.open(this.all[i])) return this.all[i].text;
-    return undefined;
-  }
+  /** The same once the list has its new place. */
+  private asksSoon() { cancelAnimationFrame(this.askFrame); this.askFrame = requestAnimationFrame(() => this.drawAsks()); }
   /** The latest images the person sent here, the newest last. */
   sentImages(n: number): string[] {
     const out: string[] = [];
@@ -274,7 +297,6 @@ export class ChatPane {
     if (atEnd || m.from === "user") this.scrollEnd();
     this.thin(true); // (a view above the end keeps its place)
     if (before && el) this.glide(before, el);
-    if (fresh && m.from === "user") for (const x of Array.from(this.list.querySelectorAll(".chat-msg.asking"))) x.classList.remove("asking");
     if (fresh && (m.ask || m.from === "user")) this.onAsked?.(m.ask && m.from !== "user" ? m : undefined);
   }
 
@@ -299,6 +321,18 @@ export class ChatPane {
     }
     this.move(el, [{ opacity: 0, transform: "translateY(14px) scale(.98)" }, { opacity: 1, transform: "none" }],
       { ...o, duration: 300, delay: 30, fill: "backwards" });
+  }
+  /** The list made lower or higher: what that moves on the screen slides to its new place, on top of a movement it is in. */
+  private makeRoom(change: () => void, by: Move) {
+    const before = this.list.offsetParent ? this.snap() : new Map<Element, number>(), arrow = this.down.getBoundingClientRect().top;
+    change();
+    if (this.ended) this.scrollEnd();
+    if (this.down.classList.contains("on")) before.set(this.down, arrow);
+    const view = this.list.getBoundingClientRect();
+    for (const [k, top] of before) {
+      const now = k.getBoundingClientRect(), d = top - now.top;
+      if (Math.abs(d) >= 0.5 && Math.max(now.bottom, now.bottom + d) > view.top) this.move(k, [{ transform: `translateY(${d}px)` }, { transform: "translateY(0)" }], { duration: by.ms, easing: by.easing, composite: "add" });
+    }
   }
   /** Moves for a moment and no longer: a movement held back in a busy window would leave a thing unseen or out of its place. */
   private move(el: Element, frames: Keyframe[], o: KeyframeAnimationOptions) {
@@ -338,6 +372,7 @@ export class ChatPane {
     this.typing.hidden = !want.length;
     if (changed && atEnd) this.scrollEnd();
     this.showDown();
+    this.asksSoon();
   }
 
   private dots(): HTMLElement { const d = h("span", "chat-dots"); d.append(h("i"), h("i"), h("i")); return d; }
@@ -485,7 +520,7 @@ export class ChatPane {
     meta.append(mem ? whoEl(mem, "oval") : h("span", "oval", this.who(m.from)), h("span", "chat-n", `#${m.n}`), h("span", "chat-time", hhmm(m.at)));
     if (m.alarm) { const mark = h("span", "chat-alarm"); mark.innerHTML = CLOCK; mark.append(t("alarm.mark")); meta.append(mark); }
     if (m.ask && m.from !== "user") {
-      el.classList.toggle("asking", this.open(m));
+      el.classList.toggle("asking", this.open.some((x) => x.n === m.n));
       meta.append(h("span", "chat-asks", t("chat.asks")));
     }
     if (m.re != null) {
@@ -650,7 +685,7 @@ export class ChatPane {
   private flash(n: number) {
     const e = this.reveal(n);
     if (!e) return;
-    e.scrollIntoView({ block: "center", behavior: "smooth" });
+    e.scrollIntoView({ block: e.offsetHeight > this.list.clientHeight ? "start" : "center", behavior: "smooth" });
     e.classList.remove("flash");
     void e.offsetWidth;
     e.classList.add("flash");
@@ -708,7 +743,9 @@ export class ChatPane {
     this.back = 0;
     this.thumbs.replaceChildren();
     this.thumbs.hidden = true;
-    const re = this.replyTo;
+    const to = this.answering && this.members.get(this.answering.from);
+    const re = this.replyTo ?? (to && this.calls(text).names.includes(fullName(to)) ? this.answering!.n : undefined);
+    this.answering = undefined;
     this.setReply(undefined);
     this.onChange?.();
     cfg.firstTime = false;

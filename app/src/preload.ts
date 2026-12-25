@@ -142,6 +142,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   alarmMissed: (id: string, aid: string, now: boolean) => ipcRenderer.invoke("alarm-missed", id, aid, now),
   alarmOrder: (id: string, ids: string[]) => ipcRenderer.send("alarm-order", id, ids),
   chatReact: (id: string, n: number, like: number) => ipcRenderer.send("chat-react", id, n, like),
+  chatAside: (id: string, n: number) => ipcRenderer.send("chat-aside", id, n),
   membersWaiting: (id: string, who: string[]) => ipcRenderer.send("members-waiting", id, who),
   tabTitle: (id: string, text: string) => ipcRenderer.invoke("tab-title", id, text),
   tabSetTitle: (id: string, text: string) => ipcRenderer.send("tab-set-title", id, text),

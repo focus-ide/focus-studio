@@ -59,6 +59,7 @@ window: the server asks main for it (`main/chat/chatCalls.ts`).
 | a message of the chat and whom it wakes | `main/chat/chatMessages.ts`, `chatAddressing.ts`, `chatDelivery.ts`; `window/chatPane.ts` |
 | starting an AI, what it is told | `main/members/startClaude.ts`, `startCodex.ts`, `agentRules.ts` |
 | an AI's question shown as a card | `window/cliPrompt.ts` (reads the screen), `window/asks.ts` |
+| a question of the chat that waits for an answer, and its bar above the input | `window/askBar.ts`, drawn by `window/chatPane.ts` |
 | the pause near the end of the usage limits | `main/members/autopause.ts` |
 | the alarms of a tab | `main/chat/alarms.ts`; in the window `alarms.ts`, `alarmRow.ts`, `drum.ts` |
 | a tool of the AIs | `server/*Tools.cs`, then `window/tabRequests.ts`, then main |

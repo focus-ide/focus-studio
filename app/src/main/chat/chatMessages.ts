@@ -87,6 +87,15 @@ function reactTo(id: string, n: number, like: 1 | -1 | 0) {
   memberSend(author, `[Focus chat] the user ${like > 0 ? "👍 liked" : "👎 disliked"} your #${n}`);
 }
 
+/** The person put an AI's question aside: it is shown as waiting no more. The AI is not told, so it does not wake. */
+function putAside(id: string, n: number) {
+  const m = tabState(id).msgs.find((x) => x.n === n);
+  if (!m?.ask || m.aside) return;
+  m.aside = true;
+  saveTabState(id);
+  win?.webContents.send("chat-msg", id, m);
+}
+
 const HISTORY_MAX = 60;
 /** chat_history: by default what the AI has not read (after its cursor), else what follows message #after, or the
  *  latest `last` for context. What it returns counts as read; viewing the end never skips what is unread before it
@@ -136,6 +145,7 @@ export function registerChatIpc() {
     return postToChat(String(id), "user", String(text ?? ""), { re, images: strs(images), media: Array.isArray(media) ? media.filter((m) => m && typeof m === "object") : [] });
   });
   ipcMain.on("chat-react", (_e, id: string, n: number, like: number) => reactTo(String(id), Number(n), like > 0 ? 1 : like < 0 ? -1 : 0));
+  ipcMain.on("chat-aside", (_e, id: string, n: number) => putAside(String(id), Number(n)));
   ipcMain.handle("tab-layout", (_e, id: string) => tabState(String(id)).layout ?? loadSettings().duoLayout ?? null);
   ipcMain.on("tab-set-layout", (_e, id: string, layout: unknown) => {
     if (!layout || typeof layout !== "object" || !tabs.has(String(id))) return;

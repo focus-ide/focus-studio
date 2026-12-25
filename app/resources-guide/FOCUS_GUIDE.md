@@ -276,6 +276,13 @@ The one place to talk: everything the user writes goes there, everything the AIs
   A "No" or "Type something" option has a text field; checkboxes are ticked in the card and sent with "Done". A wait Focus
   sees but cannot read shows a button that opens the console. While someone waits, YouTube is paused and the tab is marked;
   with Focus's window in the background there is one system notification.
+- **An AI waits for your answer.** A question an AI cannot go on without is marked in the chat ("waits for an answer", a yellow frame).
+  Once it is out of the view, a thin yellow bar over the message box says who waits and how the question begins: a click on
+  the bar shows the question; "Reply" puts the AI's name into the message box, and what is sent goes as a reply to that very question;
+  the cross takes this one question away without an answer (the AI is not told). Several questions come one at a time, the oldest
+  first: the bar slides down behind the message box and comes up again with the next one.
+  A question is answered by a message that names its AI, by a reply to it, or by a message that names nobody; a message to another
+  AI, or a text an alarm sends, answers nothing. The tab stays marked until then.
 - **Being called.** Ask an AI in the chat to call you ("call me when it is done", "ring me if a test fails"), and it does so once: a
   system notification with its name, the tab and a line about what happened, which stays on the screen until it is clicked or closed; a
   click brings Focus to the front at that tab. The tab is marked until then, YouTube is paused, the chat keeps a line about the call. When

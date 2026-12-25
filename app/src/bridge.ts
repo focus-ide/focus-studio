@@ -57,6 +57,8 @@ export interface ChatMedia { kind: "audio" | "video"; file: string; sec: number;
 export interface ChatMsg {
   n: number; from: string; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; dims?: [number, number][];
   media?: ChatMedia[]; quiet?: boolean; to?: string[]; ask?: boolean;
+  /** The person put this question aside without an answer. */
+  aside?: boolean;
   /** Focus's word that the program of this family is not on the computer: help is offered under it. */
   help?: "claude" | "codex" | "gemini";
   /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
@@ -165,6 +167,8 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   /** A chat image's small copy to show in the chat (made by Focus the first time; a GIF or a small image: itself). */
   chatThumb(file: string): Promise<string>;
   chatReact(id: string, n: number, like: 1 | -1 | 0): void;
+  /** An AI's question put aside: the chat no longer shows that it waits. */
+  chatAside(id: string, n: number): void;
   /** The AIs showing a menu or question for the person on their screens (nothing is typed into those). */
   membersWaiting(id: string, who: string[]): void;
   tabTitle(id: string, text: string): Promise<string>;

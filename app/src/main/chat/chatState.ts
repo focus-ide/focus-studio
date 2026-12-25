@@ -19,12 +19,13 @@ export type MessageFrom = string;
 /** An audio or video clip of a chat message: the original file, its sound as 16 kHz mono WAV, a video's frames (JPEG). */
 export interface ChatMedia { kind: "audio" | "video"; file: string; sec: number; audio?: string; frames?: string[]; w?: number; h?: number }
 /** quiet: a message for the record (chat_post quiet=true) - shown, but it wakes nobody; it goes with the next one.
- *  to: the AIs its text names: only they are woken; none = everyone. ask: its AI cannot go on without the person's answer.
+ *  to: the AIs its text names: only they are woken; none = everyone. ask: its AI cannot go on without the person's answer
+ *  (aside: the person put the question aside).
  *  now: Focus's word that the tab's folder moved: a working AI hears it at once, an idle one with its next message.
  *  dims: each image's width and height (as `images`; [0, 0] unknown), so the window sizes its cells before they load. */
 export interface ChatMsg {
   n: number; from: MessageFrom; text: string; at: number; re?: number; like?: 1 | -1; images?: string[]; dims?: [number, number][];
-  media?: ChatMedia[]; quiet?: true; to?: string[]; ask?: true; now?: true;
+  media?: ChatMedia[]; quiet?: true; to?: string[]; ask?: true; aside?: true; now?: true;
   /** The program of this family is not on the computer: the window offers help under the line. */
   help?: MemberInfo["kind"];
   /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
