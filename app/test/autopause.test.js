@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { afterEach, beforeEach, mock, test } = require("node:test");
 const { addTab, main, started } = require("./setup");
 const { autoCheck, autoCheckAll, pauseLines } = main("members/autopause");
-const { takeLimits } = main("members/limits");
+const { takeLimits, takeLineLimits } = main("members/limits");
 const { tabState, tabStates } = main("chat/chatState");
 const { pauseMember } = main("chat/chatReading");
 const { saveSettings } = main("core/settings");
@@ -113,6 +113,37 @@ test("a pause of the person's own stays when the autopause is over", () => {
   autoCheck(john);
   assert.equal(state().autoHold.m1, undefined);
   assert.equal(state().paused.m1, true);
+});
+
+test("the person resets a used up limit before its time: the smaller number is taken, the pause goes, Resume is forgotten", () => {
+  const until = now() + HOUR, line = (m, pct) => { mock.timers.tick(30_000); takeLineLimits(m, { pct, resets: until }, undefined); };
+  const ann = { ...john, id: "m3" }, pct = () => main("members/limits").limits.claude.five.pct;
+  line(ann, 70); line(john, 90);
+  assert.equal(state().paused.m1, true);
+  line(ann, 70); // an idle one says its old number again
+  assert.equal(pct(), 90);
+  line(john, 88); // out of order: not a reset
+  assert.equal(pct(), 90);
+  line(john, 2);
+  assert.equal(pct(), 2);
+  assert.equal(state().autoHold.m1, undefined);
+  assert.equal(state().paused.m1, undefined);
+  assert.match(state().autoBack.m1, /usage limits renewed/);
+  line(ann, 70);
+  assert.equal(pct(), 2);
+  line(john, 90);
+  pauseMember(tab.id, "m1", false); // the person's Resume
+  line(ann, 71); line(ann, 3); // another AI of the account hears of the next reset
+  assert.equal(pct(), 3);
+  line(john, 91);
+  assert.equal(state().paused.m1, true);
+});
+
+test("ChatGPT's record read from its start: numbers of before a reset do not come back", () => {
+  const until = now() + HOUR, at = Date.now(), say = (pct, ms) => takeLimits({ kind: "codex" }, { pct, resets: until }, undefined, at + ms, at + ms);
+  say(80, -5000); say(2, -3000);
+  for (const [pct, ms] of [[60, -9000], [80, -5000], [2, -3000]]) say(pct, ms);
+  assert.equal(main("members/limits").limits.codex.five.pct, 2);
 });
 
 /** The person sets the lines of the 5-hour limit; the test over, they are the usual ones again. */

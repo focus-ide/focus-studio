@@ -186,7 +186,8 @@ export function readRollout(m: Member) {
         if (min > 0 && typeof w.used_percent === "number")
           wins[min <= 24 * 60 ? "five" : "week"] = { pct: w.used_percent, resets: Number(w.resets_at) || Math.round(Date.now() / 1000) + min * 60, len: min * 60 };
       }
-      takeLimits(m, wins.five, wins.week);
+      const at = Math.min(Date.parse(j.timestamp) || Date.now(), Date.now()); // (the file of a resumed conversation is read from its start)
+      takeLimits(m, wins.five, wins.week, at, at);
       changed = true;
     }
   }

@@ -240,7 +240,8 @@ order is the user's own).
 mark (with the subscription's icon) and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
 what is used, the tick is the present moment within the window: a fill beyond the tick is spent faster than the time goes.
 Right of each is the time until it renews: `3d 4h`, `2h 15m`, `9m 5s`, `40s`. From 75% a meter is yellow, from 90% red. The
-mouse on it shows the percents and the time each window renews.
+mouse on it shows the percents and the time each window renews. The numbers come with the AIs' answers: what the account used
+elsewhere, or a limit the user reset before its time, shows after the next answer of one of its AIs; an autopause ends then too.
 
 **Model and effort**: the models by full name with the version (Claude: every known version of each family; ChatGPT: the
 models `codex debug models` lists; Gemini: those `agy models` lists) and the effort levels the chosen model supports. A pick is applied as soon as the AI is

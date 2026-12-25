@@ -10,7 +10,7 @@ import { afterClaudeGit } from "../git/gitFetch";
 import { hookToServer } from "../servers/toolAddress";
 import type { Member } from "../tabs/tabs";
 import { GEMINI_SERVER } from "./geminiProgram";
-import { takeLimits } from "./limits";
+import { takeLineLimits } from "./limits";
 import { cut, doingOfCommand, doingOfFocusTool, setMemberState, showMember, toolRuns } from "./memberState";
 import { flush, flushLater } from "./terminalInput";
 
@@ -170,5 +170,5 @@ function takeQuota(m: Member, q: unknown) {
     const k = /week/i.test(id) || resets - now > 24 * 3600 ? "week" : "five", pct = Math.min(100, Math.max(0, (1 - b.remaining_fraction) * 100));
     if (!wins[k] || pct > wins[k]!.pct) wins[k] = { pct, resets };
   }
-  takeLimits(m, wins.five, wins.week);
+  takeLineLimits(m, wins.five, wins.week);
 }

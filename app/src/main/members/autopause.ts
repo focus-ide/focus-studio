@@ -135,16 +135,16 @@ export function autoCheck(m: Member, moved = false): "held" | "back" | undefined
   const id = m.tab.id, agent = m.id;
   const st = tabState(id), now = Date.now() / 1000, was = JSON.stringify([st.autoHold?.[agent], st.autoLet?.[agent]]);
   const lines = pauseLines(), soft = overSoft(m, lines);
-  // a renewed window is watched again, and so is one that is under the line where the person has moved it
-  const let_ = (st.autoLet?.[agent] ?? []).filter((k) => Number(k.split(":")[1]) > now && (!moved || soft.some((w) => sameWindow(k, w))));
+  // a renewed window is watched again, and so is one under the line: the person moved the line, or reset the limit
+  const let_ = (st.autoLet?.[agent] ?? []).filter((k) => soft.some((w) => sameWindow(k, w)));
   if (let_.length) (st.autoLet ??= {})[agent] = let_; else delete st.autoLet?.[agent];
   let h = st.autoHold?.[agent];
   const over = soft.filter((w) => !let_.some((k) => sameWindow(k, w)));
   if (!over.length) {
     if (h && (moved || !lines[h.kind].on)) return autoLift(m, false) ? "back" : undefined;
-    const w = h && limits[aiKey(m)]?.[h.kind]; // the window that held it is another one now: renewed before its time
+    const w = h && limits[aiKey(m)]?.[h.kind]; // the window that held it is another one now, or its usage fell: renewed before its time
     if (h && (now >= h.until + (m.limitAt ? 90 : 20) || // a moment after it: the account's server renews it too, Claude goes on by itself
-       (w && w.resets > h.until + 60))) return autoLift(m, true) ? "back" : undefined;
+       (w && (w.resets > h.until + 60 || (w.resets > now && w.pct < lines[h.kind].at[0]))))) return autoLift(m, true) ? "back" : undefined;
     if (JSON.stringify([h, st.autoLet?.[agent]]) !== was) saveTabState(id);
     return undefined;
   }
