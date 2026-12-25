@@ -107,15 +107,18 @@ export async function ensureLocalBranch(repo: string, name: string): Promise<voi
 // ---------- thin copies ----------
 
 /** Text/code files that always come with a thin copy; assets are checked out on demand. */
-const CODE_PATTERNS = [
+const CODE = [
   "*.cs", "*.asmdef", "*.asmref", "*.csproj", "*.sln", "*.slnx", "*.props", "*.targets", "*.editorconfig",
   "*.json", "*.xml", "*.txt", "*.md", "*.yml", "*.yaml", "*.toml", "*.ini", "*.cfg", "*.config",
   "*.shader", "*.hlsl", "*.cginc", "*.compute", "*.glsl", "*.uss", "*.uxml", "*.template",
   "*.js", "*.ts", "*.py", "*.java", "*.h", "*.c", "*.cpp", "*.mm", "*.m", "*.gradle", "*.html", "*.css",
-  "*.sh", "*.bat", "*.cmd", "*.ps1", ".gitignore", ".gitattributes", ".gitmodules",
-  // Unity's ids of the code and of folders: a file moved without its .meta gets a new id, and what refers to it breaks
-  "*.meta", "!*.*.meta", "*.cs.meta", "*.asmdef.meta", "*.asmref.meta",
+  "*.sh", "*.bat", "*.cmd", "*.ps1",
 ];
+// Unity's ids of the code and of folders (a package's has dots in its name) come too: a file moved without its .meta gets a new
+// id, and what refers to it breaks
+const CODE_PATTERNS = [...CODE, ".gitignore", ".gitattributes", ".gitmodules", "*.meta", "!*.*.meta", "com.*.meta", ...CODE.map((c) => c + ".meta")];
+/** In git's own folder of a copy: Focus made it. */
+export const COPY_MARK = "focus-copy";
 
 export function sanitize(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "branch";
@@ -128,6 +131,7 @@ export async function createThinCopy(repo: string, branch: string, dir: string, 
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   await gitOk(repo, ["worktree", "add", "--no-checkout", ...(detach ? ["--detach"] : []), dir, branch], lfsOff);
   try {
+    fs.writeFileSync(path.join((await gitOk(dir, ["rev-parse", "--absolute-git-dir"])).trim(), COPY_MARK), "");
     await gitOk(dir, ["sparse-checkout", "set", "--no-cone", ...CODE_PATTERNS], lfsOff);
     await gitOk(dir, ["checkout", "-q", "-f", ...(detach ? ["--detach"] : []), branch], lfsOff);
   } catch (e) {

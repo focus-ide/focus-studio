@@ -11,8 +11,15 @@ import * as G from "./git";
 import { gitPausedFor, gitReading, lastParts, repoOf, treeCache, withGitPaused } from "./gitPause";
 import { withRepoLock } from "./repoLock";
 
-/** A write of the panel waits for a move of branches to end: the tab's folder may be another one after it. */
-const writing = <T>(t: Tab, fn: () => Promise<T>) => withRepoLock(repoOf(t), () => withGitPaused(repoOf(t), fn));
+/** A write of the panel waits for a move of branches to end. What the person saw and clicked was one branch in one folder: with
+ *  another there after it nothing is done (the answer, as every other: why not, or undefined). */
+async function writing(t: Tab, fn: (dir: string) => Promise<string | undefined>): Promise<string | undefined> {
+  const dir = t.project, on = await G.currentBranch(dir);
+  try {
+    return await withRepoLock(repoOf(t), () => withGitPaused(repoOf(t), async () =>
+      (t.project !== dir || (await G.currentBranch(dir)) !== on ? tr("main.panelMoved") : fn(dir))));
+  } catch (e) { return errText(e); }
+}
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^git [^:]*: /, "");
 
 // A usual tick: one `git status` + one for-each-ref; the tree is rebuilt only when a tip it depends on moved.
@@ -41,34 +48,35 @@ const branchFilesOf = async (t: Tab, id: string) => {
   return r;
 };
 
-const fileAction = async (t: Tab, action: string, section: string, files: G.FileEntry[]) => {
+const fileAction = async (dir: string, action: string, section: string, files: G.FileEntry[]) => {
   const paths = files.map((f) => f.path);
   if (!paths.length) return undefined;
   // Thousands of files do not fit one command line (Windows: 32K): run in chunks.
   const each = async (args: string[], ps: string[]) => {
-    for (let i = 0; i < ps.length; i += 150) await G.gitOk(t.project, [...args, ...ps.slice(i, i + 150)]);
+    let out = "";
+    for (let i = 0; i < ps.length; i += 150) out += await G.gitOk(dir, [...args, ...ps.slice(i, i + 150)]);
+    return out;
   };
-  try {
-    if (action === "stage") await each(["add", "-A", "--"], paths);
-    else if (action === "unstage") {
-      const head = await G.git(t.project, ["rev-parse", "--verify", "--quiet", "HEAD"]);
-      if (head.code === 0) await each(["reset", "-q", "HEAD", "--"], [...paths, ...files.flatMap((f) => f.from && f.status === "R" ? [f.from] : [])]);
-      else await each(["rm", "-q", "--cached", "--"], paths); // no commits yet
-    } else if (action === "revert" && section === "staged") {
-      // a renamed file goes, the one it was comes back; a copy is a new file
-      const isNew = (f: G.FileEntry) => f.status === "A" || (!!f.from && (f.status === "R" || f.status === "C"));
-      const added = files.filter(isNew).map((f) => f.path);
-      const rest = [...files.filter((f) => !isNew(f)).map((f) => f.path), ...files.flatMap((f) => f.from && f.status === "R" ? [f.from] : [])];
-      if (added.length) await each(["rm", "-q", "-f", "--"], added);
-      if (rest.length) await each(["checkout", "HEAD", "--"], rest);
-    } else if (action === "revert" && section === "unstaged") {
-      const fresh = files.filter((f) => f.status === "?");
-      const tracked = files.filter((f) => f.status !== "?").map((f) => f.path);
-      for (const f of fresh) fs.rmSync(path.join(t.project, f.path), { force: true });
-      if (tracked.length) await each(["checkout", "--"], tracked);
-    }
-    return undefined;
-  } catch (e) { return errText(e); }
+  if (action === "stage") await each(["add", "-A", "--"], paths);
+  else if (action === "unstage") {
+    const head = await G.git(dir, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+    if (head.code === 0) await each(["reset", "-q", "HEAD", "--"], [...paths, ...files.flatMap((f) => f.from && f.status === "R" ? [f.from] : [])]);
+    else await each(["rm", "-q", "--cached", "--"], paths); // no commits yet
+  } else if (action === "revert" && section === "staged") {
+    // a renamed file goes, the one it was comes back; a copy is a new file
+    const isNew = (f: G.FileEntry) => f.status === "A" || (!!f.from && (f.status === "R" || f.status === "C"));
+    const added = files.filter(isNew).map((f) => f.path);
+    const rest = [...files.filter((f) => !isNew(f)).map((f) => f.path), ...files.flatMap((f) => f.from && f.status === "R" ? [f.from] : [])];
+    if (added.length) await each(["rm", "-q", "-f", "--"], added);
+    if (rest.length) await each(["checkout", "HEAD", "--"], rest);
+  } else if (action === "revert" && section === "unstaged") {
+    const fresh = files.filter((f) => f.status === "?");
+    const tracked = files.filter((f) => f.status !== "?").map((f) => f.path);
+    const known = new Set(fresh.length ? (await each(["ls-files", "-z", "--"], fresh.map((f) => f.path))).split("\0") : []); // added to git since: not a new file any more
+    for (const f of fresh) if (!known.has(f.path)) fs.rmSync(path.join(dir, f.path), { force: true });
+    if (tracked.length) await each(["checkout", "--"], tracked);
+  }
+  return undefined;
 };
 
 export function registerGitPanelIpc() {
@@ -109,14 +117,16 @@ export function registerGitPanelIpc() {
    */
   ipcMain.handle("file-action", async (_e, id: string, action: string, section: string, files: G.FileEntry[]) => {
     const t = tabOf(id);
-    return writing(t, () => fileAction(t, action, section, files));
+    return writing(t, (dir) => fileAction(dir, action, section, files));
   });
   ipcMain.handle("git-commit", async (_e, id: string, message: string) => {
     const t = tabOf(id);
     if (!message.trim()) return tr("main.noCommitMsg");
-    const staged = await G.git(t.project, ["diff", "--cached", "--quiet"]);
-    if (staged.code === 0) return tr("main.nothingStaged");
-    try { await writing(t, () => G.gitOk(t.project, ["commit", "-q", "-F", "-"], undefined, message)); return undefined; } catch (e) { return errText(e); }
+    return writing(t, async (dir) => {
+      if ((await G.git(dir, ["diff", "--cached", "--quiet"])).code === 0) return tr("main.nothingStaged");
+      await G.gitOk(dir, ["commit", "-q", "-F", "-"], undefined, message);
+      return undefined;
+    });
   });
   ipcMain.handle("git-push", async (_e, id: string) => {
     const t = tabOf(id);

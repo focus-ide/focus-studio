@@ -5,7 +5,7 @@ import { projectKey } from "../core/folders";
 import { log, T0 } from "../core/log";
 import { sleep } from "../core/processes";
 import { readJson, writeSafe } from "../core/safeFile";
-import type { WorkState } from "./workState";
+import type { Kept, WorkState } from "./workState";
 
 const repoLocks = new Map<string, Promise<unknown>>();
 
@@ -18,6 +18,8 @@ export function withRepoLock<T>(repo: string, fn: () => Promise<T>): Promise<T> 
   void run.catch(() => undefined).then(() => { repoWork--; });
   return run;
 }
+/** Projects whose folders are changing hands right now (their keys): no AI of theirs starts a turn meanwhile. */
+export const moving = new Set<string>();
 export let repoWork = 0; // such operations asked for and not over
 /** Branches on the move are let arrive before Focus ends (up to a minute). */
 export async function repoWorkOver() {
@@ -27,17 +29,28 @@ export async function repoWorkOver() {
 // A move of branches is noted in this file while it goes. A note found later is of a move cut short (the computer went off):
 // what it says is what cutMoves.ts puts the main folder in order by.
 export interface MoveNote {
-  repo: string; stamp: string; branch: string; run?: number;
+  repo: string; stamp: string; branch: string;
+  run?: number; pid?: number; at?: number; // the Focus it is of, and when it began
   locks?: string[]; // the index.lock files Focus holds
   /** The main folder's files are being changed: its branch and state before, the trees its files and its index are to be, the
-   *  files left alone (hidden from git by the person). */
-  laying?: { cur?: string; ours: WorkState; to: string; index: string; leave: string[] };
+   *  files hidden from git by the person ("S path"), left alone. */
+  laying?: { cur?: string; ours: WorkState; to: string; index: string; hidden: string[] };
+  old?: { dir: string; s: WorkState }; // the copy the branch leaves, and its work
+  copy?: string;    // the copy for the branch that was in the main folder
   done?: boolean;   // the main folder has the branch: the work that was in it is on its way
-  back?: boolean;   // cut short and undone
-  aside?: string[]; // files that lay in the way then
+  half?: boolean;   // it failed, and not everything could be put back: tried again at the next occasion
+  over?: "back" | "done"; // cut short, and put in order since: undone, brought to its end
+  aside?: Kept[];   // files that lay in the way, moved out of it
 }
 const movesFile = () => path.join(app.getPath("userData"), "moves.json");
 export const moveNotes = (): MoveNote[] => readJson<MoveNote[]>(movesFile(), Array.isArray).value ?? [];
-export function noteMove(n: MoveNote, over = false, run = T0 as number | undefined) {
-  try { writeSafe(movesFile(), JSON.stringify([...moveNotes().filter((x) => x.stamp !== n.stamp), ...(over ? [] : [{ ...n, run }])])); } catch (e) { log(`moves: ${e}`); }
+export function noteMove(n: MoveNote, over = false) {
+  const note: MoveNote = { run: T0, pid: process.pid, at: Date.now(), ...n };
+  try { writeSafe(movesFile(), JSON.stringify([...moveNotes().filter((x) => x.stamp !== n.stamp), ...(over ? [] : [note])])); } catch (e) { log(`moves: ${e}`); }
+}
+/** Notes of moves nobody is at any more: of a Focus that is gone (a second one may be at work on the same data), or half done. */
+export const cutMoves = () => moveNotes().filter((n) => (n.run === T0 ? n.half : !lives(n)));
+function lives(n: MoveNote): boolean {
+  if (!n.pid || n.pid === process.pid || Date.now() - (n.at ?? 0) > 600_000) return false; // (the number may be another program's by now)
+  try { process.kill(n.pid, 0); return true; } catch { return false; }
 }

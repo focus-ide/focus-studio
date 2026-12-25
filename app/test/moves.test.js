@@ -129,6 +129,52 @@ test("a set-aside work joins the folder's own; a file changed differently in bot
   assert.equal(status(d), " M both.txt\n M clash.txt\n?? new.txt\n");
 });
 
+test("a file of one work and a folder of the other at the same place do not go together", async () => {
+  const d = repo("swallow");
+  write(d, { "a.txt": "a\n" });
+  save(d);
+  const tree = async (files) => {
+    write(d, files);
+    const s = await held(d, (f) => W.readState(f));
+    for (const f of Object.keys(files)) fs.rmSync(path.join(d, f.split("/")[0]), { recursive: true });
+    return s;
+  };
+  const file = await tree({ thing: "a file\n" }), folder = await tree({ "thing/in.txt": "in a folder\n", "b.txt": "b\n" });
+  const names = (t) => git(d, "ls-tree", "-r", "--name-only", t).trim().split("\n");
+  const mine = await W.joinTrees(d, file.base, file.tree, folder.tree);
+  assert.deepEqual([mine.clash, names(mine.tree)], [["thing/in.txt"], ["a.txt", "b.txt", "thing"]]);
+  const theirs = await W.joinTrees(d, file.base, file.tree, folder.tree, "theirs");
+  assert.deepEqual([theirs.clash, names(theirs.tree)], [["thing"], ["a.txt", "b.txt", "thing/in.txt"]]);
+});
+
+test("a submodule both branches have at the same commit: the work in it, and the commit it stood on, stay with their branch", async () => {
+  const lib = repo("lib2"), d = repo("sub2"), at = path.join(d, "lib");
+  write(lib, { "a.txt": "one\n" });
+  save(lib);
+  git(d, "submodule", "add", "-q", lib, "lib");
+  save(d);
+  git(d, "branch", "other");
+  git(at, "checkout", "-q", "--detach");
+  write(at, { "a.txt": "a commit on no branch\n" });
+  save(at);
+  const loose = git(at, "rev-parse", "HEAD").trim(), [from, to] = ["main", "other"].map((b) => git(d, "rev-parse", b).trim());
+  write(at, { "a.txt": "and more\n" });
+  const jump = async (was, will, on, next) => {
+    await held(d, async (f) => {
+      const s = await W.readState(f);
+      for (const l of await S.leavingSubmodules(f, was, will, s.nested)) await S.keepSubmodule(path.join(d, l.p), on, l.own);
+      git(d, "symbolic-ref", "HEAD", `refs/heads/${next}`);
+    });
+    assert.deepEqual(await S.fillSubmodules(d, will, next), []);
+  };
+  await jump(from, to, "main", "other");
+  assert.equal(read(d, "lib/a.txt"), "one\n");
+  assert.equal(status(d), "");
+  await jump(to, from, "other", "main");
+  assert.equal(git(at, "rev-parse", "HEAD").trim(), loose);
+  assert.equal(read(d, "lib/a.txt"), "and more\n");
+});
+
 test("a submodule leaves with its branch and comes back with the work in it", async () => {
   const lib = repo("lib"), d = repo("sub"), files = { "a.txt": "one\n", "in/b.txt": "two\n" };
   write(lib, files);

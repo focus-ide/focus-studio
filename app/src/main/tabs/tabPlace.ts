@@ -119,4 +119,4 @@ export function placeLine(t: Tab): string {
 }
 const THIN_HINT = "It is a thin copy: all code is there, but assets (prefab, asset, unity, png...) are checked out only when they are " +
   "asked for; to search assets use git: `git grep <text> HEAD -- '*.prefab'`, `git ls-files`, and to get one " +
-  "`git sparse-checkout add '/<path>' '/<path>.meta'` (from the copy's root)";
+  "`git sparse-checkout add '/<path>' '/<path>.meta'` (from the copy's root); move or delete a script together with its .meta";

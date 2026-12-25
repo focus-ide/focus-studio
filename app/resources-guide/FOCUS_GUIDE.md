@@ -484,9 +484,10 @@ The jump starts at once and restarts nobody: the AIs keep their conversations an
 1. Checks that change nothing. An AI of another tab in the middle of its work in the main folder: no jump, the message names
    it and its tab ("The main folder's branch cannot be switched: Claude John of the tab “Doors” is working in it now. …");
    the user waits for the end of that work or presses Stop there. In the jumping tab itself only an AI that is changing a file
-   or running a command at that moment holds the jump up. Also: no merge, rebase, cherry-pick or revert unfinished, the
+   or running a command at that moment, or has helpers at work, holds the jump up. Also: no merge, rebase, cherry-pick or revert unfinished, the
    project's git is not locked (a lock taken for a moment by Unity, an IDE or SourceTree is waited for, about 10 s), the branch
-   is not checked out in a folder of the user's own. Any problem: "The jump did not start: …. Nothing was touched."
+   is not checked out in a folder of the user's own, the uncommitted work of its copy goes together with the commits made on
+   the branch elsewhere. While the folders change, a message to an idle AI of the project waits (some seconds). Any problem: "The jump did not start: …. Nothing was touched."
 2. The uncommitted work of both folders is written into the project's git first. Then the main folder's files that differ are
    replaced by those of the jumping branch with its uncommitted work: what was staged stays staged, new files come along.
 3. The tab whose branch was in the main folder gets it with its uncommitted work in a copy; its AIs read a note about it in
@@ -499,8 +500,8 @@ Commits the main folder has on no branch are kept in a new branch `kept-…`, na
 
 Changes in the main folder that belong to no open tab (often files a game editor rewrote by itself): no question — they
 are set aside in `git stash` with the label "focus: set aside before jumping to <branch>, <time>"; nothing is lost. After the
-jump a bar says how many files and under what name, with **Take into this tab** (they join the main folder's changes and leave
-the stash; files changed differently there are named, stay as they are, and the stash entry stays too), **Discard** (asks
+jump a bar says how many files and under what name, with **Take into this tab** (they join the main folder's changes, what was
+staged is staged, and leave the stash; files changed differently there are named, stay as they are, and the stash entry stays too), **Discard** (asks
 "Discard for good?" on itself) and "×" (hides the notice; the changes stay in git stash).
 
 Safety: if anything fails before the main folder has its new branch, everything is put back as it was. A file another program
@@ -508,12 +509,14 @@ holds is tried again for some seconds; still held, the jump is undone and the fi
 get to its place is in git stash, and the message says so. A file that belongs to neither branch (git ignores it, or a program
 wrote it at that very moment) and lies where the branch has one of its own is moved to `.git/focus-kept` and named in the
 chat; Focus never deletes anything there. Focus does not close in the middle of a jump; one cut short by the computer is undone
-at the next start, and the project's next tab says so in its chat. Another program holds a file then: the chat names it, the
-undoing is tried again when a tab of the project opens, and until it succeeds there is no jump in that project. A tab that
+at the next start, or brought to its end if the main folder had the new branch already; the project's next tab says so in its
+chat. Another program holds a file then: the chat names it, Focus tries again when a tab of the project opens and at the next
+jump, and until it succeeds there is no jump in that project. A tab that
 works in the main folder without a branch hears that a branch took it. Every jump that does not happen says why.
 Submodules: those of the branch are filled after the jump, those it does not have leave the folder (with the files git ignores
-there, to `.git/focus-out`) and come back with a branch that has them; work not committed in a submodule waits in the
-submodule's own repository and is back when its branch is.
+there, to `.git/focus-out`) and come back with a branch that has them; work not committed in a submodule, and the branch or
+commit it stood on, wait in the submodule's own repository and are back when the project's branch is in the main folder again
+(a copy does not get them: the chat says so).
 Git LFS: the main folder always gets real LFS content (only copies skip it); what is not on this computer is downloaded before
 the jump. After it, and when a tab first works in the main folder, Focus looks for LFS files left there as bare pointers and
 fills them from the local LFS store (`git lfs checkout`, `git lfs pull` for objects not on this computer); pointers that stay
@@ -554,6 +557,7 @@ right after its file, a folder's `.meta` before the first listed file of that fo
 
 File status letters: `M` modified, `A` added, `D` deleted (red), `R` renamed, `+` new untracked file (green).
 Revert is a real revert and asks first ("Revert the changes in the file?"); new files are deleted.
+A click that had to wait for a jump does nothing if another branch is in the folder after it, and says so.
 Clicking a file shows it on the change map (opens its card); a file of the second part that is not on the map opens in
 the diff window with the diff of the picked commit or range.
 Resting the mouse on a text file row for about a second (in any of the three file parts and in the revert

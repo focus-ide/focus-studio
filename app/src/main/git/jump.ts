@@ -51,17 +51,16 @@ async function runJump(x: Tab, by?: string): Promise<JumpResult> {
   const at = await folderElsewhere(x);
   if (!x.thin && at === undefined) return no(tr("main.jumpInMain"));
   const repo = x.repo, from = x.thin ? x.project : undefined;
-  if (x.thin && at) { // its copy was switched to another branch outside Focus: that is what the tab works on
-    const other = tabOfBranch(repo, at, x);
-    if (other) return no(tr("main.jumpNotStarted", { why: tr("main.copySwitched", { branch: at, title: titleOf(other) }) }));
-    await setPlace(x, { ...x, branch: at });
+  const branch = (x.thin && at) || x.branch; // its copy was switched to another branch outside Focus: that is what the tab works on
+  if (branch !== x.branch) {
+    const other = tabOfBranch(repo, branch, x);
+    if (other) return no(tr("main.jumpNotStarted", { why: tr("main.copySwitched", { branch, title: titleOf(other) }) }));
   }
-  const branch = x.branch;
   win?.webContents.send("tab-jump", x.id, "run", null);
   try {
     const took = await takeMain(x, repo, branch, by);
     if (isNo(took)) { log(`jump [${x.id}]: ${took.message} ${took.details ?? ""}`); return took; }
-    await setPlace(x, { ...x, project: repo, thin: false });
+    await setPlace(x, { ...x, branch, project: repo, thin: false });
     const old = from ?? took.from, late = took.late;
     tellMoved(x, tr(old ? "main.jumpedHere" : "main.jumpedBack", { branch, path: repo, old: old ?? "" }) + (late.length ? " " + tr("main.jumpLate", { path: old ?? "", files: late.slice(0, 8).join(", ") }) : ""),
       late.length ? undefined : by);
@@ -94,18 +93,19 @@ async function asideDo(id: string, sha: string, how: "take" | "drop"): Promise<J
   refreshPanels([x.id]);
   return left.length ? { message: tr("main.asidePartly", { n: left.length, label: entry.slice(41).replace(/^On [^:]*: /, "") }), details: left.slice(0, 200).join("\n") } : undefined;
 }
-/** What of it goes together with the folder's own changes is laid there; the files that do not are returned, not touched. */
+/** What of it goes together with the folder's own changes is laid there, staged what was staged; the files that do not are
+ *  returned, not touched. */
 async function takeAside(repo: string, sha: string): Promise<string[]> {
   if ((await G.git(repo, ["ls-files", "-u"])).out.trim() || (await G.unfinished(repo))) throw new Error(tr("main.jumpUnfinished", { dir: repo }));
   const f = await holdFolder(repo);
   if (typeof f === "string") throw new Error(f);
   try {
-    const now = await readState(f), s = await fromStash(repo, sha), { tree, clash } = await joinTrees(repo, s.base, now.tree, s.tree);
+    const now = await readState(f), s = await fromStash(repo, sha), { tree, clash } = await joinTrees(repo, s.base, now.tree, s.tree), staged = await joinTrees(repo, s.base, now.index, s.index);
     const r = await layState(f, now.tree, tree, { stay: true });
     if (r.held.length) { await putBack(f, now.tree, tree); throw new HeldFiles(repo, r.held); }
-    await showStaged(f, tree, now.index);
+    await showStaged(f, tree, staged.clash.length || r.strays.length ? now.index : staged.tree);
     await f.swap();
-    return [...clash, ...r.strays];
+    return [...new Set([...clash, ...staged.clash, ...r.strays])];
   } finally { f.release(); }
 }
 

@@ -5,7 +5,8 @@ import * as fs from "fs";
 import * as path from "path";
 import { log } from "../core/log";
 import * as A from "../projects/accounts";
-import { git, gitOk } from "./git";
+import { keepLoose } from "./branchCopies";
+import { git, gitOk, isDirty } from "./git";
 import { gitDirOf, type HeldFolder, HeldFiles, holdFolder, isDirtyState, KEPT, keepState, layState, putBack, readState, showStaged, stateOf, together } from "./workState";
 
 /** The submodules a commit or a tree has: folder -> the commit it stands at. */
@@ -19,11 +20,9 @@ export async function submodulesOf(repo: string, tree: string): Promise<Map<stri
 const hasRepo = (dir: string) => fs.existsSync(path.join(dir, ".git"));
 const leftRef = (branch: string) => `refs/focus/left/${branch}`;
 const OUT = "focus-out";
-/** The branch made for commits that have none: the name their work waits under, too. */
-export const looseName = (head: string) => `kept-${head.slice(0, 8)}`;
 
-/** One to go from the folder, or to change its commit. own: the commit the branch that leaves has it at; gone: the new branch
- *  has none there. */
+/** One to go from the folder, to change its commit, or with something of the branch that leaves in it. own: the commit that branch
+ *  has it at; gone: the new branch has none there. */
 interface Leaving { p: string; own?: string; gone: boolean }
 /** What must be done with the submodules lying in the folder before branch `to` comes; a string: a repository that is nobody's
  *  submodule lies where the branch has files. */
@@ -32,7 +31,10 @@ export async function leavingSubmodules(f: HeldFolder, from: string, to: string,
   for (const p of new Set([...was.keys(), ...will.keys(), ...nested.map((n) => n.replace(/\/$/, ""))])) {
     const dir = path.join(f.dir, p);
     if (!hasRepo(dir)) continue;
-    if (will.has(p)) { if (will.get(p) !== was.get(p)) out.push({ p, own: was.get(p), gone: false }); continue; }
+    if (will.has(p)) {
+      if (will.get(p) !== was.get(p) || (await git(dir, ["rev-parse", "HEAD"])).out.trim() !== was.get(p) || (await isDirty(dir))) out.push({ p, own: was.get(p), gone: false });
+      continue;
+    }
     if (was.has(p) && fs.statSync(path.join(dir, ".git")).isDirectory()) await git(f.dir, ["submodule", "absorbgitdirs", "--", p]);
     // its repository is kept in the project's own git folder: the folder can go, it comes back from there
     const ours = !fs.statSync(path.join(dir, ".git")).isDirectory() && (await gitDirOf(dir)).toLowerCase().startsWith(path.join(f.gd, "modules").toLowerCase() + path.sep);
@@ -42,8 +44,8 @@ export async function leavingSubmodules(f: HeldFolder, from: string, to: string,
   return out;
 }
 
-/** The work not committed in a submodule (a commit no branch of it has, too) is kept for the branch that leaves, and its folder is
- *  clean then: another branch may have it next. True: there was some. */
+/** The work not committed in a submodule, and where it stood if that is not simply the commit of the branch that leaves, is kept
+ *  for that branch, and the folder is clean then: another branch may have it next. True: there was some work. */
 export async function keepSubmodule(dir: string, branch: string, own: string | undefined): Promise<boolean> {
   const f = await holdFolder(dir);
   if (typeof f === "string") throw new Error(f);
@@ -55,9 +57,10 @@ export async function keepSubmodule(dir: string, branch: string, own: string | u
       await gitOk(dir, ["update-ref", "-d", leftRef(branch)]);
       log(`submodule ${dir}: former work of ${branch} is ${name} now`);
     }
-    if (!isDirtyState(s) && (s.head === own || on)) return false;
+    if (!isDirtyState(s) && s.head === own && !on) return false;
     await keepState(f, s, leftRef(branch), JSON.stringify({ own: own ?? "", on }));
     log(`submodule ${dir}: work of ${branch} kept (${s.tree.slice(0, 8)} on ${s.head.slice(0, 8)})`);
+    if (!isDirtyState(s)) return !on;
     const r = await layState(f, s.tree, s.base, { stay: true });
     if (r.held.length) {
       if (!(await putBack(f, s.tree, s.base)).length) await git(dir, ["update-ref", "-d", leftRef(branch)]);
@@ -87,15 +90,16 @@ function bringIn(from: string, at: string) {
   fs.renameSync(from, at);
 }
 
-/** After the move: the submodules of commit `rev` get their files, and what waited in them for this branch. Returns what did
- *  not work, a line each. */
-export async function fillSubmodules(repo: string, rev: string, branch: string): Promise<string[]> {
+/** After the move: the submodules of commit `rev` get their files, and what waited in them for this branch. undone: the move did
+ *  not happen, one that stayed in the folder stands where it stood. Returns what did not work, a line each. */
+export async function fillSubmodules(repo: string, rev: string, branch: string, undone = false): Promise<string[]> {
   const bad: string[] = [], left = leftRef(branch), list = await submodulesOf(repo, rev), gd = list.size ? await gitDirOf(repo) : "";
   for (const [p, sha] of list) {
     const dir = path.join(repo, p), out = path.join(gd, OUT, p);
     if (!hasRepo(dir) && fs.existsSync(out)) try { bringIn(out, dir); } catch (e) { log(`submodule ${dir}: its folder stays in ${out}: ${e}`); }
     const at = hasRepo(dir) ? (await git(dir, ["rev-parse", "HEAD"])).out.trim() : "";
-    if (at !== sha) {
+    if (at !== sha && !(undone && at)) {
+      if (at) await keepLoose(dir, "focus", "refs/focus"); // a commit made there on no branch
       const r = await git(repo, ["submodule", "update", "--init", "--recursive", "--", p], A.noPrompt);
       if (r.code !== 0) { bad.push(`${p}: ${(r.err || r.out).trim().split(/\r?\n/).slice(-3).join(" ")}`); continue; }
     }
@@ -105,10 +109,14 @@ export async function fillSubmodules(repo: string, rev: string, branch: string):
   }
   return bad;
 }
-/** False: the submodule stands elsewhere than when its work was set aside; it stays kept. */
+/** False: the branch has the submodule at another commit than when its work was set aside; it stays kept. */
 async function giveBack(dir: string, ref: string, s: NonNullable<Awaited<ReturnType<typeof stateOf>>>, link: string): Promise<boolean> {
   const { own, on } = JSON.parse(s.label) as { own: string; on: string };
-  if (own !== link) return false;
+  if (own !== link) {
+    if (isDirtyState(s) || !on) return false;
+    await gitOk(dir, ["update-ref", "-d", ref]); // it only stood on a branch of its own
+    return true;
+  }
   const f = await holdFolder(dir);
   if (typeof f === "string") throw new Error(f);
   try {

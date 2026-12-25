@@ -1,7 +1,9 @@
 // Typing into an AI's terminal: when it is ready for it, and never over what the person is doing there.
 import { steersNow, takeNews } from "../chat/chatDelivery";
 import { chatDue } from "../chat/chatReading";
+import { projectKey } from "../core/folders";
 import { log } from "../core/log";
+import { moving } from "../git/repoLock";
 import { type Member, tabs } from "../tabs/tabs";
 import { startOver } from "./memberLifecycle";
 import { asksPerson, helpersOf, isBusy, showMember } from "./memberState";
@@ -41,6 +43,7 @@ export function flush(m: Member) {
     if (m.kind === "claude" && m.state !== "busy") flushLater(m, 1600);
     return;
   }
+  if (!busy && m.tab.repo && moving.has(projectKey(m.tab.repo))) { flushLater(m, 1000); return; } // it would begin to work in a folder that is on its way
   // The last one typed in may not have reached its turn yet: the next waits for that turn (a slash command starts none).
   // Into a working turn only a moment between two pastes is needed.
   const wait = (m.sentAt ?? 0) + (steer || m.sentCmd ? 1500 : 4000) - Date.now();

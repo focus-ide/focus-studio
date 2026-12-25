@@ -38,8 +38,9 @@ export async function openBranch(id: string, name: string, create = false, base?
   }
   if (create && (await exists())) return { text: tr("main.openExists", { branch }) };
   const here = !!x.repo && projectKey(x.repo) === projectKey(repo) && x.branch === branch;
-  if (here && jump && x.thin) return askJump(id);
-  if (here && (await folderElsewhere(x)) === undefined) return { text: `This tab is on branch '${branch}' already: ${x.project}.` };
+  const at = here ? await folderElsewhere(x) : undefined; // its folder may be on another branch by now
+  if (here && jump && x.thin && !at) return askJump(id);
+  if (here && at === undefined) return { text: `This tab is on branch '${branch}' already: ${x.project}.` };
   const open = tabOfBranch(repo, branch, x);
   if (open) return { text: tr(shownTab === id ? "main.openAlready" : "main.openElsewhere", { title: titleOf(open) }), activate: open.id };
   // a new branch starts from the given base (origin's one when it is there: fresh after the fetch), else from the main branch
@@ -65,9 +66,9 @@ export async function openBranch(id: string, name: string, create = false, base?
     const no = await withRepoLock(repo, async () => { // the branch is the tab's before the next move of this project looks whose it is
       const place = { repo, branch, parent };
       if (!jump) {
-        const at = await placeBranch(x, repo, branch);
-        await setPlace(x, { ...place, project: at.folder, thin: at.thin });
-        if (!at.thin) await moveGhosts(repo, x); // whose branch was there before somebody switched the folder
+        const its = await placeBranch(x, repo, branch);
+        await setPlace(x, { ...place, project: its.folder, thin: its.thin });
+        if (!its.thin) await moveGhosts(repo, x); // whose branch was there before somebody switched the folder
         return undefined;
       }
       const taken = tabOfBranch(repo, branch, x); // by a tab that asked a moment before

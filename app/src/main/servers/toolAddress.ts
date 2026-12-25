@@ -109,7 +109,7 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
 /**
  * Claude is started in the tab's own folder and told of no other (each one named at the start would be one more question of
  * trust). In the folder the tab looks at it is let do what it may in its own - read, and edit only when the person's
- * permission mode accepts edits by itself.
+ * permission mode accepts edits by itself. A tab in a copy only reads the project's main folder: another branch is there.
  * "" = Claude decides as usual (its own rules, the question to the person).
  */
 export function folderAccess(m: Member, j: any): string {
@@ -118,7 +118,7 @@ export function folderAccess(m: Member, j: any): string {
   const raw = String(j?.tool_input?.file_path ?? j?.tool_input?.notebook_path ?? j?.tool_input?.path ?? "");
   const abs = path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, raw || ".");
   if (inFolder(m.tab.home, abs)) return "";
-  const at = [m.tab.project, m.tab.repo].find((d) => !!d && inFolder(d, abs));
+  const at = [m.tab.project, edit && m.tab.thin ? undefined : m.tab.repo].find((d) => !!d && inFolder(d, abs));
   if (!at || !inFolder(realPath(at), realPath(abs))) return "";
   // folders and files with a dot (.git, .claude, .vscode...) stay the person's to allow, as in Claude's own folder
   if (edit && (j?.permission_mode !== "acceptEdits" || path.relative(at, abs).split(path.sep).some((s) => s.startsWith(".")))) return "";

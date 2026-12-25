@@ -101,13 +101,16 @@ export const gitDirOf = async (dir: string) => path.resolve((await gitOk(dir, ["
 
 /** Takes the folder's index.lock; a string: why not. One that comes and goes (an editor looking at git) is outwaited. */
 export async function holdFolder(dir: string, its?: string): Promise<HeldFolder | string> {
-  const [gd, thin] = await Promise.all([its ?? gitDirOf(dir), isThinCopy(dir)]), lock = path.join(gd, "index.lock");
-  for (const end = Date.now() + 10_000; ; ) {
+  const [gd, thin] = await Promise.all([its ?? gitDirOf(dir), isThinCopy(dir)]), lock = path.join(gd, "index.lock"), begun = Date.now();
+  for (;;) {
+    let why: unknown;
     try { fs.writeFileSync(lock, "", { flag: "wx" }); return new HeldFolder(dir, gd, thin, fs.statSync(lock).mtime); }
-    catch (e) { if (!/EEXIST|EPERM|EBUSY|EACCES/.test(String((e as NodeJS.ErrnoException).code))) throw e; }
-    let age = 0;
-    try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* gone again */ }
-    if (age > 10_000 || Date.now() > end) { const why = await freeIndexLock(dir); if (why) return why; }
+    catch (e) { why = e; if (!/EEXIST|EPERM|EBUSY|EACCES/.test(String((e as NodeJS.ErrnoException).code))) throw e; }
+    const waited = Date.now() - begun;
+    let age: number | undefined;
+    try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* gone again, or none can be made there */ }
+    if (age === undefined ? waited > 10_000 : waited > 60_000) throw why;
+    if (age !== undefined && (age > 10_000 || waited > 10_000)) { const busy = await freeIndexLock(dir); if (busy) return busy; }
     else await sleep(40);
   }
 }
@@ -164,6 +167,16 @@ export async function openPaths(f: HeldFolder, files: string[]) {
 /** Focus's own index becomes that of a state whose files lie in the folder: what is staged, and what is not. */
 export async function showStaged(f: HeldFolder, tree: string, index: string) {
   if (tree !== index) await f.ok(["read-tree", "-m", "-i", tree, index]);
+}
+
+/** Files the person hid from git ("S path": skip-worktree, "h path": assume-unchanged) are hidden in Focus's own index too. */
+export async function hide(f: HeldFolder, hidden: string[]) {
+  if (!hidden.length) return;
+  const has = new Set((await f.ok(["ls-files", "-z"])).split("\0"));
+  for (const [flag, re] of [["--skip-worktree", /^[Ss]/], ["--assume-unchanged", /^[a-z]/]] as const) {
+    const names = hidden.filter((l) => re.test(l) && has.has(l.slice(2))).map((l) => l.slice(2));
+    if (names.length) await f.run(["update-index", flag, "-z", "--stdin"], lines(names));
+  }
 }
 
 /** When a file was last written and its size; empty: no file. */
@@ -228,8 +241,8 @@ function remove(f: HeldFolder, p: string): boolean {
 }
 
 /** leave: files that are not touched. mixed: the folder is somewhere between the two states. stay: a file of somebody else's
- *  stays where it is (and is left out), else it goes to KEPT and into `kept`. */
-export interface Lay { leave?: Set<string>; mixed?: boolean; stay?: boolean; kept?: Kept[] }
+ *  stays where it is (and is left out), else it goes to KEPT and into `kept` (moved: called then). */
+export interface Lay { leave?: Set<string>; mixed?: boolean; stay?: boolean; kept?: Kept[]; moved?: () => void }
 /**
  * Brings the folder's files from state `from` (its own index is at it) to state `to`. held: files another program did not let
  * go for some seconds; they are as they were. strays: files that are neither the one nor the other, written by somebody since
@@ -248,6 +261,7 @@ export async function layState(f: HeldFolder, from: string, to: string, o: Lay =
   const gone = new Set(list.filter((c) => !c.now).map((c) => c.p.toLowerCase())), want = new Map(list.map((c) => [c.p, c])), strays: string[] = [];
   let dels = list.filter((c) => !c.now).map((c) => c.p), puts = list.filter((c) => c.now).map((c) => c.p), first = true;
   const full = (p: string) => path.join(f.dir, p), isDir = (p: string) => { try { return fs.lstatSync(full(p)).isDirectory(); } catch { return false; } };
+  const isFile = (p: string) => { try { return fs.lstatSync(full(p)).isFile(); } catch { return false; } };
 
   /** Somebody else's: out of the way, or left alone. False: it cannot be moved now. */
   const aside = (p: string): boolean => {
@@ -255,6 +269,7 @@ export async function layState(f: HeldFolder, from: string, to: string, o: Lay =
       const at = putAway(f, p, path.join(f.common, KEPT));
       if (!at) return false;
       o.kept?.push({ p, at, first });
+      o.moved?.();
     } else puts = puts.filter((x) => x !== p);
     dels = dels.filter((x) => x !== p); // (it is gone, or stays; one written there anew is somebody's again)
     strays.push(p);
@@ -265,7 +280,8 @@ export async function layState(f: HeldFolder, from: string, to: string, o: Lay =
     for (const p of files) seen.set(p, stampOf(full(p)));
     const is = await hashes(f, files), known = (p: string, h?: string) => !!h && (h === want.get(p)!.was?.sha || h === want.get(p)!.now?.sha);
     const odd = files.filter((p) => is.get(p) && !known(p, is.get(p))), bytes = await hashes(f, odd, ["--no-filters"]); // (one stored past the rules for its kind, line ends or LFS)
-    return { is, shut: new Set(odd.filter((p) => !known(p, bytes.get(p)) && !aside(p))) };
+    const blind = files.filter((p) => is.get(p) === "" && isFile(p)); // held so that nobody can read it: whose it is cannot be told
+    return { is, shut: new Set([...blind, ...odd.filter((p) => !known(p, bytes.get(p)) && !aside(p))]) };
   };
   // a file where the state has a folder
   const up = (p: string): string[] => { const d = path.posix.dirname(p); return d === "." ? [] : [d, ...up(d)]; };
@@ -389,12 +405,12 @@ export async function toStash(f: HeldFolder, s: WorkState, label: string): Promi
   await f.ok(["stash", "store", "-m", label, sha]);
   return sha;
 }
-/** An entry of git stash as two trees: what it was made on, and everything it holds. */
-export async function fromStash(dir: string, sha: string): Promise<{ base: string; tree: string }> {
-  const [base, tracked] = (await gitOk(dir, ["rev-parse", `${sha}^1^{tree}`, `${sha}^{tree}`])).trim().split(/\s+/);
+/** An entry of git stash as trees: what it was made on, what was staged, and everything it holds. */
+export async function fromStash(dir: string, sha: string): Promise<{ base: string; index: string; tree: string }> {
+  const [base, index, tracked] = (await gitOk(dir, ["rev-parse", `${sha}^1^{tree}`, `${sha}^2^{tree}`, `${sha}^{tree}`])).trim().split(/\s+/);
   const r = await git(dir, ["ls-tree", "-r", "-z", `${sha}^3`]);
   const news = r.code === 0 ? r.out.split("\0").flatMap((l) => { const m = /^(\d+) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(l); return m ? [{ p: m[3], e: { mode: m[1], sha: m[2] } }] : []; }) : [];
-  return { base, tree: news.length ? await treeWith(dir, await gitDirOf(dir), tracked, news) : tracked };
+  return { base, index, tree: news.length ? await treeWith(dir, await gitDirOf(dir), tracked, news) : tracked };
 }
 
 /**
@@ -402,7 +418,8 @@ export async function fromStash(dir: string, sha: string): Promise<{ base: strin
  * No merge program of the project's is started. clash: files that do not go together; there ours stays (or theirs, asked so).
  */
 export async function joinTrees(dir: string, base: string, ours: string, theirs: string, prefer: "ours" | "theirs" = "ours"): Promise<{ tree: string; clash: string[] }> {
-  const mine = new Map((await between(dir, base, ours)).map((c) => [c.p, c])), take: { p: string; e?: Entry }[] = [], clash: string[] = [];
+  const mine = new Map((await between(dir, base, ours)).map((c) => [c.p, c])), clash: string[] = [];
+  let take: { p: string; e?: Entry }[] = [];
   for (const c of await between(dir, base, theirs)) {
     const o = mine.get(c.p);
     if (!o) { take.push({ p: c.p, e: c.now }); continue; }
@@ -412,7 +429,16 @@ export async function joinTrees(dir: string, base: string, ours: string, theirs:
     clash.push(c.p);
     if (prefer === "theirs") take.push({ p: c.p, e: c.now });
   }
-  return { tree: take.length ? await treeWith(dir, await gitDirOf(dir), ours, take) : ours, clash };
+  if (!take.length) return { tree: ours, clash };
+  const gd = await gitDirOf(dir), tree = await treeWith(dir, gd, ours, take), asked = new Set(take.map((t) => t.p));
+  // a file of one where the other has a folder: git lets the one that comes swallow what was there
+  const lost = (await between(dir, ours, tree)).filter((c) => !c.now && !asked.has(c.p)).map((c) => c.p);
+  if (!lost.length) return { tree, clash };
+  const over = (p: string) => lost.some((l) => l.startsWith(p + "/") || p.startsWith(l + "/"));
+  if (prefer === "theirs") return { tree, clash: [...clash, ...lost] };
+  clash.push(...take.filter((t) => over(t.p)).map((t) => t.p));
+  take = take.filter((t) => !over(t.p));
+  return { tree: take.length ? await treeWith(dir, gd, ours, take) : ours, clash };
 }
 async function joinFile(dir: string, base: Entry, ours: Entry, theirs: Entry): Promise<Entry | undefined> {
   const tmp = fs.mkdtempSync(path.join(await gitDirOf(dir), "focus-join-"));
