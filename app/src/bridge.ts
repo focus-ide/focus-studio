@@ -94,7 +94,8 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   signalReady(id: string): void;
   /** The jump button: an error to show, or undefined. */
   jumpTab(id: string): Promise<JumpError | undefined>;
-  jumpAsk(id: string): Promise<JumpAnswer>;
+  /** by (here and below): the AI that asked; it has the answer, the others are told. */
+  jumpAsk(id: string, by?: string): Promise<JumpAnswer>;
   /** What came up after a jump was over. */
   onTabJump(cb: (id: string, error: JumpError) => void): void;
   /** A branch is on its way (over: "done", or "not": it stays where it was); ids: the tabs that show it. */
@@ -103,12 +104,12 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   /** The notice after a jump set aside the main folder's changes of no tab: take them into the tab, or drop them. */
   asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpError | undefined>;
   focusProjects(id: string): Promise<string | JumpAnswer>;
-  useProject(id: string, project: string, branch?: string, create?: boolean, base?: string): Promise<string | JumpAnswer>;
+  useProject(id: string, project: string, branch?: string, create?: boolean, base?: string, by?: string): Promise<string | JumpAnswer>;
   addProjectAt(id: string, dir: string): Promise<string | JumpAnswer>;
   /** open_branch: the answer for the AI, and a tab to switch to if the branch is open in another one. */
-  openBranch(id: string, branch: string, create?: boolean, base?: string, jump?: boolean): Promise<JumpAnswer & { activate?: string }>;
+  openBranch(id: string, branch: string, create?: boolean, base?: string, jump?: boolean, by?: string): Promise<JumpAnswer & { activate?: string }>;
   /** review_branch: the answer and, on success, the resolved branch for the map. */
-  reviewBranch(id: string, branch: string, base?: string): Promise<JumpAnswer & { branch?: string; ref?: string; base?: string; title?: string }>;
+  reviewBranch(id: string, branch: string, base?: string, by?: string): Promise<JumpAnswer & { branch?: string; ref?: string; base?: string; title?: string }>;
   sendToTab(id: string, text: string): Promise<"sent" | "queued" | "gone">;
   readFile(id: string, file: string, rev?: string): Promise<string>;
   readBytes(id: string, file: string, rev?: string, fetch?: boolean): Promise<FileBytes>;

@@ -21,7 +21,7 @@ import { isNo, moveGhosts, takeMain } from "./mainMove";
  * branch from base (default: the project's main branch). jump: the main folder itself takes the branch. The branch the tab
  * leaves keeps its folder and uncommitted work. toRepo: use_project's branch of another project.
  */
-export async function openBranch(id: string, name: string, create = false, base?: string, jump = false, toRepo?: string): Promise<MoveAnswer> {
+export async function openBranch(id: string, name: string, create = false, base?: string, jump = false, by?: string, toRepo?: string): Promise<MoveAnswer> {
   const x = tabs.get(id);
   if (!x) return { text: TAB_GONE };
   await settled(x);
@@ -35,12 +35,12 @@ export async function openBranch(id: string, name: string, create = false, base?
   if (other) return other;
   const here = !!x.repo && projectKey(x.repo) === projectKey(repo) && x.branch === branch;
   const at = here ? await folderElsewhere(x) : undefined; // its folder may be on another branch by now
-  if (here && !create && jump && x.thin && !at) return askJump(id);
+  if (here && !create && jump && x.thin && !at) return askJump(id, by);
   if (here && !create && at === undefined) return { text: `This tab is on branch '${branch}' already: ${x.project}.` };
-  return onItsWay(x, repo, branch, jump, () => openIt(x, repo, branch, { name, create, base, jump, here }), (r) => !!r.there);
+  return onItsWay(x, repo, branch, jump, () => openIt(x, repo, branch, { name, create, base, jump, here, by }), (r) => !!r.there);
 }
-async function openIt(x: Tab, repo: string, branch: string, o: { name: string; create: boolean; base?: string; jump: boolean; here: boolean }): Promise<MoveAnswer> {
-  const { name, create, base, jump, here } = o, by = x.mover;
+async function openIt(x: Tab, repo: string, branch: string, o: { name: string; create: boolean; base?: string; jump: boolean; here: boolean; by?: string }): Promise<MoveAnswer> {
+  const { name, create, base, jump, here, by } = o;
   const has = async (ref: string) => (await G.git(repo, ["rev-parse", "--verify", "--quiet", ref])).code === 0;
   const fetched = () => stepIfLong(x.id, "net", G.git(repo, ["fetch", "-q", "origin"], A.noPrompt));
   const exists = async () => (await has(`refs/heads/${branch}`)) || (await has(`refs/remotes/origin/${branch}`));

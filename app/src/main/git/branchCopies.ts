@@ -14,8 +14,8 @@ import { type Tab, tabs } from "../tabs/tabs";
 import * as Versions from "./versions";
 import { wayStep } from "./branchWay";
 import * as G from "./git";
-import { commitAt, gitDirAt, worktreesAt } from "./gitFiles";
-import { between, type Change, giveUp, type HeldFolder, HeldFiles, type Kept, layState, openPaths, readAgain, readState, showStaged, there, together, type WorkState } from "./workState";
+import { commitAt, commonOf, gitDirAt, worktreesAt } from "./gitFiles";
+import { between, type Change, gitDirOf, giveUp, type HeldFolder, HeldFiles, type Kept, KEPT, layState, openPaths, putAway, readAgain, readState, showStaged, there, together, type WorkState } from "./workState";
 
 /** Focus made this copy: one of the person's own is not Focus's to empty or delete. (Those of a time before the mark lie in a
  *  tab's folder or in Focus's work folder.) */
@@ -246,13 +246,22 @@ async function clearPlace(repo: string, dir: string) {
   await G.git(repo, ["worktree", "prune"]);
 }
 
-/** A copy that was clean a moment ago goes to another commit. Git itself does not write over what has come there since. */
+/** A copy that was clean a moment ago goes to another commit. Git itself does not write over what has come there since; ignored files
+ *  that lie where the commit has its own are moved out of the way (KEPT). */
 async function turnTo(dir: string, ...to: string[]) {
-  const go = (...how: string[]) => G.git(dir, ["checkout", "-q", ...how, ...to], { GIT_LFS_SKIP_SMUDGE: "1" }), r = await go();
+  const go = () => G.git(dir, ["checkout", "-q", "--no-overwrite-ignore", ...to], { GIT_LFS_SKIP_SMUDGE: "1" }), r = await go();
   if (r.code === 0) return;
   log(`${dir}: ${r.err.trim().slice(0, 300)}`);
   if (await G.isDirty(dir)) throw new Error(tr("main.copyDirty", { dir }));
-  const again = await go("-f"); // files git ignores lie where the commit has its own, or the like
+  const at = (p: string) => { try { return fs.lstatSync(path.join(dir, p)); } catch { return undefined; } };
+  const up = (p: string): string[] => { const d = path.posix.dirname(p); return d === "." ? [] : [...up(d), d]; };
+  const into = path.join(commonOf(await gitDirOf(dir)), KEPT);
+  for (const c of await between(dir, "HEAD", `${to.at(-1)}^{commit}`)) {
+    if (c.was || c.now?.mode === "160000") continue;
+    const p = up(c.p).find((d) => at(d)?.isDirectory() === false) ?? (at(c.p) ? c.p : undefined), now = p && putAway({ dir }, p, into);
+    if (now) log(`${dir}: ${p} lay in the way, it is ${now} now`);
+  }
+  const again = await go();
   if (again.code !== 0) throw new Error(again.err.trim());
 }
 

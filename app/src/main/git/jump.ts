@@ -38,14 +38,14 @@ export const waitTurn = <T>(x: Tab, repo: string, fn: () => Promise<T>) => {
 };
 
 /** An AI's jump_here (on the user's word). */
-export async function askJump(id: string): Promise<MoveAnswer> {
+export async function askJump(id: string, by?: string): Promise<MoveAnswer> {
   const x = tabs.get(id);
   if (!x) return { text: TAB_GONE };
   await settled(x);
   const other = x.repo && (await underWay(x.repo, x));
   if (other) return other;
   if (x.repo && x.branch && !x.thin && (await folderElsewhere(x)) === undefined) return { text: `This tab already works in the project's main folder (${x.repo}): nothing to jump.` };
-  const old = x.project, error = x.repo ? await jumpShown(x, x.repo, x.mover) : { message: tr("main.notBranchTab") };
+  const old = x.project, error = x.repo ? await jumpShown(x, x.repo, by) : { message: tr("main.notBranchTab") };
   if (error) return { text: `The jump did not happen: ${error.message} ${error.details ?? ""}`.trim() + " The user sees the same message.", error };
   return { text: `Done: the project's main folder is on branch '${x.branch}' now, its uncommitted work came along. ${placeAnswer(x)} ` +
     (projectKey(old) === projectKey(x.project) ? "" : `The copy it was in (${old}) is not the branch's any more: do not work there.`) };
@@ -66,7 +66,7 @@ async function runJump(x: Tab, by?: string): Promise<JumpResult> {
     const other = tabOfBranch(repo, branch, x);
     if (other) return no(tr("main.jumpNotStarted", { why: tr("main.copySwitched", { branch, title: titleOf(other) }) }));
   }
-  const took = await takeMain(x, repo, branch, by, () => setPlace(x, { ...x, branch, project: repo, thin: false }));
+  const took = await takeMain(x, repo, branch, by, () => setPlace(x, { ...x, branch, project: repo, thin: false }), from);
   if (isNo(took)) { log(`jump [${x.id}]: ${took.message} ${took.details ?? ""}`); return took; }
   const old = from ?? took.from, late = took.late;
   tellMoved(x, tr(old ? "main.jumpedHere" : "main.jumpedBack", { branch, path: repo, old: old ?? "" }) + (late.length ? " " + tr("main.jumpLate", { path: old ?? "", files: late.slice(0, 8).join(", ") }) : ""),
@@ -121,7 +121,7 @@ const jumpErr = (e: unknown): JumpError => ({ message: tr("main.jumpNotStarted",
 
 export function registerJumpIpc() {
   ipcMain.handle("jump-tab", (_e, id: string) => jumpTo(String(id)).catch((e) => { log(`jump [${id}]: ${e}`); return jumpErr(e); }));
-  ipcMain.handle("jump-ask", (_e, id: string) => askJump(String(id)).catch((e) => {
+  ipcMain.handle("jump-ask", (_e, id: string, by?: string) => askJump(String(id), by ? String(by) : undefined).catch((e) => {
     log(`jump_here [${id}]: ${e}`);
     const error = jumpErr(e);
     return { text: `The jump cannot happen: ${error.message}`, error };

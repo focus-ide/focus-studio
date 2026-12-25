@@ -4,7 +4,7 @@ import { postLastWords } from "../chat/chatMessages";
 import { tabState, saveMembers } from "../chat/chatState";
 import { log } from "../core/log";
 import { afterClaudeGit } from "../git/gitFetch";
-import { holdWrite } from "../git/holdWrites";
+import { holdWrite, toMain } from "../git/holdWrites";
 import { folderAccess, hookToServer, statusPort } from "../servers/toolAddress";
 import type { Member } from "../tabs/tabs";
 import { stopTurn } from "./autopause";
@@ -40,26 +40,27 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
   if (agent && (e === "substart" || e === "pre" || m.subagents?.has(agent))) { (m.subagents ??= new Map()).set(agent, Date.now()); showMember(m); }
   if (e === "substart") { m.knows.set(agent, m.knows.get("") ?? 0); return ""; } // what the one that began it knew
   if (e === "pre" || e === "post" || e === "fail") {
-    const from = Date.now(), turn = m.turns, p = m.pty;
+    const from = Date.now(), turn = m.turns, p = m.pty, tool = String(j?.tool_name ?? ""), input = j?.tool_input && typeof j.tool_input === "object" ? j.tool_input : {};
+    const cwd = typeof j?.cwd === "string" ? j.cwd : m.tab.home, named = input.file_path ?? input.notebook_path;
+    const file = typeof named === "string" ? path.resolve(cwd, named) : undefined, command = typeof input.command === "string" ? `${cwd}\n${input.command}` : undefined;
     if (e === "pre") { // before anything is told of it: a tool that waits does not work yet
-      const file = j?.tool_input?.file_path ?? j?.tool_input?.notebook_path;
-      const why = await holdWrite(m, String(j?.tool_name ?? ""), typeof file === "string" ? path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, file) : undefined, agent);
+      const why = await holdWrite(m, tool, file, agent, command);
       if (why) return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
       if (!agent && (m.turns !== turn || m.pty !== p)) return ""; // interrupted while it waited: nobody runs it any more
     }
     else if (!agent) m.toolAt = Date.now();
     // a helper's call of a Focus tool: known by this when it comes to the tool (proxyMcp)
-    if (agent && /^mcp__focus__/.test(String(j?.tool_name ?? ""))) { if (e === "pre") (m.subCalls ??= new Set()).add(String(j.tool_use_id)); else m.subCalls?.delete(String(j.tool_use_id)); }
+    if (agent && /^mcp__focus__/.test(tool)) { if (e === "pre") (m.subCalls ??= new Set()).add(String(j.tool_use_id)); else m.subCalls?.delete(String(j.tool_use_id)); }
     // Subagents' tool calls go on after the main turn's Stop while Claude only waits for its background agents: they
     // must not make it look busy (it is free for the next message). An answered question goes on.
     if (agent) { if (m.state === "wait") setMemberState(m, "busy"); }
     else {
-      toolRuns(m, String(j?.tool_use_id ?? ""), e === "pre" ? doingOfTool(String(j?.tool_name ?? ""), j?.tool_input && typeof j.tool_input === "object" ? j.tool_input : {}) : undefined);
+      toolRuns(m, String(j?.tool_use_id ?? ""), e === "pre" ? { ...doingOfTool(tool, input), ...(m.tab.thin && toMain(m.tab, file, command) ? { main: true } : {}) } : undefined);
       setMemberState(m, "busy");
       if (e !== "pre" && !m.running?.size) m.queued = false; // it reads them between its steps
     }
     // A shell command may have been a commit, push, checkout...: the git frame follows at once.
-    if (e !== "pre" && /^(Bash|PowerShell)$/.test(String(j?.tool_name ?? ""))) afterClaudeGit(m.tab);
+    if (e !== "pre" && /^(Bash|PowerShell)$/.test(tool)) afterClaudeGit(m.tab);
     const access = e === "pre" ? folderAccess(m, j) : "";
     if (e !== "fail") await hookToServer(m.tab, e, j, body, Date.now() - from);
     return access;

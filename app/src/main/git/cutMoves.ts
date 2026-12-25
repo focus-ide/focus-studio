@@ -37,7 +37,7 @@ export function stuckMove(repo: string): { message: string; details: string } | 
 
 async function undoCut(n: MoveNote) {
   if (!fs.existsSync(n.repo)) return; // (a drive that is not there now)
-  if (n.subs) { await fillAll(n, false); noteMove(n, true); return; }
+  if (n.subs) { const bad = await fillAll(n, false); noteMove({ ...n, locks: undefined, subs: undefined, unfilled: bad }, !bad.length); return; }
   const own = n.run === T0, l = n.laying, kept: Kept[] = n.aside ?? [], outKept: Kept[] = n.copyAside ?? [];
   const work = async <T>(dir: string, fn: (c: HeldFolder) => Promise<T>) => {
     const c = await holdFolder(dir);
@@ -71,16 +71,17 @@ async function undoCut(n: MoveNote) {
     f.release();
     emptyBin(f.gd);
   }
-  await fillAll(n, over === "back");
+  const bad = await fillAll(n, over === "back");
   kept.push(...outKept);
   log(`a move to ${n.branch} was cut short in ${n.repo}: ${over === "back" ? "undone" : over ? "brought to its end" : "the folder is on another branch, left as it is"}${kept.length ? `; moved out of the way: ${kept.map((k) => k.at).join(", ")}` : ""}`);
-  noteMove({ ...n, laying: undefined, locks: undefined, half: undefined, over, aside: kept, copyAside: undefined }, own && !stashed);
+  noteMove({ ...n, laying: undefined, locks: undefined, half: undefined, over, aside: kept, copyAside: undefined, unfilled: bad }, own && !stashed && !bad.length);
 }
-/** What was taken out of the submodules goes back, those of the branch that is there now are filled. */
-async function fillAll(n: MoveNote, undone: boolean) {
+/** What was taken out of the submodules goes back, those of the branch that is there now are filled. What was not. */
+async function fillAll(n: MoveNote, undone: boolean): Promise<string[]> {
   const [at, head] = await Promise.all([G.currentBranch(n.repo), G.gitOk(n.repo, ["rev-parse", "HEAD"])]);
   const bad = await fillSubmodules(n.repo, head.trim(), at ?? looseName(head), undone).catch((e) => [String(e)]);
   if (bad.length) log(`submodules of ${n.repo}: ${bad.join("; ")}`);
+  return bad;
 }
 const ref = (n: MoveNote, name?: string) => `refs/focus/moves/${n.stamp}${name ? `/${name}` : ""}`;
 /** The folder's index is that of a state whose files lie in it. */
@@ -112,8 +113,10 @@ export async function tellCutMoves(t: Tab) {
     const left = (await G.git(n.repo, ["stash", "list", "--format=%gs"])).out.split(/\r?\n/).filter((l) => l.includes(n.stamp)).map((l) => l.replace(/^On [^:]*: /, ""));
     noteMove(n, true);
     log(`a move to ${n.branch} was cut short in ${path.basename(n.repo)}; ${left.length} stash entries`);
-    const said = n.aside?.length ? " " + tr("main.movedAside", { files: n.aside.slice(0, 8).map((k) => k.p).join(", "), path: path.join(n.repo, ".git", KEPT) }) : "";
+    const empty = n.unfilled?.length ? `${tr("main.submoduleNotFilled")} (${n.unfilled.slice(0, 5).join("; ")})` : "";
+    const said = (n.aside?.length ? " " + tr("main.movedAside", { files: n.aside.slice(0, 8).map((k) => k.p).join(", "), path: path.join(n.repo, ".git", KEPT) }) : "") + (empty && " " + empty);
     if (left.length) postToChat(t.id, "focus", tr("main.moveCut", { branch: n.branch, list: left.map((l) => `«${l}»`).join(", ") }) + said);
     else if (n.over) postToChat(t.id, "focus", tr(n.over === "back" ? "main.moveUndone" : "main.moveEnded", { branch: n.branch }) + said);
+    else if (empty) postToChat(t.id, "focus", empty);
   }
 }

@@ -266,7 +266,7 @@ function moveFile(from: string, to: string) {
   }
 }
 /** Out of the way under another name: a program or a library in use cannot be deleted, but it can be moved. Where it is now. */
-function putAway(f: HeldFolder, p: string, into: string): string | undefined {
+export function putAway(f: { dir: string }, p: string, into: string): string | undefined {
   const from = path.join(f.dir, p);
   let to = path.join(into, p);
   try {
@@ -377,6 +377,10 @@ export async function layState(f: HeldFolder, from: string, to: string, o: Lay =
     if (late.length) for (const p of (await sort(late)).shut) shut.add(p);
     dels = dels.filter((p) => shut.has(p) || !remove(f, p));
     for (const p of puts) if (isDir(p) && (dels.some((d) => d.startsWith(p + "/")) || !aside(p))) shut.add(p); // a folder with files git ignores where the state has a file
+    if (!ms && o.stay && !o.mixed) for (const p of puts.filter((x) => want.get(x)!.was && !there(full(x)))) { // deleted since the look: it does not come back
+      strays.push(p);
+      puts = puts.filter((x) => x !== p);
+    }
     const all = puts.filter((p) => !shut.has(p)), big = ms ? [] : all.flatMap((p) => { const e = want.get(p)!.now!, from = e.mode === "100644" ? o.big?.get(e.sha) : undefined; return from ? [{ p, from }] : []; });
     const bigOnes = new Set(big.map((x) => x.p)), args = ["checkout-index", "-f", "-u", "-q", "-z", "--stdin"];
     const lay = async (files: string[]) => {
@@ -482,10 +486,12 @@ async function treeWith(dir: string, gd: string, tree: string | undefined, chang
   } finally { fs.rmSync(idx, { force: true }); }
 }
 
-/** A state as an entry of git stash, where the person finds it with any program (new files as git keeps them there). */
+/** A state as an entry of git stash, where the person finds it with any program (new files as git keeps them there). A list another git
+ *  is at is waited for some 10 s (git.ts). */
 export async function toStash(f: HeldFolder, s: WorkState, label: string, made = stashEntry(f, s, label)): Promise<string> {
   const sha = await made;
-  for (let i = 0; ; i++) try { await f.ok(["stash", "store", "-m", label, sha]); return sha; } catch (e) { if (i >= 4) throw e; await sleep(300 * (i + 1)); } // (another git at the same list)
+  await f.ok(["stash", "store", "-m", label, sha]);
+  return sha;
 }
 /** The same, not in the list yet. */
 export async function stashEntry(f: HeldFolder, s: WorkState, label: string): Promise<string> {

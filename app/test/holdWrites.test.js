@@ -1,11 +1,12 @@
 // An AI's edits while a branch goes to the main folder: none lands in the branch it was not meant for.
 const assert = require("node:assert");
+const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { addTab, main, tmp } = require("./setup");
 
 const { holdWrite } = main("git/holdWrites"), { moving } = main("git/repoLock"), { projectKey } = main("core/folders"), { atWork } = main("git/atWork");
-const { hasHeard } = main("tabs/tabPlace"), { claudeHook } = main("members/claudeHooks");
+const { hasHeard } = main("tabs/tabPlace"), { claudeHook } = main("members/claudeHooks"), { doingOfCommand } = main("members/memberState"), { helperMoves } = main("members/codexSessions");
 const repo = path.join(tmp, "game"), key = projectKey(repo), file = path.join(repo, "a.cs"), copy = path.join(tmp, "copy");
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 let n = 0;
@@ -65,7 +66,7 @@ test("the AI that asked has it in its answer, its helper has not", async () => {
 
 test("a move a helper asked for: its AI is told of it too", async () => {
   const t = tab(), [m] = t.members;
-  t.moverHelps = true;
+  t.byHelper = new Set(["m1"]);
   moved(t); hasHeard(t, "m1");
   assert.match(await holdWrite(m, "Edit", file), /Not done/);
 });
@@ -97,4 +98,52 @@ test("who holds a move up in its own tab", () => {
   claude.running.delete("2");
   claude.subagents = new Map([["h", Date.now()]]);
   assert.equal(atWork([], t, "m1").own, true);
+});
+
+test("a command that names the main folder, from a tab in a copy", async () => {
+  const t = tab(), [m] = t.members, cmd = (text) => holdWrite(m, "Bash", undefined, "", `${copy}\n${text}`);
+  Object.assign(t, { project: copy, thin: true });
+  moving.add(key);
+  assert.equal(await cmd("echo x > a.cs"), undefined);
+  assert.equal(await cmd(`echo x > "${repo}-2/a.cs"`), undefined);
+  const drive = repo.replace(/^([A-Za-z]):/, (_, d) => "/" + d.toLowerCase()).replace(/\\/g, "/"); // as Git Bash writes it
+  const waits = [cmd(`rg x | tee ${path.join(repo, "a.cs")}`), cmd(`cd ${drive} && make`)];
+  await later(150);
+  moving.delete(key);
+  for (const w of waits) assert.match(await w, /Not done/);
+});
+
+test("who holds a move up: a search that writes, a neighbour's command in the main folder", () => {
+  const x = tab(), near = tab(), [a] = x.members, [b] = near.members;
+  for (const m of [a, b]) m.state = "busy";
+  Object.assign(near, { project: copy, thin: true });
+  a.running = new Map([["1", doingOfCommand('rg "a|b" src')]]);
+  assert.equal(atWork([], x), undefined);
+  a.running.set("2", doingOfCommand("Get-ChildItem . | Set-Content list.txt"));
+  assert.equal(atWork([], x).ai, "Claude Ann");
+  a.running.clear();
+  b.running = new Map([["1", { k: "run" }]]);
+  assert.equal(atWork([], x, undefined, [near]), undefined);
+  b.running.set("2", { k: "run", main: true });
+  assert.equal(atWork([], x, undefined, [near]).ai, "Claude Ann");
+});
+
+test("GPT's calls under way are read from its session file; a move its helper asked for is told from its own", async () => {
+  const t = tab(), m = t.members[1], log = path.join(tmp, "rollout.jsonl"), kid = path.join(tmp, "kid.jsonl");
+  const say = (f, ...items) => fs.appendFileSync(f, items.map(([type, payload]) => JSON.stringify({ type, payload }) + "\n").join(""));
+  const call = (id, input, name = "exec") => ["response_item", { type: "custom_tool_call", call_id: id, name, input }], out = (id, text) => ["response_item", { type: "custom_tool_call_output", call_id: id, output: text }];
+  Object.assign(m, { rollout: log, pos: 0, rest: "" });
+  say(log, ["event_msg", { type: "task_started" }], call("1", 'text(await tools.exec_command({cmd:"npm run build"}))'), out("1", "Script running with cell ID 7\nWall time"),
+    call("2", 'text(await tools.mcp__focus__jump_here({}))'));
+  assert.equal(await helperMoves(m), false);
+  assert.equal(atWork([], t, "m2").own, true); // its build goes on
+  say(log, call("3", '{"cell_id":"7"}', "wait"), out("3", "Script completed\n"));
+  assert.equal(await helperMoves(m), false);
+  assert.equal(atWork([], t, "m2"), undefined);
+  say(log, out("2", "Script completed\n"));
+  m.kids = new Map([[kid, { pos: 0, rest: "", busy: true, at: Date.now() }]]);
+  m.session = "s";
+  assert.equal(await helperMoves(m), true);
+  t.byHelper = new Set(["m2"]);
+  assert.equal(atWork([], t, "m2"), undefined); // the helper that asked does not hold its own move up
 });

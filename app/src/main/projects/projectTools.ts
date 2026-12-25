@@ -55,15 +55,15 @@ function findProject(name: string): Project | string {
 }
 
 /** use_project: the tab's tools look at the project (its main folder) or straight at a branch of it; the AIs work on. */
-async function useProject(id: string, name: string, branch?: string, create = false, base?: string): Promise<MoveAnswer> {
+async function useProject(id: string, name: string, branch?: string, create = false, base?: string, by?: string): Promise<MoveAnswer> {
   const x = tabs.get(id);
   if (!x) return { text: TAB_GONE };
   await settled(x);
-  const p = findProject(name), by = x.mover;
+  const p = findProject(name);
   if (typeof p === "string") return { text: p };
   const repo = path.resolve(p.path);
   if (!(await G.isRepo(repo))) return { text: `The folder of project ${p.name} (${repo}) is not a git repository any more.` };
-  if (branch?.trim()) return openBranch(id, branch, create, base, false, repo);
+  if (branch?.trim()) return openBranch(id, branch, create, base, false, by, repo);
   if (x.repo && !x.branch && !x.review && projectKey(x.repo) === projectKey(repo)) return { text: `This tab is in ${p.name} already: ${repo}.` };
   const was = placeFields(x);
   await setPlace(x, { project: repo, repo, thin: false });
@@ -92,7 +92,7 @@ async function addProjectAt(id: string, dir: string): Promise<string> {
 
 export function registerProjectToolsIpc() {
   ipcMain.handle("focus-projects", (_e, id: string) => focusProjects(String(id)));
-  ipcMain.handle("use-project", (_e, id: string, name: string, branch?: string, create?: boolean, base?: string) =>
-    useProject(String(id), String(name ?? ""), branch ? String(branch) : undefined, create === true, base ? String(base) : undefined));
+  ipcMain.handle("use-project", (_e, id: string, name: string, branch?: string, create?: boolean, base?: string, by?: string) =>
+    useProject(String(id), String(name ?? ""), branch ? String(branch) : undefined, create === true, base ? String(base) : undefined, by ? String(by) : undefined));
   ipcMain.handle("add-project-at", (_e, id: string, dir: string) => addProjectAt(String(id), String(dir ?? "")));
 }

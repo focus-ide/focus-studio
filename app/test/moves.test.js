@@ -9,7 +9,7 @@ const { main, tmp, withGit } = require("./setup");
 withGit();
 process.env.GIT_CONFIG_COUNT = "3"; // the person's own settings must not decide what these tests see
 for (const [i, [k, v]] of [["core.autocrlf", "false"], ["protocol.file.allow", "always"], ["user.name", "t"]].entries()) { process.env[`GIT_CONFIG_KEY_${i}`] = k; process.env[`GIT_CONFIG_VALUE_${i}`] = v; }
-const W = main("git/workState"), S = main("git/submodules");
+const W = main("git/workState"), S = main("git/submodules"), R = main("git/repoLock"), { copyOfMain } = main("git/branchCopies");
 const git = (dir, ...args) => execFileSync("git", ["-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8", stdio: "pipe" });
 const write = (dir, files) => { for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); } };
 const save = (dir) => { git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "x"); };
@@ -212,4 +212,49 @@ test("a submodule leaves with its branch and comes back with the work in it", as
   assert.equal(read(d, "lib/cache.tmp"), "ignored\n");
   assert.equal(read(d, "lib/a.txt"), "mine\n");
   assert.equal(read(d, "lib/in/b.txt"), "two\n");
+});
+
+test("a file deleted while its folder is brought to another state does not come back", async () => {
+  const d = repo("deleted");
+  write(d, { "a.txt": "a\n", "b.txt": "b\n" });
+  save(d);
+  write(d, { "a.txt": "new\n", "b.txt": "new\n" });
+  await held(d, async (f) => {
+    const s = await W.readState(f);
+    fs.rmSync(path.join(d, "a.txt"));
+    assert.deepEqual(await W.layState(f, s.tree, s.base, { stay: true }), { held: [], strays: ["a.txt"] });
+  });
+  assert.equal(read(d, "a.txt"), undefined);
+  assert.equal(read(d, "b.txt"), "b\n");
+});
+
+test("an idle copy takes another commit: a file git ignores in the way is moved, not written over", async () => {
+  const d = repo("idle"), copy = path.join(tmp, "idle-copy");
+  write(d, { ".gitignore": "out/\n*.log\n", "a.cs": "a\n" });
+  save(d);
+  git(d, "worktree", "add", "-q", "--detach", copy);
+  write(copy, { "out": "mine\n", "x.log": "mine\n" });
+  write(d, { "out/b.cs": "b\n", "x.log": "theirs\n" });
+  git(d, "add", "-f", "out/b.cs", "x.log");
+  git(d, "commit", "-q", "-m", "y");
+  const head = git(d, "rev-parse", "HEAD").trim();
+  fs.appendFileSync(path.join(d, ".git", "info", "exclude"), "out\n");
+  await copyOfMain({ id: "t", home: tmp }, d, { dir: copy, clean: true }, head);
+  assert.equal(git(copy, "rev-parse", "HEAD").trim(), head);
+  assert.equal(read(copy, "out/b.cs"), "b\n");
+  assert.equal(read(copy, "x.log"), "theirs\n");
+  assert.equal(read(path.join(d, ".git", W.KEPT), "out"), "mine\n");
+  assert.equal(read(path.join(d, ".git", W.KEPT), "x.log"), "mine\n");
+});
+
+test("each file moved out of the way of a move cut short is known", () => {
+  const at = (n) => path.join(tmp, "kept", n), note = { repo: tmp, stamp: "s1", branch: "b", run: 1, pid: 0, aside: [{ p: "a", at: at("a"), first: true }] };
+  write(path.join(tmp, "kept"), { a: "", b: "", c: "" });
+  R.noteMove(note);
+  for (const [n, copy] of [["a", false], ["b", false], ["c", true], ["back in its place", false]]) R.noteKept(note, { p: n, at: at(n), first: true }, copy);
+  const [n] = R.cutMoves();
+  assert.deepEqual([n.aside.map((k) => k.p), n.copyAside.map((k) => k.p)], [["a", "b"], ["c"]]);
+  R.noteMove(n, true);
+  assert.deepEqual(R.cutMoves(), []);
+  assert.deepEqual(fs.readdirSync(path.join(tmp, "data")).filter((f) => f.startsWith("moves-")), []);
 });

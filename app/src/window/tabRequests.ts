@@ -52,8 +52,8 @@ export class TabRequests {
       case "use_project": case "open_branch": {
         const was = this.page.info, wanted = String(msg.branch ?? "");
         const r = msg.action === "use_project"
-          ? await api.useProject(id, String(msg.project ?? ""), str(msg.branch), msg.create === true, str(msg.base))
-          : await api.openBranch(id, wanted, msg.create === true, str(msg.base), msg.jump === true);
+          ? await api.useProject(id, String(msg.project ?? ""), str(msg.branch), msg.create === true, str(msg.base), str(msg.agent))
+          : await api.openBranch(id, wanted, msg.create === true, str(msg.base), msg.jump === true, str(msg.agent));
         const other = typeof r === "object" && "activate" in r && r.activate ? pages.get(String(r.activate)) : undefined;
         if (other && other !== this.page) { if (current === this.page) activate(other); } // the person is in another tab: they stay there
         else if (wanted && this.page.info.branch && (this.page.info !== was || this.page.info.branch === wanted)) this.page.frames.open("git", agent);
@@ -84,12 +84,12 @@ export class TabRequests {
         const w = this.page.setTopic(String(msg.word ?? ""));
         return w ? `Shown on the tab after its name: "${w}".` : "The tab's topic is cleared.";
       }
-      case "jump_here": return told(await api.jumpAsk(id).catch((e): JumpAnswer => {
+      case "jump_here": return told(await api.jumpAsk(id, str(msg.agent)).catch((e): JumpAnswer => {
         const error = { message: words(e) };
         return { text: `The jump cannot happen: ${error.message}`, error };
       }));
       case "review_branch": {
-        const r = await api.reviewBranch(id, String(msg.branch ?? ""), str(msg.base));
+        const r = await api.reviewBranch(id, String(msg.branch ?? ""), str(msg.base), str(msg.agent));
         if (r.ref && r.title) {
           // The map of this tab now shows that branch: the server first, then the AI's answer (the server waits for the cards).
           this.page.moved({ ...this.page.info, review: true, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title });

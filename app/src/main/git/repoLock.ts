@@ -1,5 +1,6 @@
 // One move of branches at a time per repository, and the note of a move that a switched-off computer cut short.
 import { app } from "electron";
+import * as fs from "fs";
 import * as path from "path";
 import { projectKey } from "../core/folders";
 import { log, T0 } from "../core/log";
@@ -46,15 +47,34 @@ export interface MoveNote {
   aside?: Kept[];   // files that lay in the way, moved out of it
   copyAside?: Kept[]; // those of the copy
   subs?: boolean;   // it is over, but for the submodules of the main folder
+  unfilled?: string[]; // those that could not be filled, in git's words
 }
 const movesFile = () => path.join(app.getPath("userData"), "moves.json");
+// A file moved out of the way is noted in the same moment, by a line in a list beside it: there may be thousands of them.
+const keptFile = (stamp: string) => path.join(app.getPath("userData"), `moves-${stamp}.jsonl`);
+/** One more of n.aside, or of n.copyAside (copy). */
+export function noteKept(n: MoveNote, k: Kept, copy: boolean) {
+  try { fs.appendFileSync(keptFile(n.stamp), JSON.stringify({ ...k, copy }) + "\n"); } catch (e) { log(`moves: ${e}`); }
+}
+function withKept(n: MoveNote): MoveNote {
+  let text = "";
+  try { text = fs.readFileSync(keptFile(n.stamp), "utf8"); } catch { return n; }
+  const aside = [...(n.aside ?? [])], copyAside = [...(n.copyAside ?? [])];
+  for (const l of text.split("\n")) try {
+    const { copy, ...k } = JSON.parse(l) as Kept & { copy: boolean }, to = copy ? copyAside : aside;
+    if (fs.existsSync(k.at) && !to.some((x) => x.at === k.at)) to.push(k);
+  } catch { /* the end of the list, or a line cut short */ }
+  return { ...n, aside, copyAside };
+}
 export const moveNotes = (): MoveNote[] => readJson<MoveNote[]>(movesFile(), Array.isArray).value ?? [];
 export function noteMove(n: MoveNote, over = false) {
   const note: MoveNote = { run: T0, pid: process.pid, at: Date.now(), ...n };
-  try { writeSafe(movesFile(), JSON.stringify([...moveNotes().filter((x) => x.stamp !== n.stamp), ...(over ? [] : [note])])); } catch (e) { log(`moves: ${e}`); }
+  try {
+    if (writeSafe(movesFile(), JSON.stringify([...moveNotes().filter((x) => x.stamp !== n.stamp), ...(over ? [] : [note])]))) fs.rmSync(keptFile(n.stamp), { force: true }); // the note has them all
+  } catch (e) { log(`moves: ${e}`); }
 }
 /** Notes of moves nobody is at any more: of a Focus that is gone (a second one may be at work on the same data), or half done. */
-export const cutMoves = () => moveNotes().filter((n) => (n.run === T0 ? n.half : !lives(n)));
+export const cutMoves = () => moveNotes().filter((n) => (n.run === T0 ? n.half : !lives(n))).map(withKept);
 function lives(n: MoveNote): boolean {
   if (!n.pid || n.pid === process.pid || Date.now() - (n.at ?? 0) > 600_000) return false; // (the number may be another program's by now)
   try { process.kill(n.pid, 0); return true; } catch { return false; }

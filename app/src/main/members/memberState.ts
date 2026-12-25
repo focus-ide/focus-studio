@@ -4,7 +4,7 @@ import type { MemberDoing, MemberState } from "../../tabTypes";
 import { screenAsks } from "../chat/chatDelivery";
 import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
-import { type Member, tabs } from "../tabs/tabs";
+import { type Member, type Running, tabs } from "../tabs/tabs";
 
 /** The member's state to the window, when it changed. */
 export function showMember(m: Member) {
@@ -26,7 +26,7 @@ export function setMemberState(m: Member, st: MemberState["state"]) {
   showMember(m);
 }
 /** A tool call of it began or ended: it does what still runs (the last begun), or thinks. */
-export function toolRuns(m: Member, call: string, d?: MemberDoing) {
+export function toolRuns(m: Member, call: string, d?: Running) {
   const all = (m.running ??= new Map());
   if (d) all.set(call, d); else all.delete(call);
   m.doing = [...all.values()].pop() ?? { k: "think" };
@@ -34,16 +34,17 @@ export function toolRuns(m: Member, call: string, d?: MemberDoing) {
 
 export const cut = (s: string, n = 48) => { const v = s.replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1).trimEnd() + "…" : v; };
 /** A shell command in a word: building, testing, git, or just running it. */
-export function doingOfCommand(cmd: string): MemberDoing {
+export function doingOfCommand(cmd: string): Running {
   const c = cmd.trim().replace(/^(cd|pushd|Set-Location)\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*/i, "");
   if (/^(\S*[\\/])?git(\.exe)?["']?\s/i.test(c)) return { k: "git", what: cut(c.replace(/^\S+\s+/, "").replace(/^-C\s+("[^"]*"|\S+)\s+/, ""), 32) };
   if (/\b(dotnet\s+test|pytest|(npm|pnpm|yarn)(\s+run)?\s+test|jest|vitest|cargo\s+test|go\s+test|ctest)\b/i.test(c)) return { k: "test" };
   if (/\b(dotnet\s+(build|publish)|msbuild|tsc|webpack|vite\s+build|cargo\s+build|go\s+build|gradlew?|cmake|make|(npm|pnpm|yarn)\s+run\s+\S*build\S*)\b/i.test(c)) return { k: "build" };
-  if (/^\s*(rg|grep|find|Select-String|Get-ChildItem|ls|dir)\b/i.test(c)) return { k: "search" };
+  if (/^\s*(rg|grep|find|Select-String|Get-ChildItem|ls|dir)\b/i.test(c)) // (what it finds may go on into a command that writes)
+    return { k: "search", ...(/[|>;&\n]|\s-(exec|ok|delete|fprint)/.test(c.replace(/"[^"]*"|'[^']*'/g, "")) ? { writes: true } : {}) };
   return { k: "run", what: cut(c) };
 }
 /** A tool call in a word. */
-export function doingOfTool(name: string, input: Record<string, unknown>): MemberDoing {
+export function doingOfTool(name: string, input: Record<string, unknown>): Running {
   const s = (k: string) => (typeof input[k] === "string" ? String(input[k]) : "");
   const file = () => path.basename((s("file_path") || s("notebook_path") || s("path")).replace(/[\\/]+$/, "").replace(/\\/g, "/"));
   if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) return { k: "edit", what: file() };

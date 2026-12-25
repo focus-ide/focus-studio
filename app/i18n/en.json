@@ -686,6 +686,7 @@
   "main.moveStuck": "The last jump to branch {branch} was cut short: Focus or the computer went off. The project's main folder could not be put in order yet, some of its files may be of the other branch. The uncommitted work is safe. Close the programs that hold files of the project and open a tab of it again: Focus will put the folder in order.",
   "main.mainTaken": "Branch {branch} of the tab “{title}” took the project's main folder: its files are there now.",
   "main.mainTakenStash": "The uncommitted changes that were in the folder are set aside in git stash: “{label}”.",
+  "main.workHeld": "The uncommitted changes the folder had could not be put into git stash yet: another program is at it. They are safe, Focus keeps them and will try again soon.",
   "main.switchedOut": "The project's main folder was switched away from branch {branch} outside Focus.",
   "main.workStays": "Uncommitted changes, if there were any, stayed in the main folder.",
   "main.nowInCopy": "Branch {branch} has a copy of its own now: {path}. Do not work on this branch in the main folder any more.",

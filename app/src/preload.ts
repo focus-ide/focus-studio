@@ -23,18 +23,18 @@ contextBridge.exposeInMainWorld("focusApi", {
   saveStateSync: (s: unknown) => ipcRenderer.sendSync("save-state-sync", s),
   projectsList: () => ipcRenderer.invoke("projects-list"),
   jumpTab: (id: string) => ipcRenderer.invoke("jump-tab", id),
-  jumpAsk: (id: string) => ipcRenderer.invoke("jump-ask", id),
+  jumpAsk: (id: string, by?: string) => ipcRenderer.invoke("jump-ask", id, by),
   asideDo: (id: string, sha: string, how: string) => ipcRenderer.invoke("aside-do", id, sha, how),
   // a jump of the tab: "run" while it moves, "" once it is over; error = why it did not happen (JumpError)
   onTabJump: (cb: (id: string, error: unknown) => void) => ipcRenderer.on("tab-jump", (_e, id, error) => cb(id, error)),
   onBranchWay: (cb: (ids: string[], way: unknown, over: string) => void) => ipcRenderer.on("branch-way", (_e, ids, way, over) => cb(ids, way, over)),
   onTabAside: (cb: (id: string, aside: unknown) => void) => ipcRenderer.on("tab-aside", (_e, id, aside) => cb(id, aside)),
   focusProjects: (id: string) => ipcRenderer.invoke("focus-projects", id),
-  useProject: (id: string, project: string, branch?: string, create?: boolean, base?: string) =>
-    ipcRenderer.invoke("use-project", id, project, branch, create, base),
+  useProject: (id: string, project: string, branch?: string, create?: boolean, base?: string, by?: string) =>
+    ipcRenderer.invoke("use-project", id, project, branch, create, base, by),
   addProjectAt: (id: string, dir: string) => ipcRenderer.invoke("add-project-at", id, dir),
-  openBranch: (id: string, branch: string, create?: boolean, base?: string, jump?: boolean) => ipcRenderer.invoke("open-branch", id, branch, create, base, jump),
-  reviewBranch: (id: string, branch: string, base?: string) => ipcRenderer.invoke("review-branch", id, branch, base),
+  openBranch: (id: string, branch: string, create?: boolean, base?: string, jump?: boolean, by?: string) => ipcRenderer.invoke("open-branch", id, branch, create, base, jump, by),
+  reviewBranch: (id: string, branch: string, base?: string, by?: string) => ipcRenderer.invoke("review-branch", id, branch, base, by),
   // the subscriptions the AIs work under (SubInfo in tabTypes.ts)
   subsGet: () => ipcRenderer.invoke("subs-get"),
   onSubs: (cb: (list: unknown) => void) => ipcRenderer.on("subs", (_e, list) => cb(list)),

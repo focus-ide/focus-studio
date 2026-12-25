@@ -80,9 +80,9 @@ export async function setPlace(t: Tab, p: Place) {
 
 /** The tab's AIs hear that its place changed: a working one at once, an idle one with its next message; the one that did
  *  it (by) has it in its tool's answer. The person sees the line in the chat. */
-export const tellMoved = (t: Tab, text: string, by?: string) => { hasHeard(t, by); return postToChat(t.id, "focus", text, { quiet: true, now: true, knows: t.moverHelps ? undefined : by }); };
+export const tellMoved = (t: Tab, text: string, by?: string) => { hasHeard(t, by); return postToChat(t.id, "focus", text, { quiet: true, now: true, knows: by && t.byHelper?.has(by) ? undefined : by }); };
 /** That AI knows where the tab is now: it has it in its answer (its helper's call: the helper has). */
-export function hasHeard(t: Tab, by?: string) { if (by && !t.moverHelps) memberOf(t.id, by)?.knows.set("", t.moves ?? 0); }
+export function hasHeard(t: Tab, by?: string) { if (by && !t.byHelper?.has(by)) memberOf(t.id, by)?.knows.set("", t.moves ?? 0); }
 
 /** Moves of a tab go one after another, and only once it is up. */
 export async function settled(t: Tab) {

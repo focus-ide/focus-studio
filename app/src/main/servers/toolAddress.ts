@@ -8,6 +8,7 @@ import { chatCall } from "../chat/chatCalls";
 import { sleep } from "../core/processes";
 import { claudeHook } from "../members/claudeHooks";
 import { takeStatusLine } from "../members/claudeStatusLine";
+import { helperMoves } from "../members/codexSessions";
 import { geminiHook, takeGeminiLine } from "../members/geminiState";
 import { tellPlace } from "../tabs/tabPlace";
 import { type Member, memberOf, type Tab, tabs } from "../tabs/tabs";
@@ -81,18 +82,18 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   const s = tab && (await serverOf(tab));
   if (!s) { req.resume(); res.writeHead(503, { "Content-Type": "text/plain" }).end("The Focus tab is closed or its server did not start."); return; }
   s.flying++;
-  let open = true, mover = "";
-  const over = () => { if (open) { open = false; s.flying--; if (mover && tab.mover === mover) tab.mover = undefined; } };
+  let open = true;
+  const over = () => { if (open) { open = false; s.flying--; } };
   const chunks: Buffer[] = [];
   try { for await (const c of req) chunks.push(c as Buffer); } catch (e) { over(); throw e; }
   const body = Buffer.concat(chunks), agent = String(req.headers["x-focus-agent"] ?? ""), head = body.toString("latin1", 0, 8000);
-  if (/"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head)) tab.mover = mover = agent;
   const m = memberOf(tab.id, agent), calls = m?.subCalls, meta = calls?.size || m?.kind === "gemini" ? body.toString("latin1") : "";
   const call = calls?.size ? /"claudecode\/toolUseId"\s*:\s*"([^"]+)"/.exec(meta)?.[1] : undefined;
   // Gemini names the conversation of the call and the one it was begun in: a helper's differ
   const conv = (k: string) => new RegExp(`"antigravity\\.google/${k}"\\s*:\\s*"([^"]+)"`).exec(meta)?.[1];
-  const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : !!call && calls!.has(call);
-  if (mover) tab.moverHelps = helper;
+  const moves = /"name"\s*:\s*"(open_branch|use_project|jump_here|review_branch)"/.test(head);
+  const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : m?.kind === "codex" ? moves && (await helperMoves(m)) : !!call && calls!.has(call);
+  if (moves) { tab.byHelper ??= new Set(); if (helper) tab.byHelper.add(agent); else tab.byHelper.delete(agent); }
   // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there; x-focus-chat: where the server
   // asks for the chat
   const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, "x-focus-home": encodeURIComponent(tab.home),

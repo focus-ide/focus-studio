@@ -19,6 +19,10 @@ export interface Place {
   reviewBase?: string;
 }
 
+/** A tool call under way. writes: a command that may change files whatever its first word is; main: it goes to the project's main
+ *  folder from a tab that works in a branch's copy. */
+export type Running = MemberDoing & { writes?: boolean; main?: boolean };
+
 export interface Tab extends Place {
   id: string;
   /** The tab's own folder for its whole life: its AIs start and stay in it, branches' copies appear inside it. */
@@ -30,8 +34,7 @@ export interface Tab extends Place {
   starting?: boolean; // folder and server still coming up in the background
   placed?: boolean;   // the branch's folder decided (main folder or copy)
   serverError?: string;
-  mover?: string;     // the AI whose call moves the tab right now (it has the answer: the note is for the others)
-  moverHelps?: boolean; // the call is of a helper of its
+  byHelper?: Set<string>; // the AIs whose last call that moves the tab was a helper's
   moves?: number;     // how many times a move to the main folder has changed the folder under this tab, or the tab's folder
   formerly?: string;  // where it was before the last of them
   frames?: FramesInfo;           // the set of frames in the AIs' half (the window says)
@@ -62,7 +65,7 @@ export interface Member extends MemberInfo {
   output: string;      // recent raw output
   state: MemberState["state"];
   doing?: MemberDoing;
-  running?: Map<string, MemberDoing>; // its tool calls under way (several can run side by side): call id -> what it does
+  running?: Map<string, Running>; // its tool calls under way (several can run side by side): call id -> what it does
   turns?: number;      // how many times a turn of its began or ended
   toolAt?: number;     // when a tool call of it ended last
   knows: Map<string, number>; // the tab's moves it has heard of (Tab.moves): it itself ("") and each of its helpers
