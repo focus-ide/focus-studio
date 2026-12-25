@@ -2,7 +2,7 @@
 import { ipcMain } from "electron";
 import { win } from "../core/appState";
 import { tr } from "../core/strings";
-import { AUTO_SOFT, autoWindows, autoShow } from "../members/autopause";
+import { autoShow, overSoft } from "../members/autopause";
 import { memberOn } from "../members/memberLifecycle";
 import { isBusy } from "../members/memberState";
 import { fullName, type Member, memberOf } from "../tabs/tabs";
@@ -59,7 +59,7 @@ export function pauseMember(id: string, agent: MemberId, on: boolean, byAuto = f
   if (!m) return;
   const st = tabState(id), held = byAuto || !!st.autoHold?.[agent];
   if (!on && !byAuto && st.autoHold?.[agent]) {
-    const keys = autoWindows(m).filter((w) => w.pct >= AUTO_SOFT[w.kind]).map((w) => `${w.kind}:${w.resets}`), h = st.autoHold[agent]!;
+    const keys = overSoft(m).map((w) => `${w.kind}:${w.resets}`), h = st.autoHold[agent]!;
     if (h.noted || h.stopped || h.off) (st.autoBack ??= {})[agent] = "The user has connected you to the chat again before your usage limit renewed: go on with the work you left.";
     (st.autoLet ??= {})[agent] = [...new Set([...(st.autoLet[agent] ?? []), ...keys])];
     delete st.autoHold[agent];

@@ -202,11 +202,14 @@ reads them, never writes them.
 when all the tab's AIs of that account are paused or switched off. A line in the chat tells the others of it, and of its end. When it goes on, the missed messages are not pushed in: it gets one line naming
 them.
 
-**Autopause** (Settings → General, on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
-5-hour and weekly windows; ChatGPT: Codex's own windows; Gemini: the windows its program shows). At 85% of the 5-hour window or 95% of the week the AIs of that
-account are paused: a working one is told once to finish its step (and its helpers theirs), the others in the tab hear
-not to wait for it. At 95% / 98% its turn is stopped, its helpers too. At 99% of either window an AI that works on
-after a stop is switched off with everything it started. Each AI is judged by the limits of its own account, of two subscriptions each by its own.
+**Autopause** (Settings → "Limits", on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
+5-hour and weekly windows; ChatGPT: Codex's own windows; Gemini: the windows its program shows). Each of the two limits is
+turned on and off by itself and has three points on a scale of 50–100%, which the user drags (they do not pass each other):
+"Pause" (usually 85% of the 5-hour window, 95% of the week), "Stop" (95%, 98%) and "Off" (99%, 99%). "Default" puts them back.
+At the first the AIs of that account are paused: a working one is told once to finish its step (and its helpers theirs), the
+others in the tab hear not to wait for it. At the second its turn is stopped, its helpers too. At the third an AI that works on
+after a stop is switched off with everything it started. Points moved above the present usage let a paused AI go on at once.
+Each AI is judged by the limits of its own account, of two subscriptions each by its own.
 Within a minute or so after the windows renew it is told to go on (one switched off starts again with its conversation), and
 gets what the user wrote to it meanwhile. "Resume" pressed during an autopause lets the AI work on until that window renews;
 a pause the user put on is never lifted by the autopause.
@@ -1089,7 +1092,6 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
   - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". Applies after restart ("Restart" button); tabs and
     conversations are kept.
   - "Work copies folder" — where the tabs' folders and the branches' copies live.
-  - "Autopause" — pauses the AIs of an account whose usage limit runs low (see "The AIs of a tab").
   - "Trust the tabs' folders" — Claude Code, Codex and the Antigravity CLI do not ask about each new tab's folder (see "Folder trust").
   - "GPT asks me for permission" (off by default) — what ChatGPT needs beyond its folders it asks the user, not OpenAI's automatic
     reviewer (see "What ChatGPT may do without asking").
@@ -1099,6 +1101,7 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
     version is available, "What's new" lists the changes of every release between the installed version and it.
 - **Projects** — the projects Focus knows and their settings (see "Projects").
 - **AI subscriptions** — a second Claude or ChatGPT beside the computer's own login (see "Subscriptions" in "The AIs of a tab").
+- **Limits** — at which percent of the 5-hour and the weekly limit AIs are paused, stopped and switched off (see "Autopause" in "The AIs of a tab").
 - **Accounts** — the hosting accounts, see above.
 - **Hotkeys** — "Frame to chat": the key held over the result (Alt, Ctrl or off; see "Result").
 

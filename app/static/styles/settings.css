@@ -95,3 +95,49 @@
 .dlg-review textarea::placeholder { color: var(--placeholder); }
 .dlg-back.focus-confirm.acc-new .dlg { width: 560px; }
 .acc-new .acc-form { animation: none; }
+/* The limits (src/window/limitsPage.ts): a scale of the last half of a limit with three points, each a pin with its name. The
+   first and the third stand above the scale, leaning to the left and to the right with their names, the second hangs below it:
+   all three can point at one percent and none covers another. */
+.settings-body { --pl-calm: #8d7bb8; --pl-pause: #ffc42e; --pl-stop: #ff8a2b; --pl-off: #f43f5e; --pl-end: #a51d58; --pl-rim: #fff; --pl-glow: .6; }
+[data-light] .settings-body { --pl-calm: #a99bcb; --pl-pause: #f0ae00; --pl-stop: #ee7412; --pl-off: #dc2c4c; --pl-end: #a51d58; --pl-glow: .35; }
+.pl-pause { --c: var(--pl-pause); } .pl-stop { --c: var(--pl-stop); } .pl-off { --c: var(--pl-off); }
+.pl-field { display: flex; flex-direction: column; padding: 10px 12px 12px; border-radius: 10px; background: var(--card-fill); border: 1px solid var(--card-border); }
+.pl-head { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+.pl-head b { color: var(--text-strong); font-weight: 600; }
+.pl-reset { font-size: 12px; }
+.pl-reset[hidden] { display: none; }
+.pl-bar { display: flex; align-items: center; gap: 8px; padding: 30px 0 32px; transition: opacity .2s; }
+.pl-end { flex: none; width: 74px; font-size: 11.5px; color: var(--text-mute); }
+.pl-end:first-child { text-align: right; }
+.pl-end:last-child { width: 118px; }
+/* a glass tube: calm before the first point, then the colours of the points, which pass softly into each other; a bright rim, a glow */
+.pl-track { position: relative; isolation: isolate; flex: 1; height: 12px; border-radius: 6px;
+  --zones: var(--pl-calm) calc(var(--pause) - 9%), var(--pl-pause) var(--pause), var(--pl-stop) var(--stop), var(--pl-off) var(--off), var(--pl-end) 100%;
+  background: linear-gradient(color-mix(in srgb, #fff 34%, transparent), transparent 38%, color-mix(in srgb, #000 16%, transparent) 62%, color-mix(in srgb, #fff 14%, transparent)),
+    linear-gradient(90deg, color-mix(in srgb, var(--pl-calm) 38%, transparent) calc(var(--pause) - 9%), var(--pl-pause) var(--pause), var(--pl-stop) var(--stop), var(--pl-off) var(--off), var(--pl-end) 100%); }
+.pl-track::before, .pl-track::after { content: ""; position: absolute; pointer-events: none; background: linear-gradient(90deg, var(--zones)); }
+.pl-track::before { inset: -2px; z-index: -1; border-radius: 8px; filter: blur(7px); opacity: var(--pl-glow); }
+.pl-track::after { inset: 0; padding: 1px; border-radius: inherit; background: linear-gradient(color-mix(in srgb, var(--pl-rim) 62%, transparent) 0 0), linear-gradient(90deg, var(--zones)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.pl-point { all: unset; position: absolute; display: flex; align-items: center; height: 24px; cursor: grab; touch-action: none; white-space: nowrap; font-size: 12.5px; color: var(--text); }
+.pl-point b { display: inline-block; font-weight: 600; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--c) 78%, var(--text-strong)); }
+.pl-point.pl-pause, .pl-point.pl-off { gap: 15px; bottom: calc(100% - 1px); }
+.pl-point.pl-stop { gap: 6px; top: calc(100% - 1px); }
+.pl-point.pl-stop span { position: relative; top: 3px; }
+.pl-point.pl-pause { transform: translateX(-100%); }
+.pl-point.pl-stop { transform: translateX(calc(-100% + 9px)); }
+.pl-point.pl-off { flex-direction: row-reverse; }
+/* the pin (limitsPage.ts), its tip on the scale: turned and grown about the tip */
+.pl-point i { flex: none; width: 18px; height: 24px; color: var(--c); transform-origin: 50% 100%; transition: scale .16s cubic-bezier(.3, 1.7, .5, 1); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--c) calc(var(--pl-glow) * 100%), transparent)); }
+.pl-point i svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pl-point.pl-pause i { rotate: -45deg; margin-right: -9px; }
+.pl-point.pl-off i { rotate: 45deg; margin-left: -9px; }
+.pl-point.pl-stop i { rotate: 180deg; translate: 0 -100%; }
+.pl-point:hover i, .pl-point.drag i { scale: 1.15; }
+.pl-point.drag { cursor: grabbing; }
+.pl-point:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 5px; }
+.pl-field.off .pl-bar { opacity: .35; filter: grayscale(1); }
+.pl-field.off .pl-point { cursor: default; }
+.pl-words { display: grid; grid-template-columns: max-content 1fr; gap: 7px 14px; margin: 2px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--text-dim); }
+.pl-words dt { font-weight: 600; color: var(--text-strong); }
+.pl-words dt::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: var(--c); }
+.pl-words dd { margin: 0; }

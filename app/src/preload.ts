@@ -123,13 +123,13 @@ contextBridge.exposeInMainWorld("focusApi", {
   membersPaused: (id: string) => ipcRenderer.invoke("members-paused", id),
   memberPause: (id: string, agent: string, paused: boolean) => ipcRenderer.send("member-pause", id, agent, paused),
   onMembersPaused: (cb: (id: string, paused: unknown) => void) => ipcRenderer.on("members-paused", (_e, id, p) => cb(id, p)),
-  // autopause: one setting for the whole Focus; whom it holds now: Record<mid, { kind: "five" | "week", pct, until }>
+  // autopause: its lines, for the whole Focus; whom it holds now: Record<mid, { kind: "five" | "week", pct, until }>
   trustTabsGet: () => ipcRenderer.invoke("trust-tabs-get"),
   trustTabsSet: (on: boolean) => ipcRenderer.invoke("trust-tabs-set", on),
   gptAsksGet: () => ipcRenderer.invoke("gpt-asks-get"),
   gptAsksSet: (on: boolean) => ipcRenderer.invoke("gpt-asks-set", on),
-  autoPauseGet: () => ipcRenderer.invoke("auto-pause-get"),
-  autoPauseSet: (on: boolean) => ipcRenderer.invoke("auto-pause-set", on),
+  pauseLinesGet: () => ipcRenderer.invoke("pause-lines-get"),
+  pauseLinesSet: (kind: string, line: unknown) => ipcRenderer.invoke("pause-lines-set", kind, line),
   autoHolds: (id: string) => ipcRenderer.invoke("auto-holds", id),
   onAutoHolds: (cb: (id: string, holds: unknown) => void) => ipcRenderer.on("auto-holds", (_e, id, a) => cb(id, a)),
   // the tab's alarms (AlarmInfo[]), in the person's order

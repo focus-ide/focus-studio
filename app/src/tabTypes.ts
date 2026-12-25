@@ -111,3 +111,10 @@ export interface TabInfo {
   skin: string;
   members: MemberInfo[]; // everyone who is or was here (gone)
 }
+
+/** A usage limit of an account: the 5-hour window or the weekly one. */
+export type LimitKind = "five" | "week";
+/** What the autopause does near the end of one limit, at which percent of it: a pause (the AI is asked to finish its step),
+ *  a stop of its turn, its program switched off. No percent is below the one before it. */
+export interface PauseLine { on: boolean; at: [pause: number, stop: number, off: number] }
+export type PauseLines = Record<LimitKind, PauseLine>;

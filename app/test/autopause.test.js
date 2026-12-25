@@ -2,11 +2,11 @@
 const assert = require("node:assert/strict");
 const { afterEach, beforeEach, mock, test } = require("node:test");
 const { addTab, main, started } = require("./setup");
-const { autoCheck, autoCheckAll } = main("members/autopause");
+const { autoCheck, autoCheckAll, pauseLines } = main("members/autopause");
 const { takeLimits } = main("members/limits");
 const { tabState, tabStates } = main("chat/chatState");
 const { pauseMember } = main("chat/chatReading");
-const { loadSettings, saveSettings } = main("core/settings");
+const { saveSettings } = main("core/settings");
 const { tabs } = main("tabs/tabs");
 
 const HOUR = 3600;
@@ -115,13 +115,49 @@ test("a pause of the person's own stays when the autopause is over", () => {
   assert.equal(state().paused.m1, true);
 });
 
-test("turned off in the settings: its pauses go", () => {
+/** The person sets the lines of the 5-hour limit; the test over, they are the usual ones again. */
+function withLine(line, fn) {
+  saveSettings({ pauses: { ...pauseLines(), five: line } });
+  try { autoCheckAll(undefined, true); fn(); } finally { saveSettings({ pauses: undefined, autoPause: undefined }); }
+}
+
+test("turned off in the settings: its pauses go, the other limit is still watched", () => {
   five(86, now() + HOUR);
-  saveSettings({ autoPause: false });
-  try {
-    assert.equal(loadSettings().autoPause, false);
-    autoCheckAll();
+  withLine({ on: false, at: [85, 95, 99] }, () => {
     assert.equal(state().paused.m1, undefined);
     assert.equal(state().autoHold.m1, undefined);
-  } finally { saveSettings({ autoPause: true }); }
+    takeLimits({ kind: "claude" }, undefined, { pct: 96, resets: now() + 5 * HOUR });
+    assert.equal(state().autoHold.m1.kind, "week");
+  });
+});
+
+test("turned off before each limit had a setting of its own: both are off", () => {
+  saveSettings({ autoPause: false });
+  try { assert.deepEqual([pauseLines().five.on, pauseLines().week.on], [false, false]); } finally { saveSettings({ autoPause: undefined }); }
+});
+
+test("the lines moved up: a pause under them goes, and comes again at the new one", () => {
+  const until = now() + HOUR;
+  five(86, until);
+  withLine({ on: true, at: [90, 95, 99] }, () => {
+    assert.equal(state().paused.m1, undefined);
+    five(89, until);
+    assert.equal(state().autoHold.m1, undefined);
+    five(90, until);
+    assert.equal(state().paused.m1, true);
+  });
+});
+
+test("the lines moved up after Resume: the window is watched again", () => {
+  const until = now() + HOUR;
+  five(86, until);
+  pauseMember(tab.id, "m1", false);
+  withLine({ on: true, at: [90, 95, 99] }, () => {
+    five(91, until);
+    assert.equal(state().paused.m1, true);
+  });
+});
+
+test("lines out of order in the settings' file: the usual ones", () => {
+  withLine({ on: true, at: [97, 95, 99] }, () => assert.deepEqual(pauseLines().five.at, [85, 95, 99]));
 });

@@ -2,7 +2,7 @@
 import { app, ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import type { GrabKey, MemberKind, SubInfo } from "../../tabTypes";
+import type { GrabKey, MemberKind, PauseLines, SubInfo } from "../../tabTypes";
 import { log } from "./log";
 import { readJson, writeSafe } from "./safeFile";
 
@@ -29,7 +29,9 @@ interface Settings {
   grabKey?: GrabKey;
   /** The names given to AIs last, in any tab. */
   lastNames?: string[];
-  /** An AI near the end of its usage limits is paused until they renew: everywhere, unless turned off. */
+  /** An AI near the end of its usage limits is paused until they renew: everywhere, unless turned off (pauseLines). */
+  pauses?: PauseLines;
+  /** The same before each limit had a setting of its own: read while there is no `pauses`. */
   autoPause?: boolean;
   /** The person has written to an AI at least once: the first hints are over. */
   started?: boolean;

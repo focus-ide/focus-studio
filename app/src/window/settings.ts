@@ -1,15 +1,16 @@
 // Settings window: tabs on the left, General here, the projects in projectsPage.ts, the AIs' subscriptions in
-// subsPage.ts, the accounts in accountForms.ts.
+// subsPage.ts, the limits in limitsPage.ts, the accounts in accountForms.ts.
 
 import { accountsPage, type AccountInput, type AccountView } from "./accountForms.js";
 import type { FilesApi } from "./filesPanel.js";
 import type { GrabKey } from "../tabTypes.js";
 import { lang, t } from "./i18n.js";
 import { h } from "./helpers.js";
+import { limitsPage, type LimitsApi } from "./limitsPage.js";
 import { projectsPage, type ProjectsApi } from "./projectsPage.js";
 import { subsPage, type SubsApi } from "./subsPage.js";
 
-export interface SettingsApi {
+export interface SettingsApi extends LimitsApi {
   accountsList(): Promise<AccountView[]>;
   accountSave(a: AccountInput): Promise<string | undefined>;
   accountCheck(a: AccountInput): Promise<{ user?: string; name?: string; scopes?: string; error?: string }>;
@@ -26,8 +27,6 @@ export interface SettingsApi {
   gptAsksSet(on: boolean): Promise<void>;
   grabKeyGet(): Promise<GrabKey>;
   grabKeySet(k: GrabKey): Promise<void>;
-  autoPauseGet(): Promise<boolean>;
-  autoPauseSet(on: boolean): Promise<void>;
   versionsOnGet(): Promise<boolean>;
   versionsOnSet(on: boolean): Promise<void>;
   crashReportsGet(): Promise<boolean>;
@@ -59,7 +58,7 @@ export function updateText(s: UpdateStatus): string {
 }
 
 /** page: the one shown first, General when not said. */
-export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<FilesApi, "openExternal">, page: "general" | "projects" | "subs" | "accounts" | "keys" = "general") {
+export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<FilesApi, "openExternal">, page: "general" | "projects" | "subs" | "limits" | "accounts" | "keys" = "general") {
   const back = h("div", "dlg-back focus-confirm settings-back");
   const win = h("div", "settings");
   const nav = h("nav", "settings-nav");
@@ -84,6 +83,7 @@ export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<Fil
     general: [t("set.general"), () => void generalPage(api, body)],
     projects: [t("proj.title"), () => void projectsPage(api, body)],
     subs: [t("subs.title"), () => void subsPage(api, body)],
+    limits: [t("lim.title"), () => void limitsPage(api, body)],
     accounts: [t("acc.title"), () => void accountsPage(api, body)],
     keys: [t("keys.title"), () => void keysPage(api, body)],
   };
@@ -138,8 +138,6 @@ async function generalPage(api: SettingsApi, body: HTMLElement) {
   await workDir(api, body);
   // the Focus guide as a Claude Code skill in the user's ~/.claude/skills/focus (on by default)
   await checkbox(body, "set.claudeGuide", api.guideGet, api.guideSet);
-  // the autopause: an AI is held before its account's limit runs out, and goes on when it renews
-  await checkbox(body, "set.autoPause", api.autoPauseGet, api.autoPauseSet);
   // trust: the CLIs do not ask about the tabs' own folders
   await checkbox(body, "set.trustTabs", api.trustTabsGet, api.trustTabsSet);
   // who answers when ChatGPT needs more than its folders: the person or Codex's automatic reviewer (off by default)
