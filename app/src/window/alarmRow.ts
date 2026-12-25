@@ -54,7 +54,14 @@ function long(s: number): string {
 
 /** The picture behind the drums for the hour the alarm rings at; one that is not there leaves the window's own ground. */
 const skyOf = (hour: number): string => `url("sky/${pad(hour)}.webp")`;
-/** The hour's picture comes up through transparency over the one before it, which goes away only once it is quite covered. */
+/** All of them, loaded when the first drums are shown: one that comes from the disk in the middle of its rise would jump in. */
+const skies: HTMLImageElement[] = [];
+function loadSkies() {
+  if (skies.length) return;
+  for (let hour = 0; hour < 24; hour++) { const img = new Image(); img.src = `sky/${pad(hour)}.webp`; void img.decode().catch(() => undefined); skies.push(img); }
+}
+/** The hour's picture comes up through transparency over the one before it, which goes away only once it is quite covered (so
+ *  each fills the box, and the soft edges are the box's: two half-clear edges together would be brighter than one). */
 function showSky(box: HTMLElement, hour: number) {
   if (box.dataset.hour === String(hour)) return;
   const first = box.dataset.hour === undefined, i = h("i");
@@ -246,7 +253,7 @@ export class AlarmRow {
   }
 
   private build(): HTMLElement {
-    const a = this.a, box = h("div", "alarm-in"), sky = h("div", "alarm-sky"), drums = h("div", "alarm-drums"), more = h("div"), foot = h("div", "alarm-foot"),
+    const a = this.a, box = h("div", "alarm-in"), sky = h("div", "alarm-sky"), pics = h("div", "alarm-pics"), drums = h("div", "alarm-drums"), more = h("div"), foot = h("div", "alarm-foot"),
       when = h("span"), cancel = h("button", "", t("alarm.cancel")), acts: HTMLElement[] = [];
     const parts = [["D", "alarm.days", 99, SLOW, Math.floor(a.secs / 86400)], ["H", "alarm.hours", 23, SLOW, Math.floor(a.secs / 3600) % 24],
       ["M", "alarm.minutes", 59, FAST, Math.floor(a.secs / 60) % 60], ["S", "alarm.seconds", 59, FAST, a.secs % 60]] as const;
@@ -257,7 +264,8 @@ export class AlarmRow {
       this.change({ secs: ((d * 24 + hh) * 60 + m) * 60 + s }, true);
     }));
     drums.append(...all.map((d) => d.el));
-    sky.append(drums);
+    loadSkies();
+    sky.append(pics, drums);
     box.append(sky);
     if (!a.by) { // an AI's own only writes
       const row = h("div", "alarm-acts");
@@ -275,7 +283,7 @@ export class AlarmRow {
     cancel.addEventListener("click", () => this.remove());
     foot.append(when, cancel);
     box.append(more, foot);
-    this.inside = { sky, drums, wheels: all, acts, more, when, key: "" };
+    this.inside = { sky: pics, drums, wheels: all, acts, more, when, key: "" };
     this.more();
     return box;
   }
