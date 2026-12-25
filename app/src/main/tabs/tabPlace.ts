@@ -21,7 +21,7 @@ import { addRecent, writeState } from "../window/windowState";
 import * as TabArchive from "./tabArchive";
 import { tabInfo } from "./openTab";
 import { claudeHome } from "../members/subscriptions";
-import { fullName, type Place, presentIn, type Tab, tabs } from "./tabs";
+import { fullName, memberOf, type Place, presentIn, type Tab, tabs } from "./tabs";
 
 /** A place as it can be taken now (a branch gets its folder), or an error in the person's words. */
 export async function placeFor(t: Tab, w: Partial<Place>): Promise<Place> {
@@ -80,7 +80,9 @@ export async function setPlace(t: Tab, p: Place) {
 
 /** The tab's AIs hear that its place changed: a working one at once, an idle one with its next message; the one that did
  *  it (by) has it in its tool's answer. The person sees the line in the chat. */
-export const tellMoved = (t: Tab, text: string, by?: string) => postToChat(t.id, "focus", text, { quiet: true, now: true, knows: by });
+export const tellMoved = (t: Tab, text: string, by?: string) => { hasHeard(t, by); return postToChat(t.id, "focus", text, { quiet: true, now: true, knows: by }); };
+/** That AI knows where the tab is now: it has it in its answer. */
+export function hasHeard(t: Tab, by?: string) { if (by) memberOf(t.id, by)?.knows.set("", t.moves ?? 0); }
 
 /** Moves of a tab go one after another, and only once it is up. */
 export async function settled(t: Tab) {

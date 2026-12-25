@@ -34,15 +34,17 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
   try { j = JSON.parse(body); } catch { /* no input: the event alone */ }
   // whose event it is: a subagent's input carries agent_id (the main thread's never does)
   const agent = typeof j?.agent_id === "string" ? j.agent_id : "";
-  if (e === "substop") { if (m.subagents?.delete(agent) && !m.subagents.size) m.subEnd = Date.now(); showMember(m); return ""; }
+  if (e === "substop") { m.knows.delete(agent); if (m.subagents?.delete(agent) && !m.subagents.size) m.subEnd = Date.now(); showMember(m); return ""; }
   // a start or a call begun: it works; the end of its last call may come after its SubagentStop and does not bring it back
   if (agent && (e === "substart" || e === "pre" || m.subagents?.has(agent))) { (m.subagents ??= new Map()).set(agent, Date.now()); showMember(m); }
-  if (e === "substart") return "";
+  if (e === "substart") { m.knows.set(agent, m.knows.get("") ?? 0); return ""; } // what the one that began it knew
   if (e === "pre" || e === "post" || e === "fail") {
+    const from = Date.now(), turn = m.turns, p = m.pty;
     if (e === "pre") { // before anything is told of it: a tool that waits does not work yet
       const file = j?.tool_input?.file_path ?? j?.tool_input?.notebook_path;
-      const why = await holdWrite(m, String(j?.tool_name ?? ""), typeof file === "string" ? path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, file) : undefined);
+      const why = await holdWrite(m, String(j?.tool_name ?? ""), typeof file === "string" ? path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, file) : undefined, agent);
       if (why) return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
+      if (!agent && (m.turns !== turn || m.pty !== p)) return ""; // interrupted while it waited: nobody runs it any more
     }
     // a helper's call of a Focus tool: known by this when it comes to the tool (proxyMcp)
     if (agent && /^mcp__focus__/.test(String(j?.tool_name ?? ""))) { if (e === "pre") (m.subCalls ??= new Set()).add(String(j.tool_use_id)); else m.subCalls?.delete(String(j.tool_use_id)); }
@@ -57,11 +59,12 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
     // A shell command may have been a commit, push, checkout...: the git frame follows at once.
     if (e !== "pre" && /^(Bash|PowerShell)$/.test(String(j?.tool_name ?? ""))) afterClaudeGit(m.tab);
     const access = e === "pre" ? folderAccess(m, j) : "";
-    if (e !== "fail") await hookToServer(m.tab, e, j, body);
+    if (e !== "fail") await hookToServer(m.tab, e, j, body, Date.now() - from);
     return access;
   }
   if (m.limitAt && (e === "prompt" || e === "stop")) { m.limitAt = undefined; m.wentOnAt = Date.now(); }
-  if (e === "prompt") { m.queued = m.state === "busy"; m.running = undefined; m.doing = { k: "think" }; setMemberState(m, "busy"); }
+  if (/^(prompt|stop|failed|cut|start)$/.test(e) && !(e === "prompt" && m.state === "busy")) m.turns = (m.turns ?? 0) + 1;
+  if (e === "prompt") { m.queued = m.state === "busy"; if (!m.queued) m.knows.set("", m.tab.moves ?? 0); m.running = undefined; m.doing = { k: "think" }; setMemberState(m, "busy"); }
   else if (e === "stop") {
     m.stopAt = Date.now();
     m.queued = false;

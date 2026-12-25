@@ -31,6 +31,9 @@ export interface Tab extends Place {
   placed?: boolean;   // the branch's folder decided (main folder or copy)
   serverError?: string;
   mover?: string;     // the AI whose call moves the tab right now (it has the answer: the note is for the others)
+  moverHelps?: boolean; // the call is of a helper of its
+  moves?: number;     // how many times a move to the main folder has changed the folder under this tab, or the tab's folder
+  formerly?: string;  // where it was before the last of them
   frames?: FramesInfo;           // the set of frames in the AIs' half (the window says)
   framesTold?: Map<string, string>; // the list each AI was told of last
 }
@@ -60,6 +63,8 @@ export interface Member extends MemberInfo {
   state: MemberState["state"];
   doing?: MemberDoing;
   running?: Map<string, MemberDoing>; // its tool calls under way (several can run side by side): call id -> what it does
+  turns?: number;      // how many times a turn of its began or ended
+  knows: Map<string, number>; // the tab's moves it has heard of (Tab.moves): it itself ("") and each of its helpers
   ctx?: number | null;
   model?: MemberState["model"];
   ask?: string;        // what it asks the person to approve (Codex, Gemini)
@@ -109,7 +114,7 @@ export const tabs = new Map<string, Tab>();
 
 export const newMember = (tab: Tab, i: MemberInfo & { session?: string }): Member => ({
   id: i.id, kind: i.kind, name: i.name, tint: i.tint, ...(isSubId(i.sub) ? { sub: i.sub } : {}), ...(i.gone ? { gone: true as const } : {}), session: i.session,
-  tab, cols: 120, rows: 40, inbox: [], output: "", state: "", started: 0, recent: "", pos: 0, rest: "", eventAt: 0,
+  tab, cols: 120, rows: 40, inbox: [], knows: new Map(), output: "", state: "", started: 0, recent: "", pos: 0, rest: "", eventAt: 0,
 });
 /** The AIs settled in the tab now. */
 export const presentIn = (t: Tab) => t.members.filter((m) => !m.gone);

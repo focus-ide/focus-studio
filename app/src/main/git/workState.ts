@@ -258,6 +258,13 @@ async function layBig(f: HeldFolder, files: { p: string; from: string }[], seen:
   await Promise.all([0, 1, 2].map((i) => one(path.join(f.gd, `focus-big-${i}`))));
   return { done, late };
 }
+function moveFile(from: string, to: string) {
+  try { fs.renameSync(from, to); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+    fs.cpSync(from, to, { recursive: true }); // the copy lies on another drive than the project
+    fs.rmSync(from, { recursive: true });
+  }
+}
 /** Out of the way under another name: a program or a library in use cannot be deleted, but it can be moved. Where it is now. */
 function putAway(f: HeldFolder, p: string, into: string): string | undefined {
   const from = path.join(f.dir, p);
@@ -265,11 +272,7 @@ function putAway(f: HeldFolder, p: string, into: string): string | undefined {
   try {
     if (there(to)) to = `${to}.${Date.now().toString(36)}`;
     fs.mkdirSync(path.dirname(to), { recursive: true });
-    try { fs.renameSync(from, to); } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
-      fs.cpSync(from, to, { recursive: true }); // the copy lies on another drive than the project
-      fs.rmSync(from, { recursive: true });
-    }
+    moveFile(from, to);
     return to;
   } catch (e) { log(`${p} of ${f.dir} cannot be moved: ${e}`); return undefined; }
 }
@@ -290,7 +293,7 @@ async function unkeep(f: HeldFolder, kept: Kept[], to: string): Promise<Set<stri
     if (is.get(k.p) && is.get(k.p) === mine.get(k.p)) fs.unlinkSync(at);
     if (there(at)) continue;
     fs.mkdirSync(path.dirname(at), { recursive: true });
-    fs.renameSync(k.at, at);
+    moveFile(k.at, at);
     done.add(k.p);
   } catch (e) { log(`${k.p} stays in ${k.at}: ${e}`); }
   kept.splice(0, kept.length, ...kept.filter((k) => !done.has(k.p)));

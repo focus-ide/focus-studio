@@ -179,7 +179,7 @@ export async function takeMain(x: Tab, repo: string, branch: string, by: string 
 /** An AI in the middle of its work where the move would change files. */
 function heldUp(x: Tab, repo: string, by?: string): JumpError | undefined {
   const who = atWork(inMain(repo).filter((t) => t !== x), x, by);
-  return who && { message: tr(who.here ? "main.jumpAtWorkHere" : who.asks ? "main.jumpAsks" : "main.jumpAtWork", { title: who.title, ai: who.ai }) };
+  return who && { message: tr(who.own ? "main.jumpAtWorkOwn" : who.here ? "main.jumpAtWorkHere" : who.asks ? "main.jumpAsks" : "main.jumpAtWork", { title: who.title, ai: who.ai }) };
 }
 const ending = new Map<string, Promise<unknown>>(); // a project's last move: what still goes on after its answer
 const hurry = new Set<string>(); // the next one waits for that: what can be left undone is
@@ -251,6 +251,7 @@ async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place
   log(`jump: ${branch} -> main folder${out ? `, ${cur} -> ${came.stuck ? "git stash" : out}` : ""}${came.aside ? `; set aside: ${came.aside.files} files "${came.aside.label}"` : ""}`);
   const fill = afterMove(v!), end = Promise.all([fill, dropRefs(repo, v!.spare), ...dirs.map((d) => settleIndex(d, () => hurry.has(key)).catch((e) => log(`index of ${d}: ${e}`)))]).finally(() => { if (ending.get(key) === end) ending.delete(key); });
   ending.set(key, end);
+  for (const t of new Set([x, ...(cur === branch ? [] : inMain(repo))])) { t.moves = (t.moves ?? 0) + 1; t.formerly = t.project; } // none of their AIs has heard of it yet
   const took: Took = { from, late: came.late, own: holder === x && !came.stuck ? out : undefined, aside: came.aside };
   try {
     try { await place(took); } finally { await tellOthers(v!, came, out).catch((e) => log(`jump: ${e}`)); }

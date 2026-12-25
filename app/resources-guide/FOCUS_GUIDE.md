@@ -491,7 +491,8 @@ The jump starts at once and restarts nobody: the AIs keep their conversations an
 1. Checks that change nothing. An AI of another tab in the middle of its work in the main folder: no jump, the message names
    it and its tab ("The main folder's branch cannot be switched: Claude John of the tab “Doors” is working in it now. …");
    the user waits for the end of that work or presses Stop there. In the jumping tab itself only an AI that is changing a file
-   or running a command at that moment, or has helpers at work, holds the jump up. Also: no merge, rebase, cherry-pick or revert unfinished, the
+   or running a command at that moment, or has helpers at work, holds the jump up; a GPT does in any turn of its, for Focus
+   cannot hold its edits back. Also: no merge, rebase, cherry-pick or revert unfinished, the
    project's git is not locked (a lock taken for a moment by Unity, an IDE or SourceTree is waited for, about 10 s), the branch
    is not checked out in a folder of the user's own, the uncommitted work of its copy goes together with the commits made on
    the branch elsewhere. Any problem: "The jump did not start: …. Nothing was touched."

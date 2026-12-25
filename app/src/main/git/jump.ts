@@ -4,7 +4,7 @@ import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
-import { allSettled, placeAnswer, setPlace, settled, tellMoved } from "../tabs/tabPlace";
+import { allSettled, hasHeard, placeAnswer, setPlace, settled, tellMoved } from "../tabs/tabPlace";
 import { titleOf } from "../tabs/tabTitle";
 import { type Tab, TAB_GONE, tabs } from "../tabs/tabs";
 import { folderElsewhere, tabOfBranch } from "./branchCopies";
@@ -29,8 +29,8 @@ export async function jumpTo(id: string): Promise<JumpResult> {
   const other = wayToMain(x.repo);
   return other ? { message: tr("main.jumpUnderWay", { branch: other.branch }) } : jumpShown(x, x.repo);
 }
-const jumpShown = (x: Tab, repo: string, by?: string) =>
-  onItsWay(x, repo, x.branch ?? "", true, async () => { await stepIfLong(x.id, "last", allSettled()); return waitTurn(x, repo, () => runJump(x, by)); }, (e) => !e);
+const jumpShown = async (x: Tab, repo: string, by?: string) =>
+  onItsWay(x, repo, (x.thin && (await folderElsewhere(x))) || x.branch || "", true, async () => { await stepIfLong(x.id, "last", allSettled()); return waitTurn(x, repo, () => runJump(x, by)); }, (e) => !e);
 /** After whatever goes on in the project's folders already. */
 export const waitTurn = <T>(x: Tab, repo: string, fn: () => Promise<T>) => {
   if (repoBusy(repo)) wayStep(x.id, "last");
@@ -71,6 +71,7 @@ async function runJump(x: Tab, by?: string): Promise<JumpResult> {
   const old = from ?? took.from, late = took.late;
   tellMoved(x, tr(old ? "main.jumpedHere" : "main.jumpedBack", { branch, path: repo, old: old ?? "" }) + (late.length ? " " + tr("main.jumpLate", { path: old ?? "", files: late.slice(0, 8).join(", ") }) : ""),
     late.length ? undefined : by);
+  hasHeard(x, by);
   if (took.aside) win?.webContents.send("tab-aside", x.id, took.aside);
   return undefined;
 }

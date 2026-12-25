@@ -25,7 +25,7 @@ export interface JumpError { message: string; details?: string }
 export interface JumpAside { sha: string; label: string; files: number }
 /** An answer for an AI's tool; error: the person sees it too. */
 /** A branch on its way: of the tab, to the main folder or to a folder of its own; step: what goes on now, when it may last. */
-export interface BranchWay { tab: string; title: string; branch: string; main: boolean; at: number; step: "" | "last" | "lock" | "net" | "fetch" | "copy" | "files" | "held" | "back" | "subs" }
+export interface BranchWay { id: number; tab: string; title: string; branch: string; main: boolean; at: number; step: "" | "last" | "lock" | "net" | "fetch" | "copy" | "files" | "held" | "back" | "subs" }
 export interface JumpAnswer { text: string; error?: JumpError }
 
 /** What the window keeps of a tab between runs, in the strip's order (the rest main knows itself). */

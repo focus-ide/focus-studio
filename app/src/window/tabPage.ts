@@ -415,15 +415,16 @@ export class TabPage {
 
   /** The Jump button: this tab's branch goes to the project's main folder; its AIs work on. */
   private async jump() {
-    if (!this.info.thin || this.ways.size) return;
+    if (!this.info.thin || this.ownWay()) return;
     const r = await api.jumpTab(this.info.id).catch((e): JumpError => ({ message: words(e) }));
     if (r) void showError(r.message, r.details);
   }
-  private readonly ways = new Map<string, BranchWay>(); // branches on their way that this tab has to do with, by their tabs
+  private readonly ways = new Map<number, BranchWay>(); // branches on their way that this tab has to do with
+  private ownWay() { return [...this.ways.values()].find((w) => w.tab === this.info.id); }
   /** The chat and the git panel show one: the tab's own first. */
   branchWay(way: BranchWay, over: "" | "done" | "not") {
-    if (over) this.ways.delete(way.tab); else this.ways.set(way.tab, way);
-    const now = this.ways.get(this.info.id) ?? [...this.ways.values()][0];
+    if (over) this.ways.delete(way.id); else this.ways.set(way.id, way);
+    const now = this.ownWay() ?? [...this.ways.values()][0];
     for (const bar of [this.wayBar, this.files.wayBar]) if (now) bar.set(now); else bar.over(over === "done");
     this.files.setMoving(!!now && (now.tab === this.info.id || !this.info.thin)); // (another branch's copy stays as it is)
     if (over) void this.files.refresh(); // git was not asked while it went on

@@ -92,6 +92,7 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   // Gemini names the conversation of the call and the one it was begun in: a helper's differ
   const conv = (k: string) => new RegExp(`"antigravity\\.google/${k}"\\s*:\\s*"([^"]+)"`).exec(meta)?.[1];
   const helper = m?.kind === "gemini" ? conv("root_conversation_id") !== conv("conversation_id") : !!call && calls!.has(call);
+  if (mover) tab.moverHelps = helper;
   // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there; x-focus-chat: where the server
   // asks for the chat
   const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, "x-focus-home": encodeURIComponent(tab.home),
@@ -128,7 +129,7 @@ export function folderAccess(m: Member, j: any): string {
 
 /** An edit (or, in a thin copy, a read) of a file in the tab's folder, passed on to that folder's server: the change map,
  *  and an asset checked out before Claude opens it. Files elsewhere are not its business. */
-export async function hookToServer(tab: Tab, phase: "pre" | "post", j: any, body: string) {
+export async function hookToServer(tab: Tab, phase: "pre" | "post", j: any, body: string, spent = 0) {
   const tool = String(j?.tool_name ?? "");
   if (!/^(Edit|Write|MultiEdit)$/.test(tool) && !(phase === "pre" && tool === "Read" && tab.thin)) return;
   const file = String(j?.tool_input?.file_path ?? "");
@@ -138,7 +139,7 @@ export async function hookToServer(tab: Tab, phase: "pre" | "post", j: any, body
   s.flying++;
   try {
     await fetch(`http://127.0.0.1:${s.port}/hook/${phase}?tab=${encodeURIComponent(tab.id)}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(phase === "pre" ? 50_000 : 9000),
+      method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(phase === "pre" ? Math.max(2000, 50_000 - spent) : 9000),
     });
   } catch (e) { log(`hook ${phase}: ${e}`); } finally { s.flying--; }
 }

@@ -1,4 +1,5 @@
 // An AI's tool that changes files waits while the folders of its project change hands: its hook asks here before the tool begins.
+// One begun by an AI that has not heard yet of a move of its tab is not let through: what it means lies elsewhere now.
 import { inFolder, projectKey } from "../core/folders";
 import { sleep } from "../core/processes";
 import type { Member } from "../tabs/tabs";
@@ -9,17 +10,23 @@ import { moving } from "./repoLock";
 const WRITES = /^(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|write_file|edit_file|run_command)$/;
 const WAIT_MS = 45_000; // (the hook itself is given 55 s)
 
-/** Undefined: go on. Else why the tool is not let begin: what it was called for may lie elsewhere now. file: the one it is to
- *  change, whole path; a command names none. */
-export async function holdWrite(m: Member, tool: string, file?: string): Promise<string | undefined> {
+/** Undefined: go on. Else why the tool is not let begin. file: the one it is to change, whole path; a command names none.
+ *  agent: the helper whose call it is. */
+export async function holdWrite(m: Member, tool: string, file?: string, agent = ""): Promise<string | undefined> {
   const t = m.tab, repo = t.repo;
-  if (!repo || !WRITES.test(tool) || !moving.has(projectKey(repo))) return undefined;
-  if (t.thin && wayToMain(repo)?.tab !== t.id) return undefined; // another branch's copy: nothing changes there
-  if (file && !inFolder(repo, file) && !inFolder(t.project, file)) return undefined; // the tab's own folder, somewhere else
-  const place = async () => `${projectKey(t.project)}|${await G.currentBranch(t.project)}`, was = await place();
-  for (const end = Date.now() + WAIT_MS; moving.has(projectKey(repo)); await sleep(100))
+  if (!repo || !WRITES.test(tool)) return undefined;
+  const inMain = !!file && inFolder(repo, file), key = projectKey(repo);
+  if (file && !inMain && !inFolder(t.project, file) && !(t.formerly && inFolder(t.formerly, file))) return undefined; // the tab's own folder, somewhere else
+  const unheard = () => (m.knows.get(agent) ?? m.knows.get("") ?? 0) !== (t.moves ?? 0);
+  const waits = moving.has(key) && (!t.thin || inMain || unheard() || wayToMain(repo)?.tab === t.id); // (in another branch's copy nothing changes)
+  if (waits) for (const end = Date.now() + WAIT_MS; moving.has(key); await sleep(100))
     if (Date.now() > end) return "Not done: a branch is being switched in this project and it is not over yet. Nothing was written or run. Try once more a little later.";
-  if ((await place()) === was) return undefined;
-  return `Not done: a branch was being switched in this project at that moment, and this tab's folder is another one now: ${t.project}` +
-    `${t.branch ? ` (branch '${t.branch}')` : ""}. Nothing was written or run. If it is still needed, do it again there, by the new path.`;
+  if (unheard()) {
+    m.knows.set(agent, t.moves ?? 0);
+    return `Not done: a branch was switched in this project, and this tab's folder is another one now: ${t.project}` +
+      `${t.branch ? ` (branch '${t.branch}')` : ""}. Nothing was written or run. If it is still needed, do it again there, by the new path.`;
+  }
+  if (waits && inMain && t.thin) return "Not done: a branch was being switched in the project's main folder at that moment, it is on " +
+    `'${(await G.currentBranch(repo)) ?? "no branch"}' now. Nothing was written. This tab's own folder is ${t.project}.`;
+  return undefined;
 }
