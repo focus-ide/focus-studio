@@ -308,5 +308,6 @@ interface's language; a card with a review remark has that mark first in `marks`
 - The wheel over the code of an open card or the diff window scrolls the code, elsewhere it zooms the map (to the cursor).
   Dragging empty space moves the map, dragging a card moves the card; a double click on empty space shows everything.
   A hint about the controls is at the bottom of the legend.
-- The implementation is in `view-impl.js` (a classic script, sets `globalThis.FocusChangeMap3D`), the highlighting in
-  `vendor/prism-csharp.js` (Prism 1.30, MIT); `view.js` imports both.
+- The implementation is in `view-impl.js` (sets `globalThis.FocusChangeMap3D`), the highlighting in
+  `vendor/prism-csharp.js` (Prism 1.30, MIT); `view.js` imports both. The camera, dragging and lines are
+  `../shared/field.js`, the picture of an FBX model is `../shared/model-view.js`.

@@ -46,6 +46,13 @@ views/<id>/
   ...         anything else the view imports by relative URL (vendor/, css, workers); no build step, no npm
 ```
 
+`views/shared/` is not a view (no `view.json`) but parts for views, imported as `../shared/<file>.js`; how to use one is
+at the top of its file:
+
+- `field.js` - a field with cards: the camera (wheel zoom to the cursor, moving with inertia and rubber edges, flying to
+  a place), dragging things on it, lines between cards;
+- `model-view.js` - FBX models side by side, turned and zoomed together.
+
 `<id>` is the folder name (lowercase, dashes). Load your own CSS by `new URL('./view.css', import.meta.url)` or put
 styles into the mount from JS; prefix every class with a short view prefix (the change map uses `lcm-`) — all views of
 a tab live in one document.

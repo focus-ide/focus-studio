@@ -1,5 +1,6 @@
 /* Focus - the "Change map" view (2D): the implementation.
-   A classic script: puts render into globalThis.FocusChangeMap3D (the name is left from the 3D version; the entry is view.js).
+   A module: puts render into globalThis.FocusChangeMap3D (the name is left from the 3D version; the entry is view.js).
+   The camera, dragging and the shape of the lines are ../shared/field.js, the picture of a model is ../shared/model-view.js.
 
    How it is built. Two planes. In front is the world (a div) that is moved and scaled; it holds "bubbles": code cards
    (thumbnails by default), class plates, asset chips. Behind are the halos: every card has its own, in the colour of its
@@ -11,6 +12,8 @@
    Click - open a card (Ctrl - keep the open ones), click on empty space - close all. Wheel - smooth zoom,
    move - with inertia and rubber edges. Frames run only while something moves.
    Code highlighting is Prism (vendor/prism-csharp.js) when it is loaded. */
+import { createField, edgePoint, linkPath, snapPx } from '../shared/field.js';
+
 (function (global) {
 'use strict';
 
@@ -33,7 +36,6 @@ const FOLDER_HALO = '#8f9ac8', ASSET_HALO = '#e0a46a';
 const ASSET_FOLD = 12;                                                                 // an asset cloud with more than this starts collapsed
 const PILE_MIN = 6, PILE_ROW = 21, PILE_ROWS = 8, PILE_DIFF_ROWS = 15, AP_H = 260;                                       // a pile: at least this many assets of one type in a folder; list row (px), rows visible
 const CARD_LIMIT = 30, PLATE_GAP = 28;                                                // more code cards than this - groups are collapsed
-const ZOOM_TAU = 45, PAN_TAU = 130, RUBBER_TAU = 85;                    // ms: the zoom catching up, inertia fading, the return from an edge
 // The story: chapters are top-level clouds in reading order, the gap between them has room for a wide labelled arrow.
 const STORY_GAP = 190, NOTE_W = 260;
 // File status: the colour of the card's border, the asset chip and the diff window (skin variables, the defaults are below).
@@ -628,11 +630,10 @@ function render(el, graph, studio) {
     story: [], links: [], notes: [], chOn: false, storyOn: false, ali: x => x };
   let foldSeq = 0;
   S.seen = new Set();                                         // asset clouds already shown at least once
-  // screen = world * z + (x, y); tx/ty - a smooth flight; zT - the wheel's target scale, (ax, ay) - its point on the screen,
-  // (wx, wy) - the world point under it; vx/vy - inertia of the move (px/ms)
-  const cam = { x: 0, y: 0, z: 1, zT: 1, tx: null, ty: null, vx: 0, vy: 0, ax: null, ay: null, wx: 0, wy: 0 };
+  const field = createField(stage, { size: () => ({ w: vw, h: vh }), area: () => area(), content: () => fieldBox(), kick: () => kick() });
+  const cam = field.cam;                                     // read only here: screen = world * cam.z + (cam.x, cam.y)
   let vw = stage.clientWidth || 1, vh = stage.clientHeight || 1;
-  let raf = 0, lastT = 0, destroyed = false, drag = null, mouse = null, overNote = false, noteIt = null, legendOpen = false, popItem = null, popTok = null, popBlocks = [], popIdx = 0;
+  let raf = 0, lastT = 0, destroyed = false, press = null, mouse = null, overNote = false, noteIt = null, legendOpen = false, popItem = null, popTok = null, popBlocks = [], popIdx = 0;
   const pool = new Map();
   let G = null, gSeq = 0;                                   // ghosts: the open set (see "ghosts" below), a request counter
   let BK = null;                                            // "back" after a jump to a definition (showBack)
@@ -995,7 +996,7 @@ function render(el, graph, studio) {
       let it = S.items.get(id);
       if (!it) {
         it = { id, kind: w.kind, d: w.d, el: null, w: 0, h: 0, x: 0, y: 0, hx: 0, hy: 0, s: 0, sT: 1, o: 0, oT: 1, exp: false, expS: 1, born: !!animate, dying: false, sig: null, vis: true,
-          pin: null, held: false, fling: false, vx: 0, vy: 0, chain: null };
+          pin: null, held: false, chain: null };
         S.items.set(id, it);
         createEl(it);
         const p = S.pins[id];
@@ -1526,7 +1527,7 @@ function render(el, graph, studio) {
   // its own edge): under the cursor - full, the nearest neighbour - a little (NEIGHBOR_MAG), the rest do not grow.
   // The cursor is over two at once (a grown one covers its neighbour) - the one on top (enlarged more) is magnified.
   function targets() {
-    const m = mouse && !(drag && drag.moved) ? mouse : null;
+    const m = mouse && !field.dragging ? mouse : null;
     const raw = new Map();
     // Over a note its card stays magnified if it already was; cards that lie under the note do not grow (otherwise
     // a grown neighbour covers the note and takes its click).
@@ -1634,16 +1635,10 @@ function render(el, graph, studio) {
     }
     const L = visItems();
     const kh = 1 - Math.pow(1 - K_HOME, dt / 16.7);
-    // the place without lenses (bx, by): a held one - at the mouse, a thrown one - inertia, the rest - a spring to their place;
+    // the place without lenses (bx, by): a held one - at the mouse, the rest - a spring to their place;
     // the shown place is the same plus the shift of the lenses (lx, ly)
     for (const it of L) {
-      if (it.held) { /* the mouse sets the position */ }
-      else if (it.fling) {                                // a throw: slight inertia, then the card stays where it fell
-        it.x += it.vx; it.y += it.vy; it.vx *= 0.84; it.vy *= 0.84;
-        if (Math.hypot(it.vx, it.vy) < 0.08) { it.fling = false; pinAt(it); }
-        moved = Math.max(moved, 1);
-      }
-      if (it.held || it.fling) { it.lx = it.ly = 0; it.bx = it.x; it.by = it.y; continue; }
+      if (it.held) { it.lx = it.ly = 0; it.bx = it.x; it.by = it.y; continue; }   // the mouse sets the position
       let bx = it.x - (it.lx || 0), by = it.y - (it.ly || 0);
       bx += (it.hx - bx) * kh; by += (it.hy - by) * kh;
       if (Math.abs(it.hx - bx) < 0.3 && Math.abs(it.hy - by) < 0.3) { bx = it.hx; by = it.hy; }
@@ -1654,7 +1649,7 @@ function render(el, graph, studio) {
     for (const it of L) { const F = lensOf(it); if (F) lenses.push(F); }
     const off = { x: 0, y: 0 };
     for (const it of L) {
-      if (it.held || it.fling) continue;
+      if (it.held) continue;
       off.x = off.y = 0;
       for (const F of lenses) if (F.it !== it) lensShift(F, it, off);
       it.lx = off.x; it.ly = off.y;
@@ -1669,15 +1664,13 @@ function render(el, graph, studio) {
   }
 
   // ---------- frame ----------
-  // the camera moves by whole device pixels: the map layer is not resampled at fractions of a pixel (text does not shake)
-  const snapPx = v => { const d = window.devicePixelRatio || 1; return Math.round(v * d) / d; };
   function applyWorld() {
-    world.style.transform = `translate(${snapPx(cam.x).toFixed(2)}px,${snapPx(cam.y).toFixed(2)}px) scale(${cam.z.toFixed(4)})`;
+    world.style.transform = field.transform();
     // lines are in the world layer (the camera's scale thickens them): width in the world = screen pixels × z^0.3 / z
     const sw = (Math.pow(cam.z, 0.3) / cam.z).toFixed(4);
     if (sw !== world._sw) { world._sw = sw; svg.style.setProperty('--sw', sw); }
   }
-  // live - cards are moving (magnifier, throw): one that only travels (same scale) gets its own compositor layer for that
+  // live - cards are moving (magnifier, dragging): one that only travels (same scale) gets its own compositor layer for that
   // time, so a move does not rasterize its text again (else every frame does so for all moved cards), its place is in
   // whole device pixels; at rest and when the scale changes it is back in the common layer, sharp.
   function applyItems(live = false) {
@@ -1694,7 +1687,7 @@ function render(el, graph, studio) {
       st.transform = `translate(${x.toFixed(lay ? 3 : 1)}px,${y.toFixed(lay ? 3 : 1)}px) scale(${it.s.toFixed(4)})`;
       st.opacity = it.o >= 0.995 ? '' : it.o.toFixed(3);
       // higher is the one enlarged more relative to its size: a magnified card is above class plates and neighbours
-      st.zIndex = String(it.held || it.fling ? 6000 : it.exp ? 5800 : it === lupaIt ? 5700 : Math.min(4900, Math.round(it.s / baseS(it) * 1000)));
+      st.zIndex = String(it.held ? 6000 : it.exp ? 5800 : it === lupaIt ? 5700 : Math.min(4900, Math.round(it.s / baseS(it) * 1000)));
       if (it.kind === "code" && !it.codeReq) {         // thumbnail code is loaded lazily, when the card shows in the window
         const z = cam.z, sx = cam.x + it.x * z, sy = cam.y + it.y * z, hw = it.w * it.s * z / 2 + 40, hh = it.h * it.s * z / 2 + 40;
         if (sx + hw > 0 && sx - hw < vw && sy + hh > 0 && sy - hh < vh) { it.codeReq = true; loadCode(it); }
@@ -1875,18 +1868,6 @@ function render(el, graph, studio) {
     return e;
   }
   const f1 = v => v.toFixed(1);
-  function edgePoint(it, to) {
-    const hw = it.w * it.s / 2, hh = it.h * it.s / 2, dx = to.x - it.x, dy = to.y - it.y;
-    if (!dx && !dy) return { x: it.x, y: it.y };
-    const s = Math.min(hw / Math.abs(dx || 1e-9), hh / Math.abs(dy || 1e-9));
-    return { x: it.x + dx * s, y: it.y + dy * s };
-  }
-  function path(a, b, bend) {
-    const p1 = edgePoint(a, b), p2 = edgePoint(b, a);
-    const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2, len = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
-    const qx = mx - (p2.y - p1.y) / len * len * bend, qy = my + (p2.x - p1.x) / len * len * bend;
-    return { d: `M${f1(p1.x)},${f1(p1.y)} Q${f1(qx)},${f1(qy)} ${f1(p2.x)},${f1(p2.y)}`, p1, p2 };
-  }
   // Links. The visible end of a link is the card if it is on the map, else the plate of its collapsed group. All links of one pair
   // of ends (cards, plates, in one cloud or in different ones) become one line: a single link - the line of its kind, several -
   // a summary line, its width and number say how many. Links inside one file (one card) are not drawn.
@@ -1930,7 +1911,7 @@ function render(el, graph, studio) {
       const p = S.items.get(it.d.parent);
       if (!p || p.o < 0.02 || p.kind !== 'chip') continue;
       const g = take('s:' + it.id, gS, '<path class="glow"/><path class="core"/>', 'lcm-stem');
-      const { d } = path(it, p, 0.08);
+      const { d } = linkPath(it, p, 0.08);
       g.childNodes[0].setAttribute('d', d); g.childNodes[1].setAttribute('d', d);
       const mk = (it.d.marks || [])[0];
       g.style.setProperty('--ec', mk ? markOf(mk).color : NEUTRAL);
@@ -1942,7 +1923,7 @@ function render(el, graph, studio) {
       if (a.o < 0.02 || b.o < 0.02 || a.dying || b.dying) continue;
       if (v.agg) {
         const g = take(v.key, gE, '<path class="glow"/><path class="core"/><path class="hit"/><text class="n"></text>', 'lcm-e lcm-agg');
-        const { d, p1, p2 } = path(a, b, 0.1);
+        const { d, p1, p2 } = linkPath(a, b, 0.1);
         for (let i = 0; i < 3; i++) g.childNodes[i].setAttribute('d', d);
         if (g._n !== v.n) {
           g._n = v.n;
@@ -1960,7 +1941,7 @@ function render(el, graph, studio) {
       }
       const e = v.e, g = take(v.key, gE, '<path class="glow"/><path class="core"/><path class="hit"/>', 'lcm-e');
       const k = EDGE_KINDS[e.kind] || { label: e.kind || 'edge.link', color: '#9aa3c7' };
-      const { d } = path(a, b, 0.12);
+      const { d } = linkPath(a, b, 0.12);
       for (const c of g.childNodes) c.setAttribute('d', d);
       g.style.setProperty('--ec', k.color);
       g.style.opacity = Math.min(a.o, b.o).toFixed(2);
@@ -2273,7 +2254,7 @@ function render(el, graph, studio) {
     raf = 0;
     const dt = lastT ? clamp(t - lastT, 1, 50) : 16.7;
     lastT = t;
-    let moving = stepCamera(dt);
+    let moving = field.step(dt);
     targets();
     const itemsMoving = physics(dt) > 0.25;
     if (itemsMoving) moving = true;
@@ -2296,7 +2277,7 @@ function render(el, graph, studio) {
     paintStory();
     if (itemsMoving || linesDirty) { drawLines(); linesDirty = false; }
     placePop();
-    if (S.dropCheck && !S.dropCheck.items.some(i => i.fling || i.held)) { const dc = S.dropCheck; S.dropCheck = null; mergeDrop(dc); moving = true; }
+    if (S.dropCheck && !S.dropCheck.items.some(i => i.held)) { const dc = S.dropCheck; S.dropCheck = null; mergeDrop(dc); moving = true; }
     if (moving || titlesMoving || cloudsMoving) kick(); else { lastT = 0; reap(); }
   }
   function reap() {
@@ -2304,65 +2285,14 @@ function render(el, graph, studio) {
   }
 
   // ---------- camera ----------
-  // The wheel builds up the target scale (cam.zT), the camera follows it exponentially (~150 ms) and keeps the point under the cursor.
-  // A move has inertia after the release and "rubber" edges: past the content's bounds it pulls with resistance,
-  // then springs back.
-  const setAnchor = (mx, my) => { cam.ax = mx; cam.ay = my; cam.wx = (mx - cam.x) / cam.z; cam.wy = (my - cam.y) / cam.z; };
-  // the camera's bounds come from the cards' places without the magnifier and pushing: enlarging under the cursor does not move the camera
-  // (otherwise at the map's edge the magnifier and the camera rock each other and the whole picture shakes)
-  function camBounds() {
+  // The content whose edges hold the camera: the cards' places without the magnifier and pushing, so enlarging under the cursor
+  // does not move the camera (otherwise at the map's edge the magnifier and the camera rock each other and the whole picture shakes).
+  function fieldBox() {
     const b = worldBox(true);
-    if (!b) return null;
-    if (G) for (const e of G.els) if (e._s) {            // ghosts are content too: the camera does not push them off the edge
+    if (b && G) for (const e of G.els) if (e._s) {       // ghosts are content too: the camera does not push them off the edge
       b.x0 = Math.min(b.x0, e._x); b.y0 = Math.min(b.y0, e._y); b.x1 = Math.max(b.x1, e._x + e._w * e._s); b.y1 = Math.max(b.y1, e._y + e._h * e._s);
     }
-    const z = cam.z;
-    return { lx: vw * 0.3 - b.x1 * z, hx: vw * 0.7 - b.x0 * z, ly: vh * 0.3 - b.y1 * z, hy: vh * 0.7 - b.y0 * z };
-  }
-  function rubber(v, lo, hi) {
-    const R = 0.22 * Math.max(vw, vh), f = o => R * (1 - 1 / (1 + o * 0.55 / R));
-    return v < lo ? lo - f(lo - v) : v > hi ? hi + f(v - hi) : v;
-  }
-  function stepCamera(dt) {
-    let moving = false;
-    if (cam.tx != null) {
-      const dx = cam.tx - cam.x, dy = cam.ty - cam.y;
-      if (Math.hypot(dx, dy) < 0.5) { cam.x = cam.tx; cam.y = cam.ty; cam.tx = cam.ty = null; }
-      else { cam.x += dx * 0.2; cam.y += dy * 0.2; moving = true; }
-    }
-    const zooming = cam.zT !== cam.z;
-    if (zooming) {
-      const lz = Math.log(cam.zT / cam.z);
-      cam.z = Math.abs(lz) < 0.0008 ? cam.zT : cam.z * Math.exp(lz * (1 - Math.exp(-dt / ZOOM_TAU)));
-      cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z;
-      moving = true;
-    }
-    const panning = drag && drag.moved && !drag.item && !drag.group;
-    if (!panning && cam.tx == null) {
-      let B = null;
-      if (cam.vx || cam.vy) {
-        cam.x += cam.vx * dt; cam.y += cam.vy * dt;
-        B = camBounds();
-        const out = B && (cam.x < B.lx || cam.x > B.hx || cam.y < B.ly || cam.y > B.hy);
-        const k = Math.exp(-dt / (out ? 40 : PAN_TAU));
-        cam.vx *= k; cam.vy *= k;
-        if (Math.hypot(cam.vx, cam.vy) < 0.01) cam.vx = cam.vy = 0;
-        moving = true;
-      }
-      if (!zooming) {
-        B = B || camBounds();
-        if (B) {
-          const gx = clamp(cam.x, B.lx, B.hx), gy = clamp(cam.y, B.ly, B.hy);
-          if (Math.abs(gx - cam.x) > 0.4 || Math.abs(gy - cam.y) > 0.4) {
-            const a = 1 - Math.exp(-dt / RUBBER_TAU);
-            cam.x += (gx - cam.x) * a; cam.y += (gy - cam.y) * a;
-            moving = true;
-          } else { cam.x = gx; cam.y = gy; }
-        }
-      }
-      if (!zooming && cam.ax != null) setAnchor(cam.ax, cam.ay);
-    }
-    return moving;
+    return b;
   }
   const area = () => ({ l: 20, t: LABEL_H + 10, r: vw - (legendOpen ? LEGEND_W : 120), b: vh - 30 });
   function worldBox(useHome) {
@@ -2376,51 +2306,19 @@ function render(el, graph, studio) {
     }
     return isFinite(x0) ? { x0, y0, x1, y1 } : null;
   }
-  function fit(immediate, useHome) {
-    const b = worldBox(useHome), A = area();
-    if (!b) return;
-    const z = clamp(Math.min((A.r - A.l) / (b.x1 - b.x0), (A.b - A.t) / (b.y1 - b.y0)), 0.12, 1.6);
-    cam.z = cam.zT = z;
-    cam.vx = cam.vy = 0;
-    const x = (A.l + A.r) / 2 - (b.x0 + b.x1) / 2 * z, y = (A.t + A.b) / 2 - (b.y0 + b.y1) / 2 * z;
-    if (immediate) { cam.x = x; cam.y = y; cam.tx = cam.ty = null; } else { cam.tx = x; cam.ty = y; }
-    kick();
-  }
+  const fit = (immediate, useHome) => field.fit(worldBox(useHome), immediate);
   // Where a bubble will stand when the openings are over: its place plus the shift by lenses of the final size. While a neighbour
   // open card is closing the bubble is still travelling back - the camera aims at where it will arrive.
   function settledAt(it) {
-    if (it.held || it.fling || it.hx == null) return { x: it.x, y: it.y };
+    if (it.held || it.hx == null) return { x: it.x, y: it.y };
     const out = { x: 0, y: 0 };
-    for (const o of visItems()) if (o !== it && !o.held && !o.fling && o.hx != null) { const F = lensOf(o, true); if (F) lensShift(F, it, out, true); }
+    for (const o of visItems()) if (o !== it && !o.held && o.hx != null) { const F = lensOf(o, true); if (F) lensShift(F, it, out, true); }
     return { x: it.hx + out.x, y: it.hy + out.y };
-  }
-  // The camera to a rectangle of the world after a click. A click means it is readable already: the camera never zooms in.
-  // It fits the window - move just enough to see it whole; it does not - zoom out smoothly until it does.
-  function revealRect(x0, y0, x1, y1) {
-    if (cam.zT !== cam.z) { cam.z = cam.zT; cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z; }
-    cam.vx = cam.vy = 0;
-    const A = area(), z = cam.z, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const z2 = Math.max(0.08, Math.min(z, 0.97 * Math.min((A.r - A.l) / Math.max(1, x1 - x0), (A.b - A.t) / Math.max(1, y1 - y0))));
-    // zoom out around the frame's centre (it stays where it was on the screen), then move so the whole frame is in the window
-    let tx = (cam.tx ?? cam.x) + cx * (z - z2), ty = (cam.ty ?? cam.y) + cy * (z - z2);
-    const X0 = x0 * z2 + tx, X1 = x1 * z2 + tx, Y0 = y0 * z2 + ty, Y1 = y1 * z2 + ty;
-    if (X0 < A.l) tx += A.l - X0; else if (X1 > A.r) tx -= X1 - A.r;
-    if (Y0 < A.t) ty += A.t - Y0; else if (Y1 > A.b) ty -= Y1 - A.b;
-    if (z - z2 < 1e-4) {
-      if (Math.abs(tx - (cam.tx ?? cam.x)) < 1 && Math.abs(ty - (cam.ty ?? cam.y)) < 1) return;
-      cam.tx = tx; cam.ty = ty; kick(); return;
-    }
-    // scale and move in one go: a world point that stands still on the screen while z -> z2 brings the camera exactly to (tx, ty)
-    const wx = (tx - cam.x) / (z - z2), wy = (ty - cam.y) / (z - z2);
-    cam.tx = cam.ty = null;
-    cam.wx = wx; cam.wy = wy; cam.ax = cam.x + wx * z; cam.ay = cam.y + wy * z;
-    cam.zT = z2;
-    kick();
   }
   // A bubble of size s, where it will stand.
   function reveal2(it, s) {
     const p = settledAt(it), hw = it.w * s / 2, hh = it.h * s / 2;
-    revealRect(p.x - hw, p.y - hh, p.x + hw, p.y + hh);
+    field.reveal(p.x - hw, p.y - hh, p.x + hw, p.y + hh);
   }
   // All open cards at once (with Ctrl there are several), where they will stand.
   function revealExp() {
@@ -2430,7 +2328,7 @@ function render(el, graph, studio) {
       const p = settledAt(it), hw = it.w * it.expS / 2, hh = it.h * it.expS / 2;
       x0 = Math.min(x0, p.x - hw); x1 = Math.max(x1, p.x + hw); y0 = Math.min(y0, p.y - hh); y1 = Math.max(y1, p.y + hh);
     }
-    if (isFinite(x0)) revealRect(x0, y0, x1, y1);
+    if (isFinite(x0)) field.reveal(x0, y0, x1, y1);
   }
 
   // ---------- pinning cards (survives a restart) ----------
@@ -2868,20 +2766,6 @@ function render(el, graph, studio) {
     }
     return cv;
   }
-  let meshLib = null;                                    // loading mesh-pair.js: once, at the first FBX
-  function loadMeshLib() {
-    if (global.lcmMeshPair) return Promise.resolve(global.lcmMeshPair);
-    if (!meshLib) {
-      meshLib = new Promise((res, rej) => {
-        const s = document.createElement('script');
-        s.src = new URL('mesh-pair.js', (global.FocusChangeMap3D && global.FocusChangeMap3D.base) || document.baseURI).href;
-        s.onload = () => (global.lcmMeshPair ? res(global.lcmMeshPair) : rej(new Error('mesh-pair.js: no lcmMeshPair')));
-        s.onerror = () => rej(new Error('mesh-pair.js: not loaded'));
-        document.head.appendChild(s);
-      }).catch(e => { meshLib = null; throw e; });
-    }
-    return meshLib;
-  }
   // A file's preview: { node, dispose }. node lives on its own: a pile moves it into its own markup after fill.
   function mountPreview(o, kind) {
     const file = o.file, sides = sidesOf(o), urls = [];
@@ -2958,16 +2842,16 @@ function render(el, graph, studio) {
       }).catch(e => say(i, T('mv.apError', { err: e.message || String(e) }))));
       return { node, dispose() { dead = true; for (const a of node.querySelectorAll('audio')) a.pause(); urls.forEach(u => URL.revokeObjectURL(u)); } };
     }
-    const host = node.querySelector('.ms');                // mesh: mesh-pair.js draws both sides
+    const host = node.querySelector('.ms');                // mesh: model-view.js draws both sides
     Promise.all(reads.map(p => p.catch(e => ({ err: e })))).then(async bs => {
       if (dead) return;
       const bad = bs.find(b => b && b.err);
       if (bad) return say(0, T('mv.apError', { err: bad.err.message || String(bad.err) }));
-      const lib = await loadMeshLib();
+      const { mountModels } = await import('../shared/model-view.js');   // with three.js - at the first model only
       if (dead) return;
       const buf = b => (b ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : null);
       say(0, '');
-      const inst = await lib.mount(host, buf(bs[0]), buf(bs[1]), { texts: { empty: T('mv.apNoFile'), error: T('mv.apMeshErr'), tris: T('mv.apTris'), verts: T('mv.apVerts'), wire: T('mv.apWire') } });
+      const inst = await mountModels(host, [buf(bs[0]), buf(bs[1])], { texts: { empty: T('mv.apNoFile'), error: T('mv.apMeshErr'), tris: T('mv.apTris'), verts: T('mv.apVerts'), wire: T('mv.apWire') } });
       if (dead) { try { inst && inst.dispose(); } catch { /* ignore */ } } else meshInst = inst;
     }).catch(e => { if (!dead) { host.innerHTML = '<div class="msg"></div>'; msgs[0] = host.firstChild; say(0, T('mv.apError', { err: e.message || String(e) })); } });
     return { node, dispose() { dead = true; if (meshInst) { try { meshInst.dispose(); } catch { /* ignore */ } meshInst = null; } } };
@@ -3412,10 +3296,9 @@ function render(el, graph, studio) {
       G.revealed = true;
       let x0 = wA.x - 30 * s, y0 = wTop.y - 20 * s, x1 = wB.x + 30 * s, y1 = wBot.y + 20 * s;
       for (const e of G.els) if (e._s) { x0 = Math.min(x0, e._x); y0 = Math.min(y0, e._y); x1 = Math.max(x1, e._x + e._w * e._s); y1 = Math.max(y1, e._y + e._h * e._s); }
-      revealBox(x0, y0, x1, y1);
+      field.reveal(x0, y0, x1, y1);
     }
   }
-  function revealBox(x0, y0, x1, y1) { revealRect(x0, y0, x1, y1); }
   // A strip along the word's row, from its frame to the code's right edge: the line to the grey card leaves this row.
   function showRail(on) {
     if (!on) { if (G.rail) { G.rail.remove(); G.rail = null; } return; }
@@ -3468,55 +3351,48 @@ function render(el, graph, studio) {
       const tEl = e.target.closest('.lcm-lh');
       grab = tEl && tEl._comp ? { H: tEl._H, c: tEl._comp } : haloAt(p);
     }
-    drag = { group: grab ? { items: grab.c.items.filter(i => !i.dying), cl: grab.H.cl } : null, gx: (p.x - cam.x) / cam.z, gy: (p.y - cam.y) / cam.z, gvx: 0, gvy: 0,
-      x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, target: e.target, pid: e.pointerId, ctrl: e.ctrlKey || e.metaKey, btn: e.button,
-      item: it || null, t: e.timeStamp, vx: 0, vy: 0, offX: it ? (p.x - cam.x) / cam.z - it.x : 0, offY: it ? (p.y - cam.y) / cam.z - it.y : 0 };
-    cam.vx = cam.vy = 0;
-    if (it) { it.fling = false; }
+    press = { target: e.target, ctrl: e.ctrlKey || e.metaKey, btn: e.button };
+    const x = (p.x - cam.x) / cam.z, y = (p.y - cam.y) / cam.z;
+    field.press(e, p, it ? dragCard(it, x, y) : grab ? dragCloud(grab.c.items.filter(i => !i.dying), grab.H.cl, x, y) : null);
+  });
+  // What is dragged stays exactly where it is released, the others stay in their places; (x, y) - where in the world it was taken.
+  const hold = (it, on) => { it.held = on; it.el.classList.toggle('held', on); };
+  const dragCard = (it, x, y) => {
+    const dx = x - it.x, dy = y - it.y;
+    return {
+      take() { hold(it, true); },
+      move(w) { it.x = it.hx = w.x - dx; it.y = it.hy = w.y - dy; },
+      drop() {
+        hold(it, false); pinAt(it);
+        if (it.fold || isFileItem(it)) S.dropCheck = { items: [it], cl: it.cl };
+      },
+    };
+  };
+  const dragCloud = (items, cl, x, y) => ({
+    take() { for (const i of items) hold(i, true); },
+    move(w) {
+      for (const i of items) { i.x += w.x - x; i.y += w.y - y; i.hx = i.x; i.hy = i.y; }
+      x = w.x; y = w.y;
+    },
+    drop() {
+      for (const i of items) { hold(i, false); pinAt(i); }
+      S.dropCheck = { items, cl };
+    },
   });
   on(stage, 'pointermove', e => {
     const p = stagePt(e);
     mouse = overUi(e.target) ? null : p;
     seeNote(e.target);
-    if (!drag) {                                         // a cloud that can be dragged (by its header or empty margin) is brighter
+    if (!field.pressed) {                                // a cloud that can be dragged (by its header or empty margin) is brighter
       const tEl = e.target.closest && e.target.closest('.lcm-lh');
       const H = tEl && tEl._H ? tEl._H : !overUi(e.target) && !hoverOf(e.target) ? (haloAt(p) || {}).H : null;
       setGrabHot(H || null);
     }
-    if (drag) {
-      if (!drag.moved) {
-        if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
-        drag.moved = true;
-        try { stage.setPointerCapture(drag.pid); } catch (_) { /* fine */ }
-        stage.classList.add('drag');
-        tip.style.display = 'none';
-        if (drag.item) { drag.item.held = true; drag.item.el.classList.add('held'); }
-        else if (drag.group) for (const i of drag.group.items) { i.held = true; i.fling = false; i.el.classList.add('held'); }
-        else { if (cam.tx != null) { cam.tx = cam.ty = null; } drag.rawX = cam.x; drag.rawY = cam.y; }
-      }
-      const dt = Math.max(1, e.timeStamp - drag.t), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      drag.x = e.clientX; drag.y = e.clientY; drag.t = e.timeStamp;
-      if (drag.group) {                                  // dragging a whole cloud; the others stay
-        const nx = (p.x - cam.x) / cam.z, ny = (p.y - cam.y) / cam.z, dx = nx - drag.gx, dy = ny - drag.gy;
-        drag.gx = nx; drag.gy = ny;
-        drag.gvx = drag.gvx * 0.5 + dx * 16.7 / dt * 0.5; drag.gvy = drag.gvy * 0.5 + dy * 16.7 / dt * 0.5;
-        for (const i of drag.group.items) { i.x += dx; i.y += dy; i.hx = i.x; i.hy = i.y; }
-      } else if (drag.item) {                            // dragging a card; the others stay
-        const it = drag.item, nx = (p.x - cam.x) / cam.z - drag.offX, ny = (p.y - cam.y) / cam.z - drag.offY;
-        it.vx = it.vx * 0.5 + (nx - it.x) * 16.7 / dt * 0.5; it.vy = it.vy * 0.5 + (ny - it.y) * 16.7 / dt * 0.5;
-        it.x = it.hx = nx; it.y = it.hy = ny;
-      } else {
-        drag.vx = drag.vx * 0.4 + dx / dt * 0.6; drag.vy = drag.vy * 0.4 + dy / dt * 0.6;
-        drag.rawX += dx; drag.rawY += dy;
-        const B = camBounds();
-        cam.x = B ? rubber(drag.rawX, B.lx, B.hx) : drag.rawX;
-        cam.y = B ? rubber(drag.rawY, B.ly, B.hy) : drag.rawY;
-        if (cam.zT !== cam.z) setAnchor(cam.ax, cam.ay);
-      }
-    }
+    else if (!field.drag(e, p)) return;                  // still a click
+    else tip.style.display = 'none';
     kick();
   });
-  on(stage, 'pointerleave', () => { if (!drag) { mouse = null; overNote = false; setGrabHot(null); kick(); } });
+  on(stage, 'pointerleave', () => { if (!field.pressed) { mouse = null; overNote = false; setGrabHot(null); kick(); } });
   let grabHot = null;
   function setGrabHot(H) {
     if (H === grabHot) return;
@@ -3576,30 +3452,8 @@ function render(el, graph, studio) {
   on(ghostL, 'pointerover', e => { const ro = e.target.closest && e.target.closest('.lcm-gm .ro'); if (ro) menuSel(+ro.dataset.i); });
   on(ghostL, 'scroll', () => { if (G) placeGhosts(); }, { capture: true, passive: true });
   const endDrag = e => {
-    if (!drag) return;
-    const d = drag;
-    drag = null;
-    stage.classList.remove('drag');
-    const fresh = e.timeStamp - d.t < 90;               // released in motion - the camera's inertia
-    // dragged bubbles have no inertia: a cloud, a card, a folded piece stand exactly where they were released
-    if (d.moved && d.group) {
-      for (const i of d.group.items) {
-        i.held = false; i.el.classList.remove('held');
-        i.vx = i.vy = 0; pinAt(i);
-      }
-      S.dropCheck = { items: d.group.items, cl: d.group.cl };
-    } else if (d.moved && d.item) {
-      const it = d.item;
-      it.held = false;
-      it.el.classList.remove('held');
-      it.vx = it.vy = 0; pinAt(it);
-      if (it.fold || isFileItem(it)) S.dropCheck = { items: [it], cl: it.cl };
-    } else if (d.moved) {
-      const B = camBounds(), inside = !B || (cam.x >= B.lx && cam.x <= B.hx && cam.y >= B.ly && cam.y <= B.hy);
-      if (fresh && inside) { cam.vx = d.vx; cam.vy = d.vy; }
-    }
-    if (!d.moved && e.type === 'pointerup' && d.btn === 0) onClick(d.target, d.ctrl, { x: d.gx, y: d.gy });
-    kick();
+    const r = field.release(e);
+    if (r && !r.moved && e.type === 'pointerup' && press.btn === 0) onClick(press.target, press.ctrl, r.at);
   };
   on(stage, 'pointerup', endDrag);
   on(stage, 'pointercancel', endDrag);
@@ -3707,17 +3561,13 @@ function render(el, graph, studio) {
     }
     if (!pl && inLiveCode(e.target)) return;          // the wheel over the code of an open card or a diff - scrolling
     e.preventDefault();
-    if (cam.tx != null) cam.tx = cam.ty = null;
-    cam.vx = cam.vy = 0;
-    cam.zT = clamp(cam.zT * Math.exp(-dy * 0.0024), 0.08, 4);
-    setAnchor(p.x, p.y);
     mouse = overUi(e.target) ? null : p;
     seeNote(e.target);
-    kick();
+    field.zoom(p, dy);
   }, { passive: false });
   on(svg, 'pointerover', e => {
     const g = e.target.closest('.lcm-e');
-    if (!g || !g._tip || (drag && drag.moved)) return;
+    if (!g || !g._tip || field.dragging) return;
     g.classList.add('hover');
     tip.innerHTML = g._tip.html;
     tip.style.setProperty('--ec', g._tip.color);

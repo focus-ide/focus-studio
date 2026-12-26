@@ -10,7 +10,8 @@
 const MODULES = {
   'app/src/window': ['chatPane', 'filesPanel', 'frames', 'mapFrame', 'members', 'settings', 'skins', 'tabPage', 'tabs', 'updateStrip', 'youtube'],
   server: ['ChangeMap', 'ChangeMapCards', 'ChangeMapGroups', 'ChangeTools', 'CodeIndex', 'CodeTools', 'CsprojLoader', 'GhostCode', 'GitSync', 'WhereUsed'],
-  'views/change-map-3d': ['view-impl', 'mesh-pair', 'view'],
+  'views/change-map-3d': ['view-impl', 'view'],
+  'views/shared': ['field', 'model-view'],
   'views/canvas': ['canvas-view', 'sandbox', 'view'],
   'views/ring': ['common', 'icicle', 'layout', 'sunburst', 'view'],
   'views/columns': ['model', 'style', 'view'],
