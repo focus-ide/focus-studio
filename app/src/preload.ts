@@ -4,7 +4,6 @@ contextBridge.exposeInMainWorld("focusApi", {
   getConfig: () => ipcRenderer.invoke("get-config"),
   langGet: () => ipcRenderer.invoke("lang-get"),
   langSet: (v: string) => ipcRenderer.invoke("lang-set", v),
-  relaunch: () => ipcRenderer.invoke("relaunch"),
   guideGet: () => ipcRenderer.invoke("guide-get"),
   guideSet: (on: boolean) => ipcRenderer.invoke("guide-set", on),
   versionsOnGet: () => ipcRenderer.invoke("versions-on-get"),

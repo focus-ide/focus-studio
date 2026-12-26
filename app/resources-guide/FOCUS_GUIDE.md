@@ -1137,8 +1137,8 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
   - The first line: the version, how it stands with updates, "Check for updates" (or "Update", or "Download and install").
     "Update automatically" (on by default) — see "Updates". When a version is available, "What's new" at the end of the page
     lists the changes of every release between the installed version and it.
-  - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". Applies after restart
-    ("Restart" button); tabs and conversations are kept.
+  - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". The window
+    changes to it at once; the tabs stay and the AIs go on with their work.
   - "Versions of the tab's folder" (off by default) — see "Result".
   - "Send Focus crash reports to the developers automatically" (on by default) — "What is sent" there says what.
 - **Working with AI**:
@@ -1245,7 +1245,6 @@ Focus with the installer").
 - **The map is empty.** It fills when Claude edits files or there is uncommitted work; ask Claude to show code, a commit
   or git changes on the map. A new task may have started a new sheet.
 - **find_links says the index is not ready.** Indexing is still running; wait and ask again.
-- **Language did not change.** Press "Restart" in Settings → General.
 - **Closing a tab asked about keeping the copy.** The branch has uncommitted changes or unpushed commits in its copy;
   "Keep the copy" leaves it on disk for next time.
 - **"index.lock: File exists" / the jump says git is busy.** Another program holds git's lock file of the project.

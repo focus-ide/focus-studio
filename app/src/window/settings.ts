@@ -18,8 +18,8 @@ export interface SettingsApi extends LimitsApi {
   accountCheck(a: AccountInput): Promise<{ user?: string; name?: string; scopes?: string; error?: string }>;
   accountDelete(id: string): Promise<void>;
   langGet(): Promise<{ chosen: string; active: string }>;
-  langSet(v: string): Promise<void>;
-  relaunch(): Promise<void>;
+  /** True: the page is about to be loaded again in the other language. */
+  langSet(v: string): Promise<boolean>;
   guideGet(): Promise<boolean>;
   guideSet(on: boolean): Promise<void>;
   trustTabsGet(): Promise<boolean>;
@@ -150,19 +150,26 @@ async function aiPage(api: SettingsApi, body: HTMLElement) {
   await checkbox(body, "set.claudeGuide", api.guideGet, api.guideSet);
 }
 
-/** The interface's language: applied after a restart; the button restarts Focus with the tabs as they are. */
+const AGAIN = "settingsAgain";
+/** The page was loaded again for the other language: the settings come back where the person was. */
+export function settingsAgain(api: Parameters<typeof openSettings>[0]) {
+  if (!sessionStorage.getItem(AGAIN)) return;
+  sessionStorage.removeItem(AGAIN);
+  openSettings(api);
+}
+
+/** The interface's language, changed at once: the page is loaded again, the tabs and their AIs go on. */
 async function language(api: SettingsApi, body: HTMLElement) {
   const { chosen } = await api.langGet();
   const wrap = h("label", "dlg-field"), sel = h("select") as HTMLSelectElement;
   for (const [v, k] of [["system", "set.langSystem"], ["ru", "set.langRu"], ["en", "set.langEn"]]) sel.add(new Option(t(k), v));
   sel.value = chosen;
   wrap.append(h("span", "", t("set.lang")), sel);
-  const after = h("div", "set-restart"), restart = h("button", "dlg-primary", t("set.restart"));
-  after.hidden = true;
-  after.append(h("p", "dlg-note", t("set.langNote")), restart);
-  restart.addEventListener("click", () => void api.relaunch());
-  sel.addEventListener("change", async () => { await api.langSet(sel.value); after.hidden = false; });
-  body.append(wrap, after);
+  sel.addEventListener("change", async () => {
+    sessionStorage.setItem(AGAIN, "1");
+    if (!await api.langSet(sel.value)) sessionStorage.removeItem(AGAIN); // the same language under another name
+  });
+  body.append(wrap);
 }
 
 /** A setting that is on or off: a checkbox with its name (the key), one line about it (the key + "Note") and the rest

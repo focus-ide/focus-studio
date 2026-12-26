@@ -4,7 +4,7 @@ import { api } from "./window/boot.js";
 import { showEmpty, wireEmptyScreen } from "./window/emptyScreen.js";
 import { wirePlusMenu } from "./window/plusMenu.js";
 import { wireSelftest } from "./window/selftest.js";
-import { openSettings } from "./window/settings.js";
+import { openSettings, settingsAgain } from "./window/settings.js";
 import { wireShortcuts } from "./window/shortcuts.js";
 import { wireStateSummary } from "./window/stateSummary.js";
 import { wireTabEvents } from "./window/tabEvents.js";
@@ -24,6 +24,7 @@ wireTabEvents();
 wireStateSummary();
 wirePlusMenu();
 wireSelftest();
+settingsAgain(api);
 // Never navigate the window to a dropped file.
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => e.preventDefault());

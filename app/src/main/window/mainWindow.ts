@@ -12,7 +12,7 @@ import { watchGrabKey } from "../result/grabKey";
 import { unlockPointer, tabResults, stopResult } from "../result/resultPage";
 import { listSkins } from "./skinStore";
 import { listViews } from "./views";
-import { savedWindowBounds, trackWindowBounds, uiState, writeState } from "./windowState";
+import { savedWindowBounds, trackWindowBounds } from "./windowState";
 import { installYoutubeGuard } from "./ytGuard";
 
 /** Focus's window, still empty: the page is loaded once everything it may ask for is ready. */
@@ -72,7 +72,6 @@ export async function pickFolder(start: string): Promise<string | undefined> {
 
 export function registerWindowIpc() {
   ipcMain.handle("get-config", () => ({ views: listViews(), strings: loadStrings(), skins: listSkins(), firstTime: !loadSettings().started && !loadProjects().length }));
-  ipcMain.handle("relaunch", () => { if (uiState) writeState(); app.relaunch(); app.quit(); });
   ipcMain.handle("pick-dir", async (_e, start: string) => {
     const r = await dialog.showOpenDialog(win!, { title: tr("main.pickFolder"), defaultPath: start, properties: ["openDirectory", "createDirectory"] });
     return r.canceled ? undefined : r.filePaths[0];
