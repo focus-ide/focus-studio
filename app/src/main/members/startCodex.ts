@@ -11,7 +11,8 @@ import * as TabArchive from "../tabs/tabArchive";
 import { tabTrusted } from "../tabs/tabFolders";
 import type { Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
-import { codexConfigModel, codexMode, codexOwnRoots, findCodex } from "./codexProgram";
+import { codexIndexDir } from "./codexIndex";
+import { codexConfigModel, codexMode, codexOwnMemories, codexOwnRoots, findCodex } from "./codexProgram";
 import { codexSignals, codexState, readHelpers, readRollout } from "./codexSessions";
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { screenMoved, showMember } from "./memberState";
@@ -51,8 +52,10 @@ export function startCodex(m: Member, keep: boolean) {
   ];
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   log(`codex [${tab.id}:${m.id}]: ${exe} ${resume ? `resume ${resume}` : "new"}`);
+  const env = cliEnv(m), index = codexIndexDir(m.sub, codexOwnMemories(m.sub));
+  if (index) env.CODEX_SQLITE_HOME = index;
   let p: IPty;
-  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env: cliEnv(m) }); }
+  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env }); }
   catch (e) { cannotStart(m, String(e instanceof Error ? e.message : e)); return; }
   Object.assign(m, { pty: p, up: false, busy: false, blocked: false, ask: undefined, oscRest: undefined, started: Date.now(), recent: "",
     rollout: resume ? TabArchive.findCodexRollout(codexHome(m.sub), resume) : undefined, pos: 0, rest: "", eventAt: 0 });

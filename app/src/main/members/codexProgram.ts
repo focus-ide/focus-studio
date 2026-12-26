@@ -66,6 +66,8 @@ export function codexOwnRoots(sub?: string): string[] {
   try { return [...list.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map((x) => (x[2] !== undefined ? x[2] : JSON.parse(`"${x[1]}"`) as string)); }
   catch { return []; }
 }
+/** Codex makes memories from its conversations (off unless the person turns it on). */
+export const codexOwnMemories = (sub?: string) => /^\s*memories\s*=\s*true/m.test(codexOwn("features", sub)) || /^\s*features\.memories\s*=\s*true/m.test(codexOwn("", sub));
 /** The person's own Codex config says who answers its questions: that stands. */
 const codexOwnAsks = (sub?: string) => /^\s*(approvals_reviewer|approval_policy)\s*=/m.test(codexOwn("", sub));
 

@@ -159,6 +159,9 @@ consoles keep running.
 **Claude on the phone.** The Claudes of the tabs do not connect to Remote Control by themselves, also when it is on for all sessions of
 this computer: they do not fill the list in the person's Claude app. To reach one from there, type `/remote-control` in its console.
 
+**The tabs' ChatGPTs in the ChatGPT app.** Their conversations do not stand in the app's list of chats: Focus keeps the list of its own ones apart. The conversations
+themselves lie where Codex keeps all of them. Those of an added subscription lie in its folder. With Codex's memories turned on in the person's own config the list stays one.
+
 **Folder trust.** Claude Code, Codex and the Antigravity CLI ask once whether to trust a new folder, and each tab has a folder of its own. Focus makes
 those folders itself, empty, and marks them as trusted, so none of the programs asks about them (Settings → Working with AI, "Trust the
 folders of new tabs", on by default). Turned off, the question comes in every new tab as a card in the chat, and the answer is the
@@ -1191,6 +1194,7 @@ Focus with the installer").
     `projects.json.bak` = the list before the last save, used when the file is missing, empty or broken -
     a broken one is kept as `projects.json.broken-<time>`), `accounts.json` (accounts; tokens encrypted by the OS),
   - `ai-accounts/<id>/` (the added AI subscriptions: the login, settings, memory and conversations their programs keep),
+  - `codex-index/` (the list of the tabs' ChatGPT conversations; the conversations themselves are in Codex's own folder),
   - `teams.json` (the AIs that worked together in the last 50 tabs that had several kinds),
   - `voice/` (the downloaded voice models; uninstalling Focus deletes them),
   - `marks.json` (marks list),
