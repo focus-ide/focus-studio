@@ -1024,6 +1024,8 @@
   "flow.you": "You",
   "flow.queued": "waits for its turn",
   "flow.new": "new",
+  "flow.waited": "Workflow “{name}”: no answer in {square} for as long as it waits, [{parcel}] goes on by itself",
+  "flow.hidden": "Hidden until the run ends",
   "flow.through": "{no} of {all} are through",
   "flow.eachOf": "for each of [{of}]",
   "flow.eachAtOnce": "{no} at once",

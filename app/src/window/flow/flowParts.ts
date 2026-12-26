@@ -111,12 +111,13 @@ export function holdsLine(p: FlowParcel): string {
 }
 
 /** Everything given under one name in this run: the last round first, the earlier ones under it. */
-export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: FlowScheme, p: FlowParcel, givens: FlowGiven[]): HTMLElement {
+export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: FlowScheme, p: FlowParcel, givens: FlowGiven[], over = true): HTMLElement {
   const box = h("div", "flow-givens"), all = givens.filter((g) => g.parcel === p.name).reverse();
   if (!all.length) box.append(h("div", "flow-none", t("flow.noneYet", { what: holdsLine(p) })));
   for (const g of all) {
     const q = s.squares.find((x) => x.id === g.from), one = h("div", "flow-given");
     one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.who || t("chat.you")] : []), clock(g.at)].join(" · ")));
+    if (p.content.hidden && !over) { one.append(h("div", "flow-none", t("flow.hidden"))); box.append(one); continue; }
     if (g.text) one.append(h("div", "flow-text", g.text));
     if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
     if (!g.text && !g.files.length) one.append(h("div", "flow-none", t("flow.sign")));

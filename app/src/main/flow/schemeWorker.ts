@@ -25,7 +25,7 @@ function locked() {
 
 /** From scheme.ts: build this file; run its code for a call, or on what was given in it. */
 export type SchemeOrder = { op: "build"; source: string } |
-  { op: "code"; id: number; on: "call" | "give" | "run"; call: FlowCall; square: string; came: FlowGiven[]; givens: FlowGiven[]; given?: FlowGiven; ran?: Ran };
+  { op: "code"; id: number; on: "call" | "give" | "run"; call: FlowCall; square: string; came: FlowGiven[]; givens: FlowGiven[]; given?: FlowGiven; ran?: Ran; before?: FlowGiven[] };
 export type SchemeReply = { op: "built"; build: FlowBuild } | { op: "answer"; id: number; value?: unknown; fault?: FlowFault };
 
 const tell = (r: SchemeReply) => own.send!(r);
@@ -42,7 +42,7 @@ own.on("message", async (o: SchemeOrder) => {
     return tell({ op: "built", build: { scheme: built.scheme, faults: built.faults } });
   }
   try {
-    const view = callView(o.call, o.came, o.givens), code = built?.handlers;
+    const view = callView(o.call, o.came, o.givens, o.before), code = built?.handlers;
     const value = o.on === "run" ? await code?.run.get(o.square)?.(view, o.ran) : o.on === "call" ? await code?.call.get(o.square)?.(view) : await code?.give.get(o.square)?.(view, o.given!);
     tell({ op: "answer", id: o.id, value: plainly(value) });
   } catch (e) { tell({ op: "answer", id: o.id, fault: faultOf(e, source, true) }); }

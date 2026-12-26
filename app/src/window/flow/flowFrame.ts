@@ -411,7 +411,7 @@ export class FlowFrame {
 
   private openParcel(s: FlowScheme, r: FlowRun | undefined, name: string, at: HTMLElement) {
     const p = s.parcels.find((x) => x.name === name)!;
-    this.openCard(at, h("b", "", name), [givensView(this.id, this.page, this.api, s, p, r?.givens ?? [])], parcelColors(s).get(name));
+    this.openCard(at, h("b", "", name), [givensView(this.id, this.page, this.api, s, p, r?.givens ?? [], this.shot?.run?.state === "done" || this.shot?.run?.state === "stopped")], parcelColors(s).get(name));
   }
   private openAi(name: string, at: HTMLElement) {
     const ai = this.shot!.scheme!.ais.find((a) => a.name === name)!, { info, cls } = this.who(name), w = this.shot!.workers[name], st = w && this.states.get(w.id);

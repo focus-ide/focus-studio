@@ -5,7 +5,7 @@ import { withNews } from "../chat/chatDelivery";
 import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
 import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
 import { tryCode, trySteps } from "./tryout";
-import { answerByAi, cutCalls, flowNow, giveByWorker, installed, kindOf, lastInput, openFlow, resumeRun, startRun, stopRun } from "./run";
+import { answerByAi, cutCalls, flowNow, giveByWorker, installed, kindOf, lastInput, pastRuns, openFlow, resumeRun, startRun, stopRun } from "./run";
 import { buildWords, runWords, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -65,7 +65,8 @@ export async function flowCall(id: string, msg: any): Promise<string> {
             return await trySteps(b, file, t.home, kindOf, { text: str(msg.text), files: strs(msg.files) }, steps);
           }
           const code = await tryCode(b, file, t.home, kindOf, msg.show_calls === true);
-          return [words, "A try without any AI (no limits are spent):", trial(b.scheme), ...(code ? [code] : [])].join("\n\n");
+          const past = pastRuns(t, name);
+          return [words, "A try without any AI (no limits are spent):", trial(b.scheme), ...(code ? [code] : []), ...(past ? [past] : [])].join("\n\n");
         } finally { b.end(); }
       }
       case "workflow_start": {

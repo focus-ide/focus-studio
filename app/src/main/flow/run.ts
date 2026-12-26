@@ -104,7 +104,7 @@ const MOST_BYTES = 500 * 1024 * 1024;
 
 const sum = async (file: string) => createHash("sha1").update(await fs.promises.readFile(file)).digest("hex");
 /** A look at files before anything is done with them. only: the folders they may come from. A string: what is wrong. */
-async function lookOver(t: Tab, list: string[], dir: string, only?: string[]): Promise<FlowFile[] | string> {
+async function lookOver(t: Tab, list: string[], dir: string, only?: string[], folder = false): Promise<FlowFile[] | string> {
   const files: FlowFile[] = [];
   for (const raw of list) {
     const src = path.resolve(t.home, raw.trim().replace(/^file:\/\/\/?/, ""));
@@ -112,6 +112,7 @@ async function lookOver(t: Tab, list: string[], dir: string, only?: string[]): P
     let size: number;
     try {
       const st = fs.statSync(src);
+      if (folder && st.isDirectory()) { files.push({ name: path.basename(src), path: src, kind: "any", size: 0 }); continue; }
       if (!st.isFile()) return `Not a file: ${raw}`;
       size = st.size;
     } catch { return `There is no such file: ${raw}`; }
@@ -129,7 +130,7 @@ async function keep(list: FlowFile[], dir: string): Promise<{ files: FlowFile[];
   const files: FlowFile[] = [], copied: string[] = [];
   for (const f of list) {
     let to = f.path;
-    if (!inFolder(dir, to)) {
+    if (f.size && !inFolder(dir, to)) { // (a folder is read where it lies)
       const { name, ext } = path.parse(f.path);
       for (let n = 1; ; n++) { to = path.join(dir, n === 1 ? name + ext : `${name}-${n}${ext}`); if (!fs.existsSync(to)) break; }
       try { fs.mkdirSync(dir, { recursive: true }); copied.push(to); await fs.promises.copyFile(f.path, to); } catch (e) { drop(copied); return `The file was not copied: ${f.path}: ${e instanceof Error ? e.message : e}`; }
@@ -179,6 +180,22 @@ function lastRun(t: Tab, name: string, scheme: Scheme): Live | undefined {
       asks: new Map(d.asks ?? []), notes: new Map(d.notes ?? []), talks: d.talks ?? {} };
   } catch { /* not a run's folder, or cut */ }
   return undefined;
+}
+/** The last run of a scheme that came to its end. */
+function finished(t: Tab, name: string): FlowRun | undefined {
+  for (const no of runNumbers(t).reverse().slice(0, 40)) try {
+    const d = JSON.parse(fs.readFileSync(path.join(runsDir(t), String(no), "run.json"), "utf8"), (k, v) => (k === "path" && typeof v === "string" ? path.resolve(t.home, v) : v));
+    if (d.name === name && d.run.state === "done") return d.run;
+  } catch { /* not a run's folder */ }
+  return undefined;
+}
+/** What the earlier runs of a scheme came to, for the one who is to say what the next will cost. */
+export function pastRuns(t: Tab, name: string): string {
+  const all = runNumbers(t).slice(-40).flatMap((no) => { try { const d = JSON.parse(fs.readFileSync(path.join(runsDir(t), String(no), "run.json"), "utf8")); return d.name === name && d.run.state === "done" ? [{ s: d.scheme as FlowScheme, r: d.run as FlowRun }] : []; } catch { return []; } });
+  if (!all.length) return "";
+  const calls = all.map(({ s, r }) => partsOf(s, r).reduce((n, p) => n + p.r.calls.filter((c) => isAi(squareOf(p.s, c.square)?.who ?? "")).length, 0)), mins = all.map(({ r }) => Math.max(1, Math.round(((r.endAt ?? r.at) - r.at) / 60_000)));
+  const span = (l: number[]) => (Math.min(...l) === Math.max(...l) ? `${l[0]}` : `${Math.min(...l)} to ${Math.max(...l)}`);
+  return `Finished runs of it in this tab: ${all.length}; calls of its AIs: ${span(calls)}; minutes, the user's answers included: ${span(mins)}.`;
 }
 const idle = () => ({ workers: new Map<string, Member>(), asks: new Map<number, Ask>(), taking: new Set<number>(), notes: new Map<number, string>(), unheard: new Set<number>(), procs: new Set<ChildProcess>() });
 const runNumbers = (t: Tab): number[] => {
@@ -291,7 +308,7 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
     const missing = [...new Set(s.ais.filter((a) => !program[a.kind]()).map((a) => a.kind))];
     if (missing.length) return `Not started: these programs are not on this computer: ${missing.join(", ")}. Installed: ${installed().join(", ") || "none"}. Give those participants another AI in the scheme.`;
     const no = (runNumbers(t).at(-1) ?? 0) + 1;
-    const files = await lookOver(t, input.files, path.join(runsDir(t), String(no), "input"));
+    const files = await lookOver(t, input.files, path.join(runsDir(t), String(no), "input"), undefined, !!parcelOf(s, s.input)!.content.folder);
     if (typeof files === "string") return `Not started. ${files}`;
     const wrong = wrongIn(parcelOf(s, s.input)!, { text: input.text, files });
     if (wrong) return `Not started. The input ${wrong} Ask the user for what is missing, do not make it up.`;
@@ -311,6 +328,7 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
     const now = flows.get(t.id), f = now?.name === name ? now : adopt(t, name, scheme, true); // (another one may have been opened meanwhile)
     t.workers = [];
     f.wish = undefined;
+    scheme.before = finished(t, name)?.givens;
     const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle() };
     f.live = l = live;
     l.timer = setInterval(() => look(live), LOOK_MS);
@@ -570,6 +588,10 @@ function look(l: Live) {
   if (l.unsaved) step(l);
   if (!paused(l)) for (const id of [...l.unheard]) { const c = callIn(l.s, l.r, id); if (c?.trouble && c.trouble.k !== "limit" && c.state !== "done") tellStuck(l, c); else l.unheard.delete(id); }
   for (const m of l.workers.values()) if (m.pty && isBusy(m) && !openOf(l, m) && heldTill(m, true)) autoStop(m); // it goes on after its parcel
+  for (const c of allCalls(l)) { // the user did not answer for as long as the scheme waits
+    const w = c.state === "open" ? squareOfCall(l, c).wait : undefined;
+    if (w && Date.now() - (c.askedAt ?? 0) > w.ms && !l.taking.has(c.id)) { tell(l, "flow.waited", { square: squareName(l, c), parcel: w.then }, { quiet: true }); void take(l, c, { parcel: w.then }); return; }
+  }
   const next = todo(l);
   for (const c of next) hurry(l, c);
   for (const c of allCalls(l)) {

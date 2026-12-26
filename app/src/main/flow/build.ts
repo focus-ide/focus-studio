@@ -7,7 +7,7 @@ import type { MemberKind } from "../../tabTypes";
 import { above, CODE, EACH, markBack, reach, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
-export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[] }
+export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[]; /** Of the last finished run of this workflow in the tab. */ before(parcel: unknown): FlowGiven | undefined }
 export type OnCall = (call: CallView) => unknown;
 export type OnGive = (call: CallView, given: FlowGiven) => unknown;
 /** What a program that Focus ran has done. text: the end of what it said. */
@@ -33,6 +33,7 @@ function placeOf(stack = new Error().stack ?? ""): FlowAt | undefined {
 const named = (prompt: string) => [...prompt.matchAll(/\[([^\[\]\n]{1,60})\]/g)].map((m) => m[1].trim());
 
 class ParcelRef { constructor(readonly name: string) {} }
+class AllRef { constructor(readonly name: string) {} }
 class SquareRef { constructor(readonly id: string, readonly label: string) {} }
 
 /** What a scheme's code may ask Node for: reading the tab's folder and plain helpers. */
@@ -88,9 +89,26 @@ export function build(source: string): Built {
 
   const content = (v: unknown, where: string, usual: FlowContent): FlowContent => {
     if (v === undefined) return usual;
-    const o = options(v, ["text", "files", "kind", "pick", "of", "series", "revise"], where), c: FlowContent = {};
+    const o = options(v, ["text", "files", "kind", "pick", "of", "series", "revise", "folder", "hidden"], where), c: FlowContent = {};
     if (o.text !== undefined && typeof o.text !== "boolean") bad(`${where}: text is true or false; got ${quote(o.text)}.`);
     if (o.text === true) c.text = true;
+    if (o.hidden !== undefined) { if (o.hidden === true) c.hidden = true; else bad(`${where}: hidden is true or nothing; got ${quote(o.hidden)}.`); }
+    if (o.folder !== undefined) {
+      if (o.folder !== true || o.files !== undefined || o.kind !== undefined) bad(`${where}: folder: true stands alone: one folder, read where it lies, instead of files.`);
+      c.folder = true;
+      return c;
+    }
+    if (o.files && typeof o.files === "object" && !Array.isArray(o.files)) {
+      c.roles = Object.entries(o.files as Record<string, unknown>).map(([role, x]) => {
+        const at = `${where}, files, ${role}`, v = options(x, ["kind", "ext", "name", "count"], at), kind = v.kind as FlowKind | undefined;
+        if (kind !== undefined && !KINDS.includes(kind)) bad(`${at}: kind is one of ${KINDS.join(" | ")}; got ${quote(kind)}.`);
+        for (const k of ["ext", "name"]) if (v[k] !== undefined && typeof v[k] !== "string") bad(`${at}: ${k} is a string; got ${quote(v[k])}.`);
+        return { role, ...(kind ? { kind } : {}), ...(typeof v.ext === "string" ? { ext: v.ext.startsWith(".") ? v.ext : `.${v.ext}` } : {}), ...(typeof v.name === "string" ? { name: v.name } : {}), count: (v.count === undefined ? [1, 1] : range(v.count, at, "count")) ?? [1, 1] };
+      });
+      if (o.kind !== undefined || o.series !== undefined) bad(`${where}: with files by their roles kind and series do not go: each role has its own kind.`);
+      c.files = [c.roles.reduce((n, x) => n + x.count[0], 0), c.roles.reduce((n, x) => n + x.count[1], 0)];
+      return c;
+    }
     if (o.files !== undefined) c.files = range(o.files, where, "files");
     if (o.kind !== undefined) {
       if (KINDS.includes(o.kind as FlowKind)) c.kind = o.kind as FlowKind; else bad(`${where}: kind is one of ${KINDS.join(" | ")}; got ${quote(o.kind)}.`);
@@ -137,10 +155,17 @@ export function build(source: string): Built {
 
   const inner: FlowScheme[] = [], known = (id: string) => [s, ...inner].some((x) => x.squares.some((q) => q.id === id));
   const does = (who: string) => (w: unknown, o?: unknown) => {
-    const where = "does", text = name(w, where), id = `${who}/${text}`, label = `"${who || "user"}: ${text}"`;
-    const shows = options(o, ["shows"], where).shows;
+    const where = "does", text = name(w, where), id = `${who}/${text}`, label = `"${who || "user"}: ${text}"`, v = options(o, who ? ["shows"] : ["shows", "wait", "then"], where), shows = v.shows;
+    let wait: FlowSquare["wait"];
+    if (v.wait !== undefined || v.then !== undefined) {
+      const m = /^(\d+)\s*(m|h|d)$/.exec(String(v.wait ?? "")), then = parcelName(v.then, "does, then"), p = all.find((x) => x.name === then)?.content;
+      if (!m) bad(`does: wait is how long the user is waited for: "30m", "12h", "2d"; got ${quote(v.wait)}.`);
+      if (p && (p.text || p.files || p.pick)) bad(`does: then is a parcel that is its name alone (nobody writes a text when the user does not answer), [${then}] holds more.`);
+      if (m && then) wait = { ms: Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"], then };
+    }
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
-    const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).flatMap((p) => parcelName(p, "does, shows") ?? []), at: placeOf() ?? { line: 1, col: 1 } };
+    const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, "does, shows") ?? []),
+      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(wait ? { wait } : {}), at: placeOf() ?? { line: 1, col: 1 } };
     if (known(id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else cur.squares.push(q);
     const on = (kind: "call" | "give", key: "asks" | "checks") => (fn: unknown) => {
       if (typeof fn !== "function") return bad(`${kind === "call" ? "onCall" : "onGive"} takes a function; got ${quote(fn)}.`);
@@ -225,7 +250,7 @@ export function build(source: string): Built {
     return Object.assign(new SquareRef(id, `"for each: ${title}"`), { all: made });
   };
   const block = {
-    start, end, person: { does: does("") }, each,
+    start, end, person: { does: does("") }, each, all: (p: unknown) => new AllRef(parcelName(p, "block.all") ?? ""),
     input: (n: unknown, c?: unknown) => {
       if (s.input) bad("block.input: a block has one input. More data: say it in its content or in the task's text.");
       const p = parcel(n, c, { text: true, files: [0, MANY], kind: "any" }, "block.input");
@@ -304,6 +329,7 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     const by = s.squares.filter((q) => s.arrows.some((a) => a.from === q.id && a.parcel === p.name)), pair = by.flatMap((x) => by.filter((y) => x.id < y.id && beside(x.id, y.id)).map((y) => [x, y]))[0];
     if (pair) out.push({ ...p.at, warn: true, text: `[${p.name}] is given by ${label(pair[0])} and ${label(pair[1])}, which may work at the same time: shows and last() give only the later one. Two parcels tell them apart.` });
   }
+  for (const q of s.squares) if (q.wait && !s.arrows.some((a) => a.from === q.id && a.parcel === q.wait!.then)) out.push({ ...q.at, text: `${label(q)}: then is [${q.wait.then}], but no arrow carries it from there.` });
   for (const q of s.squares) if (q.each) out.push(...whole(q.each.scheme, s));
   for (const p of s.parcels) if (!s.arrows.some((a) => a.parcel === p.name)) out.push({ ...p.at, warn: true, text: `No arrow carries [${p.name}].` });
   for (const a of s.ais) {
@@ -335,7 +361,7 @@ function tidy(list: FlowFault[]): FlowFault[] {
 }
 
 /** The call as the scheme's code sees it: last and all give what is in the block at the moment of the call. */
-export const callView = (call: FlowCall, came: FlowGiven[], givens: FlowGiven[]): CallView => {
+export const callView = (call: FlowCall, came: FlowGiven[], givens: FlowGiven[], before: FlowGiven[] = []): CallView => {
   const of = (p: unknown) => givens.filter((g) => g.parcel === (p instanceof ParcelRef ? p.name : p));
-  return { id: call.id, n: call.n, came, last: (p) => of(p).at(-1), all: of };
+  return { id: call.id, n: call.n, came, last: (p) => of(p).at(-1), all: of, before: (p) => before.filter((g) => g.parcel === (p instanceof ParcelRef ? p.name : p)).at(-1) };
 };

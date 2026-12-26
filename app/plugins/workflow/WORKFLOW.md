@@ -16,7 +16,8 @@ Focus looks for a workflow by its name in three folders, in this order, anew eac
 
 The names in the menu are the names of the files. `workflow_open()` without a name lists what is there now, folder by folder.
 
-Do not begin from nothing: find the ready scheme that is nearest to the task, copy it, change the copy.
+Do not begin from nothing: find the ready scheme that is nearest to the task, copy it, change the copy. "Sketches": one makes, one checks, the user chooses. "Bug fix": a program
+runs the tests, another AI reads the change. "Picture series": single things are returned. "Long text": a plan, every chapter with rounds of its own, joined by code.
 
 ## Order of work
 
@@ -80,6 +81,8 @@ content = {
   pick?: number | [least, most], of?: Parcel,   // instead of files: so many chosen out of the files of that parcel
   series?: true,                                // with files: each file is a thing of its own, see "Series"
   revise?: Parcel,                              // instead of files: which things of that series are to be made again
+  folder?: true,                                // instead of files: one folder, read where it lies (a base of 200 files is not copied)
+  hidden?: true,                                // the user does not see it before the run ends (an examiner's key, points)
 }
 arrow options = {
   rounds?: number, then?: Square,               // the valve, see below
@@ -87,6 +90,12 @@ arrow options = {
   button?: string,                              // the text of the user's button; the parcel's name without it
   back?: true,                                  // only when an error asks for it
 }
+```
+
+`files` may also name sorts, when one parcel holds different ones; a file is known by its extension, its name or its kind, and one of no sort, or one too many, is refused:
+
+```ts
+block.input("Shoot", { files: { camera: { ext: ".mp4" }, voice: { ext: ".wav" }, stills: { kind: "image", count: [0, 9] } } });   // in your code: file.role
 ```
 
 The file has one `export default (flow) => { ... }`: no `import`, not `async`. It declares the scheme and does nothing else.
@@ -112,7 +121,8 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
 - `what`: a few words for the drawing, not instructions.
 - `shows`: parcels laid before the square besides those that came with the call, each as it was given last. The user's square needs it when a
   bare "Good" comes: what is it about? An AI's square needs it for what it should have at hand again, such as the task and its own last work.
-  What is older than the work it stands beside is marked as from an earlier round.
+  What is older than the work it stands beside is marked as from an earlier round. `block.all(reply)` in `shows` puts everything given under that name there, not the last alone.
+- The user may be away: `block.person.does("Accepts", { shows: [patch], wait: "12h", then: later })`: without an answer for so long the bare parcel [later] goes on by itself.
 
 ## How a run goes
 
@@ -134,6 +144,7 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
 
 ## Work on a project
 
+- To keep the work apart from the user's own, call `open_branch` first: the tab then stands on a copy of the project of its own, and so do the participants.
 - Name the project's folder (and the branch) in the text of the task. The AIs of a run may open the tab's folder and the project of the tab;
   for anything else their programs ask the user.
 - They change the project's files where they are. The parcel holds a description and the changed files: Focus keeps a copy of them as they
@@ -156,7 +167,7 @@ draws.onGive(async (call, given) => given.files.every((f) => f.name.endsWith(".p
 - `onGive` returns a string when the parcel is not to be taken: the AI reads it and gives again. Nothing returned: taken.
 - `call`: `{ id, n, came, last(parcel), all(parcel) }`, `n` — which call of this square it is. `last` and `all` take the parcel or its name; `last` gives
   nothing if it has not been given yet. `came`, `last`, `all` and `given` are `{ parcel, text, files: [{ name, path, kind, size }], round }`, `parcel`
-  being the name.
+  being the name. `before(parcel)`: the same of the last finished run of this workflow in the tab: what was there yesterday.
 - The code reads files of the tab's folder, which is its current folder, and nothing outside of it. It computes with `require` of fs, fs/promises,
   path, crypto, zlib, util, url, buffer, assert. It writes nothing, starts no programs and has no network: that is work for an AI.
 - `onCall` has 2 minutes, `onGive` 45 seconds.

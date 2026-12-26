@@ -7,13 +7,15 @@ type FileKind = "image" | "model" | "video" | "audio" | "code" | "any";
 type Many = number | [least: number, most: number];
 
 interface Parcel { readonly name: string }
-type Content =
+type Content = { hidden?: true } & (
   | { text?: boolean; files?: Many; kind?: FileKind; series?: true }
   | { text?: boolean; revise: Parcel }
-  | { text?: boolean; pick: Many; of: Parcel };
+  | { text?: boolean; files: Record<string, { kind?: FileKind; ext?: string; name?: string; count?: Many }> }
+  | { text?: boolean; folder: true }
+  | { text?: boolean; pick: Many; of: Parcel });
 
-interface GivenFile { name: string; path: string; kind: FileKind; size: number }
-interface Given { parcel: string; text: string; files: GivenFile[]; round: number; fresh?: number[] }
+interface GivenFile { name: string; path: string; kind: FileKind; size: number; role?: string }
+interface Given { parcel: string; text: string; files: GivenFile[]; round: number; fresh?: number[]; parts?: { key: string; text: string; files: GivenFile[] }[] }
 interface Call {
   id: number;
   /** Which call of this square it is, from 1. */
@@ -21,6 +23,8 @@ interface Call {
   came: Given[];
   last(parcel: Parcel | string): Given | undefined;
   all(parcel: Parcel | string): Given[];
+  /** Of the last finished run of this workflow in the tab. */
+  before(parcel: Parcel | string): Given | undefined;
 }
 
 interface Square { readonly id: string }
@@ -40,7 +44,11 @@ type CodeOptions =
   | { run: (call: Call) => Worked | Promise<Worked>; shows?: Parcel[] }
   | { command: string[]; exit: (call: Call, ran: Ran) => Worked | Promise<Worked>; in?: "project" | "tab" | "call"; timeout?: number; shows?: Parcel[] };
 
-interface Participant<S extends Square> { does(what: string, options?: { shows?: Parcel[] }): S }
+interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[] }): S }
+/** The user; wait: "30m", "12h", "2d", then this bare parcel goes on by itself. */
+interface Person { does(what: string, options?: { shows?: (Parcel | AllOf)[]; wait?: string; then?: Parcel }): PersonSquare }
+/** Everything given under a name, not the last alone. */
+interface AllOf { readonly name: string }
 
 interface AiOptions {
   name: string;
@@ -73,7 +81,7 @@ interface One {
   readonly end: Square;
   /** The thing: a file, or a line of the text. */
   readonly item: Parcel;
-  readonly person: Participant<PersonSquare>;
+  readonly person: Person;
   readonly code: { does(what: string, options: CodeOptions): Square };
   parcel(name: string, content?: Content): Parcel;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
@@ -81,7 +89,8 @@ interface One {
 interface Block {
   readonly start: Square;
   readonly end: Square;
-  readonly person: Participant<PersonSquare>;
+  readonly person: Person;
+  all(parcel: Parcel): AllOf;
   /** Without an AI: your code, or a program the user agreed to. */
   readonly code: { does(what: string, options: CodeOptions): Square };
   input(name: string, content?: Content): Parcel;

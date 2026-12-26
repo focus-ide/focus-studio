@@ -1024,6 +1024,8 @@
   "flow.you": "Вы",
   "flow.queued": "ждёт своей очереди",
   "flow.new": "новое",
+  "flow.waited": "Workflow «{name}»: в «{square}» ответа не было дольше срока, дальше само пошло «{parcel}»",
+  "flow.hidden": "Скрыто до конца запуска",
   "flow.through": "готово {no} из {all}",
   "flow.eachOf": "для каждого из [{of}]",
   "flow.eachAtOnce": "по {no} сразу",

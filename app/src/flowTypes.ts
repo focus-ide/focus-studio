@@ -7,8 +7,10 @@ export type FlowKind = "image" | "model" | "video" | "audio" | "code" | "any";
 export interface FlowAt { line: number; col: number }
 
 /** What a parcel holds. files, pick: the least and the most; of: the parcel whose files are picked from. series: each file is a thing of its
- *  own, known by its name without the extension; revise: what is picked is to be made again, the rest of the series stands. */
-export interface FlowContent { text?: true; files?: [number, number]; kind?: FlowKind; pick?: [number, number]; of?: string; series?: true; revise?: true }
+ *  own, known by its name without the extension; folder: a folder that is read where it lies; hidden: the user does not see it before the run ends; revise: what is picked is to be made again, the rest of the series stands. */
+export interface FlowContent { text?: true; files?: [number, number]; kind?: FlowKind; pick?: [number, number]; of?: string; series?: true; revise?: true; roles?: FlowRole[]; folder?: true; hidden?: true }
+/** Files of different sorts in one parcel, each sort by its name. ext, name: how a file of it is known. */
+export interface FlowRole { role: string; kind?: FlowKind; ext?: string; name?: string; count: [number, number] }
 /** A parcel lives inside the block under its name. */
 export interface FlowParcel { name: string; content: FlowContent; at: FlowAt }
 /** An AI of the block: made once, when the work enters it; it remembers everything until the work leaves, or, with memory "call", nothing from
@@ -18,8 +20,9 @@ export interface FlowAi {
   name: string; kind: MemberKind; prompt: string; model?: string; effort?: string; tier?: "fast" | "balanced" | "strong"; memory?: "call" | "item"; copies?: number; allow?: string[]; bare?: true; at: FlowAt;
 }
 /** One thing a participant does: a call of it. who: an AI's name, "" = the person. shows: parcels put before it as they are at the
- *  call. asks, checks: the scheme's own code runs before the call and on what was given. */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; at: FlowAt }
+ *  call. asks, checks: the scheme's own code runs before the call and on what was given.
+ *  showsAll: parcels put before it with everything given under their names; wait: the user did not answer for so long, then this parcel goes. */
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -44,7 +47,7 @@ export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
 /** A build of a scheme's file. */
 export interface FlowBuild { scheme?: FlowScheme; faults: FlowFault[] }
 
-export interface FlowFile { name: string; path: string; kind: FlowKind; size: number }
+export interface FlowFile { name: string; path: string; kind: FlowKind; size: number; role?: string }
 /** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that
  *  was given again, which files are new (from 1); parts: of a "for each", thing by thing. */
 export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[] }

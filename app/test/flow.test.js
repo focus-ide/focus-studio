@@ -263,6 +263,22 @@ test("a run makes no more calls than it may; one with memory of a call alone beg
   assert.match(told.at(-1)[1], /Call 103[\s\S]*Also before you:[\s\S]*the task/);
 });
 
+test("files by their roles, everything given under a name, a user who does not answer", () => {
+  const { scheme: s, faults } = scheme(`  const a = block.input("Shoot", { files: { camera: { ext: ".mp4" }, stills: { kind: "image", count: [0, 2] } } }), said = block.parcel("Said", { text: true }), more = block.parcel("More"), late = block.parcel("Late");
+  const w = block.ai("claude", { name: "W", prompt: "w" }).does("asks", { shows: [block.all(said)] }), u = block.person.does("answers", { wait: "2h", then: late });
+  block.arrow(block.start, w, a); block.arrow(w, u, said); block.arrow(u, w, more); block.arrow(u, block.end, late);`);
+  assert.deepEqual(faults, []);
+  assert.deepEqual(s.squares[1].wait, { ms: 7_200_000, then: "Late" });
+  assert.match(errors(scheme('  const t = block.parcel("T", { text: true }); block.person.does("x", { wait: "soon", then: t });')).map((f) => f.text).join(), /"30m", "12h", "2d".*its name alone/);
+  const { wrongIn } = main("flow/engine"), clip = { name: "a.mp4", path: "a", kind: "video", size: 1 }, input = (files) => wrongIn(s.parcels[0], { files });
+  assert.match(input([image("1")]), /camera is missing/);
+  assert.match(input([clip, { ...clip, name: "b.mp4" }]), /b\.mp4 is none of: camera, stills \(there are enough/);
+  const r = begin(s, 1, { text: "", files: [image("1"), clip] });
+  assert.deepEqual(r.givens[0].files.map((f) => f.role), ["stills", "camera"]);
+  for (const text of ["one", "two"]) { ask(s, r); give(s, r, r.calls.at(-1), { parcel: "Said", text }); ask(s, r); give(s, r, r.calls.at(-1), { parcel: "More" }); }
+  assert.deepEqual(r.calls.at(-1).shows.map((n) => givenOf(r, n).text), ["one", "two"]);
+});
+
 test("a series: only the returned things are given again, the others stand", () => {
   const { scheme: s, faults } = scheme(`  const a = block.input("A"), l = block.parcel("Labels", { series: true, files: 3, kind: "image" }), redo = block.parcel("Redo", { revise: l, text: true }), ok = block.parcel("Ok");
   const m = block.ai("codex", { name: "M", prompt: "m" }).does("makes"), u = block.person.does("looks", { shows: [l] });

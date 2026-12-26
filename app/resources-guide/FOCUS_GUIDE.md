@@ -893,7 +893,7 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   arrows. Focus looks for it in three folders, anew each time, so that a file put there is found without a restart: `workflow/` of the tab's
   folder (for this tab alone), the user's own `%APPDATA%\Focus\plugins\workflow\` (macOS: `~/Library/Application Support/Focus/plugins/workflow/`;
   updates never touch it), and `resources\plugins\workflow\` next to `Focus.exe` (macOS: `Focus.app/Contents/Resources/plugins/workflow/`) with
-  those that come with Focus: "Sketches". The AIs write new ones at the user's word: "save this workflow" puts it into the
+  those that come with Focus: "Sketches", "Bug fix", "Picture series", "Long text". The AIs write new ones at the user's word: "save this workflow" puts it into the
   user's folder. An edit during a run counts from the next start. A scheme's code runs apart from Focus: it reads the tab's folder, writes nothing
   and has no network. Before writing or changing one read `WORKFLOW.md`, the whole API, in the folder of those that come with Focus.
 - **Starting one**: `+` → "Workflow" → its name: a new tab with the scheme on the left and an AI in the chat, tell it what is to be made. "New workflow…" - the

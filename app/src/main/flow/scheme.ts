@@ -19,6 +19,8 @@ export interface Scheme extends FlowBuild {
   /** Runs onCall, onGive on what was given, or the work of a square of code (ran: what its program did): what it returned, or what is wrong in it. */
   code(on: "call" | "give" | "run", r: FlowRun, call: FlowCall, given?: FlowGiven, ran?: Ran): Promise<{ value?: unknown; fault?: FlowFault }>;
   end(): void;
+  /** What the last finished run of it gave (call.before). */
+  before?: FlowGiven[];
 }
 
 /** A sandboxed Node: it reads its own code and the tab's folder, writes nothing, starts nothing, has no network (schemeWorker.ts). */
@@ -42,7 +44,7 @@ export async function openScheme(home: string, file: string, as?: string): Promi
   const end = () => { ended = true; now.p.kill(); };
   // no code of its own: its process has nothing more to do
   if (errors(now.built) || !now.built.scheme?.squares.some((q) => q.asks || q.checks || q.code)) end();
-  return {
+  const me: Scheme = {
     ...now.built, file, source, end,
     code: async (on, r, call, given, ran) => {
       if (!ended && !now.p.connected) now = await (again ??= raise(home, source).finally(() => { again = undefined; })); // the last code hung or broke it: a fresh one
@@ -56,10 +58,11 @@ export async function openScheme(home: string, file: string, as?: string): Promi
           p.kill(); // it may be in a loop without an end
         }, CODE_MS[on]);
         waiting.set(id, (a) => { clearTimeout(late); done(a); });
-        p.send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: [...(r.above ?? []), ...r.givens], given, ran } satisfies SchemeOrder);
+        p.send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: [...(r.above ?? []), ...r.givens], given, ran, before: me.before } satisfies SchemeOrder);
       });
     },
   };
+  return me;
 }
 
 interface Raised { p: ChildProcess; built: FlowBuild; waiting: Map<number, (r: { value?: unknown; fault?: FlowFault }) => void> }
