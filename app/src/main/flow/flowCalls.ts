@@ -4,7 +4,8 @@ import * as path from "path";
 import { withNews } from "../chat/chatDelivery";
 import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
 import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
-import { answerByAi, cutCalls, flowNow, giveByWorker, installed, lastInput, openFlow, resumeRun, startRun, stopRun } from "./run";
+import { tryCode, trySteps } from "./tryout";
+import { answerByAi, cutCalls, flowNow, giveByWorker, installed, kindOf, lastInput, openFlow, resumeRun, startRun, stopRun } from "./run";
 import { buildWords, runWords, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -56,8 +57,16 @@ export async function flowCall(id: string, msg: any): Promise<string> {
       case "workflow_open": return open(t, str(msg.name));
       case "workflow_try": {
         if (!name) return `Which workflow? ${about(t)}`;
-        const b = await openFlow(t, name), words = buildWords(b, shownFile(t.home, b.file));
-        return b.scheme ? `${words}\n\nA try without any AI (no limits are spent; onCall and onGive are not run):\n\n${trial(b.scheme)}` : words;
+        const b = await openFlow(t, name, true, true), file = shownFile(t.home, b.file), words = buildWords(b, file); // (its process stays for the code)
+        try {
+          if (!b.scheme) return words;
+          if (Array.isArray(msg.steps) && msg.steps.length) {
+            const steps = msg.steps.map((x: any) => ({ at: str(x?.at), parcel: str(x?.parcel), text: typeof x?.text === "string" ? x.text : undefined, files: strs(x?.files), pick: nums(x?.pick), expect: str(x?.expect) }));
+            return await trySteps(b, file, t.home, kindOf, { text: str(msg.text), files: strs(msg.files) }, steps);
+          }
+          const code = await tryCode(b, file, t.home, kindOf, msg.show_calls === true);
+          return [words, "A try without any AI (no limits are spent):", trial(b.scheme), ...(code ? [code] : [])].join("\n\n");
+        } finally { b.end(); }
       }
       case "workflow_start": {
         if (!name) return `Which workflow? ${about(t)}`;

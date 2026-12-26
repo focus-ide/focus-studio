@@ -1,0 +1,109 @@
+// A workflow tried before it costs anything: the scheme's own code runs on stand-in parcels, a script of answers is played through the same
+// checks as in a run, the calls are shown as their participants would read them. No AI is started, no program of a square runs.
+import * as fs from "fs";
+import * as path from "path";
+import type { FlowCall, FlowFile, FlowKind, FlowParcel, FlowRun, FlowScheme } from "../../flowTypes";
+import { asked, begin, type Gift, give, givenOf, made, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
+import { CODE } from "./graph";
+import type { Scheme } from "./scheme";
+import { faultLine, label } from "./words";
+import { callWords } from "./workerWords";
+
+/** A step of a script: who answers (its square's words or its name), what it gives; expect "refused": the check is to turn it down. */
+export interface Step { at: string; parcel: string; text?: string; files?: string[]; pick?: number[]; expect?: string }
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const EXT: Record<FlowKind, string> = { image: ".png", model: ".glb", video: ".mp4", audio: ".wav", code: ".txt", any: ".txt" };
+
+/** Stand-in files in a folder of their own; gone after the try. */
+class Stage {
+  private n = 0;
+  constructor(readonly dir: string, private readonly kindOf: (file: string) => FlowKind) { fs.mkdirSync(dir, { recursive: true }); }
+  file(name: string): FlowFile {
+    const to = path.join(this.dir, `${++this.n}`, path.basename(name)), body = this.kindOf(name) === "image" ? PNG : Buffer.from(`a stand-in of ${name}\n`);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, body);
+    return { name: path.basename(name), path: to, kind: this.kindOf(name), size: body.length };
+  }
+  /** Something of the right form for a parcel. */
+  gift(s: FlowScheme, r: FlowRun, p: FlowParcel): Gift {
+    const c = p.content, again = asked(s, r, p), n = c.files ? Math.max(1, c.files[0]) : 0, ext = EXT[c.kind ?? "any"];
+    const names = again ? again.was.files.filter((f) => again.keys.includes(f.name.replace(/\.[^.]*$/, "").toLowerCase())).map((f) => f.name) : Array.from({ length: n }, (_x, i) => `${p.name}-${i + 1}${ext}`);
+    return { parcel: p.name, ...(c.text ? { text: `(the text of [${p.name}], 1)` } : {}), files: names.map((x) => this.file(x)), picked: c.pick ? Array.from({ length: c.pick[0] }, (_x, i) => i + 1) : [] };
+  }
+  end() { fs.rmSync(this.dir, { recursive: true, force: true }); }
+}
+const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+
+/** The scheme's own code on stand-ins, along the way straight down. */
+export async function tryCode(scheme: Scheme, file: string, home: string, kindOf: (f: string) => FlowKind, showCalls: boolean): Promise<string> {
+  const s = scheme.scheme!, lines: string[] = [], shown = new Set<string>(), stage = new Stage(path.join(home, "workflow", "runs", "try"), kindOf);
+  try {
+    const input = s.parcels.find((p) => p.name === s.input)!, first = stage.gift(s, { givens: [] } as unknown as FlowRun, input), r = begin(s, 0, { text: first.text ?? "", files: first.files ?? [] });
+    const back = (c: FlowCall, name: string) => s.arrows.some((a) => a.from === c.square && a.parcel === name && a.back && !a.context);
+    for (let k = 0; k < 60 && r.state === "running"; k++) {
+      const c = toAsk(s, r)[0];
+      if (!c) break;
+      c.state = "open";
+      const q = squareOf(s, c.square)!, who = label(s, q.id), outs = waysOut(s, c.square).map((o) => o.parcel);
+      let note = "", refs: string[] = [], gift: Gift | undefined;
+      if (q.asks) {
+        const x = await scheme.code("call", r, c), v = x.value as { note?: string; refs?: string[] } | string | undefined;
+        note = typeof v === "string" ? v : v?.note ?? "";
+        refs = typeof v === "object" ? v?.refs ?? [] : [];
+        lines.push(x.fault ? `onCall of ${who}: ${faultLine(x.fault, file)}` : `onCall of ${who}: ${note || refs.length ? `adds "${cut(note.replace(/\s+/g, " "), 120)}"${refs.length ? `, files: ${refs.join(", ")}` : ""}` : "adds nothing"}`);
+      }
+      if (q.code) {
+        const x = await scheme.code("run", r, c, undefined, q.code.argv ? { code: 0, ok: true, timedOut: false, seconds: 1, text: "(the program is not run in a try)" } : undefined);
+        const v = x.value as { parcel?: string | { name: string }; text?: string; files?: (string | { name: string })[]; pick?: number[] } | undefined, name = typeof v?.parcel === "string" ? v.parcel : v?.parcel?.name;
+        if (x.fault) lines.push(`code of ${who}: ${faultLine(x.fault, file)}`);
+        else {
+          gift = { parcel: name ?? "", text: v?.text, files: (v?.files ?? []).map((f) => stage.file(typeof f === "string" ? f : f.name)), picked: v?.pick };
+          const no = refusal(s, r, c, gift);
+          lines.push(no ? `ERROR code of ${who} returned what cannot be taken: ${no}` : `code of ${who}: on stand-ins gives [${name}]${gift.text ? ` "${cut(gift.text.replace(/\s+/g, " "), 100)}"` : ""}`);
+          if (no) gift = undefined;
+        }
+      }
+      if (showCalls && q.who && !q.code && !shown.has(q.id)) { shown.add(q.id); lines.push(`--- the first call of ${who}, as it reads it:\n${cut(callWords(s, r, c, "<the folder of the call>", { note, refs }), 2500)}\n---`); }
+      // on it goes: down, whatever the code would have chosen on made-up data
+      const on = outs.find((p) => !back(c, p.name)) ?? outs[0];
+      if (!gift || back(c, gift.parcel)) gift = stage.gift(s, r, on);
+      const no = refusal(s, r, c, gift);
+      if (no) { lines.push(`ERROR ${who} could never give [${gift.parcel}]: ${no}`); break; }
+      if (q.checks) {
+        const x = await scheme.code("give", r, c, { ...made(s, r, c, gift), no: 0, round: roundOf(r, gift.parcel, c.square), at: 0 });
+        lines.push(x.fault ? `onGive of ${who}: ${faultLine(x.fault, file)}` : typeof x.value === "string" && x.value.trim() ? `onGive of ${who}: would turn the stand-in down: "${cut(x.value, 160)}"` : `onGive of ${who}: takes the stand-in`);
+      }
+      give(s, r, c, gift);
+    }
+  } finally { stage.end(); }
+  return lines.length ? `The scheme's own code on stand-ins (made-up texts and tiny files, so a refusal may be right):\n${lines.join("\n")}` : "";
+}
+
+/** A script of answers played through the real checks. */
+export async function trySteps(scheme: Scheme, file: string, home: string, kindOf: (f: string) => FlowKind, input: { text: string; files: string[] }, steps: Step[]): Promise<string> {
+  const s = scheme.scheme!, stage = new Stage(path.join(home, "workflow", "runs", "try"), kindOf), lines: string[] = [];
+  const real = (f: string): FlowFile => { const at = path.resolve(home, f); try { const st = fs.statSync(at); if (st.isFile()) return { name: path.basename(at), path: at, kind: kindOf(at), size: st.size }; } catch { /* a stand-in */ } return stage.file(f); };
+  let bad = 0;
+  try {
+    const r = begin(s, 0, { text: input.text || "(task)", files: input.files.map(real) });
+    for (const [i, x] of steps.entries()) {
+      const calls = toAsk(s, r);
+      for (const c of calls) c.state = "open";
+      const open = r.calls.filter((c) => c.state === "open"), low = x.at.trim().toLowerCase(), c = open.find((y) => { const q = squareOf(s, y.square)!; return [q.what, q.who || "user", `${q.who || "user"}: ${q.what}`].some((w) => w.toLowerCase() === low); });
+      const say = (ok: boolean, text: string) => { if (!ok) bad++; lines.push(`${i + 1}. ${ok ? "ok" : "NOT AS EXPECTED"}: ${text}`); };
+      if (!c) { say(false, `"${x.at}" is not called now. Open: ${open.map((y) => label(s, y.square)).join(", ") || `nothing, the run is ${r.state}`}.`); break; }
+      const q = squareOf(s, c.square)!, gift: Gift = { parcel: x.parcel.replace(/^\[(.*)\]$/, "$1"), text: x.text, files: (x.files ?? []).map(real), picked: x.pick ?? [] };
+      let no = refusal(s, r, c, gift);
+      if (!no && q.checks) { const v = await scheme.code("give", r, c, { ...made(s, r, c, gift), no: 0, round: roundOf(r, gift.parcel, c.square), at: 0 }); no = v.fault ? faultLine(v.fault, file) : typeof v.value === "string" ? v.value.trim() : ""; }
+      const refused = x.expect === "refused";
+      if (no) { say(refused, `${label(s, q.id)} gives [${gift.parcel}]: turned down: ${no}`); if (!refused) break; continue; }
+      if (refused) { say(false, `${label(s, q.id)} gives [${gift.parcel}]: taken, a refusal was expected`); break; }
+      const g = give(s, r, c, gift), next = r.state === "running" ? toAsk(s, r).map((y) => label(s, y.square)) : [];
+      say(true, `${label(s, q.id)} gives [${g.parcel}]${g.files.length ? ` with ${g.files.map((f, k) => f.name + (g.fresh?.includes(k + 1) ? " (new)" : "")).join(", ")}` : ""}. ${r.state === "running" ? `Now: ${next.join(", ") || "nobody"}` : "The work left the block"}`);
+    }
+    const codes = r.calls.filter((c) => c.state !== "done" && squareOf(s, c.square)!.who === CODE).length;
+    if (codes) lines.push("(A square of code gives nothing by itself here: write its answer as a step too.)");
+  } finally { stage.end(); }
+  return `${bad ? "The script did not go as expected." : "The script went as expected."}\n${lines.join("\n")}\nNot looked at: whether an AI understands its words, whether the programs are there.`;
+}

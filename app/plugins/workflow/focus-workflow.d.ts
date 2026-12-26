@@ -8,11 +8,12 @@ type Many = number | [least: number, most: number];
 
 interface Parcel { readonly name: string }
 type Content =
-  | { text?: boolean; files?: Many; kind?: FileKind }
+  | { text?: boolean; files?: Many; kind?: FileKind; series?: true }
+  | { text?: boolean; revise: Parcel }
   | { text?: boolean; pick: Many; of: Parcel };
 
 interface GivenFile { name: string; path: string; kind: FileKind; size: number }
-interface Given { parcel: string; text: string; files: GivenFile[]; round: number }
+interface Given { parcel: string; text: string; files: GivenFile[]; round: number; fresh?: number[] }
 interface Call {
   id: number;
   /** Which call of this square it is, from 1. */

@@ -110,6 +110,8 @@ b.flow-what { font-weight: 600; }
 .flow-doc svg { flex: none; width: 16px; height: 16px; }
 .flow-doc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-file { position: relative; }
+.flow-new, .flow-pick > i.new { background: #2f9e6b !important; color: #fff !important; }
+.flow-new { position: absolute; left: 6px; top: 6px; padding: 1px 7px; border-radius: 999px; font: 600 11px/1.4 inherit; font-style: normal; pointer-events: none; }
 .flow-dir { all: unset; position: absolute; right: 5px; top: 5px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: var(--card-bg); color: var(--text-mute); cursor: pointer;
   opacity: 0; transition: opacity .15s; }
 .flow-dir svg { width: 15px; height: 15px; }

@@ -2,7 +2,7 @@
 import * as path from "path";
 import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowScheme } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
-import { givenOf, holds, squareOf, waysOut } from "./engine";
+import { asked, givenOf, holds, squareOf, waysOut } from "./engine";
 import { label } from "./words";
 
 /** How each of them handles pictures. home: its program's own folder. */
@@ -47,9 +47,9 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { mark: string; home: 
   ].join("\n");
 }
 
-const files = (list: FlowFile[]) => list.map((f, i) => `  ${i + 1}. ${f.path}`).join("\n");
+const files = (list: FlowFile[], fresh?: number[]) => list.map((f, i) => `  ${i + 1}. ${f.path}${fresh?.includes(i + 1) ? " (new)" : ""}`).join("\n");
 const from = (s: FlowScheme, g: FlowGiven) => (g.from === "start" ? "the task" : `from ${squareOf(s, g.from)?.who || "the user"}, round ${g.round}`);
-const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${g.text ? `:\n${g.text}` : ""}${g.files.length ? `\n  files:\n${files(g.files)}` : ""}`;
+const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${g.text ? `:\n${g.text}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
 const arrowOf = (s: FlowScheme, c: FlowCame): FlowArrow | undefined => s.arrows.find((a) => a.id === c.arrow);
 
 /** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
@@ -61,7 +61,8 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
   const again = came.flatMap(({ c }) => { const a = arrowOf(s, c); return a?.rounds && !c.over ? [`This is round ${(r.counts[a.id] ?? 0) + 1} of ${a.rounds}.`] : []; });
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
     const valve = s.arrows.find((a) => a.from === q.id && a.parcel === p.name && a.rounds), n = valve && (r.counts[valve.id] ?? 0) + 1;
-    return `- [${p.name}]: ${holds(p)}.` + (valve ? ` It returns the work; this would be return ${n} of ${valve.rounds}${n! >= valve.rounds! ? `, the last one: it goes to ${label(s, valve.then!)} instead` : ""}.` : "");
+    const again = asked(s, r, p);
+    return `- [${p.name}]: ${again ? `exactly ${again.keys.length} file(s), those that were returned, named as they were: ${again.keys.join(", ")}. The other ${again.was.files.length - again.keys.length} stand, do not give them` : holds(p)}.` + (valve ? ` It returns the work; this would be return ${n} of ${valve.rounds}${n! >= valve.rounds! ? `, the last one: it goes to ${label(s, valve.then!)} instead` : ""}.` : "");
   });
   return [`[Focus workflow] Call ${call.id}: ${q.what}.${again.length ? ` ${again.join(" ")}` : ""}`,
     ...(lost.length ? ["Your earlier conversation of this run is lost. What it was about, the task and the last thing you gave:", ...lost.map((g) => parcel(s, g)), "What came now:"] : []),

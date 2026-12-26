@@ -40,7 +40,7 @@ export class PersonSquare {
       const box = h("div", "flow-came");
       if (seen.length > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
       if (g.text) box.append(h("div", "flow-text", g.text));
-      if (g.files.length) box.append(g === from ? this.choice(g.files, pick!.content.pick![1]) : fileTiles(id, page, api, g.files), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x));
+      if (g.files.length) box.append(g === from ? this.choice(g, pick!.content.pick![1], !!s.parcels.find((p) => p.name === g.parcel)?.content.series) : fileTiles(id, page, api, g.files, g.fresh), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x));
       this.root.append(box);
     }
 
@@ -64,7 +64,7 @@ export class PersonSquare {
   }
 
   /** The files one or several of which are chosen: a click on a picture's mark takes it (with one to choose, instead of the other). */
-  private choice(files: FlowFile[], most: number): HTMLElement {
+  private choice({ files, fresh }: FlowGiven, most: number, series: boolean): HTMLElement {
     const box = filesBox(files, "choice"), cells = files.map((f, i) => {
       const cell = h("div", "flow-pick"), mark = named(h("button", "flow-mark"), t("flow.choose", { no: i + 1 }));
       mark.innerHTML = sign("pick");
@@ -75,7 +75,7 @@ export class PersonSquare {
         if (on) this.picked.delete(i + 1); else this.picked.add(i + 1);
         draw();
       });
-      cell.append(fileTile(this.id, this.page, this.api, f), h("i", "", String(i + 1)), mark);
+      cell.append(fileTile(this.id, this.page, this.api, f), h("i", fresh?.includes(i + 1) ? "new" : "", series ? f.name.replace(/\.[^.]*$/, "") : String(i + 1)), mark);
       return cell;
     });
     const draw = () => cells.forEach((c, i) => { const on = this.picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });

@@ -1023,6 +1023,7 @@
   "flow.round": "round {no}",
   "flow.you": "You",
   "flow.queued": "waits for its turn",
+  "flow.new": "new",
   "flow.computes": "is being worked out",
   "flow.limitTill": "usage limit until {time}",
   "flow.standsWhy": "stands: {why}",

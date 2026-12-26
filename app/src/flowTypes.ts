@@ -6,8 +6,9 @@ export type FlowKind = "image" | "model" | "video" | "audio" | "code" | "any";
 /** Where in the scheme's file something is said (1-based). */
 export interface FlowAt { line: number; col: number }
 
-/** What a parcel holds. files, pick: the least and the most; of: the parcel whose files are picked from. */
-export interface FlowContent { text?: true; files?: [number, number]; kind?: FlowKind; pick?: [number, number]; of?: string }
+/** What a parcel holds. files, pick: the least and the most; of: the parcel whose files are picked from. series: each file is a thing of its
+ *  own, known by its name without the extension; revise: what is picked is to be made again, the rest of the series stands. */
+export interface FlowContent { text?: true; files?: [number, number]; kind?: FlowKind; pick?: [number, number]; of?: string; series?: true; revise?: true }
 /** A parcel lives inside the block under its name. */
 export interface FlowParcel { name: string; content: FlowContent; at: FlowAt }
 /** An AI of the block: made once, when the work enters it; it remembers everything until the work leaves, or, with memory "call", nothing from
@@ -36,8 +37,9 @@ export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
 export interface FlowBuild { scheme?: FlowScheme; faults: FlowFault[] }
 
 export interface FlowFile { name: string; path: string; kind: FlowKind; size: number }
-/** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there. */
-export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number }
+/** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that
+ *  was given again, which files are new (from 1). */
+export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[] }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 

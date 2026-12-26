@@ -91,8 +91,8 @@ const list = (names: string[]) => names.map((n) => `[${n}]`).join(", ");
 const many = ([lo, hi]: [number, number]) => (lo === hi ? `exactly ${lo}` : lo === 0 ? `up to ${hi}` : `${lo} to ${hi}`);
 /** What a parcel is to hold, in words. */
 export function holds(p: FlowParcel): string {
-  const c = p.content, kind = c.kind && c.kind !== "any" ? ` (${c.kind})` : "";
-  const parts = [...(c.text ? ["a text"] : []), ...(c.files ? [`${many(c.files)} file(s)${kind}`] : []), ...(c.pick ? [`pick: ${many(c.pick)} of the files of [${c.of}] by their numbers`] : [])];
+  const c = p.content, kind = `${c.kind && c.kind !== "any" ? ` (${c.kind})` : ""}${c.series ? ", a series: each is one thing, named by its file without the extension" : ""}`;
+  const parts = [...(c.text ? ["a text"] : []), ...(c.files ? [`${many(c.files)} file(s)${kind}`] : []), ...(c.pick ? [`pick: ${many(c.pick)} of the files of [${c.of}] by their numbers${c.revise ? ", those to be made again" : ""}`] : [])];
   return parts.join(" and ") || "nothing, its name says it all";
 }
 
@@ -105,6 +105,23 @@ export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files">): string 
   const other = c.kind && c.kind !== "any" ? files.filter((f) => f.kind !== c.kind) : [];
   return other.length ? `${should}; these are not: ${other.map((f) => f.name).join(", ")}.` : undefined;
 }
+/** A thing of a series by its file. */
+export const keyOf = (f: Pick<FlowFile, "name">) => f.name.replace(/\.[^.]*$/, "").toLowerCase();
+/** What of a series is to be made again: it was returned with some of its things marked after it was given last. */
+export function asked(s: FlowScheme, r: FlowRun, p: FlowParcel): { was: FlowGiven; keys: string[] } | undefined {
+  if (!p.content.series) return undefined;
+  const was = lastOf(r, p.name), back = r.givens.filter((g) => { const c = parcelOf(s, g.parcel)?.content; return c?.revise && c.of === p.name; }).at(-1);
+  return was && back && back.no > was.no ? { was, keys: back.files.map(keyOf) } : undefined;
+}
+/** The things of a series: each once, and of a returned one just those that were marked. */
+function wrongSeries(s: FlowScheme, r: FlowRun, p: FlowParcel, files: FlowFile[]): string | undefined {
+  const keys = files.map(keyOf), twice = keys.find((k, i) => keys.indexOf(k) !== i), a = asked(s, r, p), names = (l: string[]) => l.join(", ");
+  if (twice) return `[${p.name}] is a series, a file for each thing: "${twice}" is there twice.`;
+  if (!a) return undefined;
+  const more = keys.filter((k) => !a.keys.includes(k)), less = a.keys.filter((k) => !keys.includes(k));
+  if (!more.length && !less.length) return undefined;
+  return `Of [${p.name}] only these were returned: ${names(a.keys)}; each as a file of that name. ${more.length ? `Not asked for: ${names(more)} (what stands is not given again). ` : ""}${less.length ? `Missing: ${names(less)}.` : ""}`.trim();
+}
 /** Why a gift cannot be taken; undefined: it can. */
 export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g: Gift): string | undefined {
   if (r.state !== "running") return "The run is over: nothing more is taken.";
@@ -113,7 +130,9 @@ export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g
   if (call.state !== "open") return `Call ${call.id} has not been made yet: wait for it.`;
   const outs = waysOut(s, call.square), p = outs.find((o) => o.parcel.name === g.parcel)?.parcel;
   if (!p) return `This square does not give [${g.parcel}]. It gives one of: ${outs.map((o) => `[${o.parcel.name}] - ${holds(o.parcel)}`).join("; ")}.`;
-  const c = p.content, picked = g.picked ?? [], should = `[${p.name}] holds ${holds(p)}`, wrong = wrongIn(p, g);
+  const again = asked(s, r, p);
+  const c = p.content, picked = g.picked ?? [], should = `[${p.name}] holds ${holds(p)}`;
+  const wrong = wrongIn(again ? { ...p, content: { ...c, files: [0, 1000] } } : p, g) ?? (c.series ? wrongSeries(s, r, p, g.files ?? []) : undefined);
   if (wrong) return wrong;
   if (c.pick) {
     const from = pickFrom(s, r, call, p)?.files ?? [], twice = new Set(picked).size !== picked.length;
@@ -130,7 +149,11 @@ export function pickFrom(s: FlowScheme, r: FlowRun, call: FlowCall, p: FlowParce
 
 /** The parcel a gift that refusal() let through makes. */
 export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<FlowGiven, "no" | "round" | "at"> {
-  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p);
+  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p);
+  if (again) { // the new ones take their places among those that stand
+    const files = again.was.files.map((f) => (g.files ?? []).find((x) => keyOf(x) === keyOf(f)) ?? f);
+    return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.keys.includes(keyOf(f)) ? [i + 1] : [])) };
+  }
   return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files: p.content.pick ? (g.picked ?? []).map((n) => from!.files[n - 1]) : g.files ?? [] };
 }
 /** The call is closed, its parcel goes on. */

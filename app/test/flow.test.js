@@ -21,6 +21,7 @@ main("flow/scheme").openScheme = async (_home, file, as) => {
   const source = as ?? fs.readFileSync(file, "utf8"), b = build(source);
   return { ...b, file, source, end() {}, code: async (on, r, call, given, ran) => {
     const view = callView(call, call.came.map((c) => givenOf(r, c.given)), r.givens);
+    if (on === "call" && !b.handlers.call.has(call.square)) return {};
     if (on === "run") return { value: await b.handlers.run.get(call.square)(view, ran) };
     return { value: on === "call" ? await b.handlers.call.get(call.square)(view) : await b.handlers.give.get(call.square)(view, given) };
   } };
@@ -260,6 +261,39 @@ test("a run makes no more calls than it may; one with memory of a call alone beg
   await turn();
   assert.equal(t.workers[0].session, undefined);
   assert.match(told.at(-1)[1], /Call 103[\s\S]*Also before you:[\s\S]*the task/);
+});
+
+test("a series: only the returned things are given again, the others stand", () => {
+  const { scheme: s, faults } = scheme(`  const a = block.input("A"), l = block.parcel("Labels", { series: true, files: 3, kind: "image" }), redo = block.parcel("Redo", { revise: l, text: true }), ok = block.parcel("Ok");
+  const m = block.ai("codex", { name: "M", prompt: "m" }).does("makes"), u = block.person.does("looks", { shows: [l] });
+  block.arrow(block.start, m, a); block.arrow(m, u, l); block.arrow(u, m, redo, { button: "Return" }); block.arrow(u, block.end, ok);`);
+  assert.deepEqual(faults, []);
+  assert.match(errors(scheme('  const p = block.parcel("P", { files: 2 }); block.parcel("R", { revise: p });'))[0].text, /takes a parcel with series/);
+  const r = begin(s, 1, { text: "t", files: [] }), last = () => r.calls.at(-1), all = ["01", "02", "03"].map(image);
+  ask(s, r);
+  assert.match(refusal(s, r, last(), { parcel: "Labels", files: [image("01"), image("02"), { ...image("x"), name: "01.webp" }] }), /"01" is there twice/);
+  give(s, r, last(), { parcel: "Labels", files: all });
+  ask(s, r);
+  give(s, r, last(), { parcel: "Redo", picked: [1, 3], text: "too small" });
+  ask(s, r);
+  assert.match(refusal(s, r, last(), { parcel: "Labels", files: [image("01"), image("02")] }), /only these were returned: 01, 03.*Not asked for: 02.*Missing: 03/);
+  const fresh = [{ ...image("03"), path: "new3" }, { ...image("01"), path: "new1" }];
+  assert.equal(refusal(s, r, last(), { parcel: "Labels", files: fresh }), undefined);
+  const g = give(s, r, last(), { parcel: "Labels", files: fresh });
+  assert.deepEqual([g.files.map((f) => f.path), g.fresh], [["new1", all[1].path, "new3"], [1, 3]]);
+});
+
+test("a try runs the scheme's own code on stand-ins; a script goes through the real checks", async () => {
+  const { tryCode, trySteps } = main("flow/tryout"), t = writing("t8"), file = path.join(places.tabRoot(t.home), "Notes.ts");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/\};$/, `  writes.onCall((call) => call.none.x);\n  writes.onGive((call, g) => (/\\d{3}/.test(g.text) ? undefined : "a number is needed"));\n};`));
+  withScheme();
+  const s = await openScheme(t.home, file), code = await tryCode(s, "Notes.ts", t.home, run.kindOf, true);
+  assert.match(code, /onCall of "Ann: writes": ERROR Notes\.ts:6:\d+ .*reading 'x'[\s\S]*the first call of "Ann: writes"[\s\S]*onGive of "Ann: writes": would turn the stand-in down: "a number is needed"/);
+  const steps = (list) => trySteps(s, "Notes.ts", t.home, run.kindOf, { text: "x", files: [] }, list);
+  assert.match(await steps([{ at: "writes", parcel: "Note", text: "no number", expect: "refused" }, { at: "Ann", parcel: "Note", text: "100" }, { at: "user", parcel: "Ok" }]), /went as expected[\s\S]*1\. ok.*a number is needed[\s\S]*3\. ok.*left the block/);
+  s.end();
+  assert.match(await steps([{ at: "reads", parcel: "Ok" }]), /did not go as expected[\s\S]*is not called now. Open: "Ann: writes"/);
+  assert.equal(fs.existsSync(path.join(places.tabRoot(t.home), "runs", "try")), false);
 });
 
 test("squares without an AI: code of its own, a program the user agreed to, a changed script is asked about anew", async () => {

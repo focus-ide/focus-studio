@@ -1023,6 +1023,7 @@
   "flow.round": "круг {no}",
   "flow.you": "Вы",
   "flow.queued": "ждёт своей очереди",
+  "flow.new": "новое",
   "flow.computes": "выполняется",
   "flow.limitTill": "лимит до {time}",
   "flow.standsWhy": "стоит: {why}",

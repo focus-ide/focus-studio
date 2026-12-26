@@ -45,7 +45,7 @@ own.on("message", async (o: SchemeOrder) => {
     const view = callView(o.call, o.came, o.givens), code = built?.handlers;
     const value = o.on === "run" ? await code?.run.get(o.square)?.(view, o.ran) : o.on === "call" ? await code?.call.get(o.square)?.(view) : await code?.give.get(o.square)?.(view, o.given!);
     tell({ op: "answer", id: o.id, value: plainly(value) });
-  } catch (e) { tell({ op: "answer", id: o.id, fault: faultOf(e, source) }); }
+  } catch (e) { tell({ op: "answer", id: o.id, fault: faultOf(e, source, true) }); }
 });
 // an error thrown outside of a call (a timer of the file's own): the call that waits hears of the time limit
 own.on("uncaughtException", () => undefined);

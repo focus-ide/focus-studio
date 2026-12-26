@@ -5,6 +5,15 @@ using ModelContextProtocol.Server;
 
 namespace Focus.Server;
 
+/// <summary>One answer of a script for workflow_try.</summary>
+public sealed record FlowStep(
+    [property: Description("Who answers: the square's words, or its participant's name (user for the user).")] string At,
+    [property: Description("The parcel's name.")] string Parcel,
+    [property: Description("Its text.")] string? Text = null,
+    [property: Description("Its files; a name that is no file of the tab becomes a stand-in of that kind.")] string[]? Files = null,
+    [property: Description("The numbers picked, from 1.")] int[]? Pick = null,
+    [property: Description("refused: this answer is a wrong one, the checks are to turn it down.")] string? Expect = null);
+
 /// <summary>Workflows: a scheme in the tab's folder by which AIs and the user hand parcels to each other. An AI of the chat
 /// writes schemes and leads their runs; a participant of a run has one tool, workflow_give. Focus itself keeps it all.</summary>
 [McpServerToolType]
@@ -40,9 +49,20 @@ public sealed class FlowTools(TabContext ctx)
 
     [McpServerTool(Name = "workflow_try"), Description(
         "Play a workflow through without any AI: who is called, in what order, what the valves do. Spends nobody's limits. Do it " +
-        "before the first real run of a scheme you wrote or changed.")]
-    public Task<string> Try([Description("The workflow's name; the open one without it.")] string? name = null) =>
-        Ask("workflow_try", new JsonObject { ["name"] = name });
+        "before the first real run of a scheme you wrote or changed. The scheme's own code is run on stand-in parcels, its programs are not. With steps: your script " +
+        "of answers is played through the very checks of a run, to see that a wrong parcel is turned down and that the work goes where you mean it to.")]
+    public Task<string> Try(
+        [Description("The workflow's name; the open one without it.")] string? name = null,
+        [Description("Optional: a script, one answer after another.")] FlowStep[]? steps = null,
+        [Description("With steps: the task's text.")] string? text = null,
+        [Description("With steps: the task's files; a name that is no file of the tab becomes a stand-in.")] string[]? files = null,
+        [Description("true: also the first call of every AI, word for word as it will read it.")] bool show_calls = false)
+    {
+        var list = new JsonArray();
+        foreach (var s in steps ?? [])
+            list.Add(new JsonObject { ["at"] = s.At, ["parcel"] = s.Parcel, ["text"] = s.Text, ["files"] = List(s.Files), ["pick"] = List(s.Pick), ["expect"] = s.Expect });
+        return Ask("workflow_try", new JsonObject { ["name"] = name, ["steps"] = list, ["text"] = text, ["files"] = List(files), ["show_calls"] = show_calls });
+    }
 
     [McpServerTool(Name = "workflow_start"), Description(
         "Start a run of a workflow; you lead it. Its AIs work under the user's subscriptions, so start only when the user asked " +

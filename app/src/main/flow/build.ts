@@ -85,13 +85,22 @@ export function build(source: string): Built {
 
   const content = (v: unknown, where: string, usual: FlowContent): FlowContent => {
     if (v === undefined) return usual;
-    const o = options(v, ["text", "files", "kind", "pick", "of"], where), c: FlowContent = {};
+    const o = options(v, ["text", "files", "kind", "pick", "of", "series", "revise"], where), c: FlowContent = {};
     if (o.text !== undefined && typeof o.text !== "boolean") bad(`${where}: text is true or false; got ${quote(o.text)}.`);
     if (o.text === true) c.text = true;
     if (o.files !== undefined) c.files = range(o.files, where, "files");
     if (o.kind !== undefined) {
       if (KINDS.includes(o.kind as FlowKind)) c.kind = o.kind as FlowKind; else bad(`${where}: kind is one of ${KINDS.join(" | ")}; got ${quote(o.kind)}.`);
       if (o.files === undefined) bad(`${where}: kind says what the files are: say how many of them too, e.g. { files: 2, kind: ${quote(o.kind)} }.`);
+    }
+    if (o.series !== undefined && o.series !== true) bad(`${where}: series is true or nothing; got ${quote(o.series)}.`);
+    if (o.series === true) { if (!c.files) bad(`${where}: a series is files, one for each thing: say how many, e.g. { series: true, files: [1, 50], kind: "image" }.`); else c.series = true; }
+    if (o.revise !== undefined) {
+      const of = parcelName(o.revise, `${where}, revise`), from = s.parcels.find((p) => p.name === of);
+      if (o.pick !== undefined || o.of !== undefined || o.files !== undefined) bad(`${where}: revise: series says it all, pick, of and files do not go with it.`);
+      if (from && !from.content.series) bad(`${where}: revise takes a parcel with series: true, [${from.name}] is none.`);
+      Object.assign(c, { pick: [1, MANY], of, revise: true });
+      return c;
     }
     if ((o.pick === undefined) !== (o.of === undefined)) bad(`${where}: pick and of go together, e.g. { pick: 1, of: sketches }.`);
     else if (o.pick !== undefined) {
@@ -273,12 +282,12 @@ function whole(s: FlowScheme): FlowFault[] {
 }
 
 /** An error the file itself threw, or its text that is no code. */
-export function faultOf(e: unknown, source: string): FlowFault {
+export function faultOf(e: unknown, source: string, inRun = false): FlowFault {
   const err = e instanceof Error ? e : new Error(String(e)), stack = err.stack ?? "";
   let text = err.message.split("\n").map((l) => l.trim()).filter(Boolean)[0] ?? "error", at = placeOf(stack);
   if (/import statement|Unexpected token 'export'/.test(text)) text += ". The file has one `export default` and no imports; Node's fs and path come with require(...).";
   if (!at && err.name !== "TypeError") { const m = /\[(?:[^\]:]*:)?(\d+):(\d+)\]/.exec(stack); if (m) at = { line: Number(m[1]), col: Number(m[2]) }; }
-  if (/is not a function|Cannot read prop/.test(text)) text += ". flow: block. block: start, end, input, parcel, ai, person, arrow. A participant: does. A square: onCall, onGive.";
+  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block. block: start, end, input, parcel, ai, person, code, arrow. A participant: does. A square: onCall, onGive.";
   const line = at && source.split("\n")[at.line - 1]?.trim();
   return { ...at, text: `${err.name === "Error" ? "" : `${err.name}: `}${text}${line ? ` In: ${line.slice(0, 100)}` : ""}` };
 }

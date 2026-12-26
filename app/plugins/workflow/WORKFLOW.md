@@ -22,8 +22,16 @@ Do not begin from nothing: find the ready scheme that is nearest to the task, co
 
 Read this → write the file → `workflow_open(name)` after each edit (the scheme, or every error with its line) →
 `workflow_try` (played through without AIs, spends nothing) → show the user the scheme → `workflow_start` when they say so.
-A try follows the arrows only: it looks into no parcel and does not run your code. It counts the calls of each AI on every way it goes: tell the user
-that number before the first run.
+A try goes along the arrows with stand-ins: made-up texts and tiny files. It runs your code on them (`onCall`, `onGive`, `run`; no programs), and counts the calls of each AI on every way:
+tell the user that number before the first run. `workflow_try(show_calls: true)` shows the first call of each AI as it will read it. A scheme with checks of its own deserves a script:
+
+```
+workflow_try(steps: [
+  { at: "makes", parcel: "Labels", files: ["01.png", "02.png", "03.png"] },
+  { at: "user", parcel: "Make again", text: "too small", pick: [1, 3] },
+  { at: "makes", parcel: "Labels", files: ["01.png", "02.png"], expect: "refused" },
+])
+```
 "Save it", "save it under another name": copy the file into the user's folder. "Only this time": change the copy in the tab's folder.
 
 ## The smallest scheme
@@ -69,6 +77,8 @@ content = {
   files?: number | [least, most],               // so many files, up to 50; a number is exact
   kind?: "image" | "model" | "video" | "audio" | "code" | "any",   // what the files are, by their extensions; "any" without it
   pick?: number | [least, most], of?: Parcel,   // instead of files: so many chosen out of the files of that parcel
+  series?: true,                                // with files: each file is a thing of its own, see "Series"
+  revise?: Parcel,                              // instead of files: which things of that series are to be made again
 }
 arrow options = {
   rounds?: number, then?: Square,               // the valve, see below
@@ -151,6 +161,20 @@ draws.onGive(async (call, given) => given.files.every((f) => f.name.endsWith(".p
 - `onCall` has 2 minutes, `onGive` 45 seconds.
 
 Types for an editor: `focus-workflow.d.ts`, Focus puts it beside the schemes of the tab and of the user.
+
+## Series
+
+Twelve labels, eight languages, forty icons: made in one call, and only what is wrong is made again.
+
+```ts
+const labels = block.parcel("Labels", { series: true, files: 12, kind: "image" });      // 01.png ... 12.png: a file is a thing, its name without the extension is its key
+const redo = block.parcel("Make again", { revise: labels, text: true });                // the user (or a critic, with pick) marks things and says what is wrong
+block.arrow(looks, draws, redo, { button: "Return the marked ones" });
+```
+
+- After a return the maker gives just the marked things under the same names; anything else is refused with the names that are asked for. The others stand, nobody makes or checks them again:
+  the parcel goes on whole, its new files are marked (`given.fresh`, "new" in the frame, "(new)" in the calls).
+- Say in the prompts how the files are to be named, and that a checker looks only at the new ones from the second round on.
 
 ## Squares without an AI
 

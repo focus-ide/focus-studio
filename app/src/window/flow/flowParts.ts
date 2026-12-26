@@ -97,9 +97,9 @@ export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pi
 }
 /** Where the tiles go; a few pictures stand large. */
 export const filesBox = (files: FlowFile[], cls = "") => h("div", `flow-files ${cls}${files.length < 4 && files.every((f) => f.kind === "image") ? " few" : ""}`);
-export function fileTiles(id: string, page: HTMLElement, api: FlowPartsApi, files: FlowFile[]): HTMLElement {
+export function fileTiles(id: string, page: HTMLElement, api: FlowPartsApi, files: FlowFile[], fresh?: number[]): HTMLElement {
   const box = filesBox(files);
-  box.append(...files.map((f) => fileTile(id, page, api, f)));
+  box.append(...files.map((f, i) => { const el = fileTile(id, page, api, f); if (fresh?.includes(i + 1)) el.append(h("i", "flow-new", t("flow.new"))); return el; }));
   return box;
 }
 
@@ -118,7 +118,7 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
     const q = s.squares.find((x) => x.id === g.from), one = h("div", "flow-given");
     one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.who || t("chat.you")] : []), clock(g.at)].join(" · ")));
     if (g.text) one.append(h("div", "flow-text", g.text));
-    if (g.files.length) one.append(fileTiles(id, page, api, g.files), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
+    if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
     if (!g.text && !g.files.length) one.append(h("div", "flow-none", t("flow.sign")));
     box.append(one);
   }
