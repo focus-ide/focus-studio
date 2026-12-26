@@ -6,7 +6,7 @@
 @keyframes tab-pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
 /* the AIs' state on the tab: a 16 px icon before the name, and the tab's lower bar takes the state color -
    blue with a running light while working, yellow glowing and breathing while waiting for you, green when finished
-   (until the tab is looked at); yellow and green also send rings over the card, below. Idle: the project's accent as before. */
+   (until the tab is looked at); yellow and green also fill the card, with a light running along it, below. Idle: the project's accent as before. */
 :root { --cl-busy: #6fa8ff; --cl-wait: #ffc83d; --cl-done: #4ec27a; }
 .tab .cl { display: none; flex: none; width: 15px; height: 15px; box-sizing: border-box; position: relative; }
 .tab .cl.cl-busy { display: block; border-radius: 50%; border: 2.5px solid color-mix(in srgb, var(--cl-busy) 25%, transparent); border-top-color: var(--cl-busy); border-right-color: var(--cl-busy); animation: focus-spin 1s linear infinite; }
@@ -35,21 +35,31 @@
 .tab[data-cl="wait"]::before { box-shadow: inset 0 -10px 10px -7px color-mix(in srgb, var(--cl-wait) 60%, transparent); }
 .tab.on[data-cl="wait"]::before { box-shadow: inset 0 2px 0 var(--tab-accent, var(--accent)), inset 0 -10px 10px -7px color-mix(in srgb, var(--cl-wait) 60%, transparent); }
 .tab[data-cl="done"]::after { background: var(--cl-done); }
-/* An AI has something to say (it waits for you, or has finished): wide rings of the state's colour go out from the icon over
-   the card until the tab is looked at. .say is the card's shape; <i> in it is upright again, so the rings stay round.
-   --cx, --cy: the icon's middle in <i>. */
-@property --ring { syntax: "<length>"; inherits: false; initial-value: 0px; }
+/* An AI has something to say (it waits for you, or has finished): the whole card takes the state's colour, and until the tab
+   is looked at a soft light runs along its lower edge with a dark band behind it. .say is the card's shape with the light in
+   it, .say.line the same light on the 3 px bar (straight, as the bar itself is). <i> holds the light repeated every 190 px and
+   moves by one of them: the speed is the same on a wide and a narrow tab, and only a layer moves, nothing is painted again. */
 .tab .say { display: none; }
-.tab:not(.on, .closing):is([data-cl="wait"], [data-cl="done"]) .say { display: block; position: absolute; inset: 4px var(--card-r) 0 var(--card-l); z-index: -1; overflow: hidden; border-radius: 5px 5px 0 0;
-  transform-origin: 0 100%; transform: skewX(-14deg); pointer-events: none; }
-.tab .say i { --c: var(--cl-done); --cx: 32.5px; --cy: 12.5px; position: absolute; inset: 0 -8px; transform-origin: 0 100%; transform: skewX(14deg); will-change: transform; animation: cl-rings 2.6s linear infinite;
-  background: repeating-radial-gradient(circle at var(--cx) var(--cy),
-    color-mix(in srgb, var(--c) 14%, var(--bar-bg)) calc(var(--ring) - 90px), color-mix(in srgb, var(--c) 34%, var(--bar-bg)) calc(var(--ring) - 81px),
-    color-mix(in srgb, var(--c) 58%, var(--bar-bg)) calc(var(--ring) - 63px), color-mix(in srgb, var(--c) 72%, var(--bar-bg)) calc(var(--ring) - 27px),
-    color-mix(in srgb, var(--c) 78%, var(--bar-bg)) calc(var(--ring) - 4.5px), color-mix(in srgb, var(--c) 14%, var(--bar-bg)) var(--ring)); }
-.tab.edge .say i { --cx: 35.5px; }
-.tab[data-cl="wait"] .say i { --c: var(--cl-wait); animation-duration: 1.6s; }
-@keyframes cl-rings { to { --ring: 90px; } }
+.tab:not(.on, .closing):is([data-cl="wait"], [data-cl="done"]) .say { --c: var(--cl-done); --l: color-mix(in srgb, var(--c) 62%, #fff); --d: 4 18 10; display: block; position: absolute; overflow: hidden; pointer-events: none;
+  inset: 4px var(--card-r) 0 var(--card-l); z-index: -1; border-radius: 5px 5px 0 0; transform-origin: 0 100%; transform: skewX(-14deg); background: color-mix(in srgb, var(--c) 50%, var(--bar-bg)); }
+.tab:not(.on, .closing):is([data-cl="wait"], [data-cl="done"]) .say.line { inset: auto calc(var(--card-r) - .75px) 0 var(--card-l); height: 3px; z-index: 1; border-radius: 0; transform: none; background: none;
+  clip-path: polygon(0 100%, .75px 0, 100% 0, calc(100% - .75px) 100%); }
+.tab:not(.on, .closing)[data-cl="wait"] .say { --c: var(--cl-wait); }
+/* dark words of a light skin do not stand a black band: there it is the state's colour, only deeper */
+.tab[data-light]:not(.on, .closing):is([data-cl="wait"], [data-cl="done"]) .say { --d: 22 128 74; }
+.tab[data-light]:not(.on, .closing)[data-cl="wait"] .say { --d: 186 124 0; }
+.tab .say i { position: absolute; inset: 0 0 0 -190px; will-change: transform; animation: cl-light 2.2s linear infinite; background-size: 190px 100%; background-position: 0 0, 0 0, -95px 0;
+  background-image:
+    radial-gradient(60px 18px at 50% 100%, rgb(255 255 255 / 0.97), rgb(255 255 255 / 0.92) 12.5%, rgb(255 255 255 / 0.77) 25.0%, rgb(255 255 255 / 0.58) 37.5%, rgb(255 255 255 / 0.38) 50.0%, rgb(255 255 255 / 0.22) 62.5%, rgb(255 255 255 / 0.10) 75.0%, rgb(255 255 255 / 0.04) 87.5%, rgb(255 255 255 / 0.00)),
+    radial-gradient(92px 34px at 50% 100%, rgb(from var(--l) r g b / 0.92), rgb(from var(--l) r g b / 0.87) 12.5%, rgb(from var(--l) r g b / 0.73) 25.0%, rgb(from var(--l) r g b / 0.55) 37.5%, rgb(from var(--l) r g b / 0.36) 50.0%, rgb(from var(--l) r g b / 0.21) 62.5%, rgb(from var(--l) r g b / 0.10) 75.0%, rgb(from var(--l) r g b / 0.03) 87.5%, rgb(from var(--l) r g b / 0.00)),
+    linear-gradient(90deg, rgb(var(--d) / 0.00) 37.0px, rgb(var(--d) / 0.02) 45.3px, rgb(var(--d) / 0.07) 53.6px, rgb(var(--d) / 0.16) 61.9px, rgb(var(--d) / 0.30) 70.1px, rgb(var(--d) / 0.46) 78.4px, rgb(var(--d) / 0.60) 86.7px, rgb(var(--d) / 0.65) 95.0px, rgb(var(--d) / 0.60) 103.3px, rgb(var(--d) / 0.46) 111.6px, rgb(var(--d) / 0.30) 119.9px, rgb(var(--d) / 0.16) 128.1px, rgb(var(--d) / 0.07) 136.4px, rgb(var(--d) / 0.02) 144.7px, rgb(var(--d) / 0.00) 153.0px); }
+.tab .say.line i { background-position: 0 0, -95px 0;
+  background-image:
+    linear-gradient(90deg, rgb(255 255 255 / 0.00) 15.0px, rgb(255 255 255 / 0.03) 26.4px, rgb(255 255 255 / 0.10) 37.9px, rgb(255 255 255 / 0.24) 49.3px, rgb(255 255 255 / 0.45) 60.7px, rgb(255 255 255 / 0.69) 72.1px, rgb(255 255 255 / 0.90) 83.6px, rgb(255 255 255 / 0.99) 95.0px, rgb(255 255 255 / 0.90) 106.4px, rgb(255 255 255 / 0.69) 117.9px, rgb(255 255 255 / 0.45) 129.3px, rgb(255 255 255 / 0.24) 140.7px, rgb(255 255 255 / 0.10) 152.1px, rgb(255 255 255 / 0.03) 163.6px, rgb(255 255 255 / 0.00) 175.0px),
+    linear-gradient(90deg, rgb(var(--d) / 0.00) 37.0px, rgb(var(--d) / 0.02) 45.3px, rgb(var(--d) / 0.07) 53.6px, rgb(var(--d) / 0.17) 61.9px, rgb(var(--d) / 0.32) 70.1px, rgb(var(--d) / 0.50) 78.4px, rgb(var(--d) / 0.65) 86.7px, rgb(var(--d) / 0.71) 95.0px, rgb(var(--d) / 0.65) 103.3px, rgb(var(--d) / 0.50) 111.6px, rgb(var(--d) / 0.32) 119.9px, rgb(var(--d) / 0.17) 128.1px, rgb(var(--d) / 0.07) 136.4px, rgb(var(--d) / 0.02) 144.7px, rgb(var(--d) / 0.00) 153.0px); }
+.tab[data-cl="wait"] .say i { animation-duration: 1.4667s; }
+@keyframes cl-light { to { transform: translateX(190px); } }
+.tab:not(.on, .closing):is([data-cl="wait"], [data-cl="done"])::after { animation: none; }
 .tab:not(.on, .closing):is([data-cl="wait"], [data-cl="done"]) { color: var(--text-strong); text-shadow: 0 0 3px var(--bar-bg), 0 1px 2px var(--bar-bg); }
 .tab:not(.on, .closing):is([data-cl="wait"], [data-cl="done"]) .cl { animation: none; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bar-bg) 75%, transparent); text-shadow: none; }
 .tab:not(.on, .closing):is([data-cl="wait"], [data-cl="done"]) .close:not(:hover) { color: color-mix(in srgb, var(--text-strong) 80%, transparent); }
@@ -65,7 +75,7 @@
   box-shadow: none; background: #ff5050; clip-path: inset(0 0 0 0); animation: tab-close-count 5s linear forwards; will-change: transform; }
 @keyframes tab-close-wave { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes tab-close-count { to { clip-path: inset(0 100% 0 0); } }
-@media (prefers-reduced-motion: reduce) { .tab[data-cl="busy"]::after, .tab[data-cl="wait"]::after, .tab .cl.cl-wait, .tab .say i, .tab.closing::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tab[data-cl="busy"]::after, .tab[data-cl="wait"]::after, .tab .cl.cl-wait, .tab.closing::before { animation: none; } .tab .say i { display: none; } }
 /* header summary: a yellow chip "N waiting" (click - the next waiting tab), grey "N working" */
 #claude-sum { margin-left: auto; padding: 0 10px; display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 12px; white-space: nowrap; align-self: center; }
 #claude-sum .cs-wait { all: unset; cursor: pointer; display: flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 10px; font-weight: 600;

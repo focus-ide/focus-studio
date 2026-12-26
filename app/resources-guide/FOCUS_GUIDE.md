@@ -73,7 +73,7 @@ nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of 
   the tab on the screen is always in the bar.
 - The tab's icon and lower bar show its AIs together: blue spinning ring - someone works; yellow "!" - someone needs the
   person (a question, a permission, a message that waits for an answer); green check - finished while you were
-  elsewhere; yellow and green rings also run over the tab until you look at it. The tab bar shows a yellow chip "1 waiting" (click — the next tab that waits) and grey "2 working".
+  elsewhere; until you look at it such a tab is all green or yellow and a light runs along its lower edge. The tab bar shows a yellow chip "1 waiting" (click — the next tab that waits) and grey "2 working".
 - A yellow warning sign before a yellow name: the branch's folder is on another branch (switched outside Focus; see
   "Folder switched outside Focus").
 - Closing a tab while its AIs work asks first. Closing deletes nothing of the talk: the tab can be opened again (see
