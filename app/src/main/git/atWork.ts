@@ -1,6 +1,6 @@
 // Whether an AI is in the middle of its work in the folders a move of branches changes: it is named, and the move does not start.
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
-import { fullName, type Member, presentIn, type Running, type Tab } from "../tabs/tabs";
+import { everyoneIn, fullName, type Member, type Running, type Tab } from "../tabs/tabs";
 import { titleOf } from "../tabs/tabTitle";
 
 /** What of its work changes files. */
@@ -25,12 +25,12 @@ export interface AtWork { title: string; ai: string; here: boolean; asks: boolea
  * any turn of its does. near: the tabs in copies of their own: a command of theirs that goes to the main folder does.
  */
 export function atWork(others: Tab[], x: Tab, by?: string, near: Tab[] = []): AtWork | undefined {
-  for (const t of others) for (const m of presentIn(t))
+  for (const t of others) for (const m of everyoneIn(t))
     if (m.pty && !m.byHand && (isBusy(m) || asksPerson(m) || helpersOf(m) > 0 || began(m)))
       return { title: titleOf(t), ai: fullName(m), here: false, asks: asksPerson(m) };
-  for (const t of near) for (const m of presentIn(t))
+  for (const t of near) for (const m of everyoneIn(t))
     if (m.pty && runs(m, (d) => !!d.main && changes(d))) return { title: titleOf(t), ai: fullName(m), here: false, asks: false };
-  const m = presentIn(x).find((o) => o.pty && (o.id === by ? besides(o, x.byHelper?.has(o.id))
+  const m = everyoneIn(x).find((o) => o.pty && (o.id === by ? besides(o, x.byHelper?.has(o.id))
     : (isBusy(o) && (o.kind === "codex" || runs(o, changes))) || (o.kind === "codex" && !o.byHand && began(o)) || helpersOf(o) > 0));
   return m && { title: titleOf(x), ai: fullName(m), here: true, own: m.id === by, asks: false };
 }

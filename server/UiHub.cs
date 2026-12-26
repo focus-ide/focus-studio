@@ -250,18 +250,19 @@ public sealed class TabContext(IHttpContextAccessor http)
     }
 
     public const string NoChat = "Focus did not answer. Call again.";
-    private static readonly HttpClient Focus = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly HttpClient Focus = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    /// <summary>A call of the chat (post, history, media, news): asked of Focus itself (its address is in the header
+    /// <summary>A call of the chat (post, history, media, news) or of the workflow: asked of Focus itself (its address is in the header
     /// X-Focus-Chat, set by Focus on the way), not of the window, which may be starting or busy. null = no answer.</summary>
-    public async Task<string?> ChatAsync(System.Text.Json.Nodes.JsonObject msg)
+    public async Task<string?> ChatAsync(System.Text.Json.Nodes.JsonObject msg, TimeSpan? longest = null)
     {
         var to = http.HttpContext?.Request.Headers["X-Focus-Chat"].ToString();
         if (string.IsNullOrWhiteSpace(to)) return null;
         try
         {
             using var body = new StringContent(msg.ToJsonString(), Encoding.UTF8, "application/json");
-            using var r = await Focus.PostAsync(to, body);
+            using var end = new CancellationTokenSource(longest ?? TimeSpan.FromSeconds(30));
+            using var r = await Focus.PostAsync(to, body, end.Token);
             return r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync() : null;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return null; }
@@ -269,6 +270,9 @@ public sealed class TabContext(IHttpContextAccessor http)
 
     /// <summary>The call is of a helper (subagent) of that AI (header X-Focus-Helper, set by Focus on the way).</summary>
     public bool Helper => http.HttpContext?.Request.Headers.ContainsKey("X-Focus-Helper") == true;
+
+    /// <summary>The call is of a participant of the tab's workflow (header X-Focus-Worker, set by Focus on the way): the chat is not its.</summary>
+    public bool Worker => http.HttpContext?.Request.Headers.ContainsKey("X-Focus-Worker") == true;
 
     public string Agent
     {

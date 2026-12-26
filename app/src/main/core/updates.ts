@@ -5,7 +5,7 @@ import { repoWorkOver } from "../git/repoLock";
 import { servers } from "../servers/servers";
 import { isBusy } from "../members/memberState";
 import { cleanup, closeTab } from "../tabs/closeTab";
-import { tabs } from "../tabs/tabs";
+import { everyoneIn, tabs } from "../tabs/tabs";
 import { titleOf } from "../tabs/tabTitle";
 import { savedWindowBounds, uiState, writeState } from "../window/windowState";
 import { setQuitting, win } from "./appState";
@@ -78,7 +78,7 @@ export function registerUpdateIpc() {
   ipcMain.handle("update-set-auto", (_e, on: boolean) => { saveSettings({ autoUpdate: !!on }); if (on) U.autoOn(); });
   ipcMain.handle("update-check", () => U.checkNow());
   // who would be cut off by an installation now
-  ipcMain.handle("update-busy", () => [...tabs.values()].flatMap((t) => t.members.filter((m) => m.pty && isBusy(m)).map((m) => ({ kind: m.kind, name: m.name, tab: titleOf(t) }))));
+  ipcMain.handle("update-busy", () => [...tabs.values()].flatMap((t) => everyoneIn(t).filter((m) => m.pty && isBusy(m)).map((m) => ({ kind: m.kind, name: m.name, tab: titleOf(t) }))));
   // "Update": "changed" = another version is on the server now (the strip shows it, the next click is
   // awaited); "failed" = no answer or a broken download; "ok" = the installer starts.
   ipcMain.handle("update-install", async () => {
@@ -88,7 +88,7 @@ export function registerUpdateIpc() {
     await repoWorkOver();
     // The installer first removes the old program folder: our servers (resources/server) and terminals must be gone,
     // or the removal fails ("Failed to uninstall old application files"). Tabs come back from the saved state.
-    const pids = [...[...servers.values()].map((s) => s.proc.pid), ...[...tabs.values()].flatMap((t) => t.members).map((m) => m.pty?.pid)].filter((p): p is number => !!p);
+    const pids = [...[...servers.values()].map((s) => s.proc.pid), ...[...tabs.values()].flatMap(everyoneIn).map((m) => m.pty?.pid)].filter((p): p is number => !!p);
     // One terminal per turn of the event loop: closing a console can hold the main process for a moment,
     // and the window must keep answering meanwhile.
     setQuitting();

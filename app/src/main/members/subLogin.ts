@@ -17,7 +17,7 @@ import { memberOf, tabs } from "../tabs/tabs";
 import { syncGuideSkill } from "../window/guide";
 import { findCodex } from "./codexProgram";
 import { dropLimits } from "./limits";
-import { memberRemove } from "./memberLifecycle";
+import { memberRemove, stopMember } from "./memberLifecycle";
 import { cliEnv } from "./startCommon";
 import { forgetSub, hasSubs, isSubId, putSub, subDir, type SubKind, subOf, subs } from "./subscriptions";
 import { firstRunDone } from "./trust";
@@ -156,6 +156,11 @@ async function dropSub(id: string): Promise<string> {
   for (const t of tabs.values()) for (const m of t.members.filter((x) => x.sub === id && memberOf(t.id, x.id))) {
     if (m.pty) pids.push(m.pty.pid);
     memberRemove(t.id, m.id);
+  }
+  for (const t of tabs.values()) for (const m of (t.workers ?? []).filter((x) => x.sub === id && x.pty)) {
+    pids.push(m.pty!.pid);
+    stopMember(m);
+    m.worker!.failed(tr("main.subGone"));
   }
   await waitGone(pids, 5000);
   const dir = subDir(id);

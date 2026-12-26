@@ -4,7 +4,7 @@ import { postToChat } from "../chat/chatMessages";
 import { pauseMember } from "../chat/chatReading";
 import { tabState } from "../chat/chatState";
 import { tr } from "../core/strings";
-import { fullName, type Member, memberOf, presentIn, tabs } from "../tabs/tabs";
+import { aiOf, everyoneIn, fullName, type Member, memberOf, tabs } from "../tabs/tabs";
 import { stopTurn } from "./autopause";
 import {
   memberAdd, memberInvite, memberOff, memberOn, memberRemove, memberReset, memberRestart, startMember,
@@ -25,26 +25,27 @@ export function registerMemberIpc() {
   ipcMain.handle("member-remove", (_e, id: string, mid: string) => memberRemove(String(id), String(mid)));
   ipcMain.handle("member-states", (_e, id: string) => {
     const t = tabs.get(String(id));
-    return Object.fromEntries((t ? presentIn(t) : []).map((m) => [m.id, memberState(m)]));
+    return Object.fromEntries((t ? everyoneIn(t) : []).map((m) => [m.id, memberState(m)]));
   });
   ipcMain.on("member-start", (_e, id: string, mid: string, cols: number, rows: number) => {
-    const m = memberOf(String(id), String(mid));
+    const m = aiOf(String(id), String(mid));
     if (!m) return;
     size(m, cols, rows);
+    if (m.worker) return; // it starts with its first call
     if (m.tab.starting) m.want = true; // starts when the tab is ready
     else startMember(m);
   });
   ipcMain.on("member-input", (_e, id: string, mid: string, data: string) => {
-    const m = memberOf(String(id), String(mid));
+    const m = aiOf(String(id), String(mid));
     if (!m) return;
     if (!m.up) m.recent = ""; // the person answered its start question (folder trust): judge only what comes next
     m.inputAt = Date.now();
     m.pty?.write(String(data ?? ""));
   });
-  ipcMain.on("member-resize", (_e, id: string, mid: string, cols: number, rows: number) => { const m = memberOf(String(id), String(mid)); if (m) size(m, cols, rows); });
+  ipcMain.on("member-resize", (_e, id: string, mid: string, cols: number, rows: number) => { const m = aiOf(String(id), String(mid)); if (m) size(m, cols, rows); });
   ipcMain.handle("member-reset", (_e, id: string, mid: string) => memberReset(String(id), String(mid)));
   ipcMain.handle("member-restart", (_e, id: string, mid: string) => memberRestart(String(id), String(mid)));
-  ipcMain.on("member-stop", (_e, id: string, mid: string) => { const m = memberOf(String(id), String(mid)); if (m) stopTurn(m); });
+  ipcMain.on("member-stop", (_e, id: string, mid: string) => { const m = aiOf(String(id), String(mid)); if (m) stopTurn(m); });
   ipcMain.on("member-off", (_e, id: string, mid: string) => {
     const m = memberOf(String(id), String(mid));
     if (!m?.pty) return;

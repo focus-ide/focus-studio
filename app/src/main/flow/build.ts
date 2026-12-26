@@ -1,0 +1,227 @@
+// Builds a workflow's scheme from its file: runs the file's function, which declares the block, its AIs, parcels, squares and arrows,
+// and gathers everything that is wrong with it at once, each fault with its place in the file. Works in the scheme's own process.
+import { stripTypeScriptTypes } from "module";
+import * as vm from "vm";
+import type { FlowAt, FlowBuild, FlowCall, FlowContent, FlowFault, FlowGiven, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
+import type { MemberKind } from "../../tabTypes";
+import { markBack, reach, withThen } from "./graph";
+
+/** What the scheme's code is told of a call, and what it may say to it. */
+export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[] }
+export type OnCall = (call: CallView) => unknown;
+export type OnGive = (call: CallView, given: FlowGiven) => unknown;
+export interface Handlers { call: Map<string, OnCall>; give: Map<string, OnGive> }
+export interface Built extends FlowBuild { handlers: Handlers }
+
+const SCRIPT = "focus-scheme.ts", KINDS: FlowKind[] = ["image", "model", "video", "audio", "code", "any"];
+const AIS: Record<string, MemberKind> = { claude: "claude", codex: "codex", gpt: "codex", chatgpt: "codex", gemini: "gemini" };
+const AI_NAMES: Record<MemberKind, string> = { claude: "Claude", codex: "GPT", gemini: "Gemini" };
+const MANY = 50;
+
+const quote = (v: unknown) => { const s = typeof v === "string" ? `"${v}"` : typeof v === "function" ? "a function" : JSON.stringify(v) ?? String(v); return s.length > 60 ? `${s.slice(0, 59)}…` : s; };
+/** Where in the scheme's file an error, or the call under way, is. */
+function placeOf(stack = new Error().stack ?? ""): FlowAt | undefined {
+  const m = new RegExp(`${SCRIPT.replace(".", "\\.")}:(\\d+)(?::(\\d+))?`).exec(stack);
+  return m ? { line: Number(m[1]), col: Number(m[2] ?? 1) } : undefined;
+}
+
+/** The names a prompt puts in square brackets. */
+const named = (prompt: string) => [...prompt.matchAll(/\[([^\[\]\n]{1,60})\]/g)].map((m) => m[1].trim());
+
+class ParcelRef { constructor(readonly name: string) {} }
+class SquareRef { constructor(readonly id: string, readonly label: string) {} }
+
+/** What a scheme's code may ask Node for: reading the tab's folder and plain helpers. */
+const MODULES = /^(node:)?(fs|fs\/promises|path|crypto|zlib|util|url|buffer|assert|events)$/;
+function needed(id: string): unknown {
+  if (MODULES.test(id)) return require(id);
+  throw new Error(`"${id}" cannot be used in a scheme: it may read files (fs, path) and compute (crypto, zlib, util, url); programs are run and the network is used by the AIs`);
+}
+
+export function build(source: string): Built {
+  const faults: FlowFault[] = [], handlers: Handlers = { call: new Map(), give: new Map() };
+  const s: FlowScheme = { block: "", input: "", parcels: [], ais: [], squares: [], arrows: [] };
+  const done = (ok: boolean): Built => ({ ...(ok && !faults.some((f) => !f.warn) ? { scheme: s } : {}), faults: tidy(faults), handlers });
+  const bad = (text: string) => { faults.push({ ...placeOf(), text }); };
+
+  let make: unknown;
+  try {
+    const code = stripTypeScriptTypes(source).replace(/^(\s*)export\s+default\b/m, "$1exports.default =");
+    const exports: { default?: unknown } = {};
+    vm.compileFunction(code, ["exports", "require", "process"], { filename: SCRIPT })(exports, needed);
+    make = exports.default;
+  } catch (e) { faults.push(faultOf(e, source)); return done(false); }
+  if (typeof make !== "function") { faults.push({ line: 1, col: 1, text: "The file must have `export default (flow) => { ... }`." }); return done(false); }
+
+  // ---- what the file is given ----
+  const options = (o: unknown, may: string[], where: string): Record<string, unknown> => {
+    if (o === undefined) return {};
+    if (typeof o !== "object" || o === null || Array.isArray(o)) { bad(`${where}: the options are an object with ${may.join(", ")}; got ${quote(o)}.`); return {}; }
+    for (const k of Object.keys(o)) if (!may.includes(k)) bad(`${where}: there is no option "${k}". Options: ${may.join(", ")}.`);
+    return o as Record<string, unknown>;
+  };
+  const name = (v: unknown, where: string): string => {
+    const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+    if (!t) bad(`${where}: a name is needed (a string); got ${quote(v)}.`);
+    return t;
+  };
+  const range = (v: unknown, where: string, what: string): [number, number] | undefined => {
+    const r = v === true ? [1, MANY] : typeof v === "number" ? [v, v] : v;
+    if (Array.isArray(r) && r.length === 2 && r.every((n) => Number.isInteger(n) && n >= 0 && n <= MANY) && r[0] <= r[1] && r[1] > 0) return [r[0], r[1]];
+    bad(`${where}: ${what} is a number (exactly so many) or [least, most], up to ${MANY}; got ${quote(v)}.`);
+    return undefined;
+  };
+  const parcelName = (v: unknown, where: string): string | undefined => {
+    if (v instanceof ParcelRef) return v.name;
+    bad(`${where}: a parcel is needed, the value that block.input(...) or block.parcel(...) returned; got ${what(v)}.`);
+    return undefined;
+  };
+  const what = (v: unknown) => (v instanceof SquareRef ? `the square ${v.label}` : v instanceof ParcelRef ? `the parcel [${v.name}]`
+    : v && typeof v === "object" && "does" in v ? "a participant (its square is what participant.does(...) returns)" : quote(v));
+
+  const content = (v: unknown, where: string, usual: FlowContent): FlowContent => {
+    if (v === undefined) return usual;
+    const o = options(v, ["text", "files", "kind", "pick", "of"], where), c: FlowContent = {};
+    if (o.text !== undefined && typeof o.text !== "boolean") bad(`${where}: text is true or false; got ${quote(o.text)}.`);
+    if (o.text === true) c.text = true;
+    if (o.files !== undefined) c.files = range(o.files, where, "files");
+    if (o.kind !== undefined) {
+      if (KINDS.includes(o.kind as FlowKind)) c.kind = o.kind as FlowKind; else bad(`${where}: kind is one of ${KINDS.join(" | ")}; got ${quote(o.kind)}.`);
+      if (o.files === undefined) bad(`${where}: kind says what the files are: say how many of them too, e.g. { files: 2, kind: ${quote(o.kind)} }.`);
+    }
+    if ((o.pick === undefined) !== (o.of === undefined)) bad(`${where}: pick and of go together, e.g. { pick: 1, of: sketches }.`);
+    else if (o.pick !== undefined) {
+      c.pick = range(o.pick, where, "pick");
+      c.of = parcelName(o.of, `${where}, of`);
+      if (o.files !== undefined) bad(`${where}: a parcel with pick carries the picked files, it has no files of its own.`);
+      const from = s.parcels.find((p) => p.name === c.of);
+      if (from && !from.content.files) bad(`${where}: [${from.name}] has no files to pick from.`);
+    }
+    return c;
+  };
+  const parcel = (n: unknown, c: unknown, usual: FlowContent, where: string): ParcelRef => {
+    const p: FlowParcel = { name: name(n, where), content: content(c, where, usual), at: placeOf() ?? { line: 1, col: 1 } };
+    if (s.parcels.some((x) => x.name === p.name)) bad(`${where}: there is a parcel [${p.name}] already.`); else s.parcels.push(p);
+    return new ParcelRef(p.name);
+  };
+  const later = (where: string) => () => { bad(`${where} is not in this version of Focus.`); return dummy; };
+  const dummy: unknown = new Proxy(function () { /* stands for what is not there, so that the rest is read too */ }, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : dummy), apply: () => dummy });
+
+  const does = (who: string) => (w: unknown, o?: unknown) => {
+    const where = "does", text = name(w, where), id = `${who}/${text}`, label = `"${who || "user"}: ${text}"`;
+    const shows = options(o, ["shows"], where).shows;
+    if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
+    const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).flatMap((p) => parcelName(p, "does, shows") ?? []), at: placeOf() ?? { line: 1, col: 1 } };
+    if (s.squares.some((x) => x.id === id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else s.squares.push(q);
+    const on = (kind: "call" | "give", key: "asks" | "checks") => (fn: unknown) => {
+      if (typeof fn !== "function") return bad(`${kind === "call" ? "onCall" : "onGive"} takes a function; got ${quote(fn)}.`);
+      if (!who && kind === "call") return bad("onCall is for the squares of AIs: the user sees what is in shows.");
+      handlers[kind].set(id, fn as OnCall & OnGive);
+      q[key] = true;
+    };
+    return Object.assign(new SquareRef(id, label), { onCall: on("call", "asks"), onGive: on("give", "checks"), run: later("square.run"), face: later("square.face") });
+  };
+  const start = new SquareRef("start", "start"), end = new SquareRef("end", "end");
+  const block = {
+    start, end, person: { does: does("") },
+    input: (n: unknown, c?: unknown) => {
+      if (s.input) bad("block.input: a block has one input. More data: say it in its content or in the task's text.");
+      const p = parcel(n, c, { text: true, files: [0, MANY], kind: "any" }, "block.input");
+      s.input ||= p.name;
+      return p;
+    },
+    parcel: (n: unknown, c?: unknown) => parcel(n, c, {}, "block.parcel"),
+    ai: (kind: unknown, o?: unknown) => {
+      const where = "block.ai", k = AIS[String(kind).toLowerCase()], v = options(o, ["name", "prompt", "model", "effort"], where);
+      if (!k) bad(`${where}: the first word is one of claude, codex, gemini; got ${quote(kind)}.`);
+      const str = (key: string) => { if (v[key] !== undefined && typeof v[key] !== "string") bad(`${where}: ${key} is a string; got ${quote(v[key])}.`); return typeof v[key] === "string" ? (v[key] as string).trim() : ""; };
+      const own = str("name").replace(/\s+/g, " ") || AI_NAMES[k ?? "claude"], prompt = str("prompt");
+      if (!prompt) bad(`${where}: "${own}" has no prompt: who it is and what it is to do with the parcels.`);
+      if (s.ais.some((a) => a.name === own)) bad(`${where}: there is an AI "${own}" already: give this one another name.`);
+      else s.ais.push({ name: own, kind: k ?? "claude", prompt, ...(str("model") ? { model: str("model") } : {}), ...(str("effort") ? { effort: str("effort") } : {}), at: placeOf() ?? { line: 1, col: 1 } });
+      return { does: does(own) };
+    },
+    arrow: (from: unknown, to: unknown, p: unknown, o?: unknown) => {
+      const where = "block.arrow", v = options(o, ["rounds", "then", "button", "context", "back"], where), at = placeOf() ?? { line: 1, col: 1 };
+      const end1 = (x: unknown, word: string) => { if (x instanceof SquareRef) return x; bad(`${where}: ${word} is a square, block.start or block.end; got ${what(x)}.`); return undefined; };
+      const a = end1(from, "from"), b = end1(to, "to"), carried = parcelName(p, `${where}, the third word`);
+      if (a === end) bad(`${where}: nothing leaves block.end.`);
+      if (b === start) bad(`${where}: nothing comes to block.start.`);
+      if (a === start && carried && carried !== s.input) bad(`${where}: block.start gives the input [${s.input}] only, not [${carried}].`);
+      if (a !== start && carried && carried === s.input) bad(`${where}: the input [${carried}] is given by block.start only.`);
+      for (const k of ["context", "back"]) if (v[k] !== undefined && typeof v[k] !== "boolean") bad(`${where}: ${k} is true or nothing; got ${quote(v[k])}.`);
+      const then = v.then === undefined ? undefined : end1(v.then, "then");
+      if (v.rounds !== undefined && !(Number.isInteger(v.rounds) && Number(v.rounds) >= 1 && Number(v.rounds) <= 99)) bad(`${where}: rounds is how many times the work is done at most, 1 to 99; got ${quote(v.rounds)}.`);
+      if ((v.rounds === undefined) !== (v.then === undefined)) bad(`${where}: rounds and then go together: then says where the work goes when the rounds are used up.`);
+      if (v.context === true && v.rounds !== undefined) bad(`${where}: a valve stands on an arrow that wakes somebody, not on one with context.`);
+      if (v.button !== undefined && (typeof v.button !== "string" || !v.button.trim())) bad(`${where}: button is the text of the user's button; got ${quote(v.button)}.`);
+      if (v.button !== undefined && a && s.squares.find((q) => q.id === a.id)?.who !== "") bad(`${where}: button is for the arrows from the user's squares.`);
+      if (!a || !b || !carried) return;
+      const id = `${a.id}>${b.id}:${carried}`;
+      if (s.arrows.some((x) => x.id === id)) return bad(`${where}: this arrow is there already.`);
+      s.arrows.push({ id, from: a.id, to: b.id, parcel: carried, at, ...(typeof v.rounds === "number" && then ? { rounds: v.rounds, then: then.id } : {}),
+        ...(typeof v.button === "string" ? { button: v.button.trim() } : {}), ...(v.context === true ? { context: true as const } : {}), ...(v.back === true ? { back: true as const } : {}) });
+    },
+    block: later("A block inside a block"), code: { does: later("block.code") }, square: later("block.square"),
+  };
+  const flow = {
+    block: (n: unknown, o?: unknown) => {
+      if (s.block) { bad("A second block is not in this version of Focus: a scheme has one."); return dummy; }
+      if (o !== undefined) bad("flow.block takes the name alone in this version of Focus.");
+      s.block = name(n, "flow.block") || "?";
+      return block;
+    },
+  };
+  try {
+    const r: unknown = make(flow);
+    if (r instanceof Promise) { r.catch(() => undefined); faults.push({ line: 1, col: 1, text: "The scheme's function must not be async: it only declares the scheme. onCall and onGive may be async." }); }
+  } catch (e) { faults.push(faultOf(e, source)); return done(false); }
+  if (!s.block) { faults.push({ line: 1, col: 1, text: "Nothing is declared: begin with const block = flow.block(\"name\")." }); return done(false); }
+  if (!faults.length) faults.push(...whole(s));
+  return done(true);
+}
+
+/** What only the whole scheme shows. */
+function whole(s: FlowScheme): FlowFault[] {
+  const out: FlowFault[] = [], label = (q: FlowSquare) => `"${q.who || "user"}: ${q.what}"`;
+  if (!s.input) out.push({ line: 1, col: 1, text: "The block has no input: const input = block.input(\"name\"), then an arrow from block.start." });
+  if (!s.squares.length) out.push({ line: 1, col: 1, text: "The block has no squares: participant.does(\"what it does\")." });
+  if (out.length) return out;
+  const wakes = withThen(s.arrows.filter((a) => !a.context)), live = reach(wakes, "start");
+  for (const q of s.squares) {
+    if (!live.has(q.id)) out.push({ ...q.at, text: `Nothing ever wakes ${label(q)}: no arrow that wakes leads to it from block.start.` });
+    if (!s.arrows.some((a) => a.from === q.id)) out.push({ ...q.at, text: `${label(q)} gives nothing: it needs at least one arrow out${q.who ? "" : " (each one is a button)"}.` });
+    // what it picks from is before it
+    for (const a of s.arrows) if (a.from === q.id) { const of = s.parcels.find((p) => p.name === a.parcel)?.content.of; if (of && !q.shows.includes(of)) q.shows.push(of); }
+  }
+  if (!live.has("end")) out.push({ line: 1, col: 1, text: "The work never leaves the block: an arrow to block.end is needed." });
+  out.push(...markBack(s));
+  for (const p of s.parcels) if (!s.arrows.some((a) => a.parcel === p.name)) out.push({ ...p.at, warn: true, text: `No arrow carries [${p.name}].` });
+  for (const a of s.ais) {
+    if (!s.squares.some((q) => q.who === a.name)) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
+    for (const n of new Set(named(a.prompt))) if (!s.parcels.some((p) => p.name === n)) out.push({ ...a.at, warn: true, text: `The prompt of "${a.name}" names [${n}], there is no such parcel. Parcels: ${s.parcels.map((p) => `[${p.name}]`).join(", ")}.` });
+  }
+  return out;
+}
+
+/** An error the file itself threw, or its text that is no code. */
+export function faultOf(e: unknown, source: string): FlowFault {
+  const err = e instanceof Error ? e : new Error(String(e)), stack = err.stack ?? "";
+  let text = err.message.split("\n").map((l) => l.trim()).filter(Boolean)[0] ?? "error", at = placeOf(stack);
+  if (/import statement|Unexpected token 'export'/.test(text)) text += ". The file has one `export default` and no imports; Node's fs and path come with require(...).";
+  if (!at && err.name !== "TypeError") { const m = /\[(?:[^\]:]*:)?(\d+):(\d+)\]/.exec(stack); if (m) at = { line: Number(m[1]), col: Number(m[2]) }; }
+  if (/is not a function|Cannot read prop/.test(text)) text += ". flow: block. block: start, end, input, parcel, ai, person, arrow. A participant: does. A square: onCall, onGive.";
+  const line = at && source.split("\n")[at.line - 1]?.trim();
+  return { ...at, text: `${err.name === "Error" ? "" : `${err.name}: `}${text}${line ? ` In: ${line.slice(0, 100)}` : ""}` };
+}
+/** By their place, each once. */
+function tidy(list: FlowFault[]): FlowFault[] {
+  const seen = new Set<string>();
+  return list.filter((f) => { const k = `${f.line}:${f.text}`; return !seen.has(k) && !!seen.add(k); }).sort((a, b) => (a.warn ? 1 : 0) - (b.warn ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0));
+}
+
+/** The call as the scheme's code sees it: last and all give what is in the block at the moment of the call. */
+export const callView = (call: FlowCall, came: FlowGiven[], givens: FlowGiven[]): CallView => {
+  const of = (p: unknown) => givens.filter((g) => g.parcel === (p instanceof ParcelRef ? p.name : p));
+  return { id: call.id, n: call.n, came, last: (p) => of(p).at(-1), all: of };
+};

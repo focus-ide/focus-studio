@@ -1,0 +1,137 @@
+// The course of a workflow's run: where each parcel goes and who is called next. Plain rules over plain data: it starts no
+// programs and knows nothing of terminals and the window (run.ts does that part), so a run can be played without any AI.
+import type { FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowParcel, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
+import { above } from "./graph";
+
+/** What a participant gives. picked: which files of the parcel it chose from, from 1. */
+export interface Gift { parcel: string; text?: string; files?: FlowFile[]; picked?: number[] }
+
+export const squareOf = (s: FlowScheme, id: string): FlowSquare | undefined => s.squares.find((q) => q.id === id);
+export const parcelOf = (s: FlowScheme, name: string): FlowParcel | undefined => s.parcels.find((p) => p.name === name);
+export const givenOf = (r: FlowRun, no: number): FlowGiven | undefined => r.givens.find((g) => g.no === no);
+export const lastOf = (r: FlowRun, parcel: string): FlowGiven | undefined => r.givens.filter((g) => g.parcel === parcel).at(-1);
+export const callOf = (r: FlowRun, id: number): FlowCall | undefined => r.calls.find((c) => c.id === id);
+/** The parcels a square may give, each once, with the arrow that names its button. */
+export function waysOut(s: FlowScheme, square: string): { parcel: FlowParcel; button?: string }[] {
+  const out = new Map<string, { parcel: FlowParcel; button?: string }>();
+  for (const a of s.arrows) if (a.from === square) {
+    const has = out.get(a.parcel);
+    if (!has) out.set(a.parcel, { parcel: parcelOf(s, a.parcel)!, ...(a.button ? { button: a.button } : {}) }); else has.button ??= a.button;
+  }
+  return [...out.values()];
+}
+
+/** The work enters the block: the run begins with its input. */
+export function begin(s: FlowScheme, no: number, input: { text: string; files: FlowFile[] }, now = Date.now()): FlowRun {
+  const r: FlowRun = { no, state: "running", at: now, givens: [], calls: [], counts: {}, boxes: {} };
+  hand(s, r, { parcel: s.input, from: "start", text: input.text, files: input.files }, now);
+  settle(s, r, now);
+  return r;
+}
+
+/** A parcel goes by every arrow of its name. */
+function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at">, now: number): FlowGiven {
+  const given: FlowGiven = { ...g, no: (r.givens.at(-1)?.no ?? 0) + 1, round: r.givens.filter((x) => x.parcel === g.parcel).length + 1, at: now };
+  r.givens.push(given);
+  for (const a of s.arrows) if (a.from === g.from && a.parcel === g.parcel) {
+    let to = a.to, over: number | undefined;
+    if (a.rounds !== undefined) {
+      const n = r.counts[a.id] = (r.counts[a.id] ?? 0) + 1;
+      if (n >= a.rounds) { to = a.then!; over = n; }
+    }
+    if (to === "end") { r.state = "done"; r.endAt = now; } else (r.boxes[to] ??= []).push({ given: given.no, arrow: a.id, ...(over ? { over } : {}) });
+  }
+  return given;
+}
+
+const arrowOf = (s: FlowScheme, id: string): FlowArrow | undefined => s.arrows.find((a) => a.id === id);
+const wakes = (s: FlowScheme, c: FlowCame) => c.over !== undefined || !arrowOf(s, c.arrow)?.context;
+
+/** Calls every square whose time has come: something that wakes it lies before it, and above it nobody works or is about to, so all
+ *  that could come in this round has come. */
+function settle(s: FlowScheme, r: FlowRun, now: number) {
+  if (r.state !== "running") return;
+  const busy = (id: string) => r.calls.some((c) => c.square === id && c.state !== "done"), due = (id: string) => (r.boxes[id] ?? []).some((c) => wakes(s, c));
+  const ready = s.squares.filter((q) => due(q.id) && !busy(q.id) && !above(s, q.id).some((u) => busy(u) || due(u)));
+  for (const q of ready) {
+    const came = r.boxes[q.id];
+    delete r.boxes[q.id];
+    // the circle is entered anew, not by its own valve: its valves count from zero
+    if (came.some((c) => wakes(s, c) && (c.over !== undefined || arrowOf(s, c.arrow)?.rounds === undefined)))
+      for (const a of s.arrows) if (a.rounds !== undefined && a.to === q.id) delete r.counts[a.id];
+    r.calls.push({ id: (r.calls.at(-1)?.id ?? 0) + 1, square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
+      shows: q.shows.flatMap((p) => lastOf(r, p)?.no ?? []), state: "waiting", at: now });
+  }
+}
+
+/** The calls to make now: an AI does one at a time, in the order they came; the user's all stand open. */
+export function toAsk(s: FlowScheme, r: FlowRun): FlowCall[] {
+  if (r.state !== "running") return [];
+  const taken = new Set(r.calls.filter((c) => c.state === "open").map((c) => squareOf(s, c.square)!.who)), out: FlowCall[] = [];
+  for (const c of r.calls) if (c.state === "waiting") {
+    const who = squareOf(s, c.square)!.who;
+    if (who && taken.has(who)) continue;
+    taken.add(who);
+    out.push(c);
+  }
+  return out;
+}
+
+const list = (names: string[]) => names.map((n) => `[${n}]`).join(", ");
+const many = ([lo, hi]: [number, number]) => (lo === hi ? `exactly ${lo}` : lo === 0 ? `up to ${hi}` : `${lo} to ${hi}`);
+/** What a parcel is to hold, in words. */
+export function holds(p: FlowParcel): string {
+  const c = p.content, kind = c.kind && c.kind !== "any" ? ` (${c.kind})` : "";
+  const parts = [...(c.text ? ["a text"] : []), ...(c.files ? [`${many(c.files)} file(s)${kind}`] : []), ...(c.pick ? [`pick: ${many(c.pick)} of the files of [${c.of}] by their numbers`] : [])];
+  return parts.join(" and ") || "nothing, its name says it all";
+}
+
+/** What of a parcel's text and files is not as it should be; undefined: nothing. */
+export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files">): string | undefined {
+  const c = p.content, files = g.files ?? [], should = `[${p.name}] holds ${holds(p)}`;
+  if (c.text && !g.text?.trim()) return `${should}: the text is empty.`;
+  if (!c.files) return files.length ? `${should}: it carries no files.` : undefined;
+  if (files.length < c.files[0] || files.length > c.files[1]) return `${should}; got ${files.length} file(s).`;
+  const other = c.kind && c.kind !== "any" ? files.filter((f) => f.kind !== c.kind) : [];
+  return other.length ? `${should}; these are not: ${other.map((f) => f.name).join(", ")}.` : undefined;
+}
+/** Why a gift cannot be taken; undefined: it can. */
+export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g: Gift): string | undefined {
+  if (r.state !== "running") return "The run is over: nothing more is taken.";
+  if (!call) return `There is no such call. Open: ${r.calls.filter((c) => c.state === "open").map((c) => c.id).join(", ") || "none"}.`;
+  if (call.state === "done") return `Call ${call.id} is closed: [${givenOf(r, call.gave ?? 0)?.parcel ?? "?"}] was taken already. End your turn.`;
+  const outs = waysOut(s, call.square), p = outs.find((o) => o.parcel.name === g.parcel)?.parcel;
+  if (!p) return `This square does not give [${g.parcel}]. It gives one of: ${outs.map((o) => `[${o.parcel.name}] - ${holds(o.parcel)}`).join("; ")}.`;
+  const c = p.content, picked = g.picked ?? [], should = `[${p.name}] holds ${holds(p)}`, wrong = wrongIn(p, g);
+  if (wrong) return wrong;
+  if (c.pick) {
+    const from = pickFrom(s, r, call, p)?.files ?? [], twice = new Set(picked).size !== picked.length;
+    if (picked.length < c.pick[0] || picked.length > c.pick[1] || twice) return `${should}; got ${picked.length ? picked.join(", ") : "none"}.`;
+    const no = picked.filter((n) => !(n >= 1 && n <= from.length));
+    if (no.length) return `${should}; there is no number ${no.join(", ")} among its ${from.length}.`;
+  } else if (picked.length) return `${should}: nothing is picked for it.`;
+  return undefined;
+}
+/** The very parcel a call picks from: the one that was before the participant at the call. */
+export function pickFrom(s: FlowScheme, r: FlowRun, call: FlowCall, p: FlowParcel): FlowGiven | undefined {
+  return p.content.of ? call.shows.map((n) => givenOf(r, n)).find((g) => g?.parcel === p.content.of) ?? lastOf(r, p.content.of) : undefined;
+}
+
+/** The parcel a gift that refusal() let through makes. */
+export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<FlowGiven, "no" | "round" | "at"> {
+  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p);
+  return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files: p.content.pick ? (g.picked ?? []).map((n) => from!.files[n - 1]) : g.files ?? [] };
+}
+/** The call is closed, its parcel goes on. */
+export function give(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift, now = Date.now()): FlowGiven {
+  const parcel = made(s, r, call, g);
+  Object.assign(call, { state: "done", doneAt: now, trouble: undefined });
+  const given = hand(s, r, parcel, now);
+  call.gave = given.no;
+  settle(s, r, now);
+  return given;
+}
+
+export function stop(r: FlowRun, why: string, now = Date.now()) {
+  if (r.state === "running") Object.assign(r, { state: "stopped", why, endAt: now });
+}

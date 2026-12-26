@@ -12,6 +12,7 @@ import { log } from "../core/log";
 import { killTree, sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { dropCopyData, ownCopy, removeCopyWithRetry, waitGone, worktrees } from "../git/branchCopies";
+import { flowClosed } from "../flow/run";
 import * as Versions from "../git/versions";
 import * as G from "../git/git";
 import { lastParts, treeCache } from "../git/gitPause";
@@ -53,7 +54,8 @@ function keepChat(id: string, title: string) {
 export async function closeTab(id: string, atQuit = false) {
   const tab = tabs.get(id);
   if (!tab) return;
-  const pids = tab.members.flatMap(stopMember), talked = tab.members.some((m) => m.session && (m.kind !== "claude" || sessionExists(m.session, m.sub)));
+  flowClosed(id);
+  const pids = [...tab.members, ...(tab.workers ?? [])].flatMap(stopMember), talked = tab.members.some((m) => m.session && (m.kind !== "claude" || sessionExists(m.session, m.sub)));
   const empty = !atQuit && !talked && !!tabStates.get(id) && homeEmpty(tab.home, tabState(id));
   savedTabs.set(id, { key: id, home: tab.home, title: titleOf(tab), skin: tab.skin });
   stopResult(id);

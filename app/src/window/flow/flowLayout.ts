@@ -1,0 +1,205 @@
+// Where a scheme's parts stand in the Workflow frame, in pixels. The squares stand in a column, everything goes down; an arrow to the
+// next square runs straight, one past other squares takes a lane at their right and comes into its square from above (the square is
+// made that wide), one that leads back takes a lane at the left, the shorter the closer. Two steps: across() gives the widths, the
+// frame measures how high the parts are at them, down() gives the rest. Plain numbers, nothing is drawn here.
+import type { FlowArrow, FlowScheme } from "../../flowTypes.js";
+
+export interface Spot { x: number; y: number }
+export interface Box extends Spot { w: number; h: number }
+/** A line: the arrows it stands for; tip: where its head points (down, or right into a square's side); joint: it branches off there. */
+export interface FlowLine { ids: string[]; parcel: string; d: string; tip?: Spot & { right?: true }; joint?: Spot; dash?: true }
+/** A line at the left: up from its square to those above it, or down from a valve. */
+interface Left { key: string; parcel: string; ids: string[]; from: number; to: number[]; lane: number; x: number; lo: number; hi: number; valve?: string; then?: string }
+interface Right { a: FlowArrow; from: number; to: number; joint: boolean; x: number }
+export interface Across {
+  rows: string[]; width: number; left: number; center: number; block: { x: number; w: number };
+  widths: Map<string, number>; mids: Map<number, FlowArrow[]>; rights: Right[]; lefts: Left[];
+}
+export interface FlowPlan {
+  w: number; h: number; block: Box; boxes: Map<string, Box>; lines: FlowLine[];
+  /** The middles of the parcels' names, by the first arrow of the line ("<id>!": the valve's other way), and of the valves. */
+  labels: Map<string, Spot>; valves: Map<string, Spot>;
+}
+
+const PAD = 14, INNER = 20, WIDTH = 300, WIDER = 430, MORE = 130, PILL = 340;
+const LANE = 64, TOP = 12, JOINT = 13, TIP = 11, GAP = 78, VALVE = 25, ROUND = 14;
+
+/** The squares from top to bottom: each after all that lead down to it, else as they are written. */
+export function flowOrder(s: FlowScheme): string[] {
+  const left = s.squares.map((q) => q.id), out: string[] = [];
+  const into = new Map(left.map((id) => [id, new Set(s.arrows.flatMap((a) => (a.back ? [] : [...(a.to === id ? [a.from] : []), ...(a.then === id ? [a.from] : [])])).filter((f) => f !== "start" && f !== id))]));
+  while (left.length) {
+    const i = Math.max(0, left.findIndex((id) => [...into.get(id)!].every((f) => out.includes(f))));
+    out.push(...left.splice(i, 1));
+  }
+  return out;
+}
+
+/** labelW: how wide a name is, by its key; wide: the squares that are open for the user. */
+export function across(s: FlowScheme, avail: number, labelW: (key: string) => number, wide: Set<string>): Across {
+  const rows = ["start", ...flowOrder(s), "end"], row = (id: string) => rows.indexOf(id);
+  const mids = new Map<number, FlowArrow[]>(), rights: Right[] = [], lefts: Left[] = [];
+  for (const a of s.arrows) {
+    const from = row(a.from), to = row(a.to);
+    if (to === from + 1) mids.set(from, [...(mids.get(from) ?? []), a]);
+    else if (to > from && !a.rounds) rights.push({ a, from, to, joint: false, x: 0 });
+    else {
+      const has = a.rounds ? undefined : lefts.find((l) => !l.valve && !l.then && l.from === from && l.parcel === a.parcel && (l.to[0] <= from) === (to <= from));
+      if (has) { has.ids.push(a.id); has.to.push(to); } else lefts.push({ key: a.id, parcel: a.parcel, ids: [a.id], from, to: [to], lane: 0, x: 0, lo: 0, hi: 0, ...(a.rounds ? { valve: a.id } : {}) });
+    }
+    if (a.rounds && a.then) lefts.push({ key: `${a.id}!`, parcel: a.parcel, ids: [`${a.id}!`], from, to: [row(a.then)], lane: 0, x: 0, lo: 0, hi: 0, then: a.id });
+  }
+  for (const r of rights) r.joint = !!mids.get(r.from)?.some((a) => a.parcel === r.a.parcel);
+
+  // the lanes at the left: what they take of the height, in rows; a valve's other way stands outside of the valve
+  for (const l of lefts) {
+    const parent = l.then ? lefts.find((x) => x.valve === l.then) : undefined, far = l.to.reduce((a, b) => (Math.abs(b - l.from) > Math.abs(a - l.from) ? b : a));
+    const at = !l.then ? l.from : parent ? l.from - 0.6 : l.from + 0.5; // where it begins: its square's side, or the valve near it
+    [l.lo, l.hi] = far <= at ? [far + 0.6, l.then ? at : l.from + 0.4] : [l.then ? at : l.from + 0.6, far + 0.4];
+    if (far === l.from) [l.lo, l.hi] = [far + 0.4, far + 0.6];
+  }
+  const len = (l: Left): number => { const p = l.then ? lefts.find((x) => x.valve === l.then) : undefined; return Math.max(l.hi - l.lo, p ? len(p) + 0.01 : 0); };
+  const done: Left[] = [];
+  for (const l of [...lefts].sort((a, b) => len(a) - len(b))) {
+    const p = l.then ? done.find((x) => x.valve === l.then) : undefined;
+    for (l.lane = p ? p.lane + 1 : 0; done.some((x) => x.lane === l.lane && x.lo < l.hi && l.lo < x.hi); l.lane++);
+    done.push(l);
+  }
+  const lanes = lefts.length ? Math.max(...lefts.map((l) => l.lane)) + 1 : 0;
+  const half = (key: string) => labelW(key) / 2, first = Math.max(VALVE + 16, ...lefts.filter((l) => l.lane === 0).map((l) => half(l.key) + 12));
+  const last = Math.max(16, ...lefts.filter((l) => l.lane === lanes - 1).map((l) => half(l.key)));
+  // the names of the block's parcels stand left of the line from the start, so there is place for them
+  const left = PAD + Math.max(INNER + (lanes ? first + (lanes - 1) * LANE + last : 0), 250 - WIDTH / 2);
+  for (const l of lefts) l.x = left - first - l.lane * LANE;
+
+  // the lanes at the right, from the upper target to the lower
+  const right = new Map(rows.map((id) => [id, WIDTH + (wide.has(id) ? MORE : 0)]));
+  right.set("start", WIDTH / 2 + PILL / 2);
+  right.set("end", WIDTH / 2 + PILL / 2);
+  for (const to of rows.keys()) {
+    let x = 0;
+    for (const r of rights.filter((q) => q.to === to).sort((a, b) => b.from - a.from)) {
+      const past = rows.slice(r.from + (r.joint ? 1 : 0), to).filter((id) => id !== "start");
+      r.x = Math.max(x, WIDTH / 2 + 40, ...past.map((id) => right.get(id)!)) + half(r.a.id) + 12;
+      x = r.x + half(r.a.id);
+      right.set(rows[to], Math.max(right.get(rows[to])!, r.x + 28));
+    }
+  }
+  const most = Math.max(WIDTH / 2 + 240, ...right.values(), ...rights.map((r) => r.x + half(r.a.id)));
+  const need = left + most + INNER + PAD, more = Math.min(WIDER - WIDTH, Math.max(0, avail - need)), width = need + more;
+  for (const r of rights) r.x += left + more;
+  const widths = new Map([...right].map(([id, w]) => [id, id === "start" || id === "end" ? w - (WIDTH - PILL) / 2 : w + more]));
+  for (const id of ["start", "end"]) if (rights.some((r) => rows[r.to] === id)) widths.set(id, widths.get(id)! + more / 2);
+  return { rows, width, left, center: left + (WIDTH + more) / 2, block: { x: PAD, w: width - 2 * PAD }, widths, mids, rights, lefts };
+}
+
+/** A way through these points, its corners round. */
+function way(...p: Spot[]): string {
+  let d = `M${p[0].x},${p[0].y}`;
+  for (let i = 1; i < p.length; i++) {
+    const b = p[i], c = p[i + 1];
+    if (!c) { d += `L${b.x},${b.y}`; break; }
+    const a = p[i - 1], one = Math.hypot(b.x - a.x, b.y - a.y), two = Math.hypot(c.x - b.x, c.y - b.y), r = Math.min(ROUND, one / 2, two / 2);
+    if (r < 1) { d += `L${b.x},${b.y}`; continue; }
+    d += `L${b.x - ((b.x - a.x) / one) * r},${b.y - ((b.y - a.y) / one) * r}Q${b.x},${b.y} ${b.x + ((c.x - b.x) / two) * r},${b.y + ((c.y - b.y) / two) * r}`;
+  }
+  return d;
+}
+
+/** heights: of the squares, "start" and "end" at the widths across() gave, "head" - the block's header; label: a name's size. */
+export function down(s: FlowScheme, p: Across, heights: (id: string) => number, label: (key: string) => { w: number; h: number }): FlowPlan {
+  const { rows, center } = p, end = rows.length - 1, H = (i: number) => heights(rows[i]);
+  const stack = (i: number) => (p.mids.get(i) ?? []).reduce((h, a) => h + label(a.id).h + 7 + (a.rounds ? 2 * VALVE + 10 : 0), 0);
+  const joints = (i: number) => p.rights.filter((r) => r.from === i && r.joint);
+  const head = heights("head"), more = new Map<number, number>();
+
+  // the lines at a square's left side, from above: those that go up from it, the inner lanes first; then those that go down, the outer
+  // first - so they do not cross
+  const farOf = (l: Left) => l.to.reduce((a, b) => (Math.abs(b - l.from) > Math.abs(a - l.from) ? b : a));
+  const ports = (i: number) => p.lefts.flatMap((l) => [
+    ...(l.from === i && !l.then ? [{ l, end: false, up: farOf(l) < i }] : []),
+    ...(l.to.includes(i) ? [{ l, end: true, up: l.from <= i }] : []),
+  ]).sort((a, b) => Number(b.up) - Number(a.up) || (a.up ? a.l.lane - b.l.lane : b.l.lane - a.l.lane));
+  const place = () => {
+    const y: number[] = [TOP], boxes = new Map<string, Box>();
+    let blockY = 0, blockEnd = 0;
+    for (let i = 0; i <= end; i++) {
+      const at = y[i] + H(i), extra = more.get(i) ?? 0;
+      if (i === 0) { blockY = at + 16 + stack(0) + 8; y[1] = blockY + head + 14 + joints(0).length * JOINT + 24 + extra; }
+      else if (i === end - 1) { blockEnd = at + Math.max(28, 18 + stack(i) + 10 + joints(i).length * JOINT) + extra; y[end] = blockEnd + 40; }
+      else if (i < end) y[i + 1] = at + Math.max(GAP, 16 + joints(i).length * JOINT + stack(i) + 24) + extra;
+      const pill = i === 0 || i === end;
+      boxes.set(rows[i], { x: pill ? center - PILL / 2 : p.left, y: y[i], w: p.widths.get(rows[i])!, h: H(i) });
+    }
+    const port = (l: Left, i: number, isEnd: boolean) => {
+      const all = ports(i), k = all.findIndex((x) => x.l === l && x.end === isEnd), b = boxes.get(rows[i])!;
+      return b.y + (b.h * (k + 1)) / (all.length + 1);
+    };
+    return { boxes, blockY, blockEnd, port };
+  };
+  let at = place();
+  // a valve and a name need their height between two squares
+  for (const l of p.lefts) if (!l.then) {
+    const far = farOf(l), room = Math.abs(at.port(l, l.from, false) - at.port(l, far, true));
+    const need = label(l.key).h + 34 + (l.valve ? 2 * VALVE + 14 : 0), gap = Math.max(1, Math.min(l.from, far));
+    if (room < need && far !== l.from) { more.set(gap, Math.max(more.get(gap) ?? 0, need - room)); at = place(); }
+  }
+
+  const { boxes, port } = at, lines: FlowLine[] = [], labels = new Map<string, Spot>(), valves = new Map<string, Spot>(), taken: Box[] = [];
+  const box = (i: number) => boxes.get(rows[i])!, bottom = (i: number) => box(i).y + box(i).h;
+  const hits = (b: Box) => taken.some((t) => t.x < b.x + b.w && b.x < t.x + t.w && t.y < b.y + b.h && b.y < t.y + t.h);
+  const take = (x: number, y: number, w: number, h: number) => taken.push({ x: x - w / 2, y: y - h / 2, w, h });
+  /** A name on a lane: as near to the wanted height as nothing lies. */
+  const name = (key: string, x: number, want: number, lo: number, hi: number) => {
+    const { w, h } = label(key), a = lo + h / 2 + 8, b = Math.max(a, hi - h / 2 - 8), from = Math.min(b, Math.max(a, want));
+    let y = from;
+    for (let k = 0; k < 120; k++) {
+      const try_ = from + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 6;
+      if (try_ >= a && try_ <= b && !hits({ x: x - w / 2 - 2, y: try_ - h / 2 - 3, w: w + 4, h: h + 6 })) { y = try_; break; }
+    }
+    labels.set(key, { x, y });
+    take(x, y, w, h);
+  };
+
+  // straight down: the names one under another on the line
+  for (const [i, list] of p.mids) {
+    const y0 = bottom(i), y1 = box(i + 1).y - 3, room = i === 0 ? at.blockY - y0 : i === end - 1 ? at.blockEnd - y0 : y1 - TIP - y0 - joints(i).length * JOINT, off = i > 0 && i < end - 1 ? joints(i).length * JOINT : 0;
+    let y = y0 + off + (room - stack(i)) / 2 + 3;
+    for (const a of list) {
+      const h = label(a.id).h;
+      labels.set(a.id, { x: center, y: y + h / 2 });
+      y += h + 7;
+      if (a.rounds) { valves.set(a.id, { x: center, y: y + VALVE }); y += 2 * VALVE + 10; }
+    }
+    lines.push({ ids: list.map((a) => a.id), parcel: list.length === 1 ? list[0].parcel : "", d: way({ x: center, y: y0 + 2 }, { x: center, y: y1 - TIP + 2 }), tip: { x: center, y: y1 } });
+  }
+  // past other squares, at the right
+  for (const r of p.rights) {
+    const k = joints(r.from).indexOf(r), b = box(r.from), y1 = box(r.to).y - 3, first = r.from === 0;
+    const y0 = !r.joint ? b.y + b.h / 2 : first ? box(1).y - 26 - k * JOINT : bottom(r.from) + 12 + k * JOINT;
+    lines.push({ ids: [r.a.id], parcel: r.a.parcel, d: way({ x: r.joint ? center : b.x + b.w + 3, y: y0 }, { x: r.x, y: y0 }, { x: r.x, y: y1 - TIP + 2 }), tip: { x: r.x, y: y1 },
+      ...(r.joint ? { joint: { x: center, y: y0 } } : {}) });
+  }
+  for (const r of p.rights) { const lo = r.joint ? (r.from === 0 ? box(1).y - 20 : bottom(r.from) + 20) : bottom(r.from) - box(r.from).h / 2; name(r.a.id, r.x, (lo + box(r.to).y - 14) / 2, lo, box(r.to).y - 14); }
+  // back, at the left: first every piece that lies across, so that no name covers one
+  const ends = p.lefts.map((l) => {
+    const tos = l.to.map((i) => ({ i, y: port(l, i, true) })), far = tos.reduce((a, b) => (Math.abs(b.i - l.from) > Math.abs(a.i - l.from) ? b : a));
+    return { l, tos, far, y0: l.then ? 0 : port(l, l.from, false) };
+  });
+  for (const e of ends) for (const y of [...(e.l.then ? [] : [e.y0]), ...e.tos.map((x) => x.y)]) taken.push({ x: e.l.x, y: y - 4, w: p.left - e.l.x, h: 8 });
+  for (const e of ends) if (e.l.valve) {
+    const up = e.far.y < e.y0, y = e.y0 + (up ? -1 : 1) * (VALVE + 14);
+    valves.set(e.l.valve, { x: e.l.x, y });
+    take(e.l.x, y, 2 * VALVE + 4, 2 * VALVE + 4);
+  }
+  for (const { l, tos, far, y0 } of ends) {
+    const x = l.x, from = l.then ? valves.get(l.then)! : undefined, start = from ? from.y : y0, into = (i: number) => box(i).x - 3;
+    const head = (i: number, y: number): Spot & { right: true } => ({ x: into(i), y, right: true });
+    lines.push({ ids: l.ids, parcel: l.parcel, d: way({ x: from ? from.x - VALVE : p.left - 3, y: start }, { x, y: start }, { x, y: far.y }, { x: into(far.i) - TIP + 2, y: far.y }), tip: head(far.i, far.y), ...(l.then ? { dash: true as const } : {}) });
+    for (const o of tos) if (o !== far) lines.push({ ids: l.ids, parcel: l.parcel, d: way({ x, y: o.y }, { x: into(o.i) - TIP + 2, y: o.y }), tip: head(o.i, o.y), joint: { x, y: o.y } });
+    const valve = l.valve ? valves.get(l.valve) : undefined, lo = Math.min(valve && far.y > y0 ? valve.y + VALVE : start, far.y), hi = Math.max(valve && far.y < y0 ? valve.y - VALVE : start, far.y);
+    name(l.key, x, valve && far.y < y0 && hi - lo < 260 ? hi : (lo + hi) / 2, lo, hi);
+  }
+  const last = box(end);
+  return { w: p.width, h: last.y + last.h + 56, block: { x: p.block.x, y: at.blockY, w: p.block.w, h: at.blockEnd - at.blockY }, boxes, lines, labels, valves };
+}

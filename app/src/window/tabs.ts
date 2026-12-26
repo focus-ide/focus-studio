@@ -57,6 +57,7 @@ export async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>, bac
   if (restore) t.restore(restore); else if (typeof draft === "string") t.restore({ draft });
   if (restore?.right) tabStrip.setRight(t.tabEl);
   pages.set(t.info.id, t);
+  if (opts.flow !== undefined) t.frames.open("workflow", "user");
   if (!keep || (!current && !restoring)) activate(t);
   else if (!restoring) t.tabEl.classList.add("fresh");
   t.start();

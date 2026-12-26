@@ -203,6 +203,14 @@ contextBridge.exposeInMainWorld("focusApi", {
   grabKeyGet: () => ipcRenderer.invoke("grab-key-get"),
   grabKeySet: (k: string) => ipcRenderer.invoke("grab-key-set", k),
   onGrabKey: (cb: (held: boolean) => void) => ipcRenderer.on("grab-key", (_e, held) => cb(held === true)),
+  // the tab's workflow: what its frame shows (FlowShot), the user's answer at their square ("" or why it was not taken)
+  flowGet: (id: string, seen: boolean) => ipcRenderer.invoke("flow-get", id, seen),
+  flowGive: (id: string, call: number, a: unknown) => ipcRenderer.invoke("flow-give", id, call, a),
+  flowList: () => ipcRenderer.invoke("flow-list"),
+  flowFolder: () => ipcRenderer.send("flow-folder"),
+  flowStop: (id: string) => ipcRenderer.send("flow-stop", id),
+  flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),
+  onFlow: (cb: (id: string, shot: unknown, front: boolean) => void) => ipcRenderer.on("flow", (_e, id, shot, front) => cb(id, shot, front)),
   onResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("result", (_e, id, i) => cb(id, i)),
   onResultReload: (cb: (id: string, files: string[]) => void) =>
     ipcRenderer.on("result-reload", (_e, id, files) => cb(id, Array.isArray(files) ? files.map(String) : [])),

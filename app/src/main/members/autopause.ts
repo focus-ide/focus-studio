@@ -8,6 +8,7 @@ import { win } from "../core/appState";
 import { log } from "../core/log";
 import { loadSettings, saveSettings } from "../core/settings";
 import { tr, uiLang } from "../core/strings";
+import { flowLimits } from "../flow/run";
 import { fullName, type Member, presentIn, tabs } from "../tabs/tabs";
 import { claudeWroteAt } from "./claudeSessions";
 import { limits } from "./limits";
@@ -57,7 +58,7 @@ const autoWorking = (m: Member) => !!m.pty && (m.kind === "claude" ? m.state ===
 const sameWindow = (key: string, w: { kind: LimitKind; resets: number }) => { const [k, at] = key.split(":"); return k === w.kind && Math.abs(Number(at) - w.resets) < 120; };
 
 /** A moment, for the AIs or in the interface's language: "14:20", or "Mon 14:20" when it is not today. */
-function autoWhen(unix: number, lang = "en-GB"): string {
+export function autoWhen(unix: number, lang = "en-GB"): string {
   const d = new Date(unix * 1000), hm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString(lang, { weekday: "short" })} ${hm}`;
 }
@@ -212,6 +213,7 @@ export function autoCheckAll(only?: string, moved = false) {
     for (const [time, who] of held) postToChat(t.id, "focus", tr("main.autoHeld", { names: who.join(", "), time }));
     if (back) postToChat(t.id, "focus", tr("main.autoBack", { names: back }), { quiet: true });
   }
+  flowLimits();
 }
 
 export function registerAutopauseIpc() {

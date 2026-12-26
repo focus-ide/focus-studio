@@ -58,6 +58,7 @@ export function startMember(m: Member, keep = false) {
 /** Whether its conversation goes on: only within a day of its last work there, or when the tab has no chat to start from;
  *  otherwise it starts fresh, and its rules send it to the summary and the end of the chat first (goesOn). */
 export function conversationOf(m: Member, keep: boolean): { resume?: string; goesOn: boolean } {
+  if (m.worker) return { resume: keep ? m.session : undefined, goesOn: false };
   const talked = tabState(m.tab.id).msgs.some((x) => x.from !== "focus");
   let at: number | undefined;
   if (m.session) {

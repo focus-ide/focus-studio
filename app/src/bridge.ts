@@ -10,6 +10,7 @@ import type { SubsApi } from "./window/subsPage.js";
 import type { VoiceApi } from "./window/voiceModels.js";
 import type { ResultApi, ResultInfo } from "./window/resultFrame.js";
 import type { BoardApi } from "./window/boardFrame.js";
+import type { FlowApi } from "./window/flow/flowFrame.js";
 import type { SkinInfo } from "./window/skins.js";
 import type { YtState } from "./window/youtube.js";
 import type { Verdict } from "./window/reviewVerdict.js";
@@ -50,6 +51,8 @@ export interface CreateOpts {
   message?: string; repo?: string;
   home?: string;
   project?: string;
+  /** A workflow is open in it; "": a new one is to be made there. */
+  flow?: string;
   restored?: boolean; key?: string;
 }
 
@@ -75,7 +78,7 @@ export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: num
 
 export interface SlashItem { name: string; description?: string; source?: string }
 
-export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, SubsApi, VoiceApi, ResultApi, BoardApi {
+export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, SubsApi, VoiceApi, ResultApi, BoardApi, FlowApi {
   getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[]; firstTime: boolean }>;
   startup(): Promise<{ project?: string; state?: UiState }>;
   saveState(s: UiState): void;

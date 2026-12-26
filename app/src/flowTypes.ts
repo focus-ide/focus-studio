@@ -1,0 +1,60 @@
+// Shapes of a workflow shared by the main process, the scheme's own process and the window (types only).
+import type { MemberInfo, MemberKind } from "./tabTypes";
+
+/** What a file of a parcel is, by its extension. */
+export type FlowKind = "image" | "model" | "video" | "audio" | "code" | "any";
+/** Where in the scheme's file something is said (1-based). */
+export interface FlowAt { line: number; col: number }
+
+/** What a parcel holds. files, pick: the least and the most; of: the parcel whose files are picked from. */
+export interface FlowContent { text?: true; files?: [number, number]; kind?: FlowKind; pick?: [number, number]; of?: string }
+/** A parcel lives inside the block under its name. */
+export interface FlowParcel { name: string; content: FlowContent; at: FlowAt }
+/** An AI of the block: made once, when the work enters it; it remembers everything until the work leaves. */
+export interface FlowAi { name: string; kind: MemberKind; prompt: string; model?: string; effort?: string; at: FlowAt }
+/** One thing a participant does: a call of it. who: an AI's name, "" = the person. shows: parcels put before it as they are at the
+ *  call. asks, checks: the scheme's own code runs before the call and on what was given. */
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; at: FlowAt }
+/** Carries one parcel. from: a square's id or "start"; to: a square's id or "end".
+ *  rounds: the valve - the parcel that is the rounds-th to come goes to `then` instead. context: it comes along, it wakes nobody.
+ *  back: it leads up (found by the build). button: the person's button for it. */
+export interface FlowArrow {
+  id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; button?: string; context?: true; back?: true; at: FlowAt;
+}
+export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[] }
+
+/** What is wrong in a scheme's file, or worth a look (warn). */
+export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
+/** A build of a scheme's file. */
+export interface FlowBuild { scheme?: FlowScheme; faults: FlowFault[] }
+
+export interface FlowFile { name: string; path: string; kind: FlowKind; size: number }
+/** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name it is. */
+export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number }
+/** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
+export interface FlowCame { given: number; arrow: string; over?: number }
+
+/** A call of a square. waiting: its participant is busy with another one; open: it was asked; done: its parcel was given.
+ *  trouble: why it stands - it said it cannot (cannot), ended its turn with nothing (silent), its account is at a limit (limit), its
+ *  program or the scheme's own code failed (failed). */
+export interface FlowCall {
+  id: number; square: string; n: number; came: FlowCame[]; shows: number[]; state: "waiting" | "open" | "done"; at: number;
+  askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed"; text: string; at: number };
+}
+export interface FlowRun {
+  no: number; state: "running" | "done" | "stopped"; at: number; endAt?: number; why?: string;
+  givens: FlowGiven[]; calls: FlowCall[];
+  /** How many parcels came to each valve since its round began. */
+  counts: Record<string, number>;
+  /** What came to a square and waits for its next call. */
+  boxes: Record<string, FlowCame[]>;
+}
+
+/** What the Workflow frame shows: a scheme of the tab, and its run. changed: the file was edited since the run began, the edit
+ *  counts from the next one. workers: the AIs of the run that were started, by their names in the scheme. */
+export interface FlowShot {
+  name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; changed?: true;
+  workers: Record<string, MemberInfo>;
+}
+/** The user's answer at their square. files: paths; picked: numbers from 1. */
+export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[] }

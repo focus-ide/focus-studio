@@ -360,6 +360,9 @@ export class ChatPane {
     this.drawTyping();
   }
 
+  /** The AIs of the tab's workflow: here only when their programs ask something. */
+  flowAis: () => MemberInfo[] = () => [];
+
   /** At the end of the list the cards of the missed alarms, then one per AI: its question's card, or "… is typing" in its colours while it works, or that its
    *  helpers work while it is free itself. A message of it that just came hides its bubble for a moment (the message took its place). */
   drawTyping() {
@@ -379,6 +382,7 @@ export class ChatPane {
       }
       want.push(b);
     }
+    for (const m of this.flowAis()) { const card = this.asks.card(m.id); if (card) want.push(card); }
     // only what differs is touched: a word being typed into a card's field stays
     let changed = false;
     want.forEach((e, i) => { if (this.typing.children[i] !== e) { this.typing.insertBefore(e, this.typing.children[i] ?? null); changed = true; } });

@@ -1,7 +1,6 @@
 // Starting ChatGPT (Codex) in an AI's terminal, with Focus's tools and rules.
 import * as fs from "fs";
 import type { IPty } from "@lydell/node-pty";
-import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
@@ -17,7 +16,7 @@ import { codexSignals, codexState, readHelpers, readRollout } from "./codexSessi
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { screenMoved, showMember } from "./memberState";
 import { noteProgram } from "./programs";
-import { cannotStart, cliEnv, workDirs } from "./startCommon";
+import { cannotStart, cliEnv, startPick, workDirs } from "./startCommon";
 import { codexHome } from "./subscriptions";
 import { flush } from "./terminalInput";
 import { trustForCodex } from "./trust";
@@ -31,15 +30,15 @@ export function startCodex(m: Member, keep: boolean) {
   const { resume, goesOn } = conversationOf(m, keep);
   const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
   // the model the person picked for it: flags of this launch only (the user's Codex config is never written)
-  const pick = tabState(tab.id).models?.[m.id], own = codexConfigModel(m.sub), model = pick?.model ?? m.model?.id ?? own.model;
+  const pick = startPick(m), own = codexConfigModel(m.sub), model = pick.model ?? m.model?.id ?? own.model;
   m.switchTo = undefined;
-  if (model) m.model = { name: model, id: model, effort: pick?.effort ?? m.model?.effort ?? own.effort ?? null };
+  if (model) m.model = { name: model, id: model, effort: pick.effort ?? m.model?.effort ?? own.effort ?? null };
   const args = [
     ...(resume ? ["resume"] : []),
     "--no-alt-screen", "-C", tab.home, ...codexMode(m.sub), ...(tabTrusted(tab.home) ? trustForCodex(tab.home) : []),
     // where its sandbox lets it write besides the tab's folder (--add-dir would not let it start in a read-only folder)
-    "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs()])].map(toml).join(",")}]`,
-    ...(pick ? ["-m", pick.model, "-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
+    "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs(m)])].map(toml).join(",")}]`,
+    ...(pick.model ? ["-m", pick.model] : []), ...(pick.effort ? ["-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
     "-c", `developer_instructions=${toml(rulesFor(m, goesOn))}`,
     "-c", `mcp_servers.focus.url=${toml(`http://127.0.0.1:${statusPort}/mcp`)}`,
     "-c", `mcp_servers.focus.http_headers={"X-Focus-Tab"=${toml(tab.id)},"X-Focus-Agent"=${toml(m.id)}}`,

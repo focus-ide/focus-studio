@@ -11,9 +11,10 @@ import { projectName } from "../projects/projects";
 import { tabFolderOf, tabDataDir } from "./tabFolders";
 import { type Tab, TAB_GONE, tabs } from "./tabs";
 
-/** What the tab is called: the task's name, else where it looks. */
+const flowTitle = (flow?: string) => (flow === undefined ? undefined : flow ? `Workflow: ${flow}` : tr("flow.newTitle"));
+/** What the tab is called: the task's name, else where it looks, else its workflow. */
 export const titleOf = (t: Tab): string => tabState(t.id).title || (t.review ? tr("main.reviewTitle", { branch: t.reviewBranch ?? "" }) : t.branch)
-  || (t.repo ? projectName(t.repo) : tr("main.newTab"));
+  || (t.repo ? projectName(t.repo) : flowTitle(tabState(t.id).flow) ?? tr("main.newTab"));
 
 /** The task's name on its tab (and in the list of earlier tabs). */
 export function setTabTitle(id: string, text: string, fromWindow = false): string {

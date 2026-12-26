@@ -1,0 +1,70 @@
+// A scheme's file and its process: built, asked while a run goes, ended with it.
+import { type ChildProcess, fork } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
+import type { FlowBuild, FlowCall, FlowFault, FlowGiven, FlowRun } from "../../flowTypes";
+import { log } from "../core/log";
+import { givenOf } from "./engine";
+import type { SchemeOrder, SchemeReply } from "./schemeWorker";
+
+/** A file that builds longer than this has a loop without an end. */
+const BUILD_MS = 8000;
+/** The scheme's own code on a call; on a given parcel (the AI that gave it waits, and its program for no more than a minute). */
+const CODE_MS = { call: 120_000, give: 45_000 };
+
+export interface Scheme extends FlowBuild {
+  file: string;
+  source: string;
+  /** Runs onCall, or onGive on what was given: what it returned, or what is wrong in it. */
+  code(on: "call" | "give", r: FlowRun, call: FlowCall, given?: FlowGiven): Promise<{ value?: unknown; fault?: FlowFault }>;
+  end(): void;
+}
+
+/** A sandboxed Node: it reads its own code and the tab's folder, writes nothing, starts nothing. */
+function start(home: string): ChildProcess {
+  const here = __dirname.replace(/\bapp\.asar\b(?!\.unpacked)/, "app.asar.unpacked"); // (packed files are read past the permission)
+  const env: NodeJS.ProcessEnv = process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
+  return fork(path.join(here, "schemeWorker.js"), [], {
+    cwd: home, env, stdio: "ignore", execArgv: ["--no-warnings", "--permission", `--allow-fs-read=${here}`, `--allow-fs-read=${home}`],
+    ...({ windowsHide: true } as object),
+  });
+}
+
+const errors = (b: FlowBuild) => b.faults.some((f) => !f.warn);
+
+export async function openScheme(home: string, file: string): Promise<Scheme> {
+  const wrong = (text: string, source = ""): Scheme => ({ file, source, faults: [{ text }], code: async () => ({}), end: () => undefined });
+  let source: string;
+  try { source = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""); } catch (e) { return wrong(`The file cannot be read: ${e instanceof Error ? e.message : e}`); }
+  const p = start(home), waiting = new Map<number, (r: { value?: unknown; fault?: FlowFault }) => void>();
+  let ended = false, n = 0;
+  const end = () => { ended = true; p.kill(); };
+  const send = (o: SchemeOrder) => { if (p.connected) p.send(o); };
+  const built = await new Promise<FlowBuild>((done) => {
+    const late = setTimeout(() => { end(); done({ faults: [{ text: `The file did not end in ${BUILD_MS / 1000} seconds: a loop without an end?` }] }); }, BUILD_MS);
+    p.on("message", (r: SchemeReply) => {
+      if (r.op === "built") { clearTimeout(late); done(r.build); return; }
+      waiting.get(r.id)?.(r);
+      waiting.delete(r.id);
+    });
+    p.on("error", (e) => { log(`workflow: the scheme's process: ${e}`); clearTimeout(late); done({ faults: [{ text: `The scheme's process did not start: ${e.message}` }] }); });
+    p.on("exit", (code) => {
+      clearTimeout(late);
+      done({ faults: [{ text: `The scheme's process ended by itself (${code}): does the file call process.exit?` }] });
+      for (const over of waiting.values()) over({ fault: { text: `The scheme's process ended${ended ? "" : ` by itself (${code})`}.` } });
+      waiting.clear();
+    });
+    send({ op: "build", source });
+  });
+  // no code of its own: its process has nothing more to do
+  if (errors(built) || !built.scheme?.squares.some((q) => q.asks || q.checks)) end();
+  return {
+    ...built, file, source, end,
+    code: (on, r, call, given) => new Promise((done) => {
+      if (ended || !p.connected) { done({ fault: { text: "The scheme's process is gone." } }); return; }
+      const id = ++n, late = setTimeout(() => { waiting.delete(id); done({ fault: { text: `${on === "call" ? "onCall" : "onGive"} of "${call.square}" did not answer in ${CODE_MS[on] / 1000} seconds.` } }); }, CODE_MS[on]);
+      waiting.set(id, (a) => { clearTimeout(late); done(a); });
+      send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: r.givens, given });
+    }),
+  };
+}

@@ -15,6 +15,7 @@ const KIND_NAME: Record<MemberKind, string> = { claude: "Claude (Anthropic, Clau
 /** What an AI is told at its start: who is here, the chat, where the work is, Focus's tools. The steps of a review come
  *  with review_branch's answer, a project's own rules with the answer that opens it. */
 export function rulesFor(m: Member, goesOn: boolean): string {
+  if (m.worker) return m.worker.rules;
   const t = m.tab, claude = m.kind === "claude", gemini = m.kind === "gemini", others = othersOf(t.id, m.id), guide = path.join(guideDir(), "FOCUS_GUIDE.md");
   const list = others.map((x) => `${fullName(x)} - ${KIND_NAME[x.kind]}`).join("; ");
   return [
@@ -119,7 +120,7 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "FRAMES: next to the chat is your half of the tab, shared by all its AIs. It shows one of the ready sets, and you choose " +
     "the one that helps the user follow the work: frames_set(set) with git (the branch, its changes and commits), code (git " +
     "and the code map), code_result (git, the map and the task's page), result, board, board_result, map_board (the map and the " +
-    "board: to explain how code works), none. The tools that show something switch to a set that has its frame by themselves. " +
+    "board: to explain how code works), workflow, none. The tools that show something switch to a set that has its frame by themselves. " +
     "A line 'Frames now: ...' tells you what is there. The user has no other way to a frame than to ask for it " +
     "in the chat: set what they ask for, and keep it while they need it. YouTube is in every set, folded into a bar until somebody " +
     "opens it: when everything is discussed and a long piece of work begins, open it for the user (youtube_open; without a " +
@@ -155,6 +156,12 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "board_view only when you want to show them a place. A board call answered 'queued' is done once: never repeat it. A " +
     "reference in a message like [board: image «cat.png» #i7] or [доска: рамка «План» #f2 #c4] names items (the ids after " + // i18n-ignore: the reference as a Russian chat writes it
     "#): look at them with board_shot(ids), never ask for the picture; the same form in your message shows the user a chip.",
+    "WORKFLOW: a workflow is a scheme, a file <name>.ts, in which AIs made for the work and the user hand " +
+    "parcels to each other: one draws, another checks, the user decides. When the user names one, or their task plainly is such " +
+    "rounds of work, say in a line which scheme, what it makes, which AIs work in it (they spend the user's limits) and what you still " +
+    "need. Start it (workflow_start) only when the user asked for it or said yes, and only with everything its input asks for: ask for what is " +
+    "missing, never make it up. To write or change a scheme read the help first: workflow_open without a name says where it is, which schemes there are " +
+    "(the ready ones are there to copy from) and where a new one goes. Call workflow_open after each edit and workflow_try before its first run. While a run goes on do not do its participants' work yourself.",
     "OTHER TABS: open_chat opens a new tab whose chat starts with your message, send_to_tab writes into another tab's chat - only " +
     "when the user wants work done in other tabs.",
     "MORE AIs: add_ai brings other AIs (claude, codex, gemini) into this chat, open_chat with kinds seats several in a new tab - only " +

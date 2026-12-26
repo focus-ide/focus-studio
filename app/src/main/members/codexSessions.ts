@@ -8,7 +8,7 @@ import { projectKey } from "../core/folders";
 import { afterClaudeGit } from "../git/gitFetch";
 import { sleep } from "../core/processes";
 import { toMain } from "../git/holdWrites";
-import { type Member, presentIn, type Running, tabs } from "../tabs/tabs";
+import { everyoneIn, type Member, presentIn, type Running, tabs } from "../tabs/tabs";
 import { memberMark } from "./agentRules";
 import { takeLimits } from "./limits";
 import { cut, doingOfCommand, doingOfFocusTool, helpersOf, setMemberState, showMember } from "./memberState";
@@ -72,8 +72,8 @@ function newRollouts(sub?: string): string[] {
 /** The session file of a Codex that started a new conversation: the one begun after it in the tab's folder whose rules
  *  carry its mark (several may run in one folder). */
 function findRollout(m: Member): string | undefined {
-  const taken = new Set([...tabs.values()].flatMap((t) => t.members).filter((x) => x !== m).map((x) => x.rollout));
-  const alone = presentIn(m.tab).filter((x) => x.kind === "codex" && x.sub === m.sub).length === 1;
+  const taken = new Set([...tabs.values()].flatMap((t) => [...t.members, ...(t.workers ?? [])]).filter((x) => x !== m).map((x) => x.rollout));
+  const alone = everyoneIn(m.tab).filter((x) => x.kind === "codex" && x.sub === m.sub).length === 1;
   let best: { p: string; at: number; id?: string } | undefined;
   for (const p of newRollouts(m.sub)) {
     if (taken.has(p)) continue;

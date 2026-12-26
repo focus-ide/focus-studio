@@ -3,8 +3,10 @@ import * as fs from "fs";
 import * as path from "path";
 import type { AiPick } from "../../tabTypes";
 import { postToChat } from "../chat/chatMessages";
+import { tabState } from "../chat/chatState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
+import { ownPlugins } from "../flow/places";
 import { loadProjects } from "../projects/projects";
 import { workRoot } from "../projects/workFolder";
 import { fullName, type Member } from "../tabs/tabs";
@@ -20,15 +22,22 @@ export function cliEnv(ai: AiPick): Record<string, string> {
   for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
   return underSub(env, ai);
 }
-/** Folders ChatGPT may write in besides the tab's own: the projects' main folders and Focus's work folder (branch copies). */
-export function workDirs(): string[] {
+/** Folders ChatGPT and Gemini may write in besides the tab's own: the projects' main folders, Focus's work folder (branch copies) and,
+ *  for an AI of the chat, the person's plugins. */
+export function workDirs(m: Member): string[] {
   const uniq = new Map<string, string>();
-  for (const d of [workRoot(), ...loadProjects().map((p) => p.path)]) if (fs.existsSync(d)) uniq.set(projectKey(d), path.resolve(d));
+  for (const d of [workRoot(), ...loadProjects().map((p) => p.path), ...(m.worker ? [] : [ownPlugins()])]) if (fs.existsSync(d)) uniq.set(projectKey(d), path.resolve(d));
   return [...uniq.values()];
+}
+/** The model and effort an AI starts with: the person's pick, a participant's from its scheme; what is not said (or "auto") stays its program's own. */
+export function startPick(m: Member): { model?: string; effort?: string } {
+  const pick = m.worker ?? tabState(m.tab.id).models?.[m.id];
+  return { model: pick?.model, effort: pick?.effort === "auto" ? undefined : pick?.effort };
 }
 /** An AI that cannot start says why in its terminal and, as that one is hidden, in the chat. */
 export function cannotStart(m: Member, why: string, missing = false) {
   log(`${m.kind} [${m.tab.id}:${m.id}]: ${why}`);
   toMember(m, `\x1b[33m${why}\x1b[0m\r\n`);
+  if (m.worker) { m.worker.failed(why); return; }
   postToChat(m.tab.id, "focus", `${fullName(m)}: ${why}`, { quiet: true, ...(missing ? { help: m.kind } : {}) });
 }

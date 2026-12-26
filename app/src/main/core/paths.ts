@@ -12,6 +12,9 @@ export function viewRoots(): string[] {
     : [path.join(appRoot, "views"), path.resolve(appRoot, "..", "views")];
 }
 
+/** The plugins that come with Focus: plugins/workflow has its schemes and their help. */
+export const builtinPluginsDir = () => (app.isPackaged ? path.join(process.resourcesPath, "plugins") : path.join(appRoot, "plugins"));
+
 export const builtinSkinsDir = () => (app.isPackaged ? path.join(process.resourcesPath, "skins") : path.join(appRoot, "skins"));
 
 export function serverDir(): string {

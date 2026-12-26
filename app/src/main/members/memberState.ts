@@ -24,6 +24,7 @@ export function setMemberState(m: Member, st: MemberState["state"]) {
   m.state = st;
   if (st !== "busy") { m.doing = undefined; if (st !== "wait") m.running = undefined; }
   showMember(m);
+  m.worker?.moved();
 }
 /** A tool call of it began or ended: it does what still runs (the last begun), or thinks. */
 export function toolRuns(m: Member, call: string, d?: Running) {

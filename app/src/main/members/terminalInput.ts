@@ -70,6 +70,7 @@ export function flush(m: Member) {
   if (!next) return;
   const text = next.text;
   m.sentAt = Date.now();
+  m.sentTurns = m.turns ?? 0;
   m.sentCmd = !steer && /^\/\w/.test(text);
   if (m.kind === "codex" && !steer && !m.sentCmd && m.rollout) m.busy = true; // its task_started follows; task_complete frees it
   typeIn(m, text, (sent) => {

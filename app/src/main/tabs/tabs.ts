@@ -31,6 +31,7 @@ export interface Tab extends Place {
   skin?: string;
   port: number;       // the server of `project`
   members: Member[];  // everyone who is or was here
+  workers?: Member[]; // the participants of its workflow's run: they work without the chat (main/flow)
   starting?: boolean; // folder and server still coming up in the background
   placed?: boolean;   // the branch's folder decided (main folder or copy)
   serverError?: string;
@@ -47,6 +48,7 @@ export interface Tab extends Place {
  */
 export interface Member extends MemberInfo {
   tab: Tab;
+  worker?: Worker;     // a participant of a workflow, not of the chat
   session?: string;    // its conversation, resumed at the next start
   pty?: IPty;
   cols: number;
@@ -58,6 +60,7 @@ export interface Member extends MemberInfo {
   inbox: string[];     // lines waiting to be typed in once it is free
   sentAt?: number;     // when the last one was typed in (its prompt hook may not have come yet)
   sentCmd?: boolean;   // it was a slash command (no turn follows it)
+  sentTurns?: number;  // its turns by then (turns)
   heard?: { n: number; at: number }; // the user's last message it got in the chat and has not answered there yet
   unsaid?: boolean;    // its last answer was only in its terminal: it is told so with the next message
   flushTimer?: NodeJS.Timeout;
@@ -112,6 +115,10 @@ export interface Member extends MemberInfo {
   linking?: object;    // it is being led to ask for that list (linkTools): this very attempt
 }
 
+/** What makes an AI a participant of a workflow: its own rules, the model and effort its scheme names; moved: a turn of it began or
+ *  ended, its program stopped; failed: it cannot start. */
+export interface Worker { rules: string; model?: string; effort?: string; moved(): void; failed(why: string): void }
+
 /** A helper of a Codex: how far its session file is read, whether it is in a turn, its last word. */
 interface Helper { pos: number; rest: string; busy: boolean; at: number }
 
@@ -124,6 +131,10 @@ export const newMember = (tab: Tab, i: MemberInfo & { session?: string }): Membe
 /** The AIs settled in the tab now. */
 export const presentIn = (t: Tab) => t.members.filter((m) => !m.gone);
 export const memberOf = (id: string, mid: string): Member | undefined => tabs.get(id)?.members.find((m) => m.id === mid && !m.gone);
+/** An AI of the tab, of its chat or of its workflow: whose program calls, whose console it is. */
+export const aiOf = (id: string, mid: string): Member | undefined => memberOf(id, mid) ?? tabs.get(id)?.workers?.find((m) => m.id === mid);
+/** Every AI whose program runs in the tab or may run. */
+export const everyoneIn = (t: Tab): Member[] => [...presentIn(t), ...(t.workers ?? [])];
 export const othersOf = (id: string, mid: string): Member[] => (tabs.has(id) ? presentIn(tabs.get(id)!).filter((m) => m.id !== mid) : []);
 export const memberInfo = (m: Member): MemberInfo => ({ id: m.id, kind: m.kind, name: m.name, tint: m.tint, ...(m.sub ? { sub: m.sub } : {}), ...(m.gone ? { gone: true as const } : {}) });
 /** Its full name as the person sees it and as the AIs call each other: "Claude John". */

@@ -2,12 +2,21 @@
 // in the chat as a card with buttons; a click presses the program's own keys. A wait the screen does not show as a menu
 // is a plain card that opens the console.
 import type { FocusApi } from "../bridge.js";
-import type { Members } from "./members.js";
+import type { MemberInfo, MemberState } from "../tabTypes.js";
 import { familyClass } from "./members.js";
 import { whoLine } from "./llmIcons.js";
 import { t } from "./i18n.js";
 import { helperView, parseHelperAsk, parsePrompt, sameAsk, type CliPrompt, type PromptOption } from "./cliPrompt.js";
 import { h } from "./helpers.js";
+
+/** The AIs whose screens are read: those of the chat and the ones a workflow's run has started. */
+export interface AskPeople {
+  readonly list: MemberInfo[];
+  here(): MemberInfo[];
+  get(mid: string): MemberInfo | undefined;
+  state(mid: string): MemberState | undefined;
+  name(mid: string): string;
+}
 
 /** What an AI's program waits for: the menu read off its screen (null: a wait the screen does not show as a menu);
  *  answered: the person's click, shown until the screen moves on. */
@@ -44,7 +53,7 @@ export class Asks {
   onWords?: (mid: string, text: string) => void;
 
   /** screen: the bottom screen of an AI's console; open: its console slides out. */
-  constructor(private readonly id: string, private readonly api: FocusApi, private readonly members: Members,
+  constructor(private readonly id: string, private readonly api: FocusApi, private readonly members: AskPeople,
     private readonly screen: (mid: string) => string[], private readonly open: (mid: string) => void) {}
 
   dispose() { for (const s of this.asks.values()) { clearTimeout(s.timer); clearTimeout(s.hold); } this.asks.clear(); }

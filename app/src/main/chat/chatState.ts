@@ -70,6 +70,8 @@ export interface TabState {
   alarms?: AlarmInfo[];
   /** The folder's size in bytes when its AIs were last asked to go through it (tabUpkeep.ts). */
   grown?: number;
+  /** The workflow that is open in the tab, by its name (flow/places.ts finds its file); "": a new one is to be made. */
+  flow?: string;
   /** The panels as the user left them (the window's own shape: order, widths, terminals shown). */
   layout?: unknown;
 }

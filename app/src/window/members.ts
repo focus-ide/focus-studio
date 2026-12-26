@@ -215,14 +215,16 @@ export function itemButton(it: MenuItem): HTMLButtonElement {
   b.disabled = !!it.off;
   return b;
 }
-let openPopup: (() => void) | undefined;
+let openPopup: (() => void) | undefined, side: HTMLElement | undefined;
+const closeSide = () => { side?.remove(); side = undefined; };
 /** A small menu at (x, y); closes on Esc, a press outside it, or an item's click. */
 export function popup(x: number, y: number, build: (close: () => void) => HTMLElement, cls = ""): () => void {
   openPopup?.();
   const el = h("div", `views-menu mem-menu ${cls}`.trim());
-  const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !el.contains(e.target as Node)) close(); };
+  const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !el.contains(e.target as Node) && !side?.contains(e.target as Node)) close(); };
   const close = () => {
     if (openPopup === close) openPopup = undefined;
+    closeSide();
     el.remove();
     document.removeEventListener("pointerdown", off, true);
     document.removeEventListener("keydown", off, true);
@@ -234,6 +236,33 @@ export function popup(x: number, y: number, build: (close: () => void) => HTMLEl
   document.addEventListener("pointerdown", off, true);
   document.addEventListener("keydown", off, true);
   return close;
+}
+/** A menu that comes out beside a row of the open one, by the mouse over it or a click; another row of that menu takes it away. */
+export function sideMenu(row: HTMLElement, build: () => HTMLElement, cls = "") {
+  let timer = 0;
+  const show = () => {
+    clearTimeout(timer);
+    const menu = row.closest<HTMLElement>(".mem-menu");
+    if (!menu || row.classList.contains("out")) return;
+    closeSide();
+    const el = side = h("div", `views-menu mem-menu ${cls}`.trim());
+    el.append(build());
+    document.body.append(el);
+    row.classList.add("out");
+    const at = menu.getBoundingClientRect(), left = at.right + 2 + el.offsetWidth > innerWidth - 4 ? at.left - el.offsetWidth - 2 : at.right + 2;
+    clamp(el, left, row.getBoundingClientRect().top - 5);
+    const away = (e: Event) => {
+      const over = (e.target as Element).closest?.("button");
+      if (side === el && (!over || over === row)) return;
+      menu.removeEventListener("pointerover", away);
+      row.classList.remove("out");
+      if (side === el) closeSide();
+    };
+    menu.addEventListener("pointerover", away);
+  };
+  row.addEventListener("click", show);
+  row.addEventListener("pointerenter", () => { timer = window.setTimeout(show, 120); });
+  row.addEventListener("pointerleave", () => clearTimeout(timer));
 }
 /** The rows of such a menu. */
 export function menuRows(items: MenuItem[], close: () => void): HTMLElement {

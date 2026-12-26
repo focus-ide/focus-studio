@@ -25,6 +25,7 @@ Gemini (Google's Antigravity CLI). It runs on Windows (an Electron app plus a C#
 - **Code index.** For C# projects (including Unity and Godot C#) the server indexes the code with Roslyn and gives the
   AIs tools: links around a symbol, the path between two symbols, where a Unity/Godot script is attached.
 - **Canvas and board.** 2D schemes or 3D scenes drawn with JavaScript, and a whiteboard shared with the person.
+- **Workflow.** Several AIs and the person work by a scheme: one draws, another checks, the person decides (see "Workflow").
 - Skins, English and Russian interface, automatic updates of the Windows installer.
 
 Focus does not replace Claude Code, Codex and the Antigravity CLI: behind each AI is its real command-line program in a console the person can
@@ -89,6 +90,8 @@ bar moves the chat to the left side and back.
 - **Claude**, **GPT** (ChatGPT), **Gemini** - a new tab with this AI (more can be added in the tab at any time). One that is not on the
   computer stands below the others, grey, "not installed"; a click opens the page that tells how to install it. With two
   subscriptions of one AI there is a line for each (see "Subscriptions");
+- **Workflow** - beside it come out the workflows that come with Focus, the user's own, "New workflow…" and "Folder with my workflows…" (see
+  "Workflow"). The new tab gets the AI that was last taken alone;
 - **Open an earlier one** - the last earlier tabs, **All earlier tabs…** (a window with all of them) and **Import…**.
 
 A project is not chosen here: name it in the chat (see "Projects").
@@ -337,6 +340,7 @@ a set in the chat ("show git", "open the board").
 | Board (`board`) | the board |
 | Board and result (`board_result`) | the board, the result |
 | Map and board (`map_board`) | the map, the board |
+| Workflow (`workflow`) | the workflow's scheme and its run |
 
 - **Git** — a narrow column at the edge away from the chat (see "Git panel"), of one width in all sets. A tab that is in no
   project has no git column beside the map.
@@ -851,6 +855,35 @@ data work; each tab's page has its own storage).
   history is never rewritten. Without git installed the button is greyed.
 - **Cover**: `duo_version` and `duo_summary` save `.duo/cover.jpg`, the tab's picture in the list of earlier tabs.
 
+## Workflow
+
+A workflow is a scheme by which AIs and the user hand work to each other: for example one AI draws sketches, another compares them
+with the task and returns the poor ones, the user picks. Nobody has to pass anything on by hand. The user tells an AI of the chat what
+they need; it opens or writes the scheme, starts the run and says when it is over.
+
+- **The scheme** is read from the top down. The outer box is the block. An oval is a participant: an AI made for this work alone, or the
+  user. A square is one thing it does. Names in `[brackets]` are parcels: what goes along an arrow (a text, pictures, a choice). A dashed
+  arrow only brings something along. A counter on a returning arrow ("1/3") is a valve: how many times the work may go back before it goes
+  on to the user anyway.
+- **A run.** The participant at work is lit; what it gave appears under its square, and a click opens a picture large. The rounds stay:
+  every version of a parcel can be looked at. When the work comes to the user's square, the tab calls them (yellow "!") and the square opens: pictures to
+  choose from, a field for words, a button for each decision.
+- The decision may also be told to an AI in the chat; it passes it on.
+- **Participants** do not write in the chat and are not among its AIs. A click on an oval opens its console. When one asks a permission, the card
+  comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.
+- **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. One run at a time in a
+  tab. A run ends when Focus is closed or the tab is; its results are shown after a restart.
+- A run spends the limits of the subscriptions its AIs work under. When limits run low, a participant is paused as any other AI.
+- **Files.** A workflow is a plugin of Focus, a TypeScript file `<name>.ts`: one block with its AIs (kind, name, prompt), parcels, squares and
+  arrows. Focus looks for it in three folders, anew each time, so that a file put there is found without a restart: `workflow/` of the tab's
+  folder (for this tab alone), the user's own `%APPDATA%\Focus\plugins\workflow\` (macOS: `~/Library/Application Support/Focus/plugins/workflow/`;
+  updates never touch it), and `resources\plugins\workflow\` next to `Focus.exe` (macOS: `Focus.app/Contents/Resources/plugins/workflow/`) with
+  those that come with Focus: "Sketches". The AIs write new ones at the user's word: "save this workflow" puts it into the
+  user's folder. An edit during a run counts from the next start. A scheme's code runs apart from Focus: it reads the tab's folder, writes nothing
+  and has no network. Before writing or changing one read `WORKFLOW.md`, the whole API, in the folder of those that come with Focus.
+- **Starting one**: `+` → "Workflow" → its name: a new tab with the scheme on the left and an AI in the chat, tell it what is to be made. "New workflow…" - the
+  same with an empty scheme: say who does what, the AI draws it up. In any other tab ask for it in the chat.
+
 ## YouTube
 
 A frame with YouTube's own embedded player, in every set of frames; folded it is a thin bar. The AIs open it with `youtube_open` when everything is discussed and the user can
@@ -936,9 +969,19 @@ Git and the place the tools look at:
 
 Frames of the AIs' half:
 - `frames_set(set)` — the set of frames beside the chat: none, git, code, code_result, result, board,
-  board_result, map_board.
+  board_result, map_board, workflow.
 - `frames_get()` — the set that is there and who chose it.
 - `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
+
+Workflow (see "Workflow"):
+- `workflow_open(name?)` — open a scheme of the tab, of the user or one that comes with Focus: draws it and answers with it in words or
+  with all its errors. Without a name: which there are, their folders, where the help is.
+- `workflow_try(name?)` — play it through without AIs.
+- `workflow_start(name?, text?, files?, again?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck.
+- `workflow_state()`, `workflow_stop()`.
+- `workflow_answer(call, message?, parcel?, text?, pick?, files?)` — pass on the user's decision told in the chat (`message` — the
+  number of their message), or words for a stuck participant.
+- `workflow_give(…)` — the only tool of a run's participant: gives its parcel.
 
 Other tabs:
 - `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`), `request` — the user's

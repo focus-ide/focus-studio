@@ -13,7 +13,7 @@ namespace Focus.Server;
 public sealed class ChatTools(TabContext ctx)
 {
     /// <summary>Gemini's program shows its AI only the tools marked so; the rest it looks up when it needs them.</summary>
-    private const string AlwaysLoad = "antigravity/alwaysLoad";
+    public const string AlwaysLoad = "antigravity/alwaysLoad";
 
     [McpServerTool(Name = "chat_post"), McpMeta(AlwaysLoad, true), Description(
         "Post a message to the tab's common chat: the user and every AI of the tab see it. This is the ONLY way to " +

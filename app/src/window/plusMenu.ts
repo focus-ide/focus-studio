@@ -1,11 +1,11 @@
-// The "+" of the tab bar: which AIs to settle in a new tab, an earlier tab, a tab from an archive.
+// The "+" of the tab bar: which AIs to settle in a new tab, a workflow, an earlier tab, a tab from an archive.
 import type { MemberKind, StartChoices } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { earlierTabMenu, fmtWhen, importTab, showEarlierTabs, type EarlierTab, type EarlierTabHost } from "./earlierTabs.js";
 import { h, samePath } from "./helpers.js";
 import { t } from "./i18n.js";
 import { familyName } from "./llmIcons.js";
-import { menuRows, popup, type MenuItem } from "./members.js";
+import { menuRows, popup, sideMenu, type MenuItem } from "./members.js";
 import { aiItems, startChoices } from "./pickAi.js";
 import { subLine, subWord } from "./subs.js";
 import { activate, openTab, pages } from "./tabs.js";
@@ -28,10 +28,26 @@ export function newTabItems(c: StartChoices): { teams: MenuItem[]; ais: MenuItem
   };
 }
 
+/** The row "Workflow" and what comes out beside it: those that come with Focus, the person's own, a new one. */
+function flowRow(l: { ready: string[]; own: string[] }, close: () => void): HTMLElement {
+  const box = h("div", "mem-menu-rows"), row = h("button", "more", "Workflow");
+  const rows = (names: string[]) => menuRows(names.map((name) => ({ text: name, tip: t("flow.menuTip"), run: () => openTab({ flow: name }) })), close);
+  sideMenu(row, () => {
+    const out = h("div");
+    out.append(...[l.ready, l.own].filter((x) => x.length).map(rows), menuRows([
+      { text: t("flow.menuNew"), tip: t("flow.menuNewTip"), run: () => openTab({ flow: "" }) },
+      { text: t("flow.menuFolder"), tip: t("flow.menuFolderTip"), run: () => api.flowFolder() },
+    ], close));
+    return out;
+  }, "flow-menu");
+  box.append(row);
+  return box;
+}
+
 const EARLIER = 6; // rows of earlier tabs in the menu
 const plusBtn = document.getElementById("plus")!;
 export function wirePlusMenu() {
-  plusBtn.addEventListener("click", () => void startChoices(api).then((c) => {
+  plusBtn.addEventListener("click", () => void Promise.all([startChoices(api), api.flowList().catch(() => ({ ready: [], own: [] }))]).then(([c, flows]) => {
     const r = plusBtn.getBoundingClientRect(), { teams, ais } = newTabItems(c);
     popup(r.left, r.bottom + 4, (close) => {
       const box = h("div");
@@ -45,7 +61,7 @@ export function wirePlusMenu() {
         if (menu) b.addEventListener("contextmenu", (e) => { e.preventDefault(); close(); menu(e.clientX, e.clientY); });
         list.append(b);
       };
-      box.append(...(teams.length ? [menuRows(teams, close)] : []), menuRows(ais, close), list);
+      box.append(...(teams.length ? [menuRows(teams, close)] : []), menuRows(ais, close), flowRow(flows, close), list);
       void api.earlierTabs().catch(() => [] as EarlierTab[]).then((all) => {
         if (!box.isConnected) return;
         for (const p of [...all].sort((a, b) => b.at - a.at).slice(0, EARLIER)) {

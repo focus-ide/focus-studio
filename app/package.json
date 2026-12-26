@@ -57,7 +57,8 @@
     ],
     "asarUnpack": [
       "node_modules/@lydell/**",
-      "node_modules/sherpa-onnx-*/**"
+      "node_modules/sherpa-onnx-*/**",
+      "out/main/flow/*.js"
     ],
     "extraResources": [
       {
@@ -79,6 +80,10 @@
       {
         "from": "skins",
         "to": "skins"
+      },
+      {
+        "from": "plugins",
+        "to": "plugins"
       },
       {
         "from": "build-res/icon.ico",

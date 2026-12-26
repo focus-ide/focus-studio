@@ -1,0 +1,96 @@
+using System.ComponentModel;
+using System.Text.Json.Nodes;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Focus.Server;
+
+/// <summary>Workflows: a scheme in the tab's folder by which AIs and the user hand parcels to each other. An AI of the chat
+/// writes schemes and leads their runs; a participant of a run has one tool, workflow_give. Focus itself keeps it all.</summary>
+[McpServerToolType]
+public sealed class FlowTools(TabContext ctx)
+{
+    public const string Give = "workflow_give";
+    /// <summary>A given parcel may be checked by the scheme's own code first, a build takes seconds.</summary>
+    static readonly TimeSpan Longest = TimeSpan.FromSeconds(55);
+
+    static JsonArray List<T>(T[]? items)
+    {
+        var a = new JsonArray();
+        foreach (var x in items ?? []) a.Add(JsonValue.Create(x));
+        return a;
+    }
+    async Task<string> Ask(string action, JsonObject? args = null)
+    {
+        var o = args ?? [];
+        o["action"] = action;
+        o["agent"] = ctx.Agent;
+        o["helper"] = ctx.Helper;
+        return await ctx.ChatAsync(o, Longest) ?? TabContext.NoChat;
+    }
+
+    [McpServerTool(Name = "workflow_open"), Description(
+        "Open a workflow in the tab: a scheme in which AIs and the user hand parcels to each other, a file <name>.ts. It is looked " +
+        "for in the tab's folder (workflow/), then in the user's folder of workflows, then among those that come with Focus, anew at each call. Focus builds the file, draws the scheme in the Workflow frame for the user and " +
+        "answers with the scheme in words or with every error and its line. Call it after each edit of the file. " +
+        "Without a name: which workflows there are, the three folders, which AIs are installed and " +
+        "where the help is (read it before you write a scheme).")]
+    public Task<string> Open([Description("The workflow's name, without folder and extension.")] string? name = null) =>
+        Ask("workflow_open", new JsonObject { ["name"] = name });
+
+    [McpServerTool(Name = "workflow_try"), Description(
+        "Play a workflow through without any AI: who is called, in what order, what the valves do. Spends nobody's limits. Do it " +
+        "before the first real run of a scheme you wrote or changed.")]
+    public Task<string> Try([Description("The workflow's name; the open one without it.")] string? name = null) =>
+        Ask("workflow_try", new JsonObject { ["name"] = name });
+
+    [McpServerTool(Name = "workflow_start"), Description(
+        "Start a run of a workflow; you lead it. Its AIs work under the user's subscriptions, so start only when the user asked " +
+        "for this work or said yes, and only with everything the scheme's input asks for: ask for what is missing, never make it " +
+        "up. One run at a time in a tab. You are woken when it ends, is stopped or a square is stuck.")]
+    public Task<string> Start(
+        [Description("The workflow's name; the open one without it.")] string? name = null,
+        [Description("The task for the participants, in the user's language: what is to be made and what matters, the user's own words where they gave them.")] string? text = null,
+        [Description("Optional files of the task: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
+        [Description("true: the last run's task once more; text and files, when given, replace the old ones.")] bool again = false) =>
+        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = List(files), ["again"] = again });
+
+    [McpServerTool(Name = "workflow_state"), Description(
+        "Where the tab's run stands: its calls, every parcel given so far with its files, the valves, what is stuck and why.")]
+    public Task<string> State() => Ask("workflow_state");
+
+    [McpServerTool(Name = "workflow_stop"), Description(
+        "Stop the tab's run: its AIs end, what is made stays in its folder. At the user's word, or when it cannot come to anything.")]
+    public Task<string> Stop() => Ask("workflow_stop");
+
+    [McpServerTool(Name = "workflow_answer"), Description(
+        "Answer an open call of the run. A user's square: pass on the decision the user has told in the chat - message = the " +
+        "number of that message of theirs, parcel = the one that button gives, pick / text / files = what it holds. Only their " +
+        "own clear decision about what lies there now; when in doubt ask, never decide for them. A participant that is stuck: " +
+        "text = what it needs to go on.")]
+    public Task<string> Answer(
+        [Description("The call's number (workflow_state).")] int call,
+        [Description("A user's square: the number (#n) of the user's chat message with the decision.")] int? message = null,
+        [Description("A user's square: the parcel's name.")] string? parcel = null,
+        [Description("The parcel's text, or the words for the stuck participant.")] string? text = null,
+        [Description("The numbers picked, from 1, in the order the files are listed.")] int[]? pick = null,
+        [Description("Files of the parcel, when it holds files.")] string[]? files = null) =>
+        Ask("workflow_answer", new JsonObject { ["call"] = call, ["message"] = message, ["parcel"] = parcel, ["text"] = text, ["pick"] = List(pick), ["files"] = List(files) });
+
+    [McpServerTool(Name = Give), McpMeta(ChatTools.AlwaysLoad, true), Description(
+        "For a participant of a workflow: give the parcel of a call, the whole result at once. That closes the call; end your turn " +
+        "after it. If the work cannot be done, give cannot instead of a parcel: the call stays open and an answer comes.")]
+    public Task<string> GiveParcel(
+        [Description("The number of the call, as its text says.")] int call,
+        [Description("The name of the parcel, one of those the call allows.")] string? parcel = null,
+        [Description("The parcel's text, when it holds one.")] string? text = null,
+        [Description("The parcel's files: full paths, in order.")] string[]? files = null,
+        [Description("For a parcel that picks: the numbers of the chosen files, from 1.")] int[]? pick = null,
+        [Description("Instead of a parcel: what is in the way, and what is ready.")] string? cannot = null) =>
+        Ask(Give, new JsonObject { ["call"] = call, ["parcel"] = parcel, ["text"] = text, ["files"] = List(files), ["pick"] = List(pick), ["cannot"] = cannot });
+
+    /// <summary>A participant of a run sees and may call that one tool; the AIs of the chat all the others.</summary>
+    public static bool Allowed(string? tool, bool worker) => worker == (tool == Give);
+    public static readonly CallToolResult Refused = new() { IsError = true, Content = [new TextContentBlock { Text =
+        "This tool is not for you here: a participant of a workflow has workflow_give alone, and workflow_give is for the participants of a run only." }] };
+}

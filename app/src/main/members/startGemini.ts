@@ -3,7 +3,6 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import type { IPty } from "@lydell/node-pty";
-import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
@@ -11,12 +10,12 @@ import { statusPort } from "../servers/toolAddress";
 import { tabTrusted } from "../tabs/tabFolders";
 import type { Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
-import { findGemini, GEMINI_SERVER, geminiOwn, NO_EFFORT } from "./geminiProgram";
+import { findGemini, GEMINI_SERVER, geminiOwn } from "./geminiProgram";
 import { geminiSignals, geminiState } from "./geminiState";
 import { conversationOf, quietExit, stopMember, toMember } from "./memberLifecycle";
 import { screenMoved, showMember } from "./memberState";
 import { noteProgram } from "./programs";
-import { cannotStart, cliEnv, workDirs } from "./startCommon";
+import { cannotStart, cliEnv, startPick, workDirs } from "./startCommon";
 import { flush } from "./terminalInput";
 
 /** A rule file longer than this is cut by the CLI. */
@@ -52,7 +51,7 @@ const GUARDED = [".git", ".agents", ".claude", ".codex", ".gemini", ".vscode"];
 /** Settings of this launch (never saved): besides the tab's folder it works in the projects' folders and the work folder, and
  *  Focus's own tools go without a question. How it asks beyond that is the person's own mode; their rules go along. */
 function launchSettings(m: Member): object {
-  const own = geminiOwn(), dirs = workDirs(), trusted = tabTrusted(m.tab.home) ? [m.tab.home] : [];
+  const own = geminiOwn(), dirs = workDirs(m), trusted = tabTrusted(m.tab.home) ? [m.tab.home] : [];
   return {
     // Context, model and limits come from the status line's JSON; its own line stays empty.
     statusLine: post(m, "line", 5),
@@ -73,12 +72,12 @@ function launchSettings(m: Member): object {
 export function startGemini(m: Member, keep: boolean) {
   const tab = m.tab, exe = findGemini();
   if (!exe) { cannotStart(m, tr("main.noGemini"), true); return; }
-  const { resume, goesOn } = conversationOf(m, keep), pick = tabState(tab.id).models?.[m.id];
+  const { resume, goesOn } = conversationOf(m, keep), pick = startPick(m);
   m.switchTo = undefined;
   const args = [
     "--no-server", "--settings", JSON.stringify(launchSettings(m)), "--add-dir", writePlugin(m, rulesFor(m, goesOn)),
     // the model the person picked for it: flags of this launch only
-    ...(pick ? ["--model", pick.model, ...(pick.effort === NO_EFFORT ? [] : ["--effort", pick.effort])] : []),
+    ...(pick.model ? ["--model", pick.model] : []), ...(pick.effort ? ["--effort", pick.effort] : []),
     ...(resume ? ["--conversation", resume] : []),
   ];
   const env = cliEnv(m);

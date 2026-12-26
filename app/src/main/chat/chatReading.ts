@@ -44,6 +44,7 @@ export function newsFor(id: string, agent: MemberId): ChatMsg[] {
 /** Something in the chat should be typed into the AI: a message that wakes it, while it works also Focus's word that the
  *  tab's folder moved, or the note on what it missed while disconnected. */
 export function chatDue(m: Member): boolean {
+  if (m.worker) return false;
   const id = m.tab.id, st = tabState(id);
   if (st.paused?.[m.id]) return false;
   return !!st.missed?.[m.id] || !!st.autoBack?.[m.id] || newsFor(id, m.id).some((x) => wakes(x, m.id) || (x.now && isBusy(m)));
