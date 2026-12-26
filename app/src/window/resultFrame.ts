@@ -13,7 +13,8 @@ import { h, named } from "./helpers.js";
 import type { GrabKey } from "../tabTypes.js";
 
 export type Device = "phone" | "phone-land" | "desktop";
-export interface ResultInfo { url?: string; file?: string; device: Device }
+/** windows: what stands over each of several windows side by side (resultWindows.ts), instead of one page. */
+export interface ResultInfo { url?: string; file?: string; device: Device; windows?: string[] }
 export interface ResultApi extends VersionsApi {
   resultState(id: string): Promise<ResultInfo>;
   resultDevice(id: string, device: string): void;
@@ -229,8 +230,9 @@ export class ResultFrame {
 
   private draw() {
     for (const [d, b] of this.devBtns) b.classList.toggle("on", d === this.info.device);
-    const where = this.info.file ?? this.info.url ?? "";
-    this.fileEl.textContent = where ? where.split(/[\\/]/).slice(-2).join("/") : "";
+    const all = this.info.windows, where = all ? all.join("\n") : this.info.file ?? this.info.url ?? "";
+    for (const b of this.devBtns.values()) b.style.display = all ? "none" : ""; // the windows fill the pane
+    this.fileEl.textContent = all ? all.join(" · ") : where ? where.split(/[\\/]/).slice(-2).join("/") : "";
     this.fileEl.title = where;
     this.banner.hidden = !this.viewing;
     this.root.classList.toggle("viewing", !!this.viewing);

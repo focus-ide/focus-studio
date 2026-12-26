@@ -58,7 +58,7 @@ export class TabRequests {
       case "result": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
         const text = await api.resultTool(id, agent, String(op ?? ""), args);
-        if (op === "open" && (await api.resultState(id).catch(() => undefined))?.url) this.page.frames.open("result", agent);
+        if ((op === "open" || op === "windows") && (await api.resultState(id).catch(() => undefined))?.url) this.page.frames.open("result", agent);
         return text;
       }
       case "board": {

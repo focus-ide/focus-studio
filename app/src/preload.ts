@@ -190,6 +190,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   resultTool: (id: string, agent: string, op: string, args: unknown) => ipcRenderer.invoke("result-tool", id, agent, op, args),
   resultState: (id: string) => ipcRenderer.invoke("result-state", id),
   resultDevice: (id: string, device: string) => ipcRenderer.send("result-device", id, device),
+  resultWindows: (id: string, list: unknown) => ipcRenderer.invoke("result-windows", id, list), // files side by side; "" or why not
   resultRestart: (id: string) => ipcRenderer.invoke("result-restart", id),
   resultGrab: (rect: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke("result-grab", rect),
   // versions of the tab's folder: its local git (duo_version, the Result pane's Versions menu)

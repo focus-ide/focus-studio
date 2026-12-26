@@ -9,7 +9,7 @@ import { frameOfCopy, loadInCopy, readyCopy } from "./resultCopies";
 import {
   evalInCopy, keyInCopy, pinchInCopy, pointerInCopy, touchInCopy, wheelInCopy, keyOf, touchOf,
 } from "./resultInput";
-import { deviceOf, fewFiles, openResult, tabResults, sizeName } from "./resultPage";
+import { deviceOf, fewFiles, openResult, openWindows, tabResults, sizeName } from "./resultPage";
 import { runScript } from "./resultScript";
 import { checkPoints, saveShot, contactSheet, newShotId, shotName, withImages } from "./resultShots";
 
@@ -28,6 +28,10 @@ async function resultTool(id: string, agent: MemberId, op: string, a: Record<str
       return `Unknown device '${a.device}': phone, phone-landscape or desktop${op === "device" ? " (or shared)" : ""}.`;
     }
     if (op === "open") return await openResult(id, String(a.path ?? ""), device, agent, yes(a.clean));
+    if (op === "windows") {
+      const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []), labels = list(a.labels);
+      return await openWindows(id, list(a.files).map((p, i) => ({ path: p, label: labels[i] ?? "" })), agent);
+    }
     const r0 = tabResults.get(id);
     if (op === "device") {
       if (!device && !shared) return "Give the size: phone, phone-landscape, desktop, or shared.";

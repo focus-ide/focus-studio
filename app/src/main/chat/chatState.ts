@@ -35,7 +35,7 @@ export interface ChatMsg {
 export interface ModelPick { model: string; effort: string }
 /** A tab's own state (<home>/.duo/state.json). Everything per AI is by its id. */
 export interface TabState {
-  msgs: ChatMsg[]; result?: { target: string; device: Device };
+  msgs: ChatMsg[]; result?: { target: string; device: Device; windows?: { path: string; label: string }[] };
   /** Everyone who is or was in the tab, each with its conversation, to resume exactly it when the tab is opened again. */
   members?: (MemberInfo & { session?: string })[];
   /** Where the tab's tools looked last. */
