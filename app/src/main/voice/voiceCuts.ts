@@ -5,8 +5,12 @@
 export const RATE = 16_000;
 /** The loudness is looked at in steps of 20 ms. */
 const STEP = RATE / 50;
-/** No cut before MIN seconds; from then on in a pause of PAUSE seconds; at MAX seconds in the quietest place there is. */
-const MIN = 12, PAUSE = 0.6, MAX = 24, FIRST = 4;
+/** In seconds. No cut before min; from then on in a pause this long, not before first; at max in the quietest place there is. */
+export interface Cuts { min: number; pause: number; max: number; first: number }
+/** The pieces the recording's text is made of. */
+const PIECES: Cuts = { min: 12, pause: 0.6, max: 24, first: 4 };
+/** The shorter ones shown while the person speaks: what is read again and again stays short, so the words come quickly. */
+export const LIVE: Cuts = { min: 4, pause: 0.3, max: 9, first: 2 };
 /** Nobody speaks where the loud moments are below SILENCE, or below FAINT of the recording's loudest piece, or no more than
  *  STEADY times as loud as the quiet ones (the hum of a fan); the models make words up of such a sound. */
 const SILENCE = 0.0025, FAINT = 0.05, STEADY = 2.2, HUM = 0.05;
@@ -35,18 +39,18 @@ export function speech(x: Float32Array, loudest = 0): number {
 }
 
 /** Where the first piece of what was said so far ends, in samples; 0: not yet. */
-export function cutAt(x: Float32Array): number {
-  if (x.length < MIN * RATE) return 0;
+export function cutAt(x: Float32Array, { min, pause, max, first } = PIECES): number {
+  if (x.length < min * RATE) return 0;
   const loud = loudness(x), { low, high } = levels(loud);
-  const quiet = low + (high - low) * 0.12, need = PAUSE * 50;
+  const quiet = low + (high - low) * 0.12, need = pause * 50;
   // the last pause long enough: the piece before it is as long as it can be
-  for (let i = loud.length - 1, run = 0; i >= FIRST * 50; i--) {
+  for (let i = loud.length - 1, run = 0; i >= first * 50; i--) {
     run = loud[i] <= quiet ? run + 1 : 0;
-    if (run >= need && (i === FIRST * 50 || loud[i - 1] > quiet)) return Math.round((i + run / 2) * STEP);
+    if (run >= need && (i === first * 50 || loud[i - 1] > quiet)) return Math.round((i + run / 2) * STEP);
   }
-  if (x.length < MAX * RATE) return 0;
+  if (x.length < max * RATE) return 0;
   let best = 0, least = Infinity;
-  for (let i = (MIN - 2) * 50; i + 10 <= loud.length; i++) {
+  for (let i = (min - 2) * 50; i + 10 <= loud.length; i++) {
     let sum = 0;
     for (let k = i; k < i + 10; k++) sum += loud[k];
     if (sum < least) { least = sum; best = i + 5; }

@@ -9,7 +9,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 const zlib = require("node:zlib");
 const { main, out, tmp } = require("./setup");
-const { cutAt, RATE, speech } = main("voice/voiceCuts");
+const { cutAt, LIVE, RATE, speech } = main("voice/voiceCuts");
 const { MODELS } = main("voice/voiceCatalog");
 const { chosenModel, loadModel, modelDir, voiceModels } = main("voice/voiceModels");
 
@@ -28,6 +28,14 @@ test("long speech is cut in a pause, or in its quietest place when there is none
   assert.equal(cutAt(sound(14)), 0, "no pause: it waits");
   const late = cutAt(sound(18, -0.4, 6)) / RATE;
   assert.ok(late > 17.9 && late < 18.5, `in the quietest place: ${late}`);
+});
+
+test("what is shown while they speak is cut in shorter pieces", () => {
+  assert.equal(cutAt(sound(1.5, -0.4, 1.5), LIVE), 0, "not before four seconds");
+  const at = cutAt(sound(3, -0.4, 2), LIVE) / RATE;
+  assert.ok(at > 3 && at < 3.4, `in a short pause: ${at}`);
+  const late = cutAt(sound(9.5), LIVE) / RATE;
+  assert.ok(late > 2 && late < 9.5, `without one: ${late}`);
 });
 
 test("silence, a hum and the faint end after loud speech are not speech", () => {

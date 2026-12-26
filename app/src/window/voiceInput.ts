@@ -1,9 +1,10 @@
 // The microphone under the chat's input. A press records: Stop puts the text where the cursor stands, as if it were typed,
-// Send does the same and sends the message. With no model on this computer the press opens the list of models instead; while
+// Send does the same and sends the message. While it records, the words so far stand there in grey (voiceGhost.ts). With no model on this computer the press opens the list of models instead; while
 // one is downloaded, a ring on the button shows how much of it is there. The text is made by the main process (voice.ts).
 import { h, named } from "./helpers.js";
 import { t } from "./i18n.js";
 import { type Mic, openMic } from "./mic.js";
+import { VoiceGhost } from "./voiceGhost.js";
 import { modelList, type VoiceApi, voiceModels, watchModels } from "./voiceModels.js";
 
 const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>';
@@ -16,11 +17,14 @@ const LONGEST_MS = 15 * 60_000;
 let lastRec = 0;
 /** One microphone, one recording at a time in the whole window. */
 let speaking: VoiceInput | undefined;
+let listens = false;
 
 export class VoiceInput {
   readonly button = h("button", "chat-mic");
   /** The wave and the time while it records: stands after the input, shows in the input's lower right corner. */
   readonly strip = h("div", "voice-strip");
+  /** The words so far, over the input: stands after it. */
+  readonly ghost: VoiceGhost;
   private readonly bars = Array.from({ length: BARS }, () => h("i"));
   private readonly time = h("span", "voice-time");
   private readonly pop = h("div", "voice-pop");
@@ -33,13 +37,18 @@ export class VoiceInput {
   private clock?: number;
   private over?: Promise<boolean>;
 
-  /** box: the input with its bar; put: the text to the cursor; say: a word above the input. */
-  constructor(private readonly api: VoiceApi, private readonly box: HTMLElement,
+  /** box: the input with its bar, field: the input; put: the text to the cursor; say: a word above the input. */
+  constructor(private readonly api: VoiceApi, private readonly box: HTMLElement, private readonly field: HTMLTextAreaElement,
     private readonly put: (text: string) => void, private readonly say: (text: string) => void) {
     const wave = h("span", "voice-wave"), corner = h("div", "voice-corner");
     wave.append(...this.bars);
     corner.append(wave, this.time);
     this.strip.append(corner);
+    this.ghost = new VoiceGhost(field, corner, fitText);
+    if (!listens) {
+      listens = true;
+      api.onVoiceLive((rec, text) => { if (speaking?.rec === rec) speaking.ghost.show(text); });
+    }
     this.pop.hidden = true;
     box.append(this.pop);
     this.button.addEventListener("click", () => {
@@ -106,8 +115,9 @@ export class VoiceInput {
     await mic?.close();
     const a = await this.api.voiceEnd(rec);
     if (rec !== this.rec) return false;
+    const { top } = this.ghost;
     this.end();
-    if (a.text) this.put(a.text); else this.say(t(a.error ? "voice.failed" : "voice.nothing"));
+    if (a.text) { this.put(a.text); this.field.scrollTop = top; } else this.say(t(a.error ? "voice.failed" : "voice.nothing"));
     return !!a.text;
   }
 
@@ -115,6 +125,7 @@ export class VoiceInput {
     clearInterval(this.clock);
     this.mic = undefined;
     if (speaking === this) speaking = undefined;
+    this.ghost.hide();
     this.go("");
   }
 

@@ -269,8 +269,8 @@ The one place to talk: everything the user writes goes there, everything the AIs
   bubble with a dashed frame and two people says so, with their number; "Stop" there stops them. The helpers of ChatGPT
   and Gemini end only with their program: Focus starts it again at once with the same conversation (a few seconds; the commands it had running in
   the background end too).
-- **Voice input**: the microphone beside the arrow. A click records (a red frame, a wave and the time in the message box's lower right corner); the square stops: what was said
-  becomes text at the cursor, as if it were typed, and can be edited (Ctrl+Z takes it back). Another click goes on, again at the cursor. The arrow or
+- **Voice input**: the microphone beside the arrow. A click records (a red frame, a wave and the time in the message box's lower right corner). The words appear at the
+  cursor while they are said, in grey among the text that is there, and may still change. The square stops: what was said becomes text there, as if it were typed, and can be edited (Ctrl+Z takes it back). Another click goes on, again at the cursor. The arrow or
   Enter while it records stops, puts the text in and sends the message. The text is made on this computer, without the internet, by one of two
   models, downloaded once: GigaAM v4 (Russian and English; 159 MB, 247 MB on the disk) or Parakeet v3 (25 European languages, good at
   English; live Russian speech it understands badly, GigaAM is the one for it; 462 MB, 672 MB on the disk). The first click on the microphone offers them; a ring on it shows the download, which goes on after a

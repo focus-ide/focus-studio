@@ -13,6 +13,8 @@ export interface VoiceApi {
   /** A recording begins: "" or why not ("none": no model; "mic": the system does not give the microphone). */
   voiceStart(rec: number): Promise<"" | "none" | "mic">;
   voiceSound(rec: number, samples: Float32Array): void;
+  /** What was said so far in the recording that goes on; it may still change. */
+  onVoiceLive(cb: (rec: number, text: string) => void): void;
   voiceEnd(rec: number): Promise<VoiceAnswer>;
   /** It is not wanted any more. */
   voiceDrop(rec: number): void;

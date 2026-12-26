@@ -61,7 +61,7 @@ window: the server asks main for it (`main/chat/chatCalls.ts`).
 | an AI's question shown as a card | `window/cliPrompt.ts` (reads the screen), `window/asks.ts` |
 | a question of the chat that waits for an answer, and its bar above the input | `window/askBar.ts`, drawn by `window/chatPane.ts` |
 | the pause near the end of the usage limits | `main/members/autopause.ts` |
-| voice input: the models, the process that recognizes | `main/voice/`; in the window `voiceInput.ts`, `voiceModels.ts`, `mic.ts` |
+| voice input: the models, the process that recognizes | `main/voice/`; in the window `voiceInput.ts`, `voiceGhost.ts` (the grey words while the person speaks: a layer over the input, whose own text stays as it was), `voiceModels.ts`, `mic.ts` |
 | the alarms of a tab | `main/chat/alarms.ts`; in the window `alarms.ts`, `alarmRow.ts`, `drum.ts` |
 | a tool of the AIs | `server/*Tools.cs`, then `window/tabRequests.ts`, then main |
 | branches, copies, Jump | `main/git/openBranch.ts`, `branchCopies.ts`, `jump.ts`, `mainMove.ts` (the move itself), `workState.ts` (uncommitted work), `submodules.ts`, `lfsHeal.ts` (Git LFS content), `cutMoves.ts` (a move the computer cut short), `repoLock.ts` (one move at a time, the notes of moves), `atWork.ts` (who holds a move up) |

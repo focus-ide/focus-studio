@@ -1,6 +1,6 @@
 // Voice input: the window records and sends the sound here as it comes, a process of its own (voiceWorker.ts) turns it into
 // text with the model the person chose. The sound is kept in memory until its text is known and is never written to a file.
-import { app, ipcMain, systemPreferences, utilityProcess, type UtilityProcess } from "electron";
+import { app, ipcMain, systemPreferences, utilityProcess, type UtilityProcess, type WebContents } from "electron";
 import * as os from "os";
 import * as path from "path";
 import type { VoiceAnswer } from "../../voiceTypes";
@@ -15,7 +15,7 @@ const IDLE_MS = 5 * 60_000;
 let proc: UtilityProcess | undefined, model: VoiceSource | undefined;
 let idle: NodeJS.Timeout | undefined;
 /** The recording that goes on or waits for its text. The sound: if the process dies, another one gets it all again, once. */
-let rec: { id: number; sound: Float32Array[]; ended?: (a: VoiceAnswer) => void; again?: true } | undefined;
+let rec: { id: number; from: WebContents; sound: Float32Array[]; ended?: (a: VoiceAnswer) => void; again?: true } | undefined;
 
 const send = (o: VoiceOrder) => proc?.postMessage(o);
 
@@ -58,6 +58,7 @@ function begin(m: VoiceSource) {
 
 function heard(r: VoiceReply) {
   if (r.op === "ready") return log(`voice: ${model?.id} is in memory (${r.ms} ms)`);
+  if (r.op === "live") { if (r.rec === rec?.id && !rec.from.isDestroyed()) rec.from.send("voice-live", r.rec, r.text); return; }
   if (r.op === "text") { if (r.rec === rec?.id) finish({ text: r.text }); return; }
   log(`voice: ${model?.id}: ${r.why}`);
   void stop();
@@ -85,13 +86,13 @@ export function registerVoiceIpc() {
   ipcMain.handle("voice-delete", async (_e, id: string) => { if (model?.id === id) await stop(); await deleteModel(id); });
 
   /** "" or why it cannot begin: "none" - no model; "mic" - the system does not give the microphone. */
-  ipcMain.handle("voice-start", async (_e, id: number) => {
+  ipcMain.handle("voice-start", async (e, id: number) => {
     if (process.platform === "darwin" && !(await systemPreferences.askForMediaAccess("microphone"))) return "mic";
     const m = chosenModel();
     if (!m) return "none";
     clearTimeout(idle);
     rec?.ended?.({ text: "", error: "failed" });
-    rec = { id, sound: [] };
+    rec = { id, from: e.sender, sound: [] };
     begin(m);
     return "";
   });

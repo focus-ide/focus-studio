@@ -19,6 +19,23 @@
 .chat-thumbs[hidden] ~ .chat-compose:not(.voice-on):has(.chat-input:placeholder-shown) .chat-send { opacity: .35; pointer-events: none; }
 
 .voice-on .chat-input { border-color: var(--danger-fill-hi); }
+/* What is being said, in grey among the input's text (src/window/voiceGhost.ts): exactly over the input and laid out as it is;
+   the input's own text and cursor are not seen meanwhile. Below its text there is room for the wave, so that no line has to
+   lie under it; the input's resizer stays free. */
+.chat-compose { anchor-scope: --chat-field; }
+.chat-input { anchor-name: --chat-field; }
+.voice-ghost { position: absolute; position-anchor: --chat-field; left: anchor(left); top: anchor(top); width: anchor-size(width); height: anchor-size(height); box-sizing: border-box; margin: 0; padding: 7px 10px 31px;
+  border: 1px solid transparent; overflow: hidden; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 15px), calc(100% - 15px) calc(100% - 15px), calc(100% - 15px) 100%, 0 100%);
+  white-space: pre-wrap; overflow-wrap: break-word; font: 400 13px/1.45 sans-serif; font-family: inherit; letter-spacing: normal; color: var(--field-text); cursor: text; user-select: none; }
+.voice-ghost[hidden] { display: none; }
+.voice-ghost.full { overflow-y: auto; }
+.voice-now { color: color-mix(in srgb, var(--field-text) 66%, transparent); }
+.voice-caret { position: absolute; width: 1px; height: 1.35em; margin-top: 1px; }
+.chat-input:focus ~ .voice-ghost .voice-caret { background: var(--field-text); animation: voice-caret 1.06s steps(1) infinite; }
+@keyframes voice-caret { 50% { opacity: 0; } }
+.chat-input.ghosted, .chat-input.ghosted::placeholder { -webkit-text-fill-color: transparent; }
+.chat-input.ghosted { caret-color: transparent; overflow: hidden; }
+.chat-input.ghosted::selection { background: transparent; }
 /* takes no room of its own: its corner lies over the input's, left of the input's resizer */
 .voice-strip { display: none; align-self: flex-end; position: relative; height: 0; margin-top: -6px; pointer-events: none; }
 .voice-on .voice-strip { display: block; }

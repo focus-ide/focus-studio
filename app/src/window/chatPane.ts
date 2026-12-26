@@ -152,7 +152,7 @@ export class ChatPane {
     pick.addEventListener("change", () => { void this.addFiles(Array.from(pick.files ?? [])); pick.value = ""; this.input.focus(); });
     // the input takes the whole width; the paperclip, the accounts' limits, the microphone and Send go under it
     const bar = h("div", "chat-compose-bar"), go = h("div", "chat-go");
-    this.voice = new VoiceInput(api, box, (text) => this.typeIn(text), (text) => this.say(text));
+    this.voice = new VoiceInput(api, box, this.input, (text) => this.typeIn(text), (text) => this.say(text));
     go.append(this.voice.button, send);
     bar.append(clip, pick, members.limitsBox, go);
     // the line above the input is dragged: a higher input; a double click gives it its usual height back
@@ -164,7 +164,7 @@ export class ChatPane {
         () => { if (moved) this.onHeight?.(this.input.offsetHeight); });
     });
     grip.addEventListener("dblclick", () => { this.inputHeight = undefined; this.onHeight?.(); });
-    box.append(grip, this.suggest.popup, this.input, this.voice.strip, bar);
+    box.append(grip, this.suggest.popup, this.input, this.voice.ghost.root, this.voice.strip, bar);
     this.typing.hidden = true;
     this.list.append(this.typing);
     this.replyBar.hidden = true;

@@ -129,7 +129,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   trustTabsSet: (on: boolean) => ipcRenderer.invoke("trust-tabs-set", on),
   gptAsksGet: () => ipcRenderer.invoke("gpt-asks-get"),
   gptAsksSet: (on: boolean) => ipcRenderer.invoke("gpt-asks-set", on),
-  // voice input: the models on this computer; a recording: its number, its sound as it comes, its text at the end
+  // voice input: the models on this computer; a recording: its number, its sound as it comes, what was said so far, its text at the end
   voiceModels: () => ipcRenderer.invoke("voice-models-get"),
   onVoiceModels: (cb: (l: unknown) => void) => ipcRenderer.on("voice-models", (_e, l) => cb(l)),
   voiceLoad: (id: string) => ipcRenderer.invoke("voice-load", id),
@@ -138,6 +138,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   voiceDelete: (id: string) => ipcRenderer.invoke("voice-delete", id),
   voiceStart: (rec: number) => ipcRenderer.invoke("voice-start", rec),
   voiceSound: (rec: number, samples: Float32Array) => ipcRenderer.send("voice-sound", rec, samples),
+  onVoiceLive: (cb: (rec: number, text: string) => void) => ipcRenderer.on("voice-live", (_e, rec, text) => cb(rec, text)),
   voiceEnd: (rec: number) => ipcRenderer.invoke("voice-end", rec),
   voiceDrop: (rec: number) => ipcRenderer.send("voice-drop", rec),
   pauseLinesGet: () => ipcRenderer.invoke("pause-lines-get"),
