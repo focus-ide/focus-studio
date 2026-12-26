@@ -33,7 +33,7 @@
 .mem { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 8px; border-bottom: 1px solid var(--divider); }
 .mem-row { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mem-cell { all: unset; flex: 0 1 auto; max-width: 100%; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 7px; border: 1.5px solid var(--m-line); border-radius: 15px; background: var(--field-bg); color: var(--m-mark); cursor: pointer; display: flex; align-items: center; gap: 7px; }
-.mem-cell:hover { background: var(--hover); }
+.mem-cell:hover:not(.quiet *) { background: var(--hover); }
 .mem-cell:focus-visible, .mem-plus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mem-cell.open { background: var(--m-soft); box-shadow: 0 0 0 2px color-mix(in srgb, var(--m-line) 45%, transparent); }
 /* its family's mark, right of it the name over the model, both from one left edge */

@@ -88,6 +88,7 @@ let hintEl: HTMLElement | undefined, hintLook = 0;
 function hint(el: HTMLElement, fill: (box: HTMLElement) => void, cls = "") {
   const show = () => {
     hide();
+    if (el.closest(".quiet")) return;
     const box = (hintEl = h("div", `hint ${cls}`.trim()));
     fill(box);
     document.body.append(box); // over everything, the video too; the window wears the shown tab's skin

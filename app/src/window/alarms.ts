@@ -68,6 +68,7 @@ export class Alarms implements AlarmHost {
     box.append(this.add);
     this.drawRows();
     document.body.append(box); // over everything, the video too; the window wears the shown tab's skin
+    this.members.root.classList.add("quiet"); // the names above it do not answer to the mouse: their hint would cover it
     this.place();
     this.tick = window.setInterval(() => { for (const r of this.rows.values()) r.paint(); }, 1000);
     document.addEventListener("pointerdown", this.outside, true);
@@ -95,6 +96,7 @@ export class Alarms implements AlarmHost {
     }
     this.rows.clear();
     box.remove();
+    this.members.root.classList.remove("quiet");
     if (toChat) this.onClosed?.();
   }
   private readonly outside = (e: Event) => {
