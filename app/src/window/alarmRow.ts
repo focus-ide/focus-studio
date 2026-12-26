@@ -86,9 +86,6 @@ export function alarmWords(a: AlarmInfo, members: Members): string {
 
 /** What the person sets in one besides its time. */
 const FIELDS = ["act", "text", "wake", "warn", "who", "ai"] as const;
-const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
-/** Those of them that are not as they were, as they were. */
-const undone = (a: AlarmInfo, was: AlarmInfo): Partial<AlarmInfo> => Object.fromEntries(FIELDS.filter((k) => was[k] !== undefined && !same(a[k], was[k])).map((k) => [k, was[k]]));
 
 /** What a line needs of the window it stands in. */
 export interface AlarmHost {
@@ -113,6 +110,8 @@ export class AlarmRow {
   private armed = false;
   /** As it was when it was opened. */
   private was?: AlarmInfo;
+  /** What the person changed in it since then. */
+  private readonly touched = new Set<(typeof FIELDS)[number]>();
   /** Its drums were turned since then: it does not ring at its moment any more. */
   private turned = false;
   /** The drums go back by themselves to the time it had. */
@@ -172,17 +171,21 @@ export class AlarmRow {
     const a = this.a, w = this.was;
     if (!w) return;
     if (before.name && a.name !== before.name) w.text = w.text.replaceAll(before.name, a.name ?? "");
-    for (const k of FIELDS) if (same(before[k], w[k])) Object.assign(w, { [k]: a[k] });
+    for (const k of FIELDS) if (!this.touched.has(k)) Object.assign(w, { [k]: a[k] });
     if (!this.turned) w.at = a.at;
   }
   /** Something is not as it was when it was opened. */
-  private get edited() { return !!this.was && !this.back && (this.turned || Object.keys(undone(this.a, this.was)).length > 0); }
+  private get edited() {
+    const w = this.was;
+    return !!w && !this.back && (this.turned || [...this.touched].some((k) => w[k] !== undefined && JSON.stringify(w[k]) !== JSON.stringify(this.a[k])));
+  }
   /** Everything as it was: the main process has it at once, the drums go back before the person's eyes. One that ran rings at
    *  its old moment, unless that has passed. */
   private undo() {
-    const { secs, at } = this.was!, p = undone(this.a, this.was!), runs = !!at && at > Date.now();
+    const w = this.was!, { secs, at } = w, p: Partial<AlarmInfo> = Object.fromEntries([...this.touched].filter((k) => w[k] !== undefined).map((k) => [k, w[k]])), runs = !!at && at > Date.now();
     clearTimeout(this.timer);
     this.wait = {};
+    this.touched.clear();
     this.armed = false;
     Object.assign(this.a, p);
     void this.host.api.alarmSet(this.host.id, this.a.id, this.turned ? { ...p, secs } : p);
@@ -200,6 +203,7 @@ export class AlarmRow {
   redraw() { if (this.opened) this.more(this.a.act === "pause"); this.paint(); }
 
   private change(p: Partial<AlarmInfo>, soon = false) {
+    for (const k of FIELDS) if (k in p) this.touched.add(k);
     Object.assign(this.a, p);
     Object.assign(this.wait, p);
     clearTimeout(this.timer);
@@ -283,6 +287,7 @@ export class AlarmRow {
     this.opened = true;
     this.was = { ...this.a };
     this.turned = this.back = false;
+    this.touched.clear();
     this.body.replaceChildren(this.build());
     this.paint();
     requestAnimationFrame(() => this.el.classList.toggle("open", this.opened));

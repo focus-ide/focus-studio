@@ -149,6 +149,6 @@ Var FocusHelpField
 
 !macro customUnInstall
   ${ifNot} ${isUpdated}
-    RMDir /r "$APPDATA\Focus\voice"
+    RMDir /r "$APPDATA\${PRODUCT_NAME}\voice" ; the data folder has the program's name
   ${endif}
 !macroend
