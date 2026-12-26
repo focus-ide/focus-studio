@@ -2,10 +2,10 @@
 
 /* settings window */
 #settings svg { width: 18px; height: 18px; }
-#swap, #sets { all: unset; cursor: pointer; flex: none; padding: 0 9px; color: var(--tab-text); display: flex; align-items: center; }
-#swap[hidden], #sets[hidden] { display: none; }
-#swap svg, #sets svg { width: 17px; height: 17px; }
-#swap:hover, #sets:hover { color: var(--text-strong); }
+#swap { all: unset; cursor: pointer; flex: none; padding: 0 9px; color: var(--tab-text); display: flex; align-items: center; }
+#swap[hidden] { display: none; }
+#swap svg { width: 17px; height: 17px; }
+#swap:hover { color: var(--text-strong); }
 #settings { all: unset; cursor: pointer; margin-left: auto; padding: 0 11px; color: var(--tab-text); display: flex; align-items: center; transition: color 150ms ease, transform 300ms cubic-bezier(.2, .8, .2, 1); }
 #settings:hover { color: var(--text-strong); transform: rotate(45deg); }
 /* update strip: quiet text at the right of the tab bar, a button when the update is downloaded */

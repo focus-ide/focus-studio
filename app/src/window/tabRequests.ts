@@ -17,16 +17,6 @@ import type { Socket } from "./tabServer.js";
 import { player, saveSoon } from "./windowState.js";
 import { parseYoutube } from "./youtube.js";
 
-/** Words added to a board's answer: into the text of one that comes with a picture (JSON {text, image}). */
-function withWords(answer: string, more: string): string {
-  if (!more) return answer;
-  try {
-    const o = JSON.parse(answer);
-    if (typeof o?.text === "string" && o.image) return JSON.stringify({ ...o, text: o.text + more });
-  } catch { /* plain words */ }
-  return answer + more;
-}
-
 /** As many AIs as open_chat seats in a new tab. */
 const TEAM = 6;
 
@@ -68,12 +58,13 @@ export class TabRequests {
       case "result": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
         const text = await api.resultTool(id, agent, String(op ?? ""), args);
-        return op === "open" && (await api.resultState(id).catch(() => undefined))?.url ? text + this.bring("result", agent) : text;
+        if (op === "open" && (await api.resultState(id).catch(() => undefined))?.url) this.page.frames.open("result", agent);
+        return text;
       }
       case "board": {
         const { type: _t, id: _i, action: _a, op, agent: _g, ...args } = msg;
-        const unseen = op !== "get" && op !== "shot" ? this.bring("board", agent) : ""; // it draws, or shows something to the person
-        return withWords(await this.page.board.tool(String(op ?? ""), args, agent), unseen);
+        if (op !== "get" && op !== "shot") this.page.frames.open("board", agent); // it draws, or shows something to the person
+        return this.page.board.tool(String(op ?? ""), args, agent);
       }
       // these three are the names of the tools the AIs call
       case "duo_title": return api.tabTitle(id, String(msg.text ?? ""));
@@ -93,9 +84,9 @@ export class TabRequests {
         if (r.ref && r.title) {
           // The map of this tab now shows that branch: the server first, then the AI's answer (the server waits for the cards).
           this.page.moved({ ...this.page.info, review: true, reviewBranch: r.branch, reviewRef: r.ref, reviewBase: r.base, title: r.title });
-          const unseen = this.bring("map", agent);
+          this.page.frames.open("map", agent);
           if (s.ws.readyState === WebSocket.OPEN) s.ws.send(JSON.stringify({ type: "review", branch: r.ref, parent: r.base, title: r.title }));
-          return told(r) + unseen;
+          return told(r);
         }
         return told(r);
       }
@@ -105,9 +96,9 @@ export class TabRequests {
         if (!this.page.info.reviewRef) return "Call review_branch first: the verdict belongs to the reviewed branch.";
         if (!v) return "The verdict was not understood: merge (true/false) is required.";
         this.page.verdict?.set(v);
-        const unseen = this.bring("git", agent);
+        this.page.frames.open("git", agent);
         saveSoon();
-        return "The verdict card stands at the top of the tab's git panel. Now end your reply with the same verdict as short plain lines." + unseen;
+        return "The verdict card stands at the top of the tab's git panel. Now end your reply with the same verdict as short plain lines.";
       }
       default: return `Focus does not know the request "${msg.action}".`;
     }
@@ -118,27 +109,17 @@ export class TabRequests {
     const set = String(msg.set ?? "") as FrameSet;
     if (msg.op === "set") {
       if (!SET_IDS.includes(set)) return `No set "${set}". Sets: ${SET_IDS.join(", ")}.`;
-      if (!this.page.frames.choose(set, agent, msg.agreed === true))
-        return `${this.framesNow()} It stays: say in the chat what you would like to show and why, and when they agree call frames_set again with user_agreed=true.`;
+      this.page.frames.choose(set, agent);
     }
     return this.framesNow();
   }
   private framesNow(): string {
-    const { set, frames, by, locked } = this.page.frames.info;
-    const who = locked ? "the user themself" : by === "user" ? "the user" : by === "focus" ? "Focus" : this.page.members.name(by);
+    const { set, frames, by } = this.page.frames.info;
+    const who = by === "user" ? "the user" : by === "focus" ? "Focus" : this.page.members.name(by);
     return `On the page now: set "${set}" (${frames.join(", ") || "nothing beside the chat"}), chosen by ${who}.` +
       (SETS[set].git && !frames.includes("git") ? " Git has no place there: the tab is in no project yet." : "") +
       ` YouTube is ${this.page.frames.has("youtube") ? "open" : "folded"}.`;
   }
-  /** A frame an AI has put something in comes onto the page. When the person's own set has no place for it, the AI hears so
-   *  (once until the set changes): the words for its tool's answer. */
-  private bring(k: FrameKind, agent: string): string {
-    if (this.page.frames.open(k, agent) || this.unseen.has(agent + k)) return "";
-    this.unseen.add(agent + k);
-    return `\n\nThe ${k} is not on the user's page: they chose the set "${this.page.frames.info.set}" themself and it stays. If they should see it, propose it in the chat, then frames_set with user_agreed=true.`;
-  }
-  /** Frames the AIs have heard so about (AI + frame). */
-  readonly unseen = new Set<string>();
 
   private youtube(msg: any, agent: string): string {
     if (msg.op === "open") {

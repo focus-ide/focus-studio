@@ -8,7 +8,6 @@ import { showEmpty } from "./emptyScreen.js";
 import { showError } from "./confirmDialogs.js";
 import { t } from "./i18n.js";
 import { moreTabs } from "./moreTabs.js";
-import { setsMenu } from "./setsMenu.js";
 import { DEFAULT_SKIN, initSkins, onTabSkins } from "./skins.js";
 import { TabPage, draftKey } from "./tabPage.js";
 import { dropCaches, player, restoring, saveSoon } from "./windowState.js";
@@ -70,10 +69,10 @@ export async function openTab(opts: CreateOpts, restore?: Partial<SavedTab>, bac
 
 // ---------- tab bar ----------
 
-/** The buttons of the shown tab's page: the sets of frames, and the chat to the other side. */
-const setsBtn = document.getElementById("sets")!, swapBtn = document.getElementById("swap")!;
+/** The button that takes the shown tab's chat to the other side. */
+const swapBtn = document.getElementById("swap")!;
 export function drawSwap() {
-  setsBtn.hidden = swapBtn.hidden = !current;
+  swapBtn.hidden = !current;
   if (current) swapBtn.title = t(current.frames.chatLeft ? "frames.chatRight" : "frames.chatLeft");
 }
 
@@ -86,7 +85,6 @@ export function barOrder(): TabPage[] {
 
 export function wireTabBar() {
   moreTabs(document.getElementById("more-tabs")!, tabStrip, (el) => [...pages.values()].find((p) => p.tabEl === el), activate);
-  setsMenu(setsBtn, () => current?.frames);
   swapBtn.addEventListener("click", () => current?.frames.swap());
   // A tab dragged to a new place: the pages follow the bar's order (saved state, switching by keys, the next tab after
   // a close); a move between the sets is saved even when the order stays.

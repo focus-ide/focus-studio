@@ -74,10 +74,10 @@ function takeChat(m: Member): { text: string; told: () => void } | undefined {
 function framesNote(m: Member): string {
   const f = m.tab.frames;
   if (!f) return "";
-  const by = f.locked ? ", chosen by the user themself: leave it" : f.by === m.id || f.by === "focus" || f.by === "user" ? "" : `, chosen by ${nameOf(m.tab.id, f.by)}`;
+  const by = f.by === m.id || f.by === "focus" || f.by === "user" ? "" : `, chosen by ${nameOf(m.tab.id, f.by)}`;
   const now = `set "${f.set}": ${f.frames.join(", ") || "empty"}${by}`;
   const told = (m.tab.framesTold ??= new Map()), was = told.get(m.id);
-  if (was === now || (was === undefined && f.set === "none" && !f.locked)) return "";
+  if (was === now || (was === undefined && f.set === "none")) return "";
   told.set(m.id, now);
   return `Frames now: ${now}.`;
 }

@@ -3,7 +3,7 @@
 // place: with nothing to show the half is empty and the skin's picture is seen there. Git is a narrow column at the edge
 // away from the chat, of one width too; between git and the chat stand one or two big frames, always in the same order.
 // YouTube is in every set: under git, or, without git, floating over the corner away from the chat, where it moves nobody.
-// Folded it is a thin bar. The AIs choose the set; once the person has chosen one, it stays until they say otherwise.
+// Folded it is a thin bar. The AIs choose the set, the person asks them for another in the chat.
 // Only the borders and the floating video's corner are dragged; a double click on one gives it its usual size back. A
 // console that is out stands at the chat's edge of the window and takes its place from the empty half, then from the chat,
 // then from the frames. Every frame stays one element for the tab's life and is only placed (a page inside an iframe
@@ -39,10 +39,8 @@ interface Layout {
   /** The chat stands at the right (so until the person moves it). */
   swap: boolean;
   set: FrameSet;
-  /** Who chose the set: a member's id, "user", "focus". */
+  /** Who chose the set: a member's id, "user" (a click that needs a frame), "focus". */
   by: string;
-  /** The person chose it: the AIs do not change it. */
-  locked: boolean;
   /** Sizes somebody dragged; without one the usual size. The chat: percent of the page; git: pixels. */
   chat?: number;
   git?: number;
@@ -95,7 +93,7 @@ export class Frames {
   readonly root = h("div", "halves");
   private readonly split = h("div", "half-split");
   private readonly ai = h("section", "half ai");
-  private layout: Layout = { v: 4, swap: true, set: "none", by: "focus", locked: false, split: {}, yt: { open: false } };
+  private layout: Layout = { v: 4, swap: true, set: "none", by: "focus", split: {}, yt: { open: false } };
   /** The page's size; a hidden tab has none, the last one counts. */
   private pageW = 1600;
   private pageH = 900;
@@ -150,37 +148,24 @@ export class Frames {
   }
   get info(): FramesInfo {
     const { git, big } = this.now;
-    return { set: this.layout.set, frames: [...(git ? ["git" as const] : []), ...big], by: this.layout.by, locked: this.layout.locked };
+    return { set: this.layout.set, frames: [...(git ? ["git" as const] : []), ...big], by: this.layout.by };
   }
   /** The chat stands at the left. */
   get chatLeft() { return !this.layout.swap; }
 
-  /** A frame is wanted on the page: the set that has it too. False: the person chose the set, it stays. */
-  open(k: FrameKind, by: string): boolean {
+  /** A frame is wanted on the page: the set that has it too. */
+  open(k: FrameKind, by: string) {
     if (this.early) this.early.push({ kind: k, by });
-    if (k === "youtube") { this.video(true); return true; }
-    const to = WITH[k][this.layout.set];
-    if (!to) return true; // it is in the set (git may have no place there: the tab is in no project)
-    if (this.layout.locked && by !== "user") return false;
-    this.layout.set = to;
-    this.layout.by = by;
-    this.draw();
-    this.changed();
-    return true;
+    if (k === "youtube") return this.video(true);
+    const to = WITH[k][this.layout.set]; // none: it is in the set (git may have no place there: the tab is in no project)
+    if (to) this.choose(to, by);
   }
-  /** The person or an AI chooses a set; agreed: the person has said yes to the AI. False: the person's own choice stays. */
-  choose(set: FrameSet, by: string, agreed = false): boolean {
-    const user = by === "user";
-    if (this.layout.locked && !user && !agreed && set !== this.layout.set) return false;
-    if (user || set !== this.layout.set) this.layout.by = by;
-    this.layout.locked = user || (this.layout.locked && !agreed);
+  choose(set: FrameSet, by: string) {
+    if (set !== this.layout.set) this.layout.by = by;
     this.layout.set = set;
     this.draw();
     this.changed();
-    return true;
   }
-  /** The person leaves the choice to the AIs again. */
-  release() { this.layout.locked = false; this.changed(); }
   /** YouTube unfolded or folded into its bar. */
   video(on: boolean) {
     if (on === this.layout.yt.open) return;
@@ -213,11 +198,11 @@ export class Frames {
   apply(v: any) {
     if (v && typeof v === "object" && v.v >= 1 && v.v <= 4) {
       const l: Layout = {
-        v: 4, swap: v.v === 1 || !!v.swap, set: "none", by: "focus", locked: false, split: {}, yt: { open: false },
+        v: 4, swap: v.v === 1 || !!v.swap, set: "none", by: "focus", split: {}, yt: { open: false },
         chat: size(v.chat, 2, 98), consoleW: Number(v.consoleW) || undefined, input: size(v.input, 40, 10_000), // version 1: the chat stood at the left unless it was swapped
       };
       if (v.v === 4) {
-        if (Object.hasOwn(SETS, v.set)) { l.set = v.set; l.by = String(v.by ?? "focus"); l.locked = !!v.locked; }
+        if (Object.hasOwn(SETS, v.set)) { l.set = v.set; l.by = String(v.by ?? "focus"); }
         l.git = size(v.git, GIT_MIN, 10_000);
         for (const id of SET_IDS) { const s = size(v.split?.[id], 0.05, 0.95); if (s) l.split[id] = s; }
         l.yt = { open: !!v.yt?.open, h: size(v.yt?.h, YT_H, 10_000), w: size(v.yt?.w, YT_LEAST, 10_000) };

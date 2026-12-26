@@ -59,8 +59,8 @@ Top: **tab bar** — the tabs; `+`; `⚙` opens Settings; an update strip appear
 
 A tab's page has two halves: the **AIs' half** on the left and the **chat** on the right. The border
 between them is dragged, the chat can be made as narrow as 280 px. The chat keeps its width whatever is shown beside it; with
-nothing to show the AIs' half is empty. Two buttons in the tab bar: the sets of frames (see "The AIs' half: sets of frames") and
-`⇄`, which moves the chat to the left side and back.
+nothing to show the AIs' half is empty. What stands there is chosen by the AIs (see "The AIs' half: sets of frames"). `⇄` in the tab
+bar moves the chat to the left side and back.
 
 ### Tabs
 
@@ -324,9 +324,8 @@ The one place to talk: everything the user writes goes there, everything the AIs
 ## The AIs' half: sets of frames
 
 The frames stand in ready sets. The AIs switch to the one that fits the work; what gives a frame its content brings a set with
-it (a branch - git, a drawn scheme - the map, `result_open` - the result). The user can ask for a set in the chat or pick it
-with the button in the tab bar: a menu of small schemes. A set the user picked stays: the AIs propose another one in the chat
-and switch only after a yes. "The AIs choose the frames" at the bottom of that menu gives the choice back to them.
+it (a branch - git, a drawn scheme - the map, `result_open` - the result). The user asks for
+a set in the chat ("show git", "open the board").
 
 | Set | Beside the chat |
 |---|---|
@@ -936,8 +935,8 @@ Git and the place the tools look at:
 - `set_tab_topic(word)` — one word about what the work in this tab is about; shown on the tab.
 
 Frames of the AIs' half:
-- `frames_set(set, user_agreed?)` — the set of frames beside the chat: none, git, code, code_result, result, board,
-  board_result, map_board. A set the user picked is replaced only with `user_agreed=true`, after their yes in the chat.
+- `frames_set(set)` — the set of frames beside the chat: none, git, code, code_result, result, board,
+  board_result, map_board.
 - `frames_get()` — the set that is there and who chose it.
 - `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
 
@@ -1286,4 +1285,4 @@ Focus with the installer").
   show all; click asset — diff window; click a group plate — expand, "−" by a group title — collapse; "?" on a card —
   ask Claude about it.
 - Canvas 3D: drag — rotate; right button or Shift — pan; wheel — zoom.
-- Dividers: drag between the chat and the AIs' half, at git, between two big frames, between git and YouTube; the corner of the floating YouTube; double click — the usual size. `⇄` in the tab bar moves the chat to the other side; the button beside it — the sets of frames.
+- Dividers: drag between the chat and the AIs' half, at git, between two big frames, between git and YouTube; the corner of the floating YouTube; double click — the usual size. `⇄` in the tab bar moves the chat to the other side.

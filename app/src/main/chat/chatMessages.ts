@@ -152,6 +152,6 @@ export function registerChatIpc() {
     tabState(String(id)).layout = layout;
     saveTabState(String(id));
     // the next new tab has the same sizes and the chat at the same side, nothing shown yet
-    saveSettings({ duoLayout: { ...layout, set: "none", by: "focus", locked: false, yt: { ...(layout as { yt?: object }).yt, open: false } } });
+    saveSettings({ duoLayout: { ...layout, set: "none", by: "focus", yt: { ...(layout as { yt?: object }).yt, open: false } } });
   });
 }

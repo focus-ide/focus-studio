@@ -120,8 +120,8 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "the one that helps the user follow the work: frames_set(set) with git (the branch, its changes and commits), code (git " +
     "and the code map), code_result (git, the map and the task's page), result, board, board_result, map_board (the map and the " +
     "board: to explain how code works), none. The tools that show something switch to a set that has its frame by themselves. " +
-    "A line 'Frames now: ...' tells you what is there. A set the user has chosen themself stays: propose another in the " +
-    "chat, and set it with user_agreed=true once they say yes. YouTube is in every set, folded into a bar until somebody " +
+    "A line 'Frames now: ...' tells you what is there. The user has no other way to a frame than to ask for it " +
+    "in the chat: set what they ask for, and keep it while they need it. YouTube is in every set, folded into a bar until somebody " +
     "opens it: when everything is discussed and a long piece of work begins, open it for the user (youtube_open; without a " +
     "link: what they watched last): they watch while you work, and it pauses itself when somebody needs them; youtube_pause, " +
     "youtube_play, youtube_fold when they ask.",

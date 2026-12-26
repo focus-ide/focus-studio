@@ -21,12 +21,11 @@ public sealed class PanelTools(TabContext ctx)
         "alone, large), board (the shared whiteboard, large), board_result (the board and the page), map_board (the map and the " +
         "board: to explain how code works), none (nothing). The user sets the sizes; a frame that leaves keeps its content. " +
         "Tools that show something switch to a set with its frame by themselves (result_open, board_add, open_branch, a " +
-        "diagram). The set is common to all the AIs of the tab. A set the user has chosen themself is not changed: propose " +
-        "another in the chat first. Returns what is on the page now.")]
+        "diagram). The set is common to all the AIs of the tab. The user asks for a frame in the chat, they have no button for " +
+        "it. Returns what is on the page now.")]
     public Task<string> FramesSet(UiHub hub,
-        [Description("none, git, code, code_result, result, board, board_result or map_board.")] string set,
-        [Description("True only when the user has just said yes to this set: it then replaces their own choice.")] bool user_agreed = false) =>
-        Ask(hub, "frames", new JsonObject { ["op"] = "set", ["set"] = Id(set), ["agreed"] = user_agreed });
+        [Description("none, git, code, code_result, result, board, board_result or map_board.")] string set) =>
+        Ask(hub, "frames", new JsonObject { ["op"] = "set", ["set"] = Id(set) });
 
     [McpServerTool(Name = "frames_get"), Description(
         "Which set of frames is on the user's page beside the chat, and who chose it.")]

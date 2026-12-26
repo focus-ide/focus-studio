@@ -85,8 +85,8 @@ export type AllLimits = Record<string, { five?: LimitWin; week?: LimitWin; at: n
 export type FrameKind = "map" | "git" | "youtube" | "board" | "result";
 export type FrameSet = "none" | "git" | "code" | "code_result" | "result" | "board" | "board_result" | "map_board";
 /** What the page shows, as the AIs are told of it (YouTube aside, it is in every set): the set, its frames, who chose it
- *  (a member's id; "user", "focus"), and whether it is the person's own choice, which the AIs leave alone. */
-export interface FramesInfo { set: FrameSet; frames: FrameKind[]; by: string; locked: boolean }
+ *  (a member's id; "user", "focus"). */
+export interface FramesInfo { set: FrameSet; frames: FrameKind[]; by: string }
 /** The key held over the result for "Frame to chat" (Settings -> Shortcuts). */
 export type GrabKey = "alt" | "ctrl" | "off";
 

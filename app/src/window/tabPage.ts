@@ -187,7 +187,7 @@ export class TabPage {
       else if (current === this) player.show(on ? this.video : null);
     };
     this.frames.setProject(!!this.info.repo);
-    this.frames.onChange = (now) => { api.tabFrames(this.info.id, now); this.requests.unseen.clear(); drawSwap(); };
+    this.frames.onChange = (now) => { api.tabFrames(this.info.id, now); drawSwap(); };
     this.frames.onMoved = () => this.coverVideo();
     this.chat.onHeight = (px) => { this.frames.inputHeight = px; };
     this.consoles.onMoved = () => this.coverVideo();
