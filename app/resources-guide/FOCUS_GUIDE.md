@@ -272,8 +272,8 @@ The one place to talk: everything the user writes goes there, everything the AIs
 - **Voice input**: the microphone beside the arrow. A click records (a red frame, a wave and the time in the message box's lower right corner); the square stops: what was said
   becomes text at the cursor, as if it were typed, and can be edited (Ctrl+Z takes it back). Another click goes on, again at the cursor. The arrow or
   Enter while it records stops, puts the text in and sends the message. The text is made on this computer, without the internet, by one of two
-  models, downloaded once: GigaAM v4 (Russian and English; 159 MB, 247 MB on the disk) or Parakeet v3 (25 European languages, English, Russian
-  and Ukrainian among them; 462 MB, 672 MB on the disk). The first click on the microphone offers them; a ring on it shows the download, which goes on after a
+  models, downloaded once: GigaAM v4 (Russian and English; 159 MB, 247 MB on the disk) or Parakeet v3 (25 European languages, good at
+  English; live Russian speech it understands badly, GigaAM is the one for it; 462 MB, 672 MB on the disk). The first click on the microphone offers them; a ring on it shows the download, which goes on after a
   break. Both may be there: a click on one in Settings → "Voice" (or in the list a right click on the microphone opens) chooses it, the bin deletes it. The
   sound is never written to a file; the model stays in memory for 5 minutes after the last recording. A recording stops by itself after 15 minutes.
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,

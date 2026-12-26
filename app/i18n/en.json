@@ -1007,7 +1007,7 @@
   "voice.with": "What should recognize your voice?",
   "voice.here": "Works on this computer, without the internet. Your voice goes nowhere.",
   "voice.about.giga-am-v4": "Russian and English",
-  "voice.about.parakeet-v3": "25 languages, English among them",
+  "voice.about.parakeet-v3": "25 languages; for Russian GigaAM is better",
   "voice.load": "Download, {mb} MB",
   "voice.loading": "{got} of {mb} MB",
   "voice.checking": "Checking…",

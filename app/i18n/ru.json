@@ -1007,7 +1007,7 @@
   "voice.with": "Чем распознавать голос?",
   "voice.here": "Работает на этом компьютере, без интернета. Голос никуда не уходит.",
   "voice.about.giga-am-v4": "русский и английский",
-  "voice.about.parakeet-v3": "25 языков, среди них русский",
+  "voice.about.parakeet-v3": "25 языков; для русского лучше GigaAM",
   "voice.load": "Скачать, {mb} МБ",
   "voice.loading": "{got} из {mb} МБ",
   "voice.checking": "Проверка…",
