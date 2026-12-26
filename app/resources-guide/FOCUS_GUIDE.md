@@ -156,6 +156,9 @@ at the chat's edge of the window (the chat at the left - the console left of it)
 There is one console at a time: another AI's one takes its place, `×` slides it back; its free edge is dragged. The header names whose it is, and that AI's button above the chat is marked. One can type into it directly. Hidden
 consoles keep running.
 
+**Claude on the phone.** The Claudes of the tabs do not connect to Remote Control by themselves, also when it is on for all sessions of
+this computer: they do not fill the list in the person's Claude app. To reach one from there, type `/remote-control` in its console.
+
 **Folder trust.** Claude Code, Codex and the Antigravity CLI ask once whether to trust a new folder, and each tab has a folder of its own. The question
 comes as a card in the chat, the answer is the user's; Focus never gives it by itself. The card's "Yes, and in all Focus tabs"
 (the same: Settings → General, "Trust the tabs' folders") answers for every tab at once: Focus makes those folders itself, empty,

@@ -56,6 +56,9 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
     // The voice buttons hold Claude's push-to-talk key (space) for the person.
     voiceEnabled: true,
     voice: { enabled: true, mode: "hold", autoSubmit: false },
+    // A person who has Remote Control on for every session would find every tab's Claude in the list of their Claude app;
+    // /remote-control in its console still connects the one they want there.
+    remoteControlAtStartup: false,
   }, null, 2));
   return { mcp, settings };
 }
