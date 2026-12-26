@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from "module";
 import * as vm from "vm";
 import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFault, FlowGiven, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
-import { above, CODE, markBack, reach, withThen } from "./graph";
+import { above, CODE, EACH, markBack, reach, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[] }
@@ -43,8 +43,11 @@ function needed(id: string): unknown {
 }
 
 export function build(source: string): Built {
+  const all: FlowParcel[] = []; // of every block: a name means one parcel wherever it stands
+  let cur: FlowScheme; // the block that is being told: does() puts its squares there
   const faults: FlowFault[] = [], handlers: Handlers = { call: new Map(), give: new Map(), run: new Map() };
   const s: FlowScheme = { block: "", input: "", parcels: [], ais: [], squares: [], arrows: [] };
+  cur = s;
   const done = (ok: boolean): Built => ({ ...(ok && !faults.some((f) => !f.warn) ? { scheme: s } : {}), faults: tidy(faults), handlers });
   const bad = (text: string) => { faults.push({ ...placeOf(), text }); };
 
@@ -96,7 +99,7 @@ export function build(source: string): Built {
     if (o.series !== undefined && o.series !== true) bad(`${where}: series is true or nothing; got ${quote(o.series)}.`);
     if (o.series === true) { if (!c.files) bad(`${where}: a series is files, one for each thing: say how many, e.g. { series: true, files: [1, 50], kind: "image" }.`); else c.series = true; }
     if (o.revise !== undefined) {
-      const of = parcelName(o.revise, `${where}, revise`), from = s.parcels.find((p) => p.name === of);
+      const of = parcelName(o.revise, `${where}, revise`), from = all.find((p) => p.name === of);
       if (o.pick !== undefined || o.of !== undefined || o.files !== undefined) bad(`${where}: revise: series says it all, pick, of and files do not go with it.`);
       if (from && !from.content.series) bad(`${where}: revise takes a parcel with series: true, [${from.name}] is none.`);
       Object.assign(c, { pick: [1, MANY], of, revise: true });
@@ -107,7 +110,7 @@ export function build(source: string): Built {
       c.pick = range(o.pick, where, "pick");
       c.of = parcelName(o.of, `${where}, of`);
       if (o.files !== undefined) bad(`${where}: a parcel with pick carries the picked files, it has no files of its own.`);
-      const from = s.parcels.find((p) => p.name === c.of), most = from?.content.files?.[1];
+      const from = all.find((p) => p.name === c.of), most = from?.content.files?.[1];
       if (from && !from.content.files) bad(`${where}: [${from.name}] has no files to pick from.`);
       if (c.pick && most && c.pick[0] > most) bad(`${where}: ${c.pick[0]} are to be picked, [${from!.name}] holds ${most} at most.`);
     }
@@ -115,7 +118,7 @@ export function build(source: string): Built {
   };
   const parcel = (n: unknown, c: unknown, usual: FlowContent, where: string): ParcelRef => {
     const p: FlowParcel = { name: name(n, where), content: content(c, where, usual), at: placeOf() ?? { line: 1, col: 1 } };
-    if (s.parcels.some((x) => x.name === p.name)) bad(`${where}: there is a parcel [${p.name}] already.`); else s.parcels.push(p);
+    if (all.some((x) => x.name === p.name)) bad(`${where}: there is a parcel [${p.name}] already.`); else { all.push(p); cur.parcels.push(p); }
     return new ParcelRef(p.name);
   };
   /** What an AI may do without a question: the internet, or a command that begins so. No signs of a shell: one agreed to is one command. */
@@ -132,12 +135,13 @@ export function build(source: string): Built {
   const later = (where: string) => () => { bad(`${where} is not in this version of Focus.`); return dummy; };
   const dummy: unknown = new Proxy(function () { /* stands for what is not there, so that the rest is read too */ }, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : dummy), apply: () => dummy });
 
+  const inner: FlowScheme[] = [], known = (id: string) => [s, ...inner].some((x) => x.squares.some((q) => q.id === id));
   const does = (who: string) => (w: unknown, o?: unknown) => {
     const where = "does", text = name(w, where), id = `${who}/${text}`, label = `"${who || "user"}: ${text}"`;
     const shows = options(o, ["shows"], where).shows;
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
     const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).flatMap((p) => parcelName(p, "does, shows") ?? []), at: placeOf() ?? { line: 1, col: 1 } };
-    if (s.squares.some((x) => x.id === id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else s.squares.push(q);
+    if (known(id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else cur.squares.push(q);
     const on = (kind: "call" | "give", key: "asks" | "checks") => (fn: unknown) => {
       if (typeof fn !== "function") return bad(`${kind === "call" ? "onCall" : "onGive"} takes a function; got ${quote(fn)}.`);
       if (!who && kind === "call") return bad("onCall is for the squares of AIs: the user sees what is in shows.");
@@ -159,7 +163,7 @@ export function build(source: string): Built {
         code.argv = v.command as string[];
         for (const m of code.argv.join(" ").matchAll(/\{(\w+)(?::([^}]*))?\}/g)) {
           if (m[1] === "dir" && !m[2]) continue;
-          if (!/^files?$/.test(m[1]) || !s.parcels.some((p) => p.name === m[2])) bad(`${where}: ${m[0]} stands for nothing. {dir} is the folder of the call, {file:Name} the first file of that parcel, {files:Name} all of them.`);
+          if (!/^files?$/.test(m[1]) || !all.some((p) => p.name === m[2])) bad(`${where}: ${m[0]} stands for nothing. {dir} is the folder of the call, {file:Name} the first file of that parcel, {files:Name} all of them.`);
         }
       }
       if (v.in !== undefined && !["project", "tab", "call"].includes(String(v.in))) bad(`${where}: in is "project", "tab" or "call" (the folder of the call); got ${quote(v.in)}.`);
@@ -169,12 +173,59 @@ export function build(source: string): Built {
     }
     const shows = Array.isArray(v.shows) ? v.shows : [];
     const q: FlowSquare = { id, who: CODE, what: text, shows: shows.flatMap((p) => parcelName(p, `${where}, shows`) ?? []), code, at: placeOf() ?? { line: 1, col: 1 } };
-    if (s.squares.some((x) => x.id === id)) bad(`${where}: ${label} is there already. Two squares of code need different words.`); else s.squares.push(q);
+    if (known(id)) bad(`${where}: ${label} is there already. Two squares of code need different words.`); else cur.squares.push(q);
     return new SquareRef(id, label);
   };
   const start = new SquareRef("start", "start"), end = new SquareRef("end", "end");
+  /** The block's way of telling arrows, for the outer one and for those inside. */
+  const arrowOf = (sc: FlowScheme, start: SquareRef, end: SquareRef, called: string) => (from: unknown, to: unknown, p: unknown, o?: unknown) => {
+    const where = `${called}.arrow`, v = options(o, ["rounds", "then", "button", "context", "back"], where), at = placeOf() ?? { line: 1, col: 1 };
+    const end1 = (x: unknown, word: string) => {
+      if (!(x instanceof SquareRef)) { bad(`${where}: ${word} is a square, ${called}.start or ${called}.end; got ${what(x)}.`); return undefined; }
+      if (x === start || x === end || sc.squares.some((q) => q.id === x.id)) return x;
+      bad(`${where}: ${x.label} stands in another block. An arrow stays within its block: what goes in is ${sc === s ? "the parcel of the arrow to the whole \"for each\"" : `[${sc.input}] from ${called}.start, what comes out goes to ${called}.end`}.`);
+      return undefined;
+    };
+    const a = end1(from, "from"), b = end1(to, "to"), carried = parcelName(p, `${where}, the third word`);
+    if (a === end) bad(`${where}: nothing leaves ${called}.end.`);
+    if (b === start) bad(`${where}: nothing comes to ${called}.start.`);
+    if (a === start && carried && carried !== sc.input) bad(`${where}: ${called}.start gives [${sc.input}] only, not [${carried}].`);
+    if (a !== start && carried && carried === sc.input) bad(`${where}: [${carried}] is given by ${called}.start only.`);
+    const each = sc.squares.find((q) => q.id === a?.id)?.each;
+    if (each && carried && carried !== each.all) bad(`${where}: what comes out of a "for each" is its .all, [${each.all}]; got [${carried}].`);
+    for (const k of ["context", "back"]) if (v[k] !== undefined && typeof v[k] !== "boolean") bad(`${where}: ${k} is true or nothing; got ${quote(v[k])}.`);
+    const then = v.then === undefined ? undefined : end1(v.then, "then");
+    if (then === start) bad(`${where}: then is a square or ${called}.end: nothing comes to ${called}.start.`);
+    if (v.rounds !== undefined && !(Number.isInteger(v.rounds) && Number(v.rounds) >= 1 && Number(v.rounds) <= 99)) bad(`${where}: rounds is how many times the work is done at most, 1 to 99; got ${quote(v.rounds)}.`);
+    if ((v.rounds === undefined) !== (v.then === undefined)) bad(`${where}: rounds and then go together: then says where the work goes when the rounds are used up.`);
+    if (v.context === true && v.rounds !== undefined) bad(`${where}: a valve stands on an arrow that wakes somebody, not on one with context.`);
+    if (v.button !== undefined && (typeof v.button !== "string" || !v.button.trim())) bad(`${where}: button is the text of the user's button; got ${quote(v.button)}.`);
+    if (v.button !== undefined && a && sc.squares.find((q) => q.id === a.id)?.who !== "") bad(`${where}: button is for the arrows from the user's squares.`);
+    if (!a || !b || !carried) return;
+    const id = `${a.id}>${b.id}:${carried}`;
+    if (sc.arrows.some((x) => x.id === id)) return bad(`${where}: this arrow is there already.`);
+    sc.arrows.push({ id, from: a.id, to: b.id, parcel: carried, at, ...(typeof v.rounds === "number" && then ? { rounds: v.rounds, then: then.id } : {}),
+      ...(typeof v.button === "string" ? { button: v.button.trim() } : {}), ...(v.context === true ? { context: true as const } : {}), ...(v.back === true ? { back: true as const } : {}) });
+  };
+  /** The same small scheme for each thing. */
+  const each = (n: unknown, o: unknown, tell: unknown) => {
+    const where = "block.each", title = name(n, where), v = options(o, ["of", "item", "atOnce"], where), of = parcelName(v.of, `${where}, of`), once = Number(v.atOnce ?? 1);
+    if (cur !== s) { bad(`${where}: a "for each" inside another is not in this version of Focus.`); return dummy; }
+    if (!Number.isInteger(once) || once < 1 || once > 12) bad(`${where}: atOnce is how many things go side by side, 1 to 12; got ${quote(v.atOnce)}.`);
+    if (typeof tell !== "function") { bad(`${where}: the third word is a function that tells the inner scheme: (one) => { one.arrow(one.start, writes, one.item); ... }.`); return dummy; }
+    const made = parcel(title, undefined, { text: true, files: [0, 1000], kind: "any", series: true }, where), sc: FlowScheme = { block: title, input: "", parcels: [], ais: [], squares: [], arrows: [] };
+    const id = `${EACH}/${title}`, one = { start: new SquareRef("start", "start"), end: new SquareRef("end", "end") };
+    cur = sc;
+    inner.push(sc);
+    const item = parcel(v.item ?? `${title}: one`, undefined, { text: true, files: [0, MANY], kind: "any" }, `${where}, item`);
+    sc.input = item.name;
+    try { tell({ ...one, item, parcel: (x: unknown, c?: unknown) => parcel(x, c, {}, "one.parcel"), arrow: arrowOf(sc, one.start, one.end, "one"), person: { does: does("") }, code: { does: codeDoes } }); } finally { cur = s; }
+    if (known(id)) bad(`${where}: "${title}" is there already.`);
+    s.squares.push({ id, who: EACH, what: title, shows: of ? [of] : [], each: { of: of ?? "", item: item.name, atOnce: once, all: made.name, scheme: sc }, at: placeOf() ?? { line: 1, col: 1 } });
+    return Object.assign(new SquareRef(id, `"for each: ${title}"`), { all: made });
+  };
   const block = {
-    start, end, person: { does: does("") },
+    start, end, person: { does: does("") }, each,
     input: (n: unknown, c?: unknown) => {
       if (s.input) bad("block.input: a block has one input. More data: say it in its content or in the task's text.");
       const p = parcel(n, c, { text: true, files: [0, MANY], kind: "any" }, "block.input");
@@ -183,42 +234,22 @@ export function build(source: string): Built {
     },
     parcel: (n: unknown, c?: unknown) => parcel(n, c, {}, "block.parcel"),
     ai: (kind: unknown, o?: unknown) => {
-      const where = "block.ai", k = AIS[String(kind).toLowerCase()], v = options(o, ["name", "prompt", "model", "effort", "tier", "memory", "allow", "mcp"], where);
+      const where = "block.ai", k = AIS[String(kind).toLowerCase()], v = options(o, ["name", "prompt", "model", "effort", "tier", "memory", "allow", "mcp", "copies"], where);
       if (!k) bad(`${where}: the first word is one of claude, codex, gemini; got ${quote(kind)}.`);
       const str = (key: string) => { if (v[key] !== undefined && typeof v[key] !== "string") bad(`${where}: ${key} is a string; got ${quote(v[key])}.`); return typeof v[key] === "string" ? (v[key] as string).trim() : ""; };
       const own = str("name").replace(/\s+/g, " ") || AI_NAMES[k ?? "claude"], prompt = str("prompt");
       const one = (key: string, of: string[]) => { const x = v[key]; if (x === undefined || of.includes(String(x))) return x as string | undefined; bad(`${where}: ${key} is one of ${of.map((y) => `"${y}"`).join(", ")}; got ${quote(x)}.`); return undefined; };
-      const tier = one("tier", ["fast", "balanced", "strong"]) as FlowAi["tier"], memory = one("memory", ["run", "call"]), allow = rights(v.allow, `${where}, allow`);
+      const tier = one("tier", ["fast", "balanced", "strong"]) as FlowAi["tier"], memory = one("memory", ["run", "call", "item"]), allow = rights(v.allow, `${where}, allow`);
       if (v.mcp !== undefined && typeof v.mcp !== "boolean") bad(`${where}: mcp: false means that it needs none of the user's own MCP servers; got ${quote(v.mcp)}.`);
       if (!prompt) bad(`${where}: "${own}" has no prompt: who it is and what it is to do with the parcels.`);
-      if (own.toLowerCase() === CODE) bad(`${where}: "${own}" is what the squares without an AI are called: give this one another name.`);
+      if (v.copies !== undefined && !(Number.isInteger(v.copies) && Number(v.copies) >= 1 && Number(v.copies) <= 8)) bad(`${where}: copies is how many of it work side by side in a "for each", 1 to 8; got ${quote(v.copies)}.`);
+      if ([CODE, EACH].includes(own.toLowerCase())) bad(`${where}: "${own}" is what the squares without an AI are called: give this one another name.`);
       else if (s.ais.some((a) => a.name === own)) bad(`${where}: there is an AI "${own}" already: give this one another name.`);
       else s.ais.push({ name: own, kind: k ?? "claude", prompt, ...(str("model") ? { model: str("model") } : {}), ...(str("effort") ? { effort: str("effort") } : {}),
-        ...(tier ? { tier } : {}), ...(memory === "call" ? { memory } : {}), ...(allow.length ? { allow } : {}), ...(v.mcp === false ? { bare: true as const } : {}), at: placeOf() ?? { line: 1, col: 1 } });
+        ...(tier ? { tier } : {}), ...(memory === "call" || memory === "item" ? { memory } : {}), ...(Number(v.copies) > 1 ? { copies: Number(v.copies) } : {}), ...(allow.length ? { allow } : {}), ...(v.mcp === false ? { bare: true as const } : {}), at: placeOf() ?? { line: 1, col: 1 } });
       return { does: does(own) };
     },
-    arrow: (from: unknown, to: unknown, p: unknown, o?: unknown) => {
-      const where = "block.arrow", v = options(o, ["rounds", "then", "button", "context", "back"], where), at = placeOf() ?? { line: 1, col: 1 };
-      const end1 = (x: unknown, word: string) => { if (x instanceof SquareRef) return x; bad(`${where}: ${word} is a square, block.start or block.end; got ${what(x)}.`); return undefined; };
-      const a = end1(from, "from"), b = end1(to, "to"), carried = parcelName(p, `${where}, the third word`);
-      if (a === end) bad(`${where}: nothing leaves block.end.`);
-      if (b === start) bad(`${where}: nothing comes to block.start.`);
-      if (a === start && carried && carried !== s.input) bad(`${where}: block.start gives the input [${s.input}] only, not [${carried}].`);
-      if (a !== start && carried && carried === s.input) bad(`${where}: the input [${carried}] is given by block.start only.`);
-      for (const k of ["context", "back"]) if (v[k] !== undefined && typeof v[k] !== "boolean") bad(`${where}: ${k} is true or nothing; got ${quote(v[k])}.`);
-      const then = v.then === undefined ? undefined : end1(v.then, "then");
-      if (then === start) bad(`${where}: then is a square or block.end: nothing comes to block.start.`);
-      if (v.rounds !== undefined && !(Number.isInteger(v.rounds) && Number(v.rounds) >= 1 && Number(v.rounds) <= 99)) bad(`${where}: rounds is how many times the work is done at most, 1 to 99; got ${quote(v.rounds)}.`);
-      if ((v.rounds === undefined) !== (v.then === undefined)) bad(`${where}: rounds and then go together: then says where the work goes when the rounds are used up.`);
-      if (v.context === true && v.rounds !== undefined) bad(`${where}: a valve stands on an arrow that wakes somebody, not on one with context.`);
-      if (v.button !== undefined && (typeof v.button !== "string" || !v.button.trim())) bad(`${where}: button is the text of the user's button; got ${quote(v.button)}.`);
-      if (v.button !== undefined && a && s.squares.find((q) => q.id === a.id)?.who !== "") bad(`${where}: button is for the arrows from the user's squares.`);
-      if (!a || !b || !carried) return;
-      const id = `${a.id}>${b.id}:${carried}`;
-      if (s.arrows.some((x) => x.id === id)) return bad(`${where}: this arrow is there already.`);
-      s.arrows.push({ id, from: a.id, to: b.id, parcel: carried, at, ...(typeof v.rounds === "number" && then ? { rounds: v.rounds, then: then.id } : {}),
-        ...(typeof v.button === "string" ? { button: v.button.trim() } : {}), ...(v.context === true ? { context: true as const } : {}), ...(v.back === true ? { back: true as const } : {}) });
-    },
+    arrow: arrowOf(s, start, end, "block"),
     block: later("A block inside a block"), code: { does: codeDoes }, square: later("block.square"),
   };
   const flow = {
@@ -234,24 +265,29 @@ export function build(source: string): Built {
     if (r instanceof Promise) { r.catch(() => undefined); faults.push({ line: 1, col: 1, text: "The scheme's function must not be async: it only declares the scheme. onCall and onGive may be async." }); }
   } catch (e) { faults.push(faultOf(e, source)); return done(false); }
   if (!s.block) { faults.push({ line: 1, col: 1, text: "Nothing is declared: begin with const block = flow.block(\"name\")." }); return done(false); }
+  // a parcel told outside and carried only inside belongs inside
+  const carried = (sc: FlowScheme, p: FlowParcel) => sc.arrows.some((a) => a.parcel === p.name);
+  for (const sc of inner) for (const p of all) if (carried(sc, p) && !sc.parcels.includes(p)) sc.parcels.push(p);
+  s.parcels = s.parcels.filter((p) => p.name === s.input || carried(s, p) || !inner.some((sc) => carried(sc, p)));
   if (!faults.length) faults.push(...whole(s));
   return done(true);
 }
 
 /** What only the whole scheme shows. */
-function whole(s: FlowScheme): FlowFault[] {
+function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
   const out: FlowFault[] = [], label = (q: FlowSquare) => `"${q.who || "user"}: ${q.what}"`;
+  const near = [...s.parcels, ...(around?.parcels ?? [])], squares = [...s.squares, ...s.squares.flatMap((q) => q.each?.scheme.squares ?? [])], where = around ? `In "${s.block}": ` : "";
   if (!s.input) out.push({ line: 1, col: 1, text: "The block has no input: const input = block.input(\"name\"), then an arrow from block.start." });
-  if (!s.squares.length) out.push({ line: 1, col: 1, text: "The block has no squares: participant.does(\"what it does\")." });
+  if (!s.squares.length) out.push({ line: 1, col: 1, text: `${where}The block has no squares: participant.does("what it does").` });
   if (out.length) return out;
   const wakes = withThen(s.arrows.filter((a) => !a.context)), live = reach(wakes, "start");
   for (const q of s.squares) {
     if (!live.has(q.id)) out.push({ ...q.at, text: `Nothing ever wakes ${label(q)}: no arrow that wakes leads to it from block.start.` });
     if (!s.arrows.some((a) => a.from === q.id)) out.push({ ...q.at, text: `${label(q)} gives nothing: it needs at least one arrow out${q.who ? "" : " (each one is a button)"}.` });
     // what it picks from is before it
-    for (const a of s.arrows) if (a.from === q.id) { const of = s.parcels.find((p) => p.name === a.parcel)?.content.of; if (of && !q.shows.includes(of)) q.shows.push(of); }
+    for (const a of s.arrows) if (a.from === q.id) { const of = near.find((p) => p.name === a.parcel)?.content.of; if (of && !q.shows.includes(of)) q.shows.push(of); }
   }
-  if (!live.has("end")) out.push({ line: 1, col: 1, text: "The work never leaves the block: an arrow to block.end is needed." });
+  if (!live.has("end")) out.push({ line: 1, col: 1, text: `${where}The work never leaves the block: an arrow to ${around ? "one" : "block"}.end is needed.` });
   out.push(...markBack(s));
   // one parcel goes by all its arrows at once: with two buttons on them one would be lost
   for (const q of s.squares) if (!q.who) for (const p of s.parcels) {
@@ -268,15 +304,16 @@ function whole(s: FlowScheme): FlowFault[] {
     const by = s.squares.filter((q) => s.arrows.some((a) => a.from === q.id && a.parcel === p.name)), pair = by.flatMap((x) => by.filter((y) => x.id < y.id && beside(x.id, y.id)).map((y) => [x, y]))[0];
     if (pair) out.push({ ...p.at, warn: true, text: `[${p.name}] is given by ${label(pair[0])} and ${label(pair[1])}, which may work at the same time: shows and last() give only the later one. Two parcels tell them apart.` });
   }
+  for (const q of s.squares) if (q.each) out.push(...whole(q.each.scheme, s));
   for (const p of s.parcels) if (!s.arrows.some((a) => a.parcel === p.name)) out.push({ ...p.at, warn: true, text: `No arrow carries [${p.name}].` });
   for (const a of s.ais) {
-    if (!s.squares.some((q) => q.who === a.name)) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
+    if (!squares.some((q) => q.who === a.name)) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
     // one that remembers nothing must have the task before it at each call
     if (a.memory === "call") for (const q of s.squares) if (q.who === a.name && !q.shows.includes(s.input) && !s.arrows.some((x) => x.from === "start" && x.to === q.id && !s.arrows.some((y) => y.to === q.id && y.back)))
       out.push({ ...q.at, warn: true, text: `"${a.name}" remembers nothing of earlier calls, and ${label(q)} does not show the input [${s.input}]: shows: [...] is all it knows of the task.` });
     const painted = a.kind === "claude" && s.parcels.find((p) => p.content.kind === "image" && s.arrows.some((x) => x.parcel === p.name && s.squares.find((q) => q.id === x.from)?.who === a.name));
     if (painted) out.push({ ...a.at, warn: true, text: `"${a.name}" is to give pictures, [${painted.name}]: Claude makes them by code only (SVG, a script). Painted ones are made by codex and gemini.` });
-    for (const n of new Set(named(a.prompt))) if (!s.parcels.some((p) => p.name === n)) out.push({ ...a.at, warn: true, text: `The prompt of "${a.name}" names [${n}], there is no such parcel. Parcels: ${s.parcels.map((p) => `[${p.name}]`).join(", ")}.` });
+    for (const n of new Set(named(a.prompt))) if (!s.parcels.some((p) => p.name === n) && !s.squares.some((q) => q.each?.scheme.parcels.some((p) => p.name === n))) out.push({ ...a.at, warn: true, text: `The prompt of "${a.name}" names [${n}], there is no such parcel. Parcels: ${s.parcels.map((p) => `[${p.name}]`).join(", ")}.` });
   }
   return out;
 }

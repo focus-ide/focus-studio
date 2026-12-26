@@ -8,8 +8,8 @@ export interface Gift { parcel: string; text?: string; files?: FlowFile[]; picke
 
 export const squareOf = (s: FlowScheme, id: string): FlowSquare | undefined => s.squares.find((q) => q.id === id);
 export const parcelOf = (s: FlowScheme, name: string): FlowParcel | undefined => s.parcels.find((p) => p.name === name);
-export const givenOf = (r: FlowRun, no: number): FlowGiven | undefined => r.givens.find((g) => g.no === no);
-export const lastOf = (r: FlowRun, parcel: string): FlowGiven | undefined => r.givens.filter((g) => g.parcel === parcel).at(-1);
+export const givenOf = (r: FlowRun, no: number): FlowGiven | undefined => r.givens.find((g) => g.no === no) ?? r.above?.find((g) => g.no === no);
+export const lastOf = (r: FlowRun, parcel: string): FlowGiven | undefined => r.givens.filter((g) => g.parcel === parcel).at(-1) ?? r.above?.find((g) => g.parcel === parcel);
 export const callOf = (r: FlowRun, id: number): FlowCall | undefined => r.calls.find((c) => c.id === id);
 /** The parcels a square may give, each once, with the arrow that names its button. */
 export function waysOut(s: FlowScheme, square: string): { parcel: FlowParcel; button?: string }[] {
@@ -22,8 +22,8 @@ export function waysOut(s: FlowScheme, square: string): { parcel: FlowParcel; bu
 }
 
 /** The work enters the block: the run begins with its input. */
-export function begin(s: FlowScheme, no: number, input: { text: string; files: FlowFile[] }, now = Date.now()): FlowRun {
-  const r: FlowRun = { no, state: "running", at: now, givens: [], calls: [], counts: {}, boxes: {} };
+export function begin(s: FlowScheme, no: number, input: { text: string; files: FlowFile[] }, now = Date.now(), inner: Pick<FlowRun, "first" | "above"> = {}): FlowRun {
+  const r: FlowRun = { no, state: "running", at: now, ...inner, givens: [], calls: [], counts: {}, boxes: {} };
   hand(s, r, { parcel: s.input, from: "start", text: input.text, files: input.files }, now);
   settle(s, r, now);
   return r;
@@ -32,7 +32,7 @@ export function begin(s: FlowScheme, no: number, input: { text: string; files: F
 /** Which one of its name from this square the next parcel is. */
 export const roundOf = (r: FlowRun, parcel: string, from: string) => r.givens.filter((x) => x.parcel === parcel && x.from === from).length + 1;
 /** The numbers of a run's calls go on from it, so that an answer to a call of another run finds none here: run 3 has 301, 302... */
-const firstCall = (r: FlowRun) => r.no * 100 + 1;
+const firstCall = (r: FlowRun) => r.first ?? r.no * 100 + 1;
 
 /** A parcel goes by every arrow of its name. */
 function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at">, now: number): FlowGiven {
@@ -157,8 +157,9 @@ export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<F
   return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files: p.content.pick ? (g.picked ?? []).map((n) => from!.files[n - 1]) : g.files ?? [] };
 }
 /** The call is closed, its parcel goes on. */
-export function give(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift, now = Date.now()): FlowGiven {
-  const parcel = made(s, r, call, g);
+export const give = (s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift, now = Date.now()): FlowGiven => pass(s, r, call, made(s, r, call, g), now);
+/** ... with a parcel that is made already. */
+export function pass(s: FlowScheme, r: FlowRun, call: FlowCall, parcel: Omit<FlowGiven, "no" | "round" | "at">, now = Date.now()): FlowGiven {
   Object.assign(call, { state: "done", doneAt: now, trouble: undefined });
   const given = hand(s, r, parcel, now);
   call.gave = given.no;

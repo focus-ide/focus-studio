@@ -49,7 +49,9 @@ interface AiOptions {
   effort?: string;
   tier?: "fast" | "balanced" | "strong";
   /** "call": each call is a new conversation. */
-  memory?: "run" | "call";
+  memory?: "run" | "call" | "item";
+  /** So many of it work side by side in a "for each". */
+  copies?: number;
   /** Without a question, once the user agreed: "web", or commands by their beginnings. */
   allow?: string[];
   /** false: none of the user's own MCP servers (Claude). */
@@ -65,6 +67,17 @@ interface ArrowOptions {
   button?: string;
   back?: true;
 }
+/** What a "for each" does with one thing. */
+interface One {
+  readonly start: Square;
+  readonly end: Square;
+  /** The thing: a file, or a line of the text. */
+  readonly item: Parcel;
+  readonly person: Participant<PersonSquare>;
+  readonly code: { does(what: string, options: CodeOptions): Square };
+  parcel(name: string, content?: Content): Parcel;
+  arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
+}
 interface Block {
   readonly start: Square;
   readonly end: Square;
@@ -75,6 +88,8 @@ interface Block {
   parcel(name: string, content?: Content): Parcel;
   ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
+  /** A small scheme for every file, or every line, of a parcel. all: what came out of them, in order. */
+  each(name: string, options: { of: Parcel; item?: string; atOnce?: number }, tell: (one: One) => void): Square & { readonly all: Parcel };
 }
 interface Flow { block(name: string): Block }
 

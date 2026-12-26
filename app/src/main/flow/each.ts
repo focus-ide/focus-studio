@@ -1,0 +1,77 @@
+// "For each": one square of a scheme that carries every thing of a parcel through a small scheme of its own, several side by side. Each thing has
+// a run of its own (engine.ts plays it like any other), so its valves count for it alone. Plain rules over plain data.
+import type { FlowCall, FlowFile, FlowGiven, FlowPart, FlowRun, FlowScheme, FlowSub } from "../../flowTypes";
+import { begin, callOf, givenOf, lastOf, parcelOf, squareOf } from "./engine";
+
+/** A scheme and its run: the whole one, or that of one thing of a call. */
+export interface Part { s: FlowScheme; r: FlowRun; call?: FlowCall; sub?: FlowSub }
+/** The run and everything that goes on inside of its calls. */
+export const partsOf = (s: FlowScheme, r: FlowRun): Part[] => [{ s, r }, ...r.calls.flatMap((c) => (c.subs ?? []).flatMap((sub) => (sub.run ? [{ s: squareOf(s, c.square)!.each!.scheme, r: sub.run, call: c, sub }] : [])))];
+export const partOf = (s: FlowScheme, r: FlowRun, c: FlowCall): Part => (r.calls.includes(c) ? { s, r } : partsOf(s, r).find((p) => p.r.calls.includes(c)) ?? { s, r });
+export const callIn = (s: FlowScheme, r: FlowRun, id: number): FlowCall | undefined => { for (const p of partsOf(s, r)) { const c = callOf(p.r, id); if (c) return c; } return undefined; };
+
+/** Things' names: of a file, or the beginning of a line; each once. */
+function names(list: string[]): string[] {
+  const seen = new Map<string, number>();
+  return list.map((x, i) => {
+    const plain = x.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48).replace(/[. ]+$/, "") || String(i + 1), n = (seen.get(plain.toLowerCase()) ?? 0) + 1;
+    seen.set(plain.toLowerCase(), n);
+    return n > 1 ? `${plain} (${n})` : plain;
+  });
+}
+/** The things of a parcel: its files; without any the lines of its text, the marks of a list taken off. */
+export function thingsOf(g: FlowGiven): FlowSub[] {
+  if (g.parts) return names(g.parts.map((p) => p.key)).map((key, i) => ({ key, text: g.parts![i].text, files: g.parts![i].files }));
+  if (g.files.length) return names(g.files.map((f) => f.name.replace(/\.[^.]*$/, ""))).map((key, i) => ({ key, text: "", files: [g.files[i]] }));
+  const lines = g.text.split(/\r?\n/).map((l) => l.replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "").trim()).filter(Boolean);
+  return names(lines).map((key, i) => ({ key, text: lines[i], files: [] }));
+}
+
+/** The call of a "for each" square opens: which things it is to do. When what came out before was returned with some of it marked, only
+ *  those, each with what was made of it and the words to it. A string: why there is nothing to do. */
+export function openEach(s: FlowScheme, r: FlowRun, c: FlowCall): string | undefined {
+  const each = squareOf(s, c.square)!.each!, came = c.came.flatMap((x) => givenOf(r, x.given) ?? []);
+  const back = came.filter((g) => { const p = parcelOf(s, g.parcel)?.content; return p?.revise && p.of === each.all; }).at(-1), was = lastOf(r, each.all), from = came.find((g) => g.parcel === each.of) ?? lastOf(r, each.of);
+  if (!from) return `[${each.of}] has not been given: there is nothing to go through.`;
+  const things = thingsOf(from);
+  if (!things.length) return `[${each.of}] holds neither files nor lines: there is nothing to go through.`;
+  if (back && was?.parts) {
+    const marked = new Set(back.files.map((f) => f.path));
+    c.subs = was.parts.filter((p) => p.files.some((f) => marked.has(f.path))).map((p) => {
+      const t = things.find((x) => x.key === p.key);
+      return { key: p.key, text: [t?.text, `[${back.parcel}]:\n${back.text}`].filter(Boolean).join("\n\n"), files: [...(t?.files ?? []), ...p.files] };
+    });
+    return c.subs.length ? undefined : `[${back.parcel}] marks nothing.`;
+  }
+  c.subs = things;
+  return undefined;
+}
+
+/** Begins the next things while there is room. */
+export function feed(s: FlowScheme, r: FlowRun, c: FlowCall, now = Date.now()) {
+  const each = squareOf(s, c.square)!.each!, subs = c.subs!, going = () => subs.filter((x) => x.run?.state === "running").length;
+  for (const [i, sub] of subs.entries()) {
+    if (sub.run || going() >= each.atOnce) continue;
+    // what the inner squares show of the scheme around them, as it is now
+    const above = [...new Set(each.scheme.squares.flatMap((q) => q.shows))].filter((p) => !parcelOf(each.scheme, p)).flatMap((p, k) => { const g = lastOf(r, p); return g ? [{ ...g, no: 1_000_000 + k }] : []; });
+    sub.run = begin(each.scheme, r.no, { text: sub.text, files: sub.files }, now, { first: (c.id * 100 + i + 1) * 100 + 1, above });
+  }
+}
+
+/** Every thing is through: what came out of them as one parcel, in their order; the ones that were not returned as they were. texts: a thing
+ *  whose outcome is words alone gets a file of them. undefined: not yet. */
+export function gathered(s: FlowScheme, r: FlowRun, c: FlowCall, texts: (key: string, text: string) => FlowFile, now = Date.now()): Omit<FlowGiven, "no" | "round"> | undefined {
+  const each = squareOf(s, c.square)!.each!, subs = c.subs ?? [];
+  if (!subs.length || subs.some((x) => x.run?.state !== "done")) return undefined;
+  const made: FlowPart[] = subs.map((x) => {
+    const run = x.run!, g = run.givens.at(-1)!, out = each.scheme.arrows.filter((y) => y.from === g.from && y.parcel === g.parcel);
+    // a mere sign ("Good") at the end speaks of what came to the one who gave it, and so does a refusal that went past its valve
+    const over = !out.some((y) => y.to === "end"), sign = !g.text && !g.files.length, came = run.calls.find((c_) => c_.id === g.call)?.came.flatMap((y) => givenOf(run, y.given) ?? []).filter((y) => y.text || y.files.length).at(-1);
+    const last = (sign || over) && came ? came : g, text = [last.text, ...(over && g.text ? [`[${g.parcel}]: ${g.text}`] : [])].filter(Boolean).join("\n\n");
+    return { key: x.key, text, files: last.files.length ? last.files : [texts(x.key, text)] };
+  });
+  const was = lastOf(r, each.all)?.parts ?? [], again = c.came.some((x) => { const p = parcelOf(s, givenOf(r, x.given)?.parcel ?? "")?.content; return p?.revise && p.of === each.all; });
+  const parts = again ? was.map((p) => made.find((m) => m.key === p.key) ?? p) : made, files = parts.flatMap((p) => p.files);
+  const fresh = again ? files.flatMap((f, i) => (made.some((m) => m.files.includes(f)) ? [i + 1] : [])) : undefined;
+  return { parcel: each.all, from: c.square, call: c.id, text: parts.map((p) => (p.text ? `${p.key}: ${p.text}` : p.key)).join("\n"), files, parts, at: now, ...(fresh ? { fresh } : {}) };
+}

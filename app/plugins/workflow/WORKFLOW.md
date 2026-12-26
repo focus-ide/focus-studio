@@ -67,6 +67,7 @@ block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }):
 block.person: Participant                       // the user
 block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program
 block.arrow(from, to, parcel, options?)
+block.each(name, { of, item?, atOnce? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
 
 participant.does(what, { shows? }): Square      // one thing it does; an AI may have several squares, it remembers all its calls
 square.onCall(async (call) => note)             // your code before the call; squares of AIs only
@@ -175,6 +176,35 @@ block.arrow(looks, draws, redo, { button: "Return the marked ones" });
 - After a return the maker gives just the marked things under the same names; anything else is refused with the names that are asked for. The others stand, nobody makes or checks them again:
   the parcel goes on whole, its new files are marked (`given.fresh`, "new" in the frame, "(new)" in the calls).
 - Say in the prompts how the files are to be named, and that a checker looks only at the new ones from the second round on.
+
+## For each
+
+Chapters of a book, batches of files, sources of a study: each thing its own rounds, several side by side.
+
+```ts
+const writer = block.ai("claude", { name: "Ann", prompt: `...`, copies: 2, memory: "item" });
+const chapters = block.each("Chapters", { of: plan, item: "Chapter", atOnce: 2 }, (one) => {
+  const writes = writer.does("writes", { shows: [task] }), checks = critic.does("checks");
+  one.arrow(one.start, writes, one.item);
+  one.arrow(writes, checks, text);
+  one.arrow(checks, writes, wrong, { rounds: 3, then: one.end });
+  one.arrow(checks, one.end, fine);
+});
+const redo = block.parcel("Write again", { revise: chapters.all, text: true });
+block.arrow(plans, chapters, plan);
+block.arrow(chapters, reads, chapters.all);
+block.arrow(reads, chapters, redo, { button: "Return the marked ones" });
+```
+
+- The things are the files of the parcel `of`; if it has none, the lines of its text, one thing in a line. Say so in the prompt of the one who makes the list: "one chapter in a line, nothing else".
+- Inside, `one` is what `block` is outside: `one.start` gives the thing, what comes to `one.end` is its outcome. If that is a mere sign ("Fine") or a refusal that went past its valve, the outcome is the
+  work it speaks of. Valves count for each thing alone. The participants are told outside, their squares inside the function; squares inside may show parcels from outside.
+- `atOnce`: so many things side by side (1 without it). An AI does one call at a time, so give it as many `copies`: "Ann", "Ann 2"; a thing stays with the copy that began it. `memory: "item"`: a new
+  conversation for each thing. Do not let several change the same files of a project at once.
+- `chapters.all` holds what came out of every thing in order: its files (words alone become a file), a line for each in the text; in your code `given.parts`: `[{ key, text, files }]`. A `revise`
+  parcel of it that leads back does only the marked things again, with the user's words and what was made before.
+- When a thing fails for good it is better to ask the user inside (`one.person`) than to pass it on as if it were ready.
+- One `each` inside another is not there.
 
 ## Squares without an AI
 

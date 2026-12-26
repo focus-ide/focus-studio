@@ -296,6 +296,64 @@ test("a try runs the scheme's own code on stand-ins; a script goes through the r
   assert.equal(fs.existsSync(path.join(places.tabRoot(t.home), "runs", "try")), false);
 });
 
+const BOOK = `export default (flow) => {
+  const block = flow.block("Book"), task = block.input("Task", { text: true }), plan = block.parcel("Plan", { text: true });
+  const chapter = block.parcel("Text", { text: true }), wrong = block.parcel("Wrong", { text: true }), fine = block.parcel("Fine");
+  const lead = block.ai("claude", { name: "Lead", prompt: "plan" }), ann = block.ai("claude", { name: "Ann", prompt: "write", copies: 2, memory: "item" }), eve = block.ai("gemini", { name: "Eve", prompt: "check", copies: 2 });
+  const plans = lead.does("plans"), reads = block.person.does("reads");
+  const book = block.each("Chapters", { of: plan, item: "Chapter", atOnce: 2 }, (one) => {
+    const writes = ann.does("writes", { shows: [task] }), checks = eve.does("checks");
+    one.arrow(one.start, writes, one.item); one.arrow(writes, checks, chapter);
+    one.arrow(checks, writes, wrong, { rounds: 2, then: one.end }); one.arrow(checks, one.end, fine);
+  });
+  const redo = block.parcel("Redo", { revise: book.all, text: true }), ok = block.parcel("Ok");
+  block.arrow(block.start, plans, task); block.arrow(plans, book, plan); block.arrow(book, reads, book.all);
+  block.arrow(reads, book, redo, { button: "Return" }); block.arrow(reads, block.end, ok, { button: "Accept" });
+};`;
+
+test("for each: every thing goes through a scheme of its own, side by side; a returned one alone is done again", async () => {
+  const t = addTab("t9", [["m1", "claude", "John"]]), dir = places.tabRoot(t.home);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "Book.ts"), BOOK);
+  assert.deepEqual(build(BOOK).faults, []);
+  assert.match(trial(build(BOOK).scheme), /"for each: Chapters", here with 2 things[\s\S]*Calls on this way \(a "for each" counted with 2 things\): Ann 2, Eve 2, Lead 1, the user 1/);
+  const l = await run.startRun(t, "Book", "m1", { text: "a book", files: [] }), of = (n) => t.workers.find((m) => m.name === n), open = () => run.flowShot("t9").run.calls[1].subs.map((x) => x.run?.calls.filter((c) => c.state === "open").map((c) => [c.id, c.by]).flat() ?? "waits");
+  await turn();
+  await given("t9", of("Lead"), 101, { parcel: "Plan", text: "- Sea\n- Land\n- Sky" });
+  await turn(); await turn();
+  assert.deepEqual(open(), [[1020101, "Ann"], [1020201, "Ann 2"], "waits"]);
+  assert.match(told.at(-2)[1], /Call 1020101: writes[\s\S]*Sea[\s\S]*Also before you:[\s\S]*a book/);
+  assert.match(await given("t9", of("Ann 2"), 1020101, { parcel: "Text", text: "x" }), /not yours/);
+  await given("t9", of("Ann"), 1020101, { parcel: "Text", text: "sea 1" });
+  await turn();
+  await given("t9", of("Eve"), 1020102, { parcel: "Wrong", text: "short" });
+  await turn();
+  await given("t9", of("Ann"), 1020103, { parcel: "Text", text: "sea 2" });
+  await turn();
+  await given("t9", of("Eve"), 1020104, { parcel: "Fine" });
+  await turn(); await turn();
+  assert.deepEqual(open(), [[], [1020201, "Ann 2"], [1020301, "Ann"]]); // the third took the free place, its valve begins at zero
+  await given("t9", of("Ann 2"), 1020201, { parcel: "Text", text: "land" });
+  await given("t9", of("Ann"), 1020301, { parcel: "Text", text: "sky" });
+  await turn(); await turn();
+  for (const n of ["Eve", "Eve 2"]) { const c = l.r.calls[1].subs.flatMap((x) => x.run.calls).find((y) => y.by === n && y.state === "open"); if (c) await given("t9", of(n), c.id, { parcel: "Fine" }); await turn(); }
+  await turn();
+  const last = l.r.calls[1].subs.flatMap((x) => x.run.calls).find((y) => y.state === "open");
+  if (last) await given("t9", of(last.by), last.id, { parcel: "Fine" });
+  await turn();
+  const all = l.r.givens.at(-1);
+  assert.deepEqual([all.parcel, all.parts.map((p) => [p.key, p.text]), all.files.map((f) => f.name)], ["Chapters", [["Sea", "sea 2"], ["Land", "land"], ["Sky", "sky"]], ["Sea.md", "Land.md", "Sky.md"]]);
+  assert.equal(await run.giveByPerson("t9", 103, { parcel: "Redo", text: "more waves", picked: [1] }), "");
+  await turn(); await turn();
+  assert.deepEqual(l.r.calls[3].subs.map((x) => x.key), ["Sea"]);
+  assert.match(told.at(-1)[1], /Call 1040101[\s\S]*\[Redo\]:\nmore waves[\s\S]*Sea\.md/);
+  await given("t9", of("Ann"), 1040101, { parcel: "Text", text: "sea 3" });
+  await turn();
+  await given("t9", of(l.r.calls[3].subs[0].run.calls[1].by), 1040102, { parcel: "Fine" });
+  await turn();
+  assert.deepEqual([l.r.givens.at(-1).parts.map((p) => p.text), l.r.givens.at(-1).fresh], [["sea 3", "land", "sky"], [1]]);
+});
+
 test("squares without an AI: code of its own, a program the user agreed to, a changed script is asked about anew", async () => {
   withScheme();
   const t = addTab("t7", [["m1", "claude", "John"]]);

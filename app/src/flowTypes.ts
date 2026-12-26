@@ -12,14 +12,22 @@ export interface FlowContent { text?: true; files?: [number, number]; kind?: Flo
 /** A parcel lives inside the block under its name. */
 export interface FlowParcel { name: string; content: FlowContent; at: FlowAt }
 /** An AI of the block: made once, when the work enters it; it remembers everything until the work leaves, or, with memory "call", nothing from
- *  one call to the next. tier: how strong a model it needs, each program has its own for that. allow: what it does without a question once
+ *  one call to the next, with "item" nothing from one thing of a "for each" to the next. copies: so many of it work side by side there. tier: how strong a model it needs, each program has its own for that. allow: what it does without a question once
  *  the user agreed. bare: it needs none of the user's own MCP servers. */
 export interface FlowAi {
-  name: string; kind: MemberKind; prompt: string; model?: string; effort?: string; tier?: "fast" | "balanced" | "strong"; memory?: "call"; allow?: string[]; bare?: true; at: FlowAt;
+  name: string; kind: MemberKind; prompt: string; model?: string; effort?: string; tier?: "fast" | "balanced" | "strong"; memory?: "call" | "item"; copies?: number; allow?: string[]; bare?: true; at: FlowAt;
 }
 /** One thing a participant does: a call of it. who: an AI's name, "" = the person. shows: parcels put before it as they are at the
  *  call. asks, checks: the scheme's own code runs before the call and on what was given. */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; code?: FlowCode; at: FlowAt }
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; at: FlowAt }
+/** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
+ *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
+export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
+/** One thing of a "for each" call: its name, what it is, the course of its own scheme (none: its turn has not come), the copies of the AIs
+ *  that work on it. */
+export interface FlowSub { key: string; text: string; files: FlowFile[]; run?: FlowRun; by?: Record<string, string> }
+/** What came out of one thing. */
+export interface FlowPart { key: string; text: string; files: FlowFile[] }
 /** A square without an AI (who: "code"): the scheme's own code works out what it gives; with argv Focus runs that program first, the user
  *  has agreed to it. in: where it runs; timeout: seconds. */
 export interface FlowCode { argv?: string[]; in?: "project" | "tab" | "call"; timeout?: number }
@@ -38,8 +46,8 @@ export interface FlowBuild { scheme?: FlowScheme; faults: FlowFault[] }
 
 export interface FlowFile { name: string; path: string; kind: FlowKind; size: number }
 /** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that
- *  was given again, which files are new (from 1). */
-export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[] }
+ *  was given again, which files are new (from 1); parts: of a "for each", thing by thing. */
+export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[] }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
@@ -49,10 +57,16 @@ export interface FlowCame { given: number; arrow: string; over?: number }
 export interface FlowCall {
   id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; state: "waiting" | "open" | "done"; at: number;
   askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number };
+  /** Which copy of its participant does it. */
+  by?: string;
+  /** Of a "for each" square: its things. */
+  subs?: FlowSub[];
 }
 /** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. */
 export interface FlowRun {
   no: number; state: "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number;
+  /** Of one thing of a "for each": the number its calls begin with; what of the scheme around it its squares show. */
+  first?: number; above?: FlowGiven[];
   givens: FlowGiven[]; calls: FlowCall[];
   /** How many parcels came to each valve since its round began. */
   counts: Record<string, number>;

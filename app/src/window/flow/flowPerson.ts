@@ -30,7 +30,7 @@ export class PersonSquare {
       if (!has) ways.set(a.parcel, { button: a.button, back: !!a.back }); else { has.button ??= a.button; has.back &&= !!a.back || !!a.context; }
     }
     const outs = [...ways].map(([name, w]) => ({ name, content: s.parcels.find((p) => p.name === name)!.content, ...w }));
-    const given = (no: number) => r.givens.find((g) => g.no === no);
+    const given = (no: number) => r.givens.find((g) => g.no === no) ?? r.above?.find((g) => g.no === no);
     const seen = [...new Set([...call.shows, ...call.came.map((c) => c.given)])].map(given).filter((g): g is FlowGiven => !!g && (!!g.text || !!g.files.length));
 
     const over = call.came.find((c) => c.over);
@@ -75,7 +75,9 @@ export class PersonSquare {
         if (on) this.picked.delete(i + 1); else this.picked.add(i + 1);
         draw();
       });
-      cell.append(fileTile(this.id, this.page, this.api, f), h("i", fresh?.includes(i + 1) ? "new" : "", series ? f.name.replace(/\.[^.]*$/, "") : String(i + 1)), mark);
+      // over a picture its number, or its name in a series; a tile with a name of its own says only that it is new
+      const pic = f.kind === "image" || f.kind === "video", now = fresh?.includes(i + 1), over = pic ? (series ? f.name.replace(/\.[^.]*$/, "") : String(i + 1)) : now ? t("flow.new") : series ? "" : String(i + 1);
+      cell.append(fileTile(this.id, this.page, this.api, f), ...(over ? [h("i", `${now ? "new" : ""}${pic ? "" : " edge"}`.trim(), over)] : []), mark);
       return cell;
     });
     const draw = () => cells.forEach((c, i) => { const on = this.picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });

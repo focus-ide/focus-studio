@@ -21,7 +21,9 @@ export interface FlowPlan {
   labels: Map<string, Spot>; valves: Map<string, Spot>;
 }
 
-const PAD = 14, INNER = 20, WIDTH = 300, WIDER = 430, MORE = 130, PILL = 340;
+const PAD = 14, INNER = 20, WIDTH = 300, WIDER = 430, PILL = 340;
+/** A square that is open for the user. */
+export const OPEN_WIDE = WIDTH + 130;
 const LANE = 64, TOP = 12, JOINT = 13, TIP = 11, GAP = 78, VALVE = 25, ROUND = 14;
 
 /** The squares from top to bottom: each after all that lead down to it, else as they are written. */
@@ -35,8 +37,8 @@ export function flowOrder(s: FlowScheme): string[] {
   return out;
 }
 
-/** labelW: how wide a name is, by its key; wide: the squares that are open for the user. */
-export function across(s: FlowScheme, avail: number, labelW: (key: string) => number, wide: Set<string>): Across {
+/** labelW: how wide a name is, by its key; wide: how wide a square has to be at least (one that is open for the user, one with a scheme inside). */
+export function across(s: FlowScheme, avail: number, labelW: (key: string) => number, wide: (id: string) => number): Across {
   const rows = ["start", ...flowOrder(s), "end"], row = (id: string) => rows.indexOf(id);
   const mids = new Map<number, FlowArrow[]>(), rights: Right[] = [], lefts: Left[] = [];
   for (const a of s.arrows) {
@@ -73,7 +75,7 @@ export function across(s: FlowScheme, avail: number, labelW: (key: string) => nu
   for (const l of lefts) l.x = left - first - l.lane * LANE;
 
   // the lanes at the right, from the upper target to the lower
-  const right = new Map(rows.map((id) => [id, WIDTH + (wide.has(id) ? MORE : 0)]));
+  const right = new Map(rows.map((id) => [id, Math.max(WIDTH, wide(id))]));
   right.set("start", WIDTH / 2 + PILL / 2);
   right.set("end", WIDTH / 2 + PILL / 2);
   for (const to of rows.keys()) {

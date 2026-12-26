@@ -56,7 +56,7 @@ export async function openScheme(home: string, file: string, as?: string): Promi
           p.kill(); // it may be in a loop without an end
         }, CODE_MS[on]);
         waiting.set(id, (a) => { clearTimeout(late); done(a); });
-        p.send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: r.givens, given, ran } satisfies SchemeOrder);
+        p.send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: [...(r.above ?? []), ...r.givens], given, ran } satisfies SchemeOrder);
       });
     },
   };

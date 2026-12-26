@@ -874,6 +874,10 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   user. A square is one thing it does. Names in `[brackets]` are parcels: what goes along an arrow (a text, pictures, a choice). A dashed
   arrow only brings something along. A counter on a returning arrow ("1/3") is a valve: how many times the work may go back before it goes
   on to the user anyway.
+- **Squares without an AI** (a cogwheel): the scheme's own calculation, or a program, for example the tests. Which programs and which rights its AIs want without a question
+  (commands, the internet) the frame asks once before the first run: "Allow and start"; a changed list or script is asked about again.
+- **"For each"** (a double frame): the same small scheme for every chapter, file or source, several side by side; above it stands how many are through. A click on one shows its course. In a series and
+  here only what you mark is made again, the rest stands.
 - **A run.** The participant at work is lit; what it gave appears under its square, and a click opens a picture large. The rounds stay:
   every version of a parcel can be looked at. When the work comes to the user's square, the tab calls them (yellow "!") and the square opens: pictures to
   choose from, a field for words, a button for each decision.

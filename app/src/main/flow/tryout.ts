@@ -37,9 +37,11 @@ const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t)
 
 /** The scheme's own code on stand-ins, along the way straight down. */
 export async function tryCode(scheme: Scheme, file: string, home: string, kindOf: (f: string) => FlowKind, showCalls: boolean): Promise<string> {
-  const s = scheme.scheme!, lines: string[] = [], shown = new Set<string>(), stage = new Stage(path.join(home, "workflow", "runs", "try"), kindOf);
-  try {
-    const input = s.parcels.find((p) => p.name === s.input)!, first = stage.gift(s, { givens: [] } as unknown as FlowRun, input), r = begin(s, 0, { text: first.text ?? "", files: first.files ?? [] });
+  const lines: string[] = [], shown = new Set<string>(), stage = new Stage(path.join(home, "workflow", "runs", "try"), kindOf);
+  /** Down one scheme; the small one of a "for each" with one thing. */
+  const walk = async (s: FlowScheme, above?: FlowRun) => {
+    const input = s.parcels.find((p) => p.name === s.input)!, first = stage.gift(s, { givens: [] } as unknown as FlowRun, input);
+    const r = begin(s, 0, { text: first.text ?? "", files: first.files ?? [] }, 0, above ? { above: above.givens.map((g, i) => ({ ...g, no: 1_000_000 + i })) } : {});
     const back = (c: FlowCall, name: string) => s.arrows.some((a) => a.from === c.square && a.parcel === name && a.back && !a.context);
     for (let k = 0; k < 60 && r.state === "running"; k++) {
       const c = toAsk(s, r)[0];
@@ -47,6 +49,7 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
       c.state = "open";
       const q = squareOf(s, c.square)!, who = label(s, q.id), outs = waysOut(s, c.square).map((o) => o.parcel);
       let note = "", refs: string[] = [], gift: Gift | undefined;
+      if (q.each) { await walk(q.each.scheme, r); give(s, r, c, { parcel: q.each.all, text: "(what came out of each)", files: [stage.file(`${q.what}-1.txt`)] }); continue; }
       if (q.asks) {
         const x = await scheme.code("call", r, c), v = x.value as { note?: string; refs?: string[] } | string | undefined;
         note = typeof v === "string" ? v : v?.note ?? "";
@@ -76,7 +79,8 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
       }
       give(s, r, c, gift);
     }
-  } finally { stage.end(); }
+  };
+  try { await walk(scheme.scheme!); } finally { stage.end(); }
   return lines.length ? `The scheme's own code on stand-ins (made-up texts and tiny files, so a refusal may be right):\n${lines.join("\n")}` : "";
 }
 

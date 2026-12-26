@@ -3,6 +3,8 @@ import type { FlowArrow, FlowFault, FlowScheme } from "../../flowTypes";
 
 /** Who stands in a square without an AI. */
 export const CODE = "code";
+/** ... and in one that does a scheme of its own for each thing. */
+export const EACH = "each";
 
 type Arrows = Pick<FlowArrow, "id" | "from" | "to">[];
 
