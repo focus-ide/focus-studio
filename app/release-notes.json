@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.1.95",
+    "ru": [
+      "Голосовой ввод.",
+      "Отложенные задания для ИИ.",
+      "Доработки интерфейса."
+    ],
+    "en": [
+      "Voice input.",
+      "Delayed tasks for the AIs.",
+      "Interface improvements."
+    ]
+  },
+  {
     "version": "0.1.94",
     "ru": [
       "Мультиподписки.",
