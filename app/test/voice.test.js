@@ -44,6 +44,7 @@ test("silence, a hum and the faint end after loud speech are not speech", () => 
   const loud = speech(sound(1, -0.3, 1));
   assert.ok(loud > 0.1);
   assert.equal(speech(sound(1, -0.3, 1).map((v) => v * 0.03), loud), 0);
+  assert.ok(speech(sound(-1, 0.3, -11)) > 0.1, "one short word before a long silence is speech");
 });
 
 test("what was said fits the text around the cursor", async () => {

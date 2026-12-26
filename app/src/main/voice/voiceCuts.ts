@@ -31,10 +31,13 @@ function levels(loud: Float32Array): { low: number; high: number } {
   const sorted = Float32Array.from(loud).sort();
   return { low: sorted[Math.floor(sorted.length * 0.1)], high: sorted[Math.floor(sorted.length * 0.95)] };
 }
-/** How loud the speech in a piece is; 0: there is none. loudest: of the pieces before it. */
+/** How loud the speech in a piece is; 0: there is none. loudest: of the pieces before it. Looked for in every two seconds of
+ *  the piece: one short word before a long silence is speech too. */
 export function speech(x: Float32Array, loudest = 0): number {
   if (x.length < RATE / 5) return 0;
-  const { low, high } = levels(loudness(x));
+  const loud = loudness(x), { low } = levels(loud), part = 100;
+  let high = 0;
+  for (let i = 0; !i || i + part / 2 < loud.length; i += part / 2) high = Math.max(high, levels(loud.subarray(i, i + part)).high);
   return high < Math.max(SILENCE, loudest * FAINT) || (high < HUM && high < low * STEADY) ? 0 : high;
 }
 
