@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'sha256-fhmzB82OHnhoQx40RhGxwcvHwjsQ4Rbi4NE6AN5mR9k=' 'sha256-38piLVhQUVCjJlApsiijswdHIFyw3XiguIHiIzVk3nA=' 'sha256-iCQY9IXDPhYQZr/Jvqq1xwba0WLEIoh9VBwyX839UtQ='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-fhmzB82OHnhoQx40RhGxwcvHwjsQ4Rbi4NE6AN5mR9k=' 'sha256-fC1jVCFK3hemuqHvSkjFqzKilQew12c5Ox3mC0O4Ey0=' 'sha256-iCQY9IXDPhYQZr/Jvqq1xwba0WLEIoh9VBwyX839UtQ='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=(), clipboard-read=(), clipboard-write=(self)
