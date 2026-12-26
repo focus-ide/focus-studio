@@ -188,6 +188,87 @@ test("a run: files are kept in its folder, a wrong parcel is not taken, the user
   assert.deepEqual([end.from, end.to, /finished/.test(end.text)], ["focus", ["m1"], true]);
 });
 
+const turn = () => new Promise(setImmediate);
+const given = (id, m, call, g) => run.giveByWorker(id, m.id, call, { parcel: "", text: "", files: [], picked: [], cannot: "", ...g });
+/** A tab with a scheme of its own: one AI writes, the user accepts or returns. */
+function writing(id, ai = "") {
+  const t = addTab(id, [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Notes.ts"), `export default (flow) => {
+  const block = flow.block("Notes"), task = block.input("Task", { text: true, files: [0, 1] }), note = block.parcel("Note", { text: true }), ok = block.parcel("Ok"), more = block.parcel("More", { text: true });
+  const writes = block.ai("claude", { name: "Ann", prompt: "write"${ai} }).does("writes", { shows: [task] }), reads = block.person.does("reads");
+  block.arrow(block.start, writes, task); block.arrow(writes, reads, note);
+  block.arrow(reads, writes, more, { button: "More" }); block.arrow(reads, block.end, ok, { button: "Accept" });
+};`);
+  return t;
+}
+
+test("the input is looked over before anything is copied", async () => {
+  const t = writing("t3");
+  for (const n of ["a.txt", "b.txt"]) fs.writeFileSync(path.join(t.home, n), "same");
+  assert.match(await run.startRun(t, "Notes", "m1", { text: "x", files: ["a.txt", "b.txt"] }), /The same file twice: b\.txt \(it is what a\.txt is\)/);
+  assert.equal(fs.existsSync(path.join(places.tabRoot(t.home), "runs")), false);
+});
+
+test("what the AIs may do without a question is asked of the user once; the run waits for that", async () => {
+  const t = writing("t4", ', allow: ["npm test", "web"]');
+  assert.match(errors(scheme('  block.ai("claude", { name: "A", prompt: "a", allow: ["npm test && del x"] });'))[0].text, /one command in plain words/);
+  assert.match(await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), /^Not started yet.*Ann: npm test, web/);
+  assert.deepEqual(run.flowShot("t4").consent, [{ who: "Ann", kind: "claude", what: ["npm test", "web"] }]);
+  await run.flowConsent("t4", false);
+  assert.equal(run.flowShot("t4").consent, undefined);
+  await run.startRun(t, "Notes", "m1", { text: "x", files: [] });
+  await run.flowConsent("t4", true);
+  await turn();
+  assert.deepEqual([run.flowShot("t4").run.state, t.workers[0].worker.allow], ["running", ["npm test", "web"]]);
+  run.stopRun("t4");
+  assert.equal(typeof await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), "object"); // the same list: not asked again
+});
+
+test("a run that Focus's end interrupted goes on: what was given stays, the call under way is taken up in its conversation", async () => {
+  const t = writing("t5"), l = await run.startRun(t, "Notes", "m1", { text: "the task", files: [] });
+  await turn();
+  await given("t5", t.workers[0], 101, { parcel: "Note", text: "first" });
+  await run.giveByPerson("t5", 102, { parcel: "More", text: "longer" });
+  await turn();
+  t.workers[0].session = "talk-1";
+  run.flowClosed("t5");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(l.dir, "run.json"), "utf8")).run.state, "cut");
+  told.length = 0;
+  await run.openFlow(t, "Notes");
+  assert.equal(run.flowShot("t5").run.state, "cut");
+  assert.deepEqual(run.cutCalls("t5"), [{ what: "Ann: writes", files: 0 }]);
+  const on = await run.resumeRun(t, "m1");
+  assert.equal(on.r.state, "running");
+  assert.equal(t.workers[0].session, "talk-1");
+  assert.match(told[0][1], /Focus was closed and is open again[\s\S]*Call 103[\s\S]*longer/);
+  assert.match(await given("t5", t.workers[0], 103, { parcel: "Note", text: "second" }), /^Taken/);
+  await run.giveByPerson("t5", 104, { parcel: "Ok" });
+  assert.equal(on.r.state, "done");
+});
+
+test("a run makes no more calls than it may; one with memory of a call alone begins each anew", async () => {
+  const t = writing("t6", ', memory: "call"');
+  const l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }, 1);
+  await turn();
+  t.workers[0].session = "talk-1";
+  await given("t6", t.workers[0], 101, { parcel: "Note", text: "first" });
+  await run.giveByPerson("t6", 102, { parcel: "More", text: "longer" });
+  assert.equal(l.r.calls.at(-1).trouble.k, "most");
+  assert.match(await run.answerByAi("t6", "m1", { call: 103, parcel: "", text: "go on", files: [], picked: [] }), /5 more calls/);
+  await turn();
+  assert.equal(t.workers[0].session, undefined);
+  assert.match(told.at(-1)[1], /Call 103[\s\S]*Also before you:[\s\S]*the task/);
+});
+
+test("the help and the types name every option a scheme may use", () => {
+  const code = fs.readFileSync(path.join(__dirname, "..", "src", "main", "flow", "build.ts"), "utf8"), names = [...code.matchAll(/options\(\w+, \[([^\]]+)\]/g)].flatMap((m) => m[1].match(/\w+/g));
+  for (const f of ["WORKFLOW.md", "focus-workflow.d.ts"]) {
+    const text = fs.readFileSync(path.join(places.readyRoot(), f), "utf8");
+    assert.deepEqual(names.filter((n) => !new RegExp(`\\b${n}\\??:|\\b${n}\\b`).test(text)), [], f);
+  }
+});
+
 test("a scheme's own code reads the tab's folder and nothing more: no network, no programs, no writing", async () => {
   withScheme();
   const { home } = addTab("t2", [["m1", "claude", "John"]]), file = path.join(home, "Closed.ts");

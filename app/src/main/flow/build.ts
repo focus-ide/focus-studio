@@ -2,7 +2,7 @@
 // and gathers everything that is wrong with it at once, each fault with its place in the file. Works in the scheme's own process.
 import { stripTypeScriptTypes } from "module";
 import * as vm from "vm";
-import type { FlowAt, FlowBuild, FlowCall, FlowContent, FlowFault, FlowGiven, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowContent, FlowFault, FlowGiven, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
 import { above, markBack, reach, withThen } from "./graph";
 
@@ -105,6 +105,17 @@ export function build(source: string): Built {
     if (s.parcels.some((x) => x.name === p.name)) bad(`${where}: there is a parcel [${p.name}] already.`); else s.parcels.push(p);
     return new ParcelRef(p.name);
   };
+  /** What an AI may do without a question: the internet, or a command that begins so. No signs of a shell: one agreed to is one command. */
+  const rights = (v: unknown, where: string): string[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v)) { bad(`${where} is a list: "web" for the internet, or commands by their beginnings, e.g. ["web", "npm test"]; got ${quote(v)}.`); return []; }
+    return v.flatMap((x) => {
+      const w = typeof x === "string" ? x.trim().replace(/\s+/g, " ") : "";
+      if (w === "web" || /^[\w.][\w./\\:@=-]*( [\w./\\:@=-]+)*$/.test(w)) return [w];
+      bad(`${where}: "web", or the beginning of one command in plain words, without quotes, stars and signs of a shell; got ${quote(x)}.`);
+      return [];
+    });
+  };
   const later = (where: string) => () => { bad(`${where} is not in this version of Focus.`); return dummy; };
   const dummy: unknown = new Proxy(function () { /* stands for what is not there, so that the rest is read too */ }, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : dummy), apply: () => dummy });
 
@@ -133,13 +144,17 @@ export function build(source: string): Built {
     },
     parcel: (n: unknown, c?: unknown) => parcel(n, c, {}, "block.parcel"),
     ai: (kind: unknown, o?: unknown) => {
-      const where = "block.ai", k = AIS[String(kind).toLowerCase()], v = options(o, ["name", "prompt", "model", "effort"], where);
+      const where = "block.ai", k = AIS[String(kind).toLowerCase()], v = options(o, ["name", "prompt", "model", "effort", "tier", "memory", "allow", "mcp"], where);
       if (!k) bad(`${where}: the first word is one of claude, codex, gemini; got ${quote(kind)}.`);
       const str = (key: string) => { if (v[key] !== undefined && typeof v[key] !== "string") bad(`${where}: ${key} is a string; got ${quote(v[key])}.`); return typeof v[key] === "string" ? (v[key] as string).trim() : ""; };
       const own = str("name").replace(/\s+/g, " ") || AI_NAMES[k ?? "claude"], prompt = str("prompt");
+      const one = (key: string, of: string[]) => { const x = v[key]; if (x === undefined || of.includes(String(x))) return x as string | undefined; bad(`${where}: ${key} is one of ${of.map((y) => `"${y}"`).join(", ")}; got ${quote(x)}.`); return undefined; };
+      const tier = one("tier", ["fast", "balanced", "strong"]) as FlowAi["tier"], memory = one("memory", ["run", "call"]), allow = rights(v.allow, `${where}, allow`);
+      if (v.mcp !== undefined && typeof v.mcp !== "boolean") bad(`${where}: mcp: false means that it needs none of the user's own MCP servers; got ${quote(v.mcp)}.`);
       if (!prompt) bad(`${where}: "${own}" has no prompt: who it is and what it is to do with the parcels.`);
       if (s.ais.some((a) => a.name === own)) bad(`${where}: there is an AI "${own}" already: give this one another name.`);
-      else s.ais.push({ name: own, kind: k ?? "claude", prompt, ...(str("model") ? { model: str("model") } : {}), ...(str("effort") ? { effort: str("effort") } : {}), at: placeOf() ?? { line: 1, col: 1 } });
+      else s.ais.push({ name: own, kind: k ?? "claude", prompt, ...(str("model") ? { model: str("model") } : {}), ...(str("effort") ? { effort: str("effort") } : {}),
+        ...(tier ? { tier } : {}), ...(memory === "call" ? { memory } : {}), ...(allow.length ? { allow } : {}), ...(v.mcp === false ? { bare: true as const } : {}), at: placeOf() ?? { line: 1, col: 1 } });
       return { does: does(own) };
     },
     arrow: (from: unknown, to: unknown, p: unknown, o?: unknown) => {
@@ -216,6 +231,9 @@ function whole(s: FlowScheme): FlowFault[] {
   for (const p of s.parcels) if (!s.arrows.some((a) => a.parcel === p.name)) out.push({ ...p.at, warn: true, text: `No arrow carries [${p.name}].` });
   for (const a of s.ais) {
     if (!s.squares.some((q) => q.who === a.name)) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
+    // one that remembers nothing must have the task before it at each call
+    if (a.memory === "call") for (const q of s.squares) if (q.who === a.name && !q.shows.includes(s.input) && !s.arrows.some((x) => x.from === "start" && x.to === q.id && !s.arrows.some((y) => y.to === q.id && y.back)))
+      out.push({ ...q.at, warn: true, text: `"${a.name}" remembers nothing of earlier calls, and ${label(q)} does not show the input [${s.input}]: shows: [...] is all it knows of the task.` });
     const painted = a.kind === "claude" && s.parcels.find((p) => p.content.kind === "image" && s.arrows.some((x) => x.parcel === p.name && s.squares.find((q) => q.id === x.from)?.who === a.name));
     if (painted) out.push({ ...a.at, warn: true, text: `"${a.name}" is to give pictures, [${painted.name}]: Claude makes them by code only (SVG, a script). Painted ones are made by codex and gemini.` });
     for (const n of new Set(named(a.prompt))) if (!s.parcels.some((p) => p.name === n)) out.push({ ...a.at, warn: true, text: `The prompt of "${a.name}" names [${n}], there is no such parcel. Parcels: ${s.parcels.map((p) => `[${p.name}]`).join(", ")}.` });

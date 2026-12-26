@@ -210,6 +210,9 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowList: () => ipcRenderer.invoke("flow-list"),
   flowFolder: () => ipcRenderer.send("flow-folder"),
   flowStop: (id: string, no: number) => ipcRenderer.send("flow-stop", id, no),
+  flowConsent: (id: string, yes: boolean) => ipcRenderer.send("flow-consent", id, yes), // what its AIs may do without a question
+  flowCut: (id: string) => ipcRenderer.invoke("flow-cut", id),
+  flowResume: (id: string) => ipcRenderer.invoke("flow-resume", id),
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),
   onFlow: (cb: (id: string, shot: unknown, front: boolean) => void) => ipcRenderer.on("flow", (_e, id, shot, front) => cb(id, shot, front)),
   onResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("result", (_e, id, i) => cb(id, i)),

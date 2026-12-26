@@ -52,8 +52,14 @@ public sealed class FlowTools(TabContext ctx)
         [Description("The workflow's name; the open one without it.")] string? name = null,
         [Description("The task for the participants, in the user's language: what is to be made and what matters, the user's own words where they gave them.")] string? text = null,
         [Description("Optional files of the task: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
-        [Description("true: the last run's task once more; text and files, when given, replace the old ones, an empty list of files takes them away.")] bool again = false) =>
-        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = files is null ? null : List(files), ["again"] = again });
+        [Description("true: the last run's task once more; text and files, when given, replace the old ones, an empty list of files takes them away.")] bool again = false,
+        [Description("Optional: at most so many calls of its AIs; then it stands, and you hear of it. For a long run whose price is not known.")] int? max_calls = null) =>
+        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = files is null ? null : List(files), ["again"] = again, ["max_calls"] = max_calls });
+
+    [McpServerTool(Name = "workflow_resume"), Description(
+        "Go on with the run of the open workflow that was interrupted because Focus was closed: what was given stays, the calls that were under way are taken " +
+        "up again. That may cost a second time what they had begun, so only at the user's word.")]
+    public Task<string> Resume() => Ask("workflow_resume");
 
     [McpServerTool(Name = "workflow_state"), Description(
         "Where the tab's run stands: its calls, every parcel given so far with its files, the valves, what is stuck and why.")]

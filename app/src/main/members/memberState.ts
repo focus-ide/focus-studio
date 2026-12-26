@@ -4,7 +4,13 @@ import type { MemberDoing, MemberState } from "../../tabTypes";
 import { screenAsks } from "../chat/chatDelivery";
 import { tabState } from "../chat/chatState";
 import { win } from "../core/appState";
-import { type Member, type Running, tabs } from "../tabs/tabs";
+import { onWake } from "../core/asleep";
+import { everyoneIn, type Member, type Running, tabs } from "../tabs/tabs";
+
+// What was silent only because the computer slept did not stop working.
+onWake((gap) => {
+  for (const t of tabs.values()) for (const m of everyoneIn(t)) for (const k of ["sentAt", "outAt", "eventAt"] as const) if (m[k]) m[k]! += gap;
+});
 
 /** The member's state to the window, when it changed. */
 export function showMember(m: Member) {

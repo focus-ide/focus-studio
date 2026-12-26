@@ -117,7 +117,12 @@ export interface Member extends MemberInfo {
 
 /** What makes an AI a participant of a workflow: its own rules, the model and effort its scheme names, the run's folder; moved: a turn of it began or
  *  ended, its program stopped; failed: it cannot start. */
-export interface Worker { rules: string; dir: string; model?: string; effort?: string; moved(): void; failed(why: string): void }
+export interface Worker {
+  rules: string; dir: string; model?: string; effort?: string; moved(): void; failed(why: string): void;
+  /** What it may do without a question, by the person's word: "web", or a command by its beginning ("npm test"). bare: without the
+   *  person's own MCP servers (Claude). */
+  allow: string[]; bare?: true;
+}
 
 /** A helper of a Codex: how far its session file is read, whether it is in a turn, its last word. */
 interface Helper { pos: number; rest: string; busy: boolean; at: number }

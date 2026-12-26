@@ -35,6 +35,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { mark: string; home: 
     "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given: only workflow_give passes " +
     "your work on. If the call cannot be done (something is missing, a tool fails), call workflow_give(call, cannot = what is wrong and " +
     "what you already have) and end your turn: the one who leads the workflow gets it and answers you here.",
+    ai.memory === "call" ? "MEMORY: each call is a new conversation: you know nothing of the calls before it. All you need is in the call; open the files it names." :
     "MEMORY: this is one conversation from call to call. Do not open again what is still before you; what you no longer remember in detail " +
     "(a long conversation is shortened by your program) open again, the earlier files stay where they were.",
     "FILES: those that came are read-only. Put yours into the folder the call names, under clear names; Focus keeps every version. You " +

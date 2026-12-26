@@ -1,6 +1,6 @@
 // The small parts of the Workflow frame: a parcel's name in its colour, its files as pictures and tiles, what a given parcel holds.
 import type { FlowFile, FlowGiven, FlowParcel, FlowScheme } from "../../flowTypes.js";
-import { h } from "../helpers.js";
+import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
 import { clock } from "../members.js";
 import { fileUrl, viewPicture } from "../pictureView.js";
@@ -9,12 +9,17 @@ export interface FlowPartsApi {
   chatThumb(file: string): Promise<string>;
   /** A file of the tab shown in its folder. */
   flowReveal(id: string, file: string): void;
+  /** Files side by side in the Result frame: "" or why not. */
+  resultWindows(id: string, list: Seen[]): Promise<string>;
 }
+/** A file to be looked at and the words over its window. */
+export interface Seen { path: string; label: string }
 
 const ICONS = {
   text: '<path d="M4 6h16M4 12h16M4 18h9"/>',
   file: '<path d="M13.5 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8.5z"/><path d="M13.5 3v5.5H19"/>',
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17.5l4.5-4 3.5 3 3.5-3.5 4.5 4"/>',
+  folder: '<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
   pick: '<path d="M4.5 12.5l5 5L19.5 7"/>',
   flag: '<path d="M5.5 21V4.5M5.5 4.5h12l-2.5 4 2.5 4h-12"/>',
 };
@@ -39,7 +44,28 @@ export function parcelChip(p: FlowParcel, color: string, open: (at: HTMLElement)
   return b;
 }
 
-/** A file: a picture as itself (a click: large), anything else by its name (a click: in its folder). mark: over its corner. */
+/** Files opened in the Result frame, one beside another; what cannot be shown there is shown in its folder. */
+function see(id: string, page: HTMLElement, api: FlowPartsApi, list: Seen[]) {
+  void api.resultWindows(id, list).catch(() => "?").then((why) => { if (why) api.flowReveal(id, list[0].path); else page.dispatchEvent(new CustomEvent("show-result")); });
+}
+const MOST_SEEN = 9;
+/** Buttons under what was given: all its files side by side; the same files by the rounds. */
+export function seeRow(id: string, page: HTMLElement, api: FlowPartsApi, g: FlowGiven, givens: FlowGiven[]): HTMLElement | undefined {
+  const row = h("div", "flow-see"), rounds = givens.filter((x) => x.parcel === g.parcel && x.from === g.from && x.no <= g.no && x.files.length);
+  const add = (key: string, list: Seen[]) => {
+    const b = h("button", "", t(`flow.${key}`));
+    b.title = t(`flow.${key}Tip`);
+    b.addEventListener("click", (e) => { e.stopPropagation(); see(id, page, api, list.slice(0, MOST_SEEN)); });
+    row.append(b);
+  };
+  if (g.files.length > 1) add("side", g.files.map((f, i) => ({ path: f.path, label: f.kind === "image" ? `${g.parcel} ${i + 1}` : f.name })));
+  const of = (x: FlowGiven, i: number): Seen[] => (x.files[i] ? [{ path: x.files[i].path, label: `${g.files.length > 1 ? `${g.parcel} ${i + 1}` : g.parcel}, ${t("flow.round", { no: x.round })}` }] : []);
+  // one file: every round of it; several: each beside itself of the round before
+  if (rounds.length > 1) add("byRounds", g.files.length === 1 ? rounds.slice(-MOST_SEEN).flatMap((x) => of(x, 0)) : g.files.flatMap((_f, i) => rounds.slice(-2).flatMap((x) => of(x, i))));
+  return row.childElementCount ? row : undefined;
+}
+
+/** A file: a picture as itself (a click: large), a video by its first frame, anything else by its name (a click: in the Result frame). */
 export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pick<FlowFile, "name" | "path" | "kind">): HTMLElement {
   const el = h("div", `flow-file ${f.kind === "image" ? "pic" : ""}`.trim());
   el.title = f.name;
@@ -52,12 +78,19 @@ export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pi
     img.addEventListener("click", (e) => { e.stopPropagation(); viewPicture(page, f.path); });
     el.append(img);
   } else {
-    const b = h("button", "flow-doc");
-    b.innerHTML = sign("file");
+    const b = h("button", "flow-doc"), dir = named(h("button", "flow-dir"), t("flow.reveal", { file: f.name }));
+    if (f.kind === "video") {
+      const v = document.createElement("video");
+      Object.assign(v, { src: fileUrl(f.path), preload: "metadata", muted: true });
+      el.classList.add("pic");
+      b.append(v);
+    } else b.innerHTML = sign("file");
     b.append(h("span", "", f.name));
-    b.title = t("flow.reveal", { file: f.name });
-    b.addEventListener("click", (e) => { e.stopPropagation(); api.flowReveal(id, f.path); });
-    el.append(b);
+    b.title = t("flow.see", { file: f.name });
+    b.addEventListener("click", (e) => { e.stopPropagation(); see(id, page, api, [{ path: f.path, label: f.name }]); });
+    dir.innerHTML = sign("folder");
+    dir.addEventListener("click", (e) => { e.stopPropagation(); api.flowReveal(id, f.path); });
+    el.append(b, dir);
   }
   return el;
 }
@@ -84,7 +117,7 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
     const q = s.squares.find((x) => x.id === g.from), one = h("div", "flow-given");
     one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.who || t("chat.you")] : []), clock(g.at)].join(" · ")));
     if (g.text) one.append(h("div", "flow-text", g.text));
-    if (g.files.length) one.append(fileTiles(id, page, api, g.files));
+    if (g.files.length) one.append(fileTiles(id, page, api, g.files), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
     if (!g.text && !g.files.length) one.append(h("div", "flow-none", t("flow.sign")));
     box.append(one);
   }

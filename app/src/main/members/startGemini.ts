@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import type { IPty } from "@lydell/node-pty";
 import { win } from "../core/appState";
+import { lookAtClock } from "../core/asleep";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { statusPort } from "../servers/toolAddress";
@@ -62,7 +63,8 @@ function launchSettings(m: Member): object {
     showFeedbackSurvey: false,
     ...(trusted.length ? { trustedWorkspaces: [...new Set([...own.trusted, ...trusted])] } : {}),
     permissions: {
-      allow: [...new Set([...own.allow, `mcp(${GEMINI_SERVER}/*)`, ...dirs.flatMap((d) => [`read_file(${d})`, `write_file(${d})`])])],
+      allow: [...new Set([...own.allow, `mcp(${GEMINI_SERVER}/*)`, ...dirs.flatMap((d) => [`read_file(${d})`, `write_file(${d})`]),
+        ...(m.worker?.allow ?? []).map((x) => (x === "web" ? "read_url(*)" : `command(${x})`))])],
       ask: [...new Set([...own.ask, ...dirs.flatMap((d) => GUARDED.map((g) => `write_file(${path.join(d, g)})`)), ...(m.worker ? [`write_file(${path.join(m.tab.home, ".duo")})`] : [])])],
       deny: own.deny,
     },
@@ -106,6 +108,7 @@ export function startGemini(m: Member, keep: boolean) {
   });
   m.poll = setInterval(() => {
     if (m.pty !== p) return;
+    lookAtClock();
     // its spinner moves all the time it works: silent for long, it does not (a lost end of a turn)
     if (m.busy && !m.blocked && Date.now() - (m.outAt ?? 0) > 120_000) { m.busy = false; geminiState(m); }
     flush(m);

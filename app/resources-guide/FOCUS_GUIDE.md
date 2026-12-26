@@ -341,6 +341,7 @@ a set in the chat ("show git", "open the board").
 | Board and result (`board_result`) | the board, the result |
 | Map and board (`map_board`) | the map, the board |
 | Workflow (`workflow`) | the workflow's scheme and its run |
+| Workflow and result (`workflow_result`) | the scheme, the result |
 
 - **Git** — a narrow column at the edge away from the chat (see "Git panel"), of one width in all sets. A tab that is in no
   project has no git column beside the map.
@@ -854,6 +855,14 @@ data work; each tab's page has its own storage).
   first, saves what the folder has as a version "Auto: before a rollback" and makes the folder's files the version's -
   history is never rewritten. Without git installed the button is greyed.
 - **Cover**: `duo_version` and `duo_summary` save `.duo/cover.jpg`, the tab's picture in the list of earlier tabs.
+- **Several windows** (ask an AI: "show all the stages side by side", "show before and after"): up to nine pages or files at once. What the user does with the
+  mouse, the wheel and the keys in one window happens in all: one thing in five stages turns as one, two scenes are flown through together, pictures are scaled at the same
+  place, videos and sounds go on from the same moment and one of them is heard (the one clicked). In a table and in code what is new against the window before is marked.
+  - 3D models (glb, gltf, fbx, obj, stl): drag to turn, the right button to shift, the wheel to come nearer, a double click to turn around that point; `W A S D`, `Q E` and Shift to
+    fly. Under the mouse: colour, clay, wireframe, the view as at first.
+  - The bar above: "Side by side", "Curtain" (two windows one under the other, drag the line), the windows by their numbers, "Together" (off: each by itself), "Sharpness" (less is easier
+    on the graphics card). The sign in a window's corner shows it alone.
+  - In the Workflow frame files open here by a click; "Side by side" and "By rounds" under them open several.
 
 ## Workflow
 
@@ -872,7 +881,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
 - **Participants** do not write in the chat and are not among its AIs. A click on an oval opens its console. When one asks a permission, the card
   comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.
 - **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. One run at a time in a
-  tab. A run ends when Focus is closed or the tab is; its results are shown after a restart.
+  tab. When Focus or the tab is closed the run is interrupted: after a restart its results are there and "Go on" in the
+  frame's head (or the user's word to the AI) goes on with it; the participants that were at work take their work up again. The time the computer sleeps is not counted.
 - A run spends the limits of the subscriptions its AIs work under: they stand under the message box beside those of the chat's AIs, grey while the
   participant is not started. When limits run low, a participant is paused as any other AI.
 - **Files.** A workflow is a plugin of Focus, a TypeScript file `<name>.ts`: one block with its AIs (kind, name, prompt), parcels, squares and
@@ -970,7 +980,7 @@ Git and the place the tools look at:
 
 Frames of the AIs' half:
 - `frames_set(set)` — the set of frames beside the chat: none, git, code, code_result, result, board,
-  board_result, map_board, workflow.
+  board_result, map_board, workflow, workflow_result.
 - `frames_get()` — the set that is there and who chose it.
 - `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
 
@@ -979,7 +989,7 @@ Workflow (see "Workflow"):
   with all its errors. Without a name: which there are, their folders, where the help is.
 - `workflow_try(name?)` — play it through without AIs.
 - `workflow_start(name?, text?, files?, again?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck.
-- `workflow_state()`, `workflow_stop()`.
+- `workflow_state()`, `workflow_stop()`, `workflow_resume()` (goes on with a run that was interrupted because Focus was closed).
 - `workflow_answer(call, message?, parcel?, text?, pick?, files?)` — pass on the user's decision told in the chat (`message` — the
   number of their message), or words for a stuck participant.
 - `workflow_give(…)` — the only tool of a run's participant: gives its parcel.
@@ -1082,6 +1092,9 @@ The chat, the board, the result:
   `http://localhost:<port>/` address (the user's frame loads it when it is first seen); `device` = phone, phone-landscape or desktop, the size the page is made for, for everyone. Opening the same
   page again reloads only the calling agent's copy. `clean` gives that agent's copy new empty storage (localStorage,
   IndexedDB) of its own; the user's pane and the other AIs' copies keep their saves.
+- `result_windows(files, labels?)` — 1 to 9 pages or files side by side in the Result pane, for the user and in every AI's copy: `.html` pages, 3D models
+  (glb, gltf, fbx, obj, stl), pictures, videos, sounds, texts, tables (csv), code. The mouse, the wheel and the keys go to all of them (see "Result"). A page that
+  wants to be led exactly says where its camera is: `window.focusView = { get: () => ({…}), set: (state) => {…} }`, plain data.
 - `result_device(device)` — the size of the calling agent's copy, kept until changed (`shared` follows the user's pane
   again); never changes the user's pane or the other AIs' copies.
 - `result_pin(on?)` — pins the agent's copy: edits of the page's files no longer reload it, and the answers of the

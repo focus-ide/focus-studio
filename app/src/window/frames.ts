@@ -24,15 +24,16 @@ export const SETS: Record<FrameSet, { git: boolean; big: Big[] }> = {
   board_result: { git: false, big: ["board", "result"] },
   map_board: { git: false, big: ["map", "board"] },
   workflow: { git: false, big: ["workflow"] },
+  workflow_result: { git: false, big: ["workflow", "result"] },
 };
 export const SET_IDS = Object.keys(SETS) as FrameSet[];
 /** The set that shows one more frame, by the set that is there. */
 const WITH: Record<"git" | Big, Partial<Record<FrameSet, FrameSet>>> = {
-  git: { none: "git", result: "code_result", board: "git", board_result: "code_result", map_board: "code", workflow: "git" },
-  map: { none: "code", git: "code", result: "code_result", board: "map_board", board_result: "map_board", workflow: "code" },
-  board: { none: "board", git: "board", code: "map_board", code_result: "board_result", result: "board_result", workflow: "board" },
-  result: { none: "result", git: "code_result", code: "code_result", board: "board_result", map_board: "board_result", workflow: "result" },
-  workflow: { none: "workflow", git: "workflow", code: "workflow", code_result: "workflow", result: "workflow", board: "workflow", board_result: "workflow", map_board: "workflow" },
+  git: { none: "git", result: "code_result", board: "git", board_result: "code_result", map_board: "code", workflow: "git", workflow_result: "code_result" },
+  map: { none: "code", git: "code", result: "code_result", board: "map_board", board_result: "map_board", workflow: "code", workflow_result: "code_result" },
+  board: { none: "board", git: "board", code: "map_board", code_result: "board_result", result: "board_result", workflow: "board", workflow_result: "board_result" },
+  result: { none: "result", git: "code_result", code: "code_result", board: "board_result", map_board: "board_result", workflow: "workflow_result" },
+  workflow: { none: "workflow", git: "workflow", code: "workflow", code_result: "workflow_result", result: "workflow_result", board: "workflow", board_result: "workflow_result", map_board: "workflow" },
 };
 const FRAMES: FrameKind[] = ["map", "git", "youtube", "board", "result", "workflow"];
 

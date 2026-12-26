@@ -2,6 +2,7 @@
 import * as fs from "fs";
 import type { IPty } from "@lydell/node-pty";
 import { win } from "../core/appState";
+import { lookAtClock } from "../core/asleep";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { plain } from "../selftest/selftestTools";
@@ -38,6 +39,8 @@ export function startCodex(m: Member, keep: boolean) {
     "--no-alt-screen", "-C", tab.home, ...codexMode(m.sub), ...(tabTrusted(tab.home) ? trustForCodex(tab.home) : []),
     // where its sandbox lets it write besides the tab's folder (--add-dir would not let it start in a read-only folder)
     "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs(m)])].map(toml).join(",")}]`,
+    // a participant of a workflow that the person allowed the internet
+    ...(m.worker?.allow.includes("web") ? ["--search", "-c", "sandbox_workspace_write.network_access=true"] : []),
     ...(pick.model ? ["-m", pick.model] : []), ...(pick.effort ? ["-c", `model_reasoning_effort=${toml(pick.effort)}`] : []),
     "-c", `developer_instructions=${toml(rulesFor(m, goesOn))}`,
     "-c", `mcp_servers.focus.url=${toml(`http://127.0.0.1:${statusPort}/mcp`)}`,
@@ -85,6 +88,7 @@ export function startCodex(m: Member, keep: boolean) {
   let tick = 0;
   m.poll = setInterval(() => {
     if (m.pty !== p) return;
+    lookAtClock();
     try { readRollout(m); if (++tick % 2) readHelpers(m); } catch (e) { log(`codex session file: ${e}`); }
     // no word from its session file for long and no spinner: not working (a lost task_complete)
     // (waiting for the person is not a lost turn: it goes on once answered)

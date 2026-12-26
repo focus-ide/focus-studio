@@ -144,5 +144,9 @@ export function give(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift, now = D
 }
 
 export function stop(r: FlowRun, why: string, now = Date.now()) {
-  if (r.state === "running") Object.assign(r, { state: "stopped", why, endAt: now });
+  if (r.state === "running" || r.state === "cut") Object.assign(r, { state: "stopped", why, endAt: now });
 }
+/** Focus closes: the run stands as it is. */
+export function cut(r: FlowRun, now = Date.now()) { if (r.state === "running") Object.assign(r, { state: "cut", endAt: now }); }
+/** It goes on. */
+export function goOn(r: FlowRun) { if (r.state === "cut") { r.state = "running"; r.endAt = undefined; } }

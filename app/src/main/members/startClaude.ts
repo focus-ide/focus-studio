@@ -56,8 +56,9 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
       SubagentStop: [{ hooks: hook("substop") }],
     },
     // Focus's own help and samples are read without a question, the person's workflows written so too; a participant of a workflow
-    // puts its files into the run's folder.
-    permissions: { allow: [...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...["Read", "Edit"].map((x) => `${x}(${ruleDir(m.worker?.dir ?? ownRoot())}/**)`)] },
+    // puts its files into the run's folder and does without a question what the person allowed it before the run.
+    permissions: { allow: [...(m.worker?.allow ?? []).flatMap((x) => (x === "web" ? ["WebSearch", "WebFetch"] : [`Bash(${x})`, `Bash(${x}:*)`, `PowerShell(${x})`, `PowerShell(${x}:*)`])),
+      ...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...["Read", "Edit"].map((x) => `${x}(${ruleDir(m.worker?.dir ?? ownRoot())}/**)`)] },
     // Context and limits come from the status line JSON; Claude's own line stays empty.
     statusLine: { type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/line?tab=${m.tab.id}&m=${m.id}"`, refreshInterval: 30 },
     // The voice buttons hold Claude's push-to-talk key (space) for the person.
@@ -80,6 +81,7 @@ export function startClaude(m: Member, keep: boolean) {
   const claudeArgs = [
     ...(resume ? ["--resume", resume] : []),
     "--settings", cfg.settings, "--append-system-prompt", rulesFor(m, goesOn), "--allowedTools", "mcp__focus", "--mcp-config", cfg.mcp,
+    ...(m.worker?.bare ? ["--strict-mcp-config"] : []), // the scheme says that it needs none of the person's own tools
     // the model and effort the person picked for it ("auto" effort is Claude's default)
     ...(pick.model ? ["--model", pick.model] : []), ...(pick.effort ? ["--effort", pick.effort] : []),
     // Live self-test runs unattended on a temp copy: accept file edits without prompts.

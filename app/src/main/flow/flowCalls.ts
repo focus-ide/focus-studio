@@ -4,7 +4,7 @@ import * as path from "path";
 import { withNews } from "../chat/chatDelivery";
 import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
 import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
-import { answerByAi, flowNow, giveByWorker, installed, lastInput, openFlow, startRun, stopRun } from "./run";
+import { answerByAi, cutCalls, flowNow, giveByWorker, installed, lastInput, openFlow, resumeRun, startRun, stopRun } from "./run";
 import { buildWords, runWords, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -64,11 +64,15 @@ export async function flowCall(id: string, msg: any): Promise<string> {
         const again = msg.again === true ? lastInput(t, name) : undefined;
         if (msg.again === true && !again) return `"${name}" has had no run in this tab: start it with text and files.`;
         // (what is not said stays as it was; an empty text or list says "none")
-        const l = await startRun(t, name, by, { text: typeof msg.text === "string" ? str(msg.text) : again?.text ?? "", files: Array.isArray(msg.files) ? strs(msg.files) : again?.files ?? [] });
+        const l = await startRun(t, name, by, { text: typeof msg.text === "string" ? str(msg.text) : again?.text ?? "", files: Array.isArray(msg.files) ? strs(msg.files) : again?.files ?? [] }, Number(msg.max_calls) >= 1 ? Math.floor(Number(msg.max_calls)) : undefined);
         return typeof l === "string" ? l : `Run ${l.r.no} of "${name}" has begun, you lead it. ${lead}\n\n${runWords(l.s, l.r)}`;
       }
       case "workflow_state": return now?.live ? `${runWords(now.live.s, now.live.r)}\nLed by ${now.leader}. Files: ${now.live.dir}` : now ? `"${now.name}" is open, it has had no run. ${about(t)}` : about(t);
       case "workflow_stop": return stopRun(id, by);
+      case "workflow_resume": {
+        const cut = cutCalls(id), l = await resumeRun(t, by);
+        return typeof l === "string" ? l : `Run ${l.r.no} of "${l.name}" goes on, you lead it.${cut.length ? ` Taken up again: ${cut.map((c) => `${c.what} (files made by then: ${c.files})`).join("; ")}.` : ""} ${lead}\n\n${runWords(l.s, l.r)}`;
+      }
       case "workflow_answer": return answerByAi(id, by, { call: Number(msg.call), message: Number(msg.message) || undefined, parcel: str(msg.parcel).replace(/^\[(.*)\]$/, "$1").trim(), text: str(msg.text), files: strs(msg.files), picked: nums(msg.pick) });
       default: return `Focus does not know the request "${msg.action}".`;
     }

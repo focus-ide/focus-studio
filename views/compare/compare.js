@@ -169,7 +169,7 @@ cutEl.id = "cut";
 function columns(n, w, h) {
   let best = 1, most = 0;
   for (let c = 1; c <= n; c++) {
-    const r = Math.ceil(n / c), cw = (w - GAP * (c - 1)) / c, ch = (h - GAP * (r - 1)) / r, size = Math.min(cw / 1.35, ch) * (n % c ? 0.97 : 1);
+    const r = Math.ceil(n / c), cw = (w - GAP * (c - 1)) / c, ch = (h - GAP * (r - 1)) / r, size = Math.min(cw / 1.2, ch) * (n % c ? 0.97 : 1);
     if (size > most) { most = size; best = c; }
   }
   return best;
@@ -213,7 +213,7 @@ function draw() {
   if (wins.length < 2) { bar.style.display = "none"; return; }
   bar.replaceChildren(
     group(btn(t.side, t.sideTip, mode === "side", () => { mode = "side"; whole = -1; }), btn(t.cut, t.cutTip, mode === "cut", () => { mode = "cut"; whole = -1; })),
-    group(...wins.map((x) => btn(`${x.i + 1} · ${x.w.label}`, x.w.label, whole < 0 ? shown().includes(x) : whole === x.i, () => {
+    group(...wins.map((x) => btn(root.clientWidth < 700 ? `${x.i + 1}` : `${x.i + 1} · ${x.w.label}`, x.w.label, whole < 0 ? shown().includes(x) : whole === x.i, () => {
       if (whole >= 0) { whole = whole === x.i ? -1 : x.i; return; }
       if (mode === "cut") { if (!pair.includes(x.i)) pair = [pair[1], x.i].sort((a, b) => a - b); return; }
       if (on.has(x.i) && on.size > 1) on.delete(x.i); else on.add(x.i);

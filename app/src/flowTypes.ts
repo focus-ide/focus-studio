@@ -10,8 +10,12 @@ export interface FlowAt { line: number; col: number }
 export interface FlowContent { text?: true; files?: [number, number]; kind?: FlowKind; pick?: [number, number]; of?: string }
 /** A parcel lives inside the block under its name. */
 export interface FlowParcel { name: string; content: FlowContent; at: FlowAt }
-/** An AI of the block: made once, when the work enters it; it remembers everything until the work leaves. */
-export interface FlowAi { name: string; kind: MemberKind; prompt: string; model?: string; effort?: string; at: FlowAt }
+/** An AI of the block: made once, when the work enters it; it remembers everything until the work leaves, or, with memory "call", nothing from
+ *  one call to the next. tier: how strong a model it needs, each program has its own for that. allow: what it does without a question once
+ *  the user agreed. bare: it needs none of the user's own MCP servers. */
+export interface FlowAi {
+  name: string; kind: MemberKind; prompt: string; model?: string; effort?: string; tier?: "fast" | "balanced" | "strong"; memory?: "call"; allow?: string[]; bare?: true; at: FlowAt;
+}
 /** One thing a participant does: a call of it. who: an AI's name, "" = the person. shows: parcels put before it as they are at the
  *  call. asks, checks: the scheme's own code runs before the call and on what was given. */
 export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; at: FlowAt }
@@ -36,13 +40,14 @@ export interface FlowCame { given: number; arrow: string; over?: number }
 
 /** A call of a square. old: those of shows that were given before the work above them changed. waiting: its participant is busy with another one; open: it was asked; done: its parcel was given.
  *  trouble: why it stands - it said it cannot (cannot), ended its turn with nothing (silent), its account is at a limit (limit), its
- *  program or the scheme's own code failed (failed). */
+ *  program or the scheme's own code failed (failed), the run has made as many calls as it may (most). */
 export interface FlowCall {
   id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; state: "waiting" | "open" | "done"; at: number;
-  askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed"; text: string; at: number };
+  askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number };
 }
+/** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. */
 export interface FlowRun {
-  no: number; state: "running" | "done" | "stopped"; at: number; endAt?: number; why?: string;
+  no: number; state: "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number;
   givens: FlowGiven[]; calls: FlowCall[];
   /** How many parcels came to each valve since its round began. */
   counts: Record<string, number>;
@@ -57,6 +62,10 @@ export interface FlowShot {
   workers: Record<string, MemberInfo>;
   /** Whose limits its AIs spend, by their names: of those not called yet too. */
   accounts: Record<string, AiPick>;
+  /** The run waits for the user's word: what its AIs want to do without a question. */
+  consent?: FlowRights[];
 }
+/** What an AI of a scheme asks to do without a question: "web", or commands by their beginnings. */
+export interface FlowRights { who: string; kind: MemberKind; what: string[] }
 /** The user's answer at their square. files: paths; picked: numbers from 1. */
 export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[] }

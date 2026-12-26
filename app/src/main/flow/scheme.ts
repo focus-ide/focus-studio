@@ -32,10 +32,11 @@ function start(home: string): ChildProcess {
 
 const errors = (b: FlowBuild) => b.faults.some((f) => !f.warn);
 
-export async function openScheme(home: string, file: string): Promise<Scheme> {
+/** as: the file's text as a run began with it, instead of what is there now. */
+export async function openScheme(home: string, file: string, as?: string): Promise<Scheme> {
   const wrong = (text: string, source = ""): Scheme => ({ file, source, faults: [{ text }], code: async () => ({}), end: () => undefined });
   let source: string;
-  try { source = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""); } catch (e) { return wrong(`The file cannot be read: ${e instanceof Error ? e.message : e}`); }
+  if (as !== undefined) source = as; else try { source = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""); } catch (e) { return wrong(`The file cannot be read: ${e instanceof Error ? e.message : e}`); }
   let ended = false, n = 0, now = await raise(home, source), again: Promise<Raised> | undefined;
   const end = () => { ended = true; now.p.kill(); };
   // no code of its own: its process has nothing more to do

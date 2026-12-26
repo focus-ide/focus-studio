@@ -12,7 +12,7 @@ const arrowLine = (s: FlowScheme, a: FlowArrow) => `${label(s, a.from)} -> ${lab
 
 export function schemeWords(s: FlowScheme): string {
   return [`Block "${s.block}": ${s.squares.length} squares, ${s.arrows.length} arrows.`,
-    `AIs: ${s.ais.map((a) => `${a.name} (${KIND[a.kind]}${a.model ? `, ${a.model}` : ""}${a.effort ? `, effort ${a.effort}` : ""})`).join(", ") || "none"}.`,
+    `AIs: ${s.ais.map((a) => `${a.name} (${KIND[a.kind]}${a.model ? `, ${a.model}` : ""}${a.effort ? `, effort ${a.effort}` : ""}${a.tier ? `, ${a.tier}` : ""}${a.memory ? ", remembers nothing between calls" : ""}${a.allow ? `, may without a question: ${a.allow.join(", ")}` : ""})`).join(", ") || "none"}.`,
     `Input [${s.input}]: ${holds(s.parcels.find((p) => p.name === s.input)!)}.`,
     ...s.arrows.map((a) => arrowLine(s, a))].join("\n");
 }
@@ -31,7 +31,7 @@ const callWords = (s: FlowScheme, c: FlowCall) => `call ${c.id}, ${label(s, c.sq
     : squareOf(s, c.square)!.who ? "at work" : "waits for the user");
 /** Where a run stands. */
 export function runWords(s: FlowScheme, r: FlowRun): string {
-  const head = `Run ${r.no} is ${r.state === "running" ? "going on" : r.state === "done" ? "finished" : `stopped${r.why ? `: ${r.why}` : ""}`}.`;
+  const head = `Run ${r.no} is ${r.state === "running" ? "going on" : r.state === "done" ? "finished" : r.state === "cut" ? "interrupted: Focus was closed. workflow_resume goes on with it" : `stopped${r.why ? `: ${r.why}` : ""}`}.`;
   const valves = s.arrows.filter((a) => a.rounds && r.counts[a.id]).map((a) => `${arrowLine(s, a)}: ${r.counts[a.id]} of ${a.rounds} so far`);
   return [head, "Calls:", ...r.calls.map((c) => `- ${callWords(s, c)}${c.gave ? ` -> [${givenOf(r, c.gave)?.parcel}]` : ""}`),
     "Parcels:", ...r.givens.map((g) => `- ${g.from === "start" ? "" : `${label(s, g.from)}: `}${givenWords(g)}`), ...(valves.length ? ["Valves:", ...valves] : [])].join("\n");
@@ -53,7 +53,10 @@ export function trial(s: FlowScheme): string {
       give(s, r, c, { parcel: pick, text: "-" }, k + 1);
       lines.push(`${k + 1}. ${label(s, c.square)} got ${came}, gives [${pick}]`);
     }
-    if (r.state === "running") lines.push(`…still going after ${MOST} calls`); else lines.push("The work left the block.");
+    if (r.state === "running") lines.push(`…still going after ${MOST} calls: the count below is not whole`); else lines.push("The work left the block.");
+    const times = new Map<string, number>();
+    for (const c of r.calls) if (c.state !== "waiting") { const who = squareOf(s, c.square)!.who || "the user"; times.set(who, (times.get(who) ?? 0) + 1); }
+    lines.push(`Calls on this way: ${[...times].map(([who, n]) => `${who} ${n}`).join(", ")}.`);
     return { title, lines, ok: r.state === "done" };
   };
   const returns = (c: FlowCall, name: string) => s.arrows.some((a) => a.from === c.square && a.parcel === name && a.back && !a.context);

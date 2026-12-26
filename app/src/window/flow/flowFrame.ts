@@ -3,8 +3,8 @@
 // it is only drawn. A click on a parcel's name shows what is in it, one on an AI its prompt, model and console.
 import type { FlowCall, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes.js";
 import type { AiPick, MemberInfo, MemberState } from "../../tabTypes.js";
-import { confirmYesNo } from "../confirmDialogs.js";
-import { h, named } from "../helpers.js";
+import { confirmYesNo, showError } from "../confirmDialogs.js";
+import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
 import { familyName } from "../llmIcons.js";
 import { doingText, familyClass } from "../members.js";
@@ -18,6 +18,11 @@ export interface FlowApi extends FlowPersonApi {
   flowGet(id: string, seen: boolean): Promise<FlowShot | undefined>;
   /** no: the run they were asked about. */
   flowStop(id: string, no: number): void;
+  flowConsent(id: string, yes: boolean): void;
+  /** The calls of an interrupted run that would be made again, with the files they had made. */
+  flowCut(id: string): Promise<{ what: string; files: number }[]>;
+  /** "" when it goes on, else why not. */
+  flowResume(id: string): Promise<string>;
   /** The workflows a new tab can start with: those that come with Focus, the person's own; the folder of these. */
   flowList(): Promise<{ ready: string[]; own: string[] }>;
   flowFolder(): void;
@@ -43,6 +48,8 @@ export class FlowFrame {
   private readonly stateEl = h("span", "flow-state");
   private readonly changedEl = h("span", "flow-changed", t("flow.changed"));
   private readonly stopBtn = h("button", "flow-stop", t("chat.stop"));
+  private readonly goOnBtn = h("button", "flow-goon", t("flow.goOn"));
+  private readonly consent = h("div", "flow-consent");
   private shot?: FlowShot;
   private readonly states = new Map<string, MemberState>();
   private shown = false;
@@ -64,8 +71,9 @@ export class FlowFrame {
       const no = this.shot?.run?.no;
       if (no) void confirmYesNo(t("flow.stopQ"), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id, no); });
     });
-    this.head.append(h("span", "frame-title", "Workflow"), this.nameEl, this.stateEl, h("span", "flow-sp"), this.changedEl, this.stopBtn);
-    this.scroll.append(this.faults, this.canvas);
+    this.goOnBtn.addEventListener("click", () => void this.goOn());
+    this.head.append(h("span", "frame-title", "Workflow"), this.nameEl, this.stateEl, h("span", "flow-sp"), this.changedEl, this.goOnBtn, this.stopBtn);
+    this.scroll.append(this.consent, this.faults, this.canvas);
     this.root.append(this.head, this.scroll);
     new ResizeObserver(() => { if (this.shown && Math.abs(this.scroll.clientWidth - this.wide) > 1) this.draw(); }).observe(this.scroll);
     this.canvas.addEventListener("click", () => this.closeCard());
@@ -100,14 +108,14 @@ export class FlowFrame {
   get busy() { return this.running && this.workers.some((m) => { const s = this.states.get(m.id); return !!s?.running && s.state === "busy"; }); }
   get running() { return this.shot?.run?.state === "running"; }
   /** The squares that wait for the user. */
-  get waits(): string[] { return this.running ? this.yours().map((x) => x.q.what) : []; }
+  get waits(): string[] { return [...(this.shot?.consent ? [t("flow.consentTitle")] : []), ...(this.running ? this.yours().map((x) => x.q.what) : [])]; }
   private yours(): { q: FlowSquare; c: FlowCall }[] {
     const s = this.shot?.scheme, r = this.shot?.run;
     return !s || r?.state !== "running" ? [] : r.calls.flatMap((c) => { const q = s.squares.find((x) => x.id === c.square); return q && !q.who && c.state === "open" ? [{ q, c }] : []; });
   }
 
   set(shot: FlowShot | undefined) {
-    const first = !this.shot;
+    const first = !this.shot, asks = !!shot?.consent && !this.shot?.consent;
     if (shot?.name !== this.shot?.name || shot?.run?.no !== this.shot?.run?.no) this.closeCard();
     this.shot = shot;
     const here = new Set(this.workers.map((m) => m.id));
@@ -118,7 +126,35 @@ export class FlowFrame {
     this.drawHead();
     this.draw();
     if (fresh && this.shown) this.canvas.querySelector(".flow-sq.wait")?.scrollIntoView({ block: "center", behavior: "smooth" });
-    this.onChange?.(fresh && !first ? { name: shot!.scheme!.block, what: fresh.q.what } : undefined);
+    if (asks) this.scroll.scrollTo({ top: 0, behavior: "smooth" });
+    this.onChange?.(asks ? { name: shot!.name, what: t("flow.consentTitle") } : fresh && !first ? { name: shot!.scheme!.block, what: fresh.q.what } : undefined);
+  }
+
+  /** Before a run: what its AIs want to do without a question. */
+  private drawConsent() {
+    const list = this.shot?.consent;
+    this.consent.hidden = !list;
+    if (!list) { this.consent.replaceChildren(); return; }
+    const yes = h("button", "flow-give", t("flow.consentYes")), no = h("button", "flow-give back", t("flow.consentNo")), row = h("div", "flow-gives");
+    yes.addEventListener("click", () => this.api.flowConsent(this.id, true));
+    no.addEventListener("click", () => this.api.flowConsent(this.id, false));
+    row.append(yes, no);
+    this.consent.replaceChildren(h("b", "", t("flow.consentTitle")), ...list.map((x) => {
+      const line = h("div", "flow-right"), what = h("span", "");
+      const runs = x.what.filter((w) => w !== "web");
+      if (x.what.includes("web")) what.append(t("flow.consentWeb"));
+      if (runs.length) what.append(`${x.what.includes("web") ? "; " : ""}${t("flow.consentRun")} `, ...runs.flatMap((w, i) => [...(i ? [", "] : []), h("code", "", w)]));
+      line.append(aiMark({ kind: x.kind }), h("b", "", x.who), what);
+      return line;
+    }), h("div", "flow-by", t("flow.consentNote")), row);
+  }
+  /** The run that Focus's end interrupted goes on, once the user has seen what is made again. */
+  private async goOn() {
+    const again = await this.api.flowCut(this.id).catch(() => []);
+    const list = again.map((x) => `• ${x.what}${x.files ? ` (${t("flow.goOnFiles", { n: x.files })})` : ""}`).join("\n");
+    if (!await confirmYesNo(t("flow.goOnQ"), list ? `${t("flow.goOnAgain")}\n${list}` : t("flow.goOnNone"))) return;
+    const why = await this.api.flowResume(this.id).catch(words);
+    if (why) void showError(t("flow.goOnFailed"), why);
   }
 
   // ---- drawing ----
@@ -126,13 +162,15 @@ export class FlowFrame {
   private drawHead() {
     const f = this.shot, r = f?.run, stuck = r?.calls.some((c) => c.state !== "done" && c.trouble), mine = this.waits.length > 0 || this.workers.some((m) => { const s = this.states.get(m.id); return !!s?.running && s.state === "wait"; });
     const [cls, text] = !f ? ["", ""] : r?.state === "running" ? (mine ? ["you", "flow.waitsYou"] : stuck ? ["stuck", "flow.stands"] : ["on", "flow.runs"])
-      : f.faults.some((x) => !x.warn) ? ["bad", "flow.bad"] : r ? [r.state === "done" ? "done" : "off", r.state === "done" ? "flow.isDone" : "flow.isStopped"] : ["", ""];
+      : f.consent ? ["you", "flow.waitsYou"] : r?.state === "cut" ? ["stuck", "flow.isCut"] : f.faults.some((x) => !x.warn) ? ["bad", "flow.bad"] : r ? [r.state === "done" ? "done" : "off", r.state === "done" ? "flow.isDone" : "flow.isStopped"] : ["", ""];
     this.nameEl.textContent = f?.name ?? "";
     this.nameEl.title = f?.file ?? "";
     this.stateEl.className = `flow-state ${cls}`.trim();
     this.stateEl.textContent = text ? t(text) : "";
     this.changedEl.hidden = !f?.changed;
     this.stopBtn.hidden = r?.state !== "running";
+    this.goOnBtn.hidden = r?.state !== "cut" || !!f?.consent;
+    this.drawConsent();
     this.root.classList.toggle("running", r?.state === "running");
   }
 

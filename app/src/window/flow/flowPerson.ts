@@ -3,7 +3,7 @@
 import type { FlowAnswer, FlowCall, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
-import { filesBox, fileTile, fileTiles, type FlowPartsApi, sign } from "./flowParts.js";
+import { filesBox, fileTile, fileTiles, type FlowPartsApi, seeRow, sign } from "./flowParts.js";
 
 export interface FlowPersonApi extends FlowPartsApi {
   /** "" when it was taken, else why not. */
@@ -40,7 +40,7 @@ export class PersonSquare {
       const box = h("div", "flow-came");
       if (seen.length > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
       if (g.text) box.append(h("div", "flow-text", g.text));
-      if (g.files.length) box.append(g === from ? this.choice(g.files, pick!.content.pick![1]) : fileTiles(id, page, api, g.files));
+      if (g.files.length) box.append(g === from ? this.choice(g.files, pick!.content.pick![1]) : fileTiles(id, page, api, g.files), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x));
       this.root.append(box);
     }
 

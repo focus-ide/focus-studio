@@ -161,9 +161,10 @@ export class TabPage {
       this.drawState();
       this.members.setFlow(this.flow.accounts);
       if (!fresh) return;
-      this.frames.choose("workflow", "focus"); // the answer is given there
+      this.frames.open("workflow", "focus"); // the answer is given there
       this.callAttention(t("flow.waitNotify", { name: fresh.name, title: this.title }), fresh.what);
     };
+    this.root.addEventListener("show-result", () => this.frames.open("result", "user")); // files of the workflow opened there by a click
     this.chat.flowAis = () => this.flow.workers;
     this.members.waits = (mid) => this.asks.waiting(mid);
     this.members.asked = (mid) => this.chat.asking().includes(mid);
@@ -270,7 +271,7 @@ export class TabPage {
     this.flow.set(shot);
     this.asks.left();
     if (this.started) this.consoles.sync(this.everyone(), true);
-    if (front) this.frames.choose("workflow", "focus");
+    if (front) this.frames.open("workflow", "focus");
   }
   setMembers(list: MemberInfo[]) {
     this.info.members = list;

@@ -83,7 +83,7 @@ export type AllLimits = Record<string, { five?: LimitWin; week?: LimitWin; at: n
 
 /** The frames of the AIs' half of the tab, and the ready sets they stand in (src/window/frames.ts). */
 export type FrameKind = "map" | "git" | "youtube" | "board" | "result" | "workflow";
-export type FrameSet = "none" | "git" | "code" | "code_result" | "result" | "board" | "board_result" | "map_board" | "workflow";
+export type FrameSet = "none" | "git" | "code" | "code_result" | "result" | "board" | "board_result" | "map_board" | "workflow" | "workflow_result";
 /** What the page shows, as the AIs are told of it (YouTube aside, it is in every set): the set, its frames, who chose it
  *  (a member's id; "user", "focus"). */
 export interface FramesInfo { set: FrameSet; frames: FrameKind[]; by: string }

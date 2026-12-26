@@ -37,11 +37,17 @@ export function findFlow(home: string, name: string): Found | undefined {
 /** A file as it is named to the AIs and the user: within the tab's folder from there, else whole. */
 export const shownFile = (home: string, file: string) => (inFolder(home, file) ? path.relative(home, file).replace(/\\/g, "/") : file);
 
+/** The types of a scheme's file lie beside the schemes, for an editor. */
+export function putTypes(dir: string) {
+  const name = "focus-workflow.d.ts", from = path.join(readyRoot(), name), to = path.join(dir, name);
+  try { if (fs.existsSync(dir) && (!fs.existsSync(to) || !fs.readFileSync(from).equals(fs.readFileSync(to)))) fs.copyFileSync(from, to); } catch (e) { log(`the types of workflows: ${e}`); }
+}
 /** The person's folder with a word on what it is for: made at the start, so that the AIs may write there. */
 export function prepareOwn() {
   const readme = path.join(ownRoot(), "README.md");
   try {
     fs.mkdirSync(ownRoot(), { recursive: true });
+    putTypes(ownRoot());
     if (!fs.existsSync(readme)) fs.writeFileSync(readme, `# Workflow\n\n${tr("flow.readme")}\n\n- ${tr("flow.readmeHelp")}: ${helpFile()}\n- ${tr("flow.readmeReady")}: ${readyRoot()}\n`);
   } catch (e) { log(`the plugins' folder: ${e}`); }
 }
