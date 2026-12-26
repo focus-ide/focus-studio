@@ -1,8 +1,9 @@
 // Auto-update (Windows, NSIS install): electron-updater against our own server (publish: generic, see docs/release.md).
 // No code signing: the download is checked by the sha512 from latest.yml (no publisherName -> no signature check).
-// Found -> the renderer shows "Version X is available" and "Download and install" (nothing is downloaded before the
-// click: ten releases would be ten downloads) -> the click checks again: a different version now -> only the text
-// changes and the click is awaited again; the same -> download -> state saved -> silent install + relaunch.
+// "Update automatically" (Settings -> General, on by default): a found version is downloaded quietly and waits
+// (waitingUpdate.ts); it is installed at the next start of Focus, or at once by "Update" in the tab bar (updates.ts).
+// Off: the window shows "Version X is available" and "Download and install"; nothing is downloaded before the click, and
+// the click checks again: a different version now -> only the text changes and the click is awaited again.
 // What's new: latest.yml carries app/release-notes.json whole (build.releaseInfo); the status gets the entries between
 // the installed version and the offered one, so a jump over several releases lists all of them.
 // Trial builds: a computer whose settings.json names their folder (trialUpdates) is offered them too (updatePlaces.ts).
@@ -12,37 +13,42 @@ import * as fs from "fs";
 import * as path from "path";
 import { loadSettings } from "./settings";
 import { isTrial, newer } from "./versionOrder";
+import { dropWaiting, keepWaiting } from "./waitingUpdate";
 
 export type UpdateState = "idle" | "checking" | "none" | "available" | "downloading" | "ready" | "error" | "unsupported";
 export interface ReleaseNote { version: string; en?: string[]; ru?: string[] }
-export interface UpdateStatus { state: UpdateState; version?: string; percent?: number; error?: string; notes?: ReleaseNote[] }
+/** quiet: downloaded by itself, the tab bar says nothing until it is ready. */
+export interface UpdateStatus { state: UpdateState; version?: string; percent?: number; error?: string; notes?: ReleaseNote[]; quiet?: boolean }
 
 const FIRST_CHECK_MS = 10_000;
 const EVERY_MS = 6 * 60 * 60 * 1000;
 
 let status: UpdateStatus = { state: "idle" };
-let timer: NodeJS.Timeout | undefined;
-let first: NodeJS.Timeout | undefined;
 let updater: import("electron-updater").AppUpdater | undefined;
 let getWin: () => BrowserWindow | undefined = () => undefined;
 let log: (m: string) => void = () => {};
 let notes: ReleaseNote[] = [];
+let byHand = false; // "Download and install" is at work: it downloads itself
 
-/** Entries of the release notes after the installed version up to `to`, newest first. */
+/** A found version is downloaded without asking. */
+export const auto = () => loadSettings().autoUpdate !== false;
+
+/** Entries of the release notes after the installed version up to `to`, newest first (a trial build: the entry of the
+ *  release it goes before is among them). */
 function takeNotes(raw: unknown, to: string) {
   notes = [];
   if (typeof raw !== "string") return;
   try {
     const all = JSON.parse(raw);
     if (!Array.isArray(all)) return;
-    const from = app.getVersion();
-    notes = all.filter((n): n is ReleaseNote => !!n && typeof n.version === "string" && newer(n.version, from) && !newer(n.version, to))
+    const from = app.getVersion(), last = to.split("-")[0];
+    notes = all.filter((n): n is ReleaseNote => !!n && typeof n.version === "string" && newer(n.version, from) && !newer(n.version, last))
       .sort((a, b) => (newer(a.version, b.version) ? -1 : 1));
   } catch (e) { log(`update: release notes: ${(e as Error)?.message ?? e}`); }
 }
 
 /** Installed by the NSIS installer (resources/app-update.yml); a plain "dir" build cannot update itself. */
-function supported(): boolean {
+export function supported(): boolean {
   return app.isPackaged && process.platform === "win32" && !process.env.FOCUS_NO_UPDATE
     && fs.existsSync(path.join(process.resourcesPath, "app-update.yml"));
 }
@@ -90,21 +96,25 @@ function ensure() {
   const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
   updater = autoUpdater;
   dropOldCache();
-  autoUpdater.autoDownload = false; // only by the button
+  autoUpdater.autoDownload = false; // fetchQuietly does it, or the button
   autoUpdater.autoInstallOnAppQuit = false; // only by the button: the state is saved first
   autoUpdater.disableWebInstaller = true;
   autoUpdater.logger = { info: (m: unknown) => log(`update: ${m}`), warn: (m: unknown) => log(`update warn: ${m}`), error: (m: unknown) => log(`update error: ${m}`), debug: () => {} } as any;
   // A periodic check keeps the strip of a found version on screen (no "checking" flicker, a failed check hides nothing).
   const holds = () => status.state === "available" || status.state === "downloading" || status.state === "ready";
   autoUpdater.on("checking-for-update", () => { if (!holds()) set({ state: "checking" }); });
-  autoUpdater.on("update-not-available", () => set({ state: "none" }));
+  autoUpdater.on("update-not-available", () => { dropWaiting(); set({ state: "none" }); }); // (a version taken back is not installed either)
   autoUpdater.on("update-available", (i) => {
-    if (status.state === "downloading") return;
+    if (status.state === "downloading" || (status.state === "ready" && status.version === i.version)) return;
     takeNotes(i.releaseNotes, i.version);
     set({ state: "available", version: i.version, percent: 0 });
+    if (auto() && !byHand) void fetchQuietly();
   });
-  autoUpdater.on("download-progress", (p) => set({ state: "downloading", version: status.version, percent: Math.floor(p.percent) }));
-  autoUpdater.on("update-downloaded", (i) => set({ state: "ready", version: i.version }));
+  autoUpdater.on("download-progress", (p) => set({ ...status, state: "downloading", percent: Math.floor(p.percent) }));
+  autoUpdater.on("update-downloaded", (i) => {
+    keepWaiting({ version: i.version, file: i.downloadedFile, sha512: i.files?.[0]?.sha512 ?? i.sha512, notes });
+    set({ state: "ready", version: i.version });
+  });
   autoUpdater.on("error", (e) => {
     log(`update: ${e?.message ?? e}`);
     if (!holds()) set({ state: "error", error: String(e?.message ?? e).split("\n")[0].slice(0, 200) });
@@ -136,25 +146,34 @@ function dropOldCache() {
 export function checkNow() {
   const u = ensure();
   if (!u) { set({ state: "unsupported" }); return; }
-  if (status.state === "ready" || status.state === "downloading") { set(status); return; }
+  if (status.state === "downloading") { set(status); return; }
   check(u).catch((e) => log(`update check: ${e?.message ?? e}`));
 }
 
-/** Automatic checks: ~10 s after start (off the start-up path), then every 6 hours. */
-export function schedule(on: boolean) {
-  clearTimeout(first);
-  clearInterval(timer);
-  first = timer = undefined;
-  if (!on || !supported()) return;
-  first = setTimeout(checkNow, FIRST_CHECK_MS);
-  timer = setInterval(checkNow, EVERY_MS);
+/** The found version comes in the background; it did not: it is offered as with the switch off, the next check tries again. */
+async function fetchQuietly() {
+  const u = updater, version = status.version;
+  if (!u || status.state !== "available") return;
+  dropCachedBlockmap();
+  set({ state: "downloading", version, percent: 0, quiet: true });
+  try { await u.downloadUpdate(); }
+  catch (e) {
+    log(`update download: ${(e as Error)?.message ?? e}`);
+    set({ state: "available", version });
+  }
 }
 
-export function initUpdater(opts: { win: () => BrowserWindow | undefined; log: (m: string) => void; auto: boolean }) {
+/** "Update automatically" was switched on: what is already found is downloaded. */
+export function autoOn() { if (status.state === "available") void fetchQuietly(); }
+
+/** check: looks ~10 s after the start (off the start-up path), then every 6 hours. */
+export function initUpdater(opts: { win: () => BrowserWindow | undefined; log: (m: string) => void; check: boolean }) {
   getWin = opts.win;
   log = opts.log;
-  if (!supported()) status = { state: "unsupported" };
-  schedule(opts.auto);
+  if (!supported()) { status = { state: "unsupported" }; return; }
+  if (!opts.check) return;
+  setTimeout(checkNow, FIRST_CHECK_MS);
+  setInterval(checkNow, EVERY_MS);
 }
 
 export function updateStatus(): UpdateStatus { return status; }
@@ -162,12 +181,15 @@ export function updateStatus(): UpdateStatus { return status; }
 /**
  * "Download and install": check again first. Another version on the server now (or none): only the shown version
  * changes ("changed") and the next click is awaited. The same: download it (the strip shows the progress); "ready" =
- * downloaded, the caller installs. "failed": no answer or the download broke, the button comes back.
+ * downloaded, the caller installs. "failed": no answer or the download broke, the button comes back. Already downloaded:
+ * "ready" at once.
  */
 export async function fetchPromised(): Promise<"ready" | "changed" | "failed"> {
   const u = updater;
+  if (status.state === "ready") return "ready";
   if (!u || status.state !== "available" || !status.version) return "failed";
   const promised = status.version;
+  byHand = true;
   try {
     const r = await Promise.race([check(u), new Promise<null>((res) => setTimeout(() => res(null), 15_000))]);
     if (!r) { set({ state: "available", version: promised }); return "failed"; }
@@ -183,13 +205,5 @@ export async function fetchPromised(): Promise<"ready" | "changed" | "failed"> {
     log(`update download: ${(e as Error)?.message ?? e}`);
     set({ state: "available", version: promised }); // the button comes back
     return "failed";
-  }
-}
-
-/** Silent install, Focus starts again afterwards. The caller saves the window state first. */
-export function installNow(): boolean {
-  if (!updater || status.state !== "ready") return false;
-  log(`update: restart to install ${status.version}`);
-  setImmediate(() => updater!.quitAndInstall(true, true));
-  return true;
+  } finally { byHand = false; }
 }

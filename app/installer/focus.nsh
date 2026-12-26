@@ -3,7 +3,10 @@
 ; - own page "Branch work copies folder" (default D:\FocusWork, without a D: drive %LOCALAPPDATA%\Focus\work),
 ;   the choice goes to HKCU\Software\Focus\WorkDir (the app reads it unless Settings say otherwise).
 ; - the uninstaller deletes the voice models (hundreds of megabytes); the settings and tabs stay.
-; Silent updates (/S) show no pages and leave the value as it is.
+; Silent updates (/S) show no pages and leave the value as it is; an update started with --window=<file> shows one small
+; window, which Focus has drawn (updateWindow.nsh).
+
+!include "${PROJECT_DIR}\installer\updateWindow.nsh"
 
 !macro customInstallMode
   StrCpy $isForceCurrentInstall "1"
@@ -14,8 +17,38 @@ Var FocusWorkDir
 Var FocusWorkField
 Var FocusHelpField
 
+!macro customHeader
+  !insertmacro focusWindowFunctions
+!macroend
+
+!macro preInit
+  !insertmacro focusWindowBarMover
+!macroend
+
+!macro customInit
+  !insertmacro focusWindowStart
+!macroend
+
+; right after the old version is gone
+!macro customUnInstallCheck
+  ${if} ${Errors}
+    DetailPrint `Uninstall was not successful. Not able to launch uninstaller!`
+  ${elseif} $R0 != 0
+    ${if} $FocusWindow == ""
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0"
+    ${elseif} ${FileExists} "$appExe"
+      ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--update-failed" ; the old one goes on
+    ${endif}
+    DetailPrint `Uninstall was not successful. Uninstaller error code: $R0.`
+    SetErrorLevel 2
+    Quit
+  ${endif}
+  !insertmacro focusWindowStep 1 15000
+!macroend
+
 !macro customPageAfterChangeDir
   Page custom FocusWorkPagePre FocusWorkPageLeave
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW FocusWindowShow
 
   Function FocusWorkPagePre
     ${if} ${isUpdated}
@@ -98,6 +131,18 @@ Var FocusHelpField
   ${ifNot} ${isUpdated}
   ${andIf} $FocusWorkDir != ""
     WriteRegStr HKCU "Software\Focus" "WorkDir" $FocusWorkDir
+  ${endif}
+  ${if} $FocusWindow != "" ; the new Focus starts; the window stays until Focus shows its own and deletes the file
+    !insertmacro focusWindowStep 2 100000
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "--updated"
+    ${for} $1 1 80
+      Sleep 100
+      ${ifNot} ${FileExists} "$FocusWindow"
+        ${exitFor}
+      ${endif}
+    ${next}
+    SetErrorLevel 0
+    Quit
   ${endif}
 !macroend
 !endif

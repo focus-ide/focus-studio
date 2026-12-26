@@ -1,24 +1,85 @@
-// Updates of Focus as the window sees them: the settings' switch, the check, "Download and install" (updater.ts does the work).
+// Updates of Focus as the window sees them: the settings' switch, the check, "Update" (updater.ts finds and downloads), and
+// the installation: at the start of Focus, or by the button. Both show the small window of updateCard.ts.
 import { app, ipcMain } from "electron";
 import { repoWorkOver } from "../git/repoLock";
 import { servers } from "../servers/servers";
+import { isBusy } from "../members/memberState";
 import { cleanup, closeTab } from "../tabs/closeTab";
 import { tabs } from "../tabs/tabs";
-import { uiState, writeState } from "../window/windowState";
+import { titleOf } from "../tabs/tabTitle";
+import { savedWindowBounds, uiState, writeState } from "../window/windowState";
 import { setQuitting, win } from "./appState";
 import { screenshotPath } from "./env";
 import { log } from "./log";
 import { sleep } from "./processes";
-import { loadSettings, saveSettings } from "./settings";
+import { saveSettings } from "./settings";
+import { type Card, dropCard, openCard, runInstaller } from "./updateCard";
 import * as U from "./updater";
+import { newer } from "./versionOrder";
+import { dropWaiting, keepWaiting, TRIES, waitingUpdate, whole } from "./waitingUpdate";
+
+/** The installer starts the old version again with this word when it could not replace it. */
+const FAILED = "--update-failed";
+
+let card: Card | undefined;
+/** Installs the downloaded version: true - the installer goes on, Focus must end. */
+async function install(near?: Electron.Rectangle): Promise<boolean> {
+  const u = waitingUpdate();
+  if (!u) return false;
+  if (!(await whole(u))) { log("update: the downloaded installer is damaged"); dropWaiting(); return false; }
+  keepWaiting({ ...u, tries: (u.tries ?? 0) + 1 });
+  log(`update: installing ${u.version}`);
+  try {
+    card = await openCard(u, near);
+    win?.hide();
+    return await runInstaller(u.file, card);
+  } catch (e) { log(`update: ${(e as Error)?.stack ?? e}`); return false; }
+}
+
+/** Another Focus that is just closing (the person starts it again at once) is waited for. */
+const CLOSING_MS = 3000;
+/**
+ * No other Focus with the same data runs: an installation would cut off its tabs. Several may run, the lock only counts
+ * them; the one that did not get it asks again from time to time, to be counted when the first has ended.
+ */
+async function alone(waitMs: number): Promise<boolean> {
+  const end = Date.now() + waitMs;
+  while (!app.requestSingleInstanceLock()) {
+    if (Date.now() < end) { await sleep(200); continue; }
+    const again = setInterval(() => { if (app.requestSingleInstanceLock()) clearInterval(again); }, 30_000);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * At the start, before the window: a version downloaded earlier is installed now. true: the installer goes on, this Focus
+ * ends.
+ */
+export async function installAtStart(): Promise<boolean> {
+  if (!U.supported() || screenshotPath) return false;
+  const u = waitingUpdate(), fresh = !!u && newer(u.version, app.getVersion());
+  if (u && !fresh) dropWaiting(); // installed
+  const now = fresh && U.auto() && !process.argv.includes(FAILED) && (u.tries ?? 0) < TRIES;
+  return (await alone(now ? CLOSING_MS : 0)) && now && install(savedWindowBounds());
+}
+
+/** Focus's window is on the screen: the small one of the update goes, ours and the installer's. */
+export function updateShown() {
+  card?.close();
+  card = undefined;
+  dropCard();
+}
 
 export function registerUpdateIpc() {
   // Updates: Settings -> General and the strip in the tab bar (updater.ts).
-  U.initUpdater({ win: () => win, log, auto: loadSettings().autoUpdate !== false && !screenshotPath });
-  ipcMain.handle("update-get", () => ({ version: app.getVersion(), auto: loadSettings().autoUpdate !== false, status: U.updateStatus() }));
-  ipcMain.handle("update-set-auto", (_e, on: boolean) => { saveSettings({ autoUpdate: !!on }); U.schedule(!!on); });
+  U.initUpdater({ win: () => win, log, check: !screenshotPath });
+  ipcMain.handle("update-get", () => ({ version: app.getVersion(), auto: U.auto(), status: U.updateStatus() }));
+  ipcMain.handle("update-set-auto", (_e, on: boolean) => { saveSettings({ autoUpdate: !!on }); if (on) U.autoOn(); });
   ipcMain.handle("update-check", () => U.checkNow());
-  // "Download and install": "changed" = another version is on the server now (the strip shows it, the next click is
+  // who would be cut off by an installation now
+  ipcMain.handle("update-busy", () => [...tabs.values()].flatMap((t) => t.members.filter((m) => m.pty && isBusy(m)).map((m) => ({ kind: m.kind, name: m.name, tab: titleOf(t) }))));
+  // "Update": "changed" = another version is on the server now (the strip shows it, the next click is
   // awaited); "failed" = no answer or a broken download; "ok" = the installer starts.
   ipcMain.handle("update-install", async () => {
     const got = await U.fetchPromised(); // the tabs keep working while it downloads
@@ -38,6 +99,11 @@ export function registerUpdateIpc() {
     while (Date.now() < end && pids.some(alive)) await sleep(200);
     await sleep(1000); // console hosts of the terminals close after them
     log(`update: children stopped (${pids.filter(alive).length} still alive)`);
-    return U.installNow() ? "ok" : "failed";
+    const near = win?.getBounds();
+    const go = await install(near);
+    // the installer did not start: the tabs are closed already, so Focus opens again as it was
+    if (!go) app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== FAILED), FAILED] });
+    app.quit();
+    return "ok";
   });
 }

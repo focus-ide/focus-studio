@@ -97,13 +97,24 @@ https://focusstudio.dev/start#on-a-mac.
 
 ## How the program updates itself
 
-- `app/src/main/core/updater.ts` (electron-updater, `publish: generic`; `updatePlaces.ts` for the two places): a check about 10 s after the start and every 6
-  hours (turned off in Settings → General → "Check for updates automatically"; "Check for updates" and the current version are
-  there too).
-- Found: a strip in the tab bar, "Version X is available", with the button "Download and install"; nothing is downloaded
-  before the click. The click checks the server once more: another version there only changes the words; the same one is
-  downloaded with its percent, then the state of the tabs is saved as at an ordinary close, the installer installs
-  silently and starts Focus, the tabs and the talks come back.
+- `app/src/main/core/updater.ts` (electron-updater, `publish: generic`; `updatePlaces.ts` for the two places) finds and
+  downloads: a check about 10 s after the start and every 6 hours.
+- Settings → General → "Update automatically" (on by default): a found version is downloaded quietly and written down in
+  `userData/update.json` (`waitingUpdate.ts`: the installer, its sum, what's new, how many times it was tried). Off:
+  the strip in the tab bar offers "Download and install", nothing is downloaded before the click, and the click checks the
+  server once more: another version there only changes the words.
+- `updates.ts` installs: at the start of Focus, before its window (`installAtStart`), or by the button "Update", which asks
+  first if AIs are working, saves the state of the tabs as at an ordinary close and ends their programs. The sum of
+  the installer is checked again each time. Not at a start: while another Focus with the same data runs, and after two tries.
+- The small window (`updateCard.ts`, `static/update.html`): Focus shows it, then starts the installer with `--updated
+  --window=<file>`. The file holds a picture of this window, its place on the screen and the place of the progress bar;
+  the installer (`installer/updateWindow.nsh`) puts its own window with the picture in the same place; the bar in it is moved
+  by a second copy of the installer without a window, since the first stands still during the long steps.
+  When it has written `shown=1` into the file, Focus ends, and its folder can be replaced. The new Focus deletes the file as soon as
+  its window is on the screen, and the installer goes. So the window's look belongs to the version that is being
+  replaced: a change of it is seen one update later.
+- The installer asks nothing in this mode. It could not remove the old version (five tries, some 20 s): it starts it again
+  with `--update-failed`, and that start installs nothing.
 - "What's new" in Settings → General is the entries of `app/release-notes.json` from `latest.yml` after the installed
   version up to the offered one.
 - There is no code signature: the downloaded installer is checked by the sha512 in `latest.yml` (`app-update.yml` has no
@@ -120,7 +131,7 @@ change: release a new patch version from the commit you need.
 
 - The installer with steps (`app/installer/focus.nsh`, included by `nsis.include`): always "only for me", with a page of
   its own, "Branch work copies folder": by default `D:\FocusWork` (without a drive D: `%LOCALAPPDATA%\Focus\work`), the
-  choice is written to `HKCU\Software\Focus\WorkDir`. Silent updates (/S) do not show the page and leave the value alone.
+  choice is written to `HKCU\Software\Focus\WorkDir`. Updates do not show the page and leave the value alone.
 - The folder of the working copies: Settings → Projects (for new copies only) → else the installer's choice → else the
   default. Never beside the exe: a build cleans `build/win-unpacked`, the installer and an update clean the program's folder.
 - The data is in `%APPDATA%\Focus`.

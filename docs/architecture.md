@@ -71,7 +71,7 @@ window: the server asks main for it (`main/chat/chatCalls.ts`).
 | a new setting | `main/core/settings.ts`, `window/settings.ts` |
 | a text of the interface | `app/i18n/README.md` |
 | the website | `site/`, `docs/release.md` |
-| releases and updates | `docs/release.md`, `main/core/updater.ts` |
+| releases and updates | `docs/release.md`, `main/core/updater.ts` (finds, downloads), `updates.ts` (installs), `updateCard.ts` and `installer/updateWindow.nsh` (the small window) |
 
 ## On the user's disk
 

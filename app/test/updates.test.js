@@ -1,10 +1,16 @@
-// Which version is offered when there are two places of updates: the releases and the trial builds.
+// Which version is offered when there are two places of updates (the releases and the trial builds), and how a downloaded one
+// waits and is shown.
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 const { test } = require("node:test");
-const { main } = require("./setup");
+const { main, tmp } = require("./setup");
 const { newer } = main("core/versionOrder");
 const { trialPlace } = main("core/updater");
 const { UpdatePlaces } = main("core/updatePlaces");
+const { bmp, cardLines } = main("core/updateCard");
+const W = main("core/waitingUpdate");
 
 const yml = (version) => `version: ${version}\nfiles:\n  - url: Focus-Setup-${version}.exe\n    sha512: x\n    size: 1\npath: Focus-Setup-${version}.exe\nsha512: x\n`;
 
@@ -58,4 +64,35 @@ test("the block map of the installed version is looked for where that version ca
 test("only an https address names a trial folder", () => {
   assert.equal(trialPlace("https://trial.test/t"), "https://trial.test/t/");
   for (const x of [undefined, "", "http://trial.test/t/", "trial", 5]) assert.equal(trialPlace(x), "");
+});
+
+test("the window of an update shows every line once and counts what does not fit", () => {
+  const more = (n) => `and ${n} more`, note = (version, ...en) => ({ version, en, ru: en.map((x) => `ru ${x}`) });
+  assert.deepEqual(cardLines([note("0.2.1", "a", "b"), note("0.2.0", "b", "c")], "en", more), ["a", "b", "c"]);
+  assert.deepEqual(cardLines([{ version: "0.2.0", en: ["a"] }], "ru", more), ["a"]);
+  const eleven = cardLines([note("0.2.0", ..."abcdefghijk")], "ru", more);
+  assert.equal(eleven.length, 8);
+  assert.deepEqual(eleven.slice(-2), ["ru g", "and 4 more"]);
+});
+
+test("the picture for the installer: rows from the bottom, three bytes a point, rows by four", () => {
+  const b = bmp(1, 2, Buffer.from([1, 2, 3, 255, 4, 5, 6, 255]));
+  assert.equal(b.length, 54 + 8);
+  assert.deepEqual([...b.subarray(54)], [4, 5, 6, 0, 1, 2, 3, 0]);
+});
+
+test("a downloaded update waits with the count of its tries, a damaged one is seen", async () => {
+  const file = path.join(tmp, "Setup.exe"), sha512 = createHash("sha512").update("whole").digest("base64");
+  fs.writeFileSync(file, "whole");
+  W.keepWaiting({ version: "0.2.0", file, sha512, notes: [], tries: 1 });
+  W.keepWaiting({ version: "0.2.0", file, sha512, notes: [] }); // found by the next check again
+  assert.equal(W.waitingUpdate().tries, 1);
+  assert.equal(await W.whole(W.waitingUpdate()), true);
+  W.keepWaiting({ version: "0.2.1", file, sha512, notes: [] });
+  assert.equal(W.waitingUpdate().tries, 0);
+  fs.writeFileSync(file, "broken");
+  assert.equal(await W.whole(W.waitingUpdate()), false);
+  fs.rmSync(file);
+  assert.equal(W.waitingUpdate(), undefined);
+  W.dropWaiting();
 });

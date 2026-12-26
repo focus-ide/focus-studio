@@ -1132,9 +1132,9 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
 ## Settings (`⚙`)
 
 - **General** — Focus itself:
-  - The first line: the version, how it stands with updates, "Check for updates" (or "Download and install"). "Check for updates
-    automatically" (on by default). When a version is available, "What's new" at the end of the page lists the changes of every
-    release between the installed version and it.
+  - The first line: the version, how it stands with updates, "Check for updates" (or "Update", or "Download and install").
+    "Update automatically" (on by default) — see "Updates". When a version is available, "What's new" at the end of the page
+    lists the changes of every release between the installed version and it.
   - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". Applies after restart
     ("Restart" button); tabs and conversations are kept.
   - "Versions of the tab's folder" (off by default) — see "Result".
@@ -1156,17 +1156,27 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
 
 ## Updates
 
-The installed Windows app checks for updates about 10 seconds after start and every 6 hours (can be turned off in
-Settings). When a version is found, the tab bar shows "Version X is available" and the button "Download and install";
-nothing is downloaded before the click (several releases in a row are not downloaded one by one). The click goes
-inactive at once ("Checking for updates…", with a spinner; the same button in Settings → General dims too) and asks the
-server again: if another version is there now (or none), only the strip changes ("Version Y is available") and the
-next click is awaited. The same version: download progress ("Version X: downloading N%"; the tabs keep working), then
-"Closing the tabs and installing the update…" (closing the AIs and servers takes a few seconds); tabs are saved,
-the update installs silently, Focus starts again and tabs and conversations come back. If there was no answer, the
-download broke or the installer could not be started, the strip says "The update did not start — try again" and the
-button works again. "Check for updates" in Settings → General checks immediately. A build that was not installed with the installer (unpacked folder, run from
-sources, macOS) does not update itself ("This build does not update itself: install Focus with the installer").
+The installed Windows app checks for updates about 10 seconds after start and every 6 hours. "Check for updates" in
+Settings → General checks at once.
+
+- **"Update automatically" is on** (Settings → General, the default): a new version is downloaded in the background,
+  without a word. When it is there, the tab bar says "Focus X is ready" and the button "Update" pulses. The version is
+  installed when Focus is started the next time, or at once by the button.
+- **Off**: the tab bar shows "Version X is available" and the button "Download and install"; nothing is downloaded before
+  the click. The click asks the server again: if another version is there now (or none), only the words change and the
+  next click is awaited. The same version is downloaded ("Version X: downloading N%"; the tabs keep working) and
+  installed.
+
+If AIs are working at the click, Focus first asks "Update Focus now?" and names them with their tabs: an update cuts them off
+in the middle. Nobody works: no question. Then the tabs are saved and closed (a few seconds), and a small window in the
+middle of the screen shows what's new and the progress of the installation. Focus starts by itself, tabs and
+conversations come back. The same window appears when a downloaded version is installed at the start of Focus; that does not happen
+while another Focus is running, or after two installations of the same version that failed (the button still works).
+
+If there was no answer or the download broke, the strip says "The update did not start — try again" and the button works
+again. If the installer could not replace the program, the installed version starts again. A build that was not installed with the
+installer (unpacked folder, run from sources, macOS) does not update itself ("This build does not update itself: install
+Focus with the installer").
 
 ## Installation and data
 

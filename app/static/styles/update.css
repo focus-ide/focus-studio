@@ -1,0 +1,22 @@
+/* The small window of an update: its picture, the words on the picture's dark side, the bar. The installer shows the same
+   window as a picture and draws its own bar in the place of this one. */
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: linear-gradient(90deg, #07080ce0 0, #07080cb0 42%, #07080c30 75%, #07080c20), linear-gradient(0deg, #07080cb0 0, transparent 45%), url(../update.jpg) 60% 40% / cover #07080c;
+  font: 14px/1.45 "Segoe UI", system-ui, sans-serif; color: #fff; text-shadow: 0 1px 4px #000a; user-select: none; cursor: default; }
+main { box-sizing: border-box; padding: 26px 28px 24px; }
+header { display: flex; align-items: center; gap: 14px; }
+header img { width: 46px; height: 46px; }
+header b { display: block; font-size: 19px; line-height: 1.25; font-weight: 600; }
+header span, #news, footer { color: #c3c8d4; font-size: 13px; }
+#new { margin-top: 18px; }
+#new[hidden] { display: none; }
+#news { margin: 0; }
+ul { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; }
+li { position: relative; padding-left: 17px; }
+li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--fill); }
+/* before the installer's first step: a light runs along the bar */
+#bar { position: relative; margin-top: 22px; height: 6px; background: var(--track); overflow: hidden; }
+#bar i { position: absolute; inset: 0 auto 0 0; width: 30%; background: linear-gradient(90deg, transparent, var(--fill), transparent); animation: run 1.6s linear infinite; will-change: transform; }
+@keyframes run { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
+.still #bar { visibility: hidden; }
+footer { margin-top: 8px; }

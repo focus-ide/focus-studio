@@ -35,7 +35,7 @@ export function showError(message: string, details?: string): Promise<void> {
 }
 
 /** Focus-style question: title, a short explanation ("" = none), Yes / No; Esc or a click outside = No. */
-export function confirmYesNo(title: string | Node, text: string): Promise<boolean> {
+export function confirmYesNo(title: string | Node, text: string, more?: Node): Promise<boolean> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
@@ -45,7 +45,7 @@ export function confirmYesNo(title: string | Node, text: string): Promise<boolea
     bar.append(yes, no);
     const head = h("h2");
     head.append(title);
-    box.append(head, ...(text ? [h("p", "dlg-note", text)] : []), bar);
+    box.append(head, ...(text ? [h("p", "dlg-note", text)] : []), ...(more ? [more] : []), bar);
     back.appendChild(box);
     document.body.appendChild(back);
     requestAnimationFrame(() => back.classList.add("in"));

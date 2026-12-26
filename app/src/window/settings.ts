@@ -3,7 +3,7 @@
 
 import { accountsPage, type AccountInput, type AccountView } from "./accountForms.js";
 import type { FilesApi } from "./filesPanel.js";
-import type { GrabKey } from "../tabTypes.js";
+import type { GrabKey, MemberKind } from "../tabTypes.js";
 import { lang, t } from "./i18n.js";
 import { h } from "./helpers.js";
 import { limitsPage, type LimitsApi } from "./limitsPage.js";
@@ -37,10 +37,12 @@ export interface SettingsApi extends LimitsApi {
   updateSetAuto(on: boolean): Promise<void>;
   updateCheck(): Promise<void>;
   updateInstall(): Promise<"ok" | "changed" | "failed">;
+  /** The AIs at work now, which an update would cut off. */
+  updateBusy(): Promise<{ kind: MemberKind; name: string; tab: string }[]>;
 }
 
 export interface ReleaseNote { version: string; en?: string[]; ru?: string[] }
-export interface UpdateStatus { state: string; version?: string; percent?: number; error?: string; notes?: ReleaseNote[] }
+export interface UpdateStatus { state: string; version?: string; percent?: number; error?: string; notes?: ReleaseNote[]; quiet?: boolean }
 
 /** Status line for Settings -> General (the tab-bar strip shows only available / downloading / ready). */
 export function updateText(s: UpdateStatus): string {
@@ -178,8 +180,8 @@ async function checkbox(body: HTMLElement, key: string, get: () => Promise<boole
   return { box, note };
 }
 
-/** The first line of General: the version, how it stands with updates, the button to check or to install; under it the
- *  automatic checks. Returns "What's new", which goes to the end of the page. */
+/** The first line of General: the version, how it stands with updates, the button to check or to install; under it
+ *  "Update automatically". Returns "What's new", which goes to the end of the page. */
 async function updates(api: SettingsApi, body: HTMLElement): Promise<HTMLElement> {
   const u = await api.updateGet();
   const auto = h("label", "upd-auto"), box = h("input") as HTMLInputElement;
@@ -187,6 +189,7 @@ async function updates(api: SettingsApi, body: HTMLElement): Promise<HTMLElement
   box.checked = u.auto;
   box.addEventListener("change", () => void api.updateSetAuto(box.checked));
   auto.append(box, h("span", "", t("upd.auto")));
+  const note = h("p", "dlg-note upd-note", t("upd.autoNote"));
   const line = h("div", "upd-line"), state = h("span", "upd-state");
   const check = h("button", "dlg-secondary", t("upd.check"));
   const install = h("button", "dlg-primary", t("upd.install"));
@@ -206,7 +209,9 @@ async function updates(api: SettingsApi, body: HTMLElement): Promise<HTMLElement
       sec.append(h("h3", "", n.version), ul);
       return sec;
     }));
-    install.hidden = s.state !== "available";
+    auto.hidden = note.hidden = s.state === "unsupported";
+    install.hidden = s.state !== "available" && s.state !== "ready";
+    install.textContent = t(s.state === "ready" ? "upd.now" : "upd.install");
     check.hidden = s.state === "available" || s.state === "downloading" || s.state === "ready" || s.state === "unsupported";
   };
   check.addEventListener("click", () => void api.updateCheck());
@@ -224,7 +229,7 @@ async function updates(api: SettingsApi, body: HTMLElement): Promise<HTMLElement
   const back = () => { (install as HTMLButtonElement).disabled = false; state.classList.remove("installing"); };
   hear("focus-update-install-back", back); // another version now: shown, the next click is awaited
   hear("focus-update-install-failed", () => { back(); state.textContent = t("upd.installFailed"); });
-  body.append(line, auto);
+  body.append(line, auto, note);
   show(u.status);
   hear("focus-update", (e) => show(e.detail));
   return news;

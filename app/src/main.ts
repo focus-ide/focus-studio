@@ -3,6 +3,7 @@ import { app } from "electron";
 import * as path from "path";
 import { argValue, screenshotPath } from "./main/core/env";
 import { log, mark } from "./main/core/log";
+import { installAtStart, updateShown } from "./main/core/updates";
 import { appRoot } from "./main/core/paths";
 import { refreshIconCache } from "./main/core/shortcutIcons";
 import { tr } from "./main/core/strings";
@@ -34,7 +35,9 @@ async function main() {
   if (project) project = path.resolve(project);
 
   mark("app ready");
+  if (await installAtStart()) { app.quit(); return; }
   const win = createWindow();
+  win.once("ready-to-show", updateShown);
   A.init({ tr, log });
   A.startCredentialServer();
   await startStatusServer();

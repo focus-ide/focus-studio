@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   updateSetAuto: (on: boolean) => ipcRenderer.invoke("update-set-auto", on),
   updateCheck: () => ipcRenderer.invoke("update-check"),
   updateInstall: () => ipcRenderer.invoke("update-install"),
+  updateBusy: () => ipcRenderer.invoke("update-busy"),
   onUpdateStatus: (cb: (s: unknown) => void) => ipcRenderer.on("update-status", (_e, s) => cb(s)),
   startup: () => ipcRenderer.invoke("startup"),
   saveState: (s: unknown) => ipcRenderer.send("save-state", s),
