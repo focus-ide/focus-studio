@@ -88,7 +88,7 @@ export class VoiceInput {
     }
     if (rec !== this.rec) { void this.mic.close(); return; } // the tab was closed meanwhile
     this.began = performance.now();
-    for (const b of this.bars) b.style.transform = "";
+    for (const b of this.bars) b.style.height = "";
     this.tick();
     this.clock = window.setInterval(() => this.tick(), 250);
     this.go("records");
@@ -129,8 +129,8 @@ export class VoiceInput {
     let sum = 0;
     for (const v of x) sum += v * v;
     const dB = 10 * Math.log10(sum / x.length + 1e-9), loud = Math.min(1, Math.max(0, (dB + 52) / 42)) ** 1.6;
-    for (let i = 0; i < BARS - 1; i++) this.bars[i].style.transform = this.bars[i + 1].style.transform;
-    this.bars[BARS - 1].style.transform = `scaleY(${(0.12 + loud * 0.88).toFixed(2)})`;
+    for (let i = 0; i < BARS - 1; i++) this.bars[i].style.height = this.bars[i + 1].style.height;
+    this.bars[BARS - 1].style.height = `${Math.round(12 + loud * 88)}%`;
   }
 
   // ---------- the list of models ----------
