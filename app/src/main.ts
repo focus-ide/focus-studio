@@ -69,6 +69,23 @@ app.on("before-quit", (e) => {
   cleanup();
 });
 
+/** The process ends after its terminals. Each one is read by a thread of its own, which goes about a second after the terminal is closed.
+ *  A process that ends in between may hang for good: the thread waits for us to read the last words, we wait for the thread to end.
+ *  Such a leftover holds the lock on a second Focus, so no update would be installed at the start. */
+const READERS_MS = 2500;
+let ending = false;
+app.on("will-quit", (e) => {
+  const readers = () => process.getActiveResourcesInfo().includes("MessagePort"), till = Date.now() + READERS_MS;
+  if (ending || !readers()) return;
+  ending = true;
+  e.preventDefault();
+  const look = setInterval(() => {
+    if (readers() && Date.now() < till) return;
+    clearInterval(look);
+    app.quit();
+  }, 50);
+});
+
 app.on("window-all-closed", () => app.quit());
 app.whenReady().then(main).catch((e) => {
   log(`fatal: ${e instanceof Error ? e.stack ?? e : e}`);
