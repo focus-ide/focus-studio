@@ -1,0 +1,59 @@
+/* Voice input: the microphone and Send under the chat's input, the wave while it records, the list of models. */
+
+.chat-go { flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.chat-mic, .chat-send { all: unset; box-sizing: border-box; cursor: pointer; flex: none; position: relative; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; }
+.chat-mic svg, .chat-send svg { display: block; width: 17px; height: 17px; }
+.chat-mic { background: var(--btn-bg); color: var(--btn-text); }
+.chat-mic:hover { background: var(--btn-hover); color: var(--text-strong); }
+.chat-mic:focus-visible, .chat-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chat-mic.rec, .chat-mic.rec:hover { background: var(--danger-fill); color: #fff; }
+.chat-mic.rec:hover { background: var(--danger-fill-hi); }
+.chat-mic.busy { pointer-events: none; }
+/* a ring: turning while the text is made, filling up while a model is downloaded */
+.chat-mic.busy::after, .chat-mic.loading::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; mask: radial-gradient(closest-side, #0000 calc(100% - 3px), #000 calc(100% - 2.5px)); }
+.chat-mic.busy::after { background: conic-gradient(var(--accent) 25%, #0000 0); animation: upd-spin .9s linear infinite; }
+.chat-mic.loading::after { background: conic-gradient(var(--accent) var(--got), var(--divider) 0); }
+.chat-send { background: var(--btn-primary); color: var(--btn-primary-text); box-shadow: var(--btn-primary-glow); transition: opacity 120ms ease; }
+.chat-send:hover { background: var(--btn-primary-hi); }
+/* nothing to send: it keeps its place and is quiet */
+.chat-thumbs[hidden] ~ .chat-compose:not(.voice-on):has(.chat-input:placeholder-shown) .chat-send { opacity: .35; pointer-events: none; }
+
+.voice-on .chat-input { border-color: var(--danger-fill-hi); }
+/* takes no room of its own: its corner lies over the input's, left of the input's resizer */
+.voice-strip { display: none; align-self: flex-end; position: relative; height: 0; margin-top: -6px; pointer-events: none; }
+.voice-on .voice-strip { display: block; }
+.voice-corner { position: absolute; right: 16px; bottom: 4px; display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-radius: 6px; background: color-mix(in srgb, var(--field-bg) 88%, transparent); }
+/* a layer of its own: on whole pixels, the moving bars leave no trace beside them */
+.voice-wave { display: flex; align-items: center; gap: 2px; height: 20px; padding: 0 2px; will-change: transform; }
+.voice-wave i { width: 3px; height: 20px; border-radius: 2px; background: var(--danger); transform: scaleY(.12); }
+.voice-time { min-width: 4ch; color: var(--danger); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.voice-strip.reads { opacity: .5; }
+
+.voice-pop { position: absolute; right: 10px; bottom: calc(100% + 6px); z-index: 20; box-sizing: border-box; width: min(420px, calc(100% - 20px)); padding: 14px; display: flex; flex-direction: column; gap: 4px; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: var(--pop-radius); box-shadow: var(--pop-shadow); color: var(--text); }
+.voice-pop[hidden] { display: none; }
+.voice-pop > b { color: var(--text-strong); }
+.voice-pop > small { margin-bottom: 8px; font-size: 12px; color: var(--text-dim); }
+
+.vm-list { display: flex; flex-direction: column; gap: 8px; }
+.vm-row { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; min-height: 54px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--card-fill); }
+.vm-row.have { cursor: pointer; }
+.vm-row.have:not(.on):hover { background: var(--hover); }
+.vm-row.on { border-color: var(--accent); }
+.vm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vm-dot { flex: none; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--text-mute); opacity: .3; }
+.vm-row.have .vm-dot { opacity: 1; }
+.vm-row.on .vm-dot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 45%, #0000 50%); }
+.vm-about { flex: 1; min-width: 0; line-height: 1.35; }
+.vm-about b { display: block; color: var(--text-strong); font-weight: 600; }
+.vm-about small { font-size: 12px; color: var(--text-dim); }
+.vm-about small.bad { color: var(--danger); }
+.vm-side { flex: none; display: flex; align-items: center; gap: 8px; }
+.vm-side > button { align-self: auto; white-space: nowrap; }
+.vm-side > [hidden], .vm-fill[hidden] { display: none; }
+.vm-size { font-size: 12px; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vm-x, .vm-bin { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--text-mute); font-size: 16px; }
+.vm-x:hover, .vm-bin:hover { background: var(--btn-hover); color: var(--text-strong); }
+.vm-x:focus-visible, .vm-bin:focus-visible { outline: 2px solid var(--accent); }
+.vm-bin svg { width: 16px; height: 16px; }
+.vm-fill { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width 200ms linear; }
+.vm-from { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin-top: 8px; }

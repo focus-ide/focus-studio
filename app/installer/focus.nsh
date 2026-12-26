@@ -2,6 +2,7 @@
 ; - always "only for me" (no all-users page), into %LOCALAPPDATA%\Programs\Focus;
 ; - own page "Branch work copies folder" (default D:\FocusWork, without a D: drive %LOCALAPPDATA%\Focus\work),
 ;   the choice goes to HKCU\Software\Focus\WorkDir (the app reads it unless Settings say otherwise).
+; - the uninstaller deletes the voice models (hundreds of megabytes); the settings and tabs stay.
 ; Silent updates (/S) show no pages and leave the value as it is.
 
 !macro customInstallMode
@@ -100,3 +101,9 @@ Var FocusHelpField
   ${endif}
 !macroend
 !endif
+
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    RMDir /r "$APPDATA\Focus\voice"
+  ${endif}
+!macroend

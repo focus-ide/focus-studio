@@ -69,6 +69,13 @@ It then asks both places at every check and offers the newer version: 0.1.92 < 0
 0.1.94-dev.1, so the release follows its trial builds by itself. Only an https address counts. Without the line a copy sees
 releases only; a trial build installed there is followed by the next release.
 
+## The voice models
+
+The program downloads them itself, file by file: `<place>/<model>/<file>.zst`, each packed with zstd (`main/voice/voiceCatalog.ts` has the
+names, the sizes and the checksums). The place is the folder `voice/` beside `updates/` (`https://focusstudio.dev/voice/`); a trial build
+looks first in `voice/` inside the folder of the trial builds. A program run from the sources needs the variable `FOCUS_VOICE_URL`, the
+place's address with `/` at the end. The server should give parts of a file (`Range`): a broken download then goes on from where it was.
+
 ## The Mac
 
 The version for the Mac lives in the branch `mac`: `master` merged into it, and what the Mac needs on top. A push there starts

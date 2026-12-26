@@ -37,6 +37,8 @@ interface Settings {
   started?: boolean;
   /** The https address of a folder with trial builds: this computer is offered them too. Written by hand, not shown. */
   trialUpdates?: string;
+  /** Voice input: the model that is used, of those downloaded (voiceModels.ts). */
+  voiceModel?: string;
   /** Focus's own crashes sent to its developers on their own (on unless turned off). */
   crashReports?: boolean;
 }

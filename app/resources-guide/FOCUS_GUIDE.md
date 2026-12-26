@@ -236,7 +236,7 @@ order is the user's own).
 - Alarms work while Focus runs, their tab is open and the computer is awake. One that was due meanwhile rings if it is less than 5 minutes late;
   later a yellow card in the chat asks: "Do it now" or "Dismiss". A pause missed because Focus or the tab was closed just goes off. In an exported tab the alarms are switched off.
 
-**Limits** stand under the message box, between the paperclip and "Send": for each account that has AIs in the tab its family's
+**Limits** stand under the message box, between the paperclip and the microphone: for each account that has AIs in the tab its family's
 mark (with the subscription's icon) and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
 what is used, the tick is the present moment within the window: a fill beyond the tick is spent faster than the time goes.
 Right of each is the time until it renews: `3d 4h`, `2h 15m`, `9m 5s`, `40s`. From 75% a meter is yellow, from 90% red. The
@@ -262,13 +262,20 @@ The one place to talk: everything the user writes goes there, everything the AIs
 - Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
   👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
   to the clipboard). Scrolled up from the end, the chat shows a round arrow at the middle of its lower edge: a click takes to the latest messages.
-- The message box: Enter sends, Shift+Enter is a new line; the paperclip attaches files. The line above the box is dragged up for a
+- The message box: Enter or the round arrow sends, Shift+Enter is a new line; the paperclip attaches files, the microphone takes speech ("Voice input" below). The line above the box is dragged up for a
   higher one (up to 60% of the window), a double click on the line gives the usual height back; the tab keeps it, new tabs take the last one. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
   its colour at the end of the list says who is typing; its "Stop" interrupts that AI's turn at once. When an AI is free itself but its helpers are at work, a
   bubble with a dashed frame and two people says so, with their number; "Stop" there stops them. The helpers of ChatGPT
   and Gemini end only with their program: Focus starts it again at once with the same conversation (a few seconds; the commands it had running in
   the background end too).
+- **Voice input**: the microphone beside the arrow. A click records (a red frame, a wave and the time in the message box's lower right corner); the square stops: what was said
+  becomes text at the cursor, as if it were typed, and can be edited (Ctrl+Z takes it back). Another click goes on, again at the cursor. The arrow or
+  Enter while it records stops, puts the text in and sends the message. The text is made on this computer, without the internet, by one of two
+  models, downloaded once: GigaAM v4 (Russian and English; 159 MB, 247 MB on the disk) or Parakeet v3 (25 European languages, English, Russian
+  and Ukrainian among them; 462 MB, 672 MB on the disk). The first click on the microphone offers them; a ring on it shows the download, which goes on after a
+  break. Both may be there: a click on one in Settings → "Voice" (or in the list a right click on the microphone opens) chooses it, the bin deletes it. The
+  sound is never written to a file; the model stays in memory for 5 minutes after the last recording. A recording stops by itself after 15 minutes.
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
   checkboxes, folder trust) shows a card in the chat: the question, what it is about and the options as buttons, as the
   console shows them. A click types into the console what the program expects; nothing is ever answered without the click.
@@ -1133,6 +1140,7 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
 - **Projects** — the projects Focus knows and their settings (see "Projects").
 - **AI subscriptions** — a second Claude or ChatGPT beside the computer's own login (see "Subscriptions" in "The AIs of a tab").
 - **Limits** — at which percent of the 5-hour and the weekly limit AIs are paused, stopped and switched off (see "Autopause" in "The AIs of a tab").
+- **Voice** — the models that turn speech into text: download, choose, delete (see "Voice input" in "The chat").
 - **Accounts** — the hosting accounts, see above.
 - **Hotkeys** — "Frame to chat": the key held over the result (Alt, Ctrl or off; see "Result").
 
@@ -1162,6 +1170,7 @@ sources, macOS) does not update itself ("This build does not update itself: inst
     a broken one is kept as `projects.json.broken-<time>`), `accounts.json` (accounts; tokens encrypted by the OS),
   - `ai-accounts/<id>/` (the added AI subscriptions: the login, settings, memory and conversations their programs keep),
   - `teams.json` (the AIs that worked together in the last 50 tabs that had several kinds),
+  - `voice/` (the downloaded voice models; uninstalling Focus deletes them),
   - `marks.json` (marks list),
   - `projects/<folder>-<hash>/` (code index cache and saved map sheets per folder),
   - `paste/` (pasted images), the git credential helper files.
@@ -1193,6 +1202,8 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **"No GitHub/Bitbucket account: ⚙ → Accounts" on a pull request.** Create an account for that hosting.
 - **"Account "…" has no token" / "has no email".** Edit the account: add the token; for Bitbucket also the Atlassian
   email.
+- **"No access to the microphone".** Windows: Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your
+  microphone" are on. macOS: System Settings → Privacy & Security → Microphone. "Nothing was heard": the system's default microphone is another one, or it is muted.
 - **"Unknown hosting for origin".** Pull requests and accounts support GitHub and Bitbucket only.
 - **"This repository's account was deleted in Focus".** Choose another account for the project in Settings → "Projects".
 - **"Branch X is already open in "…""**. Another tab works on it; use that tab.

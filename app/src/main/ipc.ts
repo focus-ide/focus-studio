@@ -35,6 +35,7 @@ import { registerTabIpc } from "./tabs/openTab";
 import { registerTitleIpc } from "./tabs/tabTitle";
 import { registerTransferIpc } from "./tabs/tabTransfer";
 import { registerTeamsIpc } from "./tabs/teams";
+import { registerVoiceIpc } from "./voice/voice";
 import { registerGuideIpc } from "./window/guide";
 import { registerWindowIpc } from "./window/mainWindow";
 import { registerSkinsIpc } from "./window/skinStore";
@@ -70,6 +71,7 @@ export function registerIpc(project: string | undefined) {
   registerChatPauseIpc();
   registerAlarmsIpc();
   registerDeliveryIpc();
+  registerVoiceIpc();
 
   registerBoardIpc();
   registerResultIpc();

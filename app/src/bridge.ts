@@ -7,6 +7,7 @@ import type { EarlierTabsApi } from "./window/earlierTabs.js";
 import type { FilesApi } from "./window/filesPanel.js";
 import type { SettingsApi, UpdateStatus } from "./window/settings.js";
 import type { SubsApi } from "./window/subsPage.js";
+import type { VoiceApi } from "./window/voiceModels.js";
 import type { ResultApi, ResultInfo } from "./window/resultFrame.js";
 import type { BoardApi } from "./window/boardFrame.js";
 import type { SkinInfo } from "./window/skins.js";
@@ -74,7 +75,7 @@ export type FileBytes = { data: Uint8Array } | { missing: true } | { tooBig: num
 
 export interface SlashItem { name: string; description?: string; source?: string }
 
-export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, SubsApi, ResultApi, BoardApi {
+export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, SettingsApi, SubsApi, VoiceApi, ResultApi, BoardApi {
   getConfig(): Promise<{ views: ViewInfo[]; strings: Record<string, string>; skins: SkinInfo[]; firstTime: boolean }>;
   startup(): Promise<{ project?: string; state?: UiState }>;
   saveState(s: UiState): void;

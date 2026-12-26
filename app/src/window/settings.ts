@@ -1,5 +1,5 @@
 // Settings window: tabs on the left, General here, the projects in projectsPage.ts, the AIs' subscriptions in
-// subsPage.ts, the limits in limitsPage.ts, the accounts in accountForms.ts.
+// subsPage.ts, the limits in limitsPage.ts, voice input in voicePage.ts, the accounts in accountForms.ts.
 
 import { accountsPage, type AccountInput, type AccountView } from "./accountForms.js";
 import type { FilesApi } from "./filesPanel.js";
@@ -9,6 +9,8 @@ import { h } from "./helpers.js";
 import { limitsPage, type LimitsApi } from "./limitsPage.js";
 import { projectsPage, type ProjectsApi } from "./projectsPage.js";
 import { subsPage, type SubsApi } from "./subsPage.js";
+import type { VoiceApi } from "./voiceModels.js";
+import { voicePage } from "./voicePage.js";
 
 export interface SettingsApi extends LimitsApi {
   accountsList(): Promise<AccountView[]>;
@@ -58,7 +60,7 @@ export function updateText(s: UpdateStatus): string {
 }
 
 /** page: the one shown first, General when not said. */
-export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<FilesApi, "openExternal">, page: "general" | "projects" | "subs" | "limits" | "accounts" | "keys" = "general") {
+export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & VoiceApi & Pick<FilesApi, "openExternal">, page: "general" | "projects" | "subs" | "limits" | "voice" | "accounts" | "keys" = "general") {
   const back = h("div", "dlg-back focus-confirm settings-back");
   const win = h("div", "settings");
   const nav = h("nav", "settings-nav");
@@ -84,6 +86,7 @@ export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & Pick<Fil
     projects: [t("proj.title"), () => void projectsPage(api, body)],
     subs: [t("subs.title"), () => void subsPage(api, body)],
     limits: [t("lim.title"), () => void limitsPage(api, body)],
+    voice: [t("voice.title"), () => voicePage(api, body)],
     accounts: [t("acc.title"), () => void accountsPage(api, body)],
     keys: [t("keys.title"), () => void keysPage(api, body)],
   };

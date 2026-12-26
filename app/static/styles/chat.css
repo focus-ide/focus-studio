@@ -165,7 +165,7 @@
 .chat-unreply:hover { background: var(--sel); }
 .chat-reply-btn { filter: none; font-size: 11.5px; color: var(--text-mute); }
 .chat-reply-btn:hover { color: var(--text); background: var(--sel); }
-/* the input over the whole width; under it the paperclip (left) and Send (right) */
+/* the input over the whole width; under it the paperclip (left), the microphone and Send (right, voice.css) */
 .chat-compose { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--card-border); }
 /* the line above the input, dragged for a higher one */
 .chat-grip { position: absolute; left: 0; right: 0; top: -5px; z-index: 1; height: 9px; cursor: row-resize; }
@@ -174,7 +174,6 @@
 .chat-input { flex: none; width: 100%; min-height: 40px; max-height: 60vh; resize: vertical; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--field-border); border-radius: var(--btn-radius); background: var(--field-bg); color: var(--field-text); font-family: inherit; font-size: 13px; line-height: 1.45; outline: none; }
 .chat-input:focus { border-color: var(--accent); }
 .chat-input::placeholder { color: var(--placeholder); }
-.chat-send { flex: none; }
 /* images: under a message's text, waiting above the input, large over the tab */
 .chat-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
 .chat-imgs img { display: block; max-width: 180px; max-height: 130px; border-radius: 5px; border: 1px solid var(--card-border); object-fit: contain; background: var(--field-bg); cursor: zoom-in; }

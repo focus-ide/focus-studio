@@ -18,6 +18,7 @@ import { whoEl, whoLine } from "./llmIcons.js";
 import { Suggest, afterName } from "./suggest.js";
 import { toWav, probe, grabFrames, IMAGE_FILE, MEDIA_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC } from "./clips.js";
 import { drag, h, named } from "./helpers.js";
+import { fitText, VoiceInput } from "./voiceInput.js";
 
 const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
 const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.6"/><path d="M10.5 3.2V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.3"/></svg>';
@@ -27,6 +28,7 @@ const EASE = "cubic-bezier(.2,.8,.2,1)";
 /** By then every such movement is over, or is ended. */
 const MOVE_MS = 700;
 const DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v13.5M6 12.8l6 6 6-6"/></svg>';
+const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5.5M6 11.2l6-6 6 6"/></svg>';
 /** The arrow is there from so many points above the chat's end; its glide lasts so long at most. */
 const DOWN_FROM = 160, GLIDE_MS = 700;
 /** A question counts as seen with so many points of it in the view. */
@@ -88,6 +90,7 @@ export class ChatPane {
   private askFrame = 0;
   private readonly input = h("textarea", "chat-input") as HTMLTextAreaElement;
   private readonly suggest: Suggest;
+  private readonly voice: VoiceInput;
   private readonly thumbs = h("div", "chat-thumbs");
   /** A word about an attachment that was not taken (too long, too big, unreadable), above the input for a while. */
   private readonly note = h("div", "chat-note");
@@ -135,7 +138,8 @@ export class ChatPane {
       files: () => api.listFiles(id), commands: () => api.listSlash(id), names: () => members.here().map((m) => ({ name: fullName(m), show: whoEl(m) })),
     }, () => this.onChange?.());
     const box = h("div", "chat-compose");
-    const send = h("button", "dlg-primary chat-send", t("chat.send"));
+    const send = named(h("button", "dlg-primary chat-send"), t("chat.send"));
+    send.innerHTML = UP;
     this.input.placeholder = t("chat.placeholder");
     this.input.rows = 4;
     // the paperclip: files from a file dialog
@@ -146,9 +150,11 @@ export class ChatPane {
     pick.type = "file"; pick.multiple = true; pick.hidden = true;
     clip.addEventListener("click", () => pick.click());
     pick.addEventListener("change", () => { void this.addFiles(Array.from(pick.files ?? [])); pick.value = ""; this.input.focus(); });
-    // the input takes the whole width; the paperclip, the accounts' limits and Send go under it
-    const bar = h("div", "chat-compose-bar");
-    bar.append(clip, pick, members.limitsBox, send);
+    // the input takes the whole width; the paperclip, the accounts' limits, the microphone and Send go under it
+    const bar = h("div", "chat-compose-bar"), go = h("div", "chat-go");
+    this.voice = new VoiceInput(api, box, (text) => this.typeIn(text), (text) => this.say(text));
+    go.append(this.voice.button, send);
+    bar.append(clip, pick, members.limitsBox, go);
     // the line above the input is dragged: a higher input; a double click gives it its usual height back
     const grip = h("div", "chat-grip");
     grip.addEventListener("mousedown", (e) => {
@@ -158,7 +164,7 @@ export class ChatPane {
         () => { if (moved) this.onHeight?.(this.input.offsetHeight); });
     });
     grip.addEventListener("dblclick", () => { this.inputHeight = undefined; this.onHeight?.(); });
-    box.append(grip, this.suggest.popup, this.input, bar);
+    box.append(grip, this.suggest.popup, this.input, this.voice.strip, bar);
     this.typing.hidden = true;
     this.list.append(this.typing);
     this.replyBar.hidden = true;
@@ -216,7 +222,7 @@ export class ChatPane {
   focus() { this.input.focus(); }
   /** In pixels; none: the usual one, of four lines. */
   set inputHeight(px: number | undefined) { this.input.style.height = px ? `${Math.round(px)}px` : ""; }
-  dispose() { clearTimeout(this.noteTimer); cancelAnimationFrame(this.askFrame); this.pics.disconnect(); this.sized.disconnect(); }
+  dispose() { this.voice.dispose(); clearTimeout(this.noteTimer); cancelAnimationFrame(this.askFrame); this.pics.disconnect(); this.sized.disconnect(); }
   /** The tab looks at another folder: "@" and "/" offer what is there. */
   folderChanged() { this.suggest.forget(); }
 
@@ -226,6 +232,15 @@ export class ChatPane {
     el.focus();
     el.setRangeText(text, a, el.selectionEnd ?? a, "end");
     this.onChange?.();
+  }
+
+  /** What was said, at the cursor as if it were typed: Ctrl+Z takes it back. */
+  private typeIn(text: string) {
+    const el = this.input, a = el.selectionStart, b = el.selectionEnd;
+    const s = fitText(el.value.slice(0, a), text, el.value.slice(b));
+    el.focus();
+    el.setSelectionRange(a, b);
+    if (!document.execCommand("insertText", false, s)) this.insert(s);
   }
 
   /** An AI addressed: its name goes to the start of the text, after the names already there. */
@@ -728,6 +743,7 @@ export class ChatPane {
   }
 
   private async send() {
+    if (this.voice.on && !(await this.voice.finish())) return; // what is being said goes with it
     if (this.preparing.size) { // clips still being prepared: the message goes once they are ready
       this.say(t("chat.preparing"));
       await Promise.allSettled([...this.preparing]);

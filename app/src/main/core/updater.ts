@@ -54,7 +54,7 @@ function set(s: UpdateStatus) {
 }
 
 /** A line of resources/app-update.yml, which electron-builder puts into the installed program. */
-function builtIn(key: string): string | undefined {
+export function builtIn(key: string): string | undefined {
   const yml = fs.readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8");
   return new RegExp(`^${key}:\\s*(\\S+)`, "m").exec(yml)?.[1];
 }
