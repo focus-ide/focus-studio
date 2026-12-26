@@ -21,7 +21,7 @@ There are two kinds of builds:
 First an entry about the new version in `app/release-notes.json` (at the top, the newest version first):
 `{ "version": "0.1.2", "ru": ["…"], "en": ["…"] }`. The points are short and to the matter, about what the user will
 notice ("Better display of diagrams", not a list of small fixes). Without an entry for the version nothing is published.
-The whole file goes into `latest.yml` (`build.releaseInfo.releaseNotesFile`); the program shows in Settings → Updates
+The whole file goes into `latest.yml` (`build.releaseInfo.releaseNotesFile`); the program shows in Settings → General
 ("What's new") the entries of all versions between the installed one and the offered one.
 
 Then the version in `app/package.json` and `app/package-lock.json`, a commit, a push, and the tag `v<version>` on that commit:
@@ -98,13 +98,13 @@ https://focusstudio.dev/start#on-a-mac.
 ## How the program updates itself
 
 - `app/src/main/core/updater.ts` (electron-updater, `publish: generic`; `updatePlaces.ts` for the two places): a check about 10 s after the start and every 6
-  hours (turned off in Settings → General → "Check for updates automatically"; "Check now" and the current version are
+  hours (turned off in Settings → General → "Check for updates automatically"; "Check for updates" and the current version are
   there too).
 - Found: a strip in the tab bar, "Version X is available", with the button "Download and install"; nothing is downloaded
   before the click. The click checks the server once more: another version there only changes the words; the same one is
   downloaded with its percent, then the state of the tabs is saved as at an ordinary close, the installer installs
   silently and starts Focus, the tabs and the talks come back.
-- "What's new" in Settings → Updates is the entries of `app/release-notes.json` from `latest.yml` after the installed
+- "What's new" in Settings → General is the entries of `app/release-notes.json` from `latest.yml` after the installed
   version up to the offered one.
 - There is no code signature: the downloaded installer is checked by the sha512 in `latest.yml` (`app-update.yml` has no
   `publisherName`, so no signature is checked).
@@ -121,6 +121,6 @@ change: release a new patch version from the commit you need.
 - The installer with steps (`app/installer/focus.nsh`, included by `nsis.include`): always "only for me", with a page of
   its own, "Branch work copies folder": by default `D:\FocusWork` (without a drive D: `%LOCALAPPDATA%\Focus\work`), the
   choice is written to `HKCU\Software\Focus\WorkDir`. Silent updates (/S) do not show the page and leave the value alone.
-- The folder of the working copies: Settings → General (for new copies only) → else the installer's choice → else the
+- The folder of the working copies: Settings → Projects (for new copies only) → else the installer's choice → else the
   default. Never beside the exe: a build cleans `build/win-unpacked`, the installer and an update clean the program's folder.
 - The data is in `%APPDATA%\Focus`.

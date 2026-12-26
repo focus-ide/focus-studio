@@ -19,6 +19,9 @@ export interface ProjectsApi extends RepoApi, AccountFormApi {
   projectSetSkin(projectId: string, skin: string | null): Promise<Record<string, string>>;
   /** What else is assessed in a review of this project (kept in Focus's data, not in the project). */
   projectSetReview(projectId: string, text: string): Promise<void>;
+  /** The folder where the copies of branches are made. */
+  workDirGet(): Promise<string>;
+  workDirPick(): Promise<string>;
 }
 
 /** The page being shown. again: it is drawn anew, with an error when there is one. */
@@ -33,13 +36,22 @@ export async function projectsPage(api: ProjectsApi, body: HTMLElement) {
 
 async function draw(page: Page, error?: string) {
   const { api, box } = page;
-  const [all, accounts] = await Promise.all([api.projectsList(), api.accountsList()]);
+  const [all, accounts, where] = await Promise.all([api.projectsList(), api.accountsList(), api.workDirGet()]);
   const list = h("div", "dlg-list");
   for (const p of all) addProject(page, list, p, accounts);
   if (!all.length) list.append(h("p", "dlg-note", t("proj.none")));
   const body = box.parentElement, at = body?.scrollTop ?? 0;
-  box.replaceChildren(h("h2", "", t("proj.title")), h("p", "dlg-note", t("proj.note")), ...(error ? [h("p", "dlg-err", error)] : []), list, addButtons(page));
+  box.replaceChildren(h("h2", "", t("proj.title")), workDir(api, where), h("p", "dlg-note", t("proj.note")), ...(error ? [h("p", "dlg-err", error)] : []), list, addButtons(page));
   if (body) body.scrollTop = error ? 0 : at;
+}
+
+/** The folder for copies of branches (a change applies to new copies only). */
+function workDir(api: ProjectsApi, now: string): HTMLElement {
+  const field = h("div", "dlg-field"), row = h("div", "work-dir"), where = h("code", "", now), pick = h("button", "dlg-secondary small", t("set.workDirPick"));
+  pick.addEventListener("click", async () => { where.textContent = await api.workDirPick(); });
+  row.append(where, pick);
+  field.append(h("span", "", t("set.workDir")), row, h("p", "dlg-note", t("set.workDirNote")));
+  return field;
 }
 
 /** "+ New account" for a project: the form filled from its repository; saved -> bound to the project. */

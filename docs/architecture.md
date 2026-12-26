@@ -80,7 +80,7 @@ window: the server asks main for it (`main/chat/chatCalls.ts`).
 folders moved elsewhere; `teams.json`, the AIs that worked together in the last tabs; `skins/`, the user's own skins; `voice/`, the downloaded voice models; `projects/`, the code index of each project (macOS: `~/.config/Focus/projects`); `focus.log`. Such files
 are written whole or not at all (`main/core/safeFile.ts`).
 
-**The work folder** (Settings → General; `main/projects/workFolder.ts`): `duo/<date-time>/` is a tab's own folder. Its AIs start
+**The work folder** (Settings → Projects; `main/projects/workFolder.ts`): `duo/<date-time>/` is a tab's own folder. Its AIs start
 in it and stay in it, the copies of branches appear inside it, and it stays when the tab is closed. Its subfolder `.duo` is
 Focus's:
 

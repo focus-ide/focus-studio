@@ -138,7 +138,7 @@ function setModel(id: string, agent: MemberId, model: string, effort: string) {
 export function registerModelIpc() {
   // the model menus of the chat's strip: Codex's and Gemini's models (asked once per start), the picks kept with the tab
   ipcMain.handle("codex-models", (_e, sub?: string) => codexModels(sub && subOf("codex", String(sub)) ? String(sub) : undefined));
-  // Settings -> General: ChatGPT asks the person; own: the person's Codex config decides it instead, under every subscription
+  // Settings -> Working with AI: ChatGPT asks the person; own: the person's Codex config decides it instead, under every subscription
   ipcMain.handle("gpt-asks-get", () => ({ on: loadSettings().gptAsks === true, own: [undefined, ...subs().filter((x) => x.kind === "codex" && x.id).map((x) => x.id)].every((x) => codexOwnAsks(x)) }));
   ipcMain.handle("gpt-asks-set", (_e, on: boolean) => { saveSettings({ gptAsks: on === true }); log(`ChatGPT asks ${on === true ? "the person" : "its automatic reviewer"}`); });
   ipcMain.handle("gemini-models", () => geminiModels());

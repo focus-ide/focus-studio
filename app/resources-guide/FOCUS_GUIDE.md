@@ -159,10 +159,11 @@ consoles keep running.
 **Claude on the phone.** The Claudes of the tabs do not connect to Remote Control by themselves, also when it is on for all sessions of
 this computer: they do not fill the list in the person's Claude app. To reach one from there, type `/remote-control` in its console.
 
-**Folder trust.** Claude Code, Codex and the Antigravity CLI ask once whether to trust a new folder, and each tab has a folder of its own. The question
-comes as a card in the chat, the answer is the user's; Focus never gives it by itself. The card's "Yes, and in all Focus tabs"
-(the same: Settings → General, "Trust the tabs' folders") answers for every tab at once: Focus makes those folders itself, empty,
-and none of the programs asks about them again. About a tab unpacked from an archive they still ask: its files came from elsewhere.
+**Folder trust.** Claude Code, Codex and the Antigravity CLI ask once whether to trust a new folder, and each tab has a folder of its own. Focus makes
+those folders itself, empty, and marks them as trusted, so none of the programs asks about them (Settings → Working with AI, "Trust the
+folders of new tabs", on by default). Turned off, the question comes in every new tab as a card in the chat, and the answer is the
+user's; the card's "Yes, and in all Focus tabs" turns the setting on again. About a tab unpacked from an archive the programs always ask:
+its files came from elsewhere.
 
 **Subscriptions.** Claude and ChatGPT work under the login that is on the computer. Settings → "AI subscriptions" adds more of
 them beside it, e.g. one for work, and AIs under both work at the same time, in one tab too. "Add a Claude subscription" / "Add a GPT
@@ -184,8 +185,8 @@ code, it is pasted into the field in Settings.
 **What ChatGPT may do without asking.** It works in the tab's folder, the folders of the user's projects and the work copies folder:
 reads, edits, runs commands there. When it needs more - to write anywhere else, to go to the network, to change a project's `.git`
 (a commit in the main folder) - Codex's automatic reviewer (a model of OpenAI's) answers instead of the user: it lets the harmless
-through and refuses the risky, and after several refusals in a row the turn stops. To be asked oneself: Settings → General, "GPT asks
-me for permission"; the questions then come as cards in the chat, from every ChatGPT started after that (one that runs: turn it off
+through and refuses the risky, and after several refusals in a row the turn stops. To be asked oneself: Settings → Working with AI,
+"GPT asks me for permission in the chat"; the questions then come as cards in the chat, from every ChatGPT started after that (one that runs: turn it off
 and on). `approvals_reviewer`, `approval_policy` and `sandbox_mode` in the user's own `~/.codex/config.toml` stand instead of what
 Focus sets; with one of the first two there the switch is grey. On Windows
 Codex keeps to it with its Windows sandbox: the kind set in that config (`[windows] sandbox`), else `unelevated`, which needs no
@@ -205,9 +206,10 @@ reads them, never writes them.
 when all the tab's AIs of that account are paused or switched off. A line in the chat tells the others of it, and of its end. When it goes on, the missed messages are not pushed in: it gets one line naming
 them.
 
-**Autopause** (Settings → "Limits", on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
+**Autopause** (Settings → "AI limits", on by default, for the whole Focus) watches the accounts' usage limits (Claude: the
 5-hour and weekly windows; ChatGPT: Codex's own windows; Gemini: the windows its program shows). Each of the two limits is
-turned on and off by itself and has three points on a scale of 50–100%, which the user drags (they do not pass each other):
+turned on and off by itself and has three points on a scale, which the user drags (from 20 to 100%; they do not pass each other; the
+last fifth of the scale is drawn wider):
 "Pause" (usually 85% of the 5-hour window, 95% of the week), "Stop" (95%, 98%) and "Off" (99%, 99%). "Default" puts them back.
 At the first the AIs of that account are paused: a working one is told once to finish its step (and its helpers theirs), the
 others in the tab hear not to wait for it. At the second its turn is stopped, its helpers too. At the third an AI that works on
@@ -277,7 +279,7 @@ The one place to talk: everything the user writes goes there, everything the AIs
   Enter while it records stops, puts the text in and sends the message. The text is made on this computer, without the internet, by one of two
   models, downloaded once: GigaAM v4 (Russian and English; 159 MB, 247 MB on the disk) or Parakeet v3 (25 European languages, good at
   English; live Russian speech it understands badly, GigaAM is the one for it; 462 MB, 672 MB on the disk). The first click on the microphone offers them; a ring on it shows the download, which goes on after a
-  break. Both may be there: a click on one in Settings → "Voice" (or in the list a right click on the microphone opens) chooses it, the bin deletes it. The
+  break. Both may be there: a click on one in Settings → "Voice input" (or in the list a right click on the microphone opens) chooses it, the bin deletes it. The
   sound is never written to a file; the model stays in memory for 5 minutes after the last recording. A recording stops by itself after 15 minutes.
 - **Questions and permissions.** An AI waiting for the user in its console (a permission, a question with options,
   checkboxes, folder trust) shows a card in the chat: the question, what it is about and the options as buttons, as the
@@ -376,7 +378,7 @@ go.
 
 ## Accounts
 
-Settings (`⚙`) → "Accounts". Note shown there: each project has its own account for everything; Focus writes access
+Settings (`⚙`) → "Git accounts": those on GitHub and Bitbucket; each project uses one of them, chosen in "Projects". Focus writes access
 only into the repository's own `.git/config`; global git settings, `~/.ssh/config` and the system credential manager are
 never changed.
 
@@ -424,7 +426,7 @@ repository comes from a Focus account: start Focus and try again." SSH access do
 - **The AIs are bound to nothing.** The change map, the git panel and the code tools look at one place at a time - the tab's
   folder, a branch's copy, a project's main folder - and an AI switches it with a tool call; all AIs of the tab go on with
   their conversations as they were, in the same answer. The others read in a note what was opened and where.
-- **Work copies folder**: Settings → General → "Work copies folder" ("Choose…"): where the tabs' folders live. Default: chosen
+- **Work copies folder**: Settings → Projects → "Work copies folder" ("Choose…"): where the tabs' folders live. Default: chosen
   in the installer (`FocusWork` on drive D: if the computer has one, otherwise `%LOCALAPPDATA%\Focus\work`). A change
   applies to new tabs only.
 - **Editing** is allowed everywhere from the start. In a project with git the AIs are asked to make a branch before
@@ -837,7 +839,7 @@ data work; each tab's page has its own storage).
   what goes ("Full size", 1/2, 1/3, 1/4 of the side). Each click on the picture puts a red numbered ring, a rectangle dragged over it is a
   numbered mark too; a note goes under it. The picture with the marks goes to the chat as the user's message.
   Faster: hold **Alt** and click the result - the same window opens with mark 1 at that spot, the caret in the note; with Alt held and
-  the mouse dragged mark 1 is a rectangle. While Alt is held the result has a frame around it and its page gets no clicks. The key: Settings → "Hotkeys".
+  the mouse dragged mark 1 is a rectangle. While Alt is held the result has a frame around it and its page gets no clicks. The key: Settings → "Shortcuts".
 - **Versions** (off by default; Settings → General): the tab's folder becomes a git repository of its own on this computer (no
   remote, never pushed), and the AIs save a version with `duo_version` before each "done" of a stage. "Versions ▾" lists
   them: "Show" opens an old one read-only with a banner "Version <time> - view only · Back to the current"; "Return" asks
@@ -1093,7 +1095,7 @@ Problems of Focus itself:
   previous run ended without a normal exit: then the error lines of Focus's own log), it sends the error, its call stack and the versions to the Focus developers
   on its own, cleaned the same way, without screenshots or dumps; a line in focus.log says so. The same crash goes once
   per Focus version, at most 5 a day; offline ones wait for the next start. Settings → General → "Send Focus crash
-  details automatically" (on by default) turns it off.
+  reports to the developers automatically" (on by default) turns it off.
 
 So the user can simply ask Claude in a tab: "show me where this is called", "show what you plan to change before
 changing it", "show the last commit on the map", "draw how these classes are linked", "prepare a commit message",
@@ -1129,36 +1131,41 @@ and variable. The easiest start is a copy of a built-in skin folder from there i
 
 ## Settings (`⚙`)
 
-- **General**:
-  - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". Applies after restart ("Restart" button); tabs and
-    conversations are kept.
-  - "Work copies folder" — where the tabs' folders and the branches' copies live.
-  - "Trust the tabs' folders" — Claude Code, Codex and the Antigravity CLI do not ask about each new tab's folder (see "Folder trust").
-  - "GPT asks me for permission" (off by default) — what ChatGPT needs beyond its folders it asks the user, not OpenAI's automatic
-    reviewer (see "What ChatGPT may do without asking").
-  - "Focus guide for Claude Code": on — Focus puts this guide as the skill `focus` into `~/.claude/skills/focus`, so any
-    Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
-  - "Updates": "Check for updates automatically", "Check now", "Download and install", current version; when a
-    version is available, "What's new" lists the changes of every release between the installed version and it.
-- **Projects** — the projects Focus knows and their settings (see "Projects").
+- **General** — Focus itself:
+  - The first line: the version, how it stands with updates, "Check for updates" (or "Download and install"). "Check for updates
+    automatically" (on by default). When a version is available, "What's new" at the end of the page lists the changes of every
+    release between the installed version and it.
+  - "Interface language": "As in the system" (English when the system's is neither of the two), "English", "Русский". Applies after restart
+    ("Restart" button); tabs and conversations are kept.
+  - "Versions of the tab's folder" (off by default) — see "Result".
+  - "Send Focus crash reports to the developers automatically" (on by default) — "What is sent" there says what.
+- **Working with AI**:
+  - "Trust the folders of new tabs" (on by default) — Claude Code, Codex and the Antigravity CLI do not ask about each new tab's
+    folder (see "Folder trust").
+  - "GPT asks me for permission in the chat" (off by default) — what ChatGPT needs beyond its folders it asks the user, not OpenAI's
+    automatic reviewer (see "What ChatGPT may do without asking").
+  - "Install the Focus guide for Claude Code" (on by default): on — Focus puts this guide as the skill `focus` into
+    `~/.claude/skills/focus`, so any Claude Code on the computer can tell what Focus is and how to use it; off — the folder is removed.
 - **AI subscriptions** — a second Claude or ChatGPT beside the computer's own login (see "Subscriptions" in "The AIs of a tab").
-- **Limits** — at which percent of the 5-hour and the weekly limit AIs are paused, stopped and switched off (see "Autopause" in "The AIs of a tab").
-- **Voice** — the models that turn speech into text: download, choose, delete (see "Voice input" in "The chat").
-- **Accounts** — the hosting accounts, see above.
-- **Hotkeys** — "Frame to chat": the key held over the result (Alt, Ctrl or off; see "Result").
+- **AI limits** — at which percent of the 5-hour and the weekly limit AIs are paused, stopped and switched off (see "Autopause" in "The AIs of a tab").
+- **Voice input** — the models that turn speech into text: download, choose, delete (see "Voice input" in "The chat").
+- **Shortcuts** — "Frame to chat": the key held over the result (Alt, Ctrl or off) with the left mouse button (see "Result").
+- **Projects** — the "Work copies folder", where the tabs' folders and the branches' copies live; the projects Focus knows and their
+  settings (see "Projects").
+- **Git accounts** — the accounts on GitHub and Bitbucket (see "Accounts").
 
 ## Updates
 
 The installed Windows app checks for updates about 10 seconds after start and every 6 hours (can be turned off in
 Settings). When a version is found, the tab bar shows "Version X is available" and the button "Download and install";
 nothing is downloaded before the click (several releases in a row are not downloaded one by one). The click goes
-inactive at once ("Checking for updates…", with a spinner; the same button in Settings → Updates dims too) and asks the
+inactive at once ("Checking for updates…", with a spinner; the same button in Settings → General dims too) and asks the
 server again: if another version is there now (or none), only the strip changes ("Version Y is available") and the
 next click is awaited. The same version: download progress ("Version X: downloading N%"; the tabs keep working), then
 "Closing the tabs and installing the update…" (closing the AIs and servers takes a few seconds); tabs are saved,
 the update installs silently, Focus starts again and tabs and conversations come back. If there was no answer, the
 download broke or the installer could not be started, the strip says "The update did not start — try again" and the
-button works again. "Check now" checks immediately. A build that was not installed with the installer (unpacked folder, run from
+button works again. "Check for updates" in Settings → General checks immediately. A build that was not installed with the installer (unpacked folder, run from
 sources, macOS) does not update itself ("This build does not update itself: install Focus with the installer").
 
 ## Installation and data
@@ -1190,10 +1197,11 @@ sources, macOS) does not update itself ("This build does not update itself: inst
   (and its other copies) into each tab's settings; with no decision yet the question comes once, in the folder where it
   is answered.
 - **"Do you trust this folder?" when a tab opens.** This is the AI program's own safety question. Focus never
-  answers it by itself; it stands in the chat as a card. "Yes, and in all Focus tabs" there ends it for every tab.
+  answers it for a tab unpacked from an archive; for the others it comes only when "Trust the folders of new tabs" is off in Settings →
+  Working with AI. It stands in the chat as a card; "Yes, and in all Focus tabs" there ends it for every tab.
 - **ChatGPT asks for every change.** Its folder is not one it may write in: add the project to Focus (Settings → "Projects"), or its own
-  config says `sandbox_mode = "read-only"`. If it asks only about the network, other folders and commits, "GPT asks me for permission"
-  is on in Settings → General, or its config says `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
+  config says `sandbox_mode = "read-only"`. If it asks only about the network, other folders and commits, "GPT asks me for permission
+  in the chat" is on in Settings → Working with AI, or its config says `approvals_reviewer = "user"`. What it may do is in "What ChatGPT may do without asking".
 - **Gemini waits for a sign-in or shows its first questions.** Open its console (the card's button, or right click on its name) and go
   through them there: Google's sign-in opens in the browser.
 - **Push/pull fails with "Focus is not running…".** The project uses an HTTPS account; git takes the token from the
@@ -1201,8 +1209,8 @@ sources, macOS) does not update itself ("This build does not update itself: inst
 - **New computer: the account list is empty / "Add from disk" finds no account.** Choose "Create an account for this
   project" (or "+ New account" next to the project): the form is filled from the repository; add the token, "Check",
   "Save". Accounts are not synced between computers.
-- **"No account with a token" when creating or cloning.** Add a token to an account in ⚙ → Accounts.
-- **"No GitHub/Bitbucket account: ⚙ → Accounts" on a pull request.** Create an account for that hosting.
+- **"No account with a token" when creating or cloning.** Add a token to an account in ⚙ → Git accounts.
+- **"No GitHub/Bitbucket account: ⚙ → Git accounts" on a pull request.** Create an account for that hosting.
 - **"Account "…" has no token" / "has no email".** Edit the account: add the token; for Bitbucket also the Atlassian
   email.
 - **"No access to the microphone".** Windows: Settings → Privacy & security → Microphone: "Microphone access" and "Let desktop apps access your

@@ -21,7 +21,7 @@ interface Settings {
   lastSub?: Partial<Record<MemberKind, string>>;
   /** The subscriptions added in the settings; with an empty id: the name and icon of the computer's own login. */
   aiSubs?: SubInfo[];
-  /** The person trusts the tabs' own folders, all of them: the CLIs do not ask about each (tabTrusted). */
+  /** The CLIs do not ask about the tabs' own folders, which Focus makes empty (tabTrusted): on unless turned off. */
   trustTabs?: boolean;
   /** What ChatGPT needs beyond its folders it asks the person, not Codex's automatic reviewer (codexMode). */
   gptAsks?: boolean;
@@ -48,6 +48,8 @@ export function loadSettings(): Settings {
   if (r.value) settingsGood = r.value;
   return r.value ?? (r.missing ? {} : settingsGood ?? {});
 }
+/** The tabs' own folders are trusted unless the person turned that off in the settings. */
+export const trustsTabs = () => loadSettings().trustTabs !== false;
 /** Versions (git in each tab's folder) are off unless the user turned them on in the settings. */
 export const versionsOn = () => loadSettings().duoVersions === true;
 export function saveSettings(s: Settings) {
@@ -56,6 +58,6 @@ export function saveSettings(s: Settings) {
 }
 
 export function registerSettingsIpc() {
-  ipcMain.handle("trust-tabs-get", () => loadSettings().trustTabs === true);
-  ipcMain.handle("trust-tabs-set", (_e, on: boolean) => { saveSettings({ trustTabs: on === true }); log(`the tabs' folders: ${on === true ? "trusted by the person" : "asked about again"}`); });
+  ipcMain.handle("trust-tabs-get", () => trustsTabs());
+  ipcMain.handle("trust-tabs-set", (_e, on: boolean) => { saveSettings({ trustTabs: on === true }); log(`the tabs' folders: ${on === true ? "trusted" : "asked about"}`); });
 }

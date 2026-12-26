@@ -1,4 +1,4 @@
-// The key held over the result for "Frame to chat" (Settings -> Hotkeys): the window hears when it goes down and when it is let
+// The key held over the result for "Frame to chat" (Settings -> Shortcuts): the window hears when it goes down and when it is let
 // go. Listened to here, for a page that has the keyboard is a frame of another origin, out of the window's reach.
 import { type BrowserWindow, ipcMain } from "electron";
 import type { GrabKey } from "../../tabTypes";

@@ -13,7 +13,7 @@ export function wireUpdateStrip() {
   let last: UpdateStatus = { state: "idle" };
   const show = (s: UpdateStatus) => {
     last = s;
-    window.dispatchEvent(new CustomEvent("focus-update", { detail: s })); // Settings -> Updates follows too
+    window.dispatchEvent(new CustomEvent("focus-update", { detail: s })); // Settings -> General follows too
     const v = { version: s.version ?? "", percent: s.percent ?? 0 };
     if (installing) { // after the click: the check, the download, then the restart
       txt.textContent = s.state === "downloading" ? t("upd.downloading", v) : s.state === "ready" ? t("upd.restarting") : t("upd.checking");

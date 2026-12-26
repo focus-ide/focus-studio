@@ -11,7 +11,7 @@ import { claudeHome, subs } from "../members/subscriptions";
 
 const GUIDE_FILES = ["FOCUS_GUIDE.md", "SKILL.md"];
 
-/** Settings -> General "Focus guide for Claude Code": on = keep the skill copied (updated when it changes), off = remove it. */
+/** Settings -> Working with AI, "Install the Focus guide for Claude Code": on = keep the skill copied (updated when it changes), off = remove it. */
 export function syncGuideSkill() {
   for (const x of subs()) if (x.kind === "claude") syncGuide(path.join(claudeHome(x.id), "skills", "focus"));
 }

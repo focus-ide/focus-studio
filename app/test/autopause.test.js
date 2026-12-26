@@ -189,6 +189,11 @@ test("the lines moved up after Resume: the window is watched again", () => {
   });
 });
 
+test("the lines go down to 20 %, not lower", () => {
+  withLine({ on: true, at: [20, 50, 99] }, () => assert.deepEqual(pauseLines().five.at, [20, 50, 99]));
+  withLine({ on: true, at: [19, 50, 99] }, () => assert.deepEqual(pauseLines().five.at, [85, 95, 99]));
+});
+
 test("lines out of order in the settings' file: the usual ones", () => {
   withLine({ on: true, at: [97, 95, 99] }, () => assert.deepEqual(pauseLines().five.at, [85, 95, 99]));
 });

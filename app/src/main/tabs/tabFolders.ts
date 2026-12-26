@@ -7,7 +7,7 @@ import { tabStateFile } from "../chat/chatState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { newest, writeSafe } from "../core/safeFile";
-import { loadSettings } from "../core/settings";
+import { trustsTabs } from "../core/settings";
 import { workRoot } from "../projects/workFolder";
 import { tabs } from "./tabs";
 
@@ -57,10 +57,10 @@ export function homeDirs(): { dir: string; moved: boolean }[] {
   return [...dirs.values()];
 }
 
-/** The person has said to trust the tabs' folders, and this is one Focus made itself: not one unpacked from an archive,
- *  whose files are somebody's. */
+/** The tabs' folders are trusted (the settings), and this is one Focus made itself: not one unpacked from an archive, whose
+ *  files are somebody's. */
 export function tabTrusted(dir: string): boolean {
-  return loadSettings().trustTabs === true && projectKey(path.dirname(path.resolve(dir))) === projectKey(homesRoot()) && !fs.existsSync(path.join(dir, ".duo", "imported"));
+  return trustsTabs() && projectKey(path.dirname(path.resolve(dir))) === projectKey(homesRoot()) && !fs.existsSync(path.join(dir, ".duo", "imported"));
 }
 
 /** The own folder of a tab (kept after its tab is gone, so the last save still finds it). */

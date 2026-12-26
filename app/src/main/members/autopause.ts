@@ -20,7 +20,7 @@ import { typeIn } from "./terminalInput";
  *  stops its turn (hard), and at which it switches off an AI that works on all the same (off): the 5-hour window and the
  *  weekly one, of the AI's own account. The person moves them in the settings; these are the usual ones. */
 const USUAL: PauseLines = { five: { on: true, at: [85, 95, 99] }, week: { on: true, at: [95, 98, 99] } };
-const LEAST = 50; // percent: no line is lower
+const LEAST = 20; // percent: no line is lower
 const KINDS: LimitKind[] = ["five", "week"];
 
 /** The percents in order: none is below the one before it. */
@@ -216,7 +216,7 @@ export function autoCheckAll(only?: string, moved = false) {
 
 export function registerAutopauseIpc() {
   ipcMain.handle("auto-holds", (_e, id: string) => autoView(String(id)));
-  ipcMain.handle("pause-lines-get", () => ({ lines: pauseLines(), usual: USUAL }));
+  ipcMain.handle("pause-lines-get", () => ({ lines: pauseLines(), usual: USUAL, least: LEAST }));
   ipcMain.handle("pause-lines-set", (_e, kind: LimitKind, line: PauseLine) => {
     if (!KINDS.includes(kind) || !goodAt(line?.at)) return;
     saveSettings({ pauses: { ...pauseLines(), [kind]: { on: line.on === true, at: line.at } } });

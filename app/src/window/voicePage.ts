@@ -1,4 +1,4 @@
-// Settings → Voice: the models that turn speech into text, and whose they are.
+// Settings → Voice input: the models that turn speech into text, and whose they are.
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
 import { modelList, type VoiceApi } from "./voiceModels.js";

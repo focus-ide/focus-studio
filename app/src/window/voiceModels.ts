@@ -1,4 +1,4 @@
-// The list of voice models, the same above the microphone and in Settings → Voice: download one, choose one, delete one.
+// The list of voice models, the same above the microphone and in Settings → Voice input: download one, choose one, delete one.
 import type { VoiceAnswer, VoiceModel } from "../voiceTypes.js";
 import { h, named } from "./helpers.js";
 import { t } from "./i18n.js";
