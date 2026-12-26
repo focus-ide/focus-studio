@@ -229,8 +229,13 @@ function pickOf(v: unknown): AiPick | undefined {
   if (x?.kind !== "claude" && x?.kind !== "codex" && x?.kind !== "gemini") return undefined;
   return { kind: x.kind, ...(hasSubs(x.kind) && isSubId(x.sub) ? { sub: x.sub } : {}) };
 }
-function run(a: AlarmInfo, on: boolean) {
+/** On: from now, or for the moment it had before (ms). */
+function run(a: AlarmInfo, on: boolean | number) {
   off(a);
+  if (typeof on === "number") {
+    if (on > Date.now() && on <= Date.now() + MAX_SECS * 1000) a.at = on;
+    return;
+  }
   if (!on || a.secs < 1) return;
   a.at = Date.now() + a.secs * 1000;
   delete a.missed;
@@ -294,7 +299,7 @@ export function registerAlarmsIpc() {
     return a.id;
   });
   about("alarm-set", (id, a, p) => change(id, a, (p ?? {}) as Partial<AlarmInfo>));
-  about("alarm-run", (_id, a, on) => run(a, on === true));
+  about("alarm-run", (_id, a, on) => run(a, typeof on === "number" ? on : on === true));
   about("alarm-del", remove);
   /** A missed one: done now, or let be. */
   about("alarm-missed", (id, a, now) => {

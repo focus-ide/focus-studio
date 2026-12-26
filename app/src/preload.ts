@@ -151,7 +151,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   onAlarms: (cb: (id: string, list: unknown) => void) => ipcRenderer.on("alarms", (_e, id, list) => cb(id, list)),
   alarmNew: (id: string) => ipcRenderer.invoke("alarm-new", id),
   alarmSet: (id: string, aid: string, p: unknown) => ipcRenderer.invoke("alarm-set", id, aid, p),
-  alarmRun: (id: string, aid: string, on: boolean) => ipcRenderer.invoke("alarm-run", id, aid, on),
+  alarmRun: (id: string, aid: string, on: boolean | number) => ipcRenderer.invoke("alarm-run", id, aid, on),
   alarmDel: (id: string, aid: string) => ipcRenderer.invoke("alarm-del", id, aid),
   alarmMissed: (id: string, aid: string, now: boolean) => ipcRenderer.invoke("alarm-missed", id, aid, now),
   alarmOrder: (id: string, ids: string[]) => ipcRenderer.send("alarm-order", id, ids),

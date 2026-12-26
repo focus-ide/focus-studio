@@ -23,6 +23,9 @@ const ACTS: [AlarmInfo["act"], string][] = [["say", "alarm.say"], ["pause", "ala
 
 /** How far the hand goes for one number of a drum: days and hours, minutes and seconds (points). */
 const SLOW = 14, FAST = 7;
+/** The drums: the letter, the name, the largest number, the hand's way; and a length as their numbers. */
+const DRUMS = [["D", "alarm.days", 99, SLOW], ["H", "alarm.hours", 23, SLOW], ["M", "alarm.minutes", 59, FAST], ["S", "alarm.seconds", 59, FAST]] as const;
+const parts = (secs: number) => [Math.floor(secs / 86400), Math.floor(secs / 3600) % 24, Math.floor(secs / 60) % 60, secs % 60];
 /** Typed words and turned drums go to the main process together, this long after the last of them (ms). */
 const SOON = 300;
 const FOLD_MS = 220;
@@ -81,6 +84,12 @@ export function alarmWords(a: AlarmInfo, members: Members): string {
   return text || t(a.wake ? "alarm.wakeAll" : "alarm.empty");
 }
 
+/** What the person sets in one besides its time. */
+const FIELDS = ["act", "text", "wake", "warn", "who", "ai"] as const;
+const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+/** Those of them that are not as they were, as they were. */
+const undone = (a: AlarmInfo, was: AlarmInfo): Partial<AlarmInfo> => Object.fromEntries(FIELDS.filter((k) => was[k] !== undefined && !same(a[k], was[k])).map((k) => [k, was[k]]));
+
 /** What a line needs of the window it stands in. */
 export interface AlarmHost {
   readonly id: string;
@@ -98,8 +107,16 @@ export class AlarmRow {
   readonly el = h("div", "alarm-row");
   opened = false;
   dragging = false;
+  /** Made just now, not folded yet: "Cancel" takes it away. In any other it takes back what was changed since it was opened. */
+  made = false;
   /** Its drums were turned: it will count once the person is done with it. */
   private armed = false;
+  /** As it was when it was opened. */
+  private was?: AlarmInfo;
+  /** Its drums were turned since then: it does not ring at its moment any more. */
+  private turned = false;
+  /** The drums go back by themselves to the time it had. */
+  private back = false;
   private readonly head = h("div", "alarm-head");
   private readonly time = h("time");
   private readonly icon = h("span", "alarm-ic");
@@ -108,7 +125,7 @@ export class AlarmRow {
   private readonly sw = named(h("button", "alarm-sw"), t("alarm.switch"));
   private readonly body = h("div");
   /** The parts of an open one. */
-  private inside?: { sky: HTMLElement; drums: HTMLElement; wheels: Drum[]; acts: HTMLElement[]; more: HTMLElement; when: HTMLElement; key: string };
+  private inside?: { sky: HTMLElement; drums: HTMLElement; wheels: Drum[]; acts: HTMLElement[]; more: HTMLElement; when: HTMLElement; cancel: HTMLButtonElement; key: string };
   /** What the main process has not been told yet. */
   private wait: Partial<AlarmInfo> = {};
   private timer = 0;
@@ -145,8 +162,38 @@ export class AlarmRow {
       // the words and the drums under the hand are the newer ones; an alarm that added its AI has taken another name, in its words too
       this.a = { ...a, ...mine, secs: was.secs, text: a.name !== was.name && mine.text === undefined ? a.text : was.text };
       if (mine.secs !== undefined) this.a.at = undefined;
+      this.follow(was);
       this.more();
     }
+    this.paint();
+  }
+  /** What changed not by the hand (it rang, an AI left, its AI has another name) changes what "Cancel" brings back, too. */
+  private follow(before: AlarmInfo) {
+    const a = this.a, w = this.was;
+    if (!w) return;
+    if (before.name && a.name !== before.name) w.text = w.text.replaceAll(before.name, a.name ?? "");
+    for (const k of FIELDS) if (same(before[k], w[k])) Object.assign(w, { [k]: a[k] });
+    if (!this.turned) w.at = a.at;
+  }
+  /** Something is not as it was when it was opened. */
+  private get edited() { return !!this.was && !this.back && (this.turned || Object.keys(undone(this.a, this.was)).length > 0); }
+  /** Everything as it was: the main process has it at once, the drums go back before the person's eyes. One that ran rings at
+   *  its old moment, unless that has passed. */
+  private undo() {
+    const { secs, at } = this.was!, p = undone(this.a, this.was!), runs = !!at && at > Date.now();
+    clearTimeout(this.timer);
+    this.wait = {};
+    this.armed = false;
+    Object.assign(this.a, p);
+    void this.host.api.alarmSet(this.host.id, this.a.id, this.turned ? { ...p, secs } : p);
+    if (this.turned) {
+      this.turned = false;
+      this.a.at = runs ? at : undefined;
+      void this.host.api.alarmRun(this.host.id, this.a.id, runs ? at : false);
+      this.back = this.a.secs !== secs;
+      parts(secs).forEach((v, i) => this.inside!.wheels[i].rewind(v));
+    }
+    this.more(true);
     this.paint();
   }
   /** Somebody came or left. */
@@ -191,11 +238,11 @@ export class AlarmRow {
 
   /** Draws what may have changed; also once a second while the window is open. */
   paint() {
-    const a = this.a, on = this.on, at = new Date(a.at ?? Date.now() + a.secs * 1000);
+    const a = this.a, on = this.on, moment = this.back ? undefined : a.at, at = new Date(moment ?? Date.now() + a.secs * 1000);
     this.el.classList.toggle("off", !on && !this.opened);
     this.sw.classList.toggle("on", on);
     this.sw.setAttribute("aria-checked", String(on));
-    this.time.textContent = a.at ? long(Math.max(0, Math.ceil((a.at - Date.now()) / 1000))) : a.secs ? long(a.secs) : "—";
+    this.time.textContent = moment ? long(Math.max(0, Math.ceil((moment - Date.now()) / 1000))) : a.secs ? long(a.secs) : "—";
     if (on) this.time.append(h("small", "", whenShort(at)));
     const words = a.text.trim(), wakes = a.act === "say" && !words && a.wake, icon = wakes ? "wake" : a.act;
     this.what.textContent = alarmWords(a, this.host.members);
@@ -204,7 +251,8 @@ export class AlarmRow {
     this.author(wakes);
     if (!this.inside) return;
     const p = this.inside;
-    p.when.textContent = !a.secs ? t("alarm.setTime") : !this.rings() ? t("alarm.setText") : !on ? t("alarm.isOff") : t(a.at ? "alarm.rings" : "alarm.will", { when: whenWords(at) });
+    p.when.textContent = !a.secs ? t("alarm.setTime") : !this.rings() ? t("alarm.setText") : !on ? t("alarm.isOff") : t(moment ? "alarm.rings" : "alarm.will", { when: whenWords(at) });
+    p.cancel.disabled = !this.made && !this.edited;
     p.drums.classList.toggle("zero", !a.secs);
     showSky(p.sky, at.getHours());
     for (const b of Array.from(p.more.querySelectorAll<HTMLElement>("[data-mid]"))) b.classList.toggle("no", b.dataset.mid ? !a.who.includes(b.dataset.mid) : !!a.who.length);
@@ -233,6 +281,8 @@ export class AlarmRow {
 
   open() {
     this.opened = true;
+    this.was = { ...this.a };
+    this.turned = this.back = false;
     this.body.replaceChildren(this.build());
     this.paint();
     requestAnimationFrame(() => this.el.classList.toggle("open", this.opened));
@@ -241,27 +291,33 @@ export class AlarmRow {
   close() {
     this.land();
     clearTimeout(this.timer);
-    this.opened = false;
+    this.opened = this.made = false;
     this.el.classList.remove("open");
     this.paint();
     window.setTimeout(() => {
       if (this.opened) return;
       this.settle();
-      this.inside = undefined;
+      this.inside = this.was = undefined;
       this.body.replaceChildren();
     }, FOLD_MS);
   }
 
   private build(): HTMLElement {
     const a = this.a, box = h("div", "alarm-in"), sky = h("div", "alarm-sky"), pics = h("div", "alarm-pics"), drums = h("div", "alarm-drums"), more = h("div"), foot = h("div", "alarm-foot"),
-      when = h("span"), cancel = h("button", "", t("alarm.cancel")), acts: HTMLElement[] = [];
-    const parts = [["D", "alarm.days", 99, SLOW, Math.floor(a.secs / 86400)], ["H", "alarm.hours", 23, SLOW, Math.floor(a.secs / 3600) % 24],
-      ["M", "alarm.minutes", 59, FAST, Math.floor(a.secs / 60) % 60], ["S", "alarm.seconds", 59, FAST, a.secs % 60]] as const;
-    const all = parts.map(([sign, name, max, px, v]) => new Drum(sign, t(name), max, px, v, () => {
-      const [d, hh, m, s] = all.map((x) => x.value);
+      when = h("span"), cancel = h("button", "", t("alarm.cancel")) as HTMLButtonElement, acts: HTMLElement[] = [], now = parts(a.secs);
+    const all = DRUMS.map(([sign, name, max, px], i) => new Drum(sign, t(name), max, px, now[i], (back) => {
+      const [d, hh, m, s] = all.map((x) => x.value), secs = ((d * 24 + hh) * 60 + m) * 60 + s;
+      if (back && this.back) { // nobody turns it: the main process has that time already
+        this.a.secs = secs;
+        this.back = secs !== this.was?.secs;
+        this.paint();
+        return;
+      }
+      this.back = false;
+      this.turned = true;
       if (this.a.at) this.run(false); // a running one counts anew, from the same moment as any other
       this.armed = true;
-      this.change({ secs: ((d * 24 + hh) * 60 + m) * 60 + s }, true);
+      this.change({ secs }, true);
     }));
     drums.append(...all.map((d) => d.el));
     loadSkies();
@@ -280,10 +336,10 @@ export class AlarmRow {
       }
       box.append(row);
     }
-    cancel.addEventListener("click", () => this.remove());
+    cancel.addEventListener("click", () => { if (this.made) this.remove(); else if (this.edited) this.undo(); });
     foot.append(when, cancel);
     box.append(more, foot);
-    this.inside = { sky: pics, drums, wheels: all, acts, more, when, key: "" };
+    this.inside = { sky: pics, drums, wheels: all, acts, more, when, cancel, key: "" };
     this.more();
     return box;
   }

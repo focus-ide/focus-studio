@@ -126,7 +126,8 @@
 .alarm-born .aim { vertical-align: -4px; }
 .alarm-born .aim .llm { vertical-align: 0; }
 .alarm-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; color: var(--text-dim); }
-.alarm-pop .alarm-foot button { flex: none; padding: 6px 18px; border-radius: 8px; color: var(--btn-text); font-weight: 600; }
+.alarm-pop .alarm-foot button { flex: none; padding: 6px 18px; border-radius: 8px; color: var(--btn-text); font-weight: 600; transition: opacity .3s; }
+.alarm-pop .alarm-foot button:disabled { opacity: .35; cursor: default; filter: none; box-shadow: none; }
 
 .alarm-pop .alarm-new { display: flex; align-items: center; gap: 9px; width: 100%; padding: 12px 14px; font-weight: 500; }
 .alarm-pop .alarm-new:hover { background: var(--hover); }

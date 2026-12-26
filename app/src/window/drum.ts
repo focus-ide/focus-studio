@@ -1,5 +1,5 @@
 // A drum: one number turned like the wheel of a clock (alarmRow.ts has four). Dragged up, or the mouse wheel up: more; it goes round
-// from the largest number to zero, and let go in motion it runs on by itself for a while. A click takes the keyboard to it: digits are typed, Backspace takes the last one off.
+// from the largest number to zero, and let go in motion it runs on by itself for a while; what was turned can be taken back (rewind). A click takes the keyboard to it: digits are typed, Backspace takes the last one off.
 import { h, named } from "./helpers.js";
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -22,11 +22,13 @@ export class Drum {
   private to: number;
   private frame = 0;
   private dragging = false;
-  /** It runs on by itself: from where, since when, for how long (ms). */
-  private coast?: { from: number; at: number; ms: number };
+  /** It runs on by itself: from where, since when, for how long (ms), how it slows down. */
+  private coast?: { from: number; at: number; ms: number; pow: number };
+  /** It goes back to a number it had, not by the hand. */
+  private back = false;
 
   /** sign: its letter; px: how far the hand goes for one number. */
-  constructor(sign: string, name: string, private readonly max: number, private readonly px: number, public value: number, private readonly turned: () => void) {
+  constructor(sign: string, name: string, private readonly max: number, private readonly px: number, public value: number, private readonly turned: (back: boolean) => void) {
     this.count = max + 1;
     this.pos = this.to = value;
     const roll = h("div", "alarm-roll");
@@ -61,9 +63,10 @@ export class Drum {
       const left = this.to - this.pos, c = this.coast;
       if (c) {
         const rest = Math.max(0, 1 - Math.max(0, performance.now() - c.at) / c.ms);
-        this.pos = this.to - (this.to - c.from) * rest ** 3;
+        this.pos = this.to - (this.to - c.from) * rest ** c.pow;
         if (!rest) this.coast = undefined;
         this.set(this.wrap(this.pos));
+        if (!rest) this.back = false;
         this.frame = requestAnimationFrame(step);
       } else if (Math.abs(left) < .004 && !this.dragging) {
         this.pos = this.to = this.wrap(this.to);
@@ -80,21 +83,30 @@ export class Drum {
   private set(v: number) {
     if (v === this.value) return;
     this.value = v;
-    this.turned();
+    this.turned(this.back);
   }
   /** Let go in motion (numbers a second): it slows down to a whole number, always farther the way it turned, never back. */
   private letGo(speed: number) {
     const v = Math.max(-FASTEST, Math.min(FASTEST, speed));
     this.to = v > 0 ? Math.ceil(Math.max(this.to, this.pos) + v * COAST / 3) : Math.floor(Math.min(this.to, this.pos) + v * COAST / 3);
-    this.coast = { from: this.pos, at: performance.now(), ms: Math.max(200, Math.min(1300, 3000 * (this.to - this.pos) / v)) };
+    this.coast = { from: this.pos, at: performance.now(), ms: Math.max(200, Math.min(1300, 3000 * (this.to - this.pos) / v)), pow: 3 };
     this.run();
   }
   /** One that still runs on stands at once where it was going. */
   land() {
     if (!this.coast) return;
     this.type(this.wrap(this.to));
+    this.back = false;
   }
-  private by(n: number) { this.coast = undefined; this.to = Math.round(this.to) + n; this.set(this.wrap(this.to)); this.run(); }
+  /** Back to the number it had, through all those between them, the farther the longer. */
+  rewind(v: number) {
+    this.pos += this.wrap(this.pos) - Math.round(this.pos); // as the numbers go, not round
+    this.to = v;
+    this.back = true;
+    this.coast = { from: this.pos, at: performance.now(), ms: 400 + 20 * Math.abs(v - this.pos), pow: 2 };
+    this.run();
+  }
+  private by(n: number) { this.coast = undefined; this.back = false; this.to = Math.round(this.to) + n; this.set(this.wrap(this.to)); this.run(); }
   /** A typed number stands at once. */
   private type(v: number) { this.coast = undefined; this.to = this.pos = v; this.set(v); this.draw(); }
 
@@ -108,7 +120,10 @@ export class Drum {
       if (this.coast) { // caught: it stops at the next number of its way
         this.to = this.to > this.pos ? Math.ceil(this.pos) : Math.floor(this.pos);
         this.coast = undefined;
+        const was = this.back;
+        this.back = false;
         this.set(this.wrap(this.to));
+        if (was) this.turned(false); // it is the hand's from now on, whatever number it stands at
       }
       y0 = v.clientY; from = this.to; moved = false; this.dragging = true;
       last = [{ y: y0, at: v.timeStamp }];
@@ -154,6 +169,7 @@ export class Drum {
   /** true: the key was for it. */
   private key(e: KeyboardEvent): boolean {
     if (e.ctrlKey || e.altKey || e.metaKey) return false;
+    if (/^\d$|^Backspace$/.test(e.key)) this.back = false;
     const now = this.wrap(this.to);
     if (/^\d$/.test(e.key)) { // the digit comes from the right; one that does not fit begins the number anew
       const d = Number(e.key), next = (now * 10 + d) % 100;

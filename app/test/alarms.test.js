@@ -198,3 +198,17 @@ test("an AI has five at most; one the user takes off it hears of", () => {
   assert.equal(state().alarms.length, 4);
   assert.match(state().aside.m1, /took off your alarm "look 0"/);
 });
+
+test("an alarm whose changes were taken back rings at its old moment; one that has passed leaves it off", () => {
+  const a = alarm(600, { text: "Tea" }), at = a.at;
+  mock.timers.tick(MIN);
+  calls["alarm-set"](tab.id, a.id, { secs: 900 });
+  assert.equal(a.at, undefined);
+  calls["alarm-set"](tab.id, a.id, { secs: 600 });
+  calls["alarm-run"](tab.id, a.id, at);
+  assert.deepEqual([a.at, a.secs], [at, 600]);
+  mock.timers.tick(9 * MIN);
+  assert.deepEqual(texts("user"), ["Tea"]);
+  calls["alarm-run"](tab.id, a.id, at);
+  assert.equal(a.at, undefined);
+});

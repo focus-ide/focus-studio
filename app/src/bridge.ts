@@ -155,8 +155,8 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   alarmNew(id: string): Promise<string | undefined>;
   /** What was changed in it; another time stops it. */
   alarmSet(id: string, aid: string, p: Partial<AlarmInfo>): Promise<void>;
-  /** On: it rings its length from now. */
-  alarmRun(id: string, aid: string, on: boolean): Promise<void>;
+  /** On: it rings its length from now; a number: at that moment (ms), the one it had before. */
+  alarmRun(id: string, aid: string, on: boolean | number): Promise<void>;
   alarmDel(id: string, aid: string): Promise<void>;
   /** A missed one: done now (true) or let be. */
   alarmMissed(id: string, aid: string, now: boolean): Promise<void>;

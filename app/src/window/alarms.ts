@@ -133,6 +133,7 @@ export class Alarms implements AlarmHost {
     const r = this.rows.get(this.opening);
     if (!r) return;
     this.opening = "";
+    r.made = true;
     this.toggle(r);
     window.setTimeout(() => this.add.scrollIntoView({ block: "nearest", behavior: "smooth" }), UNFOLD_MS);
   }

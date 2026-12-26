@@ -226,7 +226,9 @@ order is the user's own).
   arrow keys; a click on one takes digits from the keyboard, Backspace erases the last. The line under them says when that is.
 - **There is nothing to press to start it.** An alarm with a time turned on the drums is on, and it counts from the moment its card is folded, the window
   of the alarms is closed or another program comes to the front. Another time set on a running alarm starts it anew; other changes
-  leave it running. "Cancel" and `×` delete it. The switch in its line turns it off and on again: on, it counts its whole length from then.
+  leave it running. `×` deletes it. "Cancel" in the card of an alarm just made deletes it too; in the card of an older one it
+  is dim until something is changed, then it brings everything back as it was when the card was opened (one that was running rings at its old moment) and
+  the card stays open. The switch in its line turns it off and on again: on, it counts its whole length from then.
 - **"Message"** — the text goes to the chat as the user's own, marked "alarm". "Wake those on pause" first resumes the paused AIs (only
   those the text names, if it names any); without a text the alarm only wakes. An AI paused by the autopause stays so until its limits renew.
 - **"Pause"** — pauses everyone in this tab or the chosen AIs and switches their programs off with everything they started, until they are resumed (by hand
