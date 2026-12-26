@@ -2,3 +2,5 @@
 /download-mac https://github.com/focus-ide/focus-studio/releases/download/mac-0.1.94-2/Focus-mac-arm64.dmg 302
 /download-mac-intel https://github.com/focus-ide/focus-studio/releases/download/mac-0.1.94-2/Focus-mac-intel.dmg 302
 /updates/* https://github.com/focus-ide/focus-studio/releases/latest/download/:splat 302
+/voice/giga-am-v4/* https://github.com/focus-ide/focus-studio/releases/download/speech-models-1/giga-am-v4.:splat 302
+/voice/parakeet-v3/* https://github.com/focus-ide/focus-studio/releases/download/speech-models-1/parakeet-v3.:splat 302

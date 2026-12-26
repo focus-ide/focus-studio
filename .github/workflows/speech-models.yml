@@ -1,0 +1,42 @@
+# A tag like speech-models-1 -> the voice models Focus downloads (Settings, "Voice input"), as a pre-release of their own: the
+# latest release, that of the program, stays the latest. https://focusstudio.dev/voice/ leads to these files (site/).
+name: Speech models
+on:
+  push:
+    tags: ['speech-models-*']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      FROM: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.14.0 # its zstd packs into the very bytes the catalog names
+      - name: Get the models, pack them, compare with the catalog
+        run: |
+          mkdir giga parakeet
+          curl -fsSL --retry 4 -o giga.tar.bz2 "$FROM/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2"
+          curl -fsSL --retry 4 -o parakeet.tar.bz2 "$FROM/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2"
+          tar -xjf giga.tar.bz2 -C giga --strip-components=1
+          tar -xjf parakeet.tar.bz2 -C parakeet --strip-components=1
+          node tools/pack-speech-models.mjs out giga-am-v4=giga parakeet-v3=parakeet
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'END'
+          The models that turn speech into text on your computer. Focus downloads them itself (Settings, "Voice input"); there is nothing to install from here.
+
+          - `giga-am-v4`: [GigaAM v4](https://github.com/salute-developers/GigaAM) by Giga, MIT license (in the file `giga-am-v4.LICENSE.zst`)
+          - `parakeet-v3`: [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+          Both are in the int8 form of [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), unchanged, each file packed with zstd.
+          END
+          gh release create "$GITHUB_REF_NAME" out/*.zst --verify-tag --prerelease --latest=false --title "Speech models for voice input" --notes-file notes.md

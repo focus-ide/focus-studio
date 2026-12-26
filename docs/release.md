@@ -39,7 +39,7 @@ tag with a suffix (`v0.1.93-dev.1`) is refused.
 The website is https://focusstudio.dev: the finished files are in `site/public`, and Cloudflare (Workers Builds, the Worker
 `focus-site`, root directory `site`) puts them out on every push to `master` that changes `site/`. With a new version the
 page's list of versions and `guide.md`, `guide.html` change too. Two of its addresses lead to the latest release:
-`/download` to `Focus-Setup.exe`, `/updates/...` to the files of the updates.
+`/download` to `Focus-Setup.exe`, `/updates/...` to the files of the updates; `/voice/...` leads to [the voice models](#the-voice-models).
 
 ## A trial build
 
@@ -75,6 +75,19 @@ The program downloads them itself, file by file: `<place>/<model>/<file>.zst`, e
 names, the sizes and the checksums). The place is the folder `voice/` beside `updates/` (`https://focusstudio.dev/voice/`); a trial build
 looks first in `voice/` inside the folder of the trial builds. A program run from the sources needs the variable `FOCUS_VOICE_URL`, the
 place's address with `/` at the end. The server should give parts of a file (`Range`): a broken download then goes on from where it was.
+
+`https://focusstudio.dev/voice/<model>/<file>.zst` leads to the file `<model>.<file>.zst` of a release of its own on GitHub, a
+pre-release, so that the latest one stays that of the program (`site/public/_redirects`). A tag makes it:
+
+```
+git tag speech-models-1
+git push origin speech-models-1
+```
+
+`.github/workflows/speech-models.yml` takes the models from the releases of sherpa-onnx, packs them with
+`tools/pack-speech-models.mjs` and publishes them only if every byte is what the catalog says. Another version of a model gets
+an id of its own in the catalog, the next number of the tag and a line of its own in `_redirects`; what installed copies
+download stays where it is.
 
 ## The Mac
 
