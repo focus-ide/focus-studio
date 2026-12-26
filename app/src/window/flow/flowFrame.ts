@@ -2,7 +2,7 @@
 // what went where, how often the work came back, the user's square with its buttons. Main sends everything anew at each change; here
 // it is only drawn. A click on a parcel's name shows what is in it, one on an AI its prompt, model and console.
 import type { FlowCall, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes.js";
-import type { MemberInfo, MemberState } from "../../tabTypes.js";
+import type { AiPick, MemberInfo, MemberState } from "../../tabTypes.js";
 import { confirmYesNo } from "../confirmDialogs.js";
 import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
@@ -85,6 +85,10 @@ export class FlowFrame {
 
   /** The AIs of the run, as the tab's consoles and questions know them. */
   get workers(): MemberInfo[] { return Object.values(this.shot?.workers ?? {}); }
+  /** Whose limits its AIs spend; on: that AI is started and its run goes on. */
+  get accounts(): { ai: AiPick; on: boolean }[] {
+    return Object.entries(this.shot?.accounts ?? {}).map(([name, ai]) => { const m = this.shot!.workers[name]; return { ai, on: this.running && !!m && !!this.states.get(m.id)?.running }; });
+  }
   state(mid: string): MemberState | undefined { return this.states.get(mid); }
   setState(mid: string, st: MemberState) {
     this.states.set(mid, st);

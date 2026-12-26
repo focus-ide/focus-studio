@@ -1,5 +1,5 @@
 // Shapes of a workflow shared by the main process, the scheme's own process and the window (types only).
-import type { MemberInfo, MemberKind } from "./tabTypes";
+import type { AiPick, MemberInfo, MemberKind } from "./tabTypes";
 
 /** What a file of a parcel is, by its extension. */
 export type FlowKind = "image" | "model" | "video" | "audio" | "code" | "any";
@@ -55,6 +55,8 @@ export interface FlowRun {
 export interface FlowShot {
   name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; changed?: true;
   workers: Record<string, MemberInfo>;
+  /** Whose limits its AIs spend, by their names: of those not called yet too. */
+  accounts: Record<string, AiPick>;
 }
 /** The user's answer at their square. files: paths; picked: numbers from 1. */
 export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[] }

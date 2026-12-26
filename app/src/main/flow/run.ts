@@ -3,7 +3,7 @@
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowCall, FlowFile, FlowGiven, FlowKind, FlowRun, FlowScheme, FlowShot } from "../../flowTypes";
+import type { FlowAi, FlowCall, FlowFile, FlowGiven, FlowKind, FlowRun, FlowScheme, FlowShot } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -20,7 +20,7 @@ import { pickFor, startMember, stopMember } from "../members/memberLifecycle";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { codexHome } from "../members/subscriptions";
 import { memberSend } from "../members/terminalInput";
-import type { MemberKind } from "../../tabTypes";
+import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, callOf, give, givenOf, type Gift, made, parcelOf, pickFrom, refusal, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { findFlow, shownFile, tabRoot } from "./places";
@@ -104,9 +104,11 @@ const running = (f?: Flow) => (f?.live?.r.state === "running" ? f.live : undefin
 export function flowShot(id: string): FlowShot | undefined {
   const t = tabs.get(id), f = flows.get(id);
   if (!t || !f) return undefined;
-  const l = f.live, on = running(f), same = !!l && l.scheme.source === f.draft.source;
+  const l = f.live, on = running(f), same = !!l && l.scheme.source === f.draft.source, scheme = on?.s ?? f.draft.scheme ?? f.good;
+  const account = (a: FlowAi): AiPick => { const { kind, sub } = (on || same ? l?.workers.get(a.name) : undefined) ?? pickFor(a.kind, id, on?.by); return { kind, sub }; };
   return {
-    name: on?.name ?? f.name, file: shownFile(t.home, on?.scheme.file ?? f.file), scheme: on?.s ?? f.draft.scheme ?? f.good, faults: on && same ? [] : f.draft.faults,
+    name: on?.name ?? f.name, file: shownFile(t.home, on?.scheme.file ?? f.file), scheme, faults: on && same ? [] : f.draft.faults,
+    accounts: Object.fromEntries((scheme?.ais ?? []).map((a) => [a.name, account(a)])),
     ...(l && (on || same) ? { run: l.r } : {}), ...(on && !same ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([name, m]) => { const { gone: _over, ...info } = memberInfo(m); return [name, info]; })) : {},
   };

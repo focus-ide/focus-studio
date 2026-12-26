@@ -249,7 +249,7 @@ order is the user's own).
 - Alarms work while Focus runs, their tab is open and the computer is awake. One that was due meanwhile rings if it is less than 5 minutes late;
   later a yellow card in the chat asks: "Do it now" or "Dismiss". A pause missed because Focus or the tab was closed just goes off. In an exported tab the alarms are switched off.
 
-**Limits** stand under the message box, between the paperclip and the microphone: for each account that has AIs in the tab its family's
+**Limits** stand under the message box, between the paperclip and the microphone: for each account that has AIs in the tab, its workflow included, its family's
 mark (with the subscription's icon) and two thin meters, the 5-hour window over the week (an account without a 5-hour limit has the week only). The fill is
 what is used, the tick is the present moment within the window: a fill beyond the tick is spent faster than the time goes.
 Right of each is the time until it renews: `3d 4h`, `2h 15m`, `9m 5s`, `40s`. From 75% a meter is yellow, from 90% red. The
@@ -873,7 +873,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.
 - **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. One run at a time in a
   tab. A run ends when Focus is closed or the tab is; its results are shown after a restart.
-- A run spends the limits of the subscriptions its AIs work under. When limits run low, a participant is paused as any other AI.
+- A run spends the limits of the subscriptions its AIs work under: they stand under the message box beside those of the chat's AIs, grey while the
+  participant is not started. When limits run low, a participant is paused as any other AI.
 - **Files.** A workflow is a plugin of Focus, a TypeScript file `<name>.ts`: one block with its AIs (kind, name, prompt), parcels, squares and
   arrows. Focus looks for it in three folders, anew each time, so that a file put there is found without a restart: `workflow/` of the tab's
   folder (for this tab alone), the user's own `%APPDATA%\Focus\plugins\workflow\` (macOS: `~/Library/Application Support/Focus/plugins/workflow/`;

@@ -159,6 +159,7 @@ export class TabPage {
     this.flow.onConsole = (mid) => this.consoles.toggle(mid);
     this.flow.onChange = (fresh) => {
       this.drawState();
+      this.members.setFlow(this.flow.accounts);
       if (!fresh) return;
       this.frames.choose("workflow", "focus"); // the answer is given there
       this.callAttention(t("flow.waitNotify", { name: fresh.name, title: this.title }), fresh.what);

@@ -156,7 +156,7 @@ function limWin(w: LimitWin, len: number): HTMLElement {
 }
 const heat = (pct: number) => (pct >= LIM_HOT ? " hot" : pct >= LIM_WARM ? " warm" : "");
 
-/** The accounts' limits, for each account (a kind's subscription) that has AIs in the tab: its mark and a short meter per window,
+/** The accounts' limits, for each account (a kind's subscription) that has AIs in the tab, its workflow included: its mark and a short meter per window,
  *  the 5 hours over the week (an account without the first has the second only). The percents and the moments they renew are in the
  *  hint. */
 export function limitLines(l: AllLimits, here: AiPick[]): HTMLElement[] {
@@ -304,6 +304,8 @@ export class Members {
   private holds: AutoHolds = {};
   private picks: Record<string, { model: string; effort: string } | undefined> = {};
   private limits: AllLimits = {};
+  /** The accounts of the AIs of the tab's workflow: their limits stand in the same row. */
+  private flow: { ai: AiPick; on: boolean }[] = [];
   private readonly models = new Map<string, CodexModel[]>(); // by the account (aiKey)
   /** /compact asked for while the AI worked: typed in when it is free. */
   private readonly compactNext = new Set<string>();
@@ -374,6 +376,11 @@ export class Members {
   setPaused(p: Record<string, boolean> | undefined) { this.paused = p ?? {}; this.draw(); }
   setHolds(a: AutoHolds | undefined) { this.holds = a ?? {}; this.draw(); }
   setLimits(l: AllLimits | null | undefined) { this.limits = l ?? {}; this.drawLimits(); }
+  setFlow(list: { ai: AiPick; on: boolean }[]) {
+    const keys = (l: { ai: AiPick }[]) => l.map((x) => aiKey(x.ai)).join(), same = keys(this.flow) === keys(list);
+    this.flow = list;
+    if (same) this.greyLimits(); else this.drawLimits();
+  }
   /** A subscription got another name or icon, one came or went. */
   subsChanged() { this.draw(); this.drawLimits(); }
   /** Whose console is open: its cell gets a frame. */
@@ -453,14 +460,16 @@ export class Members {
   }
 
   private drawLimits() {
-    this.limitsBox.replaceChildren(...limitLines(this.limits, this.here()));
+    this.limitsBox.replaceChildren(...limitLines(this.limits, [...this.here(), ...this.flow.map((x) => x.ai)]));
     this.limitsBox.style.setProperty("--n", String(this.limitsBox.childElementCount || 1));
     this.limitsBox.hidden = !this.limitsBox.childElementCount;
     this.greyLimits();
   }
-  /** The meter of an account whose AIs are all paused or switched off is grey, as they are above the chat. */
+  /** The meter of an account whose AIs are all paused or switched off is grey, as they are above the chat; of a workflow's AI also
+   *  while it is not started. */
   private greyLimits() {
     const awake = new Set(this.here().filter((m) => this.states.get(m.id)?.running && (!this.paused[m.id] || this.busy(m.id))).map(aiKey));
+    for (const x of this.flow) if (x.on) awake.add(aiKey(x.ai));
     for (const el of Array.from(this.limitsBox.children)) el.classList.toggle("idle", !awake.has((el as HTMLElement).dataset.ai ?? ""));
   }
 
