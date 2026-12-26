@@ -17,9 +17,9 @@ export interface FlowAi { name: string; kind: MemberKind; prompt: string; model?
 export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; at: FlowAt }
 /** Carries one parcel. from: a square's id or "start"; to: a square's id or "end".
  *  rounds: the valve - the parcel that is the rounds-th to come goes to `then` instead. context: it comes along, it wakes nobody.
- *  back: it leads up (found by the build). button: the person's button for it. */
+ *  back: it leads up, backThen: its way to `then` does (both found by the build). button: the person's button for it. */
 export interface FlowArrow {
-  id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; button?: string; context?: true; back?: true; at: FlowAt;
+  id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; button?: string; context?: true; back?: true; backThen?: true; at: FlowAt;
 }
 export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[] }
 
@@ -29,16 +29,16 @@ export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
 export interface FlowBuild { scheme?: FlowScheme; faults: FlowFault[] }
 
 export interface FlowFile { name: string; path: string; kind: FlowKind; size: number }
-/** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name it is. */
+/** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there. */
 export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
-/** A call of a square. waiting: its participant is busy with another one; open: it was asked; done: its parcel was given.
+/** A call of a square. old: those of shows that were given before the work above them changed. waiting: its participant is busy with another one; open: it was asked; done: its parcel was given.
  *  trouble: why it stands - it said it cannot (cannot), ended its turn with nothing (silent), its account is at a limit (limit), its
  *  program or the scheme's own code failed (failed). */
 export interface FlowCall {
-  id: number; square: string; n: number; came: FlowCame[]; shows: number[]; state: "waiting" | "open" | "done"; at: number;
+  id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; state: "waiting" | "open" | "done"; at: number;
   askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed"; text: string; at: number };
 }
 export interface FlowRun {

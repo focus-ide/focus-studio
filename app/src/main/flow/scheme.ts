@@ -20,12 +20,12 @@ export interface Scheme extends FlowBuild {
   end(): void;
 }
 
-/** A sandboxed Node: it reads its own code and the tab's folder, writes nothing, starts nothing. */
+/** A sandboxed Node: it reads its own code and the tab's folder, writes nothing, starts nothing, has no network (schemeWorker.ts). */
 function start(home: string): ChildProcess {
   const here = __dirname.replace(/\bapp\.asar\b(?!\.unpacked)/, "app.asar.unpacked"); // (packed files are read past the permission)
   const env: NodeJS.ProcessEnv = process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
   return fork(path.join(here, "schemeWorker.js"), [], {
-    cwd: home, env, stdio: "ignore", execArgv: ["--no-warnings", "--permission", `--allow-fs-read=${here}`, `--allow-fs-read=${home}`],
+    cwd: home, env, stdio: ["ignore", "ignore", "pipe", "ipc"], execArgv: ["--no-warnings", "--permission", `--allow-fs-read=${here}`, `--allow-fs-read=${home}`],
     ...({ windowsHide: true } as object),
   });
 }
@@ -36,35 +36,51 @@ export async function openScheme(home: string, file: string): Promise<Scheme> {
   const wrong = (text: string, source = ""): Scheme => ({ file, source, faults: [{ text }], code: async () => ({}), end: () => undefined });
   let source: string;
   try { source = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""); } catch (e) { return wrong(`The file cannot be read: ${e instanceof Error ? e.message : e}`); }
-  const p = start(home), waiting = new Map<number, (r: { value?: unknown; fault?: FlowFault }) => void>();
-  let ended = false, n = 0;
-  const end = () => { ended = true; p.kill(); };
-  const send = (o: SchemeOrder) => { if (p.connected) p.send(o); };
-  const built = await new Promise<FlowBuild>((done) => {
-    const late = setTimeout(() => { end(); done({ faults: [{ text: `The file did not end in ${BUILD_MS / 1000} seconds: a loop without an end?` }] }); }, BUILD_MS);
+  let ended = false, n = 0, now = await raise(home, source), again: Promise<Raised> | undefined;
+  const end = () => { ended = true; now.p.kill(); };
+  // no code of its own: its process has nothing more to do
+  if (errors(now.built) || !now.built.scheme?.squares.some((q) => q.asks || q.checks)) end();
+  return {
+    ...now.built, file, source, end,
+    code: async (on, r, call, given) => {
+      if (!ended && !now.p.connected) now = await (again ??= raise(home, source).finally(() => { again = undefined; })); // the last code hung or broke it: a fresh one
+      if (ended) { now.p.kill(); return { fault: { text: "The scheme's process is gone." } }; }
+      const { p, waiting } = now, id = ++n;
+      if (!p.connected) return { fault: now.built.faults[0] ?? { text: "The scheme's process is gone." } };
+      return new Promise((done) => {
+        const late = setTimeout(() => {
+          waiting.delete(id);
+          done({ fault: { text: `${on === "call" ? "onCall" : "onGive"} of "${call.square}" did not answer in ${CODE_MS[on] / 1000} seconds.` } });
+          p.kill(); // it may be in a loop without an end
+        }, CODE_MS[on]);
+        waiting.set(id, (a) => { clearTimeout(late); done(a); });
+        p.send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: r.givens, given } satisfies SchemeOrder);
+      });
+    },
+  };
+}
+
+interface Raised { p: ChildProcess; built: FlowBuild; waiting: Map<number, (r: { value?: unknown; fault?: FlowFault }) => void> }
+/** A process with the file built in it. */
+function raise(home: string, source: string): Promise<Raised> {
+  const p = start(home), waiting: Raised["waiting"] = new Map();
+  let said = "";
+  p.stderr?.on("data", (d) => { said = (said + d).slice(-2000); });
+  return new Promise((ready) => {
+    const done = (built: FlowBuild) => { clearTimeout(late); ready({ p, built, waiting }); };
+    const late = setTimeout(() => { p.kill(); done({ faults: [{ text: `The file did not end in ${BUILD_MS / 1000} seconds: a loop without an end?` }] }); }, BUILD_MS);
     p.on("message", (r: SchemeReply) => {
-      if (r.op === "built") { clearTimeout(late); done(r.build); return; }
+      if (r.op === "built") { done(r.build); return; }
       waiting.get(r.id)?.(r);
       waiting.delete(r.id);
     });
-    p.on("error", (e) => { log(`workflow: the scheme's process: ${e}`); clearTimeout(late); done({ faults: [{ text: `The scheme's process did not start: ${e.message}` }] }); });
+    p.on("error", (e) => { log(`workflow: the scheme's process: ${e}`); done({ faults: [{ text: `The scheme's process did not start: ${e.message}` }] }); });
     p.on("exit", (code) => {
-      clearTimeout(late);
-      done({ faults: [{ text: `The scheme's process ended by itself (${code}): does the file call process.exit?` }] });
-      for (const over of waiting.values()) over({ fault: { text: `The scheme's process ended${ended ? "" : ` by itself (${code})`}.` } });
+      if (code && said.trim()) log(`workflow: the scheme's process ended (${code}): ${said.trim()}`);
+      done({ faults: [{ text: `The scheme's process ended by itself (${code}).` }] });
+      for (const over of waiting.values()) over({ fault: { text: `The scheme's process ended (${code ?? "stopped"}).` } });
       waiting.clear();
     });
-    send({ op: "build", source });
+    if (p.connected) p.send({ op: "build", source } satisfies SchemeOrder);
   });
-  // no code of its own: its process has nothing more to do
-  if (errors(built) || !built.scheme?.squares.some((q) => q.asks || q.checks)) end();
-  return {
-    ...built, file, source, end,
-    code: (on, r, call, given) => new Promise((done) => {
-      if (ended || !p.connected) { done({ fault: { text: "The scheme's process is gone." } }); return; }
-      const id = ++n, late = setTimeout(() => { waiting.delete(id); done({ fault: { text: `${on === "call" ? "onCall" : "onGive"} of "${call.square}" did not answer in ${CODE_MS[on] / 1000} seconds.` } }); }, CODE_MS[on]);
-      waiting.set(id, (a) => { clearTimeout(late); done(a); });
-      send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: r.givens, given });
-    }),
-  };
 }

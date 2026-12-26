@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from "module";
 import * as vm from "vm";
 import type { FlowAt, FlowBuild, FlowCall, FlowContent, FlowFault, FlowGiven, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
-import { markBack, reach, withThen } from "./graph";
+import { above, markBack, reach, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[] }
@@ -32,7 +32,7 @@ class ParcelRef { constructor(readonly name: string) {} }
 class SquareRef { constructor(readonly id: string, readonly label: string) {} }
 
 /** What a scheme's code may ask Node for: reading the tab's folder and plain helpers. */
-const MODULES = /^(node:)?(fs|fs\/promises|path|crypto|zlib|util|url|buffer|assert|events)$/;
+const MODULES = /^(node:)?(fs|fs\/promises|path|crypto|zlib|util|url|buffer|assert)$/;
 function needed(id: string): unknown {
   if (MODULES.test(id)) return require(id);
   throw new Error(`"${id}" cannot be used in a scheme: it may read files (fs, path) and compute (crypto, zlib, util, url); programs are run and the network is used by the AIs`);
@@ -94,8 +94,9 @@ export function build(source: string): Built {
       c.pick = range(o.pick, where, "pick");
       c.of = parcelName(o.of, `${where}, of`);
       if (o.files !== undefined) bad(`${where}: a parcel with pick carries the picked files, it has no files of its own.`);
-      const from = s.parcels.find((p) => p.name === c.of);
+      const from = s.parcels.find((p) => p.name === c.of), most = from?.content.files?.[1];
       if (from && !from.content.files) bad(`${where}: [${from.name}] has no files to pick from.`);
+      if (c.pick && most && c.pick[0] > most) bad(`${where}: ${c.pick[0]} are to be picked, [${from!.name}] holds ${most} at most.`);
     }
     return c;
   };
@@ -151,6 +152,7 @@ export function build(source: string): Built {
       if (a !== start && carried && carried === s.input) bad(`${where}: the input [${carried}] is given by block.start only.`);
       for (const k of ["context", "back"]) if (v[k] !== undefined && typeof v[k] !== "boolean") bad(`${where}: ${k} is true or nothing; got ${quote(v[k])}.`);
       const then = v.then === undefined ? undefined : end1(v.then, "then");
+      if (then === start) bad(`${where}: then is a square or block.end: nothing comes to block.start.`);
       if (v.rounds !== undefined && !(Number.isInteger(v.rounds) && Number(v.rounds) >= 1 && Number(v.rounds) <= 99)) bad(`${where}: rounds is how many times the work is done at most, 1 to 99; got ${quote(v.rounds)}.`);
       if ((v.rounds === undefined) !== (v.then === undefined)) bad(`${where}: rounds and then go together: then says where the work goes when the rounds are used up.`);
       if (v.context === true && v.rounds !== undefined) bad(`${where}: a valve stands on an arrow that wakes somebody, not on one with context.`);
@@ -196,9 +198,26 @@ function whole(s: FlowScheme): FlowFault[] {
   }
   if (!live.has("end")) out.push({ line: 1, col: 1, text: "The work never leaves the block: an arrow to block.end is needed." });
   out.push(...markBack(s));
+  // one parcel goes by all its arrows at once: with two buttons on them one would be lost
+  for (const q of s.squares) if (!q.who) for (const p of s.parcels) {
+    const named = s.arrows.filter((a) => a.from === q.id && a.parcel === p.name && a.button), second = named.find((a) => a.button !== named[0].button);
+    if (second) out.push({ ...second.at, text: `[${p.name}] has two buttons at ${label(q)}, "${named[0].button}" and "${second.button}", but it goes by all its arrows at once. Two buttons need two parcels.` });
+  }
+  if (out.some((f) => !f.warn)) return out;
+  const up = new Map(s.squares.map((q) => [q.id, new Set(above(s, q.id))])), beside = (a: string, b: string) => a !== b && !up.get(a)!.has(b) && !up.get(b)!.has(a);
+  for (const a of withThen(s.arrows)) if (a.to === "end") {
+    const cut = s.squares.filter((q) => beside(a.from, q.id));
+    if (cut.length) out.push({ ...a.at, warn: true, text: `[${a.parcel}] ends the run while ${cut.map(label).join(", ")} may still be at work: that work is cut off. Lead both ways into one square first if it matters.` });
+  }
+  for (const p of s.parcels) {
+    const by = s.squares.filter((q) => s.arrows.some((a) => a.from === q.id && a.parcel === p.name)), pair = by.flatMap((x) => by.filter((y) => x.id < y.id && beside(x.id, y.id)).map((y) => [x, y]))[0];
+    if (pair) out.push({ ...p.at, warn: true, text: `[${p.name}] is given by ${label(pair[0])} and ${label(pair[1])}, which may work at the same time: shows and last() give only the later one. Two parcels tell them apart.` });
+  }
   for (const p of s.parcels) if (!s.arrows.some((a) => a.parcel === p.name)) out.push({ ...p.at, warn: true, text: `No arrow carries [${p.name}].` });
   for (const a of s.ais) {
     if (!s.squares.some((q) => q.who === a.name)) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
+    const painted = a.kind === "claude" && s.parcels.find((p) => p.content.kind === "image" && s.arrows.some((x) => x.parcel === p.name && s.squares.find((q) => q.id === x.from)?.who === a.name));
+    if (painted) out.push({ ...a.at, warn: true, text: `"${a.name}" is to give pictures, [${painted.name}]: Claude makes them by code only (SVG, a script). Painted ones are made by codex and gemini.` });
     for (const n of new Set(named(a.prompt))) if (!s.parcels.some((p) => p.name === n)) out.push({ ...a.at, warn: true, text: `The prompt of "${a.name}" names [${n}], there is no such parcel. Parcels: ${s.parcels.map((p) => `[${p.name}]`).join(", ")}.` });
   }
   return out;

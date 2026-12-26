@@ -48,7 +48,7 @@ function writePlugin(m: Member, rules: string): string {
 
 /** Folders of a project that stay the person's to allow, as in the CLI's own rules for a workspace. */
 const GUARDED = [".git", ".agents", ".claude", ".codex", ".gemini", ".vscode"];
-/** Settings of this launch (never saved): besides the tab's folder it works in the projects' folders and the work folder, and
+/** Settings of this launch (never saved): besides the tab's folder it works in those of workDirs, and
  *  Focus's own tools go without a question. How it asks beyond that is the person's own mode; their rules go along. */
 function launchSettings(m: Member): object {
   const own = geminiOwn(), dirs = workDirs(m), trusted = tabTrusted(m.tab.home) ? [m.tab.home] : [];
@@ -63,7 +63,7 @@ function launchSettings(m: Member): object {
     ...(trusted.length ? { trustedWorkspaces: [...new Set([...own.trusted, ...trusted])] } : {}),
     permissions: {
       allow: [...new Set([...own.allow, `mcp(${GEMINI_SERVER}/*)`, ...dirs.flatMap((d) => [`read_file(${d})`, `write_file(${d})`])])],
-      ask: [...new Set([...own.ask, ...dirs.flatMap((d) => GUARDED.map((g) => `write_file(${path.join(d, g)})`))])],
+      ask: [...new Set([...own.ask, ...dirs.flatMap((d) => GUARDED.map((g) => `write_file(${path.join(d, g)})`)), ...(m.worker ? [`write_file(${path.join(m.tab.home, ".duo")})`] : [])])],
       deny: own.deny,
     },
   };

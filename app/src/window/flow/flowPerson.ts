@@ -38,7 +38,7 @@ export class PersonSquare {
     const pick = outs.find((o) => o.content.pick), from = pick && (seen.find((g) => g.parcel === pick.content.of) ?? r.givens.filter((g) => g.parcel === pick.content.of).at(-1));
     for (const g of [...(from && !seen.includes(from) ? [from] : []), ...seen]) {
       const box = h("div", "flow-came");
-      if (seen.length > 1 || g.text) box.append(h("div", "flow-by", `${g.parcel}${g.round > 1 ? ` · ${t("flow.round", { no: g.round })}` : ""}`));
+      if (seen.length > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
       if (g.text) box.append(h("div", "flow-text", g.text));
       if (g.files.length) box.append(g === from ? this.choice(g.files, pick!.content.pick![1]) : fileTiles(id, page, api, g.files));
       this.root.append(box);

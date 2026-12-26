@@ -115,9 +115,9 @@ export interface Member extends MemberInfo {
   linking?: object;    // it is being led to ask for that list (linkTools): this very attempt
 }
 
-/** What makes an AI a participant of a workflow: its own rules, the model and effort its scheme names; moved: a turn of it began or
+/** What makes an AI a participant of a workflow: its own rules, the model and effort its scheme names, the run's folder; moved: a turn of it began or
  *  ended, its program stopped; failed: it cannot start. */
-export interface Worker { rules: string; model?: string; effort?: string; moved(): void; failed(why: string): void }
+export interface Worker { rules: string; dir: string; model?: string; effort?: string; moved(): void; failed(why: string): void }
 
 /** A helper of a Codex: how far its session file is read, whether it is in a turn, its last word. */
 interface Helper { pos: number; rest: string; busy: boolean; at: number }

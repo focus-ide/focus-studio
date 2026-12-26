@@ -1,7 +1,7 @@
 // The course of a workflow's run: where each parcel goes and who is called next. Plain rules over plain data: it starts no
 // programs and knows nothing of terminals and the window (run.ts does that part), so a run can be played without any AI.
 import type { FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowParcel, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
-import { above } from "./graph";
+import { above, circleOf } from "./graph";
 
 /** What a participant gives. picked: which files of the parcel it chose from, from 1. */
 export interface Gift { parcel: string; text?: string; files?: FlowFile[]; picked?: number[] }
@@ -29,9 +29,14 @@ export function begin(s: FlowScheme, no: number, input: { text: string; files: F
   return r;
 }
 
+/** Which one of its name from this square the next parcel is. */
+export const roundOf = (r: FlowRun, parcel: string, from: string) => r.givens.filter((x) => x.parcel === parcel && x.from === from).length + 1;
+/** The numbers of a run's calls go on from it, so that an answer to a call of another run finds none here: run 3 has 301, 302... */
+const firstCall = (r: FlowRun) => r.no * 100 + 1;
+
 /** A parcel goes by every arrow of its name. */
 function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at">, now: number): FlowGiven {
-  const given: FlowGiven = { ...g, no: (r.givens.at(-1)?.no ?? 0) + 1, round: r.givens.filter((x) => x.parcel === g.parcel).length + 1, at: now };
+  const given: FlowGiven = { ...g, no: (r.givens.at(-1)?.no ?? 0) + 1, round: roundOf(r, g.parcel, g.from), at: now };
   r.givens.push(given);
   for (const a of s.arrows) if (a.from === g.from && a.parcel === g.parcel) {
     let to = a.to, over: number | undefined;
@@ -56,11 +61,16 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
   for (const q of ready) {
     const came = r.boxes[q.id];
     delete r.boxes[q.id];
-    // the circle is entered anew, not by its own valve: its valves count from zero
-    if (came.some((c) => wakes(s, c) && (c.over !== undefined || arrowOf(s, c.arrow)?.rounds === undefined)))
-      for (const a of s.arrows) if (a.rounds !== undefined && a.to === q.id) delete r.counts[a.id];
-    r.calls.push({ id: (r.calls.at(-1)?.id ?? 0) + 1, square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
-      shows: q.shows.flatMap((p) => lastOf(r, p)?.no ?? []), state: "waiting", at: now });
+    // a circle entered anew counts from zero: what wakes one of its squares comes from outside of it, or returns to its beginning
+    // by another arrow than its valve
+    const by = came.filter((c) => wakes(s, c)).map((c) => ({ over: c.over !== undefined, a: arrowOf(s, c.arrow)! }));
+    for (const v of s.arrows) if (v.rounds !== undefined && r.counts[v.id]) {
+      const circle = circleOf(s, v);
+      if (circle.has(q.id) && by.some((x) => !circle.has(x.a.from) || (v.to === q.id && (x.over || x.a.rounds === undefined)))) delete r.counts[v.id];
+    }
+    const shows = q.shows.flatMap((p) => lastOf(r, p) ?? []), old = shows.filter((g) => g.from !== "start" && above(s, g.from).some((u) => r.givens.some((x) => x.from === u && x.no > g.no)));
+    r.calls.push({ id: (r.calls.at(-1)?.id ?? firstCall(r) - 1) + 1, square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
+      shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), state: "waiting", at: now });
   }
 }
 
@@ -100,6 +110,7 @@ export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g
   if (r.state !== "running") return "The run is over: nothing more is taken.";
   if (!call) return `There is no such call. Open: ${r.calls.filter((c) => c.state === "open").map((c) => c.id).join(", ") || "none"}.`;
   if (call.state === "done") return `Call ${call.id} is closed: [${givenOf(r, call.gave ?? 0)?.parcel ?? "?"}] was taken already. End your turn.`;
+  if (call.state !== "open") return `Call ${call.id} has not been made yet: wait for it.`;
   const outs = waysOut(s, call.square), p = outs.find((o) => o.parcel.name === g.parcel)?.parcel;
   if (!p) return `This square does not give [${g.parcel}]. It gives one of: ${outs.map((o) => `[${o.parcel.name}] - ${holds(o.parcel)}`).join("; ")}.`;
   const c = p.content, picked = g.picked ?? [], should = `[${p.name}] holds ${holds(p)}`, wrong = wrongIn(p, g);

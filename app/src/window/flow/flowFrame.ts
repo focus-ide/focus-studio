@@ -16,7 +16,8 @@ import { type FlowPersonApi, PersonSquare } from "./flowPerson.js";
 export interface FlowApi extends FlowPersonApi {
   /** What the frame shows; seen: it came onto the page, what was open in the tab before is opened again. */
   flowGet(id: string, seen: boolean): Promise<FlowShot | undefined>;
-  flowStop(id: string): void;
+  /** no: the run they were asked about. */
+  flowStop(id: string, no: number): void;
   /** The workflows a new tab can start with: those that come with Focus, the person's own; the folder of these. */
   flowList(): Promise<{ ready: string[]; own: string[] }>;
   flowFolder(): void;
@@ -59,7 +60,10 @@ export class FlowFrame {
   onChange?: (fresh?: { name: string; what: string }) => void;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi) {
-    this.stopBtn.addEventListener("click", () => void confirmYesNo(t("flow.stopQ"), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id); }));
+    this.stopBtn.addEventListener("click", () => {
+      const no = this.shot?.run?.no;
+      if (no) void confirmYesNo(t("flow.stopQ"), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id, no); });
+    });
     this.head.append(h("span", "frame-title", "Workflow"), this.nameEl, this.stateEl, h("span", "flow-sp"), this.changedEl, this.stopBtn);
     this.scroll.append(this.faults, this.canvas);
     this.root.append(this.head, this.scroll);

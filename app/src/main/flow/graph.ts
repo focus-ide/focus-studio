@@ -27,9 +27,10 @@ function dominators(arrows: Arrows, points: string[]): Map<string, Set<string>> 
   return dom;
 }
 
-/** The valve's way to `then` is an arrow too. */
-export const withThen = (arrows: FlowArrow[]): FlowArrow[] =>
-  arrows.flatMap((a) => (a.then ? [a, { ...a, id: `${a.id}!`, to: a.then, back: undefined }] : [a]));
+/** The valve's way to `then` is an arrow too (thenOf: of which one). */
+type Way = FlowArrow & { thenOf?: FlowArrow };
+export const withThen = (arrows: FlowArrow[]): Way[] =>
+  arrows.flatMap((a): Way[] => (a.then ? [a, { ...a, id: `${a.id}!`, to: a.then, back: a.backThen, thenOf: a }] : [a]));
 
 /** Marks the arrows that lead back and finds what is wrong with the circles. An arrow leads back when every way to its beginning
  *  goes through its end: this does not depend on the order in which the scheme is written. */
@@ -37,6 +38,7 @@ export function markBack(s: FlowScheme): FlowFault[] {
   const faults: FlowFault[] = [], points = s.squares.map((q) => q.id), wakes = withThen(s.arrows.filter((a) => !a.context));
   const name = (id: string) => { const q = s.squares.find((x) => x.id === id); return q ? `"${q.what}"` : `the ${id}`; };
   const dom = dominators(wakes, points);
+  for (const a of s.arrows) if (a.then && a.then !== "end" && dom.get(a.from)?.has(a.then)) a.backThen = true;
   for (const a of s.arrows) if (!a.context && a.to !== "end" && dom.get(a.from)?.has(a.to)) a.back = true; else if (!a.context && a.back) {
     if (!reach(wakes, a.to).has(a.from)) {
       faults.push({ ...a.at, text: `back is said of the arrow ${name(a.from)} -> ${name(a.to)}, but it closes no circle. Remove back.` });
@@ -56,14 +58,25 @@ export function markBack(s: FlowScheme): FlowFault[] {
     const others = [...down(), ...s.arrows.filter((x) => x !== a && x.context && !x.back)];
     a.back = a.to === a.from || reach(others, a.to).has(a.from) || undefined;
   }
+  for (const a of s.arrows) if (a.rounds !== undefined && !a.back)
+    faults.push({ ...a.at, text: `rounds stands on the arrow that returns the work, but ${name(a.from)} -> ${name(a.to)} leads on. Remove rounds and then here.` });
   const people = new Set(s.squares.filter((q) => !q.who).map((q) => q.id));
-  const free = s.arrows.filter((a) => !a.context && a.rounds === undefined && !people.has(a.from)), endless = circle(free, points);
+  // a valve ends its own circle; its way to then goes round again when it leads up
+  const free = withThen(s.arrows.filter((a) => !a.context)).filter((a) => (a.thenOf || a.rounds === undefined) && !people.has(a.from)), endless = circle(free, points);
   if (endless) {
     const back = free.find((a) => a.back && (a.to === endless || reach(free, endless).has(a.to)));
-    faults.push({ ...(back?.at ?? {}), text: `The circle ${back ? `${name(back.from)} -> ${name(back.to)}` : `through ${name(endless)}`} has neither a valve nor the user in it: ` +
+    if (back?.thenOf) faults.push({ ...back.at, text: `then of ${name(back.from)} -> ${name(back.thenOf.to)} leads back up to ${name(back.to)}: with no user in that circle it ` +
+      "could go round for ever. Let then lead on: to the user's square or to a square further down." });
+    else    faults.push({ ...(back?.at ?? {}), text: `The circle ${back ? `${name(back.from)} -> ${name(back.to)}` : `through ${name(endless)}`} has neither a valve nor the user in it: ` +
       "it could go round for ever. Add rounds and then to the arrow that returns the work, e.g. { rounds: 3, then: check }." });
   }
   return faults;
+}
+
+/** The squares of a valve's circle: its two ends and those between them on the way down. */
+export function circleOf(s: FlowScheme, valve: FlowArrow): Set<string> {
+  const down = withThen(s.arrows.filter((a) => !a.context)).filter((a) => !a.back), below = reach(down, valve.to);
+  return new Set([valve.to, valve.from, ...s.squares.map((q) => q.id).filter((id) => below.has(id) && reach(down, id).has(valve.from))]);
 }
 
 /** The squares from which the work can still come down to this one. */

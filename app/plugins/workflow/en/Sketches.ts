@@ -24,8 +24,8 @@ Something is broken: give [Why not]: the number of the sketch, what is wrong and
 From the second round on check that what was named is mended and no gross error is new. Do not look for new complaints.
 When the user refused, their word goes before the references.` });
 
-  const draws = elsa.does("draws sketches");
-  const checks = wanda.does("checks the sketches");
+  const draws = elsa.does("draws sketches", { shows: [input, sketches] });
+  const checks = wanda.does("checks the sketches", { shows: [input] });
   const decides = block.person.does("Quality check", { shows: [sketches] });
 
   block.arrow(block.start, draws, input);

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { afterEach, test } = require("node:test");
-const { addTab, main, tmp } = require("./setup");
+const { addTab, main, tmp, withScheme } = require("./setup");
 
 // no AI's program and no process of the scheme starts: the scheme is built here, what an AI is told is kept
 const members = main("members/memberLifecycle"), input = main("members/terminalInput"), processes = main("core/processes");
@@ -16,6 +16,7 @@ main("members/codexProgram").findCodex = () => "codex.exe";
 main("members/geminiProgram").findGemini = () => "agy.exe";
 const { build, callView } = main("flow/build");
 const { givenOf } = main("flow/engine");
+const { openScheme } = main("flow/scheme"); // the real one, with a process of its own
 main("flow/scheme").openScheme = async (_home, file) => {
   const source = fs.readFileSync(file, "utf8"), b = build(source);
   return { ...b, file, source, end() {}, code: async (on, r, call, given) => {
@@ -44,7 +45,7 @@ test("the schemes that come with Focus are built without a remark and come to an
   for (const lang of ["en", "ru"]) for (const f of fs.readdirSync(path.join(root, lang))) {
     const b = build(fs.readFileSync(path.join(root, lang, f), "utf8"));
     assert.deepEqual(b.faults, [], f);
-    assert.equal(trial(b.scheme).match(/The work left the block/g).length, 2, f);
+    assert.equal(trial(b.scheme).match(/The work left the block/g).length, 3, f);
   }
 });
 
@@ -67,6 +68,35 @@ test("a circle with neither a valve nor the user in it is refused; with a valve 
   block.arrow(block.start, w, a); block.arrow(w, c, d); block.arrow(c, w, no${valve}); block.arrow(c, block.end, ok);`;
   assert.match(errors(scheme(body("")))[0].text, /neither a valve nor the user/);
   assert.deepEqual(errors(scheme(body(", { rounds: 2, then: block.end }"))), []);
+});
+
+test("arrows and buttons that cannot work as written are told of", () => {
+  const body = (arrows) => scheme(`  const a = block.input("A"), d = block.parcel("Draft"), no = block.parcel("No"), ok = block.parcel("Ok");
+  const w = block.ai("claude", { name: "W", prompt: "w" }).does("writes"), u = block.person.does("decides");
+  block.arrow(block.start, w, a); block.arrow(u, block.end, ok);\n${arrows}`);
+  assert.match(errors(body("  block.arrow(w, u, d, { rounds: 2, then: block.end }); block.arrow(u, w, no);"))[0].text, /leads on. Remove rounds/);
+  assert.match(errors(body("  block.arrow(w, u, d); block.arrow(u, w, no, { rounds: 2, then: block.start });"))[0].text, /then is a square or block.end/);
+  assert.match(errors(body('  block.arrow(w, u, d); block.arrow(u, w, no, { button: "Again" }); block.arrow(u, u, no, { button: "Later" });'))[0].text, /two buttons/);
+  const painter = scheme(`  const a = block.input("A"), p = block.parcel("Picture", { files: 1, kind: "image" });
+  const w = block.ai("claude", { name: "W", prompt: "w" }).does("paints");
+  block.arrow(block.start, w, a); block.arrow(w, block.end, p);`);
+  assert.deepEqual(errors(painter), []);
+  assert.match(painter.faults[0].text, /by code only/);
+});
+
+test("a valve inside a wider circle counts anew each time that circle goes round", () => {
+  const { scheme: s, faults } = scheme(`  const a = block.input("Bug"), patch = block.parcel("Patch"), red = block.parcel("Red"), green = block.parcel("Green"), remarks = block.parcel("Remarks"), ok = block.parcel("Ok");
+  const fixes = block.ai("claude", { name: "F", prompt: "f" }).does("fixes"), tests = block.ai("codex", { name: "T", prompt: "t" }).does("tests");
+  const reviews = block.ai("gemini", { name: "R", prompt: "r" }).does("reviews"), decides = block.person.does("decides", { shows: [ok] });
+  block.arrow(block.start, fixes, a); block.arrow(fixes, tests, patch); block.arrow(tests, fixes, red, { rounds: 2, then: decides });
+  block.arrow(tests, reviews, green); block.arrow(reviews, fixes, remarks, { rounds: 3, then: decides }); block.arrow(reviews, decides, ok);
+  block.arrow(decides, block.end, block.parcel("Accepted"));`);
+  assert.deepEqual(faults, []);
+  const r = begin(s, 3, { text: "t", files: [] }), next = (parcel) => { const [who] = ask(s, r); give(s, r, r.calls.at(-1), { parcel }); return who; };
+  assert.equal(r.calls[0].id, 301);
+  assert.deepEqual(["Patch", "Red", "Patch", "Green", "Remarks", "Patch", "Red", "Patch", "Red"].map(next), // one return of the tests in each round of the review
+    ["F/fixes", "T/tests", "F/fixes", "T/tests", "R/reviews", "F/fixes", "T/tests", "F/fixes", "T/tests"]);
+  assert.deepEqual(ask(s, r), ["/decides"]);
 });
 
 test("the course: a valve lets the work back a counted number of times, the user's return counts anew", () => {
@@ -126,7 +156,7 @@ test("where a workflow is found: the tab's own first, then the user's, then thos
 
 test("a run: files are kept in its folder, a wrong parcel is not taken, the user's word in the chat counts, the leader hears of the end", async () => {
   const t = addTab("t1", [["m1", "claude", "John"]]);
-  for (const n of ["1", "2", "3"]) fs.writeFileSync(path.join(t.home, `${n}.png`), "x");
+  for (const n of ["1", "2", "3"]) fs.writeFileSync(path.join(t.home, `${n}.png`), n);
   assert.match(await run.startRun(t, "Sketches", "m1", { text: "a helmet", files: ["none.png"] }), /no such file/);
   assert.match(await run.startRun(t, "Sketches", "m1", { text: "", files: ["1.png"] }), /text is empty/);
   const l = await run.startRun(t, "Sketches", "m1", { text: "a helmet", files: ["1.png"] });
@@ -134,17 +164,17 @@ test("a run: files are kept in its folder, a wrong parcel is not taken, the user
   assert.match(await run.startRun(t, "Sketches", "m1", { text: "one more", files: [] }), /one at a time/);
   await new Promise(setImmediate);
   assert.equal(told[0][0], "Elsa");
-  assert.match(told[0][1], /Call 1: draws sketches[\s\S]*a helmet[\s\S]*input[\\/]1\.png[\s\S]*\[Sketches\]: exactly 2 file\(s\) \(image\)/);
+  assert.match(told[0][1], /Call 101: draws sketches[\s\S]*a helmet[\s\S]*input[\\/]1\.png[\s\S]*\[Sketches\]: exactly 2 file\(s\) \(image\)/);
   const [elsa] = t.workers, by = (m, call, g) => run.giveByWorker("t1", m.id, call, { parcel: "", text: "", files: [], picked: [], cannot: "", ...g });
-  assert.match(await by(elsa, 1, { parcel: "Sketches", files: ["1.png"] }), /^Not taken.*got 1 file/);
-  assert.match(await by(elsa, 1, { parcel: "Sketches", files: ["2.png", "3.png"] }), /^Taken/);
-  assert.equal(fs.existsSync(path.join(l.dir, "call-1", "2.png")), true);
+  assert.match(await by(elsa, 101, { parcel: "Sketches", files: ["1.png"] }), /^Not taken.*got 1 file/);
+  assert.match(await by(elsa, 101, { parcel: "Sketches", files: ["2.png", "3.png"] }), /^Taken/);
+  assert.equal(fs.existsSync(path.join(l.dir, "call-101", "2.png")), true);
   await new Promise(setImmediate);
   const wanda = t.workers[1];
-  assert.match(await by(elsa, 2, { parcel: "Good" }), /not yours/);
-  await by(wanda, 2, { parcel: "Good" });
+  assert.match(await by(elsa, 102, { parcel: "Good" }), /not yours/);
+  await by(wanda, 102, { parcel: "Good" });
   // the user's square: only their own word, said after it began to wait
-  const answer = (message) => run.answerByAi("t1", "m1", { call: 3, message, parcel: "Chosen sketch", text: "", files: [], picked: [2] });
+  const answer = (message) => run.answerByAi("t1", "m1", { call: 103, message, parcel: "Chosen sketch", text: "", files: [], picked: [2] });
   assert.match(await answer(undefined), /the user's/);
   const { postToChat } = main("chat/chatMessages");
   await new Promise((r) => setTimeout(r, 5));
@@ -153,7 +183,27 @@ test("a run: files are kept in its folder, a wrong parcel is not taken, the user
   assert.match(await answer(said.n), /^Taken as the user's answer/);
   assert.equal(l.r.state, "done");
   const kept = JSON.parse(fs.readFileSync(path.join(l.dir, "run.json"), "utf8"));
-  assert.deepEqual(kept.run.givens.at(-1).files.map((f) => f.path.replace(/\\/g, "/")), ["workflow/runs/1/call-1/3.png"]);
+  assert.deepEqual(kept.run.givens.at(-1).files.map((f) => f.path.replace(/\\/g, "/")), ["workflow/runs/1/call-101/3.png"]);
   const end = tabState("t1").msgs.at(-1);
   assert.deepEqual([end.from, end.to, /finished/.test(end.text)], ["focus", ["m1"], true]);
+});
+
+test("a scheme's own code reads the tab's folder and nothing more: no network, no programs, no writing", async () => {
+  withScheme();
+  const { home } = addTab("t2", [["m1", "claude", "John"]]), file = path.join(home, "Closed.ts");
+  fs.writeFileSync(path.join(home, "brand.txt"), "green");
+  fs.writeFileSync(file, `export default (flow) => {
+  const fs = require("fs"), block = flow.block("Closed"), a = block.input("A"), b = block.parcel("B");
+  const x = block.ai("claude", { name: "X", prompt: "x" }).does("x");
+  block.arrow(block.start, x, a); block.arrow(x, block.end, b);
+  const tried = (f) => { try { f(); return "open"; } catch { return "closed"; } };
+  x.onCall(async () => [fs.readFileSync("brand.txt", "utf8"), tried(() => fs.readFileSync(${JSON.stringify(__filename)})), tried(() => fs.writeFileSync("new.txt", "x")),
+    tried(() => fetch("http://127.0.0.1:9")), tried(() => globalThis.process.getBuiltinModule("net")), tried(() => console.log.constructor("return process")().getBuiltinModule("net"))].join(" "));
+};`);
+  const s = await openScheme(home, file);
+  try {
+    assert.deepEqual(s.faults, []);
+    const r = begin(s.scheme, 1, { text: "t", files: [] });
+    assert.deepEqual(await s.code("call", r, r.calls[0]), { value: "green closed closed closed closed closed", op: "answer", id: 1 });
+  } finally { s.end(); }
 });

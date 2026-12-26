@@ -6,7 +6,7 @@ import { postToChat } from "../chat/chatMessages";
 import { tabState } from "../chat/chatState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
-import { ownPlugins } from "../flow/places";
+import { ownRoot } from "../flow/places";
 import { loadProjects } from "../projects/projects";
 import { workRoot } from "../projects/workFolder";
 import { fullName, type Member } from "../tabs/tabs";
@@ -22,11 +22,11 @@ export function cliEnv(ai: AiPick): Record<string, string> {
   for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
   return underSub(env, ai);
 }
-/** Folders ChatGPT and Gemini may write in besides the tab's own: the projects' main folders, Focus's work folder (branch copies) and,
- *  for an AI of the chat, the person's plugins. */
+/** Folders ChatGPT and Gemini may write in besides the tab's own: for an AI of the chat the projects' main folders, Focus's work folder
+ *  (branch copies) and the person's workflows; for a participant of a workflow the project the tab is in, no other. */
 export function workDirs(m: Member): string[] {
-  const uniq = new Map<string, string>();
-  for (const d of [workRoot(), ...loadProjects().map((p) => p.path), ...(m.worker ? [] : [ownPlugins()])]) if (fs.existsSync(d)) uniq.set(projectKey(d), path.resolve(d));
+  const uniq = new Map<string, string>(), { project, repo } = m.tab;
+  for (const d of m.worker ? [project, repo ?? ""].filter(Boolean) : [workRoot(), ...loadProjects().map((p) => p.path), ownRoot()]) if (fs.existsSync(d)) uniq.set(projectKey(d), path.resolve(d));
   return [...uniq.values()];
 }
 /** The model and effort an AI starts with: the person's pick, a participant's from its scheme; what is not said (or "auto") stays its program's own. */

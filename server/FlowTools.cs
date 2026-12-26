@@ -52,8 +52,8 @@ public sealed class FlowTools(TabContext ctx)
         [Description("The workflow's name; the open one without it.")] string? name = null,
         [Description("The task for the participants, in the user's language: what is to be made and what matters, the user's own words where they gave them.")] string? text = null,
         [Description("Optional files of the task: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
-        [Description("true: the last run's task once more; text and files, when given, replace the old ones.")] bool again = false) =>
-        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = List(files), ["again"] = again });
+        [Description("true: the last run's task once more; text and files, when given, replace the old ones, an empty list of files takes them away.")] bool again = false) =>
+        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = files is null ? null : List(files), ["again"] = again });
 
     [McpServerTool(Name = "workflow_state"), Description(
         "Where the tab's run stands: its calls, every parcel given so far with its files, the valves, what is stuck and why.")]
@@ -67,7 +67,7 @@ public sealed class FlowTools(TabContext ctx)
         "Answer an open call of the run. A user's square: pass on the decision the user has told in the chat - message = the " +
         "number of that message of theirs, parcel = the one that button gives, pick / text / files = what it holds. Only their " +
         "own clear decision about what lies there now; when in doubt ask, never decide for them. A participant that is stuck: " +
-        "text = what it needs to go on.")]
+        "call and text alone, text = what it needs to go on; a call that failed before it was made is made again with it.")]
     public Task<string> Answer(
         [Description("The call's number (workflow_state).")] int call,
         [Description("A user's square: the number (#n) of the user's chat message with the decision.")] int? message = null,

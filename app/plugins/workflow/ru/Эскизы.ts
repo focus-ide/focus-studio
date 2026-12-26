@@ -23,8 +23,8 @@ export default (flow) => {
 Со второго круга проверяй, исправлено ли названное раньше и не появилось ли грубых ошибок. Новых придирок не ищи.
 Если отказал человек, его слово важнее образцов.` });
 
-  const draws = elsa.does("рисует эскизы");
-  const checks = wanda.does("проверяет эскизы");
+  const draws = elsa.does("рисует эскизы", { shows: [input, sketches] });
+  const checks = wanda.does("проверяет эскизы", { shows: [input] });
   const decides = block.person.does("Контроль качества", { shows: [sketches] });
 
   block.arrow(block.start, draws, input);

@@ -9,7 +9,7 @@ import { log, mark } from "../core/log";
 import { builtinPluginsDir, guideDir } from "../core/paths";
 import { commonBinDirs, findExecutable } from "../core/processes";
 import { tr } from "../core/strings";
-import { ownPlugins } from "../flow/places";
+import { ownRoot } from "../flow/places";
 import { plain } from "../selftest/selftestTools";
 import { statusPort } from "../servers/toolAddress";
 import { tabTrusted } from "../tabs/tabFolders";
@@ -55,8 +55,9 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
       SubagentStart: [{ hooks: hook("substart") }],
       SubagentStop: [{ hooks: hook("substop") }],
     },
-    // Focus's own help and samples are read without a question, the person's plugins written so too.
-    permissions: { allow: [...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...(m.worker ? [] : ["Read", "Edit"].map((x) => `${x}(${ruleDir(ownPlugins())}/**)`))] },
+    // Focus's own help and samples are read without a question, the person's workflows written so too; a participant of a workflow
+    // puts its files into the run's folder.
+    permissions: { allow: [...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...["Read", "Edit"].map((x) => `${x}(${ruleDir(m.worker?.dir ?? ownRoot())}/**)`)] },
     // Context and limits come from the status line JSON; Claude's own line stays empty.
     statusLine: { type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/line?tab=${m.tab.id}&m=${m.id}"`, refreshInterval: 30 },
     // The voice buttons hold Claude's push-to-talk key (space) for the person.

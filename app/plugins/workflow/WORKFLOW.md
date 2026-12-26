@@ -14,7 +14,7 @@ Focus looks for a workflow by its name in three folders, in this order, anew eac
 | `%APPDATA%\Focus\plugins\workflow\` (macOS: `~/Library/Application Support/Focus/plugins/workflow/`) | the user's own: in every tab and in the menu "+" → Workflow. Put a scheme here when the user wants to keep it. Updates of Focus never touch it |
 | the folder of this file, `en/` and `ru/` | those that come with Focus: working sources to read and copy from. Do not edit them here, an update brings them anew |
 
-The names in the menu are the names of the files. `workflow_open()` without a name lists what is there now, with the full paths.
+The names in the menu are the names of the files. `workflow_open()` without a name lists what is there now, folder by folder.
 
 Do not begin from nothing: find the ready scheme that is nearest to the task, copy it, change the copy.
 
@@ -22,6 +22,7 @@ Do not begin from nothing: find the ready scheme that is nearest to the task, co
 
 Read this → write the file → `workflow_open(name)` after each edit (the scheme, or every error with its line) →
 `workflow_try` (played through without AIs, spends nothing) → show the user the scheme → `workflow_start` when they say so.
+A try follows the arrows only: it looks into no parcel and does not run your code.
 "Save it", "save it under another name": copy the file into the user's folder. "Only this time": change the copy in the tab's folder.
 
 ## The smallest scheme
@@ -53,19 +54,19 @@ flow.block(name): Block                         // one in a file
 block.start, block.end                          // the two edges: start gives the input, a parcel that comes to end finishes the run
 block.input(name, content?): Parcel             // one; what workflow_start must bring. Default: text and any files
 block.parcel(name, content?): Parcel            // default: the name alone, a bare "Good"
-block.ai(kind, { name, prompt, model?, effort? }): Participant   // kind: "claude" | "codex" | "gemini" (codex is ChatGPT)
+block.ai(kind, { name, prompt, model?, effort? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"
 block.person: Participant                       // the user
 block.arrow(from, to, parcel, options?)
 
 participant.does(what, { shows? }): Square      // one thing it does; an AI may have several squares, it remembers all its calls
-square.onCall(async (call) => note)             // your code before an AI's call
-square.onGive(async (call, given) => complaint) // your code on what was given
+square.onCall(async (call) => note)             // your code before the call; squares of AIs only
+square.onGive(async (call, given) => complaint) // your code on what was given, by an AI or by the user
 
 content = {
   text?: true,                                  // the parcel must have words
-  files?: number | [least, most],               // so many files; a number is exact
-  kind?: "image" | "model" | "video" | "audio" | "code" | "any",   // what the files are
-  pick?: number | [least, most], of?: Parcel,   // instead of files: so many chosen out of that parcel
+  files?: number | [least, most],               // so many files, up to 50; a number is exact
+  kind?: "image" | "model" | "video" | "audio" | "code" | "any",   // what the files are, by their extensions; "any" without it
+  pick?: number | [least, most], of?: Parcel,   // instead of files: so many chosen out of the files of that parcel
 }
 arrow options = {
   rounds?: number, then?: Square,               // the valve, see below
@@ -75,40 +76,77 @@ arrow options = {
 }
 ```
 
+The file has one `export default (flow) => { ... }`: no `import`, not `async`. It declares the scheme and does nothing else.
+
+- Painted pictures are made by `codex` and `gemini`; `claude` draws by code only (SVG, a script).
+- `code` is any text: sources, `.md`, `.txt`, `.json`, `.csv`. `model` is `.glb`, `.fbx`, `.obj`, `.blend` and the like. An extension Focus does not
+  know (`.po`, `.srt`, `.pdf`) needs `kind: "any"`.
+- A file may be up to 500 MB. An empty file is not taken.
+- In its square the user sees pictures, video and models at once; of a text file only its name. What they are to read there goes into the parcel's text.
+
 - `prompt`: who it is and how it works, for all its squares. It is all the AI knows besides the parcels: write criteria, order, what not to do.
   Name parcels in square brackets, `[Task]`. Do not explain Focus or the tools: Focus does.
 - `model`, `effort`: only when the user asked for one.
 - `what`: a few words for the drawing, not instructions.
-- `shows`: parcels laid before the square as they are at that moment. The user's square needs them to see anything.
+- `shows`: parcels laid before the square besides those that came with the call, each as it was given last. The user's square needs it when a
+  bare "Good" comes: what is it about? An AI's square needs it for what it should have at hand again, such as the task and its own last work.
+  What is older than the work it stands beside is marked as from an earlier round.
 
 ## How a run goes
 
 - An ordinary arrow wakes its square. A square is called when something that wakes it has come and nobody above it is still working, so
   two arrows into one square wait for each other. One call: one parcel given, along every arrow that carries it from there.
-- Several parcels out of a square are its choice (an AI gives one of them, the user presses one of the buttons).
+- Several parcels out of a square are its choice (an AI gives one of them, the user presses one of the buttons). Two buttons need two parcels, even
+  if both say "do it again": one parcel goes along all its arrows at once.
 - An arrow to a square above closes a circle. A circle needs the user in it or a valve: `{ rounds: 3, then: check }` on the arrow that
-  returns the work means it is done 3 times at most; the third refusal goes to `check` instead. The user's own return starts the count anew.
+  returns the work means it is done 3 times at most; the third refusal goes to `check` instead. `then` is a square further down, or `block.end`.
+- A valve counts anew when work comes into its circle from outside of it: the user returned it, or a circle around this one began its next round.
+  So 3 rounds of tests inside 2 rounds of review are up to 3 for each review.
 - What the user refused must reach the critic too, else it will ask for the opposite: one more arrow with `context: true`.
-- The AIs keep the memory of all rounds. Files of a parcel go into `workflow/runs/<n>/`, earlier versions stay.
+- What comes to `block.end` finishes the run at once, whatever is still at work.
+- The AIs keep the memory of all rounds. Everything lies in the tab's folder: `workflow/runs/<n>/input/` the files of the task,
+  `workflow/runs/<n>/call-<id>/` those of each call, `run.json` the course of the run. Earlier versions stay.
 - An edit of the file during a run counts from the next start.
+
+## Work on a project
+
+- Name the project's folder (and the branch) in the text of the task. The AIs of a run may open the tab's folder and the project of the tab;
+  for anything else their programs ask the user.
+- They change the project's files where they are. The parcel holds a description and the changed files: Focus keeps a copy of them as they
+  were at that moment. `const patch = block.parcel("Patch", { text: true, files: [1, 30], kind: "code" })`.
+- Tests and programs are run by an AI's square: say in its prompt what to run and what to give for a failure. An AI's program may ask the user
+  for permission, as it does in the chat; the call waits for the answer.
 
 ## Your own code
 
 ```ts
-draws.onCall(async (call) => `Colours of the brand: ${require("fs").readFileSync("brand.txt", "utf8")}`);
+const fs = require("fs");
+draws.onCall(async (call) => {
+  try { return `Colours of the brand: ${fs.readFileSync("brand.txt", "utf8")}`; } catch { return ""; }
+});
 draws.onGive(async (call, given) => given.files.every((f) => f.name.endsWith(".png")) ? undefined : "PNG files are needed.");
 ```
 
-- `onCall` adds a note to the call: a string, or `{ note, refs }` where `refs` are paths of files to look at.
+- `onCall` adds a note to the call: a string, or `{ note, refs }` where `refs` are paths of files to look at. If it fails, the call is made
+  without the note and the one who leads the run is told.
 - `onGive` returns a string when the parcel is not to be taken: the AI reads it and gives again. Nothing returned: taken.
-- `call`: `{ id, n, came, last(parcel), all(parcel) }`, `n` — which call of this square it is; `came`, `last`, `all` give
-  `{ parcel, text, files: [{ name, path, kind, size }], round }`.
-- The code reads files of the tab's folder and computes (`require` of fs, path, crypto, zlib, util, url). It writes nothing, starts no programs and
-  has no network: that is work for an AI.
+- `call`: `{ id, n, came, last(parcel), all(parcel) }`, `n` — which call of this square it is. `last` and `all` take the parcel or its name; `last` gives
+  nothing if it has not been given yet. `came`, `last`, `all` and `given` are `{ parcel, text, files: [{ name, path, kind, size }], round }`, `parcel`
+  being the name.
+- The code reads files of the tab's folder, which is its current folder, and nothing outside of it. It computes with `require` of fs, fs/promises,
+  path, crypto, zlib, util, url, buffer, assert. It writes nothing, starts no programs and has no network: that is work for an AI.
+- `onCall` has 2 minutes, `onGive` 45 seconds.
 
 ## Leading a run
 
 - `workflow_start(name, text, files)`: the task in the user's words and the files the input asks for; `again: true` repeats the last task.
-- The user decides at their square in the frame. When they tell you the decision in the chat, `workflow_answer(call, message, parcel, …)`.
-- You are woken when the run ends, is stopped or somebody is stuck. A stuck AI: `workflow_answer(call, text)` tells it how to go on.
+- Calls are numbered by the run: 101, 102, … in run 1, 301, … in run 3.
+- The user decides at their square in the frame. When they tell you the decision in the chat, pass it on:
+  `workflow_answer(call, message, parcel, text, files, pick)`, `message` being the number of their chat message, `pick` the numbers of the chosen files, from 1.
+- You are woken when the run ends, is stopped or a call stands. Then the reason says what to do:
+  - the participant cannot go on or gave nothing: `workflow_answer(call, text)` tells it how to go on;
+  - the call could not be made, or its program stopped: `workflow_answer(call, text)` makes it again;
+  - the scheme's own check (`onGive`) fails: correct the file, `workflow_stop()`, `workflow_start(name, again: true)`. The run keeps the scheme it began with.
+- A parcel that was refused for its contents is not your business: its giver reads why and gives again.
+- `workflow_state()`: where the run is, its parcels and files. `workflow_stop()`: ends it, the files stay.
 - A run spends the user's limits on every AI in it: few AIs, small valves.

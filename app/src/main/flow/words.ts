@@ -32,14 +32,15 @@ const callWords = (s: FlowScheme, c: FlowCall) => `call ${c.id}, ${label(s, c.sq
 /** Where a run stands. */
 export function runWords(s: FlowScheme, r: FlowRun): string {
   const head = `Run ${r.no} is ${r.state === "running" ? "going on" : r.state === "done" ? "finished" : `stopped${r.why ? `: ${r.why}` : ""}`}.`;
-  const valves = s.arrows.filter((a) => a.rounds && r.counts[a.id]).map((a) => `${arrowLine(s, a)}: ${r.counts[a.id]} so far`);
+  const valves = s.arrows.filter((a) => a.rounds && r.counts[a.id]).map((a) => `${arrowLine(s, a)}: ${r.counts[a.id]} of ${a.rounds} so far`);
   return [head, "Calls:", ...r.calls.map((c) => `- ${callWords(s, c)}${c.gave ? ` -> [${givenOf(r, c.gave)?.parcel}]` : ""}`),
     "Parcels:", ...r.givens.map((g) => `- ${g.from === "start" ? "" : `${label(s, g.from)}: `}${givenWords(g)}`), ...(valves.length ? ["Valves:", ...valves] : [])].join("\n");
 }
 
 const MOST = 60; // calls of a trial
 /** Plays a scheme with stand-ins that give empty parcels, no AI is started: once straight down, once with every return taken as long
- *  as the valves let it. The scheme's own code (onCall, onGive) is not run. */
+ *  as the valves let it, once with one return from each square, so that the circles further down have their turn too. The scheme's own
+ *  code (onCall, onGive) is not run. */
 export function trial(s: FlowScheme): string {
   const play = (title: string, choose: (c: FlowCall, r: FlowRun, outs: string[]) => string) => {
     const r = begin(s, 0, { text: "(task)", files: [] }, 0), lines: string[] = [];
@@ -57,11 +58,15 @@ export function trial(s: FlowScheme): string {
   };
   const returns = (c: FlowCall, name: string) => s.arrows.some((a) => a.from === c.square && a.parcel === name && a.back && !a.context);
   const straight = play("Straight down", (c, _r, outs) => outs.find((o) => !returns(c, o)) ?? outs[0]);
-  const people = new Set<string>(); // the user returns the work once from each square
-  const around = play("Every return taken", (c, _r, outs) => {
-    const back = outs.find((o) => returns(c, o)), on = outs.find((o) => !returns(c, o)) ?? outs[0];
-    if (squareOf(s, c.square)!.who || !back) return back ?? on;
-    return people.has(c.square) ? on : (people.add(c.square), back);
-  });
-  return [straight, around].map((p) => `${p.title}:\n${p.lines.join("\n")}`).join("\n\n");
+  /** once: who returns the work a single time (the user always does). */
+  const around = (title: string, once: (who: string) => boolean) => {
+    const did = new Set<string>();
+    return play(title, (c, _r, outs) => {
+      const back = outs.find((o) => returns(c, o)), on = outs.find((o) => !returns(c, o)) ?? outs[0];
+      if (!back || (once(squareOf(s, c.square)!.who) && did.has(c.square))) return on;
+      did.add(c.square);
+      return back;
+    });
+  };
+  return [straight, around("Every return taken", (who) => !who), around("One return from each square", () => true)].map((p) => `${p.title}:\n${p.lines.join("\n")}`).join("\n\n");
 }
