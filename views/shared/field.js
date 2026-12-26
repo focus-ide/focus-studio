@@ -8,10 +8,12 @@
 //     kick()     ask for a frame: something has changed
 //   });
 //   each frame:  moving = field.step(ms); world.style.transform = field.transform();
-//   pointerdown: field.press(e, p, thing)   thing = { take(), move(w), drop() } to drag, none - the camera is moved
-//   pointermove: field.drag(e, p)           false - still a click, not a drag; while dragging the stage has the class "drag"
-//   pointerup:   field.release(e)           { at, moved } - where in the world it was pressed and whether it was a drag
-//   wheel:       field.zoom(p, dy)
+//   pointerdown:   field.press(e, p, thing)   thing = { take(), move(w), drop(), back() } to drag, none - the camera is moved;
+//                                             false - another finger holds the field, this one is not taken
+//   pointermove:   field.drag(e, p)           false - still a click, not a drag; while dragging the stage has the class "drag"
+//   pointerup:     field.release(e)           { at, moved } - where in the world it was pressed and whether it was a drag
+//   pointercancel: field.cancel(e)            no click and no throw, the thing goes back() to where it was taken
+//   wheel:         field.zoom(p, dy)
 //
 // p is a point of the stage in px, w and at are points of the world: screen = world * cam.z + (cam.x, cam.y).
 // The camera is read by the view (field.cam) and written only here.
@@ -55,14 +57,15 @@ export function createField(stage, { size, area, content, kick }) {
       if (Math.hypot(dx, dy) < 0.5) { cam.x = cam.tx; cam.y = cam.ty; cam.tx = cam.ty = null; }
       else { cam.x += dx * 0.2; cam.y += dy * 0.2; moving = true; }
     }
-    const zooming = cam.zT !== cam.z;
+    const zooming = cam.zT !== cam.z, panning = hold && hold.moved && !hold.thing;
     if (zooming) {
+      const x = cam.x, y = cam.y;
       const lz = Math.log(cam.zT / cam.z);
       cam.z = Math.abs(lz) < 0.0008 ? cam.zT : cam.z * Math.exp(lz * (1 - Math.exp(-dt / ZOOM_TAU)));
       cam.x = cam.ax - cam.wx * cam.z; cam.y = cam.ay - cam.wy * cam.z;
+      if (panning) { hold.rawX += cam.x - x; hold.rawY += cam.y - y; }   // the hand goes on from where the zoom has brought it
       moving = true;
     }
-    const panning = hold && hold.moved && !hold.thing;
     if (!panning && cam.tx == null) {
       let B = null;
       if (cam.vx || cam.vy) {
@@ -125,11 +128,16 @@ export function createField(stage, { size, area, content, kick }) {
   }
 
   function press(e, p, thing) {
+    if (hold && hold.pid !== e.pointerId) return false;
+    cancel();                                            // its release never came
     hold = { thing: thing || null, at: toWorld(p), pid: e.pointerId, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, t: e.timeStamp,
       moved: false, vx: 0, vy: 0, rawX: 0, rawY: 0 };
     cam.vx = cam.vy = 0;
+    return true;
   }
   function drag(e, p) {
+    if (!hold || hold.pid !== e.pointerId) return false;
+    if (!e.buttons) { cancel(); return false; }          // the button came up where the stage could not hear it
     if (!hold.moved) {
       if (Math.hypot(e.clientX - hold.sx, e.clientY - hold.sy) < DRAG_PX) return false;
       hold.moved = true;
@@ -152,13 +160,21 @@ export function createField(stage, { size, area, content, kick }) {
   }
   function release(e) {
     const h = hold;
-    if (!h) return null;
+    if (!h || h.pid !== e.pointerId) return null;
     hold = null;
     stage.classList.remove('drag');
     if (h.moved && h.thing) h.thing.drop();
     else if (h.moved && e.timeStamp - h.t < FRESH_MS && inside(bounds())) { cam.vx = h.vx; cam.vy = h.vy; }   // released in motion
     kick();
     return { at: h.at, moved: h.moved };
+  }
+  function cancel(e) {
+    const h = hold;
+    if (!h || (e && h.pid !== e.pointerId)) return;
+    hold = null;
+    stage.classList.remove('drag');
+    if (h.moved && h.thing) h.thing.back();
+    kick();
   }
   function zoom(p, dy) {
     cam.tx = cam.ty = null;
@@ -168,7 +184,7 @@ export function createField(stage, { size, area, content, kick }) {
     kick();
   }
 
-  return { cam, step, transform, fit, reveal, press, drag, release, zoom, get pressed() { return !!hold; }, get dragging() { return !!hold && hold.moved; } };
+  return { cam, toWorld, step, transform, fit, reveal, press, drag, release, cancel, zoom, get pressed() { return !!hold; }, get dragging() { return !!hold && hold.moved; } };
 }
 
 // Lines between cards. A card is { x, y, w, h, s }: its centre, size and scale in the world.

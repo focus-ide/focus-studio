@@ -2278,10 +2278,18 @@ function render(el, graph, studio) {
     if (itemsMoving || linesDirty) { drawLines(); linesDirty = false; }
     placePop();
     if (S.dropCheck && !S.dropCheck.items.some(i => i.held)) { const dc = S.dropCheck; S.dropCheck = null; mergeDrop(dc); moving = true; }
-    if (moving || titlesMoving || cloudsMoving) kick(); else { lastT = 0; reap(); }
+    if (moving || titlesMoving || cloudsMoving) kick(); else { lastT = 0; reap(); redrawModels(); }
   }
   function reap() {
     for (const [id, it] of S.items) if (it.dying && it.o <= 0.02) { if (it.kind === 'pile') dropPileAp(it); it.el.remove(); S.items.delete(id); }
+  }
+
+  // A model shown in a pile is a canvas in the scaled world: at another scale of the map it is drawn again, sharp.
+  let modelsZ = 0;
+  function redrawModels() {
+    if (modelsZ === cam.z) return;
+    modelsZ = cam.z;
+    for (const it of S.items.values()) if (it.pdiff && it.pdiff.ap && it.pdiff.ap.redraw) it.pdiff.ap.redraw();
   }
 
   // ---------- camera ----------
@@ -2851,10 +2859,9 @@ function render(el, graph, studio) {
       if (dead) return;
       const buf = b => (b ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : null);
       say(0, '');
-      const inst = await mountModels(host, [buf(bs[0]), buf(bs[1])], { texts: { empty: T('mv.apNoFile'), error: T('mv.apMeshErr'), tris: T('mv.apTris'), verts: T('mv.apVerts'), wire: T('mv.apWire') } });
-      if (dead) { try { inst && inst.dispose(); } catch { /* ignore */ } } else meshInst = inst;
+      meshInst = mountModels(host, [buf(bs[0]), buf(bs[1])], { texts: { empty: T('mv.apNoFile'), error: T('mv.apMeshErr'), tris: T('mv.apTris'), verts: T('mv.apVerts'), wire: T('mv.apWire') } });
     }).catch(e => { if (!dead) { host.innerHTML = '<div class="msg"></div>'; msgs[0] = host.firstChild; say(0, T('mv.apError', { err: e.message || String(e) })); } });
-    return { node, dispose() { dead = true; if (meshInst) { try { meshInst.dispose(); } catch { /* ignore */ } meshInst = null; } } };
+    return { node, redraw() { if (meshInst) meshInst.redraw(); }, dispose() { dead = true; if (meshInst) { try { meshInst.dispose(); } catch { /* ignore */ } meshInst = null; } } };
   }
   function previewKind(file) {
     if (typeof studio.readBytes !== 'function' || !file) return null;
@@ -3351,14 +3358,14 @@ function render(el, graph, studio) {
       const tEl = e.target.closest('.lcm-lh');
       grab = tEl && tEl._comp ? { H: tEl._H, c: tEl._comp } : haloAt(p);
     }
-    press = { target: e.target, ctrl: e.ctrlKey || e.metaKey, btn: e.button };
-    const x = (p.x - cam.x) / cam.z, y = (p.y - cam.y) / cam.z;
-    field.press(e, p, it ? dragCard(it, x, y) : grab ? dragCloud(grab.c.items.filter(i => !i.dying), grab.H.cl, x, y) : null);
+    const { x, y } = field.toWorld(p);
+    if (field.press(e, p, it ? dragCard(it, x, y) : grab ? dragCloud(grab.c.items.filter(i => !i.dying), grab.H.cl, x, y) : null))
+      press = { target: e.target, ctrl: e.ctrlKey || e.metaKey, btn: e.button };
   });
   // What is dragged stays exactly where it is released, the others stay in their places; (x, y) - where in the world it was taken.
   const hold = (it, on) => { it.held = on; it.el.classList.toggle('held', on); };
   const dragCard = (it, x, y) => {
-    const dx = x - it.x, dy = y - it.y;
+    const dx = x - it.x, dy = y - it.y, hx = it.hx, hy = it.hy;
     return {
       take() { hold(it, true); },
       move(w) { it.x = it.hx = w.x - dx; it.y = it.hy = w.y - dy; },
@@ -3366,9 +3373,10 @@ function render(el, graph, studio) {
         hold(it, false); pinAt(it);
         if (it.fold || isFileItem(it)) S.dropCheck = { items: [it], cl: it.cl };
       },
+      back() { hold(it, false); it.hx = hx; it.hy = hy; },
     };
   };
-  const dragCloud = (items, cl, x, y) => ({
+  const dragCloud = (items, cl, x, y, homes = items.map(i => [i.hx, i.hy])) => ({
     take() { for (const i of items) hold(i, true); },
     move(w) {
       for (const i of items) { i.x += w.x - x; i.y += w.y - y; i.hx = i.x; i.hy = i.y; }
@@ -3378,6 +3386,7 @@ function render(el, graph, studio) {
       for (const i of items) { hold(i, false); pinAt(i); }
       S.dropCheck = { items, cl };
     },
+    back() { items.forEach((i, n) => { hold(i, false); [i.hx, i.hy] = homes[n]; }); },
   });
   on(stage, 'pointermove', e => {
     const p = stagePt(e);
@@ -3452,11 +3461,13 @@ function render(el, graph, studio) {
   on(ghostL, 'pointerover', e => { const ro = e.target.closest && e.target.closest('.lcm-gm .ro'); if (ro) menuSel(+ro.dataset.i); });
   on(ghostL, 'scroll', () => { if (G) placeGhosts(); }, { capture: true, passive: true });
   const endDrag = e => {
-    const r = field.release(e);
-    if (r && !r.moved && e.type === 'pointerup' && press.btn === 0) onClick(press.target, press.ctrl, r.at);
+    const r = field.release(e), by = press;
+    if (!r) return;
+    press = null;
+    if (!r.moved && by.btn === 0) onClick(by.target, by.ctrl, r.at);
   };
   on(stage, 'pointerup', endDrag);
-  on(stage, 'pointercancel', endDrag);
+  on(stage, 'pointercancel', e => field.cancel(e));
   // A note: its card acts as if it was clicked; the described lines are not in the code window - scroll to them.
   // The code is loading (the first time or again) - the note's lines wait for it (loadCode puts the window at them); otherwise the code
   // window goes to them by its own animation: scrollTop directly every frame, so nothing between frames breaks the scrolling.
