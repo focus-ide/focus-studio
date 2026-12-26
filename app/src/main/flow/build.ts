@@ -2,15 +2,19 @@
 // and gathers everything that is wrong with it at once, each fault with its place in the file. Works in the scheme's own process.
 import { stripTypeScriptTypes } from "module";
 import * as vm from "vm";
-import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowContent, FlowFault, FlowGiven, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFault, FlowGiven, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
-import { above, markBack, reach, withThen } from "./graph";
+import { above, CODE, markBack, reach, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[] }
 export type OnCall = (call: CallView) => unknown;
 export type OnGive = (call: CallView, given: FlowGiven) => unknown;
-export interface Handlers { call: Map<string, OnCall>; give: Map<string, OnGive> }
+/** What a program that Focus ran has done. text: the end of what it said. */
+export interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string }
+/** What a square of code gives. */
+export type Works = (call: CallView, ran?: Ran) => unknown;
+export interface Handlers { call: Map<string, OnCall>; give: Map<string, OnGive>; run: Map<string, Works> }
 export interface Built extends FlowBuild { handlers: Handlers }
 
 const SCRIPT = "focus-scheme.ts", KINDS: FlowKind[] = ["image", "model", "video", "audio", "code", "any"];
@@ -39,7 +43,7 @@ function needed(id: string): unknown {
 }
 
 export function build(source: string): Built {
-  const faults: FlowFault[] = [], handlers: Handlers = { call: new Map(), give: new Map() };
+  const faults: FlowFault[] = [], handlers: Handlers = { call: new Map(), give: new Map(), run: new Map() };
   const s: FlowScheme = { block: "", input: "", parcels: [], ais: [], squares: [], arrows: [] };
   const done = (ok: boolean): Built => ({ ...(ok && !faults.some((f) => !f.warn) ? { scheme: s } : {}), faults: tidy(faults), handlers });
   const bad = (text: string) => { faults.push({ ...placeOf(), text }); };
@@ -133,6 +137,32 @@ export function build(source: string): Built {
     };
     return Object.assign(new SquareRef(id, label), { onCall: on("call", "asks"), onGive: on("give", "checks"), run: later("square.run"), face: later("square.face") });
   };
+  /** A square without an AI. */
+  const codeDoes = (w: unknown, o?: unknown) => {
+    const where = "block.code.does", text = name(w, where), id = `${CODE}/${text}`, label = `"code: ${text}"`, v = options(o, ["run", "command", "in", "timeout", "exit", "shows"], where);
+    const code: FlowCode = {}, fn = v.command === undefined ? v.run : v.exit;
+    if ((v.command === undefined) === (v.run === undefined)) bad(`${where}: { run: (call) => ({ parcel, text }) } works it out in the scheme's code; { command: ["npm", "test"], exit: (call, ran) => ({ parcel, text: ran.text }) } runs a program. One of the two.`);
+    else if (typeof fn !== "function") bad(`${where}: ${v.command === undefined ? "run" : "exit"} is a function that returns { parcel, text, files }; got ${quote(fn)}.`);
+    else handlers.run.set(id, fn as Works);
+    if (v.command !== undefined) {
+      if (!Array.isArray(v.command) || !v.command.length || v.command.some((x) => typeof x !== "string" || !x || /[\r\n\0"]/.test(x))) bad(`${where}: command is a list, the program and each of its words apart: ["npm", "test"]; got ${quote(v.command)}.`);
+      else {
+        code.argv = v.command as string[];
+        for (const m of code.argv.join(" ").matchAll(/\{(\w+)(?::([^}]*))?\}/g)) {
+          if (m[1] === "dir" && !m[2]) continue;
+          if (!/^files?$/.test(m[1]) || !s.parcels.some((p) => p.name === m[2])) bad(`${where}: ${m[0]} stands for nothing. {dir} is the folder of the call, {file:Name} the first file of that parcel, {files:Name} all of them.`);
+        }
+      }
+      if (v.in !== undefined && !["project", "tab", "call"].includes(String(v.in))) bad(`${where}: in is "project", "tab" or "call" (the folder of the call); got ${quote(v.in)}.`);
+      if (v.timeout !== undefined && !(Number.isFinite(v.timeout) && Number(v.timeout) >= 1 && Number(v.timeout) <= 7200)) bad(`${where}: timeout is in seconds, 1 to 7200; got ${quote(v.timeout)}.`);
+      code.in = (v.in as FlowCode["in"]) ?? "project";
+      code.timeout = Number(v.timeout ?? 600);
+    }
+    const shows = Array.isArray(v.shows) ? v.shows : [];
+    const q: FlowSquare = { id, who: CODE, what: text, shows: shows.flatMap((p) => parcelName(p, `${where}, shows`) ?? []), code, at: placeOf() ?? { line: 1, col: 1 } };
+    if (s.squares.some((x) => x.id === id)) bad(`${where}: ${label} is there already. Two squares of code need different words.`); else s.squares.push(q);
+    return new SquareRef(id, label);
+  };
   const start = new SquareRef("start", "start"), end = new SquareRef("end", "end");
   const block = {
     start, end, person: { does: does("") },
@@ -152,7 +182,8 @@ export function build(source: string): Built {
       const tier = one("tier", ["fast", "balanced", "strong"]) as FlowAi["tier"], memory = one("memory", ["run", "call"]), allow = rights(v.allow, `${where}, allow`);
       if (v.mcp !== undefined && typeof v.mcp !== "boolean") bad(`${where}: mcp: false means that it needs none of the user's own MCP servers; got ${quote(v.mcp)}.`);
       if (!prompt) bad(`${where}: "${own}" has no prompt: who it is and what it is to do with the parcels.`);
-      if (s.ais.some((a) => a.name === own)) bad(`${where}: there is an AI "${own}" already: give this one another name.`);
+      if (own.toLowerCase() === CODE) bad(`${where}: "${own}" is what the squares without an AI are called: give this one another name.`);
+      else if (s.ais.some((a) => a.name === own)) bad(`${where}: there is an AI "${own}" already: give this one another name.`);
       else s.ais.push({ name: own, kind: k ?? "claude", prompt, ...(str("model") ? { model: str("model") } : {}), ...(str("effort") ? { effort: str("effort") } : {}),
         ...(tier ? { tier } : {}), ...(memory === "call" ? { memory } : {}), ...(allow.length ? { allow } : {}), ...(v.mcp === false ? { bare: true as const } : {}), at: placeOf() ?? { line: 1, col: 1 } });
       return { does: does(own) };
@@ -179,7 +210,7 @@ export function build(source: string): Built {
       s.arrows.push({ id, from: a.id, to: b.id, parcel: carried, at, ...(typeof v.rounds === "number" && then ? { rounds: v.rounds, then: then.id } : {}),
         ...(typeof v.button === "string" ? { button: v.button.trim() } : {}), ...(v.context === true ? { context: true as const } : {}), ...(v.back === true ? { back: true as const } : {}) });
     },
-    block: later("A block inside a block"), code: { does: later("block.code") }, square: later("block.square"),
+    block: later("A block inside a block"), code: { does: codeDoes }, square: later("block.square"),
   };
   const flow = {
     block: (n: unknown, o?: unknown) => {

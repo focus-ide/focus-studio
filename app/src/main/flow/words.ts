@@ -56,6 +56,7 @@ export function trial(s: FlowScheme): string {
     if (r.state === "running") lines.push(`…still going after ${MOST} calls: the count below is not whole`); else lines.push("The work left the block.");
     const times = new Map<string, number>();
     for (const c of r.calls) if (c.state !== "waiting") { const who = squareOf(s, c.square)!.who || "the user"; times.set(who, (times.get(who) ?? 0) + 1); }
+    if (times.has("code")) { const n = times.get("code")!; times.delete("code"); times.set("code (no AI)", n); }
     lines.push(`Calls on this way: ${[...times].map(([who, n]) => `${who} ${n}`).join(", ")}.`);
     return { title, lines, ok: r.state === "done" };
   };

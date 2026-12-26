@@ -31,6 +31,14 @@ interface AiSquare extends PersonSquare {
   /** Your code before the call: a note to it, and files to look at. */
   onCall(note: (call: Call) => string | { note?: string; refs?: string[] } | undefined | void | Promise<string | { note?: string; refs?: string[] } | undefined | void>): void;
 }
+/** What a program that Focus ran has done; text: the end of what it said (all of it lies in output.txt of the call's folder). */
+interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string }
+/** What a square of code gives. files: names of files in the call's folder, or new ones with their text. */
+interface Worked { parcel: Parcel; text?: string; files?: (string | { name: string; text: string })[]; pick?: number[] }
+type CodeOptions =
+  | { run: (call: Call) => Worked | Promise<Worked>; shows?: Parcel[] }
+  | { command: string[]; exit: (call: Call, ran: Ran) => Worked | Promise<Worked>; in?: "project" | "tab" | "call"; timeout?: number; shows?: Parcel[] };
+
 interface Participant<S extends Square> { does(what: string, options?: { shows?: Parcel[] }): S }
 
 interface AiOptions {
@@ -60,6 +68,8 @@ interface Block {
   readonly start: Square;
   readonly end: Square;
   readonly person: Participant<PersonSquare>;
+  /** Without an AI: your code, or a program the user agreed to. */
+  readonly code: { does(what: string, options: CodeOptions): Square };
   input(name: string, content?: Content): Parcel;
   parcel(name: string, content?: Content): Parcel;
   ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;

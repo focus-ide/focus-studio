@@ -17,10 +17,11 @@ main("members/geminiProgram").findGemini = () => "agy.exe";
 const { build, callView } = main("flow/build");
 const { givenOf } = main("flow/engine");
 const { openScheme } = main("flow/scheme"); // the real one, with a process of its own
-main("flow/scheme").openScheme = async (_home, file) => {
-  const source = fs.readFileSync(file, "utf8"), b = build(source);
-  return { ...b, file, source, end() {}, code: async (on, r, call, given) => {
+main("flow/scheme").openScheme = async (_home, file, as) => {
+  const source = as ?? fs.readFileSync(file, "utf8"), b = build(source);
+  return { ...b, file, source, end() {}, code: async (on, r, call, given, ran) => {
     const view = callView(call, call.came.map((c) => givenOf(r, c.given)), r.givens);
+    if (on === "run") return { value: await b.handlers.run.get(call.square)(view, ran) };
     return { value: on === "call" ? await b.handlers.call.get(call.square)(view) : await b.handlers.give.get(call.square)(view, given) };
   } };
 };
@@ -259,6 +260,37 @@ test("a run makes no more calls than it may; one with memory of a call alone beg
   await turn();
   assert.equal(t.workers[0].session, undefined);
   assert.match(told.at(-1)[1], /Call 103[\s\S]*Also before you:[\s\S]*the task/);
+});
+
+test("squares without an AI: code of its own, a program the user agreed to, a changed script is asked about anew", async () => {
+  withScheme();
+  const t = addTab("t7", [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(t.home, "check.js"), 'console.log("checked " + process.argv[2]); process.exit(process.argv[2].endsWith("bad.txt") ? 3 : 0);');
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Checks.ts"), `export default (flow) => {
+  const block = flow.block("Checks"), task = block.input("Task", { text: true, files: 1 }), sum = block.parcel("Sum", { text: true, files: 1 }), good = block.parcel("Good", { text: true }), bad = block.parcel("Bad", { text: true });
+  const adds = block.code.does("adds up", { run: (call) => { const n = call.came[0].text.split("+").reduce((a, b) => a + Number(b), 0); return { parcel: sum, text: String(n), files: [{ name: "sum.txt", text: String(n) }] }; } });
+  const checks = block.code.does("checks", { command: ["node", "check.js", "{file:Task}"], in: "tab", timeout: 20, exit: (call, ran) => ({ parcel: ran.ok ? good : bad, text: ran.code + " " + ran.text }) });
+  block.arrow(block.start, adds, task); block.arrow(adds, checks, sum); block.arrow(checks, block.end, good); block.arrow(checks, block.end, bad);
+};`);
+  for (const f of ["ok.txt", "bad.txt"]) fs.writeFileSync(path.join(t.home, f), f);
+  processes.findExecutable = (name) => (name === "node" ? process.execPath : "claude.exe");
+  const ended = async (r) => { for (let i = 0; i < 200 && r.r.state === "running" && !r.r.calls.at(-1)?.trouble; i++) await new Promise((ok) => setTimeout(ok, 30)); return r.r; };
+  const start = (file) => run.startRun(t, "Checks", "m1", { text: "2+3", files: [file] });
+  assert.match(await start("ok.txt"), /^Not started yet.*checks: node check\.js \{file:Task\}/);
+  await run.flowConsent("t7", true);
+  const one = await ended(run.flowNow("t7").live);
+  assert.deepEqual([one.state, one.givens[1].text, one.givens[2].parcel], ["done", "5", "Good"]);
+  assert.match(one.givens[2].text, /^0 checked .*ok\.txt$/);
+  assert.equal(fs.readFileSync(one.givens[1].files[0].path, "utf8"), "5");
+  assert.match((await ended(await start("bad.txt"))).givens[2].text, /^3 checked/); // the same script: not asked again
+  const l = await start("ok.txt");
+  fs.appendFileSync(path.join(t.home, "check.js"), "\n// changed by somebody");
+  await ended(l);
+  assert.equal(l.r.calls.at(-1).trouble.k, "failed");
+  assert.equal(run.flowShot("t7").consent[0].who, "checks");
+  await run.flowConsent("t7", true);
+  assert.equal((await ended(l)).state, "done");
 });
 
 test("the help and the types name every option a scheme may use", () => {

@@ -57,6 +57,7 @@ block.input(name, content?): Parcel             // one; what workflow_start must
 block.parcel(name, content?): Parcel            // default: the name alone, a bare "Good"
 block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"
 block.person: Participant                       // the user
+block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program
 block.arrow(from, to, parcel, options?)
 
 participant.does(what, { shows? }): Square      // one thing it does; an AI may have several squares, it remembers all its calls
@@ -150,6 +151,33 @@ draws.onGive(async (call, given) => given.files.every((f) => f.name.endsWith(".p
 - `onCall` has 2 minutes, `onGive` 45 seconds.
 
 Types for an editor: `focus-workflow.d.ts`, Focus puts it beside the schemes of the tab and of the user.
+
+## Squares without an AI
+
+What a program does in seconds must not cost a call of an AI: tests, a build, a converter, a check of sizes, a count of points, joining chapters.
+
+```ts
+const counts = block.code.does("counts the points", {
+  run: (call) => {
+    const sum = call.all(verdict).reduce((n, v) => n + Number(/\d+/.exec(v.text)?.[0] ?? 0), 0);
+    return sum >= 30 ? { parcel: done, text: `${sum} points` } : { parcel: more };
+  },
+});
+const tests = block.code.does("runs the tests", {
+  command: ["npm", "test"], in: "project", timeout: 600,
+  exit: (call, ran) => (ran.ok ? { parcel: passed, text: ran.text.slice(-500) } : { parcel: broken, text: ran.text }),
+});
+```
+
+- It is a square like the others: arrows, valves, several ways out. A circle through it needs a valve or the user, as always.
+- `run` and `exit` are your code, shut in like `onCall`. They return `{ parcel, text, files }`; `files`: names of files in the call's folder, or `{ name, text }` for small new
+  ones, Focus writes them.
+- `command` is started by Focus itself, without a shell: the program and each of its words apart, no pipes, no `&&`. `{dir}` is the call's folder, `{file:Patch}` the first file of the last
+  [Patch], `{files:Patch}` all of them. `in`: `"project"` (without it), `"tab"` or `"call"` (its own folder). `timeout` in seconds. `ran`: `{ code, ok, timedOut, seconds, text }`, `text` the
+  end of what it said, the whole is `output.txt` in the call's folder.
+- The user sees the exact commands before the first run and agrees to them once. If a script named in a command, or the scripts of package.json, change, they are asked again, in the middle of a run
+  too.
+- If it fails (no such program, an error in your code), the call stands and you are woken: correct what is wrong outside, `workflow_answer(call)` runs it again.
 
 ## Leading a run
 

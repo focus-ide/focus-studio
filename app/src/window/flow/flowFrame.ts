@@ -10,7 +10,7 @@ import { familyName } from "../llmIcons.js";
 import { doingText, familyClass } from "../members.js";
 import { aiMark } from "../subs.js";
 import { across, down, type FlowPlan } from "./flowLayout.js";
-import { givensView, holdsLine, parcelChip, parcelColors } from "./flowParts.js";
+import { givensView, holdsLine, parcelChip, parcelColors, sign } from "./flowParts.js";
 import { type FlowPersonApi, PersonSquare } from "./flowPerson.js";
 
 export interface FlowApi extends FlowPersonApi {
@@ -141,6 +141,7 @@ export class FlowFrame {
     row.append(yes, no);
     this.consent.replaceChildren(h("b", "", t("flow.consentTitle")), ...list.map((x) => {
       const line = h("div", "flow-right"), what = h("span", "");
+      if (x.kind === "code") { line.append(this.gear(), h("b", "", x.who), h("code", "", x.what[0])); return line; }
       const runs = x.what.filter((w) => w !== "web");
       if (x.what.includes("web")) what.append(t("flow.consentWeb"));
       if (runs.length) what.append(`${x.what.includes("web") ? "; " : ""}${t("flow.consentRun")} `, ...runs.flatMap((w, i) => [...(i ? [", "] : []), h("code", "", w)]));
@@ -296,13 +297,16 @@ export class FlowFrame {
     return el;
   }
 
+  private gear(): HTMLElement { const g = h("i", "flow-gear"); g.innerHTML = sign("gear"); return g; }
   private square(s: FlowScheme, q: FlowSquare): HTMLElement {
     const r = this.shot!.run, calls = r?.calls.filter((c) => c.square === q.id) ?? [], c = calls.at(-1), on = r?.state === "running" && c && c.state !== "done" ? c : undefined;
-    const el = h("div", `flow-sq ${q.who ? this.who(q.who).cls : "you"}`), row = h("div", "flow-row");
-    if (q.who) row.append(aiMark(this.who(q.who).info), h("b", "", q.who), h("span", "flow-what", q.what));
+    const el = h("div", `flow-sq ${q.code ? "code" : q.who ? this.who(q.who).cls : "you"}`), row = h("div", "flow-row");
+    if (q.code) row.append(this.gear(), h("b", "flow-what", q.what));
+    else if (q.who) row.append(aiMark(this.who(q.who).info), h("b", "", q.who), h("span", "flow-what", q.what));
     else row.append(h("i", "flow-me", t("flow.you")), h("b", "flow-what", q.what));
     if (c && c.n > 1) row.append(h("span", "flow-n", t("flow.round", { no: c.n })));
     el.append(row);
+    if (q.code?.argv) { const cmd = h("code", "flow-cmd", q.code.argv.join(" ")); cmd.title = cmd.textContent!; el.append(cmd); }
     el.classList.toggle("dim", !!r && !c);
     if (!on) return el;
     if (!q.who && on.state === "open") {
@@ -317,6 +321,7 @@ export class FlowFrame {
     }
     const line = h("div", "flow-doing");
     if (on.trouble) { el.classList.add("stuck"); line.textContent = on.trouble.k === "limit" ? t("flow.limitTill", { time: on.trouble.text }) : t("flow.standsWhy", { why: on.trouble.text }); line.title = on.trouble.text; }
+    else if (q.code) { el.classList.add("busy"); line.textContent = t("flow.computes"); }
     else if (on.state === "waiting") line.textContent = t("flow.queued");
     else { el.classList.add("busy"); const w = this.shot!.workers[q.who]; if (w) this.doings.set(w.id, line); }
     el.append(line);

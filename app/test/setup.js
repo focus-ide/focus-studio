@@ -28,11 +28,11 @@ const electron = {
 };
 /** Programs the code wanted to start: each a list of the program and its arguments; none of them starts. */
 const started = [];
-const { execFile: real, fork: realFork } = require("node:child_process");
+const { execFile: real, fork: realFork, spawn: realSpawn } = require("node:child_process");
 let git = false, scheme = false;
 /** The tests of moves work with real git, in their temporary folder. */
 const withGit = () => { git = true; };
-/** The test of a scheme's sandbox starts the real process of a scheme (flow/schemeWorker.js). */
+/** The tests of a scheme's sandbox and of its programs start the real process of a scheme (flow/schemeWorker.js), and node. */
 const withScheme = () => { scheme = true; };
 const start = (file, args, ...rest) => {
   if (git && path.basename(file, ".exe") === "git") return real(file, args, ...rest);
@@ -43,9 +43,10 @@ const start = (file, args, ...rest) => {
 };
 const refuse = () => { throw new Error("no programs in the tests"); };
 const fork = (file, ...rest) => (scheme && path.basename(file) === "schemeWorker.js" ? realFork(file, ...rest) : refuse());
+const spawn = (file, ...rest) => (scheme && file === process.execPath ? realSpawn(file, ...rest) : start(file, ...rest));
 const stands = {
   electron,
-  child_process: { execFile: start, exec: start, spawn: start, fork, execFileSync: refuse, execSync: refuse, spawnSync: refuse },
+  child_process: { execFile: start, exec: start, spawn, fork, execFileSync: refuse, execSync: refuse, spawnSync: refuse },
   "@lydell/node-pty": { spawn: refuse },
   "electron-updater": { autoUpdater: { on: nothing } },
 };

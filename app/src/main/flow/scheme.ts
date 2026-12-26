@@ -4,19 +4,20 @@ import * as fs from "fs";
 import * as path from "path";
 import type { FlowBuild, FlowCall, FlowFault, FlowGiven, FlowRun } from "../../flowTypes";
 import { log } from "../core/log";
+import type { Ran } from "./build";
 import { givenOf } from "./engine";
 import type { SchemeOrder, SchemeReply } from "./schemeWorker";
 
 /** A file that builds longer than this has a loop without an end. */
 const BUILD_MS = 8000;
 /** The scheme's own code on a call; on a given parcel (the AI that gave it waits, and its program for no more than a minute). */
-const CODE_MS = { call: 120_000, give: 45_000 };
+const CODE_MS = { call: 120_000, give: 45_000, run: 120_000 };
 
 export interface Scheme extends FlowBuild {
   file: string;
   source: string;
-  /** Runs onCall, or onGive on what was given: what it returned, or what is wrong in it. */
-  code(on: "call" | "give", r: FlowRun, call: FlowCall, given?: FlowGiven): Promise<{ value?: unknown; fault?: FlowFault }>;
+  /** Runs onCall, onGive on what was given, or the work of a square of code (ran: what its program did): what it returned, or what is wrong in it. */
+  code(on: "call" | "give" | "run", r: FlowRun, call: FlowCall, given?: FlowGiven, ran?: Ran): Promise<{ value?: unknown; fault?: FlowFault }>;
   end(): void;
 }
 
@@ -40,10 +41,10 @@ export async function openScheme(home: string, file: string, as?: string): Promi
   let ended = false, n = 0, now = await raise(home, source), again: Promise<Raised> | undefined;
   const end = () => { ended = true; now.p.kill(); };
   // no code of its own: its process has nothing more to do
-  if (errors(now.built) || !now.built.scheme?.squares.some((q) => q.asks || q.checks)) end();
+  if (errors(now.built) || !now.built.scheme?.squares.some((q) => q.asks || q.checks || q.code)) end();
   return {
     ...now.built, file, source, end,
-    code: async (on, r, call, given) => {
+    code: async (on, r, call, given, ran) => {
       if (!ended && !now.p.connected) now = await (again ??= raise(home, source).finally(() => { again = undefined; })); // the last code hung or broke it: a fresh one
       if (ended) { now.p.kill(); return { fault: { text: "The scheme's process is gone." } }; }
       const { p, waiting } = now, id = ++n;
@@ -51,11 +52,11 @@ export async function openScheme(home: string, file: string, as?: string): Promi
       return new Promise((done) => {
         const late = setTimeout(() => {
           waiting.delete(id);
-          done({ fault: { text: `${on === "call" ? "onCall" : "onGive"} of "${call.square}" did not answer in ${CODE_MS[on] / 1000} seconds.` } });
+          done({ fault: { text: `${{ call: "onCall", give: "onGive", run: "The code" }[on]} of "${call.square}" did not answer in ${CODE_MS[on] / 1000} seconds.` } });
           p.kill(); // it may be in a loop without an end
         }, CODE_MS[on]);
         waiting.set(id, (a) => { clearTimeout(late); done(a); });
-        p.send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: r.givens, given } satisfies SchemeOrder);
+        p.send({ op: "code", id, on, square: call.square, call, came: call.came.flatMap((c) => givenOf(r, c.given) ?? []), givens: r.givens, given, ran } satisfies SchemeOrder);
       });
     },
   };

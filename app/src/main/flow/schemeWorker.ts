@@ -5,7 +5,7 @@ import dgram from "dgram";
 import dns from "dns"; // (the module itself: "* as" gives a copy, and closing that one closes nothing)
 import net from "net";
 import type { FlowBuild, FlowCall, FlowFault, FlowGiven } from "../../flowTypes";
-import { build, type Built, callView, faultOf } from "./build";
+import { build, type Built, callView, faultOf, type Ran } from "./build";
 
 const own = process;
 /** Node's rights know nothing of the network, so it is closed here twice, before the file's code runs: what opens a connection throws,
@@ -25,7 +25,7 @@ function locked() {
 
 /** From scheme.ts: build this file; run its code for a call, or on what was given in it. */
 export type SchemeOrder = { op: "build"; source: string } |
-  { op: "code"; id: number; on: "call" | "give"; call: FlowCall; square: string; came: FlowGiven[]; givens: FlowGiven[]; given?: FlowGiven };
+  { op: "code"; id: number; on: "call" | "give" | "run"; call: FlowCall; square: string; came: FlowGiven[]; givens: FlowGiven[]; given?: FlowGiven; ran?: Ran };
 export type SchemeReply = { op: "built"; build: FlowBuild } | { op: "answer"; id: number; value?: unknown; fault?: FlowFault };
 
 const tell = (r: SchemeReply) => own.send!(r);
@@ -43,7 +43,7 @@ own.on("message", async (o: SchemeOrder) => {
   }
   try {
     const view = callView(o.call, o.came, o.givens), code = built?.handlers;
-    const value = o.on === "call" ? await code?.call.get(o.square)?.(view) : await code?.give.get(o.square)?.(view, o.given!);
+    const value = o.on === "run" ? await code?.run.get(o.square)?.(view, o.ran) : o.on === "call" ? await code?.call.get(o.square)?.(view) : await code?.give.get(o.square)?.(view, o.given!);
     tell({ op: "answer", id: o.id, value: plainly(value) });
   } catch (e) { tell({ op: "answer", id: o.id, fault: faultOf(e, source) }); }
 });

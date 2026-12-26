@@ -18,7 +18,10 @@ export interface FlowAi {
 }
 /** One thing a participant does: a call of it. who: an AI's name, "" = the person. shows: parcels put before it as they are at the
  *  call. asks, checks: the scheme's own code runs before the call and on what was given. */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; at: FlowAt }
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; code?: FlowCode; at: FlowAt }
+/** A square without an AI (who: "code"): the scheme's own code works out what it gives; with argv Focus runs that program first, the user
+ *  has agreed to it. in: where it runs; timeout: seconds. */
+export interface FlowCode { argv?: string[]; in?: "project" | "tab" | "call"; timeout?: number }
 /** Carries one parcel. from: a square's id or "start"; to: a square's id or "end".
  *  rounds: the valve - the parcel that is the rounds-th to come goes to `then` instead. context: it comes along, it wakes nobody.
  *  back: it leads up, backThen: its way to `then` does (both found by the build). button: the person's button for it. */
@@ -66,6 +69,6 @@ export interface FlowShot {
   consent?: FlowRights[];
 }
 /** What an AI of a scheme asks to do without a question: "web", or commands by their beginnings. */
-export interface FlowRights { who: string; kind: MemberKind; what: string[] }
+export interface FlowRights { who: string; kind: MemberKind | "code"; what: string[]; /** Of the scripts it runs: other contents are asked about anew. */ seal?: string }
 /** The user's answer at their square. files: paths; picked: numbers from 1. */
 export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[] }

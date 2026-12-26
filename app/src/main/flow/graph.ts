@@ -1,6 +1,9 @@
 // A scheme as a graph: which arrows lead back, what is above a square, circles that nothing would stop.
 import type { FlowArrow, FlowFault, FlowScheme } from "../../flowTypes";
 
+/** Who stands in a square without an AI. */
+export const CODE = "code";
+
 type Arrows = Pick<FlowArrow, "id" | "from" | "to">[];
 
 /** Everything that can be reached from a point by these arrows (the point itself only through a circle). */

@@ -1,16 +1,17 @@
 // The workflows of the tabs: the scheme that is open in each, its run, the participants at work. The rules of the course are in
 // engine.ts; here the AIs are started and called, their limits and failures are seen to, the parcels are kept in the tab's folder.
+import type { ChildProcess } from "child_process";
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowCall, FlowFile, FlowGiven, FlowKind, FlowRights, FlowRun, FlowScheme, FlowShot } from "../../flowTypes";
+import type { FlowAi, FlowCall, FlowFile, FlowGiven, FlowKind, FlowRights, FlowRun, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { inFolder, realPath } from "../core/folders";
 import { log } from "../core/log";
 import { lookAtClock, onWake } from "../core/asleep";
-import { commonBinDirs, findExecutable } from "../core/processes";
+import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import { newest, writeSafe } from "../core/safeFile";
 import { loadSettings, saveSettings } from "../core/settings";
 import { tr, uiLang } from "../core/strings";
@@ -25,6 +26,8 @@ import { memberSend } from "../members/terminalInput";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, callOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pickFrom, refusal, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
+import { filled, runCommand, sealOf } from "./command";
+import { CODE } from "./graph";
 import { findFlow, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
 import { faultLine } from "./words";
@@ -42,14 +45,17 @@ interface Live {
   unsaved?: true;
   /** The conversations its participants had before Focus was closed: a run that goes on takes them up. */
   talks?: Record<string, { session?: string; sub?: string }>;
+  /** Programs that run for its squares of code. */
+  procs: Set<ChildProcess>;
   timer?: NodeJS.Timeout; soon?: NodeJS.Timeout;
 }
 /** What was done about a call: note, refs - what the scheme's code added to it; nudged - its participant was told that its turn ended
  *  with nothing given; restarted - its program was started again; until - its program itself said that the limit is used up, no look
  *  before then; more - words that wait for that. */
 interface Ask { note?: string; refs?: string[]; nudged?: true; restarted?: true; until?: number; more?: string }
-/** A start that waits for the user's word about what the AIs may do without a question. */
-interface Wish { by: string; input: { text: string; files: string[] }; most?: number; rights: FlowRights[] }
+/** A start that waits for the user's word about what the AIs may do without a question and which programs run. call: not a start but a
+ *  call of the run under way, whose script is not the one they agreed to any more. */
+interface Wish { by: string; input: { text: string; files: string[] }; most?: number; rights: FlowRights[]; call?: number }
 interface Flow { wish?: Wish; name: string; file: string; draft: Scheme; good?: FlowScheme; live?: Live; watch?: fs.FSWatcher; again?: NodeJS.Timeout }
 
 const flows = new Map<string, Flow>();
@@ -149,7 +155,7 @@ function lastRun(t: Tab, name: string, scheme: Scheme): Live | undefined {
   } catch { /* not a run's folder, or cut */ }
   return undefined;
 }
-const idle = () => ({ workers: new Map<string, Member>(), asks: new Map<number, Ask>(), taking: new Set<number>(), notes: new Map<number, string>(), unheard: new Set<number>() });
+const idle = () => ({ workers: new Map<string, Member>(), asks: new Map<number, Ask>(), taking: new Set<number>(), notes: new Map<number, string>(), unheard: new Set<number>(), procs: new Set<ChildProcess>() });
 const runNumbers = (t: Tab): number[] => {
   try { return fs.readdirSync(runsDir(t)).filter((n) => /^\d+$/.test(n)).map(Number).sort((a, b) => a - b); } catch { return []; }
 };
@@ -221,7 +227,10 @@ export async function flowSeen(id: string): Promise<FlowShot | undefined> {
 const program = { claude: () => findExecutable("claude", commonBinDirs), codex: findCodex, gemini: findGemini };
 export const installed = (): MemberKind[] => (["claude", "codex", "gemini"] as const).filter((k) => !!program[k]());
 
-const rightsOf = (s: FlowScheme): FlowRights[] => s.ais.flatMap((a) => (a.allow ? [{ who: a.name, kind: a.kind, what: a.allow }] : []));
+/** Where a square of code runs its program. */
+const cwdOf = (t: Tab, q: FlowSquare, dir: string) => (q.code!.in === "call" ? dir : q.code!.in === "tab" ? t.home : t.project || t.home);
+const rightsOf = (t: Tab, s: FlowScheme): FlowRights[] => [...s.ais.flatMap((a) => (a.allow ? [{ who: a.name, kind: a.kind, what: a.allow }] : [])),
+  ...s.squares.flatMap((q) => (q.code?.argv ? [{ who: q.what, kind: CODE as "code", what: [q.code.argv.join(" ")], seal: sealOf(q.code, cwdOf(t, q, "")) }] : []))];
 /** What the user agreed to: this scheme's list as it is. Another name or another list is asked about anew. */
 const consentKey = (name: string, rights: FlowRights[]) => createHash("sha1").update(JSON.stringify([name, rights])).digest("hex");
 const agreed = (name: string, rights: FlowRights[]) => !rights.length || !!loadSettings().flowConsents?.includes(consentKey(name, rights));
@@ -231,7 +240,11 @@ export async function flowConsent(id: string, yes: boolean) {
   if (!t || !f || !w) return;
   f.wish = undefined;
   const say = (key: string, why = "") => { const to = memberOf(id, w.by) ?? presentIn(t)[0]; postToChat(id, "focus", tr(key, { name: f.name, why }), to ? { to: [to.id] } : { quiet: true }); };
-  if (yes) {
+  if (w.call !== undefined) {
+    const l = running(f), c = l && callOf(l.r, w.call);
+    if (yes) saveSettings({ flowConsents: [...(loadSettings().flowConsents ?? []), consentKey(f.name, w.rights)].slice(-200) });
+    if (yes && l && c?.trouble) { c.trouble = undefined; step(l); }
+  } else if (yes) {
     saveSettings({ flowConsents: [...(loadSettings().flowConsents ?? []), consentKey(f.name, w.rights)].slice(-200) });
     const l = await startRun(t, f.name, w.by, w.input, w.most);
     if (typeof l === "string") say("flow.notBegun", l); else say("flow.begun");
@@ -257,12 +270,12 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
     if (typeof files === "string") return `Not started. ${files}`;
     const wrong = wrongIn(parcelOf(s, s.input)!, { text: input.text, files });
     if (wrong) return `Not started. The input ${wrong} Ask the user for what is missing, do not make it up.`;
-    const rights = rightsOf(s);
+    const rights = rightsOf(t, s);
     if (!agreed(name, rights)) {
       const f = flows.get(t.id)?.name === name ? flows.get(t.id)! : adopt(t, name, scheme, true);
       f.wish = { by, input, most, rights };
       show(t.id, true);
-      return `Not started yet: the Workflow frame asks the user whether its AIs may do this without a question: ${rights.map((x) => `${x.who}: ${x.what.join(", ")}`).join("; ")}. When they agree it starts by itself and you are told. ` +
+      return `Not started yet: the Workflow frame asks the user whether this may be done without a question: ${rights.map((x) => `${x.who}: ${x.what.join(", ")}`).join("; ")}. When they agree it starts by itself and you are told. ` +
         "Say in the chat in a few words that their word is needed there and what for.";
     }
     dir = path.join(runsDir(t), String(no));
@@ -323,6 +336,7 @@ export async function resumeRun(t: Tab, by = ""): Promise<Live | string> {
       if (c.state !== "open") { if (c.state === "waiting") { live.asks.delete(c.id); if (c.trouble?.k !== "failed") c.trouble = undefined; } continue; }
       c.askedAt = Date.now();
       if (!who) continue;
+      if (who === CODE) { c.state = "waiting"; c.trouble = undefined; live.asks.delete(c.id); continue; } // worked out anew
       const m = workerOf(live, who), a: Ask = live.asks.get(c.id) ?? {};
       live.asks.set(c.id, a);
       c.trouble = undefined;
@@ -413,25 +427,65 @@ function step(l: Live) {
     const who = squareOf(l.s, c.square)!.who;
     if (!who) { Object.assign(c, { state: "open", askedAt: Date.now() }); tell(l, "flow.yourTurn", { square: squareName(l, c) }, { quiet: true }); continue; }
     if (l.asks.has(c.id) || c.trouble?.k === "failed") continue;
+    const failed = (a: Ask) => (e: unknown) => {
+      if (l.r.state !== "running" || l.asks.get(c.id) !== a) return;
+      // the call is made again when the one who leads says so (answerByAi)
+      l.asks.delete(c.id);
+      c.state = "waiting";
+      trouble(l, c, "failed", e instanceof Error ? e.message : String(e));
+    };
+    if (who === CODE) {
+      const a: Ask = {};
+      l.asks.set(c.id, a);
+      Object.assign(c, { state: "open", askedAt: Date.now(), trouble: undefined });
+      void compute(l, c, a).catch(failed(a));
+      continue;
+    }
     const m = workerOf(l, who), till = heldTill(m);
     if (!free(m)) continue; // its turn's end comes back here
     if (till) { held(l, c, m, till); continue; }
-    const made = l.r.calls.filter((x) => x.askedAt && squareOf(l.s, x.square)!.who).length;
+    const made = madeCalls(l);
     if (l.r.most && made >= l.r.most) { if (c.trouble?.k !== "most") trouble(l, c, "most", tr("flow.most", { no: made })); continue; }
     c.trouble = undefined;
     const a: Ask = {};
     l.asks.set(c.id, a);
-    void ask(l, c, m, a).catch((e) => {
-      if (l.r.state !== "running" || l.asks.get(c.id) !== a) return;
-      // the call is made again when the one who leads says so (answerByAi)
-      l.asks.delete(c.id);
-      m.inbox = [];
-      c.state = "waiting";
-      trouble(l, c, "failed", e instanceof Error ? e.message : String(e));
-    });
+    void ask(l, c, m, a).catch((e) => { if (l.asks.get(c.id) === a) m.inbox = []; failed(a)(e); });
   }
   save(l);
   show(l.tab.id);
+}
+const madeCalls = (l: Live) => l.r.calls.filter((c) => { const who = squareOf(l.s, c.square)!.who; return c.askedAt && who && who !== CODE; }).length;
+
+/** A square without an AI: its program runs, if it has one, then the scheme's code says what is given. */
+async function compute(l: Live, c: FlowCall, a: Ask) {
+  const q = squareOf(l.s, c.square)!, t = l.tab, dir = callDir(l, c), cwd = cwdOf(t, q, dir), gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
+  fs.mkdirSync(dir, { recursive: true });
+  let ran: Awaited<ReturnType<typeof runCommand>> | undefined;
+  if (q.code!.argv) {
+    const rights = rightsOf(t, l.s), f = flows.get(t.id)!;
+    if (!agreed(l.name, rights)) { // an AI of the run, or anybody else, changed the script meanwhile
+      f.wish = { by: l.by, input: { text: "", files: [] }, rights, call: c.id };
+      throw new Error(tr("flow.scriptChanged"));
+    }
+    const last = (name: string) => l.r.givens.filter((g) => g.parcel === name).at(-1)?.files.map((x) => x.path) ?? [];
+    let p: ChildProcess | undefined;
+    ran = await runCommand(filled(q.code!.argv, dir, last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); }).finally(() => { if (p) l.procs.delete(p); });
+    if (gone()) return;
+  }
+  const x = await l.scheme.code("run", l.r, c, undefined, ran);
+  if (gone()) return;
+  if (x.fault) throw new Error(faultLine(x.fault, shownFile(t.home, l.scheme.file)));
+  const v = x.value as { parcel?: unknown; text?: unknown; files?: unknown; pick?: unknown } | undefined, name = typeof v?.parcel === "string" ? v.parcel : (v?.parcel as { name?: string } | undefined)?.name;
+  if (!v || !name) throw new Error("The square's code returned no parcel: it must return { parcel, text, files }.");
+  const files = (Array.isArray(v.files) ? v.files : []).map((one: unknown) => {
+    if (typeof one === "string") return path.resolve(dir, one);
+    const o = one as { name?: unknown; text?: unknown }, to = path.join(dir, path.basename(String(o?.name ?? "").replace(/[<>:"|?*\x00-\x1f]/g, "_")));
+    if (!o?.name || typeof o.text !== "string" || to === dir) throw new Error("files: names of files that lie in the call's folder, or { name, text } for new ones.");
+    fs.writeFileSync(to, o.text);
+    return to;
+  });
+  const why = await take(l, c, { parcel: name, text: typeof v.text === "string" ? v.text : undefined, files, picked: Array.isArray(v.pick) ? v.pick.map(Number) : undefined }, { only: [t.home, t.project, t.repo ?? ""].filter(Boolean) });
+  if (why && !gone()) throw new Error(why);
 }
 const callDir = (l: Live, c: FlowCall) => path.join(l.dir, `call-${c.id}`);
 
@@ -596,12 +650,19 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   const who = squareOf(l.s, c.square)!.who, m = l.workers.get(who);
   if (who) {
     const text = a.text.trim(), ask = l.asks.get(c.id), till = m && heldTill(m);
-    if (!text) return "text is empty: say what the participant needs to go on.";
+    if (!text && who !== CODE) return "text is empty: say what the participant needs to go on.";
+    if (who === CODE) {
+      if (c.trouble?.k !== "failed") return `Call ${c.id} is being worked out: nothing is to be said to it.`;
+      if (flows.get(id)?.wish) return "Its script was changed: the Workflow frame asks the user about it.";
+      c.trouble = undefined;
+      step(l);
+      return `Call ${c.id} is made again.`;
+    }
     if (l.taking.has(c.id)) return `What ${who} gave in call ${c.id} is being checked right now: look again in a minute.`;
     if (c.state !== "open" || !m || !ask) {
       l.notes.set(c.id, text); // it goes along when the call is made
       if (c.trouble?.k === "most") {
-        l.r.most = l.r.calls.filter((x) => x.askedAt && squareOf(l.s, x.square)!.who).length + MORE_CALLS;
+        l.r.most = madeCalls(l) + MORE_CALLS;
         c.trouble = undefined;
         step(l);
         return `The run may make ${MORE_CALLS} more calls; call ${c.id} is made.`;
@@ -643,6 +704,7 @@ function over(l: Live, end: boolean) {
   clearInterval(l.timer);
   clearTimeout(l.soon);
   l.scheme.end();
+  for (const p of l.procs) if (p.pid) killAll(p.pid, () => undefined);
   for (const m of l.workers.values()) { m.inbox = []; if (end) stopMember(m); m.gone = true; } // (nothing starts it again)
   log(`workflow [${l.tab.id}]: run ${l.r.no} is ${l.r.state}`);
   save(l);
