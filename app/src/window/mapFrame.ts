@@ -142,7 +142,9 @@ export class MapFrame {
     const th = themeOf(this.page);
     for (const v of this.views.values()) try { v.inst?.theme?.(th); } catch (e) { console.error(e); }
   }
+  private gone = false;
   dispose() {
+    this.gone = true;
     this.closeMenu();
     for (const v of this.views.values()) try { v.inst?.destroy(); } catch (e) { console.error(e); }
   }
@@ -264,6 +266,7 @@ export class MapFrame {
       if (!v.inst) {
         try {
           const mod = await import(v.info.url);
+          if (this.gone) return; // the tab was closed meanwhile
           v.seen = this.data[key];
           v.mount.textContent = ""; // a retry after a failed render
           // A view with strings.json of its own looks its keys up there first, then in app/i18n.
