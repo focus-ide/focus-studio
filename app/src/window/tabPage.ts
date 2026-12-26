@@ -216,7 +216,9 @@ export class TabPage {
     x.setAttribute("aria-label", t("tab.close"));
     x.innerHTML = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.8 1.8l6.4 6.4M8.2 1.8 1.8 8.2"/></svg>';
     // marks: .mark = this tab's kind (worktree / review / starting), .new = new changes; drawn by CSS from the tab's classes
-    this.tabEl.append(this.stateEl, h("span", "mark"), this.tkEl, this.nameEl, h("span", "new"), this.topicEl, x);
+    const say = h("span", "say");
+    say.append(h("i"));
+    this.tabEl.append(say, this.stateEl, h("span", "mark"), this.tkEl, this.nameEl, h("span", "new"), this.topicEl, x);
     tabStrip.add(this.tabEl);
     this.tabEl.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
