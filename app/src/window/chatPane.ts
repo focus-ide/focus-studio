@@ -18,6 +18,7 @@ import { whoEl, whoLine } from "./llmIcons.js";
 import { Suggest, afterName } from "./suggest.js";
 import { toWav, probe, grabFrames, IMAGE_FILE, MEDIA_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC } from "./clips.js";
 import { drag, h, named } from "./helpers.js";
+import { fileUrl, viewPicture } from "./pictureView.js";
 import { fitText, VoiceInput } from "./voiceInput.js";
 
 const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
@@ -36,8 +37,6 @@ const SEEN = 40;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
-/** A local image file as an address the page may show (file: is allowed for images). */
-const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
 /** The largest a chat picture shows (.chat-imgs img in styles/chat.css) and a video (.chat-media video): each cell gets its
  *  final size from the picture's known size before anything loads, so nothing moves as pictures come and go. */
 const IMG_W = 180, IMG_H = 130, VIDEO_H = 220;
@@ -561,7 +560,7 @@ export class ChatPane {
         img.addEventListener("error", () => { // a thumbnail gone: the image itself
           if (img.dataset.near && !img.dataset.whole) { img.dataset.whole = "1"; img.src = fileUrl(p); }
         });
-        img.addEventListener("click", (e) => { e.stopPropagation(); this.view(p); });
+        img.addEventListener("click", (e) => { e.stopPropagation(); viewPicture(this.page, p); });
         // each image has its own copy icon: the picture itself onto the clipboard
         const cell = h("span", "chat-img");
         const copy = this.copyBtn("chat-img-copy", t("chat.copyImage"), () => this.api.chatCopyImage(p));
@@ -898,24 +897,6 @@ export class ChatPane {
     this.thumbs.appendChild(el);
     this.thumbs.hidden = false;
     this.addPending({ path: file, el }, t("chat.removeImage"));
-  }
-
-  /** An image of the chat, large, over this tab (a click or Esc closes it). */
-  private view(p: string) {
-    const back = h("div", "chat-view");
-    const img = document.createElement("img");
-    img.src = fileUrl(p);
-    back.title = t("chat.closeImage");
-    back.appendChild(img);
-    const close = () => { document.removeEventListener("keydown", key, true); back.remove(); };
-    const key = (e: KeyboardEvent) => {
-      if (!back.isConnected) { close(); return; } // its tab is closed
-      if (e.key !== "Escape" || getComputedStyle(back).visibility === "hidden") return;
-      e.preventDefault(); e.stopPropagation(); close();
-    };
-    back.addEventListener("click", close);
-    document.addEventListener("keydown", key, true);
-    this.page.appendChild(back);
   }
 
   private scrollEnd() { this.ended = true; this.lastTop = Infinity; this.list.scrollTop = this.list.scrollHeight; }
