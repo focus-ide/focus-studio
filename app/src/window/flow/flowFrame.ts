@@ -26,9 +26,6 @@ export interface FlowApi extends FlowPersonApi {
   flowCut(id: string): Promise<{ what: string; files: number }[]>;
   /** "" when it goes on, else why not. */
   flowResume(id: string): Promise<string>;
-  /** The workflows a new tab can start with: those that come with Focus, the person's own; the folder of these. */
-  flowList(): Promise<{ ready: string[]; own: string[] }>;
-  flowFolder(): void;
   onFlow(cb: (id: string, shot: FlowShot | undefined, front: boolean) => void): void;
 }
 

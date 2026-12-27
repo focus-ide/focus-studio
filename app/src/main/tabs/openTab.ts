@@ -26,12 +26,13 @@ import { tabOfFolder } from "./earlierTabs";
 import { tabFolders, isTabFolder, newHome } from "./tabFolders";
 import { placeFields, placeFor, placeWord, savePlace } from "./tabPlace";
 import { titleOf } from "./tabTitle";
+import { beginWith, templateLine } from "./templates";
 import { memberInfo, newMember, type Place, presentIn, type Tab, tabs } from "./tabs";
 
 /** What the window asks for (one of): the AIs of an empty tab (one: kind and sub); a message from another tab, in its project
- *  (kinds: the AIs the sender, by, wants for it); a workflow by its name ("": a new one is to be made, in a tab without AIs: the person adds them); an earlier tab by its folder; a tab of the last run by its key; a folder (--project). */
+ *  (kinds: the AIs the sender, by, wants for it); a template by its name ("": a new one is to be made, in an empty tab without AIs); an earlier tab by its folder; a tab of the last run by its key; a folder (--project). */
 interface CreateOpts {
-  kind?: MemberKind; sub?: string; ais?: AiPick[]; kinds?: MemberKind[]; by?: { tab: string; ai: string }; message?: string; home?: string; restored?: boolean; key?: string; project?: string; repo?: string; flow?: string;
+  kind?: MemberKind; sub?: string; ais?: AiPick[]; kinds?: MemberKind[]; by?: { tab: string; ai: string }; message?: string; home?: string; restored?: boolean; key?: string; project?: string; repo?: string; template?: string;
 }
 
 let tabSeq = 0;
@@ -49,13 +50,13 @@ async function createTab(o: CreateOpts): Promise<TabInfo | { error: string }> {
   const id = saved && !tabs.has(saved.key) ? saved.key : `t${Date.now().toString(36)}${++tabSeq}`;
   tabFolders.set(id, dir);
   const st = tabState(id), last = loadSettings();
+  const begun = o.template === undefined ? undefined : beginWith(o.template, st, dir);
   if (!st.members) {
     const ais = o.ais?.length ? o.ais : o.kinds?.length ? o.kinds.map((k) => pickFor(k, o.by?.tab, o.by?.ai))
-      : o.kind ? [{ kind: o.kind, sub: o.sub }] : o.flow === "" ? [] : [lastPick(last.lastKind ?? "claude")];
+      : o.kind ? [{ kind: o.kind, sub: o.sub }] : begun ?? [lastPick(last.lastKind ?? "claude")];
     st.members = firstMembers(ais.map((x) => (subGone(x) ? { kind: x.kind } : x)));
     if (o.kind) noteLast(st.members[0]);
   }
-  if (o.flow !== undefined) st.flow = o.flow;
   const tab: Tab = { id, home: dir, project: dir, thin: false, port: 0, members: [], starting: true,
     skin: saved ? saved.skin ?? skinOf(repo ?? st.place?.repo) : last.lastSkin ?? skinOf(repo) };
   tab.members = st.members.map((i) => newMember(tab, i));
@@ -102,7 +103,7 @@ async function prepareTab(tab: Tab, want: Partial<Place>, o: CreateOpts) {
   if (want.branch && want.thin === false && tab.thin) // it was in the main folder when Focus closed
     postToChat(tab.id, "focus", tr("main.switchedOut", { branch: want.branch, path: tab.project }), { quiet: true });
   if (lost) postToChat(tab.id, "focus", tr("main.placeLost", { why: lost, place: placeWord(tab) }), { quiet: true });
-  if (o.flow !== undefined) postToChat(tab.id, "focus", tr(o.flow ? "flow.opened" : "flow.toMake", { name: o.flow }), { quiet: true });
+  if (o.template !== undefined) postToChat(tab.id, "focus", templateLine(tabState(tab.id)), { quiet: true });
   if (o.message) postToChat(tab.id, "focus", o.message);
   for (const m of presentIn(tab)) if (m.want) startMember(m);
   autoCheckAll();

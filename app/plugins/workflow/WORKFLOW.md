@@ -11,10 +11,11 @@ Focus looks for a workflow by its name in three folders, in this order, anew eac
 | Folder | What is in it |
 |---|---|
 | `workflow/` of the tab's folder | schemes of this tab alone: a task's own scheme, a change to try |
-| `%APPDATA%\Focus\plugins\workflow\` (macOS: `~/Library/Application Support/Focus/plugins/workflow/`) | the user's own: in every tab and in the menu "+" → Workflow. Put a scheme here when the user wants to keep it. Updates of Focus never touch it |
+| `%APPDATA%\Focus\plugins\workflow\` (macOS: `~/Library/Application Support/Focus/plugins/workflow/`) | the user's own: in every tab and in the menu "+" → "Templates". Put a scheme here when the user wants to keep it. Updates of Focus never touch it |
 | the folder of this file, `en/` and `ru/` | those that come with Focus: working sources to read and copy from. Do not edit them here, an update brings them anew |
 
-The names in the menu are the names of the files. `workflow_open()` without a name lists what is there now, folder by folder.
+A template (`template_save`) keeps a scheme together with the frames around it and the AIs that lead it: when the user asks to save the tab or a template, that is the tool; the scheme's file goes
+into it by itself. The names in the menu are the names of the templates and of the files here. `workflow_open()` without a name lists what is there now, folder by folder.
 
 Do not begin from nothing: find the ready scheme that is nearest to the task, copy it, change the copy. "Sketches": one makes, one checks, the user chooses. "Bug fix": a program
 runs the tests, another AI reads the change. "Picture series": single things are returned. "Long text": a plan, every chapter with rounds of its own, joined by code.

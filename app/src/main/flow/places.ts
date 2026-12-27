@@ -1,6 +1,6 @@
 // Where workflows are looked for, anew each time, so that a file put there is found at once: the tab's own folder (a scheme for this
 // tab alone), the person's folder of plugins, the ones that come with Focus. The first that has the name counts.
-import { app, shell } from "electron";
+import { app } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { inFolder } from "../core/folders";
@@ -51,4 +51,3 @@ export function prepareOwn() {
     if (!fs.existsSync(readme)) fs.writeFileSync(readme, `# Workflow\n\n${tr("flow.readme")}\n\n- ${tr("flow.readmeHelp")}: ${helpFile()}\n- ${tr("flow.readmeReady")}: ${readyRoot()}\n`);
   } catch (e) { log(`the plugins' folder: ${e}`); }
 }
-export const openOwn = () => { prepareOwn(); void shell.openPath(ownRoot()); };

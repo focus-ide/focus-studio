@@ -209,8 +209,8 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowGet: (id: string, seen: boolean) => ipcRenderer.invoke("flow-get", id, seen),
   flowGive: (id: string, call: number, a: unknown) => ipcRenderer.invoke("flow-give", id, call, a),
   flowSay: (id: string, square: string, call: number | undefined, text: string) => ipcRenderer.invoke("flow-say", id, square, call, text), // into a square's chat
-  flowList: () => ipcRenderer.invoke("flow-list"),
-  flowFolder: () => ipcRenderer.send("flow-folder"),
+  templateList: () => ipcRenderer.invoke("template-list"),
+  templateFolder: () => ipcRenderer.send("template-folder"),
   flowStop: (id: string, no: number) => ipcRenderer.send("flow-stop", id, no),
   flowConsent: (id: string, yes: boolean) => ipcRenderer.send("flow-consent", id, yes), // what its AIs may do without a question
   flowCut: (id: string) => ipcRenderer.invoke("flow-cut", id),

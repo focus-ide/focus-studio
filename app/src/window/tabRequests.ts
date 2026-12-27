@@ -1,10 +1,11 @@
 // What the AIs of a tab ask Focus for (their tools' calls, brought by the tab's server): a frame on the page, a project or
 // a branch, another tab, the board, the result, the chat, a report. Each request gets an answer in words for the AI.
 import type { JumpAnswer } from "../bridge.js";
-import type { FrameKind, FrameSet, MemberKind } from "../tabTypes.js";
+import type { FrameKind, MemberKind } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { showError } from "./confirmDialogs.js";
-import { SETS, SET_IDS } from "./frames.js";
+import { HOW } from "./arrange.js";
+import { type ReadySet, SETS, SET_IDS } from "./frames.js";
 import { words } from "./helpers.js";
 import { t } from "./i18n.js";
 import { KINDS } from "./llmIcons.js";
@@ -106,18 +107,21 @@ export class TabRequests {
 
   /** The frames tool: a set chosen by an AI; the answer is what the page shows now. */
   private framesTool(msg: any, agent: string): string {
-    const set = String(msg.set ?? "") as FrameSet;
+    const set = String(msg.set ?? "").trim();
     if (msg.op === "set") {
-      if (!SET_IDS.includes(set)) return `No set "${set}". Sets: ${SET_IDS.join(", ")}.`;
-      this.page.frames.choose(set, agent);
+      if ((SET_IDS as string[]).includes(set)) this.page.frames.choose(set as ReadySet, agent);
+      else {
+        const why = this.page.frames.arrange(set, agent);
+        if (why) return `"${set}" is neither a ready set nor an arrangement: ${why}. Ready sets: ${SET_IDS.join(", ")}. ${HOW}`;
+      }
     }
     return this.framesNow();
   }
   private framesNow(): string {
-    const { set, frames, by } = this.page.frames.info;
+    const { set, frames, by, own } = this.page.frames.info;
     const who = by === "user" ? "the user" : by === "focus" ? "Focus" : this.page.members.name(by);
-    return `On the page now: set "${set}" (${frames.join(", ") || "nothing beside the chat"}), chosen by ${who}.` +
-      (SETS[set].git && !frames.includes("git") ? " Git has no place there: the tab is in no project yet." : "") +
+    return `On the page now: ${own ? `your own arrangement, "${own}"` : `set "${set}" (${frames.join(", ") || "nothing beside the chat"})`}, chosen by ${who}.` +
+      (set !== "own" && SETS[set].git && !frames.includes("git") ? " Git has no place there: the tab is in no project yet." : "") +
       ` YouTube is ${this.page.frames.has("youtube") ? "open" : "folded"}.`;
   }
 

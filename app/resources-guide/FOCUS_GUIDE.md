@@ -90,9 +90,8 @@ bar moves the chat to the left side and back.
 - **Claude**, **GPT** (ChatGPT), **Gemini** - a new tab with this AI (more can be added in the tab at any time). One that is not on the
   computer stands below the others, grey, "not installed"; a click opens the page that tells how to install it. With two
   subscriptions of one AI there is a line for each (see "Subscriptions");
-- **Workflow** - beside it come out the workflows that come with Focus, the user's own, "New workflow…" and "Folder with my workflows…" (see
-  "Workflow"). A tab with a ready one gets the AI that was last taken alone; "New workflow…" opens a tab without
-  AIs, the user adds them with the `+` above its chat;
+- **Templates** - beside it come out the templates that come with Focus, the user's own, "New template…" and "Folder with my templates…" (see
+  "Templates");
 - **Open an earlier one** - the last earlier tabs, **All earlier tabs…** (a window with all of them) and **Import…**.
 
 A project is not chosen here: name it in the chat (see "Projects").
@@ -347,6 +346,10 @@ a set in the chat ("show git", "open the board").
 | Workflow (`workflow`) | the workflow's scheme and its run |
 | Workflow and result (`workflow_result`) | the scheme, the result |
 
+| Own arrangement | what the user asked for: any of the frames, side by side and under one another, as "git 25 \| workflow / board 30" says |
+
+- **An arrangement of one's own.** "Git at the left, the workflow in the middle, the board under them": the AI lays the frames out so. All its borders are dragged, the shares are kept with the
+  tab. A frame somebody opens that has no place in it comes beside the others.
 - **Git** — a narrow column at the edge away from the chat (see "Git panel"), of one width in all sets. A tab that is in no
   project has no git column beside the map.
 - **Map** — the change map and, when an AI has drawn there, the canvas (see "Change map", "Canvas"). **Board** — a whiteboard shared with the AIs.
@@ -868,6 +871,19 @@ data work; each tab's page has its own storage).
     on the graphics card). The sign in a window's corner shows it alone.
   - In the Workflow frame files open here by a click; "Side by side" and "By rounds" under them open several.
 
+## Templates
+
+A template is what a tab begins with: which frames stand where and at which side the chat, a workflow, the AIs with their models, and words to them about what is made there. It does not hold the
+project, the chat and the files of the work.
+
+- **Opening one**: `+` → "Templates" → its name. With Focus come "Sketches", "Bug fix", "Picture series", "Long text": each a workflow (see "Workflow") with its frames. When a template names no AIs
+  the tab gets the one that was last taken alone.
+- **Making one**: `+` → "Templates" → "New template…": an empty tab, nothing stands in it and nobody. Add an AI with the `+` above the chat, tell it which frames are to stand where and which workflow you
+  need, try it out, then ask it to save the template. "Save this tab as a template" works in any other tab too.
+- **Changing one**: open it, change what you want with the AI, ask to save it under the same name. A tab works on a copy of the workflow, so the template stays as it was until then.
+- Each is a folder with `template.json` and the file of its workflow in `%APPDATA%\Focus\plugins\template\` (macOS: `~/Library/Application Support/Focus/plugins/template/`), found without a restart; updates never touch
+  them. A workflow of the user's own that is in no template (`plugins\workflow\`) stands in the menu among them.
+
 ## Workflow
 
 A workflow is a scheme by which AIs and the user hand work to each other: for example one AI draws sketches, another compares them
@@ -904,8 +920,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   those that come with Focus: "Sketches", "Bug fix", "Picture series", "Long text". The AIs write new ones at the user's word: "save this workflow" puts it into the
   user's folder. An edit during a run counts from the next start. A scheme's code runs apart from Focus: it reads the tab's folder, writes nothing
   and has no network. Before writing or changing one read `WORKFLOW.md`, the whole API, in the folder of those that come with Focus.
-- **Starting one**: `+` → "Workflow" → its name: a new tab with the scheme on the left and an AI in the chat, tell it what is to be made. "New workflow…" - the
-  same with an empty scheme and without an AI: add those you need with the `+` above the chat, say who does what, the AI draws it up. In any other tab ask for it in the chat.
+- **Starting one**: `+` → "Templates" → its name: a new tab with the scheme and an AI in the chat, tell it what is to be made. A new one is written by an AI at your word: in a new template or in any other
+  tab.
 
 ## YouTube
 
@@ -992,9 +1008,13 @@ Git and the place the tools look at:
 
 Frames of the AIs' half:
 - `frames_set(set)` — the set of frames beside the chat: none, git, code, code_result, result, board,
-  board_result, map_board, workflow, workflow_result.
+  board_result, map_board, workflow, workflow_result; or an arrangement of one's own, "git 25 | workflow / board 30": `|` side by side, `/` under it, brackets for a
+  group, numbers for percents.
 - `frames_get()` — the set that is there and who chose it.
 - `youtube_open(url?)`, `youtube_pause()`, `youtube_play()`, `youtube_fold()`.
+
+Templates (see "Templates"):
+- `template_save(name, about?, words?)` — keeps the tab as a template of the user's own: its frames, the open workflow, the AIs, the words to them.
 
 Workflow (see "Workflow"):
 - `workflow_open(name?)` — open a scheme of the tab, of the user or one that comes with Focus: draws it and answers with it in words or

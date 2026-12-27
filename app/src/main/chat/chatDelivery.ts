@@ -76,7 +76,7 @@ function framesNote(m: Member): string {
   const f = m.tab.frames;
   if (!f) return "";
   const by = f.by === m.id || f.by === "focus" || f.by === "user" ? "" : `, chosen by ${nameOf(m.tab.id, f.by)}`;
-  const now = `set "${f.set}": ${f.frames.join(", ") || "empty"}${by}`;
+  const now = `${f.own ? `your own arrangement, "${f.own}"` : `set "${f.set}": ${f.frames.join(", ") || "empty"}`}${by}`;
   const told = (m.tab.framesTold ??= new Map()), was = told.get(m.id);
   if (was === now || (was === undefined && f.set === "none")) return "";
   told.set(m.id, now);

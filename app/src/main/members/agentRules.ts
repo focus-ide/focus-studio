@@ -2,10 +2,12 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { MemberKind } from "../../tabTypes";
+import { tabState } from "../chat/chatState";
 import { guideDir } from "../core/paths";
 import { versionsOn } from "../core/settings";
 import { placeLine } from "../tabs/tabPlace";
 import { fullName, type Member, othersOf } from "../tabs/tabs";
+import { templateWords } from "../tabs/templates";
 
 /** An AI's mark in its rules: Codex's session file is known by it. */
 export const memberMark = (m: Member) => `[focus ${m.tab.id}/${m.id}]`;
@@ -120,7 +122,8 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "FRAMES: next to the chat is your half of the tab, shared by all its AIs. It shows one of the ready sets, and you choose " +
     "the one that helps the user follow the work: frames_set(set) with git (the branch, its changes and commits), code (git " +
     "and the code map), code_result (git, the map and the task's page), result, board, board_result, map_board (the map and the " +
-    "board: to explain how code works), workflow, workflow_result (the scheme and the page), none. The tools that show something switch to a set that has its frame by themselves. " +
+    "board: to explain how code works), workflow, workflow_result (the scheme and the page), none. When the user says where each frame is to stand, " +
+    "lay them out yourself with a line in place of the set's name: frames_set(\"git 25 | workflow / board 30\"): | side by side, / under it, brackets for a group, numbers for percents. The tools that show something switch to a set that has its frame by themselves. " +
     "A line 'Frames now: ...' tells you what is there. The user has no other way to a frame than to ask for it " +
     "in the chat: set what they ask for, and keep it while they need it. YouTube is in every set, folded into a bar until somebody " +
     "opens it: when everything is discussed and a long piece of work begins, open it for the user (youtube_open; without a " +
@@ -162,6 +165,8 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "need. Start it (workflow_start) only when the user asked for it or said yes, and only with everything its input asks for: ask for what is " +
     "missing, never make it up. To write or change a scheme read the help first: workflow_open without a name says where it is, which schemes there are " +
     "(the ready ones are there to copy from) and where a new one goes. Call workflow_open after each edit and workflow_try before its first run. While a run goes on do not do its participants' work yourself.",
+    "TEMPLATES: a template is what a tab begins with: which frames stand where, a workflow, the AIs and the words to them; the user picks one with \"+\" -> \"Templates\". " +
+    "template_save(name, about, words) keeps this tab as one, at the user's word only." + templateWords(tabState(m.tab.id)),
     "OTHER TABS: open_chat opens a new tab whose chat starts with your message, send_to_tab writes into another tab's chat - only " +
     "when the user wants work done in other tabs.",
     "MORE AIs: add_ai brings other AIs (claude, codex, gemini) into this chat, open_chat with kinds seats several in a new tab - only " +

@@ -16,7 +16,7 @@ const listed = (l: Found[]) => l.map((x) => `"${x.name}"`).join(", ") || "none";
 /** Every workflow there is now, and where each kind of them is kept. */
 const about = (t: Tab) => ["Workflows, looked for in this order:",
   `- of this tab alone, ${tabRoot(t.home)}: ${listed(ofTab(t.home))}`,
-  `- the user's own, for every tab and in the menu of "+", ${ownRoot()}: ${listed(own())}`,
+  `- the user's own, for every tab and among the templates in the menu of "+", ${ownRoot()}: ${listed(own())}`,
   `- coming with Focus, sources to learn from, not to be changed there, ${readyRoot()}: ${listed(ready())}`,
   `How a scheme is written, the whole API: ${helpFile()}`, `AIs installed on this computer: ${installed().join(", ") || "none"}.`].join("\n");
 /** What an edit of the file means, by the place it lies in. */

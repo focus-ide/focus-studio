@@ -1,4 +1,5 @@
-// The "+" of the tab bar: which AIs to settle in a new tab, a workflow, an earlier tab, a tab from an archive.
+// The "+" of the tab bar: which AIs to settle in a new tab, a template, an earlier tab, a tab from an archive.
+import type { TemplateName } from "../bridge.js";
 import type { MemberKind, StartChoices } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { earlierTabMenu, fmtWhen, importTab, showEarlierTabs, type EarlierTab, type EarlierTabHost } from "./earlierTabs.js";
@@ -28,18 +29,18 @@ export function newTabItems(c: StartChoices): { teams: MenuItem[]; ais: MenuItem
   };
 }
 
-/** The row "Workflow" and what comes out beside it: those that come with Focus, the person's own, a new one. */
-function flowRow(l: { ready: string[]; own: string[] }, close: () => void): HTMLElement {
-  const box = h("div", "mem-menu-rows"), row = h("button", "more", "Workflow");
-  const rows = (names: string[]) => menuRows(names.map((name) => ({ text: name, tip: t("flow.menuTip"), run: () => openTab({ flow: name }) })), close);
+/** The row "Templates" and what comes out beside it: those that come with Focus, the person's own, a new one. */
+function templateRow(l: { ready: TemplateName[]; own: TemplateName[] }, close: () => void): HTMLElement {
+  const box = h("div", "mem-menu-rows"), row = h("button", "more", t("template.menu"));
+  const rows = (list: TemplateName[]) => menuRows(list.map(({ name, about }) => ({ text: name, tip: about || undefined, run: () => openTab({ template: name }) })), close);
   sideMenu(row, () => {
     const out = h("div");
     out.append(...[l.ready, l.own].filter((x) => x.length).map(rows), menuRows([
-      { text: t("flow.menuNew"), tip: t("flow.menuNewTip"), run: () => openTab({ flow: "" }) },
-      { text: t("flow.menuFolder"), tip: t("flow.menuFolderTip"), run: () => api.flowFolder() },
+      { text: t("template.menuNew"), tip: t("template.menuNewTip"), run: () => openTab({ template: "" }) },
+      { text: t("template.menuFolder"), run: () => api.templateFolder() },
     ], close));
     return out;
-  }, "flow-menu");
+  }, "template-menu");
   box.append(row);
   return box;
 }
@@ -47,7 +48,7 @@ function flowRow(l: { ready: string[]; own: string[] }, close: () => void): HTML
 const EARLIER = 6; // rows of earlier tabs in the menu
 const plusBtn = document.getElementById("plus")!;
 export function wirePlusMenu() {
-  plusBtn.addEventListener("click", () => void Promise.all([startChoices(api), api.flowList().catch(() => ({ ready: [], own: [] }))]).then(([c, flows]) => {
+  plusBtn.addEventListener("click", () => void Promise.all([startChoices(api), api.templateList().catch(() => ({ ready: [], own: [] }))]).then(([c, templates]) => {
     const r = plusBtn.getBoundingClientRect(), { teams, ais } = newTabItems(c);
     popup(r.left, r.bottom + 4, (close) => {
       const box = h("div");
@@ -61,7 +62,7 @@ export function wirePlusMenu() {
         if (menu) b.addEventListener("contextmenu", (e) => { e.preventDefault(); close(); menu(e.clientX, e.clientY); });
         list.append(b);
       };
-      box.append(...(teams.length ? [menuRows(teams, close)] : []), menuRows(ais, close), flowRow(flows, close), list);
+      box.append(...(teams.length ? [menuRows(teams, close)] : []), menuRows(ais, close), templateRow(templates, close), list);
       void api.earlierTabs().catch(() => [] as EarlierTab[]).then((all) => {
         if (!box.isConnected) return;
         for (const p of [...all].sort((a, b) => b.at - a.at).slice(0, EARLIER)) {

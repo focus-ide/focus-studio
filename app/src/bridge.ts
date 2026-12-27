@@ -45,14 +45,15 @@ export interface SavedTab {
 export interface UiState { active?: number; tabs: SavedTab[]; termFont?: number; yt?: YtState }
 
 /** A new tab: with an AI (kind, sub) or several; kinds: those an AI of another tab (by) wants for it; an earlier tab from its folder; one of the last run; in a folder (--project). */
+export interface TemplateName { name: string; about: string }
 export interface CreateOpts {
   kind?: MemberKind; sub?: string; ais?: AiPick[]; kinds?: MemberKind[]; by?: { tab: string; ai: string };
   /** open_chat: the message (headed with the sender tab) the new tab starts with, and the project that tab is in. */
   message?: string; repo?: string;
   home?: string;
   project?: string;
-  /** A workflow is open in it; "": a new one is to be made there, by the AIs the person adds. */
-  flow?: string;
+  /** A template it begins with; "": a new one is to be made there, with the AIs the person adds. */
+  template?: string;
   restored?: boolean; key?: string;
 }
 
@@ -85,6 +86,9 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   saveStateSync(s: UiState): void;
   // ---- tabs ----
   startChoices(): Promise<StartChoices>;
+  /** The templates a new tab can begin with: those that come with Focus, the person's own; the folder of these. */
+  templateList(): Promise<{ ready: TemplateName[]; own: TemplateName[] }>;
+  templateFolder(): void;
   createTab(opts: CreateOpts): Promise<(TabInfo & { error?: string }) | { error: string } | undefined>;
   closeTab(id: string): Promise<void>;
   tabShown(id: string): void;

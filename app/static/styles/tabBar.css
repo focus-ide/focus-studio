@@ -82,8 +82,8 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .plus-menu { min-width: 270px; }
 .plus-earlier { display: flex; flex-direction: column; gap: 2px; }
 .plus-menu .mem-menu-rows + * { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--divider); }
-.flow-menu { min-width: 200px; }
-.flow-menu .mem-menu-rows + * { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--divider); }
+.template-menu { min-width: 200px; }
+.template-menu .mem-menu-rows + * { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--divider); }
 .plus-menu button.more { display: flex; justify-content: space-between; gap: 12px; }
 .plus-menu button.more::after { content: "›"; color: var(--text-mute); }
 .plus-menu button.more.out { background: var(--sel); color: var(--sel-text); }
