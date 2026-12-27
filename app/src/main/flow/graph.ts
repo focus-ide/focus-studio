@@ -147,8 +147,11 @@ export function circleOf(s: FlowScheme, valve: FlowArrow): Set<string> {
 export function leapt(s: FlowScheme, valve: FlowArrow): string[] {
   const down = withThen(s.arrows.filter((a) => !a.context)).filter((a) => !a.back), to = [valve.then!, ...(valve.thenAlso ?? [])];
   const judges = (q: FlowSquare) => !!q.who && (!!q.gate || s.arrows.some((a) => a.from === q.id && (!!s.parcels.find((p) => p.name === a.parcel)?.content.review || (q.who !== CODE && a.back))));
-  const next = new Set(down.filter((a) => a.from === valve.from && !a.thenOf).map((a) => a.to)), on = new Set([...next, ...[...next].flatMap((id) => [...reach(down, id)])]);
-  return s.squares.filter((q) => on.has(q.id) && judges(q) && !to.includes(q.id) && (next.has(q.id) || to.some((x) => reach(down, q.id).has(x))) && !to.some((x) => reach(down, x).has(q.id))).map((q) => q.id);
+  const next = down.filter((a) => a.from === valve.from && !a.thenOf), after = new Set([...to, ...to.flatMap((id) => [...reach(down, id)])]);
+  // one parcel goes to all its ends at once: whoever judges on any of these ways has to look; of several parcels only one is given, and one that comes by `then` without any judge does as well
+  const ways = [...new Set(next.map((a) => a.parcel))].map((parcel) => { const ends = next.filter((a) => a.parcel === parcel).map((a) => a.to); return new Set([...ends, ...ends.flatMap((id) => [...reach(down, id)])]); });
+  const same = ways.filter((w) => to.some((x) => w.has(x))), left = (same.length ? same : ways).map((w) => s.squares.filter((q) => w.has(q.id) && judges(q) && !after.has(q.id)).map((q) => q.id));
+  return left.some((l) => !l.length) ? [] : [...new Set(left.flat())];
 }
 
 /** The squares from which the work can still come down to this one. */

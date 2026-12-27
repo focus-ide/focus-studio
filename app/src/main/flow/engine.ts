@@ -4,7 +4,7 @@ import type { FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowParcel, Fl
 import { above, circleOf, CODE, EACH, seatOf, stagesAround } from "./graph";
 
 /** What a participant gives. picked: which files of the parcel it chose from, from 1; what else a parcel keeps for the case of the run is put to it there (case.ts). */
-export interface Gift extends Partial<Pick<FlowGiven, "of" | "by" | "quote" | "basis" | "points" | "checked">> { parcel: string; text?: string; files?: FlowFile[]; picked?: number[]; along?: FlowFile[] }
+export interface Gift extends Partial<Pick<FlowGiven, "of" | "by" | "quote" | "basis" | "points" | "checked" | "ord">> { parcel: string; text?: string; files?: FlowFile[]; picked?: number[]; along?: FlowFile[] }
 
 export const squareOf = (s: FlowScheme, id: string): FlowSquare | undefined => s.squares.find((q) => q.id === id);
 /** The AIs a square needs, the one who gives first; none: the user's, one of code, a "for each". */
@@ -189,8 +189,8 @@ export const before = (r: FlowRun, call: FlowCall): FlowGiven[] => [...new Set([
 
 /** The parcel a gift that refusal() let through makes. */
 export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<FlowGiven, "no" | "round" | "at"> {
-  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p, call), { of, by, quote, basis, points, checked } = g;
-  const along = { ...(p.content.text && g.along?.length ? { along: g.along } : {}), ...(of !== undefined ? { of } : {}), ...(by ? { by } : {}), ...(quote ? { quote } : {}), ...(basis !== undefined ? { basis } : {}), ...(points?.length ? { points } : {}), ...(checked ? { checked } : {}) };
+  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p, call), { of, by, quote, basis, points, checked, ord } = g;
+  const along = { ...(p.content.text && g.along?.length ? { along: g.along } : {}), ...(of !== undefined ? { of } : {}), ...(by ? { by } : {}), ...(quote ? { quote } : {}), ...(basis !== undefined ? { basis } : {}), ...(points?.length ? { points } : {}), ...(checked ? { checked } : {}), ...(ord !== undefined ? { ord } : {}) };
   if (again) { // the new ones take their places among those that stand
     const files = again.was.files.map((f) => (g.files ?? []).find((x) => keyOf(x) === keyOf(f)) ?? f);
     return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.keys.includes(keyOf(f)) ? [i + 1] : [])), ...along };

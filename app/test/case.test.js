@@ -11,8 +11,8 @@ const talk = main("flow/talk");
 const kase = main("flow/case");
 const { caseText, coverOf } = main("flow/caseWords");
 
-let clock = 1000;
-const now = () => ++clock;
+let clock = 1000, frozen = false;
+const now = () => (frozen ? clock : ++clock);
 /** The scheme's language has no words for remarks, gates and a blind first word here: they are put to the built scheme. */
 function schemeOf(body, change) {
   const b = build(`export default (flow) => {\n  const block = flow.block("B");\n${body}\n};`);
@@ -35,14 +35,14 @@ function player(s, text) {
       return coverOf(s, r, p, c, "X", { anew: true });
     },
     gives(g) {
-      const q = squareOf(p.s, c.square), no = q.who === "code" ? undefined : kase.wrongPoints(s, r, p, c, g.points ?? []);
+      const q = squareOf(p.s, c.square), no = q.who === "code" ? undefined : kase.wrongPoints(s, r, p, c, g.points ?? [], { parcel: g.parcel });
       if (no) return no;
       let gift = kase.entered(s, r, p, c, g, c.basis?.X);
       if (q.gate) gift = { ...gift, parcel: kase.gateWay(s, r, p, c, gift).parcel };
       give(p.s, p.r, c, gift, now());
       return "";
     },
-    tells(text, more = {}) { (r.notes ??= []).push({ by: "", text, at: now(), ...more }); },
+    tells: (text, more = {}) => kase.tell(s, r, { by: "", text, ...more }, now()),
     points: () => kase.pointsOf(s, r),
   };
 }
@@ -86,7 +86,7 @@ test("a helmet from its task to the end: the number of the task, the user's word
   g.gives({ parcel: "Wishes", text: "a cut in the eyes" });
   const quiet = round(5300);
   assert.doesNotMatch(quiet, /Open remarks/);
-  assert.match(quiet, /Settled, not to be raised again: allowed by the user: 1\./);
+  assert.match(quiet, /The user lets these be, for as long as they get no worse; do not raise them again:\n  1\. Triangles \(5300, held against 3450\) - by #2: "1 and 2 are angular\. Go over 5000 a little"/);
   assert.deepEqual(state(), [[1, "allowed", 3]]);
   g.gives({ parcel: "Wishes", text: "a red band" });
   assert.match(round(6100), /1\. Focus: Triangles \(6100, held against 3450\)/);
@@ -108,6 +108,7 @@ test("only the user's own words allow something: an AI that leads the run passes
   assert.match(g.gives({ parcel: "Fine", text: "ok", points: [{ id: 1, state: "allowed", word: 1 }] }), /"allowed" is the user's word/);
   g.tells("later", { by: "Lead", on: { id: 1, state: "allowed" } });
   assert.equal(g.points()[0].state, "open");
+  assert.doesNotMatch(caseText(s, g.r), /on remark 1/); // and the case does not say that the user did
   assert.equal(g.gives({ parcel: "Fine", text: "ok", points: [{ id: 1, state: "allowed", word: 2 }] }), "");
 });
 
@@ -120,11 +121,12 @@ test("a check that did not look says nothing; one that looked and found nothing 
   assert.deepEqual(g.points().map((x) => [x.id, x.state, x.by]), [[1, "nofault", "Focus"], [2, "open", "Claude + Neon"]]);
   g.gives({ parcel: "Faults", text: "still thin" });
   round([{ ...hole, value: 13 }, hole], [{ check: "holes" }]);
-  assert.deepEqual(g.points().map((x) => [x.id, x.state, x.key]), [[1, "open", "visor"], [2, "open", undefined], [3, "open", "visor (2)"]]);
+  assert.deepEqual(g.points().map((x) => [x.id, x.state, x.key]), [[1, "open", "visor"], [2, "open", undefined]]);
+  assert.deepEqual([g.points()[0].count, g.points()[0].value], [2, 13]); // two of them at one place are one remark, as bad as the worse
   g.gives({ parcel: "Fine", text: "x", points: [{ id: 2, state: "fixed" }] });
   g.next("turns"); g.gives({ parcel: "Wishes", text: "go on" });
   round([], [{ check: "holes" }]);
-  assert.deepEqual(g.points().map((x) => x.state), ["fixed", "fixed", "fixed"]);
+  assert.deepEqual(g.points().map((x) => x.state), ["fixed", "fixed"]);
 });
 
 const CODE = `  const task = block.input("Task", { text: true }), patch = block.parcel("Patch", { text: true }), red = block.parcel("Red", { text: true }), ran = block.parcel("Ran", { text: true });
@@ -141,7 +143,7 @@ test("failing tests go straight to the author; what is disputed goes on to the o
   const runs = (...names) => { g.next("tests"); g.gives(failed(...names)); return who(); };
   g.next("writes"); g.gives({ parcel: "Patch", text: "v1" });
   assert.equal(runs("empty line", "old date"), "writes");
-  assert.match(g.next("writes"), /1\. Focus: empty line fails \[a fact\]\n  2\. Focus: old date fails \[a fact\]\nWith your parcel say what you did about the remarks/);
+  assert.match(g.next("writes"), /1\. Focus: empty line fails \[a fact: only its check closes it, or the user\]\n  2\. Focus: old date fails \[a fact[^\]]*\]\nWith your parcel say what you did about the remarks/);
   assert.match(g.gives({ parcel: "Patch", text: "v2", points: [{ id: 2, state: "disputed" }] }), /Remark 2: say why/);
   assert.match(g.gives({ parcel: "Patch", text: "v2", points: [{ id: 2, state: "nofault", why: "x" }] }), /state is one of fixed, disputed/);
   g.gives({ parcel: "Patch", text: "v2", points: [{ id: 1, state: "fixed" }, { id: 2, state: "disputed", why: "the test is out of date" }] });
@@ -149,7 +151,8 @@ test("failing tests go straight to the author; what is disputed goes on to the o
   g.next("writes"); g.gives({ parcel: "Patch", text: "v3", points: [{ id: 3, state: "fixed" }] });
   assert.equal(runs("old date"), "reviews");
   assert.deepEqual(g.points().map((x) => x.state), ["fixed", "disputed", "fixed"]);
-  assert.match(g.next("reviews"), /2\. Focus: old date fails \[a fact\]\n     Ann, disputed by the author: the test is out of date/);
+  assert.match(g.next("reviews"), /2\. Focus: old date fails \[a fact[^\]]*\]\n     Ann, disputed by the author: the test is out of date/);
+  for (const state of ["fixed", "nofault", "allowed"]) assert.match(g.gives({ parcel: "Good", text: "x", points: [{ id: 2, state, why: "it is out of date", word: 1 }] }), /Remark 2 is a fact that a check found/); // no AI closes it
   g.gives({ parcel: "Good", text: "the user has to say" });
   g.next("decides");
   assert.match(g.gives({ parcel: "Back", text: "", points: [{ id: 2, state: "allowed" }] }), /Remark 2 is a fact, not an opinion: why is it right as it is\?/);
@@ -157,7 +160,7 @@ test("failing tests go straight to the author; what is disputed goes on to the o
   g.next("writes"); g.gives({ parcel: "Patch", text: "v4" });
   assert.equal(runs("old date"), "reviews");
   assert.equal(g.points()[1].state, "allowed");
-  assert.match(g.next("reviews"), /Settled, not to be raised again: allowed by the user: 2; mended: 1, 3\./);
+  assert.match(g.next("reviews"), /do not raise them again:\n  2\. old date fails - it does not work and that is right: the old dates are gone\nSettled, not to be raised again: mended: 1, 3\./);
   assert.match(g.gives({ parcel: "Remarks", text: "x", points: [{ id: 2, state: "open" }] }), /The user let remark 2 be/);
   assert.match(caseText(s, g.r), /version 3, the user: allowed by the user: it does not work and that is right: the old dates are gone/);
 });
@@ -192,11 +195,92 @@ test("the answer of a precise tool as remarks: known again by the check and the 
   const on = (as) => ({ on: true, as, set: {} }), report = (file, points, seen = {}) => ({ tool: "mesh", unchecked: [{ check: "normals", why: "x" }], seen, settings: { checks: { open: on("fault"), thin: on("look"), size: on("fact"), normals: on("fault"), skew: { ...on("fault"), on: false } }, set: {}, said: [] }, found: points });
   const at = { check: "open", as: "fault", n: 3, place: "Visor, high, left (12.5, 40 px)", where: { file: "D:/a/helmet.glb", point: [1, 2, 3] } }, of = (r, file) => kase.remarksOf(r, (f) => `${f.check}!`, [file]);
   const a = of(report("helmet.glb", [at, { check: "thin", as: "look", measured: 0.2, limit: 0.5, unit: "mm", where: { file: "D:/a/helmet.glb", part: "Strap.001" } }, { check: "size", as: "fact", measured: 1 }]), "D:/a/helmet.glb");
-  assert.deepEqual(a, { points: [{ what: "open!", where: at.place, check: "mesh.open", key: "Visor, high, left", value: 3, worse: "more", hard: true }, { what: "thin!", check: "mesh.thin", key: "Strap.001", value: 0.2, worse: "less", limit: 0.5, unit: "mm" }],
+  assert.deepEqual(a, { points: [{ what: "open!", where: at.place, check: "mesh.open", key: "Visor, high, left", value: 3, worse: "more" }, { what: "thin!", check: "mesh.thin", key: "Strap.001", value: 0.2, worse: "less", limit: 0.5, unit: "mm" }],
     checked: [{ check: "mesh.open" }, { check: "mesh.thin" }, { check: "mesh.size" }] });
   const b = of(report("helmet_v2.glb", [{ ...at, n: 5, place: "Visor, high, left (12.9, 41 px)" }], { thin: { of: 9, done: 4 } }), "D:/b/helmet_v2.glb");
   assert.deepEqual([b.points[0].key, b.checked.map((x) => x.check)], ["Visor, high, left", ["mesh.open", "mesh.size"]]);
   assert.equal(of({ ...report("", [{ check: "open", as: "fault", vars: { said: "it broke" } }]), unchecked: [] }, "x").points[0].cause, "it broke");
+  assert.deepEqual(kase.remarksOf(report("", [at, { check: "thin", as: "look" }]), () => "x", [], true).points.map((x) => x.hard), [true, undefined]); // at a gate
+  // a finding that names nothing but the file: twice in a row it is the same one
+  const s = helmet(), g = player(s, "t"), found = (n) => of({ ...report("", [{ check: "open", as: "fault", measured: n, limit: 3450, where: { file: `D:/a/v${n}.glb` } }]), unchecked: [] }, `D:/a/v${n}.glb`);
+  const round = (n) => { g.next("makes"); g.gives({ parcel: "Model", text: `${n}` }); g.next("checks"); g.gives({ parcel: "Measured", text: "x", ...found(n) }); g.next("looks"); };
+  round(5428);
+  assert.equal(g.points()[0].key, "");
+  g.tells("fine", { on: { id: 1, state: "allowed" } });
+  g.gives({ parcel: "Faults", text: "x" }); round(5400);
+  assert.deepEqual(g.points().map((x) => [x.id, x.state, x.value]), [[1, "allowed", 5400]]);
+});
+
+test("what the user lets be: up to the number they had before them, also when it was mended in between; a late word changes nothing newer", () => {
+  const s = schemeOf(HELMET.replace("rounds: 3", "rounds: 30"), (x, of) => { of("Measured").review = "Model"; of("Faults").review = "Model"; }), g = player(s, "t"), clean = { parcel: "Measured", text: "x", points: [], checked: [{ check: "triangles" }] }, state = () => { const x = g.points()[0]; return [x.state, x.value, x.version]; };
+  const round = (n) => { g.next("makes"); g.gives({ parcel: "Model", text: "x" }); g.next("checks"); g.gives(n ? triangles(n) : clean); g.next("looks"); };
+  const again = (n) => { g.gives({ parcel: "Faults", text: "x" }); round(n); return state(); };
+  round(5428); g.gives({ parcel: "Fine", text: "x" });
+  g.next("turns"); const looked = now(); g.gives({ parcel: "Wishes", text: "x" });
+  round(5600);
+  g.tells("let it be", { on: { id: 1, state: "allowed", version: kase.lookedAt(s, g.r, 1, looked) } }); // it was said of 5428, while 5600 was there already
+  assert.deepEqual(state(), ["open", 5600, 2]);
+  assert.deepEqual([again(5300), again(0), again(5400), again(5500)], [["allowed", 5300, 3], ["fixed", 5300, 4], ["allowed", 5400, 5], ["open", 5500, 6]]);
+  g.tells("up to this", { on: { id: 1, state: "allowed" } });
+  assert.deepEqual(state(), ["allowed", 5500, 6]);
+  g.gives({ parcel: "Faults", text: "x" }); g.next("makes"); g.gives({ parcel: "Model", text: "x" });
+  g.next("checks"); g.gives({ parcel: "Measured", text: "x", points: [{ what: "Triangles", check: "triangles", key: "triangles", worse: "more" }] }); // no number this time
+  assert.deepEqual(state(), ["open", undefined, 7]);
+  // one who looked at the first version speaks when the second was looked at already
+  const t = helmet(), h = player(t, "t");
+  h.next("makes"); h.gives({ parcel: "Model", text: "x" }); h.next("checks"); h.gives(triangles(10)); h.next("looks");
+  const first = h.r.givens.find((x) => x.parcel === "Model"), at = h.r.givens.at(-1);
+  h.r.givens.push({ ...first, no: 8, at: now() }, { ...at, no: 9, of: 8, at: now(), points: [{ ...at.points[0], value: 20 }] });
+  assert.equal(h.gives({ parcel: "Fine", text: "x", points: [{ id: 1, state: "fixed" }] }), "");
+  assert.deepEqual([h.points()[0].state, h.points()[0].steps.at(-1).late, h.points()[0].steps.at(-1).value], ["open", true, 10]);
+});
+
+test("two gates in a row: each sends back for what it found itself, and closes nothing of the other one, whatever their checks are called", () => {
+  const s = schemeOf(`  const task = block.input("Task", { text: true }), patch = block.parcel("Patch", { text: true }), redA = block.parcel("Red A", { text: true }), ranA = block.parcel("Ran A", { text: true }), redB = block.parcel("Red B", { text: true }), ranB = block.parcel("Ran B", { text: true });
+  const writes = block.ai("codex", { name: "Ann", prompt: "a" }).does("writes"), a = block.code.does("a", { run: () => ({ parcel: ranA, text: "x" }) }), b = block.code.does("b", { run: () => ({ parcel: ranB, text: "x" }) }), me = block.person.does("decides", { shows: [patch] });
+  block.arrow(block.start, writes, task); block.arrow(writes, a, patch); block.arrow(a, writes, redA, { rounds: 5, then: b }); block.arrow(a, b, ranA); block.arrow(b, writes, redB, { rounds: 5, then: me }); block.arrow(b, me, ranB);
+  const ok = block.parcel("Ok"); block.arrow(me, block.end, ok);`, (x, of, at) => { for (const n of ["Red A", "Ran A", "Red B", "Ran B"]) of(n).review = "Patch"; at("a").gate = { back: "Red A", on: "Ran A" }; at("b").gate = { back: "Red B", on: "Ran B" }; });
+  const g = player(s, "t"), runs = (what, ...names) => { g.next(what); g.gives({ ...failed(...names), parcel: `Ran ${what.toUpperCase()}` }); return g.r.givens.at(-1).parcel; };
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v1" });
+  assert.deepEqual([runs("a"), runs("b", "old date")], ["Ran A", "Red B"]);
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v2", points: [{ id: 1, state: "fixed" }] });
+  assert.equal(runs("a"), "Ran A");
+  assert.deepEqual([g.points()[0].state, runs("b"), g.points()[0].state], ["open", "Ran B", "fixed"]);
+});
+
+test("the same moment by the clock: what was taken later counts later, now and when the run is read again", () => {
+  const s = helmet(), g = player(s, "t"), read = () => kase.pointsOf(s, JSON.parse(JSON.stringify(g.r)))[0].state;
+  const round = (n) => { g.next("makes"); g.gives({ parcel: "Model", text: "x" }); g.next("checks"); g.gives(triangles(n)); g.next("looks"); };
+  round(5428);
+  frozen = true;
+  try {
+    g.tells("fine", { on: { id: 1, state: "allowed" } }); g.gives({ parcel: "Faults", text: "x" }); round(6100);
+    assert.deepEqual([g.points()[0].state, read()], ["open", "open"]);
+    g.tells("fine too", { on: { id: 1, state: "allowed" } });
+    assert.deepEqual([g.points()[0].state, read()], ["allowed", "allowed"]);
+  } finally { frozen = false; }
+});
+
+test("whose work a remark is on: what lies there speaks of an earlier version; of two works the parcel says which; one further down may settle what one above it found", () => {
+  const s = schemeOf(HELMET.replace('{ shows: [task, model] }', '{ shows: [task] }'), (x, of) => { of("Measured").review = "Model"; of("Faults").review = "Model"; }), g = player(s, "t");
+  g.next("makes"); g.gives({ parcel: "Model", text: "v1" }); g.next("checks");
+  g.r.givens.push({ ...g.r.givens.at(-1), no: 9, text: "v2", at: now() });
+  g.gives(triangles(10));
+  assert.match(g.next("looks"), /The work now: \[Model\], version 1, by Maker\./);
+  g.gives({ parcel: "Faults", text: "x", points: [{ what: "bent" }] });
+  assert.deepEqual(g.points().map((x) => x.version), [1, 1]);
+  const t = schemeOf(`  const task = block.input("Task", { text: true }), text = block.parcel("Text", { text: true }), pic = block.parcel("Picture", { text: true }), onText = block.parcel("On the text", { text: true }), onPic = block.parcel("On the picture", { text: true }), fine = block.parcel("Fine"), good = block.parcel("Good"), ok = block.parcel("Ok");
+  const writes = block.ai("codex", { name: "W", prompt: "w" }).does("writes"), draws = block.ai("codex", { name: "D", prompt: "d" }).does("draws", { shows: [text] }), eve = block.ai("claude", { name: "Eve", prompt: "e" }).does("looks", { shows: [text] }), max = block.ai("gemini", { name: "Max", prompt: "m" }).does("looks last", { shows: [pic] }), me = block.person.does("decides");
+  block.arrow(block.start, writes, task); block.arrow(writes, draws, text); block.arrow(draws, eve, pic); block.arrow(eve, writes, onText, { rounds: 3, then: max }); block.arrow(eve, draws, onPic, { rounds: 3, then: max }); block.arrow(eve, max, fine); block.arrow(max, me, good); block.arrow(me, block.end, ok);`,
+  (x, of) => { of("On the text").review = "Text"; of("On the picture").review = "Picture"; });
+  const h = player(t, "t");
+  h.next("writes"); h.gives({ parcel: "Text", text: "v1" }); h.next("draws"); h.gives({ parcel: "Picture", text: "p1" }); h.next("looks");
+  assert.match(h.gives({ parcel: "Fine", points: [{ what: "a typo" }] }), /Of which work is it: \[Text\] or \[Picture\]\?/);
+  assert.equal(h.gives({ parcel: "On the picture", text: "x", points: [{ what: "too dark" }] }), "");
+  h.next("draws"); h.gives({ parcel: "Picture", text: "p2" }); h.next("looks"); h.gives({ parcel: "Fine" });
+  h.next("looks last");
+  assert.equal(h.gives({ parcel: "Good", points: [{ id: 1, state: "nofault", why: "it is a night" }] }), "");
+  assert.deepEqual(h.points().map((x) => [x.work, x.state, x.version]), [["Picture", "nofault", 2]]);
 });
 
 const ICONS = `  const task = block.input("Task", { text: true }), list = block.parcel("List", { text: true }), icon = block.parcel("Icon", { text: true }), wrong = block.parcel("Wrong", { text: true }), fine = block.parcel("Fine");
@@ -257,6 +341,31 @@ test("twenty icons: each has a case of its own, a word to all reaches those at w
   assert.deepEqual(g.points().map((x) => [x.id, x.state]), [[1, "fixed"], [2, "fixed"], [3, "fixed"], [4, "open"]]);
 });
 
+test("things whose small scheme keeps no remarks: one on the series reaches its author with nothing else said; a list given anew goes on with the things it has", () => {
+  const s = schemeOf(`${ICONS}\n  const anew = block.parcel("Anew", { text: true }); block.arrow(reads, plans, anew);`, (x, of) => { of("All of them").review = "Icons"; }), g = player(s, "Icons for a game"), { r } = g;
+  const each = () => r.calls.filter((c) => squareOf(s, c.square).each).at(-1), part = (key) => partsOf(s, r).filter((p) => p.sub?.key === key).at(-1);
+  const all = (points) => {
+    for (const x of toAsk(s, r)) x.state = "open"; assert.equal(openEach(s, r, each()), undefined); feed(s, r, each(), now());
+    for (const { key } of each().subs) { g.next("draws", part(key)); g.gives({ parcel: "Icon", text: `${key} drawn` }); g.next("checks", part(key)); g.gives({ parcel: "Fine" }); feed(s, r, each(), now()); }
+    pass(s, r, each(), gathered(s, r, each(), (key) => file(`${key}.md`), now()), now());
+    g.next("looks at the series"); assert.equal(g.gives({ parcel: "All of them", text: "x", points }), ""); g.next("reads");
+  };
+  g.next("plans"); g.gives({ parcel: "List", text: "Sun\nMoon\nStar" });
+  all([{ what: "weak contrast", item: "moon" }]);
+  g.gives({ parcel: "Redo", text: "", picked: [2] });
+  for (const x of toAsk(s, r)) x.state = "open"; openEach(s, r, each()); feed(s, r, each(), now());
+  const cover = g.next("draws", part("Moon"));
+  assert.match(cover, /what holds now\.\nThe task the run began with:\nIcons for a game\nOpen remarks:\n  1\. Max: "moon": weak contrast\nWith your parcel say what you did about the remarks/);
+  g.gives({ parcel: "Icon", text: "Moon again", points: [{ id: 1, state: "fixed" }] }); g.next("checks", part("Moon")); g.gives({ parcel: "Fine" });
+  pass(s, r, each(), gathered(s, r, each(), (key) => file(`${key}.md`), now()), now());
+  g.next("looks at the series"); g.gives({ parcel: "All of them", text: "x" }); g.next("reads");
+  g.gives({ parcel: "Anew", text: "no sun, the moon first" });
+  g.next("plans"); g.gives({ parcel: "List", text: "moon\nStar" });
+  all([]);
+  assert.deepEqual([g.points().map((x) => x.state), kase.versionsOf(s, r, kase.thingOf(part("moon")), "Icon").length], [["open"], 3]);
+  assert.match(caseText(s, r), /- Sun \(not in the newest list\): through; it was made before #1 was said\n- moon: through\n- Star: through\n/);
+});
+
 test("two lines of the same name, and one that is called like the second of them: every thing has a name of its own", () => {
   const { thingsOf } = main("flow/each");
   assert.deepEqual(thingsOf({ text: "Leaf\nLeaf\nLeaf (2)\nleaf", files: [] }).map((x) => x.key), ["Leaf", "Leaf (3)", "Leaf (2)", "leaf (4)"]);
@@ -301,8 +410,13 @@ test("two who judge side by side: neither is told what the other says of the sam
   assert.match(g.next("writes"), /1\. A: too long\n  2\. B: a typo/);
   g.gives({ parcel: "Text", text: "v2", points: [{ id: 1, state: "fixed" }, { id: 2, state: "fixed" }] });
   g.next("a reads"); g.gives({ parcel: "A1", text: "x", points: [{ id: 1, state: "open", why: "still" }, { id: 2, state: "fixed" }] });
-  g.next("b reads"); g.gives({ parcel: "B1", text: "x", points: [{ id: 1, state: "fixed" }] });
-  assert.deepEqual(g.points().map((x) => [x.state, x.steps.at(-1).late ?? false]), [["open", true], ["fixed", false]]);
+  g.next("b reads"); g.gives({ parcel: "B1", text: "x", points: [{ id: 1, state: "fixed" }] }); // B says nothing of its own remark, which A took for mended: it stays open
+  assert.deepEqual(g.points().map((x) => [x.state, x.steps.at(-1).late ?? false]), [["open", true], ["open", false]]);
+  g.next("decides"); g.gives({ parcel: "No", text: "once more" });
+  g.next("writes"); g.gives({ parcel: "Text", text: "v3" });
+  g.next("a reads"); g.gives({ parcel: "A1", text: "x" }); // the other way round: A is silent first
+  g.next("b reads"); g.gives({ parcel: "B1", text: "x", points: [{ id: 1, state: "fixed" }, { id: 2, state: "fixed" }] });
+  assert.deepEqual(g.points().map((x) => x.state), ["open", "fixed"]);
 });
 
 test("a gift made without knowing the user's latest word: what it did not know is named; the version it speaks of is the one that lay before it", () => {
@@ -335,6 +449,14 @@ test("a full valve leaves out nobody who has to look at the work", () => {
   (x, of) => { of("A1").review = "Text"; of("B1").review = "Text"; });
   const v = arrow(two, "Red");
   assert.deepEqual(what(two, leapt(two, v)), ["b reads"]);
+  // a way to the second judge leads through somebody else, both are needed; and ways of which only one is taken
+  const HEAD = `const task = block.input("Task", { text: true }), text = block.parcel("Text", { text: true }), red = block.parcel("Red", { text: true }), fine = block.parcel("Fine"), odd = block.parcel("Odd"), more = block.parcel("More"), a1 = block.parcel("A1", { text: true }), b1 = block.parcel("B1", { text: true }), ok = block.parcel("Ok");
+  const writes = block.ai("codex", { name: "W", prompt: "w" }).does("writes"), tests = block.code.does("tests", { run: () => ({ parcel: fine }) }), prep = block.code.does("prepares", { run: () => ({ parcel: more }) }), a = block.ai("claude", { name: "A", prompt: "a" }).does("a reads"), b = block.ai("gemini", { name: "B", prompt: "b" }).does("b reads"), me = block.person.does("decides");
+  block.arrow(block.start, writes, task); block.arrow(writes, tests, text); block.arrow(prep, b, more); block.arrow(a, me, a1); block.arrow(b, me, b1); block.arrow(me, block.end, ok);`, review = (x, of) => { of("A1").review = "Text"; of("B1").review = "Text"; };
+  const both = schemeOf(`${HEAD} block.arrow(tests, writes, red, { rounds: 2, then: a }); block.arrow(tests, a, fine); block.arrow(tests, prep, fine); block.arrow(tests, me, odd, { context: true });`, review);
+  assert.deepEqual(what(both, leapt(both, arrow(both, "Red"))), ["b reads"]);
+  const either = schemeOf(`${HEAD} block.arrow(tests, writes, red, { rounds: 2, then: a }); block.arrow(tests, a, fine); block.arrow(tests, prep, odd);`, review);
+  assert.deepEqual(leapt(either, arrow(either, "Red")), []);
   v.thenAlso = [two.squares.find((q) => q.what === "b reads").id];
   assert.deepEqual(leapt(two, v), []);
   const r = begin(two, 1, { text: "t", files: [] });
