@@ -210,8 +210,9 @@ export class FlowFrame {
     if (this.stale) return;
     const f = this.shot, s = f?.scheme;
     this.wide = this.scroll.clientWidth;
-    this.faults.replaceChildren(...(f?.faults ?? []).map((x) => { const e = h("div", x.warn ? "warn" : "", (x.line ? `${t("flow.line", { no: x.line })}: ` : "") + x.text); return e; }));
-    this.faults.hidden = !f?.faults.length;
+    const bad = (f?.faults ?? []).filter((x) => !x.warn); // (a warning is for the AI that writes the file: it is told of it)
+    this.faults.replaceChildren(...bad.map((x) => h("div", "", (x.line ? `${t("flow.line", { no: x.line })}: ` : "") + x.text)));
+    this.faults.hidden = !bad.length;
     this.doings.clear();
     if (!s) {
       this.canvas.removeAttribute("style");

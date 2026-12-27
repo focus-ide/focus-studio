@@ -21,7 +21,6 @@
 .flow-stop:hover { background: var(--danger-fill-hi); }
 .flow-scroll { flex: 1; min-height: 0; overflow: auto; }
 .flow-faults { margin: 10px 12px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--danger) 12%, transparent); line-height: 1.45; user-select: text; }
-.flow-faults .warn { color: var(--text-dim); }
 .flow-canvas { position: relative; transform-origin: 0 0; }
 .flow-empty { max-width: 44ch; margin: 18vh auto 0; padding: 16px; color: var(--text-mute); text-align: center; line-height: 1.55; white-space: pre-line; }
 
