@@ -1,0 +1,179 @@
+{
+  "id": "measure",
+  "v": 1,
+  "env": "page",
+  "code": "main.js",
+  "timeout": 300,
+  "takes": [
+    {
+      "role": "model",
+      "ext": [
+        ".glb",
+        ".gltf",
+        ".obj",
+        ".stl",
+        ".fbx",
+        ".blend"
+      ],
+      "count": [
+        1,
+        1
+      ]
+    },
+    {
+      "role": "body",
+      "ext": [
+        ".glb",
+        ".gltf",
+        ".obj",
+        ".stl",
+        ".fbx",
+        ".blend"
+      ],
+      "count": [
+        0,
+        1
+      ]
+    },
+    {
+      "role": "other",
+      "ext": [
+        ".glb",
+        ".gltf",
+        ".obj",
+        ".stl",
+        ".fbx",
+        ".blend"
+      ],
+      "count": [
+        0,
+        8
+      ]
+    }
+  ],
+  "checks": {
+    "summary": {
+      "as": "fact",
+      "set": {
+        "pieces": {
+          "value": 5,
+          "min": 0,
+          "max": 100
+        },
+        "dump": {
+          "value": false
+        }
+      }
+    },
+    "compare": {
+      "as": "fact",
+      "set": {
+        "move": {
+          "value": 0.01,
+          "unit": "mm",
+          "min": 0,
+          "max": 1000
+        },
+        "uv": {
+          "value": 0.5,
+          "unit": "px",
+          "min": 0,
+          "max": 4096
+        },
+        "normal": {
+          "value": 1,
+          "unit": "°",
+          "min": 0,
+          "max": 180
+        },
+        "weight": {
+          "value": 0.01,
+          "min": 0,
+          "max": 1
+        }
+      }
+    },
+    "gap": {
+      "as": "fact",
+      "set": {
+        "near": {
+          "value": 0,
+          "unit": "mm",
+          "min": -1000,
+          "max": 1000
+        },
+        "below": {
+          "value": [
+            0,
+            2
+          ]
+        },
+        "deep": {
+          "value": 5,
+          "unit": "mm",
+          "min": 0,
+          "max": 1000
+        },
+        "places": {
+          "value": 5,
+          "min": 1,
+          "max": 50
+        },
+        "from": {
+          "value": ""
+        },
+        "to": {
+          "value": ""
+        },
+        "skip": {
+          "value": []
+        }
+      }
+    },
+    "rays": {
+      "as": "fact",
+      "set": {
+        "list": {
+          "value": []
+        },
+        "grid": {
+          "value": []
+        },
+        "around": {
+          "value": []
+        },
+        "through": {
+          "value": ""
+        },
+        "visible": {
+          "value": 0,
+          "min": 0,
+          "max": 256
+        }
+      }
+    },
+    "section": {
+      "as": "fact",
+      "set": {
+        "heights": {
+          "value": []
+        },
+        "planes": {
+          "value": []
+        }
+      }
+    }
+  },
+  "set": {
+    "regions": {
+      "value": []
+    },
+    "front": {
+      "value": "+Z",
+      "of": [
+        "+Z",
+        "-Z"
+      ]
+    }
+  }
+}
