@@ -1,4 +1,4 @@
-// Places: how many AIs of each sort, and programs of the scheme, are at work at the same time in a tab, over all its runs. A call takes one for each AI that does
+// Places: how many AIs of each sort, and programs and tools of the scheme, are at work at the same time in a tab, over all its runs. A call takes one for each AI that does
 // it, all of them or none, and gives them back with its parcel; what waits for the user takes none. Plain rules over plain data.
 import type { FlowAi, FlowScheme, FlowSlot, FlowSquare } from "../../flowTypes";
 import { castOf } from "./engine";
@@ -29,7 +29,7 @@ export function needsOf(s: FlowScheme): Needs {
     see(stage ?? "", live);
     for (const q of s.squares) if (q.each && q.stage === stage) see(q.what, [...live, ...q.each.scheme.ais]);
   }
-  if (allSquares(s).some((q) => q.code?.argv)) out.program = { least: 1, block: "", names: [] };
+  if (allSquares(s).some((q) => q.code?.argv || q.code?.tool)) out.program = { least: 1, block: "", names: [] };
   return out;
 }
 /** Of several schemes at work together each has to go. */
@@ -43,7 +43,7 @@ export const mostOf = (k: FlowSlot, set: Takes, needs: Needs) => Math.max(set[k]
 
 /** What a call takes while it is worked at. inner: the scheme of the "for each" its square stands in. */
 export function takesOf(s: FlowScheme, q: FlowSquare, inner?: FlowScheme): Takes {
-  const out: Takes = q.code?.argv ? { program: 1 } : {};
+  const out: Takes = q.code?.argv || q.code?.tool ? { program: 1 } : {};
   for (const name of castOf(q)) { const k = aiAt(s, q, name, inner)?.kind; if (k) out[k] = (out[k] ?? 0) + 1; }
   return out;
 }

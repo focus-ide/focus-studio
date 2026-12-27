@@ -2,7 +2,7 @@
 import { type ChildProcess, spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowCode } from "../../flowTypes";
+import type { FlowCode, FlowTool } from "../../flowTypes";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import type { Ran } from "./build";
 
@@ -21,8 +21,14 @@ export function filled(argv: string[], dir: string, folder: string, files: (parc
   });
 }
 
+/** The files a tool is handed, "role=" kept before each. */
+export const handed = (t: FlowTool, folder: string, files: (parcel: string) => string[]): string[] => t.files.flatMap((w) => {
+  const m = /^([a-z][a-z0-9]*=)?\{(files?):([^}]*)\}$/.exec(w);
+  return m ? files(m[3]).slice(0, m[2] === "file" ? 1 : undefined).map((f) => `${m[1] ?? ""}${f}`) : [w.replace("{folder}", () => folder)];
+});
+
 /** It works with what lies in the scheme's own folder. */
-export const usesFolder = (code?: FlowCode) => !!code?.argv?.some((w) => w.includes("{folder}"));
+export const usesFolder = (code?: FlowCode) => !!(code?.argv ?? code?.tool?.files)?.some((w) => w.includes("{folder}"));
 /** Runs it to the end or to its time limit. started: gets the process, to stop it with the run. out: where all it says is kept. */
 export async function runCommand(argv: string[], cwd: string, seconds: number, out: string, started: (p: ChildProcess) => void): Promise<Ran> {
   const [name, ...args] = argv, exe = /[\\/]/.test(name) ? path.resolve(cwd, name) : findExecutable(name, commonBinDirs);

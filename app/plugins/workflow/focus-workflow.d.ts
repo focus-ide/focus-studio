@@ -39,11 +39,20 @@ interface AiSquare extends PersonSquare {
 }
 /** What a program that Focus ran has done; text: what it said, up to a million signs from the end (all of it lies in output.txt of the call's folder). */
 interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string }
+/** What a precise tool of Focus answered (tool_help): partly - nothing was found, but not all could be checked. files, images: names in the call's folder. */
+interface ToolReport {
+  verdict: "fault" | "look" | "partly" | "clean"; text: string; files: string[]; images: string[]; seconds: number;
+  found: { check: string; as: "fault" | "look" | "fact"; measured?: number; limit?: number; unit?: string; n?: number; where?: Record<string, unknown>; place?: string; shot?: string }[];
+  unchecked: { check: string; why: string }[]; facts: { key: string; value?: unknown; unit?: string }[];
+}
 /** What a square of code gives. files: names of files in the call's folder, or new ones with their text. */
 interface Worked { parcel: Parcel; text?: string; files?: (string | { name: string; text: string })[]; pick?: number[] }
 type CodeOptions =
   | { run: (call: Call) => Worked | Promise<Worked>; shows?: Parcel[] }
-  | { command: string[]; exit: (call: Call, ran: Ran) => Worked | Promise<Worked>; in?: "project" | "tab" | "call"; timeout?: number; shows?: Parcel[] };
+  | { command: string[]; exit: (call: Call, ran: Ran) => Worked | Promise<Worked>; in?: "project" | "tab" | "call"; timeout?: number; shows?: Parcel[] }
+  /** files: parcels, "{file:Name}", "{folder}/a.json", "role={files:Name}"; set: as tool_help(name) tells it. look: for what somebody has to look at, else that goes by pass. */
+  | { tool: string; files?: (Parcel | string)[]; set?: Record<string, unknown>; fault: Parcel; pass: Parcel; look?: Parcel; shows?: Parcel[] }
+  | { tool: string; files?: (Parcel | string)[]; set?: Record<string, unknown>; exit: (call: Call, report: ToolReport) => Worked | Promise<Worked>; shows?: Parcel[] };
 
 /** some: goes on when anybody marked something or refused, none: when nobody did. Without reject and pass every checker marks in one series what is to be made again,
  *  { pick: [0, 5], of: series }, nothing marked - all is well; with them the parcel it chose is its vote: one of reject, or one of pass. */

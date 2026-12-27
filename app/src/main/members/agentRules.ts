@@ -165,6 +165,8 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "need. Start it (workflow_start) only when the user asked for it or said yes, and only with everything its input asks for: ask for what is " +
     "missing, never make it up. To write or change a scheme read the help first: workflow_open without a name says where it is, which schemes there are " +
     "(the ready ones are there to copy from) and where a new one goes. Call workflow_open after each edit and workflow_try before its first run. While a run goes on do not do its participants' work yourself.",
+    "PRECISE TOOLS: Focus brings along tools that measure what nobody sees surely and make what has to come out the same every time (tool_help lists them, tool_help(name) tells what can be " +
+    "turned on, off and set, tool_run runs one). Look there before you write a check of your own, and put the ones that matter into the schemes you write, as squares without an AI. The numbers of the whole project go into focus-tools.json in its folder.",
     "TEMPLATES: a template is what a tab begins with: which frames stand where, a workflow, the AIs and the words to them; the user picks one with \"+\" -> \"Templates\". " +
     "template_save(name, about, words) keeps this tab as one, at the user's word only." + templateWords(tabState(m.tab.id)),
     "OTHER TABS: open_chat opens a new tab whose chat starts with your message, send_to_tab writes into another tab's chat - only " +

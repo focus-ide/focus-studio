@@ -7,6 +7,7 @@ import { log } from "../core/log";
 import { chatCall } from "../chat/chatCalls";
 import { flowCall } from "../flow/flowCalls";
 import { templateCall } from "../tabs/templates";
+import { toolCall } from "../tools/toolCalls";
 import { sleep } from "../core/processes";
 import { claudeHook } from "../members/claudeHooks";
 import { takeStatusLine } from "../members/claudeStatusLine";
@@ -41,7 +42,7 @@ export function startStatusServer(): Promise<void> {
         const body = Buffer.concat(chunks).toString("utf8");
         if (u.pathname === "/chat") {
           const id = u.searchParams.get("tab") ?? "";
-          void (async () => { const msg = JSON.parse(body), a = String(msg?.action); return a.startsWith("workflow_") ? flowCall(id, msg) : a.startsWith("template_") ? templateCall(id, msg) : chatCall(id, msg); })()
+          void (async () => { const msg = JSON.parse(body), a = String(msg?.action); return a.startsWith("workflow_") ? flowCall(id, msg) : a.startsWith("template_") ? templateCall(id, msg) : a.startsWith("tool_") ? toolCall(id, msg) : chatCall(id, msg); })()
             .catch((e) => { log(`chat call: ${e}`); return `Focus failed: ${e instanceof Error ? e.message : e}`; })
             .then((text) => res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(text));
           return;
@@ -99,7 +100,7 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   if (moves) { tab.byHelper ??= new Set(); if (helper) tab.byHelper.add(agent); else tab.byHelper.delete(agent); }
   delete req.headers["x-focus-worker"];
   // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there; x-focus-chat: where the server asks for
-  // the chat; x-focus-worker: a participant of the tab's workflow, which has two tools and no part in the chat
+  // the chat; x-focus-worker: a participant of the tab's workflow, which has a few tools and no part in the chat
   const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, "x-focus-home": encodeURIComponent(tab.home),
     "x-focus-chat": `http://127.0.0.1:${statusPort}/chat?tab=${encodeURIComponent(tab.id)}`, ...(helper ? { "x-focus-helper": "1" } : {}), ...(m?.worker ? { "x-focus-worker": "1" } : {}) };
   if (body.length) { delete headers["transfer-encoding"]; headers["content-length"] = body.length; }

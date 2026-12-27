@@ -5,6 +5,8 @@ import * as path from "path";
 import type { FlowBuild, FlowCall, FlowFault, FlowGiven, FlowRun } from "../../flowTypes";
 import { inFolder } from "../core/folders";
 import { log } from "../core/log";
+import { wrongCall } from "../tools/toolHost";
+import type { Report } from "../tools/toolReport";
 import type { Ran } from "./build";
 import { givenOf } from "./engine";
 import { allSquares } from "./graph";
@@ -20,7 +22,7 @@ export interface Scheme extends FlowBuild {
   file: string;
   source: string;
   /** Runs onCall, onGive on what was given, or the work of a square of code (ran: what its program did): what it returned, or what is wrong in it. */
-  code(on: "call" | "give" | "run", r: FlowRun, call: FlowCall, given?: FlowGiven, ran?: Ran): Promise<{ value?: unknown; fault?: FlowFault }>;
+  code(on: "call" | "give" | "run", r: FlowRun, call: FlowCall, given?: FlowGiven, ran?: Ran | Report): Promise<{ value?: unknown; fault?: FlowFault }>;
   end(): void;
   /** What the last finished run of it gave (call.before). */
   before?: FlowGiven[];
@@ -46,8 +48,11 @@ export async function openScheme(home: string, file: string, as?: string, folder
   const name = path.basename(file).replace(/\.ts$/i, "");
   let ended = false, n = 0, now = await raise(home, source, name, folder), again: Promise<Raised> | undefined;
   const end = () => { ended = true; now.p.kill(); };
+  // whether there are such tools, and whether they can be set so: the process that builds sees nothing of them
+  const tools = now.built.scheme ? allSquares(now.built.scheme).flatMap((q): FlowFault[] => { const why = q.code?.tool && wrongCall(q.code.tool.name, q.code.tool.set); return why ? [{ ...q.at, text: `"Focus: ${q.what}": ${why.replace(/\n/g, " ")}` }] : []; }) : [];
+  if (tools.length) now.built = { faults: [...tools, ...now.built.faults] };
   // no code of its own: its process has nothing more to do
-  if (errors(now.built) || !now.built.scheme || !allSquares(now.built.scheme).some((q) => q.asks || q.checks || (q.code && !q.code.join))) end();
+  if (errors(now.built) || !now.built.scheme || !allSquares(now.built.scheme).some((q) => q.asks || q.checks || (q.code && !q.code.join && !q.code.tool?.pass))) end();
   const line = (n: string) => source.slice(0, Math.max(0, source.search(new RegExp(`workflow[\\\\/]+${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`)))).split("\n").length;
   const far = strangers(home, file, source).map((n): FlowFault => ({ line: line(n), col: 1, warn: true, text: `workflow/${n}/ does not go with this scheme: a run works with whatever lies there at the moment, in another tab it is missing. ` +
     `Move what the scheme needs into workflow/${name}/ and name it by flow.folder, in a command by {folder}.` }));

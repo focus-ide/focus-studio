@@ -3,8 +3,9 @@
 import { stripTypeScriptTypes } from "module";
 import * as path from "path";
 import * as vm from "vm";
-import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFault, FlowGiven, FlowJoin, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFault, FlowGiven, FlowJoin, FlowKind, FlowParcel, FlowScheme, FlowSquare, FlowTool } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
+import type { Report } from "../tools/toolReport";
 import { above, checkedBy, CODE, doneBy, EACH, markBack, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
@@ -13,8 +14,8 @@ export type OnCall = (call: CallView) => unknown;
 export type OnGive = (call: CallView, given: FlowGiven) => unknown;
 /** What a program that Focus ran has done. text: the end of what it said. */
 export interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string }
-/** What a square of code gives. */
-export type Works = (call: CallView, ran?: Ran) => unknown;
+/** What a square of code gives. ran: what its program did, or what its tool answered. */
+export type Works = (call: CallView, ran?: Ran | Report) => unknown;
 export interface Handlers { call: Map<string, OnCall>; give: Map<string, OnGive>; run: Map<string, Works> }
 export interface Built extends FlowBuild { handlers: Handlers }
 
@@ -201,13 +202,33 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     };
     return Object.assign(new SquareRef(id, label), { onCall: on("call", "asks"), onGive: on("give", "checks"), run: later("square.run"), face: later("square.face") });
   };
+  /** What a square says of the tool it calls; whether there is such a one, and whether it can be set so, is looked at where the tools are (scheme.ts). */
+  const toolOf = (v: Record<string, unknown>, where: string): FlowTool => {
+    const words = (Array.isArray(v.files) ? v.files : [v.files]).filter((x) => x !== undefined).flatMap((x) => {
+      if (x instanceof ParcelRef) return [`{files:${x.name}}`];
+      const m = typeof x === "string" ? /^(?:[a-z][a-z0-9]*=)?(?:\{files?:([^{}]+)\}|(?:\{folder\}|workflow)[\\/][^{}]+)$/.exec(x) : null;
+      if (m && (m[1] === undefined || all.some((p) => p.name === m[1]))) return [byFolder([x as string], [path.resolve(folder), folder, `workflow/${file}`])[0]];
+      bad(`${where}: files is a list of parcels, or of "{file:Name}" (its first file), "{files:Name}" (all of them), "{folder}/a.json" (of the scheme's own folder), with "role=" before it when the tool takes several sorts of files; got ${quote(x)}.`);
+      return [];
+    });
+    const one = (k: "fault" | "look" | "pass") => (v[k] === undefined ? undefined : parcelName(v[k], `${where}, ${k}`)), fault = one("fault"), look = one("look"), pass = one("pass");
+    if (typeof v.tool !== "string") bad(`${where}: tool is the name of a tool; got ${quote(v.tool)}.`);
+    if (v.set !== undefined && (!v.set || typeof v.set !== "object" || Array.isArray(v.set))) bad(`${where}: set is an object, { holes: false, stretch: { most: 2 } }; got ${quote(v.set)}.`);
+    if (v.exit !== undefined ? fault ?? look ?? pass : !(fault && pass)) bad(`${where}: a tool goes on with fault: the parcel when something has to be mended, and pass: the one when nothing has (look: a third one, for what somebody has to look at), or with exit: (call, report) => ({ parcel, text: report.text, files: report.files }). One of the two ways.`);
+    return { name: String(v.tool), files: words, ...(v.set ? { set: JSON.parse(JSON.stringify(v.set)) } : {}), ...(fault ? { fault } : {}), ...(look ? { look } : {}), ...(pass ? { pass } : {}) };
+  };
   /** A square without an AI. */
   const codeDoes = (w: unknown, o?: unknown) => {
-    const where = "block.code.does", text = name(w, where), id = `${CODE}/${text}`, label = `"Focus: ${text}"`, v = options(o, ["run", "command", "in", "timeout", "exit", "shows"], where);
-    const code: FlowCode = {}, fn = v.command === undefined ? v.run : v.exit;
-    if ((v.command === undefined) === (v.run === undefined)) bad(`${where}: { run: (call) => ({ parcel, text }) } works it out in the scheme's code; { command: ["npm", "test"], exit: (call, ran) => ({ parcel, text: ran.text }) } runs a program. One of the two.`);
-    else if (typeof fn !== "function") bad(`${where}: ${v.command === undefined ? "run" : "exit"} is a function that returns { parcel, text, files }; got ${quote(fn)}.`);
-    else handlers.run.set(id, fn as Works);
+    const where = "block.code.does", text = name(w, where), id = `${CODE}/${text}`, label = `"Focus: ${text}"`, v = options(o, ["run", "command", "in", "timeout", "exit", "tool", "files", "set", "fault", "look", "pass", "shows"], where);
+    const code: FlowCode = {}, fn = v.run ?? v.exit;
+    if ([v.command, v.run, v.tool].filter((x) => x !== undefined).length !== 1) bad(`${where}: { run: (call) => ({ parcel, text }) } works it out in the scheme's code; { command: ["npm", "test"], exit: (call, ran) => ({ parcel, text: ran.text }) } runs a program; { tool: "mesh", files: [model], fault: broken, pass: sound } calls one of the precise tools of Focus. One of the three.`);
+    else if (v.tool !== undefined && v.exit === undefined) code.tool = toolOf(v, where);
+    else if (typeof fn !== "function") bad(`${where}: ${v.run !== undefined ? "run" : "exit"} is a function that returns { parcel, text, files }; got ${quote(fn)}.`);
+    else {
+      handlers.run.set(id, fn as Works);
+      if (v.tool !== undefined) code.tool = toolOf(v, where);
+    }
+    for (const k of ["files", "set", "fault", "look", "pass"]) if (v[k] !== undefined && v.tool === undefined) bad(`${where}: ${k} goes with a tool.`);
     if (v.command !== undefined) {
       if (!Array.isArray(v.command) || !v.command.length || v.command.some((x) => typeof x !== "string" || !x || /[\r\n\0"]/.test(x))) bad(`${where}: command is a list, the program and each of its words apart: ["npm", "test"]; got ${quote(v.command)}.`);
       else {
@@ -404,6 +425,7 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     for (const a of s.arrows) if (a.from === q.id) { const of = near.find((p) => p.name === a.parcel)?.content.of; if (of && !q.shows.includes(of)) q.shows.push(of); }
   }
   for (const q of s.squares) if (q.code?.join) out.push(...wrongJoin(s, q, q.code.join, near));
+  for (const q of s.squares) if (q.code?.tool?.pass) out.push(...wrongTool(s, q, q.code.tool, near));
   if (!live.has("end")) out.push({ line: 1, col: 1, text: `${where}The work never leaves the block: an arrow to ${around ? "one" : "block"}.end is needed.` });
   out.push(...markBack(s));
   // one parcel goes by all its arrows at once: with two buttons on them one would be lost
@@ -460,6 +482,16 @@ function unlikeWork(s: FlowScheme, q: FlowSquare, up: Map<string, Set<string>>, 
     if (later) out.push({ ...q.at, text: `"Focus: ${q.what}": ${label(later)} gives a new [${p}] while ${by.filter((k) => !up.get(k)?.has(later)).map(label).join(", ")} may be looking at the one before: the answers would speak of different versions. Let what it gives go to everyone who checks.` });
   }
   return out;
+}
+
+/** What a square with a tool can never give. */
+function wrongTool(s: FlowScheme, q: FlowSquare, t: FlowTool, near: FlowParcel[]): FlowFault[] {
+  const ways = [...new Set([t.fault!, t.pass!, ...(t.look ? [t.look] : [])])], say = (text: string): FlowFault => ({ ...q.at, text: `"Focus: ${q.what}": ${text}` });
+  return [...ways.flatMap((p) => {
+    const c = near.find((x) => x.name === p)?.content ?? {};
+    return [...(s.arrows.some((a) => a.from === q.id && a.parcel === p) ? [] : [say(`no arrow carries [${p}] from it.`)]),
+      ...(c.pick || c.folder || c.roles ? [say(`[${p}] ${c.pick ? "picks something" : c.folder ? "is a folder" : "has files by their roles"}: which, only your code can say. Take exit: (call, report) => ({ parcel, text, files }) instead of fault and pass.`)] : [])];
+  }), ...s.arrows.filter((a) => a.from === q.id && !ways.includes(a.parcel)).map((a) => say(`it gives ${ways.map((p) => `[${p}]`).join(" or ")} and nothing else, not [${a.parcel}].`))];
 }
 
 /** What does not fit together at a square that sums up the answers of others. */

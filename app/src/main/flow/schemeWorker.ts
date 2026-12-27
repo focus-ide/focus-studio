@@ -5,6 +5,7 @@ import dgram from "dgram";
 import dns from "dns"; // (the module itself: "* as" gives a copy, and closing that one closes nothing)
 import net from "net";
 import type { FlowBuild, FlowCall, FlowFault, FlowGiven } from "../../flowTypes";
+import type { Report } from "../tools/toolReport";
 import { build, type Built, callView, faultOf, type Ran } from "./build";
 
 const own = process;
@@ -25,7 +26,7 @@ function locked() {
 
 /** From scheme.ts: build this file; run its code for a call, or on what was given in it. */
 export type SchemeOrder = { op: "build"; source: string; name: string; folder: string } |
-  { op: "code"; id: number; on: "call" | "give" | "run"; call: FlowCall; square: string; came: FlowGiven[]; givens: FlowGiven[]; given?: FlowGiven; ran?: Ran; before?: FlowGiven[] };
+  { op: "code"; id: number; on: "call" | "give" | "run"; call: FlowCall; square: string; came: FlowGiven[]; givens: FlowGiven[]; given?: FlowGiven; ran?: Ran | Report; before?: FlowGiven[] };
 export type SchemeReply = { op: "built"; build: FlowBuild } | { op: "answer"; id: number; value?: unknown; fault?: FlowFault };
 
 const tell = (r: SchemeReply) => own.send!(r);

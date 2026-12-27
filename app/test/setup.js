@@ -32,7 +32,7 @@ const { execFile: real, fork: realFork, spawn: realSpawn } = require("node:child
 let git = false, scheme = false;
 /** The tests of moves work with real git, in their temporary folder. */
 const withGit = () => { git = true; };
-/** The tests of a scheme's sandbox and of its programs start the real process of a scheme (flow/schemeWorker.js), and node. */
+/** The tests of a scheme's sandbox and of its programs start the real process of a scheme (flow/schemeWorker.js), that of a precise tool, and node. */
 const withScheme = () => { scheme = true; };
 const start = (file, args, ...rest) => {
   if (git && path.basename(file, ".exe") === "git") return real(file, args, ...rest);
@@ -42,7 +42,7 @@ const start = (file, args, ...rest) => {
   return { on: nothing, unref: nothing, kill: nothing, stdout: { on: nothing }, stderr: { on: nothing }, stdin: { end: nothing } };
 };
 const refuse = () => { throw new Error("no programs in the tests"); };
-const fork = (file, ...rest) => (scheme && path.basename(file) === "schemeWorker.js" ? realFork(file, ...rest) : refuse());
+const fork = (file, ...rest) => (scheme && (path.basename(file) === "schemeWorker.js" || /plugins[\\/]tools[\\/]_lib[\\/]node\.js$/.test(file)) ? realFork(file, ...rest) : refuse());
 const spawn = (file, ...rest) => (scheme && file === process.execPath ? realSpawn(file, ...rest) : start(file, ...rest));
 const stands = {
   electron,

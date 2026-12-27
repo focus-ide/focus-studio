@@ -924,8 +924,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   A stage may hold stages of its own, numbered "2.1", "2.2". Under the line of an open stage, at its left side, stand the ovals of the AIs that live in it, one below another; the arrows go on inside of it.
 - **Where an AI lives.** In the block its oval stands in: it works there and in all that lies inside, and remembers what it did. Its program runs while there is work in its block; when the work has left it, or the AI has had nothing to do for
   five minutes, the program is closed and the oval dimmed. When the work comes back, it goes on in the same conversation. An AI whose console is open, or whom the user is writing to, is not closed. Where an AI is to live is told to the AI that writes the scheme.
-- **Squares without an AI** are signed with Focus's own mark and name, for Focus does them: the scheme's own calculation, or a program, for example the tests. The command stands
-  on the square. A started workflow runs its programs and gives its AIs the rights it names (commands, the internet) without a question: whoever takes a workflow from somebody else looks into its file, or has an AI look, before starting it.
+- **Squares without an AI** are signed with Focus's own mark and name, for Focus does them: the scheme's own calculation, a program, for example the tests, or one of the precise tools. The command, or the name
+  of the tool, stands on the square. A started workflow runs its programs and gives its AIs the rights it names (commands, the internet) without a question: whoever takes a workflow from somebody else looks into its file, or has an AI look, before starting it.
 - **"For each"** (a double frame): the same small scheme for every chapter, file or source, several side by side; above it stands how many are through. A click on one shows its course. In a series and
   here only what you mark is made again, the rest stands.
 - **A run.** The participant at work is lit; what it gave appears under its square, and a click opens a picture large. The rounds stay:
@@ -961,6 +961,20 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   and has no network. Before writing or changing one read `WORKFLOW.md`, the whole API, in the folder of those that come with Focus.
 - **Starting one**: `+` → "Templates" → its name: a new tab with the scheme and an AI in the chat, tell it what is to be made. A new one is written by an AI at your word: in a new template or in any other
   tab.
+
+## Precise tools
+
+Tools that come with Focus and measure what neither an AI nor the user sees surely, or make what has to come out the same every time. An AI calls them by name (`tool_help`, `tool_run`), a workflow in a square
+without an AI. The user sees them only through what the AIs do with them: there is no window for them.
+
+- **The answer** is one for all of them: *faults* (to be mended), *to be looked at*, *not checked* (and why: "nothing found" and "could not look" are told apart), *measured*, or *clean*; each thing with its place, its number, the
+  limit, and a picture where one helps. `report.json` in the folder of the answer holds all of it.
+- **Every check can be turned off, made softer or set**: `set: {"holes": false}`, `{"only": ["holes"]}`, `{"stretch": {"as": "look", "most": 2}}`, `{"preset": "strict"}`. The answer says what was off.
+  A word the tool does not know is refused, so that nobody takes a check for made that was not.
+- **The numbers of a project** lie in `focus-tools.json` in its folder, by the tools' names: `{"palette": {"colors": ["#1c2333", "#e0a030"]}}`. Said once, they hold for every call.
+- **Blender**: Focus starts one at the first need, keeps it for the calls that follow, two at most side by side, and closes it three minutes after the last call and with Focus. It works in an empty file and touches
+  nothing of the user's own Blender. Blender has to be installed; the tools that need it say so when it is not.
+- `blender` runs a script of the caller's in it. An AI may call it by itself only as a participant to whom the scheme gave `allow: ["blender"]`; in a square of a workflow it goes like any command.
 
 ## YouTube
 
@@ -1065,6 +1079,11 @@ Workflow (see "Workflow"):
 - `workflow_answer(call, message?, parcel?, text?, pick?, files?)` — pass on the user's decision told in the chat (`message` — the
   number of their message), or words for a stuck participant.
 - `workflow_give(…)` and `workflow_say(call, text?, agree?)` — the two tools of a run's participant: gives its parcel; speaks in the chat of its square, without a text reads it.
+
+Precise tools (see "Precise tools"), for the AIs of the chat and the participants of a workflow alike:
+- `tool_help(name?)` — which there are; with a name: when to take it, which files it wants, every check and number that can be set.
+- `tool_run(name, files, set?, out?)` — run one: faults, what somebody has to look at, what could not be checked, or clean. What takes longer than 45 seconds answers with the
+  number of its job; `tool_run(job)` waits for it.
 
 Other tabs:
 - `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`), `request` — the user's

@@ -32,7 +32,7 @@ Two questions come before the file:
 
 Read this → write the file → `workflow_open(name)` after each edit (the scheme, or every error with its line) →
 `workflow_try` (played through without AIs, spends nothing) → show the user the scheme → `workflow_start` when they say so.
-A try goes along the arrows with stand-ins: made-up texts and tiny files. It runs your code on them (`onCall`, `onGive`, `run`; no programs), and counts the calls of each AI on every way.
+A try goes along the arrows with stand-ins: made-up texts and tiny files. It runs your code on them (`onCall`, `onGive`, `run`; no programs, no tools), and counts the calls of each AI on every way.
 That is an estimate, in a run the answers choose the way: tell it to the user before the first run. `workflow_try(show_calls: true)` shows the first call of each AI as it will read it, of a team that of the one who gives and of another. A scheme with checks of its own deserves a script:
 
 ```
@@ -76,7 +76,7 @@ block.parcel(name, content?): Parcel            // default: the name alone, a ba
 block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"; stage.ai and one.ai: one that lives in a stage or in one thing of a "for each", see "Where an AI lives"
 block.team([a, b, ...], { gives?, messages? }): Participant   // 2 to 6 AIs that do a square together, see "Together"
 block.person: Participant                       // the user
-block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program
+block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program; or { tool, files, set?, fault, pass }: one of the precise tools of Focus
 block.join(what, { some, none, reject?, pass?, shows? }): Square   // a square without an AI that brings the answers of several checkers together, see "Squares without an AI"
 block.stage(name, (stage) => { ... }?): Stage   // the squares told after it, or in its function, are this stage; it has stage.ai(...) and stage.stage(...), see "Stages"
 block.result({ main, also? })                    // what the scheme shows at its end when the work is done, see "The result"
@@ -420,8 +420,27 @@ const tests = block.code.does("runs the tests", {
   vote. In the form with marks `pick` begins at 0, else a checker cannot say that all is well. Files that a checker put beside its words, or gave in its parcel, go along (`given.along`).
   An answer that is missing, or one about an earlier version of the work, stops the call, and you are told whose: everyone who checks has to get every new version. Inside a "for each" it is `one.join`; there the checkers need a
   parcel in common, it is what comes out.
+- **A precise tool.** Focus brings along tools that measure what neither an AI nor the user sees surely, and answer the same way every time. `tool_help()` lists them, `tool_help("name")` tells what one takes and what
+  can be turned on, off and set in it. Look there before you write a check of your own.
+
+  ```ts
+  const check = { tool: "mesh", files: [model], set: { holes: false }, fault: broken, pass: sound };
+  const tests = block.code.does("looks for faults", check), retests = block.code.does("looks at the edit", check);
+  block.arrow(tests, makes, broken, { rounds: 3, then: turns }); block.arrow(tests, judges, sound);
+  ```
+
+  `files`: parcels, of whose files it takes those it can use; `"{file:Model}"` the first file of [Model]; `"{folder}/colours.json"` one of the scheme's own; `"role={files:Sketch}"` where it takes several sorts of files.
+  `set`: only what is different here; turn off the checks that do not matter for this thing (a piece that is never seen from behind may have holes). The numbers of the whole project lie in `focus-tools.json` in its folder,
+  `{ "mesh": { "stretch": { "most": 2 } } }`, those that go with the scheme in a file of that name in the scheme's folder; what the square says is the strongest.
+  `fault` goes on when something has to be mended: the words, and the pictures of the places, as its files or beside the words. `pass` when nothing has: what the tool made, else what it was given. `look`, if you name it, is a third
+  way, for what somebody has to look at and for "not all could be checked"; without it that goes by `pass`, and the words say so. To choose by yourself: `exit: (call, report) => ({ parcel, text: report.text, files: report.files })`
+  instead of the three; `report`: `{ verdict: "fault" | "look" | "partly" | "clean", found, unchecked, facts, files, images, text }`, `found`: `[{ check, as, measured, limit, n, where, place, shot }]`.
+- **Blender for many.** The tools that work in Blender share one that Focus starts at the first need, keeps between the calls and closes when nobody has needed it for three minutes. So nobody opens it anew for each step: call such a tool in every
+  round and for every thing of a "for each". A script of your own goes there too: `{ tool: "blender", files: ["{folder}/bake.py", model], exit }`. A participant that has to run its scripts itself gets `allow: ["blender"]` and is told in its prompt to use
+  `tool_run("blender", …)`. For another heavy program (a game engine, a renderer) write a first square that starts it and a last one that closes it, and lead every way out of the block through that last one.
+- Participants have `tool_help` and `tool_run` too. What must be checked each time is a square, not a request in a prompt: a square is never forgotten.
 - On the scheme, in the calls and in what you read such a square stands under the name Focus. No participant may have that name.
-- Name the program by its name (`"python"`), not by a full path: the user may go on with the tab on another computer, where it lies elsewhere. One that is not found by its name (Blender, Unity) is looked for by a script in the
+- Name a program by its name (`"python"`), not by a full path: the user may go on with the tab on another computer, where it lies elsewhere. One that is not found by its name (Blender, Unity) is looked for by a script in the
   scheme's folder, which knows its usual places and starts it.
 - It runs at once, the user is not asked: the command stands on its square. So name what the job needs and nothing that deletes or sends what the user did not speak of.
 - If it fails (no such program, an error in your code), the call stands and you are woken: correct what is wrong outside, `workflow_answer(call)` runs it again.

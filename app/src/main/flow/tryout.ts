@@ -1,5 +1,5 @@
 // A workflow tried before it costs anything: the scheme's own code runs on stand-in parcels, a script of answers is played through the same
-// checks as in a run, the calls are shown as their participants would read them. No AI is started, no program of a square runs.
+// checks as in a run, the calls are shown as their participants would read them. No AI is started, no program and no tool of a square runs.
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowCall, FlowFault, FlowFile, FlowKind, FlowParcel, FlowRun, FlowScheme } from "../../flowTypes";
@@ -7,6 +7,7 @@ import { asked, begin, castOf, type Gift, give, made, parcelOf, refusal, roundOf
 import { CODE, doneBy } from "./graph";
 import { joined } from "./join";
 import type { Scheme } from "./scheme";
+import { standIn } from "./toolSquare";
 import { faultLine, label, least } from "./words";
 import { callWords } from "./workerWords";
 
@@ -67,11 +68,11 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
         lines.push(x.fault ? `onCall of ${who}: ${faultLine(x.fault, file)}` : `onCall of ${who}: ${note || refs.length ? `adds "${cut(note.replace(/\s+/g, " "), 120)}"${refs.length ? `, files: ${refs.join(", ")}` : ""}` : "adds nothing"}`);
       }
       if (q.code) {
-        const x: { value?: unknown; fault?: FlowFault } = q.code.join ? summed(s, r, c) : await scheme.code("run", r, c, undefined, q.code.argv ? { code: 0, ok: true, timedOut: false, seconds: 1, text: "(the program is not run in a try)" } : undefined);
+        const x: { value?: unknown; fault?: FlowFault } = q.code.join ? summed(s, r, c) : q.code.tool?.pass ? { value: stage.gift(s, r, parcelOf(s, q.code.tool.pass)!, c) } : await scheme.code("run", r, c, undefined, q.code.tool ? standIn(q.code.tool) : q.code.argv ? { code: 0, ok: true, timedOut: false, seconds: 1, text: "(the program is not run in a try)" } : undefined);
         const v = x.value as { parcel?: string | { name: string }; text?: string; files?: (string | { name: string })[]; pick?: number[]; picked?: number[] } | undefined, name = typeof v?.parcel === "string" ? v.parcel : v?.parcel?.name;
         if (x.fault) lines.push(`code of ${who}: ${faultLine(x.fault, file)}`);
         else {
-          gift = { parcel: name ?? "", text: v?.text, files: (v?.files ?? []).map((f) => stage.file(typeof f === "string" ? f : f.name)), picked: v?.picked ?? v?.pick };
+          gift = q.code.tool?.pass ? v as Gift : { parcel: name ?? "", text: v?.text, files: (v?.files ?? []).map((f) => stage.file(typeof f === "string" ? f : f.name)), picked: v?.picked ?? v?.pick };
           const no = refusal(s, r, c, gift);
           lines.push(no ? `ERROR code of ${who} returned what cannot be taken: ${no}` : `code of ${who}: on stand-ins gives [${name}]${gift.text ? ` "${cut(gift.text.replace(/\s+/g, " "), 100)}"` : ""}`);
           if (no) gift = undefined;

@@ -36,8 +36,11 @@ export interface FlowSub { key: string; text: string; files: FlowFile[]; run?: F
 /** What came out of one thing. */
 export interface FlowPart { key: string; text: string; files: FlowFile[] }
 /** A square without an AI (who: "code"): the scheme's own code works out what it gives; with argv Focus runs that program first, the user
- *  has agreed to it. in: where it runs; timeout: seconds. join: no code, it brings the answers of several checkers together. */
-export interface FlowCode { argv?: string[]; in?: "project" | "tab" | "call"; timeout?: number; join?: FlowJoin }
+ *  has agreed to it. in: where it runs; timeout: seconds. join: no code, it brings the answers of several checkers together. tool: one of Focus's precise tools. */
+export interface FlowCode { argv?: string[]; in?: "project" | "tab" | "call"; timeout?: number; join?: FlowJoin; tool?: FlowTool }
+/** files: "{files:Parcel}", "{file:Parcel}", "{folder}/a.json", each with "role=" before it if need be; set: its settings. pass: by its answer Focus gives a parcel itself - fault when
+ *  something has to be mended, look when somebody has to look or not all could be checked (none: pass), else pass; without pass the scheme's code says what is given. */
+export interface FlowTool { name: string; files: string[]; set?: Record<string, unknown>; fault?: string; look?: string; pass?: string }
 /** some: goes on when anybody marked something, or gave a parcel of reject; none: when nobody did. Without reject and pass every answer is a choice of
  *  things of one series. */
 export interface FlowJoin { some: string; none: string; reject?: string[]; pass?: string[] }

@@ -20,15 +20,18 @@ import { conversationAt, pickFor, startMember, stopMember } from "../members/mem
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { codexHome } from "../members/subscriptions";
 import { flush, memberSend } from "../members/terminalInput";
+import { runTool, SHEET } from "../tools/toolHost";
+import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
-import { filled, runCommand, told, usesFolder } from "./command";
+import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, titleOf, waitsOf } from "./copies";
 import { callIn, feed, gathered, openEach, type Part, partOf, partsOf } from "./each";
 import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
+import { byAnswer } from "./toolSquare";
 import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
@@ -51,6 +54,8 @@ export interface Live {
   talks?: Record<string, { session?: string; sub?: string }>;
   /** Programs that run for its squares of code. */
   procs: Set<ChildProcess>;
+  /** Ends the precise tools that work for them. */
+  off: AbortController;
   /** Which copy it is, the number its AIs have after their names, and what it is about. closed: the user took it off the view. */
   copy: number; title: string; closed?: true;
   /** What the scheme brings along, as it was when the run began: a copy in the run's folder, its files with a print of each. */
@@ -195,7 +200,7 @@ export function pastRuns(t: Tab, name: string): string {
   const span = (l: number[]) => (Math.min(...l) === Math.max(...l) ? `${l[0]}` : `${Math.min(...l)} to ${Math.max(...l)}`);
   return `Finished runs of it in this tab: ${all.length}; calls of its AIs: ${span(calls)}; minutes, the user's answers included: ${span(mins)}.`;
 }
-const idle = () => ({ workers: new Map<string, Member>(), asks: new Map<number, Ask>(), taking: new Set<number>(), notes: new Map<number, string>(), unheard: new Set<number>(), procs: new Set<ChildProcess>() });
+const idle = () => ({ workers: new Map<string, Member>(), asks: new Map<number, Ask>(), taking: new Set<number>(), notes: new Map<number, string>(), unheard: new Set<number>(), procs: new Set<ChildProcess>(), off: new AbortController() });
 const runNumbers = (t: Tab): number[] => {
   try { return fs.readdirSync(runsDir(t)).filter((n) => /^\d+$/.test(n)).map(Number).sort((a, b) => a - b); } catch { return []; }
 };
@@ -603,17 +608,28 @@ function through(l: Live, c: FlowCall) {
   if (l.r.state !== "running") finish(l); else setImmediate(() => step(l));
 }
 
-/** A square without an AI: its program runs, if it has one, then the scheme's code says what is given. */
+/** A square without an AI: its program or its tool runs, if it has one, then the scheme's code says what is given; of a tool Focus may know it by the answer. */
 async function compute(l: Live, c: FlowCall, a: Ask) {
   const q = squareOfCall(l, c), r = at(l, c).r, t = l.tab, dir = callDir(l, c), cwd = cwdOf(t, q, dir), gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
   fs.mkdirSync(dir, { recursive: true });
-  let ran: Awaited<ReturnType<typeof runCommand>> | undefined;
+  let ran: Awaited<ReturnType<typeof runCommand>> | Report | undefined;
   if (!q.code!.join) { const other = otherFolder(l); if (other) throw new Error(other); }
+  const last = (name: string) => [...(r.above ?? []), ...r.givens].filter((g) => g.parcel === name).at(-1)?.files.map((x) => x.path) ?? [];
   if (q.code!.argv) {
-    const last = (name: string) => [...(r.above ?? []), ...r.givens].filter((g) => g.parcel === name).at(-1)?.files.map((x) => x.path) ?? [];
     let p: ChildProcess | undefined;
     ran = await runCommand(filled(q.code!.argv, dir, ownFolder(l), last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); }).finally(() => { if (p) l.procs.delete(p); });
     if (gone()) return;
+  }
+  if (q.code!.tool) {
+    const x = q.code!.tool, own = ownFolder(l), of = (words: string[]) => handed({ ...x, files: words }, own, last);
+    // the numbers of the project, then those that go with the scheme, then what the square says
+    ran = await runTool({ tool: x.name, files: of(x.files), set: x.set, sheets: [path.join(t.project || t.home, SHEET), path.join(own, SHEET)], out: dir, lang: uiLang(), stop: l.off.signal });
+    if (gone()) return;
+    if (x.pass) {
+      const { along, ...g } = byAnswer(x, ran, (n) => parcelOf(at(l, c).s, n)?.content ?? {}, dir, of(x.files.filter((w) => !w.includes("{folder}"))).map((f) => f.replace(/^[a-z][a-z0-9]*=/, ""))), why = await take(l, c, g, { along });
+      if (why && !gone()) throw new Error(why);
+      return;
+    }
   }
   if (q.code!.join) {
     const { along, ...g } = joined(at(l, c).s, r, c), why = await take(l, c, g, { along });
@@ -1014,6 +1030,7 @@ function over(l: Live, end: boolean) {
   clearTimeout(l.soon);
   l.scheme.end();
   for (const p of l.procs) if (p.pid) killAll(p.pid, () => undefined);
+  l.off.abort();
   for (const m of l.workers.values()) { m.inbox = []; if (end) stopMember(m); m.gone = true; } // (nothing starts it again)
   log(`workflow [${l.tab.id}]: run ${l.r.no} is ${l.r.state}`);
   save(l);

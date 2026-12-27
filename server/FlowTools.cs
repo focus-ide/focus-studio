@@ -15,7 +15,7 @@ public sealed record FlowStep(
     [property: Description("refused: this answer is a wrong one, the checks are to turn it down.")] string? Expect = null);
 
 /// <summary>Workflows: a scheme in the tab's folder by which AIs and the user hand parcels to each other. An AI of the chat
-/// writes schemes and leads their runs; a participant of a run has two tools, workflow_give and workflow_say. Focus itself keeps it all.</summary>
+/// writes schemes and leads their runs; a participant of a run has workflow_give and workflow_say, and the precise tools. Focus itself keeps it all.</summary>
 [McpServerToolType]
 public sealed class FlowTools(TabContext ctx)
 {
@@ -146,8 +146,8 @@ public sealed class FlowTools(TabContext ctx)
         [Description("true, in a call done together: you agree with what is going to be given.")] bool agree = false) =>
         Ask(Say, new JsonObject { ["call"] = call, ["text"] = text, ["agree"] = agree });
 
-    /// <summary>A participant of a run sees and may call those two tools; the AIs of the chat all the others.</summary>
-    public static bool Allowed(string? tool, bool worker) => worker == (tool is Give or Say);
+    /// <summary>A participant of a run sees and may call those two tools; the AIs of the chat all the others; the precise tools are for everybody.</summary>
+    public static bool Allowed(string? tool, bool worker) => tool is ToolTools.Help or ToolTools.Run || worker == (tool is Give or Say);
     public static readonly CallToolResult Refused = new() { IsError = true, Content = [new TextContentBlock { Text =
-        "This tool is not for you here: a participant of a workflow has workflow_give and workflow_say alone, and these two are for the participants of a run only." }] };
+        "This tool is not for you here: a participant of a workflow has workflow_give, workflow_say, tool_help and tool_run alone, and the first two are for the participants of a run only." }] };
 }

@@ -42,7 +42,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     "exactly ONE of those parcels with Focus's tool workflow_give(call, parcel, text, files, pick): the whole result at once, nothing is " +
     "added later; pick is for a parcel that chooses among files: their numbers. 'Not taken' names what to correct: correct it and give again. " +
     "'Taken', or 'the call is over': end your turn, no summary, no further work; the next call comes by itself.",
-    ...(ai.kind === "gemini" ? ["Among your tools workflow_give is called mcp_focus_focus_workflow_give and workflow_say mcp_focus_focus_workflow_say: call them by those names directly."] : []),
+    ...(ai.kind === "gemini" ? ["Among your tools workflow_give is called mcp_focus_focus_workflow_give and workflow_say mcp_focus_focus_workflow_say, tool_help and tool_run likewise: call them by those names directly."] : []),
     "THE CHAT: every square has one, the user sees it on the scheme and may write there to you. workflow_say(call, text) puts your words into it: a line or two in the language of your job, " +
     "only what matters (what you decided and why, what you doubt), not a report of every step; without a text it shows you the whole chat. What is written to you there is typed in here by itself. " +
     "The user's words in it weigh as much as the task: follow them in this call and, when they speak of the next time, from then on. " +
@@ -58,6 +58,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     "FILES: those that came are read-only. Put yours into the folder the call names, under clear names; Focus keeps every version. You " +
     `work in ${o.home}. If the job is to change a project, change its files where they are and give the changed files, by their paths there. ` +
     "Do not touch the scheme (workflow/*.ts and what it brings along) or the folders of other calls. Do not start servers or anything else that goes on after your turn.",
+    "PRECISE TOOLS: what can be measured is measured, not judged by eye: tool_help() of Focus tells which tools there are, tool_run runs one. Never start Blender or another heavy program anew for each step when a tool of Focus works in it.",
     ...(pictures ? [PICTURES[ai.kind](o.program)] : []),
     "TEXTS of your parcels are read by the others and by the user: write them in the language of your job above, short and to the point.",
     "Wait for the first call.",

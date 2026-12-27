@@ -1,0 +1,75 @@
+// The precise tools as the AIs call them: tool_help tells what there is and how it is set, tool_run measures. They come as the chat's calls do (servers/toolAddress.ts), from
+// the AIs of the chat and from the participants of a workflow alike.
+import * as fs from "fs";
+import * as path from "path";
+import { inFolder, realPath } from "../core/folders";
+import { uiLang } from "../core/strings";
+import { aiOf, type Member, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
+import { SCRATCH } from "../tabs/tabScratch";
+import { runTool, SHEET, toolHelp, toolNamed } from "./toolHost";
+
+/** So long a call waits for its answer: the AIs' programs give up after a minute. So many jobs of one tab go on at the same time. */
+const WAIT_MS = 45_000, MOST = 8;
+interface Job { tab: string; tool: string; from: number; answer: Promise<string>; over?: true }
+const jobs = new Map<number, Job>();
+let last = 0;
+
+const roots = (t: Tab) => [t.home, t.project, t.repo ?? ""].filter(Boolean);
+/** A file as an AI names it: a full path, or one from the tab's folder, else from the project's; "role=" stays before it. */
+function found(t: Tab, word: string): string | undefined {
+  const m = /^([a-z][a-z0-9]*=)?(.+)$/s.exec(word.trim()), dirs = roots(t);
+  const at = (p: string) => dirs.map((d) => path.resolve(d, p)).find((f) => fs.existsSync(f)), whole = at(word.trim());
+  if (whole || !m) return whole;
+  const f = at(m[2]);
+  return f && `${m[1] ?? ""}${f}`;
+}
+/** Focus writes there for an AI that may write only into its own folders. */
+function answerDir(t: Tab, out: string, tool: string): string | undefined {
+  const dir = out ? path.resolve(t.home, out) : path.join(t.home, SCRATCH, "tools", `${tool}-${Date.now().toString(36)}`);
+  let there = dir;
+  while (!fs.existsSync(there) && path.dirname(there) !== there) there = path.dirname(there);
+  return roots(t).some((d) => inFolder(d, dir) && inFolder(realPath(d), realPath(there))) ? dir : undefined;
+}
+/** Settings as an object, or as its JSON. */
+function settings(v: unknown): Record<string, unknown> | undefined | string {
+  if (v === undefined || v === null || v === "") return undefined;
+  try { const o = typeof v === "string" ? JSON.parse(v) : v; if (o && typeof o === "object" && !Array.isArray(o)) return o; } catch { /* no JSON */ }
+  return `set is a JSON object, e.g. {"only": ["holes"]}; got ${String(v).slice(0, 80)}.`;
+}
+/** A tool that starts what it is handed goes past the questions the user is asked before an AI runs something: only for one that was allowed that very program. */
+const mayRun = (m: Member, program: string) => !!m.worker?.allow.some((x) => x.toLowerCase().split(/[ .]/)[0] === program);
+
+async function waited(id: number, j: Job): Promise<string> {
+  const text = await Promise.race([j.answer, new Promise<undefined>((ok) => setTimeout(ok, WAIT_MS, undefined))]);
+  if (text === undefined) return `Job ${id} (${j.tool}) is still at work, ${Math.round((Date.now() - j.from) / 1000)} s so far. Wait for it with tool_run(job=${id}): the answer comes the moment it is there. Do not start it a second time.`;
+  jobs.delete(id);
+  return text;
+}
+
+export async function toolCall(id: string, msg: any): Promise<string> {
+  const t = tabs.get(id), m = aiOf(id, String(msg?.agent ?? "")), name = String(msg?.name ?? "").trim();
+  if (!t) return TAB_GONE;
+  if (!m) return "You are not in this tab any more.";
+  if (msg.action === "tool_help") return toolHelp(name || undefined, uiLang());
+  if (msg.action !== "tool_run") return `Focus does not know the request "${msg.action}".`;
+  if (Number(msg.job) > 0) {
+    const j = jobs.get(Number(msg.job));
+    return j?.tab === id ? waited(Number(msg.job), j) : `There is no job ${msg.job}: its answer was given already, or Focus was started anew.`;
+  }
+  const tool = toolNamed(name), set = settings(msg.set);
+  if (!tool) return toolHelp(name || undefined, uiLang());
+  if (typeof set === "string") return set;
+  if (tool.spec.runs && !mayRun(m, tool.spec.runs)) return `Not run: "${name}" starts a script of yours, and what an AI starts the user has to allow. ` + (m.worker ? `Your participant has no such right: the scheme gives it with allow: ["${tool.spec.runs}"]. Ask for it with workflow_give(call, cannot).`
+    : `In a workflow a square may call it, block.code.does("…", { tool: "${name}", … }), and a participant with allow: ["${tool.spec.runs}"]. Here run the program in your terminal, where the user is asked.`);
+  const list = (Array.isArray(msg.files) ? msg.files : []).map(String).filter((x: string) => x.trim()), files = list.map((x: string) => found(t, x)), lost = list.filter((_x: string, i: number) => !files[i]);
+  if (lost.length) return `Not run: there is no such file: ${lost.join(", ")}. Give full paths, or paths from the tab's folder (${t.home}).`;
+  const out = answerDir(t, String(msg.out ?? "").trim(), name);
+  if (!out) return `Not run: out is a folder inside of ${roots(t).join(" or ")}.`;
+  if ([...jobs.values()].filter((j) => j.tab === id && !j.over).length >= MOST) return `Not run: ${MOST} jobs of this tab are at work already. Wait for one of them.`;
+  const no = ++last, j: Job = { tab: id, tool: name, from: Date.now(), answer: Promise.resolve("") };
+  j.answer = runTool({ tool: name, files, set, sheets: [path.join(t.project || t.home, SHEET)], out, lang: uiLang() }).then(
+    (r) => `${r.text}\n\n${[...r.files, ...r.images].length ? `Files in ${out}: ${[...r.files, ...r.images, "report.json"].join(", ")}` : `All of it exactly: ${path.join(out, "report.json")}`}. ${r.seconds} s.`,
+    (e) => `Not done. ${e instanceof Error ? e.message : e}`).finally(() => { j.over = true; });
+  jobs.set(no, j);
+  return waited(no, j);
+}

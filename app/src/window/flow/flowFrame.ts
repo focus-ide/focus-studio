@@ -684,6 +684,7 @@ export class FlowFrame {
     if (q.team) el.append(h("div", "flow-what together", q.what));
     if (cast.length && r) this.talk(el, row, q, r, on, cast, thing);
     if (q.code?.argv) { const cmd = h("code", "flow-cmd", this.command(q.code.argv.join(" "))); cmd.title = cmd.textContent!; el.append(cmd); }
+    if (q.code?.tool) { const x = q.code.tool, tool = h("code", "flow-cmd", x.name); tool.title = [x.name, ...(x.set ? [JSON.stringify(x.set)] : [])].join(" "); el.append(tool); }
     el.classList.toggle("dim", !!r && !c);
     if (!on || (q.each && !on.trouble)) return el;
     if (!q.who && on.state === "open") {
