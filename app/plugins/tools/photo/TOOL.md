@@ -10,6 +10,7 @@
 - Full technical inspection with separate per-view PNGs: `preset: "inspect"` (or `individual: true`).
 - Model exported facing `-Z` (e.g. Unity/Blender): `frontAxis: "-z"`.
 - Compare model height against a known project reference (e.g. 1.75 m character): `refHeight: 1.75`; an arrow at the top says that the reference is higher than the frame.
+- Clean pictures to be used further: `labels: false, ruler: false, background: "transparent", individual: true`.
 - Bright or dark materials hard to read on mid-grey: `background: "dark"` or `background: "light"`.
 
 **The answer.** `sheet.png` (labelled contact sheet of all requested views with dimensions, triangle count and exact orthographic height ruler on side views), plus per-view PNGs when `individual: true`. Also checks that geometry actually rendered (`render`), spans the frame reasonably (`framing`, measuring 10th–90th percentile pixel span so thin spears pass while stray vertices are caught), and has no large inverted-normal patches (`backfaces`, shown bright red on the `backface` tile).

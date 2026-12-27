@@ -657,7 +657,7 @@ export async function run(job) {
     if (job.set.ruler && spec.ruler) drawRuler(T, ctx, tile, tile, camera, stats.box, mid, bg, job.set.refHeight, ru);
     const badBack = spec.mode === "backface" && job.on("backfaces") && metrics.redPct > job.of("backfaces").share;
     const badge = spec.mode === "backface" ? `${spec.label[ru]} (${metrics.redPct.toFixed(1)}%)` : spec.label[ru];
-    drawTileLabel(ctx, tile, badge, bg, badBack);
+    if (job.set.labels) drawTileLabel(ctx, tile, badge, bg, badBack);
 
     rendered.push({ name, canvas: outCanvas, metrics });
     if (job.set.individual) await job.image(`${name}.png`, await job.io.png(outCanvas));

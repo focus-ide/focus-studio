@@ -42,8 +42,8 @@
     "unit.cm": "см",
     "unit.m": "м",
     "unit.cm²": "см²",
-    "unit.px": "точек",
-    "unit.px²": "точек площади",
+    "unit.px": "точ.",
+    "unit.px²": "кв. точ.",
     "glb.none": "{file}: такой файл открывает Blender, а на этом компьютере его нет (blender.org)",
     "glb.bad": "Blender не смог открыть {file}: {why}"
   }

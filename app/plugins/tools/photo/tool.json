@@ -32,6 +32,7 @@
     "sheet": { "value": true },
     "individual": { "value": false },
     "ruler": { "value": true },
+    "labels": { "value": true },
     "refHeight": { "value": 0, "unit": "m", "min": 0, "max": 100 },
     "frontAxis": { "value": "+z", "of": ["+z", "-z", "+x", "-x"] },
     "columns": { "value": 0, "min": 0, "max": 6 }
