@@ -18,9 +18,11 @@ let looks = 0;
 
 export interface Look { url?: string; file?: string; width?: number; height?: number; /** The person's settings the page can ask for. */ dark?: boolean; lang?: string; still?: boolean; /** Points of the screen to one of the page. */ scale?: number;
   /** The page gets nothing from the network, and nothing of it gets out. What it asked for stands in its log. With an http(s) url: that very server (scheme, host and port)
-   *  answers, by http alone, and no other. */ offline?: boolean }
-/** http://host:80/a and http://host/b are one origin; "": not an address of the web. */
-const originOf = (url: unknown): string => { try { return WEB.test(String(url)) ? new URL(String(url)).origin : ""; } catch { return ""; } };
+   *  answers, its web sockets too, and no other: localhost and 127.0.0.1 are two. */ offline?: boolean }
+/** Addresses are held against each other parsed, not as they are written: " http://host:80/a " and http://host/b are one server. "": not an address of the web. */
+const originOf = (url: unknown): string => { const u = String(url).trim(); try { return WEB.test(u) ? new URL(u).origin : ""; } catch { return ""; } };
+/** Is it that server, by http or by its web socket (ws beside http, wss beside https)? */
+const sameServer = (url: string, origin: string): boolean => originOf(url.replace(/^ws(s?):/i, "http$1:")) === origin;
 /** Every word there is in the settings of a call. */
 const wordsIn = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(wordsIn) : []);
 
@@ -49,7 +51,7 @@ class Looked {
     this.only = o.offline ? originOf(o.url) : "";
     if (o.offline) {
       // (a page of a server has no business with files; each step of a redirect comes by here too)
-      net.onBeforeRequest((d, done) => done({ cancel: this.only ? originOf(d.url) !== this.only && !/^(data|blob|devtools):/.test(d.url) : !LOCAL.test(d.url) }));
+      net.onBeforeRequest((d, done) => done({ cancel: this.only ? !sameServer(d.url, this.only) && !/^(data|blob|devtools):/.test(d.url) : !LOCAL.test(d.url) }));
       w.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
     }
     net.onErrorOccurred((d) => { if (d.error !== "net::ERR_ABORTED") this.tell("request", `${d.error} ${d.url}`); });
@@ -58,8 +60,8 @@ class Looked {
   static async open(o: Look): Promise<Looked> {
     const me = new Looked(o), d = me.win.webContents.debugger;
     if (o.offline) {
-      const u = me.only ? new URL(me.only) : undefined;
-      await me.win.webContents.session.setProxy({ mode: "fixed_servers", proxyRules: NOWHERE, proxyBypassRules: ["<-loopback>", ...(u ? [`${u.protocol}//${u.hostname}:${u.port || (u.protocol === "https:" ? 443 : 80)}`] : [])].join(";") });
+      const u = me.only ? new URL(me.only) : undefined, at = u && `${u.hostname}:${u.port || (u.protocol === "https:" ? 443 : 80)}`;
+      await me.win.webContents.session.setProxy({ mode: "fixed_servers", proxyRules: NOWHERE, proxyBypassRules: ["<-loopback>", ...(u ? [`${u.protocol}//${at}`, `${u.protocol.replace("http", "ws")}//${at}`] : [])].join(";") });
     }
     await me.win.loadURL("about:blank"); // (one that has loaded nothing has no page to answer the debugger)
     d.attach("1.3");
@@ -102,7 +104,7 @@ export async function inPage(m: Order, stop: AbortSignal, clock: Clock): Promise
   const w = new BrowserWindow({ show: false, width: 1280, height: 800, frame: false, skipTaskbar: true, focusable: false, webPreferences: { ...SAFE, offscreen: true, partition: PART, preload: PRELOAD } }), c: WebContents = w.webContents, open = new Map<number, Looked>();
   let n = 0, said = "";
   /** An address of the web comes from the one who calls, never from what a tool has read. */
-  const named = (url: unknown) => { if (WEB.test(String(url)) && !wordsIn(m.settings.set).some((x) => originOf(x) === originOf(url))) throw new Error(`${url}: only an address named in the settings of the call is opened`); };
+  const named = (url: unknown) => { if (WEB.test(String(url).trim()) && !wordsIn(m.settings.set).some((x) => originOf(x) === originOf(url))) throw new Error(`${url}: only an address named in the settings of the call is opened`); };
   c.setAudioMuted(true);
   const over = () => { for (const x of open.values()) x.close(); if (!w.isDestroyed()) w.destroy(); glb.end(); };
   try {
