@@ -22,7 +22,8 @@ export const SHEET = "focus-tools.json";
 const own = () => path.join(builtinPluginsDir(), "tools"), LIMIT = 300;
 /** The words all tools have in common. */
 const shared = (): Record<string, Record<string, string>> => JSON.parse(fs.readFileSync(path.join(own(), "_lib", "texts.json"), "utf8"));
-export const unitWord = (unit: string, lang: string) => shared()[lang]?.[`unit.${unit}`] ?? unit;
+const ourWord = (key: string, lang: string) => { const all = shared(); return all[lang]?.[key] ?? all.en[key]; };
+export const unitWord = (unit: string, lang: string) => ourWord(`unit.${unit}`, lang) ?? unit;
 /** Of the folder a tool is being written in too, that one first. */
 const roots = () => [process.env.FOCUS_TOOLS_DIR, own()].filter((x): x is string => !!x);
 export function tools(): Tool[] {
@@ -34,7 +35,7 @@ const none = (id: string) => `There is no tool "${id}". There are: ${tools().map
 
 /** The words for a tool: when to take it, what can be set in it. Without an id: which there are. may: is it one the asker can call; the others are not named. */
 export function toolHelp(id: string | undefined, lang: string, may: (id: string) => boolean = () => true): string {
-  if (!id) return ["Precise tools: each measures or makes one thing, the same way every time. tool_help(name) tells how one is used.", ...tools().filter((t) => may(t.spec.id)).map((t) => `- ${t.spec.id}: ${word(t, lang, "about") ?? word(t, lang, "name") ?? ""}`)].join("\n");
+  if (!id) return ["Precise tools: each measures or makes one thing, the same way every time. tool_help(name) tells how one is used.", ...["instead", ...(may("blender") ? ["blender"] : [])].map((k) => ourWord(`help.${k}`, lang)), ...tools().filter((t) => may(t.spec.id)).map((t) => `- ${t.spec.id}: ${word(t, lang, "about") ?? word(t, lang, "name") ?? ""}`)].join("\n");
   const t = toolNamed(id);
   if (!t) return none(id);
   const { spec } = t, say = (k: string) => word(t, lang, k) ?? "", blender = spec.env === "blender";

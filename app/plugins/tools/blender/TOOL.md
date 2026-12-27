@@ -1,7 +1,7 @@
 # blender: your script in a Blender that is up already
 
-**When.** Your own work in Blender that no other tool does: building a model by a script, converting a file, a render of your own. Not for checking a mesh, for pictures of a model
-or for LODs: there are tools for these.
+**When.** Your own work in Blender that no other tool does: building a model by a script, converting a file, a render of your own. Not for reading a model
+(`measure`), for pictures of one (`photo`), for checking a mesh (`mesh`) or for LODs (`lods`).
 
 **What to give.** The script, a .py; after it the files it works with. `set: { args: ["500"] }`: words for the script. It finds both after `--`:
 

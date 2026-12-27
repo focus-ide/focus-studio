@@ -36,7 +36,9 @@
     "note.sparse": "the project uses sparse checkout: the copies may hold more files",
     "note.lfs": "files kept in Git LFS are pointers in both copies",
     "note.shared": "shared with the project, both copies may write there: {names}",
-    "note.refused": "not shared, as these are not folders inside the project: {names}"
+    "note.refused": "not shared, as these are not folders inside the project: {names}",
+    "help.instead": "Instead of Blender. To read a model - its size, parts and triangles, whether two files are the same thing, how far one part is from another, a cut, what is hidden: measure. To see it from several sides, with its wireframe: photo; against a sketch: sketch. Faults of its mesh: mesh; UV and textures: uv; levels for a distance: lods; a thing worn on a body: fit; a movement: motion. A .blend or .fbx is handed over as it is. Start Blender only to change a model.",
+    "help.blender": "A script of yours that changes one goes through the tool blender: that Blender is up already."
   },
   "ru": {
     "verdict.fault": "есть брак",
@@ -75,6 +77,8 @@
     "note.sparse": "Проект выгружен из git не целиком: в копиях файлов может быть больше",
     "note.lfs": "Большие файлы из Git LFS в копии не попали",
     "note.shared": "Папки общие с проектом, команда может в них писать: {names}",
-    "note.refused": "Не взяты общими, это не папки проекта: {names}"
+    "note.refused": "Не взяты общими, это не папки проекта: {names}",
+    "help.instead": "Вместо Blender. Узнать о модели - размеры, части и треугольники, одно ли и то же два файла, далеко ли одна часть от другой, срез, что скрыто: measure. Увидеть с разных сторон и с сеткой: photo; рядом с эскизом: sketch. Ошибки сетки: mesh; UV и текстуры: uv; уровни для расстояния: lods; вещь на теле: fit; движение: motion. .blend и .fbx передаются как есть. Blender нужен только тогда, когда модель надо изменить.",
+    "help.blender": "Свой скрипт, который её меняет, идёт через инструмент blender: этот Blender уже запущен."
   }
 }
