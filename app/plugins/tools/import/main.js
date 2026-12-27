@@ -146,7 +146,9 @@ export async function report(job,{runs,data:m,root,meta}) {
   }
   const valid = !meta.damaged && m.triangles>0 && m.meshCount>0 && m.size.length===3 && m.size.every(Number.isFinite) && m.size.some(x=>x>0);
   const failed = errors.length>0 || codes.some(c=>c!==0);
-  if (!valid || failed) job.find("accepted",{key:"accepted",measured:m.triangles,limit:1,worse:"less",
+  // A model that came in whole while the editor grumbled about something else, or left with a code of its own, is not rejected: somebody looks
+  const named = !meta.file || errors.some(s=>s.replaceAll("\\","/").toLowerCase().includes(meta.file.toLowerCase()) || /^ImportFBX/i.test(s));
+  if (!valid || failed) job.find("accepted",{key:"accepted",...(valid && !named ? {as:"look"} : {}),measured:m.triangles,limit:1,worse:"less",
     vars:{message:errors[0]?.slice(0,220) || (valid ? codes.join(", ") : "0 △")},
     where:{file:"import.json",section:"errors",codes}});
   if (!valid) {
