@@ -1087,7 +1087,7 @@ test("a line goes on inside of an open stage from the very point where it came t
     return { d, plan, inner, c: x.center, w: x.width, at: c };
   };
   const ends = ({ d, plan }) => plan.lines.flatMap((l) => { const v = l.d.match(/-?[\d.]+/g).map(Number), ids = l.ids.flatMap((id) => arrowsOf(d, id)); return [[v[0], v[1], ids], [...v.slice(-2), ids]]; });
-  const met = { over: 0, under: 0, left: 0 };
+  const met = { over: 0, under: 0, left: 0, stop: 0 };
   const look = (o) => {
     for (const i of o.inner) {
       const b = o.plan.boxes.get(i.x.id), dx = b.x + o.at - i.c, dy = b.y + HEAD, there = ends(o), here = ends(i), one = (l, x, y, ids) => l.some(([p, q, own]) => Math.abs(p - x) < 1 && Math.abs(q - y) < 1 && own.some((id) => ids.includes(id)));
@@ -1104,12 +1104,15 @@ test("a line goes on inside of an open stage from the very point where it came t
         if (Math.abs(y - b.y - b.h) < 1 && x > b.x && x < b.x + b.w) assert.ok(one(here, x - dx, i.plan.h, ids), `${i.x.name}, below: ${ids}`);
         if (Math.abs(y - b.y) < 1 && x > b.x && x < b.x + b.w) assert.ok(heads.some((l) => Math.abs(b.x + l.x - x) < 1), `${i.x.name}, above: ${ids}`);
       }
-      assert.deepEqual(o.plan.lines.filter((l) => l.tip && Math.abs(l.tip.y - b.y) < 6 && l.tip.x > b.x && l.tip.x < b.x + b.w), [], "no head at the edge");
+      // but for what came past a full valve to a square that others lead to as well: a head at the edge, nothing of it inside
+      const tips = o.plan.lines.filter((l) => l.tip && Math.abs(l.tip.y - b.y) < 6 && l.tip.x > b.x && l.tip.x < b.x + b.w), inside = here.flatMap(([, , own]) => own);
+      met.stop += tips.length;
+      assert.ok(tips.every((l) => l.dash && !l.ids.flatMap((id) => arrowsOf(o.d, id)).some((id) => inside.includes(id))), "no other head at the edge");
       look(i);
     }
   };
   for (const text of [DEEP, STAGED]) { const { outer, stages } = stagesOf(scheme(text).scheme); look(laid(outer, stages)); }
-  assert.ok(met.over > 5 && met.under > 5 && met.left > 5, JSON.stringify(met));
+  assert.ok(met.over > 5 && met.under > 5 && met.left > 5 && met.stop, JSON.stringify(met));
 });
 
 test("those who live in a stage stand at its left side, what lies inside begins right under its head and is not covered by them", async () => {

@@ -18,8 +18,9 @@ export interface FlowLine { ids: string[]; parcel: string; d: string; tip?: Spot
 /** Where lines pass a stage's head: x at its upper edge, at its lower one, from its left side. */
 export interface HeadLine { ids: string[]; parcel: string; dash?: true; x: number; to: number }
 /** A stage from outside. Of an arrow (its id, "<id>!": a valve's other way): at which heights it goes through the left side, where through the lower
- *  edge, from the upper left corner. head: its height when it is folded; room: how much of it is open now; k: the same, 0 to 1. */
-export interface Door { left(key: string): number[]; bottom(key: string): number[]; head: number; room: number; k: number }
+ *  edge, from the upper left corner; stops: it ends at the edge, inside nothing of it is drawn. head: its height when it is folded; room: how much of it is
+ *  open now; k: the same, 0 to 1. */
+export interface Door { left(key: string): number[]; bottom(key: string): number[]; stops(key: string): boolean; head: number; room: number; k: number }
 /** A place in a row, the row's left edge is 0; port: where the line from above comes into it and the one down goes out. */
 interface Cell { id: string; row: number; col: number; last: boolean; x: number; w: number; port: number }
 /** A line at the left: up from its square to those above it, or down from a valve. from: the row. */
@@ -269,7 +270,8 @@ function downOnce(p: Across, heights: (id: string) => number, label: (key: strin
   // the lower one, over that a line forks
   // A stage has its doors: what leads back goes through its left side, everything else through the middle of its upper and its lower edge.
   const { door } = p, share = (c: Cell) => door(c)?.k ?? 0, lefts = p.lefts.filter((l) => !l.flat);
-  const sideOut = (l: Left) => !l.src.col && (!door(l.src) || l.ids.some((id) => door(l.src)!.left(id).length)), sideIn = (l: Left, c: Cell) => !c.col && (!door(c) || l.ids.some((id) => door(c)!.left(id).length));
+  const sideOut = (l: Left) => !l.src.col && (!door(l.src) || l.ids.some((id) => door(l.src)!.left(id).length)), stops = (c: Cell, ids: string[]) => !!door(c) && ids.every((id) => door(c)!.stops(id));
+  const sideIn = (l: Left, c: Cell) => !c.col && (!door(c) || stops(c, l.ids) || l.ids.some((id) => door(c)!.left(id).length));
   const outs = (i: number): (Left | Right)[] => [...p.rights.filter((r) => r.from === i && r.below), ...lefts.filter((l) => l.from === i && !l.then && !sideOut(l))];
   const ins = (i: number): { l: Left | Right; cell: Cell }[] => [...p.rights.filter((r) => r.to === i && r.over).map((r) => ({ l: r, cell: r.dst })), ...lefts.flatMap((l) => l.to.filter((c) => c.row === i && !sideIn(l, c)).map((cell) => ({ l, cell })))];
   const isEdge = (c: Cell) => !!edge && (c.row === 0 || c.row === end);
@@ -306,7 +308,7 @@ function downOnce(p: Across, heights: (id: string) => number, label: (key: strin
     const port = (l: Left, c: Cell, isEnd: boolean, ids = l.ids): number[] => {
       if (isEnd ? !sideIn(l, c) : !sideOut(l)) return [isEnd ? y[c.row] - 24 - ins(c.row).findIndex((x) => x.l === l && x.cell === c) * JOINT : y[c.row] + H(c.row) + 14 + outs(c.row).indexOf(l) * JOINT];
       const all = ports(c.row), k = all.findIndex((x) => x.l === l && x.end === isEnd), b = boxes.get(c.id)!, d = door(c), at = b.y + ((d?.head ?? b.h) * (k + 1)) / (all.length + 1);
-      return d ? [...new Set(ids.flatMap((id) => d.left(id)).map((x) => Math.min(b.y + x, at + d.room)))] : [at];
+      return d && !(isEnd && stops(c, ids)) ? [...new Set(ids.flatMap((id) => d.left(id)).map((x) => Math.min(b.y + x, at + d.room)))] : [at];
     };
     return { boxes, blockY, blockEnd, port };
   };
@@ -323,9 +325,9 @@ function downOnce(p: Across, heights: (id: string) => number, label: (key: strin
   /** Where a line down leaves a square, and where one from above ends: an open stage is met at its very edge, without a head to the line. */
   const leave = (c: Cell) => (isEdge(c) ? 0 : box(c).y + box(c).h + 2 * (1 - share(c))), mix = (a: number, b: number, k: number) => a + (b - a) * k;
   const enter = (c: Cell, x: number, l: Pick<FlowLine, "ids" | "parcel" | "dash">): { y: number; tip?: FlowLine["tip"] } => {
-    const y = box(c).y, k = share(c);
+    const y = box(c).y, out = stops(c, l.ids), k = out ? 0 : share(c);
     if (isEdge(c)) { for (const id of l.ids) through.bottom.set(id, [x]); return { y }; }
-    if (door(c)) heads.set(c.id, [...(heads.get(c.id) ?? []), { ids: l.ids, parcel: l.parcel, ...(l.dash ? { dash: l.dash } : {}), x: x - box(c).x, to: xOf(c) - box(c).x }]);
+    if (door(c) && !out) heads.set(c.id, [...(heads.get(c.id) ?? []), { ids: l.ids, parcel: l.parcel, ...(l.dash ? { dash: l.dash } : {}), x: x - box(c).x, to: xOf(c) - box(c).x }]);
     return { y: mix(y - 3 - TIP + 2, y, k), ...(k < 1 ? { tip: { x, y: y - 3, ...(k ? { fade: 1 - k } : {}) } } : {}) };
   };
   /** A line from above the block, where that is drawn, goes under its head: it is drawn there apart, softly. */
@@ -460,7 +462,7 @@ function downOnce(p: Across, heights: (id: string) => number, label: (key: strin
     /** From the lane into a square, and the head there. */
     const into = (c: Cell, y: number): { by: Spot[]; tip?: FlowLine["tip"] } => {
       if (leaves(c.row)) { for (const id of l.ids) through.bottom.set(id, [x]); return { by: [] }; }
-      const b = box(c), k = share(c);
+      const b = box(c), k = stops(c, l.ids) ? 0 : share(c);
       if (sideIn(l, c)) return { by: [{ x, y }, { x: mix(b.x - 3 - TIP + 2, b.x, k), y }], ...(k < 1 ? { tip: { x: b.x - 3, y, right: true, ...(k ? { fade: 1 - k } : {}) } } : {}) };
       const at = inX(l, c), { y: to, tip } = enter(c, at, one);
       return { by: [{ x, y }, { x: at, y }, { x: at, y: to }], ...(tip ? { tip } : {}) };

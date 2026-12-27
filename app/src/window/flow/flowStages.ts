@@ -23,7 +23,8 @@ export function doorOf(d: Drawn, inside: Drawn, plan: Pick<FlowPlan, "left" | "b
     for (const [key, l] of of) for (const id of arrowsOf(inside, key)) all.set(id, [...(all.get(id) ?? []), ...l.map((v) => v + by)]);
     return (key: string) => [...new Set(arrowsOf(d, key).flatMap((id) => all.get(id) ?? []))];
   };
-  return { left: at(plan.left, y), bottom: at(plan.bottom, x), ...rest };
+  const goes = new Set([...(inside.of?.values() ?? [])].flat());
+  return { left: at(plan.left, y), bottom: at(plan.bottom, x), stops: (key) => !arrowsOf(d, key).some((id) => goes.has(id)), ...rest };
 }
 /** One arrow for all that carry the same parcel the same way; what is only brought along where something else goes anyway is left out. pasts: the ways
  *  past full valves are one arrow of their own, else they are left out like that. */
@@ -66,6 +67,8 @@ function split(s: FlowScheme, d: Drawn, parent: string | undefined, before: stri
     if (from !== to) return [{ ...a, from, to, button: undefined, ...(then && then !== from ? { then } : { rounds: undefined, then: undefined }) }];
     return then && then !== from ? [past(a, from, then)] : [];
   });
+  // what comes past a full valve is why a stage begins, not what is worked with there: it ends at the edge of the stage, but for a square that nothing else leads to
+  const led = new Set(d.arrows.filter((a) => !a.past && !a.back && !a.context).map((a) => a.to));
   const stages = here.map(({ name }, i): Stage => {
     const id = `${STAGE}/${name}`, no = `${before}${i + 1}`, squares = d.squares.filter((q) => at.get(q.id) === id), here = (x: string) => at.get(x) === id;
     // what leads back: to what lies above ("start"), from what lies below ("end")
@@ -75,7 +78,7 @@ function split(s: FlowScheme, d: Drawn, parent: string | undefined, before: stri
       // a valve stands once: here, or where the stages are drawn when both of its ways lead out of this one
       if (from && a.then && !to && !then) return [{ ...plain, ...(button ? { button } : {}), to: a.back ? "start" : "end" }];
       if (from) return [{ ...a, to: to ? a.to : a.back ? "start" : "end", ...(a.then && !then ? { then: a.backThen ? "start" : "end" } : {}) }];
-      return [...(to ? [{ ...plain, from: a.back ? "end" : "start" }] : []), ...(then ? [past(a, a.backThen ? "end" : "start", a.then!)] : [])];
+      return [...(to ? [{ ...plain, from: a.back ? "end" : "start" }] : []), ...(then && !led.has(a.then!) ? [past(a, a.backThen ? "end" : "start", a.then!)] : [])];
     });
     const { arrows, of } = merged(ways, false), scheme: Drawn = { ...s, block: name, stages: undefined, squares, arrows, of: own(of), whole: s, quiet: quiet(arrows) };
     return { id, no, name, squares, scheme, level: split(s, scheme, name, `${no}.`) };
