@@ -10,7 +10,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
-from glb.main import save
+from glb.main import bring, readable
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKS = ["holes", "seams", "flipped", "normals", "winding", "manifold", "degenerate", "zfight", "crossing", "selfcross", "loose", "weights", "far", "bones", "budget"]
@@ -21,31 +21,6 @@ class Model:
 
 
 # ---------- loading ----------
-
-def load(path):
-    had = set(bpy.data.objects)
-    ext = os.path.splitext(path)[1].lower()
-    if ext in (".glb", ".gltf"):
-        bpy.ops.import_scene.gltf(filepath=path)
-    elif ext == ".fbx":
-        bpy.ops.import_scene.fbx(filepath=path)
-    elif ext == ".obj":
-        bpy.ops.wm.obj_import(filepath=path)
-    elif ext == ".stl":
-        bpy.ops.wm.stl_import(filepath=path, global_scale=0.001)  # printers read .stl in millimetres
-    bpy.context.view_layer.update()
-    return [o for o in bpy.data.objects if o not in had]
-
-
-def readable(job, got):
-    """The files as they can be put beside each other: a .blend goes through .glb first, so that what is measured is what leaves it, with the modifiers and without the helpers."""
-    blends = {f for role in ("model", "body") for f in job.files.get(role) or [] if f.lower().endswith(".blend")}
-    for k, f in enumerate(sorted(blends)):
-        got[f] = os.path.join(job.out, f".blend-{k}.glb")
-        save(f, got[f])
-    if blends:
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-
 
 def arrays(objs):
     """World positions, triangles, which object each triangle is of, corner normals of each triangle."""
@@ -933,7 +908,7 @@ def check_bones(job, M, put, arms, model_path):
     ref, ref_parents = list(job.set.joints), None
     sk = job.files.get("skeleton") or []
     if sk:
-        objs = load(sk[0])
+        objs = bring(sk[0])
         arm = next((o for o in objs if o.type == "ARMATURE"), None)
         ref = bone_order(sk[0], arm)[0]
         ref_parents = parents(arm) if arm else None
@@ -1154,21 +1129,14 @@ def ring(px, x, y, r, color):
 # ---------- the run ----------
 
 def run(job):
-    glb = {}  # what was made of a .blend, for as long as it is looked at
-    try:
-        check(job, glb)
-    finally:
-        for f in glb.values():
-            if os.path.exists(f):
-                os.remove(f)
+    with readable(job, "model", "body") as at:
+        check(job, at)
 
 
-def check(job, glb):
-    model = job.files.model[0]
+def check(job, at):
     try:
-        readable(job, glb)
-        model = glb.get(model, model)
-        came = load(model)
+        model = at(job.files.model[0])
+        came = bring(model)
     except Exception as e:
         for c in CHECKS:
             job.unchecked(c, "no-open")
@@ -1183,7 +1151,7 @@ def check(job, glb):
         job.fact("skipped", len(left), names=", ".join(o.name for o in left[:6]))
     body = None
     if job.files.get("body"):
-        body = [o for o in load(glb.get(job.files.body[0], job.files.body[0])) if o.type == "MESH"]
+        body = [o for o in bring(at(job.files.body[0])) if o.type == "MESH"]
     M = measure(job, meshes, body) if meshes else None
     if M is None:
         for c in CHECKS:
