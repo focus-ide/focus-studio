@@ -278,7 +278,53 @@ async function resting(kit) {
   return [await kit.file("resting.glb",glb([cover,tile]))];
 }
 
+// Force the candidate indices so the regression does not depend on which
+// collapses meshoptimizer happens to choose on a five-vertex cover.
+function checkContact(meshes,levels,bad) {
+  const bytes=glb(meshes), {parts}=readGLB(bytes);
+  const items=parts.map((p,index)=>({index,pos:p.positions}));
+  const ids=parts.map((p,i)=>levels[i] ?? p.indices);
+  const found=conflicts({items,parts,span:1},ids,1.073,10);
+  if (found.size!==bad.length || bad.some(i=>!found.has(i)))
+    throw new Error(`Expected new contact on [${bad}], got [${[...found]}]`);
+  return bytes;
+}
+
+const flat=[0,1,2,2,1,3];
+const tent=(height,z=0)=>({
+  positions:[-.5,-.5,z, .5,-.5,z, -.5,.5,z, .5,.5,z, 0,0,z+height],
+  indices:[0,1,4, 1,3,4, 3,2,4, 2,0,4]
+});
+
+function twoPads() {
+  // Both pads belong to one part. On the left the gap was already 0.7 mm.
+  // On the right flattening the cover changes it from 5.3 mm to 0.3 mm.
+  const pads={positions:[],indices:[]}, cover=tent(.01);
+  for (const x of [-.48,.25]) {
+    const first=pads.positions.length/3;
+    for (const y of [-.004,.004]) for (const dx of [-.004,.004]) pads.positions.push(x+dx,y,-.0003);
+    pads.indices.push(...flat.map(i=>first+i));
+    if (!first) checkContact([cover,pads],[flat],[]);
+  }
+  return checkContact([cover,pads],[flat],[0]);
+}
+
+function changedLayers() {
+  // Each surface moved less than the tolerance, but they started farther apart.
+  return checkContact([tent(.0007),tent(-.0007,-.0003)],[flat,flat],[0,1]);
+}
+
+function secondProbe() {
+  // The centroid was in contact already. The next probe is on a raised point.
+  const cap={positions:[0,0,0, 1,0,0, 0,1,0, .15,.15,.0014],indices:[0,1,3, 1,2,3, 2,0,3]};
+  const pad={positions:[0,0,-.0003, 1,0,-.0003, 0,1,-.0003],indices:[0,1,2]};
+  return checkContact([cap,pad],[[0,1,2]],[0]);
+}
+
 export default [
+  one("new contact beside an existing pad",twoPads,{sizes:[40],reduction:false},good),
+  one("both layers approach each other",changedLayers,{sizes:[40],reduction:false},good),
+  one("old contact at first probe only",secondProbe,{sizes:[40],reduction:false},good),
   {name:"a plate on another one in the source",make:resting,set:{sizes:[40],silhouette:false,reduction:{least:90}},expect:good},
   {name:"two layers at forty pixels",make:layers,set:{normal:0,uv:0,sizes:[40],reduction:false},expect:good},
   {name:"opposite insert with a double-sided material",make:twoSidedLayer,set:{normal:0,uv:0,sizes:[40],reduction:false},expect:good},

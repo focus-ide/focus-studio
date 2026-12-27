@@ -14,7 +14,8 @@ function faceKey(a,b,c) {
 
 function facesOf(model,levels) {
   const faces = [];
-  for (const {index,pos,mirrored} of model.items) {
+  for (const item of model.items) {
+    const {index,pos,mirrored}=item;
     const part = model.parts[index], ids = levels[index];
     if (ids !== part.indices) part.originalFaces ??= originalFaces(part);
     for (let i=0;i<ids.length;i+=3) {
@@ -27,7 +28,7 @@ function facesOf(model,levels) {
       if (!area) continue;
       const scale=(mirrored ? -1 : 1)/area;
       const fresh=ids !== part.indices && !part.originalFaces.has(faceKey(a/3,b/3,c/3));
-      faces.push({index,fresh, x,y,z,u,v,w,r,s,t,nx:nx*scale,ny:ny*scale,nz:nz*scale,
+      faces.push({index,item,fresh, x,y,z,u,v,w,r,s,t,nx:nx*scale,ny:ny*scale,nz:nz*scale,
         lo:[Math.min(x,pos[b],pos[c]),Math.min(y,pos[b+1],pos[c+1]),Math.min(z,pos[b+2],pos[c+2])],
         hi:[Math.max(x,pos[b],pos[c]),Math.max(y,pos[b+1],pos[c+1]),Math.max(z,pos[b+2],pos[c+2])]});
     }
@@ -63,60 +64,74 @@ function close(a,b,gap) {
   return true;
 }
 
-// As in mesh, probe the centroid and three points toward the corners.
-// Barycentric coordinates test the projection, so neighbours along a seam
-// do not count merely because they share an edge.
-const probes=[[1/3,1/3],[.15,.15],[.7,.15],[.15,.7]];
-function projects(a,b,gap) {
-  const uu=b.u*b.u+b.v*b.v+b.w*b.w, rr=b.r*b.r+b.s*b.s+b.t*b.t;
-  const ur=b.u*b.r+b.v*b.s+b.w*b.t, det=uu*rr-ur*ur;
+// Orthogonal projection into the triangle. Coordinates are relative to its first vertex.
+function covers(f,x,y,z) {
+  const uu=f.u*f.u+f.v*f.v+f.w*f.w, rr=f.r*f.r+f.s*f.s+f.t*f.t;
+  const ur=f.u*f.r+f.v*f.s+f.w*f.t, det=uu*rr-ur*ur;
   if (det<=0) return false;
+  const du=x*f.u+y*f.v+z*f.w, dr=x*f.r+y*f.s+z*f.t;
+  const s=du*rr-dr*ur, t=dr*uu-du*ur;
+  return s>=-det*1e-8 && t>=-det*1e-8 && s+t<=det*(1+1e-8);
+}
+
+const dot=(a,b)=>a.nx*b.nx+a.ny*b.ny+a.nz*b.nz;
+const distance=(f,x,y,z)=>f.nx*(x-f.x)+f.ny*(y-f.y)+f.nz*(z-f.z);
+
+function someFace(box,gap,faces,node,visit) {
+  if (!close(box,node,gap)) return false;
+  if (node.left) return someFace(box,gap,faces,node.left,visit) || someFace(box,gap,faces,node.right,visit);
+  for (let i=node.begin;i<node.end;i++) if (close(box,faces[i],gap) && visit(faces[i])) return true;
+  return false;
+}
+
+// As in mesh, probe the centroid and three points toward the corners.
+// A contact already there excuses only that probe. Keep looking at the others.
+const probes=[[1/3,1/3],[.15,.15],[.7,.15],[.15,.7]];
+function projects(a,b,gap,wasThere) {
   for (const [j,k] of probes) {
-    const x=a.x-b.x+j*a.u+k*a.r, y=a.y-b.y+j*a.v+k*a.s, z=a.z-b.z+j*a.w+k*a.t;
-    if (Math.abs(b.nx*x+b.ny*y+b.nz*z)>gap) continue;
-    const du=x*b.u+y*b.v+z*b.w, dr=x*b.r+y*b.s+z*b.t;
-    const s=du*rr-dr*ur, t=dr*uu-du*ur;
-    if (s>=-det*1e-8 && t>=-det*1e-8 && s+t<=det*(1+1e-8)) return true;
+    const x=a.x+j*a.u+k*a.r, y=a.y+j*a.v+k*a.s, z=a.z+j*a.w+k*a.t;
+    const d=distance(b,x,y,z);
+    if (Math.abs(d)>gap || !covers(b,x-b.x,y-b.y,z-b.z)) continue;
+    if (!wasThere || !wasThere(a,b,x,y,z,d)) return true;
   }
   return false;
 }
 
-/** Do two faces lie on each other, looking the same way (or either way, where a material shows both sides)? */
-function meet(model,a,b,gap,cos) {
-  if (a===b || !close(a,b,gap)) return false;
-  const dot=a.nx*b.nx+a.ny*b.ny+a.nz*b.nz;
+// At a hit, follow its projection line through both *original* surfaces.
+// Offset 0 is the point on a, d is its projection on b. Each original face
+// must belong to that instance, cover this spot and still be close to its
+// own layer. Two hits on a single sheet cannot account for two layers.
+function sourceContact(model,gap,cos) {
+  return (a,b,x,y,z,d)=>{
+    if (!model.sourceLayers) {
+      const faces=facesOf(model,model.parts.map(p=>p.indices));
+      model.sourceLayers={faces,root:tree(faces,0,faces.length)};
+    }
+    const {faces,root}=model.sourceLayers, same=a.item===b.item;
+    function at(f,offset,visit) {
+      if (!f.fresh && !same) return visit(f,offset);
+      const q=[x-offset*b.nx,y-offset*b.ny,z-offset*b.nz];
+      return someFace({lo:q,hi:q},gap,faces,root,g=>{
+        if (g.item!==f.item) return false;
+        const den=dot(g,b);
+        if (Math.abs(den)<1e-8) return false;
+        const h=distance(g,x,y,z)/den;
+        if (Math.abs(h-offset)>gap || !covers(g,x-h*b.nx-g.x,y-h*b.ny-g.y,z-h*b.nz-g.z)) return false;
+        return visit(g,h);
+      });
+    }
+    return at(a,0,(u,h)=>at(b,d,(v,k)=>{
+      if (u===v || Math.abs(h-k)>gap || !parallel(model,u,v,cos)) return false;
+      // Two neighbours at a shared edge of the same mesh are just one sheet.
+      return !same || projects(u,v,gap) || projects(v,u,gap);
+    }));
+  };
+}
+
+function parallel(model,a,b,cos) {
   const both=model.parts[a.index].double || model.parts[b.index].double;
-  return (both ? Math.abs(dot) : dot)>=cos && (projects(a,b,gap) || projects(b,a,gap));
-}
-
-/** Every face that lies on a is shown to found, until it says true. */
-function each(model,a,node,gap,cos,faces,found) {
-  if (!close(a,node,gap)) return false;
-  if (node.left) return each(model,a,node.left,gap,cos,faces,found) || each(model,a,node.right,gap,cos,faces,found);
-  for (let i=node.begin;i<node.end;i++) if (meet(model,a,faces[i],gap,cos) && found(faces[i])) return true;
-  return false;
-}
-
-const pairOf=(a,b)=>Math.min(a.index,b.index)+","+Math.max(a.index,b.index);
-
-/** What lies on what in the source already, by pairs of parts: a leg that ends inside of the belly, a plate set on a wall. No level brought that about,
- *  and keeping all the faces there would not mend it. */
-function touching(model,gap,cos) {
-  const was=model.touching;
-  if (was?.gap===gap && was.cos===cos) return was.pairs;
-  const faces=facesOf(model,model.parts.map(p=>p.indices)), pairs=new Map();
-  if (faces.length) {
-    const root=tree(faces,0,faces.length);
-    for (const a of faces) each(model,a,root,gap,cos,faces,b=>{
-      const key=pairOf(a,b);
-      if (!pairs.has(key)) pairs.set(key,[]);
-      const list=pairs.get(key);
-      if (list.at(-1)!==a) list.push(a);
-      return false;
-    });
-  }
-  model.touching={gap,cos,pairs};
-  return pairs;
+  const n=dot(a,b);
+  return (both ? Math.abs(n) : n)>=cos;
 }
 
 export function conflicts(model,levels,mm,angle) {
@@ -126,9 +141,10 @@ export function conflicts(model,levels,mm,angle) {
   const cos=Math.cos(angle*Math.PI/180);
   const faces=facesOf(model,levels);
   if (!faces.some(f=>f.fresh)) return bad;
-  const before=touching(model,gap,cos), root=tree(faces,0,faces.length);
-  for (const a of faces) if (a.fresh && !bad.has(a.index)) each(model,a,root,gap,cos,faces,b=>{
-    if (before.get(pairOf(a,b))?.some(f=>close(a,f,gap))) return false;
+  const wasThere=sourceContact(model,gap,cos), root=tree(faces,0,faces.length);
+  for (const a of faces) if (a.fresh && !bad.has(a.index)) someFace(a,gap,faces,root,b=>{
+    if (a===b || !parallel(model,a,b,cos)) return false;
+    if (!projects(a,b,gap,wasThere) && !projects(b,a,gap,wasThere)) return false;
     bad.add(a.index);
     if (b.fresh) bad.add(b.index);
     return true;

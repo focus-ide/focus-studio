@@ -25,7 +25,8 @@ When two corner normals oppose a new face, the tool pins the surrounding vertice
 If that fails it keeps the source mesh. Check pre-existing defects and animated poses with `mesh`.
 New faces are probed at four points for close, nearly parallel layers, including other meshes.
 Opposite faces are compared if either material is double-sided. Thin walls may retain more faces.
-Parts that lie on each other in the source already are left as they are: `mesh` tells whether that flickers.
+Each close point is checked against both original surfaces at that spot.
+Existing contact is left alone. Check it with `mesh` for flicker.
 The guard retries affected meshes with less simplification. It may keep the originals.
 Set `layerGap` in mm and `layerAngle` in degrees to match the camera depth tolerance of `mesh`.
 Set `layerGap:0` to skip this step. Tiny overlaps between probes may still flicker.
