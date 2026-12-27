@@ -64,7 +64,7 @@ interface Code {
   gate(what: string, options: CheckOptions & { back: Parcel; on: Parcel }): Square;
 }
 /** What is said of a work: words, and the remarks one by one. */
-interface ReviewOptions { of: Parcel; files?: Many; kind?: FileKind }
+interface ReviewOptions { of: Parcel; files?: Many | Record<string, { kind?: FileKind; ext?: string; name?: string; count?: Many }>; kind?: FileKind }
 /** What a square of code gives. files: names of files in the call's folder, or new ones with their text. */
 interface Worked { parcel: Parcel; text?: string; files?: (string | { name: string; text: string })[]; pick?: number[] }
 type CodeOptions =

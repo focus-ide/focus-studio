@@ -47,7 +47,7 @@ function byFolder(argv: string[], places: string[]): string[] {
 }
 
 /** The names a prompt puts in square brackets. */
-const named = (prompt: string) => [...prompt.matchAll(/\[([^\[\]\n]{1,60})\]/g)].map((m) => m[1].trim());
+const named = (prompt: string) => [...prompt.matchAll(/\[([^\[\]\n]{1,60})\]/g)].map((m) => m[1].trim()).filter((n) => !/^["'`]/.test(n)); // (["a.py"] is a list in a call it is told to make)
 
 class ParcelRef { constructor(readonly name: string) {} }
 class AllRef { constructor(readonly name: string) {} }
