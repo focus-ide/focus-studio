@@ -1,0 +1,50 @@
+{
+  "id": "translation",
+  "v": 1,
+  "env": "node",
+  "code": "main.js",
+  "timeout": 120,
+  "takes": [
+    { "role": "source", "ext": [".json", ".po", ".pot", ".resx", ".csv", ".md"], "count": [1, 1] },
+    { "role": "target", "ext": [".json", ".po", ".resx", ".csv", ".md"], "count": [0, 1] },
+    { "role": "glossary", "ext": [".json", ".csv", ".tsv"], "count": [0, 1] }
+  ],
+  "checks": {
+    "missing": { "as": "fault" },
+    "placeholders": { "as": "fault" },
+    "numbers": { "as": "fault" },
+    "plurals": { "as": "fault" },
+    "untranslated": {
+      "as": "look",
+      "set": { "minLetters": { "value": 4, "min": 1, "max": 100 } }
+    },
+    "names": { "as": "look" },
+    "glossary": { "as": "look" },
+    "length": {
+      "as": "look",
+      "set": {
+        "maxRatio": { "value": 1.6, "min": 1.05, "max": 10 },
+        "minLen": { "value": 8, "min": 1, "max": 500 }
+      }
+    }
+  },
+  "set": {
+    "targetLang": { "value": "" },
+    "keep": { "value": [] },
+    "terms": { "value": {} }
+  },
+  "presets": {
+    "ui": {
+      "length": { "maxRatio": 1.35, "minLen": 6 },
+      "untranslated": "fault"
+    },
+    "docs": {
+      "length": false
+    },
+    "strict": {
+      "untranslated": "fault",
+      "glossary": "fault",
+      "names": "fault"
+    }
+  }
+}
