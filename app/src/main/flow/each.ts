@@ -2,6 +2,7 @@
 // a run of its own (engine.ts plays it like any other), so its valves count for it alone. Plain rules over plain data.
 import type { FlowCall, FlowFile, FlowGiven, FlowPart, FlowRun, FlowScheme, FlowSub } from "../../flowTypes";
 import { begin, callOf, givenOf, lastOf, parcelOf, squareOf } from "./engine";
+import { textOf } from "./files";
 
 /** A scheme and its run: the whole one, or that of one thing of a call. */
 export interface Part { s: FlowScheme; r: FlowRun; call?: FlowCall; sub?: FlowSub }
@@ -39,7 +40,7 @@ export function openEach(s: FlowScheme, r: FlowRun, c: FlowCall): string | undef
     const marked = new Set(back.files.map((f) => f.path));
     c.subs = was.parts.filter((p) => p.files.some((f) => marked.has(f.path))).map((p) => {
       const t = things.find((x) => x.key === p.key);
-      return { key: p.key, text: [t?.text, `[${back.parcel}]:\n${back.text}`].filter(Boolean).join("\n\n"), files: [...(t?.files ?? []), ...p.files] };
+      return { key: p.key, text: [t?.text, `[${back.parcel}]:\n${textOf(back)}`].filter(Boolean).join("\n\n"), files: [...(t?.files ?? []), ...p.files] };
     });
     return c.subs.length ? undefined : `[${back.parcel}] marks nothing.`;
   }

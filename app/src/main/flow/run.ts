@@ -4,11 +4,10 @@ import type { ChildProcess } from "child_process";
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowCall, FlowFile, FlowGiven, FlowRights, FlowRun, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowAnswer, FlowCall, FlowFile, FlowGiven, FlowPut, FlowRights, FlowRun, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
-import { inFolder } from "../core/folders";
 import { log } from "../core/log";
 import { lookAtClock, onWake } from "../core/asleep";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
@@ -28,7 +27,7 @@ import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { filled, runCommand, sealOf } from "./command";
 import { callIn, feed, gathered, openEach, partOf, partsOf } from "./each";
-import { drop, keep, kindOf, lookOver } from "./files";
+import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
 import { CODE, EACH } from "./graph";
 import { findFlow, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
@@ -595,13 +594,15 @@ export function sayByWorker(id: string, by: string, call: number, text: string, 
       : news.length ? "Answer if it needs one; else end your turn, the others' words come by themselves." : "End your turn: the others' words come by themselves."].join("\n");
 }
 /** The user writes in a square's chat. call: one of the square (inside a "for each" it tells of which thing); "" when it was said, else why not. */
-export function sayByPerson(id: string, square: string, call: number | undefined, text: string): string {
-  const l = running(flows.get(id)), was = l && call !== undefined ? callIn(l.s, l.r, call) : undefined;
+export async function sayByPerson(id: string, square: string, call: number | undefined, text: string, put: FlowPut[] = []): Promise<string> {
+  const l = running(flows.get(id));
   if (!l) return tr("flow.over");
+  const files = put.length ? await keepAlong(l.tab.home, put, path.join(l.dir, "chat")) : [], was = call !== undefined ? callIn(l.s, l.r, call) : undefined;
+  if (typeof files === "string") return files;
   const p = was ? at(l, was) : { s: l.s, r: l.r }, q = squareOf(p.s, square);
-  if (!q || !castOf(q).length || p.r.state !== "running") return tr("flow.over");
+  if (!q || !castOf(q).length || p.r.state !== "running" || l.r.state !== "running") return tr("flow.over");
   const c = p.r.calls.find((x) => x.square === square && x.state === "open");
-  say(p.r, square, "", text.trim().slice(0, 8000), c?.id);
+  say(p.r, square, "", text.trim().slice(0, 8000), c?.id, false, files);
   const back = c?.trouble?.k === "cannot" || c?.trouble?.k === "silent"; // it stood: the user's word sets it going
   if (back) { c!.trouble = undefined; l.unheard.delete(c!.id); }
   said(l, c);
@@ -696,19 +697,20 @@ const MORE_CALLS = 5;
 const CHECKED = "What was given in this call is being checked right now: wait for that answer.";
 /** Something is given in a call. "" when it was taken, else why not. taken: before anything follows from it; only: the folders its files
  *  may come from. */
-async function take(l: Live, c: FlowCall | undefined, g: { parcel: string; text?: string; files?: string[]; picked?: number[] }, o: { taken?: () => void; only?: string[] } = {}): Promise<string> {
+async function take(l: Live, c: FlowCall | undefined, g: { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[] } = {}): Promise<string> {
   if (c && l.taking.has(c.id)) return CHECKED;
   const p = c ? at(l, c) : { s: l.s, r: l.r }, no0 = l.r.state !== "running" ? "The run is over: nothing more is taken." : undefined;
-  const early = no0 ?? refusal(p.s, p.r, c, { ...g, files: (g.files ?? []).map((f) => ({ name: path.basename(f), path: f, kind: kindOf(f), size: 1 })) });
+  const plain = (list: string[] = []): FlowFile[] => list.map((f) => ({ name: path.basename(f), path: f, kind: kindOf(f), size: 1 })), along = plain(g.along?.map((f) => f.path));
+  const early = no0 ?? refusal(p.s, p.r, c, { ...g, files: plain(g.files), along });
   if (early || !c) return early ?? "There is no such call.";
   l.taking.add(c.id);
   let gift: Gift;
   try {
-    const files = await lookOver(l.tab.home, g.files ?? [], callDir(l, c), o.only), wrong = typeof files === "string" ? files : refusal(p.s, p.r, c, { ...g, files });
+    const files = await lookOver(l.tab.home, g.files ?? [], callDir(l, c), o.only), wrong = typeof files === "string" ? files : refusal(p.s, p.r, c, { ...g, files, along });
     if (wrong) return wrong;
     const kept = await keep(files as FlowFile[], callDir(l, c));
     if (typeof kept === "string") return kept;
-    gift = { parcel: g.parcel, text: g.text, files: kept.files, picked: g.picked };
+    gift = { parcel: g.parcel, text: g.text, files: kept.files, picked: g.picked, along };
     const over = () => (l.r.state !== "running" ? "The run is over: nothing more is taken." : refusal(p.s, p.r, c, gift)); // (it may have been stopped meanwhile)
     let no = over();
     if (!no && squareOf(p.s, c.square)!.checks) {
@@ -716,6 +718,10 @@ async function take(l: Live, c: FlowCall | undefined, g: { parcel: string; text?
       const late = over();
       if (x.fault && !late) trouble(l, c, "failed", `onGive: ${faultLine(x.fault, shownFile(l.tab.home, l.scheme.file))}`);
       no = late ?? (x.fault ? `the scheme's own check failed: ${x.fault.text}` : typeof x.value === "string" ? x.value.trim() : "");
+    }
+    if (!no && g.along?.length) {
+      const own = await keepAlong(l.tab.home, g.along, callDir(l, c));
+      if (typeof own === "string") no = own; else { gift.along = own; no = over(); }
     }
     if (no) { drop(kept.copied); return no; }
   } finally { l.taking.delete(c.id); }
@@ -757,7 +763,7 @@ export async function giveByWorker(id: string, by: string, call: number, g: { pa
   return why ? `Not taken. ${why}` : `Taken: [${g.parcel}]. End your turn now, without a summary.`;
 }
 /** The user's answer at their square, by a button of the frame. */
-export async function giveByPerson(id: string, call: number, g: { parcel: string; text?: string; files?: string[]; picked?: number[] }): Promise<string> {
+export async function giveByPerson(id: string, call: number, g: FlowAnswer): Promise<string> {
   const l = running(flows.get(id)), c = l && callIn(l.s, l.r, call);
   if (!l) return tr("flow.over");
   if (!c || whoOf(l, c) !== "") return tr("flow.answered");
@@ -810,8 +816,9 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   if (!said || said.from !== "user") return "Not answered: this square is the user's. message is the number of the user's own chat message with their decision; without one ask them, or leave it to the buttons in the Workflow frame.";
   if (said.at < (c.askedAt ?? 0)) return `Not answered: the user wrote #${said.n} before this square began to wait, so it is not about what lies there now. Ask them.`;
   const p = at(l, c), pick = pickFrom(p.s, p.r, c, parcelOf(p.s, a.parcel) ?? { name: "", content: {}, at: { line: 0, col: 0 } });
+  const { text, files, pick: picks } = parcelOf(p.s, a.parcel)?.content ?? {}, beside = !!text && !files && !picks; // (a parcel of words alone: files go along with them)
   const what = a.picked.length && pick ? `: ${a.picked.join(", ")}` : "";
-  const why = await take(l, c, a, { taken: () => postToChat(id, "focus", tr("flow.byWords", { name: l.s.block, msg: said.n, parcel: a.parcel }) + what, { quiet: true, knows: by }) });
+  const why = await take(l, c, beside ? { ...a, files: [], along: a.files.map((x) => ({ path: x })) } : a, { taken: () => postToChat(id, "focus", tr("flow.byWords", { name: l.s.block, msg: said.n, parcel: a.parcel }) + what, { quiet: true, knows: by }) });
   if (why) return `Not taken. ${why}`;
   return `Taken as the user's answer: [${a.parcel}]${what}.`;
 }

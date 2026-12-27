@@ -100,7 +100,7 @@ public sealed class FlowTools(TabContext ctx)
         [Description("A user's square: the parcel's name.")] string? parcel = null,
         [Description("The parcel's text, or the words for the stuck participant.")] string? text = null,
         [Description("The numbers picked, from 1, in the order the files are listed.")] int[]? pick = null,
-        [Description("Files of the parcel, when it holds files.")] string[]? files = null) =>
+        [Description("Files of the parcel, when it holds files; for one of words alone those the user put beside them.")] string[]? files = null) =>
         Ask("workflow_answer", new JsonObject { ["call"] = call, ["message"] = message, ["parcel"] = parcel, ["text"] = text, ["pick"] = List(pick), ["files"] = List(files) });
 
     [McpServerTool(Name = Give), McpMeta(ChatTools.AlwaysLoad, true), Description(

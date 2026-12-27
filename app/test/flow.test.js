@@ -303,9 +303,9 @@ test("a try runs the scheme's own code on stand-ins; a script goes through the r
   const { tryCode, trySteps } = main("flow/tryout"), t = writing("t8"), file = path.join(places.tabRoot(t.home), "Notes.ts");
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/\};$/, `  writes.onCall((call) => call.none.x);\n  writes.onGive((call, g) => (/\\d{3}/.test(g.text) ? undefined : "a number is needed"));\n};`));
   withScheme();
-  const s = await openScheme(t.home, file), code = await tryCode(s, "Notes.ts", t.home, run.kindOf, true);
+  const s = await openScheme(t.home, file), code = await tryCode(s, "Notes.ts", t.home, main("flow/files").kindOf, true);
   assert.match(code, /onCall of "Ann: writes": ERROR Notes\.ts:6:\d+ .*reading 'x'[\s\S]*the first call of "Ann: writes"[\s\S]*onGive of "Ann: writes": would turn the stand-in down: "a number is needed"/);
-  const steps = (list) => trySteps(s, "Notes.ts", t.home, run.kindOf, { text: "x", files: [] }, list);
+  const steps = (list) => trySteps(s, "Notes.ts", t.home, main("flow/files").kindOf, { text: "x", files: [] }, list);
   assert.match(await steps([{ at: "writes", parcel: "Note", text: "no number", expect: "refused" }, { at: "Ann", parcel: "Note", text: "100" }, { at: "user", parcel: "Ok" }]), /went as expected[\s\S]*1\. ok.*a number is needed[\s\S]*3\. ok.*left the block/);
   s.end();
   assert.match(await steps([{ at: "reads", parcel: "Ok" }]), /did not go as expected[\s\S]*is not called now. Open: "Ann: writes"/);
@@ -433,19 +433,25 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   assert.equal(of("Bob").worker.talk.due(), false);
   say("Bob", "fine", true);
   assert.match(of("Ann").worker.talk.take().text, /Bob \(agrees\): fine\nAll of them agree/);
-  assert.equal(run.sayByPerson("team", l.s.squares[0].id, 101, "shorter, please"), "");
+  const pic = path.join(t.home, "mark.png"), clip = path.join(t.home, "walk.mp4"), shot = path.join(t.home, "shot.jpg");
+  for (const f of [pic, clip, shot]) fs.writeFileSync(f, path.basename(f));
+  assert.equal(await run.sayByPerson("team", l.s.squares[0].id, 101, "shorter, please", [{ path: pic }, { path: clip, sec: 1, frames: [shot] }]), "");
   assert.equal(of("Bob").worker.talk.now(), true); // the user's word goes into a working one
-  assert.match(await note("Ann", "x"), /Not taken yet[\s\S]*THE USER: shorter, please/);
+  assert.match(await note("Ann", "x"), /Not taken yet[\s\S]*THE USER: shorter, please\n  files with it:\n  1\. .*chat.mark\.png\n  2\. .*walk\.mp4 \(1 s; its frames in order: .*walk-frames, 001\.jpg to 001\.jpg\)/);
+  assert.ok(fs.existsSync(path.join(l.dir, "chat", "walk-frames", "001.jpg")) && fs.existsSync(clip) && !fs.existsSync(shot));
   assert.match(await note("Ann", "y"), /^Taken/);
   // an AI alone has the chat too; what is written to it between two calls comes with the next
   await turn();
   assert.doesNotMatch(told.at(-1)[1], /together with/);
-  assert.equal(run.sayByPerson("team", l.s.squares[0].id, undefined, "next time in verse"), "");
+  assert.equal(await run.sayByPerson("team", l.s.squares[0].id, undefined, "next time in verse"), "");
   assert.match(run.sayByWorker("team", of("Cid").id, 102, "short enough", false), /the user sees it/);
   await given("team", of("Cid"), 102, { parcel: "Ok" });
-  assert.equal(await run.giveByPerson("team", 103, { parcel: "More", text: "again" }), "");
+  assert.match(await run.giveByPerson("team", 103, { parcel: "More", text: "", along: [] }), /text is empty/);
+  assert.equal(await run.giveByPerson("team", 103, { parcel: "More", text: "", along: [{ path: pic }] }), ""); // a picture says it without words
+  assert.deepEqual([l.r.givens.at(-1).files.length, l.r.givens.at(-1).along[0].name], [0, "mark.png"]);
   await turn();
   assert.match(told.at(-1)[1], /Written in the chat of this square since you were here last:[\s\S]*THE USER: next time in verse/);
+  assert.match(told.at(-1)[1], /\[More\][^\n]*:\n  files that go with it:\n  1\. .*call-103.mark\.png/);
   // the messages are used up: it is taken without their word
   for (let i = 0; i < 4; i++) assert.match(run.sayByWorker("team", of(i % 2 ? "Ann" : "Bob").id, 104, `no ${i}`, false), /^Said/);
   assert.match(run.sayByWorker("team", of("Bob").id, 104, "still no", false), /used up/);

@@ -285,7 +285,7 @@ The one place to talk: everything the user writes goes there, everything the AIs
   bubble with a dashed frame and two people says so, with their number; "Stop" there stops them. The helpers of ChatGPT
   and Gemini end only with their program: Focus starts it again at once with the same conversation (a few seconds; the commands it had running in
   the background end too).
-- **Voice input**: the microphone beside the arrow. A click records (a red frame, a wave and the time in the message box's lower right corner). The words appear at the
+- **Voice input**: the microphone beside the arrow (and in the text fields of the Workflow frame). A click records (a red frame, a wave and the time in the message box's lower right corner). The words appear at the
   cursor while they are said, in grey among the text that is there, and may still change. The square stops: what was said becomes text there, as if it were typed, and can be edited (Ctrl+Z takes it back). Another click goes on, again at the cursor. The arrow or
   Enter while it records stops, puts the text in and sends the message. The text is made on this computer, without the internet, by one of two
   models, downloaded once: GigaAM v4 (Russian and English; 159 MB, 247 MB on the disk) or Parakeet v3 (25 European languages, good at
@@ -896,7 +896,7 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   on to the user anyway.
 - **Done together.** A square with several names in it is done by a team: they talk it over in a chat of their own and hand over one common result. Only they hear each other. There may be several teams in a scheme.
 - **The chat of a square.** While AIs are at work in a square its last three messages stand in it, a line each. A click on the square lets it grow: more of the talk (a click on a message shows it whole) and a
-  field to write to those who work there; a click past it, or Esc, makes it small again. An AI alone in its square has such a chat too. The user's words reach the AIs at once; written while the square
+  field to write to those who work there, with the paperclip, the microphone and Send of the chat; a click past it, or Esc, makes it small again. An AI alone in its square has such a chat too. The user's words reach the AIs at once; written while the square
   rests they come with its next call. After the run the talk can still be read.
 - **Squares without an AI** (a cogwheel): the scheme's own calculation, or a program, for example the tests. Which programs and which rights its AIs want without a question
   (commands, the internet) the frame asks once before the first run: "Allow and start"; a changed list or script is asked about again.
@@ -904,7 +904,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   here only what you mark is made again, the rest stands.
 - **A run.** The participant at work is lit; what it gave appears under its square, and a click opens a picture large. The rounds stay:
   every version of a parcel can be looked at. When the work comes to the user's square, the tab calls them (yellow "!") and the square opens: pictures to
-  choose from, a field for words, a button for each decision.
+  choose from, a field for words, a button for each decision. The field has the paperclip and the microphone too; while speech is recorded only Stop is in it, and a press on a decision stops it and sends what was said.
+  Files may be pasted into both fields or dropped on the square: the AIs get them with the words, a video with its frames and its sound.
 - The decision may also be told to an AI in the chat; it passes it on.
 - **Participants** do not write in the chat and are not among its AIs. A click on an oval opens its console. When one asks a permission, the card
   comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.

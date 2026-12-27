@@ -28,12 +28,12 @@ export function buildWords(b: FlowBuild, file: string): string {
 }
 
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
-export const givenWords = (g: FlowGiven, n = 600) => `[${g.parcel}] round ${g.round}${g.text ? `: ${cut(g.text.replace(/\s+/g, " "), n)}` : ""}${g.files.length ? `\n  files: ${g.files.map((f) => f.path).join("\n  ")}` : ""}`;
+export const givenWords = (g: FlowGiven, n = 600) => `[${g.parcel}] round ${g.round}${g.text ? `: ${cut(g.text.replace(/\s+/g, " "), n)}` : ""}${g.files.length ? `\n  files: ${g.files.map((f) => f.path).join("\n  ")}` : ""}${g.along ? `\n  beside the text: ${g.along.map((f) => f.path).join("\n  ")}` : ""}`;
 
 const callWords = (s: FlowScheme, c: FlowCall) => `call ${c.id}, ${label(s, c.square)}: ` +
   (c.state === "done" ? "done" : c.trouble ? `stands (${c.trouble.k}): ${cut(c.trouble.text, 400)}` : c.state === "waiting" ? "waits for its participant to be free"
     : squareOf(s, c.square)!.who ? "at work" : "waits for the user");
-const said = (r: FlowRun, c: FlowCall) => { const all = (r.chats?.[c.square]?.says ?? []).filter((x) => x.call === c.id); return all.length && c.state !== "done" ? `\n    its chat, ${all.length} message(s), the last: ${all.slice(-3).map((x) => `${x.from || "the user"}: ${cut(x.text.replace(/\s+/g, " "), 160)}`).join(" | ")}` : ""; };
+const said = (r: FlowRun, c: FlowCall) => { const all = (r.chats?.[c.square]?.says ?? []).filter((x) => x.call === c.id); return all.length && c.state !== "done" ? `\n    its chat, ${all.length} message(s), the last: ${all.slice(-3).map((x) => `${x.from || "the user"}: ${cut(x.text.replace(/\s+/g, " "), 160)}${x.files ? ` [${x.files.map((f) => f.path).join(", ")}]` : ""}`).join(" | ")}` : ""; };
 /** Where a run stands. */
 export function runWords(s: FlowScheme, r: FlowRun): string {
   const head = `Run ${r.no} is ${r.state === "running" ? "going on" : r.state === "done" ? "finished" : r.state === "cut" ? "interrupted: Focus was closed. workflow_resume goes on with it" : `stopped${r.why ? `: ${r.why}` : ""}`}.`;

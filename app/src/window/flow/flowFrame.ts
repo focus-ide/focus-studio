@@ -9,25 +9,11 @@ import { t } from "../i18n.js";
 import { familyName } from "../llmIcons.js";
 import { doingText, familyClass } from "../members.js";
 import { aiMark } from "../subs.js";
+import type { FlowApi } from "./flowApi.js";
 import { across, down, type FlowPlan, OPEN_WIDE } from "./flowLayout.js";
 import { givensView, holdsLine, parcelChip, parcelColors, sign } from "./flowParts.js";
-import { type FlowPersonApi, PersonSquare } from "./flowPerson.js";
+import { PersonSquare } from "./flowPerson.js";
 import { TalkBox } from "./flowTalk.js";
-
-export interface FlowApi extends FlowPersonApi {
-  /** What the frame shows; seen: it came onto the page, what was open in the tab before is opened again. */
-  flowGet(id: string, seen: boolean): Promise<FlowShot | undefined>;
-  /** no: the run they were asked about. */
-  flowStop(id: string, no: number): void;
-  flowConsent(id: string, yes: boolean): void;
-  /** The user writes in a square's chat; call: one of the square, when it has any. "" when it was said, else why not. */
-  flowSay(id: string, square: string, call: number | undefined, text: string): Promise<string>;
-  /** The calls of an interrupted run that would be made again, with the files they had made. */
-  flowCut(id: string): Promise<{ what: string; files: number }[]>;
-  /** "" when it goes on, else why not. */
-  flowResume(id: string): Promise<string>;
-  onFlow(cb: (id: string, shot: FlowShot | undefined, front: boolean) => void): void;
-}
 
 /** The scheme is not drawn smaller than that: it is scrolled then. */
 const LEAST = 0.68;
@@ -139,8 +125,8 @@ export class FlowFrame {
     for (const mid of [...this.states.keys()]) if (!here.has(mid)) this.states.delete(mid);
     const key = (c: FlowCall) => `${shot!.run!.no}.${c.id}`, open = this.yours(), fresh = open.find((x) => !this.asked.has(key(x.c)));
     this.asked = new Set(open.map((x) => key(x.c)));
-    for (const k of [...this.you.keys()]) if (!this.asked.has(k)) this.you.delete(k);
-    for (const [k, x] of [...this.talks]) if (!k.startsWith(`${shot?.run?.no}|`)) { this.talks.delete(k); this.moving.delete(x); if (this.grown === k) this.grown = undefined; }
+    for (const [k, x] of [...this.you]) if (!this.asked.has(k)) { x.dispose(); this.you.delete(k); }
+    for (const [k, x] of [...this.talks]) if (!k.startsWith(`${shot?.run?.no}|`)) { x.dispose(); this.talks.delete(k); this.moving.delete(x); if (this.grown === k) this.grown = undefined; }
     this.drawHead();
     this.fit();
     if (fresh && this.shown) this.canvas.querySelector(".flow-sq.wait")?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -431,7 +417,10 @@ export class FlowFrame {
     if (!live && !says.length) return;
     let x = this.talks.get(key);
     if (!x) {
-      const box = x = new TalkBox((text) => this.api.flowSay(this.id, q.id, this.calls.get(key), text), () => { this.moving.add(box); this.move(); }, () => this.grow(undefined));
+      const box = x = new TalkBox(this.id, this.page, this.api, {
+        send: (text, files) => this.api.flowSay(this.id, q.id, this.calls.get(key), text, files),
+        moves: () => { this.moving.add(box); this.move(); }, less: () => this.grow(undefined),
+      });
       this.talks.set(key, box);
     }
     this.calls.set(key, r.calls.filter((c) => c.square === q.id).at(-1)?.id ?? (r.first ? r.calls.at(-1)?.id : undefined));
@@ -446,6 +435,11 @@ export class FlowFrame {
     el.append(x.root);
     el.classList.toggle("grown", this.grown === key);
     el.addEventListener("click", () => this.grow(key));
+    if (!live) return;
+    // files dropped on the square go into its field
+    const chat = x;
+    el.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
+    el.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); this.grow(key); chat.drop(Array.from(e.dataTransfer?.files ?? [])); });
   }
   private grow(key: string | undefined) {
     if (this.grown === key) return;
@@ -455,8 +449,8 @@ export class FlowFrame {
     if (was) this.talks.get(was)?.grow(false);
     if (key) { this.closeCard(); this.talks.get(key)?.grow(true); }
   }
-  /** A press past the grown square makes it small again. */
-  private readonly outside = (e: Event) => { if (this.grown && (e.target as Element).closest?.<HTMLElement>(".flow-sq[data-talk]")?.dataset.talk !== this.grown) this.grow(undefined); };
+  /** A press past the grown square makes it small again; what was opened from it (a picture, the voice models) lies over everything. */
+  private readonly outside = (e: Event) => { if (this.grown && !(e.target as Element).closest?.(".voice-pop, .chat-view") && (e.target as Element).closest?.<HTMLElement>(".flow-sq[data-talk]")?.dataset.talk !== this.grown) this.grow(undefined); };
   /** Heights on their way: a step of each, then the whole scheme by them; the grown square is kept in view. */
   private move() {
     if (this.frame) return;
@@ -476,8 +470,10 @@ export class FlowFrame {
   /** The user's square became higher or lower, or there is something new: everything is drawn anew, the keyboard stays in its field. */
   private fit() {
     const at = document.activeElement as HTMLElement | null, top = this.scroll.scrollTop, sel = at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : undefined;
+    const lines = Array.from(this.canvas.querySelectorAll<HTMLElement>("textarea, .voice-ghost"), (x) => [x, x.scrollTop] as const).filter(([, y]) => y);
     this.draw();
     this.scroll.scrollTop = top;
+    for (const [x, y] of lines) x.scrollTop = y;
     if (at?.isConnected && at !== document.activeElement && this.canvas.contains(at)) { at.focus({ preventScroll: true }); if (sel) (at as HTMLTextAreaElement).setSelectionRange(...sel); }
   }
 
@@ -519,5 +515,5 @@ export class FlowFrame {
     this.openCard(at, title, [h("div", "flow-by", [familyName(ai.kind), model || t("flow.ownModel"), effort].filter(Boolean).join(" · ")), h("div", "flow-text prompt", ai.prompt), con], cls);
   }
 
-  dispose() { this.closeCard(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
+  dispose() { for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
 }

@@ -197,6 +197,7 @@ const talks = critics.does("discuss the sketch", { shows: [task, sketch] });
 
 The user sees the last lines of every square's chat on the scheme. A click on the square lets it grow: there they read the talk and write to those who work there. An AI alone in its square has that chat too: it says there
 what matters, and the user's words come to it at once, or with its next call. So a square of the user that only asks "any remarks?" is not needed.
+The user may put files beside their words, there and with a parcel of text from their own square (`{ text: true }` is enough): the AIs get their paths with the words; in your code they are `given.along`, apart from `given.files`.
 
 ## Series
 
@@ -275,7 +276,8 @@ const tests = block.code.does("runs the tests", {
   in the frame.
 - Calls are numbered by the run: 101, 102, … in run 1, 301, … in run 3.
 - The user decides at their square in the frame. When they tell you the decision in the chat, pass it on:
-  `workflow_answer(call, message, parcel, text, files, pick)`, `message` being the number of their chat message, `pick` the numbers of the chosen files, from 1.
+  `workflow_answer(call, message, parcel, text, files, pick)`, `message` being the number of their chat message, `pick` the numbers of the chosen files, from 1. For a parcel of words alone `files` are those
+  the user put beside them.
 - You are woken when the run ends, is stopped or a call stands. Then the reason says what to do:
   - the participant cannot go on or gave nothing: `workflow_answer(call, text)` tells it how to go on;
   - the call could not be made, or its program stopped: `workflow_answer(call, text)` makes it again;

@@ -48,10 +48,13 @@ export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
 /** A build of a scheme's file. */
 export interface FlowBuild { scheme?: FlowScheme; faults: FlowFault[] }
 
-export interface FlowFile { name: string; path: string; kind: FlowKind; size: number; role?: string }
+/** sec, frames, sound: of a clip the user put beside their words, what the window made of it: its length, a folder of so many frames, its sound as WAV. */
+export interface FlowFile { name: string; path: string; kind: FlowKind; size: number; role?: string; sec?: number; frames?: { path: string; n: number }; sound?: { path: string } }
+/** A file the user puts beside their words; frames, sound: files made of a clip. */
+export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?: string }
 /** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that
- *  was given again, which files are new (from 1); parts: of a "for each", thing by thing. */
-export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[] }
+ *  was given again, which files are new (from 1); parts: of a "for each", thing by thing; along: what the user put beside their words, it is not what the parcel holds. */
+export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[] }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
@@ -67,7 +70,7 @@ export interface FlowCall {
   subs?: FlowSub[];
 }
 /** A message in a square's chat. from: an AI's name, "" - the user; call: during which one, none - between them; agrees: with what is to be given. */
-export interface FlowSay { n: number; from: string; text: string; at: number; call?: number; agrees?: true }
+export interface FlowSay { n: number; from: string; text: string; at: number; call?: number; agrees?: true; files?: FlowFile[] }
 /** The chat of a square, one for the whole run. heard: up to which message each of its AIs knows it. */
 export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 
@@ -97,5 +100,5 @@ export interface FlowShot {
 }
 /** What an AI of a scheme asks to do without a question: "web", or commands by their beginnings. */
 export interface FlowRights { who: string; kind: MemberKind | "code"; what: string[]; /** Of the scripts it runs: other contents are asked about anew. */ seal?: string }
-/** The user's answer at their square. files: paths; picked: numbers from 1. */
-export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[] }
+/** The user's answer at their square. files: paths; picked: numbers from 1; along: files beside the text of a parcel that holds none. */
+export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }

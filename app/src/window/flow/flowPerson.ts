@@ -1,28 +1,23 @@
 // The user's square of a scheme while it waits for them: what came, the files to choose from, a field for words, files to add, one
 // button per parcel it gives. It is put together from the parcels alone, no scheme draws it.
-import type { FlowAnswer, FlowCall, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
+import type { FlowCall, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
-import { filesBox, fileTile, fileTiles, type FlowPartsApi, seeRow, sign } from "./flowParts.js";
-
-export interface FlowPersonApi extends FlowPartsApi {
-  /** "" when it was taken, else why not. */
-  flowGive(id: string, call: number, a: FlowAnswer): Promise<string>;
-  pathForFile(f: File): string;
-  saveImage(bytes: Uint8Array, ext: string): Promise<string>;
-}
+import type { FlowApi } from "./flowApi.js";
+import { FlowField } from "./flowField.js";
+import { filesBox, fileTile, fileTiles, seeRow, sign } from "./flowParts.js";
 
 export class PersonSquare {
   readonly root = h("div", "flow-you");
   private readonly picked = new Set<number>();
   private readonly added: string[] = [];
-  private readonly field?: HTMLTextAreaElement;
+  private readonly field?: FlowField;
   private readonly note = h("div", "flow-why");
   private busy = false;
   /** Its height changed: the scheme is laid out anew. */
   onSize?: () => void;
 
-  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowPersonApi,
+  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi,
     private readonly s: FlowScheme, r: FlowRun, q: FlowSquare, private readonly call: FlowCall) {
     const ways = new Map<string, { button?: string; back: boolean }>();
     for (const a of s.arrows) if (a.from === q.id) {
@@ -31,7 +26,7 @@ export class PersonSquare {
     }
     const outs = [...ways].map(([name, w]) => ({ name, content: s.parcels.find((p) => p.name === name)!.content, ...w }));
     const given = (no: number) => r.givens.find((g) => g.no === no) ?? r.above?.find((g) => g.no === no);
-    const seen = [...new Set([...call.shows, ...call.came.map((c) => c.given)])].map(given).filter((g): g is FlowGiven => !!g && (!!g.text || !!g.files.length));
+    const seen = [...new Set([...call.shows, ...call.came.map((c) => c.given)])].map(given).filter((g): g is FlowGiven => !!g && (!!g.text || !!g.files.length || !!g.along?.length));
 
     const over = call.came.find((c) => c.over);
     if (over) this.root.append(h("div", "flow-over", t("flow.overYou", { no: over.over! })));
@@ -40,17 +35,22 @@ export class PersonSquare {
       const box = h("div", "flow-came");
       if (seen.length > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
       if (g.text) box.append(h("div", "flow-text", g.text));
+      if (g.along?.length) box.append(fileTiles(id, page, api, g.along));
       if (g.files.length) box.append(g === from ? this.choice(g, pick!.content.pick![1], !!s.parcels.find((p) => p.name === g.parcel)?.content.series) : fileTiles(id, page, api, g.files, g.fresh), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x));
       this.root.append(box);
     }
 
     const text = outs.filter((o) => o.content.text), files = outs.filter((o) => o.content.files);
     if (text.length) {
-      const one = text[0], f = this.field = document.createElement("textarea");
-      f.rows = 2;
-      f.placeholder = text.length === 1 && outs.length > 1 && one.button ? t("flow.textFor", { parcel: one.name, button: one.button }) : one.name;
-      f.addEventListener("input", () => { this.say(""); f.style.height = "auto"; f.style.height = `${Math.min(220, f.scrollHeight + 2)}px`; this.onSize?.(); });
-      this.root.append(f);
+      const one = text[0], f = this.field = new FlowField(api, page, 2, 220, (x) => this.say(x));
+      f.onSize = () => this.onSize?.();
+      f.input.placeholder = text.length === 1 && outs.length > 1 && one.button ? t("flow.textFor", { parcel: one.name, button: one.button }) : one.name;
+      this.root.append(...f.parts);
+      // files dropped on the square go beside the words, unless one of its parcels holds files
+      if (!files.length) {
+        this.root.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); });
+        this.root.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); void f.attached.add(Array.from(e.dataTransfer?.files ?? [])); });
+      }
     }
     if (files.length) this.root.append(this.attach(files[0].name));
     const row = h("div", "flow-gives");
@@ -122,17 +122,24 @@ export class PersonSquare {
 
   private async give(parcel: string, c: FlowScheme["parcels"][number]["content"]) {
     if (this.busy) return;
-    const text = this.field?.value.trim() ?? "";
-    if (c.pick && this.picked.size < c.pick[0]) { this.say(t(c.pick[0] === 1 ? "flow.pickOne" : "flow.pickSome", { no: c.pick[0] })); return; }
-    if (c.text && !text) { this.say(t("flow.textFirst", { parcel })); this.field?.focus(); return; }
-    if (c.files && this.added.length < c.files[0]) { this.say(t("flow.filesFirst", { parcel, no: c.files[0] })); return; }
     this.busy = true;
     this.root.classList.add("busy");
-    const why = await this.api.flowGive(this.id, this.call.id, {
-      parcel, ...(c.text ? { text } : {}), ...(c.files ? { files: [...this.added] } : {}), ...(c.pick ? { picked: [...this.picked].sort((a, b) => a - b) } : {}),
-    }).catch(words);
+    this.say(await this.tryGive(parcel, c).catch(words));
     this.busy = false;
     this.root.classList.remove("busy");
-    if (why) this.say(why);
   }
+  /** "" when it was given, or when nothing came of what was just said; else why not. */
+  private async tryGive(parcel: string, c: FlowScheme["parcels"][number]["content"]): Promise<string> {
+    if (c.pick && this.picked.size < c.pick[0]) return t(c.pick[0] === 1 ? "flow.pickOne" : "flow.pickSome", { no: c.pick[0] });
+    const has = await this.field?.take();
+    if (c.text && !has) return this.note.textContent!; // the microphone's own word stays
+    // files beside the words: of a parcel that holds files too they are among those
+    const beside = has?.files ?? [], along = c.files ? [] : beside, files = c.files ? [...new Set([...this.added, ...beside.map((f) => f.path)])] : [];
+    if (c.text && !has!.text && !along.length) { this.field!.input.focus(); return t("flow.textFirst", { parcel }); }
+    if (c.files && files.length < c.files[0]) return t("flow.filesFirst", { parcel, no: c.files[0] });
+    return this.api.flowGive(this.id, this.call.id, {
+      parcel, ...(c.text ? { text: has!.text, along } : {}), ...(c.files ? { files } : {}), ...(c.pick ? { picked: [...this.picked].sort((a, b) => a - b) } : {}),
+    });
+  }
+  dispose() { this.field?.dispose(); }
 }

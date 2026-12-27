@@ -14,6 +14,7 @@ export interface AttachApi {
 }
 /** media: of a clip, what was made of it for the AIs. */
 export interface AttachedFile { path: string; media?: ChatMedia }
+const FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8.5z"/><path d="M13.5 3v5.5H19"/></svg>';
 
 export class Attached {
   /** The thumbnails; hidden while there are none. */
@@ -23,10 +24,13 @@ export class Attached {
   private items: (AttachedFile & { el: HTMLElement })[] = [];
   /** Clips still being prepared (frames, sound): the text waits for them. */
   private readonly preparing = new Set<Promise<unknown>>();
+  /** An item came or went. */
+  onSize?: () => void;
 
-  /** say: a word about a file that was not taken; other: what becomes of a file that is neither a picture nor a clip. */
+  /** say: a word about a file that was not taken; other: what becomes of a file that is neither a picture nor a clip. Without it every
+   *  file waits here, and one that lies on the disk is taken from there, under its own name. */
   constructor(private readonly api: AttachApi, field: HTMLTextAreaElement, private readonly say: (text: string) => void,
-    private readonly other: (path: string) => Promise<void>) {
+    private readonly other?: (path: string) => Promise<void>) {
     this.root.hidden = true;
     const b = h("button", "chat-clip"), pick = document.createElement("input");
     b.innerHTML = CLIP;
@@ -65,12 +69,14 @@ export class Attached {
         void job.finally(() => this.preparing.delete(job));
       } else {
         const p = this.api.pathForFile(f);
-        if (p) await this.other(p);
+        if (p) { if (this.other) await this.other(p); else this.showFile(p, f.name); }
       }
     }
   }
 
-  private shown() { this.root.hidden = !this.root.childElementCount; }
+  private shown() { this.root.hidden = !this.root.childElementCount; this.onSize?.(); }
+  private onDisk(f: File): string { return this.other ? "" : this.api.pathForFile(f); }
+  private has(path: string) { return this.items.some((x) => x.path === path); }
 
   /** An item that waits: its thumbnail with × (removes it). */
   private keep(item: AttachedFile & { el: HTMLElement }, tip: string) {
@@ -87,7 +93,8 @@ export class Attached {
   /** An audio or video clip: checked against the limits, its sound made into WAV, a video's frames taken; all saved by
    *  Focus and sent with the next message (the agents get them with chat_media). Over a limit: a word, nothing kept. */
   private async addClip(f: File) {
-    const name = f.name || "clip";
+    const name = f.name || "clip", own = this.onDisk(f);
+    if (own && this.has(own)) return;
     if (f.size > MAX_BYTES) { this.say(t("chat.tooBig", { name })); return; }
     const el = h("div", "chat-thumb chat-thumb-clip");
     const label = h("span", "chat-clip-label", `${name} …`);
@@ -118,7 +125,7 @@ export class Attached {
       if (isVideo && !frames.length) { drop(t("chat.badMedia", { name })); return; }
       p.v.removeAttribute("src");
       const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1] || f.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || (isVideo ? "mp4" : "mp3");
-      const file = await this.api.saveImage(bytes, ext);
+      const file = own || await this.api.saveImage(bytes, ext);
       const audio = sound ? await this.api.saveImage(sound.wav, "wav") : undefined;
       const shots: string[] = [];
       for (const b of frames) shots.push(await this.api.saveImage(new Uint8Array(await b.arrayBuffer()), "jpg"));
@@ -143,10 +150,11 @@ export class Attached {
   /** A pasted or dropped image: saved by Focus, shown above the input with ×, sent with the next message. */
   private async addImage(f: File) {
     const ext = /\.([a-z0-9]+)$/i.exec(f.name)?.[1] || f.type.split("/")[1] || "png";
-    this.show(await this.api.saveImage(new Uint8Array(await f.arrayBuffer()), ext));
+    this.show(this.onDisk(f) || await this.api.saveImage(new Uint8Array(await f.arrayBuffer()), ext));
   }
   /** A saved image as an item. */
   show(file: string) {
+    if (this.has(file)) return;
     const el = h("div", "chat-thumb");
     const img = document.createElement("img");
     img.src = fileUrl(file);
@@ -154,5 +162,16 @@ export class Attached {
     this.root.appendChild(el);
     this.shown();
     this.keep({ path: file, el }, t("chat.removeImage"));
+  }
+  /** Any other file, by its name. */
+  private showFile(file: string, name: string) {
+    if (this.has(file)) return;
+    const el = h("div", "chat-thumb chat-thumb-clip chat-thumb-file"), label = h("span", "chat-clip-label", name);
+    el.innerHTML = FILE;
+    el.title = name;
+    el.append(label);
+    this.root.appendChild(el);
+    this.shown();
+    this.keep({ path: file, el }, t("flow.fileOff"));
   }
 }

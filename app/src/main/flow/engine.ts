@@ -4,7 +4,7 @@ import type { FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowParcel, Fl
 import { above, circleOf, CODE, EACH } from "./graph";
 
 /** What a participant gives. picked: which files of the parcel it chose from, from 1. */
-export interface Gift { parcel: string; text?: string; files?: FlowFile[]; picked?: number[] }
+export interface Gift { parcel: string; text?: string; files?: FlowFile[]; picked?: number[]; along?: FlowFile[] }
 
 export const squareOf = (s: FlowScheme, id: string): FlowSquare | undefined => s.squares.find((q) => q.id === id);
 /** The AIs a square needs, the one who gives first; none: the user's, one of code, a "for each". */
@@ -119,9 +119,9 @@ export function rolesOf(roles: FlowRole[], files: FlowFile[]): FlowFile[] | stri
   return less ? `${less.role} is missing.` : out;
 }
 /** What of a parcel's text and files is not as it should be; undefined: nothing. */
-export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files">): string | undefined {
+export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files" | "along">): string | undefined {
   const c = p.content, files = g.files ?? [], should = `[${p.name}] holds ${holds(p)}`;
-  if (c.text && !g.text?.trim()) return `${should}: the text is empty.`;
+  if (c.text && !g.text?.trim() && !g.along?.length) return `${should}: the text is empty.`;
   if (c.folder) return files.length === 1 && files[0].kind === "any" && !files[0].size ? undefined : `${should}; give the path of one folder.`;
   if (c.roles) { const x = rolesOf(c.roles, files); return typeof x === "string" ? `${should}; ${x}` : undefined; }
   if (!c.files) return files.length ? `${should}: it carries no files.` : undefined;
@@ -173,12 +173,12 @@ export function pickFrom(s: FlowScheme, r: FlowRun, call: FlowCall, p: FlowParce
 
 /** The parcel a gift that refusal() let through makes. */
 export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<FlowGiven, "no" | "round" | "at"> {
-  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p);
+  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p), along = p.content.text && g.along?.length ? { along: g.along } : {};
   if (again) { // the new ones take their places among those that stand
     const files = again.was.files.map((f) => (g.files ?? []).find((x) => keyOf(x) === keyOf(f)) ?? f);
-    return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.keys.includes(keyOf(f)) ? [i + 1] : [])) };
+    return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.keys.includes(keyOf(f)) ? [i + 1] : [])), ...along };
   }
-  return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files: p.content.pick ? (g.picked ?? []).map((n) => from!.files[n - 1]) : p.content.roles ? rolesOf(p.content.roles, g.files ?? []) as FlowFile[] : g.files ?? [] };
+  return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files: p.content.pick ? (g.picked ?? []).map((n) => from!.files[n - 1]) : p.content.roles ? rolesOf(p.content.roles, g.files ?? []) as FlowFile[] : g.files ?? [], ...along };
 }
 /** The call is closed, its parcel goes on. */
 export const give = (s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift, now = Date.now()): FlowGiven => pass(s, r, call, made(s, r, call, g), now);

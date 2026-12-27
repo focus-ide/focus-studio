@@ -15,7 +15,8 @@ type Content = { hidden?: true } & (
   | { text?: boolean; pick: Many; of: Parcel });
 
 interface GivenFile { name: string; path: string; kind: FileKind; size: number; role?: string }
-interface Given { parcel: string; text: string; files: GivenFile[]; round: number; fresh?: number[]; parts?: { key: string; text: string; files: GivenFile[] }[] }
+/** along: files the user put beside their words. */
+interface Given { parcel: string; text: string; files: GivenFile[]; along?: GivenFile[]; round: number; fresh?: number[]; parts?: { key: string; text: string; files: GivenFile[] }[] }
 interface Call {
   id: number;
   /** Which call of this square it is, from 1. */

@@ -1,8 +1,8 @@
-// The files of a run: a look at them before anything is done, and their copies in the run's folder.
+// The files of a run: a look at them before anything is done, their copies in the run's folder, what the user puts beside their words.
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowFile, FlowKind } from "../../flowTypes";
+import type { FlowFile, FlowGiven, FlowKind, FlowPut } from "../../flowTypes";
 import { inFolder, realPath } from "../core/folders";
 
 const KINDS: [FlowKind, RegExp][] = [["image", /\.(png|jpe?g|webp|gif|bmp|avif|svg|heic|heif|tiff?|tga|psd)$/i], ["model", /\.(fbx|glb|gltf|obj|stl|ply|blend|dae|usdz?)$/i],
@@ -49,3 +49,27 @@ export async function keep(list: FlowFile[], dir: string): Promise<{ files: Flow
   return { files, copied };
 }
 export const drop = (list: string[]) => { for (const f of list) try { fs.rmSync(f, { force: true }); } catch { /* it stays */ } };
+/** What the user put beside their words, into a folder of the run: a clip with its frames and its sound. A string: why it did not work. */
+export async function keepAlong(home: string, list: FlowPut[], dir: string): Promise<FlowFile[] | string> {
+  const seen = await lookOver(home, list.map((f) => f.path), dir), kept = typeof seen === "string" ? seen : await keep(seen, dir);
+  if (typeof kept === "string") return kept;
+  return Promise.all(kept.files.map(async (f, i): Promise<FlowFile> => {
+    const { sec, frames = [], sound } = list[i], base = f.path.replace(/\.[^.\\/]*$/, ""), out: FlowFile = { ...f, ...(sec ? { sec } : {}) };
+    try {
+      if (sound) { await fs.promises.copyFile(sound, `${base}-sound.wav`); out.sound = { path: `${base}-sound.wav` }; }
+      if (frames.length) {
+        const to = `${base}-frames`;
+        await fs.promises.mkdir(to, { recursive: true });
+        await Promise.all(frames.map((x, n) => fs.promises.copyFile(x, path.join(to, `${String(n + 1).padStart(3, "0")}.jpg`))));
+        out.frames = { path: to, n: frames.length };
+      }
+      for (const x of [...frames, ...(sound ? [sound] : [])]) await fs.promises.rm(x, { force: true }); // the window made them for this alone
+    } catch { /* the clip itself is there */ }
+    return out;
+  }));
+}
+/** ... as the AIs read of it. */
+export const beside = (list: FlowFile[]) => list.map((f, i) => `  ${i + 1}. ${f.path}${f.frames || f.sound ? ` (${[f.sec ? `${Math.round(f.sec)} s` : "",
+  f.frames ? `its frames in order: ${f.frames.path}, 001.jpg to ${String(f.frames.n).padStart(3, "0")}.jpg` : "", f.sound ? `its sound: ${f.sound.path}` : ""].filter(Boolean).join("; ")})` : ""}`).join("\n");
+/** The words of a parcel and what lies beside them. */
+export const textOf = (g: Pick<FlowGiven, "text" | "along">) => [g.text, g.along?.length ? `  files that go with ${g.text ? "these words" : "it"}:\n${beside(g.along)}` : ""].filter(Boolean).join("\n");

@@ -25,6 +25,8 @@ export class VoiceInput {
   readonly strip = h("div", "voice-strip");
   /** The words so far, over the input: stands after it. */
   readonly ghost: VoiceGhost;
+  /** More of the words is there to be seen. */
+  onWords?: () => void;
   private readonly bars = Array.from({ length: BARS }, () => h("i"));
   private readonly time = h("span", "voice-time");
   private readonly pop = h("div", "voice-pop");
@@ -37,9 +39,10 @@ export class VoiceInput {
   private clock?: number;
   private over?: Promise<boolean>;
 
-  /** box: the input with its bar, field: the input; say: a word above the input. */
+  /** box: the input with its bar, field: the input; say: a word above the input; ground: what the list of models lies on where the box
+   *  cuts off what sticks out of it. */
   constructor(private readonly api: VoiceApi, private readonly box: HTMLElement, private readonly field: HTMLTextAreaElement,
-    private readonly say: (text: string) => void) {
+    private readonly say: (text: string) => void, private readonly ground?: HTMLElement) {
     const wave = h("span", "voice-wave"), corner = h("div", "voice-corner");
     wave.append(...this.bars);
     corner.append(wave, this.time);
@@ -47,10 +50,10 @@ export class VoiceInput {
     this.ghost = new VoiceGhost(field, corner, fitText);
     if (!listens) {
       listens = true;
-      api.onVoiceLive((rec, text) => { if (speaking?.rec === rec) speaking.ghost.show(text); });
+      api.onVoiceLive((rec, text) => { if (speaking?.rec === rec) { speaking.ghost.show(text); speaking.onWords?.(); } });
     }
     this.pop.hidden = true;
-    box.append(this.pop);
+    (ground ?? box).append(this.pop);
     this.button.addEventListener("click", () => {
       if (this.state === "records") void this.finish();
       else if (!this.state) void this.start();
@@ -80,7 +83,7 @@ export class VoiceInput {
   private async start() {
     if (!voiceModels().some((m) => m.state === "ready")) return this.showList(this.pop.hidden);
     this.showList(false);
-    if (speaking && speaking !== this) await speaking.finish(); // what was said in another tab goes into that tab's input
+    if (speaking && speaking !== this) await speaking.finish(true); // what was said in another input goes into that one
     if (this.state) return;
     speaking = this;
     this.go("opens");
@@ -103,12 +106,13 @@ export class VoiceInput {
     this.go("records");
   }
 
-  /** The end of the recording, its text put into the input; false: there is none. */
-  finish(): Promise<boolean> {
+  /** The end of the recording, its text put into the input; false: there is none. away: the person has left the input, the keyboard
+   *  stays where it is. */
+  finish(away = false): Promise<boolean> {
     if (this.state !== "records") return this.over ?? Promise.resolve(false);
-    return this.over = this.read().finally(() => { this.over = undefined; });
+    return this.over = this.read(away).finally(() => { this.over = undefined; });
   }
-  private async read(): Promise<boolean> {
+  private async read(away: boolean): Promise<boolean> {
     const rec = this.rec, mic = this.mic;
     clearInterval(this.clock);
     this.go("reads");
@@ -117,7 +121,7 @@ export class VoiceInput {
     if (rec !== this.rec) return false;
     const { top } = this.ghost;
     this.end();
-    if (a.text) { typeIn(this.field, a.text); this.field.scrollTop = top; } else this.say(t(a.error ? "voice.failed" : "voice.nothing"));
+    if (a.text) { typeIn(this.field, a.text, away); this.field.scrollTop = top; } else this.say(t(a.error ? "voice.failed" : "voice.nothing"));
     return !!a.text;
   }
 
@@ -155,11 +159,17 @@ export class VoiceInput {
     this.list?.stop();
     this.list = on ? modelList(this.api) : undefined;
     this.pop.replaceChildren(...(this.list ? [h("b", "", t("voice.with")), h("small", "", t("voice.here")), this.list.root] : []));
+    if (on && this.ground) { // by the button: above it, or under it where there is no room above
+      const o = this.ground.getBoundingClientRect(), b = this.button.getBoundingClientRect(), p = this.pop, left = Math.max(8, Math.min(b.right - o.left - p.offsetWidth, o.width - p.offsetWidth - 8));
+      const up = b.top - o.top > p.offsetHeight + 16;
+      p.style.cssText = `left:${left}px;right:auto;${up ? `bottom:${o.bottom - b.top + 8}px` : `bottom:auto;top:${b.bottom - o.top + 8}px`}`;
+    }
     for (const ev of ["mousedown", "keydown"]) document[on ? "addEventListener" : "removeEventListener"](ev, this.outside, true);
   }
 
   dispose() {
     this.showList(false);
+    this.pop.remove();
     this.unwatch();
     if (this.state) { this.api.voiceDrop(this.rec); void this.mic?.close(); }
     this.rec = -1;
@@ -168,12 +178,14 @@ export class VoiceInput {
 }
 
 /** What was said, at the cursor as if it were typed: Ctrl+Z takes it back. */
-function typeIn(el: HTMLTextAreaElement, text: string) {
+function typeIn(el: HTMLTextAreaElement, text: string, away: boolean) {
   const a = el.selectionStart, b = el.selectionEnd, s = fitText(el.value.slice(0, a), text, el.value.slice(b));
-  el.focus();
-  el.setSelectionRange(a, b);
-  if (document.activeElement === el && document.execCommand("insertText", false, s)) return;
-  el.setRangeText(s, a, b, "end"); // it is not on the page now
+  if (!away) el.focus();
+  if (document.activeElement === el) {
+    el.setSelectionRange(a, b);
+    if (document.execCommand("insertText", false, s)) return;
+  }
+  el.setRangeText(s, a, b, "end");
   el.dispatchEvent(new Event("input"));
 }
 

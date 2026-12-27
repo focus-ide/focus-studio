@@ -10,7 +10,7 @@ import type { SubsApi } from "./window/subsPage.js";
 import type { VoiceApi } from "./window/voiceModels.js";
 import type { ResultApi, ResultInfo } from "./window/resultFrame.js";
 import type { BoardApi } from "./window/boardFrame.js";
-import type { FlowApi } from "./window/flow/flowFrame.js";
+import type { FlowApi } from "./window/flow/flowApi.js";
 import type { SkinInfo } from "./window/skins.js";
 import type { YtState } from "./window/youtube.js";
 import type { Verdict } from "./window/reviewVerdict.js";

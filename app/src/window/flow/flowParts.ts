@@ -23,6 +23,7 @@ const ICONS = {
   gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M6 6l2.1 2.1M15.9 15.9L18 18M18 6l-2.1 2.1M8.1 15.9L6 18"/>',
   pick: '<path d="M4.5 12.5l5 5L19.5 7"/>',
   chat: '<path d="M4 4.5h11.500a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500v-3H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/><path d="M20 9.500a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2v2.500l-3-2.500h-5"/>',
+  clip: '<path d="M20 11.3 12.2 19a5 5 0 0 1-7.1-7.1l8.4-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.5"/>',
   up: '<path d="M12 19V5.500M6 11.200l6-6 6 6"/>',
   flag: '<path d="M5.5 21V4.5M5.5 4.5h12l-2.5 4 2.5 4h-12"/>',
 };
@@ -121,8 +122,9 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
     one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.who || t("chat.you")] : []), clock(g.at)].join(" · ")));
     if (p.content.hidden && !over) { one.append(h("div", "flow-none", t("flow.hidden"))); box.append(one); continue; }
     if (g.text) one.append(h("div", "flow-text", g.text));
+    if (g.along?.length) one.append(fileTiles(id, page, api, g.along));
     if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
-    if (!g.text && !g.files.length) one.append(h("div", "flow-none", t("flow.sign")));
+    if (!g.text && !g.files.length && !g.along?.length) one.append(h("div", "flow-none", t("flow.sign")));
     box.append(one);
   }
   return box;

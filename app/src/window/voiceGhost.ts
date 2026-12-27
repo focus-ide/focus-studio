@@ -42,6 +42,8 @@ export class VoiceGhost {
     }
     this.draw();
   }
+  /** The height all of it would take, with the room kept under it. */
+  get full() { return this.shown ? this.root.scrollHeight : 0; }
   /** How far it is scrolled: the input goes on from there. */
   get top() { return this.shown ? this.root.scrollTop : this.input.scrollTop; }
   hide() {
@@ -70,8 +72,8 @@ export class VoiceGhost {
     const lines = this.now.getClientRects(), end = lines[lines.length - 1];
     if (!end) return 0;
     const box = this.root.getBoundingClientRect(), c = this.corner.getBoundingClientRect();
-    const low = c.width && end.right > c.left - 6 ? c.top : box.bottom - 7;
-    return Math.max(0, Math.ceil(end.bottom - Math.max(low, box.top + 7 + end.height)));
+    const low = Math.min(box.bottom - 7, c.width && end.right > c.left - 6 ? c.top : Infinity), scale = box.height / this.root.offsetHeight || 1; // (a scheme is drawn smaller)
+    return Math.max(0, Math.ceil((end.bottom - Math.max(low, box.top + 7 + end.height)) / scale));
   }
 
   /** The layer takes the clicks: the cursor goes where the text is seen, not where it lies in the input below. */

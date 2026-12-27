@@ -1,6 +1,6 @@
 // The chats of a run: every square of an AI has one. A team talks its work over there, an AI alone says there what matters, the user reads
 // it on the scheme and writes to them. Plain rules over plain data: who is typed what is seen to in run.ts.
-import type { FlowCall, FlowChat, FlowRun, FlowSay, FlowSquare } from "../../flowTypes";
+import type { FlowCall, FlowChat, FlowFile, FlowRun, FlowSay, FlowSquare } from "../../flowTypes";
 
 /** So many messages an AI alone in its square may write in a call. */
 const ALONE = 20;
@@ -8,8 +8,8 @@ export const saysOf = (q: FlowSquare) => q.says ?? ALONE;
 export const chatOf = (r: FlowRun, square: string): FlowChat => (r.chats ??= {})[square] ??= { says: [], heard: {} };
 const inCall = (r: FlowRun, c: FlowCall) => (r.chats?.[c.square]?.says ?? []).filter((x) => x.call === c.id);
 
-export function say(r: FlowRun, square: string, from: string, text: string, call?: number, agrees = false): FlowSay {
-  const chat = chatOf(r, square), s: FlowSay = { n: (chat.says.at(-1)?.n ?? 0) + 1, from, text, at: Date.now(), ...(call ? { call } : {}), ...(agrees ? { agrees: true as const } : {}) };
+export function say(r: FlowRun, square: string, from: string, text: string, call?: number, agrees = false, files: FlowFile[] = []): FlowSay {
+  const chat = chatOf(r, square), s: FlowSay = { n: (chat.says.at(-1)?.n ?? 0) + 1, from, text, at: Date.now(), ...(call ? { call } : {}), ...(agrees ? { agrees: true as const } : {}), ...(files.length ? { files } : {}) };
   chat.says.push(s);
   return s;
 }

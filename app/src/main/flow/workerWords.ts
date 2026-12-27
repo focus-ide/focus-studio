@@ -3,6 +3,7 @@ import * as path from "path";
 import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowSay, FlowScheme } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
 import { asked, givenOf, holds, squareOf, waysOut } from "./engine";
+import { beside, textOf } from "./files";
 import { against, left } from "./talk";
 import { label } from "./words";
 
@@ -57,13 +58,13 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { mark: string; home: 
 
 const files = (list: FlowFile[], fresh?: number[]) => list.map((f, i) => `  ${i + 1}. ${f.role ? `${f.role}: ` : ""}${f.path}${f.size ? "" : " (a folder: read in it what you need, change nothing)"}${fresh?.includes(i + 1) ? " (new)" : ""}`).join("\n");
 const from = (s: FlowScheme, g: FlowGiven) => (g.from === "start" ? "the task" : `from ${squareOf(s, g.from)?.who || "the user"}, round ${g.round}`);
-const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${g.text ? `:\n${g.text}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
+const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${textOf(g) ? `:\n${textOf(g)}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
 const arrowOf = (s: FlowScheme, c: FlowCame): FlowArrow | undefined => s.arrows.find((a) => a.id === c.arrow);
 
 const KIND: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
 const who = (s: FlowScheme, name: string) => { const ai = s.ais.find((a) => a.name === name) ?? s.ais.find((a) => name.startsWith(`${a.name} `)); return ai ? `${name} (${KIND[ai.kind]})` : name; };
 /** Messages of a square's chat as an AI reads them. */
-export const sayLines = (list: FlowSay[]) => list.map((x) => `  ${x.from || "THE USER"}${x.agrees ? " (agrees)" : ""}: ${x.text}`).join("\n");
+export const sayLines = (list: FlowSay[]) => list.map((x) => `  ${x.from || "THE USER"}${x.agrees ? " (agrees)" : ""}: ${x.text}${x.files ? `\n  files with it:\n${beside(x.files)}` : ""}`).join("\n");
 /** What a team is told of doing a call together. all: the team, the one who gives first; me: whom it is told to. */
 function togetherWords(whole: FlowScheme, r: FlowRun, call: FlowCall, all: string[], me: string): string {
   const q = squareOf(whole, call.square) ?? { says: undefined }, others = all.filter((n) => n !== me).map((n) => who(whole, n)).join(", ");
