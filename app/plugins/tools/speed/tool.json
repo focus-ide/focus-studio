@@ -1,0 +1,29 @@
+{
+  "id": "speed", "v": 1, "env": "node", "code": "main.js", "runs": "*", "timeout": 3600,
+  "takes": [{"role": "project", "ext": ["*"], "count": [1, 1]}, {"role": "data", "ext": ["*"], "count": [0, 64]}],
+  "checks": {
+    "slower": {"as": "fault", "set": {"least": {"value": 5, "unit": "%", "min": 0, "max": 1000}}},
+    "unclear": {"as": "look"},
+    "drift": {"as": "look", "set": {"least": {"value": 10, "unit": "%", "min": 0, "max": 1000}}},
+    "busy": {"as": "look", "set": {"most": {"value": 20, "unit": "%", "min": 0, "max": 100}}}
+  },
+  "set": {
+    "base": {"value": ""},
+    "command": {"value": ""},
+    "metric": {"value": ""},
+    "unit": {"value": ""},
+    "prepare": {"value": ""},
+    "share": {"value": []},
+    "warmup": {"value": 1, "min": 0, "max": 20},
+    "runs": {"value": 10, "min": 3, "max": 200},
+    "seconds": {"value": 300, "unit": "s", "min": 1, "max": 3000},
+    "limit": {"value": 120, "unit": "s", "min": 1, "max": 3000},
+    "pause": {"value": 200, "unit": "ms", "min": 50, "max": 5000},
+    "confidence": {"value": 95, "unit": "%", "min": 50, "max": 99.9},
+    "better": {"value": "less", "of": ["less", "more"]}
+  },
+  "presets": {
+    "quick": {"runs": 6, "warmup": 1},
+    "careful": {"runs": 30, "warmup": 3, "confidence": 99}
+  }
+}
