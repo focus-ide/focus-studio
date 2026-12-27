@@ -40,6 +40,6 @@ function inWords(t: Tool, r: Report, lang: string, shared: Texts): string {
   const part = (as: Level) => { const l = few_(r.found.filter((f) => f.as === as)); return l.length ? [w(as), ...l] : []; };
   const facts = r.facts.map((f) => `- ${put(word(t, lang, f.key) ?? f.key, f.vars)}${f.value !== undefined ? `: ${num(f.value)}${unit(f.unit)}` : ""}`), few = Object.entries(r.seen ?? {}).filter(([, s]) => s.done < s.of);
   return [`${called("name")}: ${w(`verdict.${r.verdict}`)}.`, ...(r.off.length ? [`${w("off")}: ${r.off.map(called).join(", ")}.`] : []), ...part("fault"), ...part("look"),
-    ...(r.unchecked.length || few.length ? [w("partly"), ...r.unchecked.map((u) => `- ${called(u.check)}: ${put(word(t, lang, u.why) ?? u.why)}`), ...few.map(([id, s]) => `- ${called(id)}: ${put(w("seen"), { ...s })}`)] : []),
+    ...(r.unchecked.length || few.length ? [w("partly"), ...r.unchecked.map((u) => `- ${called(u.check)}: ${put(word(t, lang, u.why) ?? w(u.why) ?? u.why)}`), ...few.map(([id, s]) => `- ${called(id)}: ${put(w("seen"), { ...s })}`)] : []),
     ...(facts.length || r.found.some((f) => f.as === "fact") ? [w("fact"), ...few_(r.found.filter((f) => f.as === "fact")), ...facts] : []), ...(r.settings.said.length ? [`${w("set")}: ${r.settings.said.join("; ")}.`] : [])].join("\n");
 }

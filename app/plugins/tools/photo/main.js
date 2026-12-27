@@ -360,7 +360,7 @@ export async function run(job) {
   try { model = await openModel(job, T, modelPath); } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     if (e?.missing) unable(why);
-    else if (e?.packed) unable("packed");
+    else if (e?.packed) unable("glb.packed");
     else failRender({ vars: { file, why }, where: { file: modelPath } });
     return;
   }

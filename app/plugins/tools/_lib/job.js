@@ -23,7 +23,7 @@ export class Job {
    *  exactly: { point: [x, y, z] }, { faces: [..] }, { selector }, { time }, { cell }; place - the same in words; shot - a picture of it (job.image); as - "look" or
    *  "fact" when this one is worth less than the check says. */
   find(id, o = {}) { if (this.on(id)) this.got.found.push({ check: id, ...o }); }
-  /** This could not be checked, why: a key of texts.json, or words. Silence would pass for "all is well". */
+  /** This could not be checked, why: a key of texts.json (the tool's own or _lib/texts.json), or words. Silence would pass for "all is well". */
   unchecked(id, why) { if (this.on(id)) this.got.unchecked.push({ check: id, why }); }
   /** Of so many things so many were looked at. */
   seen(id, done, of) { this.check(id); this.got.seen[id] = { done, of }; }
