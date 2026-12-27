@@ -45,8 +45,9 @@ export interface FlowJoin { some: string; none: string; reject?: string[]; pass?
 export interface FlowArrow {
   id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; button?: string; context?: true; back?: true; backThen?: true; at: FlowAt;
 }
-/** stages: the parts of the work in their order, for the eye alone: the work goes along the arrows. Every square is in one of them, or there are none. */
-export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[]; stages?: { name: string; at: FlowAt }[] }
+/** stages: the parts of the work in their order, for the eye alone: the work goes along the arrows. Every square is in one of them, or there are none.
+ *  result: which parcels the Workflow frame shows at the end; without it, it finds them itself (window/flow/flowOutcome.ts). */
+export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[]; stages?: { name: string; at: FlowAt }[]; result?: { main: string; also?: string[] } }
 
 /** What is wrong in a scheme's file, or worth a look (warn). */
 export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }

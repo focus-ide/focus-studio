@@ -787,6 +787,40 @@ test("squares that work at the same time stand side by side, the lines go around
   assert.deepEqual(plan().x.rows.filter((r) => r.length > 1), [["ann", "eve"]]);
 });
 
+test("the result: the work that was accepted, what else was made as it was last, the way to it", async () => {
+  const { outcomeOf, expected, runTitle } = await import("../out/window/flow/flowOutcome.js");
+  // a mere "Accept" speaks of the last work that came to the user, not of the words of those who judged it
+  const s = scheme(STAGED).scheme, r = played(s, [["draws", "Pics"], ["looks", "Fit", [2]], ["weighs", "Able", []], ["draws", "Pics"], ["looks", "Fit", []], ["weighs", "Able", []], ["picks", "Chosen", [3]], ["models", "Model"], ["tries", "No"], ["reads", "Fine"],
+    ["models", "Model"], ["tries", "Fine"], ["reads", "Fine"], ["turns", "Faults"], ["models", "Model"], ["tries", "Fine"], ["reads", "Fine"], ["turns", "Ok"]]);
+  const o = outcomeOf(s, r);
+  assert.equal(r.state, "done");
+  assert.deepEqual(o.items.map((x) => [x.parcel, x.label, x.file?.name]), [["Model", "Model", undefined], ["Chosen", "Chosen №3", "c.png"]]);
+  assert.equal(o.items[0].given.round, 3);
+  assert.deepEqual(o.steps, [{ name: "Sketch", rounds: 2, picked: { nos: [3], of: 3 }, returned: 0 }, { name: "Model", rounds: 3, returned: 0 }, { name: "Edits", rounds: 1, returned: 1, said: "turns: Faults" }]);
+  assert.deepEqual([o.words.map((x) => [x.q.who, x.given.parcel]), o.calls], [[["Cid", "Fine"], ["Bob", "Fine"]], 15]);
+  assert.deepEqual(expected(s), ["Chosen"]);
+  assert.equal(runTitle({ givens: [{ text: "\n  a helmet of an old miner, worn, with a lamp in front and a strap under the chin\nmore" }] }), "a helmet of an old miner, worn, with a lamp in front and a…");
+  // a model rather than the later pictures of it, a copy of the same file once; or what the scheme says
+  const MADE = `const task = block.input("Task", { text: true }), model = block.parcel("Model", { files: [1, 5] }), shots = block.parcel("Shots", { files: 2, kind: "image" }), notes = block.parcel("Notes", { text: true }), ok = block.parcel("Ok"), more = block.parcel("More", { text: true });
+  const ann = block.ai("codex", { name: "Ann", prompt: "x" }), makes = ann.does("makes"), shoots = ann.does("shoots", { shows: [model] }), looks = block.person.does("looks", { shows: [model] });
+  block.arrow(block.start, makes, task); block.arrow(makes, shoots, model); block.arrow(shoots, looks, shots); block.arrow(looks, makes, more); block.arrow(looks, block.end, ok);`;
+  const run_ = (x) => { const y = begin(x, 1, { text: "t", files: [] }, 1), f = (name, kind, dir) => ({ name, kind, size: 5, path: path.join(tmp, dir, name) }), go = (parcel, files = []) => { const c = toAsk(x, y)[0]; c.state = "open"; give(x, y, c, { parcel, files, text: "w" }, 1); };
+    go("Model", [f("skin.png", "image", "a"), f("hat.glb", "model", "a")]); go("Shots", [f("1.png", "image", "b"), f("skin.png", "image", "b")]); go("Ok"); return outcomeOf(x, y).items.map((i) => i.file?.name ?? i.parcel); };
+  assert.deepEqual(run_(scheme(MADE).scheme), ["hat.glb", "skin.png", "1.png"]);
+  assert.deepEqual(expected(scheme(MADE).scheme), ["Model", "Shots"]);
+  assert.deepEqual(run_(scheme(`${MADE} block.result({ main: shots, also: [] });`).scheme), ["1.png", "skin.png"]);
+  assert.match(errors(scheme(`${MADE} block.result({ main: ok });`))[0].text, /block\.result: \[Ok\] holds nothing/);
+  assert.match(errors(scheme(`${MADE} block.result({ main: "Model" });`))[0].text, /block\.result, main: a parcel is needed/);
+});
+
+test("the end of a scheme is as wide as its block, inside of a stage it stays as it was", async () => {
+  const { across, down } = await import("../out/window/flow/flowLayout.js"), s = scheme(STAGED).scheme, label = () => ({ w: 90, h: 28 });
+  const at = (o) => down(s, across(s, 900, () => 90, () => 0, o), (id) => (id === "end" ? 400 : 62), label, !!o.edge), wide = at({ broad: true }), end = wide.boxes.get("end");
+  assert.deepEqual([end.x, end.w], [wide.block.x, wide.block.w]);
+  assert.ok(end.y > wide.block.y + wide.block.h && wide.h > end.y + 400);
+  assert.ok(at({ edge: true }).boxes.get("end").w < wide.block.w);
+});
+
 test("the help and the types name every option a scheme may use", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "src", "main", "flow", "build.ts"), "utf8"), names = [...code.matchAll(/options\(\w+, \[([^\]]+)\]/g)].flatMap((m) => m[1].match(/\w+/g));
   for (const f of ["WORKFLOW.md", "focus-workflow.d.ts"]) {

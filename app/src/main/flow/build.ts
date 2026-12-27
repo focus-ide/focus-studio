@@ -330,6 +330,15 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
       }
       return Object.freeze(new StageRef(t));
     },
+    /** What the frame shows when the work is done. */
+    result: (o: unknown) => {
+      const where = "block.result", v = options(o, ["main", "also"], where), main = parcelName(v.main, `${where}, main`);
+      if (v.also !== undefined && !Array.isArray(v.also)) bad(`${where}: also is a list of parcels; got ${quote(v.also)}.`);
+      const also = Array.isArray(v.also) ? v.also.flatMap((p) => parcelName(p, `${where}, also`) ?? []) : undefined;
+      if (s.result) bad(`${where}: a block has one result.`);
+      for (const n of [main, ...(also ?? [])]) { const p = s.parcels.find((x) => x.name === n), c = p?.content; if (n && (!c || !(c.text || c.files || c.pick || c.folder || c.roles))) bad(`${where}: [${n}] ${p ? "holds nothing: there is nothing to show of it" : "is a parcel inside of a \"for each\": name the one that comes out of it"}.`); }
+      if (main) s.result = { main, ...(also ? { also } : {}) };
+    },
     block: later("A block inside a block (its parts are told with block.stage(name))"), code: { does: codeDoes }, join: joinDoes("block"), square: later("block.square"),
   };
   const flow = {
@@ -462,7 +471,7 @@ export function faultOf(e: unknown, source: string, inRun = false): FlowFault {
   let text = err.message.split("\n").map((l) => l.trim()).filter(Boolean)[0] ?? "error", at = placeOf(stack);
   if (/import statement|Unexpected token 'export'/.test(text)) text += ". The file has one `export default` and no imports; Node's fs and path come with require(...).";
   if (!at && err.name !== "TypeError") { const m = /\[(?:[^\]:]*:)?(\d+):(\d+)\]/.exec(stack); if (m) at = { line: Number(m[1]), col: Number(m[2]) }; }
-  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block, folder. block: start, end, input, parcel, ai, team, person, code, join, each, all, stage, arrow. A participant: does. A square: onCall, onGive.";
+  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block, folder. block: start, end, input, parcel, ai, team, person, code, join, each, all, stage, result, arrow. A participant: does. A square: onCall, onGive.";
   const line = at && source.split("\n")[at.line - 1]?.trim();
   return { ...at, text: `${err.name === "Error" ? "" : `${err.name}: `}${text}${line ? ` In: ${line.slice(0, 100)}` : ""}` };
 }

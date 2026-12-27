@@ -15,6 +15,7 @@ import { across, down, type FlowPlan, OPEN_WIDE } from "./flowLayout.js";
 import { along, ease, Fold, type Moving } from "./flowMoves.js";
 import { focusMark, givensView, holdsLine, parcelChip, parcelColors, see, sign } from "./flowParts.js";
 import { PersonSquare } from "./flowPerson.js";
+import { ResultBox } from "./flowResult.js";
 import { cameOut, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
 
@@ -65,6 +66,8 @@ export class FlowFrame {
   /** Places the parts of the drawing by their heights as they are now. */
   private place: () => void = () => undefined;
   private card?: { el: HTMLElement; close(): void };
+  /** The end of the scheme with what the run came to; it stays from one drawing to the next. */
+  private result?: ResultBox;
   private asked = new Set<string>();
   private wide = 0;
 
@@ -133,7 +136,7 @@ export class FlowFrame {
   }
 
   set(shot: FlowShot | undefined) {
-    const first = !this.shot;
+    const first = !this.shot, ended = this.running && shot?.run?.state === "done" && shot.run.no === this.shot?.run?.no;
     if (shot?.name !== this.shot?.name || shot?.run?.no !== this.shot?.run?.no) { this.closeCard(); this.folds.clear(); }
     this.shot = shot;
     const here = new Set(this.workers.map((m) => m.id));
@@ -153,6 +156,10 @@ export class FlowFrame {
         const el = this.canvas.querySelector<HTMLElement>(".flow-sq.wait");
         el?.scrollIntoView({ block: el.getBoundingClientRect().height > this.scroll.clientHeight ? "start" : "center", behavior: "smooth" });
       };
+      if (this.moving.size) this.settled = show; else show();
+    }
+    if (ended && this.shown) { // what it came to
+      const show = () => this.result?.el.scrollIntoView({ block: "start", behavior: "smooth" });
       if (this.moving.size) this.settled = show; else show();
     }
     this.onChange?.(fresh && !first ? { name: shot!.scheme!.block, what: fresh.q.what } : undefined);
@@ -230,12 +237,20 @@ export class FlowFrame {
       if (a.then) names.set(`${a.id}!`, h("span", "flow-par flow-then", t("flow.after", { no: a.rounds! })));
     }
     for (const el of names.values()) el.classList.add("on-line");
-    for (const id of ["start", "end"] as const) parts.set(id, edge ? h("i", "flow-edge") : this.pill(id, whole, r, sub));
+    for (const id of inner ? ["start", "end"] as const : ["start"] as const) parts.set(id, edge ? h("i", "flow-edge") : this.pill(id, whole, r, sub));
+    if (!inner) {
+      this.result ??= new ResultBox(this.id, this.page, this.api, (name, at) => { const f = this.shot; if (f?.scheme) this.openParcel(f.scheme, f.run, name, at); });
+      this.result.set(whole, r);
+      parts.set("end", this.result.el);
+    }
     const open = stages?.map((x) => ({ x, ...this.stage(x, whole, r) })) ?? [];
     for (const o of open) parts.set(o.x.id, o.el);
     if (!stages) for (const q of s.squares) parts.set(q.id, this.square(whole, q, r, sub?.by));
     const lines = svg("svg", { class: "flow-lines" });
-    canvas.replaceChildren(block, head, lines, ...parts.values(), ...names.values());
+    // (the result is not taken out and put in again: a page in it would load anew)
+    const all = [block, head, lines, ...parts.values(), ...names.values()], stays = inner ? undefined : this.result?.el;
+    for (const x of Array.from(canvas.childNodes)) if (x !== stays) x.remove();
+    if (stays?.parentNode === canvas) { const at = all.indexOf(stays); stays.before(...all.slice(0, at)); stays.after(...all.slice(at + 1)); } else canvas.append(...all);
 
     // what is inside of a stage is laid out as wide as there is room
     const insides = open.map((o) => ({ ...o, place: this.lay(o.inside, o.x.scheme, r, 0, { edge: true }) })), room = wide - 2 * AROUND - 70;
@@ -261,7 +276,7 @@ export class FlowFrame {
         o.room.style.height = `${Math.round(height * o.fold.k)}px`;
         o.room.style.visibility = o.fold.k ? "" : "hidden";
       }
-      const x = across(s, avail, (key) => size(key).w, (id) => least.get(id) ?? 0, { edge, frame, grown }), width = edge ? x.width : Math.max(x.width, wide);
+      const x = across(s, avail, (key) => size(key).w, (id) => least.get(id) ?? 0, { broad: !inner, edge, frame, grown }), width = edge ? x.width : Math.max(x.width, wide);
       for (const [id, el] of parts) { el.style.width = `${x.widths.get(id)}px`; el.classList.remove("under"); }
       // no room for the longest word beside the name: what it does gets a line of its own
       for (const el of [...parts.values()].filter((el) => { const what = el.querySelector(".flow-row > .flow-what"); return !!what && what.scrollWidth > what.clientWidth + 1; })) el.classList.add("under");

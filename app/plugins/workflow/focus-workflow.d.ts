@@ -116,6 +116,8 @@ interface Block {
   /** 2 to 6 AIs that solve ONE task together, each of them all of it: they talk every point over in the square's chat, one of them gives the common result. */
   team(members: Participant<AiSquare>[], options?: TeamOptions): Participant<AiSquare>;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
+  /** What the frame shows when the work is done: the main thing, large, and what stands beside it. Without it Focus finds them itself. */
+  result(options: { main: Parcel; also?: Parcel[] }): void;
   /** A small scheme for every file, or every line, of a parcel. all: what came out of them, in order. */
   each(name: string, options: { of: Parcel; item?: string; atOnce?: number }, tell: (one: One) => void): Square & { readonly all: Parcel };
 }

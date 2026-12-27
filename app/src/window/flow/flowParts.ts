@@ -11,6 +11,8 @@ export interface FlowPartsApi {
   flowReveal(id: string, file: string): void;
   /** Files side by side in the Result frame: "" or why not. */
   resultWindows(id: string, list: Seen[]): Promise<string>;
+  /** The address of a page that shows one file, a model, a clip, a sound, a text; "": it cannot be shown so. */
+  resultLook(id: string, file: string): Promise<string>;
 }
 /** A file to be looked at and the words over its window. */
 export interface Seen { path: string; label: string }
@@ -19,6 +21,7 @@ const ICONS = {
   text: '<path d="M4 6h16M4 12h16M4 18h9"/>',
   file: '<path d="M13.5 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8.5z"/><path d="M13.5 3v5.5H19"/>',
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17.5l4.5-4 3.5 3 3.5-3.5 4.5 4"/>',
+  model: '<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M4 7.500l8 4.500 8-4.500M12 12v9"/>',
   folder: '<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
   pick: '<path d="M4.5 12.5l5 5L19.5 7"/>',
   chat: '<path d="M4 4.5h11.500a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500v-3H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/><path d="M20 9.500a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2v2.500l-3-2.500h-5"/>',

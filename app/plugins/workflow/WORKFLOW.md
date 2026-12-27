@@ -76,6 +76,7 @@ block.person: Participant                       // the user
 block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program
 block.join(what, { some, none, reject?, pass?, shows? }): Square   // a square without an AI that brings the answers of several checkers together, see "Squares without an AI"
 block.stage(name)                               // the squares told after it are this stage, until the next one, see "Stages"
+block.result({ main, also? })                    // what the scheme shows at its end when the work is done, see "The result"
 flow.folder                                     // where the scripts and samples of the scheme lie, see "The scheme's own folder"
 block.arrow(from, to, parcel, options?)
 block.each(name, { of, item?, atOnce? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
@@ -182,6 +183,20 @@ const turns = block.person.does("Turn the model"), mends = modeller.does("mends"
 
 `block.stage(name)` takes the name alone. With stages every square is in one: the first `block.stage` stands before the first square. Parcels and participants belong to none.
 The run goes along the arrows as ever, the stages are for the eye. When the work returns to an earlier stage, that one opens again, and the ones below are marked as an earlier round until it comes to them.
+
+## The result
+
+At its end the scheme shows what the work came to: the main thing large (a model is turned with the mouse, pictures, clips, sounds, texts and tables are shown there too), the others in a row under it, the way
+through the stages with the user's choices and corrections, and the last words of those who checked. Focus finds the things itself: the main one is what the last parcel holds; if that is a mere sign or a word of the
+user, the work it speaks of, a model or a clip before the pictures taken of it. Beside it stand the last versions of the other parcels with files, not the input, not what sent the work back, not a series of
+which one was chosen. When that is not what the user came for, name it:
+
+```ts
+block.result({ main: model, also: [chosen, shots] });   // parcels of the block that hold something; also: [] - the main one alone
+```
+
+- Give the files names a person understands: they stand under the pictures.
+- The first of several files is shown large, a model or a clip before pictures.
 
 ## Work on a project
 

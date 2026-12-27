@@ -73,6 +73,56 @@
 .flow-pill b { font-size: 16px; font-weight: 600; margin-right: auto; }
 .flow-chip { all: unset; padding: 4px 11px; border: 1px solid color-mix(in srgb, var(--text-dim) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--text-strong) 8%, transparent); font-size: 13px; cursor: pointer; }
 .flow-chip:hover { background: color-mix(in srgb, var(--text-strong) 16%, transparent); }
+/* ---- the end: what the work came to ---- */
+.flow-result { --ok: #3fb884; box-sizing: border-box; container-type: inline-size; padding: 13px 20px; border: 1.5px dashed color-mix(in srgb, var(--text-dim) 60%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--card-bg) 82%, transparent); color: var(--text-dim); font-size: 13px; line-height: 1.4; }
+.flow-result > b { margin-right: 12px; color: var(--text); font-size: 16px; font-weight: 600; }
+.flow-result.done { padding: 14px 18px 18px; border: 1.5px solid color-mix(in srgb, var(--ok) 75%, var(--card-bg)); background: var(--card-bg); color: var(--text); box-shadow: 0 0 26px color-mix(in srgb, var(--ok) 20%, transparent); }
+.flow-result header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.flow-result header b { flex: none; font-size: 19px; font-weight: 600; color: var(--text-strong); }
+.flow-ok { flex: none; width: 25px; height: 25px; display: grid; place-items: center; border-radius: 50%; background: var(--ok); color: #fff; }
+.flow-ok svg { width: 15px; height: 15px; }
+.flow-rtitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--text-mute); }
+.flow-rtook { flex: none; margin-left: auto; padding-left: 10px; font-size: 12.5px; color: var(--text-dim); }
+.flow-rbody { display: grid; gap: 16px 20px; }
+@container (min-width: 640px) { .flow-rbody:has(.flow-rside) { grid-template-columns: minmax(0, 1fr) 236px; } }
+.flow-rlook { min-width: 0; }
+.flow-big { position: relative; height: clamp(230px, 44cqw, 460px); display: grid; place-items: center; border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 50% 42%, #333e4c, #181d26 76%); color: #dfe4ec; }
+.flow-big iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.flow-big > img, .flow-big > video { width: 100%; height: 100%; min-height: 0; object-fit: contain; display: block; }
+.flow-big > img { cursor: zoom-in; }
+.flow-big > .flow-file { width: min(320px, 80%); }
+.flow-sname { position: absolute; left: 10px; top: 9px; max-width: calc(100% - 20px); padding: 3px 9px; border-radius: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(12, 16, 22, .78); color: #e4e8ee; font-size: 12px; pointer-events: none; }
+.flow-swait { color: #9aa3b0; }
+.flow-stext { place-self: stretch; padding: 14px 20px; overflow: auto; background: var(--field-bg); color: var(--text); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.flow-stext > :first-child { margin-top: 0; }
+.flow-strip { display: flex; gap: 9px; margin-top: 10px; padding-bottom: 3px; overflow-x: auto; }
+.flow-small { all: unset; flex: 0 0 104px; min-width: 0; cursor: pointer; }
+.flow-spic { height: 72px; display: grid; place-items: center; position: relative; box-sizing: border-box; border: 2px solid transparent; border-radius: 9px; overflow: hidden; background: color-mix(in srgb, var(--text-dim) 16%, var(--card-bg)); color: var(--text-mute); }
+.flow-spic img, .flow-spic video { width: 100%; height: 68px; object-fit: contain; display: block; }
+.flow-spic svg { width: 27px; height: 27px; }
+.flow-spic i { position: absolute; right: 6px; bottom: 4px; font: 600 10.5px var(--font-ui); text-transform: uppercase; }
+.flow-small small { display: block; margin-top: 4px; font-size: 11.5px; text-align: center; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-small:hover .flow-spic { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.flow-small.on .flow-spic { border-color: var(--ok); }
+.flow-small.on small { color: var(--text-strong); }
+.flow-small:focus-visible, .flow-last:focus-visible, .flow-rtools button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 9px; }
+.flow-rtools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.flow-rtools button { all: unset; box-sizing: border-box; max-width: 100%; padding: 7px 14px; border: 1px solid var(--field-border); border-radius: 9px; background: var(--field-bg); color: var(--text); font-size: 13px; font-weight: 400; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-rtools button:hover { background: var(--hover); }
+.flow-rtools .main { border-color: transparent; background: color-mix(in srgb, var(--ok) 72%, #0b2a1d); color: #fff; font-weight: 600; }
+.flow-rtools .main:hover { background: color-mix(in srgb, var(--ok) 84%, #0b2a1d); }
+.flow-rside h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--text-dim); }
+.flow-rside h4:not(:first-child) { margin-top: 16px; }
+.flow-step { position: relative; padding: 0 0 13px 17px; }
+.flow-step::before { content: ""; position: absolute; left: 0; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); }
+.flow-step:has(+ .flow-step)::after { content: ""; position: absolute; left: 4px; top: 16px; bottom: -3px; width: 1.5px; background: color-mix(in srgb, var(--ok) 40%, transparent); }
+.flow-step b { display: block; font-size: 13.5px; font-weight: 600; color: var(--text-strong); }
+.flow-step small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.4; color: var(--text-mute); overflow-wrap: anywhere; }
+.flow-last { all: unset; box-sizing: border-box; width: 100%; display: flex; gap: 8px; margin-bottom: 9px; font-size: 12.5px; font-weight: 400; line-height: 1.42; color: var(--text); cursor: pointer; }
+.flow-last .llm { flex: none; width: 17px; height: 17px; margin: 1px 0 0; }
+.flow-last span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
+.flow-last:hover span { color: var(--text-strong); }
+
 .flow-dim { color: var(--text-dim); font-size: 12.5px; padding-right: 10px; }
 
 .flow-sq { min-height: 56px; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 10px 16px; border: 1.5px solid var(--m-line); border-radius: 13px; color: var(--text);

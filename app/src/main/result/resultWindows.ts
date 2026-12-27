@@ -45,6 +45,8 @@ function told(windows: ResultWindow[]) {
 
 /** The address of the windows on the tab's server. */
 export const WINDOWS_AT = "/__focus/";
+/** ... of a file that is looked at by itself, outside of the Result frame: "/__look/<number>/view.html?n=0", with the same viewer. */
+export const LOOK = /^\/__look\/(\d+)\/(.*)$/;
 const within = (dir: string, file: string) => file === dir || file.startsWith(dir + path.sep);
 
 /** Answers for an address under WINDOWS_AT. send: gives a file; taken: a file a window's page loaded (its changes reload it). */

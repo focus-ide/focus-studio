@@ -914,6 +914,9 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   for which time decided, and what went wrong with the run itself.
 - **Participants** do not write in the chat and are not among its AIs. A click on an oval opens its console. When one asks a permission, the card
   comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.
+- **Result.** The scheme ends with the block "Result". Before the run is over it says what is to come. Then it shows the main thing large: a model is turned with the mouse, a clip or a sound is played, a text is read there;
+  a row under it holds the other things, a click shows one large. At the side: how the work got here, stage by stage, with the choices and corrections of the user, and the last word of the checkers (a click shows
+  it whole). Under it: "Open large" (in the Result frame), "Beside: …" (next to the chosen picture), "Show in its folder".
 - **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. One run at a time in a
   tab. When Focus or the tab is closed the run is interrupted: after a restart its results are there and "Go on" in the
   frame's head (or the user's word to the AI) goes on with it; the participants that were at work take their work up again. The time the computer sleeps is not counted.

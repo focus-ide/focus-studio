@@ -25,6 +25,7 @@ export interface Across {
   widths: Map<string, number>; mids: Map<number, Rope[]>; rights: Right[]; lefts: Left[];
   /** Straight down beside the line in the middle: the ways past the valves of a stage into the next one. */
   sides: { a: Way; from: number; x: number }[];
+  broad?: boolean;
 }
 export interface FlowPlan {
   w: number; h: number; block: Box; boxes: Map<string, Box>; lines: FlowLine[];
@@ -40,9 +41,9 @@ const LANE = 64, TOP = 12, JOINT = 13, TIP = 11, GAP = 78, VALVE = 25, ROUND = 1
  *  chat grown; the way between them, the widest row there is, and how far from its port the lanes come into a square, one beside another. */
 const ABREAST = 4, CELL = [0, WIDTH, 236, 204], NARROW = 170, FIRST = 212, CHAT = 340, APART = 16, ROW = 1100, ASIDE = 34, BESIDE = 10;
 
-/** How else a scheme may be laid out. edge: inside of a stage, it begins and ends at the edges of that; frame: every square is so wide, the line
+/** How else a scheme may be laid out. broad: the end is as wide as the block; edge: inside of a stage, it begins and ends at the edges of that; frame: every square is so wide, the line
  *  down goes through it there; grown: how far the chat of a square is grown, 0 to 1. */
-export interface Manner { edge?: boolean; frame?: { w: number; c: number }; grown?: (id: string) => number }
+export interface Manner { broad?: boolean; edge?: boolean; frame?: { w: number; c: number }; grown?: (id: string) => number }
 
 /** The squares from top to bottom: each after all that lead down to it, else as they are written. */
 export function flowOrder(s: Laid): string[] {
@@ -88,7 +89,7 @@ function rowsOf(s: Laid, room: (ids: string[]) => boolean): string[][] {
 }
 
 /** labelW: how wide a name is, by its key; wide: how wide a square has to be at least (one that is open for the user, one with a scheme inside). */
-export function across(s: Laid, avail: number, labelW: (key: string) => number, wide: (id: string) => number, { edge, frame, grown }: Manner = {}): Across {
+export function across(s: Laid, avail: number, labelW: (key: string) => number, wide: (id: string) => number, { broad, edge, frame, grown }: Manner = {}): Across {
   const base = frame?.w ?? WIDTH, mid = frame?.c ?? WIDTH / 2, half = (key: string) => labelW(key) / 2;
   /** How wide at least the squares of a row are. A grown chat takes what the others can spare; still: as if none were. */
   const least = (ids: string[], still = false) => {
@@ -187,12 +188,13 @@ export function across(s: Laid, avail: number, labelW: (key: string) => number, 
       widths.set(id, c.w);
     }
   }
+  if (broad) widths.set("end", width - 2 * PAD);
   const center = left + mid + more / 2;
   for (const x of sides) { // at the right of the names in the middle, or at the left when the stages end before that
     const off = Math.max(0, ...(mids.get(x.from) ?? []).flatMap((o) => o.names).map((a) => half(a.id))) + 34 + half(x.a.id);
     x.x = mid + off + half(x.a.id) < base - 12 ? center + off : center - off;
   }
-  return { rows, cells, width, left, center, block: { x: PAD, w: width - 2 * PAD }, widths, mids, rights, lefts, sides };
+  return { rows, cells, width, left, center, block: { x: PAD, w: width - 2 * PAD }, widths, mids, rights, lefts, sides, broad };
 }
 /** Of the squares a line at the left leads to the one that is farthest. */
 const farOf = (l: Left): Cell => l.to.reduce((a, b) => (Math.abs(b.row - l.from) > Math.abs(a.row - l.from) ? b : a));
@@ -254,7 +256,7 @@ function downOnce(p: Across, heights: (id: string) => number, label: (key: strin
       else if (i === end - 1) { blockEnd = at + Math.max(28, 18 + stack(i) + 10 + outs(i).length * JOINT) + extra; y[end] = blockEnd + 40; }
       else if (i < end) y[i + 1] = at + Math.max(GAP, 16 + outs(i).length * JOINT + stack(i) + low(i) + 24) + extra;
       const pill = i === 0 || i === end;
-      for (const id of rows[i]) boxes.set(id, { x: pill ? center - PILL / 2 : p.left + p.cells.get(id)!.x, y: y[i], w: p.widths.get(id)!, h: tall.get(id)! });
+      for (const id of rows[i]) boxes.set(id, { x: p.broad && i === end ? p.block.x : pill ? center - PILL / 2 : p.left + p.cells.get(id)!.x, y: y[i], w: p.widths.get(id)!, h: tall.get(id)! });
     }
     /** At which height a lane at the left meets a square: at the side of the first one of a row, else in the way over or under it. */
     const port = (l: Left, c: Cell, isEnd: boolean) => {

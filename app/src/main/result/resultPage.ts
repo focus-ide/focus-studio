@@ -11,7 +11,7 @@ import { viewRoots } from "../core/paths";
 import { tabFolderOf, relToTab, homesRoot } from "../tabs/tabFolders";
 import { tabs } from "../tabs/tabs";
 import { closeCopy, loadInCopy, logInCopy, readyCopy, sizeCopy } from "./resultCopies";
-import { MOST_WINDOWS, type ResultWindow, sendFile, serveWindows, type WindowAsk, windowOf, WINDOWS_AT } from "./resultWindows";
+import { LOOK, MOST_WINDOWS, type ResultWindow, sendFile, serveWindows, type WindowAsk, windowOf, WINDOWS_AT } from "./resultWindows";
 
 export type Device = "phone" | "phone-land" | "desktop";
 export const DEVICES: Record<Device, { w: number; h: number; mobile: boolean }> = {
@@ -47,6 +47,8 @@ export interface TabResult {
   file?: string; root?: string; url?: string;
   /** Several pages and files in windows side by side, instead of one page. */
   windows?: ResultWindow[];
+  /** Files shown by themselves in other frames, by their numbers in the address. */
+  looks: ResultWindow[];
   device: Device;
   server?: http.Server; port?: number;
   watch: fs.FSWatcher[]; timer?: NodeJS.Timeout;
@@ -70,7 +72,7 @@ function resultOf(id: string): TabResult {
   let r = tabResults.get(id);
   if (!r) {
     tabResults.set(id, (r = {
-      device: tabState(id).result?.device ?? "phone", watch: [], served: new Set(), changed: new Set(), copies: new Map(), own: new Map(),
+      device: tabState(id).result?.device ?? "phone", looks: [], watch: [], served: new Set(), changed: new Set(), copies: new Map(), own: new Map(),
       pins: new Map(), parts: new Map(), cleanN: 0, shots: new Map(), lastShot: new Map(), shotN: 0,
     }));
   }
@@ -121,6 +123,11 @@ function serveResult(id: string, r: TabResult): Promise<number> {
         }
         sendFile(req, res, f, MIME[path.extname(f).toLowerCase()] ?? "application/octet-stream", st.size);
       });
+      const look = LOOK.exec(rel), one = look && cur.looks[Number(look[1])];
+      if (look) {
+        if (one) serveWindows([one], WINDOWS_AT + look[2], res, { send, taken: () => undefined, hidden: PRIVATE_FILES, viewsDir: viewRoots().at(-1)! }); else res.writeHead(404).end();
+        return;
+      }
       if (cur.windows && rel.startsWith(WINDOWS_AT)) {
         serveWindows(cur.windows, rel, res, { send, taken: (dir, f) => cur.served.add(servedKey(dir, f)), hidden: PRIVATE_FILES, viewsDir: viewRoots().at(-1)! });
         return;
@@ -179,6 +186,14 @@ export async function openWindows(id: string, asked: WindowAsk[], by?: MemberId)
   const mine = await shown(id, r, was, by);
   return `Opened ${windows.length} window(s) in the Result pane: ${windows.map((w, i) => `${i + 1} "${w.label}"`).join(", ")}. The mouse, the wheel and the keys go to all of them at once; your own copy shows ` +
     `them too${mine}. Look with result_shot / result_frames.`;
+}
+
+/** The address of a page that shows this file alone (a model, a clip, a sound, a text, a table); "": it cannot be shown so. */
+export async function lookAt(id: string, asked: string): Promise<string> {
+  const file = placeOf(id, asked), w = windowOf({ path: asked, label: path.basename(file) }, file, taskRoot(id, file));
+  if (typeof w === "string" || w.kind === "page" || w.kind === "url") return "";
+  const r = resultOf(id), port = await serveResult(id, r), has = r.looks.findIndex((x) => x.path === w.path);
+  return `http://127.0.0.1:${port}/__look/${has < 0 ? r.looks.push(w) - 1 : has}/view.html?n=0`;
 }
 
 /** Opens a page in the result for everyone: the user's pane and every AI's copy. A file (absolute, or relative to
@@ -285,6 +300,7 @@ export function registerResultIpc() {
     const said = await openWindows(String(id), list.map((w) => ({ path: String(w?.path ?? ""), label: String(w?.label ?? "") })));
     return said.startsWith("Not opened") ? said : "";
   });
+  ipcMain.handle("result-look", (_e, id: string, file: string) => (tabs.has(String(id)) ? lookAt(String(id), String(file)).catch(() => "") : ""));
   ipcMain.on("result-device", (_e, id: string, device: string) => {
     const d = deviceOf(device);
     if (!d || !tabs.has(String(id))) return;

@@ -214,6 +214,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowStop: (id: string, no: number) => ipcRenderer.send("flow-stop", id, no),
   flowCut: (id: string) => ipcRenderer.invoke("flow-cut", id),
   flowResume: (id: string) => ipcRenderer.invoke("flow-resume", id),
+  resultLook: (id: string, file: string) => ipcRenderer.invoke("result-look", id, file), // the address of a page that shows one file, "" - it cannot
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),
   onFlow: (cb: (id: string, shot: unknown, front: boolean) => void) => ipcRenderer.on("flow", (_e, id, shot, front) => cb(id, shot, front)),
   onResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("result", (_e, id, i) => cb(id, i)),
