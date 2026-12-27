@@ -67,22 +67,34 @@ public sealed class FlowTools(TabContext ctx)
     [McpServerTool(Name = "workflow_start"), Description(
         "Start a run of a workflow; you lead it. Its AIs work under the user's subscriptions, so start only when the user asked " +
         "for this work or said yes, and only with everything the scheme's input asks for: ask for what is missing, never make it " +
-        "up. Several tasks for one scheme: one start for each, they go on side by side as copies of it, the rest wait in a queue. " +
-        "You are woken when one ends, is stopped or a square is stuck.")]
+        "up. Several tasks for one scheme: one start for each, they all begin and go on side by side as copies of it; how many AIs work at the same time " +
+        "workflow_places says. You are woken when one ends, is stopped or a square is stuck.")]
     public Task<string> Start(
         [Description("The workflow's name; the open one without it.")] string? name = null,
         [Description("The task for the participants, in the user's language: what is to be made and what matters, the user's own words where they gave them.")] string? text = null,
         [Description("Optional files of the task: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
         [Description("true: the last run's task once more; text and files, when given, replace the old ones, an empty list of files takes them away.")] bool again = false,
         [Description("Optional: at most so many calls of its AIs; then it stands, and you hear of it. For a long run whose price is not known.")] int? max_calls = null,
-        [Description("What this run is about in one to three words, in the user's language: it stands on its tab above the scheme (Boots).")] string? title = null,
-        [Description("How many runs work at once in this tab, from now on (2 when never said). Each has all the AIs of the scheme: with more tasks than two ask the user how many.")] int? at_once = null) =>
-        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = files is null ? null : List(files), ["again"] = again, ["max_calls"] = max_calls, ["title"] = title, ["at_once"] = at_once });
+        [Description("What this run is about in one to three words, in the user's language: it stands on its tab above the scheme (Boots).")] string? title = null) =>
+        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = files is null ? null : List(files), ["again"] = again, ["max_calls"] = max_calls, ["title"] = title });
+
+    [McpServerTool(Name = "workflow_places"), Description(
+        "How many AIs of each program work at the same time in this tab, over all runs of the open workflow; without numbers: how it is now, and the least " +
+        "one run needs at its peak. A step takes its AIs' places only while they work, what waits for the user takes none; who finds no place free waits and " +
+        "goes on by itself. When the user wants N tasks at work in parallel: the peak of one run times N, for every program, is what you set. If that is " +
+        "a lot for their computer or their limits (each AI is a program of its own and spends a subscription), tell them the numbers and ask before you " +
+        "set them. Fewer than the peak of one run is refused, for a run could never go on: the answer says why, explain it to the user in plain words.")]
+    public Task<string> Places(
+        [Description("ChatGPT, at most so many at once.")] int? chatgpt = null,
+        [Description("Claude, at most so many at once.")] int? claude = null,
+        [Description("Gemini, at most so many at once.")] int? gemini = null,
+        [Description("Programs the scheme's own squares run (a render, a build), at most so many at once.")] int? programs = null) =>
+        Ask("workflow_places", new JsonObject { ["chatgpt"] = chatgpt, ["claude"] = claude, ["gemini"] = gemini, ["programs"] = programs });
 
     [McpServerTool(Name = "workflow_resume"), Description(
         "Go on with the run of the open workflow that was interrupted because Focus was closed: what was given stays, the calls that were under way are taken " +
         "up again. That may cost a second time what they had begun, so only at the user's word.")]
-    public Task<string> Resume([Description("The number of the run, when several were interrupted; one of the queue begins at once.")] int? run = null) =>
+    public Task<string> Resume([Description("The number of the run, when several were interrupted.")] int? run = null) =>
         Ask("workflow_resume", new JsonObject { ["run"] = run });
 
     [McpServerTool(Name = "workflow_state"), Description(
@@ -91,7 +103,7 @@ public sealed class FlowTools(TabContext ctx)
     public Task<string> State([Description("The number of the run that is to be told whole.")] int? run = null) => Ask("workflow_state", new JsonObject { ["run"] = run });
 
     [McpServerTool(Name = "workflow_stop"), Description(
-        "Stop a run of the tab, or take one out of the queue: its AIs end, what is made stays in its folder. At the user's word, or when it cannot come to anything.")]
+        "Stop a run of the tab: its AIs end, what is made stays in its folder. At the user's word, or when it cannot come to anything.")]
     public Task<string> Stop([Description("The number of the run, when there are several.")] int? run = null) => Ask("workflow_stop", new JsonObject { ["run"] = run });
 
     [McpServerTool(Name = "workflow_close"), Description(

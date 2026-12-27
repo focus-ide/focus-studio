@@ -297,9 +297,9 @@ test("a tab goes to another computer with its unfinished runs: their participant
   const { claudeProjectDir, findCodexRollout } = main("tabs/tabArchive");
   for (const id of [ids.Ann, ids.over]) put(path.join(claudeProjectDir(here.claudeProjects, t.home), `${id}.jsonl`), "{}\n");
   put(path.join(here.codexHome, "sessions", "2030", "01", "01", `rollout-2030-01-01T10-00-00-${ids.Bob}.jsonl`), `${JSON.stringify({ type: "session_meta", payload: { cwd: t.home } })}\n{}\n`);
-  const start = (title) => run.startRun(t, "Trio", "m1", { text: title, files: ["photo.png"] }, undefined, { title, atOnce: 1 }), of = (tab, name) => tab.workers.find((m) => m.name === name);
+  const start = (title) => run.startRun(t, "Trio", "m1", { text: title, files: ["photo.png"] }, undefined, { title }), of = (tab, name) => tab.workers.find((m) => m.name === name);
   const goes = async (tab, no, word) => { for (const [i, [who, parcel]] of [["Ann", "Note"], ["Bob", "Seen"], ["Gil", "Told"]].entries()) { assert.match(await given(tab.id, of(tab, `${who}-${no}`), tab.next + i, { parcel, text: word }), /^Taken/); await turn(); } tab.next += 3; };
-  // one is over, one at work, one in the queue
+  // one is over, two at work
   await start("One");
   await turn();
   t.next = 101;
@@ -335,10 +335,10 @@ test("a tab goes to another computer with its unfinished runs: their participant
   assert.throws(() => fs.writeFileSync(path.join(back.dir, "workflow", "runs", "2", "folder", "rules.md"), "x"), { code: "EPERM" });
   const to = addTab("moves2", [["m1", "claude", "John"]]);
   to.home = to.project = back.dir;
-  Object.assign(tabState(to.id), { flow: "Trio", flowAtOnce: 1 });
-  assert.deepEqual((await run.flowSeen(to.id)).copies.map((c) => c.state), ["done", "cut", "queued"]);
+  tabState(to.id).flow = "Trio";
+  assert.deepEqual((await run.flowSeen(to.id)).copies.map((c) => c.state), ["done", "cut", "cut"]);
   told.length = 0;
-  const on = await run.resumeRun(to, "m1");
+  const on = await run.resumeRun(to, "m1", 2);
   assert.equal(on.r?.state, "running", String(on));
   assert.equal(on.r.givens[0].files[0].path, path.join(back.dir, "workflow", "runs", "2", "input", "photo.png"));
   assert.equal(of(to, "Ann-2").session, ids.Ann);
@@ -348,7 +348,8 @@ test("a tab goes to another computer with its unfinished runs: their participant
   assert.deepEqual(["Bob-2", "Gil-2"].map((n) => of(to, n).session), [ids.Bob, undefined]);
   assert.match(told.find(([who]) => who === "Gil-2")[1], /conversation of this run is lost[\s\S]*the first word[\s\S]*the second word/);
   await run.giveByPerson(to.id, 208, { parcel: "Ok" });
-  await until(() => told.at(-1)[0] === "Ann-3");
+  await run.resumeRun(to, "m1", 3);
+  assert.equal(told.at(-1)[0], "Ann-3");
   assert.deepEqual(run.flowShot(to.id).copies.map((c) => c.state), ["done", "done", "running"]);
   run.stopRun(to.id);
 });
@@ -367,13 +368,13 @@ test("a command whose program is not on this computer: the call stands and names
   run.stopRun(t.id);
 });
 
-test("copies of a scheme: so many work at once, the rest wait in a queue; each has its AIs, its calls, its number", async () => {
+test("copies of a scheme: they all begin; each has its AIs, its calls, its number", async () => {
   const t = writing("c1"), start = (text, o) => run.startRun(t, "Notes", "m1", { text, files: [] }, undefined, o), copies = () => run.flowShot("c1").copies.map((c) => [c.no, c.copy, c.title, c.state]), of = (name) => t.workers.find((m) => m.name === name);
   const [a, b, c] = await Promise.all([start("a helmet, white and round, for the pilot"), start("boots", { title: "Boots" }), start("gloves", { title: "Gloves" })]);
   await turn();
-  assert.deepEqual(copies().slice(1), [[2, 2, "Boots", "running"], [3, 3, "Gloves", "queued"]]);
+  assert.deepEqual(copies().slice(1), [[2, 2, "Boots", "running"], [3, 3, "Gloves", "running"]]);
   assert.match(copies()[0][2], /^a helmet, white and.*…$/);
-  assert.deepEqual(told.map(([who, text]) => [who, /Call (\d+)/.exec(text)[1]]), [["Ann-1", "101"], ["Ann-2", "201"]]);
+  assert.deepEqual(told.map(([who, text]) => [who, /Call (\d+)/.exec(text)[1]]), [["Ann-1", "101"], ["Ann-2", "201"], ["Ann-3", "301"]]);
   assert.equal(run.flowShot("c1").run.no, 1); // the first stays in view
   // the calls of one are not those of another
   assert.match(await given("c1", of("Ann-2"), 101, { parcel: "Note", text: "x" }), /not yours/);
@@ -381,40 +382,90 @@ test("copies of a scheme: so many work at once, the rest wait in a queue; each h
   await turn();
   assert.deepEqual(run.flowShot("c1").copies.map((x) => x.waits.map((w) => w.call)), [[], [202], []]);
   assert.match(tabState("c1").msgs.at(-1).text, /Notes: Boots/);
-  assert.match(await stateNow(t), /at most 2 at once:\n- run 1, copy 1[\s\S]*- run 2, copy 2 "Boots": at work, reads; waits for the user: "reads" \(call 202\)\n- run 3, copy 3 "Gloves": in the queue[\s\S]*Run 2 is going on/);
-  // which one, when there are several; the one that is stopped makes room
+  assert.match(await stateNow(t), /side by side:\n- run 1, copy 1[\s\S]*- run 2, copy 2 "Boots": at work, reads; waits for the user: "reads" \(call 202\)\n- run 3, copy 3 "Gloves": at work[\s\S]*Claude at most 3, now 2; one run needs 1[\s\S]*Run 2 is going on/);
+  // which one, when there are several
   assert.match(run.stopRun("c1", "m1"), /^Which run\? There are 1 \("a helmet.*2 \("Boots"\), 3 \("Gloves"\)/);
   assert.match(run.stopRun("c1", "m1", 1), /^Run 1 is stopped/);
-  await until(() => copies()[2][3] === "running");
-  await turn();
-  assert.deepEqual([a.r.state, b.r.state, told.at(-1)[0], /Call 301/.test(told.at(-1)[1])], ["stopped", "running", "Ann-3", true]);
+  assert.deepEqual([a.r.state, b.r.state], ["stopped", "running"]);
   assert.equal(c.r.givens[0].text, "gloves");
   // the user decides in one, the other goes on
   await run.giveByPerson("c1", 202, { parcel: "Ok" });
   assert.deepEqual(copies().map((x) => x[3]), ["stopped", "done", "running"]);
   // the same once more takes the place of the one that is over; another gets the least free number once a tab is closed
   assert.match(run.closeRuns("c1", [1, 3, 9]), /^Off the view: run 1, .*Not over yet, so left as they are: run 3, "Gloves".*Not on view: 9\.$/);
-  await start("boots, higher", { title: "boots", atOnce: 3 });
+  await start("boots, higher", { title: "boots" });
   await start("a belt");
   assert.deepEqual(copies(), [[5, 1, "a belt", "running"], [4, 2, "boots", "running"], [3, 3, "Gloves", "running"]]);
-  assert.equal(tabState("c1").flowAtOnce, 3);
 });
 
-test("copies outlive Focus: those at work are interrupted, each goes on by itself, the queue waits for them", async () => {
+test("copies outlive Focus: those at work are interrupted, each goes on by itself", async () => {
   const t = writing("c2"), start = (title) => run.startRun(t, "Notes", "m1", { text: title, files: [] }, undefined, { title }), states = () => run.flowShot("c2").copies.map((c) => c.state);
   for (const x of ["One", "Two", "Three"]) await start(x);
   await turn();
   run.flowClosed("c2");
   told.length = 0;
   await run.openFlow(t, "Notes");
-  assert.deepEqual(states(), ["cut", "cut", "queued"]);
-  assert.match(await run.resumeRun(t, "m1"), /^Which run\? Interrupted: 1 \("One"\), 2 \("Two"\)/);
+  assert.deepEqual(states(), ["cut", "cut", "cut"]);
+  assert.match(await run.resumeRun(t, "m1"), /^Which run\? Interrupted: 1 \("One"\), 2 \("Two"\), 3 \("Three"\)/);
   await run.resumeRun(t, "", 2);
   await turn(); await turn();
-  assert.deepEqual([states(), told.map((x) => x[0]), run.flowShot("c2").run.no], [["cut", "running", "queued"], ["Ann-2"], 2]);
-  run.stopRun("c2", undefined, 1);
-  await until(() => states()[2] === "running");
-  assert.deepEqual(states(), ["stopped", "running", "running"]);
+  assert.deepEqual([states(), told.map((x) => x[0]), run.flowShot("c2").run.no], [["cut", "running", "cut"], ["Ann-2"], 2]);
+});
+
+const { needsOf, lacks } = main("flow/slots");
+/** In "Head" a painter lives beside the one of the outer block, in its "Check" two critics; "Body" needs a painter of its own alone. */
+const NESTED = `export default (flow) => {
+  const block = flow.block("Nested"), task = block.input("Task", { text: true }), a = block.parcel("A", { text: true }), b = block.parcel("B", { text: true }), c = block.parcel("C", { text: true }), d = block.parcel("D", { text: true }), e = block.parcel("E", { text: true });
+  const chief = block.ai("codex", { name: "Chief", prompt: "x" });
+  let checks, paints;
+  block.stage("Head", (head) => {
+    paints = head.ai("claude", { name: "Pam", prompt: "x" }).does("paints");
+    head.stage("Check", (check) => { checks = block.team([check.ai("codex", { name: "Cid", prompt: "x" }), check.ai("codex", { name: "Dan", prompt: "x" })]).does("check"); });
+  });
+  let body, sums;
+  block.stage("Body", (stage) => { body = stage.ai("codex", { name: "Bob", prompt: "x" }).does("models"); sums = chief.does("sums up"); });
+  block.arrow(block.start, paints, task); block.arrow(paints, checks, a); block.arrow(checks, body, b); block.arrow(body, sums, c); block.arrow(sums, block.end, d);
+};`;
+
+test("how many of a sort a scheme needs: an AI lives in all that lies inside of its block, so those of the blocks around count too", () => {
+  const { scheme: s, faults } = build(NESTED);
+  assert.ok(s, JSON.stringify(faults));
+  assert.deepEqual(needsOf(s), { codex: { least: 3, block: "Check", names: ["Chief", "Cid", "Dan"] }, claude: { least: 1, block: "Head", names: ["Pam"] } });
+  assert.deepEqual(needsOf(build(BOOK).scheme).claude?.names.length ?? 0, needsOf(build(BOOK).scheme).claude?.least ?? 0);
+  // all of the places or none; whoever asked earlier has them kept
+  const most = () => 3;
+  assert.deepEqual([lacks({ codex: 2 }, most, { codex: 1 }, []), lacks({ codex: 2 }, most, { codex: 2 }, []), lacks({ codex: 1 }, most, { codex: 1 }, [{ codex: 2 }]), lacks({ claude: 1 }, most, { codex: 3 }, [{ codex: 2 }])], [undefined, "codex", "codex", undefined]);
+});
+
+test("so many AIs of a sort work at once over all the runs: the others wait, who asked first goes first, what waits for the user takes no place", async () => {
+  const t = writing("pl1"), call = (msg) => main("flow/flowCalls").flowCall("pl1", { agent: "m1", helper: true, ...msg }), of = (name) => t.workers.find((m) => m.name === name), who = () => told.map((x) => x[0]), claude = () => { const p = run.placesNow("pl1").find((x) => x.kind === "claude"); return [p.most, p.busy, p.waits]; };
+  await run.openFlow(t, "Notes");
+  assert.match(await call({ action: "workflow_places", claude: 0 }), /NOT set: Claude 0\. At least one/);
+  assert.match(await call({ action: "workflow_places", claude: 2 }), /^Set: Claude 2\./);
+  for (const x of ["One", "Two", "Three", "Four"]) await run.startRun(t, "Notes", "m1", { text: x, files: [] }, undefined, { title: x });
+  await turn();
+  assert.deepEqual([who(), claude(), run.flowShot("pl1").copies.map((c) => c.place)], [["Ann-1", "Ann-2"], [2, 2, 2], [undefined, undefined, "claude", "claude"]]);
+  assert.match(await call({ action: "workflow_state", run: 3 }), /waits for a place: as many Claude/);
+  of("Ann-2").session = "s2"; // (its conversation is known, it can be taken up later)
+  assert.match(await given("pl1", of("Ann-2"), 201, { parcel: "Note", text: "x" }), /^Taken/);
+  run.setPlaces("pl1", { claude: 2 }); // (each run looks by itself every two seconds; now at once)
+  await turn();
+  assert.deepEqual([who(), claude()], [["Ann-1", "Ann-2", "Ann-3"], [2, 2, 1]]);
+  assert.equal(of("Ann-2").pty, undefined); // it has nothing to do, another one needs the place: its program is closed
+  run.setPlaces("pl1", { claude: 3 });
+  await turn();
+  assert.deepEqual([who().at(-1), claude()], ["Ann-4", [3, 3, 0]]);
+});
+
+test("fewer than one run needs is refused, with the reason for the user; a team gets all its places at once", async () => {
+  const t = addTab("pl2", [["m1", "claude", "John"]]), call = (msg) => main("flow/flowCalls").flowCall("pl2", { agent: "m1", helper: true, ...msg });
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Nested.ts"), NESTED);
+  assert.match(await call({ action: "workflow_open", name: "Nested" }), /ChatGPT at most 3, now 0; one run needs 3 at its peak, fewer cannot be: 3 live at the same time in "Check": Chief, Cid, Dan/);
+  assert.match(await call({ action: "workflow_places", chatgpt: 2, claude: 1 }), /NOT set: ChatGPT 2\. The least is 3: .*Say this to the user[\s\S]*Set: Claude 1\./);
+  assert.deepEqual(tabState("pl2").flowMost, { claude: 1 });
+  tabState("pl2").flowMost = { codex: 1 }; // set for another scheme: what this one needs counts
+  assert.equal(run.placesNow("pl2").find((p) => p.kind === "codex").most, 3);
 });
 
 test("a run makes no more calls than it may; one with memory of a call alone begins each anew", async () => {

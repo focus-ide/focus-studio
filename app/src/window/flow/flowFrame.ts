@@ -21,6 +21,7 @@ import { panByHand } from "../pan.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
 import { mainAt } from "./flowOutcome.js";
+import { Places, waitsFor } from "./flowSlots.js";
 import { cameOut, doorOf, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
 
@@ -96,6 +97,7 @@ export class FlowFrame {
   private readonly foldsOf = new Map<number, Map<string, Fold>>();
   private readonly left = new Map<number, { eye: Eye; grown?: string }>();
   private readonly copies = new CopyTabs((no) => { if (no !== this.at) this.api.flowShow(this.id, no); }, (no) => this.api.flowClose(this.id, no));
+  private readonly places = new Places((kind, n) => this.api.flowPlaces(this.id, kind, n));
   private readonly moving = new Set<Moving>();
   /** The stage whose head keeps its place in the view while the heights change, or comes into it (bring); what is done when they have changed. */
   private still?: { of: string; at: number; bring: boolean; from?: number };
@@ -119,11 +121,10 @@ export class FlowFrame {
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi) {
     this.stopBtn.addEventListener("click", () => {
       const no = this.shot?.run?.no;
-      if (no && this.shot?.run?.state === "queued") api.flowStop(id, no);
-      else if (no) void confirmYesNo(t("flow.stopQ"), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id, no); });
+      if (no) void confirmYesNo(t("flow.stopQ"), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id, no); });
     });
     this.goOnBtn.addEventListener("click", () => void this.goOn());
-    this.head.append(h("span", "frame-title", "Workflow"), this.nameEl, this.stateEl, h("span", "flow-sp"), this.changedEl, this.goOnBtn, this.stopBtn);
+    this.head.append(h("span", "frame-title", "Workflow"), this.nameEl, this.stateEl, h("span", "flow-sp"), this.places.root, this.changedEl, this.goOnBtn, this.stopBtn);
     this.ground.append(this.canvas);
     this.scroll.append(this.ground);
     this.root.append(this.head, this.copies.root, this.faults, this.scroll, this.aside);
@@ -140,7 +141,7 @@ export class FlowFrame {
   setShown(on: boolean) {
     const came = on && !this.shown;
     this.shown = on;
-    if (!on) { this.closeCard(); this.grow(undefined); }
+    if (!on) { this.closeCard(); this.places.close(); this.grow(undefined); }
     if (!came) return;
     if (!this.shot) void this.api.flowGet(this.id, true).then((s) => { if (s && !this.shot) this.set(s); }).catch(() => undefined);
     if (this.stale || !this.canvas.childElementCount) this.draw();
@@ -255,10 +256,9 @@ export class FlowFrame {
 
   /** The run that Focus's end interrupted goes on, once the user has seen what is made again. */
   private async goOn() {
-    const no = this.at, waits = this.shot?.run?.state === "queued"; // one in the queue has done nothing yet
-    const again = waits ? [] : await this.api.flowCut(this.id, no).catch(() => []);
+    const no = this.at, again = await this.api.flowCut(this.id, no).catch(() => []);
     const list = again.map((x) => `• ${x.what}${x.files ? ` (${t("flow.goOnFiles", { n: x.files })})` : ""}`).join("\n");
-    if (!waits && !await confirmYesNo(t("flow.goOnQ"), list ? `${t("flow.goOnAgain")}\n${list}` : t("flow.goOnNone"))) return;
+    if (!await confirmYesNo(t("flow.goOnQ"), list ? `${t("flow.goOnAgain")}\n${list}` : t("flow.goOnNone"))) return;
     const why = await this.api.flowResume(this.id, no).catch(words);
     if (why) void showError(t("flow.goOnFailed"), why);
   }
@@ -268,16 +268,15 @@ export class FlowFrame {
   private drawHead() {
     const f = this.shot, r = f?.run, stuck = !!r && openCalls(r).some((c) => c.trouble), asks = (mid: string) => { const s = this.states.get(mid); return !!s?.running && s.state === "wait"; }, mine = this.yours().length > 0 || this.here.some((m) => asks(m.id));
     const [cls, text] = !f ? ["", ""] : r?.state === "running" ? (mine ? ["you", "flow.waitsYou"] : stuck ? ["stuck", "flow.stands"] : ["on", "flow.runs"])
-      : r?.state === "cut" ? ["stuck", "flow.isCut"] : r?.state === "queued" ? ["off", "flow.isQueued"] : f.faults.some((x) => !x.warn) ? ["bad", "flow.bad"] : r ? [r.state === "done" ? "done" : "off", r.state === "done" ? "flow.isDone" : "flow.isStopped"] : ["", ""];
+      : r?.state === "cut" ? ["stuck", "flow.isCut"] : f.faults.some((x) => !x.warn) ? ["bad", "flow.bad"] : r ? [r.state === "done" ? "done" : "off", r.state === "done" ? "flow.isDone" : "flow.isStopped"] : ["", ""];
     this.nameEl.textContent = f?.name ?? "";
     this.nameEl.title = f?.file ?? "";
     this.stateEl.className = `flow-state ${cls}`.trim();
     this.stateEl.textContent = text ? t(text) : "";
     this.changedEl.hidden = !f?.changed;
-    const waits = r?.state === "queued" || r?.state === "cut";
-    this.stopBtn.hidden = r?.state !== "running" && !waits;
-    this.goOnBtn.hidden = !waits;
-    this.goOnBtn.textContent = t(r?.state === "queued" ? "flow.startNow" : "flow.goOn");
+    this.places.set(f?.places ?? []);
+    this.stopBtn.hidden = r?.state !== "running" && r?.state !== "cut";
+    this.goOnBtn.hidden = r?.state !== "cut";
     this.copies.set(f?.copies ?? [], this.at, (c) => c.state === "running" && c.workers.some(asks));
     this.root.classList.toggle("running", r?.state === "running");
   }
@@ -700,7 +699,7 @@ export class FlowFrame {
     const line = h("div", "flow-doing"), talk = el.querySelector(".flow-talk");
     if (on.trouble) { el.classList.add("stuck"); line.textContent = on.trouble.k === "limit" ? t("flow.limitTill", { time: on.trouble.text }) : t("flow.standsWhy", { why: on.trouble.text }); line.title = on.trouble.text; }
     else if (q.code) { el.classList.add("busy"); line.textContent = t("flow.computes"); }
-    else if (on.state === "waiting") line.textContent = t("flow.queued");
+    else if (on.state === "waiting") line.textContent = on.place ? waitsFor(on.place.kind) : t("flow.queued");
     else {
       el.classList.add("busy");
       for (const n of cast) {
@@ -844,5 +843,5 @@ export class FlowFrame {
     this.openCard(at, title, [h("div", "flow-by", [familyName(ai.kind), model || t("flow.ownModel"), effort].filter(Boolean).join(" · ")), ...(x.home ? [h("div", "flow-by", t("flow.livesIn", { block: x.home }))] : []), h("div", "flow-text prompt", ai.prompt), con], cls);
   }
 
-  dispose() { for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
+  dispose() { for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
 }

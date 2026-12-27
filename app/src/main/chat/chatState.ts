@@ -1,6 +1,7 @@
 // A tab's chat and picks as kept on disk (<home>/.duo/state.json): their shape, reading and saving.
 import * as fs from "fs";
 import * as path from "path";
+import type { FlowSlot } from "../../flowTypes";
 import type { AlarmInfo, MemberInfo } from "../../tabTypes";
 import { log } from "../core/log";
 import { keepCopy, readJson, writeSafe } from "../core/safeFile";
@@ -74,8 +75,8 @@ export interface TabState {
   grown?: number;
   /** The workflow that is open in the tab, by its name (flow/places.ts finds its file). */
   flow?: string;
-  /** So many of its runs work at once, by the person's word. */
-  flowAtOnce?: number;
+  /** So many AIs of each program work at once in all its runs, by the person's word (flow/slots.ts). */
+  flowMost?: Partial<Record<FlowSlot, number>>;
   /** The template it was opened from (tabs/templates.ts); "": a new one is being made in it. */
   template?: string;
   /** Why the workflow of that template did not come into the tab. */

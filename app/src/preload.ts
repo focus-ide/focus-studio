@@ -217,6 +217,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowShow: (id: string, no: number) => ipcRenderer.send("flow-show", id, no), // which of its runs is looked at, 0: the scheme
   flowHold: (id: string, ids: string[]) => ipcRenderer.send("flow-hold", id, ids), // whose consoles are open before the user, whom they write to
   flowClose: (id: string, no: number) => ipcRenderer.send("flow-close", id, no), // a run that is over goes off the view
+  flowPlaces: (id: string, kind: string, n: number) => ipcRenderer.send("flow-places", id, kind, n), // so many of a sort at work at once
   resultLook: (id: string, list: unknown) => ipcRenderer.invoke("result-look", id, list), // the address of a page that shows one of these files at a time, "" - it cannot
   modelThumb: (file: string, skins: string[]) => ipcRenderer.invoke("model-thumb", file, skins), // the picture of a model, taken once by the window
   modelThumbKeep: (file: string, skins: string[], bytes: Uint8Array, facts: unknown) => ipcRenderer.invoke("model-thumb-keep", file, skins, bytes, facts),

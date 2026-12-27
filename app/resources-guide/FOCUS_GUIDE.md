@@ -123,7 +123,7 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
   is, and when another tab here works in it, the AI of the new tab starts from the chat's summary. A workflow run
-  that was going on stands there as interrupted, "Go on" in the frame's head goes on with it, the queue waits as it did; the programs its scheme starts have to be on that computer. A workflow from the user's own folder
+  that was going on stands there as interrupted, "Go on" in the frame's head goes on with it; the programs its scheme starts have to be on that computer. A workflow from the user's own folder
   does not go along as a file: its unfinished runs go on, for new ones copy the file. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
   one (over 2 GB unpacked) asks first.
 
@@ -942,9 +942,12 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   or the tab is closed the run is interrupted: after a restart its results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with it; the participants that were at work take their work up again. The time the computer sleeps is not counted.
 - **Several at once.** One scheme may work on several tasks side by side: "make the helmet, the boots and the gloves" starts a copy of it for each. Above the scheme stands a row of tabs: first the scheme itself,
   without a run, then the copies with their numbers and what each is about. A copy has AIs of its own, called by its number (Elsa-1, Elsa-2), its own files and its own chats. The sign in a tab's corner tells how it stands: a blinking "!" - it waits for
-  the user, a turning ring - at work, a tick - done, a clock - in the queue, a plain "!" - something in it stands, two bars - stopped or interrupted. Two work at once unless the user tells the AI another number; the rest begin by
-  themselves as places become free ("Start now" in the frame's head begins one at once). Stop and "Go on" belong to the copy that is open. When the user has decided in one copy and another waits for them, that one comes into view. A
+  the user, a turning ring - at work, a tick - done, a clock - it waits until an AI is free, a plain "!" - something in it stands, two bars - stopped or interrupted. Stop and "Go on" belong to the copy that is open. When the user has decided in one copy and another waits for them, that one comes into view. A
   finished or stopped one goes off the row by the × that appears over its tab, or at a word to the AI ("close the helmet and the boots"), its files stay. Copies know nothing of each other: what is common to them (a sample, a style) has to be in the task of each.
+- **How many AIs work at once.** All copies begin together, but only so many AIs of each program work at the same time in the tab: 3 ChatGPT, 3 Claude, 3 Gemini, and 2 programs the scheme runs itself (a render, a build). The signs in the frame's
+  head show it, "2/3": two at work, three at most, coloured when somebody waits. A click on them opens the numbers, − and + change them; or tell the AI that leads ("let three helmets go in parallel": it works out the numbers, and says so when
+  that is a lot). A step says "waits until ChatGPT is free" and goes on by itself, whoever asked first goes first. What waits for the user holds nobody up. Below what one run needs at its peak the number does not go, the card says who is needed at the
+  same time: an AI lives in its block and in all that lies inside of it, so those of the blocks around count too.
 - A run spends the limits of the subscriptions its AIs work under: they stand under the message box beside those of the chat's AIs, grey while the
   participant is not started. When limits run low, a participant is paused as any other AI.
 - **Files.** A workflow is a plugin of Focus, a TypeScript file `<name>.ts`: one block with its AIs (kind, name, prompt), parcels, squares and
@@ -1054,7 +1057,8 @@ Workflow (see "Workflow"):
 - `workflow_open(name?)` — open a scheme of the tab, of the user or one that comes with Focus: draws it and answers with it in words or
   with all its errors. Without a name: which there are, their folders, where the help is.
 - `workflow_try(name?)` — play it through without AIs.
-- `workflow_start(name?, text?, files?, again?, max_calls?, title?, at_once?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck. Several starts: copies side by side, `at_once` of them at work, the rest in a queue.
+- `workflow_start(name?, text?, files?, again?, max_calls?, title?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck. Several starts: copies side by side.
+- `workflow_places(chatgpt?, claude?, gemini?, programs?)` — how many AIs of each program work at the same time, over all runs of the tab; without numbers: how it stands, what one run needs at its peak. Fewer than that is refused, with the reason.
 - `workflow_state(run?)`, `workflow_stop(run?)`, `workflow_resume(run?)` (goes on with a run that was interrupted because Focus was closed), `workflow_close(runs)` (runs that are over leave the row of tabs, their files stay).
 - `workflow_answer(call, message?, parcel?, text?, pick?, files?)` — pass on the user's decision told in the chat (`message` — the
   number of their message), or words for a stuck participant.

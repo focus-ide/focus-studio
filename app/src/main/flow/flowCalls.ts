@@ -1,5 +1,5 @@
-// The workflow's calls of the AIs: those of the chat open a scheme, try it, start and lead its run (workflow_open, _try, _start, _state,
-// _stop, _answer); a participant of a run gives its parcel (workflow_give) and speaks in the chat of its square (workflow_say). They come as the chat's calls do (toolAddress.ts).
+// The workflow's calls of the AIs: those of the chat open a scheme, try it, start and lead its run (workflow_open, _try, _places, _start,
+// _state, _stop, _answer); a participant of a run gives its parcel (workflow_give) and speaks in the chat of its square (workflow_say). They come as the chat's calls do (toolAddress.ts).
 import * as path from "path";
 import { withNews } from "../chat/chatDelivery";
 import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
@@ -8,8 +8,9 @@ import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, 
 import { tryCode, trySteps } from "./tryout";
 import { copyOf } from "./copies";
 import { allAis } from "./graph";
-import { answerByAi, atOnce, closeRuns, cutCalls, flowNow, giveByWorker, installed, lastInput, nameOf, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
-import { buildWords, copyWords, runWords, trial } from "./words";
+import { answerByAi, closeRuns, cutCalls, flowNow, giveByWorker, installed, lastInput, nameOf, pastRuns, openFlow, placesNow, resumeRun, sayByWorker, setPlaces, startRun, stopRun } from "./run";
+import { MOST } from "./slots";
+import { buildWords, copyWords, leastWords, placesWords, runWords, SORT, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x) => x.trim()) : []);
@@ -37,11 +38,21 @@ async function open(t: Tab, wanted: string): Promise<string> {
   const at = findFlow(t.home, name);
   if (!at) return `There is no workflow "${name}" yet. To make it, read the help first, then write ${path.join(tabRoot(t.home), `${name}.ts`)} (for this task) or ` +
     `${path.join(ownRoot(), `${name}.ts`)} (one the user wants to keep) and call workflow_open("${name}") again.\n${about(t)}`;
-  const on = flowNow(t.id), busy = on?.lives.filter((l) => l.r.state === "running" || l.r.state === "queued").map((l) => l.r.no) ?? [];
+  const on = flowNow(t.id), busy = on?.lives.filter((l) => l.r.state === "running").map((l) => l.r.no) ?? [];
   const b = await openFlow(t, at.name);
   const shown = !busy.length ? "The user sees it in the Workflow frame." : on!.name === at.name ? `Run ${busy.join(", ")}: goes on with the scheme it was started with; this one counts from the next start.`
     : `The Workflow frame stays with run ${busy.join(", ")} of "${on!.name}".`;
-  return [`${at.file}\n${PLACE[at.from](t, at.name)}\n${shown}`, buildWords(b, shownFile(t.home, at.file)), `Help: ${helpFile()}. AIs installed: ${installed().join(", ") || "none"}.`].join("\n");
+  return [`${at.file}\n${PLACE[at.from](t, at.name)}\n${shown}`, buildWords(b, shownFile(t.home, at.file)), ...(b.scheme && flowNow(t.id)?.name === at.name ? [placesWords(placesNow(t.id))] : []), `Help: ${helpFile()}. AIs installed: ${installed().join(", ") || "none"}.`].join("\n");
+}
+
+/** workflow_places: how many work at once from now on; what cannot be, and why, for the user to hear. */
+function placesCall(id: string, msg: any): string {
+  const asked = { codex: msg.chatgpt, claude: msg.claude, gemini: msg.gemini, program: msg.programs }, want = Object.fromEntries(Object.entries(asked).filter(([, n]) => Number.isInteger(n)));
+  if (!flowNow(id)) return "No workflow is open in this tab: workflow_open(name) first, the numbers go by its scheme.";
+  const few = setPlaces(id, want), now = placesNow(id);
+  return [...few.map((k) => { const p = now.find((x) => x.kind === k); return `NOT set: ${SORT[k]} ${want[k]}. ${p && p.least > 1 ? `The least is ${p.least}: ${leastWords(p)}. An AI lives in the block it is declared in and in all that lies inside of it, so those of the blocks around count together with a block's own. ` +
+    "Say this to the user in plain words, with the least number. Fewer go only with a changed scheme: an AI that one block alone needs is declared in that block, not around it." : "At least one has to be able to work."}`; }),
+    ...Object.entries(want).filter(([k]) => !few.includes(k as typeof few[number])).map(([k, n]) => `Set: ${SORT[k as keyof typeof SORT]} ${Number(n) > MOST ? `${MOST}, more cannot be` : n}.`), placesWords(now)].join("\n");
 }
 
 const lead = "While it goes on do not do its squares' work yourself, and do not poll: you are woken when it ends, is stopped or a square " +
@@ -51,8 +62,9 @@ const lead = "While it goes on do not do its squares' work yourself, and do not 
 function stateWords(id: string, no?: number): string {
   const { lives } = flowNow(id)!, infos = lives.map((l) => copyOf(l.s, l.r, l.copy, l.title, [])), whole = (l: typeof lives[number]) => `${runWords(l.s, l.r)}\nLed by ${nameOf(l)}. Files: ${l.dir}`;
   const one = no !== undefined ? lives.find((l) => l.r.no === no) : lives.length === 1 ? lives[0] : undefined;
-  if (one) return whole(one);
-  const needy = infos.findIndex((c) => c.stands) + 1 || infos.findIndex((c) => c.waits.length) + 1, lines = [`Runs side by side, at most ${atOnce(id)} at once:`, ...infos.map(copyWords)];
+  const places = placesWords(placesNow(id));
+  if (one) return `${whole(one)}\n${places}`;
+  const needy = infos.findIndex((c) => c.stands) + 1 || infos.findIndex((c) => c.waits.length) + 1, lines = ["Runs side by side:", ...infos.map(copyWords), places];
   return [...(no !== undefined ? [`There is no run ${no} on view.`] : []), ...lines, ...(needy ? ["", whole(lives[needy - 1])] : []), "workflow_state(run) tells the whole of one."].join("\n");
 }
 
@@ -79,7 +91,7 @@ export async function flowCall(id: string, msg: any): Promise<string> {
           }
           const code = await tryCode(b, file, t.home, kindOf, msg.show_calls === true);
           const past = pastRuns(t, name);
-          return [words, "A try without any AI (no limits are spent):", trial(b.scheme), ...(code ? [code] : []), ...(past ? [past] : [])].join("\n\n");
+          return [words, ...(flowNow(id)?.name === name ? [placesWords(placesNow(id))] : []), "A try without any AI (no limits are spent):", trial(b.scheme), ...(code ? [code] : []), ...(past ? [past] : [])].join("\n\n");
         } finally { b.end(); }
       }
       case "workflow_start": {
@@ -88,12 +100,12 @@ export async function flowCall(id: string, msg: any): Promise<string> {
         if (msg.again === true && !again) return `"${name}" has had no run in this tab: start it with text and files.`;
         // (what is not said stays as it was; an empty text or list says "none")
         const l = await startRun(t, name, by, { text: typeof msg.text === "string" ? str(msg.text) : again?.text ?? "", files: Array.isArray(msg.files) ? strs(msg.files) : again?.files ?? [] }, Number(msg.max_calls) >= 1 ? Math.floor(Number(msg.max_calls)) : undefined,
-          { title: str(msg.title) || again?.title, atOnce: Number(msg.at_once) >= 1 ? Math.min(12, Math.floor(Number(msg.at_once))) : undefined });
+          { title: str(msg.title) || again?.title });
         if (typeof l === "string") return l;
         const what = `Run ${l.r.no} of "${name}", "${l.title}"`, called = `The user sees it as copy ${l.copy}, its AIs with that number: ${[...new Set(allAis(l.s).map((a) => a.name))].slice(0, 3).map((n) => `${n}-${l.copy}`).join(", ")}.`;
-        if (l.r.state === "queued") return `${what} waits in the queue: ${atOnce(id)} work at once in this tab. It begins by itself when one of them is over, you lead it. ${called}`;
-        return `${what}, has begun, you lead it. ${called} ${lead}\n\n${runWords(l.s, l.r)}`;
+        return `${what}, has begun, you lead it. ${called} ${lead}\n${placesWords(placesNow(id))}\n\n${runWords(l.s, l.r)}`;
       }
+      case "workflow_places": return placesCall(id, msg);
       case "workflow_state": return now?.lives.length ? stateWords(id, run) : now ? `"${now.name}" is open, it has had no run. ${about(t)}` : about(t);
       case "workflow_stop": return stopRun(id, by, run);
       case "workflow_close": return closeRuns(id, (Array.isArray(msg.runs) ? msg.runs : []).map(Number).filter((n: number) => n > 0));

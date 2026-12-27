@@ -3,8 +3,6 @@ import type { FlowCall, FlowCopy, FlowRun, FlowScheme } from "../../flowTypes";
 import { squareOf } from "./engine";
 import { aiNamed, allAis } from "./graph";
 
-/** So many work at once in a tab when nobody said how many. */
-export const AT_ONCE = 2;
 const LONG = 28;
 
 /** A participant's name in a copy: "Ann-2"; of several copies of the participant itself "Ann-2.3". */
@@ -35,5 +33,6 @@ export const waitsOf = (s: FlowScheme, r: FlowRun): FlowCopy["waits"] => (r.stat
 /** How a run stands, in the few words of its tab. */
 export function copyOf(s: FlowScheme, r: FlowRun, copy: number, title: string, workers: string[]): FlowCopy {
   const on = r.calls.filter((c) => c.state !== "done"), waits = waitsOf(s, r), at = on.find((c) => c.state === "open") ?? on[0], q = at && squareOf(s, at.square);
-  return { no: r.no, copy, title, state: r.state, doing: q?.stage ?? q?.what ?? "", waits, workers, ...(r.state === "running" && open(s, r).some(({ c }) => c.trouble) ? { stands: true as const } : {}) };
+  const now = r.state === "running" ? open(s, r).filter(({ s: s_, c }) => !squareOf(s_, c.square)?.each) : [], place = now.every(({ c }) => c.state === "waiting") ? now.find(({ c }) => c.place)?.c.place!.kind : undefined;
+  return { no: r.no, copy, title, state: r.state, doing: q?.stage ?? q?.what ?? "", waits, workers, ...(now.some(({ c }) => c.trouble) ? { stands: true as const } : {}), ...(place ? { place } : {}) };
 }

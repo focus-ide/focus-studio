@@ -3,8 +3,9 @@
 import type { FlowCopy } from "../../flowTypes.js";
 import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
+import { waitsFor } from "./flowSlots.js";
 
-type Look = "wait" | "work" | "stuck" | "done" | "off" | "queued";
+type Look = "wait" | "work" | "stuck" | "done" | "off" | "queued"; // (queued: all in it waits for a free AI)
 const pic = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const SIGNS: Record<Look, string> = {
   wait: "!", work: pic('<circle cx="12" cy="12" r="9" opacity=".28"/><path d="M12 3a9 9 0 0 1 9 9"/>'), done: pic('<path d="M4 13l5 5L20 6"/>'),
@@ -37,7 +38,7 @@ export class CopyTabs {
       const x = this.tab(c.no), look = this.lookOf(c, asks(c)), over = c.state === "done" || c.state === "stopped";
       if (before.nextElementSibling !== x.el) before.after(x.el);
       before = x.el;
-      const note = look === "wait" ? t("flow.copyWaits") : look === "queued" ? t("flow.copyQueued") : c.state === "cut" ? t("flow.copyCut") : c.state === "stopped" ? t("flow.copyStopped") : look === "done" ? t("flow.copyDone") : look === "stuck" ? t("flow.copyStands") : c.doing;
+      const note = look === "wait" ? t("flow.copyWaits") : look === "queued" ? waitsFor(c.place!) : c.state === "cut" ? t("flow.copyCut") : c.state === "stopped" ? t("flow.copyStopped") : look === "done" ? t("flow.copyDone") : look === "stuck" ? t("flow.copyStands") : c.doing;
       x.name.replaceChildren(h("i", "", String(c.copy)), c.title);
       x.note.textContent = note;
       x.el.title = [c.title, ...(c.waits.length ? c.waits.map((w) => w.what) : c.doing && c.state === "running" ? [c.doing] : [])].join("\n");
@@ -50,8 +51,8 @@ export class CopyTabs {
     if (this.at !== at) { this.at = at; this.tabs.get(at)?.el.scrollIntoView({ block: "nearest", inline: "nearest" }); }
   }
   private lookOf(c: FlowCopy, asks: boolean): Look {
-    if (c.state === "running") return c.waits.length || asks ? "wait" : c.stands ? "stuck" : "work";
-    return c.state === "done" ? "done" : c.state === "queued" ? "queued" : "off";
+    if (c.state === "running") return c.waits.length || asks ? "wait" : c.stands ? "stuck" : c.place ? "queued" : "work";
+    return c.state === "done" ? "done" : "off";
   }
   private tab(no: number): Tab {
     const has = this.tabs.get(no);

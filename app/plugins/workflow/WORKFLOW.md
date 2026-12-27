@@ -158,7 +158,7 @@ An AI lives in the block it is declared in, as a variable does: it works there a
 
 Settle an AI in the narrowest block in which it is needed; one that is needed in two blocks side by side, in the one that holds both.
 
-- It remembers all it did there, and its program runs while there is work in its block: when the work has left it, the program is closed, and so is that of one that has had nothing to do for five minutes.
+- It remembers all it did there, and its program runs while there is work in its block: when the work has left it, the program is closed, and so is that of one that has had nothing to do for five minutes, or at once when another square waits for a place of its program.
   When the work comes back it is the same AI, in the same conversation. (With `memory: "call"` or `"item"` each call or thing is a new one, wherever it lives.)
 - It knows nothing of what was done elsewhere but what its calls bring: the parcels and `shows`.
 - A square out of its reach is an error, which names the block to declare it in.
@@ -431,9 +431,15 @@ const tests = block.code.does("runs the tests", {
 - `workflow_start(name, text, files)`: the task in the user's words and the files the input asks for; `again: true` repeats the last task.
   `max_calls`: at most so many calls of its AIs, then the run stands and you are woken: for a long one whose price nobody knows yet.
 - **Several tasks for one scheme** ("a helmet, boots and gloves"): one `workflow_start` for each, with a `title` of one to three words. They go on side by side as copies of the scheme, each with its AIs, its files, its place among the tabs above the
-  scheme; the user sees the AIs with the number of the copy (Elsa-2). `at_once`: so many work at the same time in this tab, 2 when nobody said, the rest wait in a queue and begin by themselves. Every copy has all the AIs of the scheme, so with
-  more tasks than two ask the user how many at once, if they have not said it. Copies do not see each other: a common sample or style goes into the task of each. A start with the title of a copy that is over takes its place.
+  scheme; the user sees the AIs with the number of the copy (Elsa-2). They all begin at once; how many AIs work at the same time is another matter, see the next point. Copies do not see each other: a common sample or style goes into the task of each. A start with the title of a copy that is over takes its place.
   In the chat say which copy you speak of: "Boots: ...". For parts of one work that come together at the end take "for each" instead.
+- **How many AIs work at once**, over all the runs of the tab, is counted by program: 3 ChatGPT, 3 Claude, 3 Gemini and 2 programs of the scheme's own squares when nobody said another number; `workflow_places(chatgpt, claude, gemini, programs)`
+  changes it, without numbers it tells how it stands. A square takes a place for each of its AIs while they work, all of them or none, and gives them back with its parcel; what waits for the user takes none. Who finds no place waits, and whoever
+  asked first goes first.
+  - `workflow_open` says what one run needs at its peak. An AI lives in its block and in all that lies inside of it, so those of the blocks around count together with a block's own: a ChatGPT in the outer block and two in a stage are 3.
+  - "Let three of them work in parallel": the peak of one run times 3, for every program. Is that a lot for the user's computer or their limits (each AI is a program of its own, and each spends a subscription), tell them the numbers and ask before
+    you set them.
+  - Fewer than the peak of one run is refused: such a run could never go on. Explain it to the user in plain words: which block needs them, who they are, what the least is.
 - Calls are numbered by the run: 101, 102, … in run 1, 301, … in run 3; those inside a "for each" have long numbers, 1020001.
 - The user decides at their square in the frame. When they tell you the decision in the chat, pass it on:
   `workflow_answer(call, message, parcel, text, files, pick)`, `message` being the number of their chat message, `pick` the numbers of the chosen files, from 1. For a parcel of words alone `files` are those
@@ -446,7 +452,7 @@ const tests = block.code.does("runs the tests", {
 - Focus's words on the course of a run (it began, waits for the user, stands, is at a limit, was stopped) reach only you: the user sees that on the scheme, their chat stays free of it. Do not repeat it there;
   write when they have to do or to know something the scheme does not show, for example why it stands and what you did about it.
 - A parcel that was refused for its contents is not your business: its giver reads why and gives again.
-- `workflow_state()`: where the run is, its parcels and files; of several each in a line and whole the one that waits for somebody, `run` names another. `workflow_stop(run)`: ends it, or takes it out of the queue, the files stay.
+- `workflow_state()`: where the run is, its parcels and files; of several each in a line and whole the one that waits for somebody, `run` names another. `workflow_stop(run)`: ends it, the files stay.
   `workflow_resume(run)`: goes on with an interrupted one, at the user's word. `run` is needed when there are several.
 - `workflow_close(runs)`: takes runs that are over off the row, several at once; their files stay. "Close the ones we have taken and make these": the runs are named by their titles, you do not know which results the
   user took unless they said so. Then one `workflow_start` for each new thing, with its own `title`; a new run goes by the scheme as it is now.

@@ -1,9 +1,10 @@
 // A scheme and its run told in words, for the AIs: they do not see the Workflow frame.
-import type { FlowAi, FlowArrow, FlowBuild, FlowCall, FlowCopy, FlowFault, FlowGiven, FlowRun, FlowScheme } from "../../flowTypes";
+import type { FlowAi, FlowArrow, FlowBuild, FlowCall, FlowCopy, FlowFault, FlowGiven, FlowPlaces, FlowRun, FlowScheme } from "../../flowTypes";
 import { begin, give, givenOf, holds, squareOf, toAsk, waysOut } from "./engine";
 import { above, allAis, allSquares, doneBy, seatOf, stagesAround, stagesInOrder } from "./graph";
 
 const KIND = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+export const SORT = { ...KIND, program: "programs" };
 /** A square by its participant and what it does. */
 export const label = (s: FlowScheme, id: string) => { const q = squareOf(s, id); return q ? `"${q.each ? "for each" : doneBy(q) || "user"}: ${q.what}"` : id; };
 
@@ -37,15 +38,20 @@ const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimE
 export const givenWords = (g: FlowGiven, n = 600) => `[${g.parcel}] round ${g.round}${g.text ? `: ${cut(g.text.replace(/\s+/g, " "), n)}` : ""}${g.files.length ? `\n  files: ${g.files.map((f) => f.path).join("\n  ")}` : ""}${g.along ? `\n  beside the text: ${g.along.map((f) => f.path).join("\n  ")}` : ""}`;
 
 const callWords = (s: FlowScheme, c: FlowCall) => `call ${c.id}, ${label(s, c.square)}: ` +
-  (c.state === "done" ? "done" : c.trouble ? `stands (${c.trouble.k}): ${cut(c.trouble.text, 400)}` : c.state === "waiting" ? "waits for its participant to be free"
+  (c.state === "done" ? "done" : c.trouble ? `stands (${c.trouble.k}): ${cut(c.trouble.text, 400)}` : c.state === "waiting" ? (c.place ? `waits for a place: as many ${SORT[c.place.kind]} are at work as may be at once` : "waits for its participant to be free")
     : squareOf(s, c.square)!.who ? "at work" : "waits for the user");
 const said = (r: FlowRun, c: FlowCall) => { const all = (r.chats?.[c.square]?.says ?? []).filter((x) => x.call === c.id); return all.length && c.state !== "done" ? `\n    its chat, ${all.length} message(s), the last: ${all.slice(-3).map((x) => `${x.from || "the user"}: ${cut(x.text.replace(/\s+/g, " "), 160)}${x.files ? ` [${x.files.map((f) => f.path).join(", ")}]` : ""}`).join(" | ")}` : ""; };
 /** One of several runs in a line. */
-export const copyWords = (c: FlowCopy) => `- run ${c.no}, copy ${c.copy} "${c.title}": ${c.state === "running" ? `at work, ${c.doing || "just begun"}` : c.state === "queued" ? "in the queue" : c.state === "done" ? "finished" : c.state === "cut" ? "interrupted" : "stopped"}` +
+export const copyWords = (c: FlowCopy) => `- run ${c.no}, copy ${c.copy} "${c.title}": ${c.state === "running" ? `${c.place ? `waits for a place among the ${SORT[c.place]}` : "at work"}, ${c.doing || "just begun"}` : c.state === "done" ? "finished" : c.state === "cut" ? "interrupted" : "stopped"}` +
   `${c.stands ? "; something in it STANDS" : ""}${c.waits.length ? `; waits for the user: ${c.waits.map((w) => `"${w.what}" (call ${w.call})`).join(", ")}` : ""}`;
+/** Why there cannot be fewer of a sort. */
+export const leastWords = (p: FlowPlaces) => (p.least > 1 ? `${p.least} live at the same time in ${p.block ? `"${p.block}"` : "the outer block"}: ${p.names.join(", ")}` : "");
+/** How many work at once, and what one run needs: fewer cannot be. */
+export const placesWords = (all: FlowPlaces[]) => (all.length ? `At work at the same time in this tab, over all its runs (workflow_places changes it): ${all.map((p) =>
+  `${SORT[p.kind]} at most ${p.most}, ${[`now ${p.busy}`, ...(p.waits ? [`${p.waits} call(s) wait for a place`] : []), `one run needs ${p.least} at its peak, fewer cannot be${p.least > 1 ? `: ${leastWords(p)}` : ""}`].join("; ")}`).join(". ")}.` : "");
 /** Where a run stands. */
 export function runWords(s: FlowScheme, r: FlowRun): string {
-  const head = `Run ${r.no} is ${r.state === "running" ? "going on" : r.state === "queued" ? "in the queue: it begins by itself when one of those at work is over" : r.state === "done" ? "finished" : r.state === "cut" ? "interrupted: Focus was closed. workflow_resume goes on with it" : `stopped${r.why ? `: ${r.why}` : ""}`}.`;
+  const head = `Run ${r.no} is ${r.state === "running" ? "going on" : r.state === "done" ? "finished" : r.state === "cut" ? "interrupted: Focus was closed. workflow_resume goes on with it" : `stopped${r.why ? `: ${r.why}` : ""}`}.`;
   const valves = s.arrows.filter((a) => a.rounds && r.counts[a.id]).map((a) => `${arrowLine(s, a)}: ${r.counts[a.id]} of ${a.rounds} so far`);
   const line = (s_: FlowScheme, r_: FlowRun, c: FlowCall) => `- ${callWords(s_, c)}${c.gave ? ` -> [${givenOf(r_, c.gave)?.parcel}]` : ""}${said(r_, c)}`;
   const inside = (c: FlowCall) => (c.subs ?? []).map((x) => {

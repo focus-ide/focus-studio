@@ -3,7 +3,7 @@
 import type { ChildProcess } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowAnswer, FlowCall, FlowFile, FlowPut, FlowRun, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowAnswer, FlowCall, FlowFile, FlowPlaces, FlowPut, FlowRun, FlowScheme, FlowShot, FlowSlot, FlowSquare } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -24,18 +24,19 @@ import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { filled, runCommand, told, usesFolder } from "./command";
-import { AT_ONCE, copyOf, freeNumber, nameIn, titleOf, waitsOf } from "./copies";
+import { copyOf, freeNumber, nameIn, titleOf, waitsOf } from "./copies";
 import { callIn, feed, gathered, openEach, type Part, partOf, partsOf } from "./each";
 import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
 import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
+import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, chatOf, hear, left, say, saysOf, unhear, unheard, wakes } from "./talk";
 import { faultLine } from "./words";
 import { answerWords, callWords, chatWords, goOnWords, nudgeWords, sayLines, silentWords, workerRules } from "./workerWords";
 
-/** A run on view: under way, in the queue, or over. Several of one scheme may be, side by side: its copies. */
+/** A run on view: under way, interrupted, or over. Several of one scheme may be, side by side: its copies. */
 export interface Live {
   tab: Tab; name: string; dir: string; scheme: Scheme; s: FlowScheme; r: FlowRun;
   /** The AI of the chat that started it: it leads, and is told of what happens. */
@@ -120,7 +121,6 @@ const runsDir = (t: Tab) => path.join(tabRoot(t.home), "runs");
 // ---- what the window shows ----
 
 const running = (f?: Flow): Live[] => f?.lives.filter((l) => l.r.state === "running") ?? [];
-const queued = (f?: Flow): Live[] => f?.lives.filter((l) => l.r.state === "queued").sort((a, b) => a.r.no - b.r.no) ?? [];
 const ended = (l: Live) => l.r.state === "done" || l.r.state === "stopped";
 const looked = (f: Flow) => f.lives.find((l) => l.r.no === f.at);
 /** A participant's own name in the scheme, and what it is called in this copy. */
@@ -141,7 +141,7 @@ export function flowShot(id: string): FlowShot | undefined {
     name: f.name, file: shownFile(t.home, goes ? l.scheme.file : f.file), scheme, faults: l ? [] : f.draft.faults,
     accounts: Object.fromEntries((scheme ? seatsIn(scheme) : []).map(([seat, a]) => [seat, account(seat, a)])),
     ...(l ? { run: l.r, copy: l.copy } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
-    workers: l ? Object.fromEntries([...l.workers].map(([seat, m]) => [seat, infoOf(m)])) : {},
+    workers: l ? Object.fromEntries([...l.workers].map(([seat, m]) => [seat, infoOf(m)])) : {}, places: placesNow(id),
     others: f.lives.filter((x) => x !== l).flatMap((x) => [...x.workers.values()].map(infoOf)),
     copies: f.lives.map((x) => copyOf(x.s, x.r, x.copy, x.title, [...x.workers.values()].map((m) => m.id))),
   };
@@ -175,6 +175,7 @@ function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
     if (d?.name !== name || !d.run || d.closed || out.some((l) => l.copy === (d.copy ?? 1))) continue;
     const r = d.run as FlowRun;
     cut(r); // (Focus ended without a word)
+    if (d.run.state === "queued") r.state = "cut"; // (of a Focus in which whole runs waited for one another)
     out.push({ tab: t, name, dir: path.join(runsDir(t), String(no)), scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
       asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no) });
     if (!d.copy) break;
@@ -204,7 +205,7 @@ const runNumbers = (t: Tab): number[] => {
 /** Each tab's last opening, and how many are under way: a file that takes long to build does not come over what was opened after it. */
 const openings = new Map<string, { last: number; now: number }>();
 
-/** Builds the scheme's file and shows it. While runs go on or wait in the queue the frame stays with them: another scheme is built and told of only.
+/** Builds the scheme's file and shows it. While runs go on the frame stays with them: another scheme is built and told of only.
  *  stay: its process stays, for the run that begins with this very build. */
 export async function openFlow(t: Tab, name: string, front = true, stay = false): Promise<Scheme> {
   const id = t.id, all = openings.get(id) ?? { last: 0, now: 0 }, no = ++all.last;
@@ -214,7 +215,7 @@ export async function openFlow(t: Tab, name: string, front = true, stay = false)
   if (!stay) draft.end();
   if (tabs.get(id) !== t || all.last !== no) return draft;
   const now = flows.get(id);
-  if (!now || now.name === name || !(running(now).length || queued(now).length)) adopt(t, name, draft, front);
+  if (!now || now.name === name || !running(now).length) adopt(t, name, draft, front);
   return draft;
 }
 /** A scheme becomes the one that is open in the tab. */
@@ -229,7 +230,7 @@ function adopt(t: Tab, name: string, draft: Scheme, front: boolean): Flow {
   if (!same) {
     t.workers = [];
     f.lives = pastRunsOnView(t, name, draft);
-    f.at = (f.lives.find((l) => l.r.state === "cut") ?? queued(f)[0] ?? [...f.lives].sort((a, b) => b.r.no - a.r.no)[0])?.r.no ?? 0;
+    f.at = (f.lives.find((l) => l.r.state === "cut") ?? [...f.lives].sort((a, b) => b.r.no - a.r.no)[0])?.r.no ?? 0;
   }
   const seen = looked(f); // one that is over gives way to the scheme that was changed since
   if (seen && ended(seen) && seen.scheme.source !== draft.source) f.at = 0;
@@ -286,14 +287,48 @@ function inTurn<T>(id: string, what: () => Promise<T>): Promise<T> {
   void kept.then(() => { if (turns.get(id) === kept) turns.delete(id); });
   return now;
 }
-/** So many runs work at once in the tab. */
-export const atOnce = (id: string) => tabState(id).flowAtOnce ?? AT_ONCE;
 
-/** The work begins, or waits in the queue when as many runs are at work as may be. most: so many calls of the AIs at most; title: what it is about; atOnce: so many
- *  runs at once in this tab from now on. A string: why it does not. */
-export const startRun = (t: Tab, name: string, by: string, input: { text: string; files: string[] }, most?: number, o: { title?: string; atOnce?: number } = {}): Promise<Live | string> => inTurn(t.id, () => start(t, name, by, input, most, o));
-async function start(t: Tab, name: string, by: string, input: { text: string; files: string[] }, most: number | undefined, o: { title?: string; atOnce?: number }): Promise<Live | string> {
-  const was = flows.get(t.id), busy = was && was.name !== name ? [...running(was), ...queued(was)] : [];
+// ---- how many are at work at once, over all the runs of the tab (slots.ts) ----
+
+const needsKept = new WeakMap<FlowScheme, Needs>();
+const needsIn = (s: FlowScheme) => { const n = needsKept.get(s) ?? needsOf(s); needsKept.set(s, n); return n; };
+/** What the scheme that is open and those of the runs at work need. */
+const needsNow = (f: Flow) => together([f.draft.scheme ?? f.good, ...running(f).map((l) => l.s)].flatMap((s) => (s ? [needsIn(s)] : [])));
+const takes = (l: Live, c: FlowCall): Takes => { const p = at(l, c); return takesOf(l.s, squareOf(p.s, c.square)!, p.sub && p.s); };
+/** It has its places. One that stands gives them back, but for one at its limit: that goes on by itself. (A word sets one that stands going at once, without a wait.) */
+const works = (l: Live, c: FlowCall) => l.asks.has(c.id) && c.state !== "done" && (!c.trouble || c.trouble.k === "limit");
+const callsNow = (f: Flow) => running(f).flatMap((l) => allCalls(l).map((c) => ({ l, c })));
+/** Of which sort there is no place for a call now. since: it has been asking so long; without it: it is only coming. */
+function lacking(l: Live, c: FlowCall, since?: number): FlowSlot | undefined {
+  const mine = takes(l, c), f = flows.get(l.tab.id);
+  if (!f || !Object.keys(mine).length) return undefined;
+  const all = callsNow(f), needs = needsNow(f), set = tabState(l.tab.id).flowMost ?? {}, me: Asks = { since, no: l.r.no, id: c.id };
+  const before = all.filter((x) => x.c !== c && x.c.place && castNow(x.l, x.c).every(free) && earlier({ since: x.c.place.since, no: x.l.r.no, id: x.c.id }, me));
+  return lacks(mine, (k) => mostOf(k, set, needs), sum(all.filter((x) => works(x.l, x.c)).map((x) => takes(x.l, x.c))), before.map((x) => takes(x.l, x.c)));
+}
+/** The places of the sorts the open scheme and the runs need. */
+export function placesNow(id: string): FlowPlaces[] {
+  const f = flows.get(id);
+  if (!f) return [];
+  const needs = needsNow(f), set = tabState(id).flowMost ?? {}, all = callsNow(f), busy = sum(all.filter((x) => works(x.l, x.c)).map((x) => takes(x.l, x.c)));
+  return SORTS.flatMap((kind) => (needs[kind] ? [{ kind, most: mostOf(kind, set, needs), ...needs[kind], busy: busy[kind] ?? 0, waits: all.filter((x) => x.c.place?.kind === kind).length }] : []));
+}
+/** So many of a sort from now on. Fewer than the schemes need cannot be: those are given back, nothing is changed for them. */
+export function setPlaces(id: string, want: Takes): FlowSlot[] {
+  const f = flows.get(id), needs = f ? needsNow(f) : {}, few = SORTS.filter((k) => want[k] !== undefined && want[k]! < (needs[k]?.least ?? 1)), ok = SORTS.filter((k) => want[k] !== undefined && !few.includes(k));
+  if (ok.length) {
+    tabState(id).flowMost = { ...tabState(id).flowMost, ...Object.fromEntries(ok.map((k) => [k, Math.min(MOST, want[k]!)])) };
+    saveTabState(id);
+    for (const l of running(f)) look(l);
+    show(id);
+  }
+  return few;
+}
+
+/** The work begins. most: so many calls of the AIs at most; title: what it is about. A string: why it does not. */
+export const startRun = (t: Tab, name: string, by: string, input: { text: string; files: string[] }, most?: number, o: { title?: string } = {}): Promise<Live | string> => inTurn(t.id, () => start(t, name, by, input, most, o));
+async function start(t: Tab, name: string, by: string, input: { text: string; files: string[] }, most: number | undefined, o: { title?: string }): Promise<Live | string> {
+  const was = flows.get(t.id), busy = was && was.name !== name ? running(was) : [];
   if (busy.length) return `"${was!.name}" is at work in this tab, run ${busy.map((l) => l.r.no).join(", ")}: another workflow starts here when that is over. workflow_state shows where it is.`;
   let scheme: Scheme | undefined, dir = "", l: Live | undefined;
   try {
@@ -326,21 +361,17 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     fs.mkdirSync(dir, { recursive: true });
     const now = flows.get(t.id), f = now?.name === name ? now : adopt(t, name, scheme, true); // (another one may have been opened meanwhile)
     scheme.before = finished(t, name)?.givens;
-    if (o.atOnce) { tabState(t.id).flowAtOnce = o.atOnce; saveTabState(t.id); }
     // one that is over and was about the same gives its place; so do the oldest when there are too many
     const title = titleOf(o.title ?? "", input.text, files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase());
     for (const x of again ? [again] : past.slice(0, Math.max(0, past.length + 1 - MOST_OVER))) takeOff(f, x);
     const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}), copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
-    const full = running(f).length + queued(f).length >= atOnce(t.id), seen = looked(f);
+    const seen = looked(f);
     f.lives = [...f.lives, l = live].sort((a, b) => a.copy - b.copy);
-    if (full) { live.r.state = "queued"; scheme.end(); save(live); } else {
-      if (seen?.r.state !== "running") f.at = no;
-      live.timer = setInterval(() => look(live), LOOK_MS);
-    }
-    log(`workflow [${t.id}]: run ${no} of "${name}" ${full ? "waits in the queue" : "begins"}`);
+    if (seen?.r.state !== "running") f.at = no;
+    live.timer = setInterval(() => look(live), LOOK_MS);
+    log(`workflow [${t.id}]: run ${no} of "${name}" begins`);
     step(live);
     show(t.id, true);
-    void pump(t.id);
     return live;
   } finally {
     if (!l) { scheme?.end(); if (dir) { melt(frozen(dir)); fs.rmSync(dir, { recursive: true, force: true }); } }
@@ -360,19 +391,6 @@ function forget(l: Live) {
   l.tab.workers = l.tab.workers?.filter((m) => !mine.has(m));
   l.workers.clear();
 }
-/** While there is room the next ones in the queue begin. A run that Focus's end interrupted keeps its place: it is to go on first. */
-const pump = (id: string): Promise<void> => inTurn(id, async () => {
-  for (let t = tabs.get(id), f = flows.get(id), l = queued(f)[0]; t && f && l && flows.get(id) === f; l = queued(f)[0]) {
-    if (f.lives.filter((x) => x.r.state === "running" || x.r.state === "cut").length >= atOnce(id)) return;
-    const why = await wake(t, f, l);
-    if (typeof why !== "string") { show(id); continue; }
-    if (flows.get(id) !== f || l.r.state !== "queued") continue;
-    stop(l.r, why);
-    save(l);
-    tell(l, "flow.notBegun", { why }, { chat: true });
-    show(id);
-  }
-});
 /** What the user looks at: a run by its number, 0: the scheme. */
 export function flowShow(id: string, no: number) { const f = flows.get(id); if (f && (!no || f.lives.some((l) => l.r.no === no))) { f.at = no; show(id); } }
 /** The user takes a run that is over off the view: the next one that is at work comes into it. */
@@ -397,16 +415,15 @@ export function cutCalls(id: string, no?: number): { what: string; files: number
 }
 /** Runs in a few words, for the AI that has to name one of them. */
 const listed = (all: Live[]) => all.map((l) => `${l.r.no} ("${l.title}")`).join(", ");
-/** A run that Focus's end interrupted goes on, or one in the queue begins now. no: which one, when there are several. A string: why not. */
+/** A run that Focus's end interrupted goes on. no: which one, when there are several. A string: why not. */
 export const resumeRun = (t: Tab, by = "", no?: number): Promise<Live | string> => inTurn(t.id, async () => {
-  const f = flows.get(t.id), all = f?.lives.filter((l) => l.r.state === "cut" || (l.r.state === "queued" && no !== undefined)) ?? [], l = no === undefined && all.length === 1 ? all[0] : all.find((x) => x.r.no === no);
+  const f = flows.get(t.id), all = f?.lives.filter((l) => l.r.state === "cut") ?? [], l = no === undefined && all.length === 1 ? all[0] : all.find((x) => x.r.no === no);
   if (!f || !all.length) return "There is no interrupted run of the open workflow in this tab.";
   if (!l) return `Which run? Interrupted: ${listed(all)}. Call it once for each that is to go on, with its number.`;
   const live = await wake(t, f, l, by);
   if (typeof live === "string") return live;
   if (looked(f)?.r.state !== "running") f.at = live.r.no;
   show(t.id, true);
-  void pump(t.id);
   return live;
 });
 /** What was given stays, the calls that were under way are taken up by their participants in the conversations they had. */
@@ -526,8 +543,13 @@ function step(l: Live) {
   if (l.r.state !== "running") return;
   if (l.unsaved) save(l); // what is not written down cannot be gone on with: no new call before that
   if (l.unsaved) return;
-  for (const c of todo(l)) {
-    const who = whoOf(l, c);
+  const next = todo(l);
+  for (const c of allCalls(l)) if (!next.includes(c)) c.place = undefined;
+  for (const c of next) {
+    const who = whoOf(l, c), since = c.place?.since;
+    c.place = undefined;
+    /** There are places for it; else it asks for them from now on, or as it did. */
+    const placed = () => { const kind = lacking(l, c, since); if (kind) c.place = { kind, since: since ?? Date.now() }; return !kind; };
     if (!who) { Object.assign(c, { state: "open", askedAt: Date.now() }); tell(l, "flow.yourTurn", { square: squareName(l, c) }, { quiet: true }); continue; }
     if (l.asks.has(c.id) || c.trouble?.k === "failed") continue;
     const failed = (a: Ask) => (e: unknown) => {
@@ -545,6 +567,7 @@ function step(l: Live) {
       continue;
     }
     if (who === CODE) {
+      if (!placed()) continue;
       const a: Ask = {};
       l.asks.set(c.id, a);
       Object.assign(c, { state: "open", askedAt: Date.now(), trouble: undefined });
@@ -557,6 +580,7 @@ function step(l: Live) {
     const made = madeCalls(l);
     if (l.r.most && made >= l.r.most) { if (c.trouble?.k !== "most") trouble(l, c, "most", tr("flow.most", { no: made })); continue; }
     c.trouble = undefined;
+    if (!placed()) continue;
     const a: Ask = {};
     l.asks.set(c.id, a);
     void ask(l, c, all, a).catch((e) => { if (l.asks.get(c.id) === a) for (const m of all) m.inbox = []; failed(a)(e); });
@@ -774,16 +798,17 @@ function look(l: Live) {
   if (next.some((c) => c.trouble?.k !== "failed" && c.trouble?.k !== "most" && !l.asks.has(c.id) && ready(l, c))) step(l);
   rest(l);
 }
-/** Whoever has nothing to do has its program closed: once the work has left the block it lives in, or it had nothing for long. Its conversation stays, the next
+/** Whoever has nothing to do has its program closed: once the work has left the block it lives in, it had nothing for long, or another call asks for a place of its sort. Its conversation stays, the next
  *  call goes on with it. Not under the user's hands. */
 function rest(l: Live) {
   let some = false;
+  const wanted = new Set(callsNow(flows.get(l.tab.id)!).flatMap((x) => x.c.place?.kind ?? []));
   for (const m of l.workers.values()) {
     const w = m.worker!;
     if (!m.pty || m.inbox.length || inHands.get(l.tab.id)?.has(m.id) || (!m.session && w.ai.memory !== "call")) continue;
     const his = allCalls(l).filter((c) => isHis(l, c, m)), since = Math.max(m.started, wokeAt, ...his.map((c) => c.doneAt ?? c.trouble?.at ?? c.at)), idle = Date.now() - since;
     if (his.some((c) => c.state !== "done" && !c.trouble) || (!free(m) && idle < (w.rests() && his.every((c) => c.state === "done") ? GAVE_MS : LOST_MS))) continue; // (the turn in which it gave ends first)
-    if (idle < REST_MS && (his.some((c) => c.state !== "done") || !w.rests())) continue;
+    if (idle < REST_MS && !wanted.has(m.kind) && (his.some((c) => c.state !== "done") || !w.rests())) continue;
     w.rested = some = true;
     stopMember(m);
     log(`workflow [${l.tab.id}]: run ${l.r.no}: ${inWords(m)} has nothing to do, its program is closed`);
@@ -828,9 +853,11 @@ function hurry(l: Live, c: FlowCall) {
     if (Date.now() - gave > LOST_MS) autoStop(m);
   }
 }
-/** A waiting call may be made: its participant is free, and its limit does not hold it (or that is not said yet). */
+/** A waiting call may be made: its participant is free, its limit does not hold it, there is a place for it (or that is not said yet). */
 function ready(l: Live, c: FlowCall): boolean {
-  return castNow(l, c).every((m) => free(m) && (c.trouble?.k !== "limit" || !heldTill(m)));
+  if (!castNow(l, c).every((m) => free(m) && (c.trouble?.k !== "limit" || !heldTill(m)))) return false;
+  const kind = lacking(l, c, c.place?.since);
+  return !kind || c.place?.kind !== kind;
 }
 /** New numbers of the accounts' limits came, or the person moved the lines. */
 export function flowLimits() { for (const f of flows.values()) for (const l of running(f)) look(l); }
@@ -990,10 +1017,7 @@ function over(l: Live, end: boolean) {
   for (const m of l.workers.values()) { m.inbox = []; if (end) stopMember(m); m.gone = true; } // (nothing starts it again)
   log(`workflow [${l.tab.id}]: run ${l.r.no} is ${l.r.state}`);
   save(l);
-  if (end) {
-    for (const x of (flows.get(l.tab.id)?.lives ?? []).filter(ended).sort((a, b) => (b.r.endAt ?? 0) - (a.r.endAt ?? 0)).slice(WITH_CONSOLES)) if (x.workers.size) forget(x);
-    void pump(l.tab.id);
-  }
+  if (end) for (const x of (flows.get(l.tab.id)?.lives ?? []).filter(ended).sort((a, b) => (b.r.endAt ?? 0) - (a.r.endAt ?? 0)).slice(WITH_CONSOLES)) if (x.workers.size) forget(x);
   show(l.tab.id);
 }
 /** by: the AI that stops it; none: the user, by the button. no: which one, when there are several. */

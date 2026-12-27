@@ -208,12 +208,8 @@ export function pass(s: FlowScheme, r: FlowRun, call: FlowCall, parcel: Omit<Flo
 }
 
 export function stop(r: FlowRun, why: string, now = Date.now()) {
-  if (r.state === "running" || r.state === "cut" || r.state === "queued") Object.assign(r, { state: "stopped", why, endAt: now });
+  if (r.state === "running" || r.state === "cut") Object.assign(r, { state: "stopped", why, endAt: now });
 }
 /** Focus closes: the run stands as it is. */
 export function cut(r: FlowRun, now = Date.now()) { if (r.state === "running") Object.assign(r, { state: "cut", endAt: now }); }
-/** It goes on, or begins when its turn in the queue has come. */
-export function goOn(r: FlowRun, now = Date.now()) {
-  if (r.state === "queued") { r.at = now; for (const c of r.calls) c.at = now; }
-  if (r.state === "cut" || r.state === "queued") { r.state = "running"; r.endAt = undefined; }
-}
+export function goOn(r: FlowRun) { if (r.state === "cut") { r.state = "running"; r.endAt = undefined; } }
