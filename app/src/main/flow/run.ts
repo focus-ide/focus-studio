@@ -4,11 +4,11 @@ import type { ChildProcess } from "child_process";
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowCall, FlowFile, FlowGiven, FlowKind, FlowRights, FlowRun, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowCall, FlowFile, FlowGiven, FlowRights, FlowRun, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
-import { inFolder, realPath } from "../core/folders";
+import { inFolder } from "../core/folders";
 import { log } from "../core/log";
 import { lookAtClock, onWake } from "../core/asleep";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
@@ -28,6 +28,7 @@ import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { filled, runCommand, sealOf } from "./command";
 import { callIn, feed, gathered, openEach, partOf, partsOf } from "./each";
+import { drop, keep, kindOf, lookOver } from "./files";
 import { CODE, EACH } from "./graph";
 import { findFlow, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
@@ -97,51 +98,6 @@ onWake(() => { wokeAt = Date.now(); });
 /** Where the scheme lies now; one that is nowhere is expected in the tab's folder. */
 const fileOf = (t: Tab, name: string) => findFlow(t.home, name)?.file ?? path.join(tabRoot(t.home), `${name}.ts`);
 const runsDir = (t: Tab) => path.join(tabRoot(t.home), "runs");
-
-const KINDS: [FlowKind, RegExp][] = [["image", /\.(png|jpe?g|webp|gif|bmp|avif|svg|heic|heif|tiff?|tga|psd)$/i], ["model", /\.(fbx|glb|gltf|obj|stl|ply|blend|dae|usdz?)$/i],
-  ["video", /\.(mp4|webm|mov|mkv|avi)$/i], ["audio", /\.(wav|mp3|ogg|m4a|flac|opus)$/i],
-  ["code", /\.(ts|tsx|js|jsx|mjs|cs|py|cpp|cc|c|h|hpp|java|kt|go|rs|rb|php|swift|lua|gd|shader|hlsl|glsl|css|html?|json|ya?ml|xml|toml|sql|sh|ps1|patch|diff|md|txt|csv)$/i]];
-export const kindOf = (file: string): FlowKind => KINDS.find(([, x]) => x.test(file))?.[0] ?? "any";
-const MOST_BYTES = 500 * 1024 * 1024;
-
-const sum = async (file: string) => createHash("sha1").update(await fs.promises.readFile(file)).digest("hex");
-/** A look at files before anything is done with them. only: the folders they may come from. A string: what is wrong. */
-async function lookOver(t: Tab, list: string[], dir: string, only?: string[], folder = false): Promise<FlowFile[] | string> {
-  const files: FlowFile[] = [];
-  for (const raw of list) {
-    const src = path.resolve(t.home, raw.trim().replace(/^file:\/\/\/?/, ""));
-    if (only && !only.some((d) => inFolder(realPath(d), realPath(src)))) return `A file from elsewhere: ${raw}. Copy it into ${dir} and give the copy.`;
-    let size: number;
-    try {
-      const st = fs.statSync(src);
-      if (folder && st.isDirectory()) { files.push({ name: path.basename(src), path: src, kind: "any", size: 0 }); continue; }
-      if (!st.isFile()) return `Not a file: ${raw}`;
-      size = st.size;
-    } catch { return `There is no such file: ${raw}`; }
-    if (!size) return `The file is empty: ${raw}`;
-    if (size > MOST_BYTES) return `The file is over 500 MB: ${raw}`;
-    const kind = kindOf(src);
-    try { for (const f of files) if (f.path === src || (f.size === size && await sum(f.path) === await sum(src))) return `The same file twice: ${raw}${f.path === src ? "" : ` (it is what ${f.name} is)`}`; }
-    catch (e) { return `The file cannot be read: ${raw}: ${e instanceof Error ? e.message : e}`; }
-    files.push({ name: path.basename(src), path: src, kind, size });
-  }
-  return files;
-}
-/** Files into a folder of the run, under names of their own there; those that lie in it already stay. A string: why it did not work. */
-async function keep(list: FlowFile[], dir: string): Promise<{ files: FlowFile[]; copied: string[] } | string> {
-  const files: FlowFile[] = [], copied: string[] = [];
-  for (const f of list) {
-    let to = f.path;
-    if (f.size && !inFolder(dir, to)) { // (a folder is read where it lies)
-      const { name, ext } = path.parse(f.path);
-      for (let n = 1; ; n++) { to = path.join(dir, n === 1 ? name + ext : `${name}-${n}${ext}`); if (!fs.existsSync(to)) break; }
-      try { fs.mkdirSync(dir, { recursive: true }); copied.push(to); await fs.promises.copyFile(f.path, to); } catch (e) { drop(copied); return `The file was not copied: ${f.path}: ${e instanceof Error ? e.message : e}`; }
-    }
-    files.push({ ...f, name: path.basename(to), path: to });
-  }
-  return { files, copied };
-}
-const drop = (list: string[]) => { for (const f of list) try { fs.rmSync(f, { force: true }); } catch { /* it stays */ } };
 
 // ---- what the window shows ----
 
@@ -310,7 +266,7 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
     const missing = [...new Set(s.ais.filter((a) => !program[a.kind]()).map((a) => a.kind))];
     if (missing.length) return `Not started: these programs are not on this computer: ${missing.join(", ")}. Installed: ${installed().join(", ") || "none"}. Give those participants another AI in the scheme.`;
     const no = (runNumbers(t).at(-1) ?? 0) + 1;
-    const files = await lookOver(t, input.files, path.join(runsDir(t), String(no), "input"), undefined, !!parcelOf(s, s.input)!.content.folder);
+    const files = await lookOver(t.home, input.files, path.join(runsDir(t), String(no), "input"), undefined, !!parcelOf(s, s.input)!.content.folder);
     if (typeof files === "string") return `Not started. ${files}`;
     const wrong = wrongIn(parcelOf(s, s.input)!, { text: input.text, files });
     if (wrong) return `Not started. The input ${wrong} Ask the user for what is missing, do not make it up.`;
@@ -748,7 +704,7 @@ async function take(l: Live, c: FlowCall | undefined, g: { parcel: string; text?
   l.taking.add(c.id);
   let gift: Gift;
   try {
-    const files = await lookOver(l.tab, g.files ?? [], callDir(l, c), o.only), wrong = typeof files === "string" ? files : refusal(p.s, p.r, c, { ...g, files });
+    const files = await lookOver(l.tab.home, g.files ?? [], callDir(l, c), o.only), wrong = typeof files === "string" ? files : refusal(p.s, p.r, c, { ...g, files });
     if (wrong) return wrong;
     const kept = await keep(files as FlowFile[], callDir(l, c));
     if (typeof kept === "string") return kept;

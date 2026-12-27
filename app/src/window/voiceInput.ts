@@ -37,9 +37,9 @@ export class VoiceInput {
   private clock?: number;
   private over?: Promise<boolean>;
 
-  /** box: the input with its bar, field: the input; put: the text to the cursor; say: a word above the input. */
+  /** box: the input with its bar, field: the input; say: a word above the input. */
   constructor(private readonly api: VoiceApi, private readonly box: HTMLElement, private readonly field: HTMLTextAreaElement,
-    private readonly put: (text: string) => void, private readonly say: (text: string) => void) {
+    private readonly say: (text: string) => void) {
     const wave = h("span", "voice-wave"), corner = h("div", "voice-corner");
     wave.append(...this.bars);
     corner.append(wave, this.time);
@@ -117,7 +117,7 @@ export class VoiceInput {
     if (rec !== this.rec) return false;
     const { top } = this.ghost;
     this.end();
-    if (a.text) { this.put(a.text); this.field.scrollTop = top; } else this.say(t(a.error ? "voice.failed" : "voice.nothing"));
+    if (a.text) { typeIn(this.field, a.text); this.field.scrollTop = top; } else this.say(t(a.error ? "voice.failed" : "voice.nothing"));
     return !!a.text;
   }
 
@@ -165,6 +165,16 @@ export class VoiceInput {
     this.rec = -1;
     this.end();
   }
+}
+
+/** What was said, at the cursor as if it were typed: Ctrl+Z takes it back. */
+function typeIn(el: HTMLTextAreaElement, text: string) {
+  const a = el.selectionStart, b = el.selectionEnd, s = fitText(el.value.slice(0, a), text, el.value.slice(b));
+  el.focus();
+  el.setSelectionRange(a, b);
+  if (document.activeElement === el && document.execCommand("insertText", false, s)) return;
+  el.setRangeText(s, a, b, "end"); // it is not on the page now
+  el.dispatchEvent(new Event("input"));
 }
 
 /** The text said as it goes between what is before the cursor and after it: a space where there is none, and in the middle

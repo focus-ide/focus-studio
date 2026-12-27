@@ -3,9 +3,10 @@
 import * as path from "path";
 import { withNews } from "../chat/chatDelivery";
 import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
+import { kindOf } from "./files";
 import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
 import { tryCode, trySteps } from "./tryout";
-import { answerByAi, cutCalls, flowNow, giveByWorker, installed, kindOf, lastInput, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
+import { answerByAi, cutCalls, flowNow, giveByWorker, installed, lastInput, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
 import { buildWords, runWords, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");

@@ -1,0 +1,158 @@
+// What goes with a text besides its words: files pasted, dropped or picked with the paperclip wait above the input as thumbnails with ×
+// until the text is sent. Pictures are taken as they are, audio and video are prepared for the AIs (clips.ts).
+import type { ChatMedia } from "../bridge.js";
+import { grabFrames, IMAGE_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC, MEDIA_FILE, mmss, probe, toWav } from "./clips.js";
+import { h, named } from "./helpers.js";
+import { t } from "./i18n.js";
+import { fileUrl } from "./pictureView.js";
+
+const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
+
+export interface AttachApi {
+  saveImage(bytes: Uint8Array, ext: string): Promise<string>;
+  pathForFile(f: File): string;
+}
+/** media: of a clip, what was made of it for the AIs. */
+export interface AttachedFile { path: string; media?: ChatMedia }
+
+export class Attached {
+  /** The thumbnails; hidden while there are none. */
+  readonly root = h("div", "chat-thumbs");
+  /** The paperclip and its file dialog. */
+  readonly clip: HTMLElement[];
+  private items: (AttachedFile & { el: HTMLElement })[] = [];
+  /** Clips still being prepared (frames, sound): the text waits for them. */
+  private readonly preparing = new Set<Promise<unknown>>();
+
+  /** say: a word about a file that was not taken; other: what becomes of a file that is neither a picture nor a clip. */
+  constructor(private readonly api: AttachApi, field: HTMLTextAreaElement, private readonly say: (text: string) => void,
+    private readonly other: (path: string) => Promise<void>) {
+    this.root.hidden = true;
+    const b = h("button", "chat-clip"), pick = document.createElement("input");
+    b.innerHTML = CLIP;
+    b.title = t("chat.attach");
+    pick.type = "file"; pick.multiple = true; pick.hidden = true;
+    b.addEventListener("click", () => pick.click());
+    pick.addEventListener("change", () => { void this.add(Array.from(pick.files ?? [])); pick.value = ""; field.focus(); });
+    this.clip = [b, pick];
+    field.addEventListener("paste", (e) => {
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (!files.length) return;
+      e.preventDefault();
+      void this.add(files);
+    });
+  }
+
+  get files(): AttachedFile[] { return this.items.map(({ path, media }) => ({ path, ...(media ? { media } : {}) })); }
+  /** Waits for the clips that are still being prepared. */
+  async ready() {
+    if (!this.preparing.size) return;
+    this.say(t("chat.preparing"));
+    await Promise.allSettled([...this.preparing]);
+  }
+  clear() {
+    this.items = [];
+    this.root.replaceChildren();
+    this.shown();
+  }
+
+  async add(files: File[]) {
+    for (const f of files) {
+      if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) await this.addImage(f);
+      else if (/^(audio|video)\//.test(f.type) || MEDIA_FILE.test(f.name)) {
+        const job = this.addClip(f).catch(() => this.say(t("chat.badMedia", { name: f.name })));
+        this.preparing.add(job);
+        void job.finally(() => this.preparing.delete(job));
+      } else {
+        const p = this.api.pathForFile(f);
+        if (p) await this.other(p);
+      }
+    }
+  }
+
+  private shown() { this.root.hidden = !this.root.childElementCount; }
+
+  /** An item that waits: its thumbnail with × (removes it). */
+  private keep(item: AttachedFile & { el: HTMLElement }, tip: string) {
+    const x = named(h("button", "chat-thumb-x", "×"), tip);
+    x.addEventListener("click", () => {
+      this.items = this.items.filter((p) => p !== item);
+      item.el.remove();
+      this.shown();
+    });
+    item.el.appendChild(x);
+    this.items.push(item);
+  }
+
+  /** An audio or video clip: checked against the limits, its sound made into WAV, a video's frames taken; all saved by
+   *  Focus and sent with the next message (the agents get them with chat_media). Over a limit: a word, nothing kept. */
+  private async addClip(f: File) {
+    const name = f.name || "clip";
+    if (f.size > MAX_BYTES) { this.say(t("chat.tooBig", { name })); return; }
+    const el = h("div", "chat-thumb chat-thumb-clip");
+    const label = h("span", "chat-clip-label", `${name} …`);
+    el.append(label);
+    this.root.appendChild(el);
+    this.shown();
+    const drop = (msg?: string) => { el.remove(); this.shown(); if (msg) this.say(msg); };
+    const url = URL.createObjectURL(f);
+    try {
+      const p = await probe(url);
+      if (!p) { drop(t("chat.badMedia", { name })); return; }
+      const isVideo = p.v.videoWidth > 0 && !f.type.startsWith("audio/");
+      let sec = p.sec;
+      if (sec > (isVideo ? MAX_VIDEO_SEC : MAX_AUDIO_SEC)) {
+        drop(t(isVideo ? "chat.tooLongVideo" : "chat.tooLongAudio", { name, len: mmss(sec) }));
+        return;
+      }
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      let sound: { wav: Uint8Array; sec: number } | undefined;
+      try { sound = await toWav(bytes.slice().buffer); } catch { /* a video without sound */ }
+      if (!isVideo && !sound) { drop(t("chat.badMedia", { name })); return; }
+      if (!sec && sound) sec = sound.sec;
+      if (sec > (isVideo ? MAX_VIDEO_SEC : MAX_AUDIO_SEC)) {
+        drop(t(isVideo ? "chat.tooLongVideo" : "chat.tooLongAudio", { name, len: mmss(sec) }));
+        return;
+      }
+      const frames = isVideo ? await grabFrames(p.v, sec) : [];
+      if (isVideo && !frames.length) { drop(t("chat.badMedia", { name })); return; }
+      p.v.removeAttribute("src");
+      const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1] || f.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || (isVideo ? "mp4" : "mp3");
+      const file = await this.api.saveImage(bytes, ext);
+      const audio = sound ? await this.api.saveImage(sound.wav, "wav") : undefined;
+      const shots: string[] = [];
+      for (const b of frames) shots.push(await this.api.saveImage(new Uint8Array(await b.arrayBuffer()), "jpg"));
+      if (!this.root.contains(el)) return; // removed while it was being prepared
+      const media: ChatMedia = { kind: isVideo ? "video" : "audio", file, sec, ...(audio ? { audio } : {}), ...(shots.length ? { frames: shots } : {}) };
+      label.textContent = `${isVideo ? "▶" : "♪"} ${mmss(sec)}`;
+      label.title = name;
+      if (shots[0]) {
+        const img = document.createElement("img");
+        img.src = fileUrl(shots[0]);
+        el.prepend(img);
+      }
+      this.keep({ path: file, el, media }, t("chat.removeClip"));
+    } catch (e) {
+      drop();
+      throw e;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  /** A pasted or dropped image: saved by Focus, shown above the input with ×, sent with the next message. */
+  private async addImage(f: File) {
+    const ext = /\.([a-z0-9]+)$/i.exec(f.name)?.[1] || f.type.split("/")[1] || "png";
+    this.show(await this.api.saveImage(new Uint8Array(await f.arrayBuffer()), ext));
+  }
+  /** A saved image as an item. */
+  show(file: string) {
+    const el = h("div", "chat-thumb");
+    const img = document.createElement("img");
+    img.src = fileUrl(file);
+    el.append(img);
+    this.root.appendChild(el);
+    this.shown();
+    this.keep({ path: file, el }, t("chat.removeImage"));
+  }
+}

@@ -5,6 +5,7 @@ export const MAX_BYTES = 100 * 1024 * 1024, MAX_AUDIO_SEC = 300, MAX_VIDEO_SEC =
 const MAX_FRAMES = 90, FRAME_W = 384;
 export const MEDIA_FILE = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba|webm|mp4|m4v|mov|mkv|ogv|avi)$/i;
 export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+export const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 
 /** A clip's sound: decoded by Chromium (audio files and video containers alike), mixed to mono 16 kHz, as 16-bit WAV. */
 export async function toWav(buf: ArrayBuffer): Promise<{ wav: Uint8Array; sec: number }> {
