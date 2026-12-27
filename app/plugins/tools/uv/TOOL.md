@@ -1,0 +1,17 @@
+# uv: how the texture lies on the model, and the textures themselves
+
+**When.** A model gets its UV layout and textures, or textures are made or changed: stretched or uneven texel density, islands over each other by chance, islands too close for the size the texture is shown at, empty channels, a normal map read the wrong way or in the wrong colour space, a fringe under transparency, a seam where a texture repeats, a texture blown up from a smaller one. Not for the geometry (`mesh`), not for how the model looks in pictures (`photo`).
+
+**What to give.** `model`: .glb, .gltf, .fbx or .blend, with its textures inside or beside it. `textures`: pictures by themselves (.png, .jpg, .webp); each is checked alone, and the first one lies under a layout that has no texture of its own. A texture's use comes from the material; a loose picture's from its name (`normal`, `_n`, `orm`, `rough`, `metal`) or from how it looks (a normal map is bluish and its vectors are one long).
+
+**What to turn.**
+- The size the texture is shown at sets the padding: `size: 512` for a texture that a game shows at 512; 0 is its own size. Mobile: `preset: "mobile"` (512, 2 points of padding).
+- An engine that reads the green of normal maps downwards (Unreal, DirectX): `preset: "unreal"` or `normal: "down"`.
+- Trim sheets and tiling textures, whose islands lie over each other on purpose and whose density varies: `preset: "trim"`.
+- Which textures repeat: `tiled: "auto"` (those the model's UVs carry outside 0..1 along an axis their sampler repeats), `true`, `false`. Each axis goes by itself: a band that repeats along u and is clamped along v is checked for a seam left to right only, and its islands may touch the top and bottom. Each map of a material goes by its own sampler, a normal map beside the colour too.
+- Mirrored halves and stacked copies (bolts, wheels) lie exactly over their twin and are fine; two islands covering each other over `overlap: { same: 90 }` per cent of the larger are taken as such a copy.
+
+**The answer.** Parts without a UV layout are not looked at: the answer says how much of the model was, and names them; a picture that is missing or broken is named and the rest are checked. The padding is counted in points along each axis of the texture, so a texture wider than high is measured as it is. Each finding has its place: `where.uv` (0..1, v down as in glTF), `where.point` on the model (file metres, Y up) when it has one, words for the place and the point of the texture at its size. `layout-N.png` shows the layout of each atlas over its texture: orange stretched, blue density apart, red overlap, magenta too close, with rings on each finding. `edge-N.png` shows a transparency edge twice: left the colour with the transparency taken away, right as it is shown. `tiling-N.png` shows the texture beside itself across the seam.
+An island laid across the edge of a repeating texture on purpose (a tube's or a sphere's seam meets itself), or whose edge row folds into one point (a sphere's pole), may touch that edge.
+
+**Not checked.** Whether a texture shows what it should; UDIMs and lightmap UVs beyond the first set a material uses; textures compressed into GPU formats (.ktx2, .dds); a model compressed with Draco or meshopt (give it uncompressed); detail lost in a texture blown up from a picture that was smooth already. A normal map with too little relief cannot tell its green: "Not checked: green".

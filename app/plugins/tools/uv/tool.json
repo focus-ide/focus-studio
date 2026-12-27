@@ -1,0 +1,55 @@
+{
+  "id": "uv", "v": 1, "env": "page", "code": "main.js", "timeout": 180,
+  "takes": [
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".blend"], "count": [0, 1] },
+    { "role": "textures", "ext": [".png", ".jpg", ".jpeg", ".webp"], "count": [0, 16] }
+  ],
+  "checks": {
+    "stretch": { "as": "fault", "set": {
+      "skew": { "value": 2, "min": 1.05, "max": 100 },
+      "least": { "value": 0.5, "unit": "%", "min": 0, "max": 100 }
+    } },
+    "density": { "as": "look", "set": {
+      "apart": { "value": 4, "min": 1.1, "max": 1000 },
+      "least": { "value": 2, "unit": "%", "min": 0, "max": 100 }
+    } },
+    "overlap": { "as": "fault", "set": {
+      "least": { "value": 4, "unit": "px²", "min": 0, "max": 1000000 },
+      "same": { "value": 90, "unit": "%", "min": 50, "max": 100 }
+    } },
+    "padding": { "as": "fault", "set": {
+      "px": { "value": 4, "unit": "px", "min": 0, "max": 256 }
+    } },
+    "channels": { "as": "look", "set": {
+      "flat": { "value": 2, "min": 0, "max": 64 }
+    } },
+    "green": { "as": "fault", "set": {
+      "ratio": { "value": 1.5, "min": 1.05, "max": 100 }
+    } },
+    "space": { "as": "fault", "set": {
+      "slack": { "value": 10, "unit": "%", "min": 1, "max": 100 }
+    } },
+    "edge": { "as": "fault", "set": {
+      "reach": { "value": 4, "unit": "px", "min": 1, "max": 64 },
+      "apart": { "value": 20, "unit": "ΔE", "min": 1, "max": 100 },
+      "share": { "value": 20, "unit": "%", "min": 0, "max": 100 }
+    } },
+    "tiling": { "as": "fault", "set": {
+      "jump": { "value": 3, "min": 1.1, "max": 100 }
+    } },
+    "upscale": { "as": "look", "set": {
+      "drop": { "value": 0.1, "min": 0.001, "max": 0.9 }
+    } }
+  },
+  "set": {
+    "size": { "value": 0, "unit": "px", "min": 0, "max": 16384 },
+    "normal": { "value": "up" },
+    "tiled": { "value": "auto" },
+    "shots": { "value": true }
+  },
+  "presets": {
+    "unreal": { "normal": "down" },
+    "trim": { "overlap": false, "density": false },
+    "mobile": { "size": 512, "padding": { "px": 2 } }
+  }
+}
