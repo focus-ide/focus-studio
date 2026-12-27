@@ -17,6 +17,17 @@ const argv = process.argv.slice(process.argv.findIndex((a) => /cli\.js$/.test(a)
 const say = (t: string) => { fs.writeSync(1, `${t}\n`); };
 const never = new AbortController().signal;
 
+/** A folder of ours goes whole. Git leaves its objects read-only, and Windows does not delete such files; what a link leads to is not ours. */
+function away(dir: string) {
+  const free = (p: string) => {
+    const s = fs.lstatSync(p);
+    if (s.isSymbolicLink()) return;
+    if (!(s.mode & 0o200)) fs.chmodSync(p, s.mode | (s.isDirectory() ? 0o700 : 0o200));
+    if (s.isDirectory()) for (const n of fs.readdirSync(p)) free(path.join(p, n));
+  };
+  try { free(dir); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); } catch { /* the system's folder for such things */ }
+}
+
 /** Every sample is made anew and shown to the tool: what it missed, what it found where nothing is. */
 async function test(t: Tool, only: string | undefined, lang: string): Promise<boolean> {
   const at = path.join(os.tmpdir(), `focus-tool-${t.spec.id}-${process.pid}`), makers = [["samples.js", "node"], ["samples.py", "blender"]].filter(([f]) => fs.existsSync(path.join(t.dir, f))) as [string, "node" | "blender"][];
@@ -49,7 +60,7 @@ async function test(t: Tool, only: string | undefined, lang: string): Promise<bo
         say(`${wrong.length ? "BAD" : "ok "} ${s.name} (${((Date.now() - from) / 1000).toFixed(1)} s)${wrong.map((x) => `\n      ${x}`).join("")}`);
       }
     }
-  } finally { try { fs.rmSync(at, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); } catch { /* the system's folder for such things */ } }
+  } finally { away(at); }
   if (sum.size) say(["", "check: caught of planted, false alarms", ...[...sum].sort().map(([c, x]) => `  ${c}: ${x.got} of ${x.put}, ${x.false}`)].join("\n"));
   say(`${all - bad} of ${all} samples as they should be.`);
   return !bad;
@@ -78,5 +89,5 @@ app.on("window-all-closed", () => undefined);
 process.on("uncaughtException", (e) => { say(`${e.stack ?? e}`); app.exit(1); }); // (no window with the words of it)
 void app.whenReady().then(main).catch((e) => { say(e instanceof Error ? e.message : String(e)); return false; }).then((ok) => {
   endBlenders();
-  setTimeout(() => { try { fs.rmSync(app.getPath("userData"), { recursive: true, force: true }); } catch { /* the system's folder for such things */ } app.exit(ok ? 0 : 1); }, 300);
+  setTimeout(() => { away(app.getPath("userData")); app.exit(ok ? 0 : 1); }, 300);
 });
