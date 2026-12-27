@@ -97,7 +97,7 @@ export function haze(ctx, options) {
   const { alpha, clear, solid, w, h, mask, scale } = ctx;
   const depth = new Uint16Array(alpha.length), parts = [];
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
-    if (alpha[i] <= clear || alpha[i] >= solid) continue;
+    if (alpha[i] <= clear || alpha[i] >= solid || ctx.fringe?.[i]) continue;
     let d = x ? depth[i-1] : 0;
     if (y === 0) d = 0;
     else d = Math.min(d, depth[i-w], x ? depth[i-w-1] : 0, x < w-1 ? depth[i-w+1] : 0);
@@ -210,13 +210,54 @@ function nearest(ctx, radius) {
   return from;
 }
 
+function matches(rgba,p,q,t,matte,threshold) {
+  let error = 0, distance = 0;
+  for (let k = 0; k < 3; k++) {
+    error += (rgba[p+k] - (t*rgba[q+k]+(1-t)*matte[k]))**2;
+    distance += (rgba[p+k]-rgba[q+k])**2;
+  }
+  return error <= 3*threshold*threshold && 4*error < distance;
+}
+
+// Follow only a confirmed fringe into its faint, still contaminated tail.
+// Read the unassociated RGB bytes, since canvas colours round at low opacity.
+function repairTail(ctx, pixels, from, fringe, matte, options) {
+  const { w,h,queue,alpha } = ctx;
+  let end = 0, head = 0;
+  for (let i = 0; i < fringe.length; i++) if (fringe[i]) queue[end++] = i;
+  const radius = Math.ceil(options.reach/ctx.scale);
+  for (let d = 0; d < radius && head < end; d++) {
+    const stop = end;
+    for (; head < stop; head++) {
+      const i = queue[head], x = i%w, y = Math.floor(i/w);
+      for (let dy = y ? -1 : 0; dy <= (y+1 < h ? 1 : 0); dy++) {
+        for (let dx = x ? -1 : 0; dx <= (x+1 < w ? 1 : 0); dx++) {
+          const j = i+dy*w+dx;
+          if (fringe[j] || !alpha[j] || alpha[j] > alpha[i]) continue;
+          const ref = from[j] >= 0 ? from[j] : from[i];
+          const t = alpha[j]/255;
+          if (!matches(pixels,4*j,4*ref,t,matte,options.residual)) continue;
+          from[j] = ref;
+          fringe[j] = 1;
+          queue[end++] = j;
+        }
+      }
+    }
+  }
+  for (let k = 0; k < end; k++) {
+    const i = queue[k], q = 4*from[i];
+    for (let c = 0; c < 3; c++) pixels[i*4+c] = pixels[q+c];
+  }
+  return end;
+}
+
 // Test the hypothesis that RGB was already mixed with a matte before alpha
 // was applied again. The reported shift is the visible channel RMS at display.
 export function halo(ctx, options, mattes, repair) {
   const { alpha,clear,solid,mask,scale,rgba,queue } = ctx, parts = [];
   const from = nearest(ctx,Math.ceil(options.reach/scale));
   const shift = new Float32Array(alpha.length);
-  let eligible = 0, tested = 0, fixed = 0;
+  let eligible = 0, tested = 0, fringe;
   for (let i = 0; i < alpha.length; i++) {
     if (alpha[i] <= clear || alpha[i] >= solid) continue;
     eligible++;
@@ -228,13 +269,7 @@ export function halo(ctx, options, mattes, repair) {
     const visible = t*distance;
     if (visible < options.shift) continue;
     for (const matte of mattes) {
-      let sum = 0;
-      for (let k = 0; k < 3; k++) {
-        const error = rgba[p+k] - (t*rgba[q+k]+(1-t)*matte[k]);
-        sum += error*error;
-      }
-      const residual = Math.sqrt(sum/3);
-      if (residual <= options.residual && residual < distance/2) {
+      if (matches(rgba,p,q,t,matte,options.residual)) {
         mask[i] = 1;
         shift[i] = visible;
         break;
@@ -244,15 +279,14 @@ export function halo(ctx, options, mattes, repair) {
   regions(ctx,true,r => {
     if (r.area < options.least) return;
     let seed = r.seed;
+    fringe ??= new Uint8Array(alpha.length);
     for (let j = 0; j < r.count; j++) {
       const i = queue[j];
       if (shift[i] > shift[seed]) seed = i;
-      if (repair) {
-        for (let k = 0; k < 3; k++) repair[4*i+k] = repair[4*from[i]+k];
-        fixed++;
-      }
+      fringe[i] = 1;
     }
     parts.push({ ...r, seed, value: shift[seed], limit: options.shift });
   });
-  return { parts, eligible, tested, fixed };
+  const fixed = repair && fringe ? repairTail(ctx,repair,from,fringe,mattes[0],options) : 0;
+  return { parts, eligible, tested, fixed, fringe };
 }

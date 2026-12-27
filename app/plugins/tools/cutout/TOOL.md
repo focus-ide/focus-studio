@@ -15,6 +15,7 @@ Fragment areas are weighted by opacity, including faint detached pieces.
 Increase `holes.maxArea` or `specks.maxArea` to review larger fragments too.
 For lettering or perforated fabric, switch off `holes`. Try `hair` for loose strands.
 Use `glass` for soft materials and shadows, or increase `haze.depth` for feathering.
+Confirmed fringe pixels are excluded from haze. Turn off `halo` to check opacity alone.
 A deliberate sawtooth pattern may need `jagged:false`. Regular diagonals are allowed.
 
 In `auto` the fringe check tries white, black, pure green and pure blue.
@@ -28,6 +29,8 @@ It cannot infer the subject or recognise all backgrounds in a photograph.
 
 After inspecting the marks, use `{"matte":"#00ff00","repair":true}` to opt in.
 When a qualifying fringe exists, `repaired.png` uses nearby solid colours at those pixels.
+Repair follows the same matte into adjacent fainter pixels for up to another `halo.reach`.
+It stops at a different colour, higher opacity or a fully transparent pixel.
 Opacity is unchanged. The source remains untouched. The report describes the source.
 The decoded PNG copy may lose metadata or invisible RGB at zero opacity.
 Compare the copy over light and dark backgrounds before accepting it.

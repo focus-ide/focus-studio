@@ -1,10 +1,10 @@
 import { topology, jagged, haze, halo, attached } from "./mask.js";
 import { pixels, encode } from "./rgba.js";
 
-const ids = ["holes","specks","jagged","haze","halo","attached"];
+const ids = ["holes","specks","jagged","halo","haze","attached"];
 const names = {
-  en: ["Small holes", "Stray pieces", "Jagged edge", "Translucent haze", "Matte fringe", "Attached background"],
-  ru: ["Мелкие отверстия", "Обрывки", "Рваный край", "Полупрозрачная дымка", "Цветная кайма", "Прилипший фон"]
+  en: ["Small holes", "Stray pieces", "Jagged edge", "Matte fringe", "Translucent haze", "Attached background"],
+  ru: ["Мелкие отверстия", "Обрывки", "Рваный край", "Цветная кайма", "Полупрозрачная дымка", "Прилипший фон"]
 };
 
 function settings(job) {
@@ -127,6 +127,7 @@ export async function run(job) {
       const fixed = job.set.repair ? (await pixels(await job.io.read(path))).data : null;
       if (fixed && fixed.length !== ctx.rgba.length) throw new Error("Image changed during repair");
       const r = halo(ctx,o,mattes,fixed);
+      ctx.fringe = r.fringe;
       parts = r.parts;
       if (r.eligible && !r.tested) job.unchecked(id,"no-reference");
       job.seen(id,r.tested,r.eligible);

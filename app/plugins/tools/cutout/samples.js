@@ -1,4 +1,5 @@
 import { png } from "../_lib/png.js";
+import { halo } from "./mask.js";
 
 const clear = [0,0,0,0], solid = [32,96,160,255], soft = [32,96,160,128];
 const white = [143,175,207,128], black = [16,48,80,128], green = [16,175,80,128];
@@ -16,10 +17,45 @@ const one = (name,f,set,expect,dim = [96,96]) => ({
 const clean = { verdict: "clean" };
 const hit = (id,n = 1) => ({ verdict: "look", finds: { [id]: n } });
 
+export function feather(x,y) {
+  const d = Math.max(Math.abs(x-47.5),Math.abs(y-47.5))-25.5;
+  if (d <= 0) return solid;
+  if (d > 6) return clear;
+  if (x === 16 && y === 32) return [228,30,125,1];
+  const a = [200,154,100,24,10,1][d-1];
+  const rgb = [0,255,0].map((c,k) => Math.round(c+(solid[k]-c)*a/255));
+  return [...rgb,a];
+}
+
+// Verify the repair bytes as well as the report, including pixels below clear.
+function checkFaint(kit) {
+  const n = 96*96, alpha = new Uint8Array(n), rgba = new Uint8Array(4*n);
+  for (let i = 0; i < n; i++) {
+    const color = feather(i%96,Math.floor(i/96));
+    alpha[i] = color[3];
+    rgba.set(color,4*i);
+  }
+  const ctx = {w:96,h:96,mask:new Uint8Array(n),queue:new Int32Array(n),alpha,rgba,clear:8,solid:247,scale:1};
+  const fixed = rgba.slice();
+  halo(ctx,{reach:3,shift:12,residual:10,least:4},[[0,255,0]],fixed);
+  for (let i = 0; i < n; i++) {
+    const expected = alpha[i] && i !== 32*96+16 ? solid : rgba.subarray(4*i,4*i+4);
+    if (fixed[4*i+3] !== alpha[i] || [0,1,2].some(k => fixed[4*i+k] !== expected[k]))
+      throw new Error("Faint matte, unrelated colour or opacity mismatch at "+i);
+  }
+  return [kit.file("feather.png",png(96,96,feather))];
+}
+
 export default [
   one("white matte",ring(white),{},hit("halo")),
   one("black matte",ring(black),{},hit("halo")),
   one("green matte with repair",ring(green),{ matte: "#00ff00", repair:true },hit("halo")),
+  {name:"repair to alpha one without changing a different colour",make:async kit => Promise.all(checkFaint(kit)),
+    set:{matte:"#00ff00",repair:true},expect:hit("halo")},
+  one("green feather counted once",feather,{matte:"#00ff00"},hit("halo")),
+  one("same feather with colour check off",feather,{halo:false},hit("haze")),
+  one("haze away from the fringe",(x,y) => x >= 42 && x < 54 && y >= 42 && y < 54 ? soft : feather(x,y),
+    {matte:"#00ff00"},{verdict:"look",finds:{halo:1,haze:1}}),
   one("green screen in auto",ring(green),{},hit("halo")),
   one("blue screen in auto",ring([16,48,207,128]),{},hit("halo")),
   one("white wall attached at the boundary",
