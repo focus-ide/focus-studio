@@ -20,6 +20,7 @@
     "unit.cm²": "cm²",
     "unit.px": "px",
     "unit.px²": "px²",
+    "text.encoding": "the file is not in UTF-8: save it in UTF-8 and try again",
     "glb.none": "{file}: such a file is opened by Blender, and this computer has none (blender.org)",
     "glb.packed": "the geometry or textures of this .glb are compressed (Draco, meshopt or KTX2): export it uncompressed",
     "glb.bad": "Blender could not open {file}: {why}"
@@ -45,6 +46,7 @@
     "unit.cm²": "см²",
     "unit.px": "точ.",
     "unit.px²": "кв. точ.",
+    "text.encoding": "файл сохранён не в UTF-8: пересохраните его в UTF-8 и повторите",
     "glb.none": "{file}: такой файл открывает Blender, а на этом компьютере его нет (blender.org)",
     "glb.packed": "в этом .glb сжаты сетка или текстуры (Draco, meshopt или KTX2): выгрузите его без сжатия",
     "glb.bad": "Blender не смог открыть {file}: {why}"
