@@ -905,7 +905,7 @@ project, the chat and the files of the work.
 
 A workflow is a scheme by which AIs and the user hand work to each other: for example one AI draws sketches, another compares them
 with the task and returns the poor ones, the user picks. Nobody has to pass anything on by hand. The user tells an AI of the chat what
-they need; it opens or writes the scheme, starts the run and says when it is over.
+they need; it opens or writes the scheme, starts the run and says when it is over. "Square", "parcel" and "valve" below are words of this guide: to the user say a step, what is handed over (the sketches, the remarks), at most so many rounds.
 
 - **The scheme** is read from the top down. The outer box is the block. An oval is a participant, it stands at the left under the head of the block it lives in, the outer one, a stage or a "For each": an AI made for this work alone, or the
   user. A square is one thing it does. Names in `[brackets]` are parcels: what goes along an arrow (a text, pictures, a choice). A dashed

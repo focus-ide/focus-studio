@@ -4,6 +4,9 @@ A workflow is a plugin of Focus: a file `<name>.ts`. It declares one block: who 
 other, along which arrows. Focus builds the file, draws the scheme in the Workflow frame and runs it. An AI of the chat writes the file and starts
 the runs; the AIs of the block are started by Focus for a run and end with it.
 
+**These words are for you, not for the user.** Square, parcel, call, valve, join are the words of this page and of the tools. To the user say it as they would: a step ("the step 'Turn the model'"), what is handed over (the
+sketches, the remarks), a task, "at most three rounds", "the answers of both checkers are put together". The same goes for the names you give in a scheme: the user reads them.
+
 ## Where the files lie
 
 Focus looks for a workflow by its name in three folders, in this order, anew each time: a file put there is found at once, without a restart.
