@@ -7,8 +7,8 @@ export type FlowKind = "image" | "model" | "video" | "audio" | "code" | "any";
 export interface FlowAt { line: number; col: number }
 
 /** What a parcel holds. files, pick: the least and the most; of: the parcel whose files are picked from. series: each file is a thing of its
- *  own, known by its name without the extension; folder: a folder that is read where it lies; hidden: the user does not see it before the run ends; revise: what is picked is to be made again, the rest of the series stands. */
-export interface FlowContent { text?: true; files?: [number, number]; kind?: FlowKind; pick?: [number, number]; of?: string; series?: true; revise?: true; roles?: FlowRole[]; folder?: true; hidden?: true }
+ *  own, known by its name without the extension; review: it speaks of the parcel of this name, in remarks (FlowRemark); folder: a folder that is read where it lies; hidden: the user does not see it before the run ends; revise: what is picked is to be made again, the rest of the series stands. */
+export interface FlowContent { text?: true; files?: [number, number]; kind?: FlowKind; pick?: [number, number]; of?: string; series?: true; revise?: true; roles?: FlowRole[]; folder?: true; hidden?: true; review?: string }
 /** Files of different sorts in one parcel, each sort by its name. ext, name: how a file of it is known. */
 export interface FlowRole { role: string; kind?: FlowKind; ext?: string; name?: string; count: [number, number] }
 /** A parcel lives inside the block under its name. */
@@ -25,8 +25,10 @@ export interface FlowAi {
  *  showsAll: parcels put before it with everything given under their names; wait: the user did not answer for so long, then this parcel goes.
  *  stage: the part of the work it belongs to, the innermost one; of a square inside of a "for each" that of the whole.
  *  team: it is done by several AIs that talk it over in the square's chat, who among them gives the parcel; says: so many messages of AIs a call may have there.
+ *  gate: a check whose findings are facts (it does not build, a test fails): with one of them open the work goes back to its author, else on; Focus says which, not the program.
+ *  blind: the first word of each of the team is seen by the others only when all have said theirs.
  *  main: of the user's square, the parcel it is about: shown first and large; without it the window finds it itself (window/flow/flowOutcome.ts). */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; at: FlowAt }
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -46,9 +48,10 @@ export interface FlowTool { name: string; files: string[]; set?: Record<string, 
 export interface FlowJoin { some: string; none: string; reject?: string[]; pass?: string[] }
 /** Carries one parcel. from: a square's id or "start"; to: a square's id or "end".
  *  rounds: the valve - the parcel that is the rounds-th to come goes to `then` instead. context: it comes along, it wakes nobody.
+ *  thenAlso: to these too, so that nobody who has to look at the work is left out.
  *  back: it leads up, backThen: its way to `then` does (both found by the build). button: the person's button for it. */
 export interface FlowArrow {
-  id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; button?: string; context?: true; back?: true; backThen?: true; at: FlowAt;
+  id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; thenAlso?: string[]; button?: string; context?: true; back?: true; backThen?: true; at: FlowAt;
 }
 /** stages: the parts of the work in their order; in: the one it lies in. The work goes along the arrows; a stage is where its squares are drawn and its AIs live.
  *  Every square is in one of them, or there are none.
@@ -66,8 +69,11 @@ export interface FlowFile { name: string; path: string; kind: FlowKind; size: nu
 export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?: string }
 /** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that
  *  was given again, which files are new (from 1); parts: of a "for each", thing by thing; along: what was put beside the words (by the user, or by checkers whose answers
- *  are summed up), it is not what the parcel holds; of: the number of the very parcel it chooses from, when nothing was chosen too. */
-export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[]; of?: number }
+ *  are summed up), it is not what the parcel holds; of: the number of the very parcel it chooses from, when nothing was chosen too, or of the version of the work it speaks of.
+ *  by: of a square of the user, the AI that gave it in their place; quote: the user's own words it had for that; word: the number the user's words have in the run; basis: up to which
+ *  of these numbers its giver knew them; points: what is said in it of the work; checked: what a program has really looked at. */
+export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[]; of?: number;
+  by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[] }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
@@ -77,6 +83,8 @@ export interface FlowCame { given: number; arrow: string; over?: number }
  *  (main/flow/slots.ts), it asks for one since then. */
 export interface FlowCall {
   id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; state: "waiting" | "open" | "done"; at: number;
+  /** Up to which of the user's words each of its participants took them into account. */
+  basis?: Record<string, number>;
   askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number; /** Of a team: with whom. */ who?: string };
   place?: { kind: FlowSlot; since: number };
   /** Which copy of its participant does it. */
@@ -84,8 +92,9 @@ export interface FlowCall {
   /** Of a "for each" square: its things. */
   subs?: FlowSub[];
 }
-/** A message in a square's chat. from: an AI's name, "" - the user; call: during which one, none - between them; agrees: with what is to be given. */
-export interface FlowSay { n: number; from: string; text: string; at: number; call?: number; agrees?: true; files?: FlowFile[] }
+/** A message in a square's chat. from: an AI's name, "" - the user; call: during which one, none - between them; agrees: with what is to be given; word: the number of the user's
+ *  words in the run; sealed: the others of the team do not see it yet. */
+export interface FlowSay { n: number; from: string; text: string; at: number; call?: number; agrees?: true; files?: FlowFile[]; word?: number; sealed?: true }
 /** The chat of a square, one for the whole run. heard: up to which message each of its AIs knows it. */
 export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 
@@ -103,7 +112,28 @@ export interface FlowRun {
   boxes: Record<string, FlowCame[]>;
   /** The chats of the squares, by their ids. */
   chats?: Record<string, FlowChat>;
+  /** What was said to the whole run, or of one thing of it, outside of the parcels and the chats. */
+  notes?: FlowNote[];
 }
+
+// ---- the case of a run (main/flow/case.ts): the user's words, the versions of the work, the remarks on it ----
+
+/** What becomes of a remark. disputed: the author does not agree; allowed: the user lets it be; nofault: it is none. */
+export type FlowFate = "open" | "disputed" | "fixed" | "allowed" | "nofault";
+/** Words to the whole run while it goes on. by: "" - the user, else the AI that leads it; quote: the user's own words it passes on; item: of one thing of a "for each" alone;
+ *  on: what the user decides of a remark with them. */
+export interface FlowNote { word?: number; by: string; text: string; at: number; quote?: string; files?: FlowFile[]; item?: string; on?: { id: number; state: "allowed" | "open" } }
+/** One remark in a parcel. Without id it is a new one (it gets a number when the parcel is taken); with it, what its giver says of that one: state, why, word - the number of the
+ *  user's words that allow it. item: of a series, which thing. Of a program: check - which of its checks; key - a name of the place that stays from version to version; value, limit, unit:
+ *  the number and what it was held against; worse: which way it gets worse. hard: it is a fact, not an opinion. */
+export interface FlowRemark { id?: number; what?: string; where?: string; item?: string; files?: FlowFile[]; state?: FlowFate; why?: string; word?: number; check?: string; key?: string; value?: number; limit?: number; unit?: string; worse?: "more" | "less"; hard?: true }
+/** A check that was really done, of one thing or of all. */
+export interface FlowChecked { check: string; item?: string }
+/** What was said of a remark. version: of the work it was said of; late: a newer one lay there already, or another one who looks at the same version left it open: it changes nothing. */
+export interface FlowStep { state: FlowFate; kind: "program" | "judge" | "author" | "user"; who: string; from: string; at: number; version: number; why?: string; word?: number; value?: number; late?: true }
+/** A remark with all that became of it. thing: whose case, "" - the run's own; work: the parcel it speaks of; version: the newest one it was looked at in; claim: the author says it is mended,
+ *  nobody has looked yet. */
+export interface FlowPoint extends Omit<FlowRemark, "id" | "what" | "state" | "why" | "word"> { id: number; thing: string; work: string; what: string; by: string; state: FlowFate; version: number; claim?: string; steps: FlowStep[] }
 
 /** A run as its tab above the scheme shows it. copy: the number its AIs have after their names; title: what it is about, in a few words; doing: the stage or the
  *  square it is at; wakes: it was at work when Focus closed and is about to go on by itself; stands: something in it does not go on; place: nothing in it is at work, it waits for a place of this sort; waits: the calls that wait for the user; workers: the AIs it started, by their ids. */

@@ -14,11 +14,12 @@ export const callIn = (s: FlowScheme, r: FlowRun, id: number): FlowCall | undefi
 
 /** Things' names: of a file, or the beginning of a line; each once. */
 function names(list: string[]): string[] {
-  const seen = new Map<string, number>();
-  return list.map((x, i) => {
-    const plain = x.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48).replace(/[. ]+$/, "") || String(i + 1), n = (seen.get(plain.toLowerCase()) ?? 0) + 1;
-    seen.set(plain.toLowerCase(), n);
-    return n > 1 ? `${plain} (${n})` : plain;
+  const plain = list.map((x, i) => x.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48).replace(/[. ]+$/, "") || String(i + 1)), taken = new Set<string>(), own = new Set(plain.map((x) => x.toLowerCase()));
+  return plain.map((x) => {
+    let name = x;
+    for (let n = 2; taken.has(name.toLowerCase()) || (name !== x && own.has(name.toLowerCase())); n++) name = `${x} (${n})`;
+    taken.add(name.toLowerCase());
+    return name;
   });
 }
 /** The things of a parcel: its files; without any the lines of its text, the marks of a list taken off. */

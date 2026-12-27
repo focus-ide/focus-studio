@@ -8,15 +8,28 @@ export const saysOf = (q: FlowSquare) => q.says ?? ALONE;
 export const chatOf = (r: FlowRun, square: string): FlowChat => (r.chats ??= {})[square] ??= { says: [], heard: {} };
 const inCall = (r: FlowRun, c: FlowCall) => (r.chats?.[c.square]?.says ?? []).filter((x) => x.call === c.id);
 
-export function say(r: FlowRun, square: string, from: string, text: string, call?: number, agrees = false, files: FlowFile[] = []): FlowSay {
-  const chat = chatOf(r, square), s: FlowSay = { n: (chat.says.at(-1)?.n ?? 0) + 1, from, text, at: Date.now(), ...(call ? { call } : {}), ...(agrees ? { agrees: true as const } : {}), ...(files.length ? { files } : {}) };
+const next = (chat: FlowChat) => Math.max(0, ...chat.says.map((x) => x.n)) + 1;
+/** blind: the team of a square where each says first what it thinks itself: until all of them have, their words are sealed. Then they are opened all at once, under new numbers, so that they
+ *  are news to everybody, whatever else was heard meanwhile. */
+export function say(r: FlowRun, square: string, from: string, text: string, call?: number, agrees = false, files: FlowFile[] = [], blind: string[] = []): FlowSay {
+  const chat = chatOf(r, square), spoke = (n: string) => chat.says.some((x) => x.call === call && x.from === n), sealed = !!from && call !== undefined && blind.includes(from) && !blind.every(spoke);
+  const s: FlowSay = { n: next(chat), from, text, at: Date.now(), ...(call ? { call } : {}), ...(agrees && !sealed ? { agrees: true as const } : {}), ...(files.length ? { files } : {}), ...(sealed ? { sealed: true as const } : {}) };
   chat.says.push(s);
+  if (sealed && blind.every(spoke)) for (const x of chat.says.filter((y) => y.sealed && y.call === call)) {
+    chat.says.push(...chat.says.splice(chat.says.indexOf(x), 1));
+    x.n = next(chat);
+    x.sealed = undefined;
+  }
   return s;
 }
+/** Whose own first word a call of such a team still lacks. Until it is there nobody gives and nobody agrees; who has spoken waits. */
+export const silent = (r: FlowRun, q: FlowSquare, c: FlowCall, all: string[]): string[] => (q.blind && all.length > 1 ? all.filter((n) => !inCall(r, c).some((x) => x.from === n)) : []);
+/** What one may read of a chat. name "": the user, who sees everything. */
+export const readable = (r: FlowRun, square: string, name: string): FlowSay[] => (r.chats?.[square]?.says ?? []).filter((x) => !name || !x.sealed || x.from === name);
 /** What the others and the user wrote that an AI does not know yet. */
 export function unheard(r: FlowRun, square: string, name: string): FlowSay[] {
-  const chat = r.chats?.[square], upTo = chat?.heard[name] ?? 0;
-  return chat?.says.filter((x) => x.n > upTo && x.from !== name) ?? [];
+  const upTo = r.chats?.[square]?.heard[name] ?? 0;
+  return readable(r, square, name).filter((x) => x.n > upTo && x.from !== name);
 }
 export function hear(r: FlowRun, square: string, name: string, upTo = chatOf(r, square).says.at(-1)?.n ?? 0) {
   const chat = chatOf(r, square);
@@ -27,13 +40,13 @@ export function unhear(r: FlowRun, square: string, name: string, call: number) {
   const chat = r.chats?.[square], first = chat?.says.find((x) => x.call === call)?.n;
   if (chat && first !== undefined) chat.heard[name] = Math.min(chat.heard[name] ?? 0, first - 1);
 }
-/** How many messages of AIs a call may still take. */
-export const left = (r: FlowRun, q: FlowSquare, c: FlowCall) => Math.max(0, saysOf(q) - inCall(r, c).filter((x) => x.from).length);
+/** How many messages of AIs a call may still take. The own first word of each of a blind team does not count. */
+export const left = (r: FlowRun, q: FlowSquare, c: FlowCall) => { const by = inCall(r, c).flatMap((x) => x.from || []); return Math.max(0, saysOf(q) - by.length + (q.blind ? new Set(by).size : 0)); };
 /** Those of a team whose last word in the call is not that they agree; what was agreed on before the user said something does not count any more. all: the
- *  team, the one who gives first. */
-export function against(r: FlowRun, c: FlowCall, all: string[]): string[] {
+ *  team, the one who gives first; since: when the user said something elsewhere last that holds for this call. */
+export function against(r: FlowRun, c: FlowCall, all: string[], since = 0): string[] {
   const says = inCall(r, c), user = says.filter((x) => !x.from).at(-1)?.n ?? 0;
-  return all.slice(1).filter((name) => { const last = says.filter((x) => x.from === name).at(-1); return !last?.agrees || last.n < user; });
+  return all.slice(1).filter((name) => { const last = says.filter((x) => x.from === name).at(-1); return !last?.agrees || last.n < user || last.at < since; });
 }
 /** Something was said that an AI has to answer or to go on after: the user's word, another one's; that somebody agrees wakes nobody but
  *  the one who gives, once all of them do or there is nothing more to be said. */

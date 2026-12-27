@@ -80,7 +80,7 @@ function dominators(arrows: Arrows, points: string[]): Map<string, Set<string>> 
 /** The valve's way to `then` is an arrow too (thenOf: of which one). */
 type Way = FlowArrow & { thenOf?: FlowArrow };
 export const withThen = (arrows: FlowArrow[]): Way[] =>
-  arrows.flatMap((a): Way[] => (a.then ? [a, { ...a, id: `${a.id}!`, to: a.then, back: a.backThen, thenOf: a }] : [a]));
+  arrows.flatMap((a): Way[] => (a.then ? [a, { ...a, id: `${a.id}!`, to: a.then, back: a.backThen, thenOf: a }, ...(a.thenAlso ?? []).map((to): Way => ({ ...a, id: `${a.id}!${to}`, to, back: undefined, thenOf: a }))] : [a]));
 
 /** The arrows that wake a square, past a full valve too: who answers there stands at their beginnings. */
 export const wakersOf = (s: FlowScheme, square: string): FlowArrow[] => withThen(s.arrows.filter((a) => !a.context)).filter((a) => a.to === square);
@@ -140,6 +140,15 @@ export function markBack(s: FlowScheme): FlowFault[] {
 export function circleOf(s: FlowScheme, valve: FlowArrow): Set<string> {
   const down = withThen(s.arrows.filter((a) => !a.context)).filter((a) => !a.back), below = reach(down, valve.to);
   return new Set([valve.to, valve.from, ...s.squares.map((q) => q.id).filter((id) => below.has(id) && reach(down, id).has(valve.from))]);
+}
+
+/** Who has to look at the work and would not, because a full valve leads past them: those who judge it on the way on from the valve's beginning, up to where `then` leads. An AI
+ *  judges when it speaks of the work in remarks or may return it, a program when it is a gate or gives remarks. */
+export function leapt(s: FlowScheme, valve: FlowArrow): string[] {
+  const down = withThen(s.arrows.filter((a) => !a.context)).filter((a) => !a.back), to = [valve.then!, ...(valve.thenAlso ?? [])];
+  const judges = (q: FlowSquare) => !!q.who && (!!q.gate || s.arrows.some((a) => a.from === q.id && (!!s.parcels.find((p) => p.name === a.parcel)?.content.review || (q.who !== CODE && a.back))));
+  const next = new Set(down.filter((a) => a.from === valve.from && !a.thenOf).map((a) => a.to)), on = new Set([...next, ...[...next].flatMap((id) => [...reach(down, id)])]);
+  return s.squares.filter((q) => on.has(q.id) && judges(q) && !to.includes(q.id) && (next.has(q.id) || to.some((x) => reach(down, q.id).has(x))) && !to.some((x) => reach(down, x).has(q.id))).map((q) => q.id);
 }
 
 /** The squares from which the work can still come down to this one. */

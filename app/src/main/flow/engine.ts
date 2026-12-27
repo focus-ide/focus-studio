@@ -3,8 +3,8 @@
 import type { FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowParcel, FlowRole, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
 import { above, circleOf, CODE, EACH, seatOf, stagesAround } from "./graph";
 
-/** What a participant gives. picked: which files of the parcel it chose from, from 1. */
-export interface Gift { parcel: string; text?: string; files?: FlowFile[]; picked?: number[]; along?: FlowFile[] }
+/** What a participant gives. picked: which files of the parcel it chose from, from 1; what else a parcel keeps for the case of the run is put to it there (case.ts). */
+export interface Gift extends Partial<Pick<FlowGiven, "of" | "by" | "quote" | "basis" | "points" | "checked">> { parcel: string; text?: string; files?: FlowFile[]; picked?: number[]; along?: FlowFile[] }
 
 export const squareOf = (s: FlowScheme, id: string): FlowSquare | undefined => s.squares.find((q) => q.id === id);
 /** The AIs a square needs, the one who gives first; none: the user's, one of code, a "for each". */
@@ -47,12 +47,12 @@ function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at
   const given: FlowGiven = { ...g, no: (r.givens.at(-1)?.no ?? 0) + 1, round: roundOf(r, g.parcel, g.from), at: now };
   r.givens.push(given);
   for (const a of s.arrows) if (a.from === g.from && a.parcel === g.parcel) {
-    let to = a.to, over: number | undefined;
+    let to = [a.to], over: number | undefined;
     if (a.rounds !== undefined) {
       const n = r.counts[a.id] = (r.counts[a.id] ?? 0) + 1;
-      if (n >= a.rounds) { to = a.then!; over = n; }
+      if (n >= a.rounds) { to = [a.then!, ...(a.thenAlso ?? [])]; over = n; }
     }
-    if (to === "end") { r.state = "done"; r.endAt = now; } else (r.boxes[to] ??= []).push({ given: given.no, arrow: a.id, ...(over ? { over } : {}) });
+    for (const x of to) if (x === "end") { r.state = "done"; r.endAt = now; } else (r.boxes[x] ??= []).push({ given: given.no, arrow: a.id, ...(over ? { over } : {}) });
   }
   return given;
 }
@@ -110,7 +110,7 @@ export function holds(p: FlowParcel): string {
   const c = p.content, kind = `${c.kind && c.kind !== "any" ? ` (${c.kind})` : ""}${c.series ? ", a series: each is one thing, named by its file without the extension" : ""}`;
   if (c.folder) return [...(c.text ? ["a text"] : []), "one folder, read where it lies"].join(" and ");
   if (c.roles) return [...(c.text ? ["a text"] : []), `files: ${c.roles.map((x) => `${x.role} - ${many(x.count)}${x.name ? ` named ${x.name}` : x.ext ? ` ${x.ext}` : x.kind && x.kind !== "any" ? ` (${x.kind})` : ""}`).join("; ")}`].join(" and ");
-  const parts = [...(c.text ? ["a text"] : []), ...(c.files ? [`${many(c.files)} file(s)${kind}`] : []), ...(c.pick ? [`pick: ${many(c.pick)} of the files of [${c.of}] by their numbers${c.revise ? ", those to be made again" : ""}`] : [])];
+  const parts = [...(c.text ? ["a text"] : []), ...(c.review ? [`points: remarks on [${c.review}]`] : []), ...(c.files ? [`${many(c.files)} file(s)${kind}`] : []), ...(c.pick ? [`pick: ${many(c.pick)} of the files of [${c.of}] by their numbers${c.revise ? ", those to be made again" : ""}`] : [])];
   return parts.join(" and ") || "nothing, its name says it all";
 }
 
@@ -130,9 +130,9 @@ export function rolesOf(roles: FlowRole[], files: FlowFile[]): FlowFile[] | stri
   return less ? `${less.role} is missing.` : out;
 }
 /** What of a parcel's text and files is not as it should be; undefined: nothing. */
-export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files" | "along">): string | undefined {
+export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files" | "along" | "points">): string | undefined {
   const c = p.content, files = g.files ?? [], should = `[${p.name}] holds ${holds(p)}`;
-  if (c.text && !g.text?.trim() && !g.along?.length) return `${should}: the text is empty.`;
+  if (c.text && !g.text?.trim() && !g.along?.length && !(c.review && g.points?.length)) return `${should}: ${c.review ? "it says nothing" : "the text is empty"}.`;
   if (c.folder) return files.length === 1 && files[0].kind === "any" && !files[0].size ? undefined : `${should}; give the path of one folder.`;
   if (c.roles) { const x = rolesOf(c.roles, files); return typeof x === "string" ? `${should}; ${x}` : undefined; }
   if (!c.files) return files.length ? `${should}: it carries no files.` : undefined;
@@ -189,7 +189,8 @@ export const before = (r: FlowRun, call: FlowCall): FlowGiven[] => [...new Set([
 
 /** The parcel a gift that refusal() let through makes. */
 export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<FlowGiven, "no" | "round" | "at"> {
-  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p, call), along = p.content.text && g.along?.length ? { along: g.along } : {};
+  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p, call), { of, by, quote, basis, points, checked } = g;
+  const along = { ...(p.content.text && g.along?.length ? { along: g.along } : {}), ...(of !== undefined ? { of } : {}), ...(by ? { by } : {}), ...(quote ? { quote } : {}), ...(basis !== undefined ? { basis } : {}), ...(points?.length ? { points } : {}), ...(checked ? { checked } : {}) };
   if (again) { // the new ones take their places among those that stand
     const files = again.was.files.map((f) => (g.files ?? []).find((x) => keyOf(x) === keyOf(f)) ?? f);
     return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.keys.includes(keyOf(f)) ? [i + 1] : [])), ...along };
