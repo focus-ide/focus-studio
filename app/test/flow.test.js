@@ -215,19 +215,13 @@ test("the input is looked over before anything is copied", async () => {
   assert.equal(fs.existsSync(path.join(places.tabRoot(t.home), "runs")), false);
 });
 
-test("what the AIs may do without a question is asked of the user once; the run waits for that", async () => {
+test("what the AIs may do without a question is what the scheme says; the run begins at once", async () => {
   const t = writing("t4", ', allow: ["npm test", "web"]');
   assert.match(errors(scheme('  block.ai("claude", { name: "A", prompt: "a", allow: ["npm test && del x"] });'))[0].text, /one command in plain words/);
-  assert.match(await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), /^Not started yet.*Ann: npm test, web/);
-  assert.deepEqual(run.flowShot("t4").consent.rights, [{ who: "Ann", kind: "claude", what: ["npm test", "web"] }]);
-  await run.flowConsent("t4", false, run.flowShot("t4").consent.no);
-  assert.equal(run.flowShot("t4").consent, undefined);
-  await run.startRun(t, "Notes", "m1", { text: "x", files: [] });
-  await run.flowConsent("t4", true, run.flowShot("t4").consent.no);
+  assert.equal(typeof await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), "object");
   await turn();
   assert.deepEqual([run.flowShot("t4").run.state, t.workers[0].worker.allow], ["running", ["npm test", "web"]]);
   run.stopRun("t4");
-  assert.equal(typeof await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), "object"); // the same list: not asked again
 });
 
 test("a run that Focus's end interrupted goes on: what was given stays, the call under way is taken up in its conversation", async () => {
@@ -414,20 +408,11 @@ test("squares without an AI: code of its own, a program the user agreed to, a ch
   processes.findExecutable = (name) => (name === "node" ? process.execPath : "claude.exe");
   const ended = async (r) => { for (let i = 0; i < 200 && r.r.state === "running" && !r.r.calls.at(-1)?.trouble; i++) await new Promise((ok) => setTimeout(ok, 30)); return r.r; };
   const start = (file) => run.startRun(t, "Checks", "m1", { text: "2+3", files: [file] });
-  assert.match(await start("ok.txt"), /^Not started yet.*checks: node check\.js \{file:Task\}/);
-  await run.flowConsent("t7", true, run.flowShot("t7").consent.no);
-  const one = await ended(run.flowNow("t7").live);
+  const one = await ended(await start("ok.txt"));
   assert.deepEqual([one.state, one.givens[1].text, one.givens[2].parcel], ["done", "5", "Good"]);
   assert.match(one.givens[2].text, /^0 checked .*ok\.txt$/);
   assert.equal(fs.readFileSync(one.givens[1].files[0].path, "utf8"), "5");
-  assert.match((await ended(await start("bad.txt"))).givens[2].text, /^3 checked/); // the same script: not asked again
-  const l = await start("ok.txt");
-  fs.appendFileSync(path.join(t.home, "check.js"), "\n// changed by somebody");
-  await ended(l);
-  assert.equal(l.r.calls.at(-1).trouble.k, "failed");
-  assert.equal(run.flowShot("t7").consent.rights[0].who, "checks");
-  await run.flowConsent("t7", true, run.flowShot("t7").consent.no);
-  assert.equal((await ended(l)).state, "done");
+  assert.match((await ended(await start("bad.txt"))).givens[2].text, /^3 checked/);
 });
 
 const TEAM = (extra = "") => `export default (flow) => {
@@ -700,7 +685,7 @@ test("the scheme's own folder in a command is {folder}, however it was told; ano
   assert.match(s.faults[0].text, /^workflow\/Kitten\/ does not go with this scheme[\s\S]*into workflow\/Kit\/ /);
 });
 
-test("a run works with the scheme's folder as it was at its beginning; programs inside of a \"for each\" are asked about too", async (test_) => {
+test("a run works with the scheme's folder as it was at its beginning; programs inside of a \"for each\" too", async (test_) => {
   withScheme();
   const built = main("flow/scheme").openScheme;
   main("flow/scheme").openScheme = openScheme; // the process of its own, with what it may read
@@ -722,12 +707,8 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   processes.findExecutable = (name) => (name === "node" ? process.execPath : "claude.exe");
   const start = () => run.startRun(t, "Kit", "m1", { text: "a", files: [] }), now = () => run.flowNow("own").live, until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((go) => setTimeout(go, 30)); };
   const here = path.join(places.tabRoot(t.home), "Kit");
-  assert.match(await start(), /^Not started yet.*checks: node \{folder\}\/check\.js; once more/);
+  assert.equal(typeof await start(), "object");
   assert.equal(fs.existsSync(here), false); // nothing is put into the tab's folder but what a run takes
-  const asked = run.flowShot("own").consent;
-  await run.flowConsent("own", true, asked.no + 1); // the word about another request
-  assert.equal(run.flowShot("own").consent.no, asked.no);
-  await run.flowConsent("own", true, asked.no);
   await until(() => now()?.r.calls.at(-1)?.square === "/reads");
   const l = now(), copy = path.join(l.dir, "folder");
   assert.match(l.r.givens.at(-1).text, /v1 module\.exports = 1;[\s\S]*\| workflow\/runs\/1\/folder$/);
@@ -754,9 +735,6 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   await run.answerByAi("own", "m1", { call: on.r.calls.at(-1).id, text: "the file is back" });
   await until(() => on.r.state === "done");
   assert.equal(on.r.givens.at(-1).text, "v1");
-  // the helper is other than the one that was agreed to: asked about anew, although the script itself is the same
-  fs.writeFileSync(path.join(own, "part.js"), "module.exports = 2;");
-  assert.match(await start(), /^Not started yet/);
   fs.rmSync(path.join(own, "part.js"));
   fs.symlinkSync(places.tabRoot(t.home), path.join(own, "out"), "junction");
   assert.match(await start(), /^Not started\. The scheme's folder cannot be taken along: out is no plain file/);

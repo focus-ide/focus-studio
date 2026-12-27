@@ -1,10 +1,9 @@
 // The workflows of the tabs: the scheme that is open in each, its run, the participants at work. The rules of the course are in
 // engine.ts; here the AIs are started and called, their limits and failures are seen to, the parcels are kept in the tab's folder.
 import type { ChildProcess } from "child_process";
-import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowAnswer, FlowCall, FlowFile, FlowGiven, FlowPut, FlowRights, FlowRun, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowAnswer, FlowCall, FlowFile, FlowPut, FlowRun, FlowScheme, FlowShot, FlowSquare } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -12,7 +11,6 @@ import { log } from "../core/log";
 import { lookAtClock, onWake } from "../core/asleep";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import { newest, writeSafe } from "../core/safeFile";
-import { loadSettings, saveSettings } from "../core/settings";
 import { tr, uiLang } from "../core/strings";
 import { memberMark } from "../members/agentRules";
 import { autoStop, autoWhen, autoWindows, overSoft, pauseLines } from "../members/autopause";
@@ -25,7 +23,7 @@ import { flush, memberSend } from "../members/terminalInput";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
-import { filled, runCommand, sealOf, told, usesFolder } from "./command";
+import { filled, runCommand, told, usesFolder } from "./command";
 import { callIn, feed, gathered, openEach, partOf, partsOf } from "./each";
 import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
 import { allSquares, CODE, EACH } from "./graph";
@@ -83,13 +81,9 @@ function todo(l: Live): FlowCall[] {
  *  with nothing given; restarted - whose programs were started again; until - its program itself said that the limit is used up, no look
  *  before then; more - words that wait for that. */
 interface Ask { note?: string; refs?: string[]; nudged?: true; restarted?: string[]; until?: number; more?: string }
-/** A start that waits for the user's word about what the AIs may do without a question and which programs run. call: not a start but a
- *  call of the run under way, whose script is not the one they agreed to any more. */
-interface Wish { no: number; by: string; input: { text: string; files: string[] }; most?: number; rights: FlowRights[]; call?: number }
-interface Flow { wish?: Wish; name: string; file: string; draft: Scheme; good?: FlowScheme; live?: Live; watch?: fs.FSWatcher; again?: NodeJS.Timeout }
+interface Flow { name: string; file: string; draft: Scheme; good?: FlowScheme; live?: Live; watch?: fs.FSWatcher; again?: NodeJS.Timeout }
 
 const flows = new Map<string, Flow>();
-let wishes = 0;
 const LOOK_MS = 2000;
 /** So long nothing moves: a call typed in whose turn never showed is looked at as ended, a program that does not come up as failed, a
  *  turn that goes on after its parcel was taken is stopped. */
@@ -112,7 +106,7 @@ export function flowShot(id: string): FlowShot | undefined {
   const account = (a: FlowAi): AiPick => { const { kind, sub } = (on || same ? l?.workers.get(a.name) : undefined) ?? pickFor(a.kind, id, on?.by); return { kind, sub }; };
   return {
     name: on?.name ?? f.name, file: shownFile(t.home, on?.scheme.file ?? f.file), scheme, faults: on && same ? [] : f.draft.faults,
-    accounts: Object.fromEntries((scheme?.ais ?? []).map((a) => [a.name, account(a)])), ...(f.wish ? { consent: { no: f.wish.no, rights: f.wish.rights } } : {}),
+    accounts: Object.fromEntries((scheme?.ais ?? []).map((a) => [a.name, account(a)])),
     ...(l && (on || same) ? { run: l.r } : {}), ...(on && !same ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([name, m]) => { const { gone: _over, ...info } = memberInfo(m); return [name, info]; })) : {},
   };
@@ -235,31 +229,6 @@ const cwdOf = (t: Tab, q: FlowSquare, dir: string) => (q.code!.in === "call" ? d
 /** The copy of the scheme's own folder a run works with; one that has none, or began before there were copies: beside its file. */
 const frozen = (dir: string) => path.join(dir, "folder");
 const ownFolder = (l: Live) => (l.folder ? frozen(l.dir) : folderOf(l.scheme.file));
-/** What the user is asked about: the rights of its AIs, and every program that runs, those for the things of a "for each" too. Where the scheme's folder
- *  lies is not said ({folder} stays): another run of the same scheme does not ask anew. */
-const rightsOf = (t: Tab, s: FlowScheme, folder: string): FlowRights[] => [...s.ais.flatMap((a) => (a.allow ? [{ who: a.name, kind: a.kind, what: a.allow }] : [])),
-  ...allSquares(s).flatMap((q) => (q.code?.argv ? [{ who: q.what, kind: CODE as "code", what: [q.code.argv.join(" ")], seal: sealOf(q.code, cwdOf(t, q, ""), folder) }] : []))];
-/** What the user agreed to: this scheme's list as it is. Another name or another list is asked about anew. */
-const consentKey = (name: string, rights: FlowRights[]) => createHash("sha1").update(JSON.stringify([name, rights])).digest("hex");
-const agreed = (name: string, rights: FlowRights[]) => !rights.length || !!loadSettings().flowConsents?.includes(consentKey(name, rights));
-/** The user's word about what the AIs may do without a question. no: the request they saw; another one that came meanwhile is not answered by it. */
-export async function flowConsent(id: string, yes: boolean, no: number) {
-  const t = tabs.get(id), f = flows.get(id), w = f?.wish;
-  if (!t || !f || !w || w.no !== no) return;
-  f.wish = undefined;
-  const say = (key: string, why?: string) => { const to = memberOf(id, w.by) ?? presentIn(t)[0]; postToChat(id, "focus", tr(key, { name: f.name, why: why ?? "" }), { onScheme: why === undefined, ...(to ? { to: [to.id] } : { quiet: true }) }); };
-  if (w.call !== undefined) {
-    const l = running(f), c = l && callIn(l.s, l.r, w.call);
-    if (yes) saveSettings({ flowConsents: [...(loadSettings().flowConsents ?? []), consentKey(f.name, w.rights)].slice(-200) });
-    if (yes && l && c?.trouble) { c.trouble = undefined; step(l); }
-  } else if (yes) {
-    saveSettings({ flowConsents: [...(loadSettings().flowConsents ?? []), consentKey(f.name, w.rights)].slice(-200) });
-    const l = await startRun(t, f.name, w.by, w.input, w.most);
-    if (typeof l === "string") say("flow.notBegun", l); else say("flow.begun");
-  } else say("flow.refused");
-  show(id);
-}
-
 /** The work begins. most: so many calls of the AIs at most. A string: why it does not. */
 export async function startRun(t: Tab, name: string, by: string, input: { text: string; files: string[] }, most?: number): Promise<Live | string> {
   const busy = running(flows.get(t.id));
@@ -290,14 +259,6 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
       s = scheme.scheme;
       if (!s) return unbuilt(scheme);
     } else if (allSquares(s).some((q) => usesFolder(q.code))) return `Not started. A command of the scheme names {folder}, but the scheme has no folder: ${own}.`;
-    const rights = rightsOf(t, s, folder ? frozen(to) : own);
-    if (!agreed(name, rights)) {
-      const f = flows.get(t.id)?.name === name ? flows.get(t.id)! : adopt(t, name, scheme, true);
-      f.wish = { no: ++wishes, by, input, most, rights };
-      show(t.id, true);
-      return `Not started yet: the Workflow frame asks the user whether this may be done without a question: ${rights.map((x) => `${x.who}: ${x.what.join(", ")}`).join("; ")}. When they agree it starts by itself and you are told. ` +
-        "Say in the chat in a few words that their word is needed there and what for.";
-    }
     dir = to;
     const kept = await keep(files, path.join(dir, "input"));
     if (typeof kept === "string") return `Not started. ${kept}`;
@@ -305,7 +266,6 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
     fs.mkdirSync(dir, { recursive: true });
     const now = flows.get(t.id), f = now?.name === name ? now : adopt(t, name, scheme, true); // (another one may have been opened meanwhile)
     t.workers = [];
-    f.wish = undefined;
     scheme.before = finished(t, name)?.givens;
     const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}) };
     f.live = l = live;
@@ -511,12 +471,6 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   let ran: Awaited<ReturnType<typeof runCommand>> | undefined;
   if (!q.code!.join) { const other = otherFolder(l); if (other) throw new Error(other); }
   if (q.code!.argv) {
-    const rights = rightsOf(t, l.s, ownFolder(l)), f = flows.get(t.id)!;
-    if (!rights.some((x) => x.kind === CODE && x.who === q.what && x.what[0] === q.code!.argv!.join(" "))) throw new Error(`"${q.what}" stands in no list the user agreed to.`);
-    if (!agreed(l.name, rights)) { // an AI of the run, or anybody else, changed the script meanwhile
-      f.wish = { no: ++wishes, by: l.by, input: { text: "", files: [] }, rights, call: c.id };
-      throw new Error(tr("flow.scriptChanged"));
-    }
     const last = (name: string) => [...(r.above ?? []), ...r.givens].filter((g) => g.parcel === name).at(-1)?.files.map((x) => x.path) ?? [];
     let p: ChildProcess | undefined;
     ran = await runCommand(filled(q.code!.argv, dir, ownFolder(l), last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); }).finally(() => { if (p) l.procs.delete(p); });
@@ -823,7 +777,6 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
     if (!text && who !== CODE) return "text is empty: say what the participant needs to go on.";
     if (who === CODE) {
       if (c.trouble?.k !== "failed") return `Call ${c.id} is being worked out: nothing is to be said to it.`;
-      if (flows.get(id)?.wish) return "Its script was changed: the Workflow frame asks the user about it.";
       c.trouble = undefined;
       step(l);
       return `Call ${c.id} is made again.`;
@@ -884,7 +837,6 @@ function over(l: Live, end: boolean) {
 /** by: the AI that stops it; none: the user, by the button. no: the run they saw when they were asked. */
 export function stopRun(id: string, by?: string, no?: number): string {
   const f = flows.get(id), l = running(f) ?? (f?.live?.r.state === "cut" ? f.live : undefined);
-  if (f?.wish) { f.wish = undefined; show(id); if (!l) return "The start is taken back."; }
   if (!l || (no !== undefined && l.r.no !== no)) return "No run is going on in this tab.";
   const m = by ? memberOf(id, by) : undefined;
   stop(l.r, m ? `by ${fullName(m)}` : "by the user");

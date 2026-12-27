@@ -212,7 +212,6 @@ contextBridge.exposeInMainWorld("focusApi", {
   templateList: () => ipcRenderer.invoke("template-list"),
   templateFolder: () => ipcRenderer.send("template-folder"),
   flowStop: (id: string, no: number) => ipcRenderer.send("flow-stop", id, no),
-  flowConsent: (id: string, yes: boolean, no: number) => ipcRenderer.send("flow-consent", id, yes, no), // what its AIs may do without a question
   flowCut: (id: string) => ipcRenderer.invoke("flow-cut", id),
   flowResume: (id: string) => ipcRenderer.invoke("flow-resume", id),
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),

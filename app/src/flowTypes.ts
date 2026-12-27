@@ -102,10 +102,6 @@ export interface FlowShot {
   workers: Record<string, MemberInfo>;
   /** Whose limits its AIs spend, by their names: of those not called yet too. */
   accounts: Record<string, AiPick>;
-  /** The run waits for the user's word: what its AIs want to do without a question. no: of this very request, the answer names it. */
-  consent?: { no: number; rights: FlowRights[] };
 }
-/** What an AI of a scheme asks to do without a question: "web", or commands by their beginnings. */
-export interface FlowRights { who: string; kind: MemberKind | "code"; what: string[]; /** Of the scripts it runs: other contents are asked about anew. */ seal?: string }
 /** The user's answer at their square. files: paths; picked: numbers from 1; along: files beside the text of a parcel that holds none. */
 export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }

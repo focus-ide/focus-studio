@@ -72,7 +72,7 @@ interface AiOptions {
   memory?: "run" | "call" | "item";
   /** So many of it work side by side in a "for each". */
   copies?: number;
-  /** Without a question, once the user agreed: "web", or commands by their beginnings. */
+  /** Without a question: "web", or commands by their beginnings. */
   allow?: string[];
   /** false: none of the user's own MCP servers (Claude). */
   mcp?: boolean;
@@ -104,7 +104,7 @@ interface Block {
   readonly end: Square;
   readonly person: Person;
   all(parcel: Parcel): AllOf;
-  /** Without an AI: your code, or a program the user agreed to. */
+  /** Without an AI: your code, or a program. */
   readonly code: { does(what: string, options: CodeOptions): Square };
   /** Without an AI: one answer of every square that leads to it, their words together under their names. */
   join(what: string, options: JoinOptions): Square;

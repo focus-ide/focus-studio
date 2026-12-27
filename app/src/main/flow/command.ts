@@ -1,12 +1,10 @@
-// A program a workflow's square of code runs: one the user agreed to, word by word as the scheme names it, without a shell in between.
+// A program a workflow's square of code runs: word by word as the scheme names it, without a shell in between.
 import { type ChildProcess, spawn } from "child_process";
-import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowCode } from "../../flowTypes";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import type { Ran } from "./build";
-import { printsOf } from "./places";
 
 /** So much of what a program says goes to the scheme's code; so much of that into a parcel; so much is kept in its file. */
 const TAIL = 1_000_000, TOLD = 12_000, MOST_KEPT = 5_000_000;
@@ -25,16 +23,6 @@ export function filled(argv: string[], dir: string, folder: string, files: (parc
 
 /** It works with what lies in the scheme's own folder. */
 export const usesFolder = (code?: FlowCode) => !!code?.argv?.some((w) => w.includes("{folder}"));
-/** What the scripts it names hold (and those of package.json, when npm and its like run them; and all of the scheme's own folder, when it works with
- *  that): the user agreed to these very ones. */
-export function sealOf(code: FlowCode, cwd: string, folder: string): string {
-  const sum = createHash("sha1"), argv = code.argv ?? [];
-  if (usesFolder(code)) try { sum.update(JSON.stringify(printsOf(folder))); } catch { /* there is none: the run does not begin */ }
-  for (const w of argv) try { const f = path.resolve(cwd, w); if (!w.includes("{") && fs.statSync(f).isFile() && fs.statSync(f).size < 50_000_000) sum.update(`${w}\0`).update(fs.readFileSync(f)); } catch { /* not a file */ }
-  if (/^(npm|npx|pnpm|yarn|bun)$/i.test(argv[0] ?? "")) try { sum.update(JSON.stringify(JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8")).scripts ?? {})); } catch { /* none */ }
-  return sum.digest("hex");
-}
-
 /** Runs it to the end or to its time limit. started: gets the process, to stop it with the run. out: where all it says is kept. */
 export async function runCommand(argv: string[], cwd: string, seconds: number, out: string, started: (p: ChildProcess) => void): Promise<Ran> {
   const [name, ...args] = argv, exe = /[\\/]/.test(name) ? path.resolve(cwd, name) : findExecutable(name, commonBinDirs);

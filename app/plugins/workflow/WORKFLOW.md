@@ -126,8 +126,8 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
 - `memory: "call"`: each call is a new conversation. For a participant that is called many times (a series, chapters, a checker of independent things): in one long conversation every
   call costs more than the one before. It knows only what is in the call, so its squares show what it needs: `{ shows: [input, plan] }`. Without it: one conversation for the run,
   right for one that mends its own work.
-- `allow`: what it does without asking the user: `"web"` (search and open pages), or commands by their beginnings, `["npm test", "git diff"]`. The user agrees to the list once, in the
-  Workflow frame before the first run; a changed list is asked about again. Without it a participant that runs tests or opens pages stops at a question, at night until morning. Name only
+- `allow`: what it does without asking the user: `"web"` (search and open pages), or commands by their beginnings, `["npm test", "git diff"]`. The scheme
+  gives these rights and nobody is asked. Without it a participant that runs tests or opens pages stops at a question, at night until morning. Name only
   what the job needs. (On Windows Gemini compares the whole command, so give it as it will be typed.)
 - `mcp: false`: a Claude that needs none of the user's own MCP servers starts without them: their descriptions cost thousands of tokens at every step.
 - `what`: a few words for the drawing, not instructions.
@@ -226,7 +226,6 @@ const tests = block.code.does("measures", { command: ["python", "{folder}/measur
 - The file and its folder belong together: whoever copies the scheme copies both. `template_save` and opening a template do so by themselves.
 - Nothing else goes along. A scheme that names another folder under `workflow/` breaks in the next tab, and a run takes no copy of that one: the build warns of it.
 - Only files and folders may lie in it, no links. A scheme cannot be called "runs": the runs lie in that folder.
-- The user agrees to a command together with all that lies in the folder: when a file of it has changed, they are asked anew at the next start.
 - The run's copy is not to be written to: what a program or a participant makes goes into the call's folder. A file of the copy that was changed or deleted Focus brings back from the folder beside the scheme, if it is still
   the same there; else the call stands, and you are told which file is to be put where, or which one is to be taken away. Then `workflow_answer(call)` makes the call again.
 - What belongs to one task alone is not for this folder: it comes with the input.
@@ -358,15 +357,13 @@ const tests = block.code.does("runs the tests", {
   An answer that is missing, or one about an earlier version of the work, stops the call, and you are told whose: everyone who checks has to get every new version. Inside a "for each" it is `one.join`; there the checkers need a
   parcel in common, it is what comes out.
 - On the scheme, in the calls and in what you read such a square stands under the name Focus. No participant may have that name.
-- The user sees the exact commands before the first run and agrees to them once. If a script named in a command, or the scripts of package.json, change, they are asked again, in the middle of a run
-  too.
+- It runs at once, the user is not asked: the command stands on its square. So name what the job needs and nothing that deletes or sends what the user did not speak of.
 - If it fails (no such program, an error in your code), the call stands and you are woken: correct what is wrong outside, `workflow_answer(call)` runs it again.
 
 ## Leading a run
 
 - `workflow_start(name, text, files)`: the task in the user's words and the files the input asks for; `again: true` repeats the last task.
-  `max_calls`: at most so many calls of its AIs, then the run stands and you are woken: for a long one whose price nobody knows yet. If its AIs ask for rights (`allow`), the start waits for the user's word
-  in the frame.
+  `max_calls`: at most so many calls of its AIs, then the run stands and you are woken: for a long one whose price nobody knows yet.
 - Calls are numbered by the run: 101, 102, … in run 1, 301, … in run 3; those inside a "for each" have long numbers, 1020001.
 - The user decides at their square in the frame. When they tell you the decision in the chat, pass it on:
   `workflow_answer(call, message, parcel, text, files, pick)`, `message` being the number of their chat message, `pick` the numbers of the chosen files, from 1. For a parcel of words alone `files` are those

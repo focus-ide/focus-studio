@@ -94,7 +94,6 @@ export function toAsk(s: FlowScheme, r: FlowRun): FlowCall[] {
   return out;
 }
 
-const list = (names: string[]) => names.map((n) => `[${n}]`).join(", ");
 const many = ([lo, hi]: [number, number]) => (lo === hi ? `exactly ${lo}` : lo === 0 ? `up to ${hi}` : `${lo} to ${hi}`);
 /** What a parcel is to hold, in words. */
 export function holds(p: FlowParcel): string {

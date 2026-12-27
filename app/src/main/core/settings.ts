@@ -10,8 +10,6 @@ import { readJson, writeSafe } from "./safeFile";
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 /** The file is on users' disks, so its keys keep the names they were given (duoVersions, duoLayout). */
 interface Settings {
-  /** What the user let the AIs of their workflows do without a question (flow/run.ts). */
-  flowConsents?: string[];
   lang?: string; autoUpdate?: boolean; workDir?: string; claudeGuide?: boolean; iconVersion?: string; lastSkin?: string;
   /** Versions: each tab's folder a local git repository with a version per finished stage (off unless turned on). */
   duoVersions?: boolean;
