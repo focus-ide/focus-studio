@@ -106,7 +106,7 @@ test("a valve inside a wider circle counts anew each time that circle goes round
 });
 
 test("the course: a valve lets the work back a counted number of times, the user's return counts anew", () => {
-  const { scheme: s } = build(sketches), r = begin(s, 1, { text: "a helmet", files: [] });
+  const { scheme: s } = build(sketches), r = begin(s, 1, { text: "a kettle", files: [] });
   const [draws, checks, decides] = s.squares.map((q) => q.id), last = () => r.calls.at(-1), two = [image("1"), image("2")];
   const step = (g) => give(s, r, last(), g);
   assert.deepEqual(ask(s, r), [draws]); // the critic has the input too, but it wakes nobody
@@ -163,14 +163,14 @@ test("where a workflow is found: the tab's own first, then the user's, then thos
 test("a run: files are kept in its folder, a wrong parcel is not taken, the user's word in the chat counts, the leader hears of the end", async () => {
   const t = addTab("t1", [["m1", "claude", "John"]]);
   for (const n of ["1", "2", "3"]) fs.writeFileSync(path.join(t.home, `${n}.png`), n);
-  assert.match(await run.startRun(t, "Sketches", "m1", { text: "a helmet", files: ["none.png"] }), /no such file/);
+  assert.match(await run.startRun(t, "Sketches", "m1", { text: "a kettle", files: ["none.png"] }), /no such file/);
   assert.match(await run.startRun(t, "Sketches", "m1", { text: "", files: ["1.png"] }), /text is empty/);
-  const l = await run.startRun(t, "Sketches", "m1", { text: "a helmet", files: ["1.png"] });
+  const l = await run.startRun(t, "Sketches", "m1", { text: "a kettle", files: ["1.png"] });
   assert.equal(l.r.no, 1);
   assert.match(await run.startRun(t, "Bug fix", "m1", { text: "another scheme", files: [] }), /"Sketches" is at work in this tab, run 1/);
   await new Promise(setImmediate);
   assert.equal(told[0][0], "Elsa-1");
-  assert.match(told[0][1], /Call 101: draws sketches[\s\S]*a helmet[\s\S]*input[\\/]1\.png[\s\S]*\[Sketches\]: exactly 2 file\(s\) \(image\)/);
+  assert.match(told[0][1], /Call 101: draws sketches[\s\S]*a kettle[\s\S]*input[\\/]1\.png[\s\S]*\[Sketches\]: exactly 2 file\(s\) \(image\)/);
   const [elsa] = t.workers, by = (m, call, g) => run.giveByWorker("t1", m.id, call, { parcel: "", text: "", files: [], picked: [], cannot: "", ...g });
   assert.match(await by(elsa, 101, { parcel: "Sketches", files: ["1.png"] }), /^Not taken.*got 1 file/);
   assert.match(await by(elsa, 101, { parcel: "Sketches", files: ["2.png", "3.png"] }), /^Taken/);
@@ -383,10 +383,10 @@ test("a picture of the tab put into a message by a link stays where it lies, in 
 
 test("copies of a scheme: they all begin; each has its AIs, its calls, its number", async () => {
   const t = writing("c1"), start = (text, o) => run.startRun(t, "Notes", "m1", { text, files: [] }, undefined, o), copies = () => run.flowShot("c1").copies.map((c) => [c.no, c.copy, c.title, c.state]), of = (name) => t.workers.find((m) => m.name === name);
-  const [a, b, c] = await Promise.all([start("a helmet, white and round, for the pilot"), start("boots", { title: "Boots" }), start("gloves", { title: "Gloves" })]);
+  const [a, b, c] = await Promise.all([start("a kettle, white and round, for the kitchen"), start("boots", { title: "Boots" }), start("gloves", { title: "Gloves" })]);
   await turn();
   assert.deepEqual(copies().slice(1), [[2, 2, "Boots", "running"], [3, 3, "Gloves", "running"]]);
-  assert.match(copies()[0][2], /^a helmet, white and.*…$/);
+  assert.match(copies()[0][2], /^a kettle, white and.*…$/);
   assert.deepEqual(told.map(([who, text]) => [who, /Call (\d+)/.exec(text)[1]]), [["Ann-1", "101"], ["Ann-2", "201"], ["Ann-3", "301"]]);
   assert.equal(run.flowShot("c1").run.no, 1); // the first stays in view
   // the calls of one are not those of another
@@ -397,7 +397,7 @@ test("copies of a scheme: they all begin; each has its AIs, its calls, its numbe
   assert.match(tabState("c1").msgs.at(-1).text, /Notes: Boots/);
   assert.match(await stateNow(t), /side by side:\n- run 1, copy 1[\s\S]*- run 2, copy 2 "Boots": at work, reads; waits for the user: "reads" \(call 202\)\n- run 3, copy 3 "Gloves": at work[\s\S]*Claude at most 3, now 2; one run needs 1[\s\S]*Run 2 is going on/);
   // which one, when there are several
-  assert.match(run.stopRun("c1", "m1"), /^Which run\? There are 1 \("a helmet.*2 \("Boots"\), 3 \("Gloves"\)/);
+  assert.match(run.stopRun("c1", "m1"), /^Which run\? There are 1 \("a kettle.*2 \("Boots"\), 3 \("Gloves"\)/);
   assert.match(run.stopRun("c1", "m1", 1), /^Run 1 is stopped/);
   assert.deepEqual([a.r.state, b.r.state], ["stopped", "running"]);
   assert.equal(c.r.givens[0].text, "gloves");
@@ -1335,7 +1335,7 @@ test("the result: the work that was accepted, what else was made as it was last,
   assert.deepEqual(o.steps, [{ name: "Sketch", rounds: 2, picked: { nos: [3], of: 3 }, returned: 0 }, { name: "Model", rounds: 3, returned: 0 }, { name: "Edits", rounds: 1, returned: 1, said: "turns: Faults" }]);
   assert.deepEqual([o.words.map((x) => [x.q.who, x.given.parcel]), o.calls], [[["Cid", "Fine"], ["Bob", "Fine"]], 15]);
   assert.deepEqual(expected(s), ["Chosen"]);
-  assert.equal(runTitle({ givens: [{ text: "\n  a helmet of an old miner, worn, with a lamp in front and a strap under the chin\nmore" }] }), "a helmet of an old miner, worn, with a lamp in front and a…");
+  assert.equal(runTitle({ givens: [{ text: "\n  a kettle of an old inn, worn, with a crane in front and a strap under the lid\nmore" }] }), "a kettle of an old inn, worn, with a crane in front and a…");
   // a model rather than the later pictures of it, a copy of the same file once; or what the scheme says
   const MADE = `const task = block.input("Task", { text: true }), model = block.parcel("Model", { files: [1, 5] }), shots = block.parcel("Shots", { files: 2, kind: "image" }), notes = block.parcel("Notes", { text: true }), ok = block.parcel("Ok"), more = block.parcel("More", { text: true });
   const ann = block.ai("codex", { name: "Ann", prompt: "x" }), makes = ann.does("makes"), shoots = ann.does("shoots", { shows: [model] }), looks = block.person.does("looks", { shows: [model] });

@@ -521,7 +521,7 @@ const builds = block.code.does("builds the page", {
 
 - `workflow_start(name, text, files)`: the task in the user's words and the files the input asks for; `again: true` repeats the last task.
   `max_calls`: at most so many calls of its AIs, then the run stands and you are woken: for a long one whose price nobody knows yet.
-- **Several tasks for one scheme** ("a helmet, boots and gloves"): one `workflow_start` for each, with a `title` of one to three words. They go on side by side as copies of the scheme, each with its AIs, its files, its place among the tabs above the
+- **Several tasks for one scheme** ("a lamp, a chair and a table"): one `workflow_start` for each, with a `title` of one to three words. They go on side by side as copies of the scheme, each with its AIs, its files, its place among the tabs above the
   scheme; the user sees the AIs with the number of the copy (Elsa-2). They all begin at once; how many AIs work at the same time is another matter, see the next point. Copies do not see each other: a common sample or style goes into the task of each. A start with the title of a copy that is over takes its place.
   In the chat say which copy you speak of: "Boots: ...". For parts of one work that come together at the end take "for each" instead.
 - **How many AIs work at once**, over all the runs of the tab, is counted by program: 3 ChatGPT, 3 Claude, 3 Gemini and 2 programs of the scheme's own squares when nobody said another number; `workflow_places(chatgpt, claude, gemini, programs)`

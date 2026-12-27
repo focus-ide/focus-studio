@@ -75,7 +75,7 @@ test("a finding is known again in the next version: by its place without numbers
   assert.equal(key({ place: "Visor, high, left (12.9, 41 px)" }), "long | Visor, high, left");
   assert.equal(key({ place: "Hand.L · 17" }), key({ place: "Hand.L · 21" }));
   assert.notEqual(key({ place: "Strap.001" }), key({ place: "Strap.002" }));
-  assert.equal(key({ place: "helmet_v2.glb: Visor", where: { point: [1, 2, 3] } }, { model: ["D:/b/helmet_v2.glb"] }), "long | Visor");
+  assert.equal(key({ place: "robot_v2.glb: Visor", where: { point: [1, 2, 3] } }, { model: ["D:/b/robot_v2.glb"] }), "long | Visor");
   assert.equal(key({ where: { file: "D:/a/wood.png", pixel: [4, 5] } }, { texture: ["D:/a/wood.png", "D:/a/leaf.png"] }), "long | wood.png");
   assert.equal(key({ place: "(4, 5)", vars: { file: "07.png" } }), "long | 07.png");
   assert.equal(key({ key: "row 7", place: "x" }), "long | row 7");
