@@ -58,7 +58,9 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
     // Focus's own help and samples are read without a question, the person's workflows written so too; a participant of a workflow
     // puts its files into the run's folder and does without a question what the person allowed it before the run.
     permissions: { allow: [...(m.worker?.allow ?? []).flatMap((x) => (x === "web" ? ["WebSearch", "WebFetch"] : [`Bash(${x})`, `Bash(${x}:*)`, `PowerShell(${x})`, `PowerShell(${x}:*)`])),
-      ...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...["Read", "Edit"].map((x) => `${x}(${ruleDir(m.worker?.dir ?? ownRoot())}/**)`)] },
+      ...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...["Read", "Edit"].map((x) => `${x}(${ruleDir(m.worker?.dir ?? ownRoot())}/**)`)],
+      // the run's copy of what the scheme brings along stays as the person agreed to it
+      ...(m.worker ? { deny: [`Edit(${ruleDir(path.join(m.worker.dir, "folder"))}/**)`] } : {}) },
     // Context and limits come from the status line JSON; Claude's own line stays empty.
     statusLine: { type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/line?tab=${m.tab.id}&m=${m.id}"`, refreshInterval: 30 },
     // The voice buttons hold Claude's push-to-talk key (space) for the person.

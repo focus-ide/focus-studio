@@ -3,7 +3,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowCall, FlowFault, FlowFile, FlowKind, FlowParcel, FlowRun, FlowScheme } from "../../flowTypes";
-import { asked, begin, type Gift, give, givenOf, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
+import { asked, begin, castOf, type Gift, give, givenOf, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
 import { CODE, doneBy } from "./graph";
 import { joined } from "./join";
 import type { Scheme } from "./scheme";
@@ -32,8 +32,8 @@ class Stage {
     return { name: path.basename(name), path: to, kind: "any", size: 0 };
   }
   /** Something of the right form for a parcel. */
-  gift(s: FlowScheme, r: FlowRun, p: FlowParcel): Gift {
-    const c = p.content, again = asked(s, r, p), n = c.files ? Math.max(1, c.files[0]) : 0, ext = EXT[c.kind ?? "any"], plain = (x: string) => x.replace(/[<>:"/\\|?*]/g, "-");
+  gift(s: FlowScheme, r: FlowRun, p: FlowParcel, call?: FlowCall): Gift {
+    const c = p.content, again = asked(s, r, p, call), n = c.files ? Math.max(1, c.files[0]) : 0, ext = EXT[c.kind ?? "any"], plain = (x: string) => x.replace(/[<>:"/\\|?*]/g, "-");
     // files by their roles: as many of each as there have to be, at least one in all
     const roles = c.roles?.flatMap((x, i, all) => Array.from({ length: x.count[0] || Number(!i && all.every((y) => !y.count[0])) }, (_x, k) => x.name ?? `${plain(x.role)}-${k + 1}${x.ext ?? EXT[x.kind ?? "any"]}`));
     const names = roles ?? (again ? again.was.files.filter((f) => again.keys.includes(f.name.replace(/\.[^.]*$/, "").toLowerCase())).map((f) => f.name) : Array.from({ length: n }, (_x, i) => `${plain(p.name)}-${i + 1}${ext}`));
@@ -77,10 +77,14 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
           if (no) gift = undefined;
         }
       }
-      if (showCalls && q.who && !q.code && !shown.has(q.id)) { shown.add(q.id); lines.push(`--- the first call of ${who}, as it reads it:\n${cut(callWords(s, r, c, "<the folder of the call>", { note, refs }), 2500)}\n---`); }
+      if (showCalls && q.who && !q.code && !shown.has(q.id)) {
+        shown.add(q.id);
+        const all = castOf(q); // of a team: the one who gives, and another one
+        for (const me of all.slice(0, 2)) lines.push(`--- the first call of ${who}, as ${all.length > 1 ? me : "it"} reads it:\n${cut(callWords(s, r, c, "<the folder of the call>", { note, refs, all, me }, scheme.scheme!), all.length > 1 ? 4500 : 2500)}\n---`);
+      }
       // on it goes: down, whatever the code would have chosen on made-up data
       const down = outs.filter((p) => !back(c, p.name)), to = least(r, c.square, (down.length ? down : outs).map((p) => p.name)), on = outs.find((p) => p.name === to)!;
-      if (!gift || back(c, gift.parcel)) gift = stage.gift(s, r, on);
+      if (!gift || back(c, gift.parcel)) gift = stage.gift(s, r, on, c);
       const no = refusal(s, r, c, gift);
       if (no) { lines.push(`ERROR ${who} could never give [${gift.parcel}]: ${no}`); break; }
       if (q.checks) {
@@ -118,15 +122,17 @@ export async function trySteps(scheme: Scheme, file: string, home: string, kindO
       if (no) { say(refused, `${label(s, q.id)} gives [${gift.parcel}]: turned down: ${no}`); if (!refused) break; continue; }
       if (refused) { say(false, `${label(s, q.id)} gives [${gift.parcel}]: taken, a refusal was expected`); break; }
       const g = give(s, r, c, gift), sums: string[] = [];
+      let stands = false;
       // what the answers of others come to is worked out here as in a run
       for (let y = toAsk(s, r).find((z) => squareOf(s, z.square)!.code?.join); y; y = toAsk(s, r).find((z) => squareOf(s, z.square)!.code?.join)) {
         const v = summed(s, r, y), no_ = v.fault?.text ?? refusal(s, r, { ...y, state: "open" }, v.value!);
-        if (no_) { sums.push(`${label(s, y.square)} stands: ${no_}`); break; }
+        if (no_) { sums.push(`${label(s, y.square)} would stand: ${no_}`); stands = true; break; }
         const to = give(s, r, y, v.value!);
         sums.push(`${label(s, y.square)} gives [${to.parcel}]${to.files.length ? ` with ${to.files.map((f) => f.name).join(", ")}` : ""}`);
       }
       const next = r.state === "running" ? toAsk(s, r).map((y) => label(s, y.square)) : [];
-      say(true, `${label(s, q.id)} gives [${g.parcel}]${g.files.length ? ` with ${g.files.map((f, k) => f.name + (g.fresh?.includes(k + 1) ? " (new)" : "")).join(", ")}` : ""}. ${sums.map((x_) => `${x_}. `).join("")}${r.state === "running" ? `Now: ${next.join(", ") || "nobody"}` : "The work left the block"}`);
+      say(!stands, `${label(s, q.id)} gives [${g.parcel}]${g.files.length ? ` with ${g.files.map((f, k) => f.name + (g.fresh?.includes(k + 1) ? " (new)" : "")).join(", ")}` : ""}. ${sums.map((x_) => `${x_}. `).join("")}${r.state === "running" ? `Now: ${next.join(", ") || "nobody"}` : "The work left the block"}`);
+      if (stands) break;
     }
     const codes = r.calls.filter((c) => c.state !== "done" && squareOf(s, c.square)!.who === CODE && !squareOf(s, c.square)!.code?.join).length;
     if (codes) lines.push("(A square of code gives nothing by itself here: write its answer as a step too.)");

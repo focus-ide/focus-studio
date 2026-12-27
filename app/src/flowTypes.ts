@@ -58,8 +58,9 @@ export interface FlowFile { name: string; path: string; kind: FlowKind; size: nu
 /** A file the user puts beside their words; frames, sound: files made of a clip. */
 export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?: string }
 /** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that
- *  was given again, which files are new (from 1); parts: of a "for each", thing by thing; along: what the user put beside their words, it is not what the parcel holds. */
-export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[] }
+ *  was given again, which files are new (from 1); parts: of a "for each", thing by thing; along: what was put beside the words (by the user, or by checkers whose answers
+ *  are summed up), it is not what the parcel holds; of: the number of the very parcel it chooses from, when nothing was chosen too. */
+export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[]; of?: number }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
@@ -82,8 +83,9 @@ export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 /** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. */
 export interface FlowRun {
   no: number; state: "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number;
-  /** Of one thing of a "for each": the number its calls begin with; what of the scheme around it its squares show. */
-  first?: number; above?: FlowGiven[];
+  /** Of one thing of a "for each": the number its calls begin with, and how far the next one is from it (the numbers between are those of the other
+   *  things); what of the scheme around it its squares show. */
+  first?: number; step?: number; above?: FlowGiven[];
   givens: FlowGiven[]; calls: FlowCall[];
   /** How many parcels came to each valve since its round began. */
   counts: Record<string, number>;

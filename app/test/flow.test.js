@@ -363,20 +363,20 @@ test("for each: every thing goes through a scheme of its own, side by side; a re
   await turn();
   await given("t9", of("Lead"), 101, { parcel: "Plan", text: "- Sea\n- Land\n- Sky" });
   await turn(); await turn();
-  assert.deepEqual(open(), [[1020101, "Ann"], [1020201, "Ann 2"], "waits"]);
-  assert.match(told.at(-2)[1], /Call 1020101: writes[\s\S]*Sea[\s\S]*Also before you:[\s\S]*a book/);
-  assert.match(await given("t9", of("Ann 2"), 1020101, { parcel: "Text", text: "x" }), /not yours/);
-  await given("t9", of("Ann"), 1020101, { parcel: "Text", text: "sea 1" });
+  assert.deepEqual(open(), [[1020001, "Ann"], [1020002, "Ann 2"], "waits"]);
+  assert.match(told.at(-2)[1], /Call 1020001: writes[\s\S]*Sea[\s\S]*Also before you:[\s\S]*a book/);
+  assert.match(await given("t9", of("Ann 2"), 1020001, { parcel: "Text", text: "x" }), /not yours/);
+  await given("t9", of("Ann"), 1020001, { parcel: "Text", text: "sea 1" });
   await turn();
-  await given("t9", of("Eve"), 1020102, { parcel: "Wrong", text: "short" });
+  await given("t9", of("Eve"), 1020004, { parcel: "Wrong", text: "short" });
   await turn();
-  await given("t9", of("Ann"), 1020103, { parcel: "Text", text: "sea 2" });
+  await given("t9", of("Ann"), 1020007, { parcel: "Text", text: "sea 2" });
   await turn();
-  await given("t9", of("Eve"), 1020104, { parcel: "Fine" });
+  await given("t9", of("Eve"), 1020010, { parcel: "Fine" });
   await turn(); await turn();
-  assert.deepEqual(open(), [[], [1020201, "Ann 2"], [1020301, "Ann"]]); // the third took the free place, its valve begins at zero
-  await given("t9", of("Ann 2"), 1020201, { parcel: "Text", text: "land" });
-  await given("t9", of("Ann"), 1020301, { parcel: "Text", text: "sky" });
+  assert.deepEqual(open(), [[], [1020002, "Ann 2"], [1020003, "Ann"]]); // the third took the free place, its valve begins at zero
+  await given("t9", of("Ann 2"), 1020002, { parcel: "Text", text: "land" });
+  await given("t9", of("Ann"), 1020003, { parcel: "Text", text: "sky" });
   await turn(); await turn();
   for (const n of ["Eve", "Eve 2"]) { const c = l.r.calls[1].subs.flatMap((x) => x.run.calls).find((y) => y.by === n && y.state === "open"); if (c) await given("t9", of(n), c.id, { parcel: "Fine" }); await turn(); }
   await turn();
@@ -388,10 +388,10 @@ test("for each: every thing goes through a scheme of its own, side by side; a re
   assert.equal(await run.giveByPerson("t9", 103, { parcel: "Redo", text: "more waves", picked: [1] }), "");
   await turn(); await turn();
   assert.deepEqual(l.r.calls[3].subs.map((x) => x.key), ["Sea"]);
-  assert.match(told.at(-1)[1], /Call 1040101[\s\S]*\[Redo\]:\nmore waves[\s\S]*Sea\.md/);
-  await given("t9", of("Ann"), 1040101, { parcel: "Text", text: "sea 3" });
+  assert.match(told.at(-1)[1], /Call 1040001[\s\S]*\[Redo\]:\nmore waves[\s\S]*Sea\.md/);
+  await given("t9", of("Ann"), 1040001, { parcel: "Text", text: "sea 3" });
   await turn();
-  await given("t9", of(l.r.calls[3].subs[0].run.calls[1].by), 1040102, { parcel: "Fine" });
+  await given("t9", of(l.r.calls[3].subs[0].run.calls[1].by), 1040002, { parcel: "Fine" });
   await turn();
   assert.deepEqual([l.r.givens.at(-1).parts.map((p) => p.text), l.r.givens.at(-1).fresh], [["sea 3", "land", "sky"], [1]]);
 });
@@ -466,6 +466,10 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   assert.equal(of("Bob").worker.talk.now(), true); // the user's word goes into a working one
   assert.match(await note("Ann", "x"), /Not taken yet[\s\S]*THE USER: shorter, please\n  files with it:\n  1\. .*chat.mark\.png\n  2\. .*walk\.mp4 \(1 s; its frames in order: .*walk-frames, 001\.jpg to 001\.jpg\)/);
   assert.ok(fs.existsSync(path.join(l.dir, "chat", "walk-frames", "001.jpg")) && fs.existsSync(clip) && !fs.existsSync(shot));
+  // Bob agreed to what was there before the user spoke: he is asked about the new one
+  assert.match(await note("Ann", "y"), /Bob has not agreed/);
+  say("Ann", "I shall give: y");
+  say("Bob", "fine", true);
   assert.match(await note("Ann", "y"), /^Taken/);
   // an AI alone has the chat too; what is written to it between two calls comes with the next
   await turn();
@@ -483,7 +487,7 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   for (let i = 0; i < 4; i++) assert.match(run.sayByWorker("team", of(i % 2 ? "Ann" : "Bob").id, 104, `no ${i}`, false), /^Said/);
   assert.match(run.sayByWorker("team", of("Bob").id, 104, "still no", false), /used up/);
   assert.match(await given("team", of("Ann"), 104, { parcel: "Note", text: "z" }), /^Taken/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(l.dir, "run.json"), "utf8")).run.chats[l.s.squares[0].id].says.length, 8);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(l.dir, "run.json"), "utf8")).run.chats[l.s.squares[0].id].says.length, 10);
 });
 
 const STAGED = `  const task = block.input("Task", { text: true }), pics = block.parcel("Pics", { series: true, files: 3, kind: "image" }), fit = block.parcel("Fit", { pick: [0, 3], of: pics, text: true }), able = block.parcel("Able", { pick: [0, 3], of: pics, text: true });
@@ -505,10 +509,10 @@ function played(s, steps) {
   const { joined } = main("flow/join"), r = begin(s, 1, { text: "t", files: [] }, 1);
   const sum = () => { for (let c; (c = r.state === "running" && toAsk(s, r).find((x) => s.squares.find((q) => q.id === x.square).code)); ) { c.state = "open"; const g = joined(s, r, c); assert.equal(refusal(s, r, c, g), undefined); give(s, r, c, g, 1); } };
   let n = 0;
-  for (const [what, parcel, picked] of steps) {
+  for (const [what, parcel, picked, along] of steps) {
     toAsk(s, r).forEach((c) => { c.state = "open"; });
     const c = r.calls.find((x) => x.state === "open" && `/${x.square}`.endsWith(`/${what}`)), again = parcel === "Pics" && r.givens.some((g) => g.parcel === "Redo") ? r.givens.filter((g) => g.parcel === "Redo").at(-1).files.map((f) => f.name) : ["a.png", "b.png", "c.png"];
-    const g = { parcel, text: `${what}: ${parcel}`, picked, files: parcel === "Pics" ? again.map((name) => ({ name, path: path.join(tmp, `${++n}-${name}`), kind: "image", size: 1 })) : [] };
+    const g = { parcel, text: `${what}: ${parcel}`, picked, along, files: parcel === "Pics" ? again.map((name) => ({ name, path: path.join(tmp, `${++n}-${name}`), kind: "image", size: 1 })) : [] };
     assert.ok(c, `${what} is not called`);
     assert.equal(refusal(s, r, c, g), undefined);
     give(s, r, c, g, 1);
@@ -560,7 +564,27 @@ test("a stage: where the run stands, what is of an earlier round, what went past
   assert.deepEqual(states(back), ["work", "old", "old"]);
   assert.match(runWords(s, back), /2\. Model: of an earlier round/);
   assert.equal(cameOut(stages[1], s, back).over, undefined);
+  // a thing of a "for each" that stands is seen on its stage; what is only brought along is no result of one
+  const each = { squares: [{ id: "each/Book" }] }, deep = { state: "running", calls: [{ id: 1, square: "each/Book", state: "open", subs: [{ run: { state: "running", calls: [{ id: 2, square: "Ann/writes", state: "open", trouble: { k: "cannot", text: "no plan", at: 1 } }] } }] }] };
+  assert.deepEqual(stateOf(each, { arrows: [], squares: each.squares }, deep, () => false), { state: "stuck", why: "no plan" });
+  // a valve that lies over the border of a stage stands once: inside when its other way stays there, else between the stages
+  const over = (then) => stagesOf(scheme(`  const task = block.input("Task", { text: true }), x = block.parcel("X"), bad = block.parcel("Bad"), good = block.parcel("Good"), ok = block.parcel("Ok"), ann = block.ai("claude", { name: "Ann", prompt: "x" }), bob = block.ai("codex", { name: "Bob", prompt: "x" });
+  block.stage("One"); const a = ann.does("a"); block.stage("Two"); const b = bob.does("b"), p = block.person.does("p"); block.stage("Three"); const q = block.person.does("q");
+  block.arrow(block.start, a, task); block.arrow(a, b, x); block.arrow(b, a, bad, { rounds: 2, then: ${then} }); block.arrow(b, p, good); block.arrow(p, q, ok); block.arrow(q, block.end, ok);`).scheme);
+  const way = (l) => l.arrows.filter((y) => y.parcel === "Bad").map((y) => `${y.from} > ${y.to}${y.rounds ? ` valve ${y.then}` : ""}${y.past ? " past" : ""}`), at = (then) => { const z = over(then); return [way(z.outer), way(z.stages[1].scheme)]; };
+  assert.deepEqual(at("p"), [["stage/Two > stage/One"], ["Bob/b > start valve /p"]]);
+  assert.deepEqual(at("q"), [["stage/Two > stage/One valve stage/Three"], ["Bob/b > start", "Bob/b > end past"]]);
 });
+
+/** Two who check different things of one chapter. */
+const BOTH = (shows) => `  const task = block.input("Task", { text: true }), text = block.parcel("Text", { text: true }), sound = block.parcel("Sound", { text: true }), bad = block.parcel("Bad", { text: true }), good = block.parcel("Good"), fine = block.parcel("Fine", { text: true });
+  const ann = block.ai("claude", { name: "Ann", prompt: "x" }), bob = block.ai("codex", { name: "Bob", prompt: "x" }), cid = block.ai("gemini", { name: "Cid", prompt: "x" });
+  const all = block.each("Chapters", { of: task }, (one) => {
+    const writes = ann.does("writes"), says = one.code.does("says it aloud", { run: () => ({ parcel: sound, text: "x" }) }), b = bob.does("reads"), c = cid.does("hears"${shows}), sums = one.join("sums up", { some: fine, none: good, reject: [bad], pass: [text] });
+    one.arrow(one.start, writes, one.item); one.arrow(writes, b, text); one.arrow(writes, says, text); one.arrow(says, c, sound); one.arrow(b, sums, bad); one.arrow(c, sums, bad);
+    one.arrow(sums, one.end, good); one.arrow(sums, one.end, fine);
+  });
+  block.arrow(block.start, all, task); block.arrow(all, block.end, all.all);`.replace("pass: [text]", "pass: []");
 
 test("several checkers brought together: one answer of each, the parcel or the marks decide, never what the words may mean", async () => {
   const s = scheme(STAGED).scheme, last = (r) => r.givens.at(-1), sums = (...votes) => last(played(s, [FIRST[0], ...votes])), { joined } = main("flow/join");
@@ -591,6 +615,24 @@ test("several checkers brought together: one answer of each, the parcel or the m
   assert.deepEqual(book.faults, []);
   const chapter = last(played(book.scheme.squares[0].each.scheme, [["writes", "Text"], ["Bob/reads", "Good"], ["Cid/reads", "Bad"]]));
   assert.deepEqual([chapter.parcel, chapter.text], ["Mend", "Bob, [Good]:\nBob/reads: Good\n\nCid, [Bad]:\nCid/reads: Bad"]);
+  // what comes out of each is the chapter, not the votes: both say that it is good, or the rounds are used up
+  const { gathered, openEach, feed } = main("flow/each"), outer = book.scheme, square = outer.squares[0], got = [];
+  const run1 = begin(outer, 1, { text: "Sea\nLand", files: [] }, 1), each1 = toAsk(outer, run1)[0];
+  assert.equal(openEach(outer, run1, each1), undefined);
+  square.each.atOnce = 2;
+  feed(outer, run1, each1, 1);
+  const inside = (i, steps) => { const { scheme: sc } = square.each, r = each1.subs[i].run; for (const [what, parcel, text] of steps) { const c = toAsk(sc, r).find((x) => x.square === what); assert.ok(c, what); c.state = "open"; give(sc, r, c, what.startsWith("code/") ? joined(sc, r, c) : { parcel, text }, 1); } };
+  inside(0, [["Ann/writes", "Text", "sea"], ["Bob/reads", "Good"], ["Cid/reads", "Good"], ["code/sums up"]]);
+  assert.equal(gathered(outer, run1, each1, () => ({}), 1), undefined);
+  const no = (n) => [["Ann/writes", "Text", `land ${n}`], ["Bob/reads", "Good"], ["Cid/reads", "Bad", "too short"], ["code/sums up"]];
+  inside(1, [...no(1), ...no(2)]);
+  const out = gathered(outer, run1, each1, (key, text) => { got.push([key, text]); return { name: `${key}.md`, path: key, kind: "code", size: 1 }; }, 1);
+  assert.deepEqual(got, [["Sea", "sea"], ["Land", "land 2\n\n[Mend]: Bob: [Good]\n\nCid, [Bad]:\ntoo short"]]);
+  assert.deepEqual(out.parts.map((p) => p.text), got.map(([, text]) => text));
+  const ids = each1.subs.flatMap((x) => x.run.calls.map((c) => c.id));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.match(errors(scheme(BOTH(""))).map((f) => f.text).join(), /leads to one\.end[\s\S]*"Bob: reads", "Cid: hears" have no parcel in common/);
+  assert.deepEqual(scheme(BOTH(", { shows: [text] }")).faults, []);
   // in a script the answers are summed up by themselves
   const { trySteps } = main("flow/tryout"), t = addTab("try", [["m1", "claude", "John"]]);
   const said = await trySteps({ scheme: s, code: async () => ({}) }, "f.ts", t.home, () => "image", { text: "t", files: [] }, [{ at: "draws", parcel: "Pics", files: ["a.png", "b.png", "c.png"] }, { at: "looks", parcel: "Fit", text: "x", pick: [2] }, { at: "weighs", parcel: "Able", text: "y", pick: [] }]);
@@ -605,6 +647,54 @@ test("several checkers brought together: one answer of each, the parcel or the m
   assert.match(says("block.arrow(joins, turns, clean);", ""), /no arrow carries \[Clean\] from it/);
   assert.match(says('ready = block.parcel("Ready", { text: true })', 'ready = block.parcel("Ready")'), /\[Ready\] holds none: they are lost/);
   assert.match(says('"Cid", prompt', '"Focus", prompt'), /give this one another name/);
+});
+
+test("an answer speaks of what its giver had before it: a choice, a return and the summing up are of one version", async () => {
+  const s = scheme(STAGED).scheme, last = (r) => r.givens.at(-1), pics = (r) => r.givens.filter((g) => g.parcel === "Pics").at(-1), texts = (b) => b.faults.map((f) => f.text).join("\n");
+  // all versions lie there: what is chosen is of the newest one
+  const all = scheme(STAGED.replace("{ shows: [pics] }", "{ shows: [block.all(pics)] }")).scheme, ROUND = [["draws", "Pics"], ["looks", "Fit", [2]], ["weighs", "Able", []]], two = played(all, [...ROUND, ["draws", "Pics"], ["looks", "Fit", []], ["weighs", "Able", []], ["picks", "Chosen", [2]]]);
+  assert.equal(two.givens.filter((g) => g.parcel === "Pics").length, 2);
+  assert.deepEqual([last(two).files[0].path, last(two).of], [pics(two).files[1].path, pics(two).no]);
+  // marks that went past a full valve ask nothing of a later call for another reason
+  const on = played(s, [...ROUND, ...ROUND, ["picks", "Chosen", [1]], ["models", "Model"], ["tries", "Fine"], ["reads", "Fine"], ["turns", "Another"]]), again = toAsk(s, on)[0], file = (name) => ({ name, path: path.join(tmp, name), kind: "image", size: 1 });
+  again.state = "open";
+  assert.equal(again.square, "Ann/draws");
+  assert.equal(refusal(s, on, again, { parcel: "Pics", files: ["x.png", "y.png", "z.png"].map(file) }), undefined);
+  // a new version came while they looked at the one before: "nothing marked" says nothing of it
+  const { joined } = main("flow/join"), sums = (r, id) => { const c = toAsk(s, r).find((x) => x.square === id); return () => joined(s, r, c); };
+  const by = (r, what, parcel, picked) => { toAsk(s, r).forEach((c) => { c.state = "open"; }); give(s, r, r.calls.find((c) => c.state === "open" && c.square === what), { parcel, text: "", picked }, 1); };
+  const marks = played(s, [FIRST[0]]);
+  marks.givens.push({ ...pics(marks), no: 3 });
+  by(marks, "Bob/looks", "Fit", []); by(marks, "Cid/weighs", "Able", []);
+  assert.throws(sums(marks, "code/sums up"), /Bob, Cid: the marks were made on an earlier version/);
+  const words = played(s, FIRST);
+  words.givens.push({ ...last(words), no: last(words).no + 1 });
+  by(words, "Bob/tries", "Fine"); by(words, "Cid/reads", "Fine");
+  assert.throws(sums(words, "code/joins"), /Bob, Cid: the answer is about an earlier version of the work/);
+  assert.match(texts(scheme(STAGED.replace('block.stage("Model");', 'const dan = block.ai("codex", { name: "Dan", prompt: "x" }).does("touches up"); block.arrow(draws, dan, pics); block.arrow(dan, sums, pics, { context: true });\n  block.stage("Model");'))), /"Dan: touches up" gives a new \[Pics\] while "Bob: looks", "Cid: weighs" may be looking at the one before/);
+  // what they put beside their words reaches the one who mends it, by the name of who gave it
+  const shot = (n) => [{ name: "mark.png", path: `/run/call-${n}/mark.png`, kind: "image", size: 1 }], seen = last(played(s, [...FIRST, ["tries", "No", undefined, shot(1)], ["reads", "No", undefined, shot(2)]]));
+  assert.deepEqual([seen.parcel, seen.along.map((f) => f.path)], ["Faults", ["/run/call-1/mark.png", "/run/call-2/mark.png"]]);
+  assert.match(seen.text, /^Bob, \[No\]:\ntries: No\n\(call-1\/mark\.png\)\n\nCid/);
+  // a way out that is too narrow: told at the build, and a script that comes to it has not gone as expected
+  const narrow = scheme(STAGED.replace('{ revise: pics, text: true }', '{ pick: 1, of: pics, text: true }')), { trySteps } = main("flow/tryout"), t = addTab("narrow", [["m1", "claude", "John"]]);
+  assert.match(texts(narrow), /they may mark 3 of \[Pics\] in all, \[Redo\] takes 1/);
+  assert.match(await trySteps({ scheme: narrow.scheme, code: async () => ({}) }, "f.ts", t.home, () => "image", { text: "t", files: [] }, [{ at: "draws", parcel: "Pics", files: ["a.png", "b.png", "c.png"] }, { at: "looks", parcel: "Fit", text: "x", pick: [2] }, { at: "weighs", parcel: "Able", text: "y", pick: [3] }]),
+    /did not go as expected[\s\S]*3\. NOT AS EXPECTED[\s\S]*"Focus: sums up" would stand/);
+});
+
+test("the scheme's own folder in a command is {folder}, however it was told; another folder of the tab is warned of", async () => {
+  const kit = (path_) => `  const task = block.input("Task", { text: true }), ok = block.parcel("Ok");
+  const checks = block.code.does("checks", { command: ["python", ${path_}, "--rules=" + flow.folder + "/rules.md", "workflow/Kitten/x.py"], exit: () => ({ parcel: ok }) });
+  block.arrow(block.start, checks, task); block.arrow(checks, block.end, ok);`, argv = (p) => build(`export default (flow) => { const block = flow.block("Kit");\n${kit(p)}\n};`, "Kit", "workflow/runs/3/folder").scheme.squares[0].code.argv;
+  for (const p of ["`${flow.folder}/check.py`", "`{folder}/check.py`", 'require("path").resolve(flow.folder) + "/check.py"', '"workflow/Kit/check.py"']) assert.deepEqual(argv(p), ["python", "{folder}/check.py", "--rules={folder}/rules.md", "workflow/Kitten/x.py"], p);
+  const { home } = addTab("far", [["m1", "claude", "John"]]), dir = places.tabRoot(home);
+  fs.mkdirSync(path.join(dir, "Kitten"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "Kit.ts"), `export default (flow) => { const block = flow.block("Kit");\n${kit("`{folder}/check.py`")}\n};`);
+  const s = await openScheme(home, path.join(dir, "Kit.ts"));
+  s.end();
+  assert.deepEqual([s.faults.length, s.faults[0].line, s.faults[0].warn, !!s.scheme], [1, 3, true, true]);
+  assert.match(s.faults[0].text, /^workflow\/Kitten\/ does not go with this scheme[\s\S]*into workflow\/Kit\/ /);
 });
 
 test("a run works with the scheme's folder as it was at its beginning; programs inside of a \"for each\" are asked about too", async (test_) => {
@@ -641,20 +731,28 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   assert.deepEqual(fs.readdirSync(copy), ["check.js", "part.js"]);
   // what is changed where the scheme lies does not reach the run; in its own copy it is told of, by its name
   fs.writeFileSync(path.join(own, "part.js"), "module.exports = 2;");
+  fs.chmodSync(path.join(copy, "part.js"), 0o666); // (nobody writes to it by the way)
   fs.writeFileSync(path.join(copy, "part.js"), "module.exports = 3;");
   const c = l.r.calls.at(-1);
   await run.giveByPerson("own", c.id, { parcel: "Ok", text: "go" });
   await until(() => l.r.calls.at(-1).trouble);
-  assert.match(l.r.calls.at(-1).trouble.text, /changed or are gone: part\.js/);
+  assert.match(l.r.calls.at(-1).trouble.text, /changed or are gone: part\.js\. In .*Kit they are others by now.*workflow\/runs\/1\/folder/);
   run.flowClosed("own");
   await run.openFlow(t, "Kit");
-  assert.match(await run.resumeRun(t), /It cannot go on: files of the scheme's folder[\s\S]*: part\.js/);
-  fs.writeFileSync(path.join(copy, "part.js"), "module.exports = 1;");
+  assert.match(await run.resumeRun(t), /It cannot go on\. Files of the scheme's folder[\s\S]*: part\.js/);
+  // the same one lies beside the scheme again: Focus brings it back by itself; one that was not there is to be taken away
+  fs.writeFileSync(path.join(own, "part.js"), "module.exports = 1;");
+  fs.writeFileSync(path.join(copy, "more.js"), "x");
+  assert.match(await run.resumeRun(t), /It cannot go on\. Files have come into .*folder.*: more\.js/);
+  assert.equal(fs.readFileSync(path.join(copy, "part.js"), "utf8"), "module.exports = 1;");
+  assert.throws(() => fs.writeFileSync(path.join(copy, "part.js"), "x"), { code: "EPERM" });
+  fs.rmSync(path.join(copy, "more.js"));
   const on = await run.resumeRun(t);
   await run.answerByAi("own", "m1", { call: on.r.calls.at(-1).id, text: "the file is back" });
   await until(() => on.r.state === "done");
   assert.equal(on.r.givens.at(-1).text, "v1");
   // the helper is other than the one that was agreed to: asked about anew, although the script itself is the same
+  fs.writeFileSync(path.join(own, "part.js"), "module.exports = 2;");
   assert.match(await start(), /^Not started yet/);
   fs.rmSync(path.join(own, "part.js"));
   fs.symlinkSync(places.tabRoot(t.home), path.join(own, "out"), "junction");

@@ -45,6 +45,16 @@ export const withThen = (arrows: FlowArrow[]): Way[] =>
 /** The arrows that wake a square, past a full valve too: who answers there stands at their beginnings. */
 export const wakersOf = (s: FlowScheme, square: string): FlowArrow[] => withThen(s.arrows.filter((a) => !a.context)).filter((a) => a.to === square);
 
+/** What those speak of whose answers a square brings together: the series they mark, else what wakes every one of them, or at least lies before all of
+ *  them. The newest of these is the work that was checked. */
+export function checkedBy(s: FlowScheme, q: FlowSquare): string[] {
+  const j = q.code!.join!, of = j.reject ? undefined : s.parcels.find((p) => p.name === j.some)?.content.of;
+  if (of) return [of];
+  const by = [...new Set(wakersOf(s, q.id).map((a) => a.from))], woke = by.map((id) => wakersOf(s, id).map((a) => a.parcel)), common = (l: string[][]) => [...new Set(l[0])].filter((p) => l.every((x) => x.includes(p)));
+  const all = common(woke);
+  return all.length ? all : common(by.map((id, i) => { const k = s.squares.find((x) => x.id === id); return [...woke[i], ...s.arrows.flatMap((a) => (a.to === id ? [a.parcel] : [])), ...(k?.shows ?? []), ...(k?.showsAll ?? [])]; })).filter((p) => p !== s.input);
+}
+
 /** Marks the arrows that lead back and finds what is wrong with the circles. An arrow leads back when every way to its beginning
  *  goes through its end: this does not depend on the order in which the scheme is written. */
 export function markBack(s: FlowScheme): FlowFault[] {

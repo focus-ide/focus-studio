@@ -15,7 +15,7 @@ type Content = { hidden?: true } & (
   | { text?: boolean; pick: Many; of: Parcel });
 
 interface GivenFile { name: string; path: string; kind: FileKind; size: number; role?: string }
-/** along: files the user put beside their words. */
+/** along: files the user, or the checkers a join sums up, put beside their words. */
 interface Given { parcel: string; text: string; files: GivenFile[]; along?: GivenFile[]; round: number; fresh?: number[]; parts?: { key: string; text: string; files: GivenFile[] }[] }
 interface Call {
   id: number;
@@ -46,7 +46,7 @@ type CodeOptions =
   | { command: string[]; exit: (call: Call, ran: Ran) => Worked | Promise<Worked>; in?: "project" | "tab" | "call"; timeout?: number; shows?: Parcel[] };
 
 /** some: goes on when anybody marked something or refused, none: when nobody did. Without reject and pass every checker marks in one series what is to be made again,
- *  { pick: [0, 5], of: series }; with them the parcel it chose is its vote: one of reject, or one of pass. */
+ *  { pick: [0, 5], of: series }, nothing marked - all is well; with them the parcel it chose is its vote: one of reject, or one of pass. */
 type JoinOptions = { some: Parcel; none: Parcel; shows?: Parcel[] } & ({ reject?: undefined; pass?: undefined } | { reject: Parcel[]; pass: Parcel[] });
 interface Stage { readonly name: string }
 

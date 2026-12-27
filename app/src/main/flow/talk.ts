@@ -24,8 +24,12 @@ export function hear(r: FlowRun, square: string, name: string, upTo = chatOf(r, 
 }
 /** How many messages of AIs a call may still take. */
 export const left = (r: FlowRun, q: FlowSquare, c: FlowCall) => Math.max(0, saysOf(q) - inCall(r, c).filter((x) => x.from).length);
-/** Those of a team whose last word in the call is not that they agree. all: the team, the one who gives first. */
-export const against = (r: FlowRun, c: FlowCall, all: string[]) => all.slice(1).filter((name) => !inCall(r, c).filter((x) => x.from === name).at(-1)?.agrees);
+/** Those of a team whose last word in the call is not that they agree; what was agreed on before the user said something does not count any more. all: the
+ *  team, the one who gives first. */
+export function against(r: FlowRun, c: FlowCall, all: string[]): string[] {
+  const says = inCall(r, c), user = says.filter((x) => !x.from).at(-1)?.n ?? 0;
+  return all.slice(1).filter((name) => { const last = says.filter((x) => x.from === name).at(-1); return !last?.agrees || last.n < user; });
+}
 /** Something was said that an AI has to answer or to go on after: the user's word, another one's; that somebody agrees wakes nobody but
  *  the one who gives, once all of them do or there is nothing more to be said. */
 export function wakes(r: FlowRun, q: FlowSquare, c: FlowCall, all: string[], name: string): boolean {

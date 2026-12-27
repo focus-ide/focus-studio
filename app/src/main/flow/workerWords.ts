@@ -2,7 +2,7 @@
 import * as path from "path";
 import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowSay, FlowScheme } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
-import { asked, givenOf, holds, squareOf, waysOut } from "./engine";
+import { asked, before as laid, givenOf, holds, pickFrom, squareOf, waysOut } from "./engine";
 import { beside, textOf } from "./files";
 import { allSquares, doneBy } from "./graph";
 import { against, left } from "./talk";
@@ -70,14 +70,14 @@ export const sayLines = (list: FlowSay[]) => list.map((x) => `  ${x.from || "THE
 /** What a team is told of doing a call together. all: the team, the one who gives first; me: whom it is told to. */
 function togetherWords(whole: FlowScheme, r: FlowRun, call: FlowCall, all: string[], me: string): string {
   const q = squareOf(whole, call.square) ?? { says: undefined }, others = all.filter((n) => n !== me).map((n) => who(whole, n)).join(", ");
-  const how = "They got this very call too: it is ONE task, and each of you answers for the whole of it. Do not divide it among you, neither into parts nor into sides that one alone looks after. Everyone looks at every point and at the whole, " +
-    "with an opinion and a reason of their own; settle each point together, then go on to the next. " +
+  const how = "They got this very call too: it is ONE task, and each of you answers for the whole of it. Do not divide it among you, neither into parts nor into sides that one alone looks after. Everyone goes through every point and the whole at once, " +
+    "with an opinion and a reason of their own on each, told in one message; the points you differ on you settle together, all of you, until they are settled. " +
     `Talk it over in its chat with workflow_say(call=${call.id}, text): they see nothing of you but that chat and the files in the folder of the call, so name files by their full paths. ` +
     `Speak to the point, about several points in one message; after you have spoken end your turn, the answers come here by themselves. At most ${q.says} messages of all of you together.`;
   return me === all[0]
-    ? `You do this together with ${others}. ${how} You hand over the common result; that you make its file is no share of the task, the others look at all of it as you do. When it is clear what it is to be, say in the chat what exactly you are going to give and end your turn; give it once each of them has agreed. ` +
+    ? `You do this together with ${others}. ${how} You hand over the common result, and you alone write its files, so that nobody writes over another's; that is no share of the task: the others look at all of it as you do and tell you what to change. When it is clear what it is to be, say in the chat what exactly you are going to give and end your turn; give it once each of them has agreed. ` +
       "If the messages are used up before that, give what is best and say in its text where you differ."
-    : `You do this together with ${others}; ${who(whole, all[0])} hands over the common result, not you. ${how} When you have looked at all of what is going to be given yourself and stand behind it, say so, and why, with workflow_say(call=${call.id}, text, agree=true).`;
+    : `You do this together with ${others}; ${who(whole, all[0])} hands over the common result, not you, and writes its files: look at all of them and say in the chat what is to be changed, do not write into them yourself. ${how} When you have looked at all of what is going to be given yourself and stand behind it, say so, and why, with workflow_say(call=${call.id}, text, agree=true).`;
 }
 
 /** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
@@ -90,8 +90,8 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
   const again = came.flatMap(({ c }) => { const a = arrowOf(s, c); return a?.rounds && !c.over ? [`This is round ${(r.counts[a.id] ?? 0) + 1} of ${a.rounds}.`] : []; });
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
     const valve = s.arrows.find((a) => a.from === q.id && a.parcel === p.name && a.rounds), n = valve && (r.counts[valve.id] ?? 0) + 1;
-    const again = asked(s, r, p);
-    return `- [${p.name}]: ${again ? `exactly ${again.keys.length} file(s), those that were returned, named as they were: ${again.keys.join(", ")}. The other ${again.was.files.length - again.keys.length} stand, do not give them` : holds(p)}.` + (valve ? ` It returns the work; this would be return ${n} of ${valve.rounds}${n! >= valve.rounds! ? `, the last one: it goes to ${label(s, valve.then!)} instead` : ""}.` : "");
+    const again = asked(s, r, p, call), of = pickFrom(s, r, call, p), more = !!of && laid(r, call).some((g) => g.parcel === of.parcel && g !== of);
+    return `- [${p.name}]: ${again ? `exactly ${again.keys.length} file(s), those that were returned, named as they were: ${again.keys.join(", ")}. The other ${again.was.files.length - again.keys.length} stand, do not give them` : holds(p)}.${more ? ` The numbers are those of the newest [${of.parcel}], round ${of.round}.` : ""}` + (valve ? ` It returns the work; this would be return ${n} of ${valve.rounds}${n! >= valve.rounds! ? `, the last one: it goes to ${label(s, valve.then!)} instead` : ""}.` : "");
   });
   return [`[Focus workflow] Call ${call.id}: ${q.what}.${again.length ? ` ${again.join(" ")}` : ""}`,
     ...(lost.length ? ["Your earlier conversation of this run is lost. What it was about, the task and the last thing you gave:", ...lost.map((g) => parcel(s, g)), "What came now:"] : []),

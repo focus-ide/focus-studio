@@ -3,6 +3,7 @@
 import type { FlowCall, FlowFile, FlowGiven, FlowPart, FlowRun, FlowScheme, FlowSub } from "../../flowTypes";
 import { begin, callOf, givenOf, lastOf, parcelOf, squareOf } from "./engine";
 import { textOf } from "./files";
+import { checkedBy } from "./graph";
 
 /** A scheme and its run: the whole one, or that of one thing of a call. */
 export interface Part { s: FlowScheme; r: FlowRun; call?: FlowCall; sub?: FlowSub }
@@ -48,6 +49,8 @@ export function openEach(s: FlowScheme, r: FlowRun, c: FlowCall): string | undef
   return undefined;
 }
 
+/** So many numbers lie between two calls of the scheme around: those of all the things of the first one, one after another. */
+const ROOM = 10_000;
 /** Begins the next things while there is room. */
 export function feed(s: FlowScheme, r: FlowRun, c: FlowCall, now = Date.now()) {
   const each = squareOf(s, c.square)!.each!, subs = c.subs!, going = () => subs.filter((x) => x.run?.state === "running").length;
@@ -55,9 +58,18 @@ export function feed(s: FlowScheme, r: FlowRun, c: FlowCall, now = Date.now()) {
     if (sub.run || going() >= each.atOnce) continue;
     // what the inner squares show of the scheme around them, as it is now
     const above = [...new Set(each.scheme.squares.flatMap((q) => q.shows))].filter((p) => !parcelOf(each.scheme, p)).flatMap((p, k) => { const g = lastOf(r, p); return g ? [{ ...g, no: 1_000_000 + k }] : []; });
-    sub.run = begin(each.scheme, r.no, { text: sub.text, files: sub.files }, now, { first: (c.id * 100 + i + 1) * 100 + 1, above });
+    sub.run = begin(each.scheme, r.no, { text: sub.text, files: sub.files }, now, { first: c.id * ROOM + i + 1, step: subs.length, above });
   }
 }
+
+const newest = (l: FlowGiven[]) => l.reduce<FlowGiven | undefined>((a, b) => (!a || b.no > a.no ? b : a), undefined), holds = (g: FlowGiven) => !!g.text || !!g.files.length;
+/** The work a parcel speaks of: behind answers that were brought together it is what was checked, behind a mere sign ("Good") what came to the one who gave it. */
+function workOf(s: FlowScheme, r: FlowRun, g: FlowGiven): FlowGiven {
+  const q = squareOf(s, g.from);
+  if (q?.code?.join) return newest(checkedBy(s, q).flatMap((p) => lastOf(r, p) ?? [])) ?? g;
+  return holds(g) ? g : workBefore(s, r, g) ?? g;
+}
+const workBefore = (s: FlowScheme, r: FlowRun, g: FlowGiven) => callOf(r, g.call ?? 0)?.came.flatMap((y) => givenOf(r, y.given) ?? []).map((y) => workOf(s, r, y)).filter(holds).at(-1);
 
 /** Every thing is through: what came out of them as one parcel, in their order; the ones that were not returned as they were. texts: a thing
  *  whose outcome is words alone gets a file of them. undefined: not yet. */
@@ -66,9 +78,9 @@ export function gathered(s: FlowScheme, r: FlowRun, c: FlowCall, texts: (key: st
   if (!subs.length || subs.some((x) => x.run?.state !== "done")) return undefined;
   const made: FlowPart[] = subs.map((x) => {
     const run = x.run!, g = run.givens.at(-1)!, out = each.scheme.arrows.filter((y) => y.from === g.from && y.parcel === g.parcel);
-    // a mere sign ("Good") at the end speaks of what came to the one who gave it, and so does a refusal that went past its valve
-    const over = !out.some((y) => y.to === "end"), sign = !g.text && !g.files.length, came = run.calls.find((c_) => c_.id === g.call)?.came.flatMap((y) => givenOf(run, y.given) ?? []).filter((y) => y.text || y.files.length).at(-1);
-    const last = (sign || over) && came ? came : g, text = [last.text, ...(over && g.text ? [`[${g.parcel}]: ${g.text}`] : [])].filter(Boolean).join("\n\n");
+    // a refusal that went past its valve speaks of the work too, and goes with it
+    const over = !out.some((y) => y.to === "end"), work = workOf(each.scheme, run, g), last = over && work === g ? workBefore(each.scheme, run, g) ?? g : work, said = over && last !== g ? textOf(g) : "";
+    const text = [last.text, ...(said ? [`[${g.parcel}]: ${said}`] : [])].filter(Boolean).join("\n\n");
     return { key: x.key, text, files: last.files.length ? last.files : [texts(x.key, text)] };
   });
   const was = lastOf(r, each.all)?.parts ?? [], again = c.came.some((x) => { const p = parcelOf(s, givenOf(r, x.given)?.parcel ?? "")?.content; return p?.revise && p.of === each.all; });

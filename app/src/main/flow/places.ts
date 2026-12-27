@@ -46,22 +46,51 @@ export function filesIn(dir: string, under = ""): string[] {
     return [at];
   });
 }
-/** What each of them holds, by a print of it. */
-export const printsOf = (dir: string): Record<string, string> => Object.fromEntries(filesIn(dir).map((f) => [f, createHash("sha1").update(fs.readFileSync(path.join(dir, f))).digest("hex")]));
-/** The names of those that are other than they were, came or went. */
-export function changedIn(dir: string, was: Record<string, string>): string[] {
-  let now: Record<string, string> = {};
-  try { now = printsOf(dir); } catch { /* it is gone */ }
-  return [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((f) => was[f] !== now[f]);
+const known = new Map<string, { mark: string; print: string }>();
+/** What a file holds, by a print of it. This is looked at before every call: a file whose size and times are the same is not read again. */
+function printOf(file: string): string {
+  const s = fs.statSync(file), mark = `${s.size}:${s.mtimeMs}:${s.ctimeMs}`, was = known.get(file);
+  if (was?.mark === mark) return was.print;
+  const print = createHash("sha1").update(fs.readFileSync(file)).digest("hex");
+  if (known.size > 5000) known.clear();
+  if (Date.now() - s.ctimeMs > 2000) known.set(file, { mark, print }); // (one that is just being written may change within the same moment)
+  return print;
 }
+/** What each of them holds. */
+export const printsOf = (dir: string): Record<string, string> => Object.fromEntries(filesIn(dir).map((f) => [f, printOf(path.join(dir, f))]));
+/** Nobody is to write to it, or it may be written to again. */
+const lock = (file: string, on: boolean) => { const { mode } = fs.statSync(file); fs.chmodSync(file, on ? mode & ~0o222 : mode | 0o200); };
 /** The folder as it is at this moment, for one run: what happens to it later, wherever it lies, does not reach that run. */
 export async function freeze(from: string, to: string): Promise<Record<string, string>> {
   for (const f of filesIn(from)) {
-    await fs.promises.mkdir(path.dirname(path.join(to, f)), { recursive: true });
-    await fs.promises.copyFile(path.join(from, f), path.join(to, f));
+    const copy = path.join(to, f);
+    await fs.promises.mkdir(path.dirname(copy), { recursive: true });
+    await fs.promises.copyFile(path.join(from, f), copy);
+    lock(copy, true);
   }
   fs.mkdirSync(to, { recursive: true });
   return printsOf(to);
+}
+/** A copy that is not what it was: files that were changed or are gone come back from where they were taken, when that still holds the same. What is left for the
+ *  user: lost - to be put back by hand; more - those that were not there. */
+export function mended(dir: string, was: Record<string, string>, from: string): { lost: string[]; more: string[] } {
+  const now = isDir(dir) ? printsOf(dir) : {}, lost: string[] = [];
+  for (const f of Object.keys(was)) if (was[f] !== now[f]) try {
+    const own = path.join(from, f), copy = path.join(dir, f);
+    if (printOf(own) !== was[f]) throw new Error("it is another one by now");
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    if (fs.existsSync(copy)) lock(copy, false);
+    fs.copyFileSync(own, copy);
+    lock(copy, true);
+    log(`a workflow's folder: ${f} is put back into ${dir}`);
+  } catch { lost.push(f); }
+  return { lost, more: Object.keys(now).filter((f) => !Object.hasOwn(was, f)) };
+}
+/** Takes such a copy away. */
+export function melt(dir: string) {
+  if (!isDir(dir)) return;
+  try { for (const f of filesIn(dir)) lock(path.join(dir, f), false); } catch { /* the next line says what is in the way */ } // (what is locked cannot be deleted)
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 /** A scheme's file with its folder, into another place. */
 export function copyFlow(file: string, dir: string) {
@@ -72,11 +101,12 @@ export function copyFlow(file: string, dir: string) {
     const to = path.join(dir, path.basename(own), f);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(path.join(own, f), to);
+    lock(to, false); // (one that was taken out of a run's folder)
   }
 }
 /** Folders under workflow/ of the tab that a scheme names, but that do not go with it. */
-export function strangers(home: string, file: string): string[] {
-  const own = path.basename(folderOf(file)).toLowerCase(), named = [...fs.readFileSync(file, "utf8").matchAll(/\bworkflow[\\/]+([^\\/"'`\r\n]+)/g)].map((m) => m[1].trim());
+export function strangers(home: string, file: string, source = fs.readFileSync(file, "utf8")): string[] {
+  const own = path.basename(folderOf(file)).toLowerCase(), named = [...source.matchAll(/\bworkflow[\\/]+([^\\/"'`\r\n]+)/g)].map((m) => m[1].trim());
   return [...new Set(named)].filter((n) => ![own, "runs"].includes(n.toLowerCase()) && !/[<>:|?*$]/.test(n) && isDir(path.join(tabRoot(home), n)));
 }
 export const isDir = (d: string) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };

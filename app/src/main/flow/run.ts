@@ -30,7 +30,7 @@ import { callIn, feed, gathered, openEach, partOf, partsOf } from "./each";
 import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
 import { allSquares, CODE, EACH } from "./graph";
 import { joined } from "./join";
-import { changedIn, findFlow, folderOf, freeze, isDir, putTypes, shownFile, tabRoot } from "./places";
+import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
 import { against, chatOf, hear, left, say, saysOf, unheard, wakes } from "./talk";
 import { faultLine } from "./words";
@@ -316,7 +316,7 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
     return l;
   } finally {
     starting.delete(t.id);
-    if (!l) { scheme?.end(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); }
+    if (!l) { scheme?.end(); if (dir) { melt(frozen(dir)); fs.rmSync(dir, { recursive: true, force: true }); } }
   }
 }
 const starting = new Set<string>();
@@ -343,8 +343,8 @@ export async function resumeRun(t: Tab, by = ""): Promise<Live | string> {
     if (missing.length) return `It cannot go on: these programs are not on this computer: ${missing.join(", ")}.`;
     const gone = l.r.givens.flatMap((g) => g.files).filter((x) => { try { return fs.statSync(x.path).size !== x.size; } catch { return true; } });
     if (gone.length) return `It cannot go on: files of the run are missing or were changed since: ${gone.map((x) => shownFile(t.home, x.path)).join(", ")}.`;
-    const other = l.folder ? changedIn(frozen(l.dir), l.folder) : [];
-    if (other.length) return `It cannot go on: files of the scheme's folder, as this run began with it (${shownFile(t.home, frozen(l.dir))}), are missing or were changed since: ${other.join(", ")}.`;
+    const other = otherFolder(l);
+    if (other) return `It cannot go on. ${other}`;
     const scheme = await openScheme(t.home, l.scheme.file, l.scheme.source, ownFolder(l));
     if (!scheme.scheme) { scheme.end(); return `It cannot go on: its scheme is not built any more. ${scheme.faults[0]?.text ?? ""}`; }
     if (flows.get(t.id)?.live !== l) { scheme.end(); return "Another run took its place."; }
@@ -508,7 +508,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   const q = squareOfCall(l, c), r = at(l, c).r, t = l.tab, dir = callDir(l, c), cwd = cwdOf(t, q, dir), gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
   fs.mkdirSync(dir, { recursive: true });
   let ran: Awaited<ReturnType<typeof runCommand>> | undefined;
-  if (!q.code!.join) sameFolder(l);
+  if (!q.code!.join) { const other = otherFolder(l); if (other) throw new Error(other); }
   if (q.code!.argv) {
     const rights = rightsOf(t, l.s, ownFolder(l)), f = flows.get(t.id)!;
     if (!rights.some((x) => x.kind === CODE && x.who === q.what && x.what[0] === q.code!.argv!.join(" "))) throw new Error(`"${q.what}" stands in no list the user agreed to.`);
@@ -522,7 +522,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
     if (gone()) return;
   }
   if (q.code!.join) {
-    const why = await take(l, c, joined(at(l, c).s, r, c));
+    const { along, ...g } = joined(at(l, c).s, r, c), why = await take(l, c, g, { along });
     if (why && !gone()) throw new Error(why);
     return;
   }
@@ -541,15 +541,19 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   const why = await take(l, c, { parcel: name, text: typeof v.text === "string" ? told(v.text, ran?.text ?? "") : undefined, files, picked: Array.isArray(v.pick) ? v.pick.map(Number) : undefined }, { only: [t.home, t.project, t.repo ?? ""].filter(Boolean) });
   if (why && !gone()) throw new Error(why);
 }
-/** The run's copy of the scheme's folder is what it began with: else it stands, with the names of what is other. */
-function sameFolder(l: Live) {
-  const other = l.folder ? changedIn(frozen(l.dir), l.folder) : [];
-  if (other.length) throw new Error(tr("flow.folderChanged", { files: other.join(", "), dir: shownFile(l.tab.home, frozen(l.dir)) }));
+/** The run's copy of the scheme's folder is what it began with, or is made so again. What cannot be: which files, and what is to be done about them. */
+function otherFolder(l: Live): string {
+  if (!l.folder) return "";
+  try {
+    const { lost, more } = mended(frozen(l.dir), l.folder, folderOf(l.scheme.file)), dir = shownFile(l.tab.home, frozen(l.dir));
+    return [lost.length ? tr("flow.folderChanged", { files: lost.join(", "), dir, own: shownFile(l.tab.home, folderOf(l.scheme.file)) }) : "", more.length ? tr("flow.folderMore", { files: more.join(", "), dir }) : ""].filter(Boolean).join(" ");
+  } catch (e) { return e instanceof Error ? e.message : String(e); }
 }
 const callDir = (l: Live, c: FlowCall) => path.join(l.dir, `call-${c.id}`);
 
 async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
-  sameFolder(l);
+  const other = otherFolder(l);
+  if (other) throw new Error(other);
   if (squareOfCall(l, c).asks) {
     const x = await l.scheme.code("call", at(l, c).r, c), v = x.value as { note?: unknown; refs?: unknown } | string | undefined;
     if (l.r.state !== "running" || l.asks.get(c.id) !== a) return;
@@ -732,12 +736,12 @@ export function flowLimits() { for (const f of flows.values()) if (running(f)) l
 const MORE_CALLS = 5;
 const CHECKED = "What was given in this call is being checked right now: wait for that answer.";
 /** Something is given in a call. "" when it was taken, else why not. taken: before anything follows from it; only: the folders its files
- *  may come from. */
-async function take(l: Live, c: FlowCall | undefined, g: { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[] } = {}): Promise<string> {
+ *  may come from; along: files of the run that go beside the words as they lie. */
+async function take(l: Live, c: FlowCall | undefined, g: { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[]; along?: FlowFile[] } = {}): Promise<string> {
   if (c && l.taking.has(c.id)) return CHECKED;
   const p = c ? at(l, c) : { s: l.s, r: l.r }, no0 = l.r.state !== "running" ? "The run is over: nothing more is taken." : undefined;
   const folder = !!parcelOf(p.s, g.parcel)?.content.folder; // it is read where it lies
-  const plain = (list: string[] = [], dir = false): FlowFile[] => list.map((f) => ({ name: path.basename(f), path: f, kind: dir ? "any" : kindOf(f), size: dir ? 0 : 1 })), along = plain(g.along?.map((f) => f.path));
+  const plain = (list: string[] = [], dir = false): FlowFile[] => list.map((f) => ({ name: path.basename(f), path: f, kind: dir ? "any" : kindOf(f), size: dir ? 0 : 1 })), along = o.along ?? plain(g.along?.map((f) => f.path));
   const early = no0 ?? refusal(p.s, p.r, c, { ...g, files: plain(g.files, folder), along });
   if (early || !c) return early ?? "There is no such call.";
   l.taking.add(c.id);

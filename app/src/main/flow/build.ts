@@ -1,10 +1,11 @@
 // Builds a workflow's scheme from its file: runs the file's function, which declares the block, its AIs, parcels, squares and arrows,
 // and gathers everything that is wrong with it at once, each fault with its place in the file. Works in the scheme's own process.
 import { stripTypeScriptTypes } from "module";
+import * as path from "path";
 import * as vm from "vm";
 import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFault, FlowGiven, FlowJoin, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
-import { above, allSquares, CODE, doneBy, EACH, markBack, reach, wakersOf, withThen } from "./graph";
+import { above, allSquares, checkedBy, CODE, doneBy, EACH, markBack, reach, wakersOf, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[]; /** Of the last finished run of this workflow in the tab. */ before(parcel: unknown): FlowGiven | undefined }
@@ -21,6 +22,8 @@ const SCRIPT = "focus-scheme.ts", KINDS: FlowKind[] = ["image", "model", "video"
 const AIS: Record<string, MemberKind> = { claude: "claude", codex: "codex", gpt: "codex", chatgpt: "codex", gemini: "gemini" };
 const AI_NAMES: Record<MemberKind, string> = { claude: "Claude", codex: "GPT", gemini: "Gemini" };
 const MANY = 50;
+/** Paths are one in capitals and small letters, but not on Linux (asked here: the scheme's code must not find a way to process, so it is gone later). */
+const SAME = process.platform === "linux" ? "g" : "gi";
 /** Of a team: so many AIs, so many messages of them in a call, without a word about it. */
 const TEAM: [number, number] = [2, 6], SAYS = 20;
 
@@ -29,6 +32,13 @@ const quote = (v: unknown) => { const s = typeof v === "string" ? `"${v}"` : typ
 function placeOf(stack = new Error().stack ?? ""): FlowAt | undefined {
   const m = new RegExp(`${SCRIPT.replace(".", "\\.")}:(\\d+)(?::(\\d+))?`).exec(stack);
   return m ? { line: Number(m[1]), col: Number(m[2] ?? 1) } : undefined;
+}
+
+/** A command with the paths that lead into the scheme's own folder told by {folder}: where that lies is another place in every run, and the user agrees to the
+ *  command as it stands. */
+function byFolder(argv: string[], places: string[]): string[] {
+  const one = places.map((p) => p.split(/[\\/]+/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]+")).join("|"), at = new RegExp(`(^|[=,;])(?:${one})(?=[\\\\/]|$)`, SAME);
+  return argv.map((w) => w.replace(at, (_m, x: string) => `${x}{folder}`));
 }
 
 /** The names a prompt puts in square brackets. */
@@ -194,7 +204,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     if (v.command !== undefined) {
       if (!Array.isArray(v.command) || !v.command.length || v.command.some((x) => typeof x !== "string" || !x || /[\r\n\0"]/.test(x))) bad(`${where}: command is a list, the program and each of its words apart: ["npm", "test"]; got ${quote(v.command)}.`);
       else {
-        code.argv = v.command as string[];
+        code.argv = byFolder(v.command as string[], [path.resolve(folder), folder, `workflow/${file}`]);
         for (const m of code.argv.join(" ").matchAll(/\{(\w+)(?::([^}]*))?\}/g)) {
           if (/^(dir|folder)$/.test(m[1]) && !m[2]) continue;
           if (!/^files?$/.test(m[1]) || !all.some((p) => p.name === m[2])) bad(`${where}: ${m[0]} stands for nothing. {dir} is the folder of the call, {folder} the scheme's own, {file:Name} the first file of that parcel, {files:Name} all of them.`);
@@ -367,7 +377,10 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     if (second) out.push({ ...second.at, text: `[${p.name}] has two buttons at ${label(q)}, "${named[0].button}" and "${second.button}", but it goes by all its arrows at once. Two buttons need two parcels.` });
   }
   if (out.some((f) => !f.warn)) return out;
-  const up = new Map(s.squares.map((q) => [q.id, new Set(above(s, q.id))])), beside = (a: string, b: string) => a !== b && !up.get(a)!.has(b) && !up.get(b)!.has(a);
+  const up = new Map(s.squares.map((q) => [q.id, new Set(above(s, q.id))]));
+  for (const q of s.squares) if (q.code?.join) out.push(...unlikeWork(s, q, up, !!around));
+  if (out.some((f) => !f.warn)) return out;
+  const beside = (a: string, b: string) => a !== b && !up.get(a)!.has(b) && !up.get(b)!.has(a);
   for (const a of withThen(s.arrows)) if (a.to === "end") {
     const cut = s.squares.filter((q) => beside(a.from, q.id));
     if (cut.length) out.push({ ...a.at, warn: true, text: `[${a.parcel}] ends the run while ${cut.map(label).join(", ")} may still be at work: that work is cut off. Lead both ways into one square first if it matters.` });
@@ -398,6 +411,20 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
   return out;
 }
 
+/** The answers a square brings together have to speak of one and the same work; and inside of a "for each" that work is what comes out. */
+function unlikeWork(s: FlowScheme, q: FlowSquare, up: Map<string, Set<string>>, inside: boolean): FlowFault[] {
+  const work = checkedBy(s, q), out: FlowFault[] = [], by = [...new Set(wakersOf(s, q.id).map((a) => a.from))], label = (id: string) => { const x = s.squares.find((y) => y.id === id)!; return `"${doneBy(x) || "user"}: ${x.what}"`; };
+  if (inside && !work.length && s.arrows.some((a) => a.from === q.id && (a.to === "end" || a.then === "end"))) out.push({ ...q.at, text: `"Focus: ${q.what}" leads to one.end: what comes out then is the work that was checked, but ${by.map(label).join(", ")} have no ` +
+    "parcel in common. Lay the work before each of them, shows: [text], or lead to one.end from a square that gives the work itself." });
+  for (const p of work) {
+    const makers = s.squares.filter((x) => s.arrows.some((a) => a.from === x.id && a.parcel === p)).map((x) => x.id);
+    // one that makes a new version of it while somebody may be at the one before
+    const later = makers.find((m) => !by.includes(m) && up.get(q.id)!.has(m) && makers.some((x) => x !== m && up.get(m)!.has(x)) && by.some((k) => !up.get(k)?.has(m)));
+    if (later) out.push({ ...q.at, text: `"Focus: ${q.what}": ${label(later)} gives a new [${p}] while ${by.filter((k) => !up.get(k)?.has(later)).map(label).join(", ")} may be looking at the one before: the answers would speak of different versions. Let what it gives go to everyone who checks.` });
+  }
+  return out;
+}
+
 /** What does not fit together at a square that sums up the answers of others. */
 function wrongJoin(s: FlowScheme, q: FlowSquare, j: FlowJoin, near: FlowParcel[]): FlowFault[] {
   const out: FlowFault[] = [], say = (text: string, warn?: true) => out.push({ ...q.at, text: `"Focus: ${q.what}": ${text}`, ...(warn ? { warn } : {}) });
@@ -416,6 +443,8 @@ function wrongJoin(s: FlowScheme, q: FlowSquare, j: FlowJoin, near: FlowParcel[]
     else if (!c.pick || c.of !== of) say(`[${a.parcel}] of ${who(a.from)} marks nothing of [${of}]: here every checker marks what is to be made again, { pick: [0, 5], of: ... }. For parcels of words say reject: [bad], pass: [ok].`);
     else if (c.pick[0] > 0) say(`${who(a.from)} has to mark something of [${of}] each time: with pick: [0, ${c.pick[1]}] it can say that all is well.`, true);
   }
+  const { revise } = holds(j.some), by = new Set(ways.map((a) => a.from)).size, most = pick && !revise ? Math.min(near.find((x) => x.name === of)?.content.files?.[1] ?? MANY, by * Math.max(...ways.map((a) => holds(a.parcel).pick?.[1] ?? 0))) : 0;
+  if (pick && most > pick[1]) say(`they may mark ${most} of [${of}] in all, [${j.some}] takes ${pick[1]}: then the call would stand. What is to be made again is { revise: ... }, it takes any number.`, true);
   for (const p of [...(j.reject ?? []), ...(j.pass ?? [])]) {
     if (j.reject!.includes(p) && j.pass!.includes(p)) say(`[${p}] stands in reject and in pass.`);
     if (!ways.some((a) => a.parcel === p)) say(`no arrow that wakes it brings [${p}].`);

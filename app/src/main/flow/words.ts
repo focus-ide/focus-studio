@@ -48,7 +48,7 @@ export function runWords(s: FlowScheme, r: FlowRun): string {
   const stages = s.stages?.map((x, i) => {
     const all = r.calls.filter((c) => squareOf(s, c.square)?.stage === x.name), on = all.filter((c) => c.state !== "done"), last = (id: string) => r.calls.filter((c) => c.square === id).at(-1)?.id ?? 0;
     const old = !on.length && s.squares.some((q) => q.stage === x.name && last(q.id) && above(s, q.id).some((u) => squareOf(s, u)!.stage !== x.name && last(u) > last(q.id)));
-    return `${i + 1}. ${x.name}: ${!all.length ? "its turn has not come" : old ? "of an earlier round, the work above it has begun anew" : !on.length ? "done" : on.some((c) => c.trouble) ? "stands" : on.every((c) => c.state === "open" && !squareOf(s, c.square)!.who) ? "waits for the user" : "at work"}`;
+    return `${i + 1}. ${x.name}: ${!all.length ? "its turn has not come" : old ? "of an earlier round, the work above it has begun anew" : !on.length ? "done" : on.some((c) => c.trouble || c.subs?.some((y) => y.run?.calls.some((z) => z.state !== "done" && z.trouble))) ? "stands" : on.every((c) => c.state === "open" && !squareOf(s, c.square)!.who) ? "waits for the user" : "at work"}`;
   });
   return [head, ...(stages ? [`Stages: ${stages.join("; ")}.`] : []), "Calls:", ...r.calls.flatMap((c) => [line(s, r, c), ...inside(c)]),
     "Parcels:", ...r.givens.map((g) => `- ${g.from === "start" ? "" : `${label(s, g.from)}: `}${givenWords(g)}`), ...(valves.length ? ["Valves:", ...valves] : [])].join("\n");
@@ -88,7 +88,7 @@ export function trial(whole: FlowScheme): string {
     for (const c of r.calls) if (c.state !== "waiting" && !c.square.startsWith("each/")) { const q = squareOf(s, c.square)!; for (const who of q.team ?? [q.who || "the user"]) times.set(who, (times.get(who) ?? 0) + 1); }
     if (s !== whole) return { title, lines: lines.map((l) => (l === "The work left the block." ? "It is through." : l)), ok: r.state === "done" };
     if (times.has("code")) { const n = times.get("code")!; times.delete("code"); times.set("Focus (no AI)", n); }
-    lines.push(`Calls on this way${s.squares.some((q) => q.each) ? ` (a "for each" counted with ${TWO} things)` : ""}: ${[...times].map(([who, n]) => `${who} ${n}`).join(", ")}.`);
+    lines.push(`Calls on this way${s.squares.some((q) => q.each) ? ` (a "for each" counted with ${TWO} things)` : ""}: ${[...times].map(([who, n]) => `${who} ${n}`).join(", ")}. An estimate: in a run the answers choose the way.`);
     return { title, lines, ok: r.state === "done" };
   };
   const returns = (s: FlowScheme, c: FlowCall, name: string) => s.arrows.some((a) => a.from === c.square && a.parcel === name && a.back && !a.context);

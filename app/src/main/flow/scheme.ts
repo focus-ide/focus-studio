@@ -8,7 +8,7 @@ import { log } from "../core/log";
 import type { Ran } from "./build";
 import { givenOf } from "./engine";
 import { allSquares } from "./graph";
-import { folderOf, isDir, shownFile } from "./places";
+import { folderOf, isDir, shownFile, strangers } from "./places";
 import type { SchemeOrder, SchemeReply } from "./schemeWorker";
 
 /** A file that builds longer than this has a loop without an end. */
@@ -48,8 +48,11 @@ export async function openScheme(home: string, file: string, as?: string, folder
   const end = () => { ended = true; now.p.kill(); };
   // no code of its own: its process has nothing more to do
   if (errors(now.built) || !now.built.scheme || !allSquares(now.built.scheme).some((q) => q.asks || q.checks || (q.code && !q.code.join))) end();
+  const line = (n: string) => source.slice(0, Math.max(0, source.search(new RegExp(`workflow[\\\\/]+${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`)))).split("\n").length;
+  const far = strangers(home, file, source).map((n): FlowFault => ({ line: line(n), col: 1, warn: true, text: `workflow/${n}/ does not go with this scheme: a run works with whatever lies there at the moment, in another tab it is missing. ` +
+    `Move what the scheme needs into workflow/${name}/ and name it by flow.folder, in a command by {folder}.` }));
   const me: Scheme = {
-    ...now.built, file, source, end,
+    ...now.built, faults: [...now.built.faults, ...far], file, source, end,
     code: async (on, r, call, given, ran) => {
       if (!ended && !now.p.connected) now = await (again ??= raise(home, source, name, folder).finally(() => { again = undefined; })); // the last code hung or broke it: a fresh one
       if (ended) { now.p.kill(); return { fault: { text: "The scheme's process is gone." } }; }

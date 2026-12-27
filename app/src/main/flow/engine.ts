@@ -24,7 +24,7 @@ export function waysOut(s: FlowScheme, square: string): { parcel: FlowParcel; bu
 }
 
 /** The work enters the block: the run begins with its input. */
-export function begin(s: FlowScheme, no: number, input: { text: string; files: FlowFile[] }, now = Date.now(), inner: Pick<FlowRun, "first" | "above"> = {}): FlowRun {
+export function begin(s: FlowScheme, no: number, input: { text: string; files: FlowFile[] }, now = Date.now(), inner: Pick<FlowRun, "first" | "step" | "above"> = {}): FlowRun {
   const r: FlowRun = { no, state: "running", at: now, ...inner, givens: [], calls: [], counts: {}, boxes: {} };
   const roles = parcelOf(s, s.input)?.content.roles, sorted = roles && rolesOf(roles, input.files);
   hand(s, r, { parcel: s.input, from: "start", text: input.text, files: Array.isArray(sorted) ? sorted : input.files }, now);
@@ -74,7 +74,8 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
     }
     const shows = [...new Set([...(q.showsAll ?? []).flatMap((p) => r.givens.filter((g) => g.parcel === p)), ...q.shows.flatMap((p) => lastOf(r, p) ?? [])])];
     const old = shows.filter((g) => !q.showsAll?.includes(g.parcel) && g.from !== "start" && above(s, g.from).some((u) => r.givens.some((x) => x.from === u && x.no > g.no)));
-    r.calls.push({ id: (r.calls.at(-1)?.id ?? firstCall(r) - 1) + 1, square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
+    const step = r.step ?? 1;
+    r.calls.push({ id: (r.calls.at(-1)?.id ?? firstCall(r) - step) + step, square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
       shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), state: "waiting", at: now });
   }
 }
@@ -132,15 +133,16 @@ export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files" | "along">
 }
 /** A thing of a series by its file. */
 export const keyOf = (f: Pick<FlowFile, "name">) => f.name.replace(/\.[^.]*$/, "").toLowerCase();
-/** What of a series is to be made again: it was returned with some of its things marked after it was given last. */
-export function asked(s: FlowScheme, r: FlowRun, p: FlowParcel): { was: FlowGiven; keys: string[] } | undefined {
+/** What of a series is to be made again: it came back to this very call with some of its things marked. (One that went another way, past a full valve, asks
+ *  nothing of who is called later.) */
+export function asked(s: FlowScheme, r: FlowRun, p: FlowParcel, call?: FlowCall): { was: FlowGiven; keys: string[] } | undefined {
   if (!p.content.series) return undefined;
-  const was = lastOf(r, p.name), back = r.givens.filter((g) => { const c = parcelOf(s, g.parcel)?.content; return c?.revise && c.of === p.name; }).at(-1);
+  const was = lastOf(r, p.name), back = call?.came.flatMap((x) => givenOf(r, x.given) ?? []).filter((g) => { const c = parcelOf(s, g.parcel)?.content; return c?.revise && c.of === p.name; }).at(-1);
   return was && back && back.no > was.no ? { was, keys: back.files.map(keyOf) } : undefined;
 }
 /** The things of a series: each once, and of a returned one just those that were marked. */
-function wrongSeries(s: FlowScheme, r: FlowRun, p: FlowParcel, files: FlowFile[]): string | undefined {
-  const keys = files.map(keyOf), twice = keys.find((k, i) => keys.indexOf(k) !== i), a = asked(s, r, p), names = (l: string[]) => l.join(", ");
+function wrongSeries(s: FlowScheme, r: FlowRun, p: FlowParcel, files: FlowFile[], call: FlowCall): string | undefined {
+  const keys = files.map(keyOf), twice = keys.find((k, i) => keys.indexOf(k) !== i), a = asked(s, r, p, call), names = (l: string[]) => l.join(", ");
   if (twice) return `[${p.name}] is a series, a file for each thing: "${twice}" is there twice.`;
   if (!a) return undefined;
   const more = keys.filter((k) => !a.keys.includes(k)), less = a.keys.filter((k) => !keys.includes(k));
@@ -155,9 +157,9 @@ export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g
   if (call.state !== "open") return `Call ${call.id} has not been made yet: wait for it.`;
   const outs = waysOut(s, call.square), p = outs.find((o) => o.parcel.name === g.parcel)?.parcel;
   if (!p) return `This square does not give [${g.parcel}]. It gives one of: ${outs.map((o) => `[${o.parcel.name}] - ${holds(o.parcel)}`).join("; ")}.`;
-  const again = asked(s, r, p);
+  const again = asked(s, r, p, call);
   const c = p.content, picked = g.picked ?? [], should = `[${p.name}] holds ${holds(p)}`;
-  const wrong = wrongIn(again ? { ...p, content: { ...c, files: [0, 1000] } } : p, g) ?? (c.series ? wrongSeries(s, r, p, g.files ?? []) : undefined);
+  const wrong = wrongIn(again ? { ...p, content: { ...c, files: [0, 1000] } } : p, g) ?? (c.series ? wrongSeries(s, r, p, g.files ?? [], call) : undefined);
   if (wrong) return wrong;
   if (c.pick) {
     const from = pickFrom(s, r, call, p)?.files ?? [], twice = new Set(picked).size !== picked.length;
@@ -167,19 +169,23 @@ export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g
   } else if (picked.length) return `${should}: nothing is picked for it.`;
   return undefined;
 }
-/** The very parcel a call picks from: the one that was before the participant at the call. */
+/** The very parcel a call picks from: the newest of those that lie before the participant at the call. */
 export function pickFrom(s: FlowScheme, r: FlowRun, call: FlowCall, p: FlowParcel): FlowGiven | undefined {
-  return p.content.of ? call.shows.map((n) => givenOf(r, n)).find((g) => g?.parcel === p.content.of) ?? lastOf(r, p.content.of) : undefined;
+  const seen = before(r, call).filter((g) => g.parcel === p.content.of);
+  return p.content.of ? seen.reduce<FlowGiven | undefined>((a, b) => (!a || b.no > a.no ? b : a), undefined) ?? lastOf(r, p.content.of) : undefined;
 }
+
+/** All that lies before the participant at a call: what it is shown and what came. */
+export const before = (r: FlowRun, call: FlowCall): FlowGiven[] => [...new Set([...call.shows, ...call.came.map((c) => c.given)])].flatMap((n) => givenOf(r, n) ?? []);
 
 /** The parcel a gift that refusal() let through makes. */
 export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<FlowGiven, "no" | "round" | "at"> {
-  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p), along = p.content.text && g.along?.length ? { along: g.along } : {};
+  const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p, call), along = p.content.text && g.along?.length ? { along: g.along } : {};
   if (again) { // the new ones take their places among those that stand
     const files = again.was.files.map((f) => (g.files ?? []).find((x) => keyOf(x) === keyOf(f)) ?? f);
     return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.keys.includes(keyOf(f)) ? [i + 1] : [])), ...along };
   }
-  return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files: p.content.pick ? (g.picked ?? []).map((n) => from!.files[n - 1]) : p.content.roles ? rolesOf(p.content.roles, g.files ?? []) as FlowFile[] : g.files ?? [], ...along };
+  return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files: p.content.pick ? (g.picked ?? []).map((n) => from!.files[n - 1]) : p.content.roles ? rolesOf(p.content.roles, g.files ?? []) as FlowFile[] : g.files ?? [], ...(p.content.pick && from ? { of: from.no } : {}), ...along };
 }
 /** The call is closed, its parcel goes on. */
 export const give = (s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift, now = Date.now()): FlowGiven => pass(s, r, call, made(s, r, call, g), now);
