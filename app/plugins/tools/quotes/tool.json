@@ -1,0 +1,47 @@
+{
+  "id": "quotes",
+  "v": 1,
+  "env": "node",
+  "code": "main.js",
+  "timeout": 120,
+  "takes": [
+    { "role": "document", "ext": [".md", ".txt", ".html", ".htm", ".json"], "count": [1, 1] },
+    {
+      "role": "sources",
+      "ext": [".md", ".txt", ".html", ".htm", ".csv", ".json", ".js", ".ts", ".py", ".cs", ".c", ".cpp", ".h", ".xml", ".yaml", ".yml", ".ini", ".toml"],
+      "count": [0, 32]
+    }
+  ],
+  "checks": {
+    "quote": {
+      "as": "fault",
+      "set": {
+        "minWords": { "value": 3, "min": 1, "max": 50 },
+        "minChars": { "value": 18, "min": 4, "max": 500 },
+        "exactCase": { "value": false }
+      }
+    },
+    "number": {
+      "as": "look",
+      "set": {
+        "minValue": { "value": 10, "min": 0, "max": 1000000 }
+      }
+    },
+    "link": { "as": "fault" }
+  },
+  "set": {
+    "ignoreNumbers": { "value": [] }
+  },
+  "presets": {
+    "strict": {
+      "quote": { "exactCase": true, "minWords": 2, "minChars": 12 },
+      "number": { "as": "fault", "minValue": 0 }
+    },
+    "linksOnly": {
+      "only": ["link"]
+    },
+    "quotesOnly": {
+      "only": ["quote"]
+    }
+  }
+}
