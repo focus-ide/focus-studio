@@ -8,6 +8,7 @@ import { lang, t } from "../i18n.js";
 import { ModelBox } from "../modelBox.js";
 import { seenOf } from "../modelShots.js";
 import type { PicPack } from "../pictureDrum.js";
+import { type Remark, withLine } from "../remarks.js";
 import { aiMark } from "../subs.js";
 import { extOf, type Thing, thingsIn } from "../things.js";
 import type { FlowApi } from "./flowApi.js";
@@ -107,7 +108,8 @@ export class PersonSquare {
     const show = (x: Thing<FlowFile>) => {
       const tris = h("span", "");
       this.box?.dispose();
-      const box = this.box = new ModelBox(this.id, this.api, seenOf(x), models.length > 1 || x.name.toLowerCase() !== g.parcel.toLowerCase() ? `${g.parcel} · ${x.name}` : g.parcel, () => openThing(this.id, this.page, this.api, x, pack));
+      const box = this.box = new ModelBox(this.id, this.page, this.api, seenOf(x), models.length > 1 || x.name.toLowerCase() !== g.parcel.toLowerCase() ? `${g.parcel} · ${x.name}` : g.parcel,
+        `${g.parcel}${models.length > 1 ? ` ${x.name}` : ""}, ${t("flow.round", { no: g.round })}`, () => openThing(this.id, this.page, this.api, x, pack));
       box.onFacts = (n) => { tris.textContent = t("flow.tris", { n, all: n.toLocaleString(lang()) }); };
       place.replaceChildren(box.el);
       const formats = h("span", "flow-formats");
@@ -226,6 +228,23 @@ export class PersonSquare {
     box.append(list, b, pick);
     return box;
   }
+
+  /** Remarks put right on what is seen lie in the field until a button of the square sends them: the picture beside the words, a line for each. */
+  private readonly remarks: Remark[] = [];
+  remark(r: Remark): boolean {
+    const f = this.field;
+    if (!f) return false;
+    this.remarks.push(r);
+    f.attached.show(r.path);
+    f.input.value = withLine(f.input.value, r.line);
+    f.input.scrollTop = f.input.scrollHeight;
+    this.say("");
+    f.fit();
+    return true;
+  }
+  /** So many of them are still there; so many marks they have had. */
+  get remarked(): number { const has = new Set(this.field?.attached.files.map((x) => x.path)); return this.remarks.filter((r) => has.has(r.path)).length; }
+  get marks(): number { return this.remarks.reduce((n, r) => n + r.marks, 0); }
 
   private say(text: string) {
     if (this.note.textContent === text) return;

@@ -146,7 +146,7 @@ export class ResultBox {
     } else if (f.kind === "video") {
       this.live = true;
       this.stage.append(Object.assign(document.createElement("video"), { src: fileUrl(f.path), controls: true, preload: "metadata" }));
-    } else if (x.thing?.model) this.stage.append((this.box = new ModelBox(this.id, this.api, seenOf(x.thing), name.textContent!, () => this.large(x))).el);
+    } else if (x.thing?.model) this.stage.append((this.box = new ModelBox(this.id, this.page, this.api, seenOf(x.thing), name.textContent!, x.label, () => this.large(x))).el);
     else {
       this.live = true;
       const wait = h("div", "flow-swait", t("flow.opening"));

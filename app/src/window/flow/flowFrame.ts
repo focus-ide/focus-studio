@@ -8,6 +8,7 @@ import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
 import { familyName } from "../llmIcons.js";
 import { doingText, familyClass } from "../members.js";
+import type { Desk, Remark } from "../remarks.js";
 import { aiMark } from "../subs.js";
 import { thingsIn } from "../things.js";
 import type { FlowApi } from "./flowApi.js";
@@ -18,6 +19,7 @@ import { along, ease, Fold, type Moving } from "./flowMoves.js";
 import { focusMark, givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, thingPicture } from "./flowParts.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
+import { mainAt } from "./flowOutcome.js";
 import { cameOut, doorOf, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
 
@@ -61,6 +63,8 @@ export class FlowFrame {
    *  that is turned there goes on. */
   private readonly you = new Map<string, PersonSquare>();
   private readonly aside = h("div", "flow-aside");
+  /** Remarks for a square that is not on the view, by its call: they come into its field with it. */
+  private readonly notes = new Map<string, Remark[]>();
   private slots: { el: HTMLElement; root: HTMLElement }[] = [];
   /** Where what an AI does is told; of a team with its name, and only while it works. */
   private readonly doings = new Map<string, { el: HTMLElement; name?: string }>();
@@ -165,6 +169,22 @@ export class FlowFrame {
   get running() { return !!this.shot?.copies.some((c) => c.state === "running"); }
   /** The squares that wait for the user, in all the runs. */
   get waits(): string[] { return this.shot?.copies.flatMap((c) => c.waits.map((w) => (this.shot!.copies.length > 1 ? `${c.title}: ${w.what}` : w.what))) ?? []; }
+  /** The squares of all the runs that wait for the user and take words, for remarks put right on what is seen. */
+  desks(): Desk[] {
+    const s = this.shot?.scheme, all = this.shot?.copies ?? [], open = this.yours();
+    if (!s) return [];
+    const find = (x: FlowScheme, what: string): { x: FlowScheme; q: FlowSquare } | undefined => { const q = x.squares.find((y) => !y.who && y.what === what); return q ? { x, q } : x.squares.flatMap((y) => (y.each && find(y.each.scheme, what)) || [])[0]; };
+    return all.flatMap((c) => c.waits.flatMap((w): Desk[] => {
+      const key = `${c.no}.${w.call}`, mine = c.no === this.at ? open.find((o) => o.c.id === w.call) : undefined, at = mine ? { x: mine.s, q: mine.q } : find(s, w.what);
+      if (!at || !at.x.arrows.some((a) => a.from === at.q.id && at.x.parcels.find((p) => p.name === a.parcel)?.content.text)) return [];
+      // what it is about: the parcels before it, in every round
+      const givens = mine ? [...(mine.r.above ?? []), ...mine.r.givens] : [], nos = mine ? [...mine.c.shows, ...mine.c.came.map((x) => x.given)] : [];
+      const names = new Set([...givens.filter((g) => nos.includes(g.no)).map((g) => g.parcel), ...(mine ? [mainAt(mine.s, mine.r, mine.q, mine.c)?.parcel ?? ""] : [])]);
+      const you = this.you.get(key), notes = this.notes.get(key) ?? [];
+      return [{ key, name: all.length > 1 ? `${c.title}: ${w.what}` : w.what, paths: new Set(givens.filter((g) => names.has(g.parcel)).flatMap((g) => g.files.map((f) => f.path))),
+        next: (you ? you.marks : notes.reduce((n, r) => n + r.marks, 0)) + 1, count: you ? you.remarked : notes.length, put: (r) => { if (you) return you.remark(r); this.notes.set(key, [...notes, r]); return true; } }];
+    }));
+  }
   private yours(): { q: FlowSquare; c: FlowCall; s: FlowScheme; r: FlowRun; sub?: FlowSub }[] {
     const s = this.shot?.scheme, r = this.shot?.run;
     const of = (s_: FlowScheme, r_: FlowRun, sub?: FlowSub): { q: FlowSquare; c: FlowCall; s: FlowScheme; r: FlowRun; sub?: FlowSub }[] => r_.calls.flatMap((c) => {
@@ -192,6 +212,7 @@ export class FlowFrame {
     for (const k of [...this.seen]) if (!this.asked.has(k)) this.seen.delete(k);
     if (this.shown) for (const x of open) this.seen.add(key(x.c));
     for (const [k, x] of [...this.you]) if (!this.asked.has(k)) { x.dispose(); this.you.delete(k); }
+    for (const k of [...this.notes.keys()]) if (!this.asked.has(k)) this.notes.delete(k);
     for (const [k, x] of [...this.talks]) if (gone(k)) { x.dispose(); this.talks.delete(k); this.casts.delete(k); this.moving.delete(x); if (this.grown === k) this.grown = undefined; }
     const back = moved ? this.left.get(this.at) : undefined;
     if (back?.grown && this.talks.has(back.grown)) this.grown = back.grown;
@@ -619,7 +640,7 @@ export class FlowFrame {
     if (!q.who && on.state === "open") {
       const key = `${r!.no}.${on.id}`;
       let y = this.you.get(key);
-      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on); this.you.set(key, y); }
+      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on); this.you.set(key, y); for (const x of this.notes.get(key) ?? []) y.remark(x); this.notes.delete(key); }
       y.onSize = () => this.fit();
       el.classList.add("wait");
       row.append(h("span", "flow-now", t("flow.waitsYou")));
@@ -699,7 +720,7 @@ export class FlowFrame {
   /** A press past the grown square makes it small again; what was opened from it (a picture, the voice models) lies over everything. */
   private readonly outside = (e: PointerEvent) => {
     if (e.target === this.scroll && (e.offsetX >= this.scroll.clientWidth || e.offsetY >= this.scroll.clientHeight)) return; // the frame is scrolled by its bar
-    if (this.grown && !(e.target as Element).closest?.(".voice-pop, .chat-view, .flow-copies") && (e.target as Element).closest?.<HTMLElement>(".flow-sq[data-talk]")?.dataset.talk !== this.grown) this.grow(undefined);
+    if (this.grown && !(e.target as Element).closest?.(".voice-pop, .chat-view, .mark-window, .flow-copies") && (e.target as Element).closest?.<HTMLElement>(".flow-sq[data-talk]")?.dataset.talk !== this.grown) this.grow(undefined);
   };
   /** So much of its lower edge lies under the folded video (frames.ts). */
   private get covered() { return parseFloat(this.root.style.getPropertyValue("--covered")) || 0; }
@@ -747,7 +768,7 @@ export class FlowFrame {
     inner.append(...body);
     el.append(top, inner);
     this.root.append(el);
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !this.page.querySelector(".chat-view")) { e.stopPropagation(); close(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !this.page.querySelector(".chat-view, .mark-window")) { e.stopPropagation(); close(); } };
     const close = () => { el.remove(); document.removeEventListener("keydown", key, true); if (this.card?.el === el) this.card = undefined; };
     x.addEventListener("click", close);
     document.addEventListener("keydown", key, true);

@@ -285,7 +285,7 @@ The one place to talk: everything the user writes goes there, everything the AIs
 - **A 3D model** given in a workflow is one thing: its formats (glb, fbx, blend…) and its textures stand as one tile that shows the model; the folder on the tile shows the files, the picture beside it the textures.
   A click opens it large over the page. The left button turns it, the right one leads the light around it (a small sun shows where the light is), the middle one shifts it, the wheel goes nearer to what is under
   the mouse, a double click brings the first view back; the small mouse at the lower left tells the same by its colours. Below: with textures, clay or wireframe; how strong the light is and how warm; four
-  grounds; these stay for the next time. Over it the rounds, as over pictures: from one to another the view and the light stay the same. Esc, × or a click past the window closes it. Sounds, texts and tables open over the page too.
+  grounds; these stay for the next time. The camera at the top puts a remark on it (see "Frame to chat"). Over it the rounds, as over pictures: from one to another the view and the light stay the same. Esc, × or a click past the window closes it. Sounds, texts and tables open over the page too.
 - The message box: Enter or the round arrow sends, Shift+Enter is a new line; the paperclip attaches files, the microphone takes speech ("Voice input" below). The line above the box is dragged up for a
   higher one (up to 60% of the window), a double click on the line gives the usual height back; the tab keeps it, new tabs take the last one. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
@@ -864,6 +864,11 @@ data work; each tab's page has its own storage).
   numbered mark too; a note goes under it. The picture with the marks goes to the chat as the user's message.
   Faster: hold **Alt** and click the result - the same window opens with mark 1 at that spot, the caret in the note; with Alt held and
   the mouse dragged mark 1 is a rectangle. While Alt is held the result has a frame around it and its page gets no clicks. The key: Settings → "Shortcuts".
+- **A remark right on a model, a picture, a clip or a text.** The same Alt and the same 📷 work in the window of a model, over pictures and clips that are looked at large, over texts, and on the model that is turned
+  in the user's square of a workflow. When a square that takes words waits for the user and what is seen belongs to it, the button is called after that square, "To "…"": the picture with the marks is
+  laid beside the words of its field, the note is added there as a line ("Model, round 2: 1 — a gap here"). Nothing is sent yet: more remarks may follow, the marks are numbered on from picture to
+  picture, the number of remarks stands at the top, and a button of the square sends all of them. The view and the light stay as they were. The small arrow at the button chooses another square that waits, or the chat.
+  The same in the Result frame, when "Side by side" or "By rounds" opened it from the workflow. Without such a square the remark goes to the chat.
 - **Versions** (off by default; Settings → General): the tab's folder becomes a git repository of its own on this computer (no
   remote, never pushed), and the AIs save a version with `duo_version` before each "done" of a stage. "Versions ▾" lists
   them: "Show" opens an old one read-only with a banner "Version <time> - view only · Back to the current"; "Return" asks
@@ -1392,7 +1397,7 @@ Focus with the installer").
 - The whole window: Ctrl+plus / Ctrl+minus / Ctrl+0 — its size; F11 — full screen. No key closes or reloads it.
 - Message box: Enter — send; Shift+Enter — new line; Esc — cancel the reply; drag the line above it — its height (double-click — the usual one). "Stop" on the typing bubble — interrupt that AI.
 - AIs above the chat: mouse on it — what it does in words; click — address it; right click — its menu (console, stop, pause, model…); `+` — add an AI; the clock at the right — the alarms.
-- Result: hold Alt and click or drag a rectangle — "Frame to chat" with the first mark there.
+- Result, a model, a picture looked at large: hold Alt and click or drag a rectangle — "Frame to chat" with the first mark there.
 - Git panel: click a part — enlarge it; Esc or its header again — back; click a file — show it on the map.
 - Change map: drag empty space — move; drag a card — place it (double-click its header — put back); wheel — zoom
   (scroll over open code); click card — open; Ctrl+click — open one more; click empty — close all; double-click empty —

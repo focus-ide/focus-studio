@@ -37,6 +37,13 @@
 .pics-rounds button:hover { border-color: var(--edge); }
 .pics-rounds button.on { background: var(--edge); border-color: var(--edge); color: var(--ground); font-weight: 600; }
 .pics-top .pics-x { margin-left: auto; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; font-size: 27px; line-height: 1; color: var(--ink); }
+.pics-top .pics-mark { margin-left: auto; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: var(--ink-dim); }
+.pics-top .pics-mark:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.pics-top .pics-mark svg { width: 21px; height: 21px; }
+.pics-top .pics-mark + .pics-x { margin-left: -12px; }
+.pics-remarks { margin-left: auto; font-size: 13.5px; color: var(--ink-dim); white-space: nowrap; pointer-events: auto; }
+.pics-remarks:empty { display: none; }
+.pics-remarks:not(:empty) + .pics-mark { margin-left: -8px; }
 .pics-top .pics-x:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
 
 .pics-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 134px; pointer-events: none; }

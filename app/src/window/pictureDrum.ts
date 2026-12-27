@@ -3,14 +3,17 @@
 // the middle one shows it at its full size. Where each stands and how it moves: pictureSeries.ts.
 import { runOut, Trail } from "./drum.js";
 import { h, named } from "./helpers.js";
+import { mmss } from "./clips.js";
 import { t } from "./i18n.js";
+import { markTools } from "./marking.js";
 import { type Caption, captions, bare, type Pic, type PicRound, restOf, sameIn, soft, standsOf, Wheel } from "./pictureSeries.js";
 import { fileUrl, viewPicture } from "./pictureView.js";
 
 /** series: each file is a thing of its own, known by its name; round: the one that is opened (else the last); choose: the user is to choose
- *  among the pictures of a round - on: is it taken; toggle: takes it or lets it go, answers why that cannot be. */
+ *  among the pictures of a round - on: is it taken; toggle: takes it or lets it go, answers why that cannot be; given: they are of a workflow's parcel, a remark
+ *  tells the round. */
 export interface PicPack {
-  title?: string; series?: boolean; rounds: PicRound[]; round?: number;
+  title?: string; series?: boolean; given?: true; rounds: PicRound[]; round?: number;
   choose?: { round: number; on(n: number): boolean; toggle(n: number): string };
 }
 /** The pictures and clips among files, as one round. */
@@ -38,9 +41,9 @@ interface Card { p: Pic; el: HTMLElement; shade: HTMLElement; ratio: number; w: 
 /** The pictures of one round in their row. */
 interface Row { el: HTMLElement; round: PicRound; cards: Card[]; words: (Caption | undefined)[] }
 
-/** Opens it at a picture; a single one as it is, a clip always here. thumb: the address of a small copy. */
+/** Opens it at a picture; a single one of a message as it is, a clip and what a workflow gave always here. thumb: the address of a small copy. */
 export function viewPictures(page: HTMLElement, pack: PicPack, path: string, thumb: (path: string) => Promise<string>) {
-  if (turns(pack) || pack.rounds.some((r) => r.pics.some((p) => p.path === path && p.kind === "video"))) new PictureDrum(page, { ...pack, rounds: pack.rounds.filter((r) => r.pics.length) }, path, thumb); else viewPicture(page, path);
+  if (turns(pack) || pack.given || pack.rounds.some((r) => r.pics.some((p) => p.path === path && p.kind === "video"))) new PictureDrum(page, { ...pack, rounds: pack.rounds.filter((r) => r.pics.length) }, path, thumb); else viewPicture(page, path);
 }
 
 class PictureDrum {
@@ -72,6 +75,8 @@ class PictureDrum {
   private last = 0;
   private readonly before = document.activeElement as HTMLElement | null;
   private readonly sized = new ResizeObserver(() => this.measure());
+  /** Remarks right on the picture. */
+  private readonly tools: ReturnType<typeof markTools>;
 
   constructor(private readonly page: HTMLElement, private readonly pack: PicPack, path: string, private readonly thumb: (path: string) => Promise<string>) {
     this.all = captions(pack.rounds);
@@ -88,7 +93,11 @@ class PictureDrum {
     });
     if (this.rounds.length) { rounds.append(h("span", "", t("pics.rounds")), ...this.rounds); top.append(rounds); }
     close.addEventListener("click", () => this.close());
-    top.append(close);
+    this.row = this.rowOf(this.round);
+    this.mid = Math.round(this.pos);
+    this.tools = markTools(page, { box: this.el, over: true, about: () => this.about(), rect: () => (this.large ? this.el : this.row.cards[this.mid].el).getBoundingClientRect(), still: () => this.row.cards[this.mid].video?.pause() });
+    this.mid = -1;
+    top.append(...this.tools.els, close);
     const foot = h("div", "pics-foot");
     this.words.append(this.name, this.more);
     foot.append(this.words, this.dots);
@@ -102,7 +111,6 @@ class PictureDrum {
     this.el.tabIndex = -1;
     this.el.setAttribute("role", "dialog");
     this.el.setAttribute("aria-label", pack.title ?? t("pics.title"));
-    this.row = this.rowOf(this.round);
     this.rowBox.append(this.row.el);
     this.marks();
     document.addEventListener("keydown", this.key, true);
@@ -117,8 +125,15 @@ class PictureDrum {
     document.removeEventListener("keydown", this.key, true);
     cancelAnimationFrame(this.frame);
     this.sized.disconnect();
+    this.tools.off();
     this.el.remove();
     if (this.before?.isConnected) this.before.focus({ preventScroll: true });
+  }
+
+  /** What the middle one is, in words. */
+  private about() {
+    const { pack, row } = this, { p, video: v } = row.cards[Math.max(0, this.mid)], one = pack.series ? bare(p.name) : row.round.all > 1 ? p.label ?? t("pics.no", { no: p.n }) : "";
+    return { what: [[pack.title ?? t("pics.title"), one].filter(Boolean).join(" "), ...(pack.given || pack.rounds.length > 1 ? [t("flow.round", { no: row.round.no })] : []), ...(v ? [mmss(v.currentTime)] : [])].join(", "), paths: [p.path] };
   }
 
   // ---- the pictures ----
@@ -250,6 +265,7 @@ class PictureDrum {
     if (this.take) this.take.hidden = this.pack.choose!.round !== round.no;
     this.say("");
     this.taken();
+    this.tools.now();
   }
   /** The dots and the rounds, for the row that is looked at. */
   private marks() {
@@ -455,7 +471,7 @@ class PictureDrum {
 
   private readonly key = (e: KeyboardEvent) => {
     if (!this.el.isConnected) { this.close(); return; } // its tab is closed
-    if (getComputedStyle(this.el).visibility === "hidden" || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (getComputedStyle(this.el).visibility === "hidden" || this.page.querySelector(".mark-window") || e.ctrlKey || e.altKey || e.metaKey) return;
     const at = document.activeElement, mine = !at || at === document.body || this.el.contains(at);
     if (e.key === "Escape") { if (this.large) this.leave(); else this.close(); }
     else if (!mine) return;

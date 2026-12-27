@@ -2,6 +2,7 @@
 // one over it. Of all of them only one is live: the last that came into view or that the mouse went over; the others stand as pictures.
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
+import { markPlace } from "./marking.js";
 import { gaveShot, lookNow, lookPage, modelShot, type Seen, type ShotApi, shotWanted } from "./modelShots.js";
 
 /** Out of view for so long, it is let go. */
@@ -31,8 +32,9 @@ export class ModelBox {
   onFacts?: (tris: number) => void;
   private readonly watch = new IntersectionObserver((l) => this.seen(l.at(-1)!.isIntersecting), { threshold: 0.1 });
 
-  /** open: it is asked for large. */
-  constructor(private readonly id: string, private readonly api: ShotApi, private readonly m: Seen, name: string, open: () => void) {
+  /** what: it in words, for a remark; open: it is asked for large. */
+  constructor(private readonly id: string, page: HTMLElement, private readonly api: ShotApi, private readonly m: Seen, name: string, what: string, open: () => void) {
+    this.off = markPlace(page, { box: this.el, about: () => ({ what, paths: [m.path] }), can: () => !!this.page });
     const large = h("button", "model-large", t("flow.large"));
     this.picture.draggable = false;
     this.picture.alt = name;
@@ -46,6 +48,7 @@ export class ModelBox {
     this.watch.observe(this.el);
   }
   private readonly open: () => void;
+  private readonly off: () => void;
 
   private want(on: boolean) {
     const i = wanting.indexOf(this);
@@ -76,5 +79,5 @@ export class ModelBox {
     });
   }
   rest() { this.no++; this.page?.close(); this.page = undefined; }
-  dispose() { this.watch.disconnect(); clearTimeout(this.gone); this.want(false); }
+  dispose() { this.off(); this.watch.disconnect(); clearTimeout(this.gone); this.want(false); }
 }

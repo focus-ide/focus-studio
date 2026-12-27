@@ -1,4 +1,4 @@
-// The result while the key of "Frame to chat" is held: a cover over the page, so that the page gets no click. A click marks a
+// What is looked at while the key of "Frame to chat" is held (marking.ts): a cover over it, so that it gets no click. A click marks a
 // spot, a rectangle drawn with the mouse marks what is in it. The picture is taken at the press and stands still meanwhile.
 import { h } from "./helpers.js";
 
@@ -26,6 +26,7 @@ export class GrabCover {
     rect.hidden = true;
     root.append(rect);
     over.append(root);
+    for (const e of ["pointerdown", "pointermove", "pointerup", "click", "dblclick", "wheel"]) root.addEventListener(e, (x) => x.stopPropagation()); // what lies under it is not moved, turned or closed
     let picture: Promise<HTMLCanvasElement | undefined> | undefined;
     root.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || this.from) return;
@@ -59,21 +60,23 @@ export class GrabCover {
     await frame(); await frame();
     const full = await this.grab();
     if (full) {
-      const at = this.root.getBoundingClientRect();
-      full.style.cssText = `left:${-at.left}px;top:${-at.top}px;width:${innerWidth}px;height:${innerHeight}px`;
+      const at = this.root.getBoundingClientRect(), k = this.scale(at);
+      full.style.cssText = `left:${-at.left / k}px;top:${-at.top / k}px;width:${innerWidth / k}px;height:${innerHeight / k}px`;
       this.root.prepend(full);
     }
     this.root.classList.remove("clear");
     return full;
   }
 
+  /** It may lie in something that is drawn smaller. */
+  private scale(at: DOMRect) { return at.width / (this.root.offsetWidth || at.width) || 1; }
   private inside(e: MouseEvent) {
     const b = this.root.getBoundingClientRect();
     return { x: Math.max(b.left, Math.min(b.right, e.clientX)), y: Math.max(b.top, Math.min(b.bottom, e.clientY)) };
   }
   private draw(b: Mark) {
-    const { rect } = this, at = this.root.getBoundingClientRect();
+    const { rect } = this, at = this.root.getBoundingClientRect(), k = this.scale(at);
     rect.hidden = b.w < LEAST && b.h < LEAST;
-    rect.style.cssText = `left:${b.x - at.left}px;top:${b.y - at.top}px;width:${b.w}px;height:${b.h}px`;
+    rect.style.cssText = `left:${(b.x - at.left) / k}px;top:${(b.y - at.top) / k}px;width:${b.w / k}px;height:${b.h / k}px`;
   }
 }

@@ -1,6 +1,7 @@
 // A picture from the disk in the window: its address, and the look at it over the whole page of the tab.
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
+import { markPlace } from "./marking.js";
 
 export const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
 
@@ -11,10 +12,11 @@ export function viewPicture(page: HTMLElement, file: string) {
   img.src = fileUrl(file);
   back.title = t("chat.closeImage");
   back.appendChild(img);
-  const close = () => { document.removeEventListener("keydown", key, true); back.remove(); };
+  const off = markPlace(page, { box: back, over: true, rect: () => img.getBoundingClientRect(), about: () => ({ what: "", paths: [file] }) });
+  const close = () => { document.removeEventListener("keydown", key, true); off(); back.remove(); };
   const key = (e: KeyboardEvent) => {
     if (!back.isConnected) { close(); return; } // its tab is closed
-    if (e.key !== "Escape" || getComputedStyle(back).visibility === "hidden") return;
+    if (e.key !== "Escape" || getComputedStyle(back).visibility === "hidden" || page.querySelector(".mark-window")) return;
     e.preventDefault(); e.stopPropagation(); close();
   };
   back.addEventListener("click", close);

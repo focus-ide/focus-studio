@@ -3,6 +3,7 @@ import type { AllLimits, SubInfo } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { showError } from "./confirmDialogs.js";
 import { showEmpty } from "./emptyScreen.js";
+import { holdMarks } from "./marking.js";
 import { setSubs } from "./subs.js";
 import { activate, current, earlyReady, pages } from "./tabs.js";
 
@@ -39,7 +40,7 @@ export function wireTabEvents() {
   api.onMemberExit((id, mid, code) => pages.get(id)?.memberExit(mid, code));
   api.onMemberReset((id, mid) => pages.get(id)?.memberReset(mid));
   api.onChatMsg((id, m) => pages.get(id)?.message(m));
-  api.onGrabKey((held) => { for (const p of pages.values()) p.result.hold(held && p === current); });
+  api.onGrabKey((held) => { holdMarks(held ? current?.root : undefined); });
   api.onFlow((id, shot, front) => pages.get(id)?.setFlow(shot, front));
   api.onResult((id, info) => pages.get(id)?.result.show(info));
   api.onResultReload((id, files) => pages.get(id)?.result.reload(false, files));

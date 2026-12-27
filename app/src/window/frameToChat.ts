@@ -1,13 +1,17 @@
-// "Frame to chat" of the result frame: a picture of the window, of which the user sends only the result, an area of it or
-// all of it, with red numbered marks and a note - posted to the chat as the user's message.
-import type { ResultApi } from "./resultFrame.js";
+// "Frame to chat": a picture of the window, of which the user sends only what they looked at, an area of it or all of it, with red numbered marks and a
+// note - to the square of a workflow that waits for them, as an attachment and a line of its field, or to the chat as their message (remarks.ts).
 import { boxOf, LEAST, type Mark } from "./grabCover.js";
-import { h } from "./helpers.js";
+import { h, named } from "./helpers.js";
 import { t } from "./i18n.js";
+import { type About, type Desk, deskOf, remarkLine } from "./remarks.js";
 
 /** A rectangle in the window grab's pixels. */
 type Box = Mark;
 type GrabMode = "result" | "area" | "window";
+export interface MarkApi {
+  saveImage(bytes: Uint8Array, ext: string): Promise<string>;
+  chatPost(id: string, text: string, re?: number, images?: string[]): Promise<unknown>;
+}
 
 /** The marking window: a click puts a ring, a rectangle is drawn with the mouse held (marks keep their places when the choice changes). */
 export class FrameToChat {
@@ -31,12 +35,17 @@ export class FrameToChat {
   private readonly sel = h("div", "mark-sel");
   private readonly note = h("input", "mark-note") as HTMLInputElement;
   private readonly hintEl = h("span", "mark-hint", t("mark.hint"));
-  private readonly send = h("button", "dlg-primary", t("mark.send")) as HTMLButtonElement;
+  private readonly send = h("button", "dlg-primary") as HTMLButtonElement;
+  /** Where it goes: a square that waits; none: the chat. Seen only when there is a choice. */
+  private readonly to = document.createElement("select");
+  private readonly toBox = h("span", "mark-to");
+  private desk?: Desk;
 
-  /** full: the window's picture; fr: the result's place in the window; page: the tab's page, the window opens in it;
-   *  first: a mark made over the result, in the window's pixels. */
+  /** full: the window's picture; fr: the place in it of what was looked at (about), only: what that alone is called; page: the tab's page, the window opens
+   *  in it; first: a mark that is made already, in the window's pixels. */
   constructor(private readonly full: HTMLCanvasElement, fr: DOMRect, private readonly page: HTMLElement,
-    private readonly id: string, private readonly api: Pick<ResultApi, "saveImage" | "chatPost">, first?: Mark) {
+    private readonly host: { id: string; api: MarkApi; desks(): Desk[] }, private readonly about: About, private readonly only: string, first?: Mark) {
+    this.desk = deskOf(host.desks(), about.paths);
     const k = this.k = full.width / window.innerWidth;
     this.whole = { x: 0, y: 0, w: full.width, h: full.height };
     this.result = this.clip({ x: fr.left * k, y: fr.top * k, w: fr.width * k, h: fr.height * k });
@@ -56,8 +65,8 @@ export class FrameToChat {
   private build() {
     const card = h("div", "mark-card");
     const modes = h("div", "mark-modes");
-    for (const [m, key] of [["result", "mark.grabResult"], ["area", "mark.grabArea"], ["window", "mark.grabWindow"]] as [GrabMode, string][]) {
-      const b = h("button", "", t(key)) as HTMLButtonElement;
+    for (const [m, key] of [["result", this.only], ["area", t("mark.grabArea")], ["window", t("mark.grabWindow")]] as [GrabMode, string][]) {
+      const b = h("button", "", key) as HTMLButtonElement;
       b.addEventListener("click", () => this.setMode(m));
       this.modeBtns.set(m, b);
       modes.appendChild(b);
@@ -76,7 +85,12 @@ export class FrameToChat {
     const row = h("div", "mark-row");
     const clear = h("button", "", t("mark.clear"));
     const cancel = h("button", "", t("mark.cancel"));
-    row.append(this.hintEl, clear, cancel, this.send);
+    named(this.to, t("mark.where"));
+    this.toBox.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.500l6 6 6-6"/></svg>';
+    this.toBox.append(this.to);
+    this.to.addEventListener("change", () => { this.desk = this.host.desks().find((d) => d.key === this.to.value); this.hintEl.classList.remove("bad"); this.render(); this.note.focus(); });
+    this.places();
+    row.append(this.hintEl, clear, cancel, this.toBox, this.send);
     card.append(modes, this.pic, this.note, row);
     this.back.appendChild(card);
     clear.addEventListener("click", () => { this.marks.length = 0; this.render(); this.note.focus(); });
@@ -84,6 +98,16 @@ export class FrameToChat {
     this.send.addEventListener("click", () => void this.go());
     this.back.addEventListener("click", (e) => { if (e.target === this.back) this.close(); });
   }
+
+  /** Whom it may go to, as it is now. */
+  private places() {
+    const all = this.host.desks();
+    this.to.replaceChildren(...all.map((d) => new Option(t("mark.sendTo", { name: d.name }), d.key)), new Option(t("mark.send"), ""));
+    this.to.value = this.desk?.key ?? "";
+    this.toBox.hidden = !all.length;
+  }
+  /** The number of the first mark: in a square they go on from picture to picture. */
+  private get no() { return this.desk?.next ?? 1; }
 
   /** On the picture: the area is drawn with the mouse held; after that a click or a rectangle is a mark. */
   private wirePicture() {
@@ -162,7 +186,7 @@ export class FrameToChat {
     for (const d of Array.from(pic.querySelectorAll(".mark-dot, .mark-rect"))) d.remove();
     this.shownMarks().forEach((m, i) => {
       const box = m.w > 0 || m.h > 0, el = h("span", box ? "mark-rect" : "mark-dot"), pc = (v: number, of: number) => `${(v / of) * 100}%`;
-      el.dataset.n = String(i + 1);
+      el.dataset.n = String(this.no + i);
       el.style.left = pc(m.x, crop.w);
       el.style.top = pc(m.y, crop.h);
       if (box) { el.style.width = pc(m.w, crop.w); el.style.height = pc(m.h, crop.h); }
@@ -171,7 +195,8 @@ export class FrameToChat {
     for (const [m, b] of this.modeBtns) b.classList.toggle("on", m === mode);
     const s = frameScale();
     this.sizeEl.textContent = `${Math.round(crop.w / s)}×${Math.round(crop.h / s)}${mode === "window" ? " · " + t("mark.grabWindowNote") : ""}`;
-    this.hintEl.textContent = this.picking() ? t("mark.grabAreaHint") : t("mark.hint");
+    this.send.textContent = this.desk ? t("mark.sendTo", { name: this.desk.name }) : t("mark.send");
+    if (!this.hintEl.classList.contains("bad")) this.hintEl.textContent = this.picking() ? t("mark.grabAreaHint") : t("mark.hint");
     pic.classList.toggle("picking", this.picking());
     this.sel.classList.toggle("marking", !this.picking());
     this.send.disabled = this.picking();
@@ -187,13 +212,22 @@ export class FrameToChat {
   };
 
   private async go() {
-    const { send, crop, note } = this;
+    const { send, crop, note, desk, about, host } = this, nos = this.shownMarks().map((_m, i) => this.no + i);
     if (send.disabled) return; // the area is still being drawn, or it is on its way
     send.disabled = true;
     try {
-      const path = await this.api.saveImage(await burn(this.full, crop, this.shownMarks(), frameScale()), "jpg");
-      await this.api.chatPost(this.id, note.value.trim() || t("mark.default"), undefined, [path]);
+      const path = await host.api.saveImage(await burn(this.full, crop, this.shownMarks(), frameScale(), this.no), "jpg");
+      if (!desk) await host.api.chatPost(host.id, about.what ? remarkLine(about.what, nos, note.value) : note.value.trim() || t("mark.default"), undefined, [path]);
+      else if (!host.desks().find((d) => d.key === desk.key)?.put({ path, line: remarkLine(about.what, nos, note.value), marks: nos.length })) { // answered meanwhile: nothing is lost, the chat takes it
+        this.desk = undefined;
+        this.places();
+        this.hintEl.classList.add("bad");
+        this.hintEl.textContent = t("mark.gone", { name: desk.name });
+        this.render();
+        return;
+      }
       this.close();
+      this.page.dispatchEvent(new CustomEvent("remark"));
     } catch { send.disabled = false; }
   }
 }
@@ -208,9 +242,9 @@ function frameScale(): number {
 
 /** The long side of an image as the chat keeps it (chatImages.ts): a larger one would only be made smaller there. */
 const IMAGE_SIDE = 1600;
-/** The chosen part of the grab, made `scale` times smaller, with its marks burnt in: a red ring or rectangle with a white
+/** no: the number of the first mark. The chosen part of the grab, made `scale` times smaller, with its marks burnt in: a red ring or rectangle with a white
  *  edge and its number (drawn at the final size, so they stay readable). */
-async function burn(img: HTMLCanvasElement, crop: Box, marks: Box[], scale: number): Promise<Uint8Array> {
+async function burn(img: HTMLCanvasElement, crop: Box, marks: Box[], scale: number, no: number): Promise<Uint8Array> {
   scale = Math.max(scale, Math.max(crop.w, crop.h) / IMAGE_SIDE);
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(crop.w / scale));
@@ -240,7 +274,7 @@ async function burn(img: HTMLCanvasElement, crop: Box, marks: Box[], scale: numb
     g.fillStyle = "#ff2d2d";
     g.beginPath(); g.arc(lx, ly, fs * 0.7, 0, Math.PI * 2); g.fill();
     g.fillStyle = "#fff";
-    g.fillText(String(i + 1), lx, ly + 1);
+    g.fillText(String(no + i), lx, ly + 1);
   });
   const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.9));
   if (!blob) throw new Error("no image");

@@ -24,6 +24,7 @@ import { t } from "./i18n.js";
 import { whoLine } from "./llmIcons.js";
 import { addLoader } from "./loading.js";
 import { MapFrame, type AnyGraph } from "./mapFrame.js";
+import { setMarkHost } from "./marking.js";
 import { Members, fullName } from "./members.js";
 import { tabHost } from "./plusMenu.js";
 import { VerdictCard, toVerdict } from "./reviewVerdict.js";
@@ -124,6 +125,7 @@ export class TabPage {
     }, (mid) => this.consoles.screen(mid), (mid) => this.consoles.open(mid));
     this.board = new BoardFrame(id, api);
     this.result = new ResultFrame(id, this.root, api);
+    setMarkHost(this.root, { id, api, desks: () => this.flow.desks() });
     this.wayBar = new WayBar(id, true);
     const over = h("div", "way-over");
     over.append(this.wayBar.root);

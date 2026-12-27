@@ -3,6 +3,7 @@ import type { FlowFile, FlowGiven, FlowParcel, FlowScheme } from "../../flowType
 import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
 import { lookOver, type LookRound } from "../lookOver.js";
+import { setSeen } from "../marking.js";
 import { clock } from "../members.js";
 import { modelShot, type Seen, seenOf, type ShotApi } from "../modelShots.js";
 import { type PicPack, roundOf, viewPictures } from "../pictureDrum.js";
@@ -62,6 +63,7 @@ export function parcelChip(p: FlowParcel, color: string, open: (at: HTMLElement)
 
 /** Files opened in the Result frame, one beside another; what cannot be shown there is shown in its folder. */
 export function see(id: string, page: HTMLElement, api: FlowPartsApi, list: Seen[]) {
+  setSeen(page, list);
   void api.resultWindows(id, list).catch(() => "?").then((why) => { if (why) api.flowReveal(id, list[0].path); else page.dispatchEvent(new CustomEvent("show-result")); });
 }
 const MOST_SEEN = 9;
@@ -88,7 +90,7 @@ export function seeRow(id: string, page: HTMLElement, api: FlowPartsApi, g: Flow
 /** The pictures of a parcel to be looked at one after another, through all the rounds it was given in, and its models; the pictures of a model's surface are the model's. */
 export function packOf(s: FlowScheme, g: FlowGiven, givens: FlowGiven[]): FlowPack {
   const same = givens.filter((x) => x.parcel === g.parcel && x.from === g.from), rounds = same.includes(g) ? same : [g];
-  return { title: g.parcel, round: g.round, rounds: rounds.map((x) => picturesOf(x.files, x.round, x.text, x.fresh)), looks: rounds.map((x) => ({ no: x.round, things: thingsIn(x.files) })), ...(s.parcels.find((p) => p.name === g.parcel)?.content.series ? { series: true } : {}) };
+  return { title: g.parcel, given: true, round: g.round, rounds: rounds.map((x) => picturesOf(x.files, x.round, x.text, x.fresh)), looks: rounds.map((x) => ({ no: x.round, things: thingsIn(x.files) })), ...(s.parcels.find((p) => p.name === g.parcel)?.content.series ? { series: true } : {}) };
 }
 function picturesOf(files: FlowFile[], no = 1, text?: string, fresh?: number[]) {
   const r = roundOf(files, no, text, fresh), skins = skinsIn(files);
@@ -99,7 +101,7 @@ export function openThing(id: string, page: HTMLElement, api: FlowPartsApi, x: T
   const f = x.main;
   if (f.kind === "image" || f.kind === "video") { viewPictures(page, pack?.rounds.some((r) => r.pics.some((p) => p.path === f.path)) ? pack : { rounds: [roundOf([f])] }, f.path, (p) => api.chatThumb(p)); return; }
   if (/^html?$/.test(extOf(f.name))) { see(id, page, api, [seenOf(x)]); return; }
-  void lookOver(page, id, api, { title: pack?.title ?? x.name, rounds: pack?.looks ?? [], round: pack?.round }, x, () => api.flowReveal(id, f.path));
+  void lookOver(page, id, api, { title: pack?.title ?? x.name, rounds: pack?.looks ?? [], round: pack?.round, ...(pack?.given ? { given: true } : {}) }, x, () => api.flowReveal(id, f.path));
 }
 /** The pictures of a model's surface, one after another. */
 export const openSkins = (page: HTMLElement, api: FlowPartsApi, x: Thing, at = 0) => viewPictures(page, { title: t("flow.skins"), series: true, rounds: [roundOf(x.skins)] }, x.skins[at].path, (p) => api.chatThumb(p));

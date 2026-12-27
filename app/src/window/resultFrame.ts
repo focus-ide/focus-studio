@@ -6,9 +6,8 @@
 // "Versions": the folder's versions (versionsMenu.ts); an old one is shown here read-only under a banner.
 import { t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
-import { FrameToChat } from "./frameToChat.js";
+import { type MarkPlace, markNow, markPlace, seenAs } from "./marking.js";
 import { openVersionsMenu, versionTime, type VersionRow, type VersionsApi } from "./versionsMenu.js";
-import { GrabCover, type Mark } from "./grabCover.js";
 import { h, named } from "./helpers.js";
 import type { GrabKey } from "../tabTypes.js";
 
@@ -63,7 +62,9 @@ export class ResultFrame {
   private verClose?: () => void;
   private viewing?: { hash: string; short: string; at: number; page: string; url?: string };
   private git = true;
-  private cover?: GrabCover;
+  /** "Frame to chat" here. */
+  private readonly place: MarkPlace = { box: this.frameBox, only: t("mark.grabResult"), can: () => this.shown && !!this.frame && !!this.info.url, rect: () => this.frame!.getBoundingClientRect(),
+    about: () => (!this.viewing && seenAs(this.page, this.info.windows)) || { what: "", paths: [] } };
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: ResultApi) {
     const bar = this.head;
@@ -84,7 +85,7 @@ export class ResultFrame {
     this.newBtn.hidden = true;
     this.newBtn.addEventListener("click", () => this.load());
     const grab = btn(`📷 ${t("result.frameToChat")}`, t("result.frameToChatTip"), "result-grab");
-    grab.addEventListener("click", () => void this.mark());
+    grab.addEventListener("click", () => void markNow(this.page, this.place));
     // the key that does the same, as it is set now
     grab.addEventListener("pointerenter", () => void api.grabKeyGet().then((k) => {
       grab.title = t("result.frameToChatTip") + (k === "off" ? "" : `\n${t("result.frameToChatKey", { key: k === "ctrl" ? "Ctrl" : "Alt" })}`);
@@ -110,6 +111,7 @@ export class ResultFrame {
     this.root.append(bar, this.banner, this.stage);
     new ResizeObserver(() => this.fit()).observe(this.stage);
     this.draw();
+    markPlace(page, this.place);
     void api.resultState(id).then((i) => this.show(i)).catch(() => undefined);
   }
 
@@ -257,34 +259,5 @@ export class ResultFrame {
       this.frame.style.height = `${hh}px`;
       this.frame.style.transform = s === 1 ? "" : `scale(${s})`;
     }
-  }
-
-  /** "Frame to chat": the whole window is grabbed once; what of it goes, the marks and the note are chosen over it. */
-  private async mark() {
-    const full = this.frame && this.info.url ? await this.grab() : undefined;
-    if (full) this.toChat(full);
-  }
-  /** The window opens over the tab; first: a mark that is there already. */
-  private toChat(full: HTMLCanvasElement, first?: Mark) {
-    if (this.frame) new FrameToChat(full, this.frame.getBoundingClientRect(), this.page, this.id, this.api, first).open();
-  }
-
-  /** The key of "Frame to chat" goes down or is let go: held, a click on the page or a rectangle drawn over it is the first mark. */
-  hold(on: boolean) {
-    this.cover?.release();
-    this.cover = undefined;
-    if (on && this.shown && this.frame && this.info.url && !this.page.querySelector(".mark-window") && !document.querySelector(".dlg-back"))
-      this.cover = new GrabCover(this.frameBox, () => this.grab(), (full, first) => this.toChat(full, first));
-  }
-
-  private async grab(): Promise<HTMLCanvasElement | undefined> {
-    const got = await this.api.resultGrab({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }).catch(() => undefined);
-    if (!got) return undefined;
-    const full = document.createElement("canvas"), px = new Uint32Array(got.bgra.slice().buffer);
-    full.width = got.width;
-    full.height = got.height;
-    for (let i = 0; i < px.length; i++) { const v = px[i]; px[i] = 0xff000000 | (v & 0xff00) | ((v >>> 16) & 0xff) | ((v & 0xff) << 16); } // to RGBA, opaque
-    full.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), got.width, got.height), 0, 0);
-    return full;
   }
 }

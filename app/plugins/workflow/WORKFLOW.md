@@ -122,6 +122,8 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
 - The user's square shows first and large what is decided there, a model to be turned right in it, under it the beginning of the parcel's text and the last words of the checkers; the other
   parcels are folded rows. Focus finds the main one itself (the work that came, a model before the pictures of it). Another one: `person.does("…", { shows: [model, shots], main: shots })`. A square with a
   choice shows what is chosen from. A click opens any file large over the page; "Side by side" and "By rounds" open the Result frame. The first lines of the text say what to look at.
+- The user marks spots right on the model or the picture; that needs a parcel with `text` among those of the square, such as [Edits]. The AI that gets it reads a line for each remark, "Model, round 2: 1 — a gap here",
+  and beside the words has the pictures with these numbers in red.
 
 - `prompt`: who it is and how it works, for all its squares. It is all the AI knows besides the parcels: write criteria, order, what not to do.
   Name parcels in square brackets, `[Task]`. Do not explain Focus or the tools: Focus does.
