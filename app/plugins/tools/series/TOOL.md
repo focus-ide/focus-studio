@@ -12,6 +12,7 @@
 - Icon or badge sets with strict framing: `preset: "icons"`.
 - Full-bleed photographs where subjects intentionally touch the frame edges: `margins: false, scale: false, center: false` (or let `series` auto-detect non-uniform borders and mark framing unchecked).
 - Series with intentionally varied brightness (day/night variants): `light: false`.
+- With `set.colors` a picture may have `palette.share` (3%) of other colours. Without them the pictures are held against each other, and `palette.peers` (6%) counts: a small detail that only one side shows, such as a visor, is no stray colour.
 
 **The answer.**
 - Diff mode: `diff.png` triptych (`Before | After | Difference` with red boxes around every changed cluster), area share, max ΔE and exact pixel bboxes.

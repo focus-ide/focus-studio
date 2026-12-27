@@ -46,7 +46,8 @@
       "as": "fault",
       "set": {
         "far": { "value": 12, "unit": "ΔE", "min": 0, "max": 100 },
-        "share": { "value": 3, "unit": "%", "min": 0, "max": 100 }
+        "share": { "value": 3, "unit": "%", "min": 0, "max": 100 },
+        "peers": { "value": 6, "unit": "%", "min": 0, "max": 100 }
       }
     }
   },
@@ -61,7 +62,7 @@
     "diff": { "mode": "diff" },
     "strict": {
       "diff": { "far": 4, "shift": 0, "cluster": 4, "share": 0 },
-      "palette": { "far": 4, "share": 0.5 },
+      "palette": { "far": 4, "share": 0.5, "peers": 1 },
       "scale": { "spread": 10 },
       "center": { "drift": 6 },
       "light": { "luma": 8 }

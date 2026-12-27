@@ -166,7 +166,17 @@ function makeDiffSheet(imgA, imgB, heat, clusters, maxDe, share, ru) {
 
 /** Run before/after visual diff mode. */
 async function runDiff(job, beforePath, afterPath) {
-  const imgA = await job.io.pixels(beforePath), imgB = await job.io.pixels(afterPath);
+  let imgA, imgB;
+  try { imgA = await job.io.pixels(beforePath); } catch {
+    job.fact("fact.unreadable", undefined, undefined, { file: baseOf(beforePath) });
+    for (const id of ["diff", "size"]) job.unchecked(id, "unreadable");
+    return;
+  }
+  try { imgB = await job.io.pixels(afterPath); } catch {
+    job.fact("fact.unreadable", undefined, undefined, { file: baseOf(afterPath) });
+    for (const id of ["diff", "size"]) job.unchecked(id, "unreadable");
+    return;
+  }
   const fileB = baseOf(afterPath);
   job.fact("fact.size", undefined, undefined, { w: imgA.width, h: imgA.height });
 
@@ -526,14 +536,28 @@ function makeSeriesSheet(entries, summary, ru) {
 
 async function runSeries(job, paths) {
   const paletteLabs = job.set.colors.map((s) => rgbToLab(...parseHex(s)));
-  const entries = [];
+  const entries = [], unreadable = [];
   for (const p of paths) {
-    const img = await job.io.pixels(p);
+    let img;
+    try { img = await job.io.pixels(p); } catch {
+      unreadable.push(p);
+      job.fact("fact.unreadable", undefined, undefined, { file: baseOf(p) });
+      continue;
+    }
     const info = analyzeImage(img, job.set.clear, job.set.bgFar);
     entries.push({ path: p, file: baseOf(p), tags: [], ...info });
     if (info.dominant.length) {
       job.fact("fact.main", undefined, undefined, { file: baseOf(p), colors: info.dominant.map((c) => hex(c.rgb)) });
     }
+  }
+
+  const seriesChecks = ["size", "margins", "scale", "center", "light", "palette"];
+  if (unreadable.length) {
+    for (const id of seriesChecks) {
+      job.unchecked(id, "unreadable");
+      job.seen(id, entries.length, paths.length);
+    }
+    if (!entries.length) return;
   }
 
   // Reference dimensions by mode (most frequent actual size, falling back to first image on a tie so we never invent a phantom average size)
@@ -751,7 +775,7 @@ async function runSeries(job, paths) {
 
   // 6. Palette (explicit set.colors -> fault; automatic shared-peer palette for >=3 images -> look, or unchecked if peers share no common colours)
   if (job.on("palette")) {
-    const { far, share: maxShare } = job.of("palette");
+    const { far, share: maxShare, peers } = job.of("palette");
     if (paletteLabs.length) {
       for (const e of nonEmpty) {
         const res = measureOffPalette(e, paletteLabs, far);
@@ -771,17 +795,18 @@ async function runSeries(job, paths) {
       if (!sharedAll.length) {
         job.unchecked("palette", "no-palette");
       } else {
+        // Without the project's own palette a detail seen from one side only is a colour the others do not have: it may be larger
         for (const e of nonEmpty) {
           const peerLabs = buildPeerGamut(nonEmpty.filter((x) => x !== e), 6, 256, 2);
           if (!peerLabs.length) continue;
           const res = measureOffPalette(e, peerLabs, far);
-          if (res.share > maxShare) {
+          if (res.share > peers) {
             e.tags.push("PALETTE");
             push("palette", {
               as: "look",
               vars: { file: e.file, share: Number(res.share.toFixed(1)), colors: res.colors },
               measured: Number(res.share.toFixed(2)),
-              limit: maxShare,
+              limit: peers,
               unit: "%",
               where: { file: e.path },
             });

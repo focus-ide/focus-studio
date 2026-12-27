@@ -255,4 +255,62 @@ export default [
     make: async (kit) => [`before=${await kit.file("a.png", icon(64, 64))}`],
     expect: { wrong: "both before and after" },
   },
+  {
+    name: "series: one corrupt image marks unchecked without crashing checks on readable peers",
+    make: async (kit) => [
+      await kit.file("01.png", icon(64, 64, { size: 36, color: GOLD })),
+      await kit.file("02.png", icon(64, 64, { size: 36, color: GOLD })),
+      await kit.file("03.png", icon(64, 64, { size: 36, color: GOLD })),
+      await kit.file("corrupt.png", Buffer.from("not-a-valid-png")),
+    ],
+    expect: { verdict: "partly", unchecked: ["size", "margins", "scale", "center", "light", "palette"] },
+  },
+  {
+    name: "series: small 4% front-only detail colour does not trigger false peer palette alarm",
+    make: async (kit) => [
+      await kit.file("front.png", png(100, 100, (x, y) => {
+        const body = x >= 25 && x < 75 && y >= 25 && y < 75;
+        if (!body) return [0, 0, 0, 0];
+        // 10x10 visor detail = 100 / 2500 = 4% of subject visible only from the front
+        return x >= 45 && x < 55 && y >= 45 && y < 55 ? BLUE : GOLD;
+      })),
+      await kit.file("back.png", icon(100, 100, { size: 50, color: GOLD })),
+      await kit.file("left.png", icon(100, 100, { size: 50, color: GOLD })),
+      await kit.file("right.png", icon(100, 100, { size: 50, color: GOLD })),
+    ],
+    expect: { verdict: "clean" },
+  },
+  {
+    name: "series: 8% foreign blob on one view caught as look in peer palette mode",
+    make: async (kit) => [
+      await kit.file("front.png", png(100, 100, (x, y) => {
+        const body = x >= 25 && x < 75 && y >= 25 && y < 75;
+        if (!body) return [0, 0, 0, 0];
+        // 20x10 blob = 200 / 2500 = 8% of subject
+        return x >= 40 && x < 60 && y >= 45 && y < 55 ? NEON_GREEN : GOLD;
+      })),
+      await kit.file("back.png", icon(100, 100, { size: 50, color: GOLD })),
+      await kit.file("left.png", icon(100, 100, { size: 50, color: GOLD })),
+      await kit.file("right.png", icon(100, 100, { size: 50, color: GOLD })),
+    ],
+    expect: { verdict: "look", finds: { palette: 1 } },
+  },
+  {
+    name: "series: 7% foreign stain across all views caught as fault with explicit set.colors",
+    make: async (kit) => {
+      const stained = () => png(100, 100, (x, y) => {
+        const body = x >= 25 && x < 75 && y >= 25 && y < 75;
+        if (!body) return [0, 0, 0, 0];
+        // 18x10 stain = 180 / 2500 = 7.2% of subject
+        return x >= 41 && x < 59 && y >= 45 && y < 55 ? NEON_GREEN : GOLD;
+      });
+      return [
+        await kit.file("v1.png", stained()),
+        await kit.file("v2.png", stained()),
+        await kit.file("v3.png", stained()),
+      ];
+    },
+    set: { colors: ["#e0a030"] },
+    expect: { verdict: "fault", finds: { palette: 3 } },
+  },
 ];

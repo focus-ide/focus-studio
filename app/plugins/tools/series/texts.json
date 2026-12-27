@@ -35,7 +35,7 @@
     "palette": "Foreign or outlier colours",
     "palette.about": "pixels far from the project palette (set.colors) or, without one, from the rest of the series",
     "palette.far": "maximum colour distance (ΔE) from the nearest allowed colour",
-    "palette.share": "maximum share of subject pixels allowed outside the palette",
+    "palette.share": "with set.colors: maximum share of subject pixels outside the palette",
     "palette.say": "{file}: {share}% off-palette pixels (mostly {colors})",
     "set.mode": "auto (before+after -> diff, else series), diff, or series",
     "set.colors": "optional project palette as hex strings, e.g. [\"#1c2333\", \"#e0a030\"]",
@@ -50,10 +50,13 @@
     "no-background": "image has a full-bleed non-uniform border, so subject box could not be segmented",
     "no-palette": "no set.colors given and no shared palette across the series",
     "need-two": "at least 2 images are needed to compare consistency across a series",
+    "unreadable": "some of the pictures could not be read",
     "fact.size": "Image size: {w}x{h}",
     "fact.diff": "Diff coverage: {share}% ({regions} region(s), max ΔE {maxDe})",
     "fact.series": "Series ({n} images): median size {scale}%, lightness {luma} L*",
-    "fact.main": "{file}, main colours: {colors}"
+    "fact.main": "{file}, main colours: {colors}",
+    "fact.unreadable": "{file}: could not be read as an image",
+    "palette.peers": "without set.colors: maximum share of subject pixels in colours the other pictures do not have"
   },
   "ru": {
     "name": "Серия картинок и «было / стало»",
@@ -91,7 +94,7 @@
     "palette": "Чужие цвета",
     "palette.about": "цвета, которых нет в палитре проекта (set.colors) или у остальных картинок серии",
     "palette.far": "насколько цвет может отличаться от ближайшего в палитре (ΔE)",
-    "palette.share": "какая часть предмета может быть чужого цвета",
+    "palette.share": "какая часть предмета может быть чужого цвета, если палитра задана",
     "palette.say": "{file}: чужих цветов {share}% (больше всего {colors})",
     "set.mode": "auto: даны «было» и «стало», значит сравнить, иначе серия; diff: сравнить; series: серия",
     "set.colors": "палитра проекта, например [\"#1c2333\", \"#e0a030\"]",
@@ -106,9 +109,12 @@
     "no-background": "картинка занимает весь кадр, ровного фона по краям нет: где кончается предмет, не понять",
     "no-palette": "палитра проекта не задана (set.colors), а общих цветов у серии нет",
     "need-two": "серию нужно сравнивать хотя бы из двух картинок",
+    "unreadable": "не все картинки прочитались",
     "fact.size": "Размер: {w}x{h}",
     "fact.diff": "Изменилось {share}% кадра (мест: {regions}, отличие цвета до {maxDe} ΔE)",
     "fact.series": "Картинок {n}: обычно предмет занимает {scale}% кадра, яркость {luma}",
-    "fact.main": "{file}, главные цвета: {colors}"
+    "fact.main": "{file}, главные цвета: {colors}",
+    "fact.unreadable": "{file}: не прочиталась",
+    "palette.peers": "какая часть предмета может быть цвета, которого нет у остальных картинок, если палитра не задана"
   }
 }
