@@ -36,8 +36,8 @@
 .flow-pane .flow-canvas > .flow-empty { position: static; }
 .flow-block { border: 1px solid color-mix(in srgb, var(--text-dim) 45%, transparent); border-radius: 18px; background: color-mix(in srgb, var(--card-bg) 82%, transparent); box-shadow: 0 10px 26px rgba(0, 0, 0, .22); }
 .flow-bhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 60px; padding: 14px 16px 8px 20px; }
-.flow-btitle h3 { margin: 0 0 9px; font-size: 17px; font-weight: 600; color: var(--text-strong); }
-.flow-shelf, .flow-ais { display: flex; flex-wrap: wrap; gap: 7px; }
+.flow-btitle h3 { margin: 4px 0 0; font-size: 17px; font-weight: 600; color: var(--text-strong); }
+.flow-ais { display: flex; flex-wrap: wrap; gap: 7px; }
 .flow-ais { justify-content: flex-end; }
 .flow-ai { all: unset; box-sizing: border-box; height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 13px 0 8px; border: 1.5px solid var(--m-line); border-radius: 16px; background: var(--field-bg); color: var(--m-name); font-weight: 600; font-size: 14px; cursor: pointer; }
 .flow-ai:hover { background: var(--m-soft); }

@@ -207,11 +207,10 @@ export class FlowFrame {
 
     // the parts, put in first so that they can be measured
     const lit = this.travelled(s, r), over = (key: string) => !!r && !lit.has(key), names = new Map<string, HTMLElement>(), parts = new Map<string, HTMLElement>();
-    const block = h("div", "flow-block"), head = h("div", "flow-bhead"), ais = h("div", "flow-ais"), shelf = h("div", "flow-shelf");
+    const block = h("div", "flow-block"), head = h("div", "flow-bhead"), ais = h("div", "flow-ais");
     const title = h("div", "flow-btitle");
     if (inner) { block.hidden = head.hidden = true; } else {
-      shelf.append(...s.parcels.map((p) => chip(p.name)));
-      title.append(h("h3", "", s.block), shelf);
+      title.append(h("h3", "", s.block));
       ais.append(...s.ais.map((a) => this.oval(a.name)));
       head.append(title, ais);
     }
