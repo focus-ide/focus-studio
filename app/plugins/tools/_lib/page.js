@@ -7,6 +7,26 @@ const openWindow = async (o) => {
   const id = await io.open(o), call = (op) => (...a) => io.on(id, op, ...a);
   return { eval: call("eval"), shot: call("shot"), log: call("log"), size: call("size"), go: call("go"), cdp: call("cdp"), close: call("close") };
 };
+let gl;
+/** The points of a picture as they are stored. A 2D canvas keeps a colour multiplied by its alpha: under alpha 0 nothing of it is left, under a small one little. */
+const stored = (b) => {
+  gl ??= new OffscreenCanvas(1, 1).getContext("webgl2");
+  if (!gl) throw new Error("the colour under transparent points cannot be read here: there is no WebGL2");
+  const most = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  if (b.width > most || b.height > most) throw new Error(`the picture is ${b.width}×${b.height}: more than ${most} points a side cannot be read raw here`);
+  const out = new ImageData(b.width, b.height), t = gl.createTexture(), f = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, b);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  gl.readPixels(0, 0, b.width, b.height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(out.data.buffer));
+  const bad = gl.getError();
+  gl.deleteFramebuffer(f); gl.deleteTexture(t);
+  if (bad) throw new Error(`the points of the picture could not be read (WebGL ${bad})`);
+  return out;
+};
 /** What Focus made of a model for Blender: its path, or why there is none. */
 const glb = (made) => { if (made.error === undefined) return made.path; throw Object.assign(new Error(made.error), { missing: !!made.missing }); };
 const ways = {
@@ -17,11 +37,15 @@ const ways = {
   text: async (p) => new TextDecoder().decode(await io.read(p)),
   /** The address of a file, for <img>, <video>, import(). */
   url: (p) => "file:///" + encodeURI(String(p).replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F"),
-  /** A picture as it is, not turned and not coloured anew: ImageData, its bytes in rgba. */
-  pixels: async (p) => {
-    const b = await createImageBitmap(new Blob([await io.read(p)]), { premultiplyAlpha: "none", colorSpaceConversion: "none" }), c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true });
-    g.drawImage(b, 0, 0);
-    return g.getImageData(0, 0, b.width, b.height);
+  /** A picture as it is, not turned and not coloured anew: ImageData, its bytes in rgba. p: its path, or its bytes. raw: the colour of transparent points is kept too. */
+  pixels: async (p, { raw = false } = {}) => {
+    const b = await createImageBitmap(new Blob([typeof p === "string" ? await io.read(p) : p]), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    try {
+      if (raw) return stored(b);
+      const g = new OffscreenCanvas(b.width, b.height).getContext("2d", { willReadFrequently: true });
+      g.drawImage(b, 0, 0);
+      return g.getImageData(0, 0, b.width, b.height);
+    } finally { b.close(); }
   },
   /** A canvas as the bytes of a PNG. */
   png: async (c) => new Uint8Array(await (c.convertToBlob ? await c.convertToBlob({ type: "image/png" }) : await new Promise((ok) => c.toBlob(ok, "image/png"))).arrayBuffer()),
