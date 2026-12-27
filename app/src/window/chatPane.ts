@@ -21,6 +21,7 @@ import { mmss } from "./clips.js";
 import { copyButton } from "./copyButton.js";
 import { drag, h, named } from "./helpers.js";
 import { roundOf, viewPictures } from "./pictureDrum.js";
+import { pictureMenu } from "./pictureMenu.js";
 import { fileUrl } from "./pictureView.js";
 import { VoiceInput } from "./voiceInput.js";
 
@@ -488,7 +489,7 @@ export class ChatPane {
     if (img.hasAttribute("src")) return;
     // a GIF moves: itself, its box known; so does an image whose thumbnail would not load
     let url = /\.gif$/i.test(file) || img.dataset.whole ? Promise.resolve(file) : thumbFor.get(file);
-    if (!url) { url = this.api.chatThumb(file).catch(() => file); thumbFor.set(file, url); }
+    if (!url) { url = this.api.chatThumb(file, this.id).catch(() => file); thumbFor.set(file, url); }
     void url.then((p) => { if (img.dataset.near && !img.hasAttribute("src")) img.src = fileUrl(p); });
   }
 
@@ -538,7 +539,8 @@ export class ChatPane {
         img.addEventListener("error", () => { // a thumbnail gone: the image itself
           if (img.dataset.near && !img.dataset.whole) { img.dataset.whole = "1"; img.src = fileUrl(p); }
         });
-        img.addEventListener("click", (e) => { e.stopPropagation(); viewPictures(this.page, pack, p, (f) => this.api.chatThumb(f)); });
+        img.addEventListener("click", (e) => { e.stopPropagation(); viewPictures(this.page, pack, p, (f) => this.api.chatThumb(f, this.id)); });
+        pictureMenu(img, () => p);
         // each image has its own copy icon: the picture itself onto the clipboard
         const cell = h("span", "chat-img");
         const copy = copyButton("chat-img-copy", t("chat.copyImage"), () => this.api.chatCopyImage(p));

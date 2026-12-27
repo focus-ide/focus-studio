@@ -368,6 +368,15 @@ test("a command whose program is not on this computer: the call stands and names
   run.stopRun(t.id);
 });
 
+test("a picture of the tab put into a message by a link stays where it lies, in the chat and in the chat of a square", async () => {
+  const t = addTab("link", [["m1", "claude", "John"]]), { postToChat } = main("chat/chatMessages"), { keepAlong } = main("flow/files"), pic = path.join(places.tabRoot(t.home), "runs", "1", "call-101", "a.png"), dir = path.join(places.tabRoot(t.home), "runs", "2", "chat");
+  fs.mkdirSync(path.dirname(pic), { recursive: true });
+  fs.writeFileSync(pic, "a picture");
+  assert.deepEqual(postToChat("link", "user", "like this", { images: [pic] }).images, [pic]);
+  assert.deepEqual([(await keepAlong(t.home, [{ path: pic }], dir))[0].path, fs.existsSync(dir)], [pic, false]);
+  fs.writeFileSync(pic, "drawn anew"); // (it is not locked: it is not the chat's own)
+});
+
 test("copies of a scheme: they all begin; each has its AIs, its calls, its number", async () => {
   const t = writing("c1"), start = (text, o) => run.startRun(t, "Notes", "m1", { text, files: [] }, undefined, o), copies = () => run.flowShot("c1").copies.map((c) => [c.no, c.copy, c.title, c.state]), of = (name) => t.workers.find((m) => m.name === name);
   const [a, b, c] = await Promise.all([start("a helmet, white and round, for the pilot"), start("boots", { title: "Boots" }), start("gloves", { title: "Gloves" })]);

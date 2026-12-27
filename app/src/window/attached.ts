@@ -4,6 +4,7 @@ import type { ChatMedia } from "../bridge.js";
 import { grabFrames, IMAGE_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC, MEDIA_FILE, mmss, probe, toWav } from "./clips.js";
 import { h, named } from "./helpers.js";
 import { t } from "./i18n.js";
+import { pastedLink } from "./pictureMenu.js";
 import { fileUrl } from "./pictureView.js";
 
 const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l6-6a2.3 2.3 0 0 1 3.3 3.3L6.4 11.2a1.2 1.2 0 0 1-1.7-1.7L10 4.2"/></svg>';
@@ -40,7 +41,8 @@ export class Attached {
     pick.addEventListener("change", () => { void this.add(Array.from(pick.files ?? [])); pick.value = ""; field.focus(); });
     this.clip = [b, pick];
     field.addEventListener("paste", (e) => {
-      const files = Array.from(e.clipboardData?.files ?? []);
+      const files = Array.from(e.clipboardData?.files ?? []), link = files.length ? "" : pastedLink(e.clipboardData?.getData("text/plain") ?? "");
+      if (link) { e.preventDefault(); this.show(link); }
       if (!files.length) return;
       e.preventDefault();
       void this.add(files);

@@ -182,7 +182,7 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   /** A chat image onto the clipboard as an image. */
   chatCopyImage(file: string): Promise<boolean>;
   /** A chat image's small copy to show in the chat (made by Focus the first time; a GIF or a small image: itself). */
-  chatThumb(file: string): Promise<string>;
+  chatThumb(file: string, id?: string): Promise<string>;
   chatReact(id: string, n: number, like: 1 | -1 | 0): void;
   /** An AI's question put aside: the chat no longer shows that it waits. */
   chatAside(id: string, n: number): void;

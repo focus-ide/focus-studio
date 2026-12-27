@@ -1,8 +1,11 @@
 // Images of a chat: copies kept in the tab's folder, their thumbnails and sizes.
 import { clipboard, ClipboardItem, ipcMain, nativeImage } from "electron";
+import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import { tabFolderOf, tabDataDir, homesRoot } from "../tabs/tabFolders";
+import { inFolder } from "../core/folders";
+import { SCRATCH } from "../tabs/tabScratch";
+import { tabFolderOf, tabDataDir, homesRoot, tabShotsDir } from "../tabs/tabFolders";
 import { tabs } from "../tabs/tabs";
 import { tabState, type TabState } from "./chatState";
 
@@ -11,9 +14,14 @@ export const chatImageDir = (id: string) => path.join(tabDataDir(tabFolderOf(id)
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const MAX_IMAGES = 6;
 
-/** Copies of the message's images in the chat's folder; a path is the AI's (relative to the tab's
+/** A picture that lies in the tab's folder to stay there: the user's link to it (window/pictureMenu.ts) is enough, no copy is made. */
+function staysThere(id: string, home: string, file: string): boolean {
+  if (inFolder(chatImageDir(id), file)) return true;
+  return inFolder(home, file) && ![tabDataDir(home), path.join(home, SCRATCH)].some((d) => inFolder(d, file));
+}
+/** Copies of the message's images in the chat's folder; links: the user's own message, in which a picture of the tab's folder stays where it lies. A path is the AI's (relative to the tab's
  *  folder, else to the project it works in), a pasted file, or '#54/2' (the 2nd image of message #54). Returns the copies and what was left out. */
-export function keepImages(id: string, n: number, files: string[]): { kept: string[]; skipped: string[] } {
+export function keepImages(id: string, n: number, files: string[], links = false): { kept: string[]; skipped: string[] } {
   const kept: string[] = [], skipped: string[] = [], tab = tabs.get(id)!;
   for (const f of files.slice(0, MAX_IMAGES)) {
     const ref = /^#?(\d+)\/(\d+)$/.exec(String(f).trim());
@@ -21,6 +29,7 @@ export function keepImages(id: string, n: number, files: string[]): { kept: stri
       : [tab.home, tab.project].map((d) => path.resolve(d, String(f).trim())).find((x) => fs.existsSync(x)) ?? "?";
     try {
       if (!IMAGE_FILE.test(src) || !fs.statSync(src).isFile() || fs.statSync(src).size > 25 * 1024 * 1024) throw new Error("not an image");
+      if (links && staysThere(id, tab.home, src)) { kept.push(src); continue; }
       const dir = chatImageDir(id);
       fs.mkdirSync(dir, { recursive: true });
       const file = keepImage(src, path.join(dir, `${n}-${kept.length + 1}`));
@@ -41,6 +50,8 @@ function keepImage(src: string, base: string): string {
   return lockFile(keepImageAs(src, base));
 }
 
+/** It lies in the folder of a chat's own files. */
+export const ofChat = (file: string) => path.basename(path.dirname(file)) === "chat" && path.basename(path.dirname(path.dirname(file))) === ".duo";
 /** A chat file (image, clip) is the record of what was discussed under it: read-only on disk, so an agent that redraws
  *  a picture cannot write over the one the talk was about (it saves a new file). Locked as kept and when a chat loads. */
 export function lockFile(file: string): string {
@@ -83,8 +94,7 @@ const THUMB_W = 360, THUMB_H = 260;
 /** The thumbnail of a chat image, made when missing, in .duo/chat/thumbs (regenerable: never locked, made again when
  *  deleted): JPEG, or PNG when it has real transparency. A GIF (it moves), a file the decoder here does not read and an
  *  image already that small are shown as they are: their own path comes back. */
-function makeThumb(file: string): string {
-  const dir = path.join(path.dirname(file), "thumbs"), base = path.join(dir, path.basename(file));
+function makeThumb(file: string, base = path.join(path.dirname(file), "thumbs", path.basename(file))): string {
   for (const e of [".jpg", ".png"]) if (fs.existsSync(base + e)) return base + e;
   if (/\.gif$/i.test(file)) return file;
   const [w, hh] = imageSize(file);
@@ -95,7 +105,7 @@ function makeThumb(file: string): string {
   if (k === 1) return file;
   img = img.resize({ width: Math.max(1, Math.round(s.width * k)), height: Math.max(1, Math.round(s.height * k)), quality: "good" });
   const alpha = hasAlpha(img), dst = base + (alpha ? ".png" : ".jpg");
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.dirname(base), { recursive: true });
   fs.writeFileSync(dst + ".part", alpha ? img.toPNG() : img.toJPEG(82));
   fs.renameSync(dst + ".part", dst); // whole or not there: the window never gets half a file
   return dst;
@@ -105,23 +115,38 @@ const thumbJobs = new Map<string, Promise<string>>();
 let thumbChain: Promise<unknown> = Promise.resolve();
 /** A chat image's thumbnail for the window. One already made comes at once; the rest are made one at a time, each after
  *  a turn of the event loop, so the first look at an old chat full of pictures does not hold the app up. Only images
- *  of a chat (.duo/chat) get one; any other path comes back as it is. */
-function thumbOf(file: string): Promise<string> {
-  const f = path.resolve(file);
-  if (!IMAGE_FILE.test(f) || path.basename(path.dirname(f)) !== "chat" || path.basename(path.dirname(path.dirname(f))) !== ".duo")
-    return Promise.resolve(f);
-  const base = path.join(path.dirname(f), "thumbs", path.basename(f));
+ *  of a chat (.duo/chat) get one, and those of the tab's folder a chat shows by a link (id: whose chat); any other path comes back as it is. */
+function thumbOf(file: string, id = ""): Promise<string> {
+  const f = path.resolve(file), home = tabFolderOf(id);
+  let base = path.join(path.dirname(f), "thumbs", path.basename(f));
+  if (!IMAGE_FILE.test(f)) return Promise.resolve(f);
+  if (!ofChat(f)) try {
+    if (!home || !inFolder(home, f)) return Promise.resolve(f);
+    const { size, mtimeMs } = fs.statSync(f); // (it may be drawn anew under its name)
+    base = path.join(chatImageDir(id), "thumbs", `at-${createHash("sha1").update(`${f}|${size}|${mtimeMs}`).digest("hex").slice(0, 16)}`);
+  } catch { return Promise.resolve(f); }
   for (const e of [".jpg", ".png"]) if (fs.existsSync(base + e)) return Promise.resolve(base + e);
   let job = thumbJobs.get(f);
   if (!job) {
     job = thumbChain.then(() => new Promise<string>((ok) => setImmediate(() => {
-      try { ok(makeThumb(f)); } catch { ok(f); }
+      try { ok(makeThumb(f, base)); } catch { ok(f); }
       thumbJobs.delete(f);
     })));
     thumbChain = job;
     thumbJobs.set(f, job);
   }
   return job;
+}
+
+/** A picture as an AI is handed it with chat_media: one shown by a link is as large as it was made, too large for that; a smaller one is made, for the moment. */
+export function forAi(id: string, file: string): string {
+  try {
+    if (ofChat(file)) return file;
+    const { size, mtimeMs } = fs.statSync(file), base = path.join(tabShotsDir(id), `seen-${createHash("sha1").update(`${file}|${size}|${mtimeMs}`).digest("hex").slice(0, 16)}`);
+    const has = [".jpg", ".png", path.extname(file).toLowerCase()].map((e) => base + e).find((f) => fs.existsSync(f));
+    if (has) return has;
+    return keepImageAs(file, base);
+  } catch { return file; }
 }
 
 /** Messages kept before the sizes were recorded get them from their files' headers (nothing decoded). */
@@ -196,5 +221,5 @@ export function registerChatImageIpc() {
     const png = new Blob([new Uint8Array(img.toPNG())], { type: "image/png" });
     return clipboard.write([new ClipboardItem({ "image/png": png })]).then(() => true, () => false);
   });
-  ipcMain.handle("chat-thumb", (_e, file: string) => thumbOf(String(file ?? "")));
+  ipcMain.handle("chat-thumb", (_e, file: string, id?: string) => thumbOf(String(file ?? ""), String(id ?? "")));
 }

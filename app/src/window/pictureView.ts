@@ -2,6 +2,7 @@
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
 import { markPlace } from "./marking.js";
+import { menuOpen, pictureMenu } from "./pictureMenu.js";
 
 export const fileUrl = (p: string) => "file:///" + encodeURI(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F");
 
@@ -16,10 +17,11 @@ export function viewPicture(page: HTMLElement, file: string) {
   const close = () => { document.removeEventListener("keydown", key, true); off(); back.remove(); };
   const key = (e: KeyboardEvent) => {
     if (!back.isConnected) { close(); return; } // its tab is closed
-    if (e.key !== "Escape" || getComputedStyle(back).visibility === "hidden" || page.querySelector(".mark-window")) return;
+    if (e.key !== "Escape" || menuOpen() || getComputedStyle(back).visibility === "hidden" || page.querySelector(".mark-window")) return;
     e.preventDefault(); e.stopPropagation(); close();
   };
   back.addEventListener("click", close);
+  pictureMenu(img, () => file);
   document.addEventListener("keydown", key, true);
   page.appendChild(back);
 }

@@ -116,7 +116,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   chatGet: (id: string) => ipcRenderer.invoke("chat-get", id),
   chatPost: (id: string, text: string, re?: number, images?: string[], media?: unknown[]) => ipcRenderer.invoke("chat-post", id, text, re, images, media),
   chatCopyImage: (file: string) => ipcRenderer.invoke("chat-copy-image", file),
-  chatThumb: (file: string) => ipcRenderer.invoke("chat-thumb", file),
+  chatThumb: (file: string, id?: string) => ipcRenderer.invoke("chat-thumb", file, id), // id: the tab in whose chat it is shown
   claudeModels: (sub?: string) => ipcRenderer.invoke("claude-models", sub),
   codexModels: (sub?: string) => ipcRenderer.invoke("codex-models", sub),
   geminiModels: () => ipcRenderer.invoke("gemini-models"),

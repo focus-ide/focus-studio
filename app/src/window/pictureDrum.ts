@@ -7,6 +7,7 @@ import { mmss } from "./clips.js";
 import { t } from "./i18n.js";
 import { markTools } from "./marking.js";
 import { type Caption, captions, bare, type Pic, type PicRound, restOf, sameIn, soft, standsOf, Wheel } from "./pictureSeries.js";
+import { menuOpen, pictureMenu } from "./pictureMenu.js";
 import { fileUrl, viewPicture } from "./pictureView.js";
 
 /** series: each file is a thing of its own, known by its name; round: the one that is opened (else the last); choose: the user is to choose
@@ -406,6 +407,7 @@ class PictureDrum {
 
   private moves() {
     const wheel = new Wheel();
+    pictureMenu(this.el, (e) => { const el = (e.target as HTMLElement).closest(".pics-one"), p = this.row.cards.find((c) => c.el === el)?.p; return p?.kind === "image" ? p.path : ""; });
     let down: { x: number; y: number; pos: number; card: number; moved: boolean; trail: Trail; pan?: { x: number; y: number } } | undefined;
     this.el.addEventListener("pointerdown", (e) => {
       const at = e.target as HTMLElement;
@@ -471,7 +473,7 @@ class PictureDrum {
 
   private readonly key = (e: KeyboardEvent) => {
     if (!this.el.isConnected) { this.close(); return; } // its tab is closed
-    if (getComputedStyle(this.el).visibility === "hidden" || this.page.querySelector(".mark-window") || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (menuOpen() || getComputedStyle(this.el).visibility === "hidden" || this.page.querySelector(".mark-window") || e.ctrlKey || e.altKey || e.metaKey) return;
     const at = document.activeElement, mine = !at || at === document.body || this.el.contains(at);
     if (e.key === "Escape") { if (this.large) this.leave(); else this.close(); }
     else if (!mine) return;

@@ -5,7 +5,7 @@ import * as path from "path";
 import { relToTab } from "../tabs/tabFolders";
 import { fullName, memberOf, presentIn, tabs } from "../tabs/tabs";
 import { chatNews } from "./chatDelivery";
-import { imageSize, chatImageDir, lockFile } from "./chatImages";
+import { imageSize, chatImageDir, forAi, lockFile } from "./chatImages";
 import { type MemberId, type ChatMedia, type ChatMsg, tabState } from "./chatState";
 
 const MAX_CLIPS = 4;
@@ -71,7 +71,7 @@ function mediaFor(id: string, agent: MemberId, n: number, start: number): string
   // its images first (on the first page): '#n/1', '#n/2'... are how chat_post and the board take them again
   if (m.images?.length && start === 0) {
     text.push(`Images of #${n}, in order: ${m.images.map((p, i) => `#${n}/${i + 1} (${relToTab(id, p)})`).join(", ")}.`);
-    frames.push(...m.images);
+    frames.push(...m.images.map((p) => forAi(id, p)));
   }
   (m.media ?? []).forEach((x, i) => {
     const head = `Clip ${i + 1} of #${n}: ${x.kind} ${mmss(x.sec)}, file ${relToTab(id, x.file)}`;

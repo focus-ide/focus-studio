@@ -24,7 +24,7 @@ export function postToChat(id: string, from: MessageFrom, text: string, o: PostO
   if (!tab) return TAB_GONE;
   const st = tabState(id), images = o.images ?? [], media = o.media ?? [];
   const n = (st.msgs.at(-1)?.n ?? 0) + 1, body = messageBody(id, n, text.trim());
-  const pics = images.length ? keepImages(id, n, images) : { kept: [], skipped: [] };
+  const pics = images.length ? keepImages(id, n, images, from === "user") : { kept: [], skipped: [] };
   const clips = media.length && from === "user" ? keepClips(id, n, media) : [];
   if (!body && !pics.kept.length && !clips.length)
     return pics.skipped.length ? `Not posted: not readable image files: ${pics.skipped.join(", ")}.` : "The message is empty.";

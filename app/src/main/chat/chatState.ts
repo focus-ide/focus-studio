@@ -10,7 +10,7 @@ import { nameMembers } from "../members/memberNames";
 import type { Device } from "../result/resultPage";
 import { tabFolderOf, tabDataDir } from "../tabs/tabFolders";
 import { fullName, memberInfo, type Place, type Tab, tabs } from "../tabs/tabs";
-import { fillSizes, lockFile } from "./chatImages";
+import { fillSizes, lockFile, ofChat } from "./chatImages";
 
 /** An AI of the tab by its id. */
 export type MemberId = string;
@@ -117,7 +117,7 @@ export function tabState(id: string): TabState {
   const dir = tabFolderOf(id), read = dir ? readTabState(dir, true) : undefined;
   if (dir && !read && fs.existsSync(tabStateFile(dir))) { unreadableStates.add(id); log(`chat of ${dir} could not be read`); }
   st = read ?? { msgs: [] };
-  for (const m of st.msgs) for (const f of [...(m.images ?? []), ...(m.media ?? []).map((x) => x.file)]) if (f) lockFile(f); // kept before the lock
+  for (const m of st.msgs) for (const f of [...(m.images ?? []), ...(m.media ?? []).map((x) => x.file)]) if (f && ofChat(f)) lockFile(f); // kept before the lock (one shown by a link is not the chat's own)
   if (fillSizes(st)) saveTabState(id); // a chat kept before the sizes: saved once with them
   // a chat kept before the read cursors: everything in it was delivered then. A new one has them from its first message on
   if (!st.read) { const top = st.msgs.at(-1)?.n; st.read = top ? Object.fromEntries((st.members ?? []).map((m) => [m.id, top])) : {}; }
