@@ -29,16 +29,16 @@ export function report(t: Tool, raw: Raw, settings: Settings, seconds: number, l
 const rank = (l: Level) => ["fault", "look", "fact"].indexOf(l);
 
 function inWords(t: Tool, r: Report, lang: string, shared: Texts): string {
-  const w = (k: string) => shared[lang]?.[k] ?? shared.en[k], called = (id: string) => word(t, lang, id) ?? id;
+  const w = (k: string) => shared[lang]?.[k] ?? shared.en[k], unit = (u?: string) => (u ? ` ${w(`unit.${u}`) ?? u}` : ""), called = (id: string) => word(t, lang, id) ?? id;
   const line = (f: Found) => {
     const say = put(word(t, lang, f.say ?? `${f.check}.say`) ?? (f.n !== undefined ? "{n}" : ""), { ...(f.n !== undefined ? { n: f.n } : {}), ...f.vars });
-    const against = f.measured !== undefined ? ` (${num(f.measured)}${f.unit ? ` ${f.unit}` : ""}${f.limit !== undefined ? `, ${w("limit")} ${num(f.limit)}` : ""})` : "";
+    const against = f.measured !== undefined ? ` (${num(f.measured)}${unit(f.unit)}${f.limit !== undefined ? `, ${w("limit")} ${num(f.limit)}` : ""})` : "";
     return `- ${called(f.check)}${say ? `: ${say}` : ""}${against}${f.place ? `. ${f.place}` : ""}${f.shot ? ` [${w("shot")}: ${f.shot}]` : ""}`;
   };
   /** Of each check the first few: whoever mends them needs no hundred of one sort, and all of them lie in the file. */
   const few_ = (l: Found[]) => [...new Set(l.map((f) => f.check))].flatMap((id) => { const all = l.filter((f) => f.check === id); return [...all.slice(0, FEW).map(line), ...(all.length > FEW ? [`- ${called(id)}: ${put(w("more"), { n: all.length - FEW })}`] : [])]; });
   const part = (as: Level) => { const l = few_(r.found.filter((f) => f.as === as)); return l.length ? [w(as), ...l] : []; };
-  const facts = r.facts.map((f) => `- ${put(word(t, lang, f.key) ?? f.key, f.vars)}${f.value !== undefined ? `: ${num(f.value)}${f.unit ? ` ${f.unit}` : ""}` : ""}`), few = Object.entries(r.seen ?? {}).filter(([, s]) => s.done < s.of);
+  const facts = r.facts.map((f) => `- ${put(word(t, lang, f.key) ?? f.key, f.vars)}${f.value !== undefined ? `: ${num(f.value)}${unit(f.unit)}` : ""}`), few = Object.entries(r.seen ?? {}).filter(([, s]) => s.done < s.of);
   return [`${called("name")}: ${w(`verdict.${r.verdict}`)}.`, ...(r.off.length ? [`${w("off")}: ${r.off.map(called).join(", ")}.`] : []), ...part("fault"), ...part("look"),
     ...(r.unchecked.length || few.length ? [w("partly"), ...r.unchecked.map((u) => `- ${called(u.check)}: ${put(word(t, lang, u.why) ?? u.why)}`), ...few.map(([id, s]) => `- ${called(id)}: ${put(w("seen"), { ...s })}`)] : []),
     ...(facts.length || r.found.some((f) => f.as === "fact") ? [w("fact"), ...few_(r.found.filter((f) => f.as === "fact")), ...facts] : []), ...(r.settings.said.length ? [`${w("set")}: ${r.settings.said.join("; ")}.`] : [])].join("\n");

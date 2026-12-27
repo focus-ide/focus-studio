@@ -14,6 +14,12 @@
     "shot": "picture",
     "seen": "checked {done} of {of}",
     "more": "{n} more, in report.json",
+    "unit.mm": "mm",
+    "unit.cm": "cm",
+    "unit.m": "m",
+    "unit.cm²": "cm²",
+    "unit.px": "px",
+    "unit.px²": "px²",
     "glb.none": "{file}: such a file is opened by Blender, and this computer has none (blender.org)",
     "glb.bad": "Blender could not open {file}: {why}"
   },
@@ -32,6 +38,12 @@
     "shot": "снимок",
     "seen": "проверено {done} из {of}",
     "more": "ещё {n}, все в report.json",
+    "unit.mm": "мм",
+    "unit.cm": "см",
+    "unit.m": "м",
+    "unit.cm²": "см²",
+    "unit.px": "точек",
+    "unit.px²": "точек площади",
     "glb.none": "{file}: такой файл открывает Blender, а на этом компьютере его нет (blender.org)",
     "glb.bad": "Blender не смог открыть {file}: {why}"
   }
