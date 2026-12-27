@@ -46,7 +46,7 @@ export interface FlowPlan {
   /** What passes the head of a stage, by its id, and that of the block itself ("head"). */
   heads: Map<string, HeadLine[]>;
   /** Inside of a stage: where its lines go through its left side and its lower edge, by their arrows; the left one of all that lies above a height. */
-  left: Map<string, number[]>; bottom: Map<string, number[]>; near: (h: number) => number;
+  left: Map<string, number[]>; bottom: Map<string, number[]>; near: (h: number, from?: number) => number;
 }
 
 const PAD = 14, INNER = 20, WIDTH = 300, WIDER = 430, PILL = 340;
@@ -58,8 +58,8 @@ const LANE = 64, TOP = 12, JOINT = 13, TIP = 11, GAP = 78, VALVE = 25, ROUND = 1
 const ABREAST = 4, CELL = [0, WIDTH, 236, 204], NARROW = 170, FIRST = 212, CHAT = 340, APART = 16, ROW = 1100, ASIDE = 34, BESIDE = 10;
 
 /** How else a scheme may be laid out. broad: the end is as wide as the block; edge: inside of a stage, it begins and ends at the edges of that; frame: every square is so wide, the line
- *  down goes through it there; doors: the squares that are stages; grown: how far the chat of a square is grown, 0 to 1. */
-export interface Manner { broad?: boolean; edge?: boolean; frame?: { w: number; c: number }; doors?: (id: string) => Door | undefined; grown?: (id: string) => number }
+ *  down goes through it there; doors: the squares that are stages; grown: how far the chat of a square is grown, 0 to 1; aside: so much further right, those who live in the block stand at its left. */
+export interface Manner { broad?: boolean; edge?: boolean; frame?: { w: number; c: number }; doors?: (id: string) => Door | undefined; grown?: (id: string) => number; aside?: number }
 /** Beyond the left side of every stage: a line that goes through it is cut there. */
 const FAR = -4000;
 /** Those who stand at the left side of a stage: when they reach no farther down than that, what lies inside begins under them, so far below. */
@@ -110,7 +110,7 @@ function rowsOf(s: Laid, room: (ids: string[]) => boolean): string[][] {
 }
 
 /** labelW: how wide a name is, by its key; wide: how wide a square has to be at least (one that is open for the user, one with a scheme inside). */
-export function across(s: Laid, avail: number, labelW: (key: string) => number, wide: (id: string) => number, { broad, edge, frame, doors, grown }: Manner = {}): Across {
+export function across(s: Laid, avail: number, labelW: (key: string) => number, wide: (id: string) => number, { broad, edge, frame, doors, grown, aside = 0 }: Manner = {}): Across {
   const door = (c: Cell) => doors?.(c.id);
   const base = frame?.w ?? WIDTH, mid = frame?.c ?? WIDTH / 2, half = (key: string) => labelW(key) / 2;
   /** How wide at least the squares of a row are. A grown chat takes what the others can spare; still: as if none were. */
@@ -185,7 +185,7 @@ export function across(s: Laid, avail: number, labelW: (key: string) => number, 
   const first = Math.max(VALVE + 16, ...lefts.filter((l) => l.lane === 0).map((l) => half(l.key) + 12));
   const last = Math.max(16, ...lefts.filter((l) => l.lane === lanes - 1).map((l) => half(l.key)));
   // there is place for the names beside the line from the start
-  const left = PAD + Math.max(INNER + (lanes ? first + (lanes - 1) * LANE + last : 0), edge ? 0 : 250 - mid);
+  const left = PAD + aside + Math.max(INNER + (lanes ? first + (lanes - 1) * LANE + last : 0), edge ? 0 : 250 - mid);
   for (const l of lefts) l.x = left - first - l.lane * LANE;
 
   // how far each row goes to the right: what leads straight to or from a square side by side with others lies within the one above or below it
@@ -249,7 +249,7 @@ function way(...p: Spot[]): string {
 /** From one point down to another, as a wire hangs: straight down at both ends. */
 export const wire = (a: Spot, b: Spot) => (Math.abs(a.x - b.x) < 1 ? `M${a.x},${a.y}L${b.x},${b.y}` : `M${a.x},${a.y}C${a.x},${(a.y + b.y) / 2} ${b.x},${(a.y + b.y) / 2} ${b.x},${b.y}`);
 
-/** heights: of the squares, "start" and "end" at the widths across() gave, "head" - the block's header; label: a name's size. edge: inside of a stage; shade:
+/** heights: of the squares, "start" and "end" at the widths across() gave, "head" - the block's header, "crew" - those who live there, in a column under it; label: a name's size. edge: inside of a stage; shade:
  *  so far down reaches what stands at its left side. */
 export function down(s: Laid, p: Across, heights: (id: string) => number, label: (key: string) => { w: number; h: number }, edge?: { shade: number } | false): FlowPlan {
   // where a name finds no place of its own the squares move apart, a little at a time
@@ -278,7 +278,7 @@ function downOnce(p: Across, heights: (id: string) => number, label: (key: strin
   const inX = (l: Left | Right, c: Cell) => { if (isEdge(c)) return xOf(c); const same = ins(c.row).filter((x) => x.cell === c && ("a" in x.l) === ("a" in l)); return xOf(c) + ("a" in l ? 1 : -1) * (ASIDE + BESIDE * same.findIndex((x) => x.l === l)); };
   const forks = (i: number) => (p.mids.get(i) ?? []).some((o) => o.to.length > 1 || o.to[0].cell.port !== o.at.port);
   const low = (i: number) => { const n = (i < end ? ins(i + 1).length : 0) + (forks(i) ? 1 : 0); return n ? n * JOINT + 18 : 0; };
-  const head = heights("head"), tight = new Set<number>();
+  const head = heights("head"), crew = edge ? 0 : heights("crew"), tight = new Set<number>();
 
   // the lines at a square's left side, from above: those that go up from it, the inner lanes first; then those that go down, the outer
   // first - so they do not cross
@@ -296,7 +296,7 @@ function downOnce(p: Across, heights: (id: string) => number, label: (key: strin
       if (edge && i === 0) y[1] = Math.max(stack(0) + outs(0).length * JOINT + low(0) + 26, edge.shade <= SHADE ? edge.shade + CLEAR : 0) + extra;
       else if (edge && i === end - 1) y[end] = blockEnd = Math.max(edge.shade + 12, at + Math.max(30, 14 + stack(i) + 14 + outs(i).length * JOINT + low(i))) + extra;
       else if (i === 0) { blockY = at + 16 + stack(0) + 8; y[1] = blockY + head + 14 + outs(0).length * JOINT + low(0) + 24 + extra; }
-      else if (i === end - 1) { blockEnd = at + Math.max(28, 18 + stack(i) + 10 + outs(i).length * JOINT) + extra; y[end] = blockEnd + 40; }
+      else if (i === end - 1) { blockEnd = Math.max(blockY + head + crew + 12, at + Math.max(28, 18 + stack(i) + 10 + outs(i).length * JOINT)) + extra; y[end] = blockEnd + 40; }
       else if (i < end) y[i + 1] = at + Math.max(GAP, 16 + outs(i).length * JOINT + stack(i) + low(i) + 24) + extra;
       const pill = i === 0 || i === end;
       for (const id of rows[i]) boxes.set(id, { x: p.broad && i === end ? p.block.x : pill ? center - PILL / 2 : p.left + p.cells.get(id)!.x, y: y[i], w: p.widths.get(id)!, h: tall.get(id)! });
@@ -485,7 +485,7 @@ function downOnce(p: Across, heights: (id: string) => number, label: (key: strin
     through.left.set(l.ids[0], [v.y]);
     lines.push({ ids: l.ids, parcel: l.parcel, d: way({ x: v.x - VALVE, y: v.y }, { x: FAR, y: v.y }), dash: true });
   }
-  const near = (h: number) => Math.min(Infinity, ...[...[...p.cells.values()].filter((c) => !isEdge(c)).map((c) => box(c)), ...taken.filter((q) => q.x > FAR / 2)].filter((q) => q.w && q.y < h).map((q) => q.x));
+  const near = (h: number, from = -Infinity) => Math.min(Infinity, ...[...[...p.cells.values()].filter((c) => !isEdge(c)).map((c) => box(c)), ...taken.filter((q) => q.x > FAR / 2)].filter((q) => q.w && q.y < h && q.y + q.h > from).map((q) => q.x));
   const last = box(p.cells.get("end")!);
   return { tight, plan: { w: p.width, h: last.y + last.h + (edge ? 0 : 56), block: { x: p.block.x, y: at.blockY, w: p.block.w, h: at.blockEnd - at.blockY }, boxes, lines, labels, valves, heads, ...through, near } };
 }

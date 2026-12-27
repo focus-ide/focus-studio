@@ -38,9 +38,9 @@ interface Card { p: Pic; el: HTMLElement; shade: HTMLElement; ratio: number; w: 
 /** The pictures of one round in their row. */
 interface Row { el: HTMLElement; round: PicRound; cards: Card[]; words: (Caption | undefined)[] }
 
-/** Opens it at a picture; a single one as it is. thumb: the address of a small copy. */
+/** Opens it at a picture; a single one as it is, a clip always here. thumb: the address of a small copy. */
 export function viewPictures(page: HTMLElement, pack: PicPack, path: string, thumb: (path: string) => Promise<string>) {
-  if (turns(pack)) new PictureDrum(page, { ...pack, rounds: pack.rounds.filter((r) => r.pics.length) }, path, thumb); else viewPicture(page, path);
+  if (turns(pack) || pack.rounds.some((r) => r.pics.some((p) => p.path === path && p.kind === "video"))) new PictureDrum(page, { ...pack, rounds: pack.rounds.filter((r) => r.pics.length) }, path, thumb); else viewPicture(page, path);
 }
 
 class PictureDrum {

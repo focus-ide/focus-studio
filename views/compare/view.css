@@ -44,3 +44,43 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .text td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .text td.new { background: rgba(70, 160, 100, .24); }
 .text tr.new td { background: rgba(70, 160, 100, .2); }
+/* a model: the mouse that tells what each button does, the mark of the light, the settings */
+.mouse { position: absolute; left: 12px; bottom: 44px; width: 62px; height: 31px; transform-origin: 0 100%; transition: transform .22s; --pale: .34; --line: #c8d5e6; --by-l: #7fb6ff; --by-r: #ffc877; --by-m: #8fe0b0; }
+.mouse svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.mouse .body, .mouse .key, .mouse .act { opacity: var(--pale); transition: opacity .5s; }
+.mouse .body { stroke: var(--line); }
+.mouse .key.turn { fill: var(--by-l); } .mouse .key.light { fill: var(--by-r); } .mouse .key.wheel { fill: var(--by-m); }
+.mouse .act.turn { stroke: var(--by-l); } .mouse .act.light { stroke: var(--by-r); } .mouse .act.move, .mouse .act.near { stroke: var(--by-m); stroke-width: 2.6; }
+.mouse .hit { stroke: none; fill: transparent; }
+/* the button that is held now, and what it does: for the one who looks */
+.mouse[data-on="turn"] .turn, .mouse[data-on="light"] .light, .mouse[data-on="move"] :is(.move, .wheel), .mouse[data-on="near"] :is(.near, .wheel) { opacity: var(--lit, .7); transition-duration: .25s; }
+.mouse:is(.fresh, :hover) { --pale: .9; --lit: 1; }
+.mouse:hover { transform: scale(1.7); }
+html:not(:hover) body:not(.hosted) .mouse { visibility: hidden; }
+.pale .mouse { --pale: .5; --lit: .9; --line: #2c3a4e; --by-l: #1d6fd6; --by-r: #b06f06; --by-m: #1f8a52; }
+.pale .mouse:is(.fresh, :hover) { --pale: 1; }
+.sun { position: absolute; left: -19px; top: -19px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .7s; background: color-mix(in srgb, currentColor 18%, transparent); box-shadow: 0 0 30px color-mix(in srgb, currentColor 45%, transparent); }
+.sun svg { width: 23px; height: 23px; }
+.sun.on { opacity: 1; transition-duration: .15s; }
+.pale .sun { background: #26364d; box-shadow: 0 0 22px #26364d66; }
+.pop .mouse { left: 20px; bottom: 76px; }
+.panel { position: absolute; left: 16px; right: 16px; bottom: 14px; min-height: 48px; box-sizing: border-box; padding: 7px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; border: 1px solid #33435a; border-radius: 13px; background: rgba(11, 17, 25, .85); color: #b7c5d8;
+  font: 14px/1.2 Bahnschrift, "Segoe UI", system-ui, sans-serif; }
+.panel button { font: inherit; color: inherit; cursor: pointer; }
+.panel .seg { display: flex; border: 1px solid #44566e; border-radius: 9px; overflow: hidden; }
+.panel .seg button { height: 31px; padding: 0 13px; border: 0; background: none; }
+.panel .seg button:hover { color: #fff; }
+.panel .seg button.on { background: #dfe8f5; color: #0f1520; font-weight: 600; }
+.panel .seg button:focus-visible { outline-offset: -3px; }
+.panel .go { width: 34px; height: 31px; border: 1px solid #44566e; border-radius: 9px; background: none; font-size: 12px; }
+.panel .go.on { border-color: #dfe8f5; }
+.panel label, .panel .dots { display: flex; align-items: center; gap: 10px; }
+.panel input { appearance: none; width: 118px; height: 20px; margin: 0; background: none; cursor: pointer; }
+.panel input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, #28323f, #e9eef6); }
+.panel input.tint::-webkit-slider-runnable-track { background: linear-gradient(90deg, #ffb066, #fff, #7fb0ff); }
+.panel input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -5.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); }
+.panel input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.panel .dot { width: 22px; height: 22px; padding: 0; border: 1.5px solid #56677f; border-radius: 50%; }
+.panel .dot.on { outline: 2px solid #dfe8f5; outline-offset: 2px; }
+@media (max-width: 720px) { .panel label span, .panel .dots > span { display: none; } .panel { gap: 8px 16px; } .panel input { width: 84px; } .panel .seg button { padding: 0 9px; } }
+@media (prefers-reduced-motion: reduce) { .mouse, .mouse *, .sun { transition: none !important; } }

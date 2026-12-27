@@ -19,7 +19,9 @@
 .flow-stop { all: unset; flex: none; display: flex; align-items: center; gap: 7px; padding: 3px 13px; border-radius: 13px; background: var(--danger-fill); color: #fff; font-weight: 600; cursor: pointer; }
 .flow-stop::before { content: ""; width: 8px; height: 8px; border-radius: 1.5px; background: currentColor; }
 .flow-stop:hover { background: var(--danger-fill-hi); }
-.flow-scroll { flex: 1; min-height: 0; overflow: auto; }
+.flow-scroll { flex: 1; min-height: 0; overflow: auto; scroll-padding-bottom: var(--covered, 0); } /* (--covered: so much of it lies under the folded video, frames.ts) */
+.flow-scroll::after { content: ""; display: block; height: var(--covered, 0); }
+.flow-aside { position: absolute; visibility: hidden; pointer-events: none; width: 0; height: 0; overflow: hidden; }
 
 /* ---- the scheme and its runs: tabs of one colour, the open one grown together with what is under it; how a run stands is a small sign alone ---- */
 .flow-copies { --edge: color-mix(in srgb, var(--text-dim) 55%, var(--card-bg)); flex: none; display: flex; gap: 5px; padding: 9px 12px 0; overflow-x: auto; scrollbar-width: none; background: color-mix(in srgb, var(--card-bg) 82%, #000); box-shadow: inset 0 -1.5px var(--edge); }
@@ -74,8 +76,6 @@
 .flow-bhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 60px; padding: 14px 16px 8px 20px; border-radius: 17px 17px 0 0; background: color-mix(in srgb, var(--text-strong) 3.5%, transparent); box-shadow: inset 0 -1px color-mix(in srgb, var(--text-strong) 7%, transparent); }
 .flow-bhead[hidden] { visibility: hidden; }
 .flow-btitle h3 { margin: 4px 0 0; font-size: 17px; font-weight: 600; color: var(--text-strong); }
-.flow-ais { display: flex; flex-wrap: wrap; gap: 7px; }
-.flow-ais { justify-content: flex-end; }
 .flow-ai { all: unset; box-sizing: border-box; height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 13px 0 8px; border: 1.5px solid var(--m-line); border-radius: 16px; background: var(--field-bg); color: var(--m-name); font-weight: 600; font-size: 14px; cursor: pointer; }
 .flow-ai:hover { background: var(--m-soft); }
 .flow-ai .llm { width: 19px; height: 19px; margin: 0; }
@@ -83,10 +83,11 @@
 .flow-ai.past { opacity: .42; }
 .flow-ai.past:hover { opacity: .8; }
 .flow-ai.alive { box-shadow: 0 0 0 3px color-mix(in srgb, var(--m-line) 30%, transparent); }
-/* who lives in a stage, or in the scheme of a thing */
+/* who lives in the block, in a stage, or in the scheme of a thing */
 .flow-crew { display: flex; flex-wrap: wrap; gap: 7px; padding: 4px 15px 12px; }
 .flow-sq > .flow-crew { padding: 8px 0 2px; }
-.flow-sroom > .flow-crew { position: absolute; left: 15px; top: 3px; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0; }
+.flow-sroom > .flow-crew { position: absolute; left: 15px; top: 3px; }
+:is(.flow-sroom, .flow-canvas) > .flow-crew { flex-direction: column; align-items: flex-start; gap: 6px; padding: 0; }
 /* names in the middle by their capital letters, whatever the font */
 .flow-ai > span:last-child, .flow-par > span { text-box: trim-both cap alphabetic; }
 .flow-ai .aim { margin-right: 4px; }
@@ -137,6 +138,7 @@
 .flow-big > img, .flow-big > video { width: 100%; height: 100%; min-height: 0; object-fit: contain; display: block; }
 .flow-big > img { cursor: zoom-in; }
 .flow-big > .flow-file { width: min(320px, 80%); }
+.flow-big > .model-box { width: 100%; height: 100%; border-radius: 0; }
 .flow-sname { position: absolute; left: 10px; top: 9px; max-width: calc(100% - 20px); padding: 3px 9px; border-radius: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(12, 16, 22, .78); color: #e4e8ee; font-size: 12px; pointer-events: none; }
 .flow-swait { color: #9aa3b0; }
 .flow-stext { place-self: stretch; padding: 14px 20px; overflow: auto; background: var(--field-bg); color: var(--text); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
@@ -314,11 +316,53 @@ b.flow-what { font-weight: 600; }
 .flow-came { display: flex; flex-direction: column; gap: 5px; }
 .flow-by { color: var(--text-dim); font-size: 12px; }
 .flow-text { max-height: 190px; overflow: auto; color: var(--text); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+/* what is decided upon, the words with it, the rest in rows */
+.flow-model { display: flex; flex-direction: column; gap: 8px; }
+.flow-model .model-box { height: 250px; }
+.flow-model .flow-strip { margin: 0; }
+.flow-meta { min-height: 23px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12.5px; color: var(--text-mute); }
+.flow-meta > :empty { display: none; }
+.flow-formats { margin-left: auto; display: flex; gap: 5px; }
+.flow-formats button { all: unset; padding: 2px 7px; border: 1px solid color-mix(in srgb, var(--text-dim) 60%, transparent); border-radius: 6px; color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; }
+.flow-formats button:hover { background: var(--hover); }
+.flow-short { line-height: 1.45; }
+.flow-short:not(.open) .flow-text { max-height: 4.35em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.flow-short.open .flow-text { max-height: none; }
+.flow-all-of { all: unset; margin-top: 2px; color: color-mix(in srgb, var(--accent) 70%, var(--text-strong)); font-size: 12.5px; cursor: pointer; }
+.flow-all-of:hover { text-decoration: underline; }
+.flow-saidline { display: flex; flex-wrap: wrap; gap: 5px 16px; }
+.flow-saidline button { all: unset; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.flow-saidline button.all { cursor: default; }
+.flow-saidline button:not(.all):hover span, .flow-saidline button.on span { color: var(--text-strong); text-decoration: underline; text-underline-offset: 3px; }
+.flow-saidline .llm { flex: none; width: 16px; height: 16px; margin: 0; }
+.flow-saidline span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-said > .flow-text { margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--divider); }
+.flow-said > .flow-text[hidden], .flow-foldbody[hidden] { display: none; }
+.flow-fold { border-top: 1px solid var(--divider); margin-bottom: -6px; padding-top: 4px; }
+.flow-foldhead { all: unset; box-sizing: border-box; width: 100%; min-height: 34px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.flow-foldhead > svg { flex: none; width: 16px; height: 16px; color: var(--text-dim); transform: rotate(-90deg); transition: transform .15s; }
+.flow-fold.open .flow-foldhead > svg { transform: none; }
+.flow-foldhead b { flex: none; max-width: 60%; font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-foldhead:hover b { color: var(--text-strong); }
+.flow-foldline { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-fold.open .flow-foldline, .flow-fold.open .flow-mini { visibility: hidden; }
+.flow-mini { flex: none; display: flex; align-items: center; gap: 5px; }
+.flow-mini img, .flow-mini .flow-nopic { width: 30px; height: 30px; border-radius: 5px; object-fit: cover; background: color-mix(in srgb, #fff 90%, var(--card-bg)); }
+.flow-mini .flow-nopic { background: #1b232e; } .flow-mini .flow-nopic svg { width: 18px; height: 18px; }
+.flow-mini > i:not(.flow-nopic) { font: 600 11.5px var(--font-ui); color: var(--text-dim); }
+.flow-foldbody { display: flex; flex-direction: column; gap: 7px; padding: 4px 0 10px; }
+.flow-foldhead:focus-visible, .flow-formats button:focus-visible, .flow-saidline button:focus-visible, .flow-all-of:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .flow-over { color: color-mix(in srgb, var(--warn) 85%, var(--text-strong)); }
 .flow-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 9px; }
 .flow-file.pic { height: 118px; border-radius: 9px; overflow: hidden; background: color-mix(in srgb, #fff 90%, var(--card-bg)); }
 .flow-files.few { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .flow-files.few .flow-file.pic { height: 190px; }
+/* a model: its picture has no ground of its own */
+.flow-file.pic.model, .flow-spic.model, .flow-sout.pic.model, .flow-mini img:not([src^="file"]) { background: radial-gradient(circle at 50% 45%, #344156, #141b26 78%); }
+.flow-file.model .flow-doc { justify-content: center; background: none; }
+.flow-file.model img { cursor: pointer; }
+.flow-nopic { display: grid; place-items: center; width: 100%; height: 100%; color: #8b98aa; }
+.flow-doc .flow-nopic svg, .flow-spic .flow-nopic svg { width: 34px; height: 34px; }
 .flow-file img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
 .flow-doc { all: unset; box-sizing: border-box; width: 100%; min-height: 40px; display: flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--field-bg); color: var(--text); font-size: 12.5px; cursor: pointer; }
 .flow-doc:hover { background: var(--hover); }
@@ -330,6 +374,7 @@ b.flow-what { font-weight: 600; }
 .flow-new { position: absolute; left: 6px; top: 6px; padding: 1px 7px; border-radius: 999px; font: 600 11px/1.4 inherit; font-style: normal; pointer-events: none; }
 .flow-dir { all: unset; position: absolute; right: 5px; top: 5px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: var(--card-bg); color: var(--text-mute); cursor: pointer;
   opacity: 0; transition: opacity .15s; }
+.flow-dir.second { right: 33px; }
 .flow-dir svg { width: 15px; height: 15px; }
 .flow-file:hover .flow-dir, .flow-dir:focus-visible { opacity: 1; }
 .flow-dir:hover { color: var(--text); }

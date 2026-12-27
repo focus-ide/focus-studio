@@ -1,10 +1,11 @@
 // What a run came to: the work that was accepted, the other things it made as they were last, how it got there and what those who checked it
 // said last. Plain rules over plain data, nothing is drawn here (flowResult.ts does that).
 import type { FlowCall, FlowFile, FlowGiven, FlowParcel, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
+import { type Thing, thingsIn } from "../things.js";
 import { cameOut, type Stage, stagesOf } from "./flowStages.js";
 
-/** One thing to look at: a file, or the words of a parcel. */
-export interface Item { parcel: string; label: string; given: FlowGiven; file?: FlowFile }
+/** One thing to look at: a file, a model with all that belongs to it (file: the one it is shown by), or the words of a parcel. */
+export interface Item { parcel: string; label: string; given: FlowGiven; file?: FlowFile; thing?: Thing<FlowFile> }
 /** A part of the way: a stage, or a square of the user when there are none. rounds: how often its work was done; picked: which of how many the
  *  user chose; returned: how often they sent the work back, said: with what words the last time; over: the checks were out of rounds. */
 export interface Step { name: string; rounds: number; picked?: { nos: number[]; of: number }; returned: number; said?: string; over?: true }
@@ -34,19 +35,36 @@ function workOf(s: FlowScheme, r: FlowRun, g: FlowGiven, seen = new Set<number>(
   seen.add(g.no);
   const q = s.squares.find((x) => x.id === g.from), judged = !!q && (!q.who || checks(s, q));
   if (g.files.length || (g.text && !judged)) return g.from === "start" ? undefined : g;
-  const c = callOf(r, g), before = c ? [...c.came.map((x) => x.given), ...c.shows].flatMap((no) => r.givens.find((x) => x.no === no) ?? []) : [];
-  // a model or a clip rather than the pictures taken of it; else the latest that holds files, else the latest words
+  const c = callOf(r, g);
+  return (c && workAt(s, r, c, seen)) ?? (holds(g) ? g : undefined);
+}
+/** The work that lies before a call: a model or a clip rather than the pictures taken of it; else the latest that holds files, else the latest words. */
+function workAt(s: FlowScheme, r: FlowRun, c: FlowCall, seen = new Set<number>()): FlowGiven | undefined {
+  const before = [...new Set([...c.came.map((x) => x.given), ...c.shows])].flatMap((no) => r.givens.find((x) => x.no === no) ?? r.above?.find((x) => x.no === no) ?? []);
   const works = before.sort((a, b) => b.no - a.no).flatMap((x) => workOf(s, r, x, seen) ?? []), of = (kind: string) => works.find((x) => x.files.some((f) => f.kind === kind));
-  return of("model") ?? of("video") ?? works.find((x) => x.files.length) ?? works[0] ?? (holds(g) ? g : undefined);
+  return of("model") ?? of("video") ?? works.find((x) => x.files.length) ?? works[0];
+}
+/** What a square of the user is to decide upon: the parcel it names, else the work that came to it, or that the word which came speaks of. */
+export function mainAt(s: FlowScheme, r: FlowRun, q: FlowSquare, c: FlowCall): FlowGiven | undefined {
+  const all = [...c.came.map((x) => x.given), ...c.shows], mains = q.main ? [...(r.above ?? []), ...r.givens].filter((g) => g.parcel === q.main) : [], named = mains.filter((g) => all.includes(g.no)).at(-1) ?? mains.at(-1);
+  if (named) return named;
+  const work = workAt(s, r, c);
+  return work && (all.includes(work.no) || !content(s, work.parcel)?.hidden) ? work : undefined;
+}
+/** What those who check said last, each of them once, the latest first. but: the work itself. */
+export function lastWords(s: FlowScheme, r: FlowRun, but?: FlowGiven): Outcome["words"] {
+  return s.squares.filter((q) => checks(s, q) && !q.code).flatMap((q) => { const given = r.givens.filter((g) => g.from === q.id && g.text.trim()).at(-1); return given && given !== but ? [{ q, given }] : []; })
+    .sort((a, b) => b.given.no - a.given.no).filter((x, i, l) => l.findIndex((y) => y.q.who === x.q.who) === i);
 }
 
 const RANK = ["model", "video", "image", "audio", "any", "code"];
-const byKind = (l: FlowFile[]) => [...l].sort((a, b) => RANK.indexOf(a.kind) - RANK.indexOf(b.kind));
-/** A parcel's things, a file each; the words of one without files. picked: which numbers they had where they were chosen from. */
+const byKind = (l: Thing<FlowFile>[]) => [...l].sort((a, b) => RANK.indexOf(a.main.kind) - RANK.indexOf(b.main.kind));
+/** A parcel's things, a model with its formats and pictures is one; the words of one without files. picked: which numbers they had where they were chosen from. */
 function thingsOf(r: FlowRun, g: FlowGiven): Item[] {
   const from = g.of === undefined ? undefined : r.givens.find((x) => x.no === g.of), nos = new Map(from?.files.map((f, i) => [f.path, i + 1]) ?? []);
   if (!g.files.length) return g.text ? [{ parcel: g.parcel, label: g.parcel, given: g }] : [];
-  return byKind(g.files).map((file) => ({ parcel: g.parcel, given: g, file, label: nos.has(file.path) ? `${g.parcel} №${nos.get(file.path)}` : g.files.length === 1 ? g.parcel : file.role ?? file.name.replace(/\.[^.]*$/, "") }));
+  const all = thingsIn(g.files);
+  return byKind(all).map((thing) => ({ parcel: g.parcel, given: g, file: thing.main, thing, label: nos.has(thing.main.path) ? `${g.parcel} №${nos.get(thing.main.path)}` : all.length === 1 ? g.parcel : (thing.files.length === 1 && thing.main.role) || thing.name }));
 }
 
 /** Which parcels make up the result besides the main one, when the scheme does not say: what was made last under each name. Not among them: the
@@ -88,14 +106,14 @@ const aiCalls = (s: FlowScheme, l: FlowCall[]): number => l.reduce((n, c) => {
 export function outcomeOf(s: FlowScheme, r: FlowRun): Outcome {
   const end = r.givens.at(-1)!, named = s.result && lastOf(r, s.result.main), first = named && holds(named) ? named : workOf(s, r, end);
   const more = (s.result?.also ?? others(s, (n) => !!lastOf(r, n)?.files.length)).flatMap((n) => lastOf(r, n) ?? []).filter((g) => g !== first && holds(g)).sort((a, b) => (s.result?.also ? 0 : b.no - a.no));
-  const seen = new Set<string>(), items = [...(first ? [first] : []), ...more].flatMap((g) => thingsOf(r, g)).filter(({ file: f }) => {
+  const seen = new Set<string>(), items = [...(first ? [first] : []), ...more].flatMap((g) => thingsOf(r, g)).filter(({ file: f, thing }) => {
     // the same file goes from hand to hand, sometimes as a copy
     if (!f) return true;
-    const keys = [f.path.toLowerCase(), `${f.name.toLowerCase()} ${f.size}`];
-    return !(f.size && keys.some((k) => seen.has(k))) && !!keys.map((k) => seen.add(k));
+    const keys = (x: FlowFile) => [x.path.toLowerCase(), `${x.name.toLowerCase()} ${x.size}`];
+    if (f.size && keys(f).some((k) => seen.has(k))) return false;
+    for (const x of thing!.files) for (const k of keys(x)) seen.add(k);
+    return true;
   });
   const stages = stagesOf(s)?.stages, steps = (stages ? stages.map((x) => step(s, r, x.name, x.squares, x)) : s.squares.filter((q) => !q.who).map((q) => step(s, r, q.what, [q]))).flatMap((x) => x ?? []);
-  const words = s.squares.filter((q) => checks(s, q) && !q.code).flatMap((q) => { const given = r.givens.filter((g) => g.from === q.id && g.text.trim()).at(-1); return given && given !== first ? [{ q, given }] : []; })
-    .sort((a, b) => b.given.no - a.given.no).filter((x, i, l) => l.findIndex((y) => y.q.who === x.q.who) === i); // each of them once
-  return { items, steps, words, calls: aiCalls(s, r.calls), ms: Math.max(0, (r.endAt ?? r.at) - r.at) };
+  return { items, steps, words: lastWords(s, r, first), calls: aiCalls(s, r.calls), ms: Math.max(0, (r.endAt ?? r.at) - r.at) };
 }

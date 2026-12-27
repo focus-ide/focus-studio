@@ -117,8 +117,11 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
 - `code` is any text: sources, `.md`, `.txt`, `.json`, `.csv`. `model` is `.glb`, `.fbx`, `.obj`, `.blend` and the like. An extension Focus does not
   know (`.po`, `.srt`, `.pdf`) needs `kind: "any"`.
 - A file may be up to 500 MB. An empty file is not taken.
-- In its square the user sees pictures and the first frame of a video at once; any other file is a tile. A click opens it in the Result frame: 3D models to turn and
-  fly around, videos, sounds, texts, tables, code; under the tiles stand "Side by side" and "By rounds". A few words on what to look at go into the parcel's text.
+- A model is given with all that belongs to it in one parcel: `Hat.glb`, `Hat.fbx`, `Hat.blend`, `Hat_Albedo.png`, `Hat_Normal.png`… Files of one name in different formats and the textures
+  that begin with that name (or have a role such as "textures") are shown as one thing, by its `.glb`; an `.fbx` or `.obj` without a `.glb` is shown with the textures beside it.
+- The user's square shows first and large what is decided there, a model to be turned right in it, under it the beginning of the parcel's text and the last words of the checkers; the other
+  parcels are folded rows. Focus finds the main one itself (the work that came, a model before the pictures of it). Another one: `person.does("…", { shows: [model, shots], main: shots })`. A square with a
+  choice shows what is chosen from. A click opens any file large over the page; "Side by side" and "By rounds" open the Result frame. The first lines of the text say what to look at.
 
 - `prompt`: who it is and how it works, for all its squares. It is all the AI knows besides the parcels: write criteria, order, what not to do.
   Name parcels in square brackets, `[Task]`. Do not explain Focus or the tools: Focus does.

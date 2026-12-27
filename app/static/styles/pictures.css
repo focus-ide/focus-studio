@@ -67,3 +67,39 @@
 .pics.large .pics-one.mid::after { opacity: 0; }
 .pics.large .pics-top .pics-x { background: color-mix(in srgb, var(--ground) 70%, transparent); }
 @media (prefers-reduced-motion: reduce) { .pics, .pics * { animation: none !important; transition: none !important; } }
+
+/* ---- 3D models (src/window/modelBox.ts, lookOver.ts); what they stand before is the same as in their page (views/compare/modelPanel.js) ---- */
+.model-box, .look-win { --mid: #344156; --far-off: #141b26; background: radial-gradient(circle at 50% 45%, var(--mid), var(--far-off) 78%); }
+:is(.model-box, .look-win).ground-0 { --mid: #1b232e; --far-off: #0a0e14; } :is(.model-box, .look-win).ground-2 { --mid: #a7b2c0; --far-off: #7d8896; } :is(.model-box, .look-win).ground-3 { --mid: #f8fafc; --far-off: #dde3ea; }
+.model-box { position: relative; overflow: hidden; border-radius: 12px; cursor: pointer; }
+.model-box > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.model-box > img[hidden], .look-win > img[hidden] { display: none; }
+.model-box > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; opacity: 0; transition: opacity .16s; }
+.model-box > iframe.ready { opacity: 1; }
+.model-name, .model-large { position: absolute; bottom: 8px; padding: 4px 9px; border-radius: 7px; background: rgba(12, 16, 22, .78); color: #e4e8ee; font: 12px/1.25 var(--font-ui); }
+.model-name { left: 8px; max-width: calc(100% - 150px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.model-large { right: 8px; border: 0; cursor: pointer; }
+.model-large:hover { background: rgba(38, 50, 68, .92); }
+.model-large:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.model-unseen { position: fixed; left: 0; top: 0; width: 4px; height: 4px; overflow: hidden; visibility: hidden; pointer-events: none; }
+.look { padding: 0; cursor: default; animation: pics-in .18s ease-out; outline: none; }
+.look-win { --ink: #e9edf5; --ink-dim: #a9b6c8; --edge: #dfe8f5; --line: #44566e; --ground: #0f1520; position: absolute; inset: 26px 30px; overflow: hidden; border: 1px solid #45566c; border-radius: 14px; color: var(--ink); box-shadow: 0 18px 60px #0009; }
+.look-win:not(.model) { background: #181b20; }
+.look-win:is(.ground-2, .ground-3) { --ink: #16202e; --ink-dim: #3f4d61; --edge: #1f2d42; --line: #8494a9; --ground: #f4f7fa; border-color: #9aabc2; }
+.look-win > img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; box-shadow: none; object-fit: contain; }
+.look-win > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity .16s; }
+.look-win:not(.model) > iframe { top: 58px; height: calc(100% - 58px); }
+.look-win.ready > iframe { opacity: 1; }
+.look-win.ready > img { opacity: 0; transition: opacity .1s .16s; }
+.look-win .pics-top { top: 11px; }
+.look-win.waits .pics-rounds .on, .look-win.waits .look-dots .on { opacity: .55; }
+.look-name { min-width: 0; color: var(--ink-dim); font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-name:empty { display: none; }
+.look-dots { display: flex; }
+.look-dots button { padding: 9px 5px; }
+.look-dots button::before { content: ""; display: block; width: 8px; height: 8px; border-radius: 4px; background: var(--line); transition: width .2s, background .2s; }
+.look-dots button.on::before { width: 22px; background: var(--edge); }
+.look-win button:focus-visible { outline: 2px solid var(--edge); outline-offset: 2px; }
+.look-why { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 70%; padding: 10px 16px; border-radius: 9px; background: rgba(12, 16, 22, .86); color: #f0d7a8; font-size: 14px; }
+.look-why[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .look, .look-win *, .model-box * { animation: none !important; transition: none !important; } }

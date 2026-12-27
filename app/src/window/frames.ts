@@ -340,6 +340,9 @@ export class Frames {
       const r = at.get(k);
       this.parts[k].hidden = !r;
       if (r) put(this.parts[k], r);
+      // the video over the corner: what is under it can be scrolled above it
+      const v = at.get("youtube"), over = r && v && k !== "youtube" && v.x < r.x + r.w && r.x < v.x + v.w && v.y < r.y + r.h && r.y < v.y + v.h;
+      this.parts[k].style.setProperty("--covered", `${over ? Math.ceil(r.y + r.h - v.y + OFF) : 0}px`);
     }
     yt.classList.toggle("folded", !this.layout.yt.open);
     yt.classList.toggle("float", this.layout.set === "own" ? !this.docked : !this.now.git);

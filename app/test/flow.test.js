@@ -1024,6 +1024,15 @@ test("the result: the work that was accepted, what else was made as it was last,
   assert.deepEqual(expected(scheme(MADE).scheme), ["Model", "Shots"]);
   assert.deepEqual(run_(scheme(`${MADE} block.result({ main: shots, also: [] });`).scheme), ["1.png", "skin.png"]);
   assert.match(errors(scheme(`${MADE} block.result({ main: ok });`))[0].text, /block\.result: \[Ok\] holds nothing/);
+  // before the end the user's square is about the same: the model, not the pictures that woke it; or the parcel it names
+  const { mainAt, lastWords } = await import("../out/window/flow/flowOutcome.js");
+  const main = (src) => { const x = scheme(src).scheme, y = begin(x, 1, { text: "t", files: [] }, 1), go = (parcel, files = []) => { const c = toAsk(x, y)[0]; c.state = "open"; give(x, y, c, { parcel, files, text: "w" }, 1); };
+    go("Model", [{ name: "hat.glb", kind: "model", size: 5, path: path.join(tmp, "a", "hat.glb") }]); go("Shots", [{ name: "1.png", kind: "image", size: 5, path: path.join(tmp, "b", "1.png") }]);
+    const c = toAsk(x, y)[0], q = x.squares.find((z) => z.id === c.square); return mainAt(x, y, q, c)?.parcel; };
+  assert.equal(main(MADE), "Model");
+  assert.equal(main(MADE.replace('"looks", { shows: [model] }', '"looks", { shows: [model], main: shots }')), "Shots");
+  assert.equal(lastWords(s, r, o.items[0].given).length, 2);
+  assert.match(errors(scheme(MADE.replace('"looks", { shows: [model] }', '"looks", { main: "Shots" }')))[0].text, /does, main: a parcel is needed/);
   assert.match(errors(scheme(`${MADE} block.result({ main: "Model" });`))[0].text, /block\.result, main: a parcel is needed/);
 });
 

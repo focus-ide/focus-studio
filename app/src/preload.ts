@@ -217,7 +217,9 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowShow: (id: string, no: number) => ipcRenderer.send("flow-show", id, no), // which of its runs is looked at, 0: the scheme
   flowHold: (id: string, ids: string[]) => ipcRenderer.send("flow-hold", id, ids), // whose consoles are open before the user, whom they write to
   flowClose: (id: string, no: number) => ipcRenderer.send("flow-close", id, no), // a run that is over goes off the view
-  resultLook: (id: string, file: string) => ipcRenderer.invoke("result-look", id, file), // the address of a page that shows one file, "" - it cannot
+  resultLook: (id: string, list: unknown) => ipcRenderer.invoke("result-look", id, list), // the address of a page that shows one of these files at a time, "" - it cannot
+  modelThumb: (file: string, skins: string[]) => ipcRenderer.invoke("model-thumb", file, skins), // the picture of a model, taken once by the window
+  modelThumbKeep: (file: string, skins: string[], bytes: Uint8Array, facts: unknown) => ipcRenderer.invoke("model-thumb-keep", file, skins, bytes, facts),
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),
   onFlow: (cb: (id: string, shot: unknown, front: boolean) => void) => ipcRenderer.on("flow", (_e, id, shot, front) => cb(id, shot, front)),
   onResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("result", (_e, id, i) => cb(id, i)),

@@ -282,6 +282,10 @@ The one place to talk: everything the user writes goes there, everything the AIs
   the left and right arrows turn it, Home and End go to its ends, a click on the middle one shows it at its full size (there the wheel zooms, dragging moves it, a click goes back), Esc, × or a click past
   the pictures closes it. Over the row stand the rounds of the parcel (up and down arrows too): the same picture as it was in each. Under it is what was said of the picture, when the text with them numbers them.
   Where the user is to choose among them, "Choose" marks the one in the middle in their square; the buttons of the square decide.
+- **A 3D model** given in a workflow is one thing: its formats (glb, fbx, blend…) and its textures stand as one tile that shows the model; the folder on the tile shows the files, the picture beside it the textures.
+  A click opens it large over the page. The left button turns it, the right one leads the light around it (a small sun shows where the light is), the middle one shifts it, the wheel goes nearer to what is under
+  the mouse, a double click brings the first view back; the small mouse at the lower left tells the same by its colours. Below: with textures, clay or wireframe; how strong the light is and how warm; four
+  grounds; these stay for the next time. Over it the rounds, as over pictures: from one to another the view and the light stay the same. Esc, × or a click past the window closes it. Sounds, texts and tables open over the page too.
 - The message box: Enter or the round arrow sends, Shift+Enter is a new line; the paperclip attaches files, the microphone takes speech ("Voice input" below). The line above the box is dragged up for a
   higher one (up to 60% of the window), a double click on the line gives the usual height back; the tab keeps it, new tabs take the last one. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
@@ -869,11 +873,11 @@ data work; each tab's page has its own storage).
 - **Several windows** (ask an AI: "show all the stages side by side", "show before and after"): up to nine pages or files at once. What the user does with the
   mouse, the wheel and the keys in one window happens in all: one thing in five stages turns as one, two scenes are flown through together, pictures are scaled at the same
   place, videos and sounds go on from the same moment and one of them is heard (the one clicked). In a table and in code what is new against the window before is marked.
-  - 3D models (glb, gltf, fbx, obj, stl): drag to turn, the right button to shift, the wheel to come nearer, a double click to turn around that point; `W A S D`, `Q E` and Shift to
-    fly. Under the mouse: colour, clay, wireframe, the view as at first.
+  - 3D models (glb, gltf, fbx, obj, stl): drag to turn, the right button to lead the light around, the middle one to shift, the wheel to come nearer to what is under the mouse, a double
+    click to turn around that point; `W A S D`, `Q E` and Shift to fly. A small mouse in the corner tells what each button does. Under the mouse: with textures, clay, wireframe, the view as at first.
   - The bar above: "Side by side", "Curtain" (two windows one under the other, drag the line), the windows by their numbers, "Together" (off: each by itself), "Sharpness" (less is easier
     on the graphics card). The sign in a window's corner shows it alone.
-  - In the Workflow frame files open here by a click; "Side by side" and "By rounds" under them open several.
+  - In the Workflow frame "Side by side" and "By rounds" under what was given open here.
 
 ## Templates
 
@@ -894,7 +898,7 @@ A workflow is a scheme by which AIs and the user hand work to each other: for ex
 with the task and returns the poor ones, the user picks. Nobody has to pass anything on by hand. The user tells an AI of the chat what
 they need; it opens or writes the scheme, starts the run and says when it is over.
 
-- **The scheme** is read from the top down. The outer box is the block. An oval is a participant, it stands in the head of the block it lives in, the outer one, a stage or a "For each": an AI made for this work alone, or the
+- **The scheme** is read from the top down. The outer box is the block. An oval is a participant, it stands at the left under the head of the block it lives in, the outer one, a stage or a "For each": an AI made for this work alone, or the
   user. A square is one thing it does. Names in `[brackets]` are parcels: what goes along an arrow (a text, pictures, a choice). A dashed
   arrow only brings something along. A counter on a returning arrow ("1/3") is a valve: how many times the work may go back before it goes
   on to the user anyway.
@@ -915,7 +919,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   here only what you mark is made again, the rest stands.
 - **A run.** The participant at work is lit; what it gave appears under its square, and a click opens a picture large. The rounds stay:
   every version of a parcel can be looked at. Several pictures given together open as a row (see "Several pictures"). When the work comes to the user's square, the tab calls them (yellow "!") and the square opens: pictures to
-  choose from, a field for words, a button for each decision. The field has the paperclip and the microphone too; while speech is recorded only Stop is in it, and a press on a decision stops it and sends what was said.
+  choose from, or first and large what is to be decided upon (a model is turned right there; Ctrl and the wheel bring it nearer, a click opens it large) with the first lines of what its maker says and the last words of the
+  checkers, everything else in rows under it that a click opens; a field for words, a button for each decision. The field has the paperclip and the microphone too; while speech is recorded only Stop is in it, and a press on a decision stops it and sends what was said.
   Files may be pasted into both fields or dropped on the square: the AIs get them with the words, a video with its frames and its sound.
 - The decision may also be told to an AI in the chat; it passes it on. How the run goes on is seen on the scheme, not in the chat: there stand only its end with the pictures it made, a square
   for which time decided, and what went wrong with the run itself.
@@ -923,7 +928,7 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.
 - **Result.** The scheme ends with the block "Result". Before the run is over it says what is to come. Then it shows the main thing large: a model is turned with the mouse, a clip or a sound is played, a text is read there;
   a row under it holds the other things, a click shows one large. At the side: how the work got here, stage by stage, with the choices and corrections of the user, and the last word of the checkers (a click shows
-  it whole). Under it: "Open large" (in the Result frame), "Beside: …" (next to the chosen picture), "Show in its folder".
+  it whole). Under it: "Open large" (over the page), "Beside: …" (next to the chosen picture, in the Result frame), "Textures" of a model, "Show in its folder".
 - **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. When Focus
   or the tab is closed the run is interrupted: after a restart its results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with it; the participants that were at work take their work up again. The time the computer sleeps is not counted.
 - **Several at once.** One scheme may work on several tasks side by side: "make the helmet, the boots and the gloves" starts a copy of it for each. Above the scheme stands a row of tabs: first the scheme itself,

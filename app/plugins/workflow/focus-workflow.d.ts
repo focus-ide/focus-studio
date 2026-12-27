@@ -65,8 +65,8 @@ interface TeamOptions {
   /** So many messages of them in one call at most: 20 without it. */
   messages?: number;
 }
-/** The user; wait: "30m", "12h", "2d", then this bare parcel goes on by itself. */
-interface Person { does(what: string, options?: { shows?: (Parcel | AllOf)[]; wait?: string; then?: Parcel }): PersonSquare }
+/** The user; main: the parcel the square is about, shown first and large, when it is not the one Focus finds; wait: "30m", "12h", "2d", then this bare parcel goes on by itself. */
+interface Person { does(what: string, options?: { shows?: (Parcel | AllOf)[]; main?: Parcel; wait?: string; then?: Parcel }): PersonSquare }
 /** Everything given under a name, not the last alone. */
 interface AllOf { readonly name: string }
 

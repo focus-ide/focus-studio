@@ -2,21 +2,23 @@
 import type { FlowFile, FlowGiven, FlowParcel, FlowScheme } from "../../flowTypes.js";
 import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
+import { lookOver, type LookRound } from "../lookOver.js";
 import { clock } from "../members.js";
-import { type PicPack, roundOf, turns, viewPictures } from "../pictureDrum.js";
+import { modelShot, type Seen, seenOf, type ShotApi } from "../modelShots.js";
+import { type PicPack, roundOf, viewPictures } from "../pictureDrum.js";
 import { fileUrl } from "../pictureView.js";
+import { extOf, sameThing, skinsIn, type Thing, thingsIn, turned } from "../things.js";
 
-export interface FlowPartsApi {
+export type { Seen } from "../modelShots.js";
+export interface FlowPartsApi extends ShotApi {
   chatThumb(file: string): Promise<string>;
   /** A file of the tab shown in its folder. */
   flowReveal(id: string, file: string): void;
   /** Files side by side in the Result frame: "" or why not. */
   resultWindows(id: string, list: Seen[]): Promise<string>;
-  /** The address of a page that shows one file, a model, a clip, a sound, a text; "": it cannot be shown so. */
-  resultLook(id: string, file: string): Promise<string>;
 }
-/** A file to be looked at and the words over its window. */
-export interface Seen { path: string; label: string }
+/** What a tile belongs to: the pictures given with it, and the models of all the rounds. */
+export interface FlowPack extends PicPack { looks?: LookRound[] }
 
 const ICONS = {
   text: '<path d="M4 6h16M4 12h16M4 18h9"/>',
@@ -63,8 +65,9 @@ export function see(id: string, page: HTMLElement, api: FlowPartsApi, list: Seen
   void api.resultWindows(id, list).catch(() => "?").then((why) => { if (why) api.flowReveal(id, list[0].path); else page.dispatchEvent(new CustomEvent("show-result")); });
 }
 const MOST_SEEN = 9;
-/** Buttons under what was given: all its files side by side; the same files by the rounds. */
+/** Buttons under what was given: all its things side by side; the same ones by the rounds. */
 export function seeRow(id: string, page: HTMLElement, api: FlowPartsApi, g: FlowGiven, givens: FlowGiven[]): HTMLElement | undefined {
+  const things = new Map<FlowGiven, Thing<FlowFile>[]>(), all = (x: FlowGiven) => { let l = things.get(x); if (!l) things.set(x, l = thingsIn(x.files)); return l; }, mine = all(g);
   const row = h("div", "flow-see"), rounds = givens.filter((x) => x.parcel === g.parcel && x.from === g.from && x.no <= g.no && x.files.length);
   const add = (key: string, list: Seen[]) => {
     const b = h("button", "", t(`flow.${key}`));
@@ -72,21 +75,59 @@ export function seeRow(id: string, page: HTMLElement, api: FlowPartsApi, g: Flow
     b.addEventListener("click", (e) => { e.stopPropagation(); see(id, page, api, list.slice(0, MOST_SEEN)); });
     row.append(b);
   };
-  if (g.files.length > 1) add("side", g.files.map((f, i) => ({ path: f.path, label: f.kind === "image" ? `${g.parcel} ${i + 1}` : f.name })));
-  const of = (x: FlowGiven, i: number): Seen[] => (x.files[i] ? [{ path: x.files[i].path, label: `${g.files.length > 1 ? `${g.parcel} ${i + 1}` : g.parcel}, ${t("flow.round", { no: x.round })}` }] : []);
-  // one file: every round of it; several: each beside itself of the round before
-  if (rounds.length > 1) add("byRounds", g.files.length === 1 ? rounds.slice(-MOST_SEEN).flatMap((x) => of(x, 0)) : g.files.flatMap((_f, i) => rounds.slice(-2).flatMap((x) => of(x, i))));
+  if (mine.length > 1) add("side", mine.map((x, i) => seenOf(x, x.main.kind === "image" ? `${g.parcel} ${i + 1}` : x.main.name)));
+  const of = (x: FlowGiven, i: number): Seen[] => {
+    const y = mine[i].model ? sameThing(mine[i], mine, all(x)) : all(x)[i];
+    return y ? [seenOf(y, `${mine.length > 1 ? `${g.parcel} ${i + 1}` : g.parcel}, ${t("flow.round", { no: x.round })}`)] : [];
+  };
+  // one thing: every round of it; several: each beside itself of the round before
+  if (rounds.length > 1) add("byRounds", mine.length === 1 ? rounds.slice(-MOST_SEEN).flatMap((x) => of(x, 0)) : mine.flatMap((_x, i) => rounds.slice(-2).flatMap((x) => of(x, i))));
   return row.childElementCount ? row : undefined;
 }
 
-/** The pictures of a parcel to be looked at one after another, through all the rounds it was given in. */
-export function packOf(s: FlowScheme, g: FlowGiven, givens: FlowGiven[]): PicPack {
+/** The pictures of a parcel to be looked at one after another, through all the rounds it was given in, and its models; the pictures of a model's surface are the model's. */
+export function packOf(s: FlowScheme, g: FlowGiven, givens: FlowGiven[]): FlowPack {
   const same = givens.filter((x) => x.parcel === g.parcel && x.from === g.from), rounds = same.includes(g) ? same : [g];
-  return { title: g.parcel, round: g.round, rounds: rounds.map((x) => roundOf(x.files, x.round, x.text, x.fresh)), ...(s.parcels.find((p) => p.name === g.parcel)?.content.series ? { series: true } : {}) };
+  return { title: g.parcel, round: g.round, rounds: rounds.map((x) => picturesOf(x.files, x.round, x.text, x.fresh)), looks: rounds.map((x) => ({ no: x.round, things: thingsIn(x.files) })), ...(s.parcels.find((p) => p.name === g.parcel)?.content.series ? { series: true } : {}) };
 }
-/** A file: a picture as itself (a click: large, with those of its pack at its sides), a video by its first frame, anything else by its name (a click: in the Result frame). */
-export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pick<FlowFile, "name" | "path" | "kind">, pack: PicPack = { rounds: [roundOf([f])] }): HTMLElement {
-  const look = () => viewPictures(page, pack, f.path, (p) => api.chatThumb(p));
+function picturesOf(files: FlowFile[], no = 1, text?: string, fresh?: number[]) {
+  const r = roundOf(files, no, text, fresh), skins = skinsIn(files);
+  return skins.size ? { ...r, pics: r.pics.filter((p) => !skins.has(p.path)) } : r;
+}
+/** A thing large over the page: a picture or a clip among those of its pack, a model with its rounds, a sound, a text; what cannot be shown so is shown in its folder, a web page opens in the Result frame. */
+export function openThing(id: string, page: HTMLElement, api: FlowPartsApi, x: Thing, pack?: FlowPack) {
+  const f = x.main;
+  if (f.kind === "image" || f.kind === "video") { viewPictures(page, pack?.rounds.some((r) => r.pics.some((p) => p.path === f.path)) ? pack : { rounds: [roundOf([f])] }, f.path, (p) => api.chatThumb(p)); return; }
+  if (/^html?$/.test(extOf(f.name))) { see(id, page, api, [seenOf(x)]); return; }
+  void lookOver(page, id, api, { title: pack?.title ?? x.name, rounds: pack?.looks ?? [], round: pack?.round }, x, () => api.flowReveal(id, f.path));
+}
+/** The pictures of a model's surface, one after another. */
+export const openSkins = (page: HTMLElement, api: FlowPartsApi, x: Thing, at = 0) => viewPictures(page, { title: t("flow.skins"), series: true, rounds: [roundOf(x.skins)] }, x.skins[at].path, (p) => api.chatThumb(p));
+/** A picture that shows a thing: a small copy of it, of a model as it looks; undefined: it has none. */
+export function thingPicture(id: string, api: FlowPartsApi, x: Thing): HTMLImageElement | undefined {
+  if (x.main.kind !== "image" && !x.model) return undefined;
+  const img = document.createElement("img");
+  Object.assign(img, { alt: x.main.name, draggable: false });
+  if (x.model) void modelShot(id, api, seenOf(x)).then((p) => { if (p) img.src = p.src; else img.replaceWith(Object.assign(h("i", "flow-nopic"), { innerHTML: sign("model") })); });
+  else void api.chatThumb(x.main.path).catch(() => x.main.path).then((p) => { img.src = fileUrl(p); });
+  return img;
+}
+const iconButton = (cls: string, icon: keyof typeof ICONS, tip: string, go: () => void) => { const b = named(h("button", cls), tip); b.innerHTML = sign(icon); b.addEventListener("click", (e) => { e.stopPropagation(); go(); }); return b; };
+/** A model with all that belongs to it: as it looks, its name and its formats under it. A click: large, to be turned. */
+function modelTile(id: string, page: HTMLElement, api: FlowPartsApi, x: Thing, pack?: FlowPack): HTMLElement {
+  const el = h("div", `flow-file ${x.model ? "pic model" : ""}`.trim()), b = h("button", "flow-doc"), pic = thingPicture(id, api, x);
+  el.title = x.files.map((f) => f.name).join("\n");
+  if (pic) b.append(pic); else b.innerHTML = sign("model");
+  b.append(h("span", "", `${x.name} · ${x.formats.map((f) => extOf(f.name).toUpperCase()).join(" ")}`));
+  b.title = t("flow.see", { file: x.name });
+  b.addEventListener("click", (e) => { e.stopPropagation(); openThing(id, page, api, x, pack); });
+  el.append(b, iconButton("flow-dir", "folder", t("flow.reveal", { file: x.main.name }), () => api.flowReveal(id, x.main.path)), ...(x.skins.length ? [iconButton("flow-dir second", "image", t("flow.skins"), () => openSkins(page, api, x))] : []));
+  return el;
+}
+/** A file: a picture as itself (a click: large, with those of its pack at its sides), a video by its first frame, a model as it looks, anything else by its name. */
+export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pick<FlowFile, "name" | "path" | "kind">, pack: FlowPack = { rounds: [roundOf([f])] }): HTMLElement {
+  if (f.kind === "model") return modelTile(id, page, api, thingsIn([f])[0], pack);
+  const look = () => openThing(id, page, api, thingsIn([f])[0], pack);
   const el = h("div", `flow-file ${f.kind === "image" ? "pic" : ""}`.trim());
   el.title = f.name;
   if (f.kind === "image") {
@@ -98,7 +139,7 @@ export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pi
     img.addEventListener("click", (e) => { e.stopPropagation(); look(); });
     el.append(img);
   } else {
-    const b = h("button", "flow-doc"), dir = named(h("button", "flow-dir"), t("flow.reveal", { file: f.name }));
+    const b = h("button", "flow-doc");
     if (f.kind === "video") {
       const v = document.createElement("video");
       Object.assign(v, { src: fileUrl(f.path), preload: "metadata", muted: true });
@@ -107,18 +148,17 @@ export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pi
     } else b.innerHTML = sign("file");
     b.append(h("span", "", f.name));
     b.title = t("flow.see", { file: f.name });
-    b.addEventListener("click", (e) => { e.stopPropagation(); if (f.kind === "video" && turns(pack)) look(); else see(id, page, api, [{ path: f.path, label: f.name }]); });
-    dir.innerHTML = sign("folder");
-    dir.addEventListener("click", (e) => { e.stopPropagation(); api.flowReveal(id, f.path); });
-    el.append(b, dir);
+    b.addEventListener("click", (e) => { e.stopPropagation(); look(); });
+    el.append(b, iconButton("flow-dir", "folder", t("flow.reveal", { file: f.name }), () => api.flowReveal(id, f.path)));
   }
   return el;
 }
 /** Where the tiles go; a few pictures stand large. */
-export const filesBox = (files: FlowFile[], cls = "") => h("div", `flow-files ${cls}${files.length < 4 && files.every((f) => f.kind === "image") ? " few" : ""}`);
-export function fileTiles(id: string, page: HTMLElement, api: FlowPartsApi, files: FlowFile[], fresh?: number[], pack: PicPack = { rounds: [roundOf(files)] }): HTMLElement {
-  const box = filesBox(files);
-  box.append(...files.map((f, i) => { const el = fileTile(id, page, api, f, pack); if (fresh?.includes(i + 1)) el.append(h("i", "flow-new", t("flow.new"))); return el; }));
+export const filesBox = (files: Pick<FlowFile, "kind" | "name">[], cls = "") => h("div", `flow-files ${cls}${files.length < 4 && files.every((f) => f.kind === "image" || turned(f)) ? " few" : ""}`);
+/** The things among files, a tile each. */
+export function fileTiles(id: string, page: HTMLElement, api: FlowPartsApi, files: FlowFile[], fresh?: number[], pack: FlowPack = { rounds: [picturesOf(files)] }): HTMLElement {
+  const all = thingsIn(files), box = filesBox(all.map((x) => x.main));
+  box.append(...all.map((x) => { const el = x.main.kind === "model" ? modelTile(id, page, api, x, pack) : fileTile(id, page, api, x.main, pack); if (x.nos.some((n) => fresh?.includes(n))) el.append(h("i", "flow-new", t("flow.new"))); return el; }));
   return box;
 }
 

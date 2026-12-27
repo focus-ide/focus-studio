@@ -10,6 +10,7 @@ import { win } from "../core/appState";
 import { viewRoots } from "../core/paths";
 import { tabFolderOf, relToTab, homesRoot } from "../tabs/tabFolders";
 import { tabs } from "../tabs/tabs";
+import { keepModelThumb, modelThumb } from "./modelThumbs";
 import { closeCopy, loadInCopy, logInCopy, readyCopy, sizeCopy } from "./resultCopies";
 import { LOOK, MOST_WINDOWS, type ResultWindow, sendFile, serveWindows, type WindowAsk, windowOf, WINDOWS_AT } from "./resultWindows";
 
@@ -47,8 +48,8 @@ export interface TabResult {
   file?: string; root?: string; url?: string;
   /** Several pages and files in windows side by side, instead of one page. */
   windows?: ResultWindow[];
-  /** Files shown by themselves in other frames, by their numbers in the address. */
-  looks: ResultWindow[];
+  /** Files shown by themselves outside of the frame, those of one viewer together, by their numbers in the address. */
+  looks: ResultWindow[][];
   device: Device;
   server?: http.Server; port?: number;
   watch: fs.FSWatcher[]; timer?: NodeJS.Timeout;
@@ -125,7 +126,7 @@ function serveResult(id: string, r: TabResult): Promise<number> {
       });
       const look = LOOK.exec(rel), one = look && cur.looks[Number(look[1])];
       if (look) {
-        if (one) serveWindows([one], WINDOWS_AT + look[2], res, { send, taken: () => undefined, hidden: PRIVATE_FILES, viewsDir: viewRoots().at(-1)! }); else res.writeHead(404).end();
+        if (one) serveWindows(one, WINDOWS_AT + look[2], res, { send, taken: () => undefined, hidden: PRIVATE_FILES, viewsDir: viewRoots().at(-1)! }); else res.writeHead(404).end();
         return;
       }
       if (cur.windows && rel.startsWith(WINDOWS_AT)) {
@@ -171,7 +172,7 @@ const taskRoot = (id: string, file: string) => [tabs.get(id)?.project ?? "", tab
 let windowsNo = 0;
 /** Opens pages and files in windows side by side. A string that begins with "No": why not. */
 export async function openWindows(id: string, asked: WindowAsk[], by?: MemberId): Promise<string> {
-  const list = asked.filter((a) => a.path.trim()).map((a) => { const p = a.path.trim().replace(/^["']|["']$/g, ""), file = placeOf(id, p); return windowOf({ path: p, label: a.label.trim() }, file, taskRoot(id, file)); });
+  const list = asked.filter((a) => a.path.trim()).map((a) => { const p = a.path.trim().replace(/^["']|["']$/g, ""), file = placeOf(id, p); return windowOf({ path: p, label: a.label.trim(), skins: a.skins }, file, taskRoot(id, file)); });
   if (!list.length || list.length > MOST_WINDOWS) return `Not opened: give 1 to ${MOST_WINDOWS} files.`;
   const wrong = list.filter((w) => typeof w === "string");
   if (wrong.length) return `Not opened. ${wrong.join(" ")}`;
@@ -182,18 +183,22 @@ export async function openWindows(id: string, asked: WindowAsk[], by?: MemberId)
   unwatchResult(r);
   Object.assign(r, { file: undefined, root: undefined, windows, device: "desktop", served: new Set(), url: `http://127.0.0.1:${port}${WINDOWS_AT}?${++windowsNo}` });
   watchResult(id, r, windows.filter((w) => w.root).map((w) => w.root));
-  tabState(id).result = { target: "", device: r.device, windows: windows.map(({ path: p, label }) => ({ path: p, label })) };
+  tabState(id).result = { target: "", device: r.device, windows: windows.map(({ path: p, label, skins }) => ({ path: p, label, ...(skins ? { skins } : {}) })) };
   const mine = await shown(id, r, was, by);
   return `Opened ${windows.length} window(s) in the Result pane: ${windows.map((w, i) => `${i + 1} "${w.label}"`).join(", ")}. The mouse, the wheel and the keys go to all of them at once; your own copy shows ` +
     `them too${mine}. Look with result_shot / result_frames.`;
 }
 
-/** The address of a page that shows this file alone (a model, a clip, a sound, a text, a table); "": it cannot be shown so. */
-export async function lookAt(id: string, asked: string): Promise<string> {
-  const file = placeOf(id, asked), w = windowOf({ path: asked, label: path.basename(file) }, file, taskRoot(id, file));
-  if (typeof w === "string" || w.kind === "page" || w.kind === "url") return "";
-  const r = resultOf(id), port = await serveResult(id, r), has = r.looks.findIndex((x) => x.path === w.path);
-  return `http://127.0.0.1:${port}/__look/${has < 0 ? r.looks.push(w) - 1 : has}/view.html?n=0`;
+/** The address of a page that shows one of these files at a time (models, a clip, a sound, a text, a table); "": they cannot be shown so. One of several that is gone keeps its place, the page says so. */
+export async function lookAt(id: string, asked: WindowAsk[]): Promise<string> {
+  const all: ResultWindow[] = [];
+  for (const a of asked) {
+    const file = placeOf(id, a.path), w = windowOf({ ...a, label: a.label || path.basename(file) }, file, taskRoot(id, file));
+    if (typeof w !== "string") all.push(w); else if (asked.length > 1) all.push({ path: file, label: "", kind: "model", root: path.dirname(file), rel: path.basename(file) });
+  }
+  if (!all.some((w) => fs.existsSync(w.path)) || all.some((w) => w.kind === "page" || w.kind === "url")) return "";
+  const key = (l: ResultWindow[]) => JSON.stringify(l.map((w) => [w.path, w.skins])), r = resultOf(id), port = await serveResult(id, r), has = r.looks.findIndex((x) => key(x) === key(all));
+  return `http://127.0.0.1:${port}/__look/${has < 0 ? r.looks.push(all) - 1 : has}/view.html?n=0`;
 }
 
 /** Opens a page in the result for everyone: the user's pane and every AI's copy. A file (absolute, or relative to
@@ -294,13 +299,17 @@ export function registerResultIpc() {
     if (!r.url && saved && tabs.has(String(id))) await (saved.windows ? openWindows(String(id), saved.windows) : saved.target ? openResult(String(id), saved.target, saved.device) : undefined)?.catch(() => undefined);
     return resultInfo(r);
   });
+  const asked = (w: WindowAsk): WindowAsk => ({ path: String(w?.path ?? ""), label: String(w?.label ?? ""), ...(Array.isArray(w?.skins) ? { skins: w.skins.map(String) } : {}) });
   // files the user asked to see (the Workflow frame): "" or why not
   ipcMain.handle("result-windows", async (_e, id: string, list: WindowAsk[]) => {
     if (!tabs.has(String(id)) || !Array.isArray(list)) return "";
-    const said = await openWindows(String(id), list.map((w) => ({ path: String(w?.path ?? ""), label: String(w?.label ?? "") })));
+    const said = await openWindows(String(id), list.map(asked));
     return said.startsWith("Not opened") ? said : "";
   });
-  ipcMain.handle("result-look", (_e, id: string, file: string) => (tabs.has(String(id)) ? lookAt(String(id), String(file)).catch(() => "") : ""));
+  ipcMain.handle("result-look", (_e, id: string, list: WindowAsk[]) => (tabs.has(String(id)) && Array.isArray(list)
+    ? lookAt(String(id), list.map(asked)).catch(() => "") : ""));
+  ipcMain.handle("model-thumb", (_e, file: string, skins: string[]) => modelThumb(String(file ?? ""), (Array.isArray(skins) ? skins : []).map(String)));
+  ipcMain.handle("model-thumb-keep", (_e, file: string, skins: string[], bytes: Uint8Array, facts: unknown) => keepModelThumb(String(file ?? ""), (Array.isArray(skins) ? skins : []).map(String), bytes, facts));
   ipcMain.on("result-device", (_e, id: string, device: string) => {
     const d = deviceOf(device);
     if (!d || !tabs.has(String(id))) return;

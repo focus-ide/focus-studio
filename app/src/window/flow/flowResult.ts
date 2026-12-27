@@ -4,12 +4,14 @@ import type { FlowRun, FlowScheme } from "../../flowTypes.js";
 import { markdown } from "../explain/markdown.js";
 import { h } from "../helpers.js";
 import { t } from "../i18n.js";
+import { ModelBox } from "../modelBox.js";
+import { seenOf } from "../modelShots.js";
 import { viewPictures } from "../pictureDrum.js";
 import { bare } from "../pictureSeries.js";
 import { fileUrl } from "../pictureView.js";
 import { aiMark } from "../subs.js";
 import { handAt } from "./flowHomes.js";
-import { fileTile, type FlowPartsApi, see, type Seen, sign } from "./flowParts.js";
+import { fileTile, type FlowPack, type FlowPartsApi, openSkins, openThing, packOf, see, type Seen, sign, thingPicture } from "./flowParts.js";
 import { expected, type Item, type Outcome, outcomeOf, runTitle, type Step } from "./flowOutcome.js";
 
 /** A page with a model or a sound goes when nobody has seen it for so long. */
@@ -26,6 +28,8 @@ export class ResultBox {
   private readonly tools = h("div", "flow-rtools");
   private strip: HTMLElement[] = [];
   private out?: Outcome;
+  private pack?: (x: Item) => FlowPack;
+  private box?: ModelBox;
   private key = "";
   private at = 0;
   /** Only what is seen runs: one page at a time, taken away when it is out of the view. */
@@ -50,6 +54,7 @@ export class ResultBox {
     this.clear();
     this.at = 0;
     this.out = r?.state === "done" ? outcomeOf(s, r) : undefined;
+    this.pack = (x) => packOf(s, x.given, r!.givens);
     this.el.classList.toggle("done", !!this.out);
     if (this.out) this.draw(s, r!, this.out, title); else this.quiet(s, r);
   }
@@ -84,13 +89,9 @@ export class ResultBox {
   }
 
   private tile(x: Item, i: number): HTMLElement {
-    const b = h("button", "flow-small"), pic = h("span", "flow-spic"), f = x.file;
-    if (f?.kind === "image") {
-      const img = document.createElement("img");
-      Object.assign(img, { alt: f.name, draggable: false });
-      void this.api.chatThumb(f.path).catch(() => f.path).then((p) => { img.src = fileUrl(p); });
-      pic.append(img);
-    } else if (f?.kind === "video") pic.append(Object.assign(document.createElement("video"), { src: fileUrl(f.path), preload: "metadata", muted: true }));
+    const b = h("button", "flow-small"), pic = h("span", `flow-spic ${x.thing?.model ? "model" : ""}`.trim()), f = x.file, img = x.thing && thingPicture(this.id, this.api, x.thing);
+    if (img) pic.append(img);
+    else if (f?.kind === "video") pic.append(Object.assign(document.createElement("video"), { src: fileUrl(f.path), preload: "metadata", muted: true }));
     else { pic.innerHTML = sign(f ? (f.kind === "model" ? "model" : "file") : "text"); if (f) pic.append(h("i", "", /\.([^.]{1,6})$/.exec(f.name)?.[1] ?? "")); }
     b.append(pic, h("small", "", x.label));
     b.title = f ? f.name : x.parcel;
@@ -103,23 +104,28 @@ export class ResultBox {
     this.at = i;
     this.strip.forEach((e, k) => e.classList.toggle("on", k === i));
     const button = (cls: string, text: string, go: () => void) => { const b = h("button", cls, text); b.addEventListener("click", (e) => { e.stopPropagation(); go(); }); return b; };
-    const seen = (y: Item): Seen => ({ path: y.file!.path, label: y.label }), other = all.find((y) => y.file?.kind === "image" && y.given.of !== undefined && y !== x) ?? undefined, pair = x.given.of !== undefined && x.file ? all.find((y) => y !== x && y.file) : other;
-    this.tools.replaceChildren(button("main", t("flow.large"), () => { if (x.file) see(this.id, this.page, this.api, [seen(x)]); else this.open(x.parcel, this.stage); }),
+    const seen = (y: Item): Seen => seenOf(y.thing!, y.label), other = all.find((y) => y.file?.kind === "image" && y.given.of !== undefined && y !== x) ?? undefined, pair = x.given.of !== undefined && x.file ? all.find((y) => y !== x && y.file) : other;
+    this.tools.replaceChildren(button("main", t("flow.large"), () => this.large(x)),
       ...(x.file && pair ? [button("", t("flow.beside", { what: pair.label }), () => see(this.id, this.page, this.api, [seen(x), seen(pair)]))] : []),
+      ...(x.thing?.skins.length ? [button("", t("flow.skins"), () => openSkins(this.page, this.api, x.thing!))] : []),
       ...(file ? [button("", t("flow.folder"), () => this.api.flowReveal(this.id, file.path))] : []));
     this.clear();
     this.fill();
   }
 
-  private clear() { this.turn++; this.live = false; this.stage.replaceChildren(); }
+  private clear() { this.turn++; this.live = false; this.box?.dispose(); this.box = undefined; this.stage.replaceChildren(); }
   private looked(on: boolean) {
     this.inView = on;
     clearTimeout(this.gone);
     if (on) this.fill(); else if (this.live) this.gone = window.setTimeout(() => { if (!this.inView) this.clear(); }, GONE_MS);
   }
 
-  /** One of the pictures over the page, the others that came out at its sides. */
-  private large(path: string) {
+  /** One of them over the page; of a picture the others that came out at its sides. */
+  private large(x: Item) {
+    const f = x.file;
+    if (!f) this.open(x.parcel, this.stage); else if (f.kind === "image" || f.kind === "video") this.pictures(f.path); else openThing(this.id, this.page, this.api, x.thing!, this.pack?.(x));
+  }
+  private pictures(path: string) {
     const items = this.out!.items, pics = items.flatMap(({ file: f, label }, i) => (f?.kind === "image" || f?.kind === "video" ? [{ path: f.path, name: f.name, kind: f.kind, n: i + 1, label: bare(f.name) === label ? label : `${label} \u00b7 ${f.name}` }] : []));
     viewPictures(this.page, { title: t("flow.result"), rounds: [{ no: 1, all: items.length, pics }] }, path, (p) => this.api.chatThumb(p));
   }
@@ -135,16 +141,17 @@ export class ResultBox {
     } else if (f.kind === "image") {
       const img = document.createElement("img");
       Object.assign(img, { src: fileUrl(f.path), alt: f.name, draggable: false });
-      img.addEventListener("click", () => this.large(f.path));
+      img.addEventListener("click", () => this.large(x));
       this.stage.append(img, name);
     } else if (f.kind === "video") {
       this.live = true;
       this.stage.append(Object.assign(document.createElement("video"), { src: fileUrl(f.path), controls: true, preload: "metadata" }));
-    } else {
+    } else if (x.thing?.model) this.stage.append((this.box = new ModelBox(this.id, this.api, seenOf(x.thing), name.textContent!, () => this.large(x))).el);
+    else {
       this.live = true;
       const wait = h("div", "flow-swait", t("flow.opening"));
       this.stage.append(wait);
-      void this.api.resultLook(this.id, f.path).catch(() => "").then((url) => {
+      void this.api.resultLook(this.id, [seenOf(x.thing!)]).catch(() => "").then((url) => {
         if (turn !== this.turn) return;
         if (!url) { this.live = false; this.stage.replaceChildren(fileTile(this.id, this.page, this.api, f)); return; }
         const page = document.createElement("iframe");

@@ -5,8 +5,8 @@ import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { tr } from "../core/strings";
 
-/** A window as it is asked for and kept: a file (or a local server's address) and the words over it. */
-export interface WindowAsk { path: string; label: string }
+/** A window as it is asked for and kept: a file (or a local server's address) and the words over it; skins: the pictures of a model's surface that lie beside it. */
+export interface WindowAsk { path: string; label: string; skins?: string[] }
 type WindowKind = "page" | "url" | "model" | "image" | "video" | "audio" | "text";
 /** root: the folder its page may take files from; for a file the one above its own (a model's pictures often lie beside it). */
 export interface ResultWindow extends WindowAsk { kind: WindowKind; root: string; rel: string }
@@ -25,27 +25,27 @@ export function windowOf(a: WindowAsk, file: string, root?: string): ResultWindo
   const kind = KINDS.find(([, x]) => x.test(file))?.[0];
   if (!kind) return `Files of this kind cannot be shown: ${file}. Shown are web pages, glb gltf fbx obj stl, pictures, videos, sounds, texts and tables (csv).`;
   const from = kind === "page" ? root ?? path.dirname(file) : path.dirname(path.dirname(file));
-  return { path: file, label: a.label, kind, root: from, rel: path.relative(from, file) };
+  return { path: file, label: a.label, kind, root: from, rel: path.relative(from, file), ...(kind === "model" && a.skins?.length ? { skins: a.skins } : {}) };
 }
 
 const address = (rel: string) => rel.split(path.sep).map(encodeURIComponent).join("/");
 /** What the page with the windows is told of them (views/compare/compare.js, view.js). */
 function told(windows: ResultWindow[]) {
-  const T = ["side", "sideTip", "cut", "cutTip", "together", "togetherTip", "sharp", "sharpTip", "big", "wait", "reading", "cannot", "noView", "empty3d", "lookOwn", "lookClay", "lookWire", "anim", "home", "tris",
+  const T = ["side", "sideTip", "cut", "cutTip", "together", "togetherTip", "sharp", "sharpTip", "big", "wait", "reading", "cannot", "noView", "empty3d", "lookOwn", "lookClay", "lookWire", "anim", "home", "tris", "light", "tint", "ground", "byLeft", "byRight", "byMiddle", "byWheel",
     "moment", "playTip", "hearTip", "cutText"];
   return {
     texts: Object.fromEntries(T.map((k) => [k, tr(`windows.${k}`)])),
     windows: windows.map((w, n) => ({
       label: w.label,
       src: w.kind === "url" ? w.path : w.kind === "page" ? `page/${n}/${address(w.rel)}` : `view.html?n=${n}`,
-      ...(w.kind === "page" || w.kind === "url" ? {} : { file: { url: `file/${n}/${address(w.rel)}`, name: path.basename(w.path), kind: w.kind } }),
+      ...(w.kind === "page" || w.kind === "url" ? {} : { file: { url: `file/${n}/${address(w.rel)}`, name: path.basename(w.path), kind: w.kind, ...(w.skins?.length ? { skins: w.skins.map((f, i) => ({ url: `skin/${n}/${i}/${encodeURIComponent(path.basename(f))}`, name: path.basename(f) })) } : {}) } }),
     })),
   };
 }
 
 /** The address of the windows on the tab's server. */
 export const WINDOWS_AT = "/__focus/";
-/** ... of a file that is looked at by itself, outside of the Result frame: "/__look/<number>/view.html?n=0", with the same viewer. */
+/** ... of files that are looked at outside of the Result frame, one at a time: "/__look/<number>/view.html?n=0", with the same viewer. */
 export const LOOK = /^\/__look\/(\d+)\/(.*)$/;
 const within = (dir: string, file: string) => file === dir || file.startsWith(dir + path.sep);
 
@@ -54,6 +54,7 @@ export function serveWindows(windows: ResultWindow[], rel: string, res: ServerRe
   const none = () => { res.writeHead(404, { "Content-Type": "text/plain" }).end("not found"); };
   const at = rel.slice(WINDOWS_AT.length), [what, no, ...rest] = at.split("/"), w = windows[Number(no)];
   if (at === "list.json") { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(told(windows))); return; }
+  if (what === "skin") { const f = w?.skins?.[Number(rest[0])]; if (f && BESIDE.test(f)) o.send(f); else none(); return; }
   if (what === "page" || what === "file") {
     const file = w && path.resolve(w.root, rest.join("/")), own = file === w?.path;
     if (!file || !w.root || !within(w.root, file) || o.hidden.test(path.relative(w.root, file)) || (what === "file" && !own && !BESIDE.test(file))) { none(); return; }
