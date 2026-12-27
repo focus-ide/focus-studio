@@ -91,7 +91,8 @@ bar moves the chat to the left side and back.
   computer stands below the others, grey, "not installed"; a click opens the page that tells how to install it. With two
   subscriptions of one AI there is a line for each (see "Subscriptions");
 - **Workflow** - beside it come out the workflows that come with Focus, the user's own, "New workflow…" and "Folder with my workflows…" (see
-  "Workflow"). The new tab gets the AI that was last taken alone;
+  "Workflow"). A tab with a ready one gets the AI that was last taken alone; "New workflow…" opens a tab without
+  AIs, the user adds them with the `+` above its chat;
 - **Open an earlier one** - the last earlier tabs, **All earlier tabs…** (a window with all of them) and **Import…**.
 
 A project is not chosen here: name it in the chat (see "Projects").
@@ -900,7 +901,7 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   user's folder. An edit during a run counts from the next start. A scheme's code runs apart from Focus: it reads the tab's folder, writes nothing
   and has no network. Before writing or changing one read `WORKFLOW.md`, the whole API, in the folder of those that come with Focus.
 - **Starting one**: `+` → "Workflow" → its name: a new tab with the scheme on the left and an AI in the chat, tell it what is to be made. "New workflow…" - the
-  same with an empty scheme: say who does what, the AI draws it up. In any other tab ask for it in the chat.
+  same with an empty scheme and without an AI: add those you need with the `+` above the chat, say who does what, the AI draws it up. In any other tab ask for it in the chat.
 
 ## YouTube
 

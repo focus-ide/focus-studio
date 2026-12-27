@@ -51,7 +51,7 @@ export interface CreateOpts {
   message?: string; repo?: string;
   home?: string;
   project?: string;
-  /** A workflow is open in it; "": a new one is to be made there. */
+  /** A workflow is open in it; "": a new one is to be made there, by the AIs the person adds. */
   flow?: string;
   restored?: boolean; key?: string;
 }

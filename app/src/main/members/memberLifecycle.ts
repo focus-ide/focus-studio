@@ -132,16 +132,20 @@ export async function memberReset(id: string, mid: string): Promise<boolean> {
   return true;
 }
 
-/** An AI joins the tab: with its own name, the chat so far behind it (it reads the summary and the chat's end itself). */
+/** An AI joins the tab: with its own name, the chat so far behind it (it reads the summary and the chat's end itself). What the
+ *  person wrote while no AI was there nobody has read: the first to come gets it. */
 function join(t: Tab, { kind, sub }: AiPick, name = freeName(t.members.map((x) => x.name))): Member {
   const n = Math.max(0, ...t.members.map((m) => Number(/^m(\d+)$/.exec(m.id)?.[1]) || 0)) + 1;
   const tints = presentIn(t).filter((m) => m.kind === kind).map((m) => m.tint);
   let tint = 0;
   while (tints.includes(tint)) tint++;
+  const st = tabState(t.id), read = Math.max(0, ...t.members.map((x) => st.read?.[x.id] ?? 0));
+  const waits = !presentIn(t).length && st.msgs.some((x) => x.n > read && x.from === "user");
   const m = newMember(t, { id: `m${n}`, kind, name, tint, sub });
   t.members.push(m);
+  if (waits) (st.read ??= {})[m.id] = read;
   saveMembers(t);
-  markAllRead(t.id, m.id);
+  if (!waits) markAllRead(t.id, m.id);
   win?.webContents.send("members", t.id, t.members.map(memberInfo));
   log(`member ${m.id} (${kind}${sub ? `, subscription ${sub}` : ""}) joined ${t.id}`);
   return m;
