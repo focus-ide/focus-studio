@@ -10,6 +10,7 @@ import { clock } from "../members.js";
 import { aiMark } from "../subs.js";
 import type { FlowApi } from "./flowApi.js";
 import { FlowField } from "./flowField.js";
+import { along, ease, MOVE_MS, type Moving } from "./flowMoves.js";
 import { fileTiles, sign } from "./flowParts.js";
 
 /** A line's height, and so many of them while it is small; the messages grown: so high at most, and so much of the frame is left for the rest of
@@ -17,10 +18,6 @@ import { fileTiles, sign } from "./flowParts.js";
 const LINE = 23, FEW = 3, CHAT_MOST = 440, CHAT_LEAST = 160, REST = 130;
 /** The field: so many rows, and so high at most. */
 const ROWS = 3, FIELD_MOST = 170;
-const MOVE_MS = 340;
-const still = matchMedia("(prefers-reduced-motion: reduce)");
-/** Slow at both ends, without going past them. */
-const ease = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2);
 
 export interface TalkLook {
   says: FlowSay[];
@@ -41,7 +38,7 @@ export interface TalkDeeds {
   room(): number;
 }
 
-export class TalkBox {
+export class TalkBox implements Moving {
   readonly root = h("div", "flow-talk");
   private readonly list = h("div", "flow-says");
   private readonly few = h("div", "flow-few");
@@ -162,7 +159,7 @@ export class TalkBox {
   step(at: number): boolean {
     const w = this.way;
     if (!w) return false;
-    const x = still.matches ? 1 : Math.min(1, Math.max(0, (at - w.at) / MOVE_MS)), k = ease(x);
+    const x = along(w.at, at), k = ease(x);
     this.now = [w.from[0] + (w.to[0] - w.from[0]) * k, w.from[1] + (w.to[1] - w.from[1]) * k];
     if (x === 1) { this.now = [...w.to]; this.way = undefined; }
     this.apply();
