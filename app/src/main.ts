@@ -7,6 +7,7 @@ import { installAtStart, updateShown } from "./main/core/updates";
 import { appRoot } from "./main/core/paths";
 import { refreshIconCache } from "./main/core/shortcutIcons";
 import { tr } from "./main/core/strings";
+import { ownTemp } from "./main/core/temp";
 import { undoCutMoves } from "./main/git/cutMoves";
 import { checkStaleLocks } from "./main/git/indexLock";
 import { repoWork, repoWorkOver } from "./main/git/repoLock";
@@ -27,6 +28,7 @@ import { createWindow } from "./main/window/mainWindow";
 import { watchUserSkins } from "./main/window/skinStore";
 
 watchUncaughtErrors();
+ownTemp();
 startTmpSweep();
 startUpkeep();
 
