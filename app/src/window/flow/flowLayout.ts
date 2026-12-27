@@ -127,10 +127,20 @@ function way(...p: Spot[]): string {
 
 /** heights: of the squares, "start" and "end" at the widths across() gave, "head" - the block's header; label: a name's size. */
 export function down(s: Laid, p: Across, heights: (id: string) => number, label: (key: string) => { w: number; h: number }, edge = false): FlowPlan {
+  // where a name finds no place of its own the squares move apart, a little at a time
+  const more = new Map<number, number>();
+  for (let k = 0; ; k++) {
+    const { plan, tight } = downOnce(p, heights, label, edge, new Map(more));
+    if (!tight.size || k === 10) return plan;
+    for (const i of tight) more.set(i, (more.get(i) ?? 0) + 22);
+  }
+}
+/** more: what is added to the way between two squares, by the upper one; tight: where that is not enough for a name. */
+function downOnce(p: Across, heights: (id: string) => number, label: (key: string) => { w: number; h: number }, edge: boolean, more: Map<number, number>): { plan: FlowPlan; tight: Set<number> } {
   const { rows, center } = p, end = rows.length - 1, H = (i: number) => heights(rows[i]);
   const stack = (i: number) => Math.max((p.mids.get(i) ?? []).reduce((h, a) => h + label(a.id).h + 7 + (a.rounds ? 2 * VALVE + 10 : 0), 0), ...p.sides.filter((x) => x.from === i).map((x) => label(x.a.id).h + 7));
   const joints = (i: number) => p.rights.filter((r) => r.from === i && r.joint);
-  const head = heights("head"), more = new Map<number, number>();
+  const head = heights("head"), tight = new Set<number>();
 
   // the lines at a square's left side, from above: those that go up from it, the inner lanes first; then those that go down, the outer
   // first - so they do not cross
@@ -139,6 +149,7 @@ export function down(s: Laid, p: Across, heights: (id: string) => number, label:
     ...(l.from === i && !l.then ? [{ l, end: false, up: farOf(l) < i }] : []),
     ...(l.to.includes(i) ? [{ l, end: true, up: l.from <= i }] : []),
   ]).sort((a, b) => Number(b.up) - Number(a.up) || (a.up ? a.l.lane - b.l.lane : b.l.lane - a.l.lane));
+  const own = new Map(more);
   const place = () => {
     const y: number[] = [edge ? 0 : TOP], boxes = new Map<string, Box>();
     let blockY = 0, blockEnd = 0;
@@ -163,21 +174,28 @@ export function down(s: Laid, p: Across, heights: (id: string) => number, label:
   for (const l of p.lefts) if (!l.then) {
     const far = farOf(l), room = Math.abs(at.port(l, l.from, false) - at.port(l, far, true));
     const need = label(l.key).h + 34 + (l.valve ? 2 * VALVE + 14 : 0), gap = Math.max(1, Math.min(l.from, far));
-    if (room < need && far !== l.from) { more.set(gap, Math.max(more.get(gap) ?? 0, need - room)); at = place(); }
+    if (room < need && far !== l.from) { more.set(gap, Math.max(more.get(gap) ?? 0, (own.get(gap) ?? 0) + need - room)); at = place(); }
   }
 
-  const { boxes, port } = at, lines: FlowLine[] = [], labels = new Map<string, Spot>(), valves = new Map<string, Spot>(), taken: Box[] = [];
+  const { boxes, port } = at, lines: FlowLine[] = [], labels = new Map<string, Spot>(), valves = new Map<string, Spot>(), taken: (Box & { of?: string })[] = [];
   const box = (i: number) => boxes.get(rows[i])!, bottom = (i: number) => box(i).y + box(i).h;
-  const hits = (b: Box) => taken.some((t) => t.x < b.x + b.w && b.x < t.x + t.w && t.y < b.y + b.h && b.y < t.y + t.h);
+  /** Lies on something: another name, a valve, a line that is not its own (lines: these count too). */
+  const hits = (b: Box, key: string, lines: boolean) => taken.some((t) => t.of !== key && (lines || !t.of) && t.x < b.x + b.w && b.x < t.x + t.w && t.y < b.y + b.h && b.y < t.y + t.h);
   const take = (x: number, y: number, w: number, h: number) => taken.push({ x: x - w / 2, y: y - h / 2, w, h });
-  /** A name on a lane: as near to the wanted height as nothing lies. */
-  const name = (key: string, x: number, want: number, lo: number, hi: number) => {
+  /** A piece of a line, straight across or straight down: only its own name may stand on it. */
+  const line = (of: string, a: Spot, b: Spot) => taken.push({ of, x: Math.min(a.x, b.x) - 4, y: Math.min(a.y, b.y) - 4, w: Math.abs(a.x - b.x) + 8, h: Math.abs(a.y - b.y) + 8 });
+  /** A name on a lane: as near to the wanted height as nothing lies; gap: the square after which there is to be more room, if there is none. */
+  const name = (key: string, x: number, want: number, lo: number, hi: number, gap: number) => {
     const { w, h } = label(key), a = lo + h / 2 + 8, b = Math.max(a, hi - h / 2 - 8), from = Math.min(b, Math.max(a, want));
-    let y = from;
-    for (let k = 0; k < 120; k++) {
-      const try_ = from + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 6;
-      if (try_ >= a && try_ <= b && !hits({ x: x - w / 2 - 2, y: try_ - h / 2 - 3, w: w + 4, h: h + 6 })) { y = try_; break; }
-    }
+    const free = (lines: boolean) => {
+      for (let k = 0; k < 160; k++) {
+        const y = from + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 6;
+        if (y >= a && y <= b && !hits({ x: x - w / 2 - 2, y: y - h / 2 - 3, w: w + 4, h: h + 6 }, key, lines)) return y;
+      }
+      return undefined;
+    };
+    let y = free(true);
+    if (y === undefined) { tight.add(Math.max(1, Math.min(gap, end - 1))); y = free(false) ?? from; }
     labels.set(key, { x, y });
     take(x, y, w, h);
   };
@@ -199,25 +217,33 @@ export function down(s: Laid, p: Across, heights: (id: string) => number, label:
     labels.set(a.id, { x, y: (y0 + y1 - TIP) / 2 });
     lines.push({ ids: [a.id], parcel: a.parcel, d: way({ x, y: y0 + 2 }, { x, y: y1 - TIP + 2 }), tip: { x, y: y1 }, dash: true });
   }
-  // past other squares, at the right
+  // past other squares, at the right: of several from one square the outermost leaves it highest, so that they do not cross
+  const aside = (r: Right) => { const all = p.rights.filter((x) => x.from === r.from && !x.joint).sort((a, b) => b.x - a.x); return (all.indexOf(r) + 1) / (all.length + 1); };
   for (const r of p.rights) {
     const k = joints(r.from).indexOf(r), b = box(r.from), y1 = box(r.to).y - 3, first = r.from === 0;
-    const y0 = !r.joint ? b.y + b.h / 2 : first ? box(1).y - 26 - k * JOINT : bottom(r.from) + 12 + k * JOINT;
+    const y0 = !r.joint ? b.y + b.h * aside(r) : first ? box(1).y - 26 - k * JOINT : bottom(r.from) + 12 + k * JOINT;
     lines.push({ ids: [r.a.id], parcel: r.a.parcel, d: way({ x: r.joint ? center : b.x + b.w + 3, y: y0 }, { x: r.x, y: y0 }, { x: r.x, y: y1 - TIP + 2 }), tip: { x: r.x, y: y1 },
       ...(r.joint ? { joint: { x: center, y: y0 } } : {}), ...(r.a.past ? { dash: true as const } : {}) });
+    line(r.a.id, { x: r.joint ? center : b.x + b.w, y: y0 }, { x: r.x, y: y0 });
+    line(r.a.id, { x: r.x, y: y0 }, { x: r.x, y: y1 });
   }
-  for (const r of p.rights) { const lo = r.joint ? (r.from === 0 ? box(1).y - 20 : bottom(r.from) + 20) : bottom(r.from) - box(r.from).h / 2; name(r.a.id, r.x, (lo + box(r.to).y - 14) / 2, lo, box(r.to).y - 14); }
-  // back, at the left: first every piece that lies across, so that no name covers one
+  for (const r of p.rights) { const lo = r.joint ? (r.from === 0 ? box(1).y - 20 : bottom(r.from) + 20) : box(r.from).y + box(r.from).h * aside(r); name(r.a.id, r.x, (lo + box(r.to).y - 14) / 2, lo, box(r.to).y - 14, r.from); }
+  // back, at the left: first every line, so that no name covers one
   const ends = p.lefts.map((l) => {
     const tos = l.to.map((i) => ({ i, y: port(l, i, true) })), far = tos.reduce((a, b) => (Math.abs(b.i - l.from) > Math.abs(a.i - l.from) ? b : a));
     return { l, tos, far, y0: l.then ? 0 : port(l, l.from, false) };
   });
   const leaves = (i: number) => edge && (i === end || i === 0); // straight to the edge, the lower or the upper one
-  for (const e of ends) for (const y of [...(e.l.then || leaves(e.l.from) ? [] : [e.y0]), ...e.tos.flatMap((x) => (leaves(x.i) ? [] : [x.y]))]) taken.push({ x: e.l.x, y: y - 4, w: p.left - e.l.x, h: 8 });
+  for (const e of ends) for (const y of [...(e.l.then || leaves(e.l.from) ? [] : [e.y0]), ...e.tos.flatMap((x) => (leaves(x.i) ? [] : [x.y]))]) line(e.l.key, { x: e.l.x, y }, { x: p.left, y });
   for (const e of ends) if (e.l.valve) {
     const up = e.far.y < e.y0, y = e.y0 + (up ? -1 : 1) * (VALVE + 14);
     valves.set(e.l.valve, { x: e.l.x, y });
     take(e.l.x, y, 2 * VALVE + 4, 2 * VALVE + 4);
+  }
+  for (const { l, far, y0 } of ends) {
+    const from = l.then ? valves.get(l.then)! : undefined;
+    if (from) line(l.key, { x: from.x - VALVE, y: from.y }, { x: l.x, y: from.y });
+    line(l.key, { x: l.x, y: from?.y ?? y0 }, { x: l.x, y: far.y });
   }
   for (const { l, tos, far, y0 } of ends) {
     const x = l.x, from = l.then ? valves.get(l.then)! : undefined, start = from ? from.y : y0, into = (i: number) => box(i).x - 3;
@@ -225,8 +251,8 @@ export function down(s: Laid, p: Across, heights: (id: string) => number, label:
     lines.push({ ids: l.ids, parcel: l.parcel, d: way(...(!from && leaves(l.from) ? [] : [{ x: from ? from.x - VALVE : p.left - 3, y: start }]), { x, y: start }, ...(leaves(far.i) ? [{ x, y: far.y + (far.i ? -1 : 1) * (TIP + 1) }] : [{ x, y: far.y }, { x: into(far.i) - TIP + 2, y: far.y }])), tip: head(far.i, far.y), ...(l.then ? { dash: true as const } : {}) });
     for (const o of tos) if (o !== far) lines.push({ ids: l.ids, parcel: l.parcel, d: way({ x, y: o.y }, { x: into(o.i) - TIP + 2, y: o.y }), tip: head(o.i, o.y), joint: { x, y: o.y } });
     const valve = l.valve ? valves.get(l.valve) : undefined, lo = Math.min(valve && far.y > y0 ? valve.y + VALVE : start, far.y), hi = Math.max(valve && far.y < y0 ? valve.y - VALVE : start, far.y);
-    name(l.key, x, valve && far.y < y0 && hi - lo < 260 ? hi : (lo + hi) / 2, lo, hi);
+    name(l.key, x, valve && far.y < y0 && hi - lo < 260 ? hi : (lo + hi) / 2, lo, hi, Math.min(l.from, ...l.to));
   }
   const last = box(end);
-  return { w: p.width, h: last.y + last.h + (edge ? 0 : 56), block: { x: p.block.x, y: at.blockY, w: p.block.w, h: at.blockEnd - at.blockY }, boxes, lines, labels, valves };
+  return { tight, plan: { w: p.width, h: last.y + last.h + (edge ? 0 : 56), block: { x: p.block.x, y: at.blockY, w: p.block.w, h: at.blockEnd - at.blockY }, boxes, lines, labels, valves } };
 }

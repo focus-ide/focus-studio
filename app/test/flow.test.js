@@ -666,6 +666,25 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   assert.ok(main("flow/command").told(`So: ${said}`, said).length < 13_000);
 });
 
+test("on the drawing a parcel's name stands on its own line alone", async () => {
+  const { across, down } = await import("../out/window/flow/flowLayout.js"), to = (from, to_, parcel, o = {}) => ({ id: `${from}>${to_}:${parcel}`, from, to: to_, parcel, ...o });
+  // two check the same thing one under the other, each with two ways on
+  const two = { squares: ["makes", "tests", "ann", "bob", "sums", "you"].map((id) => ({ id })), arrows: [to("start", "makes", "Task"), to("makes", "tests", "Model"), to("tests", "makes", "Broken", { back: true, rounds: 4, then: "you" }),
+    to("tests", "ann", "Measures and shots"), to("tests", "bob", "Measures and shots"), to("ann", "sums", "Faults by Ann"), to("ann", "sums", "Ann: clean"), to("bob", "sums", "Faults by Bob"), to("bob", "sums", "Bob: clean"),
+    to("sums", "makes", "Faults", { back: true, rounds: 3, then: "you" }), to("sums", "you", "Checked"), to("you", "end", "Accepted"), to("you", "makes", "Once more", { back: true })] };
+  const ready = ["en", "ru"].flatMap((l) => fs.readdirSync(path.join(places.readyRoot(), l)).map((f) => build(fs.readFileSync(path.join(places.readyRoot(), l, f), "utf8")).scheme));
+  for (const s of [two, ...ready]) for (const wide of [500, 1100]) {
+    const size = (key) => { const w = (key.endsWith("!") ? "round 5 over" : s.arrows.find((a) => a.id === key).parcel).length * 7.6 + 34; return w > 118 ? { w: 118, h: 40 } : { w, h: 28 }; };
+    const p = down(s, across(s, wide, (k) => size(k).w, () => 0), () => 62, size), at = [...p.labels].map(([key, { x, y }]) => ({ key, x, y, ...size(key) }));
+    const straight = p.lines.flatMap((l) => { const v = [...l.d.matchAll(/[MLQ]([^MLQ]+)/g)].map((m) => m[1].split(/[ ,]+/).map(Number).slice(-2)); return v.slice(1).map((b, i) => ({ ids: l.ids, a: v[i], b })); }).filter(({ a, b }) => a[0] === b[0] || a[1] === b[1]);
+    for (const n of at) {
+      const over = straight.find(({ ids, a, b }) => !ids.includes(n.key) && [0, 1].every((k) => { const c = k ? n.y : n.x, half = (k ? n.h : n.w) / 2 - 1; return Math.min(a[k], b[k]) < c + half && Math.max(a[k], b[k]) > c - half; }));
+      assert.equal(over, undefined, `${s.block ?? "two"}: ${n.key}`);
+      assert.equal(at.find((m) => m.key !== n.key && Math.abs(m.x - n.x) < (m.w + n.w) / 2 - 1 && Math.abs(m.y - n.y) < (m.h + n.h) / 2 - 1), undefined, `${s.block ?? "two"}: ${n.key}`);
+    }
+  }
+});
+
 test("the help and the types name every option a scheme may use", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "src", "main", "flow", "build.ts"), "utf8"), names = [...code.matchAll(/options\(\w+, \[([^\]]+)\]/g)].flatMap((m) => m[1].match(/\w+/g));
   for (const f of ["WORKFLOW.md", "focus-workflow.d.ts"]) {
