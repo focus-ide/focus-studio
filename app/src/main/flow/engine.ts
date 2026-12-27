@@ -42,6 +42,15 @@ function nextCall(r: FlowRun): number {
   return r.first === undefined && next === (r.no + 1) * 100 + 1 ? r.no * 100_000 + 101 : next;
 }
 
+/** Something newer went the way to the one who made this (the user's words and the task are nobody's work), and it was not made anew: a build that failed since, say. It is not what the last work came to. */
+export function overtaken(s: FlowScheme, r: FlowRun, g: FlowGiven): boolean {
+  if (!squareOf(s, g.from)?.who || r.givens.some((x) => x.parcel === g.parcel && x.no > g.no)) return false;
+  const up = above(s, g.from), leads = (x: FlowGiven) => s.arrows.some((a) => a.from === x.from && a.parcel === x.parcel && !a.back && (a.to === g.from || up.includes(a.to)));
+  return r.givens.some((x) => x.no > g.no && up.includes(x.from) && leads(x));
+}
+/** The last givings of every name that were overtaken. */
+const staleIn = (s: FlowScheme, r: FlowRun, l: FlowGiven[]) => { const all = l.filter((g) => overtaken(s, r, g)).map((g) => g.no); return all.length ? { stale: all } : {}; };
+
 /** A parcel goes by every arrow of its name. */
 function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at">, now: number): FlowGiven {
   const given: FlowGiven = { ...g, no: (r.givens.at(-1)?.no ?? 0) + 1, round: roundOf(r, g.parcel, g.from), at: now };
@@ -54,6 +63,7 @@ function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at
     }
     for (const x of to) if (x === "end") { r.state = "done"; r.endAt = now; } else (r.boxes[x] ??= []).push({ given: given.no, arrow: a.id, ...(over ? { over } : {}) });
   }
+  if (r.state === "done") Object.assign(r, staleIn(s, r, r.givens));
   return given;
 }
 
@@ -80,7 +90,7 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
     const shows = [...new Set([...(q.showsAll ?? []).flatMap((p) => r.givens.filter((g) => g.parcel === p)), ...q.shows.flatMap((p) => lastOf(r, p) ?? [])])];
     const old = shows.filter((g) => !q.showsAll?.includes(g.parcel) && g.from !== "start" && above(s, g.from).some((u) => r.givens.some((x) => x.from === u && x.no > g.no)));
     r.calls.push({ id: nextCall(r), square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
-      shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), state: "waiting", at: now });
+      shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), ...staleIn(s, r, [...shows, ...came.flatMap((c) => givenOf(r, c.given) ?? [])]), state: "waiting", at: now });
   }
 }
 

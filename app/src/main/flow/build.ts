@@ -239,7 +239,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     // what a tool answers Focus reads itself, unless the author does
     if (kind !== "does" && v.tool !== undefined && v.exit === undefined) Object.assign(v, gate ? { fault: v.back, pass: v.on } : { fault: v.gives, pass: v.gives });
     // a program of its own that nobody told how to read
-    if (kind !== "does" && v.command !== undefined && v.exit === undefined) v.exit = (_call: CallView, ran: Ran) => failures(ran);
+    if (kind !== "does" && v.command !== undefined && v.exit === undefined) v.exit = (_call: CallView, ran: Ran) => failures(ran, Array.isArray(v.command) ? v.command.map(String) : []);
     const code: FlowCode = {}, fn = v.run ?? v.exit;
     if ([v.command, v.run, v.tool].filter((x) => x !== undefined).length !== 1) bad(`${where}: { run: (call) => ({ parcel, text }) } works it out in the scheme's code; { command: ["npm", "test"], exit: (call, ran) => ({ parcel, text: ran.text }) } runs a program; { tool: "mesh", files: [model], fault: broken, pass: sound } calls one of the precise tools of Focus. One of the three.`);
     else if (v.tool !== undefined && v.exit === undefined) code.tool = toolOf(v, where);
@@ -303,6 +303,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     for (const k of ["context", "back"]) if (v[k] !== undefined && typeof v[k] !== "boolean") bad(`${where}: ${k} is true or nothing; got ${quote(v[k])}.`);
     const thens = v.then === undefined ? [] : (Array.isArray(v.then) ? v.then : [v.then]).map((x: unknown) => end1(x, "then")), then = thens[0], also = thens.slice(1).flatMap((x) => x?.id ?? []);
     if (Array.isArray(v.then) && (!v.then.length || new Set(v.then).size !== v.then.length)) bad(`${where}: then is a square, or a list of different ones that all get the work.`);
+    if (thens.length > 1 && thens.includes(end)) bad(`${where}: ${called}.end in then ends the work at once, the others of the list would never begin. Lead it to them alone, and from them to ${called}.end.`);
     if (thens.includes(start)) bad(`${where}: then is a square or ${called}.end: nothing comes to ${called}.start.`);
     if (v.rounds !== undefined && !(Number.isInteger(v.rounds) && Number(v.rounds) >= 1 && Number(v.rounds) <= 99)) bad(`${where}: rounds is how many times the work is done at most, 1 to 99; got ${quote(v.rounds)}.`);
     if ((v.rounds === undefined) !== (v.then === undefined)) bad(`${where}: rounds and then go together: then says where the work goes when the rounds are used up.`);
@@ -461,7 +462,7 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     if (second) out.push({ ...second.at, text: `[${p.name}] has two buttons at ${label(q)}, "${named[0].button}" and "${second.button}", but it goes by all its arrows at once. Two buttons need two parcels.` });
   }
   if (out.some((f) => !f.warn)) return out;
-  out.push(...passedOver(s, near, label));
+  out.push(...endedEarly(s, near, label), ...passedOver(s, near, label));
   if (out.some((f) => !f.warn)) return out;
   const up = new Map(s.squares.map((q) => [q.id, new Set(above(s, q.id))]));
   for (const q of s.squares) if (q.code?.join) out.push(...unlikeWork(s, q, up, !!around));
@@ -531,9 +532,22 @@ function wrongCheck(s: FlowScheme, q: FlowSquare, near: FlowParcel[]): FlowFault
   if (q.gate && of(q.gate.back) !== of(q.gate.on)) wrong.push(say(`[${q.gate.back}] and [${q.gate.on}] speak of different works: both are what this check says of one.`));
   const form = (p: string) => { const { review: _, ...c } = near.find((x) => x.name === p)?.content ?? {}; return JSON.stringify(c); };
   if (q.gate && form(q.gate.back) !== form(q.gate.on)) wrong.push(say(`[${q.gate.back}] and [${q.gate.on}] hold different things: which of them goes is known only when all is ready, so both are told alike (files, kind).`));
+  // (what only brings it along is enough where the square is woken by somebody else as well)
+  if (q.gate) for (const p of ways) if (!wrong.length && outs.filter((a) => a.parcel === p).every((a) => a.context && !s.arrows.some((x) => x.to === a.to && !x.context && x.from !== q.id))) wrong.push(say(`[${p}] wakes nobody: all its arrows have context: true. The work would stop there.`));
   if (wrong.length || q.gate) return wrong;
-  const reads = outs.filter((a) => !a.context).flatMap((a) => s.squares.find((x) => x.id === a.to) ?? []);
-  return reads.some((x) => (x.who && x.who !== CODE) || x.code?.join) ? [] : [say(`nobody judges what it says. A program only tells what it found: lead [${ways[0]}] to an AI that looks at the work and decides what of it is to be mended.`, true)];
+  const work = of(ways[0]), makes = (x: FlowSquare) => s.arrows.some((a) => a.from === x.id && a.parcel === work), reads = outs.filter((a) => !a.context).flatMap((a) => s.squares.find((x) => x.id === a.to) ?? []), ais = reads.filter((x) => x.who && x.who !== CODE), join = reads.find((x) => x.code?.join);
+  if (join?.code!.join!.reject) return [say(`[${ways[0]}] is all it ever gives, whatever it found: as a vote at "Focus: ${join.what}" it says the same every time. Lead it to an AI that decides, or let a gate vote.`, true)];
+  if (ais.some((x) => !makes(x)) || join) return [];
+  return [say(ais.length ? `[${ways[0]}] goes straight to the one who makes [${work}], every time and whatever was found: nobody decides what of it is to be mended. Lead it to an AI that judges; what is broken beyond doubt a gate sends back.`
+    : `nobody judges what it says. A program only tells what it found: lead [${ways[0]}] to an AI that looks at the work and decides what of it is to be mended.`, true)];
+}
+/** One parcel that ends the work and wakes somebody at the same moment: that one never begins. Where nobody judges it is only warned of. */
+function endedEarly(s: FlowScheme, near: FlowParcel[], label: (q: FlowSquare) => string): FlowFault[] {
+  const review = (p: string) => !!near.find((x) => x.name === p)?.content.review, judges = (id: string) => { const q = s.squares.find((x) => x.id === id); return !!q && (!!q.gate || s.arrows.some((a) => a.from === id && review(a.parcel))); }, all = withThen(s.arrows).filter((a) => !a.context);
+  return all.flatMap((a): FlowFault[] => {
+    const lost = a.to !== "end" ? [] : [...new Set(all.filter((b) => b.from === a.from && b.parcel === a.parcel && b.to !== "end" && !b.back).map((b) => b.to))];
+    return lost.length ? [{ ...a.at, ...(lost.some(judges) ? {} : { warn: true as const }), text: `[${a.parcel}] ends the work and goes to ${lost.map((id) => label(s.squares.find((q) => q.id === id)!)).join(", ")} at the same moment: the end is at once, nobody there would begin. Lead it to them alone, and from them to the end.` }] : [];
+  });
 }
 /** A full valve leads to everybody who has to look at the work. Schemes without remarks (block.review) are only warned. */
 function passedOver(s: FlowScheme, near: FlowParcel[], label: (q: FlowSquare) => string): FlowFault[] {

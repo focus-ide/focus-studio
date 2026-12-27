@@ -77,12 +77,12 @@ export interface FlowGiven { no: number; parcel: string; from: string; call?: nu
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
-/** A call of a square. old: those of shows that were given before the work above them changed. waiting: its participant is busy with another one; open: it was asked; done: its parcel was given.
+/** A call of a square. old: those of shows that were given before the work above them changed; stale: of what lies before it, what newer work should have replaced and did not get as far. waiting: its participant is busy with another one; open: it was asked; done: its parcel was given.
  *  trouble: why it stands - it said it cannot (cannot), ended its turn with nothing (silent), its account is at a limit (limit), its
  *  program or the scheme's own code failed (failed), the run has made as many calls as it may (most). place: everything is there for it but a place of this sort
  *  (main/flow/slots.ts), it asks for one since then. */
 export interface FlowCall {
-  id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; state: "waiting" | "open" | "done"; at: number;
+  id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; stale?: number[]; state: "waiting" | "open" | "done"; at: number;
   /** Up to which of the user's words each of its participants took them into account. */
   basis?: Record<string, number>;
   askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number; /** Of a team: with whom. */ who?: string };
@@ -100,10 +100,10 @@ export interface FlowSay { n: number; from: string; text: string; at: number; ca
 /** The chat of a square, one for the whole run. heard: up to which message each of its AIs knows it. */
 export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 
-/** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. */
+/** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. stale: at its end, the last givings of a name that newer work should have replaced. */
 export interface FlowRun {
   /** why: why it was stopped, or why one that was interrupted did not go on by itself. */
-  no: number; state: "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number;
+  no: number; state: "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number; stale?: number[];
   /** Of one thing of a "for each": the number its calls begin with, and how far the next one is from it (the numbers between are those of the other
    *  things); what of the scheme around it its squares show. */
   first?: number; step?: number; above?: FlowGiven[];
@@ -132,7 +132,7 @@ export interface FlowNote { word?: number; by: string; text: string; at: number;
  *  the number and what it was held against; worse: which way it gets worse; count: so many such things at that place; cause: of a thing without a number, the first line of the error.
  *  hard: a gate found it: it is a fact, no AI closes it. */
 export interface FlowRemark { id?: number; what?: string; where?: string; item?: string; files?: FlowFile[]; state?: FlowFate; why?: string; word?: number; check?: string; key?: string; value?: number; limit?: number; unit?: string; worse?: "more" | "less"; count?: number; cause?: string; hard?: true }
-/** A check that was really done, of one thing or of all. */
+/** A check that was really done, of one thing or of all; EVERY: all that the program has. */
 export interface FlowChecked { check: string; item?: string }
 /** What a program measured of a remark in a version of the work. */
 export interface FlowMeasure { value?: number; count?: number; cause?: string }

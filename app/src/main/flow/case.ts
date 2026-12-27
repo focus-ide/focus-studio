@@ -110,6 +110,9 @@ export function judged(p: Part, c: FlowCall, parcel = ""): FlowGiven | undefined
 
 // ---- the remarks ----
 
+/** Stands for all the checks a program has. */
+export const EVERY = "*";
+
 type Kind = FlowStep["kind"];
 /** As what a square speaks of a work: a program, the user, the one who makes it, one who judges it. Of a remark on the whole series a thing's own participants are authors. */
 function kindOf(p: Part, square: string, work: string, ofRun = false): Kind {
@@ -159,7 +162,7 @@ function told(s: FlowScheme, r: FlowRun, out: Map<number, FlowPoint>, p: Part, g
   }
   for (const x of out.values()) if (x.thing === thing && x.from === g.from && there.has(x.id) && !g.points?.some((m) => m.id === x.id)) {
     // what a check that was really done does not name any more is mended; one that was not done says nothing
-    if (x.check !== undefined) { if (g.checked?.some((y) => y.check === x.check && (!y.item || same(y.item, x.item))) && x.work === main.parcel && x.state !== "fixed" && versionAt(main) >= x.version) put(x, { state: "fixed", kind: "program", who, from: g.from, at: g.at, version: versionAt(main), look: main.at }); }
+    if (x.check !== undefined) { if (g.checked?.some((y) => (y.check === x.check || y.check === EVERY) && (!y.item || same(y.item, x.item))) && x.work === main.parcel && x.state !== "fixed" && versionAt(main) >= x.version) put(x, { state: "fixed", kind: "program", who, from: g.from, at: g.at, version: versionAt(main), look: main.at }); }
     // a judge who looks once more and does not name a remark of its own leaves it as it is, whatever another one beside it says
     else if (x.steps[0].kind === "judge" && g.of !== undefined) {
       const on = lay(x.work), was = last(x);
@@ -173,7 +176,7 @@ function again(x: FlowPoint, m: FlowRemark, step: Omit<FlowStep, "state">) {
   x.seen = [...x.seen, { version: step.version, at: step.at, ...measure(m) }].sort((a, b) => a.version - b.version);
   if (step.version < x.version) return;
   const { id: _, state: _s, why: _w, word: _n, ...now } = m;
-  Object.assign(x, { limit: undefined, value: undefined, count: undefined, cause: undefined }, now, { version: step.version, claim: undefined });
+  Object.assign(x, { limit: undefined, value: undefined, count: undefined, cause: undefined, hard: undefined }, now, { version: step.version, claim: undefined });
   if (x.state === "disputed" && !beyond(m, last(x), x.worse)) return;
   const kept = x.kept && !beyond(m, x.kept, x.worse) ? x.kept : undefined, state = kept?.state ?? "open";
   if (x.state !== state) put(x, { ...step, state, ...(kept?.why ? { why: kept.why } : {}), ...(kept?.word ? { word: kept.word } : {}) });
@@ -284,8 +287,8 @@ const known = (m: Pick<FlowRemark, "check" | "item" | "key">) => [m.check ?? "",
 function merged(points: FlowRemark[]): FlowRemark[] {
   const out = new Map<string, FlowRemark>();
   for (const m of points) {
-    const now = { ...m, check: m.check ?? "", key: m.key ?? [m.what, m.where].map((x) => causeOf(x).replace(/\d+(?:[.,]\d+)*/g, "").replace(/\s+/g, " ").trim()).filter(Boolean).join(" | "), cause: causeOf(m.cause) || undefined }, was = out.get(known(now));
-    const one = !was ? now : { ...(beyond({ value: now.value }, { value: was.value }, now.worse ?? "more") ? now : was), count: (was.count ?? 1) + (now.count ?? 1), where: [...new Set([was.where, now.where].filter(Boolean))].slice(0, 4).join("; ") || undefined };
+    const now = { ...m, check: m.check ?? "", key: m.key ?? [m.what, m.where].map((x) => causeOf(x).replace(/\d+(?:[.,]\d+)*/g, "").replace(/\s+/g, " ").trim()).filter(Boolean).join(" | "), cause: causeOf(m.cause) || (m.key === undefined && m.value === undefined ? causeOf(m.what) : "") || undefined }, was = out.get(known(now)); // (words alone: they are the cause themselves, so other numbers in them are another cause)
+    const one = !was ? now : { ...(beyond({ value: now.value }, { value: was.value }, now.worse ?? "more") ? now : was), count: (was.count ?? 1) + (now.count ?? 1), hard: was.hard || now.hard, cause: [...new Set([was.cause, now.cause].filter(Boolean))].sort().join("; ") || undefined, where: [...new Set([was.where, now.where].filter(Boolean))].slice(0, 4).join("; ") || undefined };
     out.set(known(now), one);
   }
   return [...out.values()].map((m) => JSON.parse(JSON.stringify(m)));
@@ -301,11 +304,11 @@ export function entered(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, g: Gift
   return { ...g, points: merged(g.points).map(({ hard, ...m }) => ({ ...m, ...(hard && gate ? { hard } : {}), id: old.find((x) => known(x) === known(m))?.id ?? ++id })), ...its };
 }
 
-/** Where a gate sends the work: back while a fact it found itself is open: its author does not dispute it, the user did not allow it. What is disputed goes on to those who judge, with it all that was
- *  said; what another gate found that one looks at again. g: a gift that entered() made. */
-export function gateWay(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, g: Gift): { parcel: string; open: FlowPoint[] } {
+/** Where a gate sends the work: back when it found a fact this time that is open: its author does not dispute it, the user did not allow it. What is disputed goes on to those who judge, with it all
+ *  that was said; so does what was found earlier and not looked at this time (left): the author can do nothing about it. What another gate found that one looks at again. g: a gift that entered() made. */
+export function gateWay(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, g: Gift): { parcel: string; open: FlowPoint[]; left: FlowPoint[] } {
   const gate = squareOf(p.s, c.square)!.gate!, of = givenOf(p.r, g.of ?? 0);
   const coming: FlowGiven = { no: 0, parcel: g.parcel, from: c.square, call: c.id, text: g.text ?? "", files: [], round: 0, at: Date.now(), of: g.of, points: g.points, checked: g.checked, ord: g.ord };
-  const open = pointsOf(s, r, undefined, { p, g: coming }).filter((x) => x.hard && x.state === "open" && x.from === c.square && x.thing === thingOf(p) && x.work === of?.parcel);
-  return { parcel: open.length ? gate.back : gate.on, open };
+  const all = pointsOf(s, r, undefined, { p, g: coming }).filter((x) => x.hard && x.state === "open" && x.from === c.square && x.thing === thingOf(p) && x.work === of?.parcel), open = all.filter((x) => g.points?.some((m) => m.id === x.id));
+  return { parcel: open.length ? gate.back : gate.on, open, left: all.filter((x) => !open.includes(x)) };
 }

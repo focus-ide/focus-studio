@@ -72,6 +72,7 @@ export class ResultBox {
     const row = h("div", "flow-strip");
     this.strip = o.items.length > 1 ? o.items.map((x, i) => this.tile(x, i)) : [];
     row.append(...this.strip);
+    if (o.items[0]?.stale) look.append(h("div", "flow-over", t("flow.stale", { parcel: o.items[0].parcel })));
     if (o.items.length) look.append(this.stage, ...(this.strip.length ? [row] : []), this.tools); else look.append(h("div", "flow-none", t("flow.resultNone")));
     if (o.steps.length) side.append(h("h4", "", t("flow.way")), ...o.steps.map((x) => { const e = h("div", "flow-step"); e.append(h("b", "", x.name), h("small", "", wayText(x))); return e; }));
     if (o.words.length) side.append(h("h4", "", t("flow.lastWords")), ...o.words.slice(0, 4).map(({ q, given }) => {
@@ -93,7 +94,7 @@ export class ResultBox {
     if (img) pic.append(img);
     else if (f?.kind === "video") pic.append(Object.assign(document.createElement("video"), { src: fileUrl(f.path), preload: "metadata", muted: true }));
     else { pic.innerHTML = sign(f ? (f.kind === "model" ? "model" : "file") : "text"); if (f) pic.append(h("i", "", /\.([^.]{1,6})$/.exec(f.name)?.[1] ?? "")); }
-    b.append(pic, h("small", "", x.label));
+    b.append(pic, h("small", "", x.stale ? `${x.label} · ${t("flow.earlier")}` : x.label));
     b.title = f ? f.name : x.parcel;
     b.addEventListener("click", () => this.choose(i));
     return b;

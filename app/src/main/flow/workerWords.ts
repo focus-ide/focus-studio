@@ -99,7 +99,7 @@ function togetherWords(whole: FlowScheme, s: FlowScheme, call: FlowCall, all: st
 export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "" }:
   { cover?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
   const q = squareOf(s, call.square)!, came = call.came.flatMap((c) => { const g = givenOf(r, c.given); return g ? [{ c, g }] : []; });
-  const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? [])), old = new Set(call.old);
+  const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? [])), old = new Set(call.old), stale = new Set(call.stale);
   const lost = past.filter((g) => !came.some((x) => x.g === g) && !before.includes(g));
   const again = came.flatMap(({ c }) => { const a = arrowOf(s, c); return a?.rounds && !c.over ? [`This is round ${(r.counts[a.id] ?? 0) + 1} of ${a.rounds}.`] : []; });
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
@@ -111,7 +111,7 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
     ...(cover ? [cover, "THE CALL:"] : []),
     ...(lost.length ? ["Your earlier conversation of this run is lost. What it was about, the task and the last thing you gave:", ...lost.map((g) => parcel(s, g)), "What came now:"] : []),
     ...came.map((x) => parcel(s, x.g)),
-    ...(before.length ? ["Also before you:", ...before.map((g) => `${parcel(s, g)}${old.has(g.no) ? "\n  (from an earlier round, the work has changed since)" : ""}`)] : []),
+    ...(before.length ? ["Also before you:", ...before.map((g) => `${parcel(s, g)}${stale.has(g.no) ? `\n  (NOT of the newest work: that did not get as far as [${g.parcel}]. Nobody may take this for it; say so with what you give.)` : old.has(g.no) ? "\n  (from an earlier round, the work has changed since)" : ""}`)] : []),
     ...(note ? [note] : []), ...(refs.length ? [`Look at these too:\n${refs.map((f) => `  ${f}`).join("\n")}`] : []),
     ...(news.length ? [`Written in the chat of this square since you were here last:\n${sayLines(news)}`] : []),
     ...(all.length > 1 ? [togetherWords(whole, s, call, all, me)] : []),

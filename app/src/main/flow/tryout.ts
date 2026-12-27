@@ -14,8 +14,8 @@ import { faultLine, label, least } from "./words";
 import { callWords } from "./workerWords";
 
 /** A step of a script: who answers (its square's words or its name), what it gives; points: remarks on the work - of a program what it found, at a gate they choose the way; expect "refused": the
- *  check is to turn it down. */
-export interface Step { at: string; parcel: string; text?: string; files?: string[]; pick?: number[]; points?: FlowRemark[]; expect?: string }
+ *  check is to turn it down; checked: of a program, the names of the checks that were done, none: it could not look. */
+export interface Step { at: string; parcel: string; text?: string; files?: string[]; pick?: number[]; points?: FlowRemark[]; checked?: string[]; expect?: string }
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const EXT: Record<FlowKind, string> = { image: ".png", model: ".glb", video: ".mp4", audio: ".wav", code: ".txt", any: ".txt" };
@@ -77,7 +77,8 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
         else {
           gift = q.code.tool?.pass ? v as Gift : { parcel: name ?? "", text: v?.text || (q.gate || q.code.gives ? "(nothing was found)" : undefined), ...(q.gate || q.code.gives ? foundBy(v ?? {}, !!q.gate) : {}), files: (v?.files ?? []).map((f) => stage.file(typeof f === "string" ? f : f.name)), picked: v?.picked ?? v?.pick };
           const no = refusal(s, r, c, gift) ?? wrongPoints(s, r, { s, r }, c, gift.points ?? [], { parcel: gift.parcel });
-          lines.push(no ? `ERROR code of ${who} returned what cannot be taken: ${no}` : `code of ${who}: on stand-ins gives [${name}]${gift.text ? ` "${cut(gift.text.replace(/\s+/g, " "), 100)}"` : ""}`);
+          const none = !!q.gate && !gift.points?.length && !gift.checked?.length, way = no || none || !q.gate ? name : gateWay(s, r, { s, r }, c, entered(s, r, { s, r }, c, gift)).parcel;
+          lines.push(no ? `ERROR code of ${who} returned what cannot be taken: ${no}` : none ? `code of ${who}: on stand-ins says neither what it found nor what it checked (points, checked). In a run the gate would stand there; the try goes on as if all were well` : `code of ${who}: on stand-ins gives [${way}]${way !== name ? `, so the work would go back; the try goes on with [${name}]` : ""}${gift.text ? ` "${cut(gift.text.replace(/\s+/g, " "), 100)}"` : ""}`);
           if (no) gift = undefined;
         }
       }
@@ -119,9 +120,9 @@ export async function trySteps(scheme: Scheme, file: string, home: string, kindO
       const open = r.calls.filter((c) => c.state === "open"), low = x.at.trim().toLowerCase(), c = open.find((y) => { const q = squareOf(s, y.square)!; const who = doneBy(q) || "user"; return [q.what, who, `${who}: ${q.what}`].some((w) => w.toLowerCase() === low); });
       const say = (ok: boolean, text: string) => { if (!ok) bad++; lines.push(`${i + 1}. ${ok ? "ok" : "NOT AS EXPECTED"}: ${text}`); };
       if (!c) { say(false, `"${x.at}" is not called now. Open: ${open.map((y) => label(s, y.square)).join(", ") || `nothing, the run is ${r.state}`}.`); break; }
-      const q = squareOf(s, c.square)!, said = x.parcel.replace(/^\[(.*)\]$/, "$1"), name = q.gate?.on ?? (said || q.code?.gives || ""), its = q.gate || q.code?.gives ? foundBy({ points: x.points }, !!q.gate) : { points: x.points };
+      const q = squareOf(s, c.square)!, said = x.parcel.replace(/^\[(.*)\]$/, "$1"), name = q.gate?.on ?? (said || q.code?.gives || ""), its = q.gate || q.code?.gives ? foundBy({ points: x.points ?? [], checked: x.checked }, !!q.gate) : { points: x.points };
       const root = { s, r }, first: Gift = { parcel: name, text: x.text || (q.who === CODE && parcelOf(s, name)?.content.text ? "(what it said)" : x.text), files: (x.files ?? []).map(real(name)), picked: x.pick ?? [], ...its };
-      let no = refusal(s, r, c, first) ?? wrongPoints(s, r, root, c, its.points ?? [], { parcel: name }), gift = first;
+      let no = refusal(s, r, c, first) ?? wrongPoints(s, r, root, c, its.points ?? [], { parcel: name }) ?? (q.gate && !its.points?.length && x.checked && !x.checked.length ? "a gate that could look at nothing lets nothing on and sends nothing back: the run would stand here" : undefined), gift = first;
       if (!no) { knows(s, r, root, c, doneBy(q)); gift = entered(s, r, root, c, first); if (q.gate) gift.parcel = gateWay(s, r, root, c, gift).parcel; }
       if (!no && q.checks) { const v = await scheme.code("give", r, c, { ...made(s, r, c, gift), no: 0, round: roundOf(r, gift.parcel, c.square), at: 0 }); no = v.fault ? faultLine(v.fault, file) : typeof v.value === "string" ? v.value.trim() : ""; }
       const refused = x.expect === "refused";

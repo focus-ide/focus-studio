@@ -37,8 +37,8 @@ interface AiSquare extends PersonSquare {
   /** Your code before the call: a note to it, and files to look at. */
   onCall(note: (call: Call) => string | { note?: string; refs?: string[] } | undefined | void | Promise<string | { note?: string; refs?: string[] } | undefined | void>): void;
 }
-/** What a program that Focus ran has done; text: what it said, up to a million signs from the end (all of it lies in output.txt of the call's folder). */
-interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string }
+/** What a program that Focus ran has done; text: what it said, up to a million signs from the end (all of it lies in output.txt of the call's folder); cut: it said more than that. */
+interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string; cut?: true }
 /** What a precise tool of Focus answered (tool_help): partly - nothing was found, but not all could be checked. files, images: names in the call's folder. */
 interface ToolReport {
   verdict: "fault" | "look" | "partly" | "clean"; text: string; files: string[]; images: string[]; seconds: number;
@@ -48,7 +48,8 @@ interface ToolReport {
 /** What a program found, one thing. check, key: by which it is known again in the next version of the work - which of your checks, which place, no numbers in it (without them the words are taken).
  *  value, limit, worse: a number, what it is held against, which way it gets worse. cause: what an error says. hard: false - at a gate: not a fact, only told. */
 interface Found { what: string; where?: string; item?: string; check?: string; key?: string; value?: number; limit?: number; unit?: string; worse?: "more" | "less"; cause?: string; hard?: false }
-/** What your code says of a work for a program that reviews, or for a gate. checked: the names of the checks that were really done: what one of them does not find any more is mended; without it all. */
+/** What your code says of a work for a program that reviews, or for a gate. checked: the names of the checks that were really done: what one of them does not find any more is mended.
+ *  points without checked: all were done. Neither of them: nothing was looked at, a gate stands then. */
 interface Told { text?: string; points?: (Found | string)[]; checked?: string[]; files?: (string | { name: string; text: string })[] }
 type CheckOptions = ({ shows?: Parcel[] }) & (
   /** Focus reads what the tool found itself; with exit you do. */

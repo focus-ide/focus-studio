@@ -32,7 +32,8 @@ public sealed record FlowStep(
     [property: Description("Its files; a name that is no file of the tab becomes a stand-in of that kind.")] string[]? Files = null,
     [property: Description("The numbers picked, from 1.")] int[]? Pick = null,
     [property: Description("Remarks on the work: of an AI or the user, or what a program found.")] FlowRemark[]? Points = null,
-    [property: Description("refused: this answer is a wrong one, the checks are to turn it down.")] string? Expect = null);
+    [property: Description("refused: this answer is a wrong one, the checks are to turn it down.")] string? Expect = null,
+    [property: Description("Of a program that checks: [] when it could look at nothing. Without it it looked at everything.")] string[]? Checked = null);
 
 /// <summary>Workflows: a scheme in the tab's folder by which AIs and the user hand parcels to each other. An AI of the chat
 /// writes schemes and leads their runs; a participant of a run has workflow_give and workflow_say, and the precise tools. Focus itself keeps it all.</summary>
@@ -80,7 +81,7 @@ public sealed class FlowTools(TabContext ctx)
     {
         var list = new JsonArray();
         foreach (var s in steps ?? [])
-            list.Add(new JsonObject { ["at"] = s.At, ["parcel"] = s.Parcel, ["text"] = s.Text, ["files"] = List(s.Files), ["pick"] = List(s.Pick), ["points"] = FlowRemark.List(s.Points), ["expect"] = s.Expect });
+            list.Add(new JsonObject { ["at"] = s.At, ["parcel"] = s.Parcel, ["text"] = s.Text, ["files"] = List(s.Files), ["pick"] = List(s.Pick), ["points"] = FlowRemark.List(s.Points), ["expect"] = s.Expect, ["checked"] = s.Checked is null ? null : List(s.Checked) });
         return Ask("workflow_try", new JsonObject { ["name"] = name, ["steps"] = list, ["text"] = text, ["files"] = List(files), ["show_calls"] = show_calls });
     }
 

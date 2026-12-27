@@ -83,7 +83,8 @@ export class PersonSquare {
   }
 
   /** What is decided upon: a model with what belongs to it, pictures, any other files, or the words themselves. */
-  private first(g: FlowGiven): HTMLElement[] {
+  private first(g: FlowGiven): HTMLElement[] { return [...(this.call.stale?.includes(g.no) ? [h("div", "flow-over", t("flow.stale", { parcel: g.parcel }))] : []), ...this.work(g)]; }
+  private work(g: FlowGiven): HTMLElement[] {
     const { id, page, api, s, r } = this, things = thingsIn(g.files), models = things.filter((x) => x.model), rest = things.filter((x) => !x.model), pack = packOf(s, g, r.givens);
     const by = [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(this.call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · "), see = seeRow(id, page, api, g, r.givens);
     const out: HTMLElement[] = models.length ? [this.model(g, models, pack)] : g.files.length || !g.text ? [h("div", "flow-by", by)] : [];

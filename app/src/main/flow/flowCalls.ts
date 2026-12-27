@@ -93,7 +93,7 @@ export async function flowCall(id: string, msg: any): Promise<string> {
         try {
           if (!b.scheme) return words;
           if (Array.isArray(msg.steps) && msg.steps.length) {
-            const steps = msg.steps.map((x: any) => ({ at: str(x?.at), parcel: str(x?.parcel), text: typeof x?.text === "string" ? x.text : undefined, files: strs(x?.files), pick: nums(x?.pick), points: remarks(x?.points), expect: str(x?.expect) }));
+            const steps = msg.steps.map((x: any) => ({ at: str(x?.at), parcel: str(x?.parcel), text: typeof x?.text === "string" ? x.text : undefined, files: strs(x?.files), pick: nums(x?.pick), points: remarks(x?.points), ...(Array.isArray(x?.checked) ? { checked: strs(x.checked) } : {}), expect: str(x?.expect) }));
             return await trySteps(b, file, t.home, kindOf, { text: str(msg.text), files: strs(msg.files) }, steps);
           }
           const code = await tryCode(b, file, t.home, kindOf, msg.show_calls === true);

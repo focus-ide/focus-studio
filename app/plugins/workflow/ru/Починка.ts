@@ -5,7 +5,7 @@ export default (flow) => {
   const bug = block.input("Ошибка", { text: true, files: [0, 10] });
   const patch = block.parcel("Правка", { text: true, files: [1, 30], kind: "code" });
   const red = block.review("Тесты упали", { of: patch });
-  const green = block.review("Тесты прошли", { of: patch });
+  const green = block.review("Отчёт тестов", { of: patch });
   const remarks = block.review("Замечания", { of: patch });
   const fine = block.parcel("Правка верна", { text: true });
   const more = block.parcel("Доделать", { text: true });
@@ -19,12 +19,13 @@ export default (flow) => {
   const vera = block.ai("codex", { name: "Вера", prompt: `
 Ты смотришь [Правка] глазами того, кто потом живёт с этим кодом. Сверь её с [Ошибка]: найдена ли причина, а не следствие; не сломано ли соседнее; нет ли лишнего.
 Всё верно - отдай [Правка верна] одной строкой. Есть ошибка - отдай [Замечания], каждую отдельным замечанием: что не так, в каком файле и строке. Дело вкуса - не повод для возврата.
-Если Анна спорит с упавшим тестом, посмотри сам тест: она не права - скажи это в [Замечания]; права - отдай [Правка верна] и напиши человеку, какой тест падает и почему это правильно.` });
+Если Анна спорит с упавшим тестом, посмотри сам тест: она не права - скажи это в [Замечания]; права - отдай [Правка верна] и напиши человеку, какой тест падает и почему это правильно.
+Пришли [Тесты упали] - попытки Анны кончились, а тесты падают. Найди, в чём помеха, и отдай [Замечания]; [Правка верна] годится, только если неправ сам тест.` });
 
   const fixes = anna.does("чинит", { shows: [bug, patch] });
   const tests = block.code.gate("гоняет тесты", { command: ["npm", "test"], in: "project", timeout: 900, back: red, on: green });
   const reviews = vera.does("смотрит правку", { shows: [bug, patch] });
-  const decides = block.person.does("Принять правку", { shows: [patch, green] });
+  const decides = block.person.does("Принять правку", { shows: [patch, green, red] });
 
   block.arrow(block.start, fixes, bug);
   block.arrow(fixes, tests, patch);

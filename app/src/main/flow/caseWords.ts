@@ -28,6 +28,8 @@ export function pointLine(x: FlowPoint): string {
   const num = x.value !== undefined ? ` (${x.value}${x.unit ? ` ${x.unit}` : ""}${x.limit !== undefined ? `, held against ${x.limit}` : ""})` : "";
   return `${x.item ? `"${x.item}": ` : ""}${x.what}${num}${x.count && x.count > 1 ? `, ${x.count} such places` : ""}${x.where ? `. Where: ${x.where}` : ""}`;
 }
+/** The same for the user: what it is, the number it is about. */
+export const pointShort = (x: FlowPoint) => [`${x.item ? `${x.item}: ` : ""}${x.what.replace(/\s+/g, " ")}`, ...(x.value !== undefined ? [[x.value, x.unit].filter(Boolean).join(" ")] : [])].join(", ");
 const FATE: Record<FlowPoint["state"], string> = { open: "open", disputed: "disputed by the author", fixed: "mended", allowed: "allowed by the user", nofault: "no fault" };
 
 /** The words that hold for a call, for one who gets them in the middle of it. */
@@ -52,7 +54,9 @@ export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: st
   const near = (w: Word) => !w.square || w.square === c.square || (!!stage && w.stage === stage), full = new Set(words.filter((w) => near(w) || w.no > knew));
   for (const w of words) if (!near(w) && [...full].reduce((n, x) => n + x.text.length + (x.quote?.length ?? 0), 0) > LONG) full.delete(w);
   const lines = words.map((w) => `  #${w.no}${w.no > knew && knew ? " NEW" : ""}, ${speaker(w)}, ${place(s, w)}: ${here(w) ? `(it lies in this call) ${line(w.quote ?? w.text, 80)}` : full.has(w) ? spoken(w) : line(w.quote ?? w.text)}`);
-  const versions = works.flatMap((w) => { const g = workAt(p.r, c, w), v = g && versionsOf(s, r, thingOf(p), w).find((x) => x.p.r === p.r && x.g.no === g.no); return v ? [versionLine(s, v, words, laid.has(v.g.no) ? "" : anew ? "whole" : "files"), ...earlier(s, r, p, lies, v)] : []; });
+  const now = works.flatMap((w) => { const g = workAt(p.r, c, w); return (g && versionsOf(s, r, thingOf(p), w).find((x) => x.p.r === p.r && x.g.no === g.no)) ?? []; }), versions = now.flatMap((v) => [versionLine(s, v, words, laid.has(v.g.no) ? "" : anew ? "whole" : "files"), ...earlier(s, r, p, lies, v)]);
+  /** Its check has not looked at the version that lies here. */
+  const unseen = (x: FlowPoint) => { const last = x.seen.at(-1)?.version, v = now.find((y) => y.g.parcel === x.work)?.no; return last !== undefined && v !== undefined && last < v && x.thing === thingOf(p) ? ` [found in version ${last}; this one was not checked for it]` : ""; };
   if (!words.length && !points.length && !versions.length) return "";
   const of = (state: FlowPoint["state"]) => points.filter((x) => x.state === state), open = points.filter((x) => x.state === "open" || x.state === "disputed"), ids = (l: FlowPoint[]) => l.map((x) => x.id).join(", ");
   const begun = [...(p.call ? [{ g: p.r.givens[0], what: `What is made here, "${p.sub!.key}"` }] : []), { g: r.givens[0], what: "The task the run began with" }].filter(({ g }) => anew && holds(g) && !lies.some((y) => y === g || (y.parcel === g.parcel && y.text === g.text)));
@@ -61,7 +65,7 @@ export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: st
     ...begun.map(({ g, what }) => `${what}:\n${givenLines(g)}`),
     ...(lines.length ? ["What the user said, in this order. A later word outweighs an earlier one, and the task; one about a single place holds for that place alone; a soft one (\"a little more\") stays soft: do not make a number of it.", ...lines] : []),
     ...versions,
-    ...(open.length ? ["Open remarks:", ...open.slice(0, MOST).map((x) => `  ${x.id}. ${x.by}: ${pointLine(x)}${x.hard ? " [a fact: only its check closes it, or the user]" : ""}${x.state === "disputed" ? `\n     ${why(x, "disputed")}` : x.claim ? `\n     The author says it is mended${x.claim === "-" ? "" : `: ${x.claim}`}. Nobody has looked yet.` : ""}`), ...(open.length > MOST ? [`  ... and ${open.length - MOST} more, they stand in the case.`] : [])] : []),
+    ...(open.length ? ["Open remarks:", ...open.slice(0, MOST).map((x) => `  ${x.id}. ${x.by}: ${pointLine(x)}${x.hard ? " [a fact: only its check closes it, or the user]" : ""}${unseen(x)}${x.state === "disputed" ? `\n     ${why(x, "disputed")}` : x.claim ? `\n     The author says it is mended${x.claim === "-" ? "" : `: ${x.claim}`}. Nobody has looked yet.` : ""}`), ...(open.length > MOST ? [`  ... and ${open.length - MOST} more, they stand in the case.`] : [])] : []),
     ...(of("allowed").length ? ["The user lets these be, for as long as they get no worse; do not raise them again:", ...of("allowed").map((x) => `  ${x.id}. ${pointLine(x)}${allowedBy(x, words)}`)] : []),
     ...(of("nofault").length || of("fixed").length ? [`Settled, not to be raised again: ${(["nofault", "fixed"] as const).flatMap((f) => (of(f).length ? [`${FATE[f]}: ${ids(of(f))}`] : [])).join("; ")}.`] : []),
     ...(works.length || points.length ? [answers(p, c, open)] : []),

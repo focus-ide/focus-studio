@@ -1716,3 +1716,42 @@ test("a try of a scheme with remarks: a script plays them, a gate goes by what i
   assert.match(shown, /code of "Focus: measures": on stand-ins gives \[Measured\]/);
   assert.match(shown, /the first call of "Max \+ Eve: judge", as Max reads it:[\s\S]*THE CASE\.[\s\S]*The work now: \[Model\], version 1, by Ann[\s\S]*Open remarks:\n  1\. Focus: triangles 5000 \(5000, held against 3450\)/);
 });
+
+test("who has to look at the work is passed by nowhere: an end beside a judge, votes at a square that sums up, a program that only reviews, a gate that wakes nobody", () => {
+  const wrong = (body) => errors(scheme(body)).map((f) => f.text).join("\n"), warns = (body) => scheme(body).faults.filter((f) => f.warn).map((f) => f.text).join("\n");
+  assert.match(wrong(GATED("[judges, block.end]")), /block\.end in then ends the work at once, the others of the list would never begin/);
+  assert.match(wrong(GATED().replace("block.arrow(tests, judges, green);", "block.arrow(tests, judges, green); block.arrow(tests, block.end, green);")), /\[Green\] ends the work and goes to "Max: judges" at the same moment/);
+  assert.match(wrong(GATED().replace("block.arrow(tests, judges, green);", "block.arrow(tests, judges, green, { context: true });")), /\[Green\] wakes nobody/);
+  const votes = (then) => `  const task = block.input("Task", { text: true }), patch = block.parcel("Patch", { text: true }), red = block.review("Red", { of: patch }), green = block.review("Green", { of: patch }), yes = block.parcel("Yes", { text: true }), no = block.parcel("No", { text: true }), mend = block.parcel("Mend", { text: true }), fine = block.parcel("Fine", { text: true }), ok = block.parcel("Ok");
+  const makes = block.ai("codex", { name: "Ann", prompt: "a" }).does("makes"), tests = block.code.gate("tests", { command: ["npm", "test"], back: red, on: green }), a = block.ai("claude", { name: "Max", prompt: "m" }).does("first"), b = block.ai("gemini", { name: "Eve", prompt: "e" }).does("second"), sums = block.join("sums", { some: mend, none: fine, reject: [no], pass: [yes] }), reads = block.person.does("reads", { shows: [patch] });
+  block.arrow(block.start, makes, task); block.arrow(makes, tests, patch); block.arrow(tests, makes, red, { rounds: 3, then: ${then} }); for (const x of [a, b]) { block.arrow(tests, x, green); block.arrow(x, sums, yes); block.arrow(x, sums, no); }
+  block.arrow(sums, makes, mend, { rounds: 3, then: reads }); block.arrow(sums, reads, fine); block.arrow(reads, block.end, ok);`;
+  assert.match(wrong(votes("reads")), /then leads past "Max: first" and "Eve: second"/);
+  assert.equal(wrong(votes("[a, b]")), "");
+  const straight = JUDGED().replace("block.arrow(tests, judges, measured);", "block.arrow(tests, makes, measured, { rounds: 2, then: judges });");
+  assert.match(warns(straight), /\[Measured\] goes straight to the one who makes \[Model\], every time/);
+});
+
+test("the usual test programs: one trouble is one remark under its whole name, what was not run is not mended, a code 0 beside failures closes nothing", () => {
+  const { failures } = main("flow/failures"), of = (text, more = {}, argv) => { const r = failures({ code: 1, ok: false, timedOut: false, seconds: 1, text, ...more }, argv); return [r.points.map((m) => m.key), r.checked.map((x) => x.check).join()]; }, all = "tests,errors,code", some = "errors,code";
+  assert.deepEqual(of("FAIL src/cart.test.js\n  Cart\n    \u2715 totals (3 ms)\n  \u25cf Cart \u203a totals\n\n    expect(received)\nPASS src/b.test.js"), [["src/cart.test.js \u203a Cart \u203a totals"], all]);
+  assert.deepEqual(of("FAIL src/cart.test.js\n  \u25cf Test suite failed to run\n    SyntaxError: x\nFAIL src/login.test.js\n  \u25cf Login \u203a rejects"), [["src/login.test.js \u203a Login \u203a rejects", "src/cart.test.js"], some]);
+  assert.deepEqual(of(" \u00d7 totals 12ms\n FAIL  src/cart.test.ts > Cart > totals\nAssertionError: x"), [["src/cart.test.ts > Cart > totals"], all]);
+  assert.deepEqual(of("FAILED tests/t.py::test_greet[hello world] - assert 'hi' == 'hello'"), [["tests/t.py::test_greet[hello world]"], all]);
+  assert.deepEqual(of("ERROR tests/test_cart.py - SyntaxError: x\nFAILED tests/t.py::test_a - x\n!!!! Interrupted: 1 error during collection !!!!"), [["tests/test_cart.py", "tests/t.py::test_a"], some]);
+  assert.deepEqual(of("--- FAIL: TestLogin (0.00s)\n    login_test.go:12: got 3, want 2\nFAIL\nFAIL\tpkg/login\t0.1s\nFAIL\tpkg/cart [build failed]"), [["pkg/login TestLogin", "pkg/cart"], some]);
+  assert.deepEqual(of("    not ok 1 - leap year\nnot ok 1 - dates\nnot ok 2 - later # TODO\nok 3 - fine"), [["dates > leap year"], all]);
+  assert.deepEqual(of("  1 passing\n  1 failing\n\n  1) Cart\n       totals:\n     AssertionError: 1"), [["Cart > totals"], all]);
+  assert.deepEqual(of("FAIL: test_x (pkg.Cls)\nCartTest > totals() FAILED\nFAILED (failures=1)"), [["test_x (pkg.Cls)", "CartTest > totals()"], all]);
+  assert.deepEqual(of("src/a.ts:12:5 - error TS2322: Type\nerror[E0308]: mismatched types\n  --> src/main.rs:2:5\n./cart.go:10:5: undefined: total"), [["src/a.ts: error TS2322: Type", "src/main.rs: error[E0308]: mismatched types", "./cart.go: undefined: total"], some]);
+  // stopped at the first failure: by its words, by how it was called, by what npm says it calls
+  const one = "FAILED t.py::b - x";
+  assert.deepEqual([of(`${one}\n!!!!! stopping after 1 failures !!!!!`)[1], of(one, {}, ["pytest", "-x"])[1], of(`> jest --bail\n${one}`)[1], of(one)[1]], [some, some, some, all]);
+  const odd = failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: one });
+  assert.deepEqual([odd.points.map((m) => [m.hard, /ended with code 0, and yet names what failed: t\.py::b/.test(m.what)]), odd.checked], [[[false, true]], []]);
+});
+
+test("the scheme with a gate in the help is one that is taken as it stands", () => {
+  const help = fs.readFileSync(path.join(__dirname, "..", "plugins", "workflow", "WORKFLOW.md"), "utf8"), text = /```ts\r?\n(export default \(flow\) => \{\r?\n  const block = flow\.block\("Catalogue"\)[\s\S]*?)```/.exec(help)[1];
+  assert.deepEqual(build(text, "Catalogue", "workflow/runs/1/folder").faults, []);
+});

@@ -4,8 +4,8 @@ import type { FlowCall, FlowFile, FlowGiven, FlowParcel, FlowRun, FlowScheme, Fl
 import { type Thing, thingsIn } from "../things.js";
 import { cameOut, type Stage, stagesOf } from "./flowStages.js";
 
-/** One thing to look at: a file, a model with all that belongs to it (file: the one it is shown by), or the words of a parcel. */
-export interface Item { parcel: string; label: string; given: FlowGiven; file?: FlowFile; thing?: Thing<FlowFile> }
+/** One thing to look at: a file, a model with all that belongs to it (file: the one it is shown by), or the words of a parcel. stale: newer work was made since and did not come as far. */
+export interface Item { parcel: string; label: string; given: FlowGiven; file?: FlowFile; thing?: Thing<FlowFile>; stale?: true }
 /** A part of the way: a stage, or a square of the user when there are none. rounds: how often its work was done; picked: which of how many the
  *  user chose; returned: how often they sent the work back, said: with what words the last time; over: the checks were out of rounds. */
 export interface Step { name: string; rounds: number; picked?: { nos: number[]; of: number }; returned: number; said?: string; over?: true }
@@ -106,7 +106,7 @@ const aiCalls = (s: FlowScheme, l: FlowCall[]): number => l.reduce((n, c) => {
 export function outcomeOf(s: FlowScheme, r: FlowRun): Outcome {
   const end = r.givens.at(-1)!, named = s.result && lastOf(r, s.result.main), first = named && holds(named) ? named : workOf(s, r, end);
   const more = (s.result?.also ?? others(s, (n) => !!lastOf(r, n)?.files.length)).flatMap((n) => lastOf(r, n) ?? []).filter((g) => g !== first && holds(g)).sort((a, b) => (s.result?.also ? 0 : b.no - a.no));
-  const seen = new Set<string>(), items = [...(first ? [first] : []), ...more].flatMap((g) => thingsOf(r, g)).filter(({ file: f, thing }) => {
+  const seen = new Set<string>(), items = [...(first ? [first] : []), ...more].flatMap((g) => thingsOf(r, g).map((x) => (r.stale?.includes(g.no) ? { ...x, stale: true as const } : x))).filter(({ file: f, thing }) => {
     // the same file goes from hand to hand, sometimes as a copy
     if (!f) return true;
     const keys = (x: FlowFile) => [x.path.toLowerCase(), `${x.name.toLowerCase()} ${x.size}`];

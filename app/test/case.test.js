@@ -480,3 +480,51 @@ test("a run that an earlier Focus wrote down is read as it is: its words get the
   assert.match(wrongIn(parcelOf(s, "Faults"), { text: "" }), /it says nothing/);
   assert.equal(wrongIn(parcelOf(s, "Faults"), { text: "", points: [{ what: "x" }] }), undefined);
 });
+
+test("a fact that was not looked at this time does not send the work back again: it goes on to the judge, who is told; said to be all, a clean answer closes it", () => {
+  const s = code(), g = player(s, "t"), found = (what) => ({ what, key: what, check: what, hard: true }), state = () => g.points().map((x) => [x.what, x.state]);
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v1", files: [file("a.ts")] });
+  g.next("tests"); g.gives({ parcel: "Ran", text: "x", points: [found("A"), found("B")], checked: [{ check: "A" }, { check: "B" }] });
+  assert.equal(g.r.givens.at(-1).parcel, "Red");
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v2", files: [file("b.ts")] });
+  g.next("tests"); g.gives({ parcel: "Ran", text: "x", points: [], checked: [{ check: "B" }] }); // it did not get to A
+  assert.deepEqual([g.r.givens.at(-1).parcel, state()], ["Ran", [["A", "open"], ["B", "fixed"]]]);
+  assert.match(g.next("reviews"), /1\. Focus: A \[a fact: only its check closes it, or the user\] \[found in version 1; this one was not checked for it\]/);
+  g.gives({ parcel: "Remarks", text: "look at A" });
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v3", files: [file("c.ts")] });
+  g.next("tests"); g.gives({ parcel: "Ran", text: "x", ...main("flow/toolSquare").foundBy({ points: [] }, true) });
+  assert.deepEqual([g.r.givens.at(-1).parcel, state()], ["Ran", [["A", "fixed"], ["B", "fixed"]]]);
+  const { foundBy } = main("flow/toolSquare"); // neither what was found nor what was looked at: nothing was
+  assert.deepEqual([foundBy({ text: "no data" }, true), foundBy(undefined ?? {}, true).checked, foundBy({ points: ["x"], checked: ["y"] }).checked], [{ points: [], checked: [] }, [], [{ check: "y" }]]);
+});
+
+test("a fact and an advice at one place are a fact in either order; what is advice in the next version is no fact any more; words with other numbers are another trouble", () => {
+  const play = (...rounds) => {
+    const s = code(), g = player(s, "t");
+    return rounds.map((points, i) => { if (i && g.r.givens.at(-1).parcel === "Ran") { g.next("reviews"); g.gives({ parcel: "Remarks", text: "again" }); } g.next("writes"); g.gives({ parcel: "Patch", text: `${i}`, files: [file(`${i}.ts`)] }); g.next("tests"); g.gives({ parcel: "Ran", text: "x", points, checked: [{ check: "*" }] }); return [g.r.givens.at(-1).parcel, ...g.points().map((x) => [x.state, !!x.hard])]; });
+  };
+  const fact = { what: "bones", check: "b", key: "k", hard: true }, advice = { what: "bones", check: "b", key: "k" };
+  assert.deepEqual([play([advice, fact]), play([fact, advice])], [[["Red", ["open", true]]], [["Red", ["open", true]]]]);
+  assert.deepEqual(play([fact], [advice], [fact]), [["Red", ["open", true]], ["Ran", ["open", false]], ["Red", ["open", true]]]);
+  const s = code(), g = player(s, "t"), bones = (n) => ({ parcel: "Ran", text: "x", points: [{ what: `${n} bones instead of 52`, hard: true }], checked: [{ check: "*" }] });
+  g.next("writes"); g.gives({ parcel: "Patch", text: "1", files: [file("1.ts")] }); g.next("tests"); g.gives(bones(51));
+  g.tells("I let remark 1 be.\nthe tail has none", { on: [{ id: 1, state: "allowed", version: 1 }] });
+  for (const [n, state] of [[51, "allowed"], [12, "open"]]) { g.next("writes"); g.gives({ parcel: "Patch", text: `${n}`, files: [file(`${n}.ts`)] }); g.next("tests"); g.gives(bones(n)); assert.deepEqual(g.points().map((x) => x.state), [state]); if (n === 51) { g.next("reviews"); g.gives({ parcel: "Remarks", text: "on" }); } }
+});
+
+test("a build that newer work did not come out of any more is not taken for it: at the user's square, for the next AI, in the result", () => {
+  const s = schemeOf(`  const task = block.input("Task", { text: true }), hand = block.parcel("By hand", { files: 1 }), broken = block.parcel("Broken", { text: true }), game = block.parcel("Game file", { files: 1 }), wish = block.parcel("Wish", { text: true }), ok = block.parcel("Ok");
+  const makes = block.ai("codex", { name: "M", prompt: "m" }).does("makes"), builds = block.code.does("builds", { run: () => ({ parcel: game }) }), me = block.person.does("takes", { shows: [game], main: game });
+  block.arrow(block.start, makes, task); block.arrow(makes, builds, hand); block.arrow(builds, makes, broken, { rounds: 2, then: me }); block.arrow(builds, me, game); block.arrow(me, makes, wish); block.arrow(me, block.end, ok);
+  block.result({ main: game });`, () => {}), g = player(s, "t"), hand = (n) => { g.next("makes"); g.gives({ parcel: "By hand", files: [file(`${n}.blend`)] }); g.next("builds"); };
+  hand(1); g.gives({ parcel: "Game file", files: [file("1.fbx")] }); g.next("takes");
+  const built = g.r.givens.at(-1).no;
+  assert.equal(g.call().stale, undefined);
+  g.gives({ parcel: "Wish", text: "rounder" });
+  for (const n of [2, 3]) { hand(n); g.gives({ parcel: "Broken", text: "no second mesh" }); }
+  g.next("takes");
+  assert.deepEqual([g.call().shows, g.call().stale], [[built], [built]]);
+  assert.match(main("flow/workerWords").callWords(s, g.r, g.call(), "D:/x"), /NOT of the newest work: that did not get as far as \[Game file\]/);
+  g.gives({ parcel: "Ok" });
+  assert.deepEqual([g.r.state, g.r.stale], ["done", [built]]);
+});

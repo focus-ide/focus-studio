@@ -27,7 +27,7 @@ import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { closedAt } from "../window/windowState";
 import { entered, gateWay, judged, knows, lookedAt, newsFor, pointsOf, reaches, remarksOf, tell as noted, thingOf, type Word, wordsFor, wordsOf as numbered, wrongPoints } from "./case";
-import { caseText, coverOf, pointLine, wordLines } from "./caseWords";
+import { caseText, coverOf, pointShort, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
 import { callIn, feed, gathered, openEach, type Part, partOf, partsOf } from "./each";
@@ -869,7 +869,7 @@ export async function tellRuns(id: string, by: string, a: { runs: number[]; text
     return `${name}: it is #${no} there. ${now.length ? `At work now, told at once: ${now.join(", ")}. ` : ""}All the others get it with their next call.${l.unsaved ? ` It is not written to the disk${l.r.state === "running" ? " yet, Focus goes on trying" : ""}.` : ""}`;
   })));
   const what = { runs: told_.map((l) => l.title).join(", "), text: (a.quote || a.text).slice(0, 300) };
-  if (told_.length) postToChat(id, "focus", let_.length ? tr("flow.letBe", { ...what, points: let_.map((x) => `${x.id}. ${pointLine(x)}`).join("; ") }) : tr("flow.told", what), { quiet: true, knows: by });
+  if (told_.length) postToChat(id, "focus", let_.length ? tr("flow.letBe", { ...what, points: let_.map((x) => `${x.id}. ${pointShort(x)}`).join("; ") }) : tr("flow.told", what), { quiet: true, knows: by });
   return [...lines, ...(cut.length ? [`Interrupted, so not told: ${listed(cut)}. Name them in runs if it is for them too.`] : [])].join("\n");
 }
 const typeAll = (l: Live) => { if (l.r.state === "running") for (const c of allCalls(l)) if (c.state === "open") for (const m of castNow(l, c)) flush(m); };

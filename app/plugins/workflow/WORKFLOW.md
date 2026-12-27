@@ -42,7 +42,7 @@ workflow_try(steps: [
   { at: "makes", parcel: "Labels", files: ["01.png", "02.png"], expect: "refused" },
 ])
 ```
-A step may have `points`, remarks as `workflow_give` takes them; at a gate they are what its program found, and choose the way: `{ at: "runs the tests", points: [{ what: "old date" }] }`.
+A step may have `points`, remarks as `workflow_give` takes them; at a gate they are what its program found, and choose the way: `{ at: "runs the tests", points: [{ what: "old date" }] }`; `checked: []` there: it could look at nothing.
 "Save it", "save it under another name": copy the file into the user's folder, and the folder of its name together with it, under the same new name. "Only this time": change the copy in the tab's folder.
 
 ## The smallest scheme
@@ -177,12 +177,12 @@ Settle an AI in the narrowest block in which it is needed; one that is needed in
   if both say "do it again": one parcel goes along all its arrows at once.
 - An arrow to a square above closes a circle. A circle needs the user in it or a valve: `{ rounds: 3, then: check }` on the arrow that
   returns the work means it is done 3 times at most; the third refusal goes to `check` instead. `then` is a square further down, or `block.end`.
-- **A full valve leaves out nobody who has to look at the work.** `then` leads to whoever would have judged it next, not past them to the user; when two judge it side by side, to both: `then: [first, second]`. With remarks (`block.review`) and gates
+- **A full valve leaves out nobody who has to look at the work.** `then` leads to whoever would have judged it next, not past them to the user; when two judge it side by side, to both: `then: [first, second]` (never with `block.end`: the end is at once, the others would not begin). With remarks (`block.review`) and gates
   the build refuses a `then` that leaps over somebody and names them; in a scheme without them it warns.
 - A valve counts anew when work comes into its circle from outside of it: the user returned it, or a circle around this one began its next round.
   So 3 rounds of tests inside 2 rounds of review are up to 3 for each review.
-- What the user says reaches everybody by itself, see "The case": no arrow is needed to tell a critic what the user refused.
-- What comes to `block.end` finishes the run at once, whatever is still at work.
+- What the user says reaches everybody by itself, see "The case": no arrow is needed to tell a critic what the user refused. Said to all, everybody at work hears it at once; written in the chat of one square, those who work there do; the others read either with their next call.
+- What comes to `block.end` finishes the run at once, whatever is still at work; so a parcel does not go to the end and to somebody who is to look at it at the same time.
 - Everything lies in the tab's folder: `workflow/runs/<n>/input/` the files of the task,
   `workflow/runs/<n>/call-<id>/` those of each call, `run.json` the course of the run. Earlier versions stay.
 - An edit of the file during a run counts from the next start.
@@ -209,13 +209,48 @@ block.arrow(judges, makes, faults, { rounds: 3, then: turns }); block.arrow(judg
   whatever parcel a judge gives, with [Clean] too. The author answers each with "mended" or "disputed, because…" and closes none: whoever judges looks again. Say in the prompts what is worth a remark, not how to number it.
 - **A program only writes a review; behind it stands an AI that judges.** `block.code.reviews` measures and says what it found, and goes one way, to an AI that looks at the work: that one decides what of it is a fault, with the task and the user's words before it. After an edit the user asked for as well: the
   same check, then the same judges.
-- **Only a gate sends work back by itself**, and only for what is a fact of code whoever looks: a test fails, it does not build. `block.code.gate(what, { command, back, on })`: while something it found is open the work goes back with `back`, else on with `on`. Both are `block.review` of the same work. What the author disputes goes on to
-  whoever judges; no AI closes a fact, only the check itself, or the user who says why it is right as it is. A program that did not end in time or could not look says nothing of the work: the call stands, no round is spent.
+- **Only a gate sends work back by itself**, and only for what is a fact of code whoever looks: a test fails, it does not build. `block.code.gate(what, { command, back, on })`: when it finds something that is open the work goes back with `back`, else on with `on`. Both are `block.review` of the same work and hold the same (files, kind), only their names differ. `on` means "it goes on", not "all is well": what the author disputes goes on to
+  whoever judges, and so does what was found earlier and could not be looked at this time. When the rounds are used up the judge gets `back` itself. So call `on` a report, not "Tests pass", and tell the judge what to do when `back` comes. No AI closes a fact, only the check itself, or the user who says why it is right as it is. A program that did not end in time or could not look says nothing of the work: the call stands, no round is spent.
 - **Do not guard in a scheme a number the user may raise on the way** (triangles, a length, a size): measure it and leave it to the one who judges. "5000, a little more is fine" is weighed by an AI, a condition in your code would send the work back against the user's word.
-- A command without `exit`: Focus reads itself which tests or lines failed, by the usual forms of test programs and compilers; an exit code other than 0 is one remark. With `exit` (or `run`): `{ text, points: [{ what, where }], files }`. A finding is known again in the next version by its words
-  without the numbers; when that is not enough: `check` (which of your checks), `key` (which place, no numbers), `value`, `limit` and `worse: "more" | "less"`. `checked: ["holes", "size"]` names the checks that were really done: what one of them does not find any more is mended.
+- What a program of a check gives:
+  - `tool`, without `exit`: Focus reads its answer.
+  - `command`, without `exit`: Focus reads itself which tests or lines failed: node, Jest, Vitest, Mocha, pytest, unittest, Go, Rust, Gradle, .NET, PHPUnit, RSpec, CTest, TAP, TypeScript and compilers that name a place. Of anything else it knows the exit code alone, then write `exit`. The code has to be that of the tests: a script like
+    `jest | tee log` ends with the code of `tee`. Let all tests run, without `-x` or `--bail`: a test that was not reached is not mended.
+  - `exit` or `run`: `{ text, points: [{ what, where }], checked, files }`; no `parcel`, Focus knows where it goes. `throw` when it could not look at all: the call stands, nobody is sent back.
+- A finding is known again in the next version by its words without the numbers; when that is not enough: `check` (which of your checks), `key` (which place, no numbers), `value`, `limit` and `worse: "more" | "less"`, `cause` (what an error says: with another cause it is another trouble). At a gate `hard: false` makes one advice instead of a fact.
+- `checked: ["holes", "size"]` names the checks that were really done: what one of them does not find any more is mended. `points` without `checked`: all were done. Did it stop halfway, name only those it got to; what the others found before stays open.
+- How remarks are answered, by their numbers: the author `points: [{ id: 2, state: "fixed" }, { id: 3, state: "disputed", why: "the task asks for it" }]`; a judge, with [Clean] too, `[{ id: 2, state: "fixed" }, { id: 3, state: "nofault", why: "he is right" }]`, and of a fact only advice, `[{ id: 1, state: "open", why: "let it be, it is the old date" }]`.
+- **A check of a work is one square**, and one square of judges stands behind it: what it found is known again there. An edit the user asked for goes back to the maker and down the same way, not through a second set of checks.
 - AIs that judge together (`block.team` that gives remarks) first say each what they see alone; it is opened to all of them when everybody has spoken.
 - The whole case, as it stood at a call, lies beside the folder of that call: `case-103.md`.
+
+A gate with code of its own, two who judge, the user decides:
+
+```ts
+export default (flow) => {
+  const block = flow.block("Catalogue");
+  const task = block.input("Task", { text: true }), data = block.parcel("Catalogue", { text: true });
+  const failed = block.review("Not readable", { of: data }), report = block.review("Report", { of: data }), faults = block.review("Faults", { of: data });
+  const verdict = block.parcel("Verdict", { text: true }), edit = block.parcel("Wishes", { text: true }), done = block.parcel("Accepted");
+  const write = block.ai("codex", { name: "Ira", prompt: "Give [Catalogue], the catalogue of [Task] as bare JSON." }).does("makes the catalogue", { shows: [task, data] });
+  const check = block.code.gate("reads the JSON", { back: failed, on: report,
+    run: (call) => {
+      const now = call.last(data);
+      if (!now) throw new Error("There is no catalogue.");
+      try { JSON.parse(now.text); } catch (e) { return { text: String(e), points: [{ check: "json", key: "parse", what: "It is no JSON", cause: String(e) }], checked: ["json"] }; }
+      return { text: "It is JSON.", points: [], checked: ["json"] };
+    },
+  });
+  const prompt = "Hold every price and item of [Catalogue] against [Task]. Give [Faults] or [Verdict]. When [Not readable] comes, the attempts are used up: say in [Faults] what is in the way.";
+  const judges = block.team([block.ai("claude", { name: "Leo", prompt }), block.ai("gemini", { name: "Eva", prompt })]).does("judge the catalogue", { shows: [task, data] });
+  const reads = block.person.does("Decide", { shows: [data], main: data });
+  block.arrow(block.start, write, task); block.arrow(write, check, data);
+  block.arrow(check, write, failed, { rounds: 2, then: judges }); block.arrow(check, judges, report);
+  block.arrow(judges, write, faults, { rounds: 2, then: reads }); block.arrow(judges, reads, verdict);
+  block.arrow(reads, write, edit, { button: "Change it" }); block.arrow(reads, block.end, done, { button: "Accept" });
+  block.result({ main: data });
+};
+```
 
 ## Stages
 
@@ -227,7 +262,7 @@ const draws = artist.does("draws"), looks = critic.does("checks"), picks = block
 block.stage("Model");
 const models = modeller.does("models"), tests = block.code.reviews("looks for holes", { gives, command, exit }), judges = critic.does("checks the model");
 block.stage("Edits");
-const turns = block.person.does("Turn the model"), mends = modeller.does("mends"), retests = block.code.reviews("looks at the edit", { gives, command, exit }), rejudges = critic.does("checks the edit");
+const turns = block.person.does("Turn the model");      // what they return goes up to "models" and down through the same checks
 ```
 
 - Stages are for schemes of more than six squares; a smaller one has none.
@@ -428,13 +463,13 @@ const builds = block.code.does("builds the page", {
 - `run` and `exit` are your code, shut in like `onCall`. They return `{ parcel, text, files }`; `files`: names of files in the call's folder, or `{ name, text }` for small new
   ones, Focus writes them.
 - `command` is started by Focus itself, without a shell: the program and each of its words apart, no pipes, no `&&`. `{dir}` is the call's folder, `{file:Patch}` the first file of the last
-  [Patch], `{files:Patch}` all of them, `{folder}` the scheme's own folder. `in`: `"project"` (without it), `"tab"` or `"call"` (its own folder). `timeout` in seconds. `ran`: `{ code, ok, timedOut, seconds, text }`, `text`
-  what it said, up to a million signs from its end, the whole is `output.txt` in the call's folder. Give on only what the next one needs of it: `ran.text.slice(-3000)`.
-- **The same check at two places** (after the making and after an edit) is one const used by two squares; what the two do differs only in the arrows:
+  [Patch], `{files:Patch}` all of them, `{folder}` the scheme's own folder. `in`: `"project"` (without it), `"tab"` or `"call"` (its own folder). `timeout` in seconds. `ran`: `{ code, ok, timedOut, seconds, text, cut }`, `text`
+  what it said, up to a million signs from its end (`cut`: it was more), the whole is `output.txt` in the call's folder. Give on only what the next one needs of it: `ran.text.slice(-3000)`.
+- **A check of your own**: the program prints what it found and which of its checks it did, `exit` hands it on:
 
   ```ts
-  const check = { command: ["python", "{folder}/check.py", "{files:Model}"], in: "tab", gives: measured, exit: (call, ran) => ({ text: ran.text.slice(-3000), points: JSON.parse(/^FOUND (.*)$/m.exec(ran.text)[1]) }) };
-  const tests = block.code.reviews("looks for faults", check), retests = block.code.reviews("looks at the edit", check);
+  const tests = block.code.reviews("looks for faults", { command: ["python", "{folder}/check.py", "{files:Model}"], in: "tab", gives: measured,
+    exit: (call, ran) => { const said = /^REPORT (.*)$/m.exec(ran.text); if (!said) throw new Error(ran.text.slice(-1000)); const { points, checked } = JSON.parse(said[1]); return { text: ran.text.slice(-3000), points, checked }; } });
   ```
 - **Several checkers, one answer.** `block.join` waits for one answer of every square whose arrow leads to it and puts all their words together under their names. It has two forms:
 
@@ -459,7 +494,7 @@ const builds = block.code.does("builds the page", {
 
   ```ts
   const check = { tool: "mesh", files: [model], set: { holes: false }, gives: measured };      // measured = block.review("Measured", { of: model })
-  const tests = block.code.reviews("measures the model", check), retests = block.code.reviews("measures the edit", check);
+  const tests = block.code.reviews("measures the model", check);
   block.arrow(tests, judges, measured); block.arrow(judges, makes, faults, { rounds: 3, then: turns }); block.arrow(judges, turns, clean);
   ```
 

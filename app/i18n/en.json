@@ -1147,6 +1147,7 @@
   "flow.byRoundsTip": "Compare with the earlier rounds in the Result frame",
   "flow.see": "{file}: open",
   "flow.choose": "Choose no. {no}",
+  "flow.stale": "[{parcel}] here is of an earlier round: the newest work did not get as far.",
   "flow.overYou": "The rounds are used up ({no}), the decision is yours.",
   "flow.textFor": "{parcel} - for \"{button}\"",
   "flow.pickMost": "No more than {no} can be chosen.",
