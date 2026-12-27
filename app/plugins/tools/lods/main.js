@@ -8,6 +8,7 @@ const checks = ["silhouette","depth","reduction"];
 function optionsFor(job) {
   const { sizes } = job.set, silhouette = job.on("silhouette"), depth = job.on("depth");
   const options = silhouette || depth ? { ...(silhouette ? job.of("silhouette") : { views:7, samples:1 }), silhouette, depth } : null;
+  if (depth) options.radius = job.of("depth").radius;
   if (!sizes.length || sizes.length > 8 || sizes.some((x,i) => !Number.isInteger(x) || x < 1 ||
       x > 1536 || (i > 0 && x >= sizes[i-1]))) throw new Error("sizes must contain 1 to 8 decreasing integer pixel sizes in [1, 1536]");
   if (options && (!Number.isInteger(options.samples) || !Number.isInteger(options.views) ||
@@ -80,7 +81,7 @@ async function reportDepth(job, depth, info) {
   job.fact("depthShift",depth.error,"px",vars);
   if (depth.error > limit) job.find("depth",{ vars, measured:depth.error, limit, unit:"px", shot,
     place:`${view} · (${depth.at.join(", ")}) / ${depth.side}`,
-    where:{ level, size, direction:depth.dir, sample:depth.at, side:depth.side } });
+    where:{ level, size, direction:depth.dir, sample:depth.at, side:depth.side, radius:job.of("depth").radius } });
 }
 
 export async function run(job) {

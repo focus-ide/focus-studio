@@ -1,8 +1,8 @@
 # Levels of detail
 
-Use `lods` to make lighter triangle meshes for known screen sizes. Not for repairing a mesh, and not for a retopology: the triangles left are the old ones.
+Use `lods` to make lighter triangle meshes for known screen sizes. Repair geometry before simplification.
 Give one self-contained GLB with its textures, a default scene and dense attributes.
-.fbx and .blend are read through the Blender that Focus keeps running; of a .blend goes what a render of its open scene would show.
+Focus uses Blender to read FBX and the renderable scene of a BLEND file.
 Compressed meshes, sparse geometry and unsupported extensions need a plain export.
 
 Measure the longest edge of the model's world-aligned box in screen pixels at each switch.
@@ -12,9 +12,12 @@ Each level starts from the original mesh. The tool may reuse a lighter earlier r
 The initial `error` guides meshoptimizer. The measured silhouette controls retries.
 Use `inspect` to see the first attempt, or `strict` for fine outlines.
 Increase `silhouette.samples` for finer measurements and `views` for more directions.
-Use `silhouette:false` to skip image generation and all screen-space verification.
+Turn off both `silhouette` and `depth` to skip screen-space verification and images.
 
-Keep `borders` on where edges must fit. Coincident split vertices stay fixed.
+Keep `borders` on where open edges must fit. A mesh's material groups are simplified together.
+Default `seams:"screen"` lets hard edges simplify within the pixel budget.
+UV and material seams can shorten along their shared line. Inspect shading and textures at the switch.
+Use `seams:"follow"` to preserve normal seams too, or `"lock"` to pin every split vertex.
 Lower `weightStep` to protect more joints. Zero locks any weight transition.
 Increase `normal` or `uv` to favour shading or texture coordinates over triangle savings.
 Surviving vertex data is copied exactly, including skin weights and morph deltas.
@@ -28,9 +31,11 @@ A tight limit can restore the full source mesh. Skip levels that do not save eno
 Measure again at the actual switch size after changing scale or camera framing.
 
 Use `relief` to compare the nearest visible depths along each axis on shared samples.
+The nearer visible layer in either image seeks a depth match within `depth.radius` pixels on the other.
+A default radius of 1 allows small shifts at occlusion edges. Set 0 for narrow slots or exact alignment.
 Depth reports shifts after simplification. It does not force retries. Check steep edges visually.
 Depth alone uses seven axes with one sample per pixel. With silhouettes it shares their grid.
 Only the initial pose is measured. Opaque face culling respects mirrored nodes and double-sided materials.
-Coincident split vertices are held still. Interior UV stretch is not measured. Check it with `uv`.
+Interior UV stretch is not measured. Check it with `uv`.
 Tiny gaps, hidden parts, alpha cuts, lighting, texture drift and other poses need separate checks.
 The tool does not remove occluded faces or push geometry away from a body.

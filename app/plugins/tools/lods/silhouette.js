@@ -115,19 +115,48 @@ function buffer(side,depth,sign) {
     heights: depth ? new Float32Array(side*side).fill(-Infinity) : null };
 }
 
-function relief(a,b,side) {
+function disk(radius,side) {
+  const steps = [], r = Math.floor(radius);
+  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+    const d = x*x + y*y;
+    if (d && d <= radius*radius) steps.push({d,step:y*side+x});
+  }
+  return steps.sort((a,b) => a.d-b.d).map(v => v.step);
+}
+
+// Match the nearer visible surface against the other image, whichever came
+// first. The farther layer may have been entirely occluded in its neighbour.
+function depthDelta(a,b,i,offsets) {
+  const z = a[i], w = b[i], initial = w-z;
+  if (!initial || !offsets.length) return initial;
+  const first = z > w, target = first ? z : w, other = first ? b : a;
+  let best = initial;
+  for (let k = 0; k < offsets.length; k++) {
+    const j = i+offsets[k];
+    const dz = first ? other[j]-target : target-other[j];
+    if (Math.abs(dz) < Math.abs(best)) best = dz;
+    if (!best) break;
+  }
+  return best;
+}
+
+function relief(a,b,side,offsets) {
   let error = 0, at, common = 0;
   for (let i = 0; i < a.mask.length; i++) if (a.mask[i] && b.mask[i]) {
-    const d = Math.abs(a.heights[i]-b.heights[i]);
     common++;
+    if (Math.abs(a.heights[i]-b.heights[i]) <= error) continue;
+    const d = Math.abs(depthDelta(a.heights,b.heights,i,offsets));
     if (d > error) { error = d; at = [i%side,Math.floor(i/side)]; }
   }
-  return { common, at, error };
+  return { common, at, error, offsets };
 }
 
 export function measure(model, indices, pixels, options) {
   const scale = options.samples * pixels;
-  const side = Math.ceil(Math.sqrt(3) * scale) + 4, center = (side-1)/2;
+  const radius = options.depth ? (options.radius ?? 1)*options.samples : 0;
+  // Empty margins keep search offsets from wrapping onto the next row.
+  const side = Math.ceil(Math.sqrt(3) * scale) + 2*Math.max(2,Math.ceil(radius)+1), center = (side-1)/2;
+  const offsets = options.depth ? disk(radius,side) : null;
   let worst, depth, visible = 0, shared = 0;
   const pairs = options.depth || model.parts.some(p => !p.double);
   const signs = pairs ? [1,-1] : [1];
@@ -153,7 +182,7 @@ export function measure(model, indices, pixels, options) {
           (score.changed === worst.changed && score.area > worst.area)))) worst = { ...score, ...info };
       }
       if (options.depth) {
-        const diff = relief(first,second,side);
+        const diff = relief(first,second,side,offsets);
         if (!diff.common) continue;
         shared++;
         if (!depth || diff.error > depth.error || (diff.error === depth.error && diff.common > depth.common))
@@ -180,7 +209,7 @@ function panel(m, which) {
         color = shade*0x010101;
       }
       if (which === 2) {
-        const dz = a && b ? m.z1[i]-m.z0[i] : 0;
+        const dz = a && b ? depthDelta(m.z0,m.z1,i,m.offsets) : 0;
         color = !a || !b ? 0x16232e : Math.abs(dz) < Math.max(m.error*0.1,1e-5) ? 0x526576 : dz < 0 ? 0xff9267 : 0x43f0da;
       }
     }

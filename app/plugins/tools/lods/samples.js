@@ -1,6 +1,7 @@
 import { glb, box } from "../_lib/glb.js";
 import { measure } from "./silhouette.js";
 import { readGLB, writeGLB } from "./glb.js";
+import { reducer } from "./geometry.js";
 
 // A flat rim surrounding a smooth bump. From +Z a flattened bump looks perfect.
 export function patch(n, height = 0, skin = false) {
@@ -62,8 +63,8 @@ function boundary(n) {
 const one = (name, binary, set, expect) => ({
   name, make: async kit => [await kit.file("shape.glb",binary())], set, expect
 });
-function modified(fn) {
-  const bytes = bump(), n = bytes.readUInt32LE(12);
+function modified(fn,bytes = bump()) {
+  const n = bytes.readUInt32LE(12);
   const doc = JSON.parse(bytes.subarray(20,20+n).toString());
   fn(doc);
   const chars = Buffer.from(JSON.stringify(doc)), padded = Buffer.alloc(Math.ceil(chars.length/4)*4,32);
@@ -96,6 +97,83 @@ export function groove(depth) {
 }
 
 const relief = { sizes:[300],error:12,silhouette:{views:1,retry:false},depth:{on:true,pixels:1} };
+
+// Every triangle owns three vertices, as on a flat-shaded export.
+function faceted(radius,center,steps = 6) {
+  const positions = [], indices = [], normals = [];
+  function point(i,j) {
+    const b = j*Math.PI/steps, a = (i%(2*steps))*Math.PI/steps;
+    return j === 0 || j === steps ? [0,j ? -1 : 1,0] :
+      [Math.sin(b)*Math.cos(a),Math.cos(b),Math.sin(b)*Math.sin(a)];
+  }
+  function face(a,b,c) {
+    const u = b.map((x,k) => x-a[k]), v = c.map((x,k) => x-a[k]);
+    const n = [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    const len = Math.hypot(...n);
+    for (const p of [a,b,c]) {
+      indices.push(indices.length);
+      positions.push(...p.map((x,k) => center[k]+radius[k]*x));
+      normals.push(...n.map(x => x/len));
+    }
+  }
+  for (let j = 0; j < steps; j++) for (let i = 0; i < 2*steps; i++) {
+    const a = point(i,j), b = point(i+1,j), c = point(i,j+1), d = point(i+1,j+1);
+    if (j) face(a,b,c);
+    if (j < steps-1) face(c,b,d);
+  }
+  return { name:"facets",positions,indices,normals };
+}
+export const flatBall = () => glb([faceted([1,1,1],[0,0,0],24)]);
+export function assembly() {
+  const pieces = [faceted([0.38,0.42,0.24],[0,0,0],18),faceted([0.27,0.24,0.25],[0,0.6,0],16)];
+  for (const side of [-1,1]) for (const [x,y] of [[0.52,0.22],[0.59,-0.16],[0.18,-0.54],[0.2,-0.92]]) {
+    pieces.push(faceted([0.12,0.24,0.13],[x*side,y,0],22));
+  }
+  return glb(pieces);
+}
+
+// Shift only the front tile. The same screen point used to jump 180 pixels.
+function occlusion(shift) {
+  const corners = (x,r,z) => [x-r,-r,z,x+r,-r,z,x+r,r,z,x-r,r,z];
+  const pos = new Float32Array([...corners(0,0.5,-0.3),...corners(0,0.2,0.3),...corners(shift/300,0.2,0.3)]);
+  const back = [0,1,2,0,2,3], old = [...back,4,5,6,4,6,7], next = [...back,8,9,10,8,10,11];
+  const model = { parts:[{indices:old,double:false}],items:[{index:0,pos}] };
+  const depth = (a,b,radius) => {
+    model.parts[0].indices = a;
+    return measure(model,[b],300,{views:1,samples:2,depth:true,radius}).depth.error;
+  };
+  if (depth(old,next,0)<175 || depth(old,next,1)>0.001 ||
+      depth(old,back,1)<175 || depth(back,old,1)<175)
+    throw new Error("Depth should tolerate an edge shift but detect missing and added layers");
+  pos.set(corners(0,0.2,-0.3));
+  if (depth(old,next,1)>0.001 || depth(next,old,1)>0.001)
+    throw new Error("A newly exposed sliver of a formerly invisible layer is not a lost ridge");
+  return groove(0);
+}
+
+async function materialLine(kit) {
+  const left = patch(24), right = patch(24);
+  for (let i = 0; i < left.positions.length; i += 3) {
+    left.positions[i] = (left.positions[i]-1)/2;
+    right.positions[i] = (right.positions[i]+1)/2;
+  }
+  const bytes = modified(doc => {
+    doc.materials.push({name:"second"});
+    doc.meshes[1].primitives[0].material = 1;
+    doc.meshes[0].primitives.push(doc.meshes.pop().primitives[0]);
+    doc.nodes.pop();
+    doc.scenes[0].nodes.pop();
+  },glb([left,right]));
+  const {parts} = readGLB(bytes);
+  for (const p of parts) p.scale = 1;
+  const simplify = await reducer({parts,span:2},{normal:0.25,uv:1,borders:true,seams:"screen"});
+  const packed = readGLB(writeGLB(readGLB(bytes),simplify(1/40)));
+  const sides = packed.parts.map(p => [...new Set(p.indices)].flatMap(i =>
+    p.positions[3*i] === 0 ? [p.positions[3*i+1]] : []).sort((a,b) => a-b));
+  if (sides[0].length < 2 || sides[0].length >= 25 || String(sides[0]) !== String(sides[1]))
+    throw new Error("The shared material line must simplify on both sides together");
+  return [await kit.file("two.glb",bytes)];
+}
 const openPatch = () => glb([patch(158,0.65),box([0.03,0.02,0.03],[1.2,0.2,0.1])]);
 function closedPatch() {
   const walls = box([2,2,2],[0,0,-1]);
@@ -103,6 +181,11 @@ function closedPatch() {
   return glb([patch(158,0.65),walls,box([0.03,0.02,0.03],[1.2,0.2,0.1])]);
 }
 export default [
+  one("flat shaded sphere",flatBall,{sizes:[64],reduction:{least:30}},good),
+  one("lock every hard edge",flatBall,{sizes:[64],seams:"lock"},noSavings),
+  one("faceted assembly at forty pixels",assembly,{sizes:[40],reduction:{least:70}},good),
+  {name:"shared material and UV line",make:materialLine,set:{sizes:[40],reduction:{least:50}},expect:good},
+  one("occlusion shift inside a pixel",() => occlusion(0.75),relief,good),
   one("flipped sheet with face culling",() => winding(false),{sizes:[96],silhouette:{views:1}},good),
   one("flipped sheet with double sided material",() => winding(true),{sizes:[96],silhouette:{views:1}},good),
   one("two centimetre groove disappears inside outline",() => groove(0.02),relief,

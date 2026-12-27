@@ -81,17 +81,34 @@ export function scene(source, T) {
   return { items, span, parts };
 }
 
-// Lock splits at UV/material/normal seams, even when borders may move.
-function lockSplits(part, seen) {
-  const p = part.positions;
-  part.locks = new Uint8Array(part.count);
-  for (let i = 0; i < part.count; i++) {
-    if (!part.used[i]) continue;
-    const v = 3 * i, key = `${p[v]},${p[v+1]},${p[v+2]}`;
-    const old = seen.get(key);
-    if (old) old.locks[old.index] = part.locks[i] = 1;
-    else seen.set(key, { locks: part.locks, index: i });
+const LOCK = 1, PROTECT = 2;
+function different(stream,i,j) {
+  for (let k = 0; k < stream.n; k++) if (stream.value(i,k) !== stream.value(j,k)) return true;
+  return false;
+}
+
+// Keep UV and material sides distinct. A protected pair may collapse along
+// a seam together. A locked pair cannot move at all.
+function classify(parts,offsets,locks,mode) {
+  const seen = new Map(), aliases = [];
+  for (const [k,p] of parts.entries()) {
+    const join = Int32Array.from({ length:p.count },(_,i) => i);
+    aliases.push(join);
+    const uv = Object.keys(p.attrs).filter(s => s.startsWith("TEXCOORD_")).map(s => p.attrs[s]);
+    const rig = [...p.weights.flat(),...p.targets.map(t => t.POSITION).filter(Boolean)];
+    for (let i = 0; i < p.count; i++) {
+      if (!p.used[i]) continue;
+      const x = 3*i, a = p.positions, key = `${a[x]},${a[x+1]},${a[x+2]}`;
+      const id = offsets[k]+i, ref = seen.get(key);
+      if (!ref) { seen.set(key,{k,i,id}); continue; }
+      if (ref.k === k) join[i] = ref.i;
+      const fixed = mode === "lock" || (ref.k === k && rig.some(s => different(s,i,ref.i)));
+      const flag = fixed ? LOCK : ref.k !== k || uv.some(s => different(s,i,ref.i)) ? PROTECT : 0;
+      locks[id] |= flag;
+      locks[ref.id] |= flag;
+    }
   }
+  return aliases;
 }
 
 // Compare influence by joint number, since each vertex may order its four slots differently.
@@ -118,8 +135,7 @@ function skinLocks(part, step) {
 }
 
 // Keep at least one original triangle on every separate island.
-function islands(part) {
-  const parent = Int32Array.from({ length: part.count }, (_, i) => i);
+function islands(part,parent) {
   function root(i) {
     while (parent[i] !== i) {
       parent[i] = parent[parent[i]];
@@ -147,42 +163,80 @@ function islands(part) {
   };
 }
 
-function attributes(part, set) {
-  const columns = [], weights = [];
-  for (const [key, s] of Object.entries(part.attrs)) {
+function attributes(parts, offsets, count, set) {
+  const columns = [], weights = [], known = new Set();
+  for (const p of parts) for (const [key, s] of Object.entries(p.attrs)) {
     const w = key === "NORMAL" ? set.normal : key.startsWith("TEXCOORD_") ? set.uv : 0;
-    if (!w) continue;
+    if (!w || known.has(key)) continue;
+    known.add(key);
     requireData(columns.length + s.n <= 32, "format");
     for (let k = 0; k < s.n; k++) {
-      columns.push(i => s.value(i,k));
+      columns.push([key,k]);
       weights.push(w);
     }
   }
-  if (!columns.length) { columns.push(() => 0); weights.push(0); }
-  const data = new Float32Array(part.count * columns.length);
-  for (let i = 0; i < part.count; i++) for (let k = 0; k < columns.length; k++) data[i*columns.length+k] = columns[k](i);
+  if (!columns.length) weights.push(0);
+  const data = new Float32Array(count * weights.length);
+  for (const [k,p] of parts.entries()) for (const [j,[name,axis]] of columns.entries()) {
+    const s = p.attrs[name];
+    if (s) for (let i = 0; i < p.count; i++) data[(offsets[k]+i)*weights.length+j] = s.value(i,axis);
+  }
   return { data, weights };
+}
+
+// Submit all primitives of a mesh together. Two independent simplifications
+// can otherwise choose different points along the same material boundary.
+function meshReducer(parts,set,span) {
+  const offsets = [], original = parts.map(p => p.indices);
+  let count = 0, length = 0, scale = 0;
+  for (const p of parts) {
+    offsets.push(count);
+    count += p.count;
+    length += p.indices.length;
+    scale = Math.max(scale,p.scale);
+  }
+  const positions = new Float32Array(3*count), indices = new Uint32Array(length);
+  const locks = new Uint8Array(count), owner = new Uint32Array(count);
+  let at = 0;
+  for (const [k,p] of parts.entries()) {
+    const start = offsets[k];
+    positions.set(p.positions,3*start);
+    owner.fill(k,start,start+p.count);
+    for (const i of p.indices) indices[at++] = i+start;
+    p.locks = locks.subarray(start,start+p.count);
+    skinLocks(p,set.weightStep);
+  }
+  const aliases = classify(parts,offsets,locks,set.seams);
+  const keep = parts.map((p,i) => islands(p,aliases[i]));
+  const { data, weights } = attributes(parts,offsets,count,set);
+  const flags = ["PreserveFolds"];
+  if (set.borders) flags.push("LockBorder");
+  if (set.seams === "screen") flags.push("Permissive");
+  if (parts.some(p => p.used.includes(0))) flags.push("Sparse");
+  const size = scale * simplify.getScale(positions,3) / span;
+  return tolerance => {
+    if (!size || !tolerance || length <= 3) return original;
+    const [ids] = simplify.simplifyWithAttributes(indices,positions,3,data,weights.length,
+      weights,locks,3,tolerance/size,flags);
+    if (parts.length === 1) return [keep[0](ids)];
+    const local = parts.map(() => []);
+    for (let i = 0; i < ids.length; i += 3) {
+      const k = owner[ids[i]], base = offsets[k];
+      if (owner[ids[i+1]] !== k || owner[ids[i+2]] !== k) return original;
+      local[k].push(ids[i]-base,ids[i+1]-base,ids[i+2]-base);
+    }
+    return local.map((list,i) => keep[i](new Uint32Array(list)));
+  };
 }
 
 export async function reducer(model, set) {
   requireData(simplify.supported, "wasm");
   await simplify.ready;
-  const flags = ["PreserveFolds"];
-  if (set.borders) flags.push("LockBorder");
-  let previous, splits;
-  const reduce = model.parts.map(p => {
-    if (previous !== p.mesh) { splits = new Map(); previous = p.mesh; }
-    lockSplits(p,splits);
-    skinLocks(p,set.weightStep);
-    const keep = islands(p), { data, weights } = attributes(p,set);
-    const active = p.used.includes(0) ? flags.concat("Sparse") : flags;
-    const size = p.scale * simplify.getScale(p.positions, 3) / model.span;
-    return tolerance => {
-      if (!size || !tolerance || p.indices.length <= 3) return p.indices;
-      const [ids] = simplify.simplifyWithAttributes(p.indices, p.positions, 3, data, weights.length,
-        weights, p.locks, 3, tolerance / size, active);
-      return keep(ids);
-    };
-  });
-  return tolerance => reduce.map(f => f(tolerance));
+  const groups = new Map();
+  for (const p of model.parts) {
+    if (!groups.has(p.mesh)) groups.set(p.mesh,[]);
+    groups.get(p.mesh).push(p);
+  }
+  const reduce = Array.from(groups.values(),parts => meshReducer(parts,set,model.span));
+  return tolerance => reduce.flatMap(f => f(tolerance));
 }
