@@ -1123,7 +1123,8 @@ export async function run(job) {
 
     if (job.on("clipping")) {
       if (isLossy) {
-        job.unchecked("clipping", "lossy-codec");
+        // who asked for it has to know that it was not done; else the true peak is enough here
+        if (job.asked("clipping")) job.unchecked("clipping", "lossy-codec"); else job.fact("lossy-clipping");
       } else if (clip?.tooQuiet) {
         job.unchecked("clipping", "silent-audio");
       } else if (clip && clip.runs > 0) {

@@ -60,7 +60,8 @@
     "fact.video": "Video: {w}x{h}, {dur} s ({sampled} frames inspected, step {step} s)",
     "w.leading": "leading",
     "w.trailing": "trailing",
-    "no-video-track": "There is no picture in this file, only sound"
+    "no-video-track": "There is no picture in this file, only sound",
+    "lossy-clipping": "Flat-top clipping is looked for only in lossless sound (.wav, .flac); the true peak was measured"
   },
   "ru": {
     "name": "Звук и видео",
@@ -123,6 +124,7 @@
     "fact.video": "Картинка: {w}×{h}, {dur} с, просмотрено кадров {sampled}, через {step} с",
     "w.leading": "начальная",
     "w.trailing": "конечная",
-    "no-video-track": "В файле нет картинки, только звук"
+    "no-video-track": "В файле нет картинки, только звук",
+    "lossy-clipping": "Срезанные вершины ищем только в звуке без потерь (.wav, .flac); истинный пик измерен"
   }
 }

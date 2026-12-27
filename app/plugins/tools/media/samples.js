@@ -567,4 +567,38 @@ export default [
     set: { clipping: false, loop: false },
     expect: { verdict: "clean" },
   },
+  {
+    name: "clean lossy audio (.webm Opus) with default clipping enabled passes cleanly (true peak checked, flat-top noted as lossless-only)",
+    make: async (kit) => [await kit.file("voice_default.webm", webm([], { audioMs: 2000 }))],
+    set: { loop: false },
+    expect: { verdict: "clean" },
+  },
+  {
+    name: "clean moving WebM video without video preset (clipping still enabled) passes cleanly",
+    make: async (kit) => [
+      await kit.file("clean_default.webm", webm(["bright", "blue", "grey", "bright", "blue", "grey", "bright", "blue"], { frameMs: 250, audioMs: 2000 })),
+    ],
+    set: { loop: false, trim: false },
+    expect: { verdict: "clean" },
+  },
+  {
+    name: "explicit only: ['clipping', 'loudness'] on lossy audio still reports clipping unchecked",
+    make: async (kit) => [await kit.file("voice_explicit.webm", webm([], { audioMs: 2000 }))],
+    set: { only: ["clipping", "loudness"] },
+    expect: { verdict: "partly", unchecked: ["clipping"] },
+  },
+  {
+    name: "clipping named with the settings it has anyway: on lossy audio it is still reported unchecked",
+    make: async (kit) => [await kit.file("voice_named.webm", webm([], { audioMs: 2000 }))],
+    set: { loop: false, clipping: { as: "fault", run: 3 } },
+    expect: { verdict: "partly", unchecked: ["clipping"] },
+  },
+  {
+    name: "explicit only: ['clipping', 'peak'] on lossy video still reports clipping unchecked",
+    make: async (kit) => [
+      await kit.file("video_explicit.webm", webm(["bright", "blue", "grey", "bright", "blue", "grey"], { frameMs: 250, audioMs: 1500 })),
+    ],
+    set: { only: ["clipping", "peak"] },
+    expect: { verdict: "partly", unchecked: ["clipping"] },
+  },
 ];

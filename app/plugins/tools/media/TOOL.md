@@ -15,4 +15,4 @@
 
 **The answer.** `waveform.png` shows the audio envelope with shaded edge-silence regions, red peak/clipping markers, and LUFS/peak stats. Video files also output `strip.png` with timestamped thumbnails and `BLACK` / `FROZEN` badges on defective frames.
 
-**Not checked.** Lip-sync offset inside a track whose total audio and video lengths match, subtitle timing, or codecs Chromium does not bundle (e.g. ProRes, AC-3, DTS — those report `unchecked`).
+**Not checked.** Lip-sync offset inside a track whose total audio and video lengths match, subtitle timing, flat-top sample clipping on lossy formats (`.mp3`, `.ogg`, `.aac`, `.m4a`, `.opus`, `.mp4`, `.webm` — checked on lossless `.wav`/`.flac`; true peak still catches overs on lossy files), or codecs Chromium does not bundle (e.g. ProRes, AC-3, DTS — those report `unchecked`).
