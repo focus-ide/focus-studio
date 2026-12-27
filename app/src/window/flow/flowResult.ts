@@ -4,7 +4,9 @@ import type { FlowRun, FlowScheme } from "../../flowTypes.js";
 import { markdown } from "../explain/markdown.js";
 import { h } from "../helpers.js";
 import { t } from "../i18n.js";
-import { fileUrl, viewPicture } from "../pictureView.js";
+import { viewPictures } from "../pictureDrum.js";
+import { bare } from "../pictureSeries.js";
+import { fileUrl } from "../pictureView.js";
 import { aiMark } from "../subs.js";
 import { handAt } from "./flowHomes.js";
 import { fileTile, type FlowPartsApi, see, type Seen, sign } from "./flowParts.js";
@@ -116,6 +118,12 @@ export class ResultBox {
     if (on) this.fill(); else if (this.live) this.gone = window.setTimeout(() => { if (!this.inView) this.clear(); }, GONE_MS);
   }
 
+  /** One of the pictures over the page, the others that came out at its sides. */
+  private large(path: string) {
+    const items = this.out!.items, pics = items.flatMap(({ file: f, label }, i) => (f?.kind === "image" || f?.kind === "video" ? [{ path: f.path, name: f.name, kind: f.kind, n: i + 1, label: bare(f.name) === label ? label : `${label} \u00b7 ${f.name}` }] : []));
+    viewPictures(this.page, { title: t("flow.result"), rounds: [{ no: 1, all: items.length, pics }] }, path, (p) => this.api.chatThumb(p));
+  }
+
   private fill() {
     const x = this.out?.items[this.at], f = x?.file, turn = this.turn;
     if (!x || !this.inView || this.stage.childElementCount) return;
@@ -127,7 +135,7 @@ export class ResultBox {
     } else if (f.kind === "image") {
       const img = document.createElement("img");
       Object.assign(img, { src: fileUrl(f.path), alt: f.name, draggable: false });
-      img.addEventListener("click", () => viewPicture(this.page, f.path));
+      img.addEventListener("click", () => this.large(f.path));
       this.stage.append(img, name);
     } else if (f.kind === "video") {
       this.live = true;

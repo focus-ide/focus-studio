@@ -277,7 +277,11 @@ The one place to talk: everything the user writes goes there, everything the AIs
   themselves who does what.
 - Each message has a number and a time. Under an AI's message: copy, "Reply" (a quoted line above the box; Esc cancels),
   👍 / 👎 (that AI is told); under the user's own: copy. Copy takes the text only; every image has its own (the picture goes
-  to the clipboard). Scrolled up from the end, the chat shows a round arrow at the middle of its lower edge: a click takes to the latest messages.
+  to the clipboard). A click on a picture opens it large; several that came together open as a row ("Several pictures" below). Scrolled up from the end, the chat shows a round arrow at the middle of its lower edge: a click takes to the latest messages.
+- **Several pictures** given together - in a message, in a parcel of a workflow, in its result - open as a row: the one that was clicked in the middle, the others at its sides. The mouse wheel, dragging and
+  the left and right arrows turn it, Home and End go to its ends, a click on the middle one shows it at its full size (there the wheel zooms, dragging moves it, a click goes back), Esc, × or a click past
+  the pictures closes it. Over the row stand the rounds of the parcel (up and down arrows too): the same picture as it was in each. Under it is what was said of the picture, when the text with them numbers them.
+  Where the user is to choose among them, "Choose" marks the one in the middle in their square; the buttons of the square decide.
 - The message box: Enter or the round arrow sends, Shift+Enter is a new line; the paperclip attaches files, the microphone takes speech ("Voice input" below). The line above the box is dragged up for a
   higher one (up to 60% of the window), a double click on the line gives the usual height back; the tab keeps it, new tabs take the last one. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
@@ -910,7 +914,7 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
 - **"For each"** (a double frame): the same small scheme for every chapter, file or source, several side by side; above it stands how many are through. A click on one shows its course. In a series and
   here only what you mark is made again, the rest stands.
 - **A run.** The participant at work is lit; what it gave appears under its square, and a click opens a picture large. The rounds stay:
-  every version of a parcel can be looked at. When the work comes to the user's square, the tab calls them (yellow "!") and the square opens: pictures to
+  every version of a parcel can be looked at. Several pictures given together open as a row (see "Several pictures"). When the work comes to the user's square, the tab calls them (yellow "!") and the square opens: pictures to
   choose from, a field for words, a button for each decision. The field has the paperclip and the microphone too; while speech is recorded only Stop is in it, and a press on a decision stops it and sends what was said.
   Files may be pasted into both fields or dropped on the square: the AIs get them with the words, a video with its frames and its sound.
 - The decision may also be told to an AI in the chat; it passes it on. How the run goes on is seen on the scheme, not in the chat: there stand only its end with the pictures it made, a square

@@ -3,9 +3,10 @@
 import type { FlowCall, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
+import type { PicPack } from "../pictureDrum.js";
 import type { FlowApi } from "./flowApi.js";
 import { FlowField } from "./flowField.js";
-import { filesBox, fileTile, fileTiles, seeRow, sign } from "./flowParts.js";
+import { filesBox, fileTile, fileTiles, packOf, seeRow, sign } from "./flowParts.js";
 
 export class PersonSquare {
   readonly root = h("div", "flow-you");
@@ -36,7 +37,7 @@ export class PersonSquare {
       if (seen.length > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
       if (g.text) box.append(h("div", "flow-text", g.text));
       if (g.along?.length) box.append(fileTiles(id, page, api, g.along));
-      if (g.files.length) box.append(g === from ? this.choice(g, pick!.content.pick![1], !!s.parcels.find((p) => p.name === g.parcel)?.content.series) : fileTiles(id, page, api, g.files, g.fresh), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x));
+      if (g.files.length) box.append(g === from ? this.choice(g, pick!.content.pick![1], packOf(s, g, r.givens)) : fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, r.givens)), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x));
       this.root.append(box);
     }
 
@@ -63,21 +64,25 @@ export class PersonSquare {
     this.root.append(this.note, row);
   }
 
-  /** The files one or several of which are chosen: a click on a picture's mark takes it (with one to choose, instead of the other). */
-  private choice({ files, fresh }: FlowGiven, most: number, series: boolean): HTMLElement {
+  /** The files one or several of which are chosen: a click on a picture's mark takes it (with one to choose, instead of the other), and so does the
+   *  button beside it when it is looked at large. */
+  private choice({ files, fresh, round }: FlowGiven, most: number, pack: PicPack): HTMLElement {
+    const toggle = (no: number): string => {
+      this.say("");
+      const on = this.picked.has(no);
+      if (!on && this.picked.size >= most) { if (most > 1) { const why = t("flow.pickMost", { no: most }); this.say(why); return why; } this.picked.clear(); }
+      if (on) this.picked.delete(no); else this.picked.add(no);
+      draw();
+      return "";
+    };
+    const all: PicPack = { ...pack, choose: { round, on: (n) => this.picked.has(n), toggle } }, series = !!pack.series;
     const box = filesBox(files, "choice"), cells = files.map((f, i) => {
       const cell = h("div", "flow-pick"), mark = named(h("button", "flow-mark"), t("flow.choose", { no: i + 1 }));
       mark.innerHTML = sign("pick");
-      mark.addEventListener("click", () => {
-        this.say("");
-        const on = this.picked.has(i + 1);
-        if (!on && this.picked.size >= most) { if (most > 1) { this.say(t("flow.pickMost", { no: most })); return; } this.picked.clear(); }
-        if (on) this.picked.delete(i + 1); else this.picked.add(i + 1);
-        draw();
-      });
+      mark.addEventListener("click", () => toggle(i + 1));
       // over a picture its number, or its name in a series; a tile with a name of its own says only that it is new
       const pic = f.kind === "image" || f.kind === "video", now = fresh?.includes(i + 1), over = pic ? (series ? f.name.replace(/\.[^.]*$/, "") : String(i + 1)) : now ? t("flow.new") : series ? "" : String(i + 1);
-      cell.append(fileTile(this.id, this.page, this.api, f), ...(over ? [h("i", `${now ? "new" : ""}${pic ? "" : " edge"}`.trim(), over)] : []), mark);
+      cell.append(fileTile(this.id, this.page, this.api, f, all), ...(over ? [h("i", `${now ? "new" : ""}${pic ? "" : " edge"}`.trim(), over)] : []), mark);
       return cell;
     });
     const draw = () => cells.forEach((c, i) => { const on = this.picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });

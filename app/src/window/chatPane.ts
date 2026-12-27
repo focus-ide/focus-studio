@@ -20,7 +20,8 @@ import { Suggest, afterName } from "./suggest.js";
 import { mmss } from "./clips.js";
 import { copyButton } from "./copyButton.js";
 import { drag, h, named } from "./helpers.js";
-import { fileUrl, viewPicture } from "./pictureView.js";
+import { roundOf, viewPictures } from "./pictureDrum.js";
+import { fileUrl } from "./pictureView.js";
 import { VoiceInput } from "./voiceInput.js";
 
 /** New messages and the typing bubbles move this way: quick start, soft landing. */
@@ -524,7 +525,7 @@ export class ChatPane {
     el.append(meta);
     if (m.text) el.appendChild(this.textOf(m.text));
     if (m.images?.length) {
-      const imgs = h("div", "chat-imgs");
+      const imgs = h("div", "chat-imgs"), pack = { title: `${this.who(m.from)} #${m.n}`, rounds: [roundOf(m.images.map((path) => ({ path, name: "", kind: "image" })), 1, m.text)] };
       m.images.forEach((p, i) => {
         const img = document.createElement("img");
         // its final size first, from the image's size and the CSS limits (unknown: the largest box, the picture fit in it)
@@ -537,7 +538,7 @@ export class ChatPane {
         img.addEventListener("error", () => { // a thumbnail gone: the image itself
           if (img.dataset.near && !img.dataset.whole) { img.dataset.whole = "1"; img.src = fileUrl(p); }
         });
-        img.addEventListener("click", (e) => { e.stopPropagation(); viewPicture(this.page, p); });
+        img.addEventListener("click", (e) => { e.stopPropagation(); viewPictures(this.page, pack, p, (f) => this.api.chatThumb(f)); });
         // each image has its own copy icon: the picture itself onto the clipboard
         const cell = h("span", "chat-img");
         const copy = copyButton("chat-img-copy", t("chat.copyImage"), () => this.api.chatCopyImage(p));

@@ -8,9 +8,28 @@ const STEP = 26, PULL = .34;
 /** The wheel's turn that is one number. */
 const NOTCH = 100;
 /** Let go in motion, it runs on about this long (s), at first no faster than this (numbers a second). */
-const COAST = .9, FASTEST = 60;
+export const COAST = .9;
+const FASTEST = 60;
 /** The hand's speed at the release is that of its last moments (ms); under this (points a second) the hand stood still. */
 const RECENT = 80, STILL = 40;
+
+/** Where the hand was in its last moments, along one line. */
+export class Trail {
+  private readonly last: { y: number; at: number }[];
+  constructor(y: number, at: number) { this.last = [{ y, at }]; }
+  /** Of the earlier places stay the last moments' and one before them. */
+  add(y: number, at: number) {
+    while (this.last.length > 1 && at - this.last[1].at > RECENT) this.last.shift();
+    this.last.push({ y, at });
+  }
+  /** Points a second, the way the places grow; 0: it stood still. */
+  speed(): number {
+    const a = this.last[0], b = this.last.at(-1)!, v = b.at > a.at ? (b.y - a.y) / (b.at - a.at) * 1000 : 0;
+    return Math.abs(v) >= STILL ? v : 0;
+  }
+}
+/** How long (ms) the way takes when it is begun with this speed and slows down to its end (as the cube of what is left). */
+export const runOut = (way: number, speed: number) => Math.max(200, Math.min(1300, 3000 * way / speed));
 
 export class Drum {
   readonly el = h("div", "alarm-drum");
@@ -89,7 +108,7 @@ export class Drum {
   private letGo(speed: number) {
     const v = Math.max(-FASTEST, Math.min(FASTEST, speed));
     this.to = v > 0 ? Math.ceil(Math.max(this.to, this.pos) + v * COAST / 3) : Math.floor(Math.min(this.to, this.pos) + v * COAST / 3);
-    this.coast = { from: this.pos, at: performance.now(), ms: Math.max(200, Math.min(1300, 3000 * (this.to - this.pos) / v)), pow: 3 };
+    this.coast = { from: this.pos, at: performance.now(), ms: runOut(this.to - this.pos, v), pow: 3 };
     this.run();
   }
   /** One that still runs on stands at once where it was going. */
@@ -112,7 +131,7 @@ export class Drum {
 
   private hand() {
     const e = this.el;
-    let y0 = 0, from = 0, moved = false, wheel = 0, last: { y: number; at: number }[] = [];
+    let y0 = 0, from = 0, moved = false, wheel = 0, trail = new Trail(0, 0);
     e.addEventListener("pointerdown", (v) => {
       if (v.button) return;
       v.preventDefault();
@@ -126,20 +145,15 @@ export class Drum {
         if (was) this.turned(false); // it is the hand's from now on, whatever number it stands at
       }
       y0 = v.clientY; from = this.to; moved = false; this.dragging = true;
-      last = [{ y: y0, at: v.timeStamp }];
+      trail = new Trail(y0, v.timeStamp);
     });
     const at = (v: PointerEvent) => from + (y0 - v.clientY) / this.px;
-    /** Where the hand is now; of its earlier places stay the last moments' and one before them. */
-    const track = (v: PointerEvent) => {
-      while (last.length > 1 && v.timeStamp - last[1].at > RECENT) last.shift();
-      last.push({ y: v.clientY, at: v.timeStamp });
-    };
     e.addEventListener("pointermove", (v) => {
       if (!this.dragging) return;
       if (!v.buttons) { done(v); return; }
       if (!moved && Math.abs(y0 - v.clientY) < 3) return;
       moved = true;
-      track(v);
+      trail.add(v.clientY, v.timeStamp);
       this.to = at(v);
       this.set(this.wrap(this.to));
       this.run();
@@ -149,9 +163,9 @@ export class Drum {
       this.dragging = false;
       if (!moved) { e.focus(); return; }
       if (v.type === "pointerup") this.to = at(v);
-      track(v);
-      const speed = v.timeStamp > last[0].at ? (last[0].y - v.clientY) / (v.timeStamp - last[0].at) * 1000 : 0;
-      if (Math.abs(speed) >= STILL) { this.letGo(speed / this.px); return; }
+      trail.add(v.clientY, v.timeStamp);
+      const speed = -trail.speed();
+      if (speed) { this.letGo(speed / this.px); return; }
       this.to = Math.round(this.to);
       this.set(this.wrap(this.to));
       this.run();

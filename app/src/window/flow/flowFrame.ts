@@ -8,14 +8,15 @@ import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
 import { familyName } from "../llmIcons.js";
 import { doingText, familyClass } from "../members.js";
-import { fileUrl, viewPicture } from "../pictureView.js";
+import { viewPictures } from "../pictureDrum.js";
+import { fileUrl } from "../pictureView.js";
 import { aiMark } from "../subs.js";
 import type { FlowApi } from "./flowApi.js";
 import { CopyTabs } from "./flowCopies.js";
 import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./flowHomes.js";
 import { across, CLEAR, type Door, down, type FlowLine, type FlowPlan, type HeadLine, OPEN_WIDE, wire } from "./flowLayout.js";
 import { along, ease, Fold, type Moving } from "./flowMoves.js";
-import { focusMark, givensView, holdsLine, parcelChip, parcelColors, see, sign } from "./flowParts.js";
+import { focusMark, givensView, holdsLine, packOf, parcelChip, parcelColors, see, sign } from "./flowParts.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
 import { cameOut, doorOf, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
@@ -497,7 +498,7 @@ export class FlowFrame {
     if (pic) { const img = document.createElement("img"); img.alt = f.name; void this.api.chatThumb(f.path).catch(() => f.path).then((p) => { img.src = fileUrl(p); }); el.append(img); }
     else { if (f) el.innerHTML = sign("file"); el.append(h("span", "", f ? f.name : line)); }
     el.title = f ? t("flow.see", { file: f.name }) : `${g.parcel}: ${line}`;
-    el.addEventListener("click", (e) => { e.stopPropagation(); if (pic) viewPicture(this.page, f.path); else if (f) see(this.id, this.page, this.api, [{ path: f.path, label: f.name }]); else this.openParcel(s, r, g.parcel, el); });
+    el.addEventListener("click", (e) => { e.stopPropagation(); if (pic) viewPictures(this.page, packOf(s, g, r.givens), f.path, (p) => this.api.chatThumb(p)); else if (f) see(this.id, this.page, this.api, [{ path: f.path, label: f.name }]); else this.openParcel(s, r, g.parcel, el); });
     return el;
   }
   /** The AIs at a call of a square. */

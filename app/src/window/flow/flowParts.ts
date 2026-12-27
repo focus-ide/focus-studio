@@ -3,7 +3,8 @@ import type { FlowFile, FlowGiven, FlowParcel, FlowScheme } from "../../flowType
 import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
 import { clock } from "../members.js";
-import { fileUrl, viewPicture } from "../pictureView.js";
+import { type PicPack, roundOf, turns, viewPictures } from "../pictureDrum.js";
+import { fileUrl } from "../pictureView.js";
 
 export interface FlowPartsApi {
   chatThumb(file: string): Promise<string>;
@@ -78,8 +79,14 @@ export function seeRow(id: string, page: HTMLElement, api: FlowPartsApi, g: Flow
   return row.childElementCount ? row : undefined;
 }
 
-/** A file: a picture as itself (a click: large), a video by its first frame, anything else by its name (a click: in the Result frame). */
-export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pick<FlowFile, "name" | "path" | "kind">): HTMLElement {
+/** The pictures of a parcel to be looked at one after another, through all the rounds it was given in. */
+export function packOf(s: FlowScheme, g: FlowGiven, givens: FlowGiven[]): PicPack {
+  const same = givens.filter((x) => x.parcel === g.parcel && x.from === g.from), rounds = same.includes(g) ? same : [g];
+  return { title: g.parcel, round: g.round, rounds: rounds.map((x) => roundOf(x.files, x.round, x.text, x.fresh)), ...(s.parcels.find((p) => p.name === g.parcel)?.content.series ? { series: true } : {}) };
+}
+/** A file: a picture as itself (a click: large, with those of its pack at its sides), a video by its first frame, anything else by its name (a click: in the Result frame). */
+export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pick<FlowFile, "name" | "path" | "kind">, pack: PicPack = { rounds: [roundOf([f])] }): HTMLElement {
+  const look = () => viewPictures(page, pack, f.path, (p) => api.chatThumb(p));
   const el = h("div", `flow-file ${f.kind === "image" ? "pic" : ""}`.trim());
   el.title = f.name;
   if (f.kind === "image") {
@@ -88,7 +95,7 @@ export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pi
     img.draggable = false;
     img.addEventListener("error", () => { if (!img.dataset.whole) { img.dataset.whole = "1"; img.src = fileUrl(f.path); } });
     void api.chatThumb(f.path).catch(() => f.path).then((p) => { img.src = fileUrl(p); });
-    img.addEventListener("click", (e) => { e.stopPropagation(); viewPicture(page, f.path); });
+    img.addEventListener("click", (e) => { e.stopPropagation(); look(); });
     el.append(img);
   } else {
     const b = h("button", "flow-doc"), dir = named(h("button", "flow-dir"), t("flow.reveal", { file: f.name }));
@@ -100,7 +107,7 @@ export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pi
     } else b.innerHTML = sign("file");
     b.append(h("span", "", f.name));
     b.title = t("flow.see", { file: f.name });
-    b.addEventListener("click", (e) => { e.stopPropagation(); see(id, page, api, [{ path: f.path, label: f.name }]); });
+    b.addEventListener("click", (e) => { e.stopPropagation(); if (f.kind === "video" && turns(pack)) look(); else see(id, page, api, [{ path: f.path, label: f.name }]); });
     dir.innerHTML = sign("folder");
     dir.addEventListener("click", (e) => { e.stopPropagation(); api.flowReveal(id, f.path); });
     el.append(b, dir);
@@ -109,9 +116,9 @@ export function fileTile(id: string, page: HTMLElement, api: FlowPartsApi, f: Pi
 }
 /** Where the tiles go; a few pictures stand large. */
 export const filesBox = (files: FlowFile[], cls = "") => h("div", `flow-files ${cls}${files.length < 4 && files.every((f) => f.kind === "image") ? " few" : ""}`);
-export function fileTiles(id: string, page: HTMLElement, api: FlowPartsApi, files: FlowFile[], fresh?: number[]): HTMLElement {
+export function fileTiles(id: string, page: HTMLElement, api: FlowPartsApi, files: FlowFile[], fresh?: number[], pack: PicPack = { rounds: [roundOf(files)] }): HTMLElement {
   const box = filesBox(files);
-  box.append(...files.map((f, i) => { const el = fileTile(id, page, api, f); if (fresh?.includes(i + 1)) el.append(h("i", "flow-new", t("flow.new"))); return el; }));
+  box.append(...files.map((f, i) => { const el = fileTile(id, page, api, f, pack); if (fresh?.includes(i + 1)) el.append(h("i", "flow-new", t("flow.new"))); return el; }));
   return box;
 }
 
@@ -132,7 +139,7 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
     if (p.content.hidden && !over) { one.append(h("div", "flow-none", t("flow.hidden"))); box.append(one); continue; }
     if (g.text) one.append(h("div", "flow-text", g.text));
     if (g.along?.length) one.append(fileTiles(id, page, api, g.along));
-    if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
+    if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, givens)), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
     if (!g.text && !g.files.length && !g.along?.length) one.append(h("div", "flow-none", t("flow.sign")));
     box.append(one);
   }
