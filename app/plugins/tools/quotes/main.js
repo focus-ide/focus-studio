@@ -189,8 +189,39 @@ const UNIT_TABLE = {
 };
 
 const CURRENCY_NORM = {
-  "$": "USD", usd: "USD", "€": "EUR", eur: "EUR", "£": "GBP", gbp: "GBP", "₽": "RUB", rub: "RUB", "¥": "JPY", jpy: "JPY",
+  "$": "USD", usd: "USD", "€": "EUR", eur: "EUR", "£": "GBP", gbp: "GBP", "₽": "RUB", rub: "RUB", "руб": "RUB", "¥": "JPY", jpy: "JPY",
 };
+
+/** "руб.", "рублей", "dollars" as the sign of the same money; undefined: not money. */
+const currencyOf = (word) => CURRENCY_NORM[word] ?? (word.startsWith("рубл") ? "RUB" : /^(доллар|dollar)/.test(word) ? "USD" : /^(евро|euro)/.test(word) ? "EUR" : undefined);
+/** 1.25M, $3B, 10K, written close to the number: how many noughts. A capital M is never metres; "4K" and "3B" alone are names, not numbers. */
+const shortMag = (word, num, money) => (word === "M" ? 6 : word === "B" && (money || /[.,]/.test(num)) ? 9 : /^[Kk]$/.test(word) && (money || num.length > 1) ? 3 : 0);
+
+const MAG_TABLE = {
+  "тыс": 3, "тысяч": 3, "тысяча": 3, "тысячи": 3, "тысяче": 3, "тысячу": 3, "тысячей": 3,
+  "млн": 6, "миллион": 6, "миллиона": 6, "миллионов": 6, "миллиону": 6, "миллионом": 6, "миллионе": 6, "миллионам": 6, "миллионами": 6, "миллионах": 6,
+  "млрд": 9, "миллиард": 9, "миллиарда": 9, "миллиардов": 9, "миллиарду": 9, "миллиардом": 9, "миллиарде": 9, "миллиардам": 9, "миллиардами": 9, "миллиардах": 9,
+  "трлн": 12, "триллион": 12, "триллиона": 12, "триллионов": 12, "триллиону": 12, "триллионом": 12, "триллионе": 12, "триллионам": 12, "триллионами": 12, "триллионах": 12,
+  thousand: 3, thousands: 3, million: 6, millions: 6, mln: 6, mn: 6, billion: 9, billions: 9, bln: 9, bn: 9, trillion: 12, trillions: 12,
+};
+
+function scaleDecStr(decStr, exp10) {
+  if (!exp10 || decStr === "0") return decStr;
+  const sign = decStr.startsWith("-") ? "-" : "";
+  const body = sign ? decStr.slice(1) : decStr;
+  const dot = body.indexOf(".");
+  const digits = (dot >= 0 ? body.slice(0, dot) + body.slice(dot + 1) : body).replace(/^0+/, "") || "0";
+  if (digits === "0") return "0";
+  const fracLen = dot >= 0 ? body.length - dot - 1 : 0;
+  const shift = exp10 - fracLen;
+  let plain;
+  if (shift >= 0) plain = digits + "0".repeat(shift);
+  else {
+    const pos = digits.length + shift;
+    plain = pos > 0 ? `${digits.slice(0, pos)}.${digits.slice(pos)}` : `0.${"0".repeat(-pos)}${digits}`;
+  }
+  return toDecStr(sign, plain);
+}
 
 const EXTRA_UNITS = new Set(["px", "pt", "fps", "db", "dbfs", "dbtp", "lufs", "rpm", "dpi", "ppi", "v", "mv", "kv", "a", "ma", "w", "kw", "mw", "bps", "kbps", "mbps", "gbps", "°c", "°f"]);
 
@@ -230,7 +261,7 @@ function toDecStr(sign, clean) {
 
 /** Parse numeric string into exact canonical decimal string decStr (plus altDecStr when d,ddd / d.ddd is genuinely ambiguous). */
 function parseLocaleNum(raw, style = "unknown") {
-  const s = raw.replace(/[\u00A0\u202F]/g, "").replace(/\u2212/g, "-");
+  const s = raw.replace(/[ \u00A0\u202F]/g, "").replace(/\u2212/g, "-");
   const sign = s.startsWith("-") ? "-" : "";
   const body = s.replace(/^[+-]/, "");
   let clean, altClean = null;
@@ -372,8 +403,14 @@ function extractNumbersFromText(text, { minValue = 0, skipDocSyntax = false, isC
   const out = [];
   let inFence = false;
   const csvDelim = isCsv && (lines[0]?.split(";").length ?? 0) > (lines[0]?.split(",").length ?? 0) ? ";" : ",";
-  // Note: only NBSP (\u00A0, \u202F), comma, or dot are allowed as thousands separators — plain ASCII space never merges "300 120" into 300120
-  const re = /([$€£₽¥])?[\u00A0\u202F ]?(?<![\p{L}\d_.#:])((?:(?<![\p{L}\d)\]])[-\u2212])?(?:\d+(?:[\u00A0\u202F,.]\d{3})*(?:[.,]\d+)?|\d+(?:[.,]\d+)?))(?:[\u00A0\u202F ]?([$€£₽¥]|%|°[CF]|usd|eur|gbp|rub|jpy|ghz|mhz|khz|hz|ггц|мгц|кгц|гц|mm|cm|km|mg|kg|ml|ms|sec|min|kb|mb|gb|kbps|mbps|gbps|bps|fps|dbfs|dbtp|db|lufs|px|pt|rpm|dpi|ppi|mv|kv|ma|kw|mw|m|g|l|s|h|v|a|w|мм|см|км|мг|кг|мл|мс|сек|мин|кб|мб|гб|м|г|л|с|ч)(?![\p{L}\d]))?(?![\p{L}\d_])/giu;
+  // Space-grouped thousands ([1-9]\d{0,2}(?: \d{3})+) recognize "1 500 000" without merging 4-digit years ("2024 2026") or multi-space columns
+  const re = /([$€£₽¥])?[\u00A0\u202F ]?(?<![\p{L}\d_.#:])((?:(?<![\p{L}\d)\]])[-\u2212])?(?:[1-9]\d{0,2}(?:[ \u00A0\u202F]\d{3})+(?:[.,]\d+)?|\d+(?:[\u00A0\u202F,.]\d{3})*(?:[.,]\d+)?|\d+(?:[.,]\d+)?))(?:[\u00A0\u202F ]?(тыс\.?|тысяч[аеиу]?|тысячей|млн\.?|миллион(?:а|ов|у|ом|е|ам|ами|ах)?|млрд\.?|миллиард(?:а|ов|у|ом|е|ам|ами|ах)?|трлн\.?|триллион(?:а|ов|у|ом|е|ам|ами|ах)?|thousands?|millions?|mln\.?|mn\.?|billions?|bln\.?|bn\.?|trillions?)(?![\p{L}\d]))?(?:[\u00A0\u202F ]?([$€£₽¥]|%|°[CF]|usd|eur|gbp|rub|рубл(?:ь|я|ей|ю|[её]м|ями|ям|ях|и|е)|руб\.?|доллар(?:ами|ам|ах|а|ов|у|ом|е|ы)?|dollars?|евро|euros?|jpy|ghz|mhz|khz|hz|ггц|мгц|кгц|гц|mm|cm|km|mg|kg|ml|ms|sec|min|kb|mb|gb|kbps|mbps|gbps|bps|fps|dbfs|dbtp|db|lufs|px|pt|rpm|dpi|ppi|mv|kv|ma|kw|mw|m|g|l|s|h|v|a|w|k|b|мм|см|км|мг|кг|мл|мс|сек|мин|кб|мб|гб|м|г|л|с|ч)(?![\p{L}\d]))?(?![\p{L}\d_])/giu;
+  const ruMonth = "(?:январ[яье]|янв\\.?|феврал[яье]|фев\\.?|март[ае]?|мар\\.?|апрел[яье]|апр\\.?|ма[яйе]|июн[яье]|июл[яье]|август[ае]?|авг\\.?|сентябр[яье]|сент?\\.?|октябр[яье]|окт\\.?|ноябр[яье]|нояб?\\.?|декабр[яье]|дек\\.?)";
+  const enMonth = "(?:january|jan\\.?|february|feb\\.?|march|mar\\.?|april|apr\\.?|may|june|jun\\.?|july|jul\\.?|august|aug\\.?|september|sept?\\.?|october|oct\\.?|november|nov\\.?|december|dec\\.?)";
+  const dateDayMonthRe = new RegExp(`(?<![\\p{L}\\d])(?:[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:\\s*[-–—]\\s*(?:[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?)?\\s+(?:${ruMonth}|${enMonth})(?![\\p{L}\\d])(?:\\s*,?\\s*(?:1[89]\\d{2}|2[01]\\d{2})(?:\\s*(?:г\\.?|года?|году))?(?![\\p{L}\\d]))?`, "giu");
+  const dateEnMonthDayRe = new RegExp(`(?<![\\p{L}\\d])${enMonth}(?![\\p{L}\\d])\\s+(?:[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:\\s*[-–—]\\s*(?:[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?)?(?:\\s*,\\s*(?:1[89]\\d{2}|2[01]\\d{2})(?![\\p{L}\\d]))?(?![\\p{L}\\d%$€£₽¥]|[.,]\\d)(?!\\s*(?:%|[$€£₽¥]|usd|eur|gbp|rub|jpy|million|billion|thousand|mm|cm|km|mg|kg|ml|ms|sec|min|kb|mb|gb|hz|khz|mhz|ghz|px|pt|fps|db|dbfs|lufs|m|g|l|s|h)(?![\\p{L}\\d]))`, "giu");
+  const dateMonthYearRe = new RegExp(`(?<![\\p{L}\\d])(?:${ruMonth}|${enMonth})(?![\\p{L}\\d])\\s+(?:1[89]\\d{2}|2[01]\\d{2})(?:\\s*(?:г\\.?|года?|году)(?![\\p{L}\\d])|(?=\\s*(?:[,.;:)!?\\]»"'\\u2013\\u2014-]|$)))`, "giu");
+  const docRefRe = /(?<![\p{L}\d_])(?:рис\.?|рисун(?:ок|ке|ка|ку|ком)?|табл\.?|таблиц[аеуы]?|разд\.?|раздел[аеу]?|гл\.?|глав[аеуы]?|прил\.?|приложени[еяию]|стр\.?|страниц[аеуы]?|пп?\.|пункт[аеу]?|схем[аеуы]?|слайд[аеу]?|листинг[аеу]?|формул[аеуы]?|fig\.?|figs\.?|figure|figures|tab\.?|tbl\.?|table|tables|sec\.?|sect\.?|section|sections|ch\.?|chap\.?|chapter|chapters|app\.?|appendix|eq\.?|eqn\.?|equation|equations|listing|listings|slide|slides|page|pages|pp?\.|§)\s*(?:№|#)?\s*\d+(?:\.\d+)*(?:\s*[-–—]\s*\d+(?:\.\d+)*)?(?![\p{L}\d%$€£₽¥]|[.,]\d|[ \u00A0\u202F]\d{3}(?!\d))(?!\s*(?:%|[$€£₽¥]|руб\.?|usd|eur|gbp|rub|jpy|млн|млрд|тыс|трлн|million|billion|thousand|mm|cm|km|mg|kg|ml|ms|sec|min|kb|mb|gb|hz|khz|mhz|ghz|px|pt|fps|db|dbfs|lufs|мм|см|км|мг|кг|мл|мс|сек|мин|кб|мб|гб|гц|кгц|мгц|ггц|м|г|л|с|ч)(?![\p{L}\d]))/giu;
 
   lines.forEach((raw, idx) => {
     const trimmed = raw.trim();
@@ -384,7 +421,7 @@ function extractNumbersFromText(text, { minValue = 0, skipDocSyntax = false, isC
     const segments = isCsv ? splitCsvLine(raw, csvDelim) : [raw];
 
     for (const seg of segments) {
-      let line = seg;
+      let line = seg.replace(/(?<![\p{L}\d_])([1-9]\d*)[xX]([1-9]\d*)(?![\p{L}\d_])/gu, "$1 × $2");
       if (skipDocSyntax) {
         line = line
           .replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+(?:\d+(?:\.\d+)*\.?\s+)?)/, "")
@@ -394,23 +431,28 @@ function extractNumbersFromText(text, { minValue = 0, skipDocSyntax = false, isC
           .replace(/https?:\/\/\S+/g, " ")
           .replace(/\b[\w./-]+\.(?:md|txt|js|ts|py|cs|json|csv|html|yml|yaml)(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)?/gi, " ")
           .replace(/\b(?:line|lines|строк[аеиу]?)\s+\d+(?:\s*[-–]\s*\d+)?/giu, " ")
+          .replace(docRefRe, " ")
           .replace(/(?<!\d)(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4}|\d{1,2}\/\d{1,2}\/\d{4})(?!\d)/g, " ")
+          .replace(dateDayMonthRe, " ")
+          .replace(dateEnMonthDayRe, " ")
+          .replace(dateMonthYearRe, " ")
           .replace(/(?<!\d)\d+\.\d+\.\d+(?:\.\d+)*(?:-[\w.-]+)?/g, " ")
           .replace(/\bv\d+\.\d+(?:\.\d+)*/gi, " ");
       }
       for (const m of line.matchAll(re)) {
         const preCur = m[1] ?? "";
         const numRaw = m[2];
-        let postTok = m[3] ?? "";
+        const magRaw = m[3] ?? "";
+        let postTok = m[4] ?? "";
         const matchEnd = m.index + m[0].length;
         const afterText = line.slice(matchEnd, matchEnd + 8);
 
         // Narrow Russian exceptions: "г."/"г" ONLY after 4-digit year 1800..2200 (never "500 г."); "с <digit>" is preposition "from"
         if (postTok) {
-          const pl = postTok.toLowerCase();
-          if (pl === "г" && /^\d{4}$/.test(numRaw) && Number(numRaw) >= 1800 && Number(numRaw) <= 2200) {
+          const pl = postTok.replace(/\.$/, "").toLowerCase();
+          if (pl === "г" && !magRaw && /^\d{4}$/.test(numRaw) && Number(numRaw) >= 1800 && Number(numRaw) <= 2200) {
             postTok = "";
-          } else if (pl === "с" && /^\s+\d/.test(afterText)) {
+          } else if (pl === "с" && !magRaw && /^\s+\d/.test(afterText)) {
             postTok = "";
           }
         }
@@ -418,33 +460,52 @@ function extractNumbersFromText(text, { minValue = 0, skipDocSyntax = false, isC
         const parsed = parseLocaleNum(numRaw, style);
         if (!Number.isFinite(parsed.val)) continue;
 
-        const curKey = preCur ? CURRENCY_NORM[preCur.toLowerCase()] : (postTok && CURRENCY_NORM[postTok.toLowerCase()]);
-        const unitLower = !curKey && postTok ? postTok.toLowerCase() : "";
+        const short = magRaw || !m[0].endsWith(numRaw + postTok) ? 0 : shortMag(postTok, numRaw, !!preCur);
+        if (!short && /^[kb]$/i.test(postTok)) continue;
+        const magExp = short || (magRaw ? (MAG_TABLE[magRaw.replace(/\.$/, "").toLowerCase()] ?? 0) : 0);
+        const decStr = magExp ? scaleDecStr(parsed.decStr, magExp) : parsed.decStr;
+        const altDecStr = parsed.altDecStr !== null ? (magExp ? scaleDecStr(parsed.altDecStr, magExp) : parsed.altDecStr) : null;
+        const isInt = !decStr.includes(".");
+        const scaledVal = Number(decStr);
+        if (!Number.isFinite(scaledVal)) continue;
+
+        const postKey = postTok && !short ? postTok.replace(/\.$/, "").toLowerCase() : "";
+        const curKey = preCur ? CURRENCY_NORM[preCur.toLowerCase()] : (postKey && currencyOf(postKey));
+        const unitLower = !curKey && postKey ? postKey : "";
         const spec = unitLower ? UNIT_TABLE[unitLower] : null;
         const extraUnit = !curKey && !spec && unitLower && EXTRA_UNITS.has(unitLower) ? unitLower : "";
 
         const hasUnit = Boolean(curKey || spec || extraUnit);
-        if (skipDocSyntax && !hasUnit && parsed.isInt && parsed.val >= 0 && parsed.val < minValue) continue;
+        if (skipDocSyntax && !hasUnit && isInt && scaledVal >= 0 && scaledVal < minValue) continue;
 
         const dim = curKey ? `cur:${curKey}` : spec ? spec[0] : extraUnit ? `unit:${extraUnit}` : "num";
         const unitScale = spec ? spec[1] : 1;
-        const baseVal = spec ? parsed.val * spec[1] : parsed.val;
-        const rawTok = `${preCur}${numRaw}${postTok ? (m[0].includes(" ") ? " " : "") + postTok : ""}`.trim();
+        const baseVal = spec ? scaledVal * spec[1] : scaledVal;
+        const rawTok = `${preCur}${numRaw}${magRaw ? ` ${magRaw}` : ""}${postTok ? (m[0].includes(" ") ? " " : "") + postTok : ""}`.trim();
         // O(1) local window around match; restrict metricCategory to the current sentence/clause and plain dim==="num"
         const winStart = Math.max(0, m.index - 50), winEnd = Math.min(line.length, matchEnd + 50);
         const localWin = collapseWs(line.slice(winStart, winEnd));
         const beforeClause = line.slice(winStart, m.index).split(/[.!?;]/).pop() ?? "";
         const afterClause = line.slice(matchEnd, winEnd).split(/[.!?;]/)[0] ?? "";
         const clauseText = `${beforeClause} ${afterClause}`;
+        // Plain ASCII space-separated 3-digit groups without leading zeros (e.g. "640 480") may be either one number (640480) or separate numbers (640, 480)
+        const plainParts = !hasUnit && !magExp && isInt && numRaw.includes(" ") && !/[\u00A0\u202F.,-]/.test(numRaw)
+          ? numRaw.split(" ")
+          : null;
+        const spaceParts = plainParts && plainParts.length >= 2 && plainParts.every((pt) => /^[1-9]\d*$/.test(pt))
+          ? plainParts.map((pt) => ({ raw: pt, decStr: pt, val: Number(pt), isInt: true }))
+          : null;
+
         out.push({
           raw: rawTok,
           val: baseVal,
           dim,
           unitScale,
-          isInt: parsed.isInt,
-          decStr: parsed.decStr,
-          altDecStr: parsed.altDecStr,
+          isInt,
+          decStr,
+          altDecStr,
           ambiguous: parsed.ambiguous,
+          spaceParts,
           line: idx + 1,
           cited: lineCited,
           metricCat: dim === "num" ? metricCategoryOf(clauseText) : null,
@@ -1082,6 +1143,19 @@ export async function run(job) {
         if (match) {
           evidence.numbers.push({ ...num, status: "ok", found: { file: match.file, line: match.line, raw: match.raw } });
           continue;
+        }
+
+        // If a plain ASCII space-grouped number (e.g. "640 480") has no merged match, accept only when EVERY group (including < minValue) exists separately in sources
+        if (num.spaceParts) {
+          const partHits = num.spaceParts.map((sp) => {
+            if (ignoreNums.has(sp.raw)) return { file: "", line: 0, raw: sp.raw };
+            const pHits = lookupMatches({ dim: "num", unitScale: 1, decStr: sp.decStr, val: sp.val }, scopeIdx).valueMatches;
+            return pHits.find((sn) => (!num.metricCat || !sn.metricCat || sn.metricCat === num.metricCat) && !sn.ambiguous && !sn.isAlt);
+          });
+          if (partHits.every(Boolean)) {
+            evidence.numbers.push({ ...num, status: "ok", found: partHits.map((h) => ({ file: h.file, line: h.line, raw: h.raw })) });
+            continue;
+          }
         }
 
         let near = valueMatches[0] ?? null;

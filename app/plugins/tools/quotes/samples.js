@@ -396,4 +396,44 @@ He writes: “the 'scratch folder' is the only place”.
     make: async (kit) => [`document=${await kit.file("report.md", `> Every temporary file goes into the scratch folder.\n`)}`, `sources=${await kit.file("old.txt", new Uint8Array([207, 240, 232, 226, 229, 242]))}`],
     expect: { verdict: "partly", unchecked: ["quote", "number", "link"] },
   },
+  {
+    name: "space-grouped '1 500 000' and '1,5 млн' match 1500000 and each other, while '1,6 млн' is caught",
+    make: async (kit) => [
+      `document=${await kit.file("report.md", `Охват составил 1,5 млн, бюджет — 1 500 000 ₽ ($2.5 million). Заявлено 1,6 млн.\n`)}`,
+      `sources=${await kit.file("spec.md", `Охват: 1 500 000. Бюджет: 1,5 млн руб. ($2,500,000).\n`)}`,
+    ],
+    expect: { verdict: "look", finds: { number: 1 } },
+  },
+  {
+    name: "written-out dates ('27 декабря 2026', 'Published December 27, 2026.', 'декабрь 2026 г.') and refs ('рис. 12', 'табл. 14', 'Fig. 15') pass, while 'в мае 2000 обращений' and 'Объём таблицы 1,5 млн' are checked",
+    make: async (kit) => [
+      `document=${await kit.file("report.md", `Published December 27, 2026. On December 27, see рис. 12, табл. 14, п. 16, Fig. 15, Section 2.3 (декабрь 2026 г.). Объём таблицы 1,5 млн строк. В мае 2000 обращений.\n`)}`,
+      `sources=${await kit.file("spec.md", `Объём: 1 500 000 строк.\n`)}`,
+    ],
+    expect: { verdict: "look", finds: { number: 1 } },
+  },
+  {
+    name: "money in words and short thousands: '2,4 миллиарда рублей', '1.25M', '$3B', '10K' are what the source says; '1.5M' and 'M' for metres are not mixed up",
+    make: async (kit) => [
+      `document=${await kit.file("report.md", `Выручка 2,4 миллиарда рублей, то есть 2400 млн руб. There are 1.25M users, $3B in sales, 10K rows and a pipe of 12 m. A video in 4K. Not 1.5M users.\n`)}`,
+      `sources=${await kit.file("spec.md", `Выручка 2,4 млрд ₽. Users: 1,250,000. Sales: 3 billion dollars. Rows: 10 000. Pipe: 12 m.\n`)}`,
+    ],
+    expect: { verdict: "look", finds: { number: 1 } },
+  },
+  {
+    name: "space-separated pair '640 480' passes when 640 and 480 are in source, while '640 999' is caught",
+    make: async (kit) => [
+      `document=${await kit.file("report.md", `Поддерживается 640 480, но не 640 999.\n`)}`,
+      `sources=${await kit.file("spec.md", `Resolution: 640x480.\n`)}`,
+    ],
+    expect: { verdict: "look", finds: { number: 1 } },
+  },
+  {
+    name: "space-grouped '1 500' and '500' do not falsely match '2 500' in source",
+    make: async (kit) => [
+      `document=${await kit.file("report.md", `Продано 1 500 и ещё 500.\n`)}`,
+      `sources=${await kit.file("spec.md", `Продано 2 500.\n`)}`,
+    ],
+    expect: { verdict: "look", finds: { number: 2 } },
+  },
 ];
