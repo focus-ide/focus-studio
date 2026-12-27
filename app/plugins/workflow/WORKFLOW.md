@@ -155,7 +155,7 @@ Settle an AI in the narrowest block in which it is needed; one that is needed in
 - It knows nothing of what was done elsewhere but what its calls bring: the parcels and `shows`.
 - A square out of its reach is an error, which names the block to declare it in.
 - In blocks side by side two AIs may have one name: they are two, each with its own prompt and conversation. Where one lives within the reach of the other they need different names.
-- The user sees each AI as an oval in the head of its block, dimmed once it has done its part.
+- The user sees each AI as an oval: in the head of the outer block, or under the head of its open stage, at the left side. It is dimmed once it has done its part.
 
 ## How a run goes
 

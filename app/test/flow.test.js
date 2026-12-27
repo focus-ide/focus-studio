@@ -614,7 +614,7 @@ test("a stage: where the run stands, what is of an earlier round, what went past
   block.arrow(block.start, a, task); block.arrow(a, b, x); block.arrow(b, a, bad, { rounds: 2, then: ${then} }); block.arrow(b, p, good); block.arrow(p, q, ok); block.arrow(q, block.end, ok);`).scheme);
   const way = (l) => l.arrows.filter((y) => y.parcel === "Bad").map((y) => `${y.from} > ${y.to}${y.rounds ? ` valve ${y.then}` : ""}${y.past ? " past" : ""}`), at = (then) => { const z = over(then); return [way(z.outer), way(z.stages[1].scheme)]; };
   assert.deepEqual(at("p"), [["stage/Two > stage/One"], ["Bob/b > start valve /p"]]);
-  assert.deepEqual(at("q"), [["stage/Two > stage/One valve stage/Three"], ["Bob/b > start", "Bob/b > end past"]]);
+  assert.deepEqual(at("q"), [["stage/Two > stage/One valve stage/Three"], ["Bob/b > start"]]);
 });
 
 /** AIs at every depth: one outside, one in a stage with two stages inside, one of the same name in each of these. */
@@ -952,6 +952,53 @@ test("squares that work at the same time stand side by side, the lines go around
   assert.ok(plan({}, (id) => (three.includes(id) ? 700 : 0)).x.rows.every((r) => r.length === 1));
   s.arrows.push(to("ann", "bob", "Hint"));
   assert.deepEqual(plan().x.rows.filter((r) => r.length > 1), [["ann", "eve"]]);
+});
+
+test("a line goes on inside of an open stage from the very point where it came to its edge, at every depth", async () => {
+  const { across, down } = await import("../out/window/flow/flowLayout.js"), { arrowsOf, doorOf, stagesOf } = await import("../out/window/flow/flowStages.js"), HEAD = 60, size = () => ({ w: 90, h: 28 });
+  /** A drawing with all its stages open, each with those who live there at its left side, so far down. */
+  const laid = (d, stages, shade) => {
+    const inner = (stages ?? []).map((x) => { const in_ = x.level?.outer ?? x.scheme; return { x, in_, ...laid(in_, x.level?.stages, 30) }; }), c = Math.max(0, ...inner.map((i) => i.c)) + 14, w = c + Math.max(0, ...inner.map((i) => i.w - i.c)) + 14;
+    const doors = new Map(inner.map((i) => [i.x.id, doorOf(d, i.in_, i.plan, c - i.c, HEAD, { head: HEAD, room: i.plan.h, k: 1 })])), of = (id) => inner.find((i) => i.x.id === id);
+    const x = across(d, 700, () => 90, (id) => (of(id) ? w : 0), { edge: shade !== undefined, doors: (id) => doors.get(id), ...(inner.length ? { frame: { w, c } } : {}) }), plan = down(d, x, (id) => (of(id) ? HEAD + of(id).plan.h : shade !== undefined && /^(start|end)$/.test(id) ? 0 : 62), size, shade !== undefined && { shade });
+    return { d, plan, inner, c: x.center, w: x.width, at: c };
+  };
+  const ends = ({ d, plan }) => plan.lines.flatMap((l) => { const v = l.d.match(/-?[\d.]+/g).map(Number), ids = l.ids.flatMap((id) => arrowsOf(d, id)); return [[v[0], v[1], ids], [...v.slice(-2), ids]]; });
+  const met = { over: 0, under: 0, left: 0 };
+  const look = (o) => {
+    for (const i of o.inner) {
+      const b = o.plan.boxes.get(i.x.id), dx = b.x + o.at - i.c, dy = b.y + HEAD, there = ends(o), here = ends(i), one = (l, x, y, ids) => l.some(([p, q, own]) => Math.abs(p - x) < 1 && Math.abs(q - y) < 1 && own.some((id) => ids.includes(id)));
+      const heads = (o.plan.heads.get(i.x.id) ?? []).map((l) => ({ ...l, ids: l.ids.flatMap((id) => arrowsOf(o.d, id)) }));
+      for (const [x, y, ids] of here) {
+        const where = `${i.x.name}: ${ids}`;
+        if (y === 0) { met.over++; assert.ok(heads.some((l) => Math.abs(b.x + l.to - x - dx) < 1 && l.ids.some((id) => ids.includes(id)) && one(there, b.x + l.x, b.y, l.ids)), where); }
+        else if (y === i.plan.h) { met.under++; assert.ok(one(there, x + dx, b.y + b.h, ids), where); }
+        else if (x < -1000) { met.left++; assert.ok(one(there, b.x, y + dy, ids), where); }
+      }
+      // and none ends at an edge where nothing goes on
+      for (const [x, y, ids] of there) {
+        if (Math.abs(x - b.x) < 1 && y > b.y + 1 && y < b.y + b.h - 1) assert.ok(here.some(([p, q, own]) => p < -1000 && Math.abs(q + dy - y) < 1 && own.some((id) => ids.includes(id))), `${i.x.name}, from the left: ${ids}`);
+        if (Math.abs(y - b.y - b.h) < 1 && x > b.x && x < b.x + b.w) assert.ok(one(here, x - dx, i.plan.h, ids), `${i.x.name}, below: ${ids}`);
+        if (Math.abs(y - b.y) < 1 && x > b.x && x < b.x + b.w) assert.ok(heads.some((l) => Math.abs(b.x + l.x - x) < 1), `${i.x.name}, above: ${ids}`);
+      }
+      assert.deepEqual(o.plan.lines.filter((l) => l.tip && Math.abs(l.tip.y - b.y) < 6 && l.tip.x > b.x && l.tip.x < b.x + b.w), [], "no head at the edge");
+      look(i);
+    }
+  };
+  for (const text of [DEEP, STAGED]) { const { outer, stages } = stagesOf(scheme(text).scheme); look(laid(outer, stages)); }
+  assert.ok(met.over > 5 && met.under > 5 && met.left > 5, JSON.stringify(met));
+});
+
+test("those who live in a stage stand at its left side, what lies inside begins right under its head and is not covered by them", async () => {
+  const { across, down, CLEAR } = await import("../out/window/flow/flowLayout.js"), { stagesOf } = await import("../out/window/flow/flowStages.js"), s = stagesOf(scheme(STAGED).scheme).stages[1].scheme, size = (key) => (s.quiet.has(key) ? { w: 0, h: 0 } : { w: 90, h: 28 });
+  const x = across(s, 500, () => 90, () => 0, { edge: true }), at = (shade) => down(s, x, (id) => (/^(start|end)$/.test(id) ? 0 : 62), size, { shade }), first = (p) => Math.min(...s.squares.map((q) => p.boxes.get(q.id).y)), [none, one, five] = [0, 30, 190].map(at);
+  assert.equal(first(one), 30 + CLEAR); // one of them: over what lies inside
+  assert.equal(one.near(30 + CLEAR), Infinity);
+  assert.equal(first(five), first(none)); // more: beside it, that tells how far it has to go aside
+  const beside = [...s.squares.map((q) => five.boxes.get(q.id)), ...[...five.labels].map(([key, q]) => ({ x: q.x - size(key).w / 2, y: q.y })), ...[...five.valves.values()].map((q) => ({ x: q.x - 25, y: q.y }))].filter((b) => b.y < 190);
+  assert.ok(beside.length > 2 && beside.every((b) => b.x >= five.near(190 + CLEAR)) && five.near(190 + CLEAR) > 0);
+  for (const y of [...five.left.values()].flat()) assert.ok(y > 190, "what comes from the left goes under them");
+  assert.ok(five.h >= 190 + CLEAR);
 });
 
 test("the result: the work that was accepted, what else was made as it was last, the way to it", async () => {

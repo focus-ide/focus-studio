@@ -1,18 +1,30 @@
 // A scheme told in stages (block.stage), as the Workflow frame draws it: the stages as squares with what goes from one to another, and inside of
-// each a scheme of its own, where what comes from above enters at the upper edge and what goes on leaves at the lower one; a stage that lies in
-// another one is drawn inside of it in the same way. The course goes along the arrows of the whole scheme. Plain data, nothing is drawn here.
+// each a scheme of its own, where what comes from above enters at the upper edge, what goes on leaves at the lower one and what leads back goes through
+// the left side; a stage that lies in another one is drawn inside of it in the same way. The course goes along the arrows of the whole scheme. Plain data, nothing is drawn here.
 import type { FlowArrow, FlowCall, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { stagesAround } from "./flowHomes.js";
-import type { Way } from "./flowLayout.js";
+import type { Door, FlowPlan, Way } from "./flowLayout.js";
 
 /** Who "stands" in a square that is a stage. */
 export const STAGE = "stage";
 /** A scheme made for the drawing. whole: the one it is a part of; of: which arrows of that one an arrow stands for, by its id ("<id>!": a
- *  valve's other way); quiet: arrows whose names stand outside already. */
+ *  valve's other way); quiet: arrows whose names stand outside already, on the same line. */
 export interface Drawn extends FlowScheme { arrows: Way[]; whole?: FlowScheme; of?: Map<string, string[]>; quiet?: Set<string> }
 /** no: "2.1", the first one in the second; squares: all that lie in it, those of the stages inside too; level: these stages. */
 export interface Stage { id: string; no: string; name: string; squares: FlowSquare[]; scheme: Drawn; level?: Level }
 
+/** The arrows of the whole scheme that one of a drawing stands for ("<id>!": a valve's other way). */
+export const arrowsOf = (d: Drawn, key: string): string[] => d.of?.get(key) ?? (key.endsWith("!") ? (d.of?.get(key.slice(0, -1)) ?? [key.slice(0, -1)]).map((id) => `${id}!`) : [key]);
+/** Where the lines of a drawing go through the edges of one of its stages: there where those inside of it do. plan: how that was laid out, x, y: where
+ *  it begins, from the upper left corner of the stage. */
+export function doorOf(d: Drawn, inside: Drawn, plan: Pick<FlowPlan, "left" | "bottom">, x: number, y: number, rest: Pick<Door, "head" | "room" | "k">): Door {
+  const at = (of: Map<string, number[]>, by: number) => {
+    const all = new Map<string, number[]>();
+    for (const [key, l] of of) for (const id of arrowsOf(inside, key)) all.set(id, [...(all.get(id) ?? []), ...l.map((v) => v + by)]);
+    return (key: string) => [...new Set(arrowsOf(d, key).flatMap((id) => all.get(id) ?? []))];
+  };
+  return { left: at(plan.left, y), bottom: at(plan.bottom, x), ...rest };
+}
 /** One arrow for all that carry the same parcel the same way; what is only brought along where something else goes anyway is left out. pasts: the ways
  *  past full valves are one arrow of their own, else they are left out like that. */
 function merged(ways: Way[], pasts: boolean): { arrows: Way[]; of: Map<string, string[]> } {
@@ -39,7 +51,14 @@ function split(s: FlowScheme, d: Drawn, parent: string | undefined, before: stri
   const at = new Map(d.squares.flatMap((q) => { const name = stagesAround(s, q.stage).find((n) => here.some((x) => x.name === n)); return name ? [[q.id, `${STAGE}/${name}`]] : []; })), place = (id: string) => at.get(id) ?? id;
   /** An arrow of the drawing by those of the scheme. */
   const own = (of: Map<string, string[]>) => new Map([...of].map(([key, ids]) => [key, ids.flatMap((id) => d.of?.get(id) ?? [id])]));
-  const quiet = (arrows: Way[]) => { const alone = (end: "from" | "to", x: string) => { const l = arrows.filter((a) => a[end] === x && !a.back); return l.length === 1 && !l[0].rounds ? [l[0].id] : []; }; return new Set([...alone("from", "start"), ...alone("to", "end")]); };
+  /** Those through the upper or the lower edge have their names right outside, on the same line, as long as every square here takes in or gives out the
+   *  same; else they part here and need their own. */
+  const told = (arrows: Way[], end: "from" | "to") => {
+    const l = arrows.filter((a) => a[end] === (end === "from" ? "start" : "end") && !a.back), of = (a: Way) => (end === "from" ? a.to : a.from), what = (id: string) => l.filter((a) => of(a) === id).map((a) => a.parcel).sort().join("\n");
+    return l.every((a) => !a.rounds && !a.past === !l[0].past && what(of(a)) === what(of(l[0]))) ? l.map((a) => a.id) : [];
+  };
+  const quiet = (arrows: Way[]) =>
+    new Set([...told(arrows, "from"), ...told(arrows, "to"), ...arrows.flatMap((a) => [...(a.back && (a.from === "end" || a.to === "start") ? [a.id] : []), ...(a.then === "start" || a.then === "end" ? [`${a.id}!`] : [])])]);
   const across = d.arrows.flatMap((a): Way[] => {
     const from = place(a.from), to = place(a.to), then = a.then && place(a.then);
     if (!at.has(a.from) && from === to) return [a]; // (a square that gives something to itself)
@@ -49,12 +68,12 @@ function split(s: FlowScheme, d: Drawn, parent: string | undefined, before: stri
   });
   const stages = here.map(({ name }, i): Stage => {
     const id = `${STAGE}/${name}`, no = `${before}${i + 1}`, squares = d.squares.filter((q) => at.get(q.id) === id), here = (x: string) => at.get(x) === id;
-    // what leads back goes out at the upper edge and comes in at the lower one
+    // what leads back: to what lies above ("start"), from what lies below ("end")
     const ways = d.arrows.flatMap((a): Way[] => {
       const from = here(a.from), to = here(a.to), then = !!a.then && here(a.then);
       const { rounds: _n, then: _t, button, ...plain } = a;
       // a valve stands once: here, or where the stages are drawn when both of its ways lead out of this one
-      if (from && a.then && !to && !then) return [{ ...plain, ...(button ? { button } : {}), to: a.back ? "start" : "end" }, ...(!!a.back !== !!a.backThen ? [past(a, a.from, a.backThen ? "start" : "end")] : [])];
+      if (from && a.then && !to && !then) return [{ ...plain, ...(button ? { button } : {}), to: a.back ? "start" : "end" }];
       if (from) return [{ ...a, to: to ? a.to : a.back ? "start" : "end", ...(a.then && !then ? { then: a.backThen ? "start" : "end" } : {}) }];
       return [...(to ? [{ ...plain, from: a.back ? "end" : "start" }] : []), ...(then ? [past(a, a.backThen ? "end" : "start", a.then!)] : [])];
     });
@@ -67,9 +86,7 @@ function split(s: FlowScheme, d: Drawn, parent: string | undefined, before: stri
     return !x ? [q] : x.squares[0] === q ? [{ id: x.id, who: STAGE, what: x.name, shows: [], at: q.at }] : [];
   });
   const { arrows, of } = merged(across, true);
-  // (inside of a stage: what one square takes in or gives out there has its names right outside)
-  const edge = (end: "from" | "to", x: string) => { const l = arrows.filter((a) => a[end] === x && !a.back), at = end === "from" ? "to" : "from"; return l.every((a) => !a.rounds && a[at] === l[0][at]) ? l.map((a) => a.id) : []; };
-  return { outer: { ...d, stages: undefined, squares, arrows, of: own(of), whole: s, ...(d.whole ? { quiet: new Set([...edge("from", "start"), ...edge("to", "end")]) } : {}) }, stages };
+  return { outer: { ...d, stages: undefined, squares, arrows, of: own(of), whole: s, ...(d.whole ? { quiet: new Set([...d.quiet ?? [], ...told(arrows, "from"), ...told(arrows, "to")]) } : {}) }, stages };
 }
 
 /** Everything the work can come down from to a square. */

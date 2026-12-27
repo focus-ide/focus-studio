@@ -13,26 +13,29 @@ import { aiMark } from "../subs.js";
 import type { FlowApi } from "./flowApi.js";
 import { CopyTabs } from "./flowCopies.js";
 import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./flowHomes.js";
-import { across, down, type FlowPlan, OPEN_WIDE } from "./flowLayout.js";
+import { across, CLEAR, type Door, down, type FlowLine, type FlowPlan, type HeadLine, OPEN_WIDE, wire } from "./flowLayout.js";
 import { along, ease, Fold, type Moving } from "./flowMoves.js";
 import { focusMark, givensView, holdsLine, parcelChip, parcelColors, see, sign } from "./flowParts.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
-import { cameOut, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
+import { cameOut, doorOf, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
 
 /** The scheme is not drawn smaller than that: it is scrolled then. */
 const LEAST = 0.68;
 /** A scheme inside of a square is drawn smaller. */
 const INSIDE = 0.84;
-/** Around what is inside of a stage; the least width of one. */
-const AROUND = 14, STAGE_LEAST = 470;
+/** Around what is inside of a stage; the least width of one; its head; where those who live in it stand under that, and the way from them. */
+const AROUND = 14, STAGE_LEAST = 470, HEAD = 58, CREW = { x: 15, y: 3 }, ASIDE = 14;
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag: string, at: Record<string, string | number>) => {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(at)) e.setAttribute(k, String(v));
   return e;
 };
+
+/** A scheme that has its places: how much it takes, where its middle line is. */
+interface Placed { w: number; h: number; c: number; plan: FlowPlan }
 
 export class FlowFrame {
   readonly root = h("section", "flow-pane");
@@ -262,16 +265,16 @@ export class FlowFrame {
 
   /** Puts a scheme and its run into an element as wide as wide at least. Answers with what places its parts, by the heights they have at that
    *  moment, and tells how much the whole takes and where its middle line is. sub: the one of a thing of a "for each", drawn inside of its square;
-   *  stages: those of the squares that are stages; edge: it is drawn inside of one of them. */
-  private lay(canvas: HTMLElement, s: Drawn, r: FlowRun | undefined, wide: number, { sub, thing, stages, edge }: { sub?: FlowSub | null; thing?: Inside; stages?: Stage[]; edge?: boolean } = {}): (avail?: number) => { w: number; h: number; c: number } {
+   *  stages: those of the squares that are stages; edge: it is drawn inside of one of them, shade: under those who stand at its left side so far down. */
+  private lay(canvas: HTMLElement, s: Drawn, r: FlowRun | undefined, wide: number, { sub, thing, stages, edge }: { sub?: FlowSub | null; thing?: Inside; stages?: Stage[]; edge?: boolean } = {}): (avail?: number, shade?: number) => Placed {
     const inner = sub !== undefined || !!edge, whole = s.whole ?? s, colors = parcelColors(whole), parcel = (name: string) => s.parcels.find((p) => p.name === name)!;
     const chip = (name: string) => parcelChip(parcel(name), colors.get(name)!, (at) => this.openParcel(whole, r, name, at));
 
     // the parts, put in first so that they can be measured
     const lit = this.travelled(whole, r), over = (key: string) => !!r && !(s.of?.get(key) ?? [key]).some((x) => lit.has(x)), names = new Map<string, HTMLElement>(), parts = new Map<string, HTMLElement>();
-    const block = h("div", "flow-block"), head = h("div", "flow-bhead"), ais = h("div", "flow-ais");
+    const block = h("div", "flow-block"), head = h("div", "flow-bhead"), veil = svg("svg", { class: "flow-veil" }), ais = h("div", "flow-ais");
     const title = h("div", "flow-btitle");
-    if (inner) { block.hidden = head.hidden = true; } else {
+    if (inner) block.hidden = head.hidden = true; else {
       title.append(h("h3", "", s.block));
       ais.append(...whole.ais.filter((a) => !a.home).map((a) => this.oval(handOf(a))));
       head.append(title, ais);
@@ -293,7 +296,7 @@ export class FlowFrame {
     for (const q of s.squares) if (q.who !== STAGE) parts.set(q.id, this.square(whole, q, r, thing));
     const lines = svg("svg", { class: "flow-lines" });
     // (the result is not taken out and put in again: a page in it would load anew)
-    const all = [block, head, lines, ...parts.values(), ...names.values()], stays = inner ? undefined : this.result?.el;
+    const all = [block, ...(inner ? [] : [veil]), head, lines, ...parts.values(), ...names.values()], stays = inner ? undefined : this.result?.el;
     for (const x of Array.from(canvas.childNodes)) if (x !== stays) x.remove();
     if (stays?.parentNode === canvas) { const at = all.indexOf(stays); stays.before(...all.slice(0, at)); stays.after(...all.slice(at + 1)); } else canvas.append(...all);
 
@@ -304,27 +307,36 @@ export class FlowFrame {
     for (const x of this.yours()) if (x.r === r) least.set(x.q.id, OPEN_WIDE);
     let sizes: Map<string, { w: number; h: number }> | undefined; // the names' own do not change, and some of them are taken away
     const size = (key: string) => sizes!.get(key)!, grown = (id: string) => this.talks.get(parts.get(id)?.dataset.talk ?? "")?.share ?? 0;
-    return (avail = wide) => {
+    return (avail = wide, shade = 0) => {
       sizes ??= new Map([...names].map(([key, e]) => [key, s.quiet?.has(key) ? { w: 0, h: 0 } : { w: e.offsetWidth, h: e.offsetHeight }]));
       for (const x of inside) least.set(x.id, x.place());
+      // (a border is as wide as the points of the screen allow)
+      const border = insides.length ? parseFloat(getComputedStyle(insides[0].el).borderTopWidth) || 0 : 0;
       // the line down goes through all the stages at one place
       const through = (within: number) => {
-        const laid = insides.map((o) => ({ o, ...o.place(within) })), c = Math.max(0, ...laid.map((l) => l.c));
-        return { laid, c: c + AROUND, w: Math.max(STAGE_LEAST, c + Math.max(0, ...laid.map((l) => l.w - l.c)) + 2 * AROUND) };
+        const laid = insides.map((o) => {
+          const down = o.crew ? CREW.y + o.crew.offsetHeight : 0, at = o.place(within, down);
+          // what lies beside those who live there goes aside, just so far
+          return { o, ...at, need: Math.max(AROUND, o.crew ? border + CREW.x + o.crew.offsetWidth + ASIDE - at.plan.near(down + CLEAR) : 0) };
+        }), c = Math.max(0, ...laid.map((l) => l.c + l.need));
+        return { laid, c, w: Math.max(STAGE_LEAST, c + Math.max(0, ...laid.map((l) => l.w - l.c)) + AROUND) };
       };
       const room = avail - 2 * AROUND - 70;
       let all = through(room);
       const excess = insides.length ? all.w - room - 2 * AROUND : 0;
       if (excess > 0) all = through(Math.max(0, room - excess)); // the squares inside give up what they have beyond their least
       const { laid } = all, frame = laid.length ? { c: all.c, w: all.w } : undefined;
-      for (const { o, w, h: height, c: own } of laid) {
+      const doors = new Map<string, Door>();
+      for (const { o, w, h: height, c: own, plan } of laid) {
+        const aside = frame!.c - own, room = Math.round(height * o.fold.k);
         o.el.style.width = `${frame!.w}px`;
-        const crew = o.crew?.offsetHeight ?? 0;
-        o.inside.style.cssText = `width:${w}px;height:${height}px;left:${frame!.c - own - 1.5}px;top:${crew}px`;
-        o.room.style.height = `${Math.round((height + crew) * o.fold.k)}px`;
+        o.inside.style.cssText = `width:${w}px;height:${height}px;left:${aside - border}px;top:0`;
+        o.veil.style.left = o.veil.style.top = `${-border}px`;
+        o.room.style.height = `${room}px`;
         o.room.style.visibility = o.fold.k ? "" : "hidden";
+        doors.set(o.x.id, doorOf(s, o.x.level?.outer ?? o.x.scheme, plan, aside, border + HEAD, { head: HEAD + 2 * border, room, k: o.fold.k }));
       }
-      const x = across(s, avail, (key) => size(key).w, (id) => least.get(id) ?? 0, { broad: !inner, edge, frame, grown }), width = edge ? x.width : Math.max(x.width, wide);
+      const x = across(s, avail, (key) => size(key).w, (id) => least.get(id) ?? 0, { broad: !inner, edge, frame, doors: (id) => doors.get(id), grown }), width = edge ? x.width : Math.max(x.width, wide);
       for (const [id, el] of parts) { el.style.width = `${x.widths.get(id)}px`; el.classList.remove("under"); }
       // no room for the longest word beside the name: what it does gets a line of its own
       for (const el of [...parts.values()].filter((el) => { const what = el.querySelector(".flow-row > .flow-what"); return !!what && what.scrollWidth > what.clientWidth + 1; })) el.classList.add("under");
@@ -338,21 +350,24 @@ export class FlowFrame {
       head.style.width = `${x.block.w - 2}px`;
       title.style.maxWidth = `${x.center - x.block.x - 34}px`;
       ais.style.maxWidth = `${x.block.x + x.block.w - x.center - 30}px`;
-      const plan = down(s, x, (id) => (id === "head" ? head.offsetHeight : parts.get(id)!.offsetHeight), size, edge), dx = edge ? 0 : Math.max(0, (wide - x.width) / 2);
+      const plan = down(s, x, (id) => (id === "head" ? head.offsetHeight : parts.get(id)!.offsetHeight), size, edge && { shade }), dx = edge ? 0 : Math.max(0, (wide - x.width) / 2);
       const put = (el: HTMLElement, left: number, top: number) => { el.style.left = `${left + dx}px`; el.style.top = `${top}px`; };
       for (const [id, b] of plan.boxes) put(parts.get(id)!, b.x, b.y);
       put(block, plan.block.x, plan.block.y);
       block.style.width = `${plan.block.w}px`;
       block.style.height = `${plan.block.h}px`;
       put(head, plan.block.x + 1, plan.block.y + 1);
+      const cls = (l: Pick<FlowLine, "ids" | "parcel" | "dash">) => `flow-line ${l.dash ? "then" : colors.get(l.parcel) ?? "pk-many"}${l.ids.every(over) ? " dim" : ""}`;
+      if (!inner) { put(veil as unknown as HTMLElement, plan.block.x + 1, plan.block.y + 1); this.drawVeil(veil, plan.heads.get("head") ?? [], x.block.w - 2, head.offsetHeight, 1, cls); }
+      for (const { o } of laid) this.drawVeil(o.veil, plan.heads.get(o.x.id) ?? [], frame!.w, HEAD + border, o.fold.k, cls);
       for (const [key, at] of plan.labels) if (!s.quiet?.has(key)) { const { w, h: hh } = size(key); put(names.get(key)!, at.x - w / 2, at.y - hh / 2); }
       // one name for the arrows that share a line
       for (const [key, el] of names) {
         const others = plan.lines.find((l) => l.ids[0] === key)?.ids.filter((id) => id !== key && !plan.labels.has(id)) ?? [];
         if (plan.labels.has(key) && !s.quiet?.has(key)) el.classList.toggle("dim", [key, ...others].every(over)); else el.remove();
       }
-      this.drawLines(s, r, plan, lines, dx, width, colors, over);
-      return { w: x.width, h: plan.h, c: x.center + dx };
+      this.drawLines(s, r, plan, lines, dx, width, colors, over, cls);
+      return { w: x.width, h: plan.h, c: x.center + dx, plan };
     };
   }
 
@@ -396,15 +411,15 @@ export class FlowFrame {
     return out;
   }
 
-  private drawLines(s: FlowScheme, r: FlowRun | undefined, plan: FlowPlan, box: SVGElement, dx: number, width: number, colors: Map<string, string>, dim: (key: string) => boolean) {
+  private drawLines(s: FlowScheme, r: FlowRun | undefined, plan: FlowPlan, box: SVGElement, dx: number, width: number, colors: Map<string, string>, dim: (key: string) => boolean, cls: (l: FlowLine) => string) {
     box.setAttribute("width", String(width));
     box.setAttribute("height", String(plan.h));
     const all = svg("g", { transform: `translate(${dx} 0)` });
     // the lines of what has not come yet lie under the others
     for (const l of [...plan.lines].sort((a, b) => Number(b.ids.every(dim)) - Number(a.ids.every(dim)))) {
-      const g = svg("g", { class: `flow-line ${l.dash ? "then" : colors.get(l.parcel) ?? "pk-many"}${l.ids.every(dim) ? " dim" : ""}` });
+      const g = svg("g", { class: cls(l) });
       g.append(svg("path", { d: l.d, class: "way" }));
-      if (l.tip) g.append(svg("path", { d: l.tip.right ? `M${l.tip.x},${l.tip.y}l-11,-6.5v13z` : l.tip.up ? `M${l.tip.x},${l.tip.y}l-6.5,11h13z` : `M${l.tip.x},${l.tip.y}l-6.5,-11h13z`, class: "tip" }));
+      if (l.tip) g.append(svg("path", { d: l.tip.right ? `M${l.tip.x},${l.tip.y}l-11,-6.5v13z` : `M${l.tip.x},${l.tip.y}l-6.5,-11h13z`, class: "tip", ...(l.tip.fade !== undefined ? { opacity: l.tip.fade } : {}) }));
       if (l.joint) g.append(svg("circle", { cx: l.joint.x, cy: l.joint.y, r: 4.5, class: "tip" }));
       all.append(g);
     }
@@ -422,11 +437,24 @@ export class FlowFrame {
     box.replaceChildren(all);
   }
 
+  /** The lines that go through the head of a block, as if they went under it: softly. k: how much of the block is open. */
+  private drawVeil(box: SVGElement, all: HeadLine[], w: number, height: number, k: number, cls: (l: HeadLine) => string) {
+    box.setAttribute("width", String(w));
+    box.setAttribute("height", String(height));
+    box.style.opacity = String(k);
+    // (beyond both edges: they are cut off there, and stay as strong as the line that goes on)
+    box.replaceChildren(...all.map((l) => {
+      const g = svg("g", { class: cls(l) });
+      g.append(svg("path", { d: `M${l.x},-14L${l.x},0${wire({ x: l.x, y: 0 }, { x: l.to, y: height }).replace(/^M[^LC]*/, "")}L${l.to},${height + 14}`, class: "way" }));
+      return g;
+    }));
+  }
+
   private valveTo(s: Drawn, id: string) { const all = s.whole ?? s, then = all.arrows.find((a) => a.id === id)?.then; return all.squares.find((q) => q.id === then)?.what ?? t("flow.end"); }
 
   /** A stage: its head tells who works there and how it stands, under it opens, while the work is there, who lives in it and what is inside. A click turns it
    *  over. next: the one under it. */
-  private stage(x: Stage, s: FlowScheme, r: FlowRun | undefined, next?: Stage): { el: HTMLElement; room: HTMLElement; inside: HTMLElement; crew?: HTMLElement; fold: Fold } {
+  private stage(x: Stage, s: FlowScheme, r: FlowRun | undefined, next?: Stage): { el: HTMLElement; room: HTMLElement; inside: HTMLElement; veil: SVGElement; crew?: HTMLElement; fold: Fold } {
     const mine = this.yours(), { state, why } = stateOf(x, s, r, (c) => mine.some((y) => y.c === c || (!!y.sub && !!c.subs?.includes(y.sub))) || this.asksAt(s, c));
     let fold = this.folds.get(x.name);
     if (!fold) { fold = new Fold((f) => { this.moving.add(f); this.move(); }); this.folds.set(x.name, fold); }
@@ -441,7 +469,7 @@ export class FlowFrame {
       this.still = { of: !next || (seen && seen.getBoundingClientRect().top >= this.scroll.getBoundingClientRect().top) ? x.id : next.id, at: performance.now(), bring: false };
     }
     const out = r && (state === "done" || state === "old") ? cameOut(x, s, r) : undefined;
-    const el = h("div", `flow-stage ${state}${out?.over ? " past" : ""}`), head = h("div", "flow-shead"), turn = h("button", "flow-turn"), room = h("div", "flow-sroom"), inside = h("div", "flow-inside"), faces = h("span", "flow-faces");
+    const el = h("div", `flow-stage ${state}${out?.over ? " past" : ""}`), head = h("div", "flow-shead"), turn = h("button", "flow-turn"), room = h("div", "flow-sroom"), inside = h("div", "flow-inside"), veil = svg("svg", { class: "flow-veil" }), faces = h("span", "flow-faces");
     el.dataset.stage = x.id;
     const rounds = Math.max(1, ...(r?.calls ?? []).filter((c) => x.squares.some((q) => q.id === c.square)).map((c) => c.n));
     const crew = this.crew(s.ais.filter((a) => a.home === x.name).map(handOf)), all = x.squares.flatMap((q) => (q.each ? q.each.scheme.squares.flatMap((y) => this.castAt(y, undefined, { id: q.id, s: q.each!.scheme, key: "" })) : this.castAt(q, undefined)));
@@ -457,9 +485,9 @@ export class FlowFrame {
     const told = () => { el.classList.toggle("open", f.open); named(turn, t(f.open ? "flow.stageFold" : "flow.stageOpen", { name: x.name })).setAttribute("aria-expanded", String(f.open)); };
     told();
     head.addEventListener("click", (e) => { e.stopPropagation(); this.still = { of: x.id, at: performance.now(), bring: false }; f.turn(); told(); });
-    room.append(...(crew ? [crew] : []), inside);
-    el.append(head, room);
-    return { el, room, inside, crew, fold: f };
+    room.append(inside, ...(crew ? [crew] : []));
+    el.append(veil, head, room);
+    return { el, room, inside, veil, crew, fold: f };
   }
   /** What went on from a stage, in its head: a picture, any other file by its name, else the first line of the words. A click opens that. */
   private gaveOut(g: FlowGiven, s: FlowScheme, r: FlowRun): HTMLElement | undefined {
