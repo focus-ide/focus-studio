@@ -31,6 +31,8 @@ def load(path):
         bpy.ops.import_scene.fbx(filepath=path)
     elif ext == ".obj":
         bpy.ops.wm.obj_import(filepath=path)
+    elif ext == ".stl":
+        bpy.ops.wm.stl_import(filepath=path, global_scale=0.001)  # printers read .stl in millimetres
     bpy.context.view_layer.update()
     return [o for o in bpy.data.objects if o not in had]
 
@@ -167,14 +169,19 @@ def clusters(points, radius):
     return groups
 
 
-def regions(M, faces):
-    """Faces that touch each other, through a shared point, are one finding; its place is the face nearest their middle."""
+def regions(M, faces, links=()):
+    """Faces that touch each other, through a shared point or a link given (two layers of one place), are one finding;
+    its place is the face nearest their middle."""
     faces = np.asarray(faces, dtype=np.int64)
     if not len(faces):
         return []
     verts, inv = np.unique(M.W[faces].reshape(-1), return_inverse=True)
     n = len(faces)
-    lab = components(n + len(verts), np.stack([np.repeat(np.arange(n), 3), n + inv.reshape(-1)], 1))[:n]
+    pairs = np.stack([np.repeat(np.arange(n), 3), n + inv.reshape(-1)], 1)
+    if len(links):
+        at = {int(f): k for k, f in enumerate(faces)}
+        pairs = np.concatenate([pairs, np.array([(at[int(a)], at[int(b)]) for a, b in links], dtype=np.int64)])
+    lab = components(n + len(verts), pairs)[:n]
     out = []
     for k in np.unique(lab):
         ids = faces[lab == k]
@@ -276,17 +283,29 @@ def sides(M, rays):
     S = M.N @ D.T
     front, back = np.zeros(M.nT, np.int16), np.zeros(M.nT, np.int16)
     cast = M.all.ray_cast
-    for i in M.good:
-        s = S[i]
-        up, down = Vector(M.mid[i] + M.N[i] * eps), Vector(M.mid[i] - M.N[i] * eps)
+    first = range(0, k, 4)  # a quarter of the directions first: a face plainly seen from its front only needs no more
+
+    UP, DOWN, SL = (M.mid + M.N * eps).tolist(), (M.mid - M.N * eps).tolist(), S.tolist()  # plain lists: numpy one item at a time is slow
+
+    def look(i, js, up, down):
         f = b = 0
-        for j in range(k):
+        s = SL[i]
+        for j in js:
             c = s[j]
             if c > 0.15:
                 f += cast(up, DV[j])[0] is None
             elif c < -0.15:
                 b += cast(down, DV[j])[0] is None
-        front[i], back[i] = f, b
+        return f, b
+
+    for i in M.good.tolist():
+        up, down = UP[i], DOWN[i]
+        f, b = look(i, first, up, down)
+        if f >= 2 and b == 0:
+            front[i] = round(f * k / len(first))
+            continue
+        f2, b2 = look(i, (j for j in range(k) if j % 4), up, down)
+        front[i], back[i] = f + f2, b + b2
     M.front, M.back = front, back
     M.D, M.DV = D, DV
     M.D2 = fibonacci(max(int(rays), 32))  # the few holes and seams get a full set of directions
@@ -343,7 +362,10 @@ def check_flipped(job, M, put):
 
 def check_normals(job, M, put):
     dots = np.einsum("tkc,tc->tk", M.CN, M.N)
-    wrong = M.good[(dots[M.good] < -0.2).sum(1) >= 2]
+    A, B, C = (M.P[M.T[:, k]] for k in range(3))
+    longest = np.maximum.reduce([np.linalg.norm(B - A, axis=1), np.linalg.norm(C - B, axis=1), np.linalg.norm(A - C, axis=1)])
+    shown = 2 * M.area / np.maximum(longest, 1e-30) > M.size * 1e-4  # a sliver thinner than a point of a 4K screen the model fills: its light is never seen
+    wrong = M.good[((dots[M.good] < -0.2).sum(1) >= 2) & shown[M.good]]
     for g in regions(M, wrong):
         ids = g["ids"]
         put("normals", g["at"], ids, measured=len(ids))
@@ -372,9 +394,13 @@ def edge_groups(M, edges, links=()):
     return out
 
 
+def edge_lines(M, edges):
+    return M.at[M.edge_ends[np.asarray(edges, dtype=np.int64)]]
+
+
 def check_edges(job, M, put, check, edges):
     for g in edge_groups(M, edges):
-        put(check, g["at"], [int(M.edge_face[e]) for e in g["edges"]], measured=len(g["edges"]))
+        put(check, g["at"], [int(M.edge_face[e]) for e in g["edges"]], lines=edge_lines(M, g["edges"]), measured=len(g["edges"]))
 
 
 def check_fans(job, M, put):
@@ -400,7 +426,7 @@ def check_fans(job, M, put):
     count = np.bincount(fans[:, 0], minlength=len(M.at))
     for v in np.flatnonzero((count > 1) & ~skip):
         faces = g[np.flatnonzero(vert == v) // 3]
-        put("manifold", M.at[v], faces, say="manifold.fan", measured=int(count[v]))
+        put("manifold", M.at[v], faces, paint=False, say="manifold.fan", measured=int(count[v]))
 
 
 def check_degenerate(job, M, put):
@@ -495,7 +521,7 @@ def check_holes(job, M, put, rims):
             covered += 1 if s["body"] else 0
             continue
         faces = sorted({int(M.edge_face[e]) for e in loop["edges"]})
-        put("holes", loop["mid"], faces, measured=round(loop["length"] * 1000, 1), unit="mm", limit=round(opening * 1000, 1) if not closed_kind else None,
+        put("holes", loop["mid"], faces, lines=edge_lines(M, loop["edges"]), measured=round(loop["length"] * 1000, 1), unit="mm", limit=round(opening * 1000, 1) if not closed_kind else None,
             vars={"edges": len(loop["edges"]), "through": job_word(job, "unseen" if not seen else "back" if s["back"] >= s["empty"] else "empty")})
     if edges:
         longest = sorted((l["length"] for l in edges), reverse=True)[:5]
@@ -556,7 +582,7 @@ def check_seams(job, M, put, rims):
     for g in edge_groups(M, lone, [(v, w) for v, ws in across.items() for w in ws]):
         es = g["edges"]
         length = sum(np.linalg.norm(M.at[M.edge_ends[e][0]] - M.at[M.edge_ends[e][1]]) for e in es)
-        put("seams", g["at"], [int(M.edge_face[e]) for e in es], measured=round(float(length) * 1000, 1), unit="mm")
+        put("seams", g["at"], [int(M.edge_face[e]) for e in es], lines=edge_lines(M, es), measured=round(float(length) * 1000, 1), unit="mm")
 
 
 def check_zfight(job, M, put):
@@ -564,26 +590,40 @@ def check_zfight(job, M, put):
     depth = z.distance ** 2 / (z.near * 2 ** z.bits)  # one step of the depth buffer at that distance
     limit = max(depth * z.steps, M.size * 1e-6)
     cos = math.cos(math.radians(z.angle))
-    W, fight = M.W, set()
-    for i in M.good:
-        a, b, c = M.P[M.T[i]]
-        for wa, wb, wc in ((1 / 3, 1 / 3, 1 / 3), (0.7, 0.15, 0.15), (0.15, 0.7, 0.15), (0.15, 0.15, 0.7)):
-            p = a * wa + b * wb + c * wc
+    pairs, near = [], M.tree.find_nearest_range
+    weights = np.array([(1 / 3, 1 / 3, 1 / 3), (0.7, 0.15, 0.15), (0.15, 0.7, 0.15), (0.15, 0.15, 0.7)])
+    points = np.einsum("wk,tkc->twc", weights, M.P[M.T[M.good]]).tolist()  # four points of each face, made at once
+    bad, seen = M.bad.tolist(), (M.front > 0).tolist()
+    for i, pts in zip(M.good.tolist(), points):
+        for p in pts:
             hit = False
-            for loc, _n, j, _d in M.tree.find_nearest_range(Vector(p), limit):
-                if j == i or M.bad[j] or M.N[j].dot(M.N[i]) < cos or not (M.front[i] > 0 or M.front[j] > 0):
+            for loc, _n, j, _d in near(p, limit):
+                if j == i or bad[j] or M.N[j].dot(M.N[i]) < cos or not (seen[i] or seen[j]):
                     continue
-                off = p - np.array(loc)
+                off = np.array(p) - np.array(loc)
                 if np.linalg.norm(off - M.N[j] * off.dot(M.N[j])) < M.size * 1e-6:
-                    fight.add(i if M.front[i] > 0 else j)  # the face that is seen marks the place
+                    pairs.append((i, j))
                     hit = True
                     break
             if hit:
                 break
-    fight = np.array(sorted(fight), dtype=np.int64)
-    for g in regions(M, fight):
+    if not pairs:
+        return
+    least = (z.least / 100 * M.size) ** 2
+    for g in regions(M, np.unique(pairs), pairs):  # both layers of a place are one finding
         ids = g["ids"]
-        put("zfight", g["at"], ids, measured=round(float(M.area[ids].sum() * 1e4), 2), unit="cm²", vars={"faces": len(ids), "gap": round(limit * 1000, 2)})
+        layers = {}
+        for f in ids:
+            layers.setdefault(int(M.piece[f]), []).append(int(f))
+        if len(layers) > 1:  # the smaller layer is the one that flickers over the other; its area is the place's
+            ids = np.array(min(layers.values(), key=lambda fs: M.area[fs].sum()))
+        else:
+            ids = ids[M.front[ids] > 0] if (M.front[ids] > 0).any() else ids
+        area = float(M.area[ids].sum())
+        if area < least:
+            continue
+        put("zfight", M.mid[ids[np.argmin(((M.mid[ids] - M.mid[ids].mean(0)) ** 2).sum(1))]], ids, measured=float(f"{area * 1e4:.3g}"), unit="cm²",
+            limit=float(f"{least * 1e4:.3g}"), vars={"faces": len(ids), "gap": round(limit * 1000, 2)})
 
 
 def segments(M, pairs):
@@ -614,7 +654,7 @@ def segments(M, pairs):
     a, b = pts[np.arange(len(pts)), best // pts.shape[1]], pts[np.arange(len(pts)), best % pts.shape[1]]
     length = flat[np.arange(len(pts)), best]
     good = (length > tol) & through[0] & through[1]
-    return good, (a + b) / 2, np.maximum(length, 0)
+    return good, (a + b) / 2, np.maximum(length, 0), np.stack([a, b], 1)
 
 
 def inside(p, Y):
@@ -640,24 +680,33 @@ def check_crossing(job, M, put):
     if len(pairs) > cap:
         job.seen("crossing", cap, int(len(pairs)))
         pairs = pairs[np.linspace(0, len(pairs) - 1, cap).astype(int)]
-    good, mids, length = segments(M, pairs)
-    pairs, mids, length = pairs[good], mids[good], length[good]
+    good, mids, length, ends = segments(M, pairs)
+    pairs, mids, length, ends = pairs[good], mids[good], length[good], ends[good]
     eps, groups, hidden = M.size * 1e-4, {}, 0
-    for (i, j), m, l in zip(pairs, mids, length):
+    for (i, j), m, l, e in zip(pairs, mids, length, ends):
         pa, pb = int(M.piece[i]), int(M.piece[j])
-        g = groups.setdefault((min(pa, pb), max(pa, pb)), {"seen": 0.0, "pts": [], "faces": set()})
+        g = groups.setdefault((min(pa, pb), max(pa, pb)), {"seen": 0.0, "pts": [], "faces": set(), "lines": []})
         if seen_from(M, m, eps, M.N[i], M.N[j]) >= 2:
             g["seen"] += float(l)
             g["pts"].append(m)
             g["faces"].update((int(i), int(j)))
+            g["lines"].append(e)
         else:
             hidden += 1
+    stuck, stuck_mm = 0, 0.0
     for (pa, pb), g in groups.items():
         check = "selfcross" if pa == pb else "crossing"
         least = job.of(check).least / 100 * M.size
-        if g["seen"] <= 0 or g["seen"] < least:
+        if not job.on(check) or g["seen"] <= 0 or g["seen"] < least:
             continue
-        put(check, np.mean(g["pts"], 0), sorted(g["faces"]), measured=round(g["seen"] * 1000, 1), unit="mm", limit=round(least * 1000, 1))
+        if job.check(check).get("as") == "fact":  # parts put into one another: normal, so counted and not shown one by one
+            stuck, stuck_mm = stuck + 1, stuck_mm + g["seen"] * 1000
+            continue
+        pts = np.array(g["pts"])
+        at = pts[np.argmin(((pts - pts.mean(0)) ** 2).sum(1))]  # a point on the line itself: the middle of a ring round an arm lies inside it
+        put(check, at, sorted(g["faces"]), lines=np.array(g["lines"]), measured=round(g["seen"] * 1000, 1), unit="mm", limit=round(least * 1000, 1))
+    if stuck:
+        job.fact("stuck", n=stuck, mm=round(stuck_mm))
     if hidden:
         job.fact("hidden", hidden)
     M.touching = {k for k in groups}
@@ -938,8 +987,67 @@ COLORS = {"flipped": (0.95, 0.1, 0.1), "holes": (1, 0, 0.85), "seams": (1, 0.5, 
 VIEWS = ((0.55, -1, 0.35), (-0.55, 1, 0.35), (-1, -0.45, 0.25), (1, 0.45, 0.25))
 
 
+def tubes(lines, r):
+    """Thin three-sided tubes along pieces of line: an edge or a crossing drawn so that it shows from every side, without colouring the large faces by it."""
+    a, b = lines[:, 0], lines[:, 1]
+    t = b - a
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-30)
+    u = np.cross(t, np.where(np.abs(t[:, :1]) < 0.9, [[1.0, 0, 0]], [[0, 1.0, 0]]))
+    u /= np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-30)
+    v = np.cross(t, u)
+    round_ = [u, -0.5 * u + 0.866 * v, -0.5 * u - 0.866 * v]
+    verts = np.concatenate([np.stack([end + r * d for d in round_], 1) for end in (a, b)], 1).reshape(-1, 3)
+    one = np.array([(0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5), (0, 2, 1), (3, 4, 5)])
+    faces = (one[None] + 6 * np.arange(len(lines))[:, None, None]).reshape(-1, 3)
+    return verts, faces
+
+
+def legend(sc, found, width, names):
+    """A strip under the views: the colour of each check found and its name, in the user's language."""
+    for o in list(sc.objects):
+        o.hide_render = True
+    row = max(28, width // 24)
+    rows = (len(found) + 1) // 2
+    height = rows * row + row // 2
+    made = []
+    for k, check in enumerate(found):
+        x = (k % 2) * width / 2 + row * 0.6
+        y = height - row * 0.75 - (k // 2) * row
+        me = bpy.data.meshes.new("swatch")
+        h = row * 0.3
+        me.from_pydata([(x - h, y - h, 0), (x + h, y - h, 0), (x + h, y + h, 0), (x - h, y + h, 0)], [], [(0, 1, 2, 3)])
+        sw = bpy.data.objects.new("swatch", me)
+        sw.color = (*COLORS.get(check, (1, 0, 0)), 1.0)
+        cu = bpy.data.curves.new("name", "FONT")
+        cu.body, cu.size = names.get(check, check), row * 0.42
+        tx = bpy.data.objects.new("name", cu)
+        tx.location = (x + row * 0.55, y - row * 0.15, 0)
+        tx.color = (0.95, 0.95, 0.95, 1.0)
+        made += [sw, tx]
+    for o in made:
+        sc.collection.objects.link(o)
+    cam = bpy.data.objects.new("flat", bpy.data.cameras.new("flat"))
+    sc.collection.objects.link(cam)
+    cam.data.type, cam.data.ortho_scale = "ORTHO", width
+    cam.location, cam.rotation_euler = (width / 2, height / 2, 10), (0, 0, 0)
+    sc.camera = cam
+    sc.render.resolution_x, sc.render.resolution_y = width, height
+    sc.display.shading.color_type, sc.display.shading.light = "OBJECT", "FLAT"
+    bpy.context.view_layer.update()
+    f = os.path.join(bpy.app.tempdir or os.path.dirname(os.path.abspath(".")), "mesh-legend.png")
+    sc.render.filepath = f
+    bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(f)
+    px = np.empty(width * height * 4, np.float32)
+    im.pixels.foreach_get(px)
+    bpy.data.images.remove(im)
+    os.remove(f)
+    return px.reshape(height, width, 4)
+
+
 def pictures(job, M, marks):
-    """Four views; faces of each finding in its colour, every finding ringed. Only when something was found."""
+    """Four views; faces of each finding in its colour, its edges as thin tubes, every finding ringed; under them what each colour means.
+    Only when something was found."""
     if not marks or not job.set.shots:
         return None
     for o in list(bpy.context.scene.objects):
@@ -956,6 +1064,21 @@ def pictures(job, M, marks):
     me.color_attributes.active_color = attr
     ob = bpy.data.objects.new("look", me)
     bpy.context.scene.collection.objects.link(ob)
+    size = max(128, int(job.set.picture) // 2)
+    if marks["lines"]:
+        r = 2.4 * M.size * 1.08 / size  # a tube about five points wide on the picture
+        V, F, C = [], [], []
+        for check, lines in marks["lines"]:
+            v, f = tubes(lines, r)
+            F.append(f + sum(len(x) for x in V))
+            V.append(v)
+            C.append(np.tile((*COLORS.get(check, (1, 0, 0)), 1.0), (len(f), 1)))
+        lm = bpy.data.meshes.new("lines")
+        lm.from_pydata(np.concatenate(V).tolist(), [], np.concatenate(F).tolist())
+        la = lm.color_attributes.new("c", "FLOAT_COLOR", "CORNER")
+        la.data.foreach_set("color", np.repeat(np.concatenate(C), 3, axis=0).ravel().astype(np.float32))
+        lm.color_attributes.active_color = la
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new("lines", lm))
     if M.body is not None:
         bm = bpy.data.meshes.new("body")
         bm.from_pydata(M.body[0].tolist(), [], M.body[1].tolist())
@@ -968,7 +1091,7 @@ def pictures(job, M, marks):
     sc.display.shading.light = "STUDIO"
     sc.display.shading.color_type = "VERTEX"
     sc.display.shading.show_backface_culling = False
-    sc.render.resolution_x = sc.render.resolution_y = size = 560
+    sc.render.resolution_x = sc.render.resolution_y = size
     sc.render.film_transparent = False
     sc.world = bpy.data.worlds.new("plain")
     sc.world.color = (0.36, 0.37, 0.4)
@@ -987,15 +1110,19 @@ def pictures(job, M, marks):
         bpy.context.view_layer.update()
         px = render(sc, size)
         right, up = np.array(cam.matrix_world.col[0][:3]), np.array(cam.matrix_world.col[1][:3])
-        for check, at in sorted(marks["rings"], key=lambda m: -rank.index(m[0]) if m[0] in rank else 0):
-            if at is None or escapes(M, at + d * M.size * 0.03, M.size * 1e-4, [Vector(d)], M.all) is None:
+        for check, at, alts in sorted(marks["rings"], key=lambda m: -rank.index(m[0]) if m[0] in rank else 0):
+            at = next((p for p in [at, *alts] if p is not None and escapes(M, p + d * M.size * 0.03, M.size * 1e-4, [Vector(d)], M.all) is not None), None)
+            if at is None:
                 continue
             x = ((at - mid) @ right / cam.data.ortho_scale + 0.5) * size
             y = ((at - mid) @ up / cam.data.ortho_scale + 0.5) * size
             ring(px, x, y, size * 0.05, COLORS.get(check, (1, 0, 0)))
         tiles.append(px)
     sheet = np.vstack([np.hstack(tiles[2:]), np.hstack(tiles[:2])])
-    im = bpy.data.images.new("faults", size * 2, size * 2)
+    found = [c for c in COLORS if any(m[0] == c for m in marks["rings"])]
+    if found:
+        sheet = np.vstack([legend(sc, found, size * 2, words(job)), sheet])  # rows go from the bottom: the strip lies under the views
+    im = bpy.data.images.new("faults", sheet.shape[1], sheet.shape[0])
     im.pixels.foreach_set(sheet.astype(np.float32).ravel())
     path = job.image("faults.png")
     im.filepath_raw, im.file_format = path, "PNG"
@@ -1063,17 +1190,22 @@ def check(job, glb):
             job.unchecked(c, "no-mesh")
         return
     place = placer(M, job)
-    marks = {"faces": [], "rings": []}
+    marks = {"faces": [], "rings": [], "lines": []}
 
-    def put(check, at, faces, **o):
+    def put(check, at, faces, lines=None, paint=True, **o):
         if not job.on(check):
             return
         if at is not None:
             o["where"] = {"point": out_point(at), **({"faces": [int(x) for x in list(faces)[:200]]} if len(faces) else {})}
             o["place"] = place(at)
             o["shot"] = "faults.png" if job.set.shots else None
-            marks["rings"].append((check, np.asarray(at)))
-        marks["faces"].append((check, list(faces)))
+            alts = np.asarray(lines, float).reshape(-1, 2, 3).mean(1) if lines is not None and len(lines) else np.zeros((0, 3))
+            alts = alts[np.argsort(((alts - np.asarray(at)) ** 2).sum(1))][:: max(1, len(alts) // 12)][:12]  # other points of its line, for a view the first does not see
+            marks["rings"].append((check, np.asarray(at), alts))
+        if lines is not None and len(lines):
+            marks["lines"].append((check, np.asarray(lines, float).reshape(-1, 2, 3)))
+        elif paint:
+            marks["faces"].append((check, list(faces)))
         job.find(check, **{k: v for k, v in o.items() if v is not None})
 
     w, h, d = (M.hi - M.lo)[[0, 2, 1]]

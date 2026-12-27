@@ -1,8 +1,8 @@
 {
   "id": "mesh", "v": 1, "env": "blender", "code": "main.py", "timeout": 300,
   "takes": [
-    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".obj", ".blend"], "count": [1, 1] },
-    { "role": "body", "ext": [".glb", ".gltf", ".fbx", ".obj", ".blend"], "count": [0, 1] },
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".obj", ".stl", ".blend"], "count": [1, 1] },
+    { "role": "body", "ext": [".glb", ".gltf", ".fbx", ".obj", ".stl", ".blend"], "count": [0, 1] },
     { "role": "skeleton", "ext": [".glb", ".gltf", ".fbx"], "count": [0, 1] }
   ],
   "checks": {
@@ -18,8 +18,9 @@
       "near": { "value": 0.1, "unit": "m", "min": 0.0001, "max": 1000 },
       "bits": { "value": 24, "min": 8, "max": 32 },
       "steps": { "value": 2, "min": 0, "max": 1000 },
-      "angle": { "value": 10, "unit": "°", "min": 0, "max": 45 } } },
-    "crossing": { "as": "look", "set": { "least": { "value": 1, "unit": "%", "min": 0, "max": 1000 } } },
+      "angle": { "value": 10, "unit": "°", "min": 0, "max": 45 },
+      "least": { "value": 0.1, "unit": "%", "min": 0, "max": 100 } } },
+    "crossing": { "as": "fact", "set": { "least": { "value": 1, "unit": "%", "min": 0, "max": 1000 } } },
     "selfcross": { "as": "fault", "set": { "least": { "value": 0.5, "unit": "%", "min": 0, "max": 1000 } } },
     "loose": { "as": "fault", "set": {
       "crumb": { "value": 0.3, "unit": "%", "min": 0, "max": 100 },
@@ -41,7 +42,8 @@
     "joints": { "value": [] },
     "skip": { "value": ["(?i)lod_?0*[1-9][0-9]*$"] },
     "shots": { "value": true },
-    "rays": { "value": 32, "min": 8, "max": 256 }
+    "rays": { "value": 32, "min": 8, "max": 256 },
+    "picture": { "value": 1120, "unit": "px", "min": 256, "max": 4096 }
   },
   "presets": {
     "closed": { "holes": { "opening": 100000 }, "seams": "fault" },

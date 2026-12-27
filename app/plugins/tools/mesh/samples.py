@@ -257,6 +257,45 @@ def patch_on_a_corner():
     return mesh("box", bm)
 
 
+def splinters(height, n=9, length=0.009):
+    """A strip of thin triangles standing on the top of a box, their normals for light turned against their faces."""
+    me = bpy.data.meshes.new("splinters")
+    pts = [(-0.2 + k * length, -0.2, 0.5) for k in range(n + 1)] + [(-0.2 + (k + 0.5) * length, -0.2, 0.5 + height) for k in range(n)]
+    tris = [(k, k + 1, n + 1 + k) for k in range(n)] + [(n + 1 + k, k + 1, n + 2 + k) for k in range(n - 1)]
+    me.from_pydata(pts, [], tris)
+    me.update()
+    me.normals_split_custom_set([tuple(-p.normal) for p in me.polygons for _l in p.loop_indices])
+    o = bpy.data.objects.new("splinters", me)
+    bpy.context.scene.collection.objects.link(o)
+    return [mesh("box", box(cuts=2)), o]
+
+
+def decal(side, over=0.0002, narrow=None):
+    """A one-sided square (or a strip narrow wide) lying over the top of a box."""
+    bm = sheet(side, cuts=2)
+    if narrow:
+        for v in bm.verts:
+            v.co.y *= narrow / side
+    return [mesh("box", box(cuts=2)), mesh("decal", bm, (0.1, 0.1, 0.5 + over))]
+
+
+def stuck_in():
+    """Parts put together: an arm and a peg pushed into a body, as kits are made."""
+    return [mesh("body", box((0.6, 0.4, 1.0), cuts=2)), mesh("arm", box((0.5, 0.12, 0.12), cuts=1), (0.4, 0, 0.2)), mesh("peg", box((0.1, 0.1, 0.3), cuts=0), (0, 0, 0.55))]
+
+
+def in_stl(kit):
+    """A punched ball saved as .stl, 50 mm across as a printer reads it."""
+    o = mesh("ball", punch(ball(), (0, -0.5, 0)))
+    o.scale = (50, 50, 50)
+    bpy.context.view_layer.update()
+    for x in bpy.context.scene.objects:
+        x.select_set(x == o)
+    path = kit.file("model.stl")
+    bpy.ops.wm.stl_export(filepath=path, export_selected_objects=True, apply_modifiers=True)
+    return [path]
+
+
 def plate_in_a_blend(kit):
     """An open sheet that a modifier makes a closed plate, and a helper with holes that no render shows."""
     plate = mesh("plate", sheet())
@@ -280,10 +319,17 @@ SAMPLES = [
     {"name": "an inside-out box beside a good one", "make": one(lambda: mesh("good", box(), (-0.8, 0, 0)), lambda: inside_out()), "expect": {"verdict": "fault", "finds": {"flipped": 1}}},
     {"name": "a patch turned over", "make": one(turned_patch), "expect": {"verdict": "fault", "finds": {"flipped": 1, "winding": [1, 3]}}},
     {"name": "normals for light turned inward", "make": one(inward_normals), "expect": {"verdict": "fault", "finds": {"normals": 1}}},
+    {"name": "splinters 0.003 mm high, their normals turned", "make": lambda kit: [save(kit, splinters(0.000003))], "expect": {"verdict": "clean"}},
+    {"name": "the same splinters 3 mm high", "make": lambda kit: [save(kit, splinters(0.003))], "expect": {"verdict": "fault", "finds": {"normals": 1}}},
     {"name": "a layer 0.4 mm over a box", "make": one(lambda: mesh("box", box()), lambda: mesh("layer", box((0.5, 0.5, 0.0002), cuts=1), (0, 0, 0.5003))),
      "expect": {"verdict": "fault", "finds": {"zfight": 1}}},
+    {"name": "a one-sided decal 0.2 mm over a box: one place", "make": lambda kit: [save(kit, decal(0.3))], "expect": {"verdict": "fault", "finds": {"zfight": 1}}},
+    {"name": "a strip of decal 10 by 0.2 mm, 0.2 mm over a box", "make": lambda kit: [save(kit, decal(0.01, narrow=0.0002))], "expect": {"verdict": "clean"}},
     {"name": "a decal 5 mm over a box", "make": one(lambda: mesh("box", box()), lambda: mesh("decal", box((0.5, 0.5, 0.0002), cuts=1), (0, 0, 0.5051))), "expect": {"verdict": "clean"}},
-    {"name": "a plate through a plate", "make": one(lambda: mesh("a", box((1, 1, 0.1), cuts=2)), lambda: mesh("b", box((0.1, 0.6, 0.8), cuts=2))), "expect": {"verdict": "look", "finds": {"crossing": 1}}},
+    {"name": "a plate through a plate", "make": one(lambda: mesh("a", box((1, 1, 0.1), cuts=2)), lambda: mesh("b", box((0.1, 0.6, 0.8), cuts=2))), "set": {"crossing": "look"},
+     "expect": {"verdict": "look", "finds": {"crossing": 1}}},
+    {"name": "parts pushed into a body, as kits are made", "make": lambda kit: [save(kit, stuck_in())], "expect": {"verdict": "clean"}},
+    {"name": "the same parts, for print", "make": lambda kit: [save(kit, stuck_in())], "set": {"preset": "print"}, "expect": {"verdict": "fault", "finds": {"crossing": 2}}},
     {"name": "a rivet, its seam under the head", "make": one(lambda: mesh("plate", box((1, 1, 0.1), cuts=2)), lambda: mesh("shaft", box((0.04, 0.04, 0.045), cuts=0), (0, 0, 0.0425)),
                                                            lambda: mesh("head", box((0.1, 0.1, 0.02), cuts=0), (0, 0, 0.06))), "expect": {"verdict": "clean"}},
     {"name": "a point pulled through the bottom", "make": one(pulled), "expect": {"verdict": "fault", "finds": {"selfcross": 1, "flipped": [0, 9]}}},
@@ -295,8 +341,8 @@ SAMPLES = [
     {"name": "a button resting on the box", "make": one(lambda: mesh("box", box()), lambda: mesh("button", box((0.04, 0.04, 0.01), cuts=0), (0, -0.2, 0.5055))), "expect": {"verdict": "clean"}},
     {"name": "two things apart on purpose", "make": one(lambda: mesh("a", box((0.3, 0.3, 0.3)), (-0.4, 0, 0)), lambda: mesh("b", box((0.3, 0.3, 0.3)), (0.4, 0, 0))), "expect": {"verdict": "clean"}},
     {"name": "a triangle through another, touching it with a corner", "make": one(lambda: triangle("a", [(0, 0, 0), (2, 1, 0), (2, -1, 0)]), lambda: triangle("b", [(-1, 0, -1), (-1, 0, 1), (5, 0, 0)])),
-     "expect": {"verdict": "look", "finds": {"crossing": 1}, "unchecked": ["flipped"]}},
-    {"name": "two sheets crossing at one degree", "make": one(lambda: mesh("a", sheet(1.0, 5)), lambda: mesh("b", tilted(1))), "set": {"zfight": False},
+     "set": {"crossing": "look"}, "expect": {"verdict": "look", "finds": {"crossing": 1}, "unchecked": ["flipped"]}},
+    {"name": "two sheets crossing at one degree", "make": one(lambda: mesh("a", sheet(1.0, 5)), lambda: mesh("b", tilted(1))), "set": {"zfight": False, "crossing": "look"},
      "expect": {"verdict": "look", "finds": {"crossing": 1}, "unchecked": ["flipped"]}},
     {"name": "two cubes in one object touching by a corner", "make": one(corner_cubes), "expect": {"verdict": "fault", "finds": {"manifold": 1}}},
     {"name": "two holes that touch at a corner", "make": one(two_holes_at_a_corner), "expect": {"verdict": "fault", "finds": {"holes": 2, "manifold": 1}}},
@@ -312,6 +358,8 @@ SAMPLES = [
     {"name": "bones in another order", "make": skin_sample(order=("root", "head", "spine")), "set": {"joints": BONES}, "expect": {"verdict": "fault", "finds": {"bones": 1}}},
     {"name": "a skeleton and nothing to compare with", "make": skin_sample(), "expect": {"verdict": "partly", "unchecked": ["bones"]}},
     {"name": "too many triangles", "make": one(lambda: mesh("box", box())), "set": {"budget": {"on": True, "tris": 100}}, "expect": {"verdict": "fault", "finds": {"budget": 1}}},
+    {"name": "a punched ball in .stl, in millimetres", "make": in_stl, "expect": {"verdict": "fault", "finds": {"holes": 1}}},
+    {"name": "a punched ball, a small picture", "make": one(lambda: mesh("ball", punch(ball(), (0, -0.5, 0)))), "set": {"picture": 400}, "expect": {"verdict": "fault", "finds": {"holes": 1}}},
     {"name": "a .blend as a render shows it, with its modifiers", "make": plate_in_a_blend, "set": {"preset": "closed"}, "expect": {"verdict": "clean"}},
     {"name": "a file that is no model", "make": not_a_model, "expect": {"verdict": "partly", "unchecked": ["holes", "flipped"]}},
     {"name": "a file with no mesh", "make": no_mesh, "expect": {"verdict": "partly", "unchecked": ["holes"]}},
