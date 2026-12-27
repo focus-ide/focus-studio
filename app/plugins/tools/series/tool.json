@@ -1,0 +1,76 @@
+{
+  "id": "series",
+  "v": 1,
+  "env": "page",
+  "code": "main.js",
+  "timeout": 120,
+  "takes": [
+    { "role": "pictures", "ext": [".png", ".jpg", ".jpeg", ".webp"], "count": [0, 24] },
+    { "role": "before", "ext": [".png", ".jpg", ".jpeg", ".webp"], "count": [0, 1] },
+    { "role": "after", "ext": [".png", ".jpg", ".jpeg", ".webp"], "count": [0, 1] }
+  ],
+  "checks": {
+    "diff": {
+      "on": true,
+      "as": "fault",
+      "set": {
+        "far": { "value": 10, "unit": "ΔE", "min": 0, "max": 100 },
+        "shift": { "value": 1, "unit": "px", "min": 0, "max": 4 },
+        "cluster": { "value": 16, "unit": "px", "min": 1, "max": 10000 },
+        "share": { "value": 0.2, "unit": "%", "min": 0, "max": 100 }
+      }
+    },
+    "size": { "on": true, "as": "fault" },
+    "margins": {
+      "on": true,
+      "as": "fault",
+      "set": { "least": { "value": 2, "unit": "%", "min": 0, "max": 45 } }
+    },
+    "scale": {
+      "on": true,
+      "as": "look",
+      "set": { "spread": { "value": 20, "unit": "%", "min": 1, "max": 100 } }
+    },
+    "center": {
+      "on": true,
+      "as": "look",
+      "set": { "drift": { "value": 12, "unit": "%", "min": 1, "max": 100 } }
+    },
+    "light": {
+      "on": true,
+      "as": "look",
+      "set": { "luma": { "value": 14, "unit": "L*", "min": 1, "max": 100 } }
+    },
+    "palette": {
+      "on": true,
+      "as": "fault",
+      "set": {
+        "far": { "value": 12, "unit": "ΔE", "min": 0, "max": 100 },
+        "share": { "value": 3, "unit": "%", "min": 0, "max": 100 }
+      }
+    }
+  },
+  "set": {
+    "mode": { "value": "auto", "of": ["auto", "diff", "series"] },
+    "colors": { "value": [] },
+    "clear": { "value": 16, "min": 0, "max": 255 },
+    "bgFar": { "value": 12, "unit": "ΔE", "min": 1, "max": 80 },
+    "sheet": { "value": true }
+  },
+  "presets": {
+    "diff": { "mode": "diff" },
+    "strict": {
+      "diff": { "far": 4, "shift": 0, "cluster": 4, "share": 0 },
+      "palette": { "far": 4, "share": 0.5 },
+      "scale": { "spread": 10 },
+      "center": { "drift": 6 },
+      "light": { "luma": 8 }
+    },
+    "icons": {
+      "margins": { "least": 6 },
+      "scale": { "spread": 15 },
+      "center": { "drift": 8 },
+      "light": { "luma": 12 }
+    }
+  }
+}
