@@ -14,7 +14,7 @@ import type { Tool } from "./toolSpec";
 interface Sample { name: string; set?: Record<string, unknown>; expect: { verdict?: string; finds?: Record<string, number | true | [number, number]>; unchecked?: string[]; loose?: boolean; wrong?: string } }
 
 const argv = process.argv.slice(process.argv.findIndex((a) => /cli\.js$/.test(a)) + 1).filter((a, i) => i || a !== "--"), opt = (n: string) => { const i = argv.indexOf(`--${n}`); return i < 0 ? undefined : argv.splice(i, 2)[1]; };
-const say = (t: string) => { fs.writeSync(1, `${t}\n`); };
+const say = (t: string) => { try { fs.writeSync(1, `${t}\n`); } catch { /* whoever read it has closed the pipe (head): the work ends as it should, with its Blender */ } };
 const never = new AbortController().signal;
 
 /** A folder of ours goes whole. Git leaves its objects read-only, and Windows does not delete such files; what a link leads to is not ours. */
