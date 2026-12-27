@@ -287,8 +287,9 @@ The one place to talk: everything the user writes goes there, everything the AIs
   Where the user is to choose among them, "Choose" marks the one in the middle in their square; the buttons of the square decide.
 - **A 3D model** given in a workflow is one thing: its formats (glb, fbx, blend…) and its textures stand as one tile that shows the model; the folder on the tile shows the files, the picture beside it the textures.
   A click opens it large over the page. The left button turns it, the right one leads the light around it (a small sun shows where the light is), the middle one shifts it, the wheel goes nearer to what is under
-  the mouse, a double click brings the first view back; the small mouse at the lower left tells the same by its colours. Below: with textures, clay or wireframe; how strong the light is and how warm; four
-  grounds; these stay for the next time. The camera at the top puts a remark on it (see "Frame to chat"). Over it the rounds, as over pictures: from one to another the view and the light stay the same. Esc, × or a click past the window closes it. Sounds, texts and tables open over the page too.
+  the mouse, a double click brings the first view back; the small mouse at the lower left tells the same by its colours. Below: with textures or in clay, and the mesh over either (a press on the one that is on leaves the mesh alone); how strong the light is and how warm; four
+  grounds; these stay for the next time. At the upper left stands what it is made of: triangles, vertices, meshes, materials, UV sets, then the channels of its surface with the size of their pictures, the free ones pale; a click on the first
+  line folds the list. The camera at the top puts a remark on it (see "Frame to chat"). Over it the rounds, as over pictures: from one to another the view and the light stay the same. Esc, × or a click past the window closes it. Sounds, texts and tables open over the page too.
 - The message box: Enter or the round arrow sends, Shift+Enter is a new line; the paperclip attaches files, the microphone takes speech ("Voice input" below). The line above the box is dragged up for a
   higher one (up to 60% of the window), a double click on the line gives the usual height back; the tab keeps it, new tabs take the last one. A message over 20 000 characters stands in
   the chat with its beginning, the whole of it is a file of the chat the message names. While an AI works, a small bubble in
@@ -882,7 +883,7 @@ data work; each tab's page has its own storage).
   mouse, the wheel and the keys in one window happens in all: one thing in five stages turns as one, two scenes are flown through together, pictures are scaled at the same
   place, videos and sounds go on from the same moment and one of them is heard (the one clicked). In a table and in code what is new against the window before is marked.
   - 3D models (glb, gltf, fbx, obj, stl): drag to turn, the right button to lead the light around, the middle one to shift, the wheel to come nearer to what is under the mouse, a double
-    click to turn around that point; `W A S D`, `Q E` and Shift to fly. A small mouse in the corner tells what each button does. Under the mouse: with textures, clay, wireframe, the view as at first.
+    click to turn around that point; `W A S D`, `Q E` and Shift to fly. A small mouse in the corner tells what each button does. Under the mouse: with textures or clay, the mesh over either, the view as at first.
   - The bar above: "Side by side", "Curtain" (two windows one under the other, drag the line), the windows by their numbers, "Together" (off: each by itself), "Sharpness" (less is easier
     on the graphics card). The sign in a window's corner shows it alone.
   - In the Workflow frame "Side by side" and "By rounds" under what was given open here.
@@ -909,7 +910,7 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
 - **The scheme** is read from the top down. The outer box is the block. An oval is a participant, it stands at the left under the head of the block it lives in, the outer one, a stage or a "For each": an AI made for this work alone, or the
   user. A square is one thing it does. Names in `[brackets]` are parcels: what goes along an arrow (a text, pictures, a choice). A dashed
   arrow only brings something along. A counter on a returning arrow ("1/3") is a valve: how many times the work may go back before it goes
-  on to the user anyway.
+  on to the user anyway. A scheme wider than the frame is drawn smaller, then it scrolls: the middle mouse button held takes it along in any direction, wherever it was pressed; Shift and the wheel go sideways.
 - **Done together.** A square with several names in it is done by a team: they solve one task together, each of them all of it, talk it over in a chat of their own and hand over one common result. Only they hear each other. There may be several teams
   in a scheme. A work that is to be cut into parts needs a square for each part: tell the AI that writes the scheme so.
 - **The chat of a square.** While AIs are at work in a square its last three messages stand in it, a line each. A click on the square lets it grow: there the whole talk stands as in the chat, long messages in full, with what came along with them, to be scrolled, and a

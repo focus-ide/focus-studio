@@ -32,6 +32,7 @@ const address = (rel: string) => rel.split(path.sep).map(encodeURIComponent).joi
 /** What the page with the windows is told of them (views/compare/compare.js, view.js). */
 function told(windows: ResultWindow[]) {
   const T = ["side", "sideTip", "cut", "cutTip", "together", "togetherTip", "sharp", "sharpTip", "big", "wait", "reading", "cannot", "noView", "empty3d", "lookOwn", "lookClay", "lookWire", "anim", "home", "tris", "light", "tint", "ground", "byLeft", "byRight", "byMiddle", "byWheel",
+    "fTris", "fVerts", "fParts", "fMats", "fUv", "fColor", "fNormal", "fMetal", "fRough", "fAo", "fGlow", "fAlpha", "fVcol", "fBones", "fClips",
     "moment", "playTip", "hearTip", "cutText"];
   return {
     texts: Object.fromEntries(T.map((k) => [k, tr(`windows.${k}`)])),

@@ -53,7 +53,8 @@ export interface FlowPlan {
 const PAD = 14, INNER = 20, WIDTH = 300, WIDER = 430, PILL = 340;
 /** A square that is open for the user. */
 export const OPEN_WIDE = WIDTH + 130;
-const LANE = 64, TOP = 12, JOINT = 13, TIP = 11, GAP = 78, VALVE = 25, ROUND = 14;
+/** BY: from the side of a name to a line that is not its own. */
+const LANE = 64, BY = 9, TOP = 12, JOINT = 13, TIP = 11, GAP = 78, VALVE = 25, ROUND = 14;
 /** Side by side, so many at most: how wide at least a square is among two, three, four (the first one holds the line in the middle), one with its
  *  chat grown; the way between them, the widest row there is, and how far from its port the lanes come into a square, one beside another. */
 const ABREAST = 4, CELL = [0, WIDTH, 236, 204], NARROW = 170, FIRST = 212, CHAT = 340, APART = 16, ROW = 1100, ASIDE = 34, BESIDE = 10;
@@ -185,9 +186,12 @@ export function across(s: Laid, avail: number, labelW: (key: string) => number, 
   const lanes = lefts.length ? Math.max(...lefts.map((l) => l.lane)) + 1 : 0;
   const first = Math.max(VALVE + 16, ...lefts.filter((l) => l.lane === 0).map((l) => half(l.key) + 12));
   const last = Math.max(16, ...lefts.filter((l) => l.lane === lanes - 1).map((l) => half(l.key)));
+  // so far from one lane to the next that a name on the one does not touch the other
+  const broadest = (lane: number) => Math.max(0, ...lefts.filter((l) => l.lane === lane).map((l) => half(l.key))), asideOf = [0];
+  for (let i = 1; i < lanes; i++) asideOf.push(asideOf[i - 1] + Math.max(LANE, broadest(i - 1) + BY, broadest(i) + BY));
   // there is place for the names beside the line from the start
-  const left = PAD + aside + Math.max(INNER + (lanes ? first + (lanes - 1) * LANE + last : 0), edge ? 0 : 250 - mid);
-  for (const l of lefts) l.x = left - first - l.lane * LANE;
+  const left = PAD + aside + Math.max(INNER + (lanes ? first + asideOf[lanes - 1] + last : 0), edge ? 0 : 250 - mid);
+  for (const l of lefts) l.x = left - first - (asideOf[l.lane] ?? l.lane * LANE);
 
   // how far each row goes to the right: what leads straight to or from a square side by side with others lies within the one above or below it
   const right = rows.map((ids, i) => (i === 0 || i === end ? mid + PILL / 2 : ids.length > 1 ? sum(ids) : cell(ids[0]).w)), ports = rows.map(() => mid);
@@ -257,7 +261,11 @@ export function down(s: Laid, p: Across, heights: (id: string) => number, label:
   const more = new Map<number, number>();
   for (let k = 0; ; k++) {
     const { plan, tight } = downOnce(p, heights, label, edge || undefined, new Map(more));
-    if (!tight.size || k === 10) return plan;
+    if (!tight.size) return plan;
+    if (k === 10) { // more room did not help there: it is taken back
+      for (const i of tight) more.delete(i);
+      return downOnce(p, heights, label, edge || undefined, new Map(more)).plan;
+    }
     for (const i of tight) more.set(i, (more.get(i) ?? 0) + 22);
   }
 }

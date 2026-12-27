@@ -17,6 +17,7 @@ import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./
 import { across, CLEAR, type Door, down, type FlowLine, type FlowPlan, type HeadLine, OPEN_WIDE, wire } from "./flowLayout.js";
 import { along, ease, Fold, type Moving } from "./flowMoves.js";
 import { focusMark, givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, thingPicture } from "./flowParts.js";
+import { panByHand } from "../pan.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
 import { mainAt } from "./flowOutcome.js";
@@ -29,6 +30,8 @@ const LEAST = 0.68;
 const INSIDE = 0.84;
 /** Around what is inside of a stage; the least width of one; its head; where those who live in it stand under that, and the way from them. */
 const AROUND = 14, STAGE_LEAST = 470, HEAD = 58, CREW = { x: 15, y: 3 }, ASIDE = 14;
+/** More than two lines of what a square does. */
+const PILE = 50;
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag: string, at: Record<string, string | number>) => {
   const e = document.createElementNS(NS, tag);
@@ -43,6 +46,7 @@ function moveTo(to: HTMLElement & { moveBefore?(x: Node, before: Node | null): v
 
 /** A scheme that has its places: how much it takes, where its middle line is. */
 interface Placed { w: number; h: number; c: number; plan: FlowPlan }
+interface Eye { x: number; y: number }
 
 export class FlowFrame {
   readonly root = h("section", "flow-pane");
@@ -50,6 +54,15 @@ export class FlowFrame {
   private readonly scroll = h("div", "flow-scroll");
   private readonly faults = h("div", "flow-faults");
   private readonly canvas = h("div", "flow-canvas");
+  /** What the scheme lies on: around it there is half a view on every side, so that the middle of the view never leaves the scheme, whatever moves it. */
+  private readonly ground = h("div", "flow-ground");
+  /** Where the view begins to look: the upper edge of the scheme, across its middle, or its left edge when it is wider than the view. */
+  private home?: { x: number; y: number };
+  /** How large the view was when that was worked out, where it looked last: one that grows is scrolled by the browser before anybody hears of it. */
+  private view = { w: 0, h: 0 };
+  private last: Eye = { x: 0, y: 0 };
+  /** The scheme's height as it is seen. */
+  private high = 0;
   private readonly nameEl = h("span", "flow-name");
   private readonly stateEl = h("span", "flow-state");
   private readonly changedEl = h("span", "flow-changed", t("flow.changed"));
@@ -81,7 +94,7 @@ export class FlowFrame {
   private readonly calls = new Map<string, number | undefined>();
   /** The stages of each run, folded or open, by their names; how each was left when another one came into view: where it was scrolled to, the chat that was grown. */
   private readonly foldsOf = new Map<number, Map<string, Fold>>();
-  private readonly left = new Map<number, { top: number; grown?: string }>();
+  private readonly left = new Map<number, { eye: Eye; grown?: string }>();
   private readonly copies = new CopyTabs((no) => { if (no !== this.at) this.api.flowShow(this.id, no); }, (no) => this.api.flowClose(this.id, no));
   private readonly moving = new Set<Moving>();
   /** The stage whose head keeps its place in the view while the heights change, or comes into it (bring); what is done when they have changed. */
@@ -111,9 +124,12 @@ export class FlowFrame {
     });
     this.goOnBtn.addEventListener("click", () => void this.goOn());
     this.head.append(h("span", "frame-title", "Workflow"), this.nameEl, this.stateEl, h("span", "flow-sp"), this.changedEl, this.goOnBtn, this.stopBtn);
-    this.scroll.append(this.faults, this.canvas);
-    this.root.append(this.head, this.copies.root, this.scroll, this.aside);
-    new ResizeObserver(() => { if (this.shown && Math.abs(this.scroll.clientWidth - this.wide) > 1) this.draw(); }).observe(this.scroll);
+    this.ground.append(this.canvas);
+    this.scroll.append(this.ground);
+    this.root.append(this.head, this.copies.root, this.faults, this.scroll, this.aside);
+    panByHand(this.scroll);
+    this.scroll.addEventListener("scroll", () => { this.last = this.eye; }, { passive: true });
+    new ResizeObserver(() => { if (!this.shown) return; if (Math.abs(this.scroll.clientWidth - this.wide) > 1) this.draw(); else if (!this.stale) this.place(); }).observe(this.scroll);
     this.canvas.addEventListener("click", () => this.closeCard());
     document.addEventListener("pointerdown", this.outside, true);
     void api.flowGet(id, false).then((s) => { if (!this.shot && s) this.set(s); }).catch(() => undefined);
@@ -197,7 +213,7 @@ export class FlowFrame {
   set(shot: FlowShot | undefined) {
     const first = !this.shot, ended = this.running && shot?.run?.state === "done" && shot.run.no === this.shot?.run?.no;
     const from = this.at, other = shot?.name !== this.shot?.name, moved = !first && (other || (shot?.run?.no ?? 0) !== from);
-    if (moved) { this.closeCard(); this.left.set(from, { top: this.scroll.scrollTop, grown: this.grown }); this.grown = undefined; }
+    if (moved) { this.closeCard(); this.left.set(from, { eye: this.eye, grown: this.grown }); this.grown = undefined; }
     if (other) { this.foldsOf.clear(); this.left.clear(); }
     this.shot = shot;
     const runs = new Set([0, ...(shot?.copies ?? []).map((c) => c.no)]), gone = (key: string) => !runs.has(Number(key.split("|")[0]));
@@ -220,18 +236,18 @@ export class FlowFrame {
     this.fit();
     this.keepHeld();
     if (moved) {
-      this.scroll.scrollTop = back?.top ?? 0;
+      this.look(back?.eye);
       if (this.shown && !matchMedia("(prefers-reduced-motion: reduce)").matches) this.canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
     }
     if ((fresh || (moved && unseen)) && this.shown) {
       const show = () => { // one that is higher than the view, from its beginning
         const el = this.canvas.querySelector<HTMLElement>(".flow-sq.wait");
-        el?.scrollIntoView({ block: el.getBoundingClientRect().height > this.scroll.clientHeight - this.covered ? "start" : "center", behavior: "smooth" });
+        if (el) this.bring(el, el.getBoundingClientRect().height > this.scroll.clientHeight - this.covered ? "start" : "center");
       };
       if (this.moving.size) this.settled = show; else show();
     }
     if (ended && this.shown) { // what it came to
-      const show = () => this.result?.el.scrollIntoView({ block: "start", behavior: "smooth" });
+      const show = () => { if (this.result) this.bring(this.result.el, "start"); };
       if (this.moving.size) this.settled = show; else show();
     }
     this.onChange?.(called && !first ? { name: [shot!.scheme?.block ?? shot!.name, ...(shot!.copies.length > 1 ? [called.c.title] : [])].join(": "), what: called.what } : undefined);
@@ -279,7 +295,9 @@ export class FlowFrame {
     this.slots = [];
     for (const { root } of this.you.values()) if (root.isConnected) moveTo(this.aside, root);
     if (!s) {
-      this.canvas.removeAttribute("style");
+      for (const el of [this.canvas, this.ground]) el.removeAttribute("style");
+      this.home = undefined;
+      this.place = () => undefined;
       this.canvas.replaceChildren(h("div", "flow-empty", t(f ? "flow.notBuilt" : "flow.empty")));
       return;
     }
@@ -289,8 +307,19 @@ export class FlowFrame {
     this.place = () => {
       const { w, h: height } = place(), width = Math.max(w, this.wide);
       const fit = w > this.wide ? Math.max(LEAST, this.wide / w) : 1; // a narrow frame: smaller, down to where it is still read
-      // (its own size counts for the scrollbars: the margins take back what the scale leaves empty)
-      this.canvas.style.cssText = `width:${width}px;height:${height}px;${fit < 1 ? `transform:scale(${fit});margin:0 ${width * (fit - 1)}px ${height * (fit - 1)}px 0` : ""}`;
+      const { clientWidth: vw, clientHeight: vh } = this.scroll, gw = 2 * Math.ceil((w * fit) / 2), gh = Math.ceil(height * fit), eye = this.eye, across = w * fit < vw + 1, down = gh <= vh, is = (cls: string) => this.scroll.classList.contains(cls);
+      // what is seen whole now and was not before stands in the middle again
+      if (across && !is("fits-x")) eye.x = 0;
+      if (down && !is("fits-y") && !this.still) eye.y = 0;
+      this.ground.style.cssText = `width:${gw + vw}px;height:${Math.max(gh, Math.round(vh / 2)) + vh}px`; // (a low one rests at the upper edge all the same)
+      this.canvas.style.cssText = `width:${width}px;height:${height}px;position:absolute;left:${(gw + vw - width * fit) / 2}px;top:${Math.round(vh / 2)}px${fit < 1 ? `;transform:scale(${fit})` : ""}`;
+      this.scroll.classList.toggle("fits-x", across);
+      this.scroll.classList.toggle("fits-y", down);
+      this.home = { x: across ? gw / 2 : Math.round(vw / 2), y: Math.round(vh / 2) };
+      this.view = { w: vw, h: vh };
+      this.high = gh;
+      this.look(eye);
+      this.last = this.eye;
     };
     this.place();
     for (const x of this.talks.values()) x.keepEnd();
@@ -372,8 +401,8 @@ export class FlowFrame {
         }
         const x = across(s, avail, (key) => size(key).w, (id) => least.get(id) ?? 0, { broad: !inner, edge, frame, doors: (id) => doors.get(id), grown, aside });
         for (const [id, el] of parts) { el.style.width = `${x.widths.get(id)}px`; el.classList.remove("under"); }
-        // no room for the longest word beside the name: what it does gets a line of its own
-        for (const el of [...parts.values()].filter((el) => { const what = el.querySelector(".flow-row > .flow-what"); return !!what && what.scrollWidth > what.clientWidth + 1; })) el.classList.add("under");
+        // no room for the longest word beside the name, or a narrow pile of words there: what it does gets a line of its own
+        for (const el of [...parts.values()].filter((el) => { const what = el.querySelector<HTMLElement>(".flow-row > .flow-what"); return !!what && (what.scrollWidth > what.clientWidth + 1 || what.offsetHeight > PILE); })) el.classList.add("under");
         // side by side they are of one height, but for those that hold more: a grown chat, what the user is asked, a scheme inside
         for (const row of x.rows) if (row.length > 1) {
           const even = row.filter((id) => !grown(id) && !least.has(id)).map((id) => parts.get(id)!);
@@ -557,6 +586,24 @@ export class FlowFrame {
   }
   /** A command as the user reads it: the scheme's own folder by its name. */
   private command(words: string) { return words.replace(/\{folder\}/g, () => `workflow/${this.shot!.name}`); }
+  /** Where the view looks, from where it begins to. */
+  private get eye(): Eye {
+    const s = this.scroll;
+    if (!this.home) return { x: 0, y: 0 };
+    return s.clientWidth === this.view.w && s.clientHeight === this.view.h ? { x: s.scrollLeft - this.home.x, y: s.scrollTop - this.home.y } : this.last;
+  }
+  private look({ x, y }: Eye = { x: 0, y: 0 }) {
+    const left = x + (this.home?.x ?? 0), top = y + (this.home?.y ?? 0);
+    if (Math.abs(this.scroll.scrollLeft - left) >= 1) this.scroll.scrollLeft = left; // (a smooth way there is not broken off for nothing)
+    if (Math.abs(this.scroll.scrollTop - top) >= 1) this.scroll.scrollTop = top;
+  }
+  /** This part comes into view, smoothly. Only the hand takes the scheme off the edges of the view: here it stays as far as it fills it. */
+  private bring(el: HTMLElement, block: "start" | "center") {
+    const { x, y } = this.home ?? { x: 0, y: 0 }, s = this.scroll, a = el.getBoundingClientRect(), b = s.getBoundingClientRect(), vh = s.clientHeight - this.covered;
+    const lx = a.left - b.left, side = lx < 0 || a.width > s.clientWidth ? lx : Math.max(0, lx + a.width - s.clientWidth), most = (whole: number, view: number, from: number, to: number) => Math.max(from, Math.min(to, from + whole - view));
+    const top = s.scrollTop + a.top - b.top - (block === "center" ? Math.max(0, (vh - a.height) / 2) : 0), left = s.scrollLeft + side;
+    s.scrollTo({ top: most(this.high, vh, y, top), left: s.classList.contains("fits-x") ? x : most(s.scrollWidth - s.clientWidth, s.clientWidth, x, left), behavior: "smooth" });
+  }
   /** Scrolls so that the stage that opens or folds stays where it was, or comes to the upper part of the view. */
   private hold(at: number) {
     const s = this.still, el = s && this.canvas.querySelector<HTMLElement>(`.flow-stage[data-stage="${CSS.escape(s.of)}"]`);
@@ -630,7 +677,10 @@ export class FlowFrame {
     }
     else if (q.who) row.append(aiMark(this.who(cast[0]).info), h("b", "", this.called(cast[0])), h("span", "flow-what", q.what));
     else row.append(h("i", "flow-me", t("flow.you")), h("b", "flow-what", q.what));
-    if (c && c.n > 1) row.append(h("span", "flow-n", t("flow.round", { no: c.n })));
+    // at the right end, one over the other: which round it is, how much was said
+    const side = h("span", "flow-side");
+    if (c && c.n > 1) side.append(h("span", "flow-n", t("flow.round", { no: c.n })));
+    row.append(side);
     el.append(row);
     if (q.team) el.append(h("div", "flow-what together", q.what));
     if (cast.length && r) this.talk(el, row, q, r, on, cast, thing);
@@ -696,7 +746,7 @@ export class FlowFrame {
     const mark = h("i", "flow-chatmark");
     mark.innerHTML = sign("chat");
     mark.append(says.length ? String(says.length) : "");
-    row.append(mark);
+    row.querySelector(".flow-side")!.append(mark);
     el.dataset.talk = key;
     el.append(x.root);
     el.classList.toggle("grown", this.grown === key);
@@ -746,12 +796,12 @@ export class FlowFrame {
 
   /** The user's square became higher or lower, or there is something new: everything is drawn anew, the keyboard stays in its field. */
   private fit() {
-    const at = document.activeElement as HTMLElement | null, top = this.scroll.scrollTop, sel = at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : undefined;
+    const at = document.activeElement as HTMLElement | null, eye = this.eye, sel = at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : undefined;
     const lines = Array.from(this.canvas.querySelectorAll<HTMLElement>("textarea, .voice-ghost"), (x) => [x, x.scrollTop] as const).filter(([, y]) => y);
     const s = getSelection(), marked = s?.type === "Range" && s.anchorNode && s.focusNode && this.canvas.contains(s.anchorNode) && !sel ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] as const : undefined;
     this.draw();
     if (marked?.[0].isConnected && marked[2].isConnected) s!.setBaseAndExtent(...marked);
-    this.scroll.scrollTop = top;
+    this.look(eye);
     for (const [x, y] of lines) x.scrollTop = y;
     if (at?.isConnected && at !== document.activeElement && this.canvas.contains(at)) { at.focus({ preventScroll: true }); if (sel) (at as HTMLTextAreaElement).setSelectionRange(...sel); }
   }

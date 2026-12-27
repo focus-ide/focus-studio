@@ -2,8 +2,9 @@
 // through it. Shown in a window of the Result frame, or (hosted) by Focus's own window: in a square of the Workflow frame ("box"), large over the
 // page ("pop"), or only for its picture ("shot"). Reading: modelRead.js.
 import * as T from "./vendor/three/three.module.min.js";
+import { facts } from "./modelFacts.js";
 import { mouseHint } from "./modelMouse.js";
-import { GROUNDS, panel, tintOf } from "./modelPanel.js";
+import { GROUNDS, lookOn, LOOKS, panel, pressLook, tintOf } from "./modelPanel.js";
 import { forget, onPicture, read } from "./modelRead.js";
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -49,8 +50,10 @@ export async function show(box, file, { t, say, host, all }) {
   const scene = new T.Scene(), sun = new T.DirectionalLight(0xffffff, 1.5), camera = new T.PerspectiveCamera(40, 1, 0.01, 1000);
   scene.environment = room(renderer);
   scene.add(sun, sun.target);
-  const clay = new T.MeshStandardMaterial({ color: 0xc4c2bd, roughness: 0.9, side: T.DoubleSide }), wire = new T.MeshBasicMaterial({ color: 0x9fc3ff, wireframe: true });
-  let mixer;
+  const clay = new T.MeshStandardMaterial({ color: 0xc4c2bd, roughness: 0.9, side: T.DoubleSide }), wire = new T.MeshBasicMaterial({ wireframe: true, transparent: true });
+  // the mesh lies over the surface: a little nearer to the camera, at the same place of the view
+  wire.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\nmvPosition.xyz *= 0.997;\ngl_Position = projectionMatrix * mvPosition;"); };
+  let mixer, grid;
   /** This model stands in the scene now. */
   const stand = () => {
     scene.add(m.root);
@@ -59,7 +62,7 @@ export async function show(box, file, { t, say, host, all }) {
   };
   stand();
   if (!hosted) {
-    const grid = new T.GridHelper(m.R * 8, 32, 0x3d444f, 0x2b3038);
+    grid = new T.GridHelper(m.R * 8, 32, 0x3d444f, 0x2b3038);
     grid.position.set(m.mid.x, m.box.min.y - m.R * 0.002, m.mid.z);
     scene.background = new T.Color(0x1c2026);
     scene.add(grid);
@@ -85,8 +88,9 @@ export async function show(box, file, { t, say, host, all }) {
   };
   const start = () => ({ x: 0, y: 0, z: 0, far: hosted ? fit() : 2.9, yaw: YAW, pitch: PITCH });
   /** sun: where the light stands, seen from the camera: right and up of the middle of the view, 1 is the edge; it stays there while the model is turned. */
-  const plainly = { look: "own", bright: 0.5, tint: 0.5, ground: 1, sun: [-0.27, 0.3] };
+  const plainly = { look: "own", wire: false, bright: 0.5, tint: 0.5, ground: 1, sun: [-0.27, 0.3] };
   let v = { ...start(), ...plainly, time: 0, play: false, ...(host?.set ?? {}) }, dirty = true;
+  if (v.look === "wire") Object.assign(v, { look: "none", wire: true }); // (kept from before the mesh lay over the rest)
   const redraw = () => { dirty = true; };
   onPicture(redraw);
   const aim = () => new T.Vector3(v.x, v.y, v.z).multiplyScalar(ref.R).add(ref.mid);
@@ -119,9 +123,22 @@ export async function show(box, file, { t, say, host, all }) {
     scene.environmentIntensity = 0.55 * strong ** 0.6;
     if (hosted) scene.environmentRotation.set(0, v.yaw - YAW, 0); // the lamps stand where they stood, the model is what turns
     mixer?.setTime(v.time);
-    wire.color.set(hosted && v.ground > 1 ? 0x2b5fa8 : 0x9fc3ff);
-    scene.overrideMaterial = v.look === "own" ? null : v.look === "clay" ? clay : wire;
+    scene.overrideMaterial = v.look === "clay" ? clay : null;
+    m.root.visible = v.look !== "none";
     renderer.render(scene, camera);
+    m.root.visible = true;
+    if (!v.wire) return;
+    const bare = v.look === "none", behind = scene.background;
+    wire.color.set(bare ? (hosted && v.ground > 1 ? 0x2b5fa8 : 0x9fc3ff) : v.look === "clay" ? 0x24569c : 0x62abff);
+    wire.opacity = bare ? 1 : 0.6;
+    scene.overrideMaterial = wire;
+    scene.background = null; // (it would wipe out what is there)
+    renderer.autoClear = false;
+    if (grid) grid.visible = false;
+    renderer.render(scene, camera);
+    if (grid) grid.visible = true;
+    renderer.autoClear = true;
+    scene.background = behind;
   }
   /** Its picture, as it is seen at first, whatever it is like now. */
   const shoot = () => {
@@ -143,7 +160,7 @@ export async function show(box, file, { t, say, host, all }) {
 
   // ---- what stands over it ----
   const mark = document.createElement("div"), hint = as === "box" ? undefined : mouseHint(box, t);
-  let told = () => {}, markTimer = 0;
+  let told = () => {}, tells = () => {}, markTimer = 0;
   mark.className = "sun";
   mark.innerHTML = SUN;
   box.append(mark);
@@ -154,30 +171,36 @@ export async function show(box, file, { t, say, host, all }) {
     document.body.classList.add("hosted", as);
     ground();
     if (as === "pop") {
-      told = panel(box, t, () => v, (x) => { v = { ...v, ...x }; dirty = true; told(); ground(); if (!("play" in x)) host.tell({ set: { look: v.look, bright: v.bright, tint: v.tint, ground: v.ground } }); }, m.clips.length > 0);
+      const keep = () => host.tell({ set: { look: v.look, wire: v.wire, bright: v.bright, tint: v.tint, ground: v.ground, folded: !!v.folded } }); // for the next time
+      told = panel(box, t, () => v, (x) => { v = { ...v, ...x }; dirty = true; told(); ground(); if (!("play" in x)) keep(); }, m.clips.length > 0);
       told();
+      tells = facts(box, t, !!v.folded, (folded) => { v.folded = folded; keep(); });
+      tells(m);
       sunSeen(2600);
     }
   } else {
     const foot = document.createElement("div"), count = document.createElement("span");
     foot.className = "foot";
     const button = (text, tip, fn) => { const b = document.createElement("button"); b.textContent = text; b.title = tip; b.addEventListener("click", () => { fn(); dirty = true; }); foot.append(b); return b; };
-    const looks = [["own", t.lookOwn], ["clay", t.lookClay], ["wire", t.lookWire]].map(([k, w]) => [k, button(w, "", () => { v.look = k; })]);
+    const looks = LOOKS(t).map(([k, w]) => [k, button(w, "", () => { Object.assign(v, pressLook(v, k)); })]);
     const playB = mixer && button("▶", t.anim, () => { v.play = !v.play; });
     button("⌂", t.home, () => { v = { ...v, ...start(), sun: plainly.sun }; });
     count.className = "n";
     count.textContent = `${m.tris.toLocaleString()} ${t.tris}`;
     foot.prepend(count);
     box.append(foot);
-    told = () => { for (const [k, b] of looks) b.classList.toggle("on", v.look === k); if (playB) { playB.textContent = v.play ? "❚❚" : "▶"; playB.classList.toggle("on", v.play); } };
+    told = () => { for (const [k, b] of looks) b.classList.toggle("on", lookOn(v, k)); if (playB) { playB.textContent = v.play ? "❚❚" : "▶"; playB.classList.toggle("on", v.play); } };
   }
 
   // ---- the hand ----
   let drag, glide;
   const keys = new Set(), FLY = { KeyW: [0, 0, 1], KeyS: [0, 0, -1], KeyA: [-1, 0, 0], KeyD: [1, 0, 0], KeyE: [0, 1, 0], KeyQ: [0, -1, 0], ...(hosted ? {} : { ArrowUp: [0, 0, 1], ArrowDown: [0, 0, -1], ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0] }) };
   let flying = false, speed = 1;
+  /** In a square of the scheme the middle button drags the scheme, the window around hears where the hand is. */
+  let pan;
   canvas.addEventListener("pointerdown", (e) => {
-    if (drag) return;
+    if (drag || pan !== undefined) return;
+    if (as === "box" && e.button === 1) { pan = e.pointerId; canvas.setPointerCapture(pan); canvas.style.cursor = "grabbing"; host.tell({ pan: { x: e.screenX, y: e.screenY } }); return; }
     canvas.focus();
     canvas.setPointerCapture(e.pointerId);
     glide = undefined;
@@ -189,6 +212,7 @@ export async function show(box, file, { t, say, host, all }) {
   /** Right and up as the camera sees it. */
   const shift = (x, y) => { const by = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(x).add(new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(y)); v.x += by.x; v.y += by.y; v.z += by.z; };
   canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerId === pan) host.tell({ pan: { x: e.screenX, y: e.screenY } });
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y, k = Math.PI / Math.max(300, canvas.clientHeight);
     if (!drag.moved) {
@@ -210,6 +234,7 @@ export async function show(box, file, { t, say, host, all }) {
     dirty = true;
   });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(type, (e) => {
+    if (e.pointerId === pan) { pan = undefined; canvas.style.cursor = ""; host.tell({ pan: null }); }
     if (!drag || e.pointerId !== drag.id) return;
     const { moved, button, does } = drag;
     drag = undefined;
@@ -312,6 +337,7 @@ export async function show(box, file, { t, say, host, all }) {
       scene.remove(m.root);
       m = next;
       stand();
+      tells(m);
       if (!(m.R / ref.R > 0.4 && m.R / ref.R < 2.5 && m.mid.distanceTo(ref.mid) < 0.6 * ref.R)) ref = { mid: m.mid, R: m.R };
       dirty = true;
       for (const [url, x] of kept) if (kept.size > KEPT && x !== m) { kept.delete(url); forget(x); }

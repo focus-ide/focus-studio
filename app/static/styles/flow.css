@@ -19,8 +19,10 @@
 .flow-stop { all: unset; flex: none; display: flex; align-items: center; gap: 7px; padding: 3px 13px; border-radius: 13px; background: var(--danger-fill); color: #fff; font-weight: 600; cursor: pointer; }
 .flow-stop::before { content: ""; width: 8px; height: 8px; border-radius: 1.5px; background: currentColor; }
 .flow-stop:hover { background: var(--danger-fill-hi); }
-.flow-scroll { flex: 1; min-height: 0; overflow: auto; scroll-padding-bottom: var(--covered, 0); } /* (--covered: so much of it lies under the folded video, frames.ts) */
-.flow-scroll::after { content: ""; display: block; height: var(--covered, 0); }
+.flow-scroll { flex: 1; min-height: 0; overflow: scroll; scroll-padding-bottom: var(--covered, 0); } /* (--covered: so much of it lies under the folded video, frames.ts) */
+.flow-scroll.panned, .flow-scroll.panned * { cursor: grabbing !important; }
+.flow-scroll.fits-x::-webkit-scrollbar-thumb:horizontal, .flow-scroll.fits-y::-webkit-scrollbar-thumb:vertical { background: transparent; } /* all of it is seen */
+.flow-ground { position: relative; min-height: 100%; }
 .flow-aside { position: absolute; visibility: hidden; pointer-events: none; width: 0; height: 0; overflow: hidden; }
 
 /* ---- the scheme and its runs: tabs of one colour, the open one grown together with what is under it; how a run stands is a small sign alone ---- */
@@ -59,7 +61,7 @@
 @keyframes flow-spin { to { transform: rotate(1turn); } }
 @keyframes flow-call { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .flow-csign.work svg, .flow-csign.wait { animation: none; } }
-.flow-faults { margin: 10px 12px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--danger) 12%, transparent); line-height: 1.45; user-select: text; }
+.flow-faults { flex: none; max-height: 40%; overflow: auto; margin: 10px 12px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--danger) 12%, transparent); line-height: 1.45; user-select: text; }
 .flow-canvas { position: relative; transform-origin: 0 0; }
 .flow-empty { max-width: 44ch; margin: 18vh auto 0; padding: 16px; color: var(--text-mute); text-align: center; line-height: 1.55; white-space: pre-line; }
 
@@ -187,6 +189,8 @@
 .flow-sq.under .flow-row > .flow-what { order: 1; flex: 1 0 100%; box-sizing: border-box; padding-left: 35px; overflow-wrap: anywhere; }
 b.flow-what { font-weight: 600; }
 .flow-me { --h: 27px; flex: none; min-width: var(--h); height: var(--h); box-sizing: border-box; padding: calc(var(--h) / 2 - .5cap) 5px; display: block; text-align: center; text-box: trim-both cap alphabetic; border-radius: 14px; background: #3d7be8; color: #fff; font: 600 11px var(--font-ui); }
+.flow-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; white-space: nowrap; line-height: 1.2; }
+.flow-side:empty { display: none; }
 .flow-n { flex: none; color: var(--text-dim); font-size: 12.5px; }
 .flow-now { flex: none; color: var(--cl-wait, var(--warn)); font-size: 13px; }
 .flow-doing { padding-left: 35px; color: var(--text-dim); font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -246,17 +250,20 @@ b.flow-what { font-weight: 600; }
 .flow-sroom { position: relative; overflow: hidden; height: 0; }
 .flow-edge { width: 0; height: 0; }
 
-/* ---- a square done together: everyone in their colour, their colours run into each other behind ---- */
+/* ---- a square done together: everyone in their colour; behind, one way from the dark through all their colours ---- */
 .flow-sq.team { --m-line: #6fa8c9; --m-base: #0f1b28; --m-glow: #13283a; --m-name: var(--text-strong); isolation: isolate; }
 [data-light] .flow-sq.team { --m-line: #6f9fc0; --m-base: #f8fbfd; --m-glow: #e6f0f7; }
 .flow-under { position: absolute; inset: 0; z-index: -1; display: flex; overflow: hidden; border-radius: 11.5px; }
-.flow-under i { flex: 1; margin: 0 -9%; background: linear-gradient(100deg, var(--m-base), var(--m-glow)); -webkit-mask-image: linear-gradient(90deg, transparent, #000 34%, #000 66%, transparent); mask-image: linear-gradient(90deg, transparent, #000 34%, #000 66%, transparent); }
-.flow-under i:first-child { margin-left: 0; -webkit-mask-image: linear-gradient(90deg, #000 66%, transparent); mask-image: linear-gradient(90deg, #000 66%, transparent); }
-.flow-under i:last-child { margin-right: 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 34%); mask-image: linear-gradient(90deg, transparent, #000 34%); }
+/* (each comes up over the one before it, for as long as they lie over each other) */
+.flow-under i { flex: 1; margin: 0 -14%; background: var(--m-glow); -webkit-mask-image: linear-gradient(90deg, transparent, #000 43%); mask-image: linear-gradient(90deg, transparent, #000 43%); }
+.flow-under i:first-child { margin-left: 0; background: linear-gradient(100deg, var(--m-base) 22%, var(--m-glow) 88%); -webkit-mask-image: none; mask-image: none; }
+.flow-under i:last-child { margin-right: 0; }
 .flow-one { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .flow-sq.team .flow-row { flex-wrap: wrap; gap: 5px 14px; }
 .flow-sq.team .flow-row .llm { width: 22px; height: 22px; }
 .flow-gap { flex: 1; }
+.flow-sq.team .flow-side { position: absolute; right: 16px; top: 13px; }
+.flow-sq.team:has(.flow-side:not(:empty)) :is(.flow-row, .together) { padding-right: 52px; }
 .flow-what.together { flex: none; font-size: 14.5px; }
 .flow-sq.team .flow-doing { padding-left: 0; min-height: 17px; -webkit-line-clamp: 1; }
 .flow-sq.team .flow-doing span:not(:empty) ~ span:not(:empty)::before { content: " \00b7\00a0"; }

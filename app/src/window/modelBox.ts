@@ -3,6 +3,7 @@
 import { h } from "./helpers.js";
 import { t } from "./i18n.js";
 import { markPlace } from "./marking.js";
+import { panFrom } from "./pan.js";
 import { gaveShot, lookNow, lookPage, modelShot, type Seen, type ShotApi, shotWanted } from "./modelShots.js";
 
 /** Out of view for so long, it is let go. */
@@ -10,7 +11,7 @@ const GONE_MS = 1500;
 const wanting: ModelBox[] = [];
 let held = 0;
 function turn() {
-  const now = held ? undefined : wanting.at(-1);
+  const now = held ? undefined : wanting.find((x) => x.held) ?? wanting.at(-1);
   for (const x of wanting) if (x !== now) x.rest();
   now?.live();
 }
@@ -28,6 +29,8 @@ export class ModelBox {
   private page?: ReturnType<typeof lookPage>;
   private no = 0;
   private gone = 0;
+  /** What it stands in is dragged by the hand that is over it: it stays live meanwhile, whatever comes into view. */
+  held = false;
   /** So many triangles it has. */
   onFacts?: (tris: number) => void;
   private readonly watch = new IntersectionObserver((l) => this.seen(l.at(-1)!.isIntersecting), { threshold: 0.1 });
@@ -60,7 +63,7 @@ export class ModelBox {
   private seen(on: boolean) {
     clearTimeout(this.gone);
     if (on && !wanting.includes(this)) this.want(true);
-    if (!on) this.gone = window.setTimeout(() => this.want(false), GONE_MS);
+    if (!on) this.gone = window.setTimeout(() => (this.held ? this.seen(false) : this.want(false)), GONE_MS);
   }
   live() {
     if (this.page || this.el.classList.contains("none")) return;
@@ -72,12 +75,19 @@ export class ModelBox {
         if (x.shot) void gaveShot(this.api, this.m, x);
         if (x.ready) { p.el.classList.add("ready"); if (x.tris) this.onFacts?.(x.tris); }
         if (x.open) this.open();
+        if (x.pan !== undefined) this.hand(x.pan);
         if (x.failed) { this.rest(); this.el.classList.add("none"); }
       });
       p.el.title = this.picture.alt;
       this.picture.after(p.el);
     });
   }
-  rest() { this.no++; this.page?.close(); this.page = undefined; }
+  private hand(at: { x: number; y: number } | null) {
+    const was = this.held;
+    this.held = !!at;
+    panFrom(this.el, at);
+    if (was && !at) turn();
+  }
+  rest() { this.no++; if (this.held) { this.held = false; panFrom(this.el, null); } this.page?.close(); this.page = undefined; }
   dispose() { this.off(); this.watch.disconnect(); clearTimeout(this.gone); this.want(false); }
 }

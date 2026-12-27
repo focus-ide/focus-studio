@@ -134,7 +134,9 @@ function grey(img, channel, turnOver) {
   for (let i = 0; i < p.length; i += 4) { const v = p[i + channel]; if (v < lo) lo = v; if (v > hi) hi = v; p[i] = p[i + 1] = p[i + 2] = turnOver ? 255 - v : v; p[i + 3] = 255; }
   if (channel === 3 && hi - lo < 2) return undefined;
   g.putImageData(d, 0, 0);
-  return new T.CanvasTexture(c);
+  const made = new T.CanvasTexture(c);
+  made.userData.from = [img.width, img.height];
+  return made;
 }
 
 /** Puts the pictures beside a model on it: of several of one sort that by whose name its material goes, else the one that begins with the name of the model. up: they begin at the lower edge, as they do for all but glTF. */

@@ -16,15 +16,16 @@ export interface ShotApi {
 }
 export interface Shot { src: string; tris: number }
 /** What the page that shows a file says (views/compare/view.js): it is seen; a click asks for it large; the settings are others; a key for the window around
- *  it; which one of its files stands there now; why one does not; the picture. */
-export interface Told { ready?: true; tris?: number; open?: true; set?: Look; key?: string; stands?: number; failed?: string; at?: number; shot?: ArrayBuffer }
+ *  it; which one of its files stands there now; why one does not; the picture; pan: the hand that holds the middle button, where on the screen it is. */
+export interface Told { ready?: true; tris?: number; open?: true; set?: Look; key?: string; stands?: number; failed?: string; at?: number; shot?: ArrayBuffer; pan?: { x: number; y: number } | null }
 
-/** How a model is lit and what it stands before: the same in every place, as the user left it. look: how it is drawn, only of the large one. */
-export interface Look { look?: string; bright?: number; tint?: number; ground?: number }
+/** How a model is lit and what it stands before: the same in every place, as the user left it. look: how it is drawn, wire: its mesh over that, folded: what it is
+ *  made of is folded; only of the large one. */
+export interface Look { look?: string; wire?: boolean; folded?: boolean; bright?: number; tint?: number; ground?: number }
 export const LOOK_KEY = "model.look";
 export function lookNow(page: Element, large = false): Look {
-  const kept = (cacheGet(LOOK_KEY) ?? {}) as Look, { look, ...light } = { ground: page.closest("[data-skin]")?.hasAttribute("data-light") ? 3 : 1, ...kept };
-  return large && look ? { ...light, look } : light;
+  const kept = (cacheGet(LOOK_KEY) ?? {}) as Look, { look, wire, folded, ...light } = { ground: page.closest("[data-skin]")?.hasAttribute("data-light") ? 3 : 1, ...kept };
+  return large ? { ...light, folded, ...(look ? { look, wire } : {}) } : light;
 }
 
 export const seenOf = (x: Pick<Thing, "main" | "skins">, label = x.main.name): Seen => ({ path: x.main.path, label, ...(x.skins.length ? { skins: x.skins.map((f) => f.path) } : {}) });
