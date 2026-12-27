@@ -51,7 +51,7 @@ class Report:
             if frame is not None:
                 location["frame"] = frame
             issue = {"check":check, "measured":float(value), "limit":float(limit), "unit":"%",
-                     "where":location, "vars":{"pose":name,"region":region,**details},
+                     "where":location, "key":region, "vars":{"pose":name,"region":region,**details},
                      "place":region+" · ("+", ".join(f"{x:.3f}" for x in position)+(") м" if self.ru else ") m")}
             entry["findings"].append(issue)
             if self.job.set.shots and (check not in self.best or value-limit > self.best[check][0]):

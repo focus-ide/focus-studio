@@ -98,7 +98,7 @@ export async function runTool(w: Wanted): Promise<Report> {
   if (w.stop?.aborted) off.abort(); else w.stop?.addEventListener("abort", end, { once: true });
   try {
     const raw = await order(t, { op: "run", out: w.out, lang: w.lang, files, settings }, t.spec.env, off.signal, clock) as Raw;
-    const r = report(t, raw, settings, Math.round((Date.now() - from) / 100) / 10, w.lang, JSON.parse(fs.readFileSync(path.join(own(), "_lib", "texts.json"), "utf8")));
+    const r = report(t, raw, settings, Math.round((Date.now() - from) / 100) / 10, w.lang, JSON.parse(fs.readFileSync(path.join(own(), "_lib", "texts.json"), "utf8")), files);
     fs.writeFileSync(path.join(w.out, "report.json"), JSON.stringify(r, null, 1));
     return r;
   } catch (e) { throw new Error(late ? `The tool "${w.tool}" did not end in ${seconds} seconds.` : `The tool "${w.tool}" failed: ${e instanceof Error ? e.message : e}`); } finally { over = true; clearTimeout(timer); w.stop?.removeEventListener("abort", end); }

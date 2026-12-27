@@ -93,7 +93,7 @@ async function findings(job,ctx,id,parts,source) {
   const unit = id === "halo" ? "RGB" : id === "jagged" ? "" : "px²";
   for (const [k,p] of parts.slice(0,64).entries()) {
     const [x,y] = [p.seed%ctx.w,Math.floor(p.seed/ctx.w)];
-    job.find(id,{ n:1, measured:p.value, limit:p.limit, unit, shot, vars:{ x,y },
+    job.find(id,{ n:1, measured:p.value, limit:p.limit, worse:"more", unit, shot, vars:{ x,y },
       where:{ box:p.box, point:[x,y], rank:k+1 }, place:`(${x}, ${y})` });
   }
   if (parts.length > 64) {
@@ -101,7 +101,7 @@ async function findings(job,ctx,id,parts,source) {
     await job.file(file,JSON.stringify(parts.slice(64).map(p => ({
       box:p.box, point:[p.seed%ctx.w,Math.floor(p.seed/ctx.w)], measured:p.value, limit:p.limit, unit
     }))));
-    job.find(id,{ n:parts.length-64, say:"more", vars:{ file }, where:{ file } });
+    job.find(id,{ n:parts.length-64, say:"more", vars:{ file }, where:{ file }, key:id });
   }
 }
 

@@ -10,7 +10,7 @@ const members = main("members/memberLifecycle"), input = main("members/terminalI
 members.startMember = (m) => { m.up = true; };
 members.stopMember = () => [];
 input.memberSend = () => undefined;
-const { readTool, settle, sorted, toolsIn, word } = main("tools/toolSpec"), { report } = main("tools/toolReport"), host = main("tools/toolHost"), { toolCall } = main("tools/toolCalls");
+const { readTool, settle, sorted, toolsIn, word } = main("tools/toolSpec"), { report, grouped } = main("tools/toolReport"), host = main("tools/toolHost"), { toolCall } = main("tools/toolCalls");
 const run = main("flow/run"), places = main("flow/places"), { openScheme } = main("flow/scheme"), { tabs } = main("tabs/tabs");
 
 const root = path.join(tmp, "tools"), SHIPPED = path.join(__dirname, "..", "plugins", "tools");
@@ -63,6 +63,21 @@ test("the answer: what is off, softer than the check says, not looked at and cle
   assert.match(many.text, /^Строки: есть брак\.\nВыключено: Empty lines\.\nБРАК\n- Длинные строки: line 0 \(12, предел 10\)/);
   assert.match(many.text, /ещё 20, все в report\.json/);
   assert.equal(many.found.length, 30);
+});
+
+test("a finding is known again in the next version: by its place without numbers and paths, never by nothing; several of one key are a group", () => {
+  const of = (f, files) => { const r = report(tool, { found: [{ check: "long", ...f }], unchecked: [], facts: [], files: [], images: [], seen: {} }, settle(tool, []), 1, "en", shared, files); return r.found[0]; }, key = (f, files) => of(f, files).key;
+  assert.equal(key({}), "long");
+  assert.equal(key({ place: "Visor, high, left (12.9, 41 px)" }), "long | Visor, high, left");
+  assert.equal(key({ place: "Hand.L · 17" }), key({ place: "Hand.L · 21" }));
+  assert.notEqual(key({ place: "Strap.001" }), key({ place: "Strap.002" }));
+  assert.equal(key({ place: "helmet_v2.glb: Visor", where: { point: [1, 2, 3] } }, { model: ["D:/b/helmet_v2.glb"] }), "long | Visor");
+  assert.equal(key({ where: { file: "D:/a/wood.png", pixel: [4, 5] } }, { texture: ["D:/a/wood.png", "D:/a/leaf.png"] }), "long | wood.png");
+  assert.equal(key({ place: "(4, 5)", vars: { file: "leaf.png" } }), "long | leaf.png");
+  assert.equal(key({ key: "row 7", place: "x" }), "long | row 7");
+  assert.deepEqual([{ measured: 12, limit: 10 }, { measured: 2, limit: 10 }, { n: 3 }, { measured: 2 }, { measured: 5, limit: 5, worse: "less" }].map((f) => of(f).worse), ["more", "less", "more", undefined, "less"]);
+  const r = report(tool, { found: [{ check: "long", place: "A", measured: 12, limit: 10 }, { check: "long", place: "A", measured: 15, limit: 10 }, { check: "long", place: "B", measured: 11, limit: 10 }], unchecked: [], facts: [], files: [], images: [], seen: {} }, settle(tool, []), 1, "en", shared);
+  assert.deepEqual(grouped(r.found).map((f) => [f.key, f.measured, f.n]), [["long | A", 15, 2], ["long | B", 11, undefined]]);
 });
 
 test("the tools that come with Focus are whole: words in both languages for every check and number, an instruction, samples", () => {

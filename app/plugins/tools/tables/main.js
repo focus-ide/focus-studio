@@ -548,20 +548,20 @@ export async function run(job) {
 
   // Structural header & row-width checks (duplicate headers, extra trailing cells, dropped columns)
   if (job.on("mismatched")) {
-    for (const [file, tbl] of [[beforeName, before], [afterName, after]]) {
+    for (const [file, tbl, side] of [[beforeName, before, "before"], [afterName, after, "after"]]) {
       for (const h of tbl.dupHeaders) {
-        job.find("mismatched", { say: "mismatched.dupHeader", vars: { file, col: h }, where: { file, column: h }, place: `${file} · ${h}` });
+        job.find("mismatched", { say: "mismatched.dupHeader", vars: { file, col: h }, where: { file, column: h }, place: `${file} · ${h}`, key: `${side} · ${h}` });
       }
       for (const er of tbl.extraCellRows) diffReport.mismatched.push({ file, row: er.line, cells: er.got, headers: er.expected });
       for (const er of tbl.extraCellRows.slice(0, 6)) {
-        job.find("mismatched", { say: "mismatched.extraCell", vars: { file, row: er.line, got: er.got, expected: er.expected }, where: { file, row: er.line }, place: `${file}, ${row(er.line)}` });
+        job.find("mismatched", { say: "mismatched.extraCell", vars: { file, row: er.line, got: er.got, expected: er.expected }, where: { file, row: er.line }, place: `${file}, ${row(er.line)}`, key: `${side} · cells` });
       }
       const more = tbl.extraCellRows.length - 6;
-      if (more > 0) job.find("mismatched", { n: more, say: "mismatched.moreRows", vars: { file, more }, where: { file: "diff.json" } });
+      if (more > 0) job.find("mismatched", { n: more, say: "mismatched.moreRows", vars: { file, more }, where: { file: "diff.json" }, key: `${side} · cells` });
     }
     for (const col of droppedCols) {
       diffReport.mismatched.push({ droppedColumn: col });
-      job.find("mismatched", { say: "mismatched.col", vars: { col, before: beforeName, after: afterName }, where: { column: col }, place: col });
+      job.find("mismatched", { say: "mismatched.col", vars: { col, before: beforeName, after: afterName }, where: { column: col }, place: col, key: col });
     }
   }
 
@@ -639,7 +639,7 @@ export async function run(job) {
             measured: Number(absDelta.toFixed(4)),
             limit: tol,
             where: { column: col, before: sb, after: sa, delta },
-            place: col,
+            place: col, key: col,
           });
         }
       }
@@ -677,7 +677,7 @@ export async function run(job) {
 
       // 2b. Internal duplicates (fault) and normalization collisions ONLY on keys without an exact pair (look)
       if (job.on("duplicates")) {
-        for (const [file, idx, unmatchedSet] of [[beforeName, idxB, unmatchedB], [afterName, idxA, unmatchedA]]) {
+        for (const [file, idx, unmatchedSet, side] of [[beforeName, idxB, unmatchedB, "before"], [afterName, idxA, unmatchedA, "after"]]) {
           for (const d of idx.exactDups) {
             const label = displayKey(d.key);
             diffReport.duplicates.push({ file, key: label, count: d.count, rows: d.rows });
@@ -686,7 +686,7 @@ export async function run(job) {
               measured: d.count,
               limit: 1,
               where: { file, key: label, rows: d.rows },
-              place: `${file}, ${row(d.rows[0])}`,
+              place: `${file}, ${row(d.rows[0])}`, key: `${side} · ${label}`,
             });
           }
           for (const c of idx.normCollisions) {
@@ -701,7 +701,7 @@ export async function run(job) {
               measured: c.raw.length,
               limit: 1,
               where: { file, norm: normLabel, raw: rawLabels, rows: c.rows },
-              place: `${file}, ${row(c.rows.join(", "))}`,
+              place: `${file}, ${row(c.rows.join(", "))}`, key: `${side} · ${normLabel} · written`,
             });
           }
         }
@@ -748,7 +748,7 @@ export async function run(job) {
             limit: 0,
             vars: { count: fuzzyPairs.length, sample: fuzzyPairs.slice(0, 5).map((x) => `"${x.before}"↔"${x.after}"`).join(", ") },
             where: { pairs: fuzzyPairs.slice(0, 50) },
-            place: `${fuzzyPairs[0].before} ↔ ${fuzzyPairs[0].after}`,
+            place: `${fuzzyPairs[0].before} ↔ ${fuzzyPairs[0].after}`, key: "pairs",
           });
         }
         if (fuzzyAmbiguous.length) {
@@ -759,7 +759,7 @@ export async function run(job) {
             limit: 0,
             vars: { count: fuzzyAmbiguous.length, sample: fuzzyAmbiguous.slice(0, 5).map((x) => `${x.norm} (${x.before.join("/")} vs ${x.after.join("/")})`).join("; ") },
             where: { ambiguous: fuzzyAmbiguous.slice(0, 50) },
-            place: fuzzyAmbiguous[0].norm,
+            place: fuzzyAmbiguous[0].norm, key: "ambiguous",
           });
         }
       }
@@ -775,7 +775,7 @@ export async function run(job) {
             limit: 0,
             vars: { count: list.length, file: afterName, sample: list.slice(0, 5).map((x) => `${x.key} (#${x.row})`).join(", ") },
             where: { file: afterPath, keys: list.slice(0, 50) },
-            place: list[0].key,
+            place: list[0].key, key: "missing",
           });
         }
       }
@@ -790,7 +790,7 @@ export async function run(job) {
             limit: 0,
             vars: { count: list.length, file: afterName, sample: list.slice(0, 5).map((x) => `${x.key} (#${x.row})`).join(", ") },
             where: { file: afterPath, keys: list.slice(0, 50) },
-            place: list[0].key,
+            place: list[0].key, key: "extra",
           });
         }
       }
@@ -819,7 +819,7 @@ export async function run(job) {
           job.find("mismatched", {
             vars: { key: ch.key, col: ch.col, before: ch.before, after: ch.after, row: ch.row },
             where: { file: afterPath, key: ch.key, column: ch.col, row: ch.row, before: ch.before, after: ch.after },
-            place: `${ch.key} · ${ch.col}, ${row(ch.row)}`,
+            place: `${ch.key} · ${ch.col}, ${row(ch.row)}`, key: `${ch.key} · ${ch.col}`,
           });
         }
         if (changes.length > limitShow) {
@@ -827,7 +827,7 @@ export async function run(job) {
             n: changes.length - limitShow,
             say: "mismatched.more",
             vars: { more: changes.length - limitShow },
-            where: { file: "diff.json" },
+            where: { file: "diff.json" }, key: "the rest",
           });
         }
       }

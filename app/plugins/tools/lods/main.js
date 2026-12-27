@@ -62,13 +62,13 @@ async function reportMask(job, mask, options, info, pass) {
   const vars = { level, size, view, pass, views: mask.total, visible: mask.visible, samples: options.samples };
   const where = { level, size, direction: mask.dir, sample: mask.at, side: mask.side, samples: options.samples };
   if (mask.empty) {
-    job.find("silhouette", { say: "lost", vars, measured: mask.changed, limit: 0, unit: "samples", where, shot });
+    job.find("silhouette", { say: "lost", vars, measured: mask.changed, limit: 0, unit: "samples", where, shot, key: `LOD${level} · lost` });
     return;
   }
   job.fact("distance",mask.error,"px",vars);
   if (pass) job.fact("retries",pass,undefined,vars);
   if (mask.error > options.pixels) job.find("silhouette", { vars, measured: mask.error, limit: options.pixels,
-    unit: "px", where, shot, place: `${view} · (${mask.at.join(", ")}) / ${mask.side}` });
+    unit: "px", where, shot, place: `${view} · (${mask.at.join(", ")}) / ${mask.side}`, key: `LOD${level}` });
 }
 
 async function reportDepth(job, depth, info) {
@@ -79,7 +79,7 @@ async function reportDepth(job, depth, info) {
   const view = `[${depth.dir.join(", ")}]`;
   const vars = { level, size, view, visible:depth.visible, views:depth.total };
   job.fact("depthShift",depth.error,"px",vars);
-  if (depth.error > limit) job.find("depth",{ vars, measured:depth.error, limit, unit:"px", shot,
+  if (depth.error > limit) job.find("depth",{ vars, measured:depth.error, limit, unit:"px", shot, key: `LOD${level}`,
     place:`${view} · (${depth.at.join(", ")}) / ${depth.side}`,
     where:{ level, size, direction:depth.dir, sample:depth.at, side:depth.side, radius:job.of("depth").radius } });
 }
@@ -116,7 +116,7 @@ export async function run(job) {
     }
     if (job.on("reduction")) {
       const limit = job.of("reduction").least;
-      if (saved < limit) job.find("reduction", { measured: saved, limit, unit: "%", vars: info, where: { file, level, size }, place: file });
+      if (saved < limit) job.find("reduction", { measured: saved, limit, unit: "%", vars: info, where: { file, level, size }, place: file, key: `LOD${level}` });
     }
     previous = ids;
   }

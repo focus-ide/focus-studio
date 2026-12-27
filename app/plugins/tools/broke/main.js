@@ -147,7 +147,7 @@ function tell(job, id, list) {
   for (const x of list) {
     const vars = { name: x.name, said: x.said ?? "", runs: x.runs ?? 1 };
     if (x.o) Object.assign(vars, { oldFail: x.o.fail, oldRuns: x.o.runs, nowFail: x.n.fail, nowRuns: x.n.runs });
-    job.find(id, { say: x.skipped ? `${id}.skipped` : undefined, vars, place: x.name });
+    job.find(id, { say: x.skipped ? `${id}.skipped` : undefined, vars, place: x.name, key: x.name });
   }
 }
 

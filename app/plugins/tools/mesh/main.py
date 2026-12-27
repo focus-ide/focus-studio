@@ -496,7 +496,7 @@ def check_holes(job, M, put, rims):
             covered += 1 if s["body"] else 0
             continue
         faces = sorted({int(M.edge_face[e]) for e in loop["edges"]})
-        put("holes", loop["mid"], faces, lines=edge_lines(M, loop["edges"]), measured=round(loop["length"] * 1000, 1), unit="mm", limit=round(opening * 1000, 1) if not closed_kind else None,
+        put("holes", loop["mid"], faces, worse="more", lines=edge_lines(M, loop["edges"]), measured=round(loop["length"] * 1000, 1), unit="mm", limit=round(opening * 1000, 1) if not closed_kind else None,
             vars={"edges": len(loop["edges"]), "through": job_word(job, "unseen" if not seen else "back" if s["back"] >= s["empty"] else "empty")})
     if edges:
         longest = sorted((l["length"] for l in edges), reverse=True)[:5]
@@ -699,7 +699,7 @@ def check_loose(job, M, put):
         pts = M.P[vs]
         size = float(np.linalg.norm(pts.max(0) - pts.min(0)))
         if size < s.crumb / 100 * M.size and len(ids) > 1:
-            put("loose", pts.mean(0), faces, measured=round(size * 1000, 2), unit="mm", limit=round(s.crumb / 100 * M.size * 1000, 2),
+            put("loose", pts.mean(0), faces, worse="more", measured=round(size * 1000, 2), unit="mm", limit=round(s.crumb / 100 * M.size * 1000, 2),
                 vars={"kind": job_word(job, "crumb")})
             continue
         if size > s.alone / 100 * M.size or any(p in k for k in touching):

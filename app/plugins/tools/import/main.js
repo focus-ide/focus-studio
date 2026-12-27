@@ -104,7 +104,7 @@ function inventory(job,id,items,count,empty=0,expected=0) {
   const least = Math.max(options.least,expected);
   const missing = options.names.filter(n=>!items.includes(n) &&
     (id!=="bones" || !items.some(v=>renamed(job,v)===renamed(job,n))));
-  if (missing.length || empty || count<least) job.find(id,{measured:count,limit:least,
+  if (missing.length || empty || count<least) job.find(id,{key:id,measured:count,limit:least,worse:"less",
     vars:{missing:missing.join(", ")||"-",count,empty},where:{missing,count,empty,file:"import.json"}});
 }
 
@@ -132,12 +132,12 @@ export async function report(job,{runs,data:m,root,meta}) {
     return;
   }
   if (job.on("warnings") && warnings.length) job.find("warnings",{n:warnings.length,measured:warnings.length,
-    limit:0,vars:{message:warnings[0].slice(0,200)},where:{file:"import.json",section:"warnings"}});
+    limit:0,vars:{message:warnings[0].slice(0,200)},where:{file:"import.json",section:"warnings"},key:"warnings"});
   if (!m) {
     const rejected = meta.damaged || errors.length>0 || (!compiler && codes.some(c=>c!==0) &&
       job.set.engine==="godot" && runs.length===1);
     if (rejected) job.find("accepted",{vars:{message:errors[0]?.slice(0,220) || codes.join(", ")},
-      where:{file:"import.json",section:"errors",codes}});
+      where:{file:"import.json",section:"errors",codes},key:"accepted"});
     else job.unchecked("accepted",compiler?"compile":"probeFailed");
     if (!warnings.length && !rejected) job.unchecked("warnings","probeFailed");
     for (const key of checks.slice(2)) job.unchecked(key,"probeFailed");
@@ -146,7 +146,7 @@ export async function report(job,{runs,data:m,root,meta}) {
   }
   const valid = !meta.damaged && m.triangles>0 && m.meshCount>0 && m.size.length===3 && m.size.every(Number.isFinite) && m.size.some(x=>x>0);
   const failed = errors.length>0 || codes.some(c=>c!==0);
-  if (!valid || failed) job.find("accepted",{measured:m.triangles,limit:1,
+  if (!valid || failed) job.find("accepted",{key:"accepted",measured:m.triangles,limit:1,worse:"less",
     vars:{message:errors[0]?.slice(0,220) || (valid ? codes.join(", ") : "0 △")},
     where:{file:"import.json",section:"errors",codes}});
   if (!valid) {

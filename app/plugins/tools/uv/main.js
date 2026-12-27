@@ -148,7 +148,7 @@ async function textureChecks(job, t, W) {
   const { img, name } = t, file = name, normal = t.slots.has("normal");
   if (job.on("channels")) {
     for (const slot of t.slots) for (const c of flatChannels(img, slot, job.of("channels").flat, t.alpha)) {
-      job.find("channels", { vars: { file, channel: c.name, means: W[`w.${c.means}`] ?? c.means, level: c.level }, where: { file } });
+      job.find("channels", { vars: { file, channel: c.name, means: W[`w.${c.means}`] ?? c.means, level: c.level }, where: { file }, key: `${file} · ${c.name}` });
     }
   }
   if (normal && job.on("green")) {
@@ -183,7 +183,7 @@ async function textureChecks(job, t, W) {
   }
   if (job.on("upscale") && ["base", "emissive", "loose"].some((s) => t.slots.has(s))) {
     const b = blowup(img, job.of("upscale").drop);
-    if (b.factor >= 2) job.find("upscale", { measured: b.factor, unit: "×", vars: { file, real: `${Math.round(img.width / b.factor)}×${Math.round(img.height / b.factor)}`, how: W[b.blocks ? "w.blocks" : "w.smooth"] }, where: { file } });
+    if (b.factor >= 2) job.find("upscale", { measured: b.factor, unit: "×", worse: "more", vars: { file, real: `${Math.round(img.width / b.factor)}×${Math.round(img.height / b.factor)}`, how: W[b.blocks ? "w.blocks" : "w.smooth"] }, where: { file } });
   }
 }
 

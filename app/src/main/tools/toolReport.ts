@@ -3,22 +3,50 @@ import type { Level, Settings, Texts, Tool, Value } from "./toolSpec";
 import { word } from "./toolSpec";
 
 /** One thing that was found. say, vars: its words, by a key of texts.json (without it "<check>.say"); measured, limit: against what it was held; n: how many of them;
- *  where: exactly - points, faces, a cell, a time, a selector; place: the same in words; shot: a picture of it, a file of the answer. */
-export interface Found { check: string; as?: Level; say?: string; vars?: Record<string, Value>; measured?: number; limit?: number; unit?: string; n?: number; where?: Record<string, unknown>; place?: string; shot?: string }
+ *  where: exactly - points, faces, a cell, a time, a selector; place: the same in words; shot: a picture of it, a file of the answer.
+ *  key: by what it is known again when the next version of the work is looked at: which thing, without numbers and paths; several with one key are a group. worse: whether
+ *  more or less of its number is worse. A tool names them where it knows better than what the answer makes of the place and the limit. */
+export interface Found { check: string; as?: Level; say?: string; vars?: Record<string, Value>; measured?: number; limit?: number; unit?: string; n?: number; where?: Record<string, unknown>; place?: string; shot?: string; key?: string; worse?: "more" | "less" }
+/** One in an answer: what it counts as and its key are always there. The key begins with the check: "holes | Visor, high, left". */
+export interface Kept extends Found { as: Level; key: string }
 /** What its code gives back (plugins/tools/_lib/job.js, job.py). unchecked: what could not be looked at, and why; facts: numbers without a judgement. */
 export interface Raw { found: Found[]; unchecked: { check: string; why: string }[]; facts: { key: string; vars?: Record<string, Value>; value?: Value; unit?: string }[]; files: string[]; images: string[]; seen?: Record<string, { of: number; done: number }> }
 /** fault: something must be mended; look: somebody has to look; partly: nothing was found, but not all could be looked at; clean. */
 export type Verdict = "fault" | "look" | "partly" | "clean";
-export interface Report extends Raw { tool: string; v: number; verdict: Verdict; off: string[]; settings: Settings; seconds: number; text: string }
+export interface Report extends Raw { tool: string; v: number; found: Kept[]; verdict: Verdict; off: string[]; settings: Settings; seconds: number; text: string }
 
 /** Of each check the words tell so many. */
 const FEW = 10;
 const num = (v: Value) => (typeof v === "number" ? String(Number.isInteger(v) ? v : Number(v.toPrecision(4))) : Array.isArray(v) ? v.map((x) => (typeof x === "number" ? Number(x.toPrecision(4)) : x)).join(", ") : String(v));
 const put = (s: string, vars: Record<string, Value> = {}) => s.replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] === undefined ? m : num(vars[k])));
 
-/** shared: the words all tools have in common (plugins/tools/_lib/texts.json). */
-export function report(t: Tool, raw: Raw, settings: Settings, seconds: number, lang: string, shared: Texts): Report {
-  const on = (id: string) => settings.checks[id]?.on ?? true, found = raw.found.filter((f) => on(f.check)).map((f) => ({ ...f, as: f.as && settings.checks[f.check]?.as !== "fact" && rank(f.as) > rank(settings.checks[f.check]?.as ?? "fault") ? f.as : settings.checks[f.check]?.as ?? f.as ?? "fault" }));
+const bare = (p: string) => p.replace(/^.*[\\/]/, "");
+const textsIn = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(textsIn) : []);
+/** Words without what is another one in each version: coordinates, sizes, numbers that stand alone. The digits of a name (Strap.001, LOD1) stay. */
+const steady = (s: string) => s.replace(/-?\d+(?:\.\d+)?(?:\s*[,×x]\s*-?\d+(?:\.\d+)?)+(?:\s*px)?/g, "").replace(/(?<![\p{L}\p{N}_.-])[-+]?\d+(?:[.,]\d+)?(?![\p{L}\p{N}_])(?:\s*(?:px²?|%|°|mm|cm|m|ms|s|мм|см|м|мс|с)(?![\p{L}\p{N}]))?/gu, "")
+  .replace(/\(\s*[,·/]*\s*\)|\[\s*\]/g, "").replace(/\s+/g, " ").replace(/^[\s:,.;()·/#-]+|[\s:,.;(·/#-]+$/g, "");
+/** files: what the tool was handed, by role. The only file of a role may be called anything: it is the same work under a new name. */
+function keyOf(f: Found, files: Record<string, string[]>): string {
+  const only = Object.values(files).filter((l) => l.length === 1).map((l) => bare(l[0])), unnamed = (s: string) => only.reduce((x, n) => x.split(n).join(""), s);
+  const from = [f.place ?? "", [...new Set(textsIn(f.where).map(bare))].join(", "), bare(String(f.vars?.file ?? ""))];
+  const own = unnamed(f.key ?? "").trim(), at = own || from.map((s) => steady(unnamed(s))).find(Boolean);
+  return at && at !== f.check ? `${f.check} | ${at}` : f.check;
+}
+const worseOf = (f: Found): Found["worse"] => f.worse ?? (f.measured === undefined ? (f.n === undefined ? undefined : "more") : f.limit === undefined || f.measured === f.limit ? undefined : f.measured > f.limit ? "more" : "less");
+/** Findings of one key are one thing: the worst of them stands for all, n tells how many there are. */
+export function grouped(found: Kept[]): Kept[] {
+  const out = new Map<string, Kept>();
+  for (const f of found) {
+    const was = out.get(f.key), n = (was ? was.n ?? 1 : 0) + (f.n ?? 1), a = f.measured, b = was?.measured;
+    const first = !was || (rank(f.as) - rank(was.as) || (a === undefined || b === undefined ? 0 : f.worse === "less" ? a - b : b - a)) < 0;
+    out.set(f.key, { ...(first ? f : was), ...(was || f.n !== undefined ? { n } : {}) });
+  }
+  return [...out.values()];
+}
+
+/** shared: the words all tools have in common (plugins/tools/_lib/texts.json); files: what it was handed, by role. */
+export function report(t: Tool, raw: Raw, settings: Settings, seconds: number, lang: string, shared: Texts, files: Record<string, string[]> = {}): Report {
+  const on = (id: string) => settings.checks[id]?.on ?? true, found = raw.found.filter((f) => on(f.check)).map((f) => ({ ...f, as: f.as && settings.checks[f.check]?.as !== "fact" && rank(f.as) > rank(settings.checks[f.check]?.as ?? "fault") ? f.as : settings.checks[f.check]?.as ?? f.as ?? "fault", key: keyOf(f, files), ...(worseOf(f) ? { worse: worseOf(f) } : {}) }));
   const unchecked = raw.unchecked.filter((u) => on(u.check)), off = Object.entries(settings.checks).filter(([, c]) => !c.on).map(([id]) => id);
   const verdict: Verdict = found.some((f) => f.as === "fault") ? "fault" : found.some((f) => f.as === "look") ? "look" : unchecked.length || Object.values(raw.seen ?? {}).some((s) => s.done < s.of) ? "partly" : "clean";
   const r: Report = { tool: t.spec.id, v: t.spec.v, verdict, ...raw, found, unchecked, off, settings, seconds, text: "" };

@@ -28,7 +28,7 @@ class Job:
         return Bag(self.check(id)["set"])
 
     def find(self, id, **o):
-        """say, vars, measured, limit, unit, n, where, place, shot, as_ (as is a word of Python)."""
+        """say, vars, measured, limit, unit, n, where, place, shot, key, worse, as_ (as is a word of Python). Of each see job.js."""
         if self.on(id):
             self.got["found"].append({"check": id, **{k.rstrip("_"): v for k, v in o.items()}})
 

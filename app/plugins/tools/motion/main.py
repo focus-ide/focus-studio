@@ -78,7 +78,7 @@ class Report:
             if key in ("speed","seam"):
                 where["first"] = t.frames[0]
             args = dict(measured=d["value"],limit=d["limit"],unit=d["unit"],where=where,
-                        place=f"{name} · {frame}",vars=dict(bone=name,frame=frame))
+                        place=f"{name} · {frame}",key=name,vars=dict(bone=name,frame=frame))
             if f in shown:
                 args["shot"] = "strip.png"
             job.find(key,**args)

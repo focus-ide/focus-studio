@@ -21,7 +21,8 @@ export class Job {
   of(id) { return this.check(id).set; }
   /** Something was found. o: say - a key of texts.json (without it "<check>.say"), vars - what stands in {braces} there; measured, limit, unit; n - how many; where -
    *  exactly: { point: [x, y, z] }, { faces: [..] }, { selector }, { time }, { cell }; place - the same in words; shot - a picture of it (job.image); as - "look" or
-   *  "fact" when this one is worth less than the check says. */
+   *  "fact" when this one is worth less than the check says; key - by what the same thing is known again in the next version of the work: its name, no numbers, no
+   *  paths (without it: what is left of place, else of the names in where); worse - "more" or "less" of the number (without it: the side of the limit it is on). */
   find(id, o = {}) { if (this.on(id)) this.got.found.push({ check: id, ...o }); }
   /** This could not be checked, why: a key of texts.json (the tool's own or _lib/texts.json), or words. Silence would pass for "all is well". */
   unchecked(id, why) { if (this.on(id)) this.got.unchecked.push({ check: id, why }); }

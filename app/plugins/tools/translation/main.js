@@ -613,11 +613,11 @@ export async function run(job) {
 
     // 1. Missing / fuzzy / Markdown structural loss
     if (isEmpty) {
-      if (job.on("missing")) job.find("missing", { vars: { key }, where: { key }, place: key });
+      if (job.on("missing")) job.find("missing", { vars: { key }, where: { key }, place: key, key });
       continue;
     }
     if (fuzzy && job.on("missing")) {
-      job.find("missing", { say: "missing.fuzzy", vars: { key }, where: { key, fuzzy: true }, place: key });
+      job.find("missing", { say: "missing.fuzzy", vars: { key }, where: { key, fuzzy: true }, place: key, key: `${key} · fuzzy` });
     }
     if (isMdPair && job.on("missing")) {
       const sSt = mdStructure(src), dSt = mdStructure(String(dst));
@@ -627,6 +627,7 @@ export async function run(job) {
           say: "missing.structure",
           vars: { key, src: fmt(sSt), dst: fmt(dSt) },
           where: { key, source: sSt, target: dSt },
+          key: `${key} · structure`,
           place: key,
         });
       }
@@ -648,7 +649,7 @@ export async function run(job) {
             say: "plurals.count",
             vars: { key, count: poExpectedCount, lang: targetLang || "PO", missing: missingSlots.map((i) => `msgstr[${i}]`).join(", ") },
             where: { key, lang: targetLang, missingSlots },
-            place: key,
+            place: key, key,
           });
         }
       }
@@ -661,7 +662,7 @@ export async function run(job) {
               say: "plurals.blocks",
               vars: { key, count: srcPlurals.length, found: dstPlurals.length },
               where: { key, lang: targetLang, expected: srcPlurals.length, found: dstPlurals.length },
-              place: key,
+              place: key, key,
             });
           } else {
             for (const block of dstPlurals) {
@@ -671,6 +672,7 @@ export async function run(job) {
                   say: "plurals.forms",
                   vars: { key, name: block.varName, lang: targetLang, missing: missingCats.join(", ") },
                   where: { key, lang: targetLang, varName: block.varName, missingCategories: missingCats },
+                  key: `${key} · ${block.varName}`,
                   place: key,
                 });
               }
@@ -690,7 +692,7 @@ export async function run(job) {
           job.find("placeholders", {
             vars: { key, src: srcPh.display.join(", ") || "-", dst: dstPh.display.join(", ") || "-" },
             where: { key, source: srcPh.display, target: dstPh.display },
-            place: key,
+            place: key, key,
           });
           break;
         }
@@ -712,13 +714,13 @@ export async function run(job) {
             say: "numbers.words",
             vars: { key, src: srcQ.map((q) => q.raw).join(", ") || "-", dst: (dstQ.length ? dstQ : dstWords).map((q) => q.raw).join(", ") || "-" },
             where: { key, source: srcQ, target: dstPlus },
-            place: key,
+            place: key, key,
           });
         } else {
           job.find("numbers", {
             vars: { key, src: srcQ.map((q) => q.raw).join(", ") || "-", dst: dstQ.map((q) => q.raw).join(", ") || "-" },
             where: { key, source: srcQ, target: dstQ },
-            place: key,
+            place: key, key,
           });
         }
       }
@@ -733,7 +735,7 @@ export async function run(job) {
         job.find("untranslated", {
           vars: { key, text: srcTrim.slice(0, 60) },
           where: { key },
-          place: key,
+          place: key, key,
         });
       }
     }
@@ -745,6 +747,7 @@ export async function run(job) {
           job.find("names", {
             vars: { key, token: tok },
             where: { key, token: tok },
+            key: `${key} · ${tok}`,
             place: key,
           });
         }
@@ -763,6 +766,7 @@ export async function run(job) {
           job.find("glossary", {
             vars: { key, term, expected: allowed.map((a) => `"${a}"`).join(" / ") },
             where: { key, term, expected: allowed },
+            key: `${key} · ${term}`,
             place: key,
           });
         }
@@ -781,7 +785,7 @@ export async function run(job) {
           limit: maxRatio,
           unit: "×",
           where: { key, sourceLen: sLen, targetLen: dLen },
-          place: key,
+          place: key, key,
         });
       }
     }
