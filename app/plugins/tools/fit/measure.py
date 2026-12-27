@@ -98,12 +98,12 @@ def seam_pairs(base):
 
 
 class Rest:
-    def __init__(self, base, job):
+    def __init__(self, base, job, deadline):
         self.base = base
         self.labels = regions(job.set, base)
         self.rules = [{}] + job.set.regions
         self.shells = None
-        self.deadline = time.monotonic()+195
+        self.deadline = deadline
         self.remaining = 18000000
         if job.on("stretch") or job.on("tear"):
             edges = base.edges()
@@ -135,9 +135,52 @@ class Rest:
                     vertices=pair.tolist(), affected=len(bad), mm=float(d[i]*1000))
 
 
+def fans(rim, groups, welded, faces):
+    """Walk directed boundary loops within each consistently wound patch."""
+    if not len(rim):
+        return None
+    ids = np.empty(welded.max()+1,int)
+    ids[welded] = faces
+    onward = {}
+    for (a,b),group in zip(rim.tolist(),groups.tolist()):
+        onward.setdefault((group,a),[]).append(b)
+    starts,ends,loops,owners = [],[],[],[]
+    while onward:
+        group, start = next(iter(onward))
+        here, tag = start,len(starts)
+        # Each directed triangle is a cycle. Cancelling opposite pairs leaves
+        # equal numbers entering and leaving, even at a branching rim.
+        while True:
+            choices = onward[group,here]
+            there = choices.pop()
+            if not choices:
+                del onward[group,here]
+            starts.append(there)
+            ends.append(here)
+            loops.append(tag)
+            owners.append(group)
+            if there == start:
+                break
+            here = there
+    return ids[starts], ids[ends], np.asarray(loops), np.asarray(owners)
+
+
+def components(n,groups,paired):
+    """Only join neighbours across a good edge. A flipped face cannot spoil an entire torso."""
+    order = np.argsort(groups)
+    links = order[paired[groups[order]]].reshape(-1,2)//3
+    parent = np.arange(n)
+    while True:
+        roots = parent[links]
+        if np.all(roots[:,0] == roots[:,1]):
+            return parent
+        np.minimum.at(parent,roots.max(1),roots.min(1))
+        parent = parent[parent]
+
+
 class Shells:
     """Cache connectivity. Distances, normals and signed volumes still follow the pose."""
-    def __init__(self, body, job):
+    def __init__(self, body):
         self.original = body.t
         self.n = len(body.p)
         welded = body.weld()
@@ -146,47 +189,72 @@ class Shells:
         links, groups, count = np.unique(np.sort(edges, axis=1), axis=0, return_inverse=True, return_counts=True)
         groups = groups.reshape(-1)
         balance = np.bincount(groups, weights=np.sign(edges[:, 0]-edges[:, 1]))
-        parents = np.arange(w.max()+1)
-        while True:
-            roots = parents[links]
-            if np.all(roots[:,0] == roots[:,1]):
-                break
-            np.minimum.at(parents,roots.max(1),roots.min(1))
-            parents = parents[parents]
-        owner = parents[w[:,0]]
-        bad = (links[:,0] == links[:,1]) | (count != 2) | (balance != 0)
-        closed = ~np.isin(owner,parents[links[bad,0]])
-        area = triangle_area(body.p[body.t])
-        self.t = None
-        if not closed.any() or area[~closed].sum() > area.sum()*0.05:
-            return
-        if not closed.all():
-            job.fact("skippedShells",int((~closed).sum()),total=len(body.t))
-        self.t = body.t[closed]
-        self.w, self.owner = w[closed],owner[closed]
-        self.groups = groups.reshape(-1,3)[closed].reshape(-1)
-        self.nedges, self.nverts = len(links),len(parents)
-        ids = np.unique(self.t)
+        paired = (count == 2) & (balance == 0) & (links[:,0] != links[:,1])
+        owner = components(len(w),groups,paired)
+        exposed = ~paired[groups]
+        rim = edges[exposed]
+        self.rim = fans(rim,np.repeat(owner,3)[exposed],w,body.t)
+        nodes,degree = np.unique(rim,return_counts=True)
+        suspect = exposed & (count[groups] != 1)
+        self.suspect = suspect.reshape(-1,3).any(1) | np.isin(w,nodes[degree != 2]).any(1)
+        self.w, self.owner = w, owner
+        self.groups = groups.reshape(-1,3)
+        self.nedges, self.nverts = len(links),int(w.max())+1
+        ids = np.unique(body.t)
         ordered = ids[np.argsort(welded[ids])]
         same = np.diff(welded[ordered]) == 0
         self.seams = ordered[:-1][same],ordered[1:][same]
+        self.noted = False
+
+    def surfaces(self, body, job):
+        """Virtual caps determine orientation and the excluded zone. Never measure depth against a cap."""
+        tris = body.p[body.t]
+        area = np.cross(tris[:,1]-tris[:,0],tris[:,2]-tris[:,0])
+        origin = body.p[body.used].mean(0)
+        volume = np.bincount(self.owner,weights=np.einsum("ij,ij->i",tris[:,0]-origin,area))
+        guard = []
+        if self.rim:
+            i,j,loop,group = self.rim
+            centres = np.zeros((loop.max()+1,3))
+            np.add.at(centres,loop,body.p[i])
+            centres /= np.maximum(1,np.bincount(loop))[:,None]
+            caps = np.stack((body.p[i],body.p[j],centres[loop]),axis=1)
+            axis = np.cross(caps[:,1]-caps[:,0],caps[:,2]-caps[:,0])
+            np.add.at(volume,group,np.einsum("ij,ij->i",caps[:,0]-origin,axis))
+        solid = np.abs(volume) > body.size**3 * 1e-14
+        valid = solid[self.owner] & (length(area)>0)
+        if self.suspect.any():
+            guard.append(tris[self.suspect])
+        if self.rim:
+            guard.append(caps[solid[group]])
+        if not valid.all():
+            if not self.noted:
+                job.fact("skippedShells",int((~valid).sum()),total=len(valid))
+                self.noted = True
+            # Exclude tiny loose cards as before. Large unusable pieces mask only their vicinity.
+            if length(area[~valid]).sum() > length(area).sum()*0.05:
+                guard.append(tris[~valid])
+        mask = None
+        if any(len(part) for part in guard):
+            points = np.concatenate(guard).reshape(-1,3)
+            mask = BVHTree.FromPolygons(points.tolist(),np.arange(len(points)).reshape(-1,3).tolist(),all_triangles=True)
+        return valid, np.sign(volume), mask
 
 
-def orientation(body, shells):
-    if shells.t is None or shells.n != len(body.p) or not np.array_equal(body.t,shells.original):
+def orientation(body, shells, job):
+    if shells.n != len(body.p) or not np.array_equal(body.t,shells.original):
         return None
     i,j = shells.seams
     if np.any(length(body.p[i]-body.p[j]) > body.size*1.1e-6):
+        shells = Shells(body)
+    valid, signs, mask = shells.surfaces(body,job)
+    if not valid.any():
         return None
-    owner, w, groups = shells.owner,shells.w,shells.groups
-    tris = body.p[shells.t]
+    owner, w, groups = shells.owner[valid],shells.w[valid],shells.groups[valid].reshape(-1)
+    tris = body.p[body.t[valid]]
     a = tris[:,[1,2,0]]-tris
     b = tris[:,[2,0,1]]-tris
     area = np.cross(a[:,0],b[:,0])
-    volume = np.einsum("ij,ij->i",tris[:,0]-body.p[body.used].mean(0),area)
-    signs = np.sign(np.bincount(owner, weights=volume))
-    if np.any(signs[owner] == 0) or np.any(length(area) == 0):
-        return None
     normal = area * (signs[owner]/length(area))[:,None]
     # A BVH can select either wall of a sharp crease. Use the same normal on both.
     edge = np.zeros((shells.nedges,3))
@@ -194,10 +262,10 @@ def orientation(body, shells):
     angle = np.arctan2(length(area)[:,None],np.sum(a*b,axis=2))
     vertex = np.zeros((shells.nverts,3))
     np.add.at(vertex,w,normal[:,None,:]*angle[:,:,None])
-    return tris, normal, edge[groups].reshape(-1,3,3), vertex[w], body.size*1e-6
+    return (tris, normal, edge[groups].reshape(-1,3,3), vertex[w], body.size*1e-6), mask, body.t[valid]
 
 
-def signed_depth(points, surface, orientation_data):
+def signed_depth(points, surface, orientation_data, mask, margin):
     tris, normal, edge, vertex, tolerance = orientation_data
     closest = np.empty_like(points)
     index = np.empty(len(points),int)
@@ -206,7 +274,8 @@ def signed_depth(points, surface, orientation_data):
         near, _, face, d = surface.find_nearest(p)
         if near is None:
             raise ValueError("no body surface")
-        closest[i], index[i], out[i] = tuple(near), face, d
+        closest[i], index[i] = tuple(near), face
+        out[i] = np.nan if mask and mask.find_nearest(p, d+margin)[0] is not None else d
     delta = points - closest
     n = normal[index]
     # Away from creases the displacement is parallel to the face normal.
@@ -236,14 +305,16 @@ def fraction(d, threshold):
     return f
 
 
-def penetration(job, ref, model, body, model_tree, put):
+def penetration(job, ref, model, body, model_tree, put, coverage):
     opt = job.of("through")
     if ref.shells is None:
-        ref.shells = Shells(body,job)
-    sign = orientation(body,ref.shells)
+        ref.shells = Shells(body)
+    sign = orientation(body,ref.shells,job)
     if sign is None:
         return "open"
-    surface = BVHTree.FromPolygons(body.p.tolist(),ref.shells.t.tolist(),all_triangles=True)
+    sign, mask, real = sign
+    margin = max(body.size*1e-6,opt.rim*ref.base.size/100)
+    surface = BVHTree.FromPolygons(body.p.tolist(),real.tolist(),all_triangles=True)
     tris = model.p[model.t]
     total = triangle_area(tris).sum()
     if not total:
@@ -252,6 +323,7 @@ def penetration(job, ref, model, body, model_tree, put):
     limits = np.array([s.get("depth", opt.depth) for s in ref.rules])
     allowance = np.maximum(limits*ref.base.size/100, ref.base.size*1e-7)
     fractions = np.zeros(len(tris))
+    omitted = np.zeros(len(tris))
     peak = np.zeros(len(tris))
     worst = tris.mean(1)
     # Subdivide faces that intersect the body, even when all original corners are outside.
@@ -260,6 +332,9 @@ def penetration(job, ref, model, body, model_tree, put):
         crossed = np.zeros(len(tris), bool)
         for i, _ in model_tree.overlap(surface):
             crossed[i] = True
+        if mask:
+            for i, _ in model_tree.overlap(mask):
+                crossed[i] = True
         idx = idx[~crossed]
         selected = np.flatnonzero(crossed)
         if len(selected)*4**int(opt.refine) > 1500000:
@@ -279,7 +354,7 @@ def penetration(job, ref, model, body, model_tree, put):
         if time.monotonic() > ref.deadline:
             return "budget"
         batch = model.used[start:start+20000]
-        vertex_depth[batch] = signed_depth(model.p[batch],surface,sign)
+        vertex_depth[batch] = signed_depth(model.p[batch],surface,sign,mask,margin)
     for pick, steps in ((idx, 0), (selected, steps)):
         for start in range(0, len(pick), max(1, 20000//4**steps)):
             original = pick[start:start+max(1, 20000//4**steps)]
@@ -298,19 +373,29 @@ def penetration(job, ref, model, body, model_tree, put):
                     a,b,c = cells.T
                     cells = np.vstack([np.column_stack(t) for t in ((a,u,w),(b,v,u),(c,w,v),(u,v,w))])
                     points = np.vstack((points,points[pairs].mean(1)))
-                depths = np.concatenate((depths,signed_depth(points[len(local):],surface,sign)))
+                depths = np.concatenate((depths,signed_depth(points[len(local):],surface,sign,mask,margin)))
             f = points[cells]
             centers = f.mean(1)
             source = np.tile(original, 4**steps)
             corners = np.concatenate((f, centers[:,None,:]), axis=1)
-            depth = np.column_stack((depths[cells],signed_depth(centers,surface,sign)))
+            depth = np.column_stack((depths[cells],signed_depth(centers,surface,sign,mask,margin)))
             limit = allowance[ids[source]]
-            ratios = sum(fraction(depth[:,[j,(j+1)%3,3]],limit) for j in range(3))/3
-            np.add.at(fractions, source, ratios*triangle_area(f))
+            sizes = triangle_area(f)/3
+            valid = np.isfinite(depth)
+            for j in range(3):
+                cols = [j,(j+1)%3,3]
+                ok = valid[:,cols].all(1)
+                np.add.at(omitted,source[~ok],sizes[~ok])
+                np.add.at(fractions,source[ok],fraction(depth[ok][:,cols],limit[ok])*sizes[ok])
+            depth[~valid] = -np.inf
             values = depth.max(1)
             np.maximum.at(peak, source, values)
             winners = np.flatnonzero(values == peak[source])
             worst[source[winners]] = corners[winners,depth[winners].argmax(1)]
+    if omitted.any():
+        i = omitted.argmax()
+        missed = np.flatnonzero(omitted)
+        coverage(min(1.,float(omitted.sum()/total)),np.r_[i,missed[missed!=i]],tris[i].mean(0),ref.rules[ids[i]])
     for region in np.unique(ids):
         rule = ref.rules[region]
         bad = np.flatnonzero((ids == region) & (fractions > 0))

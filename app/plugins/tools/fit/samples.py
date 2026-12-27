@@ -19,8 +19,10 @@ def box(center=(0,0,0), size=2, closed=True):
     bm = bmesh.new()
     bmesh.ops.create_cube(bm,size=size)
     bmesh.ops.translate(bm,verts=bm.verts[:],vec=Vector(center))
-    if not closed:
-        bmesh.ops.delete(bm,geom=[next(iter(bm.faces))],context="FACES")
+    if closed is not True:
+        axis = 0 if closed == "side" else 2
+        top = max(bm.faces,key=lambda f: f.calc_center_median()[axis])
+        bmesh.ops.delete(bm,geom=[top],context="FACES")
     data = bpy.data.meshes.new("Body")
     bm.to_mesh(data)
     bm.free()
@@ -66,6 +68,35 @@ def plain(z, n=2, closed=True, unit=1):
         cloth = panel(z*unit,n,half=0.8*unit)
         body = box(size=2*unit,closed=closed)
         return [save(kit,"panel",[cloth]), save(kit,"body",[body])]
+    return make
+
+
+def open_side(depth, mixed=False, reverse=False):
+    def make(kit):
+        body = box(closed="side")
+        if reverse:
+            for f in body.data.polygons:
+                f.flip()
+        wear = panel(depth, n=10, offset=0.65 if mixed else 0, half=0.45)
+        return [save(kit,"panel",[wear]),save(kit,"skin",[body])]
+    return make
+
+
+def damaged(extra=False, near=False):
+    def make(kit):
+        body = box(closed="side")
+        bm = bmesh.new()
+        bm.from_mesh(body.data)
+        back = min(bm.faces,key=lambda f: f.calc_center_median().z)
+        if extra:
+            edge = min(back.edges,key=lambda e: sum(v.co.x for v in e.verts))
+            bm.faces.new([*edge.verts,bm.verts.new((-1.2,0,-1.2))])
+        else:
+            back.normal_flip()
+        bm.to_mesh(body.data)
+        bm.free()
+        cloth = panel(-0.96 if near else 0.96,half=0.35)
+        return [save(kit,"panel",[cloth]),save(kit,"skin",[body])]
     return make
 
 
@@ -193,6 +224,15 @@ SAMPLES = [
     sample("scaled body has same relative violation",plain(0.96,unit=0.1),through,"fault",{"through":1}),
     sample("regional allowance",plain(0.96),through,regions=[{"name":"Hem","at":[0,0,0],"radius":3,"depth":3}]),
     sample("edge on open body",plain(0.96,closed=False),through,"partly",unchecked=through),
+    sample("open neck far from penetration",open_side(0.96),through,"fault",{"through":1}),
+    sample("open neck reversed winding",open_side(0.96,reverse=True),through,"fault",{"through":1}),
+    sample("open neck flipped back penetration at front",damaged(),through,"fault",{"through":1}),
+    sample("open neck flipped back ambiguous at back",damaged(near=True),through,"partly",unchecked=through),
+    sample("open neck nonmanifold back penetration at front",damaged(extra=True),through,"fault",{"through":1}),
+    sample("open neck safe cloth",open_side(1.02),through),
+    sample("open neck partial coverage with penetration",open_side(0.96,True),through,"fault",{"through":1},through),
+    sample("open neck partial coverage without hit",open_side(1.02,True),through,"partly",unchecked=through),
+    sample("open neck custom margin",plain(0.96,n=10,closed="side"),through,"fault",{"through":1},through,through={"rim":10}),
     sample("ignore body",plain(0.96),["cross"]),
     sample("cloth layers cross at vertex",crossing(True),["cross"],"look",{"cross":1}),
     sample("buried button",stitched(False),["cross"],"look",{"cross":1}),
@@ -221,6 +261,8 @@ SAMPLES = [
     sample("in that .blend the joint is not there yet at its seventh frame",pose("animated",save=blend),through,frames=[7]),
     sample("no clip for requested frame",plain(1.1),through,"partly",unchecked=through,frames=[11]),
     sample("fitted 50k triangles across frames",pose("dense"),["cross","through"],frames=[1,6,11]),
+    sample("small time allowance leaves frames unchecked",pose("dense"),through,"partly",
+           unchecked=through,frames=list(range(1,12)),seconds=0.1,shots=False),
     {"name":"misspelled region setting", "make":plain(0.96), "set":{"regions":[{"name":"hem","dept":3}]},
      "expect":{"wrong":"invalid region setting"}},
 ]

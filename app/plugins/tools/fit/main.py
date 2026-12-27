@@ -21,6 +21,28 @@ def xyz(p):
     return [float(p[0]),float(p[2]),-float(p[1])]
 
 
+def describe(job, model):
+    import os, json
+    with open(os.path.join(os.path.dirname(__file__),"texts.json"),encoding="utf8") as f:
+        words = json.load(f)
+    w = words.get(job.lang,words["en"])
+    points = model.p[model.used]
+    middle = (points.max(0)+points.min(0))/2
+    span = np.maximum(np.ptp(points,axis=0),model.size*1e-6)
+    front = -1 if job.set.front == "+Z" else 1
+
+    def place(at, rule, face):
+        x,y,z = (np.asarray(at)-middle)/span
+        def part(v,lo,mid,hi):
+            return w["at."+(lo if v < -1/6 else hi if v > 1/6 else mid)]
+        label = rule.get("name") or model.names[model.owner[model.t[face,0]]]
+        where = [part(z,"low","mid","high"),part(x*front,"left","centre","right")]
+        if span[1] > model.size*1e-5:
+            where.append(part(y*front,"back","middle","front"))
+        return label+" · "+", ".join(where)
+    return place
+
+
 class Report:
     def __init__(self, job, ref):
         self.job = job
@@ -43,6 +65,14 @@ class Report:
         if not active:
             return
 
+        place = describe(self.job,model) if model else None
+        def coverage(lost,faces,at,rule):
+            here = place(at,rule,int(faces[0]))
+            entry["throughCoverage"] = {"percent":100*(1-lost),"excludedFaces":faces[:100].tolist(),
+                                        "affected":len(faces),"place":here,"point":xyz(at)}
+            self.job.fact("coverage",100*(1-lost),"%",pose=name,place=here)
+            self.miss("through","rim")
+
         def put(check, at, faces, value, limit, rule, **details):
             position = xyz(at)
             region = rule.get("name", "вся вещь" if self.ru else "garment")
@@ -51,8 +81,8 @@ class Report:
             if frame is not None:
                 location["frame"] = frame
             issue = {"check":check, "measured":float(value), "limit":float(limit), "unit":"%",
-                     "where":location, "key":region, "vars":{"pose":name,"region":region,**details},
-                     "place":region+" · ("+", ".join(f"{x:.3f}" for x in position)+(") м" if self.ru else ") m")}
+                     "where":location, "vars":{"pose":name,"region":region,**details},
+                     "place":place(at,rule,int(faces[0]))}
             entry["findings"].append(issue)
             if self.job.set.shots and (check not in self.best or value-limit > self.best[check][0]):
                 self.best[check] = (value-limit, issue, model, body, at, faces)
@@ -61,7 +91,9 @@ class Report:
         tree = None
         for check in active:
             reason = None
-            if model is None:
+            if time.monotonic() >= self.ref.deadline:
+                reason = "budget"
+            elif model is None:
                 reason = "missingPose"
             elif not topology:
                 reason = "changed"
@@ -73,12 +105,16 @@ class Report:
                 if tree is None:
                     tree = measure.tree(model)
                 if check == "through":
-                    reason = measure.penetration(self.job,self.ref,model,body,tree,put)
+                    reason = measure.penetration(self.job,self.ref,model,body,tree,put,coverage)
                 else:
                     reason = cross.check(self.job,self.ref,model,tree,put)
             if reason:
                 self.miss(check,reason)
                 entry["unavailable"][check] = reason
+            elif check == "through" and "throughCoverage" in entry:
+                entry["partial"] = [check]
+                if entry["throughCoverage"]["percent"] > 1e-6:
+                    self.done[check] += 1
             else:
                 self.done[check] += 1
                 entry["checked"].append(check)
@@ -94,6 +130,9 @@ class Report:
             else:
                 self.job.seen(check, done, count)
         for check, (_,issue,model,body,at,faces) in self.best.items():
+            if time.monotonic() >= self.ref.deadline:
+                self.job.fact("noShot")
+                break
             shot = check+".png"
             capture(self.job,shot,model,body,at,faces)
             issue["shot"] = shot
@@ -102,7 +141,7 @@ class Report:
             self.job.find(hit["check"],**{k:v for k,v in hit.items() if k != "check"})
         self.job.file("poses.json",json.dumps(self.rows,ensure_ascii=False,indent=2))
         self.job.fact("views",len(self.rows),total=total+int(self.job.set.rest))
-        if self.best:
+        if any("shot" in hit for hit in all_issues):
             self.job.fact("guide")
 
 
@@ -121,6 +160,7 @@ def run(job):
 
 
 def check(job, at):
+    deadline = time.monotonic()+job.set.seconds
     poses.validate(job.set)
     if job.on("through") and int(job.of("through").refine) != job.of("through").refine:
         raise ValueError("through.refine must be an integer")
@@ -148,7 +188,7 @@ def check(job, at):
     base = shape(clothing)
     if base is None:
         return failed(job,"unreadable")
-    reference = measure.Rest(base,job)
+    reference = measure.Rest(base,job,deadline)
     job.fact("span",base.size,"m")
     report = Report(job,reference)
     need_body = job.on("through")

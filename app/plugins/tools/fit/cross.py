@@ -1,4 +1,5 @@
 """Positive-length intersections of two triangle interiors. Touching is allowed."""
+import time
 import numpy as np
 
 
@@ -36,6 +37,8 @@ def check(job, ref, model, surface, put):
     regions = np.max(ref.labels[model.t], axis=1)
     totals = {}
     for i in range(0,len(pairs),20000):
+        if time.monotonic() >= ref.deadline:
+            return "budget"
         part = pairs[i:i+20000]
         a, b = model.p[model.t[part[:,0]]], model.p[model.t[part[:,1]]]
         na, nb = normal(a), normal(b)
@@ -49,18 +52,20 @@ def check(job, ref, model, surface, put):
             continue
         ids = regions[part[good]].max(1)
         for r in np.unique(ids):
-            total, longest, center, faces = totals.get(r,(0.,0.,None,[]))
+            total, longest, center, first, faces = totals.get(r,(0.,0.,None,None,[]))
             found = good[ids == r]
             lengths = hi[found]-lo[found]
             k = found[lengths.argmax()]
             if hi[k]-lo[k] > longest:
                 longest = hi[k]-lo[k]
+                first = part[k,0]
                 center = anchor[k] + direction[k]*((lo[k]+hi[k])/2 - anchor[k]@direction[k])
             faces.extend(part[found].reshape(-1).tolist())
-            totals[r] = (total+float(lengths.sum()),longest,center,faces)
-    for r,(total,_,center,faces) in totals.items():
+            totals[r] = (total+float(lengths.sum()),longest,center,first,faces)
+    for r,(total,_,center,first,faces) in totals.items():
         rule = ref.rules[r]
         limit = rule.get("length",job.of("cross").length)
         share = 100*total/ref.base.size
         if share >= limit:
-            put("cross",center,np.unique(faces),share,limit,rule,mm=total*1000,affected=len(faces)//2)
+            marked = np.unique(faces)
+            put("cross",center,np.r_[first,marked[marked!=first]],share,limit,rule,mm=total*1000,affected=len(faces)//2)

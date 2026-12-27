@@ -1,6 +1,6 @@
 # Check a garment across poses
 
-Give `fit` a garment as `model` and a closed body as `body`, in one coordinate system.
+Give `fit` a garment as `model` and a body as `body`, in one coordinate system.
 Use GLB, glTF, FBX or BLEND for rigs. A BLEND keeps its own frame rate. OBJ is suitable for a static surface.
 Start with `{"preset":"static"}` to check penetration and cloth intersections in place.
 For a moving garment, choose frames, named poses, or both. Retain the same topology.
@@ -30,8 +30,12 @@ Inspect the ring with the geometry in motion before changing weights.
 Seams need matching boundary points within one millionth of the rest diagonal.
 Up to eight nearly aligned edges can separate matches. Crossings exclude coplanar contact.
 Crease signs use adjacent face normals, weighted by corner angles at a vertex.
-A depth estimate uses consistently wound, closed shells. Small invalid shells up to 5% of
-total body area are excluded and counted. Above that the inside is uncertain.
-The sampling budget is 18 million depth queries or about 195 seconds. Overlapping body shells,
-tiny protrusions between samples, root motion and changing topology need separate review.
+Simple body openings use temporary fans for orientation and exclusion only. When the nearest
+opening is as close as skin within `through.rim`, that patch is skipped. Read `throughCoverage`
+for the area checked. The penetration percentage still uses the entire garment as denominator.
+Concave rims can exclude extra samples. Faces at broken edges are uncertain too.
+Positions refer to the posed garment. Set `front:"-Z"` if the character faces away from +Z.
+Set `seconds` (default 20, up to 195) or split `frames` into smaller calls. The timer checks
+between batches and poses. Import, rendering and individual Blender operations can overrun it.
+Sampling stops at 18 million queries. Review tangled openings, overlapping shells and fine detail.
 A covered garment layer can be inside the body without being visible from the camera.
