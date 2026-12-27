@@ -51,7 +51,8 @@ interface Found { what: string; where?: string; item?: string; check?: string; k
 /** What your code says of a work for a program that reviews, or for a gate. checked: the names of the checks that were really done: what one of them does not find any more is mended; without it all. */
 interface Told { text?: string; points?: (Found | string)[]; checked?: string[]; files?: (string | { name: string; text: string })[] }
 type CheckOptions = ({ shows?: Parcel[] }) & (
-  | { tool: string; files?: (Parcel | string)[]; set?: Record<string, unknown> }
+  /** Focus reads what the tool found itself; with exit you do. */
+  | { tool: string; files?: (Parcel | string)[]; set?: Record<string, unknown>; exit?: (call: Call, report: ToolReport) => Told | Promise<Told> }
   /** Without exit Focus reads itself which tests or lines failed. */
   | { command: string[]; exit?: (call: Call, ran: Ran) => Told | Promise<Told>; in?: "project" | "tab" | "call"; timeout?: number }
   | { run: (call: Call) => Told | Promise<Told> });
@@ -69,7 +70,7 @@ interface Worked { parcel: Parcel; text?: string; files?: (string | { name: stri
 type CodeOptions =
   | { run: (call: Call) => Worked | Promise<Worked>; shows?: Parcel[] }
   | { command: string[]; exit: (call: Call, ran: Ran) => Worked | Promise<Worked>; in?: "project" | "tab" | "call"; timeout?: number; shows?: Parcel[] }
-  /** files: parcels, "{file:Name}", "{folder}/a.json", "role={files:Name}"; set: as tool_help(name) tells it. look: for what somebody has to look at, else that goes by pass. */
+  /** files: parcels, "{file:Name}", "{file:Name:sort}" of one with sorts of files, "{folder}/a.json", "role={files:Name}"; set: as tool_help(name) tells it. look: for what somebody has to look at, else that goes by pass. */
   | { tool: string; files?: (Parcel | string)[]; set?: Record<string, unknown>; fault: Parcel; pass: Parcel; look?: Parcel; shows?: Parcel[] }
   | { tool: string; files?: (Parcel | string)[]; set?: Record<string, unknown>; exit: (call: Call, report: ToolReport) => Worked | Promise<Worked>; shows?: Parcel[] };
 

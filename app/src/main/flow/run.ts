@@ -693,7 +693,8 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   knows(l.s, l.r, at(l, c), c, CODE);
   let ran: Awaited<ReturnType<typeof runCommand>> | Report | undefined;
   if (!q.code!.join) { const other = otherFolder(l); if (other) throw new Error(other); }
-  const last = (name: string) => [...(r.above ?? []), ...r.givens].filter((g) => g.parcel === name).at(-1)?.files.map((x) => x.path) ?? [];
+  const newest_ = (name: string) => [...(r.above ?? []), ...r.givens].filter((g) => g.parcel === name).at(-1)?.files, colon = (name: string) => name.lastIndexOf(":");
+  const last = (name: string) => (newest_(name) ?? newest_(name.slice(0, colon(name)))?.filter((x) => x.role === name.slice(colon(name) + 1)) ?? []).map((x) => x.path);
   if (q.code!.argv) {
     let p: ChildProcess | undefined;
     ran = await runCommand(filled(q.code!.argv, dir, ownFolder(l), last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); }).finally(() => { if (p) l.procs.delete(p); });

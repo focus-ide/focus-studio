@@ -116,7 +116,7 @@ arrow options = {
 block.input("Shoot", { files: { camera: { ext: ".mp4" }, voice: { ext: ".wav" }, stills: { kind: "image", count: [0, 9] } } });   // in your code: file.role
 ```
 
-Name the sorts in the prompt of the one who gives such a parcel: what each file is and how it is called.
+Name the sorts in the prompt of the one who gives such a parcel: what each file is and how it is called. A program or a tool gets one sort of them with `"{file:Shoot:camera}"`, `"{files:Shoot:stills}"`.
 
 The file has one `export default (flow) => { ... }`: no `import`, not `async`. It declares the scheme and does nothing else.
 
@@ -463,7 +463,7 @@ const builds = block.code.does("builds the page", {
   block.arrow(tests, judges, measured); block.arrow(judges, makes, faults, { rounds: 3, then: turns }); block.arrow(judges, turns, clean);
   ```
 
-  `files`: parcels, of whose files it takes those it can use; `"{file:Model}"` the first file of [Model]; `"{folder}/colours.json"` one of the scheme's own; `"role={files:Sketch}"` where it takes several sorts of files.
+  `files`: parcels, of whose files it takes those it can use; `"{file:Model}"` the first file of [Model], `"{file:Model:game}"` that of one sort of its files; `"{folder}/colours.json"` one of the scheme's own; `"role={files:Sketch}"` where it takes several sorts of files.
   `set`: only what is different here; turn off the checks that do not matter for this thing (a piece that is never seen from behind may have holes). The numbers of the whole project lie in `focus-tools.json` in its folder,
   `{ "mesh": { "stretch": { "most": 2 } } }`, those that go with the scheme in a file of that name in the scheme's folder; what the square says is the strongest.
   `block.code.does` with a tool chooses the way itself, `fault: broken, pass: sound`; take it for what is no judgement of a work, such as a file that has to be made anew. `fault` goes on when something has to be mended: the words, and the pictures of the places, as its files or beside the words. `pass` when nothing has: what the tool made, else what it was given. `look`, if you name it, is a third

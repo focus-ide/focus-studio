@@ -9,6 +9,8 @@ import { doneBy } from "./graph";
 /** What the user said of other parts of the work stands in a cover in full while all of it is no longer than this, above that in a line. */
 const LONG = 8000;
 const LINE = 160;
+/** So many open remarks stand in a cover; all of them are in the case. */
+const MOST = 60;
 /** So much of the task and of the work's own words is told to one who does not have them. */
 const TOLD = 4000;
 const line = (t: string, n = LINE) => { const x = t.replace(/\s+/g, " ").trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x; };
@@ -59,7 +61,7 @@ export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: st
     ...begun.map(({ g, what }) => `${what}:\n${givenLines(g)}`),
     ...(lines.length ? ["What the user said, in this order. A later word outweighs an earlier one, and the task; one about a single place holds for that place alone; a soft one (\"a little more\") stays soft: do not make a number of it.", ...lines] : []),
     ...versions,
-    ...(open.length ? ["Open remarks:", ...open.map((x) => `  ${x.id}. ${x.by}: ${pointLine(x)}${x.hard ? " [a fact: only its check closes it, or the user]" : ""}${x.state === "disputed" ? `\n     ${why(x, "disputed")}` : x.claim ? `\n     The author says it is mended${x.claim === "-" ? "" : `: ${x.claim}`}. Nobody has looked yet.` : ""}`)] : []),
+    ...(open.length ? ["Open remarks:", ...open.slice(0, MOST).map((x) => `  ${x.id}. ${x.by}: ${pointLine(x)}${x.hard ? " [a fact: only its check closes it, or the user]" : ""}${x.state === "disputed" ? `\n     ${why(x, "disputed")}` : x.claim ? `\n     The author says it is mended${x.claim === "-" ? "" : `: ${x.claim}`}. Nobody has looked yet.` : ""}`), ...(open.length > MOST ? [`  ... and ${open.length - MOST} more, they stand in the case.`] : [])] : []),
     ...(of("allowed").length ? ["The user lets these be, for as long as they get no worse; do not raise them again:", ...of("allowed").map((x) => `  ${x.id}. ${pointLine(x)}${allowedBy(x, words)}`)] : []),
     ...(of("nofault").length || of("fixed").length ? [`Settled, not to be raised again: ${(["nofault", "fixed"] as const).flatMap((f) => (of(f).length ? [`${FATE[f]}: ${ids(of(f))}`] : [])).join("; ")}.`] : []),
     ...(works.length || points.length ? [answers(p, c, open)] : []),

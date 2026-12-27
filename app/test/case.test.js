@@ -331,7 +331,7 @@ test("twenty icons: each has a case of its own, a word to all reaches those at w
   assert.match(cover, /3\. Max: "03": weak contrast/);
   assert.match(cover, /mended: 2/);
   assert.doesNotMatch(cover, /"13"/);
-  assert.match(cover, /#3, THE USER, at "reads": 03 lighter, 07 darker/);
+  assert.match(cover, /#3, THE USER, at "reads": 03 lighter, 07 darker \(marked: 03\.md, 07\.md\)/);
   assert.equal(g.gives({ parcel: "Icon", text: "03 again", points: [{ id: 3, state: "fixed", why: "lighter" }] }), "");
   assert.match(g.next("checks", part("03")), /\[Icon\], version 3, by Ann[\s\S]*3\. Max: "03": weak contrast\n     The author says it is mended: lighter/);
   g.gives({ parcel: "Fine" }); through("07");

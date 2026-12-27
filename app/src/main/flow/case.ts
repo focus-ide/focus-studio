@@ -24,8 +24,9 @@ type Said = { on: { word?: number }; w: Omit<Word, "no"> };
 function said(s: FlowScheme, r: FlowRun): Said[] {
   const inside = partsOf(s, r).flatMap((p): Said[] => {
     const thing = thingOf(p), at = (square: string) => ({ thing, ...(p.sub ? { called: p.sub.key } : {}), square, ...(squareOf(p.s, square)?.stage ? { stage: squareOf(p.s, square)!.stage } : {}) });
+    const marks = (g: FlowGiven) => (parcelOf(p.s, g.parcel)?.content.pick && g.files.length ? ` (marked: ${g.files.map((f) => f.name).join(", ")})` : "");
     const given = p.r.givens.filter((g) => g.from !== "start" && squareOf(p.s, g.from)?.who === "" && (g.text.trim() || g.along?.length));
-    return [...given.map((g): Said => ({ on: g, w: { by: g.by ?? "", ...(g.quote ? { quote: g.quote } : {}), text: g.text, ...(g.along ? { files: g.along } : {}), at: g.at, ...at(g.from), ...(g.call ? { call: g.call } : {}), given: g.no } })),
+    return [...given.map((g): Said => ({ on: g, w: { by: g.by ?? "", ...(g.quote ? { quote: g.quote } : {}), text: `${g.text}${marks(g)}`, ...(g.along ? { files: g.along } : {}), at: g.at, ...at(g.from), ...(g.call ? { call: g.call } : {}), given: g.no } })),
       ...Object.entries(p.r.chats ?? {}).flatMap(([id, chat]) => chat.says.filter((x) => !x.from).map((x): Said => ({ on: x, w: { by: "", text: x.text, ...(x.files ? { files: x.files } : {}), at: x.at, ...at(id), ...(x.call ? { call: x.call } : {}) } })))];
   });
   return [...inside, ...(r.notes ?? []).map((n): Said => ({ on: n, w: { by: n.by, ...(n.quote ? { quote: n.quote } : {}), text: n.text, ...(n.files ? { files: n.files } : {}), at: n.at, thing: "", ...(n.item ? { item: n.item, called: n.item } : {}) } }))];

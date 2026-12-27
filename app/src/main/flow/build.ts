@@ -14,7 +14,8 @@ export interface CallView { id: number; n: number; came: FlowGiven[]; last(parce
 export type OnCall = (call: CallView) => unknown;
 export type OnGive = (call: CallView, given: FlowGiven) => unknown;
 /** What a program that Focus ran has done. text: the end of what it said. */
-export interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string }
+/** cut: it said more than is kept here. */
+export interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string; cut?: true }
 /** What a square of code gives. ran: what its program did, or what its tool answered. */
 export type Works = (call: CallView, ran?: Ran | Report) => unknown;
 export interface Handlers { call: Map<string, OnCall>; give: Map<string, OnGive>; run: Map<string, Works> }
@@ -212,13 +213,15 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     };
     return Object.assign(new SquareRef(id, label), { onCall: on("call", "asks"), onGive: on("give", "checks"), run: later("square.run"), face: later("square.face") });
   };
+  /** {file:Name}, {files:Name}, and of a parcel with sorts of files {file:Name:sort}. */
+  const fileWord = (w = "") => all.some((p) => p.name === w) || !!all.find((p) => p.name === w.slice(0, w.lastIndexOf(":")))?.content.roles?.some((x) => x.role === w.slice(w.lastIndexOf(":") + 1));
   /** What a square says of the tool it calls; whether there is such a one, and whether it can be set so, is looked at where the tools are (scheme.ts). */
   const toolOf = (v: Record<string, unknown>, where: string): FlowTool => {
     const words = (Array.isArray(v.files) ? v.files : [v.files]).filter((x) => x !== undefined).flatMap((x) => {
       if (x instanceof ParcelRef) return [`{files:${x.name}}`];
       const m = typeof x === "string" ? /^(?:[a-z][a-z0-9]*=)?(?:\{files?:([^{}]+)\}|(?:\{folder\}|workflow)[\\/][^{}]+)$/.exec(x) : null;
-      if (m && (m[1] === undefined || all.some((p) => p.name === m[1]))) return [byFolder([x as string], [path.resolve(folder), folder, `workflow/${file}`])[0]];
-      bad(`${where}: files is a list of parcels, or of "{file:Name}" (its first file), "{files:Name}" (all of them), "{folder}/a.json" (of the scheme's own folder), with "role=" before it when the tool takes several sorts of files; got ${quote(x)}.`);
+      if (m && (m[1] === undefined || fileWord(m[1]))) return [byFolder([x as string], [path.resolve(folder), folder, `workflow/${file}`])[0]];
+      bad(`${where}: files is a list of parcels, or of "{file:Name}" (its first file), "{files:Name}" (all of them), "{file:Name:sort}" (of a parcel with sorts of files), "{folder}/a.json" (of the scheme's own folder), with "role=" before it when the tool takes several sorts of files; got ${quote(x)}.`);
       return [];
     });
     const one = (k: "fault" | "look" | "pass") => (v[k] === undefined ? undefined : parcelName(v[k], `${where}, ${k}`)), fault = one("fault"), look = one("look"), pass = one("pass");
@@ -233,11 +236,8 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     const v = { ...options(o, ["run", "command", "in", "timeout", "exit", "tool", "files", "set", "shows", "fault", "look", "pass", "gives", "back", "on"].filter((k) => (ways[k] ?? kind) === kind), where) }, way = (k: string) => (kind === "does" ? "" : parcelName(v[k], `${where}, ${k}`) ?? "");
     const gives = kind === "reviews" ? way("gives") : "", gate = kind === "gate" ? { back: way("back"), on: way("on") } : undefined;
     if (kind !== "does") for (const p of gate ? [gate.back, gate.on] : [gives]) if (p && !all.find((x) => x.name === p)?.content.review) bad(`${where}: [${p}] is to hold what is said of a work: const ${gate ? "red" : "measured"} = block.review("${p}", { of: ... }).`);
-    if (kind !== "does" && v.tool !== undefined) {
-      if (v.exit !== undefined) bad(`${where}: what the tool answers is read by Focus itself, exit does not go with it.`);
-      const [fault, pass] = gate ? [v.back, v.on] : [v.gives, v.gives];
-      Object.assign(v, { fault, pass, exit: undefined });
-    }
+    // what a tool answers Focus reads itself, unless the author does
+    if (kind !== "does" && v.tool !== undefined && v.exit === undefined) Object.assign(v, gate ? { fault: v.back, pass: v.on } : { fault: v.gives, pass: v.gives });
     // a program of its own that nobody told how to read
     if (kind !== "does" && v.command !== undefined && v.exit === undefined) v.exit = (_call: CallView, ran: Ran) => failures(ran);
     const code: FlowCode = {}, fn = v.run ?? v.exit;
@@ -255,7 +255,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
         code.argv = byFolder(v.command as string[], [path.resolve(folder), folder, `workflow/${file}`]);
         for (const m of code.argv.join(" ").matchAll(/\{(\w+)(?::([^}]*))?\}/g)) {
           if (/^(dir|folder)$/.test(m[1]) && !m[2]) continue;
-          if (!/^files?$/.test(m[1]) || !all.some((p) => p.name === m[2])) bad(`${where}: ${m[0]} stands for nothing. {dir} is the folder of the call, {folder} the scheme's own, {file:Name} the first file of that parcel, {files:Name} all of them.`);
+          if (!/^files?$/.test(m[1]) || !fileWord(m[2])) bad(`${where}: ${m[0]} stands for nothing. {dir} is the folder of the call, {folder} the scheme's own, {file:Name} the first file of that parcel, {files:Name} all of them, {file:Name:sort} those of one sort.`);
         }
       }
       if (v.in !== undefined && !["project", "tab", "call"].includes(String(v.in))) bad(`${where}: in is "project", "tab" or "call" (the folder of the call); got ${quote(v.in)}.`);

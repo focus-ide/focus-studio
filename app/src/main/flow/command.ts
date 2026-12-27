@@ -41,11 +41,11 @@ export async function runCommand(argv: string[], cwd: string, seconds: number, o
     : spawn(exe, args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   started(p);
   const from = Date.now(), file = fs.createWriteStream(out);
-  let tail = "", kept = 0, timedOut = false;
-  const say = (d: Buffer) => { const s = d.toString("utf8"); tail = (tail + s).slice(-TAIL); if (kept < MOST_KEPT) { kept += d.length; file.write(d); } };
+  let tail = "", kept = 0, all = 0, timedOut = false;
+  const say = (d: Buffer) => { const s = d.toString("utf8"); all += s.length; tail = (tail + s).slice(-TAIL); if (kept < MOST_KEPT) { kept += d.length; file.write(d); } };
   p.stdout?.on("data", say);
   p.stderr?.on("data", say);
   const late = setTimeout(() => { timedOut = true; if (p.pid) killAll(p.pid, () => undefined); }, seconds * 1000);
   const code = await new Promise<number | null>((done, no) => { p.on("error", no); p.on("close", (c) => done(c)); }).finally(() => { clearTimeout(late); file.end(); });
-  return { code, ok: code === 0 && !timedOut, timedOut, seconds: Math.round((Date.now() - from) / 100) / 10, text: tail.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r\n?/g, "\n").trim() };
+  return { code, ok: code === 0 && !timedOut, timedOut, seconds: Math.round((Date.now() - from) / 100) / 10, text: tail.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r\n?/g, "\n").trim(), ...(all > TAIL ? { cut: true as const } : {}) };
 }

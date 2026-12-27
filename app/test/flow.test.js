@@ -1523,7 +1523,9 @@ test("the words of the case in a scheme: remarks on a work, a program that only 
   assert.match(wrong(GATED("reads")), /When \[Red\] comes for the last time \(rounds: 3\), then leads past "Max: judges"/);
   assert.equal(wrong(GATED("[judges, reads]")), "");
   assert.match(wrong(GATED("judges", 'command: ["npm", "test"], back: red, on: fine')), /\[Fine\] is to hold what is said of a work/);
-  assert.match(wrong(GATED("judges", 'tool: "mesh", files: [patch], back: red, on: green, exit: () => ({})')), /exit does not go with it/);
+  assert.equal(wrong(GATED("judges", 'tool: "mesh", files: [patch], back: red, on: green, exit: () => ({})')), "");
+  const sorts = (w) => wrong(`const task = block.input("Task", { files: { model: { ext: ".glb" }, skins: { kind: "image", count: [0, 3] } } }), said = block.parcel("Said", { text: true }), fine = block.parcel("Fine", { text: true }), q = block.code.does("measures", { tool: "mesh", files: ["model={file:${w}}"], fault: said, pass: fine });\n  block.arrow(block.start, q, task); block.arrow(q, block.end, said); block.arrow(q, block.end, fine);`);
+  assert.deepEqual([sorts("Task:model"), /files is a list of parcels/.test(sorts("Task:bones"))], ["", true]);
   assert.match(wrong(GATED("judges", 'command: ["npm", "test"], back: red, on: green, pass: green')), /no option "pass"/);
   assert.match(wrong(JUDGED().replace("block.arrow(tests, judges, measured);", "block.arrow(tests, judges, measured); block.arrow(tests, turns, clean);")), /it gives \[Measured\] and nothing else, not \[Clean\]/);
   assert.match(wrong(JUDGED().replace('block.review("Measured", { of: model })', 'block.review("Measured", { of: ok })').replace(', ok = block.parcel("Ok");', ";").replace("const task", 'const ok = block.parcel("Ok"), task')), /\[Ok\] is its name alone/);
@@ -1541,7 +1543,11 @@ test("a command that nobody told how to read: which tests and lines failed, what
   assert.deepEqual(of("FAILED tests/a.py::test_x - AssertionError: 1 != 2\n--- FAIL: TestY (0.00s)"), [["tests/a.py::test_x", "AssertionError: 1 != 2"], ["TestY", ""]]);
   assert.deepEqual(of("src/a.ts(12,3): error TS2322: Type 'x'\nsrc/a.ts(90,1): error TS2322: Type 'x'"), [["src/a.ts: error TS2322: Type 'x'", "error TS2322: Type 'x'"]]);
   assert.deepEqual(of("make: *** Error 2"), [["", "make: *** Error 2"]]);
-  assert.deepEqual(failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: "" }), { text: "(it said nothing, exit code 0)", points: [], checked: [{ check: "" }] });
+  assert.deepEqual(failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: "" }), { text: "(it said nothing, exit code 0)", points: [], checked: ["tests", "errors", "code"].map((check) => ({ check })) });
+  // what is not named any more is mended only when it was looked at: none is left out for there being many, a broken build and a lost beginning tell nothing of the tests
+  const names = (r) => r.checked.map((x) => x.check), many = Array.from({ length: 80 }, (_x, i) => `not ok ${i + 1} - test ${i + 1}`).join("\n"), bad = { code: 1, ok: false, timedOut: false, seconds: 1 };
+  assert.deepEqual([failures({ ...bad, text: many }).points.length, names(failures({ ...bad, text: many }))], [80, ["tests", "errors", "code"]]);
+  assert.deepEqual([names(failures({ ...bad, text: many, cut: true })), names(failures({ ...bad, text: "a.ts(1,2): error TS1: no" })), names(failures({ ...bad, text: "Killed" }))], [[], ["errors", "code"], []]);
   assert.throws(() => failures({ code: null, ok: false, timedOut: true, seconds: 9, text: "" }), /did not end in time/);
 });
 
