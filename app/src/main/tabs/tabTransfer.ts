@@ -7,6 +7,7 @@ import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { keepRuns } from "../flow/run";
+import { downloads } from "../core/downloads";
 import { tr } from "../core/strings";
 import type { PartChoice } from "../../tabTypes";
 import { claudeHome, codexHome, subDir, subs } from "../members/subscriptions";
@@ -64,7 +65,7 @@ async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[]
   const st = readTabState(d);
   const title = st?.title || titleFromText(st?.msgs.find((m) => m.from === "user")?.text ?? "") || path.basename(d);
   const r = await dialog.showSaveDialog(win!, {
-    title: tr("transfer.exportTitle"), defaultPath: path.join(app.getPath("downloads"), `${folderNameFor(title, "Focus")}.zip`),
+    title: tr("transfer.exportTitle"), defaultPath: path.join(downloads(), `${folderNameFor(title, "Focus")}.zip`),
     filters: [{ name: "Zip", extensions: ["zip"] }],
   });
   if (r.canceled || !r.filePath) return {};
@@ -89,7 +90,7 @@ async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[]
 /** Import, step 1: the .zip is asked and read (not unpacked yet): its title, size, whether memory is in it. {} = cancelled. */
 async function pickArchive(): Promise<{ file?: string; title?: string; bytes?: number; memory?: boolean; error?: string }> {
   const r = await dialog.showOpenDialog(win!, {
-    title: tr("transfer.importTitle"), defaultPath: app.getPath("downloads"),
+    title: tr("transfer.importTitle"), defaultPath: downloads(),
     filters: [{ name: "Focus (.zip)", extensions: ["zip"] }], properties: ["openFile"],
   });
   const file = r.canceled ? undefined : r.filePaths[0];

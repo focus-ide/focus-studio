@@ -6,6 +6,7 @@ import * as path from "path";
 import { pathToFileURL } from "url";
 import { win } from "../core/appState";
 import { log } from "../core/log";
+import { downloads } from "../core/downloads";
 import { tr } from "../core/strings";
 import { folderNameFor } from "../tabs/earlierTabs";
 import { boardFile } from "./boardStore";
@@ -19,7 +20,7 @@ const escaped = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
  *  the pictures in the SVG are named focus-picture:<id>:<type>, their files are the board's. */
 export async function boardPdf(own: string, title: string, svg: string, width: number, height: number): Promise<{ file?: string; error?: string }> {
   const r = await dialog.showSaveDialog(win!, {
-    title: tr("board.pdfTitle"), defaultPath: path.join(app.getPath("downloads"), `${folderNameFor(title, tr("board.title"))}.pdf`),
+    title: tr("board.pdfTitle"), defaultPath: path.join(downloads(), `${folderNameFor(title, tr("board.title"))}.pdf`),
     filters: [{ name: "PDF", extensions: ["pdf"] }],
   });
   if (r.canceled || !r.filePath) return {};
