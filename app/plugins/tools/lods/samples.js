@@ -1,0 +1,142 @@
+import { glb, box } from "../_lib/glb.js";
+import { measure } from "./silhouette.js";
+import { readGLB, writeGLB } from "./glb.js";
+
+// A flat rim surrounding a smooth bump. From +Z a flattened bump looks perfect.
+export function patch(n, height = 0, skin = false) {
+  const positions = [], indices = [], normals = [], uvs = [], joints = [], weights = [];
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+    const x = 2*i/n-1, y = 2*j/n-1;
+    positions.push(x, y, height*(1-x*x)*(1-y*y));
+    const dx = 2*x*height*(1-y*y), dy = 2*y*height*(1-x*x), len = Math.hypot(dx,dy,1);
+    normals.push(dx/len, dy/len, 1/len);
+    uvs.push(i/n,j/n);
+    if (skin) {
+      // The slots alternate but the bone weights only change at the centre.
+      const flip = (i+j)%2, w = x < 0 ? 0.9 : 0.1;
+      joints.push(flip,1-flip,0,0);
+      weights.push(flip ? 1-w : w,flip ? w : 1-w,0,0);
+    }
+    const a = i + j*(n+1), b = a+n+1;
+    if (i < n && j < n) indices.push(a,a+1,b,b,a+1,b+1);
+  }
+  return { name: "patch", positions, indices, normals, uvs, ...(skin ? { joints, weights } : {}) };
+}
+
+export const bump = () => glb([patch(24,0.65)]);
+const tight = { sizes: [96], error: 24, silhouette: { pixels: 0, retry: false } };
+const noSavings = { verdict: "look", finds: { reduction: 1 } };
+const good = { verdict: "clean" };
+const bones = [{name:"base",at:[0,0,0]}, {name:"tip",at:[1,0,0],parent:0}];
+function unreferenced() {
+  const m = patch(24,0,true);
+  m.positions.push(0,0,0);
+  m.normals.push(0,0,1);
+  m.uvs.push(0.5,0.5);
+  m.joints.push(0,0,0,0);
+  m.weights.push(0,0,0,0);
+  return glb([m],bones);
+}
+function repeated() {
+  const m = patch(12,0,true);
+  m.joints = [];
+  m.weights = [];
+  for (let i = 0; i < m.positions.length/3; i++) {
+    m.joints.push(0,0,1,1);
+    m.weights.push(i%2 ? 0.3 : 0.5,0.1,i%2 ? 0.4 : 0.2,0.2);
+  }
+  return glb([m],bones);
+}
+
+// Exercise the writer directly as the standard sample runner checks the report only.
+function boundary(n) {
+  const m = patch(255);
+  if (n === 65535) m.indices.length -= 3;
+  const src = readGLB(glb([m])), packed = writeGLB(src,[src.parts[0].indices]);
+  const parsed = readGLB(packed), p = parsed.parts[0], attr = parsed.doc.meshes[0].primitives[0];
+  const type = parsed.doc.accessors[attr.indices].componentType;
+  if (p.count !== n || type !== (n === 65535 ? 5123 : 5125) || (type === 5123 && p.indices.includes(65535)))
+    throw new Error("Index type or vertex count changed at the 16-bit boundary");
+  return packed;
+}
+const one = (name, binary, set, expect) => ({
+  name, make: async kit => [await kit.file("shape.glb",binary())], set, expect
+});
+function modified(fn) {
+  const bytes = bump(), n = bytes.readUInt32LE(12);
+  const doc = JSON.parse(bytes.subarray(20,20+n).toString());
+  fn(doc);
+  const chars = Buffer.from(JSON.stringify(doc)), padded = Buffer.alloc(Math.ceil(chars.length/4)*4,32);
+  padded.set(chars);
+  const out = Buffer.concat([bytes.subarray(0,20),padded,bytes.subarray(20+n)]);
+  out.writeUInt32LE(out.length,8);
+  out.writeUInt32LE(padded.length,12);
+  return out;
+}
+
+// Flip one half of an open sheet. Compare the same two masks with and
+// without face culling, even if a future simplifier never creates such a flip.
+function winding(double) {
+  const pos = new Float32Array([-0.5,-0.5,0, 0.5,-0.5,0, 0.5,0.5,0, -0.5,0.5,0]);
+  const model = { parts:[{ indices:[0,1,2,0,2,3], double }], items:[{ index:0, pos }] };
+  const mask = measure(model,[[0,1,2,0,3,2]],64,{ samples:2,views:1,silhouette:true }).outline;
+  if (!mask || (mask.error > 1) !== !double) throw new Error("Face culling mismatch on the flipped triangle");
+  return modified(d => { d.materials[0].doubleSided = double; });
+}
+
+export function groove(depth) {
+  const front = patch(24);
+  for (let i = 0; i < front.positions.length; i += 3) {
+    if (Math.abs(front.positions[i]) < 0.2 && Math.abs(front.positions[i+1]) < 0.6)
+      front.positions[i+2] = -depth;
+  }
+  const walls = box([2,2,2],[0,0,-1]);
+  walls.indices.splice(24,6);
+  return glb([front,walls]);
+}
+
+const relief = { sizes:[300],error:12,silhouette:{views:1,retry:false},depth:{on:true,pixels:1} };
+const openPatch = () => glb([patch(158,0.65),box([0.03,0.02,0.03],[1.2,0.2,0.1])]);
+function closedPatch() {
+  const walls = box([2,2,2],[0,0,-1]);
+  walls.indices.splice(24,6);
+  return glb([patch(158,0.65),walls,box([0.03,0.02,0.03],[1.2,0.2,0.1])]);
+}
+export default [
+  one("flipped sheet with face culling",() => winding(false),{sizes:[96],silhouette:{views:1}},good),
+  one("flipped sheet with double sided material",() => winding(true),{sizes:[96],silhouette:{views:1}},good),
+  one("two centimetre groove disappears inside outline",() => groove(0.02),relief,
+    { verdict:"look",finds:{depth:1} }),
+  one("flat face on same cube",() => groove(0),relief,good),
+  one("depth alone detects the groove",() => groove(0.02),{...relief,silhouette:false},
+    { verdict:"look",finds:{depth:1} }),
+  one("a peak lost from the side", bump, tight, { verdict: "fault", finds: { silhouette: 1 } }),
+  one("same loss with silhouette disabled", bump, { ...tight, silhouette: false }, good),
+  one("restore the peak to meet zero tolerance", bump,
+    { ...tight, silhouette: { pixels: 0 }, reduction: false }, good),
+  one("flat interior can be reduced without moving the rim", () => glb([patch(24)]),
+    { sizes: [120], reduction: { least: 60 }, silhouette: { pixels: 0 } }, good),
+  one("split cube has no disposable vertices", () => glb([box([1,1,1])]), { sizes: [96] }, noSavings),
+  one("an intentionally unchanged level", () => glb([box([1,1,1])]),
+    { sizes: [96], reduction: { least: 0 } }, good),
+  one("bone slots are permuted on alternate vertices", () => glb([patch(24,0,true)],bones),
+    { sizes: [180,90], weightStep: 0, reduction: { least: 45 } }, good),
+  one("unused vertex without weights",unreferenced,{ sizes:[90] },good),
+  one("duplicate joint slots hide a weight change",repeated,{ sizes:[90] },noSavings),
+  one("65535 surviving vertices",() => boundary(65535),{sizes:[96]},good),
+  one("65536 surviving vertices",() => boundary(65536),{sizes:[96]},good),
+  one("edge-on sheet has no samples", () => modified(d => { d.nodes[0].scale = [1,0,1]; }),
+    { sizes: [64], silhouette: { views: 1 }, reduction: false }, { verdict: "partly", unchecked: ["silhouette"] }),
+  one("the same sheet is visible from above", () => modified(d => { d.nodes[0].scale = [1,0,1]; }),
+    { sizes: [64], silhouette: { views: 3 }, reduction: false }, good),
+  one("corrupt index stream", () => modified(d => { d.accessors.at(-1).count *= 2; }),
+    {}, { verdict: "partly", unchecked: ["silhouette","reduction"] }),
+  one("compressed geometry needs decoding", () => modified(d => { d.extensionsUsed = ["KHR_draco_mesh_compression"]; }),
+    {}, { verdict: "partly", unchecked: ["silhouette","reduction"] }),
+  one("switches in the wrong order", bump, { sizes: [48,96] }, { wrong: "decreasing" }),
+  one("a fractional number of views", bump, { silhouette: { views: 1.5 } }, { wrong: "integer" }),
+  one("grazing view exposes a thin sliver",openPatch,
+    {sizes:[240],silhouette:{retry:false}},{verdict:"fault",finds:{silhouette:1}}),
+  one("50k triangles with a small detached box", closedPatch,
+    { reduction: { least: 50 } }, good)
+];
