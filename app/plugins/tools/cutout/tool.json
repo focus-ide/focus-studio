@@ -1,0 +1,39 @@
+{
+  "id":"cutout", "v":1, "env":"page", "code":"main.js", "timeout":120,
+  "takes":[{"role":"picture","ext":[".png",".webp",".jpg",".jpeg"],"count":[1,1]}],
+  "checks":{
+    "attached":{"on":false,"as":"look","set":{
+      "near":{"value":5,"unit":"ΔE","min":0,"max":100},
+      "least":{"value":16,"unit":"px²","min":0,"max":1000000}
+    }},
+    "holes":{"as":"look","set":{"maxArea":{"value":16,"unit":"px²","min":0,"max":1000000}}},
+    "specks":{"as":"look","set":{"maxArea":{"value":20,"unit":"px²","min":0,"max":1000000}}},
+    "jagged":{"as":"look","set":{
+      "tooth":{"value":1,"unit":"px","min":0.1,"max":32},
+      "turns":{"value":4,"min":2,"max":64}
+    }},
+    "haze":{"as":"look","set":{
+      "depth":{"value":2,"unit":"px","min":0,"max":512},
+      "least":{"value":12,"unit":"px²","min":0,"max":1000000}
+    }},
+    "halo":{"as":"look","set":{
+      "reach":{"value":3,"unit":"px","min":0.25,"max":64},
+      "shift":{"value":12,"min":1,"max":255},
+      "residual":{"value":10,"min":0,"max":255},
+      "least":{"value":4,"unit":"px²","min":0,"max":1000000}
+    }}
+  },
+  "set":{
+    "display":{"value":-1,"unit":"px","min":-1,"max":32768},
+    "clear":{"value":8,"min":0,"max":254},
+    "solid":{"value":247,"min":1,"max":255},
+    "cut":{"value":128,"min":1,"max":255},
+    "matte":{"value":"auto"},
+    "repair":{"value":false}
+  },
+  "presets":{
+    "glass":{"haze":false,"halo":false},
+    "hair":{"specks":false,"jagged":false,"holes":false},
+    "icon":{"display":64,"holes":{"maxArea":4},"specks":{"maxArea":4}}
+  }
+}
