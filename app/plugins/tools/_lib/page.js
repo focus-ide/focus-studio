@@ -30,6 +30,9 @@ const stored = (b) => {
 /** What Focus made of a model for Blender: its path, or why there is none. */
 const glb = (made) => { if (made.error === undefined) return made.path; throw Object.assign(new Error(made.error), { missing: !!made.missing }); };
 const ways = {
+  /** What this Focus can do that an older one could not: a tool asks before it relies on it, job.io.can?.offlineUrl. rawPixels: pixels(p, { raw: true }); offlineUrl:
+   *  window({ url, offline: true }) lets the page reach the server of url and no other. */
+  can: { rawPixels: true, offlineUrl: true },
   read: io.read, exists: io.exists, list: io.list, write: io.write, window: openWindow,
   /** A .blend or .fbx as a .glb with its pictures inside, by the Blender Focus keeps running; anything else comes back as it is. It throws when that cannot be, in words
    *  for the user: job.unchecked(id, e.message); e.missing: this computer has no Blender. */
