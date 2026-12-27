@@ -163,9 +163,9 @@ test("a run: files are kept in its folder, a wrong parcel is not taken, the user
   assert.match(await run.startRun(t, "Sketches", "m1", { text: "", files: ["1.png"] }), /text is empty/);
   const l = await run.startRun(t, "Sketches", "m1", { text: "a helmet", files: ["1.png"] });
   assert.equal(l.r.no, 1);
-  assert.match(await run.startRun(t, "Sketches", "m1", { text: "one more", files: [] }), /one at a time/);
+  assert.match(await run.startRun(t, "Bug fix", "m1", { text: "another scheme", files: [] }), /"Sketches" is at work in this tab, run 1/);
   await new Promise(setImmediate);
-  assert.equal(told[0][0], "Elsa");
+  assert.equal(told[0][0], "Elsa-1");
   assert.match(told[0][1], /Call 101: draws sketches[\s\S]*a helmet[\s\S]*input[\\/]1\.png[\s\S]*\[Sketches\]: exactly 2 file\(s\) \(image\)/);
   const [elsa] = t.workers, by = (m, call, g) => run.giveByWorker("t1", m.id, call, { parcel: "", text: "", files: [], picked: [], cannot: "", ...g });
   assert.match(await by(elsa, 101, { parcel: "Sketches", files: ["1.png"] }), /^Not taken.*got 1 file/);
@@ -194,6 +194,9 @@ test("a run: files are kept in its folder, a wrong parcel is not taken, the user
 });
 
 const turn = () => new Promise(setImmediate);
+const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((go) => setTimeout(go, 10)); };
+/** workflow_state as the AI of the chat gets it. */
+const stateNow = (t) => main("flow/flowCalls").flowCall(t.id, { action: "workflow_state", agent: "m1", helper: true });
 const given = (id, m, call, g) => run.giveByWorker(id, m.id, call, { parcel: "", text: "", files: [], picked: [], cannot: "", ...g });
 /** A tab with a scheme of its own: one AI writes, the user accepts or returns. */
 function writing(id, ai = "") {
@@ -236,7 +239,7 @@ test("a run that Focus's end interrupted goes on: what was given stays, the call
   told.length = 0;
   await run.openFlow(t, "Notes");
   assert.equal(run.flowShot("t5").run.state, "cut");
-  assert.deepEqual(run.cutCalls("t5"), [{ what: "Ann: writes", files: 0 }]);
+  assert.deepEqual(run.cutCalls("t5"), [{ what: "Ann-1: writes", files: 0 }]);
   const on = await run.resumeRun(t, "m1");
   assert.equal(on.r.state, "running");
   assert.equal(t.workers[0].session, "talk-1");
@@ -244,6 +247,56 @@ test("a run that Focus's end interrupted goes on: what was given stays, the call
   assert.match(await given("t5", t.workers[0], 103, { parcel: "Note", text: "second" }), /^Taken/);
   await run.giveByPerson("t5", 104, { parcel: "Ok" });
   assert.equal(on.r.state, "done");
+});
+
+test("copies of a scheme: so many work at once, the rest wait in a queue; each has its AIs, its calls, its number", async () => {
+  const t = writing("c1"), start = (text, o) => run.startRun(t, "Notes", "m1", { text, files: [] }, undefined, o), copies = () => run.flowShot("c1").copies.map((c) => [c.no, c.copy, c.title, c.state]), of = (name) => t.workers.find((m) => m.name === name);
+  const [a, b, c] = await Promise.all([start("a helmet, white and round, for the pilot"), start("boots", { title: "Boots" }), start("gloves", { title: "Gloves" })]);
+  await turn();
+  assert.deepEqual(copies().slice(1), [[2, 2, "Boots", "running"], [3, 3, "Gloves", "queued"]]);
+  assert.match(copies()[0][2], /^a helmet, white and.*…$/);
+  assert.deepEqual(told.map(([who, text]) => [who, /Call (\d+)/.exec(text)[1]]), [["Ann-1", "101"], ["Ann-2", "201"]]);
+  assert.equal(run.flowShot("c1").run.no, 1); // the first stays in view
+  // the calls of one are not those of another
+  assert.match(await given("c1", of("Ann-2"), 101, { parcel: "Note", text: "x" }), /not yours/);
+  assert.match(await given("c1", of("Ann-2"), 201, { parcel: "Note", text: "boots" }), /^Taken/);
+  await turn();
+  assert.deepEqual(run.flowShot("c1").copies.map((x) => x.waits.map((w) => w.call)), [[], [202], []]);
+  assert.match(tabState("c1").msgs.at(-1).text, /Notes: Boots/);
+  assert.match(await stateNow(t), /at most 2 at once:\n- run 1, copy 1[\s\S]*- run 2, copy 2 "Boots": at work, reads; waits for the user: "reads" \(call 202\)\n- run 3, copy 3 "Gloves": in the queue[\s\S]*Run 2 is going on/);
+  // which one, when there are several; the one that is stopped makes room
+  assert.match(run.stopRun("c1", "m1"), /^Which run\? There are 1 \("a helmet.*2 \("Boots"\), 3 \("Gloves"\)/);
+  assert.match(run.stopRun("c1", "m1", 1), /^Run 1 is stopped/);
+  await until(() => copies()[2][3] === "running");
+  await turn();
+  assert.deepEqual([a.r.state, b.r.state, told.at(-1)[0], /Call 301/.test(told.at(-1)[1])], ["stopped", "running", "Ann-3", true]);
+  assert.equal(c.r.givens[0].text, "gloves");
+  // the user decides in one, the other goes on
+  await run.giveByPerson("c1", 202, { parcel: "Ok" });
+  assert.deepEqual(copies().map((x) => x[3]), ["stopped", "done", "running"]);
+  // the same once more takes the place of the one that is over; another gets the least free number once a tab is closed
+  run.flowClose("c1", 1);
+  await start("boots, higher", { title: "boots", atOnce: 3 });
+  await start("a belt");
+  assert.deepEqual(copies(), [[5, 1, "a belt", "running"], [4, 2, "boots", "running"], [3, 3, "Gloves", "running"]]);
+  assert.equal(tabState("c1").flowAtOnce, 3);
+});
+
+test("copies outlive Focus: those at work are interrupted, each goes on by itself, the queue waits for them", async () => {
+  const t = writing("c2"), start = (title) => run.startRun(t, "Notes", "m1", { text: title, files: [] }, undefined, { title }), states = () => run.flowShot("c2").copies.map((c) => c.state);
+  for (const x of ["One", "Two", "Three"]) await start(x);
+  await turn();
+  run.flowClosed("c2");
+  told.length = 0;
+  await run.openFlow(t, "Notes");
+  assert.deepEqual(states(), ["cut", "cut", "queued"]);
+  assert.match(await run.resumeRun(t, "m1"), /^Which run\? Interrupted: 1 \("One"\), 2 \("Two"\)/);
+  await run.resumeRun(t, "", 2);
+  await turn(); await turn();
+  assert.deepEqual([states(), told.map((x) => x[0]), run.flowShot("c2").run.no], [["cut", "running", "queued"], ["Ann-2"], 2]);
+  run.stopRun("c2", undefined, 1);
+  await until(() => states()[2] === "running");
+  assert.deepEqual(states(), ["stopped", "running", "running"]);
 });
 
 test("a run makes no more calls than it may; one with memory of a call alone begins each anew", async () => {
@@ -326,7 +379,7 @@ test("a try: stand-ins follow the roles of the files, a parcel may be a folder",
   const l = await run.startRun(t, "Props", "m1", { text: "", files: [t.home] });
   await turn();
   l.scheme.code = async () => ({});
-  const of = t.workers.find((m) => m.name === "Ann"), dir = path.join(l.dir, "call-101");
+  const of = t.workers.find((m) => m.worker.as === "Ann"), dir = path.join(l.dir, "call-101");
   for (const f of ["a.glb", "a.blend", "cover.png", "1.png", "2.png", "3.png"]) fs.writeFileSync(path.join(dir, f), f);
   assert.match(await given("props", of, 101, { parcel: "Prop", files: fs.readdirSync(dir).map((f) => path.join(dir, f)) }), /^Taken/);
   await turn();
@@ -356,7 +409,7 @@ test("for each: every thing goes through a scheme of its own, side by side; a re
   fs.writeFileSync(path.join(dir, "Book.ts"), BOOK);
   assert.deepEqual(build(BOOK).faults, []);
   assert.match(trial(build(BOOK).scheme), /"for each: Chapters", here with 2 things[\s\S]*Calls on this way \(a "for each" counted with 2 things\): Ann 2, Eve 2, Lead 1, the user 1/);
-  const l = await run.startRun(t, "Book", "m1", { text: "a book", files: [] }), of = (n) => t.workers.find((m) => m.name === n), open = () => run.flowShot("t9").run.calls[1].subs.map((x) => x.run?.calls.filter((c) => c.state === "open").map((c) => [c.id, c.by]).flat() ?? "waits");
+  const l = await run.startRun(t, "Book", "m1", { text: "a book", files: [] }), of = (n) => t.workers.find((m) => m.worker.as === n), open = () => run.flowShot("t9").run.calls[1].subs.map((x) => x.run?.calls.filter((c) => c.state === "open").map((c) => [c.id, c.by]).flat() ?? "waits");
   await turn();
   await given("t9", of("Lead"), 101, { parcel: "Plan", text: "- Sea\n- Land\n- Sky" });
   await turn(); await turn();
@@ -429,9 +482,9 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   const t = addTab("team", [["m1", "claude", "Lead"]]);
   fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
   fs.writeFileSync(path.join(places.tabRoot(t.home), "Pair.ts"), TEAM());
-  const l = await run.startRun(t, "Pair", "m1", { text: "a note", files: [] }), of = (n) => t.workers.find((m) => m.name === n), say = (n, text, agree = false) => run.sayByWorker("team", of(n).id, 101, text, agree);
+  const l = await run.startRun(t, "Pair", "m1", { text: "a note", files: [] }), of = (n) => t.workers.find((m) => m.worker.as === n), say = (n, text, agree = false) => run.sayByWorker("team", of(n).id, 101, text, agree);
   await turn();
-  assert.deepEqual(told.map((x) => x[0]), ["Ann", "Bob"]);
+  assert.deepEqual(told.map((x) => x[0]), ["Ann-1", "Bob-1"]);
   assert.match(told[0][1], /together with Bob \(ChatGPT\)[\s\S]*At most 4 messages[\s\S]*You hand over the common result[\s\S]*workflow_give/);
   assert.match(told[1][1], /Ann \(Claude\) hands over the common result, not you[\s\S]*Ann gives this:/);
   for (const [, text] of told) assert.match(text, /ONE task, and each of you answers for the whole of it\. Do not divide it among you/);
@@ -450,7 +503,7 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   assert.match(of("Ann").worker.talk.take().text, /Bob \(agrees\): fine\nAll of them agree/);
   const pic = path.join(t.home, "mark.png"), clip = path.join(t.home, "walk.mp4"), shot = path.join(t.home, "shot.jpg");
   for (const f of [pic, clip, shot]) fs.writeFileSync(f, path.basename(f));
-  assert.equal(await run.sayByPerson("team", l.s.squares[0].id, 101, "shorter, please", [{ path: pic }, { path: clip, sec: 1, frames: [shot] }]), "");
+  assert.equal(await run.sayByPerson("team", 1, l.s.squares[0].id, 101, "shorter, please", [{ path: pic }, { path: clip, sec: 1, frames: [shot] }]), "");
   assert.equal(of("Bob").worker.talk.now(), true); // the user's word goes into a working one
   assert.match(await note("Ann", "x"), /Not taken yet[\s\S]*THE USER: shorter, please\n  files with it:\n  1\. .*chat.mark\.png\n  2\. .*walk\.mp4 \(1 s; its frames in order: .*walk-frames, 001\.jpg to 001\.jpg\)/);
   assert.ok(fs.existsSync(path.join(l.dir, "chat", "walk-frames", "001.jpg")) && fs.existsSync(clip) && !fs.existsSync(shot));
@@ -462,7 +515,7 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   // an AI alone has the chat too; what is written to it between two calls comes with the next
   await turn();
   assert.doesNotMatch(told.at(-1)[1], /together with/);
-  assert.equal(await run.sayByPerson("team", l.s.squares[0].id, undefined, "next time in verse"), "");
+  assert.equal(await run.sayByPerson("team", 1, l.s.squares[0].id, undefined, "next time in verse"), "");
   assert.match(run.sayByWorker("team", of("Cid").id, 102, "short enough", false), /the user sees it/);
   await given("team", of("Cid"), 102, { parcel: "Ok" });
   assert.match(await run.giveByPerson("team", 103, { parcel: "More", text: "", along: [] }), /text is empty/);
@@ -705,7 +758,7 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   fs.writeFileSync(path.join(own, "check.js"), 'console.log("v" + require("./part.js"));');
   fs.writeFileSync(path.join(own, "part.js"), "module.exports = 1;");
   processes.findExecutable = (name) => (name === "node" ? process.execPath : "claude.exe");
-  const start = () => run.startRun(t, "Kit", "m1", { text: "a", files: [] }), now = () => run.flowNow("own").live, until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((go) => setTimeout(go, 30)); };
+  const start = () => run.startRun(t, "Kit", "m1", { text: "a", files: [] }), now = () => run.flowNow("own").lives.at(-1), until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((go) => setTimeout(go, 30)); };
   const here = path.join(places.tabRoot(t.home), "Kit");
   assert.equal(typeof await start(), "object");
   assert.equal(fs.existsSync(here), false); // nothing is put into the tab's folder but what a run takes

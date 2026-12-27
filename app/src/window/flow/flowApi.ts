@@ -11,12 +11,14 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   flowGive(id: string, call: number, a: FlowAnswer): Promise<string>;
   /** no: the run they were asked about. */
   flowStop(id: string, no: number): void;
-  /** no: the request they answer. */
-  /** The user writes in a square's chat; call: one of the square, when it has any. "" when it was said, else why not. */
-  flowSay(id: string, square: string, call: number | undefined, text: string, files: FlowPut[]): Promise<string>;
+  /** Which run is looked at, 0: the scheme; a run that is over goes off the view. */
+  flowShow(id: string, no: number): void;
+  flowClose(id: string, no: number): void;
+  /** The user writes in a square's chat. no: of which run; call: one of the square, when it has any. "" when it was said, else why not. */
+  flowSay(id: string, no: number, square: string, call: number | undefined, text: string, files: FlowPut[]): Promise<string>;
   /** The calls of an interrupted run that would be made again, with the files they had made. */
-  flowCut(id: string): Promise<{ what: string; files: number }[]>;
-  /** "" when it goes on, else why not. */
-  flowResume(id: string): Promise<string>;
+  flowCut(id: string, no: number): Promise<{ what: string; files: number }[]>;
+  /** "" when it goes on (one in the queue: begins), else why not. */
+  flowResume(id: string, no: number): Promise<string>;
   onFlow(cb: (id: string, shot: FlowShot | undefined, front: boolean) => void): void;
 }

@@ -67,27 +67,32 @@ public sealed class FlowTools(TabContext ctx)
     [McpServerTool(Name = "workflow_start"), Description(
         "Start a run of a workflow; you lead it. Its AIs work under the user's subscriptions, so start only when the user asked " +
         "for this work or said yes, and only with everything the scheme's input asks for: ask for what is missing, never make it " +
-        "up. One run at a time in a tab. You are woken when it ends, is stopped or a square is stuck.")]
+        "up. Several tasks for one scheme: one start for each, they go on side by side as copies of it, the rest wait in a queue. " +
+        "You are woken when one ends, is stopped or a square is stuck.")]
     public Task<string> Start(
         [Description("The workflow's name; the open one without it.")] string? name = null,
         [Description("The task for the participants, in the user's language: what is to be made and what matters, the user's own words where they gave them.")] string? text = null,
         [Description("Optional files of the task: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
         [Description("true: the last run's task once more; text and files, when given, replace the old ones, an empty list of files takes them away.")] bool again = false,
-        [Description("Optional: at most so many calls of its AIs; then it stands, and you hear of it. For a long run whose price is not known.")] int? max_calls = null) =>
-        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = files is null ? null : List(files), ["again"] = again, ["max_calls"] = max_calls });
+        [Description("Optional: at most so many calls of its AIs; then it stands, and you hear of it. For a long run whose price is not known.")] int? max_calls = null,
+        [Description("What this run is about in one to three words, in the user's language: it stands on its tab above the scheme (Boots).")] string? title = null,
+        [Description("How many runs work at once in this tab, from now on (2 when never said). Each has all the AIs of the scheme: with more tasks than two ask the user how many.")] int? at_once = null) =>
+        Ask("workflow_start", new JsonObject { ["name"] = name, ["text"] = text, ["files"] = files is null ? null : List(files), ["again"] = again, ["max_calls"] = max_calls, ["title"] = title, ["at_once"] = at_once });
 
     [McpServerTool(Name = "workflow_resume"), Description(
         "Go on with the run of the open workflow that was interrupted because Focus was closed: what was given stays, the calls that were under way are taken " +
         "up again. That may cost a second time what they had begun, so only at the user's word.")]
-    public Task<string> Resume() => Ask("workflow_resume");
+    public Task<string> Resume([Description("The number of the run, when several were interrupted; one of the queue begins at once.")] int? run = null) =>
+        Ask("workflow_resume", new JsonObject { ["run"] = run });
 
     [McpServerTool(Name = "workflow_state"), Description(
-        "Where the tab's run stands: its calls, every parcel given so far with its files, the valves, what is stuck and why.")]
-    public Task<string> State() => Ask("workflow_state");
+        "Where the tab's run stands: its calls, every parcel given so far with its files, the valves, what is stuck and why. Of several runs: each in a line, " +
+        "and whole the one that waits for somebody.")]
+    public Task<string> State([Description("The number of the run that is to be told whole.")] int? run = null) => Ask("workflow_state", new JsonObject { ["run"] = run });
 
     [McpServerTool(Name = "workflow_stop"), Description(
-        "Stop the tab's run: its AIs end, what is made stays in its folder. At the user's word, or when it cannot come to anything.")]
-    public Task<string> Stop() => Ask("workflow_stop");
+        "Stop a run of the tab, or take one out of the queue: its AIs end, what is made stays in its folder. At the user's word, or when it cannot come to anything.")]
+    public Task<string> Stop([Description("The number of the run, when there are several.")] int? run = null) => Ask("workflow_stop", new JsonObject { ["run"] = run });
 
     [McpServerTool(Name = "workflow_answer"), Description(
         "Answer an open call of the run. A user's square: pass on the decision the user has told in the chat - message = the " +

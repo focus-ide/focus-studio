@@ -40,15 +40,15 @@ export class ResultBox {
   dispose() { this.watch.disconnect(); clearTimeout(this.gone); this.clear(); }
 
   /** Draws it anew when something of it changed: a page that is being looked at stays. */
-  set(s: FlowScheme, r: FlowRun | undefined) {
-    const key = `${s.block}|${r?.no}|${r?.state}|${r?.state === "done" ? r.givens.at(-1)?.no : expected(s).join("|")}`;
+  set(s: FlowScheme, r: FlowRun | undefined, title = r ? runTitle(r) : "") {
+    const key = `${s.block}|${r?.no}|${title}|${r?.state}|${r?.state === "done" ? r.givens.at(-1)?.no : expected(s).join("|")}`;
     if (key === this.key) return;
     this.key = key;
     this.clear();
     this.at = 0;
     this.out = r?.state === "done" ? outcomeOf(s, r) : undefined;
     this.el.classList.toggle("done", !!this.out);
-    if (this.out) this.draw(s, r!, this.out); else this.quiet(s, r);
+    if (this.out) this.draw(s, r!, this.out, title); else this.quiet(s, r);
   }
 
   private quiet(s: FlowScheme, r: FlowRun | undefined) {
@@ -56,8 +56,8 @@ export class ResultBox {
     this.el.replaceChildren(h("b", "", t("flow.result")), h("span", "", r?.state === "stopped" ? t("flow.resultStopped") : r?.state === "cut" ? t("flow.resultCut") : names.length ? t("flow.resultWill", { what: names.slice(0, 3).join(", ") + more }) : t("flow.resultWait")));
   }
 
-  private draw(s: FlowScheme, r: FlowRun, o: Outcome) {
-    const head = h("header", ""), ok = h("i", "flow-ok"), title = h("span", "flow-rtitle", runTitle(r)), look = h("div", "flow-rlook"), side = h("div", "flow-rside");
+  private draw(s: FlowScheme, r: FlowRun, o: Outcome, about: string) {
+    const head = h("header", ""), ok = h("i", "flow-ok"), title = h("span", "flow-rtitle", about), look = h("div", "flow-rlook"), side = h("div", "flow-rside");
     ok.innerHTML = CHECK;
     title.title = r.givens[0]?.text ?? "";
     head.append(ok, h("b", "", t("flow.result")), title, h("span", "flow-rtook", [took(o.ms), t("flow.aiCalls", { n: o.calls })].join(" · ")));

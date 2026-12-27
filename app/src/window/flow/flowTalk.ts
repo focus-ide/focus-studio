@@ -21,7 +21,7 @@ const ROWS = 3, FIELD_MOST = 170;
 
 export interface TalkLook {
   says: FlowSay[];
-  who(name: string): { info: Pick<MemberInfo, "kind" | "tint" | "sub">; cls: string };
+  who(name: string): { info: Pick<MemberInfo, "kind" | "tint" | "sub">; cls: string; name: string };
   /** The square is at work: its last lines are seen while it is small. */
   works: boolean;
   /** The user may write; hint: what stands in the empty field. */
@@ -112,7 +112,7 @@ export class TalkBox implements Moving {
   /** In a line. */
   private line(s: FlowSay): HTMLElement {
     const el = h("div", `flow-say ${s.from ? this.look!.who(s.from).cls : "from-user"}`), text = h("span", "flow-words", s.text || s.files?.map((f) => f.name).join(", ") || "");
-    if (s.from) el.append(aiMark(this.look!.who(s.from).info), h("b", "", s.from)); else el.append(h("i", "flow-me", t("flow.you")));
+    if (s.from) el.append(aiMark(this.look!.who(s.from).info), h("b", "", this.look!.who(s.from).name)); else el.append(h("i", "flow-me", t("flow.you")));
     if (s.agrees) { const ok = h("i", "flow-agrees"); ok.innerHTML = sign("pick"); ok.title = t("flow.agrees"); el.append(ok); }
     if (!s.text && s.agrees) text.textContent = t("flow.agrees");
     if (s.files) { const n = h("i", "flow-with"); n.innerHTML = sign("clip"); n.append(String(s.files.length)); n.title = s.files.map((f) => f.name).join("\n"); el.append(n); }
@@ -121,7 +121,7 @@ export class TalkBox implements Moving {
   }
   /** Whole, as in the chat of the tab. */
   private message(s: FlowSay): HTMLElement {
-    const who = s.from && this.look!.who(s.from), el = h("div", `chat-msg ${who ? `from-ai ${who.cls}` : "from-user"}`), meta = h("div", "chat-meta"), oval = h("span", "who oval", s.from || t("chat.you"));
+    const who = s.from && this.look!.who(s.from), el = h("div", `chat-msg ${who ? `from-ai ${who.cls}` : "from-user"}`), meta = h("div", "chat-meta"), oval = h("span", "who oval", who ? who.name : t("chat.you"));
     if (who) oval.prepend(aiMark(who.info));
     meta.append(oval, h("span", "chat-time", clock(s.at)));
     if (s.agrees) { const ok = h("span", "flow-agrees", t("flow.agreed")); ok.insertAdjacentHTML("afterbegin", sign("pick")); ok.title = t("flow.agrees"); meta.append(ok); }

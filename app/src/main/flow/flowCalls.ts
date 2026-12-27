@@ -6,8 +6,9 @@ import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
 import { kindOf } from "./files";
 import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
 import { tryCode, trySteps } from "./tryout";
-import { answerByAi, cutCalls, flowNow, giveByWorker, installed, lastInput, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
-import { buildWords, runWords, trial } from "./words";
+import { copyOf } from "./copies";
+import { answerByAi, atOnce, cutCalls, flowNow, giveByWorker, installed, lastInput, nameOf, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
+import { buildWords, copyWords, runWords, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x) => x.trim()) : []);
@@ -35,15 +36,24 @@ async function open(t: Tab, wanted: string): Promise<string> {
   const at = findFlow(t.home, name);
   if (!at) return `There is no workflow "${name}" yet. To make it, read the help first, then write ${path.join(tabRoot(t.home), `${name}.ts`)} (for this task) or ` +
     `${path.join(ownRoot(), `${name}.ts`)} (one the user wants to keep) and call workflow_open("${name}") again.\n${about(t)}`;
-  const on = flowNow(t.id), run = on?.live?.r.state === "running" ? on : undefined;
+  const on = flowNow(t.id), busy = on?.lives.filter((l) => l.r.state === "running" || l.r.state === "queued").map((l) => l.r.no) ?? [];
   const b = await openFlow(t, at.name);
-  const shown = !run ? "The user sees it in the Workflow frame." : run.name === at.name ? `Run ${run.live!.r.no} goes on with the scheme it was started with; this one counts from the next start.`
-    : `The Workflow frame stays with run ${run.live!.r.no} of "${run.name}".`;
+  const shown = !busy.length ? "The user sees it in the Workflow frame." : on!.name === at.name ? `Run ${busy.join(", ")}: goes on with the scheme it was started with; this one counts from the next start.`
+    : `The Workflow frame stays with run ${busy.join(", ")} of "${on!.name}".`;
   return [`${at.file}\n${PLACE[at.from](t, at.name)}\n${shown}`, buildWords(b, shownFile(t.home, at.file)), `Help: ${helpFile()}. AIs installed: ${installed().join(", ") || "none"}.`].join("\n");
 }
 
 const lead = "While it goes on do not do its squares' work yourself, and do not poll: you are woken when it ends, is stopped or a square " +
   "is stuck. The user decides at their squares in the Workflow frame; if they tell you their decision in the chat instead, pass it on with workflow_answer.";
+
+/** How the open scheme's runs stand: one of them whole, of several each in a line and whole the one that needs somebody. */
+function stateWords(id: string, no?: number): string {
+  const { lives } = flowNow(id)!, infos = lives.map((l) => copyOf(l.s, l.r, l.copy, l.title, [])), whole = (l: typeof lives[number]) => `${runWords(l.s, l.r)}\nLed by ${nameOf(l)}. Files: ${l.dir}`;
+  const one = no !== undefined ? lives.find((l) => l.r.no === no) : lives.length === 1 ? lives[0] : undefined;
+  if (one) return whole(one);
+  const needy = infos.findIndex((c) => c.stands) + 1 || infos.findIndex((c) => c.waits.length) + 1, lines = [`Runs side by side, at most ${atOnce(id)} at once:`, ...infos.map(copyWords)];
+  return [...(no !== undefined ? [`There is no run ${no} on view.`] : []), ...lines, ...(needy ? ["", whole(lives[needy - 1])] : []), "workflow_state(run) tells the whole of one."].join("\n");
+}
 
 export async function flowCall(id: string, msg: any): Promise<string> {
   const t = tabs.get(id), by = str(msg?.agent);
@@ -54,7 +64,7 @@ export async function flowCall(id: string, msg: any): Promise<string> {
   if (msg.action === "workflow_say") return sayByWorker(id, by, Number(msg.call), str(msg.text), msg.agree === true);
   if (!memberOf(id, by)) return "You are not in this tab's chat any more.";
   const answer = await (async () => {
-    const now = flowNow(id), name = findFlow(t.home, str(msg.name))?.name ?? (str(msg.name) || now?.name || "");
+    const now = flowNow(id), name = findFlow(t.home, str(msg.name))?.name ?? (str(msg.name) || now?.name || ""), run = Number(msg.run) >= 1 ? Math.floor(Number(msg.run)) : undefined;
     switch (msg.action) {
       case "workflow_open": return open(t, str(msg.name));
       case "workflow_try": {
@@ -76,13 +86,17 @@ export async function flowCall(id: string, msg: any): Promise<string> {
         const again = msg.again === true ? lastInput(t, name) : undefined;
         if (msg.again === true && !again) return `"${name}" has had no run in this tab: start it with text and files.`;
         // (what is not said stays as it was; an empty text or list says "none")
-        const l = await startRun(t, name, by, { text: typeof msg.text === "string" ? str(msg.text) : again?.text ?? "", files: Array.isArray(msg.files) ? strs(msg.files) : again?.files ?? [] }, Number(msg.max_calls) >= 1 ? Math.floor(Number(msg.max_calls)) : undefined);
-        return typeof l === "string" ? l : `Run ${l.r.no} of "${name}" has begun, you lead it. ${lead}\n\n${runWords(l.s, l.r)}`;
+        const l = await startRun(t, name, by, { text: typeof msg.text === "string" ? str(msg.text) : again?.text ?? "", files: Array.isArray(msg.files) ? strs(msg.files) : again?.files ?? [] }, Number(msg.max_calls) >= 1 ? Math.floor(Number(msg.max_calls)) : undefined,
+          { title: str(msg.title) || again?.title, atOnce: Number(msg.at_once) >= 1 ? Math.min(12, Math.floor(Number(msg.at_once))) : undefined });
+        if (typeof l === "string") return l;
+        const what = `Run ${l.r.no} of "${name}", "${l.title}"`, called = `The user sees it as copy ${l.copy}, its AIs with that number: ${l.s.ais.slice(0, 3).map((a) => `${a.name}-${l.copy}`).join(", ")}.`;
+        if (l.r.state === "queued") return `${what} waits in the queue: ${atOnce(id)} work at once in this tab. It begins by itself when one of them is over, you lead it. ${called}`;
+        return `${what}, has begun, you lead it. ${called} ${lead}\n\n${runWords(l.s, l.r)}`;
       }
-      case "workflow_state": return now?.live ? `${runWords(now.live.s, now.live.r)}\nLed by ${now.leader}. Files: ${now.live.dir}` : now ? `"${now.name}" is open, it has had no run. ${about(t)}` : about(t);
-      case "workflow_stop": return stopRun(id, by);
+      case "workflow_state": return now?.lives.length ? stateWords(id, run) : now ? `"${now.name}" is open, it has had no run. ${about(t)}` : about(t);
+      case "workflow_stop": return stopRun(id, by, run);
       case "workflow_resume": {
-        const cut = cutCalls(id), l = await resumeRun(t, by);
+        const cut = cutCalls(id, run), l = await resumeRun(t, by, run);
         return typeof l === "string" ? l : `Run ${l.r.no} of "${l.name}" goes on, you lead it.${cut.length ? ` Taken up again: ${cut.map((c) => `${c.what} (files made by then: ${c.files})`).join("; ")}.` : ""} ${lead}\n\n${runWords(l.s, l.r)}`;
       }
       case "workflow_answer": return answerByAi(id, by, { call: Number(msg.call), message: Number(msg.message) || undefined, parcel: str(msg.parcel).replace(/^\[(.*)\]$/, "$1").trim(), text: str(msg.text), files: strs(msg.files), picked: nums(msg.pick) });

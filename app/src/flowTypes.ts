@@ -81,9 +81,9 @@ export interface FlowSay { n: number; from: string; text: string; at: number; ca
 /** The chat of a square, one for the whole run. heard: up to which message each of its AIs knows it. */
 export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 
-/** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. */
+/** queued: it waits until one of the runs at work side by side is over. cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. */
 export interface FlowRun {
-  no: number; state: "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number;
+  no: number; state: "queued" | "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number;
   /** Of one thing of a "for each": the number its calls begin with, and how far the next one is from it (the numbers between are those of the other
    *  things); what of the scheme around it its squares show. */
   first?: number; step?: number; above?: FlowGiven[];
@@ -96,10 +96,15 @@ export interface FlowRun {
   chats?: Record<string, FlowChat>;
 }
 
-/** What the Workflow frame shows: a scheme of the tab, and its run. changed: the file was edited since the run began, the edit
+/** A run as its tab above the scheme shows it. copy: the number its AIs have after their names; title: what it is about, in a few words; doing: the stage or the
+ *  square it is at; stands: something in it does not go on; waits: the calls that wait for the user; workers: the AIs it started, by their ids. */
+export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; stands?: true; waits: { call: number; what: string }[]; workers: string[] }
+
+/** What the Workflow frame shows: a scheme of the tab, or one of its runs. copies: all its runs on view; run: the one that is looked at, none: the scheme itself.
+ *  others: the AIs of the other ones. changed: the file was edited since the run began, the edit
  *  counts from the next one. workers: the AIs of the run that were started, by their names in the scheme. */
 export interface FlowShot {
-  name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; changed?: true;
+  name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; copy?: number; copies: FlowCopy[]; others: MemberInfo[]; changed?: true;
   workers: Record<string, MemberInfo>;
   /** Whose limits its AIs spend, by their names: of those not called yet too. */
   accounts: Record<string, AiPick>;

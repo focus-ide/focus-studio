@@ -36,6 +36,11 @@ export function begin(s: FlowScheme, no: number, input: { text: string; files: F
 export const roundOf = (r: FlowRun, parcel: string, from: string) => r.givens.filter((x) => x.parcel === parcel && x.from === from).length + 1;
 /** The numbers of a run's calls go on from it, so that an answer to a call of another run finds none here: run 3 has 301, 302... */
 const firstCall = (r: FlowRun) => r.first ?? r.no * 100 + 1;
+/** ... up to the first one of the next run, which may be at work beside it: then far above. */
+function nextCall(r: FlowRun): number {
+  const last = r.calls.at(-1)?.id, next = last === undefined ? firstCall(r) : last + (r.step ?? 1);
+  return r.first === undefined && next === (r.no + 1) * 100 + 1 ? r.no * 100_000 + 101 : next;
+}
 
 /** A parcel goes by every arrow of its name. */
 function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at">, now: number): FlowGiven {
@@ -74,8 +79,7 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
     }
     const shows = [...new Set([...(q.showsAll ?? []).flatMap((p) => r.givens.filter((g) => g.parcel === p)), ...q.shows.flatMap((p) => lastOf(r, p) ?? [])])];
     const old = shows.filter((g) => !q.showsAll?.includes(g.parcel) && g.from !== "start" && above(s, g.from).some((u) => r.givens.some((x) => x.from === u && x.no > g.no)));
-    const step = r.step ?? 1;
-    r.calls.push({ id: (r.calls.at(-1)?.id ?? firstCall(r) - step) + step, square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
+    r.calls.push({ id: nextCall(r), square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
       shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), state: "waiting", at: now });
   }
 }
@@ -198,9 +202,12 @@ export function pass(s: FlowScheme, r: FlowRun, call: FlowCall, parcel: Omit<Flo
 }
 
 export function stop(r: FlowRun, why: string, now = Date.now()) {
-  if (r.state === "running" || r.state === "cut") Object.assign(r, { state: "stopped", why, endAt: now });
+  if (r.state === "running" || r.state === "cut" || r.state === "queued") Object.assign(r, { state: "stopped", why, endAt: now });
 }
 /** Focus closes: the run stands as it is. */
 export function cut(r: FlowRun, now = Date.now()) { if (r.state === "running") Object.assign(r, { state: "cut", endAt: now }); }
-/** It goes on. */
-export function goOn(r: FlowRun) { if (r.state === "cut") { r.state = "running"; r.endAt = undefined; } }
+/** It goes on, or begins when its turn in the queue has come. */
+export function goOn(r: FlowRun, now = Date.now()) {
+  if (r.state === "queued") { r.at = now; for (const c of r.calls) c.at = now; }
+  if (r.state === "cut" || r.state === "queued") { r.state = "running"; r.endAt = undefined; }
+}

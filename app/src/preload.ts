@@ -208,12 +208,14 @@ contextBridge.exposeInMainWorld("focusApi", {
   // the tab's workflow: what its frame shows (FlowShot), the user's answer at their square ("" or why it was not taken)
   flowGet: (id: string, seen: boolean) => ipcRenderer.invoke("flow-get", id, seen),
   flowGive: (id: string, call: number, a: unknown) => ipcRenderer.invoke("flow-give", id, call, a),
-  flowSay: (id: string, square: string, call: number | undefined, text: string, files: unknown) => ipcRenderer.invoke("flow-say", id, square, call, text, files), // into a square's chat
+  flowSay: (id: string, no: number, square: string, call: number | undefined, text: string, files: unknown) => ipcRenderer.invoke("flow-say", id, no, square, call, text, files), // into a square's chat
   templateList: () => ipcRenderer.invoke("template-list"),
   templateFolder: () => ipcRenderer.send("template-folder"),
   flowStop: (id: string, no: number) => ipcRenderer.send("flow-stop", id, no),
-  flowCut: (id: string) => ipcRenderer.invoke("flow-cut", id),
-  flowResume: (id: string) => ipcRenderer.invoke("flow-resume", id),
+  flowCut: (id: string, no: number) => ipcRenderer.invoke("flow-cut", id, no),
+  flowResume: (id: string, no: number) => ipcRenderer.invoke("flow-resume", id, no),
+  flowShow: (id: string, no: number) => ipcRenderer.send("flow-show", id, no), // which of its runs is looked at, 0: the scheme
+  flowClose: (id: string, no: number) => ipcRenderer.send("flow-close", id, no), // a run that is over goes off the view
   resultLook: (id: string, file: string) => ipcRenderer.invoke("result-look", id, file), // the address of a page that shows one file, "" - it cannot
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),
   onFlow: (cb: (id: string, shot: unknown, front: boolean) => void) => ipcRenderer.on("flow", (_e, id, shot, front) => cb(id, shot, front)),

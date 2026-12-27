@@ -917,9 +917,13 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
 - **Result.** The scheme ends with the block "Result". Before the run is over it says what is to come. Then it shows the main thing large: a model is turned with the mouse, a clip or a sound is played, a text is read there;
   a row under it holds the other things, a click shows one large. At the side: how the work got here, stage by stage, with the choices and corrections of the user, and the last word of the checkers (a click shows
   it whole). Under it: "Open large" (in the Result frame), "Beside: …" (next to the chosen picture), "Show in its folder".
-- **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. One run at a time in a
-  tab. When Focus or the tab is closed the run is interrupted: after a restart its results are there and "Go on" in the
-  frame's head (or the user's word to the AI) goes on with it; the participants that were at work take their work up again. The time the computer sleeps is not counted.
+- **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. When Focus
+  or the tab is closed the run is interrupted: after a restart its results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with it; the participants that were at work take their work up again. The time the computer sleeps is not counted.
+- **Several at once.** One scheme may work on several tasks side by side: "make the helmet, the boots and the gloves" starts a copy of it for each. Above the scheme stands a row of tabs: first the scheme itself,
+  without a run, then the copies with their numbers and what each is about. A copy has AIs of its own, called by its number (Elsa-1, Elsa-2), its own files and its own chats. The sign in a tab's corner tells how it stands: a blinking "!" - it waits for
+  the user, a turning ring - at work, a tick - done, a clock - in the queue, a plain "!" - something in it stands, two bars - stopped or interrupted. Two work at once unless the user tells the AI another number; the rest begin by
+  themselves as places become free ("Start now" in the frame's head begins one at once). Stop and "Go on" belong to the copy that is open. When the user has decided in one copy and another waits for them, that one comes into view. A
+  finished or stopped one goes off the row by the × that appears over its tab, its files stay. Copies know nothing of each other: what is common to them (a sample, a style) has to be in the task of each.
 - A run spends the limits of the subscriptions its AIs work under: they stand under the message box beside those of the chat's AIs, grey while the
   participant is not started. When limits run low, a participant is paused as any other AI.
 - **Files.** A workflow is a plugin of Focus, a TypeScript file `<name>.ts`: one block with its AIs (kind, name, prompt), parcels, squares and
@@ -1029,8 +1033,8 @@ Workflow (see "Workflow"):
 - `workflow_open(name?)` — open a scheme of the tab, of the user or one that comes with Focus: draws it and answers with it in words or
   with all its errors. Without a name: which there are, their folders, where the help is.
 - `workflow_try(name?)` — play it through without AIs.
-- `workflow_start(name?, text?, files?, again?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck.
-- `workflow_state()`, `workflow_stop()`, `workflow_resume()` (goes on with a run that was interrupted because Focus was closed).
+- `workflow_start(name?, text?, files?, again?, max_calls?, title?, at_once?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck. Several starts: copies side by side, `at_once` of them at work, the rest in a queue.
+- `workflow_state(run?)`, `workflow_stop(run?)`, `workflow_resume(run?)` (goes on with a run that was interrupted because Focus was closed).
 - `workflow_answer(call, message?, parcel?, text?, pick?, files?)` — pass on the user's decision told in the chat (`message` — the
   number of their message), or words for a stuck participant.
 - `workflow_give(…)` and `workflow_say(call, text?, agree?)` — the two tools of a run's participant: gives its parcel; speaks in the chat of its square, without a text reads it.

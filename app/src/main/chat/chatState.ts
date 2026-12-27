@@ -74,6 +74,8 @@ export interface TabState {
   grown?: number;
   /** The workflow that is open in the tab, by its name (flow/places.ts finds its file). */
   flow?: string;
+  /** So many of its runs work at once, by the person's word. */
+  flowAtOnce?: number;
   /** The template it was opened from (tabs/templates.ts); "": a new one is being made in it. */
   template?: string;
   /** Why the workflow of that template did not come into the tab. */
