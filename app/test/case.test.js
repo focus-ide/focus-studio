@@ -106,7 +106,7 @@ test("only the user's own words allow something: an AI that leads the run passes
   assert.match(cover, /#1, Lead, who leads the run \(not the user's own words\), to all: take 5000/);
   assert.match(cover, /#2, THE USER, passed on by Lead, who leads the run, to all: "5000 is fine" - they allowed it/);
   assert.match(g.gives({ parcel: "Fine", text: "ok", points: [{ id: 1, state: "allowed", word: 1 }] }), /"allowed" is the user's word/);
-  g.tells("later", { by: "Lead", on: { id: 1, state: "allowed" } });
+  g.tells("later", { by: "Lead", on: [{ id: 1, state: "allowed" }] });
   assert.equal(g.points()[0].state, "open");
   assert.doesNotMatch(caseText(s, g.r), /on remark 1/); // and the case does not say that the user did
   assert.equal(g.gives({ parcel: "Fine", text: "ok", points: [{ id: 1, state: "allowed", word: 2 }] }), "");
@@ -206,7 +206,7 @@ test("the answer of a precise tool as remarks: known again by the check and the 
   const round = (n) => { g.next("makes"); g.gives({ parcel: "Model", text: `${n}` }); g.next("checks"); g.gives({ parcel: "Measured", text: "x", ...found(n) }); g.next("looks"); };
   round(5428);
   assert.equal(g.points()[0].key, "");
-  g.tells("fine", { on: { id: 1, state: "allowed" } });
+  g.tells("fine", { on: [{ id: 1, state: "allowed" }] });
   g.gives({ parcel: "Faults", text: "x" }); round(5400);
   assert.deepEqual(g.points().map((x) => [x.id, x.state, x.value]), [[1, "allowed", 5400]]);
 });
@@ -218,10 +218,10 @@ test("what the user lets be: up to the number they had before them, also when it
   round(5428); g.gives({ parcel: "Fine", text: "x" });
   g.next("turns"); const looked = now(); g.gives({ parcel: "Wishes", text: "x" });
   round(5600);
-  g.tells("let it be", { on: { id: 1, state: "allowed", version: kase.lookedAt(s, g.r, 1, looked) } }); // it was said of 5428, while 5600 was there already
+  g.tells("let it be", { on: [{ id: 1, state: "allowed", version: kase.lookedAt(s, g.r, 1, looked) }] }); // it was said of 5428, while 5600 was there already
   assert.deepEqual(state(), ["open", 5600, 2]);
   assert.deepEqual([again(5300), again(0), again(5400), again(5500)], [["allowed", 5300, 3], ["fixed", 5300, 4], ["allowed", 5400, 5], ["open", 5500, 6]]);
-  g.tells("up to this", { on: { id: 1, state: "allowed" } });
+  g.tells("up to this", { on: [{ id: 1, state: "allowed" }] });
   assert.deepEqual(state(), ["allowed", 5500, 6]);
   g.gives({ parcel: "Faults", text: "x" }); g.next("makes"); g.gives({ parcel: "Model", text: "x" });
   g.next("checks"); g.gives({ parcel: "Measured", text: "x", points: [{ what: "Triangles", check: "triangles", key: "triangles", worse: "more" }] }); // no number this time
@@ -254,9 +254,9 @@ test("the same moment by the clock: what was taken later counts later, now and w
   round(5428);
   frozen = true;
   try {
-    g.tells("fine", { on: { id: 1, state: "allowed" } }); g.gives({ parcel: "Faults", text: "x" }); round(6100);
+    g.tells("fine", { on: [{ id: 1, state: "allowed" }] }); g.gives({ parcel: "Faults", text: "x" }); round(6100);
     assert.deepEqual([g.points()[0].state, read()], ["open", "open"]);
-    g.tells("fine too", { on: { id: 1, state: "allowed" } });
+    g.tells("fine too", { on: [{ id: 1, state: "allowed" }] });
     assert.deepEqual([g.points()[0].state, read()], ["allowed", "allowed"]);
   } finally { frozen = false; }
 });

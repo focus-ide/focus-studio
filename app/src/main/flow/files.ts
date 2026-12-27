@@ -74,5 +74,7 @@ export async function keepAlong(home: string, list: FlowPut[], dir: string): Pro
 /** ... as the AIs read of it. */
 export const beside = (list: FlowFile[]) => list.map((f, i) => `  ${i + 1}. ${f.path}${f.frames || f.sound ? ` (${[f.sec ? `${Math.round(f.sec)} s` : "",
   f.frames ? `its frames in order: ${f.frames.path}, 001.jpg to ${String(f.frames.n).padStart(3, "0")}.jpg` : "", f.sound ? `its sound: ${f.sound.path}` : ""].filter(Boolean).join("; ")})` : ""}`).join("\n");
+/** Of a parcel that was given in the user's place: what the user wrote, whole, then how the one who leads puts it. */
+const wordsIn = (g: Pick<FlowGiven, "text" | "by" | "quote">) => { const own = g.quote?.trim(), text = g.text.trim(); return !own || own === text ? g.text : `"${own}"${text ? `\n${g.by ?? "The one who leads"} puts it so: ${g.text}` : ""}`; };
 /** The words of a parcel and what lies beside them. */
-export const textOf = (g: Pick<FlowGiven, "text" | "along">) => [g.text, g.along?.length ? `  files that go with ${g.text ? "these words" : "it"}:\n${beside(g.along)}` : ""].filter(Boolean).join("\n");
+export const textOf = (g: Pick<FlowGiven, "text" | "along" | "by" | "quote">) => [wordsIn(g), g.along?.length ? `  files that go with ${g.text ? "these words" : "it"}:\n${beside(g.along)}` : ""].filter(Boolean).join("\n");

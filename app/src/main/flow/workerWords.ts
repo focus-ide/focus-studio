@@ -40,8 +40,8 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     ai.prompt,
     "HOW IT GOES: Focus types your calls into this terminal, each headed '[Focus workflow] Call N'. A call says what came to you (texts, " +
     "files by their full paths) and which parcels you may give. Names in [square brackets] are parcels. Do the work of the call and give " +
-    "exactly ONE of those parcels with Focus's tool workflow_give(call, parcel, text, files, pick): the whole result at once, nothing is " +
-    "added later; pick is for a parcel that chooses among files: their numbers. 'Not taken' names what to correct: correct it and give again. " +
+    "exactly ONE of those parcels with Focus's tool workflow_give(call, parcel, text, files, pick, points): the whole result at once, nothing is " +
+    "added later; pick is for a parcel that chooses among files: their numbers; points are remarks on the work, a call that has to do with them says how. 'Not taken' names what to correct: correct it and give again. " +
     "'Taken', or 'the call is over': end your turn, no summary, no further work; the next call comes by itself.",
     ...(ai.kind === "gemini" ? ["Among your tools workflow_give is called mcp_focus_focus_workflow_give and workflow_say mcp_focus_focus_workflow_say, tool_help and tool_run likewise: call them by those names directly."] : []),
     "THE CHAT: every square has one, the user sees it on the scheme and may write there to you. workflow_say(call, text) puts your words into it: a line or two in the language of your job, " +
@@ -134,9 +134,10 @@ const firstWord = (call: FlowCall) => `Say first what you see yourself, all of i
 const waitWord = (quiet: string[]) => `What you said is written down. The others' words come here by themselves once all have spoken (not yet: ${quiet.join(", ")}): end your turn.`;
 /** Of a team that speaks blind first: to one who has not spoken, and to one who has. */
 export const aloneWords = (call: FlowCall, quiet: string[], me: string) => `[Focus workflow] Call ${call.id} is still open. ${quiet.includes(me) ? firstWord(call) : waitWord(quiet)}`;
-/** Why a parcel is not taken: something was said of which its giver could not know. says: in the chat of the call; words: what the user said elsewhere. */
-export const lateWords = (says: FlowSay[], words: string) => ["Not taken yet.", ...(says.length ? [`This was written in the chat of the call meanwhile:\n${sayLines(says)}`] : []), ...(words ? [`This was said while you were at it, it holds for your work:\n${words}`] : []),
-  "Change in your work what it changes, the rest stays, then give. If you had it in mind already, give again at once."].join("\n");
+/** Why a parcel is not taken, or that one agrees to it (agree): something was said of which they could not know. says: in the chat of the call; words: what the user said elsewhere that holds for it; other: at other
+ *  parts of the work. */
+export const lateWords = (says: FlowSay[], words: string, other = "", agree = false) => [agree ? "Not said yet: what you agree to was made without this." : "Not taken yet.", ...(says.length ? [`This was written in the chat of the call meanwhile:\n${sayLines(says)}`] : []), ...(words ? [`This was said while you were at it, it holds for your work:\n${words}`] : []), ...(other ? [`At other parts of the work was said meanwhile, for you to know:\n${other}`] : []),
+  agree ? "Look whether you still stand behind it with this, then say so once more, or say what is to be changed." : "Change in your work what it changes, the rest stays, then give. If you had it in mind already, give again at once."].join("\n");
 
 /** Its turn ended and the call is still open. */
 export const nudgeWords = (s: FlowScheme, call: FlowCall) => `[Focus workflow] Call ${call.id} is still open: you ended your turn, but no parcel was given. ` +

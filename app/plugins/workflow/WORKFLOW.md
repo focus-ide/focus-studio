@@ -215,7 +215,7 @@ block.arrow(judges, makes, faults, { rounds: 3, then: turns }); block.arrow(judg
 - A command without `exit`: Focus reads itself which tests or lines failed, by the usual forms of test programs and compilers; an exit code other than 0 is one remark. With `exit` (or `run`): `{ text, points: [{ what, where }], files }`. A finding is known again in the next version by its words
   without the numbers; when that is not enough: `check` (which of your checks), `key` (which place, no numbers), `value`, `limit` and `worse: "more" | "less"`. `checked: ["holes", "size"]` names the checks that were really done: what one of them does not find any more is mended.
 - AIs that judge together (`block.team` that gives remarks) first say each what they see alone; it is opened to all of them when everybody has spoken.
-- The whole case lies in the folder of each call, `case.md`.
+- The whole case, as it stood at a call, lies beside the folder of that call: `case-103.md`.
 
 ## Stages
 
@@ -497,8 +497,9 @@ const builds = block.code.does("builds the page", {
 - The user decides at their square in the frame. When they tell you the decision in the chat, pass it on:
   `workflow_answer(call, message, parcel, text, files, pick)`, `message` being the number of their chat message, `pick` the numbers of the chosen files, from 1. For a parcel of words alone `files` are those
   the user put beside them.
-- **What the user says of the work while no square waits for it** (a change, a wish, "let it be") goes to the runs at once: `workflow_tell(runs, quote, text, files, item)`. `quote` is what they wrote, word for word: it weighs as much as the task. Your own `text` beside it says what is meant; alone it guides, but allows
-  nothing. Those at work read it at once, and nothing made without knowing it is taken; the others read it with their next call. `item`: one thing of a "for each". `remark`: with these words they let the remark of this number be (`workflow_state` lists them); for what a gate found that is the only way but mending. Do not
+- **What the user says of the work while no square waits for it** (a change, a wish, "let it be") goes to the runs at once: `workflow_tell(runs, quote, text, files, item, allow)`. `quote` is what they wrote, word for word: it weighs as much as the task. Your own `text` beside it says what is meant; alone it guides, but allows
+  nothing. Those at work read it at once, and nothing made without knowing it is taken; the others read it with their next call. `item`: one thing of a "for each". `allow`: the numbers of the remarks (`workflow_state` lists them) they let be with these words; for what a gate found that is the only way but mending. What the words mean you say, Focus only looks whether the user wrote
+  them; the user sees in the chat which remarks you named. An interrupted run is told only when `runs` names it. Do not
   make a number of a soft word.
 - You are woken when the run ends, is stopped or a call stands. Then the reason says what to do:
   - the participant cannot go on or gave nothing: `workflow_answer(call, text)` tells it how to go on. Participants are told to ask you for whatever they miss or do not understand, and they see only their calls: a thing from another tab, an earlier

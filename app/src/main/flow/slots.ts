@@ -41,10 +41,10 @@ export const together = (all: Needs[]): Needs => all.reduce((a, b) => {
 /** So many places there are: as it was said, never fewer than the schemes need. */
 export const mostOf = (k: FlowSlot, set: Takes, needs: Needs) => Math.max(set[k] ?? USUAL[k], needs[k]?.least ?? 0);
 
-/** What a call takes while it is worked at. inner: the scheme of the "for each" its square stands in. */
-export function takesOf(s: FlowScheme, q: FlowSquare, inner?: FlowScheme): Takes {
+/** What a call takes while it is worked at. inner: the scheme of the "for each" its square stands in; cast: those who do it, when not all of the square do. */
+export function takesOf(s: FlowScheme, q: FlowSquare, inner?: FlowScheme, cast = castOf(q)): Takes {
   const out: Takes = q.code?.argv || q.code?.tool ? { program: 1 } : {};
-  for (const name of castOf(q)) { const k = aiAt(s, q, name, inner)?.kind; if (k) out[k] = (out[k] ?? 0) + 1; }
+  for (const name of cast) { const k = aiAt(s, q, name, inner)?.kind; if (k) out[k] = (out[k] ?? 0) + 1; }
   return out;
 }
 export const sum = (all: Takes[]): Takes => all.reduce((a, b) => { const out = { ...a }; for (const k of SORTS) if (b[k]) out[k] = (out[k] ?? 0) + b[k]!; return out; }, {});

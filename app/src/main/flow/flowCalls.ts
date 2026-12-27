@@ -121,7 +121,7 @@ export async function flowCall(id: string, msg: any): Promise<string> {
         return typeof l === "string" ? l : `Run ${l.r.no} of "${l.name}" goes on, you lead it.${cut.length ? ` Taken up again: ${cut.map((c) => `${c.what} (files made by then: ${c.files})`).join("; ")}.` : ""} ${lead}\n\n${runWords(l.s, l.r)}`;
       }
       case "workflow_answer": return answerByAi(id, by, { call: Number(msg.call), message: Number(msg.message) || undefined, parcel: str(msg.parcel).replace(/^\[(.*)\]$/, "$1").trim(), text: str(msg.text), files: strs(msg.files), picked: nums(msg.pick), without: strs(msg.without) });
-      case "workflow_tell": return tellRuns(id, by, { runs: nums(msg.runs), text: str(msg.text), quote: str(msg.quote), files: strs(msg.files), item: str(msg.item), remark: Number(msg.remark) >= 1 ? Math.floor(Number(msg.remark)) : undefined });
+      case "workflow_tell": return tellRuns(id, by, { runs: nums(msg.runs), text: str(msg.text), quote: str(msg.quote), files: strs(msg.files), item: str(msg.item), allow: nums(msg.allow) });
       default: return `Focus does not know the request "${msg.action}".`;
     }
   })();

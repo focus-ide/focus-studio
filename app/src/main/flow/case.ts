@@ -25,8 +25,8 @@ function said(s: FlowScheme, r: FlowRun): Said[] {
   const inside = partsOf(s, r).flatMap((p): Said[] => {
     const thing = thingOf(p), at = (square: string) => ({ thing, ...(p.sub ? { called: p.sub.key } : {}), square, ...(squareOf(p.s, square)?.stage ? { stage: squareOf(p.s, square)!.stage } : {}) });
     const marks = (g: FlowGiven) => (parcelOf(p.s, g.parcel)?.content.pick && g.files.length ? ` (marked: ${g.files.map((f) => f.name).join(", ")})` : "");
-    const given = p.r.givens.filter((g) => g.from !== "start" && squareOf(p.s, g.from)?.who === "" && (g.text.trim() || g.along?.length));
-    return [...given.map((g): Said => ({ on: g, w: { by: g.by ?? "", ...(g.quote ? { quote: g.quote } : {}), text: `${g.text}${marks(g)}`, ...(g.along ? { files: g.along } : {}), at: g.at, ...at(g.from), ...(g.call ? { call: g.call } : {}), given: g.no } })),
+    const given = p.r.givens.filter((g) => g.from !== "start" && squareOf(p.s, g.from)?.who === "" && (g.text.trim() || g.quote?.trim() || g.along?.length));
+    return [...given.map((g): Said => ({ on: g, w: { by: g.by ?? "", ...(g.quote ? { quote: g.quote } : {}), text: `${g.text}${marks(g)}`.trim(), ...(g.along ? { files: g.along } : {}), at: g.at, ...at(g.from), ...(g.call ? { call: g.call } : {}), given: g.no } })),
       ...Object.entries(p.r.chats ?? {}).flatMap(([id, chat]) => chat.says.filter((x) => !x.from).map((x): Said => ({ on: x, w: { by: "", text: x.text, ...(x.files ? { files: x.files } : {}), at: x.at, ...at(id), ...(x.call ? { call: x.call } : {}) } })))];
   });
   return [...inside, ...(r.notes ?? []).map((n): Said => ({ on: n, w: { by: n.by, ...(n.quote ? { quote: n.quote } : {}), text: n.text, ...(n.files ? { files: n.files } : {}), at: n.at, thing: "", ...(n.item ? { item: n.item, called: n.item } : {}) } }))];
@@ -130,10 +130,10 @@ export interface Coming { p: Part; g: FlowGiven }
 export function pointsOf(s: FlowScheme, r: FlowRun, hide?: (p: Part, g: FlowGiven) => boolean, coming?: Coming): FlowPoint[] {
   const out = new Map<number, FlowPoint>();
   const all = partsOf(s, r).flatMap((p) => p.r.givens.filter((g) => (g.points || g.checked || g.of !== undefined) && !hide?.(p, g)).map((g) => ({ ord: g.ord, at: g.at, run: () => told(s, r, out, p, g) })));
-  const notes = (r.notes ?? []).filter((n) => n.on && isUsers(n)).map((n) => ({ ord: n.ord, at: n.at, run: () => {
-    const x = out.get(n.on!.id), why = n.text.trim() || n.quote?.trim();
-    if (x) put(x, { state: n.on!.state, kind: "user", who: "", from: "", at: n.at, version: n.on!.version ?? x.version, ...(why ? { why } : {}), ...(n.word ? { word: n.word } : {}) });
-  } }));
+  const notes = (r.notes ?? []).filter(isUsers).flatMap((n) => (n.on ?? []).map((on) => ({ ord: n.ord, at: n.at, run: () => {
+    const x = out.get(on.id), why = n.quote?.trim() || n.text.trim();
+    if (x) put(x, { state: on.state, kind: "user", who: "", from: "", at: n.at, version: on.version ?? x.version, ...(why ? { why } : {}), ...(n.word ? { word: n.word } : {}) });
+  } })));
   for (const e of [...all, ...notes].sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0) || a.at - b.at)) e.run();
   if (coming) told(s, r, out, coming.p, coming.g);
   return [...out.values()].sort((a, b) => a.id - b.id);

@@ -822,7 +822,8 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   // Bob agreed to what was there before the user spoke: he is asked about the new one
   assert.match(await note("Ann", "y"), /Bob has not agreed/);
   say("Ann", "I shall give: y");
-  say("Bob", "fine", true);
+  assert.match(say("Bob", "fine", true), /^Not said yet[\s\S]*THE USER: shorter, please/); // (he has not read it yet)
+  assert.match(say("Bob", "fine", true), /^Said/);
   assert.match(await note("Ann", "y"), /^Taken/);
   // an AI alone has the chat too; what is written to it between two calls comes with the next
   await turn();
@@ -1422,7 +1423,7 @@ test("a word to several runs at once: those at work are typed it, what was made 
   await reopened(t);
   const [l] = run.flowNow(t.id).lives;
   assert.match(told[0][1], /Call 101 is still open[\s\S]*THE CASE\.[\s\S]*#1, THE USER, passed on by Claude John[\s\S]*#2, Claude John[\s\S]*THE CALL:\n\[Task\]/);
-  assert.match(fs.readFileSync(path.join(l.dir, "call-101", "case.md"), "utf8"), /#1, THE USER, passed on by Claude John[\s\S]*No rhymes/);
+  assert.match(fs.readFileSync(path.join(l.dir, "case-101.md"), "utf8"), /#1, THE USER, passed on by Claude John[\s\S]*No rhymes/);
   assert.deepEqual([(await given(t.id, t.workers[0], 101, { parcel: "Note", text: "no more" })).slice(0, 5), l.r.givens.at(-1).basis, kept(l).run.givens.at(-1).text], ["Taken", 2, "no more"]);
   assert.match(await stateNow(t), /\n#?.*#1, THE USER, passed on by Claude John/);
   // the other one hears it when it is called
@@ -1495,12 +1496,163 @@ test("a gate and those who judge blind, in a run: a fact goes back to its author
   assert.match(told[0][1], /Cid cannot take part, go on without them; Bob hands over/);
   assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x", points: [{ id: 1, state: "nofault", why: "x" }] }), /Remark 1 is a fact that a check found/);
   byUser(t, "The old dates are gone, let that test fail.");
-  assert.match(await says(t, { text: "let it fail", remark: 1 }), /remark goes with quote/);
-  assert.match(await says(t, { quote: "let that test fail", remark: 1 }), /it is #1 there/);
+  assert.match(await says(t, { text: "let it fail", allow: [1] }), /allow goes with quote/);
+  assert.match(await says(t, { quote: "let that test fail", allow: [1, 7] }), /Nobody was told anything: run 1 has no remark 7/);
+  assert.match(await says(t, { quote: "let that test fail", allow: [1] }), /it is #1 there/);
+  assert.match(tabState(t.id).msgs.at(-1).text, /By your words "let that test fail" the workflow lets this be \([^)]*\): 1\. old date fails/); // the user sees what was made of their words
   assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x" }), /^Not taken yet[\s\S]*#1, THE USER, passed on by Claude John/);
   assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x" }), /^Taken/);
   assert.match(await stateNow(t), /Let be by the user:\n  1\. \[Patch\] version 2, Focus: old date fails - by #1: "let that test fail"/);
   delete global.gateResults;
+});
+
+/** What a test puts in place of a function of a module, for as long as it needs it. */
+async function instead(where, name, by, job) { const m = main(where), was = m[name]; m[name] = by(was); try { return await job(); } finally { m[name] = was; } }
+
+test("a team and words that come at a bad moment: a second try of one parcel, an objection while it is being checked, an agreement given before the word was read, two words of which the first is slow", async () => {
+  const t = addTab("moment", [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  const gate = {}; global.checking = () => new Promise((go) => { gate.go = go; });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Pair.ts"), `export default (flow) => {
+  const block = flow.block("Pair"), task = block.input("Task", { text: true }), note = block.parcel("Note", { text: true }), ok = block.parcel("Ok");
+  const pair = block.team([block.ai("claude", { name: "Ann", prompt: "a" }), block.ai("codex", { name: "Bob", prompt: "b" })], { messages: 9 }).does("write"), reads = block.person.does("reads");
+  pair.onGive(() => globalThis.checking());
+  block.arrow(block.start, pair, task); block.arrow(pair, reads, note); block.arrow(reads, block.end, ok);
+};`);
+  const l = await run.startRun(t, "Pair", "m1", { text: "a note", files: [] }), of = (n) => t.workers.find((m) => m.worker.as === n), say = (n, text, agree = false) => run.sayByWorker(t.id, of(n).id, 101, text, agree), note = (text) => given(t.id, of("Ann"), 101, { parcel: "Note", text });
+  await turn();
+  for (const m of t.workers) m.sentAt = Date.now() + 1000;
+  // Bob objects while what he agreed to is being checked: it is not taken over his head
+  say("Bob", "fine", true);
+  const first = note("x");
+  await until(() => gate.go);
+  assert.equal(await note("y"), "What was given in this call is being checked right now: wait for that answer."); // (and it hears nothing the first one does not know)
+  say("Bob", "wait, no");
+  of("Ann").worker.talk.take().over(true);
+  gate.go();
+  assert.match(await first, /^Not taken yet\. Bob has not agreed/);
+  // the user's word is there, it has not come to Bob yet: what he agrees to was made without it
+  byUser(t, "In verse, please.");
+  await says(t, { quote: "In verse, please." });
+  assert.match(say("Bob", "fine", true), /^Not said yet: what you agree to was made without this\.\nThis was said while you were at it, it holds for your work:\n  #1, [^\n]*In verse[\s\S]*still stand behind it/);
+  assert.match(await note("x"), /^Not taken yet\.\nThis was said while/);
+  assert.match(await note("x"), /Bob has not agreed/);
+  assert.match(say("Bob", "in verse it is fine", true), /^Said/);
+  // the second word has no picture and would be there first
+  let slow;
+  await instead("flow/files", "keepAlong", (was) => async (...x) => { if (x[1].length) await new Promise((go) => { slow = go; }); return was(...x); }, async () => {
+    const pic = path.join(t.home, "blue.png"); fs.writeFileSync(pic, "blue");
+    byUser(t, "Blue. No, red.");
+    const blue = says(t, { quote: "Blue.", files: [pic] }), red = says(t, { quote: "No, red." });
+    await until(() => slow); slow();
+    assert.match(await blue, /it is #2 there/); assert.match(await red, /it is #3 there/);
+  });
+  // what was said in the chat of another square is named apart from what holds for this one
+  await run.sayByPerson(t.id, 1, l.s.squares[0].id, 101, "short");
+  assert.match(await note("x"), /^Not taken yet\.\nThis was written in the chat[\s\S]*short[\s\S]*it holds for your work:\n  #2[\s\S]*#3/);
+  delete global.checking;
+});
+
+test("of a team that speaks blind first each has one word, and it says something; one at its limit before the call began is left out", async () => {
+  const t = addTab("blind1", [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Judges.ts"), `export default (flow) => {
+  const block = flow.block("Judges"), task = block.input("Task", { text: true }), text = block.parcel("Text", { text: true }), faults = block.review("Faults", { of: text }), ok = block.parcel("Ok");
+  const writes = block.ai("codex", { name: "Ann", prompt: "a" }).does("writes"), judge = block.team([block.ai("claude", { name: "Bob", prompt: "b" }), block.ai("gemini", { name: "Cid", prompt: "c" }), block.ai("claude", { name: "Dan", prompt: "d" })], { messages: 3 }).does("judge"), reads = block.person.does("reads");
+  block.arrow(block.start, writes, task); block.arrow(writes, judge, text); block.arrow(judge, reads, faults); block.arrow(reads, block.end, ok);
+};`);
+  const l = await run.startRun(t, "Judges", "m1", { text: "x", files: [] }), of = (n) => t.workers.find((m) => m.worker.as === n), say = (n, text, agree = false) => run.sayByWorker(t.id, of(n).id, 102, text, agree);
+  const without = (...names) => main("flow/flowCalls").flowCall(t.id, { action: "workflow_answer", agent: "m1", helper: true, call: 102, without: names });
+  await turn();
+  await instead("members/autopause", "overSoft", () => (m) => (m.worker?.as === "Bob" ? [{ kind: "week", pct: 99, resets: Date.now() / 1000 + 9000 }] : []), async () => {
+    await given(t.id, of("Ann"), 101, { parcel: "Text", text: "v1" });
+    await turn();
+    assert.deepEqual([l.r.calls.at(-1).state, l.r.calls.at(-1).trouble.k], ["waiting", "limit"]);
+    told.length = 0;
+    assert.match(await without("Bob"), /goes on without Bob: Cid, Dan\./);
+    await turn();
+    assert.deepEqual([told.map((x) => x[0]), l.r.calls.at(-1).state], [["Cid-1", "Dan-1"], "open"]);
+  });
+  for (const m of t.workers) m.sentAt = Date.now() + 1000;
+  assert.match(say("Cid", "", true), /^Not said: it is empty\. [\s\S]*Say first what you see yourself/);
+  assert.match(say("Cid", "the end is weak"), /What you said is written down/);
+  for (let i = 0; i < 3; i++) assert.match(say("Cid", `more ${i}`), /^Not said: your first word is there already[\s\S]*not yet: Dan/);
+  assert.match(say("Dan", "a comma is missing"), /All have spoken now/); // the first words take nothing from what may be said
+  // now the one who was to give goes: the other gets with that what was said, and that the files are its own to write
+  told.length = 0;
+  assert.match(await without("Cid"), /goes on without Cid: Dan\./);
+  assert.match(told[0][1], /Dan hands over the result now, and writes its files: look first at what Cid left[\s\S]*What was said in the chat of the call:\n  Cid: the end is weak/);
+  assert.match(say("Dan", "and the end, yes"), /Messages left in this call: 2/);
+  assert.match(await given(t.id, of("Dan"), 102, { parcel: "Faults", text: "x", points: [{ what: "the end" }] }), /^Taken/);
+});
+
+test("the last thing of a \"for each\" and the disk: a word that is written meanwhile, a file that cannot be, a run that ended unwritten - what follows is not lost", async () => {
+  const t = addTab("disk2", [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Book.ts"), `export default (flow) => {
+  const block = flow.block("Book"), task = block.input("Task", { text: true }), text = block.parcel("Text", { text: true });
+  const all = block.each("Chapters", { of: task }, (one) => { const w = one.ai("claude", { name: "Ann", prompt: "write" }).does("writes"); one.arrow(one.start, w, one.item); one.arrow(w, one.end, text); });
+  block.arrow(block.start, all, task); block.arrow(all, block.end, all.all);
+};`);
+  const l = await run.startRun(t, "Book", "m1", { text: "one", files: [] }), full = { run: true, file: false };
+  await turn();
+  const real = fs.writeFileSync;
+  fs.writeFileSync = (f, ...x) => { if (full.file && String(f).endsWith("one.md")) throw new Error("the disk is full"); return real(f, ...x); };
+  try {
+    await instead("core/safeFile", "writeSafe", (was) => (f, text) => { if (full.run && f.endsWith("run.json")) throw new Error("the disk is full"); return was(f, text); }, async () => {
+      assert.match(await given(t.id, [...l.workers.values()][0], l.r.calls[0].subs[0].run.calls[0].id, { parcel: "Text", text: "x" }), /^Taken: \[Text\]\. It is not written to the disk yet/);
+      full.run = false; full.file = true;
+      assert.match(await says(t, { text: "well done" }), /it is #1 there/); // that is written, what follows from the parcel still waits
+      assert.deepEqual([l.unsaved, l.behind, l.r.state], [undefined, true, "running"]);
+      run.flowLimits();
+      assert.deepEqual([l.unsaved, l.r.state, l.r.givens.length], [true, "running", 1]);
+      full.file = false; full.run = true;
+      run.flowLimits();
+      full.run = false;
+      run.flowLimits();
+      assert.deepEqual([l.unsaved, l.behind, l.r.state, l.r.givens.length, kept(l).run.state], [undefined, undefined, "done", 2, "done"]);
+      assert.equal(tabState(t.id).msgs.filter((m) => /is finished/.test(m.text)).length, 1);
+      // one that came to its end and could not be written: it is written as the tab closes
+      const again = await run.startRun(t, "Book", "m1", { text: "two", files: [] });
+      await turn();
+      full.run = true;
+      await given(t.id, [...again.workers.values()][0], again.r.calls[0].subs[0].run.calls[0].id, { parcel: "Text", text: "y" });
+      full.run = false;
+      run.flowClosed(t.id);
+      assert.equal(kept(again).run.calls[0].subs[0].run.state, "done");
+    });
+  } finally { fs.writeFileSync = real; }
+});
+
+test("a gate that looked at nothing decides nothing; an interrupted run is told only by its number; what the leader answers in the user's place carries their own words", async () => {
+  const t = addTab("gate2", [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  global.gateSays = { text: "the report cannot be read", points: [], checked: [] };
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Gate.ts"), `export default (flow) => {\n  const block = flow.block("Gate");\n${GATED("judges", "run: () => globalThis.gateSays, back: red, on: green")}\n};`);
+  const l = await run.startRun(t, "Gate", "m1", { text: "x", files: [] }), of = (n) => t.workers.find((m) => m.worker.as === n), call = () => l.r.calls.at(-1), answer = (x) => main("flow/flowCalls").flowCall(t.id, { action: "workflow_answer", agent: "m1", helper: true, ...x });
+  await turn();
+  await given(t.id, of("Ann"), 101, { parcel: "Patch", text: "v1" });
+  await until(() => call().trouble);
+  assert.deepEqual([call().trouble.k, l.r.givens.length], ["failed", 2]);
+  assert.match(call().trouble.text, /could not look at anything[\s\S]*the report cannot be read/);
+  global.gateSays = { points: [] };
+  await answer({ call: 102 });
+  await until(() => call().id === 103 && call().state === "open");
+  await given(t.id, of("Max"), 103, { parcel: "Remarks", text: "shorter" });
+  await turn();
+  await given(t.id, of("Ann"), 104, { parcel: "Patch", text: "v2" });
+  await until(() => call().id === 106 && call().state === "open");
+  await given(t.id, of("Max"), 106, { parcel: "Fine" });
+  await turn();
+  byUser(t, "Good, but in a week I want it shorter still.");
+  assert.match(await answer({ call: 107, message: tabState(t.id).msgs.at(-1).n, parcel: "Ok" }), /^Taken as the user's answer/);
+  assert.match(main("flow/caseWords").caseText(l.s, l.r), /\[Ok\], of version 2\n"Good, but in a week I want it shorter still\."/);
+  const two = await run.startRun(t, "Gate", "m1", { text: "y", files: [] }, undefined, { title: "Two" });
+  await turn();
+  main("flow/engine").cut(two.r);
+  assert.match(await says(t, { text: "hurry" }), /Nobody was told anything: interrupted are 2 \("Two"\)/);
+  assert.match(await says(t, { text: "hurry", runs: [2] }), /^Run 2 \("Two"\): it is #1 there/);
+  delete global.gateSays;
 });
 
 const JUDGED = (more = "", valve = "{ rounds: 3, then: turns }") => `  const task = block.input("Task", { text: true }), model = block.parcel("Model", { text: true, files: [0, 1] }), measured = block.review("Measured", { of: model }), faults = block.review("Faults", { of: model, files: [0, 2], kind: "image" }), clean = block.parcel("Clean", { text: true }), edits = block.parcel("Edits", { text: true }), ok = block.parcel("Ok");
@@ -1523,6 +1675,7 @@ test("the words of the case in a scheme: remarks on a work, a program that only 
   assert.match(wrong(GATED("reads")), /When \[Red\] comes for the last time \(rounds: 3\), then leads past "Max: judges"/);
   assert.equal(wrong(GATED("[judges, reads]")), "");
   assert.match(wrong(GATED("judges", 'command: ["npm", "test"], back: red, on: fine')), /\[Fine\] is to hold what is said of a work/);
+  assert.match(wrong(GATED().replace('block.review("Red", { of: patch })', 'block.review("Red", { of: patch, files: [0, 2], kind: "image" })')), /\[Red\] and \[Green\] hold different things/);
   assert.equal(wrong(GATED("judges", 'tool: "mesh", files: [patch], back: red, on: green, exit: () => ({})')), "");
   const sorts = (w) => wrong(`const task = block.input("Task", { files: { model: { ext: ".glb" }, skins: { kind: "image", count: [0, 3] } } }), said = block.parcel("Said", { text: true }), fine = block.parcel("Fine", { text: true }), q = block.code.does("measures", { tool: "mesh", files: ["model={file:${w}}"], fault: said, pass: fine });\n  block.arrow(block.start, q, task); block.arrow(q, block.end, said); block.arrow(q, block.end, fine);`);
   assert.deepEqual([sorts("Task:model"), /files is a list of parcels/.test(sorts("Task:bones"))], ["", true]);

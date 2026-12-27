@@ -529,6 +529,8 @@ function wrongCheck(s: FlowScheme, q: FlowSquare, near: FlowParcel[]): FlowFault
   const wrong = [...ways.filter((p) => !outs.some((a) => a.parcel === p)).map((p) => say(`no arrow carries [${p}] from it.`)), ...outs.filter((a) => !ways.includes(a.parcel)).map((a) => say(`it gives ${ways.map((p) => `[${p}]`).join(" or ")} and nothing else, not [${a.parcel}].`))];
   if (q.gate && q.gate.back === q.gate.on) wrong.push(say(`back and on are the same parcel [${q.gate.on}]: they are its two ways out.`));
   if (q.gate && of(q.gate.back) !== of(q.gate.on)) wrong.push(say(`[${q.gate.back}] and [${q.gate.on}] speak of different works: both are what this check says of one.`));
+  const form = (p: string) => { const { review: _, ...c } = near.find((x) => x.name === p)?.content ?? {}; return JSON.stringify(c); };
+  if (q.gate && form(q.gate.back) !== form(q.gate.on)) wrong.push(say(`[${q.gate.back}] and [${q.gate.on}] hold different things: which of them goes is known only when all is ready, so both are told alike (files, kind).`));
   if (wrong.length || q.gate) return wrong;
   const reads = outs.filter((a) => !a.context).flatMap((a) => s.squares.find((x) => x.id === a.to) ?? []);
   return reads.some((x) => (x.who && x.who !== CODE) || x.code?.join) ? [] : [say(`nobody judges what it says. A program only tells what it found: lead [${ways[0]}] to an AI that looks at the work and decides what of it is to be mended.`, true)];

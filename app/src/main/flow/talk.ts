@@ -48,10 +48,10 @@ export function unhear(r: FlowRun, square: string, name: string, call: number) {
 /** How many messages of AIs a call may still take. The own first word of each of a blind team does not count. */
 export const left = (r: FlowRun, q: FlowSquare, c: FlowCall) => { const by = inCall(r, c).flatMap((x) => x.from || []); return Math.max(0, saysOf(q) - by.length + (q.blind ? new Set(by).size : 0)); };
 /** Those of a team whose last word in the call is not that they agree; what was agreed on before the user said something does not count any more. all: the
- *  team, the one who gives first; since: when the user said something elsewhere last that holds for this call. */
+ *  team, the one who gives first; since: the number of the last word the user said elsewhere that holds for this call; upTo: which of them one knew as it agreed. */
 export function against(r: FlowRun, c: FlowCall, all: string[], since = 0): string[] {
   const says = inCall(r, c), user = says.filter((x) => !x.from).at(-1)?.n ?? 0;
-  return all.slice(1).filter((name) => { const last = says.filter((x) => x.from === name).at(-1); return !last?.agrees || last.n < user || last.at < since; });
+  return all.slice(1).filter((name) => { const last = says.filter((x) => x.from === name).at(-1); return !last?.agrees || last.n < user || (last.upTo ?? 0) < since; });
 }
 /** Something was said that an AI has to answer or to go on after: the user's word, another one's; that somebody agrees wakes nobody but
  *  the one who gives, once all of them do or there is nothing more to be said. since: as for against. */

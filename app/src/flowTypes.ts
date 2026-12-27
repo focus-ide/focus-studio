@@ -96,7 +96,7 @@ export interface FlowCall {
 }
 /** A message in a square's chat. from: an AI's name, "" - the user; call: during which one, none - between them; agrees: with what is to be given; word: the number of the user's
  *  words in the run; sealed: the others of the team do not see it yet. */
-export interface FlowSay { n: number; from: string; text: string; at: number; call?: number; agrees?: true; files?: FlowFile[]; word?: number; sealed?: true }
+export interface FlowSay { n: number; from: string; text: string; at: number; call?: number; agrees?: true; upTo?: number; files?: FlowFile[]; word?: number; sealed?: true }
 /** The chat of a square, one for the whole run. heard: up to which message each of its AIs knows it. */
 export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 
@@ -125,8 +125,8 @@ export interface FlowRun {
 /** What becomes of a remark. disputed: the author does not agree; allowed: the user lets it be; nofault: it is none. */
 export type FlowFate = "open" | "disputed" | "fixed" | "allowed" | "nofault";
 /** Words to the whole run while it goes on. by: "" - the user, else the AI that leads it; quote: the user's own words it passes on; item: of one thing of a "for each" alone;
- *  on: what the user decides of a remark with them, version: of the work they had before them. */
-export interface FlowNote { word?: number; by: string; text: string; at: number; ord?: number; quote?: string; files?: FlowFile[]; item?: string; on?: { id: number; state: "allowed" | "open"; version?: number } }
+ *  on: what the user decides of remarks with them, version: of the work they had before them. */
+export interface FlowNote { word?: number; by: string; text: string; at: number; ord?: number; quote?: string; files?: FlowFile[]; item?: string; on?: { id: number; state: "allowed" | "open"; version?: number }[] }
 /** One remark in a parcel. Without id it is a new one (it gets a number when the parcel is taken); with it, what its giver says of that one: state, why, word - the number of the
  *  user's words that allow it. item: of a series, which thing. Of a program: check - which of its checks; key - a name of the place that stays from version to version; value, limit, unit:
  *  the number and what it was held against; worse: which way it gets worse; count: so many such things at that place; cause: of a thing without a number, the first line of the error.

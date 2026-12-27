@@ -157,8 +157,9 @@ public sealed class FlowTools(TabContext ctx)
         [Description("Your words: what is meant, for whom.")] string? text = null,
         [Description("Optional files that go with it: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
         [Description("Of a part that goes through several things one by one: the name of the only thing it is about.")] string? item = null,
-        [Description("With quote and one run: the number of the remark the user lets be with these words (workflow_state lists them).")] int? remark = null) =>
-        Ask("workflow_tell", new JsonObject { ["runs"] = List(runs), ["quote"] = quote, ["text"] = text, ["files"] = List(files), ["item"] = item, ["remark"] = remark });
+        [Description("With quote and one run: the numbers of the remarks (workflow_state lists them) that the user lets be with these words. It is you who understands the words, Focus only looks whether they are " +
+            "in the chat: name a remark only when they mean it. The user sees which ones you named, beside their words.")] int[]? allow = null) =>
+        Ask("workflow_tell", new JsonObject { ["runs"] = List(runs), ["quote"] = quote, ["text"] = text, ["files"] = List(files), ["item"] = item, ["allow"] = List(allow) });
 
     [McpServerTool(Name = Give), McpMeta(ChatTools.AlwaysLoad, true), Description(
         "For a participant of a workflow: give the parcel of a call, the whole result at once. That closes the call; end your turn " +

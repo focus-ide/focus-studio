@@ -83,7 +83,7 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
       }
       if (showCalls && q.who && !q.code && !shown.has(q.id)) {
         shown.add(q.id);
-        const all = castOf(q), cover = above ? "" : coverOf(s, r, { s, r }, c, all[0], { anew: true, file: "<the folder of the call>/case.md" }); // of a team: the one who gives, and another one
+        const all = castOf(q), cover = above ? "" : coverOf(s, r, { s, r }, c, all[0], { anew: true, file: `<the folder of the run>/case-${c.id}.md` }); // of a team: the one who gives, and another one
         for (const me of all.slice(0, 2)) lines.push(`--- the first call of ${who}, as ${all.length > 1 ? me : "it"} reads it:\n${cut(callWords(s, r, c, "<the folder of the call>", { note, refs, all, me, cover }, scheme.scheme!), all.length > 1 ? 4500 : 2500)}\n---`);
       }
       // on it goes: down, whatever the code would have chosen on made-up data

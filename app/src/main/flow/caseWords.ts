@@ -49,8 +49,8 @@ export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: st
   const words = wordsFor(s, r, p), works = worksFor(p, c), points = pointsFor(s, r, p, c), knew = anew ? 0 : knewBefore(p.r, c, who), stage = squareOf(p.s, c.square)?.stage;
   const lies = [...before(p.r, c), ...told], laid = new Set(lies.map((g) => g.no)), heard = new Set(news.flatMap((x) => x.word ?? [])), here = (w: Word) => heard.has(w.no) || (w.thing === thingOf(p) && w.given !== undefined && laid.has(w.given));
   // what was said to all, of this thing and at this part of the work stands whole every time: the one who heard it may have it no more
-  const near = (w: Word) => !w.square || w.square === c.square || (w.stage ?? "") === (stage ?? ""), full = new Set(words.filter((w) => near(w) || w.no > knew));
-  for (const w of words) if (!near(w) && [...full].reduce((n, x) => n + x.text.length, 0) > LONG) full.delete(w);
+  const near = (w: Word) => !w.square || w.square === c.square || (!!stage && w.stage === stage), full = new Set(words.filter((w) => near(w) || w.no > knew));
+  for (const w of words) if (!near(w) && [...full].reduce((n, x) => n + x.text.length + (x.quote?.length ?? 0), 0) > LONG) full.delete(w);
   const lines = words.map((w) => `  #${w.no}${w.no > knew && knew ? " NEW" : ""}, ${speaker(w)}, ${place(s, w)}: ${here(w) ? `(it lies in this call) ${line(w.quote ?? w.text, 80)}` : full.has(w) ? spoken(w) : line(w.quote ?? w.text)}`);
   const versions = works.flatMap((w) => { const g = workAt(p.r, c, w), v = g && versionsOf(s, r, thingOf(p), w).find((x) => x.p.r === p.r && x.g.no === g.no); return v ? [versionLine(s, v, words, laid.has(v.g.no) ? "" : anew ? "whole" : "files"), ...earlier(s, r, p, lies, v)] : []; });
   if (!words.length && !points.length && !versions.length) return "";
@@ -85,7 +85,7 @@ function answers(p: Part, c: FlowCall, open: FlowPoint[]): string {
   const own = p.s.arrows.some((a) => a.from === c.square && worksOf(p.s).includes(a.parcel)) || (!!p.call && !worksFor(p, c).length);
   if (own) return open.length ? "With your parcel say what you did about the remarks: points: [{ id, state: \"fixed\" or \"disputed\", why }]. You do not close them yourself: it is looked at again." : "";
   return "With your parcel, whichever it is, speak of the work in points: [{ what, where }] for a new remark, [{ id, state, why }] for one that is there: \"fixed\", \"nofault\", \"open\", or \"allowed\" with word: the number of what the user said that lets it be. " +
-    "What you do not name stays as it was.";
+    (open.some((x) => x.hard) ? "Of a fact only \"open\", with your advice in why. " : "") + "What you do not name stays as it was.";
 }
 /** show: its files, or its words too, for one before whom it does not lie. */
 function versionLine(s: FlowScheme, v: Version, words: Word[], show: "" | "files" | "whole"): string {
