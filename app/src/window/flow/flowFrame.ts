@@ -419,7 +419,7 @@ export class FlowFrame {
     if (!x) {
       const box = x = new TalkBox(this.id, this.page, this.api, {
         send: (text, files) => this.api.flowSay(this.id, q.id, this.calls.get(key), text, files),
-        moves: () => { this.moving.add(box); this.move(); }, less: () => this.grow(undefined),
+        moves: () => { this.moving.add(box); this.move(); }, less: () => this.grow(undefined), room: () => this.scroll.clientHeight,
       });
       this.talks.set(key, box);
     }
@@ -471,7 +471,9 @@ export class FlowFrame {
   private fit() {
     const at = document.activeElement as HTMLElement | null, top = this.scroll.scrollTop, sel = at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : undefined;
     const lines = Array.from(this.canvas.querySelectorAll<HTMLElement>("textarea, .voice-ghost"), (x) => [x, x.scrollTop] as const).filter(([, y]) => y);
+    const s = getSelection(), marked = s?.type === "Range" && s.anchorNode && s.focusNode && this.canvas.contains(s.anchorNode) && !sel ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] as const : undefined;
     this.draw();
+    if (marked?.[0].isConnected && marked[2].isConnected) s!.setBaseAndExtent(...marked);
     this.scroll.scrollTop = top;
     for (const [x, y] of lines) x.scrollTop = y;
     if (at?.isConnected && at !== document.activeElement && this.canvas.contains(at)) { at.focus({ preventScroll: true }); if (sel) (at as HTMLTextAreaElement).setSelectionRange(...sel); }

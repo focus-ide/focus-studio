@@ -895,7 +895,7 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   arrow only brings something along. A counter on a returning arrow ("1/3") is a valve: how many times the work may go back before it goes
   on to the user anyway.
 - **Done together.** A square with several names in it is done by a team: they talk it over in a chat of their own and hand over one common result. Only they hear each other. There may be several teams in a scheme.
-- **The chat of a square.** While AIs are at work in a square its last three messages stand in it, a line each. A click on the square lets it grow: more of the talk (a click on a message shows it whole) and a
+- **The chat of a square.** While AIs are at work in a square its last three messages stand in it, a line each. A click on the square lets it grow: there the whole talk stands as in the chat, long messages in full, with what came along with them, to be scrolled, and a
   field to write to those who work there, with the paperclip, the microphone and Send of the chat; a click past it, or Esc, makes it small again. An AI alone in its square has such a chat too. The user's words reach the AIs at once; written while the square
   rests they come with its next call. After the run the talk can still be read.
 - **Squares without an AI** (a cogwheel): the scheme's own calculation, or a program, for example the tests. Which programs and which rights its AIs want without a question

@@ -18,12 +18,11 @@ import { familyClass, fullName, HELPERS, type Members } from "./members.js";
 import { whoEl, whoLine } from "./llmIcons.js";
 import { Suggest, afterName } from "./suggest.js";
 import { mmss } from "./clips.js";
+import { copyButton } from "./copyButton.js";
 import { drag, h, named } from "./helpers.js";
 import { fileUrl, viewPicture } from "./pictureView.js";
 import { VoiceInput } from "./voiceInput.js";
 
-const COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.6"/><path d="M10.5 3.2V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.3"/></svg>';
-const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>';
 /** New messages and the typing bubbles move this way: quick start, soft landing. */
 const EASE = "cubic-bezier(.2,.8,.2,1)";
 /** By then every such movement is over, or is ended. */
@@ -540,7 +539,7 @@ export class ChatPane {
         img.addEventListener("click", (e) => { e.stopPropagation(); viewPicture(this.page, p); });
         // each image has its own copy icon: the picture itself onto the clipboard
         const cell = h("span", "chat-img");
-        const copy = this.copyBtn("chat-img-copy", t("chat.copyImage"), () => this.api.chatCopyImage(p));
+        const copy = copyButton("chat-img-copy", t("chat.copyImage"), () => this.api.chatCopyImage(p));
         cell.append(img, copy);
         imgs.appendChild(cell);
       });
@@ -566,7 +565,7 @@ export class ChatPane {
     // copying the text, and answering a message (an agent's: one's own needs no answer) are their own buttons - a
     // click on the text only selects it (no reply by accident)
     const acts = h("div", "chat-acts");
-    if (m.text) acts.appendChild(this.copyBtn("chat-like chat-copy", t("chat.copyText"), async () => {
+    if (m.text) acts.appendChild(copyButton("chat-like chat-copy", t("chat.copyText"), async () => {
       await navigator.clipboard.writeText(m.text);
       return true;
     }));
@@ -601,26 +600,6 @@ export class ChatPane {
     const off = h("button", "chat-takeoff", t("alarm.takeOff"));
     off.addEventListener("click", () => void this.api.alarmDel(this.id, aid));
     line.append(" ", off);
-  }
-
-  /** A small copy icon; after a copy it says so for a moment. */
-  private copyBtn(cls: string, tip: string, copy: () => Promise<boolean>): HTMLElement {
-    const b = h("button", cls);
-    b.innerHTML = COPY;
-    b.title = tip;
-    let timer: number | undefined;
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();
-      void copy().catch(() => false).then((ok) => {
-        if (!ok) return;
-        b.classList.add("done");
-        b.innerHTML = CHECK;
-        b.appendChild(h("span", "chat-copied", t("chat.copied")));
-        clearTimeout(timer);
-        timer = window.setTimeout(() => { b.classList.remove("done"); b.innerHTML = COPY; }, 1400);
-      });
-    });
-    return b;
   }
 
   /** A message's text; its board references as chips (kind and text): a click brings the items into view on the board,

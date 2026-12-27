@@ -116,23 +116,26 @@ b.flow-what { font-weight: 600; }
 .flow-sq.grown { cursor: default; border-width: 2px; box-shadow: 0 0 26px color-mix(in srgb, var(--m-line) 60%, transparent); }
 .flow-chatmark { flex: none; display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--text-strong) 62%, transparent); font: 600 12px var(--font-ui); }
 .flow-chatmark svg { width: 17px; height: 17px; }
-.flow-says { overflow: hidden; height: 0; }
-.flow-talk.grown .flow-says { overflow: auto; }
+.flow-says { position: relative; overflow: hidden; height: 0; }
+/* its two looks lie one over the other, their ends together: one goes as the other comes */
+.flow-few, .flow-full { position: absolute; left: 0; right: 0; bottom: 0; transition: opacity .24s ease, visibility .24s; }
+.flow-full { top: 0; overflow: auto; overscroll-behavior: contain; }
+.flow-talk:not(.grown) .flow-full, .flow-talk.grown .flow-few { opacity: 0; visibility: hidden; }
+.flow-all { display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 2px 0; }
+.flow-all .chat-msg { cursor: default; }
+.flow-all .chat-text { cursor: text; user-select: text; }
+.flow-pane .flow-talk .flow-all .flow-files { grid-template-columns: repeat(auto-fill, minmax(110px, 160px)); margin-top: 5px; min-width: 0; }
+.flow-all .chat-msg:has(.flow-files) { min-width: 60%; }
+.flow-pane .flow-talk .flow-all .flow-file.pic { height: 112px; }
 .flow-say { height: 23px; display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.4; color: var(--text); }
 .flow-say b { flex: none; color: var(--m-name); font-weight: 600; }
 .flow-say .llm { flex: none; width: 16px; height: 16px; margin: 0; }
 .flow-say .flow-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-say .flow-me { min-width: 22px; height: 17px; font-size: 10px; border-radius: 9px; font-style: normal; }
-.flow-agrees { flex: none; display: grid; color: var(--ok); }
+.flow-agrees { flex: none; display: flex; align-items: center; gap: 3px; color: var(--ok); }
 .flow-agrees svg { width: 14px; height: 14px; stroke-width: 2.6; }
-.flow-talk.grown .flow-say { cursor: text; }
 .flow-with { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--text-dim); font: 600 11.5px var(--font-ui); font-style: normal; }
 .flow-with svg { width: 14px; height: 14px; }
-.flow-say .flow-files { display: none; flex: 1 0 100%; margin: 3px 0 6px; cursor: default; }
-.flow-say.whole .flow-files { display: grid; grid-template-columns: repeat(auto-fill, 124px); }
-.flow-say .flow-file.pic { height: 92px; }
-.flow-say.whole { flex-wrap: wrap; height: auto; min-height: 23px; align-items: flex-start; padding: 2px 0; }
-.flow-say.whole .flow-words { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .flow-tell { overflow: hidden; height: 0; }
 .flow-tellin { padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 

@@ -1,16 +1,20 @@
-// The chat of a square: its last messages, a line for each, under what the square does. Grown at a click it shows more of them and a field
-// where the user writes to those who work there. Its height moves smoothly; the frame places the whole scheme anew at every step.
+// The chat of a square. Small it is its last messages, a line for each, under what the square does. Grown at a click it is a chat as that of the
+// tab: whole messages with what came along, and a field where the user writes to those who work there. Its height moves smoothly; the frame
+// places the whole scheme anew at every step.
 import type { FlowPut, FlowSay } from "../../flowTypes.js";
 import type { MemberInfo } from "../../tabTypes.js";
+import { copyButton } from "../copyButton.js";
 import { h, words } from "../helpers.js";
 import { t } from "../i18n.js";
+import { clock } from "../members.js";
 import { aiMark } from "../subs.js";
 import type { FlowApi } from "./flowApi.js";
 import { FlowField } from "./flowField.js";
 import { fileTiles, sign } from "./flowParts.js";
 
-/** A line's height; so many lines while it is small, and grown. */
-const LINE = 23, FEW = 3, LEAST = 4, MOST = 12;
+/** A line's height, and so many of them while it is small; the messages grown: so high at most, and so much of the frame is left for the rest of
+ *  the square. */
+const LINE = 23, FEW = 3, CHAT_MOST = 440, CHAT_LEAST = 160, REST = 130;
 /** The field: so many rows, and so high at most. */
 const ROWS = 3, FIELD_MOST = 170;
 const MOVE_MS = 340;
@@ -33,19 +37,24 @@ export interface TalkDeeds {
   moves(): void;
   /** It is to be small again. */
   less(): void;
+  /** The height of what the frame shows. */
+  room(): number;
 }
 
 export class TalkBox {
   readonly root = h("div", "flow-talk");
   private readonly list = h("div", "flow-says");
+  private readonly few = h("div", "flow-few");
+  private readonly full = h("div", "flow-full");
+  private readonly all = h("div", "flow-all");
   private readonly tell = h("div", "flow-tell");
   private readonly field: FlowField;
   private readonly note = h("div", "flow-why");
   private look?: TalkLook;
-  private seen = "";
+  /** The messages that are drawn, each by its number and its author's look. */
+  private drawn: string[] = [];
   private end = true; // the last message is in view
-  /** The messages that are shown whole. */
-  private readonly whole = new Set<number>();
+  private top = 0; // else so far it is scrolled
   private sending = false;
   /** Heights of the messages and of the field: as they are, where they go, where from and since when. */
   private now: [number, number] = [0, 0];
@@ -56,7 +65,10 @@ export class TalkBox {
     const inner = h("div", "flow-tellin"), f = this.field = new FlowField(api, page, ROWS, FIELD_MOST, (text) => this.say(text), () => void this.send());
     f.onSize = () => this.go(!this.way); // its buttons are not to be cut off while somebody writes or speaks
     f.input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); deeds.less(); } });
-    this.list.addEventListener("scroll", () => { if (this.grown && !this.way) this.end = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 6; });
+    const l = this.full;
+    l.addEventListener("scroll", () => { if (this.grown && !this.way) { this.top = l.scrollTop; this.end = l.scrollHeight - l.scrollTop - l.clientHeight < 6; } });
+    l.append(this.all);
+    this.list.append(l, this.few);
     this.note.hidden = true;
     inner.append(this.note, ...f.parts);
     this.tell.append(inner);
@@ -83,16 +95,20 @@ export class TalkBox {
 
   /** What there is to be seen now. */
   set(look: TalkLook) {
-    const first = !this.look, key = look.says.map((s) => `${s.n}${s.from && look.who(s.from).cls}`).join();
+    const first = !this.look, keys = look.says.map((s) => `${s.n}${s.from && look.who(s.from).cls}`);
     this.look = look;
-    if (key !== this.seen) {
-      this.seen = key;
-      this.list.replaceChildren(...look.says.map((s) => this.line(s)));
+    if (keys.join() !== this.drawn.join()) {
+      const more = this.drawn.every((x, i) => keys[i] === x) ? this.drawn.length : 0; // those that are there already stay
+      if (!more) this.all.replaceChildren();
+      this.all.append(...look.says.slice(more).map((s) => this.message(s)));
+      this.few.replaceChildren(...look.says.slice(-FEW).map((s) => this.line(s)));
+      this.drawn = keys;
     }
     this.field.input.placeholder = look.hint;
     if (!look.writes) this.field.leave();
     if (first) { this.now = this.aim(); this.apply(); } else this.go();
   }
+  /** In a line. */
   private line(s: FlowSay): HTMLElement {
     const el = h("div", `flow-say ${s.from ? this.look!.who(s.from).cls : "from-user"}`), text = h("span", "flow-words", s.text || s.files?.map((f) => f.name).join(", ") || "");
     if (s.from) el.append(aiMark(this.look!.who(s.from).info), h("b", "", s.from)); else el.append(h("i", "flow-me", t("flow.you")));
@@ -100,15 +116,22 @@ export class TalkBox {
     if (!s.text && s.agrees) text.textContent = t("flow.agrees");
     if (s.files) { const n = h("i", "flow-with"); n.innerHTML = sign("clip"); n.append(String(s.files.length)); n.title = s.files.map((f) => f.name).join("\n"); el.append(n); }
     el.append(text);
-    const open = (on: boolean) => {
-      el.classList.toggle("whole", on);
-      if (on) this.whole.add(s.n); else this.whole.delete(s.n);
-      if (on && s.files && !el.querySelector(".flow-files")) el.append(fileTiles(this.id, this.page, this.api, s.files));
-    };
-    if (this.whole.has(s.n)) open(true);
-    text.title = s.text.length > 60 ? s.text : "";
-    // grown: a click shows a long one whole, and puts it back into its line
-    el.addEventListener("click", () => { if (this.grown && !getSelection()?.toString()) { open(!this.whole.has(s.n)); this.end = false; } });
+    return el;
+  }
+  /** Whole, as in the chat of the tab. */
+  private message(s: FlowSay): HTMLElement {
+    const who = s.from && this.look!.who(s.from), el = h("div", `chat-msg ${who ? `from-ai ${who.cls}` : "from-user"}`), meta = h("div", "chat-meta"), oval = h("span", "who oval", s.from || t("chat.you"));
+    if (who) oval.prepend(aiMark(who.info));
+    meta.append(oval, h("span", "chat-time", clock(s.at)));
+    if (s.agrees) { const ok = h("span", "flow-agrees", t("flow.agreed")); ok.insertAdjacentHTML("afterbegin", sign("pick")); ok.title = t("flow.agrees"); meta.append(ok); }
+    el.append(meta);
+    if (s.text) el.append(h("div", "chat-text", s.text));
+    if (s.files) el.append(fileTiles(this.id, this.page, this.api, s.files));
+    if (s.text) {
+      const acts = h("div", "chat-acts");
+      acts.append(copyButton("chat-like chat-copy", t("chat.copyText"), async () => { await navigator.clipboard.writeText(s.text); return true; }));
+      el.append(acts);
+    }
     return el;
   }
 
@@ -118,14 +141,15 @@ export class TalkBox {
     this.grown = on;
     this.root.classList.toggle("grown", on);
     if (on) { this.end = true; this.field.fit(); if (this.look?.writes) this.field.input.focus({ preventScroll: true }); }
-    else { this.end = true; this.field.leave(); this.field.input.blur(); this.whole.clear(); this.list.querySelectorAll(".whole").forEach((x) => x.classList.remove("whole")); }
+    else { this.end = true; this.field.leave(); this.field.input.blur(); }
     this.go();
   }
   /** The heights it is to have. */
   private aim(): [number, number] {
     const n = this.look?.says.length ?? 0;
     if (!this.grown) return [this.look?.works ? Math.min(FEW, n) * LINE : 0, 0];
-    return [Math.min(MOST, Math.max(LEAST, n)) * LINE, this.look?.writes ? this.tell.firstElementChild!.scrollHeight : 0];
+    const tell = this.look?.writes ? this.tell.firstElementChild!.scrollHeight : 0;
+    return [Math.min(this.all.offsetHeight, CHAT_MOST, Math.max(CHAT_LEAST, this.deeds.room() - tell - REST)), tell];
   }
   /** at once: without the way there. */
   private go(atOnce = false) {
@@ -149,8 +173,8 @@ export class TalkBox {
     this.tell.style.height = `${this.now[1]}px`;
     this.keepEnd();
   }
-  /** The last message stays in view (its place is lost when the scheme is drawn anew). */
-  keepEnd() { if (this.end || !this.grown) this.list.scrollTop = this.list.scrollHeight; }
+  /** The last message stays in view, or what the user has scrolled to (that is lost when the scheme is drawn anew). */
+  keepEnd() { this.full.scrollTop = this.end || !this.grown ? this.full.scrollHeight : this.top; }
 
   private say(text: string) {
     if (this.note.textContent === text) return;
