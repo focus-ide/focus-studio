@@ -13,7 +13,8 @@ export interface Check { on?: boolean; as?: Level; set?: Record<string, Knob> }
 /** A sort of files it takes: ext: known by their ends, "*" - any; count: the least and the most. */
 export interface Takes { role: string; ext: string[]; count: [number, number] }
 /** env: where its code runs - "node": a process of its own; "page": a hidden window of Focus (reads pictures, sound, clips, draws in 3D); "blender": in a
- *  Blender that Focus keeps running. timeout: seconds. runs: the program whose script it is handed and starts; an AI may call it by itself only when it was allowed that program. */
+ *  Blender that Focus keeps running. timeout: seconds. runs: the program whose script it is handed and starts, "*" - any command it is handed; an AI may call it by itself only when it was allowed
+ *  that program, a square of a workflow always. */
 export interface ToolSpec {
   id: string; v: number; runs?: string; env: "node" | "page" | "blender"; code: string; timeout?: number; takes: Takes[]; checks: Record<string, Check>; set?: Record<string, Knob>;
   presets?: Record<string, Record<string, unknown>>;

@@ -137,6 +137,6 @@ test("the AIs' own calls: files of the tab by their names, the answer beside the
   assert.match(await call({ name: "lines", files: ["no.txt"] }), /no such file: no\.txt/);
   assert.match(await call({ name: "lines", files: ["a.txt"], out: path.join(tmp, "elsewhere") }), /out is a folder inside/);
   assert.match(await call({ name: "lines", files: ["a.txt"], set: "twice" }), /JSON object/);
-  assert.match(await call({ name: "blender", files: ["a.txt"] }), /^Not run: "blender" starts a script/);
+  assert.match(await call({ name: "blender", files: ["a.txt"] }), /^Not run: "blender" starts what you hand it/);
   assert.match(await call({ job: 99 }), /no job 99/);
 });

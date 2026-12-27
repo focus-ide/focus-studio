@@ -59,8 +59,9 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   const tool = toolNamed(name), set = settings(msg.set);
   if (!tool) return toolHelp(name || undefined, uiLang());
   if (typeof set === "string") return set;
-  if (tool.spec.runs && !mayRun(m, tool.spec.runs)) return `Not run: "${name}" starts a script of yours, and what an AI starts the user has to allow. ` + (m.worker ? `Your participant has no such right: the scheme gives it with allow: ["${tool.spec.runs}"]. Ask for it with workflow_give(call, cannot).`
-    : `In a workflow a square may call it, block.code.does("…", { tool: "${name}", … }), and a participant with allow: ["${tool.spec.runs}"]. Here run the program in your terminal, where the user is asked.`);
+  const { runs } = tool.spec, right = runs === "*" ? "" : `allow: ["${runs}"]`;
+  if (runs && !mayRun(m, runs)) return `Not run: "${name}" starts what you hand it, and what an AI starts the user has to allow. A square of a workflow may call it, block.code.does("…", { tool: "${name}", … })${right ? `, and a participant with ${right}` : ""}. ` +
+    (m.worker ? "You have no such right: say what you need with workflow_give(call, cannot)." : "Here run the program in your terminal, where the user is asked.");
   const list = (Array.isArray(msg.files) ? msg.files : []).map(String).filter((x: string) => x.trim()), files = list.map((x: string) => found(t, x)), lost = list.filter((_x: string, i: number) => !files[i]);
   if (lost.length) return `Not run: there is no such file: ${lost.join(", ")}. Give full paths, or paths from the tab's folder (${t.home}).`;
   const out = answerDir(t, String(msg.out ?? "").trim(), name);
