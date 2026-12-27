@@ -144,11 +144,12 @@ export function circleOf(s: FlowScheme, valve: FlowArrow): Set<string> {
   return new Set([valve.to, valve.from, ...s.squares.map((q) => q.id).filter((id) => below.has(id) && reach(down, id).has(valve.from))]);
 }
 
-/** Who has to look at the work and would not, because a full valve leads past them: those who judge it on the way on from the valve's beginning, up to where `then` leads. An AI
- *  judges when it speaks of the work in remarks, may return it or votes on it at a square that sums up, a program when it is a gate or gives remarks. */
+/** An AI judges when it speaks of the work in remarks, may return it or votes on it at a square that sums up, a program when it is a gate or gives remarks. */
+export const judgesWork = (s: FlowScheme, q: FlowSquare): boolean => !!q.who && (!!q.gate || s.arrows.some((a) => a.from === q.id && (!!s.parcels.find((p) => p.name === a.parcel)?.content.review || (q.who !== CODE && (!!a.back || !!s.squares.find((x) => x.id === a.to)?.code?.join)))));
+/** Who has to look at the work and would not, because a full valve leads past them: those who judge it on the way on from the valve's beginning, up to where `then` leads. */
 export function leapt(s: FlowScheme, valve: FlowArrow): string[] {
   const down = withThen(s.arrows.filter((a) => !a.context)).filter((a) => !a.back), to = [valve.then!, ...(valve.thenAlso ?? [])];
-  const judges = (q: FlowSquare) => !!q.who && (!!q.gate || s.arrows.some((a) => a.from === q.id && (!!s.parcels.find((p) => p.name === a.parcel)?.content.review || (q.who !== CODE && (a.back || !!s.squares.find((x) => x.id === a.to)?.code?.join)))));
+  const judges = (q: FlowSquare) => judgesWork(s, q);
   const next = down.filter((a) => a.from === valve.from && !a.thenOf), after = new Set([...to, ...to.flatMap((id) => [...reach(down, id)])]);
   // one parcel goes to all its ends at once: whoever judges on any of these ways has to look; of several parcels only one is given, and one that comes by `then` without any judge does as well
   const ways = [...new Set(next.map((a) => a.parcel))].map((parcel) => { const ends = next.filter((a) => a.parcel === parcel).map((a) => a.to); return new Set([...ends, ...ends.flatMap((id) => [...reach(down, id)])]); });

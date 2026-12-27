@@ -49,7 +49,7 @@ export function overtaken(s: FlowScheme, r: FlowRun, g: FlowGiven): boolean {
   return r.givens.some((x) => x.no > g.no && up.includes(x.from) && leads(x));
 }
 /** The last givings of every name that were overtaken. */
-const staleIn = (s: FlowScheme, r: FlowRun, l: FlowGiven[]) => { const all = l.filter((g) => overtaken(s, r, g)).map((g) => g.no); return all.length ? { stale: all } : {}; };
+const staleIn = (s: FlowScheme, r: FlowRun, l: FlowGiven[]) => { const all = [...new Map(l.map((g) => [g.parcel, g])).values()].filter((g) => overtaken(s, r, g)).map((g) => g.no); return all.length ? { stale: all } : {}; };
 
 /** A parcel goes by every arrow of its name. */
 function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at">, now: number): FlowGiven {
@@ -90,7 +90,7 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
     const shows = [...new Set([...(q.showsAll ?? []).flatMap((p) => r.givens.filter((g) => g.parcel === p)), ...q.shows.flatMap((p) => lastOf(r, p) ?? [])])];
     const old = shows.filter((g) => !q.showsAll?.includes(g.parcel) && g.from !== "start" && above(s, g.from).some((u) => r.givens.some((x) => x.from === u && x.no > g.no)));
     r.calls.push({ id: nextCall(r), square: q.id, n: r.calls.filter((c) => c.square === q.id).length + 1, came,
-      shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), ...staleIn(s, r, [...shows, ...came.flatMap((c) => givenOf(r, c.given) ?? [])]), state: "waiting", at: now });
+      shows: shows.map((g) => g.no), ...(old.length ? { old: old.map((g) => g.no) } : {}), ...staleIn(s, r, r.givens), state: "waiting", at: now });
   }
 }
 

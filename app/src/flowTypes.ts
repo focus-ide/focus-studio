@@ -77,7 +77,7 @@ export interface FlowGiven { no: number; parcel: string; from: string; call?: nu
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
-/** A call of a square. old: those of shows that were given before the work above them changed; stale: of what lies before it, what newer work should have replaced and did not get as far. waiting: its participant is busy with another one; open: it was asked; done: its parcel was given.
+/** A call of a square. old: those of shows that were given before the work above them changed; stale: the last givings of a name, then, that newer work should have replaced and did not get as far. waiting: its participant is busy with another one; open: it was asked; done: its parcel was given.
  *  trouble: why it stands - it said it cannot (cannot), ended its turn with nothing (silent), its account is at a limit (limit), its
  *  program or the scheme's own code failed (failed), the run has made as many calls as it may (most). place: everything is there for it but a place of this sort
  *  (main/flow/slots.ts), it asks for one since then. */
@@ -132,8 +132,8 @@ export interface FlowNote { word?: number; by: string; text: string; at: number;
  *  the number and what it was held against; worse: which way it gets worse; count: so many such things at that place; cause: of a thing without a number, the first line of the error.
  *  hard: a gate found it: it is a fact, no AI closes it. */
 export interface FlowRemark { id?: number; what?: string; where?: string; item?: string; files?: FlowFile[]; state?: FlowFate; why?: string; word?: number; check?: string; key?: string; value?: number; limit?: number; unit?: string; worse?: "more" | "less"; count?: number; cause?: string; hard?: true }
-/** A check that was really done, of one thing or of all; EVERY: all that the program has. */
-export interface FlowChecked { check: string; item?: string }
+/** A check that was really done, of one thing or of all, of one place (key) or of every one; EVERY: all that the program has. */
+export interface FlowChecked { check: string; item?: string; key?: string }
 /** What a program measured of a remark in a version of the work. */
 export interface FlowMeasure { value?: number; count?: number; cause?: string }
 /** What was said of a remark, with what was measured in the version it was said of. look: when that lay there, for the same version may be given again; late: it changes nothing - a newer version

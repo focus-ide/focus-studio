@@ -492,6 +492,10 @@ test("a fact that was not looked at this time does not send the work back again:
   assert.match(g.next("reviews"), /1\. Focus: A \[a fact: only its check closes it, or the user\] \[found in version 1; this one was not checked for it\]/);
   g.gives({ parcel: "Remarks", text: "look at A" });
   g.next("writes"); g.gives({ parcel: "Patch", text: "v3", files: [file("c.ts")] });
+  g.next("tests"); g.gives({ parcel: "Ran", text: "x", points: [], checked: [{ check: "A", key: "other" }, { check: "code" }] }); // it names what it looked at, and that was another place
+  assert.deepEqual([g.r.givens.at(-1).parcel, g.r.givens.at(-1).checked, state()[0]], ["Ran", [{ check: "code" }], ["A", "open"]]);
+  g.next("reviews"); g.gives({ parcel: "Remarks", text: "still A" });
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v4", files: [file("d.ts")] });
   g.next("tests"); g.gives({ parcel: "Ran", text: "x", ...main("flow/toolSquare").foundBy({ points: [] }, true) });
   assert.deepEqual([g.r.givens.at(-1).parcel, state()], ["Ran", [["A", "fixed"], ["B", "fixed"]]]);
   const { foundBy } = main("flow/toolSquare"); // neither what was found nor what was looked at: nothing was
@@ -513,8 +517,9 @@ test("a fact and an advice at one place are a fact in either order; what is advi
 });
 
 test("a build that newer work did not come out of any more is not taken for it: at the user's square, for the next AI, in the result", () => {
+ for (const shows of ["shows: [game], ", ""]) { // what is looked at first may be named by main alone
   const s = schemeOf(`  const task = block.input("Task", { text: true }), hand = block.parcel("By hand", { files: 1 }), broken = block.parcel("Broken", { text: true }), game = block.parcel("Game file", { files: 1 }), wish = block.parcel("Wish", { text: true }), ok = block.parcel("Ok");
-  const makes = block.ai("codex", { name: "M", prompt: "m" }).does("makes"), builds = block.code.does("builds", { run: () => ({ parcel: game }) }), me = block.person.does("takes", { shows: [game], main: game });
+  const makes = block.ai("codex", { name: "M", prompt: "m" }).does("makes"), builds = block.code.does("builds", { run: () => ({ parcel: game }) }), me = block.person.does("takes", { ${shows}main: game });
   block.arrow(block.start, makes, task); block.arrow(makes, builds, hand); block.arrow(builds, makes, broken, { rounds: 2, then: me }); block.arrow(builds, me, game); block.arrow(me, makes, wish); block.arrow(me, block.end, ok);
   block.result({ main: game });`, () => {}), g = player(s, "t"), hand = (n) => { g.next("makes"); g.gives({ parcel: "By hand", files: [file(`${n}.blend`)] }); g.next("builds"); };
   hand(1); g.gives({ parcel: "Game file", files: [file("1.fbx")] }); g.next("takes");
@@ -523,8 +528,9 @@ test("a build that newer work did not come out of any more is not taken for it: 
   g.gives({ parcel: "Wish", text: "rounder" });
   for (const n of [2, 3]) { hand(n); g.gives({ parcel: "Broken", text: "no second mesh" }); }
   g.next("takes");
-  assert.deepEqual([g.call().shows, g.call().stale], [[built], [built]]);
-  assert.match(main("flow/workerWords").callWords(s, g.r, g.call(), "D:/x"), /NOT of the newest work: that did not get as far as \[Game file\]/);
+  assert.deepEqual([g.call().shows, g.call().stale], [shows ? [built] : [], [built]]);
+  if (shows) assert.match(main("flow/workerWords").callWords(s, g.r, g.call(), "D:/x"), /NOT of the newest work: that did not get as far as \[Game file\]/);
   g.gives({ parcel: "Ok" });
   assert.deepEqual([g.r.state, g.r.stale], ["done", [built]]);
+ }
 });

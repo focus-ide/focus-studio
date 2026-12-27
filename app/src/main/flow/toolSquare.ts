@@ -24,7 +24,7 @@ export function foundBy(v: { points?: unknown; checked?: unknown }, gate = false
   const list = (x: unknown): any[] => (Array.isArray(x) ? x : []).filter((y) => y !== undefined && y !== null), num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
   const points = list(v.points).map((m): FlowRemark => (typeof m === "string" ? { what: m, ...(gate ? { hard: true } : {}) } : JSON.parse(JSON.stringify({ what: String(m.what ?? m.key ?? ""), where: m.where && String(m.where), item: m.item && String(m.item), check: m.check && String(m.check), key: m.key === undefined ? undefined : String(m.key),
     value: num(m.value), limit: num(m.limit), unit: m.unit && String(m.unit), worse: m.worse === "more" || m.worse === "less" ? m.worse : undefined, cause: m.cause && String(m.cause), hard: gate && m.hard !== false ? true : undefined }))));
-  const checked = Array.isArray(v.checked) ? list(v.checked).map((x): FlowChecked => (typeof x === "string" ? { check: x } : { check: String(x.check ?? ""), ...(x.item ? { item: String(x.item) } : {}) })) : Array.isArray(v.points) ? [{ check: EVERY }] : [];
+  const checked = Array.isArray(v.checked) ? list(v.checked).map((x): FlowChecked => (typeof x === "string" ? { check: x } : { check: String(x.check ?? ""), ...(x.item ? { item: String(x.item) } : {}), ...(x.key !== undefined ? { key: String(x.key) } : {}) })) : Array.isArray(v.points) ? [{ check: EVERY }] : [];
   return { points, checked };
 }
 

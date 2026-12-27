@@ -162,7 +162,7 @@ function told(s: FlowScheme, r: FlowRun, out: Map<number, FlowPoint>, p: Part, g
   }
   for (const x of out.values()) if (x.thing === thing && x.from === g.from && there.has(x.id) && !g.points?.some((m) => m.id === x.id)) {
     // what a check that was really done does not name any more is mended; one that was not done says nothing
-    if (x.check !== undefined) { if (g.checked?.some((y) => (y.check === x.check || y.check === EVERY) && (!y.item || same(y.item, x.item))) && x.work === main.parcel && x.state !== "fixed" && versionAt(main) >= x.version) put(x, { state: "fixed", kind: "program", who, from: g.from, at: g.at, version: versionAt(main), look: main.at }); }
+    if (x.check !== undefined) { if (g.checked?.some((y) => (y.check === x.check || y.check === EVERY) && (!y.item || same(y.item, x.item)) && (y.key === undefined || y.key === x.key)) && x.work === main.parcel && x.state !== "fixed" && versionAt(main) >= x.version) put(x, { state: "fixed", kind: "program", who, from: g.from, at: g.at, version: versionAt(main), look: main.at }); }
     // a judge who looks once more and does not name a remark of its own leaves it as it is, whatever another one beside it says
     else if (x.steps[0].kind === "judge" && g.of !== undefined) {
       const on = lay(x.work), was = last(x);
@@ -293,9 +293,12 @@ function merged(points: FlowRemark[]): FlowRemark[] {
   }
   return [...out.values()].map((m) => JSON.parse(JSON.stringify(m)));
 }
+/** Of the places a program names as checked only those with a remark: a thousand tests that passed are nothing to keep. */
+const namedBefore = (s: FlowScheme, r: FlowRun, c: FlowCall, l: FlowChecked[]) => { const keys = new Set(pointsOf(s, r).filter((x) => x.from === c.square).map((x) => x.key)); return l.filter((y) => y.key === undefined || keys.has(y.key)); };
 /** A gift with what the case keeps of it: the version it speaks of, the numbers of its remarks - a finding of a program that was there before has its number already - and up to which of the user's
  *  words it was made. It counts what it is given for: nothing may come between this and the giving. */
 export function entered(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, g: Gift, basis?: number): Gift {
+  g = { ...g, ...(g.checked?.some((y) => y.key !== undefined) ? { checked: namedBefore(s, r, c, g.checked) } : {}) };
   const of = judged(p, c, g.parcel), speaks = !parcelOf(p.s, g.parcel)?.content.pick && !worksOf(p.s).includes(g.parcel) && !!of, its = { ...(speaks ? { of: of!.no } : {}), ...(basis !== undefined ? { basis } : {}), ord: counted(r) };
   if (!g.points?.length) return { ...g, ...its };
   const thing = thingOf(p), old = pointsOf(s, r).filter((x) => x.key !== undefined && x.from === c.square && x.thing === thing && x.work === of?.parcel), gate = !!squareOf(p.s, c.square)!.gate;

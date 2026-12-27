@@ -1634,7 +1634,7 @@ test("a gate that looked at nothing decides nothing; an interrupted run is told 
   await given(t.id, of("Ann"), 101, { parcel: "Patch", text: "v1" });
   await until(() => call().trouble);
   assert.deepEqual([call().trouble.k, l.r.givens.length], ["failed", 2]);
-  assert.match(call().trouble.text, /could not look at anything[\s\S]*the report cannot be read/);
+  assert.match(call().trouble.text, /did not say that it looked at anything[\s\S]*the report cannot be read/);
   global.gateSays = { points: [] };
   await answer({ call: 102 });
   await until(() => call().id === 103 && call().state === "open");
@@ -1696,11 +1696,13 @@ test("a command that nobody told how to read: which tests and lines failed, what
   assert.deepEqual(of("FAILED tests/a.py::test_x - AssertionError: 1 != 2\n--- FAIL: TestY (0.00s)"), [["tests/a.py::test_x", "AssertionError: 1 != 2"], ["TestY", ""]]);
   assert.deepEqual(of("src/a.ts(12,3): error TS2322: Type 'x'\nsrc/a.ts(90,1): error TS2322: Type 'x'"), [["src/a.ts: error TS2322: Type 'x'", "error TS2322: Type 'x'"]]);
   assert.deepEqual(of("make: *** Error 2"), [["", "make: *** Error 2"]]);
-  assert.deepEqual(failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: "" }), { text: "(it said nothing, exit code 0)", points: [], checked: ["tests", "errors", "code"].map((check) => ({ check })) });
-  // what is not named any more is mended only when it was looked at: none is left out for there being many, a broken build and a lost beginning tell nothing of the tests
-  const names = (r) => r.checked.map((x) => x.check), many = Array.from({ length: 80 }, (_x, i) => `not ok ${i + 1} - test ${i + 1}`).join("\n"), bad = { code: 1, ok: false, timedOut: false, seconds: 1 };
-  assert.deepEqual([failures({ ...bad, text: many }).points.length, names(failures({ ...bad, text: many }))], [80, ["tests", "errors", "code"]]);
-  assert.deepEqual([names(failures({ ...bad, text: many, cut: true })), names(failures({ ...bad, text: "a.ts(1,2): error TS1: no" })), names(failures({ ...bad, text: "Killed" }))], [[], ["errors", "code"], []]);
+  assert.deepEqual(failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: "" }), { text: "(it said nothing, exit code 0)", points: [], checked: ["code", "tests", "errors"].map((check) => ({ check })) });
+  // a failure is mended when its test is named as passed, or when all was run, ended well and is there to be read; else it was not looked at
+  const names = (r) => r.checked.map((x) => (x.key === undefined ? x.check : `${x.check}:${x.key}`)), many = Array.from({ length: 80 }, (_x, i) => `not ok ${i + 1} - test ${i + 1}`).join("\n"), good = { code: 0, ok: true, timedOut: false, seconds: 1 }, bad = { ...good, code: 1, ok: false };
+  assert.deepEqual([failures({ ...bad, text: many }).points.length, names(failures({ ...bad, text: many })), names(failures({ ...bad, text: "Killed" }))], [80, [], []]);
+  assert.deepEqual(names(failures({ ...bad, text: "    ok 1 - leap year\n    not ok 2 - old date\nnot ok 1 - dates\nok 2 - later # SKIP\nok 3 - fine" })), ["tests:dates > leap year", "tests:fine"]);
+  assert.deepEqual(names(failures({ ...bad, text: "test cart::sum ... ok\ntests/t.py::test_a PASSED [ 50%]\ntest_x (pkg.Cls) ... ok\n  Passed Shop.Total [2 ms]\n\u2714 whole (1ms)\nFAILED tests/t.py::test_b - x" })), ["tests:cart::sum", "tests:tests/t.py::test_a", "tests:test_x (pkg.Cls)", "tests:Shop.Total", "tests:whole"]);
+  assert.deepEqual([names(failures({ ...good, text: "...", cut: true })), names(failures({ ...good, text: "..." }, ["npx", "jest", "--onlyChanged"])), names(failures({ ...good, text: "..." }, ["npx", "jest", "-t", "cart"]))], [["code"], ["code"], ["code", "tests", "errors"]]);
   assert.throws(() => failures({ code: null, ok: false, timedOut: true, seconds: 9, text: "" }), /did not end in time/);
 });
 
@@ -1728,26 +1730,28 @@ test("who has to look at the work is passed by nowhere: an end beside a judge, v
   block.arrow(sums, makes, mend, { rounds: 3, then: reads }); block.arrow(sums, reads, fine); block.arrow(reads, block.end, ok);`;
   assert.match(wrong(votes("reads")), /then leads past "Max: first" and "Eve: second"/);
   assert.equal(wrong(votes("[a, b]")), "");
+  // the end is at once for those further down as well; the ends of one valve are two ways, not one moment
+  const packs = GATED().replace("block.arrow(tests, judges, green);", 'const packed = block.parcel("Packed", { text: true }), packs = block.ai("codex", { name: "Pit", prompt: "p" }).does("packs"); block.arrow(tests, packs, green); block.arrow(packs, judges, packed); block.arrow(tests, block.end, green);');
+  assert.match(wrong(packs), /goes to "Pit: packs" at the same moment: the end is at once, nobody there would begin, nor "Max: judges" behind them/);
   const straight = JUDGED().replace("block.arrow(tests, judges, measured);", "block.arrow(tests, makes, measured, { rounds: 2, then: judges });");
   assert.match(warns(straight), /\[Measured\] goes straight to the one who makes \[Model\], every time/);
 });
 
-test("the usual test programs: one trouble is one remark under its whole name, what was not run is not mended, a code 0 beside failures closes nothing", () => {
-  const { failures } = main("flow/failures"), of = (text, more = {}, argv) => { const r = failures({ code: 1, ok: false, timedOut: false, seconds: 1, text, ...more }, argv); return [r.points.map((m) => m.key), r.checked.map((x) => x.check).join()]; }, all = "tests,errors,code", some = "errors,code";
-  assert.deepEqual(of("FAIL src/cart.test.js\n  Cart\n    \u2715 totals (3 ms)\n  \u25cf Cart \u203a totals\n\n    expect(received)\nPASS src/b.test.js"), [["src/cart.test.js \u203a Cart \u203a totals"], all]);
-  assert.deepEqual(of("FAIL src/cart.test.js\n  \u25cf Test suite failed to run\n    SyntaxError: x\nFAIL src/login.test.js\n  \u25cf Login \u203a rejects"), [["src/login.test.js \u203a Login \u203a rejects", "src/cart.test.js"], some]);
-  assert.deepEqual(of(" \u00d7 totals 12ms\n FAIL  src/cart.test.ts > Cart > totals\nAssertionError: x"), [["src/cart.test.ts > Cart > totals"], all]);
-  assert.deepEqual(of("FAILED tests/t.py::test_greet[hello world] - assert 'hi' == 'hello'"), [["tests/t.py::test_greet[hello world]"], all]);
-  assert.deepEqual(of("ERROR tests/test_cart.py - SyntaxError: x\nFAILED tests/t.py::test_a - x\n!!!! Interrupted: 1 error during collection !!!!"), [["tests/test_cart.py", "tests/t.py::test_a"], some]);
-  assert.deepEqual(of("--- FAIL: TestLogin (0.00s)\n    login_test.go:12: got 3, want 2\nFAIL\nFAIL\tpkg/login\t0.1s\nFAIL\tpkg/cart [build failed]"), [["pkg/login TestLogin", "pkg/cart"], some]);
-  assert.deepEqual(of("    not ok 1 - leap year\nnot ok 1 - dates\nnot ok 2 - later # TODO\nok 3 - fine"), [["dates > leap year"], all]);
-  assert.deepEqual(of("  1 passing\n  1 failing\n\n  1) Cart\n       totals:\n     AssertionError: 1"), [["Cart > totals"], all]);
-  assert.deepEqual(of("FAIL: test_x (pkg.Cls)\nCartTest > totals() FAILED\nFAILED (failures=1)"), [["test_x (pkg.Cls)", "CartTest > totals()"], all]);
-  assert.deepEqual(of("src/a.ts:12:5 - error TS2322: Type\nerror[E0308]: mismatched types\n  --> src/main.rs:2:5\n./cart.go:10:5: undefined: total"), [["src/a.ts: error TS2322: Type", "src/main.rs: error[E0308]: mismatched types", "./cart.go: undefined: total"], some]);
-  // stopped at the first failure: by its words, by how it was called, by what npm says it calls
-  const one = "FAILED t.py::b - x";
-  assert.deepEqual([of(`${one}\n!!!!! stopping after 1 failures !!!!!`)[1], of(one, {}, ["pytest", "-x"])[1], of(`> jest --bail\n${one}`)[1], of(one)[1]], [some, some, some, all]);
-  const odd = failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: one });
+test("the usual test programs: one trouble is one remark under its whole name, a heading is no test, a code 0 beside failures closes nothing", () => {
+  const { failures } = main("flow/failures"), of = (text) => failures({ code: 1, ok: false, timedOut: false, seconds: 1, text }).points.map((m) => m.key);
+  assert.deepEqual(of("FAIL src/cart.test.js\n  Cart\n    \u2715 totals (3 ms)\n  \u25cf Cart \u203a totals\n\n    expect(received)\nPASS src/b.test.js"), ["src/cart.test.js \u203a Cart \u203a totals"]);
+  assert.deepEqual(of("FAIL src/cart.test.js\n  \u25cf Test suite failed to run\n    SyntaxError: x\nFAIL src/login.test.js\n  \u25cf Login \u203a rejects"), ["src/login.test.js \u203a Login \u203a rejects", "src/cart.test.js"]);
+  assert.deepEqual(of(" \u00d7 totals 12ms\n FAIL  src/cart.test.ts > Cart > totals\nAssertionError: x"), ["src/cart.test.ts > Cart > totals"]);
+  assert.deepEqual(of("FAILED tests/t.py::test_greet[hello world] - assert 'hi' == 'hello'"), ["tests/t.py::test_greet[hello world]"]);
+  assert.deepEqual(of("ERROR tests/test_cart.py - SyntaxError: x\nFAILED tests/t.py::test_a - x\n!!!! Interrupted: 1 error during collection !!!!"), ["tests/test_cart.py", "tests/t.py::test_a"]);
+  assert.deepEqual(of("--- FAIL: TestLogin (0.00s)\n    login_test.go:12: got 3, want 2\nFAIL\nFAIL\tpkg/login\t0.1s\nFAIL\tpkg/cart [build failed]"), ["pkg/login TestLogin", "pkg/cart"]);
+  assert.deepEqual(of("    not ok 1 - leap year\nnot ok 1 - dates\nnot ok 2 - later # TODO\nok 3 - fine"), ["dates > leap year"]);
+  assert.deepEqual(of("  1 passing\n  1 failing\n\n  1) Cart\n       totals:\n     AssertionError: 1"), ["Cart > totals"]);
+  assert.deepEqual(of("FAIL: test_x (pkg.Cls)\nCartTest > totals() FAILED\nFAILED (failures=1)"), ["test_x (pkg.Cls)", "CartTest > totals()"]);
+  assert.deepEqual(of("src/a.ts:12:5 - error TS2322: Type\nerror[E0308]: mismatched types\n  --> src/main.rs:2:5\n./cart.go:10:5: undefined: total"), ["src/a.ts: error TS2322: Type", "src/main.rs: error[E0308]: mismatched types", "./cart.go: undefined: total"]);
+  assert.deepEqual(of("FAIL src/a.test.js\n  \u2715 totals (3 ms)\n  \u25cf Validation Warning:\n    Unknown option\n  \u25cf totals\n    expect(received)"), ["src/a.test.js \u203a totals"]);
+  assert.deepEqual(failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: "\u25cf Validation Warning:\n  Unknown option" }).points, []);
+  const odd = failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: "FAILED t.py::b - x" });
   assert.deepEqual([odd.points.map((m) => [m.hard, /ended with code 0, and yet names what failed: t\.py::b/.test(m.what)]), odd.checked], [[[false, true]], []]);
 });
 

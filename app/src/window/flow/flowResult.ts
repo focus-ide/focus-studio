@@ -28,6 +28,8 @@ export class ResultBox {
   private readonly tools = h("div", "flow-rtools");
   private strip: HTMLElement[] = [];
   private out?: Outcome;
+  /** That the one which is looked at is of an earlier round. */
+  private readonly old = h("div", "flow-over");
   private pack?: (x: Item) => FlowPack;
   private box?: ModelBox;
   private key = "";
@@ -72,8 +74,7 @@ export class ResultBox {
     const row = h("div", "flow-strip");
     this.strip = o.items.length > 1 ? o.items.map((x, i) => this.tile(x, i)) : [];
     row.append(...this.strip);
-    if (o.items[0]?.stale) look.append(h("div", "flow-over", t("flow.stale", { parcel: o.items[0].parcel })));
-    if (o.items.length) look.append(this.stage, ...(this.strip.length ? [row] : []), this.tools); else look.append(h("div", "flow-none", t("flow.resultNone")));
+    if (o.items.length) look.append(this.old, this.stage, ...(this.strip.length ? [row] : []), this.tools); else look.append(h("div", "flow-none", t("flow.resultNone")));
     if (o.steps.length) side.append(h("h4", "", t("flow.way")), ...o.steps.map((x) => { const e = h("div", "flow-step"); e.append(h("b", "", x.name), h("small", "", wayText(x))); return e; }));
     if (o.words.length) side.append(h("h4", "", t("flow.lastWords")), ...o.words.slice(0, 4).map(({ q, given }) => {
       const b = h("button", "flow-last"), ai = handAt(s, q, q.who)?.ai, mark = aiMark({ kind: ai?.kind ?? "claude" });
@@ -103,6 +104,8 @@ export class ResultBox {
   private choose(i: number) {
     const all = this.out!.items, x = all[i], file = x.file ?? all.find((y) => y.file)?.file;
     this.at = i;
+    this.old.hidden = !x.stale;
+    this.old.textContent = x.stale ? t("flow.stale", { parcel: x.parcel }) : "";
     this.strip.forEach((e, k) => e.classList.toggle("on", k === i));
     const button = (cls: string, text: string, go: () => void) => { const b = h("button", cls, text); b.addEventListener("click", (e) => { e.stopPropagation(); go(); }); return b; };
     const seen = (y: Item): Seen => seenOf(y.thing!, y.label), other = all.find((y) => y.file?.kind === "image" && y.given.of !== undefined && y !== x) ?? undefined, pair = x.given.of !== undefined && x.file ? all.find((y) => y !== x && y.file) : other;

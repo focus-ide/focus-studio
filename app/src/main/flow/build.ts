@@ -7,7 +7,7 @@ import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFa
 import type { MemberKind } from "../../tabTypes";
 import type { Report } from "../tools/toolReport";
 import { failures } from "./failures";
-import { above, checkedBy, CODE, doneBy, EACH, leapt, markBack, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
+import { above, checkedBy, CODE, doneBy, EACH, judgesWork, leapt, markBack, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[]; /** Of the last finished run of this workflow in the tab. */ before(parcel: unknown): FlowGiven | undefined }
@@ -541,12 +541,13 @@ function wrongCheck(s: FlowScheme, q: FlowSquare, near: FlowParcel[]): FlowFault
   return [say(ais.length ? `[${ways[0]}] goes straight to the one who makes [${work}], every time and whatever was found: nobody decides what of it is to be mended. Lead it to an AI that judges; what is broken beyond doubt a gate sends back.`
     : `nobody judges what it says. A program only tells what it found: lead [${ways[0]}] to an AI that looks at the work and decides what of it is to be mended.`, true)];
 }
-/** One parcel that ends the work and wakes somebody at the same moment: that one never begins. Where nobody judges it is only warned of. */
+/** One parcel that ends the work and wakes somebody at the same moment: that one never begins, nor who stands behind it. Where nobody among them judges, or the scheme has no remarks, it is only warned of. */
 function endedEarly(s: FlowScheme, near: FlowParcel[], label: (q: FlowSquare) => string): FlowFault[] {
-  const review = (p: string) => !!near.find((x) => x.name === p)?.content.review, judges = (id: string) => { const q = s.squares.find((x) => x.id === id); return !!q && (!!q.gate || s.arrows.some((a) => a.from === id && review(a.parcel))); }, all = withThen(s.arrows).filter((a) => !a.context);
+  const all = withThen(s.arrows).filter((a) => !a.context), down = all.filter((a) => !a.back), named = (l: string[]) => l.map((id) => label(s.squares.find((q) => q.id === id)!)).join(", "), strict = near.some((p) => p.content.review);
   return all.flatMap((a): FlowFault[] => {
     const lost = a.to !== "end" ? [] : [...new Set(all.filter((b) => b.from === a.from && b.parcel === a.parcel && b.to !== "end" && !b.back).map((b) => b.to))];
-    return lost.length ? [{ ...a.at, ...(lost.some(judges) ? {} : { warn: true as const }), text: `[${a.parcel}] ends the work and goes to ${lost.map((id) => label(s.squares.find((q) => q.id === id)!)).join(", ")} at the same moment: the end is at once, nobody there would begin. Lead it to them alone, and from them to the end.` }] : [];
+    const judges = s.squares.filter((q) => (lost.includes(q.id) || lost.some((id) => reach(down, id).has(q.id))) && judgesWork(s, q)).map((q) => q.id), behind = judges.filter((id) => !lost.includes(id));
+    return lost.length ? [{ ...a.at, ...(judges.length && strict ? {} : { warn: true as const }), text: `[${a.parcel}] ends the work and goes to ${named(lost)} at the same moment: the end is at once, nobody there would begin${behind.length ? `, nor ${named(behind)} behind them, who would have to look at the work` : ""}. Lead it to them alone, and from them to the end.` }] : [];
   });
 }
 /** A full valve leads to everybody who has to look at the work. Schemes without remarks (block.review) are only warned. */
