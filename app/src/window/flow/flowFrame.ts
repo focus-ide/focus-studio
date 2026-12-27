@@ -498,7 +498,7 @@ export class FlowFrame {
       const a = s.arrows.find((x) => x.id === id)!, n = Math.min(r?.counts[id] ?? 0, a.rounds!), R = 20, C = 2 * Math.PI * R;
       const g = svg("g", { class: `flow-valve ${colors.get(a.parcel)}${dim(id) && dim(`${id}!`) ? " dim" : ""}`, transform: `translate(${at.x} ${at.y})` });
       const tip = svg("title", {});
-      tip.textContent = t("flow.valve", { no: a.rounds!, to: this.valveTo(s, a.id) });
+      tip.textContent = t("flow.valve", { n, no: a.rounds!, to: this.valveTo(s, a.id) });
       const text = svg("text", { "text-anchor": "middle", y: 4.5 });
       text.textContent = `${n}/${a.rounds}`;
       g.append(tip, svg("circle", { r: 24, class: "ground" }), svg("circle", { r: R, class: "ring" }),
