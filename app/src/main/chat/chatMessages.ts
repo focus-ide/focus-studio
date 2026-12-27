@@ -15,7 +15,7 @@ import { type MemberId, type MessageFrom, type ChatMedia, type ChatMsg, saveTabS
 
 interface PostOpts {
   re?: number; images?: string[]; media?: ChatMedia[]; quiet?: boolean; ask?: boolean; now?: boolean; knows?: string; help?: ChatMsg["help"];
-  to?: string[]; alarm?: string;
+  to?: string[]; alarm?: string; onScheme?: boolean;
 }
 /** A message into the chat: shown in the tab, typed into the AIs it is for when they are free (knows: the AI that has it
  *  already, from its tool's answer; to: whom Focus's own word is for, when not everyone). */
@@ -38,6 +38,7 @@ export function postToChat(id: string, from: MessageFrom, text: string, o: PostO
   if (o.now) m.now = true;
   if (o.help) m.help = o.help;
   if (o.alarm) m.alarm = o.alarm;
+  if (o.onScheme) m.onScheme = true;
   const to = o.to ?? (from === "focus" ? undefined : addressed(id, from, body));
   if (to) m.to = to;
   st.msgs.push(m);

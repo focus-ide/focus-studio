@@ -127,7 +127,7 @@ function save(l: Live) {
   try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = undefined; }
   catch (e) {
     log(`workflow [${l.tab.id}]: the run is not saved: ${e}`);
-    if (!l.unsaved) { l.unsaved = true; tell(l, "flow.notSaved", { why: e instanceof Error ? e.message : String(e) }, { quiet: true }); }
+    if (!l.unsaved) { l.unsaved = true; tell(l, "flow.notSaved", { why: e instanceof Error ? e.message : String(e) }, { quiet: true, chat: true }); }
   }
 }
 /** The last run of a scheme, from its folder: its results are there to see after Focus was closed. */
@@ -247,7 +247,7 @@ export async function flowConsent(id: string, yes: boolean, no: number) {
   const t = tabs.get(id), f = flows.get(id), w = f?.wish;
   if (!t || !f || !w || w.no !== no) return;
   f.wish = undefined;
-  const say = (key: string, why = "") => { const to = memberOf(id, w.by) ?? presentIn(t)[0]; postToChat(id, "focus", tr(key, { name: f.name, why }), to ? { to: [to.id] } : { quiet: true }); };
+  const say = (key: string, why?: string) => { const to = memberOf(id, w.by) ?? presentIn(t)[0]; postToChat(id, "focus", tr(key, { name: f.name, why: why ?? "" }), { onScheme: why === undefined, ...(to ? { to: [to.id] } : { quiet: true }) }); };
   if (w.call !== undefined) {
     const l = running(f), c = l && callIn(l.s, l.r, w.call);
     if (yes) saveSettings({ flowConsents: [...(loadSettings().flowConsents ?? []), consentKey(f.name, w.rights)].slice(-200) });
@@ -383,10 +383,11 @@ export function lastInput(t: Tab, name: string): { text: string; files: string[]
 /** Who leads the run: the AI that started it; if it left, the next one of the chat. */
 const leader = (l: Live): Member | undefined => memberOf(l.tab.id, l.by) ?? presentIn(l.tab)[0];
 const nameOf = (l: Live) => { const m = leader(l); return m ? fullName(m) : "nobody"; };
-/** A line in the chat: for the one who leads the run, it wakes to it; quiet: for the record. */
-function tell(l: Live, key: string, vars: Record<string, string | number>, o: { quiet?: boolean; images?: string[] } = {}) {
+/** A word on the run in the chat, for the AI that leads it, it wakes to it; quiet: for the record. chat: the user reads it there too, else they see it
+ *  on the scheme. */
+function tell(l: Live, key: string, vars: Record<string, string | number>, o: { quiet?: boolean; chat?: true; images?: string[] } = {}) {
   const to = leader(l);
-  postToChat(l.tab.id, "focus", tr(key, { name: l.s.block, ...vars }), { quiet: o.quiet || !to, ...(to && !o.quiet ? { to: [to.id] } : {}), images: o.images });
+  postToChat(l.tab.id, "focus", tr(key, { name: l.s.block, ...vars }), { quiet: o.quiet || !to, onScheme: !o.chat && (o.quiet || !!to), ...(to && !o.quiet ? { to: [to.id] } : {}), images: o.images });
 }
 const squareName = (l: Live, c: FlowCall) => { const q = squareOfCall(l, c), thing = at(l, c).sub?.key; return `${isAi(q.who) ? `${allOf(l, c).join(" + ")}: ${q.what}` : q.who === CODE ? `Focus: ${q.what}` : q.what}${thing ? ` (${thing})` : ""}`; };
 
@@ -558,7 +559,7 @@ async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
     const x = await l.scheme.code("call", at(l, c).r, c), v = x.value as { note?: unknown; refs?: unknown } | string | undefined;
     if (l.r.state !== "running" || l.asks.get(c.id) !== a) return;
     // what the code would have added is missing, the work itself can be done: the one who leads hears of it
-    if (x.fault) tell(l, "flow.codeFailed", { square: squareName(l, c), why: `onCall: ${faultLine(x.fault, shownFile(l.tab.home, l.scheme.file))}` });
+    if (x.fault) tell(l, "flow.codeFailed", { square: squareName(l, c), why: `onCall: ${faultLine(x.fault, shownFile(l.tab.home, l.scheme.file))}` }, { chat: true });
     a.note = typeof v === "string" ? v : typeof v?.note === "string" ? v.note : undefined;
     a.refs = typeof v === "object" && Array.isArray(v?.refs) ? v.refs.map((f) => path.resolve(l.tab.home, String(f))) : undefined;
     const over = all.find((m) => heldTill(m)); // the code may have taken long
@@ -658,7 +659,7 @@ function look(l: Live) {
   for (const m of l.workers.values()) if (m.pty && isBusy(m) && !openOf(l, m) && heldTill(m, true)) autoStop(m); // it goes on after its parcel
   for (const c of allCalls(l)) { // the user did not answer for as long as the scheme waits
     const w = c.state === "open" ? squareOfCall(l, c).wait : undefined;
-    if (w && Date.now() - (c.askedAt ?? 0) > w.ms && !l.taking.has(c.id)) { tell(l, "flow.waited", { square: squareName(l, c), parcel: w.then }, { quiet: true }); void take(l, c, { parcel: w.then }); return; }
+    if (w && Date.now() - (c.askedAt ?? 0) > w.ms && !l.taking.has(c.id)) { tell(l, "flow.waited", { square: squareName(l, c), parcel: w.then }, { quiet: true, chat: true }); void take(l, c, { parcel: w.then }); return; }
   }
   const next = todo(l);
   for (const c of next) hurry(l, c);
@@ -868,7 +869,7 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
 function finish(l: Live) {
   over(l, true);
   const last = l.r.givens.at(-1)!;
-  tell(l, "flow.done", { no: l.r.no }, { images: last.files.filter((f) => f.kind === "image").slice(0, 6).map((f) => f.path) });
+  tell(l, "flow.done", { no: l.r.no }, { chat: true, images: last.files.filter((f) => f.kind === "image").slice(0, 6).map((f) => f.path) });
 }
 function over(l: Live, end: boolean) {
   clearInterval(l.timer);

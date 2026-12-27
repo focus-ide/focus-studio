@@ -910,7 +910,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   every version of a parcel can be looked at. When the work comes to the user's square, the tab calls them (yellow "!") and the square opens: pictures to
   choose from, a field for words, a button for each decision. The field has the paperclip and the microphone too; while speech is recorded only Stop is in it, and a press on a decision stops it and sends what was said.
   Files may be pasted into both fields or dropped on the square: the AIs get them with the words, a video with its frames and its sound.
-- The decision may also be told to an AI in the chat; it passes it on.
+- The decision may also be told to an AI in the chat; it passes it on. How the run goes on is seen on the scheme, not in the chat: there stand only its end with the pictures it made, a square
+  for which time decided, and what went wrong with the run itself.
 - **Participants** do not write in the chat and are not among its AIs. A click on an oval opens its console. When one asks a permission, the card
   comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.
 - **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. One run at a time in a

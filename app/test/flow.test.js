@@ -188,6 +188,9 @@ test("a run: files are kept in its folder, a wrong parcel is not taken, the user
   assert.deepEqual(kept.run.givens.at(-1).files.map((f) => f.path.replace(/\\/g, "/")), ["workflow/runs/1/call-101/3.png"]);
   const end = tabState("t1").msgs.at(-1);
   assert.deepEqual([end.from, end.to, /finished/.test(end.text)], ["focus", ["m1"], true]);
+  // its end is for the user too, what the scheme shows of its course only for the AIs
+  assert.deepEqual(tabState("t1").msgs.filter((m) => m.from === "focus" && !m.onScheme).map((m) => m.n), [said.n + 1, end.n]);
+  assert.ok(tabState("t1").msgs.some((m) => m.onScheme && /waits for you|is waiting/.test(m.text)));
 });
 
 const turn = () => new Promise(setImmediate);

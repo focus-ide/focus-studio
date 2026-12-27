@@ -376,6 +376,8 @@ const tests = block.code.does("runs the tests", {
   - the call could not be made, or its program stopped: `workflow_answer(call, text)` makes it again;
   - the run has made as many calls as `max_calls` lets it: ask the user; `workflow_answer(call, text)` gives it 5 more;
   - the scheme's own check (`onGive`) fails: correct the file, `workflow_stop()`, `workflow_start(name, again: true)`. The run keeps the scheme it began with.
+- Focus's words on the course of a run (it began, waits for the user, stands, is at a limit, was stopped) reach only you: the user sees that on the scheme, their chat stays free of it. Do not repeat it there;
+  write when they have to do or to know something the scheme does not show, for example why it stands and what you did about it.
 - A parcel that was refused for its contents is not your business: its giver reads why and gives again.
 - `workflow_state()`: where the run is, its parcels and files. `workflow_stop()`: ends it, the files stay. `workflow_resume()`: goes on with an interrupted one, at the user's word.
 - Show results outside of the squares with `result_windows(files, labels)`: stages side by side, before and after.

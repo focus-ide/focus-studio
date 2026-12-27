@@ -70,6 +70,8 @@ export interface ChatMsg {
   help?: "claude" | "codex" | "gemini";
   /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
   alarm?: string;
+  /** How a workflow goes on: only the AIs read it here, the person sees it on the scheme. */
+  onScheme?: boolean;
 }
 /** Whom the autopause holds: which limit, how full, until when (unix seconds). */
 export type AutoHolds = Record<string, { kind: "five" | "week"; pct: number; until: number; off?: true } | undefined>;

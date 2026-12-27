@@ -185,7 +185,7 @@ export class ChatPane {
       for (const m of this.all) all = [...all.filter((x) => x.n !== m.n), m];
       this.drop(this.shown, this.till);
       this.shown = this.till = 0;
-      this.all = all.sort((a, b) => a.n - b.n);
+      this.all = all.filter((m) => !m.onScheme).sort((a, b) => a.n - b.n);
       this.byN.clear();
       for (const m of this.all) this.byN.set(m.n, m);
       this.drawEnd();
@@ -263,6 +263,7 @@ export class ChatPane {
   /** A message came (new, or its like changed). A new one glides in: the list slides up and the bubble fades in,
    *  rising a little (the history shown at the start comes without it). */
   message(m: ChatMsg) {
+    if (m.onScheme) return;
     const atEnd = this.atEnd(), fresh = !this.byN.has(m.n);
     this.byN.set(m.n, m);
     if (fresh) this.all.push(m); else this.all[this.all.findIndex((x) => x.n === m.n)] = m;

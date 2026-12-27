@@ -30,6 +30,8 @@ export interface ChatMsg {
   help?: MemberInfo["kind"];
   /** An alarm's work (its id): the person's text it brought, or Focus's word of what it did. */
   alarm?: string;
+  /** How a workflow goes on: the AIs read it, the person sees it on the scheme and not in the chat. */
+  onScheme?: true;
 }
 /** The model and effort the user picked for an agent of the tab (applied at its start and on the fly). */
 export interface ModelPick { model: string; effort: string }
