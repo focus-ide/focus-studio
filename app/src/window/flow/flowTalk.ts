@@ -38,6 +38,8 @@ export interface TalkDeeds {
   room(): number;
 }
 
+type Sizes = [number, number, number];
+
 export class TalkBox implements Moving {
   readonly root = h("div", "flow-talk");
   private readonly list = h("div", "flow-says");
@@ -53,9 +55,9 @@ export class TalkBox implements Moving {
   private end = true; // the last message is in view
   private top = 0; // else so far it is scrolled
   private sending = false;
-  /** Heights of the messages and of the field: as they are, where they go, where from and since when. */
-  private now: [number, number] = [0, 0];
-  private way?: { from: [number, number]; to: [number, number]; at: number };
+  /** Heights of the messages and of the field, and how far it is grown, 0 to 1: as they are, where they go, where from and since when. */
+  private now: Sizes = [0, 0, 0];
+  private way?: { from: Sizes; to: Sizes; at: number };
   grown = false;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi, private readonly deeds: TalkDeeds) {
@@ -139,16 +141,18 @@ export class TalkBox implements Moving {
     if (this.grown === on) return;
     this.grown = on;
     this.root.classList.toggle("grown", on);
+    this.go(); // it is on its way before the field finds its height: that is not to end the way at once
     if (on) { this.end = true; this.field.fit(); if (this.look?.writes) this.field.input.focus({ preventScroll: true }); }
     else { this.end = true; this.field.leave(); this.field.input.blur(); }
     this.go();
   }
-  /** The heights it is to have. */
-  private aim(): [number, number] {
+  get share() { return this.now[2]; }
+  /** What it is to have. */
+  private aim(): Sizes {
     const n = this.look?.says.length ?? 0;
-    if (!this.grown) return [this.look?.works ? Math.min(FEW, n) * LINE : 0, 0];
+    if (!this.grown) return [this.look?.works ? Math.min(FEW, n) * LINE : 0, 0, 0];
     const tell = this.look?.writes ? this.tell.firstElementChild!.scrollHeight : 0;
-    return [Math.min(this.all.offsetHeight, CHAT_MOST, Math.max(CHAT_LEAST, this.deeds.room() - tell - REST)), tell];
+    return [Math.min(this.all.offsetHeight, CHAT_MOST, Math.max(CHAT_LEAST, this.deeds.room() - tell - REST)), tell, 1];
   }
   /** at once: without the way there. */
   private go(atOnce = false) {
@@ -162,9 +166,10 @@ export class TalkBox implements Moving {
     const w = this.way;
     if (!w) return false;
     const x = along(w.at, at), k = ease(x);
-    this.now = [w.from[0] + (w.to[0] - w.from[0]) * k, w.from[1] + (w.to[1] - w.from[1]) * k];
+    this.now = w.from.map((v, i) => v + (w.to[i] - v) * k) as Sizes;
     if (x === 1) { this.now = [...w.to]; this.way = undefined; }
     this.apply();
+    if (x === 1 && w.from[2] !== w.to[2]) this.go(); // side by side it became wider or narrower on the way: its lines are others now
     return !!this.way;
   }
   private apply() {

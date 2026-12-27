@@ -786,6 +786,29 @@ test("on the drawing a parcel's name stands on its own line alone", async () => 
   }
 });
 
+test("squares that work at the same time stand side by side, the lines go around them", async () => {
+  const { across, down } = await import("../out/window/flow/flowLayout.js"), to = (from, to_, parcel, o = {}) => ({ id: `${from}>${to_}:${parcel}`, from, to: to_, parcel, ...o });
+  const three = ["ann", "bob", "eve"], s = { squares: ["makes", ...three, "sums", "you"].map((id) => ({ id })), arrows: [to("start", "makes", "Task"), to("start", "bob", "Task", { context: true }), ...three.map((id) => to("makes", id, "Model")),
+    ...three.map((id) => to(id, "sums", `Found by ${id}`)), to("bob", "makes", "Broken", { back: true, rounds: 2, then: "you" }), to("sums", "you", "Checked"), to("you", "end", "Accepted"), ...["makes", ...three].map((id) => to("you", id, "Once more", { back: true }))] };
+  const size = (key) => { const w = (key.endsWith("!") ? "round 5 over" : s.arrows.find((a) => a.id === key).parcel).length * 7.6 + 34; return w > 118 ? { w: 118, h: 40 } : { w, h: 28 }; };
+  const plan = (o = {}, wide = () => 0) => { const x = across(s, 700, (k) => size(k).w, wide, o); return { x, p: down(s, x, (id) => (id === "bob" ? 120 : 62), size) }; };
+  for (const grown of [undefined, (id) => Number(id === "eve")]) {
+    const { x, p } = plan({ grown }), b = three.map((id) => p.boxes.get(id)), all = [...p.boxes];
+    assert.deepEqual(x.rows, [["start"], ["makes"], three, ["sums"], ["you"], ["end"]]);
+    assert.ok(b.every((q, i) => q.y === b[0].y && (!i || q.x >= b[i - 1].x + b[i - 1].w + 10)) && (!grown || b[2].w >= 340));
+    const straight = p.lines.flatMap((l) => { const v = [...l.d.matchAll(/[MLQ]([^MLQ]+)/g)].map((m) => m[1].split(/[ ,]+/).map(Number).slice(-2)); return v.slice(1).map((q, i) => [v[i], q, l.ids]); }).filter(([a, q]) => a[0] === q[0] || a[1] === q[1]);
+    const over = (c, half) => straight.filter(([a, q, ids]) => [0, 1].every((k) => Math.min(a[k], q[k]) < c[k] + half[k] && Math.max(a[k], q[k]) > c[k] - half[k])).flatMap(([, , ids]) => ids);
+    for (const [id, q] of all) assert.deepEqual(over([q.x + q.w / 2, q.y + q.h / 2], [q.w / 2 - 2, q.h / 2 - 2]), [], id);
+    for (const [key, c] of p.labels) assert.deepEqual(over([c.x, c.y], [size(key).w / 2 - 1, size(key).h / 2 - 1]).filter((id) => id !== key && size(id).w !== size(key).w), [], key);
+    // the same parcel to all three: its name once
+    assert.equal([...p.labels.keys()].filter((k) => k.endsWith(":Model")).length, 1);
+  }
+  // no room for them in one row, or one of them leads to another: one under the other
+  assert.ok(plan({}, (id) => (three.includes(id) ? 700 : 0)).x.rows.every((r) => r.length === 1));
+  s.arrows.push(to("ann", "bob", "Hint"));
+  assert.deepEqual(plan().x.rows.filter((r) => r.length > 1), [["ann", "eve"]]);
+});
+
 test("the help and the types name every option a scheme may use", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "src", "main", "flow", "build.ts"), "utf8"), names = [...code.matchAll(/options\(\w+, \[([^\]]+)\]/g)].flatMap((m) => m[1].match(/\w+/g));
   for (const f of ["WORKFLOW.md", "focus-workflow.d.ts"]) {

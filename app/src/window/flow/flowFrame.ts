@@ -264,7 +264,7 @@ export class FlowFrame {
     const least = new Map<string, number>(), inside = s.squares.flatMap((q) => (q.each ? [{ id: q.id, place: this.layInside(parts.get(q.id)!, q, r) }] : []));
     for (const x of this.yours()) if (x.r === r) least.set(x.q.id, OPEN_WIDE);
     let sizes: Map<string, { w: number; h: number }> | undefined; // the names' own do not change, and some of them are taken away
-    const size = (key: string) => sizes!.get(key)!;
+    const size = (key: string) => sizes!.get(key)!, grown = (id: string) => this.talks.get(parts.get(id)?.dataset.talk ?? "")?.share ?? 0;
     return (avail = wide) => {
       sizes ??= new Map([...names].map(([key, e]) => [key, s.quiet?.has(key) ? { w: 0, h: 0 } : { w: e.offsetWidth, h: e.offsetHeight }]));
       for (const x of inside) least.set(x.id, x.place());
@@ -282,10 +282,17 @@ export class FlowFrame {
         o.room.style.height = `${Math.round(height * o.fold.k)}px`;
         o.room.style.visibility = o.fold.k ? "" : "hidden";
       }
-      const x = across(s, avail, (key) => size(key).w, (id) => least.get(id) ?? 0, { edge, frame }), width = edge ? x.width : Math.max(x.width, wide);
+      const x = across(s, avail, (key) => size(key).w, (id) => least.get(id) ?? 0, { edge, frame, grown }), width = edge ? x.width : Math.max(x.width, wide);
       for (const [id, el] of parts) { el.style.width = `${x.widths.get(id)}px`; el.classList.remove("under"); }
       // no room for the longest word beside the name: what it does gets a line of its own
       for (const el of [...parts.values()].filter((el) => { const what = el.querySelector(".flow-row > .flow-what"); return !!what && what.scrollWidth > what.clientWidth + 1; })) el.classList.add("under");
+      // side by side they are of one height, but for those that hold more: a grown chat, what the user is asked, a scheme inside
+      for (const row of x.rows) if (row.length > 1) {
+        const even = row.filter((id) => !grown(id) && !least.has(id)).map((id) => parts.get(id)!);
+        for (const el of even) el.style.minHeight = "";
+        const high = Math.max(...even.map((el) => el.offsetHeight));
+        for (const el of even) el.style.minHeight = `${high}px`;
+      }
       head.style.width = `${x.block.w - 2}px`;
       title.style.maxWidth = `${x.center - x.block.x - 34}px`;
       ais.style.maxWidth = `${x.block.x + x.block.w - x.center - 30}px`;
