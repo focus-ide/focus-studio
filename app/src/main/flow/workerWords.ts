@@ -1,8 +1,9 @@
 // What a participant of a workflow is told: its rules at the start, each call, a reminder.
 import * as path from "path";
-import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowScheme } from "../../flowTypes";
+import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowSay, FlowScheme } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
 import { asked, givenOf, holds, squareOf, waysOut } from "./engine";
+import { against, left } from "./talk";
 import { label } from "./words";
 
 /** How each of them handles pictures. home: its program's own folder. */
@@ -21,6 +22,8 @@ const PICTURES: Record<MemberKind, (home: string) => string> = {
 
 /** The rules of a participant for the whole run: they stand in place of those of an AI of the chat. mark: Focus knows its session by it. */
 export function workerRules(ai: FlowAi, s: FlowScheme, o: { mark: string; home: string; program: string }): string {
+  const plain = (s.ais.find((a) => a.name === ai.name) ?? s.ais.find((a) => ai.name.startsWith(`${a.name} `)))?.name ?? ai.name; // (one of its copies has a number)
+  const together = [...s.squares, ...s.squares.flatMap((q) => q.each?.scheme.squares ?? [])].some((q) => q.team?.includes(plain));
   const pictures = s.parcels.some((p) => p.content.kind === "image" || p.content.kind === "any" || (p.content.files && !p.content.kind));
   return [
     `${o.mark} You work in Focus, a desktop app, as a participant of the workflow "${s.block}": AIs and the user hand named parcels to ` +
@@ -31,8 +34,13 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { mark: string; home: 
     "exactly ONE of those parcels with Focus's tool workflow_give(call, parcel, text, files, pick): the whole result at once, nothing is " +
     "added later; pick is for a parcel that chooses among files: their numbers. 'Not taken' names what to correct: correct it and give again. " +
     "'Taken', or 'the call is over': end your turn, no summary, no further work; the next call comes by itself.",
-    ...(ai.kind === "gemini" ? ["Among your tools workflow_give is called mcp_focus_focus_workflow_give: call it by that name directly."] : []),
-    "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given: only workflow_give passes " +
+    ...(ai.kind === "gemini" ? ["Among your tools workflow_give is called mcp_focus_focus_workflow_give and workflow_say mcp_focus_focus_workflow_say: call them by those names directly."] : []),
+    "THE CHAT: every square has one, the user sees it on the scheme and may write there to you. workflow_say(call, text) puts your words into it: a line or two in the language of your job, " +
+    "only what matters (what you decided and why, what you doubt), not a report of every step; without a text it shows you the whole chat. What is written to you there is typed in here by itself. " +
+    "The user's words in it weigh as much as the task: follow them in this call and, when they speak of the next time, from then on. " +
+    (together
+      ? "Some calls you do together with others: the call names them, you talk it over in that chat. In the others you are alone there with the user." : "You are alone there with the user."),
+    "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given (or, in a call done together, before you have spoken): only workflow_give passes " +
     "your work on. If the call cannot be done (something is missing, a tool fails), call workflow_give(call, cannot = what is wrong and " +
     "what you already have) and end your turn: the one who leads the workflow gets it and answers you here.",
     ai.memory === "call" ? "MEMORY: each call is a new conversation: you know nothing of the calls before it. All you need is in the call; open the files it names." :
@@ -52,9 +60,25 @@ const from = (s: FlowScheme, g: FlowGiven) => (g.from === "start" ? "the task" :
 const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${g.text ? `:\n${g.text}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
 const arrowOf = (s: FlowScheme, c: FlowCame): FlowArrow | undefined => s.arrows.find((a) => a.id === c.arrow);
 
+const KIND: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+const who = (s: FlowScheme, name: string) => { const ai = s.ais.find((a) => a.name === name) ?? s.ais.find((a) => name.startsWith(`${a.name} `)); return ai ? `${name} (${KIND[ai.kind]})` : name; };
+/** Messages of a square's chat as an AI reads them. */
+export const sayLines = (list: FlowSay[]) => list.map((x) => `  ${x.from || "THE USER"}${x.agrees ? " (agrees)" : ""}: ${x.text}`).join("\n");
+/** What a team is told of doing a call together. all: the team, the one who gives first; me: whom it is told to. */
+function togetherWords(whole: FlowScheme, r: FlowRun, call: FlowCall, all: string[], me: string): string {
+  const q = squareOf(whole, call.square) ?? { says: undefined }, others = all.filter((n) => n !== me).map((n) => who(whole, n)).join(", ");
+  const how = `They got this very call too. Talk it over in its chat with workflow_say(call=${call.id}, text): they see nothing of you but that chat and the files in the folder of the call, so name files by their full paths. ` +
+    `Speak to the point and only when it adds something; after you have spoken end your turn, the answers come here by themselves. At most ${q.says} messages of all of you together.`;
+  return me === all[0]
+    ? `You do this together with ${others}. ${how} You hand over the common result. When it is clear what it is to be, say in the chat what exactly you are going to give and end your turn; give it once each of them has agreed. ` +
+      "If the messages are used up before that, give what is best and say in its text where you differ."
+    : `You do this together with ${others}; ${who(whole, all[0])} hands over the common result, not you. ${how} When you agree with what is going to be given, say so with workflow_say(call=${call.id}, text, agree=true).`;
+}
+
 /** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
- *  for one that remembers nothing of the run. */
-export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [] }: { note?: string; refs?: string[]; past?: FlowGiven[] } = {}): string {
+ *  for one that remembers nothing of the run; all, me: those who do it and the one who reads this; news: what was written in the chat before the call. */
+export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [] }:
+  { note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
   const q = squareOf(s, call.square)!, came = call.came.flatMap((c) => { const g = givenOf(r, c.given); return g ? [{ c, g }] : []; });
   const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? [])), old = new Set(call.old);
   const lost = past.filter((g) => !came.some((x) => x.g === g) && !before.includes(g));
@@ -69,14 +93,29 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
     ...came.map((x) => parcel(s, x.g)),
     ...(before.length ? ["Also before you:", ...before.map((g) => `${parcel(s, g)}${old.has(g.no) ? "\n  (from an earlier round, the work has changed since)" : ""}`)] : []),
     ...(note ? [note] : []), ...(refs.length ? [`Look at these too:\n${refs.map((f) => `  ${f}`).join("\n")}`] : []),
-    `Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`, ...ways,
+    ...(news.length ? [`Written in the chat of this square since you were here last:\n${sayLines(news)}`] : []),
+    ...(all.length > 1 ? [togetherWords(whole === s ? s : { ...s, ais: whole.ais }, r, call, all, me)] : []),
+    ...(all.length > 1 && me !== all[0] ? [`${all[0]} gives ${ways.length > 1 ? "ONE of these" : "this"}:`] : [`Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`]), ...ways,
     `The folder for your files of this call: ${dir}`].join("\n");
+}
+
+/** What came to the chat while a call is open. */
+export function chatWords(s: FlowScheme, r: FlowRun, call: FlowCall, all: string[], me: string, news: FlowSay[]): string {
+  const q = squareOf(s, call.square)!, first = me === all[0], no = against(r, call, all), n = left(r, q, call);
+  const next = all.length < 2 ? "Go on with the call and take it into account; answer with workflow_say only if an answer is needed."
+    : !first ? (n ? "Answer with workflow_say, with agree=true if you agree with what is going to be given; then end your turn." : "The messages are used up: end your turn.")
+      : !no.length ? `All of them agree: give the parcel with workflow_give(call=${call.id}, ...).`
+        : !n ? `The messages are used up: give what is best now with workflow_give(call=${call.id}, ...) and say in its text where you differ.` : "Go on: answer with workflow_say, or make what was agreed.";
+  return `[Focus workflow] The chat of call ${call.id}:\n${sayLines(news)}\n${next}`;
 }
 
 /** Its turn ended and the call is still open. */
 export const nudgeWords = (s: FlowScheme, call: FlowCall) => `[Focus workflow] Call ${call.id} is still open: you ended your turn, but no parcel was given. ` +
   `What you wrote in the terminal reached nobody. Look at what is ready and give ${waysOut(s, call.square).map((w) => `[${w.parcel.name}]`).join(" or ")} with ` +
   `workflow_give(call=${call.id}, ...), or say with cannot what is in the way.`;
+/** ... and of a team nobody works and nobody has spoken. */
+export const silentWords = (call: FlowCall, no: string[], news: FlowSay[], used: boolean) => `[Focus workflow] Call ${call.id} is still open and nobody works on it.${news.length ? ` New in its chat:\n${sayLines(news)}\n` : " "}` +
+  `${used ? `The messages of its chat are used up: give what is best now with workflow_give(call=${call.id}, ...)` : no.length ? `${no.join(", ")} ha${no.length > 1 ? "ve" : "s"} not agreed yet. Say in the chat with workflow_say what is to be done next or what exactly you are going to give` : `All of them agree: give the parcel with workflow_give(call=${call.id}, ...)`}, or say with cannot what is in the way.`;
 /** once: the call's own words again, for one that may have lost them. */
 export const goOnWords = (call: FlowCall, why: string, once?: string) => `[Focus workflow] ${why} Call ${call.id} is still open: look at what is ready, ` +
   `finish it and give the parcel with workflow_give(call=${call.id}, ...).${once ? ` The call once more:\n\n${once}` : ""}`;

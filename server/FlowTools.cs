@@ -15,11 +15,11 @@ public sealed record FlowStep(
     [property: Description("refused: this answer is a wrong one, the checks are to turn it down.")] string? Expect = null);
 
 /// <summary>Workflows: a scheme in the tab's folder by which AIs and the user hand parcels to each other. An AI of the chat
-/// writes schemes and leads their runs; a participant of a run has one tool, workflow_give. Focus itself keeps it all.</summary>
+/// writes schemes and leads their runs; a participant of a run has two tools, workflow_give and workflow_say. Focus itself keeps it all.</summary>
 [McpServerToolType]
 public sealed class FlowTools(TabContext ctx)
 {
-    public const string Give = "workflow_give";
+    public const string Give = "workflow_give", Say = "workflow_say";
     /// <summary>A given parcel may be checked by the scheme's own code first, a build takes seconds.</summary>
     static readonly TimeSpan Longest = TimeSpan.FromSeconds(55);
 
@@ -115,8 +115,17 @@ public sealed class FlowTools(TabContext ctx)
         [Description("Instead of a parcel: what is in the way, and what is ready.")] string? cannot = null) =>
         Ask(Give, new JsonObject { ["call"] = call, ["parcel"] = parcel, ["text"] = text, ["files"] = List(files), ["pick"] = List(pick), ["cannot"] = cannot });
 
-    /// <summary>A participant of a run sees and may call that one tool; the AIs of the chat all the others.</summary>
-    public static bool Allowed(string? tool, bool worker) => worker == (tool == Give);
+    [McpServerTool(Name = Say), McpMeta(ChatTools.AlwaysLoad, true), Description(
+        "For a participant of a workflow: speak in the chat of the square whose call you do. The user sees it on the scheme and may write there; in a call " +
+        "done by several AIs together it is where they talk it over. Without a text: the chat as it stands.")]
+    public Task<string> SayInChat(
+        [Description("The number of the call, as its text says.")] int call,
+        [Description("Your words, to the point. Files by their full paths.")] string? text = null,
+        [Description("true, in a call done together: you agree with what is going to be given.")] bool agree = false) =>
+        Ask(Say, new JsonObject { ["call"] = call, ["text"] = text, ["agree"] = agree });
+
+    /// <summary>A participant of a run sees and may call those two tools; the AIs of the chat all the others.</summary>
+    public static bool Allowed(string? tool, bool worker) => worker == (tool is Give or Say);
     public static readonly CallToolResult Refused = new() { IsError = true, Content = [new TextContentBlock { Text =
-        "This tool is not for you here: a participant of a workflow has workflow_give alone, and workflow_give is for the participants of a run only." }] };
+        "This tool is not for you here: a participant of a workflow has workflow_give and workflow_say alone, and these two are for the participants of a run only." }] };
 }

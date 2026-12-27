@@ -208,6 +208,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   // the tab's workflow: what its frame shows (FlowShot), the user's answer at their square ("" or why it was not taken)
   flowGet: (id: string, seen: boolean) => ipcRenderer.invoke("flow-get", id, seen),
   flowGive: (id: string, call: number, a: unknown) => ipcRenderer.invoke("flow-give", id, call, a),
+  flowSay: (id: string, square: string, call: number | undefined, text: string) => ipcRenderer.invoke("flow-say", id, square, call, text), // into a square's chat
   flowList: () => ipcRenderer.invoke("flow-list"),
   flowFolder: () => ipcRenderer.send("flow-folder"),
   flowStop: (id: string, no: number) => ipcRenderer.send("flow-stop", id, no),

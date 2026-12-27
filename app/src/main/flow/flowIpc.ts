@@ -4,7 +4,7 @@ import type { FlowAnswer } from "../../flowTypes";
 import { inFolder } from "../core/folders";
 import { tabs } from "../tabs/tabs";
 import { openOwn, own, prepareOwn, ready } from "./places";
-import { cutCalls, flowConsent, flowSeen, flowShot, giveByPerson, resumeRun, stopRun } from "./run";
+import { cutCalls, flowConsent, flowSeen, flowShot, giveByPerson, resumeRun, sayByPerson, stopRun } from "./run";
 
 export function registerFlowIpc() {
   prepareOwn();
@@ -15,6 +15,7 @@ export function registerFlowIpc() {
   ipcMain.handle("flow-give", (_e, id: string, call: number, a: FlowAnswer) => giveByPerson(String(id), Number(call), {
     parcel: String(a?.parcel ?? ""), text: String(a?.text ?? ""), files: (a?.files ?? []).map(String), picked: (a?.picked ?? []).map(Number),
   }));
+  ipcMain.handle("flow-say", (_e, id: string, square: string, call: number | undefined, text: string) => sayByPerson(String(id), String(square), call === undefined ? undefined : Number(call), String(text ?? "")));
   ipcMain.on("flow-reveal", (_e, id: string, file: string) => { const t = tabs.get(String(id)); if (t && inFolder(t.home, String(file))) shell.showItemInFolder(String(file)); });
   ipcMain.on("flow-consent", (_e, id: string, yes: boolean) => void flowConsent(String(id), yes === true));
   // a run that Focus's end interrupted: what would be made again; "" or why it does not go on

@@ -21,6 +21,8 @@ const SCRIPT = "focus-scheme.ts", KINDS: FlowKind[] = ["image", "model", "video"
 const AIS: Record<string, MemberKind> = { claude: "claude", codex: "codex", gpt: "codex", chatgpt: "codex", gemini: "gemini" };
 const AI_NAMES: Record<MemberKind, string> = { claude: "Claude", codex: "GPT", gemini: "Gemini" };
 const MANY = 50;
+/** Of a team: so many AIs, so many messages of them in a call, without a word about it. */
+const TEAM: [number, number] = [2, 6], SAYS = 20;
 
 const quote = (v: unknown) => { const s = typeof v === "string" ? `"${v}"` : typeof v === "function" ? "a function" : JSON.stringify(v) ?? String(v); return s.length > 60 ? `${s.slice(0, 59)}…` : s; };
 /** Where in the scheme's file an error, or the call under way, is. */
@@ -35,6 +37,7 @@ const named = (prompt: string) => [...prompt.matchAll(/\[([^\[\]\n]{1,60})\]/g)]
 class ParcelRef { constructor(readonly name: string) {} }
 class AllRef { constructor(readonly name: string) {} }
 class SquareRef { constructor(readonly id: string, readonly label: string) {} }
+class AiRef { constructor(readonly name: string) {} }
 
 /** What a scheme's code may ask Node for: reading the tab's folder and plain helpers. */
 const MODULES = /^(node:)?(fs|fs\/promises|path|crypto|zlib|util|url|buffer|assert)$/;
@@ -154,8 +157,8 @@ export function build(source: string): Built {
   const dummy: unknown = new Proxy(function () { /* stands for what is not there, so that the rest is read too */ }, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : dummy), apply: () => dummy });
 
   const inner: FlowScheme[] = [], known = (id: string) => [s, ...inner].some((x) => x.squares.some((q) => q.id === id));
-  const does = (who: string) => (w: unknown, o?: unknown) => {
-    const where = "does", text = name(w, where), id = `${who}/${text}`, label = `"${who || "user"}: ${text}"`, v = options(o, who ? ["shows"] : ["shows", "wait", "then"], where), shows = v.shows;
+  const does = (who: string, team?: { all: string[]; says: number }) => (w: unknown, o?: unknown) => {
+    const called = team?.all.join(" + ") ?? who, where = "does", text = name(w, where), id = `${called}/${text}`, label = `"${called || "user"}: ${text}"`, v = options(o, who ? ["shows"] : ["shows", "wait", "then"], where), shows = v.shows;
     let wait: FlowSquare["wait"];
     if (v.wait !== undefined || v.then !== undefined) {
       const m = /^(\d+)\s*(m|h|d)$/.exec(String(v.wait ?? "")), then = parcelName(v.then, "does, then"), p = all.find((x) => x.name === then)?.content;
@@ -165,7 +168,7 @@ export function build(source: string): Built {
     }
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
     const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, "does, shows") ?? []),
-      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(wait ? { wait } : {}), at: placeOf() ?? { line: 1, col: 1 } };
+      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(wait ? { wait } : {}), ...(team ? { team: team.all, says: team.says } : {}), at: placeOf() ?? { line: 1, col: 1 } };
     if (known(id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else cur.squares.push(q);
     const on = (kind: "call" | "give", key: "asks" | "checks") => (fn: unknown) => {
       if (typeof fn !== "function") return bad(`${kind === "call" ? "onCall" : "onGive"} takes a function; got ${quote(fn)}.`);
@@ -272,7 +275,17 @@ export function build(source: string): Built {
       else if (s.ais.some((a) => a.name === own)) bad(`${where}: there is an AI "${own}" already: give this one another name.`);
       else s.ais.push({ name: own, kind: k ?? "claude", prompt, ...(str("model") ? { model: str("model") } : {}), ...(str("effort") ? { effort: str("effort") } : {}),
         ...(tier ? { tier } : {}), ...(memory === "call" || memory === "item" ? { memory } : {}), ...(Number(v.copies) > 1 ? { copies: Number(v.copies) } : {}), ...(allow.length ? { allow } : {}), ...(v.mcp === false ? { bare: true as const } : {}), at: placeOf() ?? { line: 1, col: 1 } });
-      return { does: does(own) };
+      return Object.assign(new AiRef(own), { does: does(own) });
+    },
+    /** Several AIs do one thing together. */
+    team: (list: unknown, o?: unknown) => {
+      const where = "block.team", v = options(o, ["gives", "messages"], where), all = (Array.isArray(list) ? list : []).flatMap((x) => (x instanceof AiRef ? [x.name] : []));
+      if (!Array.isArray(list) || all.length !== list.length || new Set(all).size !== all.length || all.length < TEAM[0] || all.length > TEAM[1])
+        bad(`${where}: the first word is a list of ${TEAM.join(" to ")} different participants, the values that block.ai(...) returned: block.team([anna, vera]).`);
+      const gives = v.gives === undefined ? all[0] : v.gives instanceof AiRef ? v.gives.name : "";
+      if (v.gives !== undefined && !all.includes(gives)) bad(`${where}: gives is the one of the team who hands over the common result; got ${what(v.gives)}.`);
+      if (v.messages !== undefined && !(Number.isInteger(v.messages) && Number(v.messages) >= all.length && Number(v.messages) <= 60)) bad(`${where}: messages is how many of them one call may take at most, from one for each to 60; got ${quote(v.messages)}.`);
+      return { does: does(gives, { all: [gives, ...all.filter((n) => n !== gives)], says: Number(v.messages ?? SAYS) }) };
     },
     arrow: arrowOf(s, start, end, "block"),
     block: later("A block inside a block"), code: { does: codeDoes }, square: later("block.square"),
@@ -300,7 +313,7 @@ export function build(source: string): Built {
 
 /** What only the whole scheme shows. */
 function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
-  const out: FlowFault[] = [], label = (q: FlowSquare) => `"${q.who || "user"}: ${q.what}"`;
+  const out: FlowFault[] = [], label = (q: FlowSquare) => `"${q.team?.join(" + ") ?? (q.who || "user")}: ${q.what}"`;
   const near = [...s.parcels, ...(around?.parcels ?? [])], squares = [...s.squares, ...s.squares.flatMap((q) => q.each?.scheme.squares ?? [])], where = around ? `In "${s.block}": ` : "";
   if (!s.input) out.push({ line: 1, col: 1, text: "The block has no input: const input = block.input(\"name\"), then an arrow from block.start." });
   if (!s.squares.length) out.push({ line: 1, col: 1, text: `${where}The block has no squares: participant.does("what it does").` });
@@ -333,11 +346,11 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
   for (const q of s.squares) if (q.each) out.push(...whole(q.each.scheme, s));
   for (const p of s.parcels) if (!s.arrows.some((a) => a.parcel === p.name)) out.push({ ...p.at, warn: true, text: `No arrow carries [${p.name}].` });
   for (const a of s.ais) {
-    if (!squares.some((q) => q.who === a.name)) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
+    if (!squares.some((q) => q.who === a.name || q.team?.includes(a.name))) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
     // one that remembers nothing must have the task before it at each call
-    if (a.memory === "call") for (const q of s.squares) if (q.who === a.name && !q.shows.includes(s.input) && !s.arrows.some((x) => x.from === "start" && x.to === q.id && !s.arrows.some((y) => y.to === q.id && y.back)))
+    if (a.memory === "call") for (const q of s.squares) if ((q.who === a.name || q.team?.includes(a.name)) && !q.shows.includes(s.input) && !s.arrows.some((x) => x.from === "start" && x.to === q.id && !s.arrows.some((y) => y.to === q.id && y.back)))
       out.push({ ...q.at, warn: true, text: `"${a.name}" remembers nothing of earlier calls, and ${label(q)} does not show the input [${s.input}]: shows: [...] is all it knows of the task.` });
-    const painted = a.kind === "claude" && s.parcels.find((p) => p.content.kind === "image" && s.arrows.some((x) => x.parcel === p.name && s.squares.find((q) => q.id === x.from)?.who === a.name));
+    const painted = a.kind === "claude" && s.parcels.find((p) => p.content.kind === "image" && s.arrows.some((x) => x.parcel === p.name && s.squares.find((q) => q.id === x.from && !q.team)?.who === a.name));
     if (painted) out.push({ ...a.at, warn: true, text: `"${a.name}" is to give pictures, [${painted.name}]: Claude makes them by code only (SVG, a script). Painted ones are made by codex and gemini.` });
     for (const n of new Set(named(a.prompt))) if (!s.parcels.some((p) => p.name === n) && !s.squares.some((q) => q.each?.scheme.parcels.some((p) => p.name === n))) out.push({ ...a.at, warn: true, text: `The prompt of "${a.name}" names [${n}], there is no such parcel. Parcels: ${s.parcels.map((p) => `[${p.name}]`).join(", ")}.` });
   }
@@ -350,7 +363,7 @@ export function faultOf(e: unknown, source: string, inRun = false): FlowFault {
   let text = err.message.split("\n").map((l) => l.trim()).filter(Boolean)[0] ?? "error", at = placeOf(stack);
   if (/import statement|Unexpected token 'export'/.test(text)) text += ". The file has one `export default` and no imports; Node's fs and path come with require(...).";
   if (!at && err.name !== "TypeError") { const m = /\[(?:[^\]:]*:)?(\d+):(\d+)\]/.exec(stack); if (m) at = { line: Number(m[1]), col: Number(m[2]) }; }
-  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block. block: start, end, input, parcel, ai, person, code, arrow. A participant: does. A square: onCall, onGive.";
+  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block. block: start, end, input, parcel, ai, team, person, code, each, all, arrow. A participant: does. A square: onCall, onGive.";
   const line = at && source.split("\n")[at.line - 1]?.trim();
   return { ...at, text: `${err.name === "Error" ? "" : `${err.name}: `}${text}${line ? ` In: ${line.slice(0, 100)}` : ""}` };
 }

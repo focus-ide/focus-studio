@@ -1,11 +1,11 @@
 // The workflow's calls of the AIs: those of the chat open a scheme, try it, start and lead its run (workflow_open, _try, _start, _state,
-// _stop, _answer); a participant of a run gives its parcel (workflow_give). They come as the chat's calls do (toolAddress.ts).
+// _stop, _answer); a participant of a run gives its parcel (workflow_give) and speaks in the chat of its square (workflow_say). They come as the chat's calls do (toolAddress.ts).
 import * as path from "path";
 import { withNews } from "../chat/chatDelivery";
 import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
 import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
 import { tryCode, trySteps } from "./tryout";
-import { answerByAi, cutCalls, flowNow, giveByWorker, installed, kindOf, lastInput, pastRuns, openFlow, resumeRun, startRun, stopRun } from "./run";
+import { answerByAi, cutCalls, flowNow, giveByWorker, installed, kindOf, lastInput, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
 import { buildWords, runWords, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -50,6 +50,7 @@ export async function flowCall(id: string, msg: any): Promise<string> {
   if (msg.action === "workflow_give") {
     return giveByWorker(id, by, Number(msg.call), { parcel: str(msg.parcel).replace(/^\[(.*)\]$/, "$1").trim(), text: str(msg.text), files: strs(msg.files), picked: nums(msg.pick), cannot: str(msg.cannot) });
   }
+  if (msg.action === "workflow_say") return sayByWorker(id, by, Number(msg.call), str(msg.text), msg.agree === true);
   if (!memberOf(id, by)) return "You are not in this tab's chat any more.";
   const answer = await (async () => {
     const now = flowNow(id), name = findFlow(t.home, str(msg.name))?.name ?? (str(msg.name) || now?.name || "");

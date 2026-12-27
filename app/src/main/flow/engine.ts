@@ -1,12 +1,14 @@
 // The course of a workflow's run: where each parcel goes and who is called next. Plain rules over plain data: it starts no
 // programs and knows nothing of terminals and the window (run.ts does that part), so a run can be played without any AI.
 import type { FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowParcel, FlowRole, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
-import { above, circleOf } from "./graph";
+import { above, circleOf, CODE, EACH } from "./graph";
 
 /** What a participant gives. picked: which files of the parcel it chose from, from 1. */
 export interface Gift { parcel: string; text?: string; files?: FlowFile[]; picked?: number[] }
 
 export const squareOf = (s: FlowScheme, id: string): FlowSquare | undefined => s.squares.find((q) => q.id === id);
+/** The AIs a square needs, the one who gives first; none: the user's, one of code, a "for each". */
+export const castOf = (q: FlowSquare): string[] => q.team ?? (q.who && q.who !== CODE && q.who !== EACH ? [q.who] : []);
 export const parcelOf = (s: FlowScheme, name: string): FlowParcel | undefined => s.parcels.find((p) => p.name === name);
 export const givenOf = (r: FlowRun, no: number): FlowGiven | undefined => r.givens.find((g) => g.no === no) ?? r.above?.find((g) => g.no === no);
 export const lastOf = (r: FlowRun, parcel: string): FlowGiven | undefined => r.givens.filter((g) => g.parcel === parcel).at(-1) ?? r.above?.find((g) => g.parcel === parcel);
@@ -79,11 +81,12 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
 /** The calls to make now: an AI does one at a time, in the order they came; the user's all stand open. */
 export function toAsk(s: FlowScheme, r: FlowRun): FlowCall[] {
   if (r.state !== "running") return [];
-  const taken = new Set(r.calls.filter((c) => c.state === "open").map((c) => squareOf(s, c.square)!.who)), out: FlowCall[] = [];
+  const need = (c: FlowCall) => { const q = squareOf(s, c.square)!; return q.team ?? [q.who]; };
+  const taken = new Set(r.calls.filter((c) => c.state === "open").flatMap(need)), out: FlowCall[] = [];
   for (const c of r.calls) if (c.state === "waiting") {
-    const who = squareOf(s, c.square)!.who;
-    if (who && taken.has(who)) continue;
-    taken.add(who);
+    const all = need(c);
+    if (all[0] && all.some((who) => taken.has(who))) continue;
+    for (const who of all) taken.add(who);
     out.push(c);
   }
   return out;

@@ -14,7 +14,7 @@ export const screenAsks = new Map<string, Set<MemberId>>();
 /** The person's new word in the chat goes into a WORKING AI at once, with whatever else waits for it (one go, order
  *  kept), and so does Focus's word that the tab's folder moved: both CLIs take typed input mid-turn and hand it to the
  *  model at its next step. (flush never types into a menu or question waiting for the person.) */
-export const steersNow = (m: Member) => !m.worker && newsFor(m.tab.id, m.id).some((x) => (x.from === "user" && wakes(x, m.id)) || x.now);
+export const steersNow = (m: Member) => (m.worker ? !!m.worker.talk?.now() : newsFor(m.tab.id, m.id).some((x) => (x.from === "user" && wakes(x, m.id)) || x.now));
 
 /** What is typed into an AI's terminal: everything that came meanwhile in ONE go, the user's messages first. Claude gets
  *  a single line naming them (their text comes with chat_history, the authors set by Focus, not as typed text; a short
@@ -22,7 +22,8 @@ export const steersNow = (m: Member) => !m.worker && newsFor(m.tab.id, m.id).som
  *  the terminal the text was put into; only then it counts as read, else all of it still waits. */
 export function takeNews(m: Member): { text: string; over: (sent: boolean) => void } | undefined {
   const id = m.tab.id, sep = m.kind === "claude" ? " | " : "\n"; // Claude's notice stays one line
-  if (m.worker || tabState(id).paused?.[m.id]) return undefined;
+  if (m.worker) return m.worker.talk?.take();
+  if (tabState(id).paused?.[m.id]) return undefined;
   const chat = takeChat(m), back = missedNote(id, m.id);
   // what it missed while disconnected rides along as a line, or goes alone when nothing new came
   const text = !back.line ? chat?.text : !chat ? `[Focus chat] ${back.line}` : `${chat.text}${sep}${back.line}`;

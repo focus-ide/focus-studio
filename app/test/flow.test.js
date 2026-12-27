@@ -401,6 +401,58 @@ test("squares without an AI: code of its own, a program the user agreed to, a ch
   assert.equal((await ended(l)).state, "done");
 });
 
+const TEAM = (extra = "") => `export default (flow) => {
+  const block = flow.block("Pair"), task = block.input("Task", { text: true, files: [0, 1] }), note = block.parcel("Note", { text: true }), ok = block.parcel("Ok"), more = block.parcel("More", { text: true });
+  const ann = block.ai("claude", { name: "Ann", prompt: "write" }), bob = block.ai("codex", { name: "Bob", prompt: "doubt" }), cid = block.ai("gemini", { name: "Cid", prompt: "sum up" });
+  const both = block.team([bob, ann], { gives: ann, messages: 4 }).does("write together"), sums = cid.does("sums up"), reads = block.person.does("reads");${extra}
+  block.arrow(block.start, both, task); block.arrow(both, sums, note); block.arrow(sums, reads, ok); block.arrow(reads, both, more); block.arrow(reads, block.end, ok);
+};`;
+
+test("a team: the call goes to all of it, one gives once the others agree or the messages are used up; the user's word is heard before anything is given", async () => {
+  assert.deepEqual(errors(build(TEAM())), []);
+  assert.match(errors(build(TEAM("\n  block.team([ann]); block.team([ann, reads]); block.team([ann, bob], { gives: cid, messages: 1 });"))).map((f) => f.text).join("\n"), /2 to 6[\s\S]*gives is the one[\s\S]*messages is how many/);
+  assert.match(trial(build(TEAM()).scheme), /"Ann \+ Bob: write together"[\s\S]*Calls on this way: Ann 1, Bob 1, Cid 1/);
+  const t = addTab("team", [["m1", "claude", "Lead"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Pair.ts"), TEAM());
+  const l = await run.startRun(t, "Pair", "m1", { text: "a note", files: [] }), of = (n) => t.workers.find((m) => m.name === n), say = (n, text, agree = false) => run.sayByWorker("team", of(n).id, 101, text, agree);
+  await turn();
+  assert.deepEqual(told.map((x) => x[0]), ["Ann", "Bob"]);
+  assert.match(told[0][1], /together with Bob \(ChatGPT\)[\s\S]*At most 4 messages[\s\S]*You hand over the common result[\s\S]*workflow_give/);
+  assert.match(told[1][1], /Ann \(Claude\) hands over the common result, not you[\s\S]*Ann gives this:/);
+  for (const m of t.workers) m.sentAt = Date.now() + 1000; // the call is typed in
+  const note = (n, text) => given("team", of(n), 101, { parcel: "Note", text });
+  assert.match(await note("Bob", "x"), /Ann hands over/);
+  assert.match(await note("Ann", "x"), /Bob has not agreed/);
+  assert.match(say("Ann", "I shall give: x"), /left in this call: 3/);
+  assert.equal(of("Bob").worker.talk.due(), true);
+  assert.equal(of("Bob").worker.talk.now(), false);
+  const typed = of("Bob").worker.talk.take();
+  assert.match(typed.text, /The chat of call 101:\n  Ann: I shall give: x[\s\S]*agree=true/);
+  typed.over(true);
+  assert.equal(of("Bob").worker.talk.due(), false);
+  say("Bob", "fine", true);
+  assert.match(of("Ann").worker.talk.take().text, /Bob \(agrees\): fine\nAll of them agree/);
+  assert.equal(run.sayByPerson("team", l.s.squares[0].id, 101, "shorter, please"), "");
+  assert.equal(of("Bob").worker.talk.now(), true); // the user's word goes into a working one
+  assert.match(await note("Ann", "x"), /Not taken yet[\s\S]*THE USER: shorter, please/);
+  assert.match(await note("Ann", "y"), /^Taken/);
+  // an AI alone has the chat too; what is written to it between two calls comes with the next
+  await turn();
+  assert.doesNotMatch(told.at(-1)[1], /together with/);
+  assert.equal(run.sayByPerson("team", l.s.squares[0].id, undefined, "next time in verse"), "");
+  assert.match(run.sayByWorker("team", of("Cid").id, 102, "short enough", false), /the user sees it/);
+  await given("team", of("Cid"), 102, { parcel: "Ok" });
+  assert.equal(await run.giveByPerson("team", 103, { parcel: "More", text: "again" }), "");
+  await turn();
+  assert.match(told.at(-1)[1], /Written in the chat of this square since you were here last:[\s\S]*THE USER: next time in verse/);
+  // the messages are used up: it is taken without their word
+  for (let i = 0; i < 4; i++) assert.match(run.sayByWorker("team", of(i % 2 ? "Ann" : "Bob").id, 104, `no ${i}`, false), /^Said/);
+  assert.match(run.sayByWorker("team", of("Bob").id, 104, "still no", false), /used up/);
+  assert.match(await given("team", of("Ann"), 104, { parcel: "Note", text: "z" }), /^Taken/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(l.dir, "run.json"), "utf8")).run.chats[l.s.squares[0].id].says.length, 8);
+});
+
 test("the help and the types name every option a scheme may use", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "src", "main", "flow", "build.ts"), "utf8"), names = [...code.matchAll(/options\(\w+, \[([^\]]+)\]/g)].flatMap((m) => m[1].match(/\w+/g));
   for (const f of ["WORKFLOW.md", "focus-workflow.d.ts"]) {

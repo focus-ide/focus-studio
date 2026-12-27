@@ -93,6 +93,52 @@ b.flow-what { font-weight: 600; }
 @keyframes flow-beat { 50% { opacity: .2; } }
 @media (prefers-reduced-motion: reduce) { .flow-sq.busy .flow-doing::after { animation: none; } }
 
+/* ---- a square done together: everyone in their colour, their colours run into each other behind ---- */
+.flow-sq.team { --m-line: #6fa8c9; --m-base: #0f1b28; --m-glow: #13283a; --m-name: var(--text-strong); isolation: isolate; }
+[data-light] .flow-sq.team { --m-line: #6f9fc0; --m-base: #f8fbfd; --m-glow: #e6f0f7; }
+.flow-under { position: absolute; inset: 0; z-index: -1; display: flex; overflow: hidden; border-radius: 11.5px; }
+.flow-under i { flex: 1; margin: 0 -9%; background: linear-gradient(100deg, var(--m-base), var(--m-glow)); -webkit-mask-image: linear-gradient(90deg, transparent, #000 34%, #000 66%, transparent); mask-image: linear-gradient(90deg, transparent, #000 34%, #000 66%, transparent); }
+.flow-under i:first-child { margin-left: 0; -webkit-mask-image: linear-gradient(90deg, #000 66%, transparent); mask-image: linear-gradient(90deg, #000 66%, transparent); }
+.flow-under i:last-child { margin-right: 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 34%); mask-image: linear-gradient(90deg, transparent, #000 34%); }
+.flow-one { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.flow-sq.team .flow-row { flex-wrap: wrap; gap: 5px 14px; }
+.flow-sq.team .flow-row .llm { width: 22px; height: 22px; }
+.flow-gap { flex: 1; }
+.flow-what.together { flex: none; font-size: 14.5px; }
+.flow-sq.team .flow-doing { padding-left: 0; min-height: 17px; -webkit-line-clamp: 1; }
+.flow-sq.team .flow-doing span:not(:empty) + span:not(:empty)::before { content: " \00b7\00a0"; }
+
+.flow-sq.team.busy .flow-doing:not(:has(span:not(:empty)))::after { content: none; }
+
+/* ---- the chat of a square ---- */
+.flow-sq[data-talk] { cursor: pointer; }
+.flow-sq[data-talk]:not(.grown):hover { filter: brightness(1.12); }
+.flow-sq.grown { cursor: default; border-width: 2px; box-shadow: 0 0 26px color-mix(in srgb, var(--m-line) 60%, transparent); }
+.flow-chatmark { flex: none; display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--text-strong) 62%, transparent); font: 600 12px var(--font-ui); }
+.flow-chatmark svg { width: 17px; height: 17px; }
+.flow-says { overflow: hidden; height: 0; }
+.flow-talk.grown .flow-says { overflow: auto; }
+.flow-say { height: 23px; display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.4; color: var(--text); }
+.flow-say b { flex: none; color: var(--m-name); font-weight: 600; }
+.flow-say .llm { flex: none; width: 16px; height: 16px; margin: 0; }
+.flow-say span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-say .flow-me { min-width: 22px; height: 17px; font-size: 10px; border-radius: 9px; font-style: normal; }
+.flow-agrees { flex: none; display: grid; color: var(--ok); }
+.flow-agrees svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.flow-talk.grown .flow-say { cursor: text; }
+.flow-say.whole { height: auto; min-height: 23px; align-items: flex-start; padding: 2px 0; }
+.flow-say.whole span:last-child { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.flow-tell { overflow: hidden; height: 0; }
+.flow-tellin { padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.flow-tellrow { display: flex; align-items: flex-end; gap: 7px; }
+.flow-tell textarea { flex: 1; box-sizing: border-box; min-height: 34px; padding: 7px 11px; border: 1px solid var(--field-border); border-radius: 9px; background: var(--field-bg); color: var(--field-text); font: 13.5px/1.35 var(--font-ui); resize: none; }
+.flow-tell textarea::placeholder { color: var(--placeholder); }
+.flow-tell textarea:focus { outline: none; border-color: var(--accent); }
+.flow-send { all: unset; flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--btn-primary); color: var(--btn-primary-text); cursor: pointer; }
+.flow-send:hover { background: var(--btn-primary-hi); }
+.flow-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flow-send svg { width: 18px; height: 18px; stroke-width: 2.2; }
+
 /* ---- the user's square ---- */
 .flow-you { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 4px; }
 .flow-you.busy { opacity: .6; pointer-events: none; }

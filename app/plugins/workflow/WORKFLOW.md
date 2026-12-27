@@ -65,6 +65,7 @@ block.start, block.end                          // the two edges: start gives th
 block.input(name, content?): Parcel             // one; what workflow_start must bring. Default: text and any files
 block.parcel(name, content?): Parcel            // default: the name alone, a bare "Good"
 block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"
+block.team([a, b, ...], { gives?, messages? }): Participant   // 2 to 6 AIs that do a square together, see "Together"
 block.person: Participant                       // the user
 block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program
 block.arrow(from, to, parcel, options?)
@@ -174,6 +175,28 @@ draws.onGive(async (call, given) => given.files.every((f) => f.name.endsWith(".p
 
 Types for an editor: `focus-workflow.d.ts`, Focus puts it beside the schemes of the tab and of the user.
 
+## Together
+
+Two or more AIs talk a thing over and hand over one result: a sketch made by two, remarks agreed on by three.
+
+```ts
+const pair = block.team([anna, vera], { messages: 12 });            // the first one hands over the result
+const critics = block.team([lev, eva, mark], { gives: eva });        // or the one that gives names
+const makes = pair.does("make the sketch", { shows: [task] });
+const talks = critics.does("discuss the sketch", { shows: [task, sketch] });
+```
+
+- A team is a participant like any other: its squares have arrows, valves, `shows`, `onCall`, `onGive`. One call goes to all of them at once, one parcel comes out. There may be any number of teams in a scheme, an AI
+  may be in several of them and have squares of its own.
+- They hear only each other, in the chat of that square: not the other teams, not the chat of the tab. Files they show each other lie in the call's folder.
+- The one who gives says in the chat what it is going to give; the parcel is taken once each of the others has agreed, or when the `messages` of the call are used up (20 without it; from one for each to 60): then its text says
+  where they differ. Focus tells them all this; the prompts say what each looks at: "you mind the form", "you mind the material". Give them different views, else they only nod.
+- Every message is read by everyone in the team, so a talk of three costs several times what one AI costs. Take a team where opinions matter, one AI where work is to be done.
+- Do not draw a discussion with arrows between single AIs: that is what a team is for, and the user sees it as one square with their names and their talk in it.
+
+The user sees the last lines of every square's chat on the scheme. A click on the square lets it grow: there they read the talk and write to those who work there. An AI alone in its square has that chat too: it says there
+what matters, and the user's words come to it at once, or with its next call. So a square of the user that only asks "any remarks?" is not needed.
+
 ## Series
 
 Twelve labels, eight languages, forty icons: made in one call, and only what is wrong is made again.
@@ -260,4 +283,5 @@ const tests = block.code.does("runs the tests", {
 - A parcel that was refused for its contents is not your business: its giver reads why and gives again.
 - `workflow_state()`: where the run is, its parcels and files. `workflow_stop()`: ends it, the files stay. `workflow_resume()`: goes on with an interrupted one, at the user's word.
 - Show results outside of the squares with `result_windows(files, labels)`: stages side by side, before and after.
+- `workflow_state()` also tells what was said last in the chats of the open squares, by the AIs and by the user.
 - A run spends the user's limits on every AI in it: few AIs, small valves. What code can check (the form of files, quotes against their sources, sums) goes into `onGive`, not to one more AI.

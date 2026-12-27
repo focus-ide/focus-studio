@@ -878,6 +878,10 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   user. A square is one thing it does. Names in `[brackets]` are parcels: what goes along an arrow (a text, pictures, a choice). A dashed
   arrow only brings something along. A counter on a returning arrow ("1/3") is a valve: how many times the work may go back before it goes
   on to the user anyway.
+- **Done together.** A square with several names in it is done by a team: they talk it over in a chat of their own and hand over one common result. Only they hear each other. There may be several teams in a scheme.
+- **The chat of a square.** While AIs are at work in a square its last three messages stand in it, a line each. A click on the square lets it grow: more of the talk (a click on a message shows it whole) and a
+  field to write to those who work there; a click past it, or Esc, makes it small again. An AI alone in its square has such a chat too. The user's words reach the AIs at once; written while the square
+  rests they come with its next call. After the run the talk can still be read.
 - **Squares without an AI** (a cogwheel): the scheme's own calculation, or a program, for example the tests. Which programs and which rights its AIs want without a question
   (commands, the internet) the frame asks once before the first run: "Allow and start"; a changed list or script is asked about again.
 - **"For each"** (a double frame): the same small scheme for every chapter, file or source, several side by side; above it stands how many are through. A click on one shows its course. In a series and
@@ -1000,7 +1004,7 @@ Workflow (see "Workflow"):
 - `workflow_state()`, `workflow_stop()`, `workflow_resume()` (goes on with a run that was interrupted because Focus was closed).
 - `workflow_answer(call, message?, parcel?, text?, pick?, files?)` — pass on the user's decision told in the chat (`message` — the
   number of their message), or words for a stuck participant.
-- `workflow_give(…)` — the only tool of a run's participant: gives its parcel.
+- `workflow_give(…)` and `workflow_say(call, text?, agree?)` — the two tools of a run's participant: gives its parcel; speaks in the chat of its square, without a text reads it.
 
 Other tabs:
 - `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`), `request` — the user's

@@ -21,8 +21,9 @@ export interface FlowAi {
 }
 /** One thing a participant does: a call of it. who: an AI's name, "" = the person. shows: parcels put before it as they are at the
  *  call. asks, checks: the scheme's own code runs before the call and on what was given.
- *  showsAll: parcels put before it with everything given under their names; wait: the user did not answer for so long, then this parcel goes. */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; at: FlowAt }
+ *  showsAll: parcels put before it with everything given under their names; wait: the user did not answer for so long, then this parcel goes.
+ *  team: it is done by several AIs that talk it over in the square's chat, who among them gives the parcel; says: so many messages of AIs a call may have there. */
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -59,12 +60,17 @@ export interface FlowCame { given: number; arrow: string; over?: number }
  *  program or the scheme's own code failed (failed), the run has made as many calls as it may (most). */
 export interface FlowCall {
   id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; state: "waiting" | "open" | "done"; at: number;
-  askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number };
+  askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number; /** Of a team: with whom. */ who?: string };
   /** Which copy of its participant does it. */
   by?: string;
   /** Of a "for each" square: its things. */
   subs?: FlowSub[];
 }
+/** A message in a square's chat. from: an AI's name, "" - the user; call: during which one, none - between them; agrees: with what is to be given. */
+export interface FlowSay { n: number; from: string; text: string; at: number; call?: number; agrees?: true }
+/** The chat of a square, one for the whole run. heard: up to which message each of its AIs knows it. */
+export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
+
 /** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. */
 export interface FlowRun {
   no: number; state: "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number;
@@ -75,6 +81,8 @@ export interface FlowRun {
   counts: Record<string, number>;
   /** What came to a square and waits for its next call. */
   boxes: Record<string, FlowCame[]>;
+  /** The chats of the squares, by their ids. */
+  chats?: Record<string, FlowChat>;
 }
 
 /** What the Workflow frame shows: a scheme of the tab, and its run. changed: the file was edited since the run began, the edit

@@ -45,6 +45,12 @@ type CodeOptions =
   | { command: string[]; exit: (call: Call, ran: Ran) => Worked | Promise<Worked>; in?: "project" | "tab" | "call"; timeout?: number; shows?: Parcel[] };
 
 interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[] }): S }
+interface TeamOptions {
+  /** Who hands over the common result; the first one without it. */
+  gives?: Participant<AiSquare>;
+  /** So many messages of them in one call at most: 20 without it. */
+  messages?: number;
+}
 /** The user; wait: "30m", "12h", "2d", then this bare parcel goes on by itself. */
 interface Person { does(what: string, options?: { shows?: (Parcel | AllOf)[]; wait?: string; then?: Parcel }): PersonSquare }
 /** Everything given under a name, not the last alone. */
@@ -96,6 +102,8 @@ interface Block {
   input(name: string, content?: Content): Parcel;
   parcel(name: string, content?: Content): Parcel;
   ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
+  /** 2 to 6 AIs that do a square together: they talk it over in its chat, one of them gives the common result. */
+  team(members: Participant<AiSquare>[], options?: TeamOptions): Participant<AiSquare>;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
   /** A small scheme for every file, or every line, of a parcel. all: what came out of them, in order. */
   each(name: string, options: { of: Parcel; item?: string; atOnce?: number }, tell: (one: One) => void): Square & { readonly all: Parcel };
