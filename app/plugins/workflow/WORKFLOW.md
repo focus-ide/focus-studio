@@ -445,7 +445,8 @@ const tests = block.code.does("runs the tests", {
   `workflow_answer(call, message, parcel, text, files, pick)`, `message` being the number of their chat message, `pick` the numbers of the chosen files, from 1. For a parcel of words alone `files` are those
   the user put beside them.
 - You are woken when the run ends, is stopped or a call stands. Then the reason says what to do:
-  - the participant cannot go on or gave nothing: `workflow_answer(call, text)` tells it how to go on;
+  - the participant cannot go on or gave nothing: `workflow_answer(call, text)` tells it how to go on. Participants are told to ask you for whatever they miss or do not understand, and they see only their calls: a thing from another tab, an earlier
+    version, what the user meant. Find it yourself and answer with the full paths of the files (`text`), or put them into the folder of the call; ask the user only when you cannot find it;
   - the call could not be made, or its program stopped: `workflow_answer(call, text)` makes it again;
   - the run has made as many calls as `max_calls` lets it: ask the user; `workflow_answer(call, text)` gives it 5 more;
   - the scheme's own check (`onGive`) fails: correct the file, `workflow_stop()`, `workflow_start(name, again: true)`. The run keeps the scheme it began with.

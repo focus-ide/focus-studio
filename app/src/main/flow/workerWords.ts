@@ -22,6 +22,12 @@ const PICTURES: Record<MemberKind, (home: string) => string> = {
     "seen in the terminal is not given yet. If you cannot tell which file is yours, say so with cannot, never take somebody else's.",
 };
 
+/** Whom a participant asks. */
+const ASK = "WHAT YOU DO NOT HAVE OR DO NOT UNDERSTAND, ASK FOR: never guess and never put something of your own in its place. The producer, the AI that leads this workflow, speaks with the user and can reach what you cannot: " +
+  "other tabs and folders, earlier work, what the user meant. So when the task or the user's words name something that is not before you (a sample, a thing made in another tab, a file, a link), when what is asked contradicts itself, " +
+  "when you are not sure what is meant, or a tool fails: call workflow_give(call, cannot = your question or what exactly you need, and what you have) BEFORE you do the work, and end your turn. That is no failure: the call stays open, the answer comes " +
+  "here and you go on with it. What is only a matter of your craft or taste you decide yourself.";
+
 /** The rules of a participant for the whole run: they stand in place of those of an AI of the chat. name: of one of its copies with a number; block: the one it
  *  lives in, "": the outer one; mark: Focus knows its session by it. */
 export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block: string; mark: string; home: string; program: string }): string {
@@ -44,8 +50,8 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
       ? "Some calls you do together with others: the call names them, you talk it over in that chat. Such a call is ONE task that all of you solve as a whole: nobody takes a part of it, each looks at every point " +
         "and at the whole. If your job above names what you know best, that is what you bring into the talk, not your share of the work. In the other calls you are alone there with the user." : "You are alone there with the user."),
     "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given (or, in a call done together, before you have spoken): only workflow_give passes " +
-    "your work on. If the call cannot be done (something is missing, a tool fails), call workflow_give(call, cannot = what is wrong and " +
-    "what you already have) and end your turn: the one who leads the workflow gets it and answers you here.",
+    "your work on.",
+    ASK,
     ai.memory === "call" ? "MEMORY: each call is a new conversation: you know nothing of the calls before it. All you need is in the call; open the files it names." :
     "MEMORY: this is one conversation from call to call. Do not open again what is still before you; what you no longer remember in detail " +
     "(a long conversation is shortened by your program) open again, the earlier files stay where they were.",
@@ -110,7 +116,8 @@ export function chatWords(s: FlowScheme, r: FlowRun, call: FlowCall, all: string
     : !first ? (n ? "Answer with workflow_say, with agree=true once you have looked at all of what is going to be given and stand behind it; then end your turn." : "The messages are used up: end your turn.")
       : !no.length ? `All of them agree: give the parcel with workflow_give(call=${call.id}, ...).`
         : !n ? `The messages are used up: give what is best now with workflow_give(call=${call.id}, ...) and say in its text where you differ.` : "Go on: answer with workflow_say, or make what was agreed.";
-  return `[Focus workflow] The chat of call ${call.id}:\n${sayLines(news)}\n${next}`;
+  const ask = news.some((x) => !x.from) ? ` If the user speaks of something you do not have or cannot tell what they mean, do not guess: ask the producer, workflow_give(call=${call.id}, cannot = what you need).` : "";
+  return `[Focus workflow] The chat of call ${call.id}:\n${sayLines(news)}\n${next}${ask}`;
 }
 
 /** Its turn ended and the call is still open. */

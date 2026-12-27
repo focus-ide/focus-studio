@@ -127,14 +127,14 @@ public sealed class FlowTools(TabContext ctx)
 
     [McpServerTool(Name = Give), McpMeta(ChatTools.AlwaysLoad, true), Description(
         "For a participant of a workflow: give the parcel of a call, the whole result at once. That closes the call; end your turn " +
-        "after it. If the work cannot be done, give cannot instead of a parcel: the call stays open and an answer comes.")]
+        "after it. When something is missing or unclear give cannot instead of a parcel, your question to the one who leads: the call stays open and the answer comes.")]
     public Task<string> GiveParcel(
         [Description("The number of the call, as its text says.")] int call,
         [Description("The name of the parcel, one of those the call allows.")] string? parcel = null,
         [Description("The parcel's text, when it holds one.")] string? text = null,
         [Description("The parcel's files: full paths, in order.")] string[]? files = null,
         [Description("For a parcel that picks: the numbers of the chosen files, from 1.")] int[]? pick = null,
-        [Description("Instead of a parcel: what is in the way, and what is ready.")] string? cannot = null) =>
+        [Description("Instead of a parcel: what you need, do not understand or cannot do, and what is ready.")] string? cannot = null) =>
         Ask(Give, new JsonObject { ["call"] = call, ["parcel"] = parcel, ["text"] = text, ["files"] = List(files), ["pick"] = List(pick), ["cannot"] = cannot });
 
     [McpServerTool(Name = Say), McpMeta(ChatTools.AlwaysLoad, true), Description(
