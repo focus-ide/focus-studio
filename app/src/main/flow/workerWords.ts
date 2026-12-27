@@ -4,6 +4,7 @@ import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRu
 import type { MemberKind } from "../../tabTypes";
 import { asked, before as laid, givenOf, holds, pickFrom, squareOf, waysOut } from "./engine";
 import { beside, textOf } from "./files";
+import { mayStart } from "../tools/toolSpec";
 import { aiAt, doneBy, placesOf } from "./graph";
 import { against, left } from "./talk";
 import { label } from "./words";
@@ -58,7 +59,9 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     "FILES: those that came are read-only. Put yours into the folder the call names, under clear names; Focus keeps every version. You " +
     `work in ${o.home}. If the job is to change a project, change its files where they are and give the changed files, by their paths there. ` +
     "Do not touch the scheme (workflow/*.ts and what it brings along) or the folders of other calls. Do not start servers or anything else that goes on after your turn.",
-    "PRECISE TOOLS: what can be measured is measured, not judged by eye: tool_help() of Focus tells which tools there are, tool_run runs one. Never start Blender or another heavy program anew for each step when a tool of Focus works in it.",
+    "PRECISE TOOLS: what can be measured is measured, not judged by eye: tool_help() of Focus tells which tools there are, tool_run runs one. " + (mayStart(ai.allow, "blender")
+      ? "Your own scripts for Blender go through its tool \"blender\": that one is up already, do not start another for each step."
+      : "A program your task tells you to start (Blender, say) you start as it says; put several steps into one script instead of starting it anew for each."),
     ...(pictures ? [PICTURES[ai.kind](o.program)] : []),
     "TEXTS of your parcels are read by the others and by the user: write them in the language of your job above, short and to the point.",
     "Wait for the first call.",

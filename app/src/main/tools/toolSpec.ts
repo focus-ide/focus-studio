@@ -29,6 +29,9 @@ export interface Settings { checks: Record<string, SetCheck>; set: Record<string
 const LEVELS: Level[] = ["fault", "look", "fact"];
 const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
+/** Was one with these rights allowed to start that program? allow: as a scheme names them, "blender.exe" for "blender" too. */
+export const mayStart = (allow: string[] | undefined, program: string): boolean => !!allow?.some((x) => x.toLowerCase().split(/[ .]/)[0] === program);
+
 /** Every tool of a folder of tools; one that is not whole is left out, why: told by broken. */
 export function toolsIn(root: string, broken?: (id: string, why: string) => void): Tool[] {
   let names: string[] = [];

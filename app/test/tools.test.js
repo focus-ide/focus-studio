@@ -153,6 +153,14 @@ test("the AIs' own calls: files of the tab by their names, the answer beside the
   assert.match(await call({ name: "lines", files: ["no.txt"] }), /no such file: no\.txt/);
   assert.match(await call({ name: "lines", files: ["a.txt"], out: path.join(tmp, "elsewhere") }), /out is a folder inside/);
   assert.match(await call({ name: "lines", files: ["a.txt"], set: "twice" }), /JSON object/);
-  assert.match(await call({ name: "blender", files: ["a.txt"] }), /^Not run: "blender" starts what you hand it/);
+  assert.match(await call({ name: "blender", files: ["a.txt"] }), /^Not run: "blender" starts what you hand it.*run the program in your terminal/);
+  // a participant without the right is sent back to its task, not to the producer; one with it reads the whole help
+  const m = t.members[0], help = (name) => toolCall(t.id, { action: "tool_help", agent: "m1", name });
+  m.worker = { allow: [] };
+  for (const words of [await call({ name: "blender", files: ["a.txt"] }), await help("blender")]) assert.match(words, /do it the way your task says.*Only if your task names no way at all, ask/s);
+  assert.doesNotMatch(await help(""), /- blender:/);
+  m.worker = { allow: ["Blender.exe"] };
+  assert.match(await help("blender"), /^# blender/);
+  assert.match(await help(""), /- blender:/);
   assert.match(await call({ job: 99 }), /no job 99/);
 });

@@ -29,9 +29,9 @@ export function tools(): Tool[] {
 export const toolNamed = (id: string): Tool | undefined => { const dir = roots().map((r) => path.join(r, id)).find((d) => /^[a-z][a-z0-9-]*$/.test(id) && fs.existsSync(path.join(d, "tool.json"))); return dir ? readTool(dir) : undefined; };
 const none = (id: string) => `There is no tool "${id}". There are: ${tools().map((t) => t.spec.id).join(", ") || "none"}.`;
 
-/** The words for a tool: when to take it, what can be set in it. Without an id: which there are. */
-export function toolHelp(id: string | undefined, lang: string): string {
-  if (!id) return ["Precise tools: each measures or makes one thing, the same way every time. tool_help(name) tells how one is used.", ...tools().map((t) => `- ${t.spec.id}: ${word(t, lang, "about") ?? word(t, lang, "name") ?? ""}`)].join("\n");
+/** The words for a tool: when to take it, what can be set in it. Without an id: which there are. may: is it one the asker can call; the others are not named. */
+export function toolHelp(id: string | undefined, lang: string, may: (id: string) => boolean = () => true): string {
+  if (!id) return ["Precise tools: each measures or makes one thing, the same way every time. tool_help(name) tells how one is used.", ...tools().filter((t) => may(t.spec.id)).map((t) => `- ${t.spec.id}: ${word(t, lang, "about") ?? word(t, lang, "name") ?? ""}`)].join("\n");
   const t = toolNamed(id);
   if (!t) return none(id);
   const { spec } = t, say = (k: string) => word(t, lang, k) ?? "", blender = spec.env === "blender";

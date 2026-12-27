@@ -7,6 +7,7 @@ import { uiLang } from "../core/strings";
 import { aiOf, type Member, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
 import { SCRATCH } from "../tabs/tabScratch";
 import { runTool, SHEET, toolHelp, toolNamed } from "./toolHost";
+import { mayStart } from "./toolSpec";
 
 /** So long a call waits for its answer: the AIs' programs give up after a minute. So many jobs of one tab go on at the same time. */
 const WAIT_MS = 45_000, MOST = 8;
@@ -36,8 +37,16 @@ function settings(v: unknown): Record<string, unknown> | undefined | string {
   try { const o = typeof v === "string" ? JSON.parse(v) : v; if (o && typeof o === "object" && !Array.isArray(o)) return o; } catch { /* no JSON */ }
   return `set is a JSON object, e.g. {"only": ["holes"]}; got ${String(v).slice(0, 80)}.`;
 }
-/** A tool that starts what it is handed goes past the questions the user is asked before an AI runs something: only for one that was allowed that very program. */
-const mayRun = (m: Member, program: string) => !!m.worker?.allow.some((x) => x.toLowerCase().split(/[ .]/)[0] === program);
+/** A tool that starts what it is handed goes past the questions the user is asked before an AI runs something: only for one that was allowed that very program. The words for
+ *  the others; "": it may. A participant's task may well have a way of its own to start the program: that one stays open, the refusal must not stop the work. */
+function barred(m: Member, name: string): string {
+  const runs = toolNamed(name)?.spec.runs;
+  if (!runs || mayStart(m.worker?.allow, runs)) return "";
+  if (m.worker) return `"${name}" is not for you: it starts what it is handed, and that takes a right your job does not name. This stops nothing else: do it the way your task says, with the program, script or command it names for this. ` +
+    "Only if your task names no way at all, ask: workflow_give(call, cannot = what you need it for).";
+  return `"${name}" starts what you hand it, and what an AI starts the user has to allow: run the program in your terminal, where the user is asked. In a workflow a square may call it, block.code.does("…", { tool: "${name}", … })` +
+    `${runs === "*" ? "" : `, and a participant with allow: ["${runs}"]`}.`;
+}
 
 async function waited(id: number, j: Job): Promise<string> {
   const text = await Promise.race([j.answer, new Promise<undefined>((ok) => setTimeout(ok, WAIT_MS, undefined))]);
@@ -50,7 +59,10 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   const t = tabs.get(id), m = aiOf(id, String(msg?.agent ?? "")), name = String(msg?.name ?? "").trim();
   if (!t) return TAB_GONE;
   if (!m) return "You are not in this tab any more.";
-  if (msg.action === "tool_help") return toolHelp(name || undefined, uiLang());
+  if (msg.action === "tool_help") {
+    const no = name && barred(m, name);
+    return no && m.worker ? no : (no ? `${no}\n\n` : "") + toolHelp(name || undefined, uiLang(), m.worker ? (id) => !barred(m, id) : undefined);
+  }
   if (msg.action !== "tool_run") return `Focus does not know the request "${msg.action}".`;
   if (Number(msg.job) > 0) {
     const j = jobs.get(Number(msg.job));
@@ -59,18 +71,17 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   const tool = toolNamed(name), set = settings(msg.set);
   if (!tool) return toolHelp(name || undefined, uiLang());
   if (typeof set === "string") return set;
-  const { runs } = tool.spec, right = runs === "*" ? "" : `allow: ["${runs}"]`;
-  if (runs && !mayRun(m, runs)) return `Not run: "${name}" starts what you hand it, and what an AI starts the user has to allow. A square of a workflow may call it, block.code.does("…", { tool: "${name}", … })${right ? `, and a participant with ${right}` : ""}. ` +
-    (m.worker ? "You have no such right: say what you need with workflow_give(call, cannot)." : "Here run the program in your terminal, where the user is asked.");
+  const no = barred(m, name);
+  if (no) return `Not run: ${no}`;
   const list = (Array.isArray(msg.files) ? msg.files : []).map(String).filter((x: string) => x.trim()), files = list.map((x: string) => found(t, x)), lost = list.filter((_x: string, i: number) => !files[i]);
   if (lost.length) return `Not run: there is no such file: ${lost.join(", ")}. Give full paths, or paths from the tab's folder (${t.home}).`;
   const out = answerDir(t, String(msg.out ?? "").trim(), name);
   if (!out) return `Not run: out is a folder inside of ${roots(t).join(" or ")}.`;
   if ([...jobs.values()].filter((j) => j.tab === id && !j.over).length >= MOST) return `Not run: ${MOST} jobs of this tab are at work already. Wait for one of them.`;
-  const no = ++last, j: Job = { tab: id, tool: name, from: Date.now(), answer: Promise.resolve("") };
+  const nr = ++last, j: Job = { tab: id, tool: name, from: Date.now(), answer: Promise.resolve("") };
   j.answer = runTool({ tool: name, files, set, sheets: [path.join(t.project || t.home, SHEET)], out, lang: uiLang() }).then(
     (r) => `${r.text}\n\n${[...r.files, ...r.images].length ? `Files in ${out}: ${[...r.files, ...r.images, "report.json"].join(", ")}` : `All of it exactly: ${path.join(out, "report.json")}`}. ${r.seconds} s.`,
     (e) => `Not done. ${e instanceof Error ? e.message : e}`).finally(() => { j.over = true; });
-  jobs.set(no, j);
-  return waited(no, j);
+  jobs.set(nr, j);
+  return waited(nr, j);
 }
