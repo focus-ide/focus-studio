@@ -829,8 +829,8 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   assert.doesNotMatch(told.at(-1)[1], /together with/);
   assert.equal(await run.sayByPerson("team", 1, l.s.squares[0].id, undefined, "next time in verse"), "");
   assert.match(run.sayByWorker("team", of("Cid").id, 102, "short enough", false), /the user sees it/);
-  assert.match(await given("team", of("Cid"), 102, { parcel: "Ok" }), /^Not taken yet[\s\S]*#2, THE USER, at "write together": next time in verse/); // whomever they said it to, it holds for the work
-  await given("team", of("Cid"), 102, { parcel: "Ok" });
+  assert.equal(of("Cid").worker.talk.due(), false); // said at another square: it comes to this one with its next call
+  assert.match(await given("team", of("Cid"), 102, { parcel: "Ok" }), /^Taken/);
   assert.match(await run.giveByPerson("team", 103, { parcel: "More", text: "", along: [] }), /text is empty/);
   assert.equal(await run.giveByPerson("team", 103, { parcel: "More", text: "", along: [{ path: pic }] }), ""); // a picture says it without words
   assert.deepEqual([l.r.givens.at(-1).files.length, l.r.givens.at(-1).along[0].name], [0, "mark.png"]);
@@ -1411,6 +1411,7 @@ test("a word to several runs at once: those at work are typed it, what was made 
   const told_ = says(t, { quote: "No rhymes, please!", text: "in both", files: [pic] }), early = given(t.id, of("Ann-1"), 101, { parcel: "Note", text: "it rhymes" });
   assert.match(await early, /^Not taken yet\.\nThis was said while you were at it, it holds for your work:\n  #1, THE USER, passed on by Claude John, who leads the run, to all: "No rhymes, please!" - in both\n  files with it:\n  1\. .*chat.cat\.png/);
   assert.match(await told_, /^Run 1 \("One"\): it is #1 there\.[\s\S]*\nRun 2 \("Two"\): it is #1 there\. All the others/);
+  assert.equal(a.r.calls[0].basis.Ann, 1);
   assert.match(await says(t, { runs: [1], text: "short lines" }), /At work now, told at once: Ann-1\./);
   const typed = of("Ann-1").worker.talk.take();
   assert.match(typed.text, /^\[Focus workflow\] About call 101: this was said while you are at it\. It holds for this call:\n  #2, Claude John, who leads the run \(not the user's own words\), to all: short lines\nGo on/);

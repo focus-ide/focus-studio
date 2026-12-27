@@ -53,7 +53,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given (or, in a call done together, before you have spoken): only workflow_give passes " +
     "your work on.",
     "THE CASE: when the user has said something on the way, or there are remarks on the work, a call begins with THE CASE: their words by numbers (#1, #2), whomever they were said to, the version of the work and what is open. It holds for you as the task does. " +
-    "New words of theirs are typed in here while you work; if they come just as you give, the answer is 'Not taken yet' with the words in it: change what they change and give again, or at once if you had them in mind already. " +
+    "What they say to all while you work is typed in here; if they come just as you give, the answer is 'Not taken yet' with the words in it: change what they change and give again, or at once if you had them in mind already. " +
     "Remarks go with the parcel in points of workflow_give, each by itself: what is wrong and where; a number of a remark that is there already keeps it apart from new ones.",
     ASK,
     ai.memory === "call" ? "MEMORY: each call is a new conversation: you know nothing of the calls before it. All you need is in the call; open the files it names." :

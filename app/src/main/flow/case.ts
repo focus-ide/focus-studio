@@ -53,6 +53,8 @@ export function wordsFor(s: FlowScheme, r: FlowRun, p: Part): Word[] {
 }
 /** What was said since a participant took up its call, or was told of it last. What it made without knowing that is not taken yet. (A call of an earlier Focus tells nothing of that.) */
 export const newsFor = (s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string): Word[] => (c.basis ? wordsFor(s, r, p).filter((w) => w.no > (c.basis![who] ?? 0)) : []);
+/** Words that reach a call while it is under way: those to all, or to all of its thing, and those in the chat of its own square. What was said at another part of the work comes with the next call. */
+export const reaches = (p: Part, c: FlowCall, w: Word): boolean => !w.square || (w.given === undefined && w.square === c.square && w.thing === thingOf(p));
 /** It has them now: with the call itself, or with the refusal that named them. Not when they were just typed to it: it may be giving at that very moment. */
 export function knows(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string): number {
   const last = wordsFor(s, r, p).at(-1)?.no ?? 0;

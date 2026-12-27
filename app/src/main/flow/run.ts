@@ -26,7 +26,7 @@ import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { closedAt } from "../window/windowState";
-import { entered, gateWay, judged, knows, lookedAt, newsFor, remarksOf, tell as noted, thingOf, type Word, wordsFor, wordsOf as numbered, wrongPoints } from "./case";
+import { entered, gateWay, judged, knows, lookedAt, newsFor, reaches, remarksOf, tell as noted, thingOf, type Word, wordsFor, wordsOf as numbered, wrongPoints } from "./case";
 import { caseText, coverOf, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
@@ -792,14 +792,14 @@ function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
 
 /** Said in the chat of the very square of a call: that is typed as the talk there. */
 const saidHere = (l: Live, c: FlowCall, w: Word) => w.given === undefined && w.square === c.square && w.thing === thingOf(at(l, c));
-/** What was said elsewhere and holds for a call, and its participant was not typed yet. */
-const toType = (l: Live, c: FlowCall, m: Member): Word[] => newsFor(l.s, l.r, at(l, c), c, as(m)).filter((w) => w.no > (l.asks.get(c.id)?.told?.[as(m)] ?? 0) && !saidHere(l, c, w));
-/** When something was said elsewhere last that holds for a call: what its team agreed on before that does not count any more. */
-const sinceOf = (l: Live, c: FlowCall) => wordsFor(l.s, l.r, at(l, c)).filter((w) => !saidHere(l, c, w)).reduce((n, w) => Math.max(n, w.at), 0);
-/** What a participant could not know as it gave: it is told so once, for all of it. "": there is nothing. */
+/** What was said to all while a call is under way, and its participant was not typed yet. */
+const toType = (l: Live, c: FlowCall, m: Member): Word[] => newsFor(l.s, l.r, at(l, c), c, as(m)).filter((w) => w.no > (l.asks.get(c.id)?.told?.[as(m)] ?? 0) && reaches(at(l, c), c, w) && !saidHere(l, c, w));
+/** When something was said to all last that holds for a call: what its team agreed on before that does not count any more. */
+const sinceOf = (l: Live, c: FlowCall) => wordsFor(l.s, l.r, at(l, c)).filter((w) => reaches(at(l, c), c, w) && !saidHere(l, c, w)).reduce((n, w) => Math.max(n, w.at), 0);
+/** What a participant could not know as it gave: it is told so once, and with it what was said elsewhere meanwhile, though that alone does not hold the parcel up. "": there is nothing. */
 function late(l: Live, c: FlowCall, who: string): string {
   const p = at(l, c), q = squareOf(p.s, c.square)!, was = c.basis?.[who] ?? 0, words = newsFor(l.s, l.r, p, c, who), says = unheard(p.r, q.id, who);
-  if (!words.length && !says.some((x) => (x.from ? !x.agrees : (x.word ?? Infinity) > was))) return "";
+  if (!words.some((w) => reaches(p, c, w)) && !says.some((x) => (x.from ? !x.agrees : (x.word ?? Infinity) > was))) return "";
   hear(p.r, q.id, who);
   knows(l.s, l.r, p, c, who);
   return lateWords(says, wordLines(l.s, words.filter((w) => !says.some((x) => x.word === w.no))));
@@ -1083,7 +1083,6 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quot
   if (outer && p.r.state === "done") { through(l, outer); return ""; }
   if (l.r.state !== "running") { finish(l); return ""; }
   step(l);
-  if (!whoOf(l, c)) typeAll(l); // the user's words hold for those at work beside it too
   return "";
 }
 
