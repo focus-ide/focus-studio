@@ -11,6 +11,9 @@ const told = [];
 members.startMember = (m) => { m.pty = { pid: 0, write() {}, kill() {} }; m.up = true; };
 members.stopMember = (m) => { m.pty = undefined; return []; };
 input.memberSend = (m, text) => told.push([m.name, text]);
+/** The conversations that are not on this computer; every other one is. */
+const lost = new Set();
+members.conversationAt = (m) => (m.session && !lost.has(m.session) ? 1 : undefined);
 processes.findExecutable = () => "claude.exe";
 main("members/codexProgram").findCodex = () => "codex.exe";
 main("members/geminiProgram").findGemini = () => "agy.exe";
@@ -18,6 +21,7 @@ const { build, callView } = main("flow/build");
 const { givenOf } = main("flow/engine");
 const { openScheme } = main("flow/scheme"); // the real one, with a process of its own
 main("flow/scheme").openScheme = async (_home, file, as) => {
+  if (as === undefined && !fs.existsSync(file)) return { file, source: "", faults: [{ text: "The file cannot be read" }], code: async () => ({}), end() {} };
   const source = as ?? fs.readFileSync(file, "utf8"), b = build(source);
   return { ...b, file, source, end() {}, code: async (on, r, call, given, ran) => {
     const view = callView(call, call.came.map((c) => givenOf(r, c.given)), r.givens);
@@ -247,6 +251,120 @@ test("a run that Focus's end interrupted goes on: what was given stays, the call
   assert.match(await given("t5", t.workers[0], 103, { parcel: "Note", text: "second" }), /^Taken/);
   await run.giveByPerson("t5", 104, { parcel: "Ok" });
   assert.equal(on.r.state, "done");
+});
+
+test("a participant whose conversation is not there begins anew with the whole call; so does one whose program does not come up with it", async () => {
+  const t = writing("gone1"), l = await run.startRun(t, "Notes", "m1", { text: "the task", files: [] });
+  await turn();
+  await given(t.id, t.workers[0], 101, { parcel: "Note", text: "first" });
+  await run.giveByPerson(t.id, 102, { parcel: "More", text: "longer" });
+  await turn();
+  await run.sayByPerson(t.id, 1, l.r.calls[2].square, undefined, "and in verse");
+  assert.match(run.sayByWorker(t.id, t.workers[0].id, 103, "", false), /in verse/); // it has heard that
+  t.workers[0].session = "talk-gone";
+  run.flowClosed(t.id);
+  lost.add("talk-gone");
+  await run.openFlow(t, "Notes");
+  told.length = 0;
+  const on = await run.resumeRun(t, "m1"), [ann] = t.workers, call = on.r.calls[2], whole = /Call 103[\s\S]*earlier conversation of this run is lost[\s\S]*the task[\s\S]*first[\s\S]*longer[\s\S]*in verse/;
+  assert.equal(ann.session, undefined);
+  assert.match(told[0][1], whole);
+  // its program stops: once more with the conversation, then with a new one, then the one who leads is told
+  const falls = () => { ann.pty = undefined; told.length = 0; run.flowLimits(); return [!!ann.pty, ann.session, call.trouble?.k]; };
+  ann.session = "talk-broken";
+  assert.deepEqual(falls(), [true, "talk-broken", undefined]);
+  assert.deepEqual(falls(), [true, undefined, undefined]);
+  assert.match(told[0][1], whole);
+  ann.session = "talk-new";
+  assert.deepEqual(falls(), [false, "talk-new", "failed"]);
+  run.stopRun(t.id);
+});
+
+test("a tab goes to another computer with its unfinished runs: their participants go on with the conversations that came along", async () => {
+  const { exportInfo, exportTab, importTab } = main("tabs/tabArchive");
+  const homesOf = (name) => ({ claudeProjects: path.join(tmp, name, "claude"), codexHome: path.join(tmp, name, "codex") }), here = homesOf("pc1"), there = homesOf("pc2");
+  const t = addTab("moves1", [["m1", "claude", "John"]]), flow = places.tabRoot(t.home), put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  put(path.join(flow, "Trio.ts"), `export default (flow) => {
+  const block = flow.block("Trio"), task = block.input("Task", { text: true, files: [0, 1] }), note = block.parcel("Note", { text: true }), seen = block.parcel("Seen", { text: true }), told = block.parcel("Told", { text: true }), ok = block.parcel("Ok"), more = block.parcel("More", { text: true });
+  const writes = block.ai("claude", { name: "Ann", prompt: "write" }).does("writes"), looks = block.ai("codex", { name: "Bob", prompt: "look" }).does("looks"), tells = block.ai("gemini", { name: "Gil", prompt: "tell" }).does("tells"), reads = block.person.does("reads");
+  block.arrow(block.start, writes, task); block.arrow(writes, looks, note); block.arrow(looks, tells, seen); block.arrow(tells, reads, told);
+  block.arrow(reads, writes, more, { button: "More" }); block.arrow(reads, block.end, ok, { button: "Accept" });
+};`);
+  put(path.join(flow, "Trio", "rules.md"), "the rules");
+  put(path.join(flow, "Trio", "node_modules", "x.js"), "a part of it");
+  put(path.join(t.home, "photo.png"), "a photo");
+  const ids = { Ann: "aaaaaaaa-0000-4000-8000-000000000001", Bob: "bbbbbbbb-0000-4000-8000-000000000002", Gil: "cccccccc-0000-4000-8000-000000000003", over: "dddddddd-0000-4000-8000-000000000004" };
+  const { claudeProjectDir, findCodexRollout } = main("tabs/tabArchive");
+  for (const id of [ids.Ann, ids.over]) put(path.join(claudeProjectDir(here.claudeProjects, t.home), `${id}.jsonl`), "{}\n");
+  put(path.join(here.codexHome, "sessions", "2030", "01", "01", `rollout-2030-01-01T10-00-00-${ids.Bob}.jsonl`), `${JSON.stringify({ type: "session_meta", payload: { cwd: t.home } })}\n{}\n`);
+  const start = (title) => run.startRun(t, "Trio", "m1", { text: title, files: ["photo.png"] }, undefined, { title, atOnce: 1 }), of = (tab, name) => tab.workers.find((m) => m.name === name);
+  const goes = async (tab, no, word) => { for (const [i, [who, parcel]] of [["Ann", "Note"], ["Bob", "Seen"], ["Gil", "Told"]].entries()) { assert.match(await given(tab.id, of(tab, `${who}-${no}`), tab.next + i, { parcel, text: word }), /^Taken/); await turn(); } tab.next += 3; };
+  // one is over, one at work, one in the queue
+  await start("One");
+  await turn();
+  t.next = 101;
+  await goes(t, 1, "x");
+  for (const m of t.workers) m.session = ids.over;
+  await run.giveByPerson(t.id, 104, { parcel: "Ok" });
+  await start("Two");
+  await start("Three");
+  await turn();
+  t.next = 201;
+  await goes(t, 2, "the first word");
+  for (const who of ["Ann", "Bob", "Gil"]) Object.assign(of(t, `${who}-2`), { session: ids[who], ...(who === "Gil" ? {} : { sub: "" }) });
+  await run.giveByPerson(t.id, 204, { parcel: "More", text: "longer" });
+  await turn();
+  run.keepRuns(t.id);
+  put(path.join(t.home, ".duo", "state.json"), JSON.stringify({ msgs: [{ n: 1, from: "user", text: "hello", at: 1 }], members: [{ id: "m1", kind: "claude", name: "John" }], flow: "Trio" }));
+  assert.deepEqual((await exportInfo(t.home, here)).runs, { n: 2, all: 3, goes: 2 });
+  const zip = path.join(tmp, "moves1.zip"), pack = (withMemory) => exportTab({ dir: t.home, out: zip, title: "Moves", withMemory, homes: here, focusVersion: "0.0.0" });
+  const talks = (dir, no) => JSON.parse(fs.readFileSync(path.join(dir, "workflow", "runs", String(no), "run.json"), "utf8")).talks;
+  await pack(false); // (so are the archives in which the participants have no conversations)
+  assert.deepEqual(talks((await importTab({ zip, root: path.join(tmp, "pc0"), homes: there })).dir, 2), {});
+  await pack(true);
+  const back = await importTab({ zip, root: path.join(tmp, "pc2", "tabs"), homes: there });
+  assert.deepEqual([back.notes, talks(back.dir, 2)], [[], { Ann: { session: ids.Ann }, Bob: { session: ids.Bob } }]);
+  assert.equal(fs.existsSync(path.join(claudeProjectDir(there.claudeProjects, back.dir), `${ids.Ann}.jsonl`)), true);
+  assert.equal(JSON.parse(fs.readFileSync(findCodexRollout(there.codexHome, ids.Bob), "utf8").split("\n")[0]).payload.cwd, back.dir);
+  assert.deepEqual(fs.readdirSync(path.join(there.claudeProjects, fs.readdirSync(there.claudeProjects)[0])), [`${ids.Ann}.jsonl`]); // nothing of the run that is over
+  // a second copy beside a tab that works in them leaves them to it
+  assert.deepEqual(talks((await importTab({ zip, root: path.join(tmp, "pc2", "tabs"), homes: there })).dir, 2), {});
+  run.flowClosed(t.id);
+  // in the new place, without the scheme's file even: everything stands as after Focus was closed, and goes on
+  for (const x of ["Trio.ts", "Trio"]) fs.rmSync(path.join(back.dir, "workflow", x), { recursive: true });
+  assert.throws(() => fs.writeFileSync(path.join(back.dir, "workflow", "runs", "2", "folder", "rules.md"), "x"), { code: "EPERM" });
+  const to = addTab("moves2", [["m1", "claude", "John"]]);
+  to.home = to.project = back.dir;
+  Object.assign(tabState(to.id), { flow: "Trio", flowAtOnce: 1 });
+  assert.deepEqual((await run.flowSeen(to.id)).copies.map((c) => c.state), ["done", "cut", "queued"]);
+  told.length = 0;
+  const on = await run.resumeRun(to, "m1");
+  assert.equal(on.r?.state, "running", String(on));
+  assert.equal(on.r.givens[0].files[0].path, path.join(back.dir, "workflow", "runs", "2", "input", "photo.png"));
+  assert.equal(of(to, "Ann-2").session, ids.Ann);
+  assert.doesNotMatch(told[0][1], /conversation of this run is lost/);
+  to.next = 205;
+  await goes(to, 2, "the second word");
+  assert.deepEqual(["Bob-2", "Gil-2"].map((n) => of(to, n).session), [ids.Bob, undefined]);
+  assert.match(told.find(([who]) => who === "Gil-2")[1], /conversation of this run is lost[\s\S]*the first word[\s\S]*the second word/);
+  await run.giveByPerson(to.id, 208, { parcel: "Ok" });
+  await until(() => told.at(-1)[0] === "Ann-3");
+  assert.deepEqual(run.flowShot(to.id).copies.map((c) => c.state), ["done", "done", "running"]);
+  run.stopRun(to.id);
+});
+
+test("a command whose program is not on this computer: the call stands and names it, the run goes on", async () => {
+  const t = addTab("noexe", [["m1", "claude", "John"]]), exe = path.join(tmp, "nowhere", "tool.exe");
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Tool.ts"), `export default (flow) => {
+  const block = flow.block("Tool"), task = block.input("Task", { text: true }), ok = block.parcel("Ok");
+  const checks = block.code.does("checks", { command: [${JSON.stringify(exe)}, "x"], in: "tab", exit: () => ({ parcel: ok }) });
+  block.arrow(block.start, checks, task); block.arrow(checks, block.end, ok);
+};`);
+  const l = await run.startRun(t, "Tool", "m1", { text: "x", files: [] });
+  await until(() => l.r.calls[0].trouble);
+  assert.deepEqual([l.r.state, l.r.calls[0].state, l.r.calls[0].trouble.k, l.r.calls[0].trouble.text], ["running", "waiting", "failed", `There is no program "${exe}" on this computer.`]);
+  run.stopRun(t.id);
 });
 
 test("copies of a scheme: so many work at once, the rest wait in a queue; each has its AIs, its calls, its number", async () => {
@@ -672,7 +790,12 @@ test("an AI's program is closed when the work has left its block, or it has noth
   };
   await next("Ann @ Model", "Form");
   assert.deepEqual([l.workers.get("Max @ Shape").kind, on()], ["gemini", ["Ann @ Model", "Max @ Shape"]]);
+  seat("Max @ Shape").busy = true; // it gave, but its turn does not end
   await next("Max @ Shape", "Good");
+  assert.deepEqual(on(), ["Ann @ Model", "Max @ Shape"]);
+  later = 31_000;
+  run.flowLimits();
+  seat("Max @ Shape").busy = false;
   // the work has left "Shape", not "Model"
   assert.deepEqual(on(), ["Ann @ Model"]);
   await next("Ann @ Model", "Coat");

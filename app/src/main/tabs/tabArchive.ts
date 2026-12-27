@@ -18,7 +18,8 @@ import * as yauzl from "yauzl";
 import * as yazl from "yazl";
 import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/boardStore";
 import { newest } from "../core/safeFile";
-import type { AiMemory, HeavyPart, MemberKind, PartChoice } from "../../tabTypes";
+import { runsOf, settleRuns } from "../flow/runsAlong";
+import type { AiMemory, HeavyPart, MemberKind, PartChoice, RunsMemory } from "../../tabTypes";
 import { SCRATCH, SCRATCH_SEEN } from "./tabScratch";
 import { goesAlong, heavyParts } from "./tabWeight";
 
@@ -38,7 +39,7 @@ const STORED = /\.(jpe?g|png|gif|webp|avif|heic|mp[34]|m4a|aac|webm|mov|mkv|ogg|
 export interface AgentMemory { session: string; at: number; file: string }
 export interface ArchiveManifest {
   format: number; app: string; focusVersion: string; title: string; folder: string; exportedAt: string; sourceDir: string;
-  /** Every AI's conversation; claude and codex: an archive with one of each. */
+  /** Every AI's conversation, those of the participants of unfinished workflow runs too; claude and codex: an archive with one of each. */
   memory?: (AgentMemory & { kind: Kind })[];
   claude?: AgentMemory; codex?: AgentMemory;
   /** Files (besides state.json) whose paths into the tab's folder were written as "<duo>…" (the board's links, if any). */
@@ -98,6 +99,8 @@ function aisOf(st: Record<string, unknown>): { kind: MemberKind; name: string; i
 function sessionsOf(st: Record<string, unknown>): { kind: Kind; id: string; sub?: string }[] {
   return aisOf(st).filter((x): x is { kind: Kind; name: string; id: string } => !!x.id && x.kind !== "gemini");
 }
+/** ... and those of the participants of its unfinished workflow runs. */
+const talksIn = (dir: string) => runsOf(dir).talks.filter((x): x is { kind: Kind; id: string; sub?: string } => !!validId(x.id) && x.kind !== "gemini");
 function findSession(homes: AgentHomes, s: { kind: Kind; id: string; sub?: string }, dir: string): string | undefined {
   const own = s.sub ? homes.subs?.[s.sub] : undefined;
   if (s.sub && !own) return undefined; // its subscription is deleted, its conversations with it
@@ -192,7 +195,9 @@ export async function walkTree(root: string, skip: (rel: string, name: string, a
 
 /** A project branch's copy (git's linked worktree: its .git is a file): it belongs to a repository of this computer. */
 export const isCopy = (abs: string) => { try { return fs.statSync(path.join(abs, ".git")).isFile(); } catch { return false; } };
-const leftOut = (rel: string, name: string, abs: string) => SKIP_ANY.has(name) || SKIP_TOP.has(rel) || (!rel.includes("/") && isCopy(abs));
+/** A run's copy of its scheme's folder goes whole: the run compares it with what it was. */
+const RUNS_COPY = /^workflow\/runs\/\d+\/folder\//;
+const leftOut = (rel: string, name: string, abs: string) => (SKIP_ANY.has(name) && !RUNS_COPY.test(rel)) || SKIP_TOP.has(rel) || (!rel.includes("/") && isCopy(abs));
 
 /** The tab's files for an export: without the heavy folders left out; of the board's pictures (.duo/board/) only those its
  *  scene uses, and not the old-format copy of the scene kept when the board moved to picture files. */
@@ -218,16 +223,17 @@ const withoutSubs = (st: Record<string, unknown>) => {
 };
 
 /** What an export of the tab takes: its files' bytes and count with every heavy folder, these folders, the bytes of .tmp that stay
- *  here, and each of its AIs: whether its conversation can go along. */
-export interface ExportInfo { bytes: number; files: number; tmp: number; parts: HeavyPart[]; ais: AiMemory[] }
+ *  here, each of its AIs: whether its conversation can go along, and the same of its unfinished workflow runs. */
+export interface ExportInfo { bytes: number; files: number; tmp: number; parts: HeavyPart[]; ais: AiMemory[]; runs?: RunsMemory }
 export async function exportInfo(dir: string, homes: AgentHomes): Promise<ExportInfo> {
   const list = await tabTree(path.resolve(dir));
   let st: Record<string, unknown> = {};
   try { st = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const ais = aisOf(st).map(({ kind, name, id, sub }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!findSession(homes, { kind, id, sub }, dir) }));
+  const { n, talks } = runsOf(dir), runs = talks.length ? { n, all: talks.length, goes: talksIn(dir).filter((x) => findSession(homes, x, dir)).length } : undefined;
   const page = (st.result as { target?: unknown } | undefined)?.target, rel = typeof page === "string" && path.isAbsolute(page) ? path.relative(dir, page) : "";
   const keep = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : undefined;
-  return { bytes: list.bytes, files: list.files.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(list.files, keep), ais };
+  return { bytes: list.bytes, files: list.files.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(list.files, keep), ais, runs };
 }
 
 export interface ExportOptions {
@@ -250,7 +256,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   };
   const memory: Item[] = [];
   if (o.withMemory) {
-    for (const s of sessionsOf(state)) {
+    for (const s of [...sessionsOf(state), ...talksIn(dir)]) {
       const file = findSession(o.homes, s, dir);
       if (!file) continue;
       const st = fs.statSync(file), rel = s.kind === "claude" ? `__focus/claude/${s.id}.jsonl` : `__focus/codex/${path.basename(file)}`;
@@ -501,12 +507,15 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     await renameRetry(staging, dir);
     staging = undefined;
     // the conversations first: an AI goes on only with one that came along, not with one another tab here has already
-    const own = new Set<string>();
+    const own = new Set<string>(), kept: string[] = [];
     for (const a of memoryOf(m)) {
       const said = await (a.kind === "claude" ? placeClaude : placeCodex)(zf, entries, a, dir, o.homes, counted);
-      if (!said.length || (said.every((x) => x.code.endsWith("Kept")) && !usedElsewhere(a.session, o.root, dir, m.sourceDir))) own.add(a.session);
-      notes.push(...said);
+      if (!said.length) own.add(a.session); else if (said.every((x) => x.code.endsWith("Kept"))) kept.push(a.session);
+      notes.push(...said.filter((x) => !notes.some((y) => y.code === x.code && y.vars?.error === x.vars?.error))); // (a workflow has many participants)
     }
+    const used = usedElsewhere(kept, o.root, dir, m.sourceDir);
+    for (const id of kept) if (!used.has(id)) own.add(id);
+    settleRuns(dir, own);
     // the chat's images and clips, the result's page: "<duo>/..." -> the new place (the state keeps its old time)
     const sf = path.join(dir, ".duo", "state.json");
     try {
@@ -536,14 +545,20 @@ function onlyOwn(st: Record<string, unknown>, own: Set<string>): Record<string, 
   if (Array.isArray(st.members)) for (const x of st.members) if (x && typeof x === "object" && !has(x.session)) delete x.session;
   return st;
 }
-/** Another tab of this computer works in this conversation: two of them in one would write over each other. */
-function usedElsewhere(session: string, root: string, dir: string, source: unknown): boolean {
+/** In which of these conversations another tab of this computer works, its chat or an unfinished run: two of them in one would write over each other. */
+function usedElsewhere(ids: string[], root: string, dir: string, source: unknown): Set<string> {
+  const used = new Set<string>();
+  if (!ids.length) return used;
   let near: string[] = [];
   try { near = fs.readdirSync(root).map((d) => path.join(root, d)); } catch { /* none */ }
-  return [...near, ...(typeof source === "string" ? [source] : [])].some((d) => {
-    if (key(d) === key(dir)) return false;
-    try { return fs.readFileSync(path.join(d, ".duo", "state.json"), "utf8").includes(`"${session}"`); } catch { return false; }
-  });
+  for (const d of [...near, ...(typeof source === "string" ? [source] : [])]) {
+    if (key(d) === key(dir)) continue;
+    const talks = new Set(runsOf(d).talks.map((x) => x.id));
+    let state = "";
+    try { state = fs.readFileSync(path.join(d, ".duo", "state.json"), "utf8"); } catch { /* no tab */ }
+    for (const id of ids) if (talks.has(id) || state.includes(`"${id}"`)) used.add(id);
+  }
+  return used;
 }
 
 /** A project the tab worked in that is not on this computer: the tab opens in its own folder. */

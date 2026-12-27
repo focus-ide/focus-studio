@@ -114,6 +114,7 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   recorded of a folder goes with its `.git`) and the checkbox for the AIs' memory (on by default): their
   conversations go in too - the file then holds the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
   ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
+  The same holds for the participants of workflow runs that are not over (a line says how many of them keep their memory); one without it gets its task anew. Of finished and stopped runs only the files go.
   Subscriptions do not go along: on the other computer the AIs work under the login that is there.
 - **Temporary files** live in `.tmp` of the tab's folder: the AIs put there what may go at any moment (check shots, tries,
   intermediate builds). Focus deletes from it what nobody touched for a week (a folder moved into it gets its week from then; a
@@ -121,7 +122,9 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   chat asks one of the AIs to move there what is temporary.
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
-  is, and when another tab here works in it, the AI of the new tab starts from the chat's summary. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
+  is, and when another tab here works in it, the AI of the new tab starts from the chat's summary. A workflow run
+  that was going on stands there as interrupted, "Go on" in the frame's head goes on with it, the queue waits as it did; the programs its scheme starts have to be on that computer. A workflow from the user's own folder
+  does not go along as a file: its unfinished runs go on, for new ones copy the file. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
   one (over 2 GB unpacked) asks first.
 
 ## The AIs of a tab

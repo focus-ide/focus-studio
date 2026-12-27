@@ -43,6 +43,11 @@ export const placesOf = (s: FlowScheme, ai: FlowAi): FlowSquare[] => s.squares
   .filter(([q, inner]) => (q.team ?? [q.who]).some((n) => n && aiAt(s, q, n, inner) === ai)).map(([q]) => q);
 /** The AIs of a scheme by their seats; one that each thing of a "for each" has for itself by the square alone. */
 export const seatsIn = (s: FlowScheme): [string, FlowAi][] => [...s.ais.map((a): [string, FlowAi] => [a.home ? `${a.name} @ ${a.home}` : a.name, a]), ...s.squares.flatMap((q) => (q.each?.scheme.ais ?? []).map((a): [string, FlowAi] => [`${a.name} @ ${q.id}`, a]))];
+/** Whose seat it is, as a run names it: that of one of the copies of an AI, or of one thing of a "for each", too. */
+export function aiOfSeat(s: FlowScheme, seat: string): FlowAi | undefined {
+  const all = new Map(seatsIn(s)), one = seat.replace(/ # .*$/s, "");
+  return all.get(seat) ?? all.get(one) ?? all.get(one.replace(/ \d+(?= @ |$)/, ""));
+}
 /** The AIs of a scheme wherever they live. */
 export const allAis = (s: FlowScheme): FlowAi[] => [...s.ais, ...s.squares.flatMap((q) => (q.each ? allAis(q.each.scheme) : []))];
 

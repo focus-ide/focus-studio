@@ -16,7 +16,7 @@ import { memberMark } from "../members/agentRules";
 import { autoStop, autoWhen, autoWindows, overSoft, pauseLines } from "../members/autopause";
 import { findCodex } from "../members/codexProgram";
 import { findGemini } from "../members/geminiProgram";
-import { pickFor, startMember, stopMember } from "../members/memberLifecycle";
+import { conversationAt, pickFor, startMember, stopMember } from "../members/memberLifecycle";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { codexHome } from "../members/subscriptions";
 import { flush, memberSend } from "../members/terminalInput";
@@ -31,7 +31,7 @@ import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
 import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
-import { against, chatOf, hear, left, say, saysOf, unheard, wakes } from "./talk";
+import { against, chatOf, hear, left, say, saysOf, unhear, unheard, wakes } from "./talk";
 import { faultLine } from "./words";
 import { answerWords, callWords, chatWords, goOnWords, nudgeWords, sayLines, silentWords, workerRules } from "./workerWords";
 
@@ -88,9 +88,9 @@ function todo(l: Live): FlowCall[] {
   return out;
 }
 /** What was done about a call: note, refs - what the scheme's code added to it; nudged - its participant was told that its turn ended
- *  with nothing given; restarted - whose programs were started again; until - its program itself said that the limit is used up, no look
+ *  with nothing given; restarted - whose programs were started again; anew - who began a new conversation, for its program did not come up with the one it had; until - its program itself said that the limit is used up, no look
  *  before then; more - words that wait for that. */
-interface Ask { note?: string; refs?: string[]; nudged?: true; restarted?: string[]; until?: number; more?: string }
+interface Ask { note?: string; refs?: string[]; nudged?: true; restarted?: string[]; anew?: string[]; until?: number; more?: string }
 /** lives: its runs on view, in the order of their copies; at: the one that is looked at, by its number, 0: the scheme itself. */
 interface Flow { name: string; file: string; draft: Scheme; good?: FlowScheme; lives: Live[]; at: number; watch?: fs.FSWatcher; again?: NodeJS.Timeout }
 
@@ -99,6 +99,8 @@ const LOOK_MS = 2000;
 /** So long nothing moves: a call typed in whose turn never showed is looked at as ended, a program that does not come up as failed, a
  *  turn that goes on after its parcel was taken is stopped. */
 const LOST_MS = 150_000;
+/** So long the turn in which an AI gave may go on when the work has left the block it lives in: then its program is closed. */
+const GAVE_MS = 30_000;
 /** So long an AI has nothing to do before its program is closed: the next call opens it again, in the same conversation. */
 const REST_MS = 5 * 60_000;
 /** The AIs whose consoles are open before the user, or to whom they write, by tabs: these are not closed. */
@@ -150,16 +152,20 @@ function show(id: string, front = false) { win?.webContents.send("flow", id, flo
 /** The run as it is kept in its folder: paths from the tab's folder, which may be moved. */
 function save(l: Live) {
   const talks = { ...l.talks, ...Object.fromEntries([...l.workers].map(([seat, m]) => [seat, { session: m.session, sub: m.sub }])) };
-  const home = l.tab.home, data = { name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.r, talks, asks: [...l.asks].map(([no, { note, refs }]) => [no, { note, refs }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
+  const home = l.tab.home, data = { name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.r, talks, asks: [...l.asks].map(([no, { note, refs }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)) }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
   try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = undefined; }
   catch (e) {
     log(`workflow [${l.tab.id}]: the run is not saved: ${e}`);
     if (!l.unsaved) { l.unsaved = true; tell(l, "flow.notSaved", { why: e instanceof Error ? e.message : String(e) }, { quiet: true, chat: true }); }
   }
 }
+/** What is known of the runs at work goes into their folders now: the tab is about to be put into an archive. */
+export const keepRuns = (id: string) => { for (const l of running(flows.get(id))) save(l); };
+/** A path as a run keeps it, from the tab's folder; it may have been written on a computer of another kind. */
+const fromHome = (t: Tab, p: string) => path.resolve(t.home, path.sep === "/" ? p.replace(/\\/g, "/") : p);
 /** A run as its folder keeps it. */
 function keptRun(t: Tab, no: number): any {
-  try { return JSON.parse(fs.readFileSync(newest(path.join(runsDir(t), String(no), "run.json")), "utf8"), (k, v) => (k === "path" && typeof v === "string" ? path.resolve(t.home, v) : v)); } catch { return undefined; } // not a run's folder, or cut
+  try { return JSON.parse(fs.readFileSync(newest(path.join(runsDir(t), String(no), "run.json")), "utf8"), (k, v) => (k === "path" && typeof v === "string" ? fromHome(t, v) : v)); } catch { return undefined; } // not a run's folder, or cut
 }
 /** The runs of a scheme that were on view when Focus was closed, from their folders. (Of those from before there were copies the last one.) */
 function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
@@ -170,7 +176,7 @@ function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
     const r = d.run as FlowRun;
     cut(r); // (Focus ended without a word)
     out.push({ tab: t, name, dir: path.join(runsDir(t), String(no)), scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
-      asks: new Map(d.asks ?? []), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no) });
+      asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no) });
     if (!d.copy) break;
   }
   return out.sort((a, b) => a.copy - b.copy);
@@ -257,7 +263,8 @@ function watch(t: Tab, f: Flow) {
 /** The frame came onto the page: what was open in the tab before. */
 export async function flowSeen(id: string): Promise<FlowShot | undefined> {
   const t = tabs.get(id), name = tabState(id).flow;
-  if (t && name && !flows.has(id) && findFlow(t.home, name)) await openFlow(t, name, false);
+  // (the scheme may be gone, or lie in the user's folder of another computer: its runs have it with them)
+  if (t && name && !flows.has(id) && (findFlow(t.home, name) || runNumbers(t).some((no) => keptRun(t, no)?.name === name))) await openFlow(t, name, false);
   return flowShot(id);
 }
 
@@ -406,7 +413,7 @@ export const resumeRun = (t: Tab, by = "", no?: number): Promise<Live | string> 
 async function wake(t: Tab, f: Flow, l: Live, by = ""): Promise<Live | string> {
   const missing = [...new Set(allAis(l.s).filter((a) => !program[a.kind]()).map((a) => a.kind))];
   if (missing.length) return `It cannot go on: these programs are not on this computer: ${missing.join(", ")}.`;
-  const gone = l.r.givens.flatMap((g) => g.files).filter((x) => { try { return fs.statSync(x.path).size !== x.size; } catch { return true; } });
+  const gone = l.r.givens.flatMap((g) => g.files).filter((x) => { try { return fs.statSync(x.path).size !== x.size && x.size > 0; } catch { return true; } });
   if (gone.length) return `It cannot go on: files of the run are missing or were changed since: ${gone.map((x) => shownFile(t.home, x.path)).join(", ")}.`;
   const other = otherFolder(l);
   if (other) return `It cannot go on. ${other}`;
@@ -641,7 +648,12 @@ async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
 }
 /** A call in words. One whose conversation is lost gets the task and its own last work along: it knows nothing of them. */
 function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
+  if (!m.pty && m.session && conversationAt(m) === undefined) {
+    log(`workflow [${l.tab.id}]: run ${l.r.no}: the conversation of ${inWords(m)} is not there, it begins a new one`);
+    m.session = undefined;
+  }
   const p = at(l, c), { ai } = m.worker!, mine = p.r.givens.filter((g) => { const q = squareOf(p.s, g.from); return q && aiAt(l.s, q, q.who, p.sub && p.s) === ai; }).at(-1), past = !m.pty && !m.session && mine && ai.memory !== "call" ? [p.r.givens[0], mine] : [];
+  if (!m.pty && !m.session) unhear(p.r, c.square, as(m), c.id);
   const news = unheard(p.r, c.square, as(m));
   hear(p.r, c.square, as(m));
   return callWords(p.s, p.r, c, callDir(l, c), { note: [a.note, l.notes.get(c.id)].filter(Boolean).join("\n"), refs: a.refs, past, all: allOf(l, c), me: as(m), news }, l.s);
@@ -770,7 +782,7 @@ function rest(l: Live) {
     const w = m.worker!;
     if (!m.pty || m.inbox.length || inHands.get(l.tab.id)?.has(m.id) || (!m.session && w.ai.memory !== "call")) continue;
     const his = allCalls(l).filter((c) => isHis(l, c, m)), since = Math.max(m.started, wokeAt, ...his.map((c) => c.doneAt ?? c.trouble?.at ?? c.at)), idle = Date.now() - since;
-    if (his.some((c) => c.state !== "done" && !c.trouble) || (!free(m) && idle < LOST_MS)) continue; // (the turn in which it gave ends first)
+    if (his.some((c) => c.state !== "done" && !c.trouble) || (!free(m) && idle < (w.rests() && his.every((c) => c.state === "done") ? GAVE_MS : LOST_MS))) continue; // (the turn in which it gave ends first)
     if (idle < REST_MS && (his.some((c) => c.state !== "done") || !w.rests())) continue;
     w.rested = some = true;
     stopMember(m);
@@ -787,9 +799,14 @@ function atIt(l: Live, c: FlowCall, m: Member, a: Ask): boolean {
       startMember(m, true);
       return false;
     }
-    if (a.restarted?.includes(as(m))) { trouble(l, c, "failed", tr("flow.programStopped", { who: inWords(m) }), m); return false; }
-    a.restarted = [...(a.restarted ?? []), as(m)];
-    if (!m.inbox.length) memberSend(m, goOnWords(c, "Your program stopped and was started again.", wordsOf(l, c, m, a)));
+    if (a.restarted?.includes(as(m))) {
+      if (!m.session || a.anew?.includes(as(m))) { trouble(l, c, "failed", tr("flow.programStopped", { who: inWords(m) }), m); return false; }
+      // its program does not come up with the conversation it had: once with a new one, that gets the call whole
+      a.anew = [...(a.anew ?? []), as(m)];
+      m.session = undefined;
+      m.inbox = [];
+    } else a.restarted = [...(a.restarted ?? []), as(m)];
+    if (!m.inbox.length) memberSend(m, goOnWords(c, "Your program stopped and was started again. What you had made by then lies in the folder of the call.", wordsOf(l, c, m, a)));
     startMember(m, true);
     return false;
   }
@@ -942,7 +959,7 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
       return `${who} is at its usage limit until ${c.trouble?.text ?? "it renews"}: it gets your words then and goes on with call ${c.id}.`;
     }
     c.trouble = undefined;
-    ask.nudged = ask.restarted = undefined;
+    ask.nudged = ask.restarted = ask.anew = undefined;
     memberSend(m, answerWords(c, text));
     startMember(m, true);
     show(id);

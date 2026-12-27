@@ -22,6 +22,11 @@ export function hear(r: FlowRun, square: string, name: string, upTo = chatOf(r, 
   const chat = chatOf(r, square);
   chat.heard[name] = Math.max(chat.heard[name] ?? 0, upTo);
 }
+/** One who begins a new conversation in the middle of a call has heard nothing of what was said in it. */
+export function unhear(r: FlowRun, square: string, name: string, call: number) {
+  const chat = r.chats?.[square], first = chat?.says.find((x) => x.call === call)?.n;
+  if (chat && first !== undefined) chat.heard[name] = Math.min(chat.heard[name] ?? 0, first - 1);
+}
 /** How many messages of AIs a call may still take. */
 export const left = (r: FlowRun, q: FlowSquare, c: FlowCall) => Math.max(0, saysOf(q) - inCall(r, c).filter((x) => x.from).length);
 /** Those of a team whose last word in the call is not that they agree; what was agreed on before the user said something does not count any more. all: the

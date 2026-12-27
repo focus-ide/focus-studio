@@ -6,6 +6,7 @@ import { readTabState, saveTimers, tabStates, writeTabState } from "../chat/chat
 import { win } from "../core/appState";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
+import { keepRuns } from "../flow/run";
 import { tr } from "../core/strings";
 import type { PartChoice } from "../../tabTypes";
 import { claudeHome, codexHome, subDir, subs } from "../members/subscriptions";
@@ -36,9 +37,10 @@ function transferError(e: unknown): string {
   }
   return tr("transfer.failed", { error: String(e instanceof Error ? e.message : e) });
 }
-/** An open tab's chat and picks go to its folder now (its next save would come only after a pause). */
+/** An open tab's chat, picks and runs go to its folder now (its next save would come only after a pause). */
 function flushState(dir: string) {
   const t = tabOfFolder(dir);
+  if (t) keepRuns(t.id);
   if (!t || !tabStates.has(t.id)) return;
   clearTimeout(saveTimers.get(t.id));
   saveTimers.delete(t.id);

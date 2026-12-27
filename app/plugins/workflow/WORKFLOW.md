@@ -178,7 +178,8 @@ Settle an AI in the narrowest block in which it is needed; one that is needed in
   `workflow/runs/<n>/call-<id>/` those of each call, `run.json` the course of the run. Earlier versions stay.
 - An edit of the file during a run counts from the next start.
 - If Focus is closed, or is updated, the run is interrupted, not lost: what was given stays, `workflow_resume()` or "Go on" in the frame goes on with it. The calls that were under way are taken
-  up again, in the same conversations. The time the computer sleeps is not counted.
+  up again, in the same conversations. The time the computer sleeps is not counted. The same holds for a tab that was exported and imported on another computer; a participant whose conversation is not there begins
+  a new one and gets its call whole, with the task and what it gave last.
 
 ## Stages
 
@@ -417,6 +418,8 @@ const tests = block.code.does("runs the tests", {
   An answer that is missing, or one about an earlier version of the work, stops the call, and you are told whose: everyone who checks has to get every new version. Inside a "for each" it is `one.join`; there the checkers need a
   parcel in common, it is what comes out.
 - On the scheme, in the calls and in what you read such a square stands under the name Focus. No participant may have that name.
+- Name the program by its name (`"python"`), not by a full path: the user may go on with the tab on another computer, where it lies elsewhere. One that is not found by its name (Blender, Unity) is looked for by a script in the
+  scheme's folder, which knows its usual places and starts it.
 - It runs at once, the user is not asked: the command stands on its square. So name what the job needs and nothing that deletes or sends what the user did not speak of.
 - If it fails (no such program, an error in your code), the call stands and you are woken: correct what is wrong outside, `workflow_answer(call)` runs it again.
 

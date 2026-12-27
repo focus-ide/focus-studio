@@ -5,12 +5,12 @@ import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { h, named } from "./helpers.js";
 import { familyName, llmIcon } from "./llmIcons.js";
-import type { AiMemory, HeavyPart, PartChoice } from "../tabTypes.js";
+import type { AiMemory, HeavyPart, PartChoice, RunsMemory } from "../tabTypes.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
 export interface EarlierTab { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
 
-interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[] }
+interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[]; runs?: RunsMemory }
 
 export interface EarlierTabsApi {
   earlierTabs(): Promise<EarlierTab[]>;
@@ -22,7 +22,7 @@ export interface EarlierTabsApi {
   earlierTabMove(dir: string): Promise<{ dir?: string; error?: string }>;
   earlierTabDelete(dir: string): Promise<{ error?: string }>;
   /** What an export takes: the files' bytes and count (without node_modules and temporary shots), its heavy folders (counted in
-   *  them), the bytes of the folder for temporary things that stay here, and its AIs. */
+   *  them), the bytes of the folder for temporary things that stay here, its AIs and its unfinished workflow runs. */
   tabExportInfo(dir: string): Promise<ExportInfo & { error?: string }>;
   /** Asks for the place itself; {} = cancelled. job: the progress events' id. */
   tabExport(dir: string, withMemory: boolean, parts: PartChoice[], job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
@@ -241,19 +241,22 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
     const row = h("label", "upd-auto");
     const mem = h("input") as HTMLInputElement;
     mem.type = "checkbox";
-    const ais = info.ais ?? [], has = ais.some((a) => a.memory);
+    const ais = info.ais ?? [], runs = info.runs, has = ais.some((a) => a.memory) || !!runs?.goes;
     mem.checked = has;
     mem.disabled = !has;
     row.append(mem, h("span", "", t("transfer.exportMemory")));
-    const lines = h("div", "export-ais");
-    const draw = () => lines.replaceChildren(...ais.flatMap((a) => {
-      const goes = a.memory && mem.checked;
-      return [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), h("span", goes ? "" : "stays",
-        t(goes ? "transfer.aiGoes" : a.memory ? "transfer.aiWithout" : a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone"))];
-    }));
+    const lines = h("div", "export-ais"), flow = h("p", "dlg-note");
+    const draw = () => {
+      lines.replaceChildren(...ais.flatMap((a) => {
+        const goes = a.memory && mem.checked;
+        return [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), h("span", goes ? "" : "stays",
+          t(goes ? "transfer.aiGoes" : a.memory ? "transfer.aiWithout" : a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone"))];
+      }));
+      if (runs) flow.textContent = t(!mem.checked || !runs.goes ? "transfer.runsNone" : runs.goes < runs.all ? "transfer.runsSome" : "transfer.runsGo", { ...runs });
+    };
     draw();
     mem.addEventListener("change", draw);
-    box.append(row, lines, h("p", "dlg-note", t(has ? "transfer.exportMemoryNote" : "transfer.exportNoMemory")));
+    box.append(row, lines, ...(runs ? [flow] : []), h("p", "dlg-note", t(has ? "transfer.exportMemoryNote" : "transfer.exportNoMemory")));
     const bar = h("div", "confirm-bar");
     const ok = h("button", "dlg-primary", t("transfer.exportSave"));
     const no = h("button", "dlg-secondary", t("common.cancel"));

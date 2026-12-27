@@ -55,17 +55,20 @@ export function startMember(m: Member, keep = false) {
   ({ claude: startClaude, codex: startCodex, gemini: startGemini })[m.kind](m, keep);
 }
 
+/** When its conversation was last worked in; undefined: it has none, or its program does not have it (deleted, left on another computer). */
+export function conversationAt(m: Member): number | undefined {
+  if (!m.session) return undefined;
+  if (m.kind === "claude") return claudeSessionAt(m.session, m.sub);
+  if (m.kind === "gemini") return geminiSessionAt(m.session);
+  const f = TabArchive.findCodexRollout(codexHome(m.sub), m.session);
+  try { return f ? fs.statSync(f).mtimeMs : undefined; } catch { return undefined; } // gone
+}
+
 /** Whether its conversation goes on: only within a day of its last work there, or when the tab has no chat to start from;
  *  otherwise it starts fresh, and its rules send it to the summary and the end of the chat first (goesOn). */
 export function conversationOf(m: Member, keep: boolean): { resume?: string; goesOn: boolean } {
   if (m.worker) return { resume: keep ? m.session : undefined, goesOn: false };
-  const talked = tabState(m.tab.id).msgs.some((x) => x.from !== "focus");
-  let at: number | undefined;
-  if (m.session) {
-    if (m.kind === "claude") at = claudeSessionAt(m.session, m.sub);
-    else if (m.kind === "gemini") at = geminiSessionAt(m.session);
-    else { const f = TabArchive.findCodexRollout(codexHome(m.sub), m.session); try { if (f) at = fs.statSync(f).mtimeMs; } catch { /* gone */ } }
-  }
+  const talked = tabState(m.tab.id).msgs.some((x) => x.from !== "focus"), at = conversationAt(m);
   const resume = at !== undefined && (keep || !talked || resumable(at)) ? m.session : undefined;
   return { resume, goesOn: !resume && talked };
 }
