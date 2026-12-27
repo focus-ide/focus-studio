@@ -1,0 +1,95 @@
+{
+  "id": "media",
+  "v": 1,
+  "env": "page",
+  "code": "main.js",
+  "timeout": 120,
+  "takes": [
+    {
+      "role": "media",
+      "ext": [".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus", ".webm", ".mp4", ".mov", ".mkv"],
+      "count": [1, 1]
+    }
+  ],
+  "checks": {
+    "loudness": {
+      "as": "look",
+      "set": {
+        "min": { "value": -28, "unit": "LUFS", "min": -60, "max": 0 },
+        "max": { "value": -10, "unit": "LUFS", "min": -60, "max": 0 }
+      }
+    },
+    "peak": {
+      "as": "fault",
+      "set": {
+        "max": { "value": -0.3, "unit": "dBFS", "min": -24, "max": 0 }
+      }
+    },
+    "clipping": {
+      "as": "fault",
+      "set": {
+        "run": { "value": 3, "min": 2, "max": 100 }
+      }
+    },
+    "loop": {
+      "as": "look",
+      "set": {
+        "jump": { "value": 0.25, "min": 0.01, "max": 5 }
+      }
+    },
+    "trim": {
+      "as": "look",
+      "set": {
+        "max": { "value": 500, "unit": "ms", "min": 10, "max": 30000 },
+        "floor": { "value": -50, "unit": "dBFS", "min": -90, "max": -10 }
+      }
+    },
+    "black": {
+      "as": "fault",
+      "set": {
+        "luma": { "value": 10, "min": 1, "max": 64 },
+        "min": { "value": 0.5, "unit": "s", "min": 0.05, "max": 60 }
+      }
+    },
+    "frozen": {
+      "as": "look",
+      "set": {
+        "diff": { "value": 1.5, "min": 0.1, "max": 32 },
+        "min": { "value": 1.5, "unit": "s", "min": 0.1, "max": 60 }
+      }
+    },
+    "sync": {
+      "as": "look",
+      "set": {
+        "drift": { "value": 0.1, "unit": "s", "min": 0.02, "max": 30 }
+      }
+    }
+  },
+  "set": {
+    "frames": { "value": 12, "min": 4, "max": 32 },
+    "sampleStep": { "value": 0.25, "unit": "s", "min": 0.05, "max": 2 },
+    "sheet": { "value": true }
+  },
+  "presets": {
+    "voice": {
+      "loudness": { "min": -22, "max": -13 },
+      "peak": { "max": -1.0 },
+      "loop": false,
+      "trim": { "max": 350 }
+    },
+    "sfx": {
+      "loudness": { "min": -34, "max": -6 },
+      "loop": false,
+      "trim": { "max": 150 }
+    },
+    "loop": {
+      "loop": { "as": "fault", "jump": 0.15 },
+      "trim": { "max": 100 }
+    },
+    "video": {
+      "loop": false,
+      "trim": false,
+      "clipping": false
+    }
+  }
+}

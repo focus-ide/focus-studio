@@ -24,7 +24,7 @@ const bare = (p: string) => p.replace(/^.*[\\/]/, "");
 const textsIn = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(textsIn) : []);
 /** Words without what is another one in each version: coordinates, sizes, numbers that stand alone. The digits of a name (Strap.001, LOD1, 07.png) stay. */
 const steady = (s: string) => s.replace(/-?\d+(?:\.\d+)?(?:\s*[,×x]\s*-?\d+(?:\.\d+)?)+(?:\s*px)?/g, "").replace(/(?<![\p{L}\p{N}_.-])[-+]?\d+(?:[.,]\d+)?(?![\p{L}\p{N}_]|[.-]\p{L})(?:\s*(?:px²?|%|°|mm|cm|m|ms|s|мм|см|м|мс|с)(?![\p{L}\p{N}]))?/gu, "")
-  .replace(/\(\s*[,·/]*\s*\)|\[\s*\]/g, "").replace(/\s+/g, " ").replace(/^[\s:,.;()·/#-]+|[\s:,.;(·/#-]+$/g, "");
+  .replace(/\(\s*[,·/]*\s*\)|\[\s*\]/g, "").replace(/\s+/g, " ").replace(/^[\s:,.;()·/#–—-]+|[\s:,.;(·/#–—-]+$/g, "");
 /** files: what the tool was handed, by role. The only file of a role may be called anything: it is the same work under a new name. */
 function keyOf(f: Found, files: Record<string, string[]>): string {
   const only = Object.values(files).filter((l) => l.length === 1).map((l) => bare(l[0])), unnamed = (s: string) => only.reduce((x, n) => x.split(n).join(""), s);
