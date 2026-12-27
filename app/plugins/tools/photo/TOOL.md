@@ -1,0 +1,17 @@
+# photo: consistent studio shots of a 3D model
+
+**When.** You need repeatable, identically framed renders of a 3D asset for visual review, before/after comparison, or downstream inspection tools (`mesh`, `lods`, `fit`, `sketch`). Do not use it to judge artistic taste or replace geometric mesh validation.
+
+**What to give.** One 3D model (`.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`) and optionally external PBR texture files (`textures=...`) when the model carries no embedded textures; the answer names those that were not put on. `.blend` and `.fbx` are read through the Blender that Focus keeps running: of a `.blend` you see what a render of its open scene would show. Without Blender a `.blend` is not checked, an `.fbx` is shown without its textures.
+
+**What to turn.**
+- Open single-sided geometry (cloth, capes, thin planes): use `preset: "open"` or `backfaces: false` so visible interior sides are not flagged.
+- Clean turntable without technical overlays: `preset: "turntable"`.
+- Full technical inspection with separate per-view PNGs: `preset: "inspect"` (or `individual: true`).
+- Model exported facing `-Z` (e.g. Unity/Blender): `frontAxis: "-z"`.
+- Compare model height against a known project reference (e.g. 1.75 m character): `refHeight: 1.75`; an arrow at the top says that the reference is higher than the frame.
+- Bright or dark materials hard to read on mid-grey: `background: "dark"` or `background: "light"`.
+
+**The answer.** `sheet.png` (labelled contact sheet of all requested views with dimensions, triangle count and exact orthographic height ruler on side views), plus per-view PNGs when `individual: true`. Also checks that geometry actually rendered (`render`), spans the frame reasonably (`framing`, measuring 10th–90th percentile pixel span so thin spears pass while stray vertices are caught), and has no large inverted-normal patches (`backfaces`, shown bright red on the `backface` tile).
+
+**Not checked.** Exact watertight holes, bone weight normalization, UV distortion, or engine-specific shaders (use `mesh` and `uv` for those). A `.glb` with compressed geometry (Draco, meshopt) is reported as not checked.
