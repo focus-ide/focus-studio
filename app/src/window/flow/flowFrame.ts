@@ -30,7 +30,7 @@ const LEAST = 0.68;
 /** A scheme inside of a square is drawn smaller. */
 const INSIDE = 0.84;
 /** Around what is inside of a stage; the least width of one; its head; where those who live in it stand under that, and the way from them. */
-const AROUND = 14, STAGE_LEAST = 470, HEAD = 58, CREW = { x: 15, y: 3 }, ASIDE = 14;
+const AROUND = 14, STAGE_LEAST = 470, HEAD = 58, CREW = { x: 15, y: 15 }, ASIDE = 14;
 /** More than two lines of what a square does. */
 const PILE = 50;
 const NS = "http://www.w3.org/2000/svg";

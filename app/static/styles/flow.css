@@ -88,7 +88,7 @@
 /* who lives in the block, in a stage, or in the scheme of a thing */
 .flow-crew { display: flex; flex-wrap: wrap; gap: 7px; padding: 4px 15px 12px; }
 .flow-sq > .flow-crew { padding: 8px 0 2px; }
-.flow-sroom > .flow-crew { position: absolute; left: 15px; top: 3px; }
+.flow-sroom > .flow-crew { position: absolute; left: 15px; top: 15px; }
 :is(.flow-sroom, .flow-canvas) > .flow-crew { flex-direction: column; align-items: flex-start; gap: 6px; padding: 0; }
 /* names in the middle by their capital letters, whatever the font */
 .flow-ai > span:last-child, .flow-par > span { text-box: trim-both cap alphabetic; }
