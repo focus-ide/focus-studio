@@ -20,7 +20,7 @@ import { conversationAt, pickFor, startMember, stopMember } from "../members/mem
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { codexHome } from "../members/subscriptions";
 import { flush, memberSend } from "../members/terminalInput";
-import { runTool, SHEET, toolNamed } from "../tools/toolHost";
+import { runTool, SHEET, toolNamed, unitWord } from "../tools/toolHost";
 import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
@@ -720,7 +720,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
     if (gone()) return;
     if (x.pass) {
       const given = of(x.files.filter((w) => !w.includes("{folder}"))).map((f) => f.replace(/^[a-z][a-z0-9]*=/, "")), { along, ...g } = byAnswer(x, ran, (n) => parcelOf(at(l, c).s, n)?.content ?? {}, dir, given);
-      const its: Pick<Gift, "points" | "checked"> = judged(at(l, c), c, g.parcel) ? remarksOf(ran, foundWords(toolNamed(x.name), uiLang()), given, !!q.gate) : {};
+      const its: Pick<Gift, "points" | "checked"> = judged(at(l, c), c, g.parcel) ? remarksOf({ ...ran, found: ran.found.map((f) => (f.unit ? { ...f, unit: unitWord(f.unit, uiLang()) } : f)) }, foundWords(toolNamed(x.name), uiLang()), given, !!q.gate) : {};
       if (q.gate && !its.points?.length && !its.checked?.length) throw new Error(tr("flow.gateNothing", { why: ran.text }));
       const why = await take(l, c, { ...g, ...its }, { along, program: true });
       if (why && !gone()) throw new Error(why);

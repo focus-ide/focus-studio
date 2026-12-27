@@ -20,6 +20,9 @@ export interface Wanted { tool: string; files: string[]; set?: Record<string, un
 /** The file with the settings of a project: { "mesh": { … }, "lods": { … } }, in the project's folder; one in a scheme's own folder goes over it. */
 export const SHEET = "focus-tools.json";
 const own = () => path.join(builtinPluginsDir(), "tools"), LIMIT = 300;
+/** The words all tools have in common. */
+const shared = (): Record<string, Record<string, string>> => JSON.parse(fs.readFileSync(path.join(own(), "_lib", "texts.json"), "utf8"));
+export const unitWord = (unit: string, lang: string) => shared()[lang]?.[`unit.${unit}`] ?? unit;
 /** Of the folder a tool is being written in too, that one first. */
 const roots = () => [process.env.FOCUS_TOOLS_DIR, own()].filter((x): x is string => !!x);
 export function tools(): Tool[] {
@@ -98,7 +101,7 @@ export async function runTool(w: Wanted): Promise<Report> {
   if (w.stop?.aborted) off.abort(); else w.stop?.addEventListener("abort", end, { once: true });
   try {
     const raw = await order(t, { op: "run", out: w.out, lang: w.lang, files, settings }, t.spec.env, off.signal, clock) as Raw;
-    const r = report(t, raw, settings, Math.round((Date.now() - from) / 100) / 10, w.lang, JSON.parse(fs.readFileSync(path.join(own(), "_lib", "texts.json"), "utf8")), files);
+    const r = report(t, raw, settings, Math.round((Date.now() - from) / 100) / 10, w.lang, shared(), files);
     fs.writeFileSync(path.join(w.out, "report.json"), JSON.stringify(r, null, 1));
     return r;
   } catch (e) { throw new Error(late ? `The tool "${w.tool}" did not end in ${seconds} seconds.` : `The tool "${w.tool}" failed: ${e instanceof Error ? e.message : e}`); } finally { over = true; clearTimeout(timer); w.stop?.removeEventListener("abort", end); }
