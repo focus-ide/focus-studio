@@ -134,7 +134,7 @@ const CODE = `  const task = block.input("Task", { text: true }), patch = block.
   block.arrow(block.start, writes, task); block.arrow(writes, tests, patch); block.arrow(tests, writes, red, { rounds: 5, then: reviews }); block.arrow(tests, reviews, ran);
   block.arrow(reviews, writes, remarks, { rounds: 3, then: decides }); block.arrow(reviews, decides, good); block.arrow(decides, writes, back); block.arrow(decides, block.end, ok);`;
 const code = () => schemeOf(CODE, (s, of, at) => { for (const n of ["Red", "Ran", "Remarks"]) of(n).review = "Patch"; at("tests").gate = { back: "Red", on: "Ran" }; });
-const failed = (...names) => ({ parcel: "Ran", text: "ran", points: names.map((n) => ({ what: `${n} fails`, check: "tests", key: n, hard: true })), checked: [{ check: "tests" }] });
+const failed = (...names) => ({ parcel: "Ran", text: "ran", points: names.map((n) => { const [key, cause] = n.split(": "); return { what: `${key} fails`, check: "tests", key, ...(cause ? { cause } : {}), hard: true }; }), checked: [{ check: "tests" }] });
 
 test("failing tests go straight to the author; what is disputed goes on to the one who judges; the user lets it be and says why", () => {
   const s = code(), g = player(s, "Mend the parser"), who = () => { for (const x of toAsk(s, g.r)) x.state = "open"; return squareOf(s, g.r.calls.find((c) => c.state === "open").square).what; };
@@ -160,6 +160,43 @@ test("failing tests go straight to the author; what is disputed goes on to the o
   assert.match(g.next("reviews"), /Settled, not to be raised again: allowed by the user: 2; mended: 1, 3\./);
   assert.match(g.gives({ parcel: "Remarks", text: "x", points: [{ id: 2, state: "open" }] }), /The user let remark 2 be/);
   assert.match(caseText(s, g.r), /version 3, the user: allowed by the user: it does not work and that is right: the old dates are gone/);
+});
+
+test("a failing test that the user let be, or the author disputes, stays so while it fails for the same reason; for another one it is open again", () => {
+  const s = code(), g = player(s, "t"), runs = (...names) => { g.next("tests"); g.gives(failed(...names)); return [g.r.givens.at(-1).parcel, g.points()[0].state]; };
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v1" });
+  runs("old date: Expected 2, got 3 at D:\\work\\date.test.js:12:3 (14 ms)");
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v2", points: [{ id: 1, state: "disputed", why: "out of date" }] });
+  assert.deepEqual(runs("old date: Expected 2, got 3 at /home/me/work/date.test.js:20:3 (9.5 ms)\n  a stack"), ["Ran", "disputed"]);
+  g.next("reviews"); g.gives({ parcel: "Good", text: "x" });
+  g.next("decides"); g.gives({ parcel: "Back", text: "x", points: [{ id: 1, state: "allowed", why: "the old dates are gone" }] });
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v3" });
+  assert.deepEqual(runs("old date: Expected 2, got 3 at C:/x/y/date.test.js:20:3"), ["Ran", "allowed"]);
+  g.next("reviews"); g.gives({ parcel: "Remarks", text: "x" });
+  g.next("writes"); g.gives({ parcel: "Patch", text: "v4" });
+  assert.deepEqual(runs("old date: Cannot read properties of undefined"), ["Red", "open"]);
+});
+
+test("the same files given once more are no new version; what was said of them holds, and a judge may take back what another left open", () => {
+  const s = helmet(), g = player(s, "t"), glb = (print) => [{ ...file("a.glb"), print }], give1 = (print, more = {}) => { g.next("makes"); g.gives({ parcel: "Model", text: "x", files: glb(print), ...more }); g.next("checks"); g.gives(triangles(4000)); return g.next("looks"); };
+  give1("one"); g.gives({ parcel: "Faults", text: "x", points: [{ what: "bent visor" }] });
+  assert.match(give1("one", { points: [{ id: 2, state: "disputed", why: "it is so on the drawing" }] }), /\[Model\], version 1, by Maker; it was given again with the same files, nothing in them has changed\./);
+  g.gives({ parcel: "Fine", text: "x", points: [{ id: 2, state: "nofault", why: "right" }] });
+  assert.deepEqual(g.points().map((x) => [x.state, x.version]), [["open", 1], ["nofault", 1]]);
+  g.next("turns"); g.gives({ parcel: "Wishes", text: "x" });
+  assert.match(give1("two"), /\[Model\], version 2, by Maker\./);
+  assert.match(caseText(s, g.r), /Maker: \[Model\], version 1, given again: the same files\n/);
+});
+
+test("the answer of a precise tool as remarks: known again by the check and the place, whatever the file is called; a check that did not see all closes nothing", () => {
+  const on = (as) => ({ on: true, as, set: {} }), report = (file, points, seen = {}) => ({ tool: "mesh", unchecked: [{ check: "normals", why: "x" }], seen, settings: { checks: { open: on("fault"), thin: on("look"), size: on("fact"), normals: on("fault"), skew: { ...on("fault"), on: false } }, set: {}, said: [] }, found: points });
+  const at = { check: "open", as: "fault", n: 3, place: "Visor, high, left (12.5, 40 px)", where: { file: "D:/a/helmet.glb", point: [1, 2, 3] } }, of = (r, file) => kase.remarksOf(r, (f) => `${f.check}!`, [file]);
+  const a = of(report("helmet.glb", [at, { check: "thin", as: "look", measured: 0.2, limit: 0.5, unit: "mm", where: { file: "D:/a/helmet.glb", part: "Strap.001" } }, { check: "size", as: "fact", measured: 1 }]), "D:/a/helmet.glb");
+  assert.deepEqual(a, { points: [{ what: "open!", where: at.place, check: "mesh.open", key: "Visor, high, left", value: 3, worse: "more", hard: true }, { what: "thin!", check: "mesh.thin", key: "Strap.001", value: 0.2, worse: "less", limit: 0.5, unit: "mm" }],
+    checked: [{ check: "mesh.open" }, { check: "mesh.thin" }, { check: "mesh.size" }] });
+  const b = of(report("helmet_v2.glb", [{ ...at, n: 5, place: "Visor, high, left (12.9, 41 px)" }], { thin: { of: 9, done: 4 } }), "D:/b/helmet_v2.glb");
+  assert.deepEqual([b.points[0].key, b.checked.map((x) => x.check)], ["Visor, high, left", ["mesh.open", "mesh.size"]]);
+  assert.equal(of({ ...report("", [{ check: "open", as: "fault", vars: { said: "it broke" } }]), unchecked: [] }, "x").points[0].cause, "it broke");
 });
 
 const ICONS = `  const task = block.input("Task", { text: true }), list = block.parcel("List", { text: true }), icon = block.parcel("Icon", { text: true }), wrong = block.parcel("Wrong", { text: true }), fine = block.parcel("Fine");

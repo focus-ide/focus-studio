@@ -56,7 +56,7 @@ function answers(p: Part, c: FlowCall, open: FlowPoint[]): string {
 }
 function versionLine(s: FlowScheme, v: Version, words: Word[], files: boolean): string {
   const by = squareOf(v.p.s, v.g.from), late = v.g.basis !== undefined ? words.filter((w) => w.no > v.g.basis!).map((w) => `#${w.no}`) : [];
-  return `The work now: [${v.g.parcel}], version ${v.no}${by ? `, by ${doneBy(by) || "the user"}` : ""}${late.length ? `; it was made before ${late.join(", ")} was said` : ""}.${files && v.g.files.length ? `\n${v.g.files.map((f) => `  ${f.role ? `${f.role}: ` : ""}${f.path}`).join("\n")}` : ""}`;
+  return `The work now: [${v.g.parcel}], version ${v.no}${by ? `, by ${doneBy(by) || "the user"}` : ""}${v.again ? "; it was given again with the same files, nothing in them has changed" : ""}${late.length ? `; it was made before ${late.join(", ")} was said` : ""}.${files && v.g.files.length ? `\n${v.g.files.map((f) => `  ${f.role ? `${f.role}: ` : ""}${f.path}`).join("\n")}` : ""}`;
 }
 
 const time = (at: number) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
@@ -72,13 +72,13 @@ export function caseText(s: FlowScheme, r: FlowRun, p: Part = { s, r }, c?: Flow
       ...x.steps.slice(1).map((y) => `   version ${y.version}, ${y.who || "the user"}: ${FATE[y.state]}${y.kind === "program" && y.value !== undefined && y.state === "open" ? ` (${y.value})` : ""}${y.why ? `: ${y.why}` : ""}${y.word ? ` (by #${y.word})` : ""}${y.late ? " (it changed nothing: said of an earlier version, or another judge left it open)" : ""}`)].join("\n")).join("\n")] : [])].join("\n\n") + "\n";
 }
 function givenText(s: FlowScheme, r: FlowRun, p: Part, g: FlowGiven, all: FlowPoint[]): string {
-  const q = squareOf(p.s, g.from), v = worksOf(p.s).includes(g.parcel) ? versionsOf(s, r, thingOf(p), g.parcel).find((x) => x.p.r === p.r && x.g.no === g.no)?.no : undefined, on = g.of !== undefined ? p.r.givens.find((x) => x.no === g.of) : undefined;
+  const q = squareOf(p.s, g.from), v = worksOf(p.s).includes(g.parcel) ? versionsOf(s, r, thingOf(p), g.parcel).find((x) => x.p.r === p.r && x.g.no === g.no) : undefined, on = g.of !== undefined ? p.r.givens.find((x) => x.no === g.of) : undefined;
   const of = on && worksOf(p.s).includes(on.parcel) ? versionsOf(s, r, thingOf(p), on.parcel).find((x) => x.p.r === p.r && x.g.no === on.no)?.no : undefined, who = g.from === "start" ? "The task" : `${doneBy(q ?? { who: "" }) || (g.by ? `${g.by}, in the user's place` : "THE USER")}`;
   const points = (g.points ?? []).flatMap((m) => { const x = all.find((y) => y.id === m.id); return x ? [`  remark ${x.id}${m.state ? `: ${FATE[m.state]}${m.why ? `: ${m.why}` : ""}${m.word ? ` (by #${m.word})` : ""}` : `: ${pointLine({ ...x, ...m, id: x.id, what: m.what ?? x.what, state: x.state })}`}`] : []; });
-  return [`${g.word ? `#${g.word}, ` : ""}${who}: [${g.parcel}]${v ? `, version ${v}` : ""}${of ? `, of version ${of}` : ""}`, textOf(g), g.files.map((f) => `  ${f.path}`).join("\n"), points.join("\n")].filter(Boolean).join("\n");
+  return [`${g.word ? `#${g.word}, ` : ""}${who}: [${g.parcel}]${v ? `, version ${v.no}${v.again ? ", given again: the same files" : ""}` : ""}${of ? `, of version ${of}` : ""}`, textOf(g), g.files.map((f) => `  ${f.path}`).join("\n"), points.join("\n")].filter(Boolean).join("\n");
 }
 function thingLine(s: FlowScheme, r: FlowRun, id: string, all: FlowPoint[]): string {
-  const run = partsOf(s, r).filter((p) => thingOf(p) === id).at(-1)!, n = worksOf(run.s).map((w) => versionsOf(s, r, id, w).length).reduce((a, b) => Math.max(a, b), 0), open = all.filter((x) => x.thing === id && (x.state === "open" || x.state === "disputed")).length;
+  const run = partsOf(s, r).filter((p) => thingOf(p) === id).at(-1)!, n = worksOf(run.s).map((w) => versionsOf(s, r, id, w).at(-1)?.no ?? 0).reduce((a, b) => Math.max(a, b), 0), open = all.filter((x) => x.thing === id && (x.state === "open" || x.state === "disputed")).length;
   const last = wordsFor(s, r, run).filter((w) => isUsers(w)).at(-1), late = run.r.state === "done" && last && last.at > (run.r.endAt ?? 0);
   return `- ${id.slice(id.lastIndexOf("|") + 1)}: ${run.r.state === "done" ? "through" : "at work"}${n ? `, version ${n}` : ""}${open ? `, ${open} open remark(s)` : ""}${late ? `; it was made before #${last.no} was said` : ""}`;
 }

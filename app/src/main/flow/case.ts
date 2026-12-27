@@ -1,7 +1,8 @@
 // The case of a run: what the user said, the versions of the work, the remarks on it and what became of each. All of it is read out of the run itself - its parcels, its
 // chats, its notes: nothing is kept twice, so nothing can differ after a restart. Every thing of a "for each" has a case of its own inside of that of the run. Plain rules over
 // plain data, like engine.ts; its words for the AIs are in caseWords.ts.
-import type { FlowCall, FlowFate, FlowFile, FlowGiven, FlowPoint, FlowRemark, FlowRun, FlowScheme, FlowStep } from "../../flowTypes";
+import type { FlowCall, FlowChecked, FlowFate, FlowFile, FlowGiven, FlowPoint, FlowRemark, FlowRun, FlowScheme, FlowStep } from "../../flowTypes";
+import type { Found, Report } from "../tools/toolReport";
 import { type Part, partsOf } from "./each";
 import { before, type Gift, givenOf, parcelOf, squareOf, waysOut } from "./engine";
 import { above, CODE, doneBy } from "./graph";
@@ -53,10 +54,19 @@ export const knewBefore = (r: FlowRun, c: FlowCall, who: string) => Math.max(0, 
 
 // ---- the versions of the work ----
 
-export interface Version { no: number; g: FlowGiven; p: Part }
-/** Every version of a parcel in a case, whoever made it, from 1. */
-export const versionsOf = (s: FlowScheme, r: FlowRun, thing: string, parcel: string): Version[] => partsOf(s, r).filter((p) => thingOf(p) === thing)
-  .flatMap((p) => p.r.givens.filter((g) => g.parcel === parcel).map((g) => ({ g, p }))).map((x, i) => ({ no: i + 1, ...x }));
+/** again: given once more with the very files of the one before, so no new version. */
+export interface Version { no: number; g: FlowGiven; p: Part; again?: true }
+/** The same files, whatever they are called. (Of words alone nothing is said: the work they speak of may lie elsewhere.) */
+function sameFiles(a: FlowGiven, b: FlowGiven): boolean {
+  const prints = (g: FlowGiven) => g.files.map((f) => `${f.role ?? ""}|${f.print ?? ""}`).sort();
+  return !!a.files.length && a.files.length === b.files.length && [...a.files, ...b.files].every((f) => f.print) && prints(a).join() === prints(b).join();
+}
+/** Every giving of a parcel in a case, whoever made it, with the number of its version, from 1. */
+export function versionsOf(s: FlowScheme, r: FlowRun, thing: string, parcel: string): Version[] {
+  const all = partsOf(s, r).filter((p) => thingOf(p) === thing).flatMap((p) => p.r.givens.filter((g) => g.parcel === parcel).map((g) => ({ g, p })));
+  let no = 0;
+  return all.map((x, i) => (i && sameFiles(all[i - 1].g, x.g) ? { no, ...x, again: true as const } : { no: ++no, ...x }));
+}
 const versionOf = (s: FlowScheme, r: FlowRun, p: Part, g: FlowGiven) => versionsOf(s, r, thingOf(p), g.parcel).find((v) => v.p.r === p.r && v.g.no === g.no)?.no ?? 0;
 /** The parcels that remarks speak of in a scheme: its works. */
 export const worksOf = (s: FlowScheme): string[] => [...new Set(s.parcels.flatMap((x) => x.content.review ?? []))];
@@ -100,7 +110,7 @@ export function pointsOf(s: FlowScheme, r: FlowRun, hide?: (p: Part, g: FlowGive
   const all = partsOf(s, r).flatMap((p) => p.r.givens.filter((g) => (g.points || g.checked) && !hide?.(p, g)).map((g) => ({ at: g.at, run: () => told(s, r, out, p, g) })));
   const notes = (r.notes ?? []).filter((n) => n.on && isUsers(n)).map((n) => ({ at: n.at, run: () => {
     const x = out.get(n.on!.id);
-    if (x) put(x, { state: n.on!.state, kind: "user", who: "", from: "", at: n.at, version: Math.max(x.version, versionsOf(s, r, x.thing, x.work).filter((v) => v.g.at <= n.at).length), ...(n.text.trim() ? { why: n.text } : {}), ...(n.word ? { word: n.word } : {}) });
+    if (x) put(x, { state: n.on!.state, kind: "user", who: "", from: "", at: n.at, version: Math.max(x.version, versionsOf(s, r, x.thing, x.work).filter((v) => v.g.at <= n.at).at(-1)?.no ?? 0), ...(n.text.trim() ? { why: n.text } : {}), ...(n.word ? { word: n.word } : {}) });
   } }));
   for (const e of [...all, ...notes].sort((a, b) => a.at - b.at)) e.run();
   if (coming) told(s, r, out, coming.p, coming.g);
@@ -108,12 +118,12 @@ export function pointsOf(s: FlowScheme, r: FlowRun, hide?: (p: Part, g: FlowGive
 }
 /** What a parcel says of the work. */
 function told(s: FlowScheme, r: FlowRun, out: Map<number, FlowPoint>, p: Part, g: FlowGiven) {
-  const on = (g.of !== undefined && givenOf(p.r, g.of)) || g, version = versionOf(s, r, p, on) || versionsOf(s, r, thingOf(p), on.parcel).length + 1, thing = thingOf(p), q = squareOf(p.s, g.from), who = q ? doneBy(q) : "";
+  const on = (g.of !== undefined && givenOf(p.r, g.of)) || g, version = versionOf(s, r, p, on) || (versionsOf(s, r, thingOf(p), on.parcel).at(-1)?.no ?? 0) + 1, thing = thingOf(p), q = squareOf(p.s, g.from), who = q ? doneBy(q) : "";
   for (const m of g.points ?? []) {
-    const x = out.get(m.id!), kind = kindOf(p, g.from, x?.work ?? on.parcel, !!x && !x.thing), step = { kind, who, from: g.from, at: g.at, version: x && x.thing !== thing ? x.version : version, ...(m.why ? { why: m.why } : {}), ...(m.word ? { word: m.word } : {}) };
+    const x = out.get(m.id!), kind = kindOf(p, g.from, x?.work ?? on.parcel, !!x && !x.thing), step = { kind, who, from: g.from, at: g.at, version: x && x.thing !== thing ? x.version : version, look: on.at, ...(m.why ? { why: m.why } : {}), ...(m.word ? { word: m.word } : {}) };
     if (g.by && kind === "user" && !g.quote) continue; // (in the user's place an AI decides nothing of a remark)
     if (!x) {
-      const { id, what, state: _, why: _w, word: _n, ...rest } = m, at = { ...step, state: "open" as const, ...(m.value !== undefined ? { value: m.value } : {}) };
+      const { id, what, state: _, why: _w, word: _n, ...rest } = m, at = { ...step, state: "open" as const, ...(m.value !== undefined ? { value: m.value } : {}), ...(m.cause ? { cause: m.cause } : {}) };
       out.set(id!, { ...rest, id: id!, what: what ?? "", thing, work: on.parcel, by: who, state: "open", version, steps: [at] });
     } else if (kind === "program") again(x, m, step);
     else if (kind === "author") { if (m.state === "disputed") put(x, { ...step, state: "disputed" }); else if (m.state === "fixed") x.claim = m.why || "-"; }
@@ -121,20 +131,20 @@ function told(s: FlowScheme, r: FlowRun, out: Map<number, FlowPoint>, p: Part, g
   }
   // what a check that was really done does not name any more is mended; one that was not done says nothing
   if (g.checked) for (const x of out.values()) if (x.check !== undefined && x.thing === thing && x.work === on.parcel && x.state !== "fixed" && version >= x.version && !g.points?.some((m) => m.id === x.id)
-    && g.checked.some((y) => y.check === x.check && (!y.item || same(y.item, x.item)))) put(x, { state: "fixed", kind: "program", who, from: g.from, at: g.at, version });
+    && g.checked.some((y) => y.check === x.check && (!y.item || same(y.item, x.item)))) put(x, { state: "fixed", kind: "program", who, from: g.from, at: g.at, version, look: on.at });
 }
-/** A program finds what it found before. What was settled, or is disputed, stays so for as long as it did not get worse. */
+/** A program finds what it found before. What was settled, or is disputed, stays so for as long as it did not get worse, or has another cause now. */
 function again(x: FlowPoint, m: FlowRemark, step: Omit<FlowStep, "state">) {
   if (step.version < x.version) return;
-  const was = last(x), got = worse(m.value, was.value ?? x.value, m.worse ?? x.worse), { id: _, state: _s, why: _w, word: _n, ...now } = m;
+  const was = last(x), before = was.cause ?? x.cause, got = worse(m.value, was.value ?? x.value, m.worse ?? x.worse) || (m.value === undefined && !!m.cause && !!before && m.cause !== before), { id: _, state: _s, why: _w, word: _n, ...now } = m;
   Object.assign(x, now, { version: step.version, claim: undefined });
   if (x.state === "fixed" || (closed(x.state) && got)) put(x, { ...step, state: "open" });
 }
-/** Something is said of a remark: the last word counts, but a late one, and one against another who looked at the same version and left it open. What the user let be only the user takes up again. */
+/** Something is said of a remark: the last word counts, but a late one, and one against another who looked at the same work beside it and left it open. What the user let be only the user takes up again. */
 function put(x: FlowPoint, step: FlowStep) {
-  const was = last(x), held = step.kind === "judge" && step.state !== "open" && x.steps.some((y) => y.kind === "judge" && y.state === "open" && y.version === step.version && y.from !== step.from);
+  const was = last(x), held = step.kind === "judge" && step.state !== "open" && x.steps.some((y) => y.kind === "judge" && y.state === "open" && y.version === step.version && y.look === step.look && y.from !== step.from);
   const late = step.version < was.version || held || (step.kind === "judge" && step.state === "open" && was.kind === "user" && was.state === "allowed");
-  x.steps.push({ ...step, ...(x.value !== undefined ? { value: x.value } : {}), ...(late ? { late: true as const } : {}) });
+  x.steps.push({ ...step, ...(x.value !== undefined ? { value: x.value } : {}), ...(x.cause ? { cause: x.cause } : {}), ...(late ? { late: true as const } : {}) });
   if (late) return;
   x.state = step.state;
   x.version = Math.max(x.version, step.version);
@@ -179,6 +189,30 @@ export function wrongPoints(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, lis
   return undefined;
 }
 
+/** The first line of an error without what is another one each time: times and paths. By it an error is known to be the same. */
+export const causeOf = (text = ""): string => (text.split(/\r?\n/).find((l) => l.trim()) ?? "")
+  .replace(/(?:file:\/+)?(?:[A-Za-z]:)?(?:[\\/][^\s\\/:"'()]+){2,}(?::\d+){0,2}|[\w.-]+(?:[\\/][\w.-]+)*[\\/][\w-]+\.\w+(?::\d+){0,2}|[\w-]+\.[a-z]\w{0,4}:\d+(?::\d+)?/g, "")
+  .replace(/\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z?)?|\b\d{1,2}:\d\d(?::\d\d)?(?:\.\d+)?|\b\d+(?:[.,]\d+)?\s?(?:ms|s|sec|seconds?|min|minutes?|мс|с|сек|мин)(?![\p{L}\d])/gu, "")
+  .replace(/\(\s*\)|\[\s*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 300);
+
+/** Where a finding lies, by names that stay from version to version: the words for the place, else the names in it; no coordinates, no folders, and of a single file not what it is called. */
+function placeOf(f: Found, files: string[]): string {
+  const bare = (x: string) => x.replace(/^.*[\\/]/, ""), names = Object.values(f.where ?? {}).flat().filter((x): x is string => typeof x === "string").map(bare);
+  const at = f.place ?? names.join(", "), one = files.length === 1 ? bare(files[0]) : "";
+  return (one ? at.split(one).join("") : at).replace(/-?\d+(?:\.\d+)?(?:\s*[,×x]\s*-?\d+(?:\.\d+)?)+(?:\s*px)?|-?\d+\.\d+|\d+\s*(?:px|%)/g, "").replace(/\s+/g, " ").replace(/^[\s:,.;()]+|[\s:,.;()]+$/g, "");
+}
+/** The answer of a precise tool as remarks: what is to be mended is a fact, what somebody has to look at is not one, mere numbers are none. checked: the checks that looked at all there is.
+ *  say: a finding in words; files: what the tool was handed. */
+export function remarksOf(r: Pick<Report, "tool" | "found" | "unchecked" | "seen" | "settings">, say: (f: Found) => string, files: string[]): { points: FlowRemark[]; checked: FlowChecked[] } {
+  const partly = new Set([...r.unchecked.map((u) => u.check), ...Object.entries(r.seen ?? {}).flatMap(([id, x]) => (x.done < x.of ? [id] : []))]), named = (check: string) => `${r.tool}.${check}`;
+  const points = r.found.filter((f) => f.as !== "fact").map((f): FlowRemark => {
+    const value = f.measured ?? f.n, side = f.measured === undefined ? "more" : f.limit === undefined || f.limit === f.measured ? undefined : f.measured > f.limit ? "more" : "less", error = f.vars?.said ?? f.vars?.error ?? f.vars?.message;
+    return { what: say(f), ...(f.place ? { where: f.place } : {}), check: named(f.check), key: placeOf(f, files), ...(value !== undefined ? { value, ...(side ? { worse: side } : {}) } : {}), ...(f.limit !== undefined ? { limit: f.limit } : {}), ...(f.unit ? { unit: f.unit } : {}),
+      ...(value === undefined && error ? { cause: String(error) } : {}), ...(f.as === "look" ? {} : { hard: true as const }) };
+  });
+  return { points, checked: Object.entries(r.settings.checks).filter(([id, c]) => c.on && !partly.has(id)).map(([id]) => ({ check: named(id) })) };
+}
+
 /** A gift with what the case keeps of it: the version it speaks of, the numbers of its remarks - a finding of a program that was there before has its number already - and up to which of the
  *  user's words it was made. */
 export function entered(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, g: Gift, basis?: number): Gift {
@@ -189,10 +223,11 @@ export function entered(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, g: Gift
   const program = !!of && kindOf(p, c.square, of.parcel) === "program";
   const points = (g.points ?? []).map((m) => {
     if (m.id !== undefined || !program) return { ...m, id: m.id ?? ++id };
+    const cause = causeOf(m.cause);
     let key = m.key ?? [m.what, m.where].filter(Boolean).join(" | ");
     for (let n = 2; keys.has(`${m.check}|${m.item}|${key}`); n++) key = `${m.key ?? m.what} (${n})`;
     keys.add(`${m.check}|${m.item}|${key}`);
-    return { ...m, check: m.check ?? "", key, id: old.find((x) => x.check === (m.check ?? "") && x.key === key && same(x.item, m.item))?.id ?? ++id };
+    return { ...m, ...(cause ? { cause } : {}), check: m.check ?? "", key, id: old.find((x) => x.check === (m.check ?? "") && x.key === key && same(x.item, m.item))?.id ?? ++id };
   });
   return { ...g, points, ...(speaks ? { of: of!.no } : {}), ...(basis !== undefined ? { basis } : {}) };
 }

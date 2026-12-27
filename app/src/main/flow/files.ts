@@ -12,7 +12,7 @@ const KINDS: [FlowKind, RegExp][] = [["image", /\.(png|jpe?g|webp|gif|bmp|avif|s
 export const kindOf = (file: string): FlowKind => KINDS.find(([, x]) => x.test(file))?.[0] ?? "any";
 const MOST_BYTES = 500 * 1024 * 1024;
 
-const sum = async (file: string) => createHash("sha1").update(await fs.promises.readFile(file)).digest("hex");
+async function sum(file: string): Promise<string> { const h = createHash("sha1"); for await (const part of fs.createReadStream(file)) h.update(part); return h.digest("hex"); }
 /** A look at files before anything is done with them. only: the folders they may come from. A string: what is wrong. */
 export async function lookOver(home: string, list: string[], dir: string, only?: string[], folder = false): Promise<FlowFile[] | string> {
   const files: FlowFile[] = [];
@@ -35,7 +35,7 @@ export async function lookOver(home: string, list: string[], dir: string, only?:
   }
   return files;
 }
-/** Files into a folder of the run, under names of their own there; those that lie in it already stay; so do pictures that lie in the folder rests. A string: why it did not work. */
+/** Files into a folder of the run, under names of their own there, each with a print of its content; those that lie in it already stay; so do pictures that lie in the folder rests. A string: why it did not work. */
 export async function keep(list: FlowFile[], dir: string, rests = dir): Promise<{ files: FlowFile[]; copied: string[] } | string> {
   const files: FlowFile[] = [], copied: string[] = [];
   for (const f of list) {
@@ -45,7 +45,9 @@ export async function keep(list: FlowFile[], dir: string, rests = dir): Promise<
       for (let n = 1; ; n++) { to = path.join(dir, n === 1 ? name + ext : `${name}-${n}${ext}`); if (!fs.existsSync(to)) break; }
       try { fs.mkdirSync(dir, { recursive: true }); copied.push(to); await fs.promises.copyFile(f.path, to); } catch (e) { drop(copied); return `The file was not copied: ${f.path}: ${e instanceof Error ? e.message : e}`; }
     }
-    files.push({ ...f, name: path.basename(to), path: to });
+    let print: string | undefined;
+    if (f.size) try { print = await sum(to); } catch (e) { drop(copied); return `The file cannot be read: ${to}: ${e instanceof Error ? e.message : e}`; }
+    files.push({ ...f, name: path.basename(to), path: to, ...(print ? { print } : {}) });
   }
   return { files, copied };
 }

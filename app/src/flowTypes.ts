@@ -63,8 +63,8 @@ export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
 /** A build of a scheme's file. */
 export interface FlowBuild { scheme?: FlowScheme; faults: FlowFault[] }
 
-/** sec, frames, sound: of a clip the user put beside their words, what the window made of it: its length, a folder of so many frames, its sound as WAV. */
-export interface FlowFile { name: string; path: string; kind: FlowKind; size: number; role?: string; sec?: number; frames?: { path: string; n: number }; sound?: { path: string } }
+/** print: of its content, as it was given. sec, frames, sound: of a clip the user put beside their words, what the window made of it: its length, a folder of so many frames, its sound as WAV. */
+export interface FlowFile { name: string; path: string; kind: FlowKind; size: number; print?: string; role?: string; sec?: number; frames?: { path: string; n: number }; sound?: { path: string } }
 /** A file the user puts beside their words; frames, sound: files made of a clip. */
 export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?: string }
 /** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that
@@ -125,12 +125,12 @@ export type FlowFate = "open" | "disputed" | "fixed" | "allowed" | "nofault";
 export interface FlowNote { word?: number; by: string; text: string; at: number; quote?: string; files?: FlowFile[]; item?: string; on?: { id: number; state: "allowed" | "open" } }
 /** One remark in a parcel. Without id it is a new one (it gets a number when the parcel is taken); with it, what its giver says of that one: state, why, word - the number of the
  *  user's words that allow it. item: of a series, which thing. Of a program: check - which of its checks; key - a name of the place that stays from version to version; value, limit, unit:
- *  the number and what it was held against; worse: which way it gets worse. hard: it is a fact, not an opinion. */
-export interface FlowRemark { id?: number; what?: string; where?: string; item?: string; files?: FlowFile[]; state?: FlowFate; why?: string; word?: number; check?: string; key?: string; value?: number; limit?: number; unit?: string; worse?: "more" | "less"; hard?: true }
+ *  the number and what it was held against; worse: which way it gets worse; cause: of a thing without a number, the first line of the error. hard: it is a fact, not an opinion. */
+export interface FlowRemark { id?: number; what?: string; where?: string; item?: string; files?: FlowFile[]; state?: FlowFate; why?: string; word?: number; check?: string; key?: string; value?: number; limit?: number; unit?: string; worse?: "more" | "less"; cause?: string; hard?: true }
 /** A check that was really done, of one thing or of all. */
 export interface FlowChecked { check: string; item?: string }
-/** What was said of a remark. version: of the work it was said of; late: a newer one lay there already, or another one who looks at the same version left it open: it changes nothing. */
-export interface FlowStep { state: FlowFate; kind: "program" | "judge" | "author" | "user"; who: string; from: string; at: number; version: number; why?: string; word?: number; value?: number; late?: true }
+/** What was said of a remark. version: of the work it was said of; look: when that lay there, for the same version may be given again; late: a newer one lay there already, or another one who looks at the same version left it open: it changes nothing. */
+export interface FlowStep { state: FlowFate; kind: "program" | "judge" | "author" | "user"; who: string; from: string; at: number; version: number; look?: number; why?: string; word?: number; value?: number; cause?: string; late?: true }
 /** A remark with all that became of it. thing: whose case, "" - the run's own; work: the parcel it speaks of; version: the newest one it was looked at in; claim: the author says it is mended,
  *  nobody has looked yet. */
 export interface FlowPoint extends Omit<FlowRemark, "id" | "what" | "state" | "why" | "word"> { id: number; thing: string; work: string; what: string; by: string; state: FlowFate; version: number; claim?: string; steps: FlowStep[] }
