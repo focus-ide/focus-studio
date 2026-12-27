@@ -1,0 +1,45 @@
+{
+  "id": "tables",
+  "v": 1,
+  "env": "node",
+  "code": "main.js",
+  "timeout": 120,
+  "takes": [
+    { "role": "before", "ext": [".csv", ".tsv", ".json", ".xlsx"], "count": [1, 1] },
+    { "role": "after", "ext": [".csv", ".tsv", ".json", ".xlsx"], "count": [1, 1] }
+  ],
+  "checks": {
+    "missing": { "as": "fault" },
+    "extra": { "as": "look" },
+    "duplicates": { "as": "fault" },
+    "mismatched": { "as": "fault" },
+    "totals": {
+      "as": "fault",
+      "set": {
+        "tol": { "value": 0.01, "min": 0, "max": 1000000 },
+        "rel": { "value": 0.001, "unit": "%", "min": 0, "max": 100 }
+      }
+    },
+    "fuzzy": { "as": "look" }
+  },
+  "set": {
+    "key": { "value": [] },
+    "sums": { "value": [] },
+    "sheet": { "value": "" },
+    "delimiter": { "value": "auto", "of": ["auto", ",", ";", "\t"] },
+    "ignoreColumns": { "value": [] }
+  },
+  "presets": {
+    "strict": {
+      "extra": "fault",
+      "fuzzy": "fault",
+      "totals": { "tol": 0, "rel": 0 }
+    },
+    "append": {
+      "extra": false
+    },
+    "totalsOnly": {
+      "only": ["totals"]
+    }
+  }
+}
