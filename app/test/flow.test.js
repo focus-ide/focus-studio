@@ -275,7 +275,7 @@ test("copies of a scheme: so many work at once, the rest wait in a queue; each h
   await run.giveByPerson("c1", 202, { parcel: "Ok" });
   assert.deepEqual(copies().map((x) => x[3]), ["stopped", "done", "running"]);
   // the same once more takes the place of the one that is over; another gets the least free number once a tab is closed
-  run.flowClose("c1", 1);
+  assert.match(run.closeRuns("c1", [1, 3, 9]), /^Off the view: run 1, .*Not over yet, so left as they are: run 3, "Gloves".*Not on view: 9\.$/);
   await start("boots, higher", { title: "boots", atOnce: 3 });
   await start("a belt");
   assert.deepEqual(copies(), [[5, 1, "a belt", "running"], [4, 2, "boots", "running"], [3, 3, "Gloves", "running"]]);

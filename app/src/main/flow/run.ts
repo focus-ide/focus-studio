@@ -990,6 +990,17 @@ export function stopRun(id: string, by?: string, no?: number): string {
   return `Run ${l.r.no} is stopped. Its files stay in ${path.relative(l.tab.home, l.dir).replace(/\\/g, "/")}.`;
 }
 /** The tab closes (its AIs are stopped there). */
+/** An AI takes runs that are over off the view, at the user's word. What became of each, in words. */
+export function closeRuns(id: string, runs: number[]): string {
+  const f = flows.get(id), said = (l: Live) => `run ${l.r.no}, "${l.title}"`;
+  if (!f) return "No workflow is open in this tab.";
+  if (!runs.length) return `Name the runs. On view: ${f.lives.map((l) => `${said(l)}: ${l.r.state}`).join("; ") || "none"}.`;
+  const all = [...new Set(runs)].map((no) => ({ no, l: f.lives.find((x) => x.r.no === no) })), gone = all.flatMap(({ l }) => (l && ended(l) ? [l] : []));
+  const on = all.flatMap(({ l }) => (l && !ended(l) ? [l] : [])), none = all.flatMap(({ no, l }) => (l ? [] : [no]));
+  for (const l of gone) flowClose(id, l.r.no);
+  return [gone.length ? `Off the view: ${gone.map(said).join("; ")}. Their files stay in workflow/runs.` : "", on.length ? `Not over yet, so left as they are: ${on.map(said).join("; ")}. workflow_stop(run) ends one first, if the user wants that.` : "",
+    none.length ? `Not on view: ${none.join(", ")}.` : ""].filter(Boolean).join(" ");
+}
 export function flowClosed(id: string) {
   const f = flows.get(id);
   if (!f) return;

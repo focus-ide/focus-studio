@@ -94,6 +94,11 @@ public sealed class FlowTools(TabContext ctx)
         "Stop a run of the tab, or take one out of the queue: its AIs end, what is made stays in its folder. At the user's word, or when it cannot come to anything.")]
     public Task<string> Stop([Description("The number of the run, when there are several.")] int? run = null) => Ask("workflow_stop", new JsonObject { ["run"] = run });
 
+    [McpServerTool(Name = "workflow_close"), Description(
+        "Take runs that are over off the row above the scheme, several at once: those whose results the user has taken or does not need. Their files stay in the tab's " +
+        "folder. Only the ones the user named, by title or number; which they have taken you do not know unless they told you.")]
+    public Task<string> Close([Description("The numbers of the runs (workflow_state).")] int[] runs) => Ask("workflow_close", new JsonObject { ["runs"] = List(runs) });
+
     [McpServerTool(Name = "workflow_answer"), Description(
         "Answer an open call of the run. A user's square: pass on the decision the user has told in the chat - message = the " +
         "number of that message of theirs, parcel = the one that button gives, pick / text / files = what it holds. Only their " +

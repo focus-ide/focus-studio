@@ -8,7 +8,7 @@ import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, 
 import { tryCode, trySteps } from "./tryout";
 import { copyOf } from "./copies";
 import { allAis } from "./graph";
-import { answerByAi, atOnce, cutCalls, flowNow, giveByWorker, installed, lastInput, nameOf, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
+import { answerByAi, atOnce, closeRuns, cutCalls, flowNow, giveByWorker, installed, lastInput, nameOf, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
 import { buildWords, copyWords, runWords, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -96,6 +96,7 @@ export async function flowCall(id: string, msg: any): Promise<string> {
       }
       case "workflow_state": return now?.lives.length ? stateWords(id, run) : now ? `"${now.name}" is open, it has had no run. ${about(t)}` : about(t);
       case "workflow_stop": return stopRun(id, by, run);
+      case "workflow_close": return closeRuns(id, (Array.isArray(msg.runs) ? msg.runs : []).map(Number).filter((n: number) => n > 0));
       case "workflow_resume": {
         const cut = cutCalls(id, run), l = await resumeRun(t, by, run);
         return typeof l === "string" ? l : `Run ${l.r.no} of "${l.name}" goes on, you lead it.${cut.length ? ` Taken up again: ${cut.map((c) => `${c.what} (files made by then: ${c.files})`).join("; ")}.` : ""} ${lead}\n\n${runWords(l.s, l.r)}`;

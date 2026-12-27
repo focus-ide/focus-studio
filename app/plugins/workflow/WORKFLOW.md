@@ -437,6 +437,8 @@ const tests = block.code.does("runs the tests", {
 - A parcel that was refused for its contents is not your business: its giver reads why and gives again.
 - `workflow_state()`: where the run is, its parcels and files; of several each in a line and whole the one that waits for somebody, `run` names another. `workflow_stop(run)`: ends it, or takes it out of the queue, the files stay.
   `workflow_resume(run)`: goes on with an interrupted one, at the user's word. `run` is needed when there are several.
+- `workflow_close(runs)`: takes runs that are over off the row, several at once; their files stay. "Close the ones we have taken and make these": the runs are named by their titles, you do not know which results the
+  user took unless they said so. Then one `workflow_start` for each new thing, with its own `title`; a new run goes by the scheme as it is now.
 - Show results outside of the squares with `result_windows(files, labels)`: stages side by side, before and after.
 - `workflow_state()` also tells what was said last in the chats of the open squares, by the AIs and by the user.
 - A run spends the user's limits on every AI in it: few AIs, small valves. What code can check (the form of files, quotes against their sources, sums) goes into `onGive`, not to one more AI.
