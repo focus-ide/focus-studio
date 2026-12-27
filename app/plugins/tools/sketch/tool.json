@@ -12,7 +12,9 @@
     "silhouette": {
       "as": "fault",
       "set": {
-        "iou": { "value": 75, "unit": "%", "min": 10, "max": 99 }
+        "iou": { "value": 75, "unit": "%", "min": 10, "max": 99 },
+        "tieMargin": { "value": 3, "unit": "%", "min": 0, "max": 25 },
+        "mirrorGap": { "value": 8, "unit": "%", "min": 1, "max": 50 }
       }
     },
     "proportions": {

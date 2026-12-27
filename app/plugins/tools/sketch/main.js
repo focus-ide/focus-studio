@@ -576,11 +576,23 @@ export async function run(job) {
     return computeIou(sk64.grid, norm.grid);
   };
 
-  // 4. Find best camera pose (or use explicit angle)
-  let bestYaw = 0, bestPitch = 0, mirrorOnly = false;
+  // 4. Find candidate camera poses (or use explicit angle)
+  const silOpts = job.on("silhouette") ? job.of("silhouette") : { iou: 75, tieMargin: 3, mirrorGap: 8 };
+  const tieMargin = silOpts.tieMargin ?? 3;
+  const mirrorGap = silOpts.mirrorGap ?? 8;
+  const dirVec = ({ yaw, pitch }) => {
+    const y = degToRad(yaw), p = degToRad(pitch);
+    return [-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)];
+  };
+  const angDist = (a, b) => {
+    const u = dirVec(a), v = dirVec(b);
+    const dot = Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1] + u[2] * v[2]));
+    return (Math.acos(dot) * 180) / Math.PI;
+  };
+
+  let finalists = [];
   if (fixedAngle) {
-    bestYaw = fixedAngle.yaw;
-    bestPitch = fixedAngle.pitch;
+    finalists = [{ yaw: fixedAngle.yaw, pitch: fixedAngle.pitch, iou: 0 }];
   } else {
     const maxPitch = Math.max(0, Math.min(89, job.set.pitchRange ?? 8));
     const pitches = maxPitch === 0 ? [0] : maxPitch <= 15 ? [-maxPitch, 0, maxPitch] : [-45, -22, 0, 22, 45].filter((p) => Math.abs(p) <= maxPitch);
@@ -596,19 +608,20 @@ export async function run(job) {
     }
     candidates.sort((a, b) => b.iou - a.iou);
 
-    // Pick top 3 distinct coarse peaks to refine locally
+    // Pick top 6 distinct coarse peaks + explicitly include opposite hemisphere of top peak so front & back are both refined
     const peaks = [];
     for (const c of candidates) {
-      const tooClose = peaks.some((p) => {
-        const dy = Math.abs((((c.yaw - p.yaw + 540) % 360) - 180));
-        return Math.hypot(dy, c.pitch - p.pitch) < 25;
-      });
-      if (!tooClose) peaks.push({ ...c });
-      if (peaks.length >= 3) break;
+      if (!peaks.some((p) => angDist(c, p) < 25)) peaks.push({ ...c });
+      if (peaks.length >= 6) break;
+    }
+    if (peaks.length) {
+      const oppYaw = (peaks[0].yaw + 180) % 360;
+      const opp = { yaw: oppYaw, pitch: peaks[0].pitch, iou: scorePose(oppYaw, peaks[0].pitch) };
+      if (!peaks.some((p) => angDist(opp, p) < 25)) peaks.push(opp);
     }
 
     // Stage 2: Coarse-to-fine coordinate refinement around each peak
-    let win = peaks[0] ?? { yaw: 0, pitch: 0, iou: 0 };
+    const refined = [];
     for (const peak of peaks) {
       let curYaw = peak.yaw, curPitch = peak.pitch, curIou = peak.iou;
       for (const step of [7.5, 3, 1]) {
@@ -624,24 +637,144 @@ export async function run(job) {
           }
         }
       }
-      if (curIou > win.iou) win = { yaw: curYaw, pitch: curPitch, iou: curIou };
+      const signedYaw = curYaw > 180 ? curYaw - 360 : curYaw;
+      const entry = { yaw: signedYaw, pitch: curPitch, iou: curIou };
+      const dup = refined.find((r) => angDist(r, entry) < 20);
+      if (dup) { if (entry.iou > dup.iou) Object.assign(dup, entry); }
+      else refined.push(entry);
     }
-    bestYaw = win.yaw > 180 ? win.yaw - 360 : win.yaw;
-    bestPitch = win.pitch;
 
-    // Detect mirror-only match: orthographic back view mirrors the front, so check if front hemisphere fails while back matches
-    if (isOrtho && Math.abs(bestYaw) > 110) {
-      const oppYaw = bestYaw > 0 ? bestYaw - 180 : bestYaw + 180;
-      const oppIou = scorePose(((oppYaw % 360) + 360) % 360, bestPitch);
-      if (win.iou - oppIou > 8) mirrorOnly = true;
+    refined.sort((a, b) => b.iou - a.iou);
+    // Keep top finalist plus any distinct competing side (>= 45 deg away) within tieMargin + 4 at 64x64 to evaluate on the SAME hi-res aligned grid
+    const topCoarse = refined[0]?.iou ?? 0;
+    finalists = refined.length ? [refined[0]] : [{ yaw: 0, pitch: 0, iou: 0 }];
+    for (const r of refined.slice(1)) {
+      if (finalists.length >= 3) break;
+      if (topCoarse - r.iou <= tieMargin + 4 && finalists.every((f) => angDist(f, r) >= 45)) {
+        finalists.push(r);
+      }
     }
   }
 
-  // 5. High-resolution verification render (384x384) for silhouette metrics and visual proof
+  // 5. Evaluate every finalist on the exact same high-resolution (384 -> 80 padded alignment -> 256) grid
   renderer.setSize(HI_N, HI_N, false);
   const hiBuf = new Uint8Array(HI_N * HI_N * 4);
-  const mdRaw = renderMask(HI_N, bestYaw, bestPitch, hiBuf);
-  const mdBox = maskBounds(mdRaw, HI_N, HI_N);
+  const PAD_N = 80, PAD_FILL = 0.50, OV_N = 256;
+  const skPad = normalizeMask(sketchInfo.mask, sketchInfo.w, sketchInfo.h, sketchInfo.box, PAD_N, PAD_FILL);
+
+  const evaluateFinalist = (yawDeg, pitchDeg) => {
+    const mdRaw = renderMask(HI_N, yawDeg, pitchDeg, hiBuf);
+    const mdBox = maskBounds(mdRaw, HI_N, HI_N);
+    if (!mdBox) return null;
+    const alignIou = (sMul, dx, dy) => computeIou(skPad.grid, normalizeMask(mdRaw, HI_N, HI_N, mdBox, PAD_N, PAD_FILL, sMul, dx, dy).grid);
+    let bestScale = 1, bestDx = 0, bestDy = 0, bestAlign = alignIou(1, 0, 0);
+    for (const dx of [-10, -5, 0, 5, 10]) {
+      for (const dy of [-10, -5, 0, 5, 10]) {
+        const iou = alignIou(1, dx, dy);
+        if (iou > bestAlign + 0.05) { bestAlign = iou; bestDx = dx; bestDy = dy; }
+      }
+    }
+    for (const sMul of [0.85, 0.92, 1.08, 1.15]) {
+      const iou = alignIou(sMul, bestDx, bestDy);
+      if (iou > bestAlign + 0.05) { bestAlign = iou; bestScale = sMul; }
+    }
+    for (const [ds, dp] of [[0.04, 2], [0.02, 1]]) {
+      let improved = true;
+      while (improved) {
+        improved = false;
+        for (const [ns, ndx, ndy] of [
+          [bestScale + ds, bestDx, bestDy], [bestScale - ds, bestDx, bestDy],
+          [bestScale, bestDx + dp, bestDy], [bestScale, bestDx - dp, bestDy],
+          [bestScale, bestDx, bestDy + dp], [bestScale, bestDx, bestDy - dp],
+        ]) {
+          if (ns < 0.78 || ns > 1.25 || Math.abs(ndx) > 14 || Math.abs(ndy) > 14) continue;
+          const iou = alignIou(ns, ndx, ndy);
+          if (iou > bestAlign + 0.05) { bestAlign = iou; bestScale = ns; bestDx = ndx; bestDy = ndy; improved = true; }
+        }
+      }
+    }
+    const dxFrac = bestDx / (PAD_N * PAD_FILL), dyFrac = bestDy / (PAD_N * PAD_FILL);
+    const skW = sketchInfo.box.w / Math.max(sketchInfo.box.w, sketchInfo.box.h);
+    const skH = sketchInfo.box.h / Math.max(sketchInfo.box.w, sketchInfo.box.h);
+    const mdW = (mdBox.w / Math.max(mdBox.w, mdBox.h)) * bestScale;
+    const mdH = (mdBox.h / Math.max(mdBox.w, mdBox.h)) * bestScale;
+    const unionMinX = Math.min(-skW / 2, dxFrac - mdW / 2), unionMaxX = Math.max(skW / 2, dxFrac + mdW / 2);
+    const unionMinY = Math.min(-skH / 2, dyFrac - mdH / 2), unionMaxY = Math.max(skH / 2, dyFrac + mdH / 2);
+    const unionSpan = Math.max(unionMaxX - unionMinX, unionMaxY - unionMinY, 1e-6);
+    const ovFill = 0.84 / unionSpan;
+    const shiftX = -((unionMinX + unionMaxX) / 2) * (OV_N * ovFill);
+    const shiftY = -((unionMinY + unionMaxY) / 2) * (OV_N * ovFill);
+    const skHi = normalizeMask(sketchInfo.mask, sketchInfo.w, sketchInfo.h, sketchInfo.box, OV_N, ovFill, 1, shiftX, shiftY);
+    const mdHi = normalizeMask(mdRaw, HI_N, HI_N, mdBox, OV_N, ovFill, bestScale, shiftX + dxFrac * (OV_N * ovFill), shiftY + dyFrac * (OV_N * ovFill));
+    let inter = 0, uni = 0;
+    const extraMask = new Uint8Array(OV_N * OV_N), missingMask = new Uint8Array(OV_N * OV_N);
+    for (let i = 0; i < OV_N * OV_N; i++) {
+      const s = skHi.grid[i], m = mdHi.grid[i];
+      if (s && m) inter++;
+      if (s || m) uni++;
+      if (m && !s) extraMask[i] = 1;
+      if (s && !m) missingMask[i] = 1;
+    }
+    const iouPct = uni ? (inter / uni) * 100 : 0;
+    return { yaw: yawDeg, pitch: pitchDeg, mdRaw, mdBox, skHi, mdHi, extraMask, missingMask, uni, iouPct };
+  };
+
+  const evaluated = finalists.map((f) => evaluateFinalist(f.yaw, f.pitch)).filter(Boolean);
+  if (!evaluated.length) {
+    root.traverse((o) => { if (!o.isMesh) return; o.geometry?.dispose(); for (const m of [o.material].flat()) m?.dispose(); });
+    silMat.dispose(); clayMat.dispose(); renderer.dispose(); renderer.forceContextLoss();
+    for (const id of checks) job.unchecked(id, "no-model");
+    return;
+  }
+
+  evaluated.sort((a, b) => b.iouPct - a.iouPct);
+  const bestHiIou = evaluated[0].iouPct;
+
+  // Apply front-hemisphere tie-break ONLY among finalists passing minMatch and within tieMargin of bestHiIou;
+  // never let front tie-break downgrade a finalist that passes silhouette.iou to one that fails it.
+  let chosen = evaluated[0], ambiguousAlt = null, sameSideAlt = null, mirrorOnly = false;
+  if (!fixedAngle) {
+    const qualified = evaluated.filter((e) => e.iouPct >= job.set.minMatch && bestHiIou - e.iouPct <= tieMargin);
+    const passingIou = qualified.filter((e) => e.iouPct >= silOpts.iou);
+    const pickPool = passingIou.length ? passingIou : qualified;
+    if (pickPool.length > 1) {
+      pickPool.sort((a, b) => {
+        const aFront = Math.abs(a.yaw) <= 90 ? 0 : 1, bFront = Math.abs(b.yaw) <= 90 ? 0 : 1;
+        if (aFront !== bFront) return aFront - bFront;
+        if (Math.abs(a.pitch) !== Math.abs(b.pitch)) return Math.abs(a.pitch) - Math.abs(b.pitch);
+        if (Math.abs(a.yaw) !== Math.abs(b.yaw)) return Math.abs(a.yaw) - Math.abs(b.yaw);
+        return b.iouPct - a.iouPct;
+      });
+      chosen = pickPool[0];
+    } else if (pickPool.length === 1) {
+      chosen = pickPool[0];
+    }
+    const tieAlts = evaluated.filter((e) => e !== chosen && e.iouPct >= job.set.minMatch && angDist(e, chosen) >= 45 && Math.abs(chosen.iouPct - e.iouPct) <= tieMargin);
+    if (tieAlts.length) {
+      // Check ALL competing finalists: if ANY differs in silhouette (IoU < 97%), flag ambiguous look
+      // (even when front and back are identical, a differing side view within tieMargin must not be hidden).
+      const chosenNorm = normalizeMask(chosen.mdRaw, HI_N, HI_N, chosen.mdBox, OV_N, 0.84).grid;
+      for (const alt of tieAlts) {
+        const sideIou = computeIou(chosenNorm, normalizeMask(alt.mdRaw, HI_N, HI_N, alt.mdBox, OV_N, 0.84).grid);
+        if (sideIou < 97) {
+          if (!ambiguousAlt || alt.iouPct > ambiguousAlt.iouPct) ambiguousAlt = { ...alt, sideIou };
+        } else if (!sameSideAlt) {
+          sameSideAlt = { ...alt, sideIou };
+        }
+      }
+      if (ambiguousAlt) sameSideAlt = null;
+    }
+
+    // Orthographic mirror-only check (in ortho, back view mirrors front; in perspective, back is an honest back view, not a mirror)
+    if (isOrtho && Math.abs(chosen.yaw) > 110) {
+      const oppYaw = chosen.yaw > 0 ? chosen.yaw - 180 : chosen.yaw + 180;
+      const oppEval = evaluateFinalist(oppYaw, chosen.pitch);
+      if (oppEval && chosen.iouPct - oppEval.iouPct > mirrorGap) mirrorOnly = true;
+    }
+  }
+
+  const bestYaw = chosen.yaw, bestPitch = chosen.pitch;
+  const { mdBox, skHi, mdHi, extraMask, missingMask, uni, iouPct } = chosen;
 
   // Render lit studio preview of the model from the exact same winning pose
   setCameraPose(T, camera, isOrtho, bounds.box, mid, R, bestYaw, bestPitch, 0.82);
@@ -671,74 +804,26 @@ export async function run(job) {
   renderer.dispose();
   renderer.forceContextLoss();
 
-  if (!mdBox) {
-    for (const id of checks) job.unchecked(id, "no-model");
-    return;
-  }
-
-  // Fine 2D alignment on a padded field (fill = 0.50 on 80x80) so shifted/scaled protrusions NEVER clip outside the grid
-  const PAD_N = 80, PAD_FILL = 0.50;
-  const skPad = normalizeMask(sketchInfo.mask, sketchInfo.w, sketchInfo.h, sketchInfo.box, PAD_N, PAD_FILL);
-  const alignIou = (sMul, dx, dy) => computeIou(skPad.grid, normalizeMask(mdRaw, HI_N, HI_N, mdBox, PAD_N, PAD_FILL, sMul, dx, dy).grid);
-  let bestScale = 1, bestDx = 0, bestDy = 0, bestAlign = alignIou(1, 0, 0);
-  for (const dx of [-10, -5, 0, 5, 10]) {
-    for (const dy of [-10, -5, 0, 5, 10]) {
-      const iou = alignIou(1, dx, dy);
-      if (iou > bestAlign + 0.05) { bestAlign = iou; bestDx = dx; bestDy = dy; }
-    }
-  }
-  for (const sMul of [0.85, 0.92, 1.08, 1.15]) {
-    const iou = alignIou(sMul, bestDx, bestDy);
-    if (iou > bestAlign + 0.05) { bestAlign = iou; bestScale = sMul; }
-  }
-  for (const [ds, dp] of [[0.04, 2], [0.02, 1]]) {
-    let improved = true;
-    while (improved) {
-      improved = false;
-      for (const [ns, ndx, ndy] of [
-        [bestScale + ds, bestDx, bestDy], [bestScale - ds, bestDx, bestDy],
-        [bestScale, bestDx + dp, bestDy], [bestScale, bestDx - dp, bestDy],
-        [bestScale, bestDx, bestDy + dp], [bestScale, bestDx, bestDy - dp],
-      ]) {
-        if (ns < 0.78 || ns > 1.25 || Math.abs(ndx) > 14 || Math.abs(ndy) > 14) continue;
-        const iou = alignIou(ns, ndx, ndy);
-        if (iou > bestAlign + 0.05) { bestAlign = iou; bestScale = ns; bestDx = ndx; bestDy = ndy; improved = true; }
-      }
-    }
-  }
-
-  // High-resolution overlay at 256x256 with automatic fit so BOTH sketch and shifted/scaled model stay 100% inside the frame
-  const OV_N = 256;
-  const dxFrac = bestDx / (PAD_N * PAD_FILL), dyFrac = bestDy / (PAD_N * PAD_FILL);
-  const skW = sketchInfo.box.w / Math.max(sketchInfo.box.w, sketchInfo.box.h);
-  const skH = sketchInfo.box.h / Math.max(sketchInfo.box.w, sketchInfo.box.h);
-  const mdW = (mdBox.w / Math.max(mdBox.w, mdBox.h)) * bestScale;
-  const mdH = (mdBox.h / Math.max(mdBox.w, mdBox.h)) * bestScale;
-  const unionMinX = Math.min(-skW / 2, dxFrac - mdW / 2), unionMaxX = Math.max(skW / 2, dxFrac + mdW / 2);
-  const unionMinY = Math.min(-skH / 2, dyFrac - mdH / 2), unionMaxY = Math.max(skH / 2, dyFrac + mdH / 2);
-  const unionSpan = Math.max(unionMaxX - unionMinX, unionMaxY - unionMinY, 1e-6);
-  const ovFill = 0.84 / unionSpan;
-  const shiftX = -((unionMinX + unionMaxX) / 2) * (OV_N * ovFill);
-  const shiftY = -((unionMinY + unionMaxY) / 2) * (OV_N * ovFill);
-  const skHi = normalizeMask(sketchInfo.mask, sketchInfo.w, sketchInfo.h, sketchInfo.box, OV_N, ovFill, 1, shiftX, shiftY);
-  const mdHi = normalizeMask(mdRaw, HI_N, HI_N, mdBox, OV_N, ovFill, bestScale, shiftX + dxFrac * (OV_N * ovFill), shiftY + dyFrac * (OV_N * ovFill));
-
-  let inter = 0, uni = 0;
-  const extraMask = new Uint8Array(OV_N * OV_N), missingMask = new Uint8Array(OV_N * OV_N);
-  for (let i = 0; i < OV_N * OV_N; i++) {
-    const s = skHi.grid[i], m = mdHi.grid[i];
-    if (s && m) inter++;
-    if (s || m) uni++;
-    if (m && !s) extraMask[i] = 1;
-    if (s && !m) missingMask[i] = 1;
-  }
-  const iouPct = uni ? (inter / uni) * 100 : 0;
   const mAspect = mdBox.w / Math.max(1, mdBox.h);
   const sAspect = sketchInfo.box.w / Math.max(1, sketchInfo.box.h);
   const aspectDiff = (Math.abs(mAspect - sAspect) / Math.max(mAspect, sAspect)) * 100;
 
   const yawOut = Number(bestYaw.toFixed(1)), pitchOut = Number(bestPitch.toFixed(1));
   job.fact("fact.pose", undefined, undefined, { yaw: yawOut, pitch: pitchOut, projection, iou: Number(iouPct.toFixed(1)) });
+  if (ambiguousAlt && iouPct >= job.set.minMatch && !job.on("silhouette")) {
+    job.fact("fact.ambiguous", undefined, undefined, {
+      altYaw: Number(ambiguousAlt.yaw.toFixed(1)),
+      altPitch: Number(ambiguousAlt.pitch.toFixed(1)),
+      altIou: Number(ambiguousAlt.iouPct.toFixed(1)),
+      iou: Number(iouPct.toFixed(1)),
+    });
+  } else if (sameSideAlt && iouPct >= job.set.minMatch) {
+    job.fact("fact.sameSides", undefined, undefined, {
+      altYaw: Number(sameSideAlt.yaw.toFixed(1)),
+      altPitch: Number(sameSideAlt.pitch.toFixed(1)),
+      sideIou: Number(sameSideAlt.sideIou.toFixed(1)),
+    });
+  }
   job.fact("fact.aspect", undefined, undefined, {
     mAspect: Number(mAspect.toFixed(2)),
     sAspect: Number(sAspect.toFixed(2)),
@@ -790,11 +875,42 @@ export async function run(job) {
     } else if (mirrorOnly) {
       job.find("silhouette", {
         as: "look",
+        key: "mirror",
         say: "silhouette.mirror",
         vars: { model: modelName, sketch: sketchName, iou: Number(iouPct.toFixed(1)), yaw: yawOut },
         measured: Number(iouPct.toFixed(1)),
         unit: "%",
         where: { file: modelPath, yaw: yawOut, pitch: pitchOut, mirrored: true },
+        shot,
+      });
+    } else if (ambiguousAlt) {
+      job.find("silhouette", {
+        as: "look",
+        key: "another side",
+        worse: "less",
+        say: "silhouette.ambiguous",
+        vars: {
+          model: modelName,
+          sketch: sketchName,
+          yaw: yawOut,
+          pitch: pitchOut,
+          iou: Number(iouPct.toFixed(1)),
+          altYaw: Number(ambiguousAlt.yaw.toFixed(1)),
+          altPitch: Number(ambiguousAlt.pitch.toFixed(1)),
+          altIou: Number(ambiguousAlt.iouPct.toFixed(1)),
+        },
+        measured: Number(Math.abs(iouPct - ambiguousAlt.iouPct).toFixed(1)),
+        limit: tieMargin,
+        unit: "%",
+        where: {
+          file: modelPath,
+          yaw: yawOut,
+          pitch: pitchOut,
+          iou: Number(iouPct.toFixed(1)),
+          altYaw: Number(ambiguousAlt.yaw.toFixed(1)),
+          altPitch: Number(ambiguousAlt.pitch.toFixed(1)),
+          altIou: Number(ambiguousAlt.iouPct.toFixed(1)),
+        },
         shot,
       });
     }
@@ -836,6 +952,7 @@ export async function run(job) {
         unit: "%",
         where: { file: modelPath, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, spanPct: Number(b.spanPct.toFixed(1)), depthPct: Number(b.depthPct.toFixed(1)) },
         place: bbox,
+        key: b.kind,
         shot,
       });
     }

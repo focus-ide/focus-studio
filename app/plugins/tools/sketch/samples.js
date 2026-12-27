@@ -213,6 +213,21 @@ export default [
     expect: { verdict: "look", finds: { proportions: 1 } },
   },
   {
+    name: "16% taller asymmetric stepped plate in auto mode caught by proportions without pitch cheating",
+    make: async (kit) => [
+      await kit.file("tall_step.glb", glb([
+        { name: "left", ...box([0.55, 1.16, 0.08], [-0.225, 0.58, 0]) },
+        { name: "right", ...box([0.45, 0.638, 0.08], [0.275, 0.319, 0]) },
+      ])),
+      await kit.file("step_square.png", png(160, 160, (x, y) => {
+        const inBox = x >= 30 && x < 130 && y >= 30 && y < 130;
+        const cut = x >= 85 && y < 75;
+        return inBox && !cut ? INK : WHITE;
+      })),
+    ],
+    expect: { verdict: "look", finds: { proportions: 1 } },
+  },
+  {
     name: "missing thin long staff in model caught by bulge span despite tiny area",
     make: async (kit) => [
       await kit.file("body_no_staff.glb", glb([{ name: "body", ...box([0.6, 1.2, 0.4], [0, 0.6, 0]) }])),
@@ -233,5 +248,56 @@ export default [
     ],
     set: { angle: "sideways" },
     expect: { wrong: 'invalid angle "sideways"' },
+  },
+  {
+    name: "symmetric front/back model under perspective + free prefers front view cleanly (identical sides = fact, not look)",
+    make: async (kit) => [
+      await kit.file("sym.glb", glb([
+        { name: "body", ...box([1.0, 1.3, 0.5], [0, 0.65, 0]) },
+        { name: "crest", ...box([0.2, 0.25, 0.48], [0, 1.4, 0]) },
+      ])),
+      await kit.file("front_sym.png", png(180, 180, (x, y) => {
+        const px = (x - 90) / 80, py = (158 - y) / 80;
+        const inBody = Math.abs(px) <= 0.5 && py >= 0 && py <= 1.3;
+        const inCrest = Math.abs(px) <= 0.1 && py >= 1.25 && py <= 1.52;
+        return inBody || inCrest ? INK : CLEAR;
+      })),
+    ],
+    set: { projection: "perspective", pitchRange: 89 },
+    expect: { verdict: "clean" },
+  },
+  {
+    name: "distinct front/back silhouettes tying against symmetric sketch flagged as ambiguous look",
+    make: async (kit) => [
+      // Left-side ear appears on left from front (yaw 0) and on right from back (yaw 180): different silhouettes tying against symmetric body sketch
+      await kit.file("one_ear.glb", glb([
+        { name: "body", ...box([1.0, 1.2, 0.4], [0, 0.6, 0]) },
+        { name: "ear", ...box([0.22, 0.45, 0.3], [-0.61, 0.7, 0]) },
+      ])),
+      await kit.file("sym_body.png", png(180, 180, (x, y) => {
+        const px = (x - 90) / 70, py = (154 - y) / 70;
+        return Math.abs(px) <= 0.5 && py >= 0 && py <= 1.2 ? INK : CLEAR;
+      })),
+    ],
+    set: { proportions: false, bulge: false },
+    expect: { verdict: "look", finds: { silhouette: 1 } },
+  },
+  {
+    name: "three finalists: identical front/back do not mask a differing tying side view",
+    make: async (kit) => [
+      // Front & back have identical 0.65-wide top fin (~96.6% IoU); side has narrow 0.18-wide fin (~96.3% IoU, sideIou ~93% < 97%)
+      await kit.file("fin_cube.glb", glb([
+        { name: "body", ...box([1.0, 0.86, 1.0], [0, 0.43, 0]) },
+        { name: "fin", ...box([0.65, 0.14, 0.18], [0, 0.93, 0]) },
+      ])),
+      await kit.file("mid_fin.png", png(180, 180, (x, y) => {
+        const px = (x - 90) / 100, py = (140 - y) / 100;
+        const inBody = Math.abs(px) <= 0.5 && py >= 0 && py <= 0.86;
+        const inFin = Math.abs(px) <= 0.21 && py >= 0.86 && py <= 1.0;
+        return inBody || inFin ? INK : CLEAR;
+      })),
+    ],
+    set: { proportions: false, bulge: false },
+    expect: { verdict: "look", finds: { silhouette: 1 } },
   },
 ];
