@@ -18,7 +18,10 @@
     "backfaces": {
       "on": true,
       "as": "look",
-      "set": { "share": { "value": 2, "unit": "%", "min": 0, "max": 100 } }
+      "set": {
+        "share": { "value": 2, "unit": "%", "min": 0, "max": 100 },
+        "doubleSided": { "value": false }
+      }
     }
   },
   "set": {

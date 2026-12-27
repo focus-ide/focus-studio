@@ -18,6 +18,19 @@ const clothQuad = () => ({
   indices: [0, 1, 2, 0, 2, 3],
 });
 
+/** Patch a GLB buffer so material 0 is marked doubleSided: true. */
+function makeDoubleSided(bytes) {
+  const buf = Buffer.from(bytes), n = buf.readUInt32LE(12), doc = JSON.parse(buf.subarray(20, 20 + n).toString());
+  doc.materials = [{ pbrMetallicRoughness: { baseColorFactor: [0.75, 0.78, 0.82, 1] }, doubleSided: true }];
+  for (const m of doc.meshes) for (const p of m.primitives) p.material = 0;
+  const text = Buffer.from(JSON.stringify(doc)), padded = Buffer.alloc(Math.ceil(text.length / 4) * 4, 32);
+  text.copy(padded);
+  const out = Buffer.concat([buf.subarray(0, 20), padded, buf.subarray(20 + n)]);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(padded.length, 12);
+  return out;
+}
+
 /** Minimal valid OBJ cube. */
 const OBJ_CUBE = `o cube
 v -0.5 0 -0.5
@@ -42,7 +55,7 @@ facet normal 0 -1 0
  outer loop
   vertex -0.5 -0.5 0
   vertex  0.5 -0.5 0
-  vertex  0 0 1
+  vertex 0 0 1
  endloop
 endfacet
 facet normal 1 0 0
@@ -54,7 +67,7 @@ facet normal 1 0 0
 endfacet
 facet normal 0 1 0
  outer loop
-  vertex  0.5 0.5 0
+  vertex 0.5 0.5 0
   vertex -0.5 0.5 0
   vertex 0 0 1
  endloop
@@ -124,6 +137,18 @@ export default [
     name: "inverted normals caught by backfaces",
     make: async (kit) => [await kit.file("flipped.glb", glb([{ name: "flipped", ...invert(box([1, 1, 1], [0, 0.5, 0])) }]))],
     set: { preset: "quick" },
+    expect: { verdict: "look", finds: { backfaces: 1 } },
+  },
+  {
+    name: "double-sided cloth passes backfaces cleanly by default",
+    make: async (kit) => [await kit.file("cape.glb", makeDoubleSided(glb([invert(clothQuad())])))],
+    set: { preset: "quick" },
+    expect: { verdict: "clean" },
+  },
+  {
+    name: "double-sided cloth flagged when backfaces.doubleSided is enabled",
+    make: async (kit) => [await kit.file("cape.glb", makeDoubleSided(glb([invert(clothQuad())])))],
+    set: { preset: "quick", backfaces: { doubleSided: true } },
     expect: { verdict: "look", finds: { backfaces: 1 } },
   },
   {

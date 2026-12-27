@@ -92,7 +92,7 @@ function parseObj(T, text) {
   return root;
 }
 
-/** Minimal binary + ASCII STL parser (converts STL Z-up to Y-up). */
+/** Minimal binary + ASCII STL parser (converts STL Z-up to Y-up, and the millimetres printers read it in to metres). */
 function parseStl(T, bytes) {
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const view = new DataView(buf), p = [];
@@ -114,6 +114,7 @@ function parseStl(T, bytes) {
     g.computeVertexNormals();
     root.add(new T.Mesh(g, new T.MeshStandardMaterial({ color: 0xb9bec6, roughness: 0.78, metalness: 0 })));
     root.rotation.x = -Math.PI / 2;
+    root.scale.setScalar(0.001);
   }
   return root;
 }
@@ -180,10 +181,12 @@ async function load(job, T, path, ext) {
   if (ext === ".stl") return parseStl(T, await job.io.read(path));
   if (ext === ".fbx") return parseFbx(T, await job.io.read(path), job.views);
   const { GLTFLoader } = await import(`${job.views}/compare/vendor/three/addons/loaders/GLTFLoader.js`);
-  if (ext === ".gltf") return (await new GLTFLoader().loadAsync(job.io.url(path))).scene;
+  if (ext === ".gltf") return sceneOf(await new GLTFLoader().loadAsync(job.io.url(path)));
   const bytes = await job.io.read(path);
-  return (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "")).scene;
+  return sceneOf(await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), ""));
 }
+/** Blender calls every material double-sided unless told otherwise: in a file it made that says nothing of what is meant. */
+const sceneOf = (gltf) => Object.assign(gltf.scene, { fromBlender: /blender/i.test(gltf.asset?.generator ?? "") });
 
 /** Apply optional external PBR textures (matched by filename role) when the model lacks embedded maps. Comes back: the files that were not put on. */
 async function applyExternalTextures(T, root, paths, io, flipY) {
@@ -491,6 +494,37 @@ function drawTileLabel(ctx, w, text, bg, warn = false) {
   ctx.restore();
 }
 
+/** Render backface diagnostic pass, respecting DoubleSide materials unless checkDoubleSided is enabled. */
+function renderBackfacePass(T, renderer, scene, root, camera, { frontMat, doubleMat, backMat, skipMat, checkDoubleSided }) {
+  if (checkDoubleSided) {
+    scene.overrideMaterial = frontMat;
+    renderer.render(scene, camera);
+    scene.overrideMaterial = backMat;
+    renderer.autoClear = false;
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+    scene.overrideMaterial = null;
+    return;
+  }
+  const saved = [];
+  const swap = (pick) => {
+    for (const entry of saved) {
+      entry.mesh.material = Array.isArray(entry.orig) ? entry.orig.map(pick) : pick(entry.orig);
+    }
+  };
+  root.traverse((o) => { if (o.isMesh) saved.push({ mesh: o, orig: o.material }); });
+  try {
+    swap((m) => (m?.side === T.DoubleSide ? doubleMat : frontMat));
+    renderer.render(scene, camera);
+    swap((m) => (m?.side === T.DoubleSide ? skipMat : backMat));
+    renderer.autoClear = false;
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+  } finally {
+    for (const entry of saved) entry.mesh.material = entry.orig;
+  }
+}
+
 export async function run(job) {
   if (!job.set.sheet && !job.set.individual) throw new Error("at least one of sheet or individual must be true");
   const modelPath = job.files.model[0], file = baseOf(modelPath), ru = job.lang === "ru" ? 1 : 0;
@@ -503,11 +537,12 @@ export async function run(job) {
   };
 
   const T = await import(`${job.views}/compare/vendor/three/three.module.min.js`);
-  let root, ext = extOf(modelPath);
+  let root, ext = extOf(modelPath), allSides = false;
   try {
     const from = await readable(job, modelPath, ext);
     ext = from.ext;
     root = await load(job, T, from.path, ext);
+    allSides = !!root.fromBlender;
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     if (e?.missing) unable(why);
@@ -575,13 +610,16 @@ export async function run(job) {
   const wireMat = new T.MeshBasicMaterial({ color: 0x1e4d92, wireframe: true, transparent: true, opacity: 0.72 });
   wireMat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\nmvPosition.xyz *= 0.997;\ngl_Position = projectionMatrix * mvPosition;"); };
   const frontMat = new T.MeshLambertMaterial({ color: 0xbac0ca, side: T.FrontSide });
+  const doubleMat = new T.MeshLambertMaterial({ color: 0xbac0ca, side: T.DoubleSide });
   const backMat = new T.MeshLambertMaterial({ color: 0xff2b2b, emissive: 0x881010, side: T.BackSide });
+  const skipMat = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: T.DoubleSide });
+  const checkDoubleSided = job.on("backfaces") && (allSides || job.of("backfaces").doubleSided);
 
   const yawOffset = FRONT_YAW[job.set.frontAxis] ?? 0;
   const views = job.set.views.length ? job.set.views : ["iso"];
   const bg = job.set.background;
   const rendered = [];
-  let heroMetrics, backfaceMetrics;
+  let heroMetrics, backfaceMetrics, letOff = 0;
 
   for (const name of views) {
     const spec = ANGLE_VIEWS[name];
@@ -621,12 +659,7 @@ export async function run(job) {
       renderer.render(scene, camera);
       renderer.autoClear = true;
     } else if (spec.mode === "backface") {
-      scene.overrideMaterial = frontMat;
-      renderer.render(scene, camera);
-      scene.overrideMaterial = backMat;
-      renderer.autoClear = false;
-      renderer.render(scene, camera);
-      renderer.autoClear = true;
+      renderBackfacePass(T, renderer, scene, root, camera, { frontMat, doubleMat, backMat, skipMat, checkDoubleSided });
     } else if (spec.mode === "clay") {
       scene.overrideMaterial = clayMat;
       renderer.render(scene, camera);
@@ -640,6 +673,7 @@ export async function run(job) {
     const probeCanvas = new OffscreenCanvas(tile, tile);
     const probeCtx = probeCanvas.getContext("2d", { willReadFrequently: true });
     probeCtx.drawImage(glCanvas, 0, 0);
+    let picture = glCanvas;
     const metrics = measurePixels(probeCtx.getImageData(0, 0, tile, tile).data, tile, tile);
     // prefer non-empty iso view, else best non-empty shaded view (single-sided cloth may be empty from behind)
     if (!spec.mode && metrics.solid > 0) {
@@ -648,12 +682,23 @@ export async function run(job) {
       }
     }
     if (spec.mode === "backface") backfaceMetrics = metrics;
+    // what double-sided materials let through is told as a number: inside-out faces hide behind such a material too
+    if (spec.mode === "backface" && job.on("backfaces") && !checkDoubleSided) {
+      const shown = new OffscreenCanvas(tile, tile), g = shown.getContext("2d");
+      g.drawImage(glCanvas, 0, 0);
+      renderer.clear(true, true, true);
+      renderBackfacePass(T, renderer, scene, root, camera, { frontMat, backMat, checkDoubleSided: true });
+      probeCtx.clearRect(0, 0, tile, tile);
+      probeCtx.drawImage(glCanvas, 0, 0);
+      letOff = measurePixels(probeCtx.getImageData(0, 0, tile, tile).data, tile, tile).redPct - metrics.redPct;
+      picture = shown;
+    }
 
     // Composite final tile with backdrop, optional ruler and clean badge
     const outCanvas = new OffscreenCanvas(tile, tile);
     const ctx = outCanvas.getContext("2d");
     drawBackdrop(ctx, tile, tile, bg);
-    ctx.drawImage(glCanvas, 0, 0);
+    ctx.drawImage(picture, 0, 0);
     if (job.set.ruler && spec.ruler) drawRuler(T, ctx, tile, tile, camera, stats.box, mid, bg, job.set.refHeight, ru);
     const badBack = spec.mode === "backface" && job.on("backfaces") && metrics.redPct > job.of("backfaces").share;
     const badge = spec.mode === "backface" ? `${spec.label[ru]} (${metrics.redPct.toFixed(1)}%)` : spec.label[ru];
@@ -698,6 +743,7 @@ export async function run(job) {
     if (!job.set.individual) primaryShot = await job.image(primaryShot, await job.io.png(rendered[0].canvas));
   }
 
+  if (letOff >= 0.05) job.fact("double-sided-back", Number(letOff.toFixed(1)), "%");
   job.fact("rendered", undefined, undefined, { views: rendered.map((r) => r.name).join(", ") });
 
   // Evaluate checks
@@ -751,7 +797,7 @@ export async function run(job) {
       m.dispose();
     }
   });
-  for (const m of [clayMat, wireMat, frontMat, backMat]) m.dispose();
+  for (const m of [clayMat, wireMat, frontMat, doubleMat, backMat, skipMat]) m.dispose();
   scene.environment?.dispose();
   renderer.dispose();
   renderer.forceContextLoss();

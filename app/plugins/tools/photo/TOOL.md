@@ -2,9 +2,10 @@
 
 **When.** You need repeatable, identically framed renders of a 3D asset for visual review, before/after comparison, or downstream inspection tools (`mesh`, `lods`, `fit`, `sketch`). Do not use it to judge artistic taste or replace geometric mesh validation.
 
-**What to give.** One 3D model (`.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`) and optionally external PBR texture files (`textures=...`) when the model carries no embedded textures; the answer names those that were not put on. `.blend` and `.fbx` are read through the Blender that Focus keeps running: of a `.blend` you see what a render of its open scene would show. Without Blender a `.blend` is not checked, an `.fbx` is shown without its textures.
+**What to give.** One 3D model (`.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`, read in millimetres) and optionally external PBR texture files (`textures=...`) when the model carries no embedded textures; the answer names those that were not put on. `.blend` and `.fbx` are read through the Blender that Focus keeps running: of a `.blend` you see what a render of its open scene would show. Without Blender a `.blend` is not checked, an `.fbx` is shown without its textures.
 
 **What to turn.**
+- Double-sided materials (`doubleSided: true`, such as cloth or foliage): not judged by `backfaces` by default, only measured under "measured". In a `.blend`, an `.fbx` and a `.glb` exported from Blender they are judged all the same: Blender calls every material double-sided unless told otherwise. There cloth needs `preset: "open"`. To check face winding on them anyway (e.g. before switching to a single-sided shader), set `backfaces: { doubleSided: true }`.
 - Open single-sided geometry (cloth, capes, thin planes): use `preset: "open"` or `backfaces: false` so visible interior sides are not flagged.
 - Clean turntable without technical overlays: `preset: "turntable"`.
 - Full technical inspection with separate per-view PNGs: `preset: "inspect"` (or `individual: true`).
