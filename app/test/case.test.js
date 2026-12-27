@@ -48,18 +48,18 @@ function player(s, text) {
 }
 const file = (name) => ({ name, path: `D:/x/${name}`, kind: "model", size: 1 });
 
-const HELMET = `  const task = block.input("Task", { text: true }), model = block.parcel("Model", { text: true, files: [0, 1] }), measured = block.parcel("Measured", { text: true });
+const ROBOT = `  const task = block.input("Task", { text: true }), model = block.parcel("Model", { text: true, files: [0, 1] }), measured = block.parcel("Measured", { text: true });
   const faults = block.parcel("Faults", { text: true }), fine = block.parcel("Fine", { text: true }), wishes = block.parcel("Wishes", { text: true }), ok = block.parcel("Ok");
   const maker = block.ai("codex", { name: "Maker", prompt: "m" }), claude = block.ai("claude", { name: "Claude", prompt: "c" }), neon = block.ai("gemini", { name: "Neon", prompt: "n" });
   const makes = maker.does("makes"), checks = block.code.does("checks", { run: () => ({ parcel: measured, text: "x" }) }), looks = block.team([claude, neon], { messages: 4 }).does("looks", { shows: [task, model] });
   const turns = block.person.does("turns", { shows: [model] });
   block.arrow(block.start, makes, task); block.arrow(makes, checks, model); block.arrow(checks, looks, measured); block.arrow(looks, makes, faults, { rounds: 3, then: turns });
   block.arrow(looks, turns, fine); block.arrow(turns, makes, wishes); block.arrow(turns, block.end, ok);`;
-const helmet = () => schemeOf(HELMET, (s, of, at) => { of("Measured").review = "Model"; of("Faults").review = "Model"; at("looks").blind = true; });
+const robot = () => schemeOf(ROBOT, (s, of, at) => { of("Measured").review = "Model"; of("Faults").review = "Model"; at("looks").blind = true; });
 const triangles = (n) => ({ points: [{ what: "Triangles", check: "triangles", key: "triangles", value: n, limit: 3450, worse: "more" }], checked: [{ check: "triangles" }, { check: "holes" }], parcel: "Measured", text: "measured" });
 
-test("a helmet from its task to the end: the number of the task, the user's word on the way, what is settled comes up again only when it got worse", () => {
-  const s = helmet(), g = player(s, "A helmet. Limit: 3450"), state = () => g.points().map((x) => [x.id, x.state, x.version]);
+test("a robot from its task to the end: the number of the task, the user's word on the way, what is settled comes up again only when it got worse", () => {
+  const s = robot(), g = player(s, "A robot. Limit: 3450"), state = () => g.points().map((x) => [x.id, x.state, x.version]);
   const round = (n, answer) => {
     g.next("makes"); assert.equal(g.gives({ parcel: "Model", text: `${n}`, files: [file("a.glb")] }), "");
     g.next("checks"); assert.equal(g.gives(triangles(n)), "");
@@ -98,7 +98,7 @@ test("a helmet from its task to the end: the number of the task, the user's word
 });
 
 test("only the user's own words allow something: an AI that leads the run passes them on word for word, or guides without allowing", () => {
-  const s = helmet(), g = player(s, "t");
+  const s = robot(), g = player(s, "t");
   g.next("makes"); g.gives({ parcel: "Model", text: "x" });
   g.tells("take 5000", { by: "Lead" }); g.tells("they allowed it", { by: "Lead", quote: "5000 is fine" });
   g.next("checks"); g.gives(triangles(4000));
@@ -113,7 +113,7 @@ test("only the user's own words allow something: an AI that leads the run passes
 });
 
 test("a check that did not look says nothing; one that looked and found nothing mends; numbers that only differ are looked at anew", () => {
-  const s = helmet(), g = player(s, "t"), hole = { what: "A hole", check: "holes", key: "visor", value: 12 };
+  const s = robot(), g = player(s, "t"), hole = { what: "A hole", check: "holes", key: "visor", value: 12 };
   const round = (points, checked) => { g.next("makes"); g.gives({ parcel: "Model", text: "x" }); g.next("checks"); g.gives({ parcel: "Measured", text: "x", points, checked }); g.next("looks"); };
   round([hole], [{ check: "holes" }]);
   g.gives({ parcel: "Faults", text: "x", points: [{ id: 1, state: "nofault", why: "it is the vent" }, { what: "The strap is thin", where: "left" }] });
@@ -181,7 +181,7 @@ test("a failing test that the user let be, or the author disputes, stays so whil
 });
 
 test("the same files given once more are no new version; what was said of them holds, and a judge may take back what another left open", () => {
-  const s = helmet(), g = player(s, "t"), glb = (print) => [{ ...file("a.glb"), print }], give1 = (print, more = {}) => { g.next("makes"); g.gives({ parcel: "Model", text: "x", files: glb(print), ...more }); g.next("checks"); g.gives(triangles(4000)); return g.next("looks"); };
+  const s = robot(), g = player(s, "t"), glb = (print) => [{ ...file("a.glb"), print }], give1 = (print, more = {}) => { g.next("makes"); g.gives({ parcel: "Model", text: "x", files: glb(print), ...more }); g.next("checks"); g.gives(triangles(4000)); return g.next("looks"); };
   give1("one"); g.gives({ parcel: "Faults", text: "x", points: [{ what: "bent visor" }] });
   assert.match(give1("one", { points: [{ id: 2, state: "disputed", why: "it is so on the drawing" }] }), /\[Model\], version 1, by Maker; it was given again with the same files, nothing in them has changed\./);
   g.gives({ parcel: "Fine", text: "x", points: [{ id: 2, state: "nofault", why: "right" }] });
@@ -193,16 +193,16 @@ test("the same files given once more are no new version; what was said of them h
 
 test("the answer of a precise tool as remarks: known again by the check and the place, whatever the file is called; a check that did not see all closes nothing", () => {
   const on = (as) => ({ on: true, as, set: {} }), report = (file, points, seen = {}) => ({ tool: "mesh", unchecked: [{ check: "normals", why: "x" }], seen, settings: { checks: { open: on("fault"), thin: on("look"), size: on("fact"), normals: on("fault"), skew: { ...on("fault"), on: false } }, set: {}, said: [] }, found: points });
-  const at = { check: "open", as: "fault", n: 3, place: "Visor, high, left (12.5, 40 px)", where: { file: "D:/a/helmet.glb", point: [1, 2, 3] } }, of = (r, file) => kase.remarksOf(r, (f) => `${f.check}!`, [file]);
-  const a = of(report("helmet.glb", [at, { check: "thin", as: "look", measured: 0.2, limit: 0.5, unit: "mm", where: { file: "D:/a/helmet.glb", part: "Strap.001" } }, { check: "size", as: "fact", measured: 1 }]), "D:/a/helmet.glb");
+  const at = { check: "open", as: "fault", n: 3, place: "Visor, high, left (12.5, 40 px)", where: { file: "D:/a/robot.glb", point: [1, 2, 3] } }, of = (r, file) => kase.remarksOf(r, (f) => `${f.check}!`, [file]);
+  const a = of(report("robot.glb", [at, { check: "thin", as: "look", measured: 0.2, limit: 0.5, unit: "mm", where: { file: "D:/a/robot.glb", part: "Strap.001" } }, { check: "size", as: "fact", measured: 1 }]), "D:/a/robot.glb");
   assert.deepEqual(a, { points: [{ what: "open!", where: at.place, check: "mesh.open", key: "Visor, high, left", value: 3, worse: "more" }, { what: "thin!", check: "mesh.thin", key: "Strap.001", value: 0.2, worse: "less", limit: 0.5, unit: "mm" }],
     checked: [{ check: "mesh.open" }, { check: "mesh.thin" }, { check: "mesh.size" }] });
-  const b = of(report("helmet_v2.glb", [{ ...at, n: 5, place: "Visor, high, left (12.9, 41 px)" }], { thin: { of: 9, done: 4 } }), "D:/b/helmet_v2.glb");
+  const b = of(report("robot_v2.glb", [{ ...at, n: 5, place: "Visor, high, left (12.9, 41 px)" }], { thin: { of: 9, done: 4 } }), "D:/b/robot_v2.glb");
   assert.deepEqual([b.points[0].key, b.checked.map((x) => x.check)], ["Visor, high, left", ["mesh.open", "mesh.size"]]);
   assert.equal(of({ ...report("", [{ check: "open", as: "fault", vars: { said: "it broke" } }]), unchecked: [] }, "x").points[0].cause, "it broke");
   assert.deepEqual(kase.remarksOf(report("", [at, { check: "thin", as: "look" }]), () => "x", [], true).points.map((x) => x.hard), [true, undefined]); // at a gate
   // a finding that names nothing but the file: twice in a row it is the same one
-  const s = helmet(), g = player(s, "t"), found = (n) => of({ ...report("", [{ check: "open", as: "fault", measured: n, limit: 3450, where: { file: `D:/a/v${n}.glb` } }]), unchecked: [] }, `D:/a/v${n}.glb`);
+  const s = robot(), g = player(s, "t"), found = (n) => of({ ...report("", [{ check: "open", as: "fault", measured: n, limit: 3450, where: { file: `D:/a/v${n}.glb` } }]), unchecked: [] }, `D:/a/v${n}.glb`);
   const round = (n) => { g.next("makes"); g.gives({ parcel: "Model", text: `${n}` }); g.next("checks"); g.gives({ parcel: "Measured", text: "x", ...found(n) }); g.next("looks"); };
   round(5428);
   assert.equal(g.points()[0].key, "");
@@ -212,7 +212,7 @@ test("the answer of a precise tool as remarks: known again by the check and the 
 });
 
 test("what the user lets be: up to the number they had before them, also when it was mended in between; a late word changes nothing newer", () => {
-  const s = schemeOf(HELMET.replace("rounds: 3", "rounds: 30"), (x, of) => { of("Measured").review = "Model"; of("Faults").review = "Model"; }), g = player(s, "t"), clean = { parcel: "Measured", text: "x", points: [], checked: [{ check: "triangles" }] }, state = () => { const x = g.points()[0]; return [x.state, x.value, x.version]; };
+  const s = schemeOf(ROBOT.replace("rounds: 3", "rounds: 30"), (x, of) => { of("Measured").review = "Model"; of("Faults").review = "Model"; }), g = player(s, "t"), clean = { parcel: "Measured", text: "x", points: [], checked: [{ check: "triangles" }] }, state = () => { const x = g.points()[0]; return [x.state, x.value, x.version]; };
   const round = (n) => { g.next("makes"); g.gives({ parcel: "Model", text: "x" }); g.next("checks"); g.gives(n ? triangles(n) : clean); g.next("looks"); };
   const again = (n) => { g.gives({ parcel: "Faults", text: "x" }); round(n); return state(); };
   round(5428); g.gives({ parcel: "Fine", text: "x" });
@@ -227,7 +227,7 @@ test("what the user lets be: up to the number they had before them, also when it
   g.next("checks"); g.gives({ parcel: "Measured", text: "x", points: [{ what: "Triangles", check: "triangles", key: "triangles", worse: "more" }] }); // no number this time
   assert.deepEqual(state(), ["open", undefined, 7]);
   // one who looked at the first version speaks when the second was looked at already
-  const t = helmet(), h = player(t, "t");
+  const t = robot(), h = player(t, "t");
   h.next("makes"); h.gives({ parcel: "Model", text: "x" }); h.next("checks"); h.gives(triangles(10)); h.next("looks");
   const first = h.r.givens.find((x) => x.parcel === "Model"), at = h.r.givens.at(-1);
   h.r.givens.push({ ...first, no: 8, at: now() }, { ...at, no: 9, of: 8, at: now(), points: [{ ...at.points[0], value: 20 }] });
@@ -249,7 +249,7 @@ test("two gates in a row: each sends back for what it found itself, and closes n
 });
 
 test("the same moment by the clock: what was taken later counts later, now and when the run is read again", () => {
-  const s = helmet(), g = player(s, "t"), read = () => kase.pointsOf(s, JSON.parse(JSON.stringify(g.r)))[0].state;
+  const s = robot(), g = player(s, "t"), read = () => kase.pointsOf(s, JSON.parse(JSON.stringify(g.r)))[0].state;
   const round = (n) => { g.next("makes"); g.gives({ parcel: "Model", text: "x" }); g.next("checks"); g.gives(triangles(n)); g.next("looks"); };
   round(5428);
   frozen = true;
@@ -262,7 +262,7 @@ test("the same moment by the clock: what was taken later counts later, now and w
 });
 
 test("whose work a remark is on: what lies there speaks of an earlier version; of two works the parcel says which; one further down may settle what one above it found", () => {
-  const s = schemeOf(HELMET.replace('{ shows: [task, model] }', '{ shows: [task] }'), (x, of) => { of("Measured").review = "Model"; of("Faults").review = "Model"; }), g = player(s, "t");
+  const s = schemeOf(ROBOT.replace('{ shows: [task, model] }', '{ shows: [task] }'), (x, of) => { of("Measured").review = "Model"; of("Faults").review = "Model"; }), g = player(s, "t");
   g.next("makes"); g.gives({ parcel: "Model", text: "v1" }); g.next("checks");
   g.r.givens.push({ ...g.r.givens.at(-1), no: 9, text: "v2", at: now() });
   g.gives(triangles(10));
@@ -372,7 +372,7 @@ test("two lines of the same name, and one that is called like the second of them
 });
 
 test("a team that judges says its first word blind: nobody sees it before all have spoken, then all of them at once; a restart in between changes nothing", () => {
-  const s = helmet(), g = player(s, "t"), all = ["Claude", "Neon"];
+  const s = robot(), g = player(s, "t"), all = ["Claude", "Neon"];
   g.next("makes"); g.gives({ parcel: "Model", text: "x" }); g.next("checks"); g.gives(triangles(10)); g.next("looks");
   const q = squareOf(s, g.call().square), id = g.call().id;
   assert.deepEqual(talk.silent(g.r, q, g.call(), all), all);
@@ -420,7 +420,7 @@ test("two who judge side by side: neither is told what the other says of the sam
 });
 
 test("a gift made without knowing the user's latest word: what it did not know is named; the version it speaks of is the one that lay before it", () => {
-  const s = helmet(), g = player(s, "t"), root = g.root();
+  const s = robot(), g = player(s, "t"), root = g.root();
   g.next("makes");
   assert.deepEqual(kase.newsFor(s, g.r, root, g.call(), "X"), []);
   g.tells("make it red"); g.tells("and light");
@@ -465,7 +465,7 @@ test("a full valve leaves out nobody who has to look at the work", () => {
 });
 
 test("a run that an earlier Focus wrote down is read as it is: its words get their numbers, nothing of it is lost", () => {
-  const s = helmet(), g = player(s, "t");
+  const s = robot(), g = player(s, "t");
   g.next("makes"); g.gives({ parcel: "Model", text: "v1" }); g.next("checks"); g.gives({ parcel: "Measured", text: "4996" }); g.next("looks"); g.gives({ parcel: "Fine", text: "x" });
   g.next("turns"); g.gives({ parcel: "Wishes", text: "rounder" });
   talk.say(g.r, squareOf(s, g.r.calls[0].square).id, "", "and red", 104);
