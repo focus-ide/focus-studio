@@ -1080,9 +1080,11 @@ Workflow (see "Workflow"):
 - `workflow_start(name?, text?, files?, again?, max_calls?, title?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck. Several starts: copies side by side.
 - `workflow_places(chatgpt?, claude?, gemini?, programs?)` — how many AIs of each program work at the same time, over all runs of the tab; without numbers: how it stands, what one run needs at its peak. Fewer than that is refused, with the reason.
 - `workflow_state(run?)`, `workflow_stop(run?)`, `workflow_resume(run?)` (goes on with an interrupted run; after a restart of Focus runs go on by themselves), `workflow_close(runs)` (runs that are over leave the row of tabs, their files stay).
-- `workflow_answer(call, message?, parcel?, text?, pick?, files?)` — pass on the user's decision told in the chat (`message` — the
-  number of their message), or words for a stuck participant.
-- `workflow_give(…)` and `workflow_say(call, text?, agree?)` — the two tools of a run's participant: gives its parcel; speaks in the chat of its square, without a text reads it.
+- `workflow_answer(call, message?, parcel?, text?, pick?, files?, without?)` — pass on the user's decision told in the chat (`message` — the
+  number of their message), or words for a stuck participant; `without` — a team goes on without those of its own who cannot work.
+- `workflow_tell(runs?, quote?, text?, files?, item?, remark?)` — tell runs what the user says about the work while they go on: those at work read it at once, the others with their next call. `quote` — the
+  user's own words from this chat, word for word: they weigh as much as the task; `text` alone guides, it allows nothing.
+- `workflow_give(…)` and `workflow_say(call, text?, agree?)` — the two tools of a run's participant: gives its parcel, with remarks on the work (`points`) if there are any; speaks in the chat of its square, without a text reads it.
 
 Precise tools (see "Precise tools"), for the AIs of the chat and the participants of a workflow alike:
 - `tool_help(name?)` — which there are; with a name: when to take it, which files it wants, every check and number that can be set.

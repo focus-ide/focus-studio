@@ -89,6 +89,8 @@ export interface FlowCall {
   place?: { kind: FlowSlot; since: number };
   /** Which copy of its participant does it. */
   by?: string;
+  /** Those of its team it goes on without: so the one who leads decided. */
+  without?: string[];
   /** Of a "for each" square: its things. */
   subs?: FlowSub[];
 }

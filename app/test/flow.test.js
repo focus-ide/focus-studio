@@ -277,6 +277,10 @@ test("a participant whose conversation is not there begins anew with the whole c
   assert.match(told[0][1], whole);
   ann.session = "talk-new";
   assert.deepEqual(falls(), [false, "talk-new", "failed"]);
+  ann.session = undefined; // it had none yet when it stopped: the word of the one who leads alone would tell it nothing
+  await run.answerByAi(t.id, "m1", { call: 103, parcel: "", text: "it works again", files: [], picked: [] });
+  assert.match(told[0][1], /it works again[\s\S]*The call once more/);
+  assert.match(told[0][1], whole);
   run.stopRun(t.id);
 });
 
@@ -825,6 +829,7 @@ test("a team: the call goes to all of it, one gives once the others agree or the
   assert.doesNotMatch(told.at(-1)[1], /together with/);
   assert.equal(await run.sayByPerson("team", 1, l.s.squares[0].id, undefined, "next time in verse"), "");
   assert.match(run.sayByWorker("team", of("Cid").id, 102, "short enough", false), /the user sees it/);
+  assert.match(await given("team", of("Cid"), 102, { parcel: "Ok" }), /^Not taken yet[\s\S]*#2, THE USER, at "write together": next time in verse/); // whomever they said it to, it holds for the work
   await given("team", of("Cid"), 102, { parcel: "Ok" });
   assert.match(await run.giveByPerson("team", 103, { parcel: "More", text: "", along: [] }), /text is empty/);
   assert.equal(await run.giveByPerson("team", 103, { parcel: "More", text: "", along: [{ path: pic }] }), ""); // a picture says it without words
@@ -1386,4 +1391,113 @@ test("a scheme's own code reads the tab's folder and nothing more: no network, n
     const r = begin(s.scheme, 1, { text: "t", files: [] });
     assert.deepEqual(await s.code("call", r, r.calls[0]), { value: "green closed closed closed closed closed", op: "answer", id: 1 });
   } finally { s.end(); }
+});
+
+const says = (t, x) => main("flow/flowCalls").flowCall(t.id, { action: "workflow_tell", agent: "m1", helper: true, ...x });
+const byUser = (t, text) => tabState(t.id).msgs.push({ n: (tabState(t.id).msgs.at(-1)?.n ?? 0) + 1, from: "user", text, at: Date.now() });
+
+test("a word to several runs at once: those at work are typed it, what was made without knowing it is not taken once, the others get it with their call; it outlives Focus", async () => {
+  const t = writing("tell1"), a = await run.startRun(t, "Notes", "m1", { text: "a note", files: [] }, undefined, { title: "One" }), b = await run.startRun(t, "Notes", "m1", { text: "a note", files: [] }, undefined, { title: "Two" }), of = (n) => t.workers.find((m) => m.name === n);
+  await turn();
+  await given(t.id, of("Ann-2"), 201, { parcel: "Note", text: "first" });
+  for (const m of t.workers) m.sentAt = Date.now() + 1000; // the calls are typed in
+  byUser(t, "Hm.  No rhymes,\nplease! And a cat.");
+  assert.match(await says(t, { text: "take care" , runs: [7] }), /Nobody was told anything\. Not at work: run 7\. There are 1 \("One"\), 2 \("Two"\)/);
+  assert.match(await says(t, { quote: "Rhymes are fine" }), /the user has not written that/);
+  assert.match(await says(t, {}), /Nothing is said/);
+  const pic = path.join(t.home, "cat.png");
+  fs.writeFileSync(pic, "cat");
+  // the participant gives at the very moment at which the word, with a picture, is on its way
+  const told_ = says(t, { quote: "No rhymes, please!", text: "in both", files: [pic] }), early = given(t.id, of("Ann-1"), 101, { parcel: "Note", text: "it rhymes" });
+  assert.match(await early, /^Not taken yet\.\nThis was said while you were at it, it holds for your work:\n  #1, THE USER, passed on by Claude John, who leads the run, to all: "No rhymes, please!" - in both\n  files with it:\n  1\. .*chat.cat\.png/);
+  assert.match(await told_, /^Run 1 \("One"\): it is #1 there\.[\s\S]*\nRun 2 \("Two"\): it is #1 there\. All the others/);
+  assert.match(await says(t, { runs: [1], text: "short lines" }), /At work now, told at once: Ann-1\./);
+  const typed = of("Ann-1").worker.talk.take();
+  assert.match(typed.text, /^\[Focus workflow\] About call 101: this was said while you are at it\. It holds for this call:\n  #2, Claude John, who leads the run \(not the user's own words\), to all: short lines\nGo on/);
+  typed.over(true);
+  assert.equal(of("Ann-1").worker.talk.due(), false);
+  of("Ann-1").session = "talk-1";
+  run.flowClosed(t.id, true);
+  await reopened(t);
+  const [l] = run.flowNow(t.id).lives;
+  assert.match(told[0][1], /Call 101 is still open[\s\S]*THE CASE\.[\s\S]*#1, THE USER, passed on by Claude John[\s\S]*#2, Claude John[\s\S]*THE CALL:\n\[Task\]/);
+  assert.match(fs.readFileSync(path.join(l.dir, "call-101", "case.md"), "utf8"), /#1, THE USER, passed on by Claude John[\s\S]*No rhymes/);
+  assert.deepEqual([(await given(t.id, t.workers[0], 101, { parcel: "Note", text: "no more" })).slice(0, 5), l.r.givens.at(-1).basis, kept(l).run.givens.at(-1).text], ["Taken", 2, "no more"]);
+  assert.match(await stateNow(t), /\n#?.*#1, THE USER, passed on by Claude John/);
+  // the other one hears it when it is called
+  told.length = 0;
+  assert.equal(await run.giveByPerson(t.id, 202, { parcel: "More", text: "longer" }), "");
+  await turn();
+  assert.match(told.at(-1)[1], /Call 203[\s\S]*#1, THE USER, passed on by Claude John[\s\S]*No rhymes[\s\S]*#2, THE USER, at "reads": \(it lies in this call\) longer/);
+  assert.ok(a && b);
+});
+
+test("what cannot be written down is not gone on with: the next one is called once it is", async () => {
+  const t = writing("disk1"), l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), safe = main("core/safeFile"), write = safe.writeSafe;
+  await turn();
+  await given(t.id, t.workers[0], 101, { parcel: "Note", text: "first" });
+  told.length = 0;
+  safe.writeSafe = (f, text) => { if (f.endsWith("run.json")) throw new Error("the disk is full"); return write(f, text); };
+  try {
+    assert.equal(await run.giveByPerson(t.id, 102, { parcel: "More", text: "longer" }), "");
+    await turn();
+    run.flowLimits(); // it is looked at again
+    assert.deepEqual([told.length, l.unsaved, l.r.calls.at(-1).state], [0, true, "waiting"]);
+  } finally { safe.writeSafe = write; }
+  run.flowLimits();
+  await turn();
+  assert.deepEqual([told.length, l.unsaved, l.r.calls.at(-1).state, kept(l).run.givens.length], [1, undefined, "open", 3]);
+});
+
+test("a gate and those who judge blind, in a run: a fact goes back to its author, a word closes it only when it is the user's and to that very remark; one who cannot work is left out", async () => {
+  const t = addTab("gate1", [["m1", "claude", "John"]]), results = [["old date"], ["old date"], ["old date"]];
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  global.gateResults = results;
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Code.ts"), `export default (flow) => {
+  const block = flow.block("Code"), task = block.input("Task", { text: true }), patch = block.parcel("Patch", { text: true }), red = block.parcel("Red", { text: true }), ran = block.parcel("Ran", { text: true }), remarks = block.parcel("Remarks", { text: true }), good = block.parcel("Good", { text: true }), ok = block.parcel("Ok");
+  const ann = block.ai("codex", { name: "Ann", prompt: "a" }), bob = block.ai("claude", { name: "Bob", prompt: "b" }), cid = block.ai("gemini", { name: "Cid", prompt: "c" });
+  const writes = ann.does("writes"), judges = block.team([bob, cid], { messages: 4 }).does("judge", { shows: [patch] }), reads = block.person.does("reads");
+  const tests = block.code.does("tests", { run: () => { const names = globalThis.gateResults.shift(); return { parcel: ran, text: names.join(), points: names.map((n) => ({ what: n + " fails", check: "tests", key: n, cause: "Expected 2, got 3", hard: true })), checked: [{ check: "tests" }] }; } });
+  block.arrow(block.start, writes, task); block.arrow(writes, tests, patch); block.arrow(tests, writes, red, { rounds: 3, then: judges }); block.arrow(tests, judges, ran);
+  block.arrow(judges, writes, remarks, { rounds: 3, then: reads }); block.arrow(judges, reads, good); block.arrow(reads, block.end, ok);
+};`);
+  const l = await run.startRun(t, "Code", "m1", { text: "mend it", files: [] }), of = (n) => t.workers.find((m) => m.worker.as === n), call = () => l.r.calls.at(-1), at = (what) => l.s.squares.find((q) => q.what === what);
+  for (const p of l.s.parcels) if (["Red", "Ran", "Remarks"].includes(p.name)) p.content.review = "Patch";
+  at("tests").gate = { back: "Red", on: "Ran" }; at("judge").blind = true;
+  await turn();
+  assert.match(await given(t.id, of("Ann"), 101, { parcel: "Patch", text: "v1", points: [{ what: "fine" }] }), /^Not taken\. A new remark comes from one who looks/);
+  assert.match(await given(t.id, of("Ann"), 101, { parcel: "Patch", text: "v1" }), /^Taken/);
+  await until(() => call().id === 103 && call().state === "open");
+  assert.match(told.at(-1)[1], /Call 103: writes[\s\S]*Open remarks:\n  1\. Focus: old date fails \[a fact[\s\S]*THE CALL:\n\[Red\]/);
+  assert.match(await given(t.id, of("Ann"), 103, { parcel: "Patch", text: "v2", points: [{ id: 1, state: "disputed", why: "the test is out of date" }] }), /^Taken/);
+  await until(() => call().id === 105 && call().state === "open");
+  await turn();
+  const say = (n, text, agree = false) => run.sayByWorker(t.id, of(n).id, 105, text, agree);
+  assert.match(told.at(-1)[1], /Before that each of you looks alone/);
+  for (const m of t.workers) m.sentAt = Date.now() + 1000;
+  assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x" }), /first says what it sees itself[\s\S]*Say first what you see yourself/);
+  assert.match(say("Bob", "the date is right"), /What you said is written down\. The others' words come here by themselves once all have spoken \(not yet: Cid\)/);
+  assert.equal(say("Cid", ""), "Nothing has been written in it yet.");
+  // Focus is closed in between: the one who has spoken waits on, the other one speaks first
+  for (const m of t.workers) m.session = `talk-${m.name}`;
+  run.flowClosed(t.id, true);
+  await reopened(t);
+  const now = run.flowNow(t.id).lives[0], text = (n) => told.find((x) => x[0] === `${n}-1`)[1];
+  for (const p of now.s.parcels) if (["Red", "Ran", "Remarks"].includes(p.name)) assert.equal(p.content.review, "Patch");
+  assert.match(text("Bob"), /^\[Focus workflow\] Call 105 is still open\. What you said is written down/);
+  assert.match(text("Cid"), /Call 105[\s\S]*THE CASE\./);
+  // it cannot work: the one who leads decides to go on without it, what Bob said is open now
+  const answer = (x) => main("flow/flowCalls").flowCall(t.id, { action: "workflow_answer", agent: "m1", helper: true, call: 105, ...x });
+  assert.match(await answer({ without: ["Dan"] }), /some of Bob, Cid/);
+  told.length = 0;
+  assert.match(await answer({ without: ["Cid"] }), /goes on without Cid: Bob\./);
+  assert.match(told[0][1], /Cid cannot take part, go on without them; Bob hands over/);
+  assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x", points: [{ id: 1, state: "nofault", why: "x" }] }), /Remark 1 is a fact that a check found/);
+  byUser(t, "The old dates are gone, let that test fail.");
+  assert.match(await says(t, { text: "let it fail", remark: 1 }), /remark goes with quote/);
+  assert.match(await says(t, { quote: "let that test fail", remark: 1 }), /it is #1 there/);
+  assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x" }), /^Not taken yet[\s\S]*#1, THE USER, passed on by Claude John/);
+  assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x" }), /^Taken/);
+  assert.match(await stateNow(t), /Let be by the user:\n  1\. \[Patch\] version 2, Focus: old date fails - by #1: "let that test fail"/);
+  delete global.gateResults;
 });

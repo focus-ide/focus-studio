@@ -1,5 +1,5 @@
 // The workflow's calls of the AIs: those of the chat open a scheme, try it, start and lead its run (workflow_open, _try, _places, _start,
-// _state, _stop, _answer); a participant of a run gives its parcel (workflow_give) and speaks in the chat of its square (workflow_say). They come as the chat's calls do (toolAddress.ts).
+// _state, _stop, _answer) and tell it what the user says meanwhile (_tell); a participant of a run gives its parcel (workflow_give) and speaks in the chat of its square (workflow_say). They come as the chat's calls do (toolAddress.ts).
 import * as path from "path";
 import { withNews } from "../chat/chatDelivery";
 import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
@@ -8,13 +8,20 @@ import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, 
 import { tryCode, trySteps } from "./tryout";
 import { copyOf } from "./copies";
 import { allAis } from "./graph";
-import { answerByAi, closeRuns, cutCalls, flowNow, giveByWorker, installed, lastInput, nameOf, pastRuns, openFlow, placesNow, resumeRun, sayByWorker, setPlaces, startRun, stopRun } from "./run";
+import type { FlowRemark } from "../../flowTypes";
+import { caseLines } from "./caseWords";
+import { answerByAi, closeRuns, cutCalls, flowNow, giveByWorker, installed, lastInput, nameOf, pastRuns, openFlow, placesNow, resumeRun, sayByWorker, setPlaces, startRun, stopRun, tellRuns } from "./run";
 import { MOST } from "./slots";
 import { buildWords, copyWords, leastWords, placesWords, runWords, SORT, trial } from "./words";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x) => x.trim()) : []);
 const nums = (v: unknown) => (Array.isArray(v) ? v.map(Number).filter(Number.isInteger) : []);
+
+/** Remarks as an AI gives them: what a program alone may say of one is not taken from it. */
+const remarks = (v: unknown): FlowRemark[] => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object").map((x: any) => ({
+  ...(Number(x.id) >= 1 ? { id: Math.floor(Number(x.id)) } : {}), ...(str(x.what) ? { what: str(x.what).slice(0, 2000) } : {}), ...(str(x.where) ? { where: str(x.where).slice(0, 500) } : {}), ...(str(x.item) ? { item: str(x.item) } : {}),
+  ...(str(x.state) ? { state: str(x.state).toLowerCase() as FlowRemark["state"] } : {}), ...(str(x.why) ? { why: str(x.why).slice(0, 2000) } : {}), ...(Number(x.word) >= 1 ? { word: Math.floor(Number(x.word)) } : {}) }));
 
 const listed = (l: Found[]) => l.map((x) => `"${x.name}"`).join(", ") || "none";
 /** Every workflow there is now, and where each kind of them is kept. */
@@ -56,11 +63,11 @@ function placesCall(id: string, msg: any): string {
 }
 
 const lead = "While it goes on do not do its squares' work yourself, and do not poll: you are woken when it ends, is stopped or a square " +
-  "is stuck. The user decides at their squares in the Workflow frame; if they tell you their decision in the chat instead, pass it on with workflow_answer.";
+  "is stuck. The user decides at their squares in the Workflow frame; if they tell you their decision in the chat instead, pass it on with workflow_answer. What they say of the work while no square waits for it (a change, a wish, \"let it be\") goes to every run it is about at once with workflow_tell, their words in quote.";
 
 /** How the open scheme's runs stand: one of them whole, of several each in a line and whole the one that needs somebody. */
 function stateWords(id: string, no?: number): string {
-  const { lives } = flowNow(id)!, infos = lives.map((l) => copyOf(l.s, l.r, l.copy, l.title, [])), whole = (l: typeof lives[number]) => `${runWords(l.s, l.r)}\nLed by ${nameOf(l)}. Files: ${l.dir}`;
+  const { lives } = flowNow(id)!, infos = lives.map((l) => copyOf(l.s, l.r, l.copy, l.title, [])), whole = (l: typeof lives[number]) => `${[runWords(l.s, l.r), caseLines(l.s, l.r)].filter(Boolean).join("\n")}\nLed by ${nameOf(l)}. Files: ${l.dir}`;
   const one = no !== undefined ? lives.find((l) => l.r.no === no) : lives.length === 1 ? lives[0] : undefined;
   const places = placesWords(placesNow(id));
   if (one) return `${whole(one)}\n${places}`;
@@ -72,7 +79,7 @@ export async function flowCall(id: string, msg: any): Promise<string> {
   const t = tabs.get(id), by = str(msg?.agent);
   if (!t) return TAB_GONE;
   if (msg.action === "workflow_give") {
-    return giveByWorker(id, by, Number(msg.call), { parcel: str(msg.parcel).replace(/^\[(.*)\]$/, "$1").trim(), text: str(msg.text), files: strs(msg.files), picked: nums(msg.pick), cannot: str(msg.cannot) });
+    return giveByWorker(id, by, Number(msg.call), { parcel: str(msg.parcel).replace(/^\[(.*)\]$/, "$1").trim(), text: str(msg.text), files: strs(msg.files), picked: nums(msg.pick), cannot: str(msg.cannot), points: remarks(msg.points) });
   }
   if (msg.action === "workflow_say") return sayByWorker(id, by, Number(msg.call), str(msg.text), msg.agree === true);
   if (!memberOf(id, by)) return "You are not in this tab's chat any more.";
@@ -113,7 +120,8 @@ export async function flowCall(id: string, msg: any): Promise<string> {
         const cut = cutCalls(id, run), l = await resumeRun(t, by, run);
         return typeof l === "string" ? l : `Run ${l.r.no} of "${l.name}" goes on, you lead it.${cut.length ? ` Taken up again: ${cut.map((c) => `${c.what} (files made by then: ${c.files})`).join("; ")}.` : ""} ${lead}\n\n${runWords(l.s, l.r)}`;
       }
-      case "workflow_answer": return answerByAi(id, by, { call: Number(msg.call), message: Number(msg.message) || undefined, parcel: str(msg.parcel).replace(/^\[(.*)\]$/, "$1").trim(), text: str(msg.text), files: strs(msg.files), picked: nums(msg.pick) });
+      case "workflow_answer": return answerByAi(id, by, { call: Number(msg.call), message: Number(msg.message) || undefined, parcel: str(msg.parcel).replace(/^\[(.*)\]$/, "$1").trim(), text: str(msg.text), files: strs(msg.files), picked: nums(msg.pick), without: strs(msg.without) });
+      case "workflow_tell": return tellRuns(id, by, { runs: nums(msg.runs), text: str(msg.text), quote: str(msg.quote), files: strs(msg.files), item: str(msg.item), remark: Number(msg.remark) >= 1 ? Math.floor(Number(msg.remark)) : undefined });
       default: return `Focus does not know the request "${msg.action}".`;
     }
   })();

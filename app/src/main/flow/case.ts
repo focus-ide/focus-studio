@@ -252,7 +252,7 @@ export function wrongPoints(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, lis
 /** What an error says, without what is another one each time: times, addresses, paths and the lines in them; the numbers it speaks of stay. By it a failure is known to be the same. */
 export const causeOf = (text = ""): string => says(text)
   .replace(/(?:file:\/+)?(?:[A-Za-z]:)?(?:[\\/][^\s\\/:"'()]+){2,}(?::\d+){0,2}|[\w.-]+(?:[\\/][\w.-]+)*[\\/][\w-]+\.\w+(?::\d+){0,2}|[\w-]+\.[a-z]\w{0,4}:\d+(?::\d+)?/g, "")
-  .replace(/\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z?)?|\b\d{1,2}:\d\d(?::\d\d)?(?:\.\d+)?|\b\d+(?:[.,]\d+)?\s?(?:ms|s|sec|seconds?|min|minutes?|мс|с|сек|мин)(?![\p{L}\d])|\b0x[\da-f]+/giu, "")
+  .replace(/\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z?)?|\b\d{1,2}:\d\d(?::\d\d)?(?:\.\d+)?|\b\d+(?:[.,]\d+)?\s?(?:ms|s|sec|seconds?|min|minutes?)(?![\p{L}\d])|\b0x[\da-f]+/giu, "")
   .replace(/\(\s*\)|\[\s*\]/g, "").replace(/\s+/g, " ").trim().slice(0, 300);
 
 /** Its first line; one that ends with a colon says it in the next. */

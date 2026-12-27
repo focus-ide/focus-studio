@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "sourceMap": true
   },
-  "include": ["src/main.ts", "src/preload.ts", "src/main/voice/voiceWorker.ts", "src/main/flow/schemeWorker.ts", "src/toolPreload.ts", "src/main/tools/cli.ts", "src/main/flow/caseWords.ts"]
+  "include": ["src/main.ts", "src/preload.ts", "src/main/voice/voiceWorker.ts", "src/main/flow/schemeWorker.ts", "src/toolPreload.ts", "src/main/tools/cli.ts"]
 }

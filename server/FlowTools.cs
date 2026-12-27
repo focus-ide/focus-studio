@@ -14,6 +14,16 @@ public sealed record FlowStep(
     [property: Description("The numbers picked, from 1.")] int[]? Pick = null,
     [property: Description("refused: this answer is a wrong one, the checks are to turn it down.")] string? Expect = null);
 
+/// <summary>One remark on the work, or what is said of one that is there.</summary>
+public sealed record FlowRemark(
+    [property: Description("The number of a remark that is there already (the call lists them). Without it: a new one.")] int? Id = null,
+    [property: Description("A new one: what is wrong, one thing.")] string? What = null,
+    [property: Description("A new one: where exactly.")] string? Where = null,
+    [property: Description("Of a series: which thing it is about, by its name.")] string? Item = null,
+    [property: Description("Of one that is there. Who made the work: fixed or disputed. Who looks at it: fixed, nofault, open, or allowed when the user let it be.")] string? State = null,
+    [property: Description("Why: needed for disputed and nofault.")] string? Why = null,
+    [property: Description("With allowed: the number of what the user said that lets it be (#n in the call).")] int? Word = null);
+
 /// <summary>Workflows: a scheme in the tab's folder by which AIs and the user hand parcels to each other. An AI of the chat
 /// writes schemes and leads their runs; a participant of a run has workflow_give and workflow_say, and the precise tools. Focus itself keeps it all.</summary>
 [McpServerToolType]
@@ -122,8 +132,23 @@ public sealed class FlowTools(TabContext ctx)
         [Description("A user's square: the parcel's name.")] string? parcel = null,
         [Description("The parcel's text, or the words for the stuck participant.")] string? text = null,
         [Description("The numbers picked, from 1, in the order the files are listed.")] int[]? pick = null,
-        [Description("Files of the parcel, when it holds files; for one of words alone those the user put beside them.")] string[]? files = null) =>
-        Ask("workflow_answer", new JsonObject { ["call"] = call, ["message"] = message, ["parcel"] = parcel, ["text"] = text, ["pick"] = List(pick), ["files"] = List(files) });
+        [Description("Files of the parcel, when it holds files; for one of words alone those the user put beside them.")] string[]? files = null,
+        [Description("A call done by several AIs together that stands because some of them cannot work now or say nothing: their names. It goes on without them. At the user's word, or when waiting makes no sense.")] string[]? without = null) =>
+        Ask("workflow_answer", new JsonObject { ["call"] = call, ["message"] = message, ["parcel"] = parcel, ["text"] = text, ["pick"] = List(pick), ["files"] = List(files), ["without"] = List(without) });
+
+    [McpServerTool(Name = "workflow_tell"), Description(
+        "Tell runs something while they go on: what the user says in the chat about the work reaches this way every participant, those at work now at once, the others with their " +
+        "next call, and it stays with the run to its end. Use it whenever the user changes or adds something and no square of theirs waits for it. quote: the user's own words, exactly as they " +
+        "wrote them: they weigh as much as the task, and only they may allow what a check or another participant objects to. text: your own words beside them (what it means for this run), or alone: " +
+        "then they guide, but allow nothing. Do not turn a soft wish into a number.")]
+    public Task<string> Tell(
+        [Description("The numbers of the runs; none: all that are not over.")] int[]? runs = null,
+        [Description("The user's own words, word for word from a message of theirs in this chat (a part of it will do).")] string? quote = null,
+        [Description("Your words: what is meant, for whom.")] string? text = null,
+        [Description("Optional files that go with it: full paths, or relative to the tab's folder (images of the chat too).")] string[]? files = null,
+        [Description("Of a part that goes through several things one by one: the name of the only thing it is about.")] string? item = null,
+        [Description("With quote and one run: the number of the remark the user lets be with these words (workflow_state lists them).")] int? remark = null) =>
+        Ask("workflow_tell", new JsonObject { ["runs"] = List(runs), ["quote"] = quote, ["text"] = text, ["files"] = List(files), ["item"] = item, ["remark"] = remark });
 
     [McpServerTool(Name = Give), McpMeta(ChatTools.AlwaysLoad, true), Description(
         "For a participant of a workflow: give the parcel of a call, the whole result at once. That closes the call; end your turn " +
@@ -134,8 +159,14 @@ public sealed class FlowTools(TabContext ctx)
         [Description("The parcel's text, when it holds one.")] string? text = null,
         [Description("The parcel's files: full paths, in order.")] string[]? files = null,
         [Description("For a parcel that picks: the numbers of the chosen files, from 1.")] int[]? pick = null,
-        [Description("Instead of a parcel: what you need, do not understand or cannot do, and what is ready.")] string? cannot = null) =>
-        Ask(Give, new JsonObject { ["call"] = call, ["parcel"] = parcel, ["text"] = text, ["files"] = List(files), ["pick"] = List(pick), ["cannot"] = cannot });
+        [Description("Instead of a parcel: what you need, do not understand or cannot do, and what is ready.")] string? cannot = null,
+        [Description("Remarks on the work, each by itself, with whichever parcel you give; and what you say of those the call lists.")] FlowRemark[]? points = null)
+    {
+        var list = new JsonArray();
+        foreach (var p in points ?? [])
+            list.Add(new JsonObject { ["id"] = p.Id, ["what"] = p.What, ["where"] = p.Where, ["item"] = p.Item, ["state"] = p.State, ["why"] = p.Why, ["word"] = p.Word });
+        return Ask(Give, new JsonObject { ["call"] = call, ["parcel"] = parcel, ["text"] = text, ["files"] = List(files), ["pick"] = List(pick), ["cannot"] = cannot, ["points"] = list });
+    }
 
     [McpServerTool(Name = Say), McpMeta(ChatTools.AlwaysLoad, true), Description(
         "For a participant of a workflow: speak in the chat of the square whose call you do. The user sees it on the scheme and may write there; in a call " +

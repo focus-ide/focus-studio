@@ -1,6 +1,6 @@
 // The case of a run (case.ts) as its participants read it: the cover that every call begins with, and the whole of it, for a file they may open.
 import type { FlowCall, FlowGiven, FlowPoint, FlowRun, FlowSay, FlowScheme } from "../../flowTypes";
-import { hiddenFrom, isUsers, knewBefore, pointsFor, pointsOf, thingOf, type Version, versionsOf, type Word, wordsFor, workAt, worksFor, worksOf } from "./case";
+import { hiddenFrom, isUsers, knewBefore, pointsFor, pointsOf, thingOf, type Version, versionsOf, type Word, wordsFor, wordsOf, workAt, worksFor, worksOf } from "./case";
 import { type Part, partsOf } from "./each";
 import { before, squareOf } from "./engine";
 import { beside, textOf } from "./files";
@@ -33,6 +33,14 @@ export const wordLines = (s: FlowScheme, words: Word[]) => words.map((w) => `  #
 const cutAt = (t: string, n: number) => (t.length > n ? `${t.slice(0, n).trimEnd()}… (the rest is in the case)` : t);
 const givenLines = (g: FlowGiven) => [cutAt(textOf(g), TOLD), g.files.map((f) => `  ${f.role ? `${f.role}: ` : ""}${f.path}`).join("\n")].filter(Boolean).join("\n");
 
+/** How the case of a run stands, for the one who leads it: the user's words by their numbers, what is open, what is let be. */
+export function caseLines(s: FlowScheme, r: FlowRun): string {
+  const words = wordsOf(s, r), all = pointsOf(s, r), of = (x: FlowPoint) => (x.thing ? `${x.thing.slice(x.thing.lastIndexOf("|") + 1)}, ` : "");
+  const list = (l: FlowPoint[], more: (x: FlowPoint) => string) => l.map((x) => `  ${x.id}. ${of(x)}[${x.work}] version ${x.version}, ${x.by}: ${pointLine(x)}${more(x)}`);
+  const open = all.filter((x) => x.state === "open" || x.state === "disputed"), let_ = all.filter((x) => x.state === "allowed");
+  return [...(words.length ? ["What the user said while it went on (by these numbers the participants speak of it):", ...words.map((w) => `  #${w.no}, ${speaker(w)}, ${place(s, w)}: ${line(w.quote ?? w.text)}`)] : []),
+    ...(open.length ? ["Open remarks on the work:", ...list(open, (x) => (x.state === "disputed" ? ` - ${why(x, "disputed")}` : x.hard ? " [a fact]" : ""))] : []), ...(let_.length ? ["Let be by the user:", ...list(let_, (x) => allowedBy(x, words))] : [])].join("\n");
+}
 /** What every call begins with: what holds for everybody who works at it, however far from them it was said. Empty when there is nothing of that. who: the participant; anew: it begins a new
  *  conversation, so nothing is before it; news: what the call itself tells of the chat of its square; told: parcels it tells besides those that came; file: where the whole case lies. */
 export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string, { anew = false, file = "", news = [] as FlowSay[], told = [] as FlowGiven[] } = {}): string {
