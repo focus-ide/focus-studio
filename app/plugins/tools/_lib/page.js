@@ -7,8 +7,13 @@ const openWindow = async (o) => {
   const id = await io.open(o), call = (op) => (...a) => io.on(id, op, ...a);
   return { eval: call("eval"), shot: call("shot"), log: call("log"), size: call("size"), go: call("go"), cdp: call("cdp"), close: call("close") };
 };
+/** What Focus made of a model for Blender: its path, or why there is none. */
+const glb = (made) => { if (made.error === undefined) return made.path; throw Object.assign(new Error(made.error), { missing: !!made.missing }); };
 const ways = {
   read: io.read, exists: io.exists, list: io.list, write: io.write, window: openWindow,
+  /** A .blend or .fbx as a .glb with its pictures inside, by the Blender Focus keeps running; anything else comes back as it is. It throws when that cannot be, in words
+   *  for the user: job.unchecked(id, e.message); e.missing: this computer has no Blender. */
+  toGlb: async (p) => glb(await io.glb(p)),
   text: async (p) => new TextDecoder().decode(await io.read(p)),
   /** The address of a file, for <img>, <video>, import(). */
   url: (p) => "file:///" + encodeURI(String(p).replace(/\\/g, "/").replace(/^\/+/, "")).replace(/#/g, "%23").replace(/\?/g, "%3F"),

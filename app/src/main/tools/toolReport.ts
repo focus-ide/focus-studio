@@ -13,7 +13,7 @@ export interface Report extends Raw { tool: string; v: number; verdict: Verdict;
 
 /** Of each check the words tell so many. */
 const FEW = 10;
-const num = (v: Value) => (typeof v === "number" ? String(Number(v.toPrecision(4))) : Array.isArray(v) ? v.map((x) => (typeof x === "number" ? Number(x.toPrecision(4)) : x)).join(", ") : String(v));
+const num = (v: Value) => (typeof v === "number" ? String(Number.isInteger(v) ? v : Number(v.toPrecision(4))) : Array.isArray(v) ? v.map((x) => (typeof x === "number" ? Number(x.toPrecision(4)) : x)).join(", ") : String(v));
 const put = (s: string, vars: Record<string, Value> = {}) => s.replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] === undefined ? m : num(vars[k])));
 
 /** shared: the words all tools have in common (plugins/tools/_lib/texts.json). */

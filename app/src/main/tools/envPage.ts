@@ -4,7 +4,8 @@ import { BrowserWindow, session, type WebContents } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { pathToFileURL } from "url";
-import type { Order } from "./toolHost";
+import { glbMaker } from "./toGlb";
+import type { Clock, Order } from "./toolHost";
 
 const PART = "focus-tools", SAFE = { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
 /** out/toolPreload.js; this file runs from out/main/tools. */
@@ -67,12 +68,13 @@ function closed() {
   s.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file|data|blob|devtools):/.test(d.url) }));
 }
 
-export async function inPage(m: Order, stop: AbortSignal): Promise<unknown> {
+export async function inPage(m: Order, stop: AbortSignal, clock: Clock): Promise<unknown> {
   closed();
+  const glb = glbMaker(m, stop, clock);
   const w = new BrowserWindow({ show: false, width: 1280, height: 800, frame: false, skipTaskbar: true, focusable: false, webPreferences: { ...SAFE, offscreen: true, partition: PART, preload: PRELOAD } }), c: WebContents = w.webContents, open = new Map<number, Looked>();
   let n = 0, said = "";
   c.setAudioMuted(true);
-  const over = () => { for (const x of open.values()) x.close(); if (!w.isDestroyed()) w.destroy(); };
+  const over = () => { for (const x of open.values()) x.close(); if (!w.isDestroyed()) w.destroy(); glb.end(); };
   try {
     return await new Promise((ok, no) => {
       stop.addEventListener("abort", () => no(new Error("stopped")), { once: true });
@@ -85,6 +87,7 @@ export async function inPage(m: Order, stop: AbortSignal): Promise<unknown> {
       c.ipc.handle("exists", (_e, p: string) => fs.existsSync(String(p)));
       c.ipc.handle("list", (_e, p: string) => fs.promises.readdir(String(p)));
       c.ipc.handle("write", async (_e, name: string, bytes: Uint8Array) => { const to = path.join(m.out, path.basename(String(name))); await fs.promises.writeFile(to, bytes); return to; });
+      c.ipc.handle("glb", (_e, p: string) => glb.of(String(p)));
       c.ipc.handle("open", async (_e, o: Look) => { const x = await Looked.open(o); open.set(++n, x); return n; });
       c.ipc.handle("on", async (_e, id: number, op: string, ...a: unknown[]) => {
         const x = open.get(id);

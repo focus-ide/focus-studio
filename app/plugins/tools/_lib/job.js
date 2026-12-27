@@ -9,7 +9,7 @@ export class Job {
     /** Where it may write; the tool's own folder; the common one; the views of Focus with their libraries (page: addresses, node: paths). */
     this.out = m.out; this.dir = m.dir; this.lib = m.lib; this.views = m.views;
     this.lang = m.lang;
-    /** Reading and writing: await io.read(path), io.text(path), io.exists(path), io.list(dir); in a window also io.url(path), io.window({...}). */
+    /** Reading and writing: await io.read(path), io.text(path), io.exists(path), io.list(dir); io.toGlb(path): a .blend or .fbx as .glb; in a window also io.url(path), io.window({...}). */
     this.io = io;
     this.checks = m.settings.checks;
     this.got = { found: [], unchecked: [], facts: [], files: [], images: [], seen: {} };

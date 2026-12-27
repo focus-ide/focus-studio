@@ -13,7 +13,9 @@
     "limit": "limit",
     "shot": "picture",
     "seen": "checked {done} of {of}",
-    "more": "{n} more, in report.json"
+    "more": "{n} more, in report.json",
+    "glb.none": "{file}: such a file is opened by Blender, and this computer has none (blender.org)",
+    "glb.bad": "Blender could not open {file}: {why}"
   },
   "ru": {
     "verdict.fault": "есть брак",
@@ -29,6 +31,8 @@
     "limit": "предел",
     "shot": "снимок",
     "seen": "проверено {done} из {of}",
-    "more": "ещё {n}, все в report.json"
+    "more": "ещё {n}, все в report.json",
+    "glb.none": "{file}: такой файл открывает Blender, а на этом компьютере его нет (blender.org)",
+    "glb.bad": "Blender не смог открыть {file}: {why}"
   }
 }

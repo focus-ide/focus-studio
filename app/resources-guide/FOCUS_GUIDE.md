@@ -976,6 +976,7 @@ without an AI. The user sees them only through what the AIs do with them: there 
 - **The numbers of a project** lie in `focus-tools.json` in its folder, by the tools' names: `{"palette": {"colors": ["#1c2333", "#e0a030"]}}`. Said once, they hold for every call.
 - **Blender**: Focus starts one at the first need, keeps it for the calls that follow, two at most side by side, and closes it three minutes after the last call and with Focus. It works in an empty file and touches
   nothing of the user's own Blender. Blender has to be installed; the tools that need it say so when it is not.
+  The tools for models read `.blend` and `.fbx` through it too, scripts inside such a file are not run.
 - `blender` runs a script of the caller's in it. An AI may call it by itself only as a participant to whom the scheme gave `allow: ["blender"]`; in a square of a workflow it goes like any command.
 
 ## YouTube

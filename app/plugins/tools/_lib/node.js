@@ -4,7 +4,16 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Job } from "./job.js";
 
+const asked = new Map();
+/** A .blend or .fbx as a .glb, see page.js. */
+const toGlb = async (p) => {
+  if (!asked.has(p)) { let ok; asked.set(p, { made: new Promise((x) => { ok = x; }), ok }); process.send({ glb: p }); }
+  const made = await asked.get(p).made;
+  if (made.error === undefined) return made.path;
+  throw Object.assign(new Error(made.error), { missing: !!made.missing });
+};
 const io = (out) => ({
+  toGlb,
   read: async (p) => new Uint8Array(await fs.promises.readFile(p)),
   text: (p) => fs.promises.readFile(p, "utf8"),
   exists: async (p) => fs.existsSync(p),
@@ -24,6 +33,7 @@ async function answer(m) {
 }
 process.on("disconnect", () => process.exit(1)); // Focus is gone
 process.on("message", async (m) => {
+  if (m.glb !== undefined) { asked.get(m.glb).ok(m.made); return; }
   let r;
   try { r = { ok: await answer(m) }; } catch (e) { r = { error: e instanceof Error ? e.stack ?? e.message : String(e) }; }
   process.send(r, () => process.exit(0));

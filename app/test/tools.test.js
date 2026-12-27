@@ -125,6 +125,22 @@ test("a wrong call of a tool is told when the scheme is built, a stopped run end
   assert.ok(Date.now() - from < 2000 && !fs.existsSync(path.join(l.dir, "call-1", "report.json")));
 });
 
+test("a model for Blender comes to a tool as .glb: made once, the tool's time stands still while it waits; no Blender is told in the user's words", async () => {
+  const blender = main("tools/envBlender"), { glbMaker } = main("tools/toGlb"), had = { ...blender }, clock = [], done = [];
+  const maker = () => glbMaker({ id: 1, lib: path.join(SHIPPED, "_lib"), lang: "ru", out: "" }, new AbortController().signal, (goes = true) => clock.push(goes));
+  try {
+    Object.assign(blender, { findBlender: () => "blender", inBlender: async (m, _stop, begun) => { done.push(m.files.model[0]); begun(); if (/bad/.test(m.files.model[0])) throw new Error("Traceback\n  File x\nRuntimeError: Error: not an FBX\nmore"); fs.writeFileSync(path.join(m.out, "model.glb"), "glb"); } });
+    const g = maker(), [a, b, plain, bad] = await Promise.all([g.of("x/a.fbx"), g.of("x/a.fbx"), g.of("x/a.glb"), g.of("x/bad.blend")]);
+    assert.ok(fs.existsSync(a.path) && a === b && done.length === 2);
+    assert.deepEqual([plain, bad], [{ path: "x/a.glb" }, { error: "Blender не смог открыть bad.blend: RuntimeError: Error: not an FBX" }]);
+    assert.deepEqual([clock[0], clock.at(-1)], [false, true]);
+    g.end();
+    assert.ok(!fs.existsSync(a.path));
+    blender.findBlender = () => undefined;
+    assert.match(JSON.stringify(await maker().of("x/a.blend")), /a\.blend: такой файл открывает Blender.*"missing":true/);
+  } finally { Object.assign(blender, had); }
+});
+
 test("the AIs' own calls: files of the tab by their names, the answer beside them, no script without the right to it", async () => {
   withScheme();
   const t = addTab("tl3", [["m1", "claude", "John"]]), call = (o) => toolCall(t.id, { action: "tool_run", agent: "m1", ...o });

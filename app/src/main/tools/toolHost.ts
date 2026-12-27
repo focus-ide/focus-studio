@@ -59,6 +59,9 @@ function sheet(file: string, id: string): Record<string, unknown> | undefined {
   try { return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))[id]; } catch (e) { throw new Error(`${file} cannot be read: ${e instanceof Error ? e.message : e}`); }
 }
 
+/** The time a tool may take: it begins with its turn, and stands still while the tool waits for others. */
+export type Clock = (goes?: boolean) => void;
+
 let orders = 0;
 /** Two windows of tools at most at once. */
 const line: { on: number; waits: (() => void)[] } = { on: 0, waits: [] };
@@ -68,11 +71,11 @@ async function taken<T>(what: () => Promise<T>): Promise<T> {
   try { return await what(); } finally { line.on--; line.waits.shift()?.(); }
 }
 /** One order to the code of a tool, in its place. begun: its turn has come. */
-export async function order(t: Tool, m: Partial<Order> & Pick<Order, "op" | "out">, env: "node" | "page" | "blender", stop: AbortSignal, begun = () => {}): Promise<unknown> {
+export async function order(t: Tool, m: Partial<Order> & Pick<Order, "op" | "out">, env: "node" | "page" | "blender", stop: AbortSignal, begun: Clock = () => {}): Promise<unknown> {
   const views = viewRoots().map((r) => path.join(r, "compare")).find((d) => fs.existsSync(d)), slash = (p: string) => p.replace(/\\/g, "/");
   const whole: Order = { id: ++orders, dir: slash(t.dir), code: t.spec.code, lib: slash(path.join(own(), "_lib")), views: env === "page" ? pathToFileURL(path.dirname(views ?? own())).href : slash(path.dirname(views ?? own())), lang: "en", files: {}, settings: { checks: {}, set: {}, said: [] }, ...m, out: slash(m.out) };
-  if (env === "node") { begun(); return inNode(whole, stop); }
-  return env === "page" ? taken(() => { begun(); return inPage(whole, stop); }) : inBlender(whole, stop, begun);
+  if (env === "node") { begun(); return inNode(whole, stop, begun); }
+  return env === "page" ? taken(() => { begun(); return inPage(whole, stop, begun); }) : inBlender(whole, stop, begun);
 }
 
 /** Calls a tool. What was asked wrongly, and what went wrong in it, is thrown in words for the one who called. */
@@ -86,13 +89,17 @@ export async function runTool(w: Wanted): Promise<Report> {
   if (typeof files === "string") throw new Error(`The tool "${w.tool}": ${files}`);
   fs.mkdirSync(w.out, { recursive: true });
   const from = Date.now(), off = new AbortController(), seconds = t.spec.timeout ?? LIMIT;
-  let late = false, timer: NodeJS.Timeout | undefined;
+  let late = false, timer: NodeJS.Timeout | undefined, left = seconds * 1000, since = 0, over = false;
+  const clock: Clock = (goes = true) => {
+    if (over || goes === !!timer) return;
+    if (goes) { since = Date.now(); timer = setTimeout(() => { late = true; off.abort(); }, left); } else { clearTimeout(timer); timer = undefined; left -= Date.now() - since; }
+  };
   const end = () => off.abort();
   if (w.stop?.aborted) off.abort(); else w.stop?.addEventListener("abort", end, { once: true });
   try {
-    const raw = await order(t, { op: "run", out: w.out, lang: w.lang, files, settings }, t.spec.env, off.signal, () => { timer = setTimeout(() => { late = true; off.abort(); }, seconds * 1000); }) as Raw;
+    const raw = await order(t, { op: "run", out: w.out, lang: w.lang, files, settings }, t.spec.env, off.signal, clock) as Raw;
     const r = report(t, raw, settings, Math.round((Date.now() - from) / 100) / 10, w.lang, JSON.parse(fs.readFileSync(path.join(own(), "_lib", "texts.json"), "utf8")));
     fs.writeFileSync(path.join(w.out, "report.json"), JSON.stringify(r, null, 1));
     return r;
-  } catch (e) { throw new Error(late ? `The tool "${w.tool}" did not end in ${seconds} seconds.` : `The tool "${w.tool}" failed: ${e instanceof Error ? e.message : e}`); } finally { clearTimeout(timer); w.stop?.removeEventListener("abort", end); }
+  } catch (e) { throw new Error(late ? `The tool "${w.tool}" did not end in ${seconds} seconds.` : `The tool "${w.tool}" failed: ${e instanceof Error ? e.message : e}`); } finally { over = true; clearTimeout(timer); w.stop?.removeEventListener("abort", end); }
 }

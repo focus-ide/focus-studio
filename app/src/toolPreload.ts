@@ -2,4 +2,4 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 const ask = (what: string) => (...a: unknown[]) => ipcRenderer.invoke(what, ...a);
-contextBridge.exposeInMainWorld("toolIo", { job: ask("job"), read: ask("read"), exists: ask("exists"), list: ask("list"), write: ask("write"), open: ask("open"), on: ask("on"), done: (r: unknown) => ipcRenderer.send("done", r) });
+contextBridge.exposeInMainWorld("toolIo", { job: ask("job"), read: ask("read"), exists: ask("exists"), list: ask("list"), write: ask("write"), glb: ask("glb"), open: ask("open"), on: ask("on"), done: (r: unknown) => ipcRenderer.send("done", r) });
