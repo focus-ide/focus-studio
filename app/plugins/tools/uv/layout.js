@@ -19,7 +19,8 @@ export function gather(parts, uvsOf) {
 
 function find(up, a) { while (up[a] !== a) { up[a] = up[up[a]]; a = up[a]; } return a; }
 
-/** Triangles joined through corners that share a place, and the UV too if asked, get one number. */
+/** Triangles that touch get one number: through a corner in one place, or with the UV through a whole edge with one place and one UV. A corner alone does not make an
+ *  island: each side of a crate that shows the whole picture meets the next one at a corner of it. */
 export function join(S, withUv, only) {
   const up = Int32Array.from({ length: S.n }, (_v, i) => i), first = new Map();
   let lo = Infinity, hi = -Infinity;
@@ -27,11 +28,13 @@ export function join(S, withUv, only) {
   const q = (hi - lo) * 1e-6 || 1e-9;
   for (let t = 0; t < S.n; t++) {
     if (only && !only[t]) continue;
-    for (let c = 0; c < 3; c++) {
+    const corners = [0, 1, 2].map((c) => {
       const k = t * 3 + c, p = k * 3, u = k * 2;
-      let key = `${Math.round(S.P[p] / q)},${Math.round(S.P[p + 1] / q)},${Math.round(S.P[p + 2] / q)}`;
-      if (withUv) key += `|${Math.round(S.U[u] * 1e6)},${Math.round(S.U[u + 1] * 1e6)}`;
-      const was = first.get(key);
+      const at = `${Math.round(S.P[p] / q)},${Math.round(S.P[p + 1] / q)},${Math.round(S.P[p + 2] / q)}`;
+      return withUv ? `${at}|${Math.round(S.U[u] * 1e6)},${Math.round(S.U[u + 1] * 1e6)}` : at;
+    });
+    for (let c = 0; c < 3; c++) {
+      const a = corners[c], b = corners[(c + 1) % 3], key = !withUv ? a : a < b ? `${a};${b}` : `${b};${a}`, was = first.get(key);
       if (was === undefined) first.set(key, t); else up[find(up, t)] = find(up, was);
     }
   }

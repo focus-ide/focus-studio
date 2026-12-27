@@ -157,6 +157,7 @@ export default [
   one("two faces sharing part of the texture", textured(cube(withRect(1, shifted))), { verdict: "fault", finds: { overlap: 1 } }),
   one("the same overlap, the check off", textured(cube(withRect(1, shifted))), { verdict: "clean" }, { overlap: false }),
   one("two halves mirrored onto one place", textured(mirrored()), { verdict: "clean" }),
+  one("a crate whose every side shows the whole picture", textured(cube(Array(6).fill([0.05, 0.05, 0.95, 0.95]))), { verdict: "clean" }),
   one("two bolts stacked on one place", textured(stacked()), { verdict: "clean" }),
   one("a patch laid by chance over two mirrored halves", textured([...mirrored(), { ...quad([-0.5, 0.7, 0.5, 1.2], 0, [0.5, 0.45, 0.95, 0.7]), name: "patch" }]), { verdict: "fault", finds: { overlap: 1 } }),
   one("islands one texel apart in v on a texture four times wider", textured(wide(1), () => png(256, 64, noisy(256))), { verdict: "fault", finds: { padding: 1 } }),
