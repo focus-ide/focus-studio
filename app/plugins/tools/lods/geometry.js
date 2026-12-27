@@ -1,4 +1,5 @@
 import { requireData } from "./glb.js";
+import { conflicts } from "./layers.js";
 import { MeshoptSimplifier as simplify } from "./vendor/meshopt_simplifier.js";
 
 function nodesInScene(doc, T) {
@@ -309,6 +310,32 @@ export async function reducer(model, set) {
     if (!groups.has(p.mesh)) groups.set(p.mesh,[]);
     groups.get(p.mesh).push(p);
   }
-  const reduce = Array.from(groups.values(),parts => meshReducer(parts,set,model.span));
-  return tolerance => reduce.flatMap(f => f(tolerance));
+  const grouped = [...groups.values()];
+  const reduce = grouped.map(parts => meshReducer(parts,set,model.span));
+  // levels.flat() skips meshes with no primitives. Use the same dense order here.
+  const groupOf = grouped.flatMap((parts,k) => parts.map(() => k));
+  return tolerance => {
+    const levels = reduce.map(f => f(tolerance));
+    const attempts = new Map();
+    for (let pass=0; ; pass++) {
+      const ids = levels.flat();
+      const bad = conflicts(model,ids,set.layerGap,set.layerAngle);
+      if (!bad.size) {
+        if (attempts.size) ids.guarded=attempts.size;
+        return ids;
+      }
+      // Rebuild only affected meshes. Keep their material boundaries together.
+      // A replacement may touch another mesh, so check the whole pose again.
+      if (pass===6) {
+        const source = model.parts.map(p=>p.indices);
+        source.guarded=reduce.length;
+        return source;
+      }
+      for (const mesh of new Set(Array.from(bad,k=>groupOf[k]))) {
+        const step = (attempts.get(mesh) ?? 0)+1;
+        attempts.set(mesh,step);
+        levels[mesh] = reduce[mesh](step>=3 ? 0 : tolerance/2**step);
+      }
+    }
+  };
 }

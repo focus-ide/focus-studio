@@ -17,6 +17,8 @@
   "set": {
     "sizes": { "value": [240, 100] },
     "error": { "value": 1, "min": 0, "max": 64, "unit": "px" },
+    "layerGap": { "value": 1.073, "min": 0, "max": 1000, "unit": "mm" },
+    "layerAngle": { "value": 10, "min": 0, "max": 45, "unit": "°" },
     "borders": { "value": true },
     "seams": { "value": "screen", "of": ["screen", "follow", "lock"] },
     "weightStep": { "value": 0.1, "min": 0, "max": 1 },

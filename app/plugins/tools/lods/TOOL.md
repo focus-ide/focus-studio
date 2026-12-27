@@ -23,6 +23,12 @@ Increase `normal` or `uv` to favour shading or texture coordinates over triangle
 Surviving vertex data is copied exactly, including skin weights and morph deltas.
 When two corner normals oppose a new face, the tool pins the surrounding vertices and retries.
 If that fails it keeps the source mesh. Check pre-existing defects and animated poses with `mesh`.
+New faces are probed at four points for close, nearly parallel layers, including other meshes.
+Opposite faces are compared if either material is double-sided. Thin walls may retain more faces.
+Parts that lie on each other in the source already are left as they are: `mesh` tells whether that flickers.
+The guard retries affected meshes with less simplification. It may keep the originals.
+Set `layerGap` in mm and `layerAngle` in degrees to match the camera depth tolerance of `mesh`.
+Set `layerGap:0` to skip this step. Tiny overlaps between probes may still flicker.
 Set `reduction.least` to flag levels that save too little. It never forces a collapse.
 
 On each worst-view image orange means lost area, mint added area. A ring marks the largest shift.

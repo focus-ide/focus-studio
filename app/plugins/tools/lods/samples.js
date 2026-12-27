@@ -2,6 +2,7 @@ import { glb, box } from "../_lib/glb.js";
 import { measure } from "./silhouette.js";
 import { readGLB, writeGLB } from "./glb.js";
 import { reducer, opposed } from "./geometry.js";
+import { conflicts } from "./layers.js";
 
 // A flat rim surrounding a smooth bump. From +Z a flattened bump looks perfect.
 export function patch(n, height = 0, skin = false) {
@@ -216,7 +217,71 @@ function closedPatch() {
   walls.indices.splice(24,6);
   return glb([patch(158,0.65),walls,box([0.03,0.02,0.03],[1.2,0.2,0.1])]);
 }
+// A curved cover sits over a small, parallel insert. The loose budget flattens
+// the cover onto the insert. Increasing the distance must leave it alone.
+function modelAt(z,{opposite=false,skip=false}={}) {
+  const cover=patch(12,.009), tile=patch(1);
+  tile.positions=tile.positions.map((x,i)=>i%3===2 ? z : x*.28);
+  if (opposite) {
+    tile.indices.reverse();
+    tile.normals=tile.normals.map(x=>-x);
+  }
+  const bytes=modified(doc=>{
+    if (opposite) {
+      doc.materials.push({doubleSided:true});
+      doc.meshes[1].primitives[0].material=1;
+    }
+    if (skip) {
+      doc.meshes.unshift({primitives:[]},{primitives:[]});
+      for (const node of doc.nodes) node.mesh+=2;
+    }
+  },glb([cover,tile]));
+  const {parts}=readGLB(bytes);
+  for (const p of parts) p.scale=1;
+  const items=parts.map((p,index)=>({index,pos:Float64Array.from(p.positions,x=>x/2)}));
+  return {bytes,parts,items,span:2};
+}
+
+async function layerLevel(model,layerGap) {
+  const opts={borders:true,seams:"screen",uv:0,normal:0,layerAngle:10};
+  return (await reducer(model,{...opts,layerGap}))(1/40);
+}
+
+async function layers(kit) {
+  const near=modelAt(-.0003), far=modelAt(-.02);
+  const raw=await layerLevel(near,0), safe=await layerLevel(near,1.073);
+  if (!conflicts(near,raw,1.073,10).has(0)) throw new Error("Missing unguarded depth conflict");
+  if (conflicts(near,safe,1.073,10).size || !safe.guarded) throw new Error("New depth conflict");
+  if ((await layerLevel(far,1.073)).guarded) throw new Error("Separated layers retried");
+  // The cover is the first reducer even when its mesh number is 2.
+  const skipped=modelAt(-.0003,{skip:true});
+  const retried=await layerLevel(skipped,1.073);
+  if (retried.guarded!==safe.guarded || retried.some((ids,k)=>ids.length!==safe[k].length) ||
+      conflicts(skipped,retried,1.073,10).size) throw new Error("A skipped mesh shifted the retry");
+  return [await kit.file("cover.glb",near.bytes)];
+}
+
+async function twoSidedLayer(kit) {
+  const model=modelAt(-.0003,{opposite:true});
+  const raw=await layerLevel(model,0), safe=await layerLevel(model,1.073);
+  if (!conflicts(model,raw,1.073,10).has(0)) throw new Error("Missed double-sided insert");
+  if (conflicts(model,safe,1.073,10).size || !safe.guarded) throw new Error("Double-sided conflict remains");
+  model.parts[1].double=false;
+  if (conflicts(model,raw,1.073,10).size) throw new Error("Opposite one-sided layers retried");
+  return [await kit.file("two-sided.glb",model.bytes)];
+}
+
+// A plate that lies on another one in the source already: no level brings that about, so it is simplified as ever.
+async function resting(kit) {
+  const cover=patch(24), tile=patch(6);
+  tile.positions=tile.positions.map((x,i)=>i%3===2 ? -.0003 : x*.28);
+  return [await kit.file("resting.glb",glb([cover,tile]))];
+}
+
 export default [
+  {name:"a plate on another one in the source",make:resting,set:{sizes:[40],silhouette:false,reduction:{least:90}},expect:good},
+  {name:"two layers at forty pixels",make:layers,set:{normal:0,uv:0,sizes:[40],reduction:false},expect:good},
+  {name:"opposite insert with a double-sided material",make:twoSidedLayer,set:{normal:0,uv:0,sizes:[40],reduction:false},expect:good},
   {name:"corner normals on sharp pleats",make:foldedNormals,set:{normal:0,sizes:[100,40],reduction:false},expect:good},
   one("flat shaded sphere",flatBall,{sizes:[64],reduction:{least:30}},good),
   one("lock every hard edge",flatBall,{sizes:[64],seams:"lock"},noSavings),

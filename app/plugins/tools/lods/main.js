@@ -106,6 +106,7 @@ export async function run(job) {
     const output = writeGLB(source,ids);
     await job.file(file,output);
     job.fact("output",saved,"%",info);
+    if (ids.guarded) job.fact("guarded",ids.guarded,undefined,info);
     if (options?.depth) {
       await reportDepth(job,depth,info);
       if (depth) depthChecks++;
