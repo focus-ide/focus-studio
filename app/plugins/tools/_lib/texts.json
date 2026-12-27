@@ -1,0 +1,34 @@
+{
+  "en": {
+    "verdict.fault": "there are faults",
+    "verdict.look": "somebody has to look",
+    "verdict.partly": "nothing found, but not all could be checked",
+    "verdict.clean": "clean",
+    "fault": "FAULTS",
+    "look": "TO BE LOOKED AT",
+    "fact": "MEASURED",
+    "partly": "NOT CHECKED",
+    "off": "Turned off",
+    "set": "Set otherwise than usual",
+    "limit": "limit",
+    "shot": "picture",
+    "seen": "checked {done} of {of}",
+    "more": "{n} more, in report.json"
+  },
+  "ru": {
+    "verdict.fault": "есть брак",
+    "verdict.look": "надо посмотреть глазами",
+    "verdict.partly": "ничего не найдено, но проверено не всё",
+    "verdict.clean": "чисто",
+    "fault": "БРАК",
+    "look": "ПОСМОТРЕТЬ ГЛАЗАМИ",
+    "fact": "ЗАМЕРЫ",
+    "partly": "НЕ ПРОВЕРЕНО",
+    "off": "Выключено",
+    "set": "Настроено не как обычно",
+    "limit": "предел",
+    "shot": "снимок",
+    "seen": "проверено {done} из {of}",
+    "more": "ещё {n}, все в report.json"
+  }
+}

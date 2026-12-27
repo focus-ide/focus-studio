@@ -1,0 +1,28 @@
+{
+  "en": {
+    "name": "Blender",
+    "about": "runs a Python script of yours in the Blender that Focus keeps running: a call costs no start",
+    "take.script": "what is run",
+    "take.data": "files the script works with",
+    "ended": "The script did not come to its end",
+    "ended.about": "an error in it, or an exit code other than 0",
+    "ended.say": "{why}",
+    "set.args": "what the script finds in sys.argv after \"--\"; the data files come after that",
+    "set.said": "so much of the end of what it printed is told",
+    "printed": "What it printed: {text}",
+    "made": "Files it made in the folder of the answer: {names}"
+  },
+  "ru": {
+    "name": "Blender",
+    "about": "запускает ваш скрипт на Python в Blender, который Focus держит открытым: на вызов не тратится запуск",
+    "take.script": "что запустить",
+    "take.data": "файлы, с которыми работает скрипт",
+    "ended": "Скрипт не дошёл до конца",
+    "ended.about": "ошибка в нём или код выхода не 0",
+    "ended.say": "{why}",
+    "set.args": "что скрипт найдёт в sys.argv после \"--\"; файлы data идут следом",
+    "set.said": "сколько знаков с конца напечатанного пересказать",
+    "printed": "Напечатал: {text}",
+    "made": "Сделал файлы в папке ответа: {names}"
+  }
+}

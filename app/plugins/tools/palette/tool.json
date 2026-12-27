@@ -1,0 +1,10 @@
+{
+  "id": "palette", "v": 1, "env": "page", "code": "main.js", "timeout": 120,
+  "takes": [ { "role": "picture", "ext": [".png", ".jpg", ".jpeg", ".webp"], "count": [1, 12] } ],
+  "checks": {
+    "foreign": { "as": "fault", "set": { "far": { "value": 10, "unit": "ΔE", "min": 0, "max": 100 }, "share": { "value": 0.5, "unit": "%", "min": 0, "max": 100 } } },
+    "unused": { "on": false, "as": "look" }
+  },
+  "set": { "colors": { "value": [] }, "clear": { "value": 8, "min": 0, "max": 255 } },
+  "presets": { "strict": { "foreign": { "far": 1, "share": 0 }, "unused": true } }
+}

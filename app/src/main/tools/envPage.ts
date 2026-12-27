@@ -1,0 +1,98 @@
+// A tool in a hidden window of Focus (plugins/tools/_lib/page.js): it reads pictures, models, sound and clips as a browser does and has no network; other pages it
+// looks at in windows of their own, hidden too.
+import { BrowserWindow, session, type WebContents } from "electron";
+import * as fs from "fs";
+import * as path from "path";
+import { pathToFileURL } from "url";
+import type { Order } from "./toolHost";
+
+const PART = "focus-tools", SAFE = { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
+/** out/toolPreload.js; this file runs from out/main/tools. */
+const PRELOAD = path.join(__dirname, "..", "..", "toolPreload.js");
+let looks = 0;
+
+export interface Look { url?: string; file?: string; width?: number; height?: number; /** The person's settings the page can ask for. */ dark?: boolean; lang?: string; still?: boolean; /** Points of the screen to one of the page. */ scale?: number }
+
+/** A page looked at: a window with an empty storage of its own. */
+class Looked {
+  readonly win: BrowserWindow;
+  private readonly said: { level: string; text: string; at?: string }[] = [];
+  private view: { width: number; height: number; scale: number };
+  private constructor(private readonly o: Look) {
+    this.view = { width: o.width ?? 1280, height: o.height ?? 800, scale: o.scale ?? 1 };
+    this.win = new BrowserWindow({ show: false, width: this.view.width, height: this.view.height, useContentSize: true, frame: false, skipTaskbar: true, focusable: false, webPreferences: { ...SAFE, offscreen: true, partition: `${PART}-look-${++looks}` } });
+    const w = this.win.webContents;
+    w.setAudioMuted(true);
+    w.setWindowOpenHandler(() => ({ action: "deny" }));
+    w.on("console-message", (e) => { const m = e as unknown as { level?: string; message?: string; lineNumber?: number; sourceId?: string }; this.tell(m.level ?? "info", m.message ?? "", m.sourceId ? `${m.sourceId}:${m.lineNumber ?? 0}` : undefined); });
+    w.on("render-process-gone", (_e, d) => this.tell("error", `the page crashed (${d.reason})`));
+    w.on("did-fail-load", (_e, code, text, url) => { if (code !== -3) this.tell("error", `not loaded (${text}): ${url}`); });
+    // everything it asked for, and from where
+    const net = w.session.webRequest;
+    net.onErrorOccurred((d) => { if (d.error !== "net::ERR_ABORTED") this.tell("request", `${d.error} ${d.url}`); });
+    net.onCompleted((d) => this.tell("request", `${d.statusCode} ${d.url}`));
+  }
+  static async open(o: Look): Promise<Looked> {
+    const me = new Looked(o), d = me.win.webContents.debugger;
+    await me.win.loadURL("about:blank"); // (one that has loaded nothing has no page to answer the debugger)
+    d.attach("1.3");
+    await me.size(me.view.width, me.view.height);
+    await d.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: o.dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: o.still ? "reduce" : "no-preference" }] });
+    if (o.lang) { await d.sendCommand("Emulation.setLocaleOverride", { locale: o.lang }).catch(() => undefined); await d.sendCommand("Emulation.setUserAgentOverride", { userAgent: me.win.webContents.getUserAgent(), acceptLanguage: o.lang }); }
+    await me.go(o.url ?? pathToFileURL(o.file ?? "").href);
+    return me;
+  }
+  private tell(level: string, text: string, at?: string) { if (!/^(%c)?Electron Security Warning/.test(text) && this.said.length < 2000) this.said.push({ level, text, ...(at ? { at } : {}) }); }
+  async go(url: string) { await this.win.loadURL(url).catch((e) => this.tell("error", String(e instanceof Error ? e.message : e))); }
+  async size(width: number, height: number, scale = this.view.scale) {
+    this.view = { width, height, scale };
+    this.win.setContentSize(width, height);
+    await this.win.webContents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
+  }
+  eval(code: string) { return this.win.webContents.executeJavaScript(code, true); }
+  /** whole: the page to its end, not only what the window holds. */
+  async shot(whole = false): Promise<Uint8Array> {
+    const r = await this.win.webContents.debugger.sendCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: whole, ...(whole ? { clip: { x: 0, y: 0, ...(await this.eval("({ width: document.documentElement.scrollWidth, height: Math.min(16000, document.documentElement.scrollHeight) })")), scale: 1 } } : {}) });
+    return new Uint8Array(Buffer.from(r.data, "base64"));
+  }
+  log() { return this.said.slice(); }
+  cdp(method: string, params?: object) { return this.win.webContents.debugger.sendCommand(method, params); }
+  close() { if (!this.win.isDestroyed()) this.win.destroy(); }
+}
+const OPS = ["eval", "shot", "log", "size", "go", "cdp", "close"] as const;
+
+/** A tool's own page has no way out: its files and nothing else. */
+function closed() {
+  const s = session.fromPartition(PART);
+  s.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file|data|blob|devtools):/.test(d.url) }));
+}
+
+export async function inPage(m: Order, stop: AbortSignal): Promise<unknown> {
+  closed();
+  const w = new BrowserWindow({ show: false, width: 1280, height: 800, frame: false, skipTaskbar: true, focusable: false, webPreferences: { ...SAFE, offscreen: true, partition: PART, preload: PRELOAD } }), c: WebContents = w.webContents, open = new Map<number, Looked>();
+  let n = 0, said = "";
+  c.setAudioMuted(true);
+  const over = () => { for (const x of open.values()) x.close(); if (!w.isDestroyed()) w.destroy(); };
+  try {
+    return await new Promise((ok, no) => {
+      stop.addEventListener("abort", () => no(new Error("stopped")), { once: true });
+      c.on("console-message", (e) => { const x = e as unknown as { level?: string; message?: string }; if (x.level === "error") said = (`${said}\n${x.message}`).slice(-3000); });
+      c.on("render-process-gone", (_e, d) => no(new Error(`its window crashed (${d.reason})`)));
+      c.on("did-fail-load", (_e, _code, text) => no(new Error(`its window did not load: ${text}. ${said}`)));
+      c.ipc.handle("job", () => m);
+      c.ipc.on("done", (_e, r: { ok?: unknown; error?: string }) => (r.error !== undefined ? no(new Error(r.error)) : ok(r.ok)));
+      c.ipc.handle("read", (_e, p: string) => fs.promises.readFile(String(p)));
+      c.ipc.handle("exists", (_e, p: string) => fs.existsSync(String(p)));
+      c.ipc.handle("list", (_e, p: string) => fs.promises.readdir(String(p)));
+      c.ipc.handle("write", async (_e, name: string, bytes: Uint8Array) => { const to = path.join(m.out, path.basename(String(name))); await fs.promises.writeFile(to, bytes); return to; });
+      c.ipc.handle("open", async (_e, o: Look) => { const x = await Looked.open(o); open.set(++n, x); return n; });
+      c.ipc.handle("on", async (_e, id: number, op: string, ...a: unknown[]) => {
+        const x = open.get(id);
+        if (!x || !(OPS as readonly string[]).includes(op)) throw new Error("that window is closed");
+        if (op === "close") open.delete(id);
+        return (x as unknown as Record<string, (...b: unknown[]) => unknown>)[op](...a);
+      });
+      w.loadFile(path.join(m.lib, "page.html")).catch(no);
+    });
+  } finally { over(); }
+}
