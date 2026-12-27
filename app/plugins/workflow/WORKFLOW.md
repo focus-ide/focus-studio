@@ -182,7 +182,7 @@ Settle an AI in the narrowest block in which it is needed; one that is needed in
 - An edit of the file during a run counts from the next start.
 - When Focus is closed, or updated, and opened again, its runs stand as they stood: one that waited for the user waits on, without starting anybody; participants that were at work take their calls up
   again by themselves, in the same conversations; what stood still stands. You have nothing to do about it. The time Focus is closed or the computer sleeps is not counted.
-- A run is interrupted when its tab was closed, when the tab came from an archive, or when it could not go on by itself (`workflow_state` says why). What was given stays; `workflow_resume()`, at the
+- When a tab that was closed is opened again, or one comes from an archive, a run that waited for the user waits on there too and takes the answer at once. One whose AIs or programs were at work is interrupted there; so is one that could not go on by itself (`workflow_state` says why). What was given stays; `workflow_resume()`, at the
   user's word, or "Go on" in the frame goes on with it. A participant whose conversation is not on this computer begins a new one and gets its call whole, with the task and what it gave last.
 
 ## Stages
@@ -474,7 +474,7 @@ const tests = block.code.does("runs the tests", {
   write when they have to do or to know something the scheme does not show, for example why it stands and what you did about it.
 - A parcel that was refused for its contents is not your business: its giver reads why and gives again.
 - `workflow_state()`: where the run is, its parcels and files; of several each in a line and whole the one that waits for somebody, `run` names another. `workflow_stop(run)`: ends it, the files stay.
-  `workflow_resume(run)`: goes on with an interrupted one, at the user's word; after a restart of Focus runs go on by themselves. `run` is needed when there are several.
+  `workflow_resume(run)`: goes on with an interrupted one, at the user's word; after a restart of Focus runs go on by themselves, those that wait for the user in a tab that was closed or came from an archive too. `run` is needed when there are several.
 - `workflow_close(runs)`: takes runs that are over off the row, several at once; their files stay. "Close the ones we have taken and make these": the runs are named by their titles, you do not know which results the
   user took unless they said so. Then one `workflow_start` for each new thing, with its own `title`; a new run goes by the scheme as it is now.
 - Show results outside of the squares with `result_windows(files, labels)`: stages side by side, before and after.

@@ -30,6 +30,11 @@ export const waitsOf = (s: FlowScheme, r: FlowRun): FlowCopy["waits"] => (r.stat
   const q = squareOf(s_, c.square);
   return q && !q.who && c.state === "open" ? [{ call: c.id, what: q.what }] : [];
 }));
+/** All that is open in a run waits for the user: when it goes on, nobody is started and no limit is spent. (Not one with a time set for the answer: when that is over, others begin.) */
+export function onlyWaits(s: FlowScheme, r: FlowRun): boolean {
+  const all = open(s, r).flatMap(({ s: s_, c }) => squareOf(s_, c.square) ?? []).filter((q) => !q.each);
+  return (r.state === "running" || r.state === "cut") && all.length > 0 && all.every((q) => !q.who && !q.wait);
+}
 /** How a run stands, in the few words of its tab. */
 export function copyOf(s: FlowScheme, r: FlowRun, copy: number, title: string, workers: string[]): FlowCopy {
   const on = r.calls.filter((c) => c.state !== "done"), waits = waitsOf(s, r), at = on.find((c) => c.state === "open") ?? on[0], q = at && squareOf(s, at.square);

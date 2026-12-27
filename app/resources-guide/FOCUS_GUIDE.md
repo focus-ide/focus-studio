@@ -123,7 +123,8 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
   is, and when another tab here works in it, the AI of the new tab starts from the chat's summary. A workflow run
-  that was going on stands there as interrupted, "Go on" in the frame's head goes on with it; the programs its scheme starts have to be on that computer. A workflow from the user's own folder
+  that waited for the user waits there just so and takes the answer at once; one whose participants were at work stands there as interrupted, "Go on" in the frame's head goes on with it. The programs of its participants and those its scheme starts have to be on that computer:
+  a step whose program is missing says so when its turn comes. A workflow from the user's own folder
   does not go along as a file: its unfinished runs go on, for new ones copy the file. Git hooks and git settings that name programs are left out of any repository in the archive. Archives from a newer Focus, archives with paths leading outside the folder and encrypted ones are refused; a big
   one (over 2 GB unpacked) asks first.
 
@@ -941,8 +942,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   a row under it holds the other things, a click shows one large. At the side: how the work got here, stage by stage, with the choices and corrections of the user, and the last word of the checkers (a click shows
   it whole). Under it: "Open large" (over the page), "Beside: …" (next to the chosen picture, in the Result frame), "Textures" of a model, "Show in its folder".
 - **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. When Focus
-  is closed and opened again, its runs stand as they stood: what waited for the user waits on, the participants that were at work take their work up again by themselves, a few seconds after the start. Closing the tab interrupts its runs:
-  when it is opened again their results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with them. The same button stands at a run that could not go on by itself; the reason is written above the scheme:
+  is closed and opened again, its runs stand as they stood: what waited for the user waits on, the participants that were at work take their work up again by themselves, a few seconds after the start. When a closed tab is opened again, a run that waited for the user waits on; one whose participants were at work is interrupted:
+  its results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with it. The same button stands at a run that could not go on by itself; the reason is written above the scheme:
   a program is missing, its files were changed, Focus ended abnormally within two minutes after its participants had gone on. The time Focus is closed or the computer sleeps is not counted.
 - **Several at once.** One scheme may work on several tasks side by side: "make the helmet, the boots and the gloves" starts a copy of it for each. Above the scheme stands a row of tabs: first the scheme itself,
   without a run, then the copies with their numbers and what each is about. A copy has AIs of its own, called by its number (Elsa-1, Elsa-2), its own files and its own chats. The sign in a tab's corner tells how it stands: a blinking "!" - it waits for

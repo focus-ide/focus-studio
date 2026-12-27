@@ -1187,6 +1187,7 @@
   "flow.cutWhy": "The run did not go on by itself. {why}",
   "flow.cutCrash": "Focus ended abnormally soon after this run had gone on.",
   "flow.cutPrograms": "These programs are not on this computer: {names}.",
+  "flow.noProgram": "This step is the work of {names}, which is not on this computer. Install it and sign in, then ask the producer to go on with the step.",
   "flow.cutFiles": "Files of the run are missing or were changed: {files}.",
   "flow.cutScheme": "Its scheme cannot be built: {why}",
   "flow.goOn": "Go on",

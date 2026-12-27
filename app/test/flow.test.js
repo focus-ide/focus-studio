@@ -506,6 +506,51 @@ test("which runs go on by themselves: not those of a tab that was closed, not af
   }
 });
 
+test("a tab from an archive, or one that was closed: a run that waits for the user waits there too, one at which others worked is interrupted", async () => {
+  const { exportTab, importTab } = main("tabs/tabArchive"), homes = { claudeProjects: path.join(tmp, "w1", "claude"), codexHome: path.join(tmp, "w1", "codex") };
+  const t = writing("w1"), start = (title) => run.startRun(t, "Notes", "m1", { text: title, files: [] }, undefined, { title }), stands = (id) => run.flowShot(id).copies.map((c) => c.state);
+  await start("Waits");
+  await start("Works");
+  await turn();
+  await given("w1", t.workers.find((m) => m.name === "Ann-1"), 101, { parcel: "Note", text: "first" });
+  await turn();
+  run.flowShow("w1", 1);
+  // it is packed while it is open
+  run.keepRuns("w1");
+  fs.mkdirSync(path.join(t.home, ".duo"), { recursive: true });
+  fs.writeFileSync(path.join(t.home, ".duo", "state.json"), JSON.stringify({ ...tabState("w1"), members: [] }));
+  const zip = path.join(tmp, "w1.zip");
+  await exportTab({ dir: t.home, out: zip, title: "Waits", withMemory: false, homes, focusVersion: "0.0.0" });
+  const back = await importTab({ zip, root: path.join(tmp, "w1", "there"), homes }), st = JSON.parse(fs.readFileSync(path.join(back.dir, ".duo", "state.json"), "utf8"));
+  const to = addTab("w2", [["m1", "claude", "John"]]);
+  to.home = to.project = back.dir;
+  Object.assign(tabState("w2"), { flow: st.flow, flowAt: st.flowAt });
+  told.length = 0;
+  // none of the programs its participants need is there: that holds up nobody who waits for the user
+  processes.findExecutable = () => undefined;
+  try {
+    await run.wakeRuns(to);
+    assert.deepEqual([stands("w2"), run.flowShot("w2").run.no, run.flowShot("w2").copies[0].waits.map((w) => w.call), to.workers.length, told.length], [["running", "cut"], 1, [102], 0, 0]);
+    assert.match(await run.resumeRun(to, "m1", 2), /Claude/); // what is at work there cannot go on without it
+    assert.equal(await run.giveByPerson("w2", 102, { parcel: "More", text: "longer" }), "");
+    const c = run.flowNow("w2").lives[0].r.calls.at(-1);
+    assert.deepEqual([c.id, c.state, c.trouble.k], [103, "waiting", "failed"]);
+    assert.match(c.trouble.text, /Claude.*(not on this computer|этом компьютере)/);
+  } finally { processes.findExecutable = () => "claude.exe"; }
+  assert.match(await run.answerByAi("w2", "m1", { call: 103, parcel: "", text: "it is there now", files: [], picked: [] }), /made again/);
+  await turn();
+  assert.deepEqual([told.map((x) => x[0]), stands("w2")], [["Ann-1"], ["running", "cut"]]);
+  // the tab is closed and opened again
+  run.flowClosed("w1");
+  t.workers = [];
+  told.length = 0;
+  await run.flowSeen("w1");
+  await until(() => stands("w1")[0] === "running");
+  assert.deepEqual([stands("w1"), told.length, t.workers.length], [["running", "cut"], 0, 0]);
+  assert.equal(await run.giveByPerson("w1", 102, { parcel: "Ok" }), "");
+  assert.equal(stands("w1")[0], "done");
+});
+
 const { needsOf, lacks } = main("flow/slots");
 /** In "Head" a painter lives beside the one of the outer block, in its "Check" two critics; "Body" needs a painter of its own alone. */
 const NESTED = `export default (flow) => {
