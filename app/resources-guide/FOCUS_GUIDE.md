@@ -256,8 +256,11 @@ Right of each is the time until it renews: `3d 4h`, `2h 15m`, `9m 5s`, `40s`. Fr
 mouse on it shows the percents and the time each window renews. The numbers come with the AIs' answers: what the account used
 elsewhere, or a limit the user reset before its time, shows after the next answer of one of its AIs; an autopause ends then too.
 
-**Model and effort**: the models by full name with the version (Claude: every known version of each family; ChatGPT: the
-models `codex debug models` lists; Gemini: those `agy models` lists) and the effort levels the chosen model supports. A pick is applied as soon as the AI is
+**Model and effort**: the models by full name with the version, as the AI's own program lists them for its account (Claude Code: what its
+own `/model` offers, asked again when the menu opens, so a new model shows without an update or a restart of Focus; ChatGPT: `codex debug
+models`; Gemini: `agy models`), and the effort levels the chosen model supports. Claude's newest model of a family is picked by its alias
+(`opus`): the AI moves to the next one by itself when it comes out; an older version named in the menu stays as it is. A pick for a Claude is
+its `/model` and `/effort`: Claude Code also keeps it as the default of new sessions. A pick is applied as soon as the AI is
 free and kept with the tab; Gemini starts again with it, in the same conversation. The user's Codex config is only read, never written.
 
 **Conversations.** Each AI goes on with its own conversation of the tab when it worked in it less than 24 hours ago;

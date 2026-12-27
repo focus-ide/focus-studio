@@ -16,6 +16,7 @@ import { registerJumpIpc } from "./git/jump";
 import { registerBranchIpc } from "./git/reviewBranch";
 import { registerVersionsIpc } from "./git/tabVersions";
 import { registerAutopauseIpc } from "./members/autopause";
+import { registerClaudeModelsIpc } from "./members/claudeModels";
 import { registerModelIpc } from "./members/codexProgram";
 import { registerLimitsIpc } from "./members/limits";
 import { registerMemberIpc } from "./members/memberIpc";
@@ -64,6 +65,7 @@ export function registerIpc(project: string | undefined) {
 
   registerMemberIpc();
   registerModelIpc();
+  registerClaudeModelsIpc();
   registerSubsIpc();
   registerLimitsIpc();
   registerAutopauseIpc();

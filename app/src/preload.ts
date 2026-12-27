@@ -117,6 +117,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   chatPost: (id: string, text: string, re?: number, images?: string[], media?: unknown[]) => ipcRenderer.invoke("chat-post", id, text, re, images, media),
   chatCopyImage: (file: string) => ipcRenderer.invoke("chat-copy-image", file),
   chatThumb: (file: string) => ipcRenderer.invoke("chat-thumb", file),
+  claudeModels: (sub?: string) => ipcRenderer.invoke("claude-models", sub),
   codexModels: (sub?: string) => ipcRenderer.invoke("codex-models", sub),
   geminiModels: () => ipcRenderer.invoke("gemini-models"),
   memberModels: (id: string) => ipcRenderer.invoke("member-models", id),

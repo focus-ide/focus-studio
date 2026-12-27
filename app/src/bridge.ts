@@ -141,6 +141,7 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   memberOff(id: string, mid: string): void;
   memberOn(id: string, mid: string): void;
   tabFrames(id: string, frames: FramesInfo): void;
+  claudeModels(sub?: string): Promise<CodexModel[]>;
   codexModels(sub?: string): Promise<CodexModel[]>;
   geminiModels(): Promise<CodexModel[]>;
   memberModels(id: string): Promise<Record<string, { model: string; effort: string } | undefined>>;

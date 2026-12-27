@@ -8,7 +8,7 @@ import { lang, t } from "./i18n.js";
 import { familyName, KINDS, whoEl, whoLine } from "./llmIcons.js";
 import { aiItems, startChoices } from "./pickAi.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
-import { claudeModels, claudeModelName, niceSlug, CLAUDE_EFFORTS, type CodexModel } from "./models.js";
+import { claudeModelName, families, modelIn, niceSlug, type CodexModel } from "./models.js";
 import { h } from "./helpers.js";
 import { aiKey, aiMark, picksOf, subLine, subOf, subWord } from "./subs.js";
 
@@ -281,9 +281,11 @@ export function menuRows(items: MenuItem[], close: () => void): HTMLElement {
 }
 
 const asking: Record<string, Promise<CodexModel[]> | undefined> = {};
-/** The models of ChatGPT or Gemini, asked of its program once per run for each subscription (again after an empty answer). */
+/** The models an AI's program offers. ChatGPT's and Gemini's are asked of it once per run for each subscription (again after an
+ *  empty answer); Claude's each time: main keeps them for a while, as Claude Code updates itself while Focus is open. */
 function askModels(api: FocusApi, ai: AiPick): Promise<CodexModel[]> {
   const key = aiKey(ai), none = (): CodexModel[] => { delete asking[key]; return []; };
+  if (ai.kind === "claude") return (asking[key] ??= api.claudeModels(ai.sub).catch(none).finally(() => { delete asking[key]; }));
   return (asking[key] ??= (ai.kind === "codex" ? api.codexModels(ai.sub) : api.geminiModels()).then((l) => (l.length ? l : none()), none));
 }
 /** No hint of the mark's own: what it stands in has one. */
@@ -532,17 +534,23 @@ export class Members {
     return id ? this.modelName(m, id).replace(/\s*\(.*$/, "") : "";
   }
   private modelsOf(ai: AiPick): CodexModel[] { return this.models.get(aiKey(ai)) ?? []; }
-  private async loadModels(ai: AiPick) { this.models.set(aiKey(ai), await askModels(this.api, ai)); this.draw(); }
+  /** Asks for them; tells whether they are others now. */
+  private async loadModels(ai: AiPick): Promise<boolean> {
+    const was = JSON.stringify(this.modelsOf(ai)), list = await askModels(this.api, ai);
+    this.models.set(aiKey(ai), list);
+    this.draw();
+    return JSON.stringify(list) !== was;
+  }
   private modelName(m: MemberInfo, id: string): string {
     if (m.kind === "codex") return this.modelsOf(m).find((x) => x.slug === id)?.name ?? niceSlug(id);
     if (m.kind === "gemini") {
       const md = this.states.get(m.id)?.model;
       return this.modelsOf(m).find((x) => x.slug === id)?.name ?? (md?.id === id ? md.name : niceSlug(id).replace(/-/g, " "));
     }
-    return claudeModelName(id) ?? (this.states.get(m.id)?.model?.name || id);
+    return modelIn(this.modelsOf(m), id)?.name ?? claudeModelName(id) ?? (this.states.get(m.id)?.model?.name || niceSlug(id));
   }
 
-  /** The models by full name with the version, then the effort levels the chosen one has. */
+  /** The models by full name with the version (Claude's a row per family), then the effort levels the chosen one has. */
   private modelBox(m: MemberInfo, close: () => void): HTMLElement {
     const box = h("div", "mdl-box");
     let picked: string | undefined;
@@ -552,43 +560,32 @@ export class Members {
       return b;
     };
     const fill = () => {
-      const cur = this.current(m.id), model = picked ?? cur?.model;
+      const cur = this.current(m.id), model = picked ?? cur?.model, all = this.modelsOf(m), x = modelIn(all, model);
       box.replaceChildren(h("div", "hd", t("strip.model")));
-      let efforts: string[], def: string | undefined;
       // a model chosen: switched to at once with the effort it had (or the model's own default when it lacks it); the
       // menu stays open for the effort
       const pick = (id: string, has: string[], d?: string) => {
-        const e = cur?.effort && has.includes(cur.effort) ? cur.effort : d && has.includes(d) ? d : has.includes("high") ? "high" : has[0];
+        const e = cur?.effort && has.includes(cur.effort) ? cur.effort : d && has.includes(d) ? d : has.includes("high") ? "high" : has[0] ?? (m.kind === "claude" ? "auto" : "");
         if (!e) return;
         this.apply(m.id, id, e);
         picked = id;
         fill();
       };
-      if (m.kind !== "claude") {
-        const all = this.modelsOf(m);
-        if (!all.length) box.append(h("div", "mdl-none", t(asking[aiKey(m)] ? "member.modelsLoading" : "member.modelsNone")));
+      if (!all.length) box.append(h("div", "mdl-none", t(asking[aiKey(m)] ? "member.modelsLoading" : "member.modelsNone")));
+      for (const list of m.kind === "claude" ? families(all) : [all]) {
         const r = h("div", "row");
-        for (const x of all) r.append(button(x.name, x.slug === model, () => pick(x.slug, x.efforts, x.def)));
+        for (const y of list) r.append(button(y.name, y === x, () => pick(y.slug, y.efforts, y.def)));
         box.append(r);
-        const x = all.find((y) => y.slug === model);
-        efforts = x?.efforts ?? (cur?.effort ? [cur.effort] : []);
-        def = x?.def;
-      } else { // one row per family, newest first: every button names the version ("Opus 5.5")
-        const all = claudeModels();
-        for (const f of [...new Set(all.map((x) => x.family))]) {
-          const r = h("div", "row");
-          for (const x of all.filter((y) => y.family === f)) r.append(button(x.name, x.id === model, () => pick(x.id, CLAUDE_EFFORTS)));
-          box.append(r);
-        }
-        efforts = CLAUDE_EFFORTS;
       }
+      const efforts = x?.efforts ?? (cur?.effort ? [cur.effort] : []);
       if (!efforts.length || !model) return;
       box.append(h("div", "hd", t("strip.effort")));
-      const r = h("div", "row"), effort = cur && cur.model === model ? cur.effort : def;
+      const r = h("div", "row"), effort = cur && (cur.model === model || x && modelIn(all, cur.model) === x) ? cur.effort : x?.def;
       for (const e of efforts) r.append(button(e, e === effort, () => { this.apply(m.id, model, e); close(); }));
       box.append(r);
     };
-    if (m.kind !== "claude" && !this.modelsOf(m).length) void this.loadModels(m).then(() => { if (box.isConnected) fill(); });
+    const had = this.modelsOf(m).length;
+    if (m.kind === "claude" || !had) void this.loadModels(m).then((other) => { if (box.isConnected && (other || !had)) fill(); });
     fill();
     return box;
   }

@@ -82,8 +82,9 @@ export function codexMode(sub?: string): string[] {
     ...(codexOwnAsks(sub) ? [] : ["-c", `approvals_reviewer="${loadSettings().gptAsks ? "user" : "auto_review"}"`])];
 }
 
-/** A model an AI's program offers: slug, full name with version, effort levels, the default level, what it takes in. */
-export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[] }
+/** A model an AI's program offers: slug, full name with version, effort levels, the default level, what it takes in; runs: the id
+ *  behind an alias (Claude's "opus"). */
+export interface CodexModel { slug: string; name: string; efforts: string[]; def?: string; input: string[]; runs?: string }
 const codexModelLists = new Map<string, Promise<CodexModel[]>>();
 /** The models Codex offers under a subscription ("codex debug models"), asked once per app start. */
 function codexModels(sub?: string): Promise<CodexModel[]> {
