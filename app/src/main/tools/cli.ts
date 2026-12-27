@@ -84,7 +84,13 @@ async function main(): Promise<boolean> {
   return false;
 }
 
-app.setPath("userData", path.join(os.tmpdir(), `focus-tools-${process.pid}`));
+/** Electron holds its folder to the very end and writes caches into it on the way out: each run takes away what the ended ones before it left. */
+const homes = path.join(os.tmpdir(), "focus-tools-cli");
+function alive(pid: number) { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } }
+fs.mkdirSync(homes, { recursive: true });
+for (const n of fs.readdirSync(homes)) if (/^\d+$/.test(n) && !alive(Number(n))) away(path.join(homes, n));
+app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
+app.setPath("userData", path.join(homes, String(process.pid)));
 app.on("window-all-closed", () => undefined);
 process.on("uncaughtException", (e) => { say(`${e.stack ?? e}`); app.exit(1); }); // (no window with the words of it)
 void app.whenReady().then(main).catch((e) => { say(e instanceof Error ? e.message : String(e)); return false; }).then((ok) => {
