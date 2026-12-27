@@ -7,12 +7,15 @@ import { pathToFileURL } from "url";
 import { glbMaker } from "./toGlb";
 import type { Clock, Order } from "./toolHost";
 
-const PART = "focus-tools", SAFE = { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false };
+/** disableDialogs: alert() and the like would stand on the user's screen, though the window is hidden. */
+const PART = "focus-tools", SAFE = { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true };
+const LOCAL = /^(file|data|blob|devtools):/;
 /** out/toolPreload.js; this file runs from out/main/tools. */
 const PRELOAD = path.join(__dirname, "..", "..", "toolPreload.js");
 let looks = 0;
 
-export interface Look { url?: string; file?: string; width?: number; height?: number; /** The person's settings the page can ask for. */ dark?: boolean; lang?: string; still?: boolean; /** Points of the screen to one of the page. */ scale?: number }
+export interface Look { url?: string; file?: string; width?: number; height?: number; /** The person's settings the page can ask for. */ dark?: boolean; lang?: string; still?: boolean; /** Points of the screen to one of the page. */ scale?: number;
+  /** The page gets nothing from the network, and nothing of it gets out. What it asked for stands in its log. */ offline?: boolean }
 
 /** A page looked at: a window with an empty storage of its own. */
 class Looked {
@@ -25,11 +28,16 @@ class Looked {
     const w = this.win.webContents;
     w.setAudioMuted(true);
     w.setWindowOpenHandler(() => ({ action: "deny" }));
+    // what a page can bring onto the screen or the disk of the user without a click: none of it here
+    w.session.setPermissionRequestHandler((_w, _what, done) => done(false));
+    w.session.setPermissionCheckHandler(() => false);
+    w.session.on("will-download", (e) => e.preventDefault());
     w.on("console-message", (e) => { const m = e as unknown as { level?: string; message?: string; lineNumber?: number; sourceId?: string }; this.tell(m.level ?? "info", m.message ?? "", m.sourceId ? `${m.sourceId}:${m.lineNumber ?? 0}` : undefined); });
     w.on("render-process-gone", (_e, d) => this.tell("error", `the page crashed (${d.reason})`));
     w.on("did-fail-load", (_e, code, text, url) => { if (code !== -3) this.tell("error", `not loaded (${text}): ${url}`); });
     // everything it asked for, and from where
     const net = w.session.webRequest;
+    if (o.offline) { net.onBeforeRequest((d, done) => done({ cancel: !LOCAL.test(d.url) })); w.setWebRTCIPHandlingPolicy("disable_non_proxied_udp"); }
     net.onErrorOccurred((d) => { if (d.error !== "net::ERR_ABORTED") this.tell("request", `${d.error} ${d.url}`); });
     net.onCompleted((d) => this.tell("request", `${d.statusCode} ${d.url}`));
   }
@@ -38,6 +46,8 @@ class Looked {
     await me.win.loadURL("about:blank"); // (one that has loaded nothing has no page to answer the debugger)
     d.attach("1.3");
     await me.size(me.view.width, me.view.height);
+    await d.sendCommand("Page.enable");
+    await d.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: `window.print = () => {};${o.offline ? "for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) delete window[k];" : ""}` });
     await d.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: o.dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: o.still ? "reduce" : "no-preference" }] });
     if (o.lang) { await d.sendCommand("Emulation.setLocaleOverride", { locale: o.lang }).catch(() => undefined); await d.sendCommand("Emulation.setUserAgentOverride", { userAgent: me.win.webContents.getUserAgent(), acceptLanguage: o.lang }); }
     await me.go(o.url ?? pathToFileURL(o.file ?? "").href);
@@ -65,7 +75,7 @@ const OPS = ["eval", "shot", "log", "size", "go", "cdp", "close"] as const;
 /** A tool's own page has no way out: its files and nothing else. */
 function closed() {
   const s = session.fromPartition(PART);
-  s.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file|data|blob|devtools):/.test(d.url) }));
+  s.webRequest.onBeforeRequest((d, done) => done({ cancel: !LOCAL.test(d.url) }));
 }
 
 export async function inPage(m: Order, stop: AbortSignal, clock: Clock): Promise<unknown> {
