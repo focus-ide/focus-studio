@@ -15,18 +15,22 @@
 .fam-gemini.tint-1 { --m-mark: #eaa3ee; --m-line: #bd63c6; --m-base: #1c131d; --m-glow: #5c2562; --m-soft: #2a1f2c; --m-edge: #4e2d53; }
 .fam-gemini.tint-2 { --m-mark: #b4bcf5; --m-line: #7a86dc; --m-base: #14161f; --m-glow: #2e3670; --m-soft: #20222f; --m-edge: #353b60; }
 .fam-gemini.tint-3 { --m-mark: #d9c2e6; --m-line: #a384b8; --m-base: #1a171d; --m-glow: #4a3658; --m-soft: #28232c; --m-edge: #443650; }
-.oval { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 1px 11px 2px; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
+/* its middle is the middle of its capital letters, whatever the skin's font: every font has its own room above and below them */
+.oval { --h: 23px; display: inline-block; max-width: 100%; box-sizing: border-box; padding: calc(var(--h) / 2 - .5cap) 11px; text-box: trim-both cap alphabetic; border-radius: 20px; background: var(--m-oval, #55565c); color: #fff;
   font: 600 14px/1.45 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 /* the mark of an LLM family (src/window/llmIcons.ts) in place of its word: in its own colours, white in an oval */
 .llm { width: 1.3em; height: 1.3em; margin-right: .4em; vertical-align: -.27em; }
-.oval .llm { width: 1.15em; height: 1.15em; vertical-align: -.2em; filter: brightness(0) invert(1); }
+.oval :is(.llm, .aim) { vertical-align: calc(.5cap - .575em); }
+.oval .llm { width: 1.15em; height: 1.15em; filter: brightness(0) invert(1); }
+.oval:has(> .llm, > .aim) { padding-left: 8px; }
 .who { white-space: nowrap; }
 /* an AI under one of several subscriptions (src/window/subs.ts): that one's icon over the mark's lower right corner */
 .aim { position: relative; flex: none; display: inline-block; margin-right: 9px; }
 .aim .llm { display: block; margin: 0; }
 .sub-ic { flex: none; width: 14px; height: 14px; }
 .aim .sub-ic { position: absolute; left: calc(100% - 7px); bottom: -1.5px; pointer-events: none; filter: drop-shadow(0 1px 1.2px var(--sub-shadow, rgba(0, 0, 0, .55))); }
-.who .aim { margin-right: 12px; vertical-align: -.27em; }
+.who .aim { margin-right: 12px; }
+.who:not(.oval) .aim { vertical-align: -.27em; }
 .who .aim .sub-ic { width: 13px; height: 13px; bottom: -2px; }
 /* one small chip per AI: a thin ring in its colour, its family's mark and its name, what it does as an icon (the words are in the hint). Dark
    and empty inside, so that it is not taken for a message. */

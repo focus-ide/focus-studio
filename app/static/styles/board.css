@@ -12,7 +12,7 @@ body.resizing iframe { pointer-events: none; }
    one the person follows has a ring in its colour, and the board an outline in it */
 .board-who { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 1px 3px; overflow: hidden; }
 .board-who-btn { all: unset; flex: 0 1 auto; min-width: 0; display: flex; border-radius: 20px; cursor: pointer; outline: 2px solid transparent; outline-offset: 1px; transition: outline-color .2s; }
-.board-who-btn .oval { font-size: 12px; padding: 0 9px 1px; opacity: .5; filter: saturate(.6); transition: opacity .4s, filter .4s; }
+.board-who-btn .oval { --h: 18px; font-size: 12px; padding-right: 9px; opacity: .5; filter: saturate(.6); transition: opacity .4s, filter .4s; }
 .board-who-btn:hover .oval { opacity: .8; filter: none; }
 .board-who-btn.on .oval { opacity: 1; filter: none; }
 .board-who-btn.followed { outline-color: var(--m-line); }
