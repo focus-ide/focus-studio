@@ -1,5 +1,6 @@
 // The open tabs. A tab is a chat with its AIs (members) and the folder their tools look at now.
 import type { IPty } from "@lydell/node-pty";
+import type { FlowAi } from "../../flowTypes";
 import type { FramesInfo, MemberDoing, MemberInfo, MemberState } from "../../tabTypes";
 import type { ModelPick } from "../chat/chatState";
 import { tr } from "../core/strings";
@@ -118,8 +119,10 @@ export interface Member extends MemberInfo {
 /** What makes an AI a participant of a workflow: its own rules, the model and effort its scheme names, the run's folder; moved: a turn of it began or
  *  ended, its program stopped; failed: it cannot start. */
 export interface Worker {
-  /** Its name in the scheme; that of the member has the number of the copy it works in. */
-  as: string;
+  /** Its name in the scheme; that of the member has the number of the copy it works in. ai: what the scheme says of it; seat: its place in the run (main/flow/graph.ts). */
+  as: string; ai: FlowAi; seat: string;
+  /** The work has left the block it lives in; rested: its program was closed for that, or because it had nothing to do for long. */
+  rests(): boolean; rested?: true;
   rules: string; dir: string; model?: string; effort?: string; moved(): void; failed(why: string): void;
   /** What it may do without a question, by the person's word: "web", or a command by its beginning ("npm test"). bare: without the
    *  person's own MCP servers (Claude). */
@@ -134,7 +137,7 @@ interface Helper { pos: number; rest: string; busy: boolean; at: number }
 export const tabs = new Map<string, Tab>();
 
 export const newMember = (tab: Tab, i: MemberInfo & { session?: string }): Member => ({
-  id: i.id, kind: i.kind, name: i.name, tint: i.tint, ...(isSubId(i.sub) ? { sub: i.sub } : {}), ...(i.gone ? { gone: true as const } : {}), session: i.session,
+  id: i.id, kind: i.kind, name: i.name, tint: i.tint, ...(isSubId(i.sub) ? { sub: i.sub } : {}), ...(i.gone ? { gone: true as const } : {}), ...(i.home ? { home: i.home } : {}), session: i.session,
   tab, cols: 120, rows: 40, inbox: [], knows: new Map(), output: "", state: "", started: 0, recent: "", pos: 0, rest: "", eventAt: 0,
 });
 /** The AIs settled in the tab now. */
@@ -145,7 +148,7 @@ export const aiOf = (id: string, mid: string): Member | undefined => memberOf(id
 /** Every AI whose program runs in the tab or may run. */
 export const everyoneIn = (t: Tab): Member[] => [...presentIn(t), ...(t.workers ?? [])];
 export const othersOf = (id: string, mid: string): Member[] => (tabs.has(id) ? presentIn(tabs.get(id)!).filter((m) => m.id !== mid) : []);
-export const memberInfo = (m: Member): MemberInfo => ({ id: m.id, kind: m.kind, name: m.name, tint: m.tint, ...(m.sub ? { sub: m.sub } : {}), ...(m.gone ? { gone: true as const } : {}) });
+export const memberInfo = (m: Member): MemberInfo => ({ id: m.id, kind: m.kind, name: m.name, tint: m.tint, ...(m.sub ? { sub: m.sub } : {}), ...(m.gone ? { gone: true as const } : {}), ...(m.home ? { home: m.home } : {}) });
 /** Its full name as the person sees it and as the AIs call each other: "Claude John". */
 export const fullName = (m: MemberInfo) => `${tr(`member.${m.kind}`)} ${m.name}`.trim();
 

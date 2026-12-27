@@ -215,6 +215,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowCut: (id: string, no: number) => ipcRenderer.invoke("flow-cut", id, no),
   flowResume: (id: string, no: number) => ipcRenderer.invoke("flow-resume", id, no),
   flowShow: (id: string, no: number) => ipcRenderer.send("flow-show", id, no), // which of its runs is looked at, 0: the scheme
+  flowHold: (id: string, ids: string[]) => ipcRenderer.send("flow-hold", id, ids), // whose consoles are open before the user, whom they write to
   flowClose: (id: string, no: number) => ipcRenderer.send("flow-close", id, no), // a run that is over goes off the view
   resultLook: (id: string, file: string) => ipcRenderer.invoke("result-look", id, file), // the address of a page that shows one file, "" - it cannot
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),

@@ -175,7 +175,7 @@ export class TabPage {
     this.members.setLimits(limits);
     this.alarms.onChange = () => this.chat.alarmsChanged();
     this.alarms.onClosed = () => { if (current === this) this.chat.focus(); };
-    this.consoles.onChange = (mid) => { this.frames.setConsole(!!mid, this.consoles.width); this.members.setOpen(mid); if (!mid && current === this) this.chat.focus(); };
+    this.consoles.onChange = (mid) => { this.frames.setConsole(!!mid, this.consoles.width); this.members.setOpen(mid); this.flow.setConsole(mid); if (!mid && current === this) this.chat.focus(); };
     this.consoles.onScreen = (mid) => { this.asks.scanSoon(mid); if (this.members.get(mid)) this.members.alive(mid); };
     // a question about trust at an AI's start that did not become a card is answered in its console; the keyboard stays
     // where the person types
@@ -264,7 +264,7 @@ export class TabPage {
 
   /** The AIs of the chat and those of the workflow's run: their consoles and questions are kept alike. */
   private everyone(): MemberInfo[] { return [...this.members.list, ...this.flow.workers]; }
-  private nameOf(mid: string) { const m = this.everyone().find((x) => x.id === mid); return m ? fullName(m) : mid; }
+  private nameOf(mid: string) { const m = this.everyone().find((x) => x.id === mid); return m ? fullName(m) + (m.home ? ` (${m.home})` : "") : mid; }
 
   /** The tab's workflow as main has it now; front: an AI opened it or started its run. */
   setFlow(shot: FlowShot | undefined, front: boolean) {

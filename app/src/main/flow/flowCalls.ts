@@ -7,6 +7,7 @@ import { kindOf } from "./files";
 import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
 import { tryCode, trySteps } from "./tryout";
 import { copyOf } from "./copies";
+import { allAis } from "./graph";
 import { answerByAi, atOnce, cutCalls, flowNow, giveByWorker, installed, lastInput, nameOf, pastRuns, openFlow, resumeRun, sayByWorker, startRun, stopRun } from "./run";
 import { buildWords, copyWords, runWords, trial } from "./words";
 
@@ -89,7 +90,7 @@ export async function flowCall(id: string, msg: any): Promise<string> {
         const l = await startRun(t, name, by, { text: typeof msg.text === "string" ? str(msg.text) : again?.text ?? "", files: Array.isArray(msg.files) ? strs(msg.files) : again?.files ?? [] }, Number(msg.max_calls) >= 1 ? Math.floor(Number(msg.max_calls)) : undefined,
           { title: str(msg.title) || again?.title, atOnce: Number(msg.at_once) >= 1 ? Math.min(12, Math.floor(Number(msg.at_once))) : undefined });
         if (typeof l === "string") return l;
-        const what = `Run ${l.r.no} of "${name}", "${l.title}"`, called = `The user sees it as copy ${l.copy}, its AIs with that number: ${l.s.ais.slice(0, 3).map((a) => `${a.name}-${l.copy}`).join(", ")}.`;
+        const what = `Run ${l.r.no} of "${name}", "${l.title}"`, called = `The user sees it as copy ${l.copy}, its AIs with that number: ${[...new Set(allAis(l.s).map((a) => a.name))].slice(0, 3).map((n) => `${n}-${l.copy}`).join(", ")}.`;
         if (l.r.state === "queued") return `${what} waits in the queue: ${atOnce(id)} work at once in this tab. It begins by itself when one of them is over, you lead it. ${called}`;
         return `${what}, has begun, you lead it. ${called} ${lead}\n\n${runWords(l.s, l.r)}`;
       }

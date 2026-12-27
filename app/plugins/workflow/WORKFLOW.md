@@ -70,18 +70,18 @@ flow.block(name): Block                         // one in a file
 block.start, block.end                          // the two edges: start gives the input, a parcel that comes to end finishes the run
 block.input(name, content?): Parcel             // one; what workflow_start must bring. Default: text and any files
 block.parcel(name, content?): Parcel            // default: the name alone, a bare "Good"
-block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"
+block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"; stage.ai and one.ai: one that lives in a stage or in one thing of a "for each", see "Where an AI lives"
 block.team([a, b, ...], { gives?, messages? }): Participant   // 2 to 6 AIs that do a square together, see "Together"
 block.person: Participant                       // the user
 block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program
 block.join(what, { some, none, reject?, pass?, shows? }): Square   // a square without an AI that brings the answers of several checkers together, see "Squares without an AI"
-block.stage(name)                               // the squares told after it are this stage, until the next one, see "Stages"
+block.stage(name, (stage) => { ... }?): Stage   // the squares told after it, or in its function, are this stage; it has stage.ai(...) and stage.stage(...), see "Stages"
 block.result({ main, also? })                    // what the scheme shows at its end when the work is done, see "The result"
 flow.folder                                     // where the scripts and samples of the scheme lie, see "The scheme's own folder"
 block.arrow(from, to, parcel, options?)
 block.each(name, { of, item?, atOnce? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
 
-participant.does(what, { shows? }): Square      // one thing it does; an AI may have several squares, it remembers all its calls
+participant.does(what, { shows? }): Square      // one thing it does; an AI may have several squares where it lives, it remembers all its calls
 square.onCall(async (call) => note)             // your code before the call; squares of AIs only
 square.onGive(async (call, given) => complaint) // your code on what was given, by an AI or by the user
 
@@ -138,6 +138,25 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
   what is chosen there is chosen from the newest.
 - The user may be away: `block.person.does("Accepts", { shows: [patch], wait: "12h", then: later })`: without an answer for so long the bare parcel [later] goes on by itself.
 
+## Where an AI lives
+
+An AI lives in the block it is declared in, as a variable does: it works there and in everything that lies inside of it, and nowhere else.
+
+| Declared with | Lives in | Works in |
+|---|---|---|
+| `block.ai(...)` | the outer block, wherever the line stands | every square |
+| `sketch.ai(...)`, `const sketch = block.stage("Sketch")` | that stage | its squares and those of the stages inside of it |
+| `one.ai(...)`, inside a "for each" | one thing | its squares; each thing has an AI of its own |
+
+Settle an AI in the narrowest block in which it is needed; one that is needed in two blocks side by side, in the one that holds both.
+
+- It remembers all it did there, and its program runs while there is work in its block: when the work has left it, the program is closed, and so is that of one that has had nothing to do for five minutes.
+  When the work comes back it is the same AI, in the same conversation. (With `memory: "call"` or `"item"` each call or thing is a new one, wherever it lives.)
+- It knows nothing of what was done elsewhere but what its calls bring: the parcels and `shows`.
+- A square out of its reach is an error, which names the block to declare it in.
+- In blocks side by side two AIs may have one name: they are two, each with its own prompt and conversation. Where one lives within the reach of the other they need different names.
+- The user sees each AI as an oval in the head of its block, dimmed once it has done its part.
+
 ## How a run goes
 
 - An ordinary arrow wakes its square. A square is called when something that wakes it has come and nobody above it is still working, so
@@ -175,13 +194,33 @@ const turns = block.person.does("Turn the model"), mends = modeller.does("mends"
 - A circle of corrections (an arrow back with `rounds`) lies whole inside one stage: who makes, who checks, who sums up.
 - The user's square that accepts the result is the last one of its stage; its button leads into the next.
 - A check by a program and the summing up of remarks stand in the stage of what they check.
-- Divide by results, not by participants: one AI works in several stages. Do not make a new one for each stage, it would remember nothing of the work.
+- Divide by results, not by participants.
 - A stage is named by its result, with a noun: "Sketch", "Model", "Edits".
 - Declare the squares stage by stage, from the top down; the arrows may stand wherever it is convenient, and lead from any stage into any. A square that is added later goes under the line of its stage, not to the end of the file.
   `workflow_open` lists the stages with their squares: look there whether each is where it belongs.
-- There are no stages inside a stage, nor inside a "for each".
+- There are no stages inside a "for each".
 
-`block.stage(name)` takes the name alone. With stages every square is in one: the first `block.stage` stands before the first square. Parcels and participants belong to none.
+With stages every square is in one: the first `block.stage` stands before the first square. Parcels belong to none, participants to the block they are declared in ("Where an AI lives").
+A stage may have squares, stages of its own, or both, up to three deep:
+
+```ts
+const lead = block.ai("claude", { name: "Olga", prompt: `...` });            // in every stage
+const model = block.stage("Model");
+const modeller = model.ai("claude", { name: "Ann", prompt: `...` });         // in "Model" and all that is inside of it
+const shaped = model.stage("Shape", (shape) => {
+  const critic = shape.ai("gemini", { name: "Max", prompt: `...` });         // here only
+  const makes = modeller.does("shapes"), checks = critic.does("checks the shape"), accepts = block.person.does("Accept the shape", { shows: [form] });
+  block.arrow(makes, checks, form);
+  block.arrow(checks, makes, wrong, { rounds: 3, then: accepts });
+  block.arrow(checks, accepts, fine);
+  return { makes, accepts };                                                 // what the arrows from outside need
+});
+const paints = model.stage("Colours", () => modeller.does("paints"));
+```
+
+With a function the stage holds what is told in it, and the squares told after it belong to where one was before; what the function returns comes out. Without one, `const shape = model.stage("Shape");`, everything told after the line belongs to it until the next stage.
+A border inside a stage pays when there is something of its own to accept there, or an AI that is needed nowhere else.
+
 The run goes along the arrows as ever, the stages are for the eye. When the work returns to an earlier stage, that one opens again, and the ones below are marked as an earlier round until it comes to them.
 
 ## The result
@@ -316,7 +355,8 @@ block.arrow(reads, chapters, redo, { button: "Return the marked ones" });
 
 - The things are the files of the parcel `of`; if it has none, the lines of its text, one thing in a line. Say so in the prompt of the one who makes the list: "one chapter in a line, nothing else".
 - Inside, `one` is what `block` is outside: `one.start` gives the thing, what comes to `one.end` is its outcome. If that is a mere sign ("Fine"), the answer of a `one.join` or a refusal that went past its valve, the outcome is the
-  work it speaks of; of a refusal its words go with it. Valves count for each thing alone. The participants are told outside, their squares inside the function; squares inside may show parcels from outside.
+  work it speaks of; of a refusal its words go with it. Valves count for each thing alone. The squares are told inside the function; they may show parcels from outside. A participant told outside works on all the things, one told with
+  `one.ai(...)` on a single one: every thing gets an AI of its own, whose program is closed when the thing is through.
 - `atOnce`: so many things side by side (1 without it). An AI does one call at a time, so give it as many `copies`: "Ann", "Ann 2"; a thing stays with the copy that began it. `memory: "item"`: a new
   conversation for each thing. Do not let several change the same files of a project at once.
 - `chapters.all` holds what came out of every thing in order: its files (words alone become a file), a line for each in the text; in your code `given.parts`: `[{ key, text, files }]`. A `revise`

@@ -1,7 +1,7 @@
 // The course of a workflow's run: where each parcel goes and who is called next. Plain rules over plain data: it starts no
 // programs and knows nothing of terminals and the window (run.ts does that part), so a run can be played without any AI.
 import type { FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowParcel, FlowRole, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes";
-import { above, circleOf, CODE, EACH } from "./graph";
+import { above, circleOf, CODE, EACH, seatOf, stagesAround } from "./graph";
 
 /** What a participant gives. picked: which files of the parcel it chose from, from 1. */
 export interface Gift { parcel: string; text?: string; files?: FlowFile[]; picked?: number[]; along?: FlowFile[] }
@@ -84,10 +84,16 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
   }
 }
 
+/** Nothing goes on in a stage, and nothing is on its way down to it: its AIs have done what they were there for, unless the work is returned. */
+export function restsAt(s: FlowScheme, r: FlowRun, stage: string): boolean {
+  const goes = (id: string) => r.calls.some((c) => c.square === id && c.state !== "done") || (r.boxes[id] ?? []).some((c) => arrives(s, c));
+  return !s.squares.some((q) => stagesAround(s, q.stage).includes(stage) && [q.id, ...above(s, q.id)].some(goes));
+}
+
 /** The calls to make now: an AI does one at a time, in the order they came; the user's all stand open. */
 export function toAsk(s: FlowScheme, r: FlowRun): FlowCall[] {
   if (r.state !== "running") return [];
-  const need = (c: FlowCall) => { const q = squareOf(s, c.square)!; return q.team ?? [q.who]; };
+  const need = (c: FlowCall) => { const q = squareOf(s, c.square)!; return (q.team ?? [q.who]).map((n) => seatOf(s, q, n)); };
   const taken = new Set(r.calls.filter((c) => c.state === "open").flatMap(need)), out: FlowCall[] = [];
   for (const c of r.calls) if (c.state === "waiting") {
     const all = need(c);

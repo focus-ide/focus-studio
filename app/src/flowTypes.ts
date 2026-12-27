@@ -13,16 +13,17 @@ export interface FlowContent { text?: true; files?: [number, number]; kind?: Flo
 export interface FlowRole { role: string; kind?: FlowKind; ext?: string; name?: string; count: [number, number] }
 /** A parcel lives inside the block under its name. */
 export interface FlowParcel { name: string; content: FlowContent; at: FlowAt }
-/** An AI of the block: made once, when the work enters it; it remembers everything until the work leaves, or, with memory "call", nothing from
+/** An AI lives in the block it is declared in and works there and in all that lies inside of it: in the outer one, in a stage (home: its name), or in the
+ *  scheme inside of a "for each", where each thing has one of its own. It remembers all its calls there, or, with memory "call", nothing from
  *  one call to the next, with "item" nothing from one thing of a "for each" to the next. copies: so many of it work side by side there. tier: how strong a model it needs, each program has its own for that. allow: what it does without a question once
  *  the user agreed. bare: it needs none of the user's own MCP servers. */
 export interface FlowAi {
-  name: string; kind: MemberKind; prompt: string; model?: string; effort?: string; tier?: "fast" | "balanced" | "strong"; memory?: "call" | "item"; copies?: number; allow?: string[]; bare?: true; at: FlowAt;
+  name: string; kind: MemberKind; prompt: string; model?: string; effort?: string; tier?: "fast" | "balanced" | "strong"; memory?: "call" | "item"; copies?: number; allow?: string[]; bare?: true; home?: string; at: FlowAt;
 }
 /** One thing a participant does: a call of it. who: an AI's name, "" = the person. shows: parcels put before it as they are at the
  *  call. asks, checks: the scheme's own code runs before the call and on what was given.
  *  showsAll: parcels put before it with everything given under their names; wait: the user did not answer for so long, then this parcel goes.
- *  stage: the part of the work it belongs to.
+ *  stage: the part of the work it belongs to, the innermost one; of a square inside of a "for each" that of the whole.
  *  team: it is done by several AIs that talk it over in the square's chat, who among them gives the parcel; says: so many messages of AIs a call may have there. */
 export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
@@ -45,9 +46,10 @@ export interface FlowJoin { some: string; none: string; reject?: string[]; pass?
 export interface FlowArrow {
   id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; button?: string; context?: true; back?: true; backThen?: true; at: FlowAt;
 }
-/** stages: the parts of the work in their order, for the eye alone: the work goes along the arrows. Every square is in one of them, or there are none.
+/** stages: the parts of the work in their order; in: the one it lies in. The work goes along the arrows; a stage is where its squares are drawn and its AIs live.
+ *  Every square is in one of them, or there are none.
  *  result: which parcels the Workflow frame shows at the end; without it, it finds them itself (window/flow/flowOutcome.ts). */
-export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[]; stages?: { name: string; at: FlowAt }[]; result?: { main: string; also?: string[] } }
+export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[]; stages?: { name: string; in?: string; at: FlowAt }[]; result?: { main: string; also?: string[] } }
 
 /** What is wrong in a scheme's file, or worth a look (warn). */
 export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
@@ -102,11 +104,11 @@ export interface FlowCopy { no: number; copy: number; title: string; state: Flow
 
 /** What the Workflow frame shows: a scheme of the tab, or one of its runs. copies: all its runs on view; run: the one that is looked at, none: the scheme itself.
  *  others: the AIs of the other ones. changed: the file was edited since the run began, the edit
- *  counts from the next one. workers: the AIs of the run that were started, by their names in the scheme. */
+ *  counts from the next one. workers: the AIs of the run that were started, by their seats (window/flow/flowHomes.ts). */
 export interface FlowShot {
   name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; copy?: number; copies: FlowCopy[]; others: MemberInfo[]; changed?: true;
   workers: Record<string, MemberInfo>;
-  /** Whose limits its AIs spend, by their names: of those not called yet too. */
+  /** Whose limits its AIs spend, by their seats: of those not called yet too. */
   accounts: Record<string, AiPick>;
 }
 /** The user's answer at their square. files: paths; picked: numbers from 1; along: files beside the text of a parcel that holds none. */

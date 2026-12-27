@@ -14,6 +14,8 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   /** Which run is looked at, 0: the scheme; a run that is over goes off the view. */
   flowShow(id: string, no: number): void;
   flowClose(id: string, no: number): void;
+  /** The AIs whose consoles are open before the user, or to whom they write: their programs are not closed. */
+  flowHold(id: string, ids: string[]): void;
   /** The user writes in a square's chat. no: of which run; call: one of the square, when it has any. "" when it was said, else why not. */
   flowSay(id: string, no: number, square: string, call: number | undefined, text: string, files: FlowPut[]): Promise<string>;
   /** The calls of an interrupted run that would be made again, with the files they had made. */

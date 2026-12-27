@@ -78,6 +78,13 @@
 .flow-ai { all: unset; box-sizing: border-box; height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 13px 0 8px; border: 1.5px solid var(--m-line); border-radius: 16px; background: var(--field-bg); color: var(--m-name); font-weight: 600; font-size: 14px; cursor: pointer; }
 .flow-ai:hover { background: var(--m-soft); }
 .flow-ai .llm { width: 19px; height: 19px; margin: 0; }
+.flow-ai { transition: opacity .3s, box-shadow .3s; }
+.flow-ai.past { opacity: .42; }
+.flow-ai.past:hover { opacity: .8; }
+.flow-ai.alive { box-shadow: 0 0 0 3px color-mix(in srgb, var(--m-line) 30%, transparent); }
+/* who lives in a stage, or in the scheme of a thing */
+.flow-crew { display: flex; flex-wrap: wrap; gap: 7px; padding: 4px 15px 12px; }
+.flow-sq > .flow-crew { padding: 8px 0 2px; }
 /* names in the middle by their capital letters, whatever the font */
 .flow-ai > span:last-child, .flow-par > span { text-box: trim-both cap alphabetic; }
 .flow-ai .aim { margin-right: 4px; }
@@ -191,8 +198,8 @@ b.flow-what { font-weight: 600; }
 .flow-stage.work, .flow-stage.you { border-color: #5fb4e8; box-shadow: 0 0 24px color-mix(in srgb, #4aa3d6 38%, transparent); }
 .flow-stage.stuck { border-color: var(--warn); }
 .flow-stage.done { border-color: color-mix(in srgb, var(--ok) 70%, transparent); }
-.flow-canvas > .flow-stage.later { opacity: .74; }
-.flow-canvas > .flow-stage.later.open { opacity: 1; }
+:is(.flow-canvas, .flow-inside) > .flow-stage.later { opacity: .74; }
+:is(.flow-canvas, .flow-inside) > .flow-stage.later.open { opacity: 1; }
 .flow-shead { box-sizing: border-box; width: 100%; height: 58px; padding: 0 15px; display: flex; align-items: center; gap: 11px; border-radius: 13px; cursor: pointer; }
 .flow-shead:hover { background: color-mix(in srgb, var(--text-strong) 6%, transparent); }
 .flow-shead b { font-size: 16.5px; font-weight: 600; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -200,24 +207,25 @@ b.flow-what { font-weight: 600; }
 .flow-turn:focus-visible, .flow-sout:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .flow-turn svg { width: 19px; height: 19px; color: var(--text-dim); transition: transform .34s ease; }
 .flow-stage.open > .flow-shead .flow-turn svg { transform: rotate(180deg); }
-.flow-sno { flex: none; width: 27px; height: 27px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, #6f93bd 34%, transparent); color: var(--text-strong); font: 700 14px var(--font-ui); }
-.flow-stage.work .flow-sno, .flow-stage.you .flow-sno { background: #2f86b8; color: #fff; }
-.flow-stage.done .flow-sno { background: #1f7a52; color: #fff; }
-.flow-stage.stuck .flow-sno { background: #a67c1f; color: #fff; }
-.flow-faces { flex: none; display: flex; align-items: center; gap: 7px; }
+.flow-sno { flex: none; box-sizing: border-box; min-width: 27px; height: 27px; padding: 0 6px; display: grid; place-items: center; border-radius: 14px; background: color-mix(in srgb, #6f93bd 34%, transparent); color: var(--text-strong); font: 700 14px var(--font-ui); }
+.flow-stage.work > .flow-shead .flow-sno, .flow-stage.you > .flow-shead .flow-sno { background: #2f86b8; color: #fff; }
+.flow-stage.done > .flow-shead .flow-sno { background: #1f7a52; color: #fff; }
+.flow-stage.stuck > .flow-shead .flow-sno { background: #a67c1f; color: #fff; }
+.flow-faces { flex: none; display: flex; align-items: center; gap: 7px; transition: opacity .3s; }
+.flow-stage.open > .flow-shead .flow-faces { opacity: 0; } /* they are seen inside */
 .flow-faces .llm { width: 21px; height: 21px; margin: 0; }
 .flow-faces .flow-me { --h: 25px; font-style: normal; }
 .flow-sstate { margin-left: auto; text-align: right; flex: 0 1 auto; min-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: 13.5px; }
-.flow-stage.work .flow-sstate { color: #7cc6f0; }
-[data-light] .flow-stage.work .flow-sstate { color: #1c6c9c; }
-.flow-stage.you .flow-sstate, .flow-stage.stuck .flow-sstate { color: var(--cl-wait, var(--warn)); }
-.flow-stage.done .flow-sstate { color: var(--ok); }
+.flow-stage.work > .flow-shead .flow-sstate { color: #7cc6f0; }
+[data-light] .flow-stage.work > .flow-shead .flow-sstate { color: #1c6c9c; }
+.flow-stage.you > .flow-shead .flow-sstate, .flow-stage.stuck > .flow-shead .flow-sstate { color: var(--cl-wait, var(--warn)); }
+.flow-stage.done > .flow-shead .flow-sstate { color: var(--ok); }
 /* done, but not as it should: the rounds of a valve were used up; and what the work above has left behind */
 .flow-stage.done.past { border-color: color-mix(in srgb, var(--warn) 70%, transparent); }
-.flow-stage.done.past .flow-sno { background: #a67c1f; }
-.flow-stage.done.past .flow-sstate { color: var(--cl-wait, var(--warn)); }
-.flow-canvas > .flow-stage.old { opacity: .62; }
-.flow-canvas > .flow-stage.old.open, .flow-canvas > .flow-stage.old:hover { opacity: 1; }
+.flow-stage.done.past > .flow-shead .flow-sno { background: #a67c1f; }
+.flow-stage.done.past > .flow-shead .flow-sstate { color: var(--cl-wait, var(--warn)); }
+:is(.flow-canvas, .flow-inside) > .flow-stage.old { opacity: .62; }
+:is(.flow-canvas, .flow-inside) > .flow-stage.old.open, :is(.flow-canvas, .flow-inside) > .flow-stage.old:hover { opacity: 1; }
 .flow-stage.off { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .flow-sout { all: unset; box-sizing: border-box; flex: 0 1 auto; min-width: 60px; max-width: 230px; height: 28px; padding: 0 11px 0 9px; display: flex; align-items: center; gap: 6px; border: 1px solid color-mix(in srgb, var(--text-strong) 22%, transparent); border-radius: 9px; color: var(--text-strong); font-size: 12.5px; cursor: pointer; }
 .flow-sout:hover { background: color-mix(in srgb, var(--text-strong) 9%, transparent); }

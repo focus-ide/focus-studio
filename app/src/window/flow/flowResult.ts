@@ -6,6 +6,7 @@ import { h } from "../helpers.js";
 import { t } from "../i18n.js";
 import { fileUrl, viewPicture } from "../pictureView.js";
 import { aiMark } from "../subs.js";
+import { handAt } from "./flowHomes.js";
 import { fileTile, type FlowPartsApi, see, type Seen, sign } from "./flowParts.js";
 import { expected, type Item, type Outcome, outcomeOf, runTitle, type Step } from "./flowOutcome.js";
 
@@ -67,7 +68,7 @@ export class ResultBox {
     if (o.items.length) look.append(this.stage, ...(this.strip.length ? [row] : []), this.tools); else look.append(h("div", "flow-none", t("flow.resultNone")));
     if (o.steps.length) side.append(h("h4", "", t("flow.way")), ...o.steps.map((x) => { const e = h("div", "flow-step"); e.append(h("b", "", x.name), h("small", "", wayText(x))); return e; }));
     if (o.words.length) side.append(h("h4", "", t("flow.lastWords")), ...o.words.slice(0, 4).map(({ q, given }) => {
-      const b = h("button", "flow-last"), ai = s.ais.find((a) => a.name === q.who), mark = aiMark({ kind: ai?.kind ?? "claude" });
+      const b = h("button", "flow-last"), ai = handAt(s, q, q.who)?.ai, mark = aiMark({ kind: ai?.kind ?? "claude" });
       mark.title = q.who;
       b.append(mark, h("span", "", given.text.replace(/^\s*#+\s*/gm, "").replace(/\*\*|`/g, "").trim().slice(0, 400)));
       b.title = `${q.who}: ${q.what}`;

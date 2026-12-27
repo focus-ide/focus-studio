@@ -31,6 +31,7 @@ body.resizing { user-select: none; }
 .halves:not(.swap) > .console { right: auto; left: 0; border-radius: 8px 10px 10px 8px; transform: translateX(calc(-100% - 60px)); }
 .halves > .console.open { visibility: inherit; transform: none; transition: transform .24s ease; }
 .con-head { flex: none; display: flex; align-items: center; gap: 9px; padding: 7px 8px 7px 12px; background: var(--m-soft); border-bottom: 1px solid var(--m-edge); }
+.con-head .oval small { margin-left: 7px; font-size: .86em; font-weight: 500; opacity: .75; }
 .con-word { flex: 1; min-width: 0; color: #a9a9b0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .con-x { all: unset; flex: none; width: 28px; height: 28px; border-radius: 7px; text-align: center; font-size: 21px; line-height: 26px; color: #c4c4ca; cursor: pointer; }
 .con-x:hover { background: rgba(255, 255, 255, .12); color: #fff; }

@@ -25,6 +25,7 @@ export interface MemberInfo {
   tint: number;      // 0, 1, 2...: which shade of its family's colour its messages have
   sub?: string;      // the subscription it works under; none: the computer's own login
   gone?: true;
+  home?: string;     // a participant of a workflow: the block of it that it lives in, in words, when that is not the outer one
 }
 
 /** An alarm of a tab. secs: how long after it is switched on it rings; at: the moment, while it is on (ms). act: what it does then -

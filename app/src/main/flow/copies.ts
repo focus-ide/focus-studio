@@ -1,6 +1,7 @@
 // The runs of a scheme that stand side by side in a tab, its copies: what each is called, which number it has, how it stands. Plain rules over plain data.
 import type { FlowCall, FlowCopy, FlowRun, FlowScheme } from "../../flowTypes";
 import { squareOf } from "./engine";
+import { aiNamed, allAis } from "./graph";
 
 /** So many work at once in a tab when nobody said how many. */
 export const AT_ONCE = 2;
@@ -8,8 +9,8 @@ const LONG = 28;
 
 /** A participant's name in a copy: "Ann-2"; of several copies of the participant itself "Ann-2.3". */
 export function nameIn(s: FlowScheme, name: string, copy: number): string {
-  const one = s.ais.some((a) => a.name === name) ? undefined : s.ais.find((a) => name.startsWith(`${a.name} `));
-  return one ? `${one.name}-${copy}.${name.slice(one.name.length + 1)}` : `${name}-${copy}`;
+  const one = aiNamed(allAis(s), name);
+  return one && one.name !== name ? `${one.name}-${copy}.${name.slice(one.name.length + 1)}` : `${name}-${copy}`;
 }
 /** What a copy is called: as it was named, else by the beginning of its task, or its first file. */
 export function titleOf(title: string, text: string, files: string[], no: number): string {

@@ -890,7 +890,7 @@ A workflow is a scheme by which AIs and the user hand work to each other: for ex
 with the task and returns the poor ones, the user picks. Nobody has to pass anything on by hand. The user tells an AI of the chat what
 they need; it opens or writes the scheme, starts the run and says when it is over.
 
-- **The scheme** is read from the top down. The outer box is the block. An oval is a participant: an AI made for this work alone, or the
+- **The scheme** is read from the top down. The outer box is the block. An oval is a participant, it stands in the head of the block it lives in, the outer one, a stage or a "For each": an AI made for this work alone, or the
   user. A square is one thing it does. Names in `[brackets]` are parcels: what goes along an arrow (a text, pictures, a choice). A dashed
   arrow only brings something along. A counter on a returning arrow ("1/3") is a valve: how many times the work may go back before it goes
   on to the user anyway.
@@ -902,6 +902,9 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
 - **Stages.** A long scheme is divided into stages, one under another: a numbered line with the name, the marks of those who work there and how it stands (how many squares, not started yet, at work, waits for you, done). Before a run they are folded.
   The one where the work is opens by itself and folds when it is done; one where the run stopped stays open, with the reason in its line. What came out of a stage stands in its line, a picture, a file or the first words: a click
   opens that, a click elsewhere on the line opens or folds the stage. "Earlier round": the work was returned to a stage above it. "Out of rounds": the work went on although the checks still refused it.
+  A stage may hold stages of its own, numbered "2.1", "2.2". Under the line of an open stage stand the ovals of the AIs that live in it.
+- **Where an AI lives.** In the block whose head its oval stands in: it works there and in all that lies inside, and remembers what it did. Its program runs while there is work in its block; when the work has left it, or the AI has had nothing to do for
+  five minutes, the program is closed and the oval dimmed. When the work comes back, it goes on in the same conversation. An AI whose console is open, or whom the user is writing to, is not closed. Where an AI is to live is told to the AI that writes the scheme.
 - **Squares without an AI** are signed with Focus's own mark and name, for Focus does them: the scheme's own calculation, or a program, for example the tests. The command stands
   on the square. A started workflow runs its programs and gives its AIs the rights it names (commands, the internet) without a question: whoever takes a workflow from somebody else looks into its file, or has an AI look, before starting it.
 - **"For each"** (a double frame): the same small scheme for every chapter, file or source, several side by side; above it stands how many are through. A click on one shows its course. In a series and

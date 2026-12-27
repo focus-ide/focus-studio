@@ -204,7 +204,7 @@ export class Consoles {
     if (!m) return; // sliding away: its name stays till it is out of sight
     this.root.classList.remove(...Array.from(this.root.classList).filter((x) => /^(fam|tint)-/.test(x)));
     this.root.classList.add(...familyClass(m).split(" "));
-    this.oval.replaceChildren(llmIcon(m.kind), m.name);
+    this.oval.replaceChildren(llmIcon(m.kind), m.name, ...(m.home ? [h("small", "", m.home)] : [])); // (of a workflow: the block it lives in)
   }
 
   /** now: at once; else once the box stops changing. A hidden tab keeps its size until it is shown. */

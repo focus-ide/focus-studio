@@ -4,7 +4,7 @@ import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRu
 import type { MemberKind } from "../../tabTypes";
 import { asked, before as laid, givenOf, holds, pickFrom, squareOf, waysOut } from "./engine";
 import { beside, textOf } from "./files";
-import { allSquares, doneBy } from "./graph";
+import { aiAt, doneBy, placesOf } from "./graph";
 import { against, left } from "./talk";
 import { label } from "./words";
 
@@ -22,14 +22,14 @@ const PICTURES: Record<MemberKind, (home: string) => string> = {
     "seen in the terminal is not given yet. If you cannot tell which file is yours, say so with cannot, never take somebody else's.",
 };
 
-/** The rules of a participant for the whole run: they stand in place of those of an AI of the chat. mark: Focus knows its session by it. */
-export function workerRules(ai: FlowAi, s: FlowScheme, o: { mark: string; home: string; program: string }): string {
-  const plain = (s.ais.find((a) => a.name === ai.name) ?? s.ais.find((a) => ai.name.startsWith(`${a.name} `)))?.name ?? ai.name; // (one of its copies has a number)
-  const together = allSquares(s).some((q) => q.team?.includes(plain));
+/** The rules of a participant for the whole run: they stand in place of those of an AI of the chat. name: of one of its copies with a number; block: the one it
+ *  lives in, "": the outer one; mark: Focus knows its session by it. */
+export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block: string; mark: string; home: string; program: string }): string {
+  const together = placesOf(s, ai).some((q) => q.team);
   const pictures = s.parcels.some((p) => p.content.kind === "image" || p.content.kind === "any" || (p.content.files && !p.content.kind));
   return [
     `${o.mark} You work in Focus, a desktop app, as a participant of the workflow "${s.block}": AIs and the user hand named parcels to ` +
-    `each other along its arrows. You are ${ai.name}. Your job, written by the workflow's author:`,
+    `each other along its arrows. You are ${o.name}. ${o.block ? `You work in one part of it, "${o.block}": what is done elsewhere you know from your calls alone. ` : ""}Your job, written by the workflow's author:`,
     ai.prompt,
     "HOW IT GOES: Focus types your calls into this terminal, each headed '[Focus workflow] Call N'. A call says what came to you (texts, " +
     "files by their full paths) and which parcels you may give. Names in [square brackets] are parcels. Do the work of the call and give " +
@@ -64,12 +64,11 @@ const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${t
 const arrowOf = (s: FlowScheme, c: FlowCame): FlowArrow | undefined => s.arrows.find((a) => a.id === c.arrow);
 
 const KIND: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
-const who = (s: FlowScheme, name: string) => { const ai = s.ais.find((a) => a.name === name) ?? s.ais.find((a) => name.startsWith(`${a.name} `)); return ai ? `${name} (${KIND[ai.kind]})` : name; };
 /** Messages of a square's chat as an AI reads them. */
 export const sayLines = (list: FlowSay[]) => list.map((x) => `  ${x.from || "THE USER"}${x.agrees ? " (agrees)" : ""}: ${x.text}${x.files ? `\n  files with it:\n${beside(x.files)}` : ""}`).join("\n");
 /** What a team is told of doing a call together. all: the team, the one who gives first; me: whom it is told to. */
-function togetherWords(whole: FlowScheme, r: FlowRun, call: FlowCall, all: string[], me: string): string {
-  const q = squareOf(whole, call.square) ?? { says: undefined }, others = all.filter((n) => n !== me).map((n) => who(whole, n)).join(", ");
+function togetherWords(whole: FlowScheme, s: FlowScheme, call: FlowCall, all: string[], me: string): string {
+  const q = squareOf(s, call.square)!, who = (n: string) => { const ai = aiAt(whole, q, n, s === whole ? undefined : s); return ai ? `${n} (${KIND[ai.kind]})` : n; }, others = all.filter((n) => n !== me).map(who).join(", ");
   const how = "They got this very call too: it is ONE task, and each of you answers for the whole of it. Do not divide it among you, neither into parts nor into sides that one alone looks after. Everyone goes through every point and the whole at once, " +
     "with an opinion and a reason of their own on each, told in one message; the points you differ on you settle together, all of you, until they are settled. " +
     `Talk it over in its chat with workflow_say(call=${call.id}, text): they see nothing of you but that chat and the files in the folder of the call, so name files by their full paths. ` +
@@ -77,7 +76,7 @@ function togetherWords(whole: FlowScheme, r: FlowRun, call: FlowCall, all: strin
   return me === all[0]
     ? `You do this together with ${others}. ${how} You hand over the common result, and you alone write its files, so that nobody writes over another's; that is no share of the task: the others look at all of it as you do and tell you what to change. When it is clear what it is to be, say in the chat what exactly you are going to give and end your turn; give it once each of them has agreed. ` +
       "If the messages are used up before that, give what is best and say in its text where you differ."
-    : `You do this together with ${others}; ${who(whole, all[0])} hands over the common result, not you, and writes its files: look at all of them and say in the chat what is to be changed, do not write into them yourself. ${how} When you have looked at all of what is going to be given yourself and stand behind it, say so, and why, with workflow_say(call=${call.id}, text, agree=true).`;
+    : `You do this together with ${others}; ${who(all[0])} hands over the common result, not you, and writes its files: look at all of them and say in the chat what is to be changed, do not write into them yourself. ${how} When you have looked at all of what is going to be given yourself and stand behind it, say so, and why, with workflow_say(call=${call.id}, text, agree=true).`;
 }
 
 /** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
@@ -99,7 +98,7 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
     ...(before.length ? ["Also before you:", ...before.map((g) => `${parcel(s, g)}${old.has(g.no) ? "\n  (from an earlier round, the work has changed since)" : ""}`)] : []),
     ...(note ? [note] : []), ...(refs.length ? [`Look at these too:\n${refs.map((f) => `  ${f}`).join("\n")}`] : []),
     ...(news.length ? [`Written in the chat of this square since you were here last:\n${sayLines(news)}`] : []),
-    ...(all.length > 1 ? [togetherWords(whole === s ? s : { ...s, ais: whole.ais }, r, call, all, me)] : []),
+    ...(all.length > 1 ? [togetherWords(whole, s, call, all, me)] : []),
     ...(all.length > 1 && me !== all[0] ? [`${all[0]} gives ${ways.length > 1 ? "ONE of these" : "this"}:`] : [`Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`]), ...ways,
     `The folder for your files of this call: ${dir}`].join("\n");
 }

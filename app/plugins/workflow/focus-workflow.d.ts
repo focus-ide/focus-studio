@@ -48,7 +48,15 @@ type CodeOptions =
 /** some: goes on when anybody marked something or refused, none: when nobody did. Without reject and pass every checker marks in one series what is to be made again,
  *  { pick: [0, 5], of: series }, nothing marked - all is well; with them the parcel it chose is its vote: one of reject, or one of pass. */
 type JoinOptions = { some: Parcel; none: Parcel; shows?: Parcel[] } & ({ reject?: undefined; pass?: undefined } | { reject: Parcel[]; pass: Parcel[] });
-interface Stage { readonly name: string }
+/** A part of the work, with the AIs that live in it and stages of its own. */
+interface Stage {
+  readonly name: string;
+  /** An AI that lives here: it works in this stage and in those inside of it, nowhere else. */
+  ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
+  /** A stage inside of this one, told as block.stage is. Up to three deep. */
+  stage(name: string): Stage;
+  stage<T>(name: string, tell: (stage: Stage) => T): T extends void ? Stage : T;
+}
 
 interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[] }): S }
 interface TeamOptions {
@@ -70,7 +78,7 @@ interface AiOptions {
   tier?: "fast" | "balanced" | "strong";
   /** "call": each call is a new conversation. */
   memory?: "run" | "call" | "item";
-  /** So many of it work side by side in a "for each". */
+  /** So many of it work side by side in a "for each"; not for those of one.ai. */
   copies?: number;
   /** Without a question: "web", or commands by their beginnings. */
   allow?: string[];
@@ -97,6 +105,8 @@ interface One {
   readonly code: { does(what: string, options: CodeOptions): Square };
   join(what: string, options: JoinOptions): Square;
   parcel(name: string, content?: Content): Parcel;
+  /** Each thing has this AI for itself. */
+  ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
 }
 interface Block {
@@ -110,8 +120,11 @@ interface Block {
   join(what: string, options: JoinOptions): Square;
   /** The squares told after it belong to this stage, until the next one: the scheme shows the stages, each opens while its work goes on. */
   stage(name: string): Stage;
+  /** ... or those told in the function; what it returns comes out. */
+  stage<T>(name: string, tell: (stage: Stage) => T): T extends void ? Stage : T;
   input(name: string, content?: Content): Parcel;
   parcel(name: string, content?: Content): Parcel;
+  /** An AI that lives in the outer block: it works everywhere. */
   ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
   /** 2 to 6 AIs that solve ONE task together, each of them all of it: they talk every point over in the square's chat, one of them gives the common result. */
   team(members: Participant<AiSquare>[], options?: TeamOptions): Participant<AiSquare>;

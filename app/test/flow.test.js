@@ -567,7 +567,7 @@ test("stages: every square is in one; they are drawn as squares with a scheme in
   const b = scheme(STAGED), { schemeWords } = main("flow/words"), { stagesOf } = await import("../out/window/flow/flowStages.js");
   assert.deepEqual(b.faults, []);
   assert.deepEqual(b.scheme.stages.map((x) => x.name), ["Sketch", "Model", "Edits"]);
-  assert.match(schemeWords(b.scheme), /1\. Sketch: "Ann: draws", "Bob: looks", "Cid: weighs", "Focus: sums up", "user: picks"\n  2\. Model:/);
+  assert.match(schemeWords(b.scheme), /1\. Sketch; squares: "Ann: draws", "Bob: looks", "Cid: weighs", "Focus: sums up", "user: picks"\n  2\. Model;/);
   const { outer, stages } = stagesOf(b.scheme), ways = (s) => s.arrows.map((a) => `${a.from} > ${a.to}: ${a.parcel}${a.back ? " (back)" : ""}${a.past ? " (past)" : ""}`);
   // what a valve lets past into another stage has an arrow of its own; a return is one, outside and inside
   assert.deepEqual(ways(outer), ["start > stage/Sketch: Task", "stage/Sketch > stage/Model: Chosen", "stage/Model > stage/Edits: Faults (past)", "stage/Model > stage/Edits: Clean", "stage/Edits > stage/Model: Faults (back)",
@@ -578,7 +578,7 @@ test("stages: every square is in one; they are drawn as squares with a scheme in
   assert.deepEqual([valve.from, valve.to, valve.then, inner.squares.length], ["code/joins", "Ann/models", "end", 4]);
   const says = (body) => errors(scheme(body)).map((f) => f.text).join("\n");
   assert.match(says(`  const a = block.person.does("early"); block.stage("One"); block.stage("One"); block.stage("Two", { x: 1 }); block.block("inner");`),
-    /"user: early" stands before the first block\.stage[\s\S]*a stage "One" already[\s\S]*takes the name alone[\s\S]*block\.stage\(name\)/);
+    /"user: early" stands before the first block\.stage[\s\S]*a stage "One" already[\s\S]*takes a name, and[\s\S]*block\.stage\(name\)/);
   assert.match(says(STAGED.replace('block.stage("Edits")', 'block.stage("Empty"); block.stage("Edits")')), /The stage "Empty" has no squares/);
   // a square that was written under another stage than its own
   assert.match(scheme(STAGED.replace(', weighs = cid.does("weighs")', "").replace('const turns =', 'const weighs = cid.does("weighs"), turns =').replace("const task", "let sums, picks; const task").replace('sums = block.join("sums up"', 'z = 0; sums = block.join("sums up"').replace('ready }), picks = block', "ready }); picks = block")).faults.map((f) => f.text).join("\n"),
@@ -615,6 +615,120 @@ test("a stage: where the run stands, what is of an earlier round, what went past
   const way = (l) => l.arrows.filter((y) => y.parcel === "Bad").map((y) => `${y.from} > ${y.to}${y.rounds ? ` valve ${y.then}` : ""}${y.past ? " past" : ""}`), at = (then) => { const z = over(then); return [way(z.outer), way(z.stages[1].scheme)]; };
   assert.deepEqual(at("p"), [["stage/Two > stage/One"], ["Bob/b > start valve /p"]]);
   assert.deepEqual(at("q"), [["stage/Two > stage/One valve stage/Three"], ["Bob/b > start", "Bob/b > end past"]]);
+});
+
+/** AIs at every depth: one outside, one in a stage with two stages inside, one of the same name in each of these. */
+const DEEP = `  const task = block.input("Task", { text: true }), form = block.parcel("Form", { text: true }), wrong = block.parcel("Wrong", { text: true }), good = block.parcel("Good"), coat = block.parcel("Coat", { text: true }), dull = block.parcel("Dull", { text: true }), fine = block.parcel("Fine", { text: true }), again = block.parcel("Again", { text: true }), ok = block.parcel("Ok");
+  const model = block.stage("Model"), ann = model.ai("claude", { name: "Ann", prompt: "shape" }), olga = block.ai("claude", { name: "Olga", prompt: "lead" });
+  const shape = model.stage("Shape", (x) => ({ makes: ann.does("shapes"), checks: x.ai("gemini", { name: "Max", prompt: "look at the form" }).does("checks") }));
+  const paint = model.stage("Paint", (x) => ({ makes: ann.does("paints"), checks: x.ai("codex", { name: "Max", prompt: "look at the colours" }).does("checks") }));
+  block.stage("Accept"); const reads = olga.does("reads"), decides = block.person.does("decides");
+  block.arrow(block.start, shape.makes, task); block.arrow(shape.makes, shape.checks, form); block.arrow(shape.checks, shape.makes, wrong, { rounds: 2, then: paint.makes }); block.arrow(shape.checks, paint.makes, good);
+  block.arrow(paint.makes, paint.checks, coat); block.arrow(paint.checks, paint.makes, dull, { rounds: 2, then: reads }); block.arrow(paint.checks, reads, good);
+  block.arrow(reads, decides, fine); block.arrow(decides, shape.makes, again); block.arrow(decides, block.end, ok);`;
+
+test("an AI works in the block it is declared in and in all that lies inside of it", async () => {
+  const b = scheme(DEEP), { schemeWords } = main("flow/words"), { aiAt } = main("flow/graph");
+  assert.deepEqual(b.faults, []);
+  const { ais, squares, stages } = b.scheme, kind = (id) => aiAt(b.scheme, squares.find((q) => q.id === id), "Max").kind;
+  assert.deepEqual(ais.map((a) => [a.name, a.home]), [["Ann", "Model"], ["Olga", undefined], ["Max", "Shape"], ["Max", "Paint"]]);
+  assert.deepEqual(stages.map((x) => [x.name, x.in]), [["Model", undefined], ["Shape", "Model"], ["Paint", "Model"], ["Accept", undefined]]);
+  assert.deepEqual([kind("Max/checks"), kind("Max/checks @ Paint")], ["gemini", "codex"]);
+  assert.match(schemeWords(b.scheme), /AIs that live in the outer block: Olga[\s\S]*\n  1\. Model; AIs: Ann \(Claude\)\n    1\.1\. Shape; AIs: Max \(Gemini\); squares: "Ann: shapes", "Max: checks"\n    1\.2\. Paint; AIs: Max \(ChatGPT\)[\s\S]*\n  2\. Accept; squares: /);
+  // out of reach: the participant, its block, the narrowest block that holds both
+  const says = (from, to) => errors(scheme(DEEP.replace(from, to))).map((f) => f.text).join("\n");
+  assert.match(says('olga.does("reads")', 'ann.does("reads")'), /"Ann" lives in the stage "Model", "reads" stands in the stage "Accept", out of its reach[\s\S]*with block\.ai\(\.\.\.\)/);
+  assert.match(errors(scheme(`  const t = block.input("T"), g = block.parcel("G"), m = block.stage("M"), a = m.stage("A"), x = a.ai("claude", { name: "X", prompt: "x" }), one = x.does("one");
+  m.stage("B"); const two = x.does("two"); block.arrow(block.start, one, t); block.arrow(one, two, g); block.arrow(two, block.end, g);`))[0].text, /"X" lives in the stage "A", "two" stands in the stage "B"[\s\S]*the ai\(\.\.\.\) of the stage "M"/);
+  // one name where one lives within the reach of the other; too deep
+  assert.match(says('name: "Olga"', 'name: "Max"'), /an AI "Max" already, in the outer block: give this one another name/);
+  assert.match(errors(scheme('  block.stage("A").stage("B").stage("C").stage("D");')).map((f) => f.text).join("\n"), /at most 3 deep/);
+  // the drawing: stages inside of a stage
+  const { stagesOf } = await import("../out/window/flow/flowStages.js"), { outer, stages: top } = stagesOf(b.scheme), { level } = top[0], ways = (s) => s.arrows.map((a) => `${a.from} > ${a.to}: ${a.parcel}`);
+  assert.deepEqual([outer.squares.map((q) => q.what), level.stages.map((x) => `${x.no} ${x.name}`), top[0].squares.length], [["Model", "Accept"], ["1.1 Shape", "1.2 Paint"], 4]);
+  assert.deepEqual(ways(level.outer).slice(0, 3), ["start > stage/Shape: Task", "stage/Shape > stage/Paint: Wrong", "stage/Shape > stage/Paint: Good"]);
+  const { handAt } = await import("../out/window/flow/flowHomes.js"), { seatOf } = main("flow/graph");
+  for (const q of squares) if (q.who) assert.equal(handAt(b.scheme, q, q.who).seat, seatOf(b.scheme, q, q.who));
+});
+
+test("an AI's program is closed when the work has left its block, or it has nothing to do for long; the work comes back to the same conversation", async (t_) => {
+  const asleep = main("core/asleep"), { lookAtClock } = asleep, now = Date.now;
+  asleep.lookAtClock = () => undefined;
+  let later = 0;
+  Date.now = () => now() + later;
+  t_.after(() => { Date.now = now; asleep.lookAtClock = lookAtClock; });
+  const t = addTab("homes", [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Deep.ts"), `export default (flow) => {\n  const block = flow.block("Deep");\n${DEEP}\n};`);
+  const l = await run.startRun(t, "Deep", "m1", { text: "a hat", files: [] });
+  await turn();
+  const seat = (name) => l.workers.get(name), on = () => [...l.workers].filter(([, m]) => m.pty).map(([x]) => x);
+  const next = async (name, parcel) => {
+    const m = seat(name), c = l.r.calls.find((x) => x.state === "open");
+    m.session ??= `talk of ${name}`;
+    assert.match(await given(t.id, m, c.id, { parcel, text: "x" }), /^Taken/);
+    await turn(); await turn();
+    run.flowLimits(); // (a look at the run)
+  };
+  await next("Ann @ Model", "Form");
+  assert.deepEqual([l.workers.get("Max @ Shape").kind, on()], ["gemini", ["Ann @ Model", "Max @ Shape"]]);
+  await next("Max @ Shape", "Good");
+  // the work has left "Shape", not "Model"
+  assert.deepEqual(on(), ["Ann @ Model"]);
+  await next("Ann @ Model", "Coat");
+  assert.deepEqual([seat("Max @ Paint").kind, run.flowShot(t.id).workers["Max @ Paint"].home, on()], ["codex", "Paint", ["Ann @ Model", "Max @ Paint"]]);
+  // the user has the console of one open: it stays
+  run.flowHold(t.id, [seat("Ann @ Model").id]);
+  await next("Max @ Paint", "Good");
+  assert.deepEqual(on(), ["Ann @ Model", "Olga"]);
+  run.flowHold(t.id, []);
+  run.flowLimits();
+  assert.deepEqual(on(), ["Olga"]);
+  await next("Olga", "Fine");
+  assert.deepEqual(on(), ["Olga"]); // it lives outside, but has nothing to do for long
+  later = 6 * 60_000;
+  run.flowLimits();
+  assert.deepEqual(on(), []);
+  told.length = 0;
+  const same = seat("Ann @ Model");
+  assert.equal(await run.giveByPerson(t.id, l.r.calls.find((c) => c.state === "open").id, { parcel: "Again", text: "wider", files: [], picked: [] }), "");
+  await turn(); await turn();
+  assert.deepEqual([seat("Ann @ Model") === same, same.session, on()], [true, "talk of Ann @ Model", ["Ann @ Model"]]);
+  assert.match(told[0][1], /wider/);
+  assert.doesNotMatch(told[0][1], /conversation of this run is lost/);
+  await next("Ann @ Model", "Form");
+  assert.equal(seat("Max @ Shape").session, "talk of Max @ Shape");
+  // one of them stands and is closed after a while: the leader's word opens it again
+  const c = l.r.calls.find((x) => x.state === "open");
+  await given(t.id, seat("Max @ Shape"), c.id, { cannot: "no light" });
+  later += 6 * 60_000;
+  run.flowLimits();
+  assert.equal(seat("Max @ Shape").pty, undefined);
+  assert.match(await run.answerByAi(t.id, "m1", { call: c.id, parcel: "", text: "take a lamp", files: [], picked: [] }), /Max got your words/);
+  assert.deepEqual([!!seat("Max @ Shape").pty, told.at(-1)[1].includes("take a lamp")], [true, true]);
+});
+
+test("for each: a thing's own AI is another one for each thing and goes when the thing is through", async () => {
+  const t = addTab("things", [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Book.ts"), `export default (flow) => {
+  const block = flow.block("Book"), task = block.input("Task", { text: true }), text = block.parcel("Text", { text: true }), ok = block.parcel("Ok");
+  const all = block.each("Chapters", { of: task, atOnce: 2 }, (one) => {
+    const w = one.ai("claude", { name: "Ann", prompt: "write" }).does("writes");
+    one.arrow(one.start, w, one.item); one.arrow(w, one.end, text);
+  }), reads = block.person.does("reads");
+  block.arrow(block.start, all, task); block.arrow(all, reads, all.all); block.arrow(reads, block.end, ok);
+};`);
+  const l = await run.startRun(t, "Book", "m1", { text: "one\ntwo\nthree", files: [] });
+  await turn();
+  assert.deepEqual([...l.workers].map(([x, m]) => [x, m.home]), [["Ann @ each/Chapters # one", "Chapters · one"], ["Ann @ each/Chapters # two", "Chapters · two"]]);
+  const [first] = l.workers.values();
+  first.session = "talk";
+  assert.match(await given(t.id, first, l.r.calls[0].subs[0].run.calls[0].id, { parcel: "Text", text: "x" }), /^Taken/);
+  await turn(); await turn();
+  run.flowLimits();
+  assert.deepEqual([...l.workers.values()].map((m) => !!m.pty), [false, true, true]);
+  assert.match(errors(scheme(`  const t = block.input("T"); block.each("E", { of: t }, (one) => { one.ai("claude", { name: "A", prompt: "x", copies: 2 }); });`)).map((f) => f.text).join("\n"), /copies is for a participant declared outside/);
 });
 
 /** Two who check different things of one chapter. */

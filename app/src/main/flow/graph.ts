@@ -1,5 +1,5 @@
 // A scheme as a graph: which arrows lead back, what is above a square, circles that nothing would stop.
-import type { FlowArrow, FlowFault, FlowScheme, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowArrow, FlowFault, FlowScheme, FlowSquare } from "../../flowTypes";
 
 /** Who stands in a square without an AI. */
 export const CODE = "code";
@@ -10,6 +10,41 @@ export const doneBy = (q: Pick<FlowSquare, "who" | "team">) => q.team?.join(" + 
 
 /** Every square there is, those inside of a "for each" too. */
 export const allSquares = (s: FlowScheme): FlowSquare[] => s.squares.flatMap((q) => [q, ...(q.each ? allSquares(q.each.scheme) : [])]);
+
+// ---- where the AIs live (window/flow/flowHomes.ts tells the same) ----
+
+/** The stages around a square that belongs to this one, itself first. */
+export function stagesAround(s: FlowScheme, stage?: string): string[] {
+  const out: string[] = [], of = (name?: string) => s.stages?.find((x) => x.name === name);
+  for (let x = of(stage); x; x = of(x.in)) out.push(x.name);
+  return out;
+}
+/** The stages with their numbers, "2.1": the first one of those that lie in the second; each before those that lie in it. */
+export function stagesInOrder(s: FlowScheme, parent?: string, before = ""): { name: string; no: string }[] {
+  return (s.stages ?? []).filter((x) => x.in === parent).flatMap(({ name }, i) => { const no = `${before}${i + 1}`; return [{ name, no }, ...stagesInOrder(s, name, `${no}.`)]; });
+}
+/** One of these AIs by its name; one of its copies has a number after it: "Ann 2". */
+export const aiNamed = (ais: FlowAi[], name: string) => ais.find((a) => a.name === name) ?? ais.find((a) => (a.copies ?? 1) > 1 && name.startsWith(`${a.name} `));
+/** Whom a name means in a square: the one of that name that lives nearest around it. inner: the scheme of the "for each" the square stands in. */
+export function aiAt(s: FlowScheme, q: Pick<FlowSquare, "stage">, name: string, inner?: FlowScheme): FlowAi | undefined {
+  for (const list of [inner?.ais ?? [], ...[...stagesAround(s, q.stage), undefined].map((home) => s.ais.filter((a) => a.home === home))]) { const ai = aiNamed(list, name); if (ai) return ai; }
+  return undefined;
+}
+/** One thing of a "for each": the square, the scheme inside of it, the thing. */
+export interface Thing { id: string; s: FlowScheme; key: string }
+/** The seat of an AI: its name and the block it lives in. In one run every seat has one AI. */
+export function seatOf(s: FlowScheme, q: Pick<FlowSquare, "stage">, name: string, thing?: Thing): string {
+  const ai = aiAt(s, q, name, thing?.s);
+  return thing && ai && thing.s.ais.includes(ai) ? `${name} @ ${thing.id} # ${thing.key}` : ai?.home ? `${name} @ ${ai.home}` : name;
+}
+/** The squares an AI works at, those inside of a "for each" too. */
+export const placesOf = (s: FlowScheme, ai: FlowAi): FlowSquare[] => s.squares
+  .flatMap((q): [FlowSquare, FlowScheme?][] => [[q], ...(q.each?.scheme.squares ?? []).map((x): [FlowSquare, FlowScheme] => [x, q.each!.scheme])])
+  .filter(([q, inner]) => (q.team ?? [q.who]).some((n) => n && aiAt(s, q, n, inner) === ai)).map(([q]) => q);
+/** The AIs of a scheme by their seats; one that each thing of a "for each" has for itself by the square alone. */
+export const seatsIn = (s: FlowScheme): [string, FlowAi][] => [...s.ais.map((a): [string, FlowAi] => [a.home ? `${a.name} @ ${a.home}` : a.name, a]), ...s.squares.flatMap((q) => (q.each?.scheme.ais ?? []).map((a): [string, FlowAi] => [`${a.name} @ ${q.id}`, a]))];
+/** The AIs of a scheme wherever they live. */
+export const allAis = (s: FlowScheme): FlowAi[] => [...s.ais, ...s.squares.flatMap((q) => (q.each ? allAis(q.each.scheme) : []))];
 
 type Arrows = Pick<FlowArrow, "id" | "from" | "to">[];
 
