@@ -22,8 +22,8 @@ const put = (s: string, vars: Record<string, Value> = {}) => s.replace(/\{(\w+)\
 
 const bare = (p: string) => p.replace(/^.*[\\/]/, "");
 const textsIn = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(textsIn) : []);
-/** Words without what is another one in each version: coordinates, sizes, numbers that stand alone. The digits of a name (Strap.001, LOD1) stay. */
-const steady = (s: string) => s.replace(/-?\d+(?:\.\d+)?(?:\s*[,×x]\s*-?\d+(?:\.\d+)?)+(?:\s*px)?/g, "").replace(/(?<![\p{L}\p{N}_.-])[-+]?\d+(?:[.,]\d+)?(?![\p{L}\p{N}_])(?:\s*(?:px²?|%|°|mm|cm|m|ms|s|мм|см|м|мс|с)(?![\p{L}\p{N}]))?/gu, "")
+/** Words without what is another one in each version: coordinates, sizes, numbers that stand alone. The digits of a name (Strap.001, LOD1, 07.png) stay. */
+const steady = (s: string) => s.replace(/-?\d+(?:\.\d+)?(?:\s*[,×x]\s*-?\d+(?:\.\d+)?)+(?:\s*px)?/g, "").replace(/(?<![\p{L}\p{N}_.-])[-+]?\d+(?:[.,]\d+)?(?![\p{L}\p{N}_]|[.-]\p{L})(?:\s*(?:px²?|%|°|mm|cm|m|ms|s|мм|см|м|мс|с)(?![\p{L}\p{N}]))?/gu, "")
   .replace(/\(\s*[,·/]*\s*\)|\[\s*\]/g, "").replace(/\s+/g, " ").replace(/^[\s:,.;()·/#-]+|[\s:,.;(·/#-]+$/g, "");
 /** files: what the tool was handed, by role. The only file of a role may be called anything: it is the same work under a new name. */
 function keyOf(f: Found, files: Record<string, string[]>): string {
@@ -67,7 +67,11 @@ function inWords(t: Tool, r: Report, lang: string, shared: Texts): string {
   const few_ = (l: Found[]) => [...new Set(l.map((f) => f.check))].flatMap((id) => { const all = l.filter((f) => f.check === id); return [...all.slice(0, FEW).map(line), ...(all.length > FEW ? [`- ${called(id)}: ${put(w("more"), { n: all.length - FEW })}`] : [])]; });
   const part = (as: Level) => { const l = few_(r.found.filter((f) => f.as === as)); return l.length ? [w(as), ...l] : []; };
   const facts = r.facts.map((f) => `- ${put(word(t, lang, f.key) ?? w(f.key) ?? f.key, f.vars)}${f.value !== undefined ? `: ${num(f.value)}${unit(f.unit)}` : ""}`), few = Object.entries(r.seen ?? {}).filter(([, s]) => s.done < s.of);
+  /** What was not looked at: checks with one reason stand in one line. */
+  const why = new Map<string, string[]>(), left = Object.fromEntries(few.map(([id, s]) => [id, put(w("seen"), { ...s })]));
+  for (const [id, text] of [...r.unchecked.map((u): [string, string] => [u.check, put(word(t, lang, u.why) ?? w(u.why) ?? u.why) + (left[u.check] ? ` (${left[u.check]})` : "")]), ...few.filter(([id]) => !r.unchecked.some((u) => u.check === id)).map(([id]): [string, string] => [id, left[id]])])
+    if (!why.get(text)?.includes(called(id))) why.set(text, [...(why.get(text) ?? []), called(id)]);
   return [`${called("name")}: ${w(`verdict.${r.verdict}`)}.`, ...(r.off.length ? [`${w("off")}: ${r.off.map(called).join(", ")}.`] : []), ...part("fault"), ...part("look"),
-    ...(r.unchecked.length || few.length ? [w("partly"), ...r.unchecked.map((u) => `- ${called(u.check)}: ${put(word(t, lang, u.why) ?? w(u.why) ?? u.why)}`), ...few.map(([id, s]) => `- ${called(id)}: ${put(w("seen"), { ...s })}`)] : []),
+    ...(why.size ? [w("partly"), ...[...why].map(([text, ids]) => `- ${ids.join(", ")}: ${text}`)] : []),
     ...(facts.length || r.found.some((f) => f.as === "fact") ? [w("fact"), ...few_(r.found.filter((f) => f.as === "fact")), ...facts] : []), ...(r.settings.said.length ? [`${w("set")}: ${r.settings.said.join("; ")}.`] : [])].join("\n");
 }

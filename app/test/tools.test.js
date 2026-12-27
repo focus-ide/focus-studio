@@ -56,6 +56,7 @@ test("the answer: what is off, softer than the check says, not looked at and cle
   assert.equal(of({}).verdict, "clean");
   assert.equal(of({ unchecked: [{ check: "twice", why: "one line" }] }).verdict, "partly");
   assert.equal(of({ seen: { long: { of: 5, done: 3 } } }).verdict, "partly");
+  assert.match(of({ unchecked: [{ check: "long", why: "no file" }, { check: "twice", why: "no file" }] }, settle(tool, [{ from: "the call", set: { twice: true } }])).text, /\n- [^\n,:]+, [^\n,:]+: no file(\n|$)/);
   assert.equal(of({ found: [{ check: "long", as: "look" }] }).verdict, "look");
   assert.equal(of({ found: [{ check: "twice", as: "fault" }] }).verdict, "look");
   assert.equal(of({ found: [{ check: "blank" }] }).verdict, "clean");
@@ -73,7 +74,7 @@ test("a finding is known again in the next version: by its place without numbers
   assert.notEqual(key({ place: "Strap.001" }), key({ place: "Strap.002" }));
   assert.equal(key({ place: "helmet_v2.glb: Visor", where: { point: [1, 2, 3] } }, { model: ["D:/b/helmet_v2.glb"] }), "long | Visor");
   assert.equal(key({ where: { file: "D:/a/wood.png", pixel: [4, 5] } }, { texture: ["D:/a/wood.png", "D:/a/leaf.png"] }), "long | wood.png");
-  assert.equal(key({ place: "(4, 5)", vars: { file: "leaf.png" } }), "long | leaf.png");
+  assert.equal(key({ place: "(4, 5)", vars: { file: "07.png" } }), "long | 07.png");
   assert.equal(key({ key: "row 7", place: "x" }), "long | row 7");
   assert.deepEqual([{ measured: 12, limit: 10 }, { measured: 2, limit: 10 }, { n: 3 }, { measured: 2 }, { measured: 5, limit: 5, worse: "less" }].map((f) => of(f).worse), ["more", "less", "more", undefined, "less"]);
   const r = report(tool, { found: [{ check: "long", place: "A", measured: 12, limit: 10 }, { check: "long", place: "A", measured: 15, limit: 10 }, { check: "long", place: "B", measured: 11, limit: 10 }], unchecked: [], facts: [], files: [], images: [], seen: {} }, settle(tool, []), 1, "en", shared);
