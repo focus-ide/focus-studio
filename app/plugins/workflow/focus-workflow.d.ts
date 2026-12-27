@@ -45,6 +45,25 @@ interface ToolReport {
   found: { check: string; as: "fault" | "look" | "fact"; measured?: number; limit?: number; unit?: string; n?: number; where?: Record<string, unknown>; place?: string; shot?: string }[];
   unchecked: { check: string; why: string }[]; facts: { key: string; value?: unknown; unit?: string }[];
 }
+/** What a program found, one thing. check, key: by which it is known again in the next version of the work - which of your checks, which place, no numbers in it (without them the words are taken).
+ *  value, limit, worse: a number, what it is held against, which way it gets worse. cause: what an error says. hard: false - at a gate: not a fact, only told. */
+interface Found { what: string; where?: string; item?: string; check?: string; key?: string; value?: number; limit?: number; unit?: string; worse?: "more" | "less"; cause?: string; hard?: false }
+/** What your code says of a work for a program that reviews, or for a gate. checked: the names of the checks that were really done: what one of them does not find any more is mended; without it all. */
+interface Told { text?: string; points?: (Found | string)[]; checked?: string[]; files?: (string | { name: string; text: string })[] }
+type CheckOptions = ({ shows?: Parcel[] }) & (
+  | { tool: string; files?: (Parcel | string)[]; set?: Record<string, unknown> }
+  /** Without exit Focus reads itself which tests or lines failed. */
+  | { command: string[]; exit?: (call: Call, ran: Ran) => Told | Promise<Told>; in?: "project" | "tab" | "call"; timeout?: number }
+  | { run: (call: Call) => Told | Promise<Told> });
+interface Code {
+  does(what: string, options: CodeOptions): Square;
+  /** It says what it found, in gives, and goes that one way: an AI judges it. */
+  reviews(what: string, options: CheckOptions & { gives: Parcel }): Square;
+  /** What it finds is a fact: Focus sends the work back while one is open, on when none is, or when its author disputes it or the user lets it be. */
+  gate(what: string, options: CheckOptions & { back: Parcel; on: Parcel }): Square;
+}
+/** What is said of a work: words, and the remarks one by one. */
+interface ReviewOptions { of: Parcel; files?: Many; kind?: FileKind }
 /** What a square of code gives. files: names of files in the call's folder, or new ones with their text. */
 interface Worked { parcel: Parcel; text?: string; files?: (string | { name: string; text: string })[]; pick?: number[] }
 type CodeOptions =
@@ -97,7 +116,8 @@ interface AiOptions {
 interface ArrowOptions {
   /** The valve: the parcel that is the rounds-th to come goes to `then`. */
   rounds?: number;
-  then?: Square;
+  /** Several, when all of them have to look at the work. */
+  then?: Square | Square[];
   /** It comes along and wakes nobody. */
   context?: true;
   /** The text of the user's button. */
@@ -111,9 +131,10 @@ interface One {
   /** The thing: a file, or a line of the text. */
   readonly item: Parcel;
   readonly person: Person;
-  readonly code: { does(what: string, options: CodeOptions): Square };
+  readonly code: Code;
   join(what: string, options: JoinOptions): Square;
   parcel(name: string, content?: Content): Parcel;
+  review(name: string, options: ReviewOptions): Parcel;
   /** Each thing has this AI for itself. */
   ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
@@ -124,7 +145,7 @@ interface Block {
   readonly person: Person;
   all(parcel: Parcel): AllOf;
   /** Without an AI: your code, or a program. */
-  readonly code: { does(what: string, options: CodeOptions): Square };
+  readonly code: Code;
   /** Without an AI: one answer of every square that leads to it, their words together under their names. */
   join(what: string, options: JoinOptions): Square;
   /** The squares told after it belong to this stage, until the next one: the scheme shows the stages, each opens while its work goes on. */
@@ -133,6 +154,8 @@ interface Block {
   stage<T>(name: string, tell: (stage: Stage) => T): T extends void ? Stage : T;
   input(name: string, content?: Content): Parcel;
   parcel(name: string, content?: Content): Parcel;
+  /** Remarks on a work: whoever judges it gives them, each is followed until it is settled. */
+  review(name: string, options: ReviewOptions): Parcel;
   /** An AI that lives in the outer block: it works everywhere. */
   ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
   /** 2 to 6 AIs that solve ONE task together, each of them all of it: they talk every point over in the square's chat, one of them gives the common result. */

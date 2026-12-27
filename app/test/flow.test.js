@@ -97,7 +97,7 @@ test("a valve inside a wider circle counts anew each time that circle goes round
   block.arrow(block.start, fixes, a); block.arrow(fixes, tests, patch); block.arrow(tests, fixes, red, { rounds: 2, then: decides });
   block.arrow(tests, reviews, green); block.arrow(reviews, fixes, remarks, { rounds: 3, then: decides }); block.arrow(reviews, decides, ok);
   block.arrow(decides, block.end, block.parcel("Accepted"));`);
-  assert.deepEqual(faults, []);
+  assert.deepEqual(faults.map((f) => [f.warn, /then leads past "R: reviews"/.test(f.text)]), [[true, true]]); // a scheme without remarks is only warned
   const r = begin(s, 3, { text: "t", files: [] }), next = (parcel) => { const [who] = ask(s, r); give(s, r, r.calls.at(-1), { parcel }); return who; };
   assert.equal(r.calls[0].id, 301);
   assert.deepEqual(["Patch", "Red", "Patch", "Green", "Remarks", "Patch", "Red", "Patch", "Red"].map(next), // one return of the tests in each round of the review
@@ -126,7 +126,7 @@ test("the course: a valve lets the work back a counted number of times, the user
   ask(s, r);
   step({ parcel: "Sketches", files: two });
   assert.deepEqual(ask(s, r), [checks]);
-  assert.deepEqual(last().came.map((c) => givenOf(r, c.given).text), ["make it green", ""]); // the critic hears the user's word
+  assert.match(main("flow/caseWords").coverOf(s, r, { s, r }, last(), "Wanda"), /#1, THE USER, at "Quality check": make it green/); // the critic hears the user's word
   step({ parcel: "Good" });
   ask(s, r);
   step({ parcel: "Chosen sketch", picked: [2] });
@@ -1501,4 +1501,59 @@ test("a gate and those who judge blind, in a run: a fact goes back to its author
   assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x" }), /^Taken/);
   assert.match(await stateNow(t), /Let be by the user:\n  1\. \[Patch\] version 2, Focus: old date fails - by #1: "let that test fail"/);
   delete global.gateResults;
+});
+
+const JUDGED = (more = "", valve = "{ rounds: 3, then: turns }") => `  const task = block.input("Task", { text: true }), model = block.parcel("Model", { text: true, files: [0, 1] }), measured = block.review("Measured", { of: model }), faults = block.review("Faults", { of: model, files: [0, 2], kind: "image" }), clean = block.parcel("Clean", { text: true }), edits = block.parcel("Edits", { text: true }), ok = block.parcel("Ok");
+  const makes = block.ai("codex", { name: "Ann", prompt: "a" }).does("makes"), judges = block.team([block.ai("claude", { name: "Max", prompt: "m" }), block.ai("gemini", { name: "Eve", prompt: "e" })]).does("judge", { shows: [task] }), turns = block.person.does("turns", { shows: [model] });
+  const tests = block.code.reviews("measures", { gives: measured, run: (call) => ({ points: call.last(model).text === "good" ? [] : [{ what: "triangles 5000", value: 5000, limit: 3450, worse: "more" }] }) });
+  block.arrow(block.start, makes, task); block.arrow(makes, tests, model); block.arrow(tests, judges, measured); block.arrow(judges, makes, faults, ${valve}); block.arrow(judges, turns, clean); block.arrow(turns, makes, edits); block.arrow(turns, block.end, ok);${more}`;
+const GATED = (then = "judges", gate = 'command: ["npm", "test"], back: red, on: green') => `  const task = block.input("Task", { text: true }), patch = block.parcel("Patch", { text: true }), red = block.review("Red", { of: patch }), green = block.review("Green", { of: patch }), remarks = block.review("Remarks", { of: patch }), fine = block.parcel("Fine"), ok = block.parcel("Ok");
+  const makes = block.ai("codex", { name: "Ann", prompt: "a" }).does("makes"), judges = block.ai("claude", { name: "Max", prompt: "m" }).does("judges"), reads = block.person.does("reads", { shows: [patch] }), tests = block.code.gate("runs the tests", { ${gate} });
+  block.arrow(block.start, makes, task); block.arrow(makes, tests, patch); block.arrow(tests, makes, red, { rounds: 3, then: ${then} }); block.arrow(tests, judges, green); block.arrow(judges, makes, remarks, { rounds: 3, then: reads }); block.arrow(judges, reads, fine); block.arrow(reads, block.end, ok);`;
+
+test("the words of the case in a scheme: remarks on a work, a program that only reviews, a gate; what they cannot be is told with its line", () => {
+  const { scheme: s, faults } = scheme(JUDGED()), at = (what) => s.squares.find((q) => q.what === what), holds = (n) => s.parcels.find((p) => p.name === n).content;
+  assert.deepEqual(faults, []);
+  assert.deepEqual([holds("Measured"), holds("Faults")], [{ text: true, review: "Model" }, { text: true, files: [0, 2], kind: "image", review: "Model" }]);
+  assert.deepEqual([at("measures").code.gives, at("judge").blind, at("judge").shows], ["Measured", true, ["Task", "Model"]]);
+  assert.match(main("flow/words").schemeWords(s), /"Focus: measures" only says what it found, in \[Measured\]; it sends nothing back\.[\s\S]*First each says what it sees alone/);
+  const g = scheme(GATED());
+  assert.deepEqual([g.faults, g.scheme.squares.find((q) => q.gate).gate], [[], { back: "Red", on: "Green" }]);
+  const wrong = (body) => errors(scheme(body)).map((f) => f.text).join("\n");
+  assert.match(wrong(GATED("reads")), /When \[Red\] comes for the last time \(rounds: 3\), then leads past "Max: judges"/);
+  assert.equal(wrong(GATED("[judges, reads]")), "");
+  assert.match(wrong(GATED("judges", 'command: ["npm", "test"], back: red, on: fine')), /\[Fine\] is to hold what is said of a work/);
+  assert.match(wrong(GATED("judges", 'tool: "mesh", files: [patch], back: red, on: green, exit: () => ({})')), /exit does not go with it/);
+  assert.match(wrong(GATED("judges", 'command: ["npm", "test"], back: red, on: green, pass: green')), /no option "pass"/);
+  assert.match(wrong(JUDGED().replace("block.arrow(tests, judges, measured);", "block.arrow(tests, judges, measured); block.arrow(tests, turns, clean);")), /it gives \[Measured\] and nothing else, not \[Clean\]/);
+  assert.match(wrong(JUDGED().replace('block.review("Measured", { of: model })', 'block.review("Measured", { of: ok })').replace(', ok = block.parcel("Ok");', ";").replace("const task", 'const ok = block.parcel("Ok"), task')), /\[Ok\] is its name alone/);
+  assert.match(wrong(JUDGED("", "{ rounds: 3, then: [turns, turns] }")), /a list of different ones/);
+  const alone = scheme(JUDGED(`\n  const again = block.code.reviews("measures again", { gives: measured, run: () => ({}) }), mends = block.ai("codex", { name: "Bob", prompt: "b" }).does("mends"), more = block.parcel("More", { text: true });
+  block.arrow(turns, mends, more); block.arrow(mends, again, model); block.arrow(again, turns, measured);`)).faults;
+  assert.match(alone.map((f) => (f.warn ? f.text : "")).join("\n"), /"Focus: measures again": nobody judges what it says/);
+  assert.equal(faults.length, 0);
+});
+
+test("a command that nobody told how to read: which tests and lines failed, whatever runs them; one that did not end says nothing of the work", () => {
+  const { failures } = main("flow/failures"), of = (text, more = {}) => failures({ code: 1, ok: false, timedOut: false, seconds: 1, text, ...more }).points.map((m) => [m.key, m.cause ?? ""]);
+  assert.deepEqual(of("ok 1 - fine\nnot ok 2 - old date # time=3ms\n  ---\n  error: 'Expected 2, got 3'\n  ...\nnot ok 3 - empty line"), [["old date", "error: 'Expected 2, got 3'"], ["empty line", ""]]);
+  assert.deepEqual(of("✔ fine (1.2ms)\n✖ old date (3.4ms)\n✖ failing tests:\n✖ old date (3.4ms)\n  AssertionError: no"), [["old date", ""]]);
+  assert.deepEqual(of("FAILED tests/a.py::test_x - AssertionError: 1 != 2\n--- FAIL: TestY (0.00s)"), [["tests/a.py::test_x", "AssertionError: 1 != 2"], ["TestY", ""]]);
+  assert.deepEqual(of("src/a.ts(12,3): error TS2322: Type 'x'\nsrc/a.ts(90,1): error TS2322: Type 'x'"), [["src/a.ts: error TS2322: Type 'x'", "error TS2322: Type 'x'"]]);
+  assert.deepEqual(of("make: *** Error 2"), [["", "make: *** Error 2"]]);
+  assert.deepEqual(failures({ code: 0, ok: true, timedOut: false, seconds: 1, text: "" }), { text: "(it said nothing, exit code 0)", points: [], checked: [{ check: "" }] });
+  assert.throws(() => failures({ code: null, ok: false, timedOut: true, seconds: 9, text: "" }), /did not end in time/);
+});
+
+test("a try of a scheme with remarks: a script plays them, a gate goes by what its program found", async () => {
+  const { trySteps, tryCode } = main("flow/tryout"), files = main("flow/files"), t = addTab("try1", [["m1", "claude", "John"]]), play = async (body, steps) => { const b = { ...scheme(body), source: "" }; return trySteps(b, "x.ts", t.home, files.kindOf, { text: "a hat", files: [] }, steps); };
+  const good = await play(GATED(), [{ at: "makes", parcel: "Patch", text: "v1" }, { at: "runs the tests", parcel: "", points: [{ what: "old date" }] }, { at: "makes", parcel: "Patch", text: "v2", points: [{ id: 1, state: "disputed", why: "out of date" }] },
+    { at: "runs the tests", parcel: "Green", points: [{ what: "old date" }] }, { at: "judges", parcel: "Fine", points: [{ id: 1, state: "nofault", why: "x" }], expect: "refused" }, { at: "judges", parcel: "Fine" }, { at: "user", parcel: "Ok" }]);
+  assert.match(good, /^The script went as expected\.\n[\s\S]*2\. ok: "Focus: runs the tests" gives \[Red\], remarks 1: old date\. Now: "Ann: makes"[\s\S]*4\. ok: [^\n]*gives \[Green\][\s\S]*5\. ok: [^\n]*turned down: Remark 1 is a fact[\s\S]*The work left the block/);
+  assert.match(await play(GATED(), [{ at: "makes", parcel: "Patch", text: "v1" }, { at: "runs the tests", parcel: "Green", points: [{ what: "old date" }] }]), /NOT AS EXPECTED: [^\n]*gives \[Red\] by what it found, not \[Green\]/);
+  const built = build(`export default (flow) => {\n  const block = flow.block("B");\n${JUDGED()}\n};`), code = { ...built, code: async (_on, r, c, _g, ran) => ({ value: await built.handlers.run.get(c.square)(callView(c, [], r.givens), ran) }) };
+  const shown = await tryCode(code, "x.ts", t.home, files.kindOf, true);
+  assert.match(shown, /the first call of "Ann: makes", as it reads it:\n\[Focus workflow\] Call 1: makes\.\n\[Task\], the task/); // nothing is said and made yet: no case
+  assert.match(shown, /code of "Focus: measures": on stand-ins gives \[Measured\]/);
+  assert.match(shown, /the first call of "Max \+ Eve: judge", as Max reads it:[\s\S]*THE CASE\.[\s\S]*The work now: \[Model\], version 1, by Ann[\s\S]*Open remarks:\n  1\. Focus: triangles 5000 \(5000, held against 3450\)/);
 });

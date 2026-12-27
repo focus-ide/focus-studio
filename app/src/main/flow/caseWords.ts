@@ -45,19 +45,20 @@ export function caseLines(s: FlowScheme, r: FlowRun): string {
  *  conversation, so nothing is before it; news: what the call itself tells of the chat of its square; told: parcels it tells besides those that came; file: where the whole case lies. */
 export function coverOf(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string, { anew = false, file = "", news = [] as FlowSay[], told = [] as FlowGiven[] } = {}): string {
   const words = wordsFor(s, r, p), works = worksFor(p, c), points = pointsFor(s, r, p, c), knew = anew ? 0 : knewBefore(p.r, c, who), stage = squareOf(p.s, c.square)?.stage;
-  if (!words.length && !works.length && !points.length) return "";
   const lies = [...before(p.r, c), ...told], laid = new Set(lies.map((g) => g.no)), heard = new Set(news.flatMap((x) => x.word ?? [])), here = (w: Word) => heard.has(w.no) || (w.thing === thingOf(p) && w.given !== undefined && laid.has(w.given));
   // what was said to all, of this thing and at this part of the work stands whole every time: the one who heard it may have it no more
   const near = (w: Word) => !w.square || w.square === c.square || (w.stage ?? "") === (stage ?? ""), full = new Set(words.filter((w) => near(w) || w.no > knew));
   for (const w of words) if (!near(w) && [...full].reduce((n, x) => n + x.text.length, 0) > LONG) full.delete(w);
   const lines = words.map((w) => `  #${w.no}${w.no > knew && knew ? " NEW" : ""}, ${speaker(w)}, ${place(s, w)}: ${here(w) ? `(it lies in this call) ${line(w.quote ?? w.text, 80)}` : full.has(w) ? spoken(w) : line(w.quote ?? w.text)}`);
+  const versions = works.flatMap((w) => { const g = workAt(p.r, c, w), v = g && versionsOf(s, r, thingOf(p), w).find((x) => x.p.r === p.r && x.g.no === g.no); return v ? [versionLine(s, v, words, laid.has(v.g.no) ? "" : anew ? "whole" : "files"), ...earlier(s, r, p, lies, v)] : []; });
+  if (!words.length && !points.length && !versions.length) return "";
   const of = (state: FlowPoint["state"]) => points.filter((x) => x.state === state), open = points.filter((x) => x.state === "open" || x.state === "disputed"), ids = (l: FlowPoint[]) => l.map((x) => x.id).join(", ");
   const begun = [...(p.call ? [{ g: p.r.givens[0], what: `What is made here, "${p.sub!.key}"` }] : []), { g: r.givens[0], what: "The task the run began with" }].filter(({ g }) => anew && holds(g) && !lies.some((y) => y === g || (y.parcel === g.parcel && y.text === g.text)));
   return [
     "THE CASE. It goes with the work from the beginning to the end; this is what holds now.",
     ...begun.map(({ g, what }) => `${what}:\n${givenLines(g)}`),
     ...(lines.length ? ["What the user said, in this order. A later word outweighs an earlier one, and the task; one about a single place holds for that place alone; a soft one (\"a little more\") stays soft: do not make a number of it.", ...lines] : []),
-    ...works.flatMap((w) => { const g = workAt(p.r, c, w), v = g && versionsOf(s, r, thingOf(p), w).find((x) => x.p.r === p.r && x.g.no === g.no); return v ? [versionLine(s, v, words, laid.has(v.g.no) ? "" : anew ? "whole" : "files"), ...earlier(s, r, p, lies, v)] : []; }),
+    ...versions,
     ...(open.length ? ["Open remarks:", ...open.map((x) => `  ${x.id}. ${x.by}: ${pointLine(x)}${x.hard ? " [a fact: only its check closes it, or the user]" : ""}${x.state === "disputed" ? `\n     ${why(x, "disputed")}` : x.claim ? `\n     The author says it is mended${x.claim === "-" ? "" : `: ${x.claim}`}. Nobody has looked yet.` : ""}`)] : []),
     ...(of("allowed").length ? ["The user lets these be, for as long as they get no worse; do not raise them again:", ...of("allowed").map((x) => `  ${x.id}. ${pointLine(x)}${allowedBy(x, words)}`)] : []),
     ...(of("nofault").length || of("fixed").length ? [`Settled, not to be raised again: ${(["nofault", "fixed"] as const).flatMap((f) => (of(f).length ? [`${FATE[f]}: ${ids(of(f))}`] : [])).join("; ")}.`] : []),

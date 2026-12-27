@@ -101,6 +101,8 @@ export function markBack(s: FlowScheme): FlowFault[] {
   const faults: FlowFault[] = [], points = s.squares.map((q) => q.id), wakes = withThen(s.arrows.filter((a) => !a.context));
   const name = (id: string) => { const q = s.squares.find((x) => x.id === id); return q ? `"${q.what}"` : `the ${id}`; };
   const dom = dominators(wakes, points);
+  for (const a of s.arrows) for (const x of a.thenAlso ?? []) if (x !== "end" && dom.get(a.from)?.has(x)) faults.push({ ...a.at, text: `then of ${name(a.from)} -> ${name(a.to)} names ${name(x)}, which stands above it. Of a list all lead on, none back.` });
+  if (faults.length) return faults;
   for (const a of s.arrows) if (a.then && a.then !== "end" && dom.get(a.from)?.has(a.then)) a.backThen = true;
   for (const a of s.arrows) if (!a.context && a.to !== "end" && dom.get(a.from)?.has(a.to)) a.back = true; else if (!a.context && a.back) {
     if (!reach(wakes, a.to).has(a.from)) {

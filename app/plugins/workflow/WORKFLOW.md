@@ -21,7 +21,7 @@ A template (`template_save`) keeps a scheme together with the frames around it a
 into it by itself. The names in the menu are the names of the templates and of the files here. `workflow_open()` without a name lists what is there now, folder by folder.
 
 Do not begin from nothing: find the ready scheme that is nearest to the task, copy it, change the copy. "Sketches": one makes, one checks, the user chooses. "Bug fix": a program
-runs the tests, another AI reads the change. "Picture series": single things are returned. "Long text": a plan, every chapter with rounds of its own, joined by code.
+runs the tests and sends a failure straight back, another AI reads the change. "Picture series": single things are returned. "Long text": a plan, every chapter with rounds of its own, joined by code.
 
 ## Order of work
 
@@ -42,6 +42,7 @@ workflow_try(steps: [
   { at: "makes", parcel: "Labels", files: ["01.png", "02.png"], expect: "refused" },
 ])
 ```
+A step may have `points`, remarks as `workflow_give` takes them; at a gate they are what its program found, and choose the way: `{ at: "runs the tests", points: [{ what: "old date" }] }`.
 "Save it", "save it under another name": copy the file into the user's folder, and the folder of its name together with it, under the same new name. "Only this time": change the copy in the tab's folder.
 
 ## The smallest scheme
@@ -73,10 +74,13 @@ flow.block(name): Block                         // one in a file
 block.start, block.end                          // the two edges: start gives the input, a parcel that comes to end finishes the run
 block.input(name, content?): Parcel             // one; what workflow_start must bring. Default: text and any files
 block.parcel(name, content?): Parcel            // default: the name alone, a bare "Good"
+block.review(name, { of, files?, kind? }): Parcel   // what is said of a work: words, and remarks one by one, see "The case"
 block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }): Participant   // kind: "claude" | "codex" (ChatGPT) | "gemini"; stage.ai and one.ai: one that lives in a stage or in one thing of a "for each", see "Where an AI lives"
 block.team([a, b, ...], { gives?, messages? }): Participant   // 2 to 6 AIs that do a square together, see "Together"
 block.person: Participant                       // the user
 block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program; or { tool, files, set?, fault, pass }: one of the precise tools of Focus
+block.code.reviews(what, { gives, tool | command | run })   // a program that only says what it found; an AI judges it, see "The case"
+block.code.gate(what, { back, on, tool | command | run })   // for facts: a failing test sends the work straight back, see "The case"
 block.join(what, { some, none, reject?, pass?, shows? }): Square   // a square without an AI that brings the answers of several checkers together, see "Squares without an AI"
 block.stage(name, (stage) => { ... }?): Stage   // the squares told after it, or in its function, are this stage; it has stage.ai(...) and stage.stage(...), see "Stages"
 block.result({ main, also? })                    // what the scheme shows at its end when the work is done, see "The result"
@@ -99,7 +103,7 @@ content = {
   hidden?: true,                                // the user does not see it before the run ends (an examiner's key, points)
 }
 arrow options = {
-  rounds?: number, then?: Square,               // the valve, see below
+  rounds?: number, then?: Square | Square[],    // the valve, see below
   context?: true,                               // brings the parcel along, wakes nobody
   button?: string,                              // the text of the user's button; the parcel's name without it
   back?: true,                                  // only when an error asks for it
@@ -173,9 +177,11 @@ Settle an AI in the narrowest block in which it is needed; one that is needed in
   if both say "do it again": one parcel goes along all its arrows at once.
 - An arrow to a square above closes a circle. A circle needs the user in it or a valve: `{ rounds: 3, then: check }` on the arrow that
   returns the work means it is done 3 times at most; the third refusal goes to `check` instead. `then` is a square further down, or `block.end`.
+- **A full valve leaves out nobody who has to look at the work.** `then` leads to whoever would have judged it next, not past them to the user; when two judge it side by side, to both: `then: [first, second]`. With remarks (`block.review`) and gates
+  the build refuses a `then` that leaps over somebody and names them; in a scheme without them it warns.
 - A valve counts anew when work comes into its circle from outside of it: the user returned it, or a circle around this one began its next round.
   So 3 rounds of tests inside 2 rounds of review are up to 3 for each review.
-- What the user refused must reach the critic too, else it will ask for the opposite: one more arrow with `context: true`.
+- What the user says reaches everybody by itself, see "The case": no arrow is needed to tell a critic what the user refused.
 - What comes to `block.end` finishes the run at once, whatever is still at work.
 - Everything lies in the tab's folder: `workflow/runs/<n>/input/` the files of the task,
   `workflow/runs/<n>/call-<id>/` those of each call, `run.json` the course of the run. Earlier versions stay.
@@ -185,6 +191,32 @@ Settle an AI in the narrowest block in which it is needed; one that is needed in
 - When a tab that was closed is opened again, or one comes from an archive, a run that waited for the user waits on there too and takes the answer at once. One whose AIs or programs were at work is interrupted there; so is one that could not go on by itself (`workflow_state` says why). What was given stays; `workflow_resume()`, at the
   user's word, or "Go on" in the frame goes on with it. A participant whose conversation is not on this computer begins a new one and gets its call whole, with the task and what it gave last.
 
+## The case
+
+Everything that is said of the work goes with it from the beginning to the end, by itself: what the user said, the versions of the work, the remarks on it and what became of each. Every call of an AI begins with it: the user's words by numbers, the version that lies there,
+what is open, what the user let be. So nobody checks against a number the user has given up long ago, and nobody asks again for what they refused.
+
+```ts
+const model = block.parcel("Model", { text: true, files: 1, kind: "model" });
+const measured = block.review("Measured", { of: model }), faults = block.review("Faults", { of: model }), clean = block.parcel("Clean", { text: true });
+const tests = block.code.reviews("measures the model", { tool: "mesh", files: [model], gives: measured });
+const judges = block.team([max, eve]).does("judge the model", { shows: [task] });
+block.arrow(makes, tests, model); block.arrow(tests, judges, measured);
+block.arrow(judges, makes, faults, { rounds: 3, then: turns }); block.arrow(judges, turns, clean);
+```
+
+- `block.review(name, { of: work })`: what is said of a work. Its giver puts each thing it found into `points` of `workflow_give`, by itself, with the place; Focus gives it a number and follows it: open, mended, disputed by the author, no fault, allowed by the user. Remarks are taken with
+  whatever parcel a judge gives, with [Clean] too. The author answers each with "mended" or "disputed, because…" and closes none: whoever judges looks again. Say in the prompts what is worth a remark, not how to number it.
+- **A program only writes a review; behind it stands an AI that judges.** `block.code.reviews` measures and says what it found, and goes one way, to an AI that looks at the work: that one decides what of it is a fault, with the task and the user's words before it. After an edit the user asked for as well: the
+  same check, then the same judges.
+- **Only a gate sends work back by itself**, and only for what is a fact of code whoever looks: a test fails, it does not build. `block.code.gate(what, { command, back, on })`: while something it found is open the work goes back with `back`, else on with `on`. Both are `block.review` of the same work. What the author disputes goes on to
+  whoever judges; no AI closes a fact, only the check itself, or the user who says why it is right as it is. A program that did not end in time or could not look says nothing of the work: the call stands, no round is spent.
+- **Do not guard in a scheme a number the user may raise on the way** (triangles, a length, a size): measure it and leave it to the one who judges. "5000, a little more is fine" is weighed by an AI, a condition in your code would send the work back against the user's word.
+- A command without `exit`: Focus reads itself which tests or lines failed, by the usual forms of test programs and compilers; an exit code other than 0 is one remark. With `exit` (or `run`): `{ text, points: [{ what, where }], files }`. A finding is known again in the next version by its words
+  without the numbers; when that is not enough: `check` (which of your checks), `key` (which place, no numbers), `value`, `limit` and `worse: "more" | "less"`. `checked: ["holes", "size"]` names the checks that were really done: what one of them does not find any more is mended.
+- AIs that judge together (`block.team` that gives remarks) first say each what they see alone; it is opened to all of them when everybody has spoken.
+- The whole case lies in the folder of each call, `case.md`.
+
 ## Stages
 
 A long scheme is told in stages. The user sees them one under another, each folded to a line with its number, its name and who works there; the one where the work is opens by itself, and folds when it is done.
@@ -193,9 +225,9 @@ A long scheme is told in stages. The user sees them one under another, each fold
 block.stage("Sketch");
 const draws = artist.does("draws"), looks = critic.does("checks"), picks = block.person.does("Choose a sketch");
 block.stage("Model");
-const models = modeller.does("models"), tests = block.code.does("looks for holes", { command, exit }), judges = critic.does("checks the model");
+const models = modeller.does("models"), tests = block.code.reviews("looks for holes", { gives, command, exit }), judges = critic.does("checks the model");
 block.stage("Edits");
-const turns = block.person.does("Turn the model"), mends = modeller.does("mends"), retests = block.code.does("looks at the edit", { command, exit });
+const turns = block.person.does("Turn the model"), mends = modeller.does("mends"), retests = block.code.reviews("looks at the edit", { gives, command, exit }), rejudges = critic.does("checks the edit");
 ```
 
 - Stages are for schemes of more than six squares; a smaller one has none.
@@ -203,7 +235,7 @@ const turns = block.person.does("Turn the model"), mends = modeller.does("mends"
   border is in the wrong place.
 - A circle of corrections (an arrow back with `rounds`) lies whole inside one stage: who makes, who checks, who sums up.
 - The user's square that accepts the result is the last one of its stage; its button leads into the next.
-- A check by a program and the summing up of remarks stand in the stage of what they check.
+- A check by a program, whoever judges it and the summing up of remarks stand in the stage of what they check.
 - Divide by results, not by participants.
 - A stage is named by its result, with a noun: "Sketch", "Model", "Edits".
 - Declare the squares stage by stage, from the top down; the arrows may stand wherever it is convenient, and lead from any stage into any. A square that is added later goes under the line of its stage, not to the end of the file.
@@ -385,13 +417,14 @@ const counts = block.code.does("counts the points", {
     return sum >= 30 ? { parcel: done, text: `${sum} points` } : { parcel: more };
   },
 });
-const tests = block.code.does("runs the tests", {
-  command: ["npm", "test"], in: "project", timeout: 600,
-  exit: (call, ran) => (ran.ok ? { parcel: passed, text: ran.text.slice(-500) } : { parcel: broken, text: ran.text }),
+const builds = block.code.does("builds the page", {
+  command: ["python", "{folder}/page.py", "{file:Text}"], in: "call", timeout: 600,
+  exit: (call, ran) => (ran.ok ? { parcel: page, files: ["page.html"] } : { parcel: broken, text: ran.text }),
 });
 ```
 
 - It is a square like the others: arrows, valves, several ways out. A circle through it needs a valve or the user, as always.
+- What it says **of somebody's work** goes by `block.code.reviews`, what is a plain fact of code by `block.code.gate`: see "The case". `does` is for work: joining, converting, counting.
 - `run` and `exit` are your code, shut in like `onCall`. They return `{ parcel, text, files }`; `files`: names of files in the call's folder, or `{ name, text }` for small new
   ones, Focus writes them.
 - `command` is started by Focus itself, without a shell: the program and each of its words apart, no pipes, no `&&`. `{dir}` is the call's folder, `{file:Patch}` the first file of the last
@@ -400,8 +433,8 @@ const tests = block.code.does("runs the tests", {
 - **The same check at two places** (after the making and after an edit) is one const used by two squares; what the two do differs only in the arrows:
 
   ```ts
-  const check = { command: ["python", "{folder}/check.py", "{files:Model}"], in: "tab", exit: (call, ran) => (ran.ok ? { parcel: sound } : { parcel: broken, text: ran.text.slice(-3000) }) };
-  const tests = block.code.does("looks for faults", check), retests = block.code.does("looks at the edit", check);
+  const check = { command: ["python", "{folder}/check.py", "{files:Model}"], in: "tab", gives: measured, exit: (call, ran) => ({ text: ran.text.slice(-3000), points: JSON.parse(/^FOUND (.*)$/m.exec(ran.text)[1]) }) };
+  const tests = block.code.reviews("looks for faults", check), retests = block.code.reviews("looks at the edit", check);
   ```
 - **Several checkers, one answer.** `block.join` waits for one answer of every square whose arrow leads to it and puts all their words together under their names. It has two forms:
 
@@ -425,15 +458,15 @@ const tests = block.code.does("runs the tests", {
   can be turned on, off and set in it. Look there before you write a check of your own.
 
   ```ts
-  const check = { tool: "mesh", files: [model], set: { holes: false }, fault: broken, pass: sound };
-  const tests = block.code.does("looks for faults", check), retests = block.code.does("looks at the edit", check);
-  block.arrow(tests, makes, broken, { rounds: 3, then: turns }); block.arrow(tests, judges, sound);
+  const check = { tool: "mesh", files: [model], set: { holes: false }, gives: measured };      // measured = block.review("Measured", { of: model })
+  const tests = block.code.reviews("measures the model", check), retests = block.code.reviews("measures the edit", check);
+  block.arrow(tests, judges, measured); block.arrow(judges, makes, faults, { rounds: 3, then: turns }); block.arrow(judges, turns, clean);
   ```
 
   `files`: parcels, of whose files it takes those it can use; `"{file:Model}"` the first file of [Model]; `"{folder}/colours.json"` one of the scheme's own; `"role={files:Sketch}"` where it takes several sorts of files.
   `set`: only what is different here; turn off the checks that do not matter for this thing (a piece that is never seen from behind may have holes). The numbers of the whole project lie in `focus-tools.json` in its folder,
   `{ "mesh": { "stretch": { "most": 2 } } }`, those that go with the scheme in a file of that name in the scheme's folder; what the square says is the strongest.
-  `fault` goes on when something has to be mended: the words, and the pictures of the places, as its files or beside the words. `pass` when nothing has: what the tool made, else what it was given. `look`, if you name it, is a third
+  `block.code.does` with a tool chooses the way itself, `fault: broken, pass: sound`; take it for what is no judgement of a work, such as a file that has to be made anew. `fault` goes on when something has to be mended: the words, and the pictures of the places, as its files or beside the words. `pass` when nothing has: what the tool made, else what it was given. `look`, if you name it, is a third
   way, for what somebody has to look at and for "not all could be checked"; without it that goes by `pass`, and the words say so. To choose by yourself: `exit: (call, report) => ({ parcel, text: report.text, files: report.files })`
   instead of the three; `report`: `{ verdict: "fault" | "look" | "partly" | "clean", found, unchecked, facts, files, images, text }`, `found`: `[{ check, as, measured, limit, n, where, place, shot }]`.
 - **Blender for many.** The tools that work in Blender share one that Focus starts at the first need, keeps between the calls and closes when nobody has needed it for three minutes. So nobody opens it anew for each step: call such a tool in every
@@ -464,9 +497,13 @@ const tests = block.code.does("runs the tests", {
 - The user decides at their square in the frame. When they tell you the decision in the chat, pass it on:
   `workflow_answer(call, message, parcel, text, files, pick)`, `message` being the number of their chat message, `pick` the numbers of the chosen files, from 1. For a parcel of words alone `files` are those
   the user put beside them.
+- **What the user says of the work while no square waits for it** (a change, a wish, "let it be") goes to the runs at once: `workflow_tell(runs, quote, text, files, item)`. `quote` is what they wrote, word for word: it weighs as much as the task. Your own `text` beside it says what is meant; alone it guides, but allows
+  nothing. Those at work read it at once, and nothing made without knowing it is taken; the others read it with their next call. `item`: one thing of a "for each". `remark`: with these words they let the remark of this number be (`workflow_state` lists them); for what a gate found that is the only way but mending. Do not
+  make a number of a soft word.
 - You are woken when the run ends, is stopped or a call stands. Then the reason says what to do:
   - the participant cannot go on or gave nothing: `workflow_answer(call, text)` tells it how to go on. Participants are told to ask you for whatever they miss or do not understand, and they see only their calls: a thing from another tab, an earlier
     version, what the user meant. Find it yourself and answer with the full paths of the files (`text`), or put them into the folder of the call; ask the user only when you cannot find it;
+  - some of a team cannot work now (a limit) or say nothing, and waiting makes no sense: `workflow_answer(call, without: ["Max"])` goes on without them;
   - the call could not be made, or its program stopped: `workflow_answer(call, text)` makes it again;
   - the run has made as many calls as `max_calls` lets it: ask the user; `workflow_answer(call, text)` gives it 5 more;
   - the scheme's own check (`onGive`) fails: correct the file, `workflow_stop()`, `workflow_start(name, again: true)`. The run keeps the scheme it began with.
@@ -479,4 +516,4 @@ const tests = block.code.does("runs the tests", {
   user took unless they said so. Then one `workflow_start` for each new thing, with its own `title`; a new run goes by the scheme as it is now.
 - Show results outside of the squares with `result_windows(files, labels)`: stages side by side, before and after.
 - `workflow_state()` also tells what was said last in the chats of the open squares, by the AIs and by the user.
-- A run spends the user's limits on every AI in it: few AIs, small valves. What code can check (the form of files, quotes against their sources, sums) goes into `onGive`, not to one more AI.
+- A run spends the user's limits on every AI in it: few AIs, small valves. The form of what is given (names and number of files, a quote that stands in its source) is checked in `onGive`, not by one more AI; whether it is good is not for `onGive`.

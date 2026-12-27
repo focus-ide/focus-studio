@@ -4,7 +4,7 @@ export default (flow) => {
 
   const input = block.input("Input", { text: true, files: [0, 20] });
   const sketches = block.parcel("Sketches", { files: 2, kind: "image" });
-  const why = block.parcel("Why not", { text: true });
+  const why = block.review("Why not", { of: sketches });
   const ok = block.parcel("Good");
   const chosen = block.parcel("Chosen sketch", { pick: 1, of: sketches });
 
@@ -20,7 +20,7 @@ You are a critic. You compare [Sketches] with what [Input] asked for: open the r
 Check in this order: is it the thing that was asked for; are the materials, the colours and the style those of the references; are there plain
 drawing errors; are the sketches really different.
 Nothing is broken: give [Good] at once, in the first round too. A matter of taste is no reason to refuse.
-Something is broken: give [Why not]: the number of the sketch, what is wrong and what it disagrees with, what to do. Short, point by point.
+Something is broken: give [Why not], each thing a remark of its own: what is wrong, what it disagrees with and what to do; where - the number of the sketch. Short.
 From the second round on check that what was named is mended and no gross error is new. Do not look for new complaints.
 When the user refused, their word goes before the references.` });
 
@@ -35,5 +35,4 @@ When the user refused, their word goes before the references.` });
   block.arrow(checks, decides, ok);
   block.arrow(decides, block.end, chosen, { button: "Accept" });
   block.arrow(decides, draws, why, { button: "Refuse" });
-  block.arrow(decides, checks, why, { context: true });
 };

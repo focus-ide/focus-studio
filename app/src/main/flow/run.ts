@@ -34,7 +34,7 @@ import { callIn, feed, gathered, openEach, type Part, partOf, partsOf } from "./
 import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
-import { byAnswer, foundWords } from "./toolSquare";
+import { byAnswer, foundBy, foundWords } from "./toolSquare";
 import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
@@ -722,7 +722,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   const x = await l.scheme.code("run", r, c, undefined, ran);
   if (gone()) return;
   if (x.fault) throw new Error(faultLine(x.fault, shownFile(t.home, l.scheme.file)));
-  const v = x.value as { parcel?: unknown; text?: unknown; files?: unknown; pick?: unknown; points?: FlowRemark[]; checked?: FlowChecked[] } | undefined, name = q.gate?.on ?? (typeof v?.parcel === "string" ? v.parcel : (v?.parcel as { name?: string } | undefined)?.name);
+  const v = x.value as { parcel?: unknown; text?: unknown; files?: unknown; pick?: unknown; points?: unknown; checked?: unknown } | undefined, name = q.gate?.on ?? q.code!.gives ?? (typeof v?.parcel === "string" ? v.parcel : (v?.parcel as { name?: string } | undefined)?.name);
   if (!v || !name) throw new Error("The square's code returned no parcel: it must return { parcel, text, files }.");
   const files = (Array.isArray(v.files) ? v.files : []).map((one: unknown) => {
     if (typeof one === "string") return path.resolve(dir, one);
@@ -731,8 +731,9 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
     fs.writeFileSync(to, o.text);
     return to;
   });
-  const why = await take(l, c, { parcel: name, text: typeof v.text === "string" ? told(v.text, ran?.text ?? "") : undefined, files, picked: Array.isArray(v.pick) ? v.pick.map(Number) : undefined,
-    ...(Array.isArray(v.points) ? { points: v.points } : {}), ...(Array.isArray(v.checked) ? { checked: v.checked } : {}) }, { only: [t.home, t.project, t.repo ?? ""].filter(Boolean), program: true });
+  const its: Pick<Gift, "points" | "checked"> = q.gate || q.code!.gives ? foundBy(v, !!q.gate) : {}, text = typeof v.text === "string" && v.text.trim() ? told(v.text, ran?.text ?? "") : its.checked && !its.points?.length ? tr("flow.foundNothing") : undefined;
+  const why = await take(l, c, { parcel: name, text, files, picked: Array.isArray(v.pick) ? v.pick.map(Number) : undefined,
+    ...its }, { only: [t.home, t.project, t.repo ?? ""].filter(Boolean), program: true });
   if (why && !gone()) throw new Error(why);
 }
 /** The run's copy of the scheme's folder is what it began with, or is made so again. What cannot be: which files, and what is to be done about them. */

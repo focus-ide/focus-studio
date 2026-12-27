@@ -5,15 +5,6 @@ using ModelContextProtocol.Server;
 
 namespace Focus.Server;
 
-/// <summary>One answer of a script for workflow_try.</summary>
-public sealed record FlowStep(
-    [property: Description("Who answers: the square's words, or its participant's name (user for the user).")] string At,
-    [property: Description("The parcel's name.")] string Parcel,
-    [property: Description("Its text.")] string? Text = null,
-    [property: Description("Its files; a name that is no file of the tab becomes a stand-in of that kind.")] string[]? Files = null,
-    [property: Description("The numbers picked, from 1.")] int[]? Pick = null,
-    [property: Description("refused: this answer is a wrong one, the checks are to turn it down.")] string? Expect = null);
-
 /// <summary>One remark on the work, or what is said of one that is there.</summary>
 public sealed record FlowRemark(
     [property: Description("The number of a remark that is there already (the call lists them). Without it: a new one.")] int? Id = null,
@@ -22,7 +13,26 @@ public sealed record FlowRemark(
     [property: Description("Of a series: which thing it is about, by its name.")] string? Item = null,
     [property: Description("Of one that is there. Who made the work: fixed or disputed. Who looks at it: fixed, nofault, open, or allowed when the user let it be.")] string? State = null,
     [property: Description("Why: needed for disputed and nofault.")] string? Why = null,
-    [property: Description("With allowed: the number of what the user said that lets it be (#n in the call).")] int? Word = null);
+    [property: Description("With allowed: the number of what the user said that lets it be (#n in the call).")] int? Word = null)
+{
+    public static JsonArray List(FlowRemark[]? points)
+    {
+        var list = new JsonArray();
+        foreach (var p in points ?? [])
+            list.Add(new JsonObject { ["id"] = p.Id, ["what"] = p.What, ["where"] = p.Where, ["item"] = p.Item, ["state"] = p.State, ["why"] = p.Why, ["word"] = p.Word });
+        return list;
+    }
+}
+
+/// <summary>One answer of a script for workflow_try.</summary>
+public sealed record FlowStep(
+    [property: Description("Who answers: the square's words, or its participant's name (user for the user).")] string At,
+    [property: Description("The parcel's name; a gate chooses it itself by its points.")] string? Parcel = null,
+    [property: Description("Its text.")] string? Text = null,
+    [property: Description("Its files; a name that is no file of the tab becomes a stand-in of that kind.")] string[]? Files = null,
+    [property: Description("The numbers picked, from 1.")] int[]? Pick = null,
+    [property: Description("Remarks on the work: of an AI or the user, or what a program found.")] FlowRemark[]? Points = null,
+    [property: Description("refused: this answer is a wrong one, the checks are to turn it down.")] string? Expect = null);
 
 /// <summary>Workflows: a scheme in the tab's folder by which AIs and the user hand parcels to each other. An AI of the chat
 /// writes schemes and leads their runs; a participant of a run has workflow_give and workflow_say, and the precise tools. Focus itself keeps it all.</summary>
@@ -70,7 +80,7 @@ public sealed class FlowTools(TabContext ctx)
     {
         var list = new JsonArray();
         foreach (var s in steps ?? [])
-            list.Add(new JsonObject { ["at"] = s.At, ["parcel"] = s.Parcel, ["text"] = s.Text, ["files"] = List(s.Files), ["pick"] = List(s.Pick), ["expect"] = s.Expect });
+            list.Add(new JsonObject { ["at"] = s.At, ["parcel"] = s.Parcel, ["text"] = s.Text, ["files"] = List(s.Files), ["pick"] = List(s.Pick), ["points"] = FlowRemark.List(s.Points), ["expect"] = s.Expect });
         return Ask("workflow_try", new JsonObject { ["name"] = name, ["steps"] = list, ["text"] = text, ["files"] = List(files), ["show_calls"] = show_calls });
     }
 
@@ -160,13 +170,8 @@ public sealed class FlowTools(TabContext ctx)
         [Description("The parcel's files: full paths, in order.")] string[]? files = null,
         [Description("For a parcel that picks: the numbers of the chosen files, from 1.")] int[]? pick = null,
         [Description("Instead of a parcel: what you need, do not understand or cannot do, and what is ready.")] string? cannot = null,
-        [Description("Remarks on the work, each by itself, with whichever parcel you give; and what you say of those the call lists.")] FlowRemark[]? points = null)
-    {
-        var list = new JsonArray();
-        foreach (var p in points ?? [])
-            list.Add(new JsonObject { ["id"] = p.Id, ["what"] = p.What, ["where"] = p.Where, ["item"] = p.Item, ["state"] = p.State, ["why"] = p.Why, ["word"] = p.Word });
-        return Ask(Give, new JsonObject { ["call"] = call, ["parcel"] = parcel, ["text"] = text, ["files"] = List(files), ["pick"] = List(pick), ["cannot"] = cannot, ["points"] = list });
-    }
+        [Description("Remarks on the work, each by itself, with whichever parcel you give; and what you say of those the call lists.")] FlowRemark[]? points = null) =>
+        Ask(Give, new JsonObject { ["call"] = call, ["parcel"] = parcel, ["text"] = text, ["files"] = List(files), ["pick"] = List(pick), ["cannot"] = cannot, ["points"] = FlowRemark.List(points) });
 
     [McpServerTool(Name = Say), McpMeta(ChatTools.AlwaysLoad, true), Description(
         "For a participant of a workflow: speak in the chat of the square whose call you do. The user sees it on the scheme and may write there; in a call " +

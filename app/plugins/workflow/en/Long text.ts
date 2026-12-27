@@ -7,7 +7,7 @@ export default (flow) => {
   const replan = block.parcel("Another plan", { text: true });
   const go = block.parcel("Plan agreed");
   const text = block.parcel("Chapter text", { text: true, files: 1, kind: "code" });
-  const wrong = block.parcel("Mistakes", { text: true });
+  const wrong = block.review("Mistakes", { of: text });
   const fine = block.parcel("All true");
 
   const lead = block.ai("claude", { name: "Anna", prompt: `
@@ -17,7 +17,7 @@ When [Another plan] comes, mend what it names and give [Plan] again.` });
 You write one chapter, [Chapter], of the text of [Task]; [Plan] shows what the others will say, do not repeat them. Take facts from the attached material only, do not claim what is not there.
 Give [Chapter text]: an .md file with the chapter, in the parcel's text one sentence about it. When [Mistakes] or the user's words come, mend exactly what is named.` });
   const checker = block.ai("gemini", { name: "Eve", copies: 2, memory: "item", prompt: `
-You hold [Chapter text] against the material of [Task]: every name, number, date and claim. All is borne out: give [All true]. Not all: give [Mistakes]: the quote, what is wrong, where the material shows it.
+You hold [Chapter text] against the material of [Task]: every name, number, date and claim. All is borne out: give [All true]. Not all: give [Mistakes], each a remark of its own: the quote and what is wrong, and where the material shows it.
 Say nothing of the style.` });
 
   const plans = lead.does("makes the plan");

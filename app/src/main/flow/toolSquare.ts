@@ -1,7 +1,7 @@
 // A square that calls one of the precise tools (../tools): by the answer Focus itself says which parcel goes on, and with which files.
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowContent, FlowFile, FlowTool } from "../../flowTypes";
+import type { FlowChecked, FlowContent, FlowFile, FlowRemark, FlowTool } from "../../flowTypes";
 import type { Found, Report } from "../tools/toolReport";
 import { type Tool, word } from "../tools/toolSpec";
 import { kindOf } from "./files";
@@ -15,6 +15,16 @@ export function byAnswer(t: FlowTool, r: Report, holds: (parcel: string) => Flow
   const files = (groups.find((l) => l.length >= Math.max(1, least)) ?? groups.flat()).slice(0, most);
   const along = c.text ? shots.filter((f) => !files.includes(f)).map((f): FlowFile => ({ name: path.basename(f), path: f, kind: "image", size: fs.statSync(f).size })) : [];
   return { parcel, ...(c.text ? { text: r.text } : {}), files, along };
+}
+
+/** What the scheme's own code says of a work: points - what it found, checked - the names of its checks that were really done (without it all of them). At a gate each is a fact, but one with
+ *  hard: false. */
+export function foundBy(v: { points?: unknown; checked?: unknown }, gate = false): { points: FlowRemark[]; checked: FlowChecked[] } {
+  const list = (x: unknown): any[] => (Array.isArray(x) ? x : []).filter((y) => y !== undefined && y !== null), num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+  const points = list(v.points).map((m): FlowRemark => (typeof m === "string" ? { what: m, ...(gate ? { hard: true } : {}) } : JSON.parse(JSON.stringify({ what: String(m.what ?? m.key ?? ""), where: m.where && String(m.where), item: m.item && String(m.item), check: m.check && String(m.check), key: m.key === undefined ? undefined : String(m.key),
+    value: num(m.value), limit: num(m.limit), unit: m.unit && String(m.unit), worse: m.worse === "more" || m.worse === "less" ? m.worse : undefined, cause: m.cause && String(m.cause), hard: gate && m.hard !== false ? true : undefined }))));
+  const checked = Array.isArray(v.checked) ? list(v.checked).map((x): FlowChecked => (typeof x === "string" ? { check: x } : { check: String(x.check ?? ""), ...(x.item ? { item: String(x.item) } : {}) })) : [...new Set(["", ...points.map((m) => m.check ?? "")])].map((check) => ({ check }));
+  return { points, checked };
 }
 
 /** One finding of a tool in words, for a remark. */
