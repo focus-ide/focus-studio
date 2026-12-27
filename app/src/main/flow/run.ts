@@ -25,11 +25,12 @@ import { flush, memberSend } from "../members/terminalInput";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
-import { filled, runCommand, sealOf } from "./command";
+import { filled, runCommand, sealOf, told, usesFolder } from "./command";
 import { callIn, feed, gathered, openEach, partOf, partsOf } from "./each";
 import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
-import { CODE, EACH } from "./graph";
-import { findFlow, putTypes, shownFile, tabRoot } from "./places";
+import { allSquares, CODE, EACH } from "./graph";
+import { joined } from "./join";
+import { changedIn, findFlow, folderOf, freeze, isDir, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
 import { against, chatOf, hear, left, say, saysOf, unheard, wakes } from "./talk";
 import { faultLine } from "./words";
@@ -49,6 +50,8 @@ interface Live {
   talks?: Record<string, { session?: string; sub?: string }>;
   /** Programs that run for its squares of code. */
   procs: Set<ChildProcess>;
+  /** What the scheme brings along, as it was when the run began: a copy in the run's folder, its files with a print of each. */
+  folder?: Record<string, string>;
   timer?: NodeJS.Timeout; soon?: NodeJS.Timeout;
 }
 // a call belongs to the scheme itself or to one thing of a "for each"
@@ -82,10 +85,11 @@ function todo(l: Live): FlowCall[] {
 interface Ask { note?: string; refs?: string[]; nudged?: true; restarted?: string[]; until?: number; more?: string }
 /** A start that waits for the user's word about what the AIs may do without a question and which programs run. call: not a start but a
  *  call of the run under way, whose script is not the one they agreed to any more. */
-interface Wish { by: string; input: { text: string; files: string[] }; most?: number; rights: FlowRights[]; call?: number }
+interface Wish { no: number; by: string; input: { text: string; files: string[] }; most?: number; rights: FlowRights[]; call?: number }
 interface Flow { wish?: Wish; name: string; file: string; draft: Scheme; good?: FlowScheme; live?: Live; watch?: fs.FSWatcher; again?: NodeJS.Timeout }
 
 const flows = new Map<string, Flow>();
+let wishes = 0;
 const LOOK_MS = 2000;
 /** So long nothing moves: a call typed in whose turn never showed is looked at as ended, a program that does not come up as failed, a
  *  turn that goes on after its parcel was taken is stopped. */
@@ -108,7 +112,7 @@ export function flowShot(id: string): FlowShot | undefined {
   const account = (a: FlowAi): AiPick => { const { kind, sub } = (on || same ? l?.workers.get(a.name) : undefined) ?? pickFor(a.kind, id, on?.by); return { kind, sub }; };
   return {
     name: on?.name ?? f.name, file: shownFile(t.home, on?.scheme.file ?? f.file), scheme, faults: on && same ? [] : f.draft.faults,
-    accounts: Object.fromEntries((scheme?.ais ?? []).map((a) => [a.name, account(a)])), ...(f.wish ? { consent: f.wish.rights } : {}),
+    accounts: Object.fromEntries((scheme?.ais ?? []).map((a) => [a.name, account(a)])), ...(f.wish ? { consent: { no: f.wish.no, rights: f.wish.rights } } : {}),
     ...(l && (on || same) ? { run: l.r } : {}), ...(on && !same ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([name, m]) => { const { gone: _over, ...info } = memberInfo(m); return [name, info]; })) : {},
   };
@@ -119,7 +123,7 @@ function show(id: string, front = false) { win?.webContents.send("flow", id, flo
 /** The run as it is kept in its folder: paths from the tab's folder, which may be moved. */
 function save(l: Live) {
   const talks = { ...l.talks, ...Object.fromEntries([...l.workers].map(([name, m]) => [name, { session: m.session, sub: m.sub }])) };
-  const home = l.tab.home, data = { name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.r, talks, asks: [...l.asks].map(([no, { note, refs }]) => [no, { note, refs }]), notes: [...l.notes] };
+  const home = l.tab.home, data = { name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.r, talks, asks: [...l.asks].map(([no, { note, refs }]) => [no, { note, refs }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}) };
   try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = undefined; }
   catch (e) {
     log(`workflow [${l.tab.id}]: the run is not saved: ${e}`);
@@ -134,7 +138,7 @@ function lastRun(t: Tab, name: string, scheme: Scheme): Live | undefined {
     const r = d.run as FlowRun;
     cut(r); // (Focus ended without a word)
     return { tab: t, name, dir, scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
-      asks: new Map(d.asks ?? []), notes: new Map(d.notes ?? []), talks: d.talks ?? {} };
+      asks: new Map(d.asks ?? []), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}) };
   } catch { /* not a run's folder, or cut */ }
   return undefined;
 }
@@ -228,15 +232,20 @@ export const installed = (): MemberKind[] => (["claude", "codex", "gemini"] as c
 
 /** Where a square of code runs its program. */
 const cwdOf = (t: Tab, q: FlowSquare, dir: string) => (q.code!.in === "call" ? dir : q.code!.in === "tab" ? t.home : t.project || t.home);
-const rightsOf = (t: Tab, s: FlowScheme): FlowRights[] => [...s.ais.flatMap((a) => (a.allow ? [{ who: a.name, kind: a.kind, what: a.allow }] : [])),
-  ...s.squares.flatMap((q) => (q.code?.argv ? [{ who: q.what, kind: CODE as "code", what: [q.code.argv.join(" ")], seal: sealOf(q.code, cwdOf(t, q, "")) }] : []))];
+/** The copy of the scheme's own folder a run works with; one that has none, or began before there were copies: beside its file. */
+const frozen = (dir: string) => path.join(dir, "folder");
+const ownFolder = (l: Live) => (l.folder ? frozen(l.dir) : folderOf(l.scheme.file));
+/** What the user is asked about: the rights of its AIs, and every program that runs, those for the things of a "for each" too. Where the scheme's folder
+ *  lies is not said ({folder} stays): another run of the same scheme does not ask anew. */
+const rightsOf = (t: Tab, s: FlowScheme, folder: string): FlowRights[] => [...s.ais.flatMap((a) => (a.allow ? [{ who: a.name, kind: a.kind, what: a.allow }] : [])),
+  ...allSquares(s).flatMap((q) => (q.code?.argv ? [{ who: q.what, kind: CODE as "code", what: [q.code.argv.join(" ")], seal: sealOf(q.code, cwdOf(t, q, ""), folder) }] : []))];
 /** What the user agreed to: this scheme's list as it is. Another name or another list is asked about anew. */
 const consentKey = (name: string, rights: FlowRights[]) => createHash("sha1").update(JSON.stringify([name, rights])).digest("hex");
 const agreed = (name: string, rights: FlowRights[]) => !rights.length || !!loadSettings().flowConsents?.includes(consentKey(name, rights));
-/** The user's word about what the AIs may do without a question. */
-export async function flowConsent(id: string, yes: boolean) {
+/** The user's word about what the AIs may do without a question. no: the request they saw; another one that came meanwhile is not answered by it. */
+export async function flowConsent(id: string, yes: boolean, no: number) {
   const t = tabs.get(id), f = flows.get(id), w = f?.wish;
-  if (!t || !f || !w) return;
+  if (!t || !f || !w || w.no !== no) return;
   f.wish = undefined;
   const say = (key: string, why = "") => { const to = memberOf(id, w.by) ?? presentIn(t)[0]; postToChat(id, "focus", tr(key, { name: f.name, why }), to ? { to: [to.id] } : { quiet: true }); };
   if (w.call !== undefined) {
@@ -260,8 +269,9 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
   let scheme: Scheme | undefined, dir = "", l: Live | undefined;
   try {
     scheme = await openFlow(t, name, true, true); // the run stays with the very build that is looked at here
-    const s = scheme.scheme;
-    if (!s) return [`Not started: the scheme is not built.`, ...scheme.faults.map((f) => faultLine(f, shownFile(t.home, scheme!.file)))].join("\n");
+    let s = scheme.scheme;
+    const unbuilt = (b: Scheme) => [`Not started: the scheme is not built.`, ...b.faults.map((f) => faultLine(f, shownFile(t.home, b.file)))].join("\n");
+    if (!s) return unbuilt(scheme);
     const missing = [...new Set(s.ais.filter((a) => !program[a.kind]()).map((a) => a.kind))];
     if (missing.length) return `Not started: these programs are not on this computer: ${missing.join(", ")}. Installed: ${installed().join(", ") || "none"}. Give those participants another AI in the scheme.`;
     const no = (runNumbers(t).at(-1) ?? 0) + 1;
@@ -269,15 +279,26 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
     if (typeof files === "string") return `Not started. ${files}`;
     const wrong = wrongIn(parcelOf(s, s.input)!, { text: input.text, files });
     if (wrong) return `Not started. The input ${wrong} Ask the user for what is missing, do not make it up.`;
-    const rights = rightsOf(t, s);
+    // what it brings along is taken as it is now, and the scheme built upon that very copy: nothing that is changed later reaches this run
+    const own = folderOf(scheme.file), to = path.join(runsDir(t), String(no));
+    let folder: Record<string, string> | undefined;
+    if (isDir(own)) {
+      dir = to;
+      try { folder = await freeze(own, frozen(to)); } catch (e) { return `Not started. The scheme's folder cannot be taken along: ${e instanceof Error ? e.message : e}`; }
+      scheme.end();
+      scheme = await openScheme(t.home, scheme.file, scheme.source, frozen(to));
+      s = scheme.scheme;
+      if (!s) return unbuilt(scheme);
+    } else if (allSquares(s).some((q) => usesFolder(q.code))) return `Not started. A command of the scheme names {folder}, but the scheme has no folder: ${own}.`;
+    const rights = rightsOf(t, s, folder ? frozen(to) : own);
     if (!agreed(name, rights)) {
       const f = flows.get(t.id)?.name === name ? flows.get(t.id)! : adopt(t, name, scheme, true);
-      f.wish = { by, input, most, rights };
+      f.wish = { no: ++wishes, by, input, most, rights };
       show(t.id, true);
       return `Not started yet: the Workflow frame asks the user whether this may be done without a question: ${rights.map((x) => `${x.who}: ${x.what.join(", ")}`).join("; ")}. When they agree it starts by itself and you are told. ` +
         "Say in the chat in a few words that their word is needed there and what for.";
     }
-    dir = path.join(runsDir(t), String(no));
+    dir = to;
     const kept = await keep(files, path.join(dir, "input"));
     if (typeof kept === "string") return `Not started. ${kept}`;
     if (tabs.get(t.id) !== t) return "Not started: the tab was closed.";
@@ -286,7 +307,7 @@ export async function startRun(t: Tab, name: string, by: string, input: { text: 
     t.workers = [];
     f.wish = undefined;
     scheme.before = finished(t, name)?.givens;
-    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle() };
+    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}) };
     f.live = l = live;
     l.timer = setInterval(() => look(live), LOOK_MS);
     log(`workflow [${t.id}]: run ${no} of "${name}" begins`);
@@ -322,7 +343,9 @@ export async function resumeRun(t: Tab, by = ""): Promise<Live | string> {
     if (missing.length) return `It cannot go on: these programs are not on this computer: ${missing.join(", ")}.`;
     const gone = l.r.givens.flatMap((g) => g.files).filter((x) => { try { return fs.statSync(x.path).size !== x.size; } catch { return true; } });
     if (gone.length) return `It cannot go on: files of the run are missing or were changed since: ${gone.map((x) => shownFile(t.home, x.path)).join(", ")}.`;
-    const scheme = await openScheme(t.home, l.scheme.file, l.scheme.source);
+    const other = l.folder ? changedIn(frozen(l.dir), l.folder) : [];
+    if (other.length) return `It cannot go on: files of the scheme's folder, as this run began with it (${shownFile(t.home, frozen(l.dir))}), are missing or were changed since: ${other.join(", ")}.`;
+    const scheme = await openScheme(t.home, l.scheme.file, l.scheme.source, ownFolder(l));
     if (!scheme.scheme) { scheme.end(); return `It cannot go on: its scheme is not built any more. ${scheme.faults[0]?.text ?? ""}`; }
     if (flows.get(t.id)?.live !== l) { scheme.end(); return "Another run took its place."; }
     const live: Live = { ...l, ...idle(), scheme, by: memberOf(t.id, by) ? by : l.by, asks: l.asks, notes: l.notes };
@@ -365,7 +388,7 @@ function tell(l: Live, key: string, vars: Record<string, string | number>, o: { 
   const to = leader(l);
   postToChat(l.tab.id, "focus", tr(key, { name: l.s.block, ...vars }), { quiet: o.quiet || !to, ...(to && !o.quiet ? { to: [to.id] } : {}), images: o.images });
 }
-const squareName = (l: Live, c: FlowCall) => { const q = squareOfCall(l, c), thing = at(l, c).sub?.key; return `${isAi(q.who) ? `${allOf(l, c).join(" + ")}: ${q.what}` : q.what}${thing ? ` (${thing})` : ""}`; };
+const squareName = (l: Live, c: FlowCall) => { const q = squareOfCall(l, c), thing = at(l, c).sub?.key; return `${isAi(q.who) ? `${allOf(l, c).join(" + ")}: ${q.what}` : q.who === CODE ? `Focus: ${q.what}` : q.what}${thing ? ` (${thing})` : ""}`; };
 
 /** The AI of a participant: made at its first call, it lives to the end of the run. */
 function workerOf(l: Live, name: string): Member {
@@ -485,16 +508,23 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   const q = squareOfCall(l, c), r = at(l, c).r, t = l.tab, dir = callDir(l, c), cwd = cwdOf(t, q, dir), gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
   fs.mkdirSync(dir, { recursive: true });
   let ran: Awaited<ReturnType<typeof runCommand>> | undefined;
+  if (!q.code!.join) sameFolder(l);
   if (q.code!.argv) {
-    const rights = rightsOf(t, l.s), f = flows.get(t.id)!;
+    const rights = rightsOf(t, l.s, ownFolder(l)), f = flows.get(t.id)!;
+    if (!rights.some((x) => x.kind === CODE && x.who === q.what && x.what[0] === q.code!.argv!.join(" "))) throw new Error(`"${q.what}" stands in no list the user agreed to.`);
     if (!agreed(l.name, rights)) { // an AI of the run, or anybody else, changed the script meanwhile
-      f.wish = { by: l.by, input: { text: "", files: [] }, rights, call: c.id };
+      f.wish = { no: ++wishes, by: l.by, input: { text: "", files: [] }, rights, call: c.id };
       throw new Error(tr("flow.scriptChanged"));
     }
     const last = (name: string) => [...(r.above ?? []), ...r.givens].filter((g) => g.parcel === name).at(-1)?.files.map((x) => x.path) ?? [];
     let p: ChildProcess | undefined;
-    ran = await runCommand(filled(q.code!.argv, dir, last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); }).finally(() => { if (p) l.procs.delete(p); });
+    ran = await runCommand(filled(q.code!.argv, dir, ownFolder(l), last), cwd, q.code!.timeout!, path.join(dir, "output.txt"), (x) => { p = x; l.procs.add(x); }).finally(() => { if (p) l.procs.delete(p); });
     if (gone()) return;
+  }
+  if (q.code!.join) {
+    const why = await take(l, c, joined(at(l, c).s, r, c));
+    if (why && !gone()) throw new Error(why);
+    return;
   }
   const x = await l.scheme.code("run", r, c, undefined, ran);
   if (gone()) return;
@@ -508,12 +538,18 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
     fs.writeFileSync(to, o.text);
     return to;
   });
-  const why = await take(l, c, { parcel: name, text: typeof v.text === "string" ? v.text : undefined, files, picked: Array.isArray(v.pick) ? v.pick.map(Number) : undefined }, { only: [t.home, t.project, t.repo ?? ""].filter(Boolean) });
+  const why = await take(l, c, { parcel: name, text: typeof v.text === "string" ? told(v.text, ran?.text ?? "") : undefined, files, picked: Array.isArray(v.pick) ? v.pick.map(Number) : undefined }, { only: [t.home, t.project, t.repo ?? ""].filter(Boolean) });
   if (why && !gone()) throw new Error(why);
+}
+/** The run's copy of the scheme's folder is what it began with: else it stands, with the names of what is other. */
+function sameFolder(l: Live) {
+  const other = l.folder ? changedIn(frozen(l.dir), l.folder) : [];
+  if (other.length) throw new Error(tr("flow.folderChanged", { files: other.join(", "), dir: shownFile(l.tab.home, frozen(l.dir)) }));
 }
 const callDir = (l: Live, c: FlowCall) => path.join(l.dir, `call-${c.id}`);
 
 async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
+  sameFolder(l);
   if (squareOfCall(l, c).asks) {
     const x = await l.scheme.code("call", at(l, c).r, c), v = x.value as { note?: unknown; refs?: unknown } | string | undefined;
     if (l.r.state !== "running" || l.asks.get(c.id) !== a) return;

@@ -53,20 +53,21 @@ function hand(s: FlowScheme, r: FlowRun, g: Omit<FlowGiven, "no" | "round" | "at
 }
 
 const arrowOf = (s: FlowScheme, id: string): FlowArrow | undefined => s.arrows.find((a) => a.id === id);
-const wakes = (s: FlowScheme, c: FlowCame) => c.over !== undefined || !arrowOf(s, c.arrow)?.context;
+/** What came wakes its square: it is not just brought along. */
+export const arrives = (s: FlowScheme, c: FlowCame) => c.over !== undefined || !arrowOf(s, c.arrow)?.context;
 
 /** Calls every square whose time has come: something that wakes it lies before it, and above it nobody works or is about to, so all
  *  that could come in this round has come. */
 function settle(s: FlowScheme, r: FlowRun, now: number) {
   if (r.state !== "running") return;
-  const busy = (id: string) => r.calls.some((c) => c.square === id && c.state !== "done"), due = (id: string) => (r.boxes[id] ?? []).some((c) => wakes(s, c));
+  const busy = (id: string) => r.calls.some((c) => c.square === id && c.state !== "done"), due = (id: string) => (r.boxes[id] ?? []).some((c) => arrives(s, c));
   const ready = s.squares.filter((q) => due(q.id) && !busy(q.id) && !above(s, q.id).some((u) => busy(u) || due(u)));
   for (const q of ready) {
     const came = r.boxes[q.id];
     delete r.boxes[q.id];
     // a circle entered anew counts from zero: what wakes one of its squares comes from outside of it, or returns to its beginning
     // by another arrow than its valve
-    const by = came.filter((c) => wakes(s, c)).map((c) => ({ over: c.over !== undefined, a: arrowOf(s, c.arrow)! }));
+    const by = came.filter((c) => arrives(s, c)).map((c) => ({ over: c.over !== undefined, a: arrowOf(s, c.arrow)! }));
     for (const v of s.arrows) if (v.rounds !== undefined && r.counts[v.id]) {
       const circle = circleOf(s, v);
       if (circle.has(q.id) && by.some((x) => !circle.has(x.a.from) || (v.to === q.id && (x.over || x.a.rounds === undefined)))) delete r.counts[v.id];

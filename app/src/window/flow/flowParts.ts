@@ -20,14 +20,20 @@ const ICONS = {
   file: '<path d="M13.5 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8.5z"/><path d="M13.5 3v5.5H19"/>',
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17.5l4.5-4 3.5 3 3.5-3.5 4.5 4"/>',
   folder: '<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
-  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M6 6l2.1 2.1M15.9 15.9L18 18M18 6l-2.1 2.1M8.1 15.9L6 18"/>',
   pick: '<path d="M4.5 12.5l5 5L19.5 7"/>',
   chat: '<path d="M4 4.5h11.500a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500v-3H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/><path d="M20 9.500a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2v2.500l-3-2.500h-5"/>',
   clip: '<path d="M20 11.3 12.2 19a5 5 0 0 1-7.1-7.1l8.4-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.5"/>',
+  fold: '<path d="M6 9.5l6 6 6-6"/>',
   up: '<path d="M12 19V5.500M6 11.200l6-6 6 6"/>',
   flag: '<path d="M5.5 21V4.5M5.5 4.5h12l-2.5 4 2.5 4h-12"/>',
 };
 export const sign = (k: keyof typeof ICONS) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
+/** Focus's own mark: it does the squares that need no AI. */
+export function focusMark(): HTMLImageElement {
+  const img = document.createElement("img");
+  Object.assign(img, { className: "llm", src: "icon.png", alt: "Focus", title: "Focus", draggable: false, decoding: "sync" });
+  return img;
+}
 const signOf = ({ content: c }: FlowParcel): keyof typeof ICONS => (c.pick ? "pick" : c.files ? (c.kind === "image" ? "image" : "file") : c.text ? "text" : "flag");
 
 /** The parcels' colours by what they hold: the input, files, words, a mere sign or a choice (styles/flow.css .pk-*). Several of one sort
@@ -49,7 +55,7 @@ export function parcelChip(p: FlowParcel, color: string, open: (at: HTMLElement)
 }
 
 /** Files opened in the Result frame, one beside another; what cannot be shown there is shown in its folder. */
-function see(id: string, page: HTMLElement, api: FlowPartsApi, list: Seen[]) {
+export function see(id: string, page: HTMLElement, api: FlowPartsApi, list: Seen[]) {
   void api.resultWindows(id, list).catch(() => "?").then((why) => { if (why) api.flowReveal(id, list[0].path); else page.dispatchEvent(new CustomEvent("show-result")); });
 }
 const MOST_SEEN = 9;
@@ -119,7 +125,7 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
   if (!all.length) box.append(h("div", "flow-none", t("flow.noneYet", { what: holdsLine(p) })));
   for (const g of all) {
     const q = s.squares.find((x) => x.id === g.from), one = h("div", "flow-given");
-    one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.who || t("chat.you")] : []), clock(g.at)].join(" · ")));
+    one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.team?.join(" + ") || (q.code ? "Focus" : q.each ? q.what : q.who) || t("chat.you")] : []), clock(g.at)].join(" · ")));
     if (p.content.hidden && !over) { one.append(h("div", "flow-none", t("flow.hidden"))); box.append(one); continue; }
     if (g.text) one.append(h("div", "flow-text", g.text));
     if (g.along?.length) one.append(fileTiles(id, page, api, g.along));

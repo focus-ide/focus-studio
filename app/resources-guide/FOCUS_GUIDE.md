@@ -881,7 +881,7 @@ project, the chat and the files of the work.
 - **Making one**: `+` → "Templates" → "New template…": an empty tab, nothing stands in it and nobody. Add an AI with the `+` above the chat, tell it which frames are to stand where and which workflow you
   need, try it out, then ask it to save the template. "Save this tab as a template" works in any other tab too.
 - **Changing one**: open it, change what you want with the AI, ask to save it under the same name. A tab works on a copy of the workflow, so the template stays as it was until then.
-- Each is a folder with `template.json` and the file of its workflow in `%APPDATA%\Focus\plugins\template\` (macOS: `~/Library/Application Support/Focus/plugins/template/`), found without a restart; updates never touch
+- Each is a folder with `template.json` and the file of its workflow (with the folder of its name, if it has one) in `%APPDATA%\Focus\plugins\template\` (macOS: `~/Library/Application Support/Focus/plugins/template/`), found without a restart; updates never touch
   them. A workflow of the user's own that is in no template (`plugins\workflow\`) stands in the menu among them.
 
 ## Workflow
@@ -894,11 +894,15 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   user. A square is one thing it does. Names in `[brackets]` are parcels: what goes along an arrow (a text, pictures, a choice). A dashed
   arrow only brings something along. A counter on a returning arrow ("1/3") is a valve: how many times the work may go back before it goes
   on to the user anyway.
-- **Done together.** A square with several names in it is done by a team: they talk it over in a chat of their own and hand over one common result. Only they hear each other. There may be several teams in a scheme.
+- **Done together.** A square with several names in it is done by a team: they solve one task together, each of them all of it, talk it over in a chat of their own and hand over one common result. Only they hear each other. There may be several teams
+  in a scheme. A work that is to be cut into parts needs a square for each part: tell the AI that writes the scheme so.
 - **The chat of a square.** While AIs are at work in a square its last three messages stand in it, a line each. A click on the square lets it grow: there the whole talk stands as in the chat, long messages in full, with what came along with them, to be scrolled, and a
   field to write to those who work there, with the paperclip, the microphone and Send of the chat; a click past it, or Esc, makes it small again. An AI alone in its square has such a chat too. The user's words reach the AIs at once; written while the square
   rests they come with its next call. After the run the talk can still be read.
-- **Squares without an AI** (a cogwheel): the scheme's own calculation, or a program, for example the tests. Which programs and which rights its AIs want without a question
+- **Stages.** A long scheme is divided into stages, one under another: a numbered line with the name, the marks of those who work there and how it stands (how many squares, not started yet, at work, waits for you, done). Before a run they are folded.
+  The one where the work is opens by itself and folds when it is done; one where the run stopped stays open, with the reason in its line. What came out of a stage stands in its line, a picture, a file or the first words: a click
+  opens that, a click elsewhere on the line opens or folds the stage. "Earlier round": the work was returned to a stage above it. "Out of rounds": the work went on although the checks still refused it.
+- **Squares without an AI** are signed with Focus's own mark and name, for Focus does them: the scheme's own calculation, or a program, for example the tests. Which programs and which rights its AIs want without a question
   (commands, the internet) the frame asks once before the first run: "Allow and start"; a changed list or script is asked about again.
 - **"For each"** (a double frame): the same small scheme for every chapter, file or source, several side by side; above it stands how many are through. A click on one shows its course. In a series and
   here only what you mark is made again, the rest stands.
@@ -918,8 +922,8 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   arrows. Focus looks for it in three folders, anew each time, so that a file put there is found without a restart: `workflow/` of the tab's
   folder (for this tab alone), the user's own `%APPDATA%\Focus\plugins\workflow\` (macOS: `~/Library/Application Support/Focus/plugins/workflow/`;
   updates never touch it), and `resources\plugins\workflow\` next to `Focus.exe` (macOS: `Focus.app/Contents/Resources/plugins/workflow/`) with
-  those that come with Focus: "Sketches", "Bug fix", "Picture series", "Long text". The AIs write new ones at the user's word: "save this workflow" puts it into the
-  user's folder. An edit during a run counts from the next start. A scheme's code runs apart from Focus: it reads the tab's folder, writes nothing
+  those that come with Focus: "Sketches", "Bug fix", "Picture series", "Long text". What a scheme brings along (scripts, samples) lies beside it in a folder of its name and goes with it, into a template too; a run works with a copy of that folder as it was at its beginning. The AIs write new ones at
+  the user's word: "save this workflow" puts it into the user's folder. An edit during a run counts from the next start. A scheme's code runs apart from Focus: it reads the tab's folder, writes nothing
   and has no network. Before writing or changing one read `WORKFLOW.md`, the whole API, in the folder of those that come with Focus.
 - **Starting one**: `+` → "Templates" → its name: a new tab with the scheme and an AI in the chat, tell it what is to be made. A new one is written by an AI at your word: in a new template or in any other
   tab.

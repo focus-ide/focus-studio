@@ -2,9 +2,9 @@
 // and gathers everything that is wrong with it at once, each fault with its place in the file. Works in the scheme's own process.
 import { stripTypeScriptTypes } from "module";
 import * as vm from "vm";
-import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFault, FlowGiven, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFault, FlowGiven, FlowJoin, FlowKind, FlowParcel, FlowScheme, FlowSquare } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
-import { above, CODE, EACH, markBack, reach, withThen } from "./graph";
+import { above, allSquares, CODE, doneBy, EACH, markBack, reach, wakersOf, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[]; /** Of the last finished run of this workflow in the tab. */ before(parcel: unknown): FlowGiven | undefined }
@@ -38,6 +38,7 @@ class ParcelRef { constructor(readonly name: string) {} }
 class AllRef { constructor(readonly name: string) {} }
 class SquareRef { constructor(readonly id: string, readonly label: string) {} }
 class AiRef { constructor(readonly name: string) {} }
+class StageRef { constructor(readonly name: string) {} }
 
 /** What a scheme's code may ask Node for: reading the tab's folder and plain helpers. */
 const MODULES = /^(node:)?(fs|fs\/promises|path|crypto|zlib|util|url|buffer|assert)$/;
@@ -46,12 +47,15 @@ function needed(id: string): unknown {
   throw new Error(`"${id}" cannot be used in a scheme: it may read files (fs, path) and compute (crypto, zlib, util, url); programs are run and the network is used by the AIs`);
 }
 
-export function build(source: string): Built {
+/** file: the scheme's name, that of its file; folder: where what it brings along lies. */
+export function build(source: string, file = "scheme", folder = `workflow/${file}`): Built {
   const all: FlowParcel[] = []; // of every block: a name means one parcel wherever it stands
   let cur: FlowScheme; // the block that is being told: does() puts its squares there
   const faults: FlowFault[] = [], handlers: Handlers = { call: new Map(), give: new Map(), run: new Map() };
   const s: FlowScheme = { block: "", input: "", parcels: [], ais: [], squares: [], arrows: [] };
+  let stage: string | undefined; // the part of the work that is being told
   cur = s;
+  const put = (q: FlowSquare) => { if (cur === s && stage) q.stage = stage; cur.squares.push(q); };
   const done = (ok: boolean): Built => ({ ...(ok && !faults.some((f) => !f.warn) ? { scheme: s } : {}), faults: tidy(faults), handlers });
   const bad = (text: string) => { faults.push({ ...placeOf(), text }); };
 
@@ -63,6 +67,8 @@ export function build(source: string): Built {
     make = exports.default;
   } catch (e) { faults.push(faultOf(e, source)); return done(false); }
   if (typeof make !== "function") { faults.push({ line: 1, col: 1, text: "The file must have `export default (flow) => { ... }`." }); return done(false); }
+
+  if (/^runs$/i.test(file)) faults.push({ line: 1, col: 1, text: "A scheme cannot be called \"runs\": the runs lie in that folder. Give its file another name." });
 
   // ---- what the file is given ----
   const options = (o: unknown, may: string[], where: string): Record<string, unknown> => {
@@ -169,7 +175,7 @@ export function build(source: string): Built {
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
     const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, "does, shows") ?? []),
       ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(wait ? { wait } : {}), ...(team ? { team: team.all, says: team.says } : {}), at: placeOf() ?? { line: 1, col: 1 } };
-    if (known(id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else cur.squares.push(q);
+    if (known(id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else put(q);
     const on = (kind: "call" | "give", key: "asks" | "checks") => (fn: unknown) => {
       if (typeof fn !== "function") return bad(`${kind === "call" ? "onCall" : "onGive"} takes a function; got ${quote(fn)}.`);
       if (!who && kind === "call") return bad("onCall is for the squares of AIs: the user sees what is in shows.");
@@ -180,7 +186,7 @@ export function build(source: string): Built {
   };
   /** A square without an AI. */
   const codeDoes = (w: unknown, o?: unknown) => {
-    const where = "block.code.does", text = name(w, where), id = `${CODE}/${text}`, label = `"code: ${text}"`, v = options(o, ["run", "command", "in", "timeout", "exit", "shows"], where);
+    const where = "block.code.does", text = name(w, where), id = `${CODE}/${text}`, label = `"Focus: ${text}"`, v = options(o, ["run", "command", "in", "timeout", "exit", "shows"], where);
     const code: FlowCode = {}, fn = v.command === undefined ? v.run : v.exit;
     if ((v.command === undefined) === (v.run === undefined)) bad(`${where}: { run: (call) => ({ parcel, text }) } works it out in the scheme's code; { command: ["npm", "test"], exit: (call, ran) => ({ parcel, text: ran.text }) } runs a program. One of the two.`);
     else if (typeof fn !== "function") bad(`${where}: ${v.command === undefined ? "run" : "exit"} is a function that returns { parcel, text, files }; got ${quote(fn)}.`);
@@ -190,8 +196,8 @@ export function build(source: string): Built {
       else {
         code.argv = v.command as string[];
         for (const m of code.argv.join(" ").matchAll(/\{(\w+)(?::([^}]*))?\}/g)) {
-          if (m[1] === "dir" && !m[2]) continue;
-          if (!/^files?$/.test(m[1]) || !all.some((p) => p.name === m[2])) bad(`${where}: ${m[0]} stands for nothing. {dir} is the folder of the call, {file:Name} the first file of that parcel, {files:Name} all of them.`);
+          if (/^(dir|folder)$/.test(m[1]) && !m[2]) continue;
+          if (!/^files?$/.test(m[1]) || !all.some((p) => p.name === m[2])) bad(`${where}: ${m[0]} stands for nothing. {dir} is the folder of the call, {folder} the scheme's own, {file:Name} the first file of that parcel, {files:Name} all of them.`);
         }
       }
       if (v.in !== undefined && !["project", "tab", "call"].includes(String(v.in))) bad(`${where}: in is "project", "tab" or "call" (the folder of the call); got ${quote(v.in)}.`);
@@ -201,7 +207,20 @@ export function build(source: string): Built {
     }
     const shows = Array.isArray(v.shows) ? v.shows : [];
     const q: FlowSquare = { id, who: CODE, what: text, shows: shows.flatMap((p) => parcelName(p, `${where}, shows`) ?? []), code, at: placeOf() ?? { line: 1, col: 1 } };
-    if (known(id)) bad(`${where}: ${label} is there already. Two squares of code need different words.`); else cur.squares.push(q);
+    if (known(id)) bad(`${where}: ${label} is there already. Two squares of code need different words.`); else put(q);
+    return new SquareRef(id, label);
+  };
+  /** The answers of several checkers brought together by itself (join.ts); what fits together only the whole scheme shows. */
+  const joinDoes = (called: string) => (w: unknown, o?: unknown) => {
+    const where = `${called}.join`, text = name(w, where), id = `${CODE}/${text}`, label = `"Focus: ${text}"`, v = options(o, ["some", "none", "reject", "pass", "shows"], where);
+    const some = parcelName(v.some, `${where}, some`), none = parcelName(v.none, `${where}, none`), list = (key: "reject" | "pass" | "shows") => {
+      if (v[key] !== undefined && !Array.isArray(v[key])) bad(`${where}: ${key} is a list of parcels; got ${quote(v[key])}.`);
+      return (Array.isArray(v[key]) ? v[key] as unknown[] : []).flatMap((p) => parcelName(p, `${where}, ${key}`) ?? []);
+    };
+    if ((v.reject === undefined) !== (v.pass === undefined)) bad(`${where}: reject and pass go together: which parcels of the checkers refuse, and which say that all is well.`);
+    const join: FlowJoin = { some: some ?? "", none: none ?? "", ...(v.reject !== undefined ? { reject: list("reject"), pass: list("pass") } : {}) };
+    const q: FlowSquare = { id, who: CODE, what: text, shows: list("shows"), code: { join }, at: placeOf() ?? { line: 1, col: 1 } };
+    if (known(id)) bad(`${where}: ${label} is there already. Two squares of code need different words.`); else put(q);
     return new SquareRef(id, label);
   };
   const start = new SquareRef("start", "start"), end = new SquareRef("end", "end");
@@ -247,9 +266,9 @@ export function build(source: string): Built {
     inner.push(sc);
     const item = parcel(v.item ?? `${title}: one`, undefined, { text: true, files: [0, MANY], kind: "any" }, `${where}, item`);
     sc.input = item.name;
-    try { tell({ ...one, item, parcel: (x: unknown, c?: unknown) => parcel(x, c, {}, "one.parcel"), arrow: arrowOf(sc, one.start, one.end, "one"), person: { does: does("") }, code: { does: codeDoes } }); } finally { cur = s; }
+    try { tell({ ...one, item, parcel: (x: unknown, c?: unknown) => parcel(x, c, {}, "one.parcel"), arrow: arrowOf(sc, one.start, one.end, "one"), person: { does: does("") }, code: { does: codeDoes }, join: joinDoes("one") }); } finally { cur = s; }
     if (known(id)) bad(`${where}: "${title}" is there already.`);
-    s.squares.push({ id, who: EACH, what: title, shows: of ? [of] : [], each: { of: of ?? "", item: item.name, atOnce: once, all: made.name, scheme: sc }, at: placeOf() ?? { line: 1, col: 1 } });
+    put({ id, who: EACH, what: title, shows: of ? [of] : [], each: { of: of ?? "", item: item.name, atOnce: once, all: made.name, scheme: sc }, at: placeOf() ?? { line: 1, col: 1 } });
     return Object.assign(new SquareRef(id, `"for each: ${title}"`), { all: made });
   };
   const block = {
@@ -271,7 +290,7 @@ export function build(source: string): Built {
       if (v.mcp !== undefined && typeof v.mcp !== "boolean") bad(`${where}: mcp: false means that it needs none of the user's own MCP servers; got ${quote(v.mcp)}.`);
       if (!prompt) bad(`${where}: "${own}" has no prompt: who it is and what it is to do with the parcels.`);
       if (v.copies !== undefined && !(Number.isInteger(v.copies) && Number(v.copies) >= 1 && Number(v.copies) <= 8)) bad(`${where}: copies is how many of it work side by side in a "for each", 1 to 8; got ${quote(v.copies)}.`);
-      if ([CODE, EACH].includes(own.toLowerCase())) bad(`${where}: "${own}" is what the squares without an AI are called: give this one another name.`);
+      if ([CODE, EACH, "focus"].includes(own.toLowerCase())) bad(`${where}: "${own}" is what the squares without an AI are called: give this one another name.`);
       else if (s.ais.some((a) => a.name === own)) bad(`${where}: there is an AI "${own}" already: give this one another name.`);
       else s.ais.push({ name: own, kind: k ?? "claude", prompt, ...(str("model") ? { model: str("model") } : {}), ...(str("effort") ? { effort: str("effort") } : {}),
         ...(tier ? { tier } : {}), ...(memory === "call" || memory === "item" ? { memory } : {}), ...(Number(v.copies) > 1 ? { copies: Number(v.copies) } : {}), ...(allow.length ? { allow } : {}), ...(v.mcp === false ? { bare: true as const } : {}), at: placeOf() ?? { line: 1, col: 1 } });
@@ -288,9 +307,23 @@ export function build(source: string): Built {
       return { does: does(gives, { all: [gives, ...all.filter((n) => n !== gives)], says: Number(v.messages ?? SAYS) }) };
     },
     arrow: arrowOf(s, start, end, "block"),
-    block: later("A block inside a block"), code: { does: codeDoes }, square: later("block.square"),
+    /** What is told from here on belongs to this part of the work. */
+    stage: (n: unknown, o?: unknown) => {
+      const where = "block.stage", t = name(n, where);
+      if (o !== undefined) bad(`${where} takes the name alone: the squares told after it belong to it, until the next block.stage(...).`);
+      if (cur !== s) bad(`${where}: the inner scheme of a "for each" has no stages.`);
+      else if (s.stages?.some((x) => x.name === t)) bad(`${where}: there is a stage "${t}" already.`);
+      else {
+        if (!s.stages) for (const q of s.squares) faults.push({ ...q.at, text: `"${doneBy(q) || "user"}: ${q.what}" stands before the first block.stage(...): with stages every square is in one.` });
+        (s.stages ??= []).push({ name: t, at: placeOf() ?? { line: 1, col: 1 } });
+        stage = t;
+      }
+      return Object.freeze(new StageRef(t));
+    },
+    block: later("A block inside a block (its parts are told with block.stage(name))"), code: { does: codeDoes }, join: joinDoes("block"), square: later("block.square"),
   };
   const flow = {
+    folder,
     block: (n: unknown, o?: unknown) => {
       if (s.block) { bad("A second block is not in this version of Focus: a scheme has one."); return dummy; }
       if (o !== undefined) bad("flow.block takes the name alone in this version of Focus.");
@@ -313,8 +346,8 @@ export function build(source: string): Built {
 
 /** What only the whole scheme shows. */
 function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
-  const out: FlowFault[] = [], label = (q: FlowSquare) => `"${q.team?.join(" + ") ?? (q.who || "user")}: ${q.what}"`;
-  const near = [...s.parcels, ...(around?.parcels ?? [])], squares = [...s.squares, ...s.squares.flatMap((q) => q.each?.scheme.squares ?? [])], where = around ? `In "${s.block}": ` : "";
+  const out: FlowFault[] = [], label = (q: FlowSquare) => `"${doneBy(q) || "user"}: ${q.what}"`;
+  const near = [...s.parcels, ...(around?.parcels ?? [])], squares = allSquares(s), where = around ? `In "${s.block}": ` : "";
   if (!s.input) out.push({ line: 1, col: 1, text: "The block has no input: const input = block.input(\"name\"), then an arrow from block.start." });
   if (!s.squares.length) out.push({ line: 1, col: 1, text: `${where}The block has no squares: participant.does("what it does").` });
   if (out.length) return out;
@@ -325,6 +358,7 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     // what it picks from is before it
     for (const a of s.arrows) if (a.from === q.id) { const of = near.find((p) => p.name === a.parcel)?.content.of; if (of && !q.shows.includes(of)) q.shows.push(of); }
   }
+  for (const q of s.squares) if (q.code?.join) out.push(...wrongJoin(s, q, q.code.join, near));
   if (!live.has("end")) out.push({ line: 1, col: 1, text: `${where}The work never leaves the block: an arrow to ${around ? "one" : "block"}.end is needed.` });
   out.push(...markBack(s));
   // one parcel goes by all its arrows at once: with two buttons on them one would be lost
@@ -338,12 +372,19 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     const cut = s.squares.filter((q) => beside(a.from, q.id));
     if (cut.length) out.push({ ...a.at, warn: true, text: `[${a.parcel}] ends the run while ${cut.map(label).join(", ")} may still be at work: that work is cut off. Lead both ways into one square first if it matters.` });
   }
-  for (const p of s.parcels) {
+  const summed = new Set(s.squares.flatMap((q) => (q.code?.join ? [q.id] : [])));
+  for (const p of s.parcels) if (!s.arrows.every((a) => a.parcel !== p.name || summed.has(a.to))) { // (a join has the answers of all of them)
     const by = s.squares.filter((q) => s.arrows.some((a) => a.from === q.id && a.parcel === p.name)), pair = by.flatMap((x) => by.filter((y) => x.id < y.id && beside(x.id, y.id)).map((y) => [x, y]))[0];
     if (pair) out.push({ ...p.at, warn: true, text: `[${p.name}] is given by ${label(pair[0])} and ${label(pair[1])}, which may work at the same time: shows and last() give only the later one. Two parcels tell them apart.` });
   }
   for (const q of s.squares) if (q.wait && !s.arrows.some((a) => a.from === q.id && a.parcel === q.wait!.then)) out.push({ ...q.at, text: `${label(q)}: then is [${q.wait.then}], but no arrow carries it from there.` });
   for (const q of s.squares) if (q.each) out.push(...whole(q.each.scheme, s));
+  for (const x of s.stages ?? []) if (!s.squares.some((q) => q.stage === x.name)) out.push({ ...x.at, text: `The stage "${x.name}" has no squares: those told after block.stage(...) belong to it.` });
+  // one that was written at the end of the file, under a stage that is not its own
+  if (s.stages) for (const q of s.squares) {
+    const ends = withThen(s.arrows).flatMap((a) => (a.from === q.id ? [a.to] : a.to === q.id ? [a.from] : [])).filter((id) => id !== q.id), at = new Set(ends.map((id) => s.squares.find((x) => x.id === id)?.stage));
+    if (at.size === 1 && !at.has(q.stage) && !at.has(undefined)) out.push({ ...q.at, warn: true, text: `${label(q)} stands in the stage "${q.stage}", but all its arrows lead to "${[...at][0]}": it seems to belong there. Put it under block.stage("${[...at][0]}").` });
+  }
   for (const p of s.parcels) if (!s.arrows.some((a) => a.parcel === p.name)) out.push({ ...p.at, warn: true, text: `No arrow carries [${p.name}].` });
   for (const a of s.ais) {
     if (!squares.some((q) => q.who === a.name || q.team?.includes(a.name))) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
@@ -357,13 +398,42 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
   return out;
 }
 
+/** What does not fit together at a square that sums up the answers of others. */
+function wrongJoin(s: FlowScheme, q: FlowSquare, j: FlowJoin, near: FlowParcel[]): FlowFault[] {
+  const out: FlowFault[] = [], say = (text: string, warn?: true) => out.push({ ...q.at, text: `"Focus: ${q.what}": ${text}`, ...(warn ? { warn } : {}) });
+  const holds = (p: string): FlowContent => near.find((x) => x.name === p)?.content ?? {}, { pick, of } = holds(j.some), ways = wakersOf(s, q.id), who = (id: string) => { const x = s.squares.find((y) => y.id === id); return x ? `"${doneBy(x) || "user"}: ${x.what}"` : `the ${id}`; };
+  if (j.some === j.none) say(`some and none are the same parcel [${j.some}]: they are its two ways out.`);
+  for (const p of new Set([j.some, j.none])) {
+    if (!s.arrows.some((a) => a.from === q.id && a.parcel === p)) say(`no arrow carries [${p}] from it.`);
+    if (holds(p).files || holds(p).folder || (holds(p).pick && (p === j.none || j.reject))) say(`[${p}] is made of what the others say: it holds a text or nothing, no files${j.reject ? " and no marks" : p === j.none ? " and no marks" : " of its own"}.`);
+  }
+  for (const a of s.arrows) if (a.from === q.id && ![j.some, j.none].includes(a.parcel)) say(`it gives [${j.some}] or [${j.none}] and nothing else, not [${a.parcel}].`);
+  if (out.length) return out;
+  if (!j.reject && !pick) { say(`[${j.some}] holds no marks (revise, or pick and of), so say which parcels of the checkers refuse and which say that all is well: reject: [bad], pass: [ok].`); return out; }
+  for (const a of ways) {
+    const c = holds(a.parcel);
+    if (j.reject) { if (!j.reject.includes(a.parcel) && !j.pass!.includes(a.parcel)) say(`[${a.parcel}] of ${who(a.from)} stands neither in reject nor in pass: it is not known what it says. What is only brought along comes with context: true.`); }
+    else if (!c.pick || c.of !== of) say(`[${a.parcel}] of ${who(a.from)} marks nothing of [${of}]: here every checker marks what is to be made again, { pick: [0, 5], of: ... }. For parcels of words say reject: [bad], pass: [ok].`);
+    else if (c.pick[0] > 0) say(`${who(a.from)} has to mark something of [${of}] each time: with pick: [0, ${c.pick[1]}] it can say that all is well.`, true);
+  }
+  for (const p of [...(j.reject ?? []), ...(j.pass ?? [])]) {
+    if (j.reject!.includes(p) && j.pass!.includes(p)) say(`[${p}] stands in reject and in pass.`);
+    if (!ways.some((a) => a.parcel === p)) say(`no arrow that wakes it brings [${p}].`);
+  }
+  for (const [to, by] of [[j.some, j.reject], [j.none, j.pass]] as const) {
+    const lost = holds(to).text ? undefined : ways.find((a) => holds(a.parcel).text && (!by || by.includes(a.parcel)));
+    if (lost) say(`${who(lost.from)} writes words in [${lost.parcel}], and [${to}] holds none: they are lost there. { text: true } keeps them.`, true);
+  }
+  return out;
+}
+
 /** An error the file itself threw, or its text that is no code. */
 export function faultOf(e: unknown, source: string, inRun = false): FlowFault {
   const err = e instanceof Error ? e : new Error(String(e)), stack = err.stack ?? "";
   let text = err.message.split("\n").map((l) => l.trim()).filter(Boolean)[0] ?? "error", at = placeOf(stack);
   if (/import statement|Unexpected token 'export'/.test(text)) text += ". The file has one `export default` and no imports; Node's fs and path come with require(...).";
   if (!at && err.name !== "TypeError") { const m = /\[(?:[^\]:]*:)?(\d+):(\d+)\]/.exec(stack); if (m) at = { line: Number(m[1]), col: Number(m[2]) }; }
-  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block. block: start, end, input, parcel, ai, team, person, code, each, all, arrow. A participant: does. A square: onCall, onGive.";
+  if (!inRun && /is not a function|Cannot read prop/.test(text)) text += ". flow: block, folder. block: start, end, input, parcel, ai, team, person, code, join, each, all, stage, arrow. A participant: does. A square: onCall, onGive.";
   const line = at && source.split("\n")[at.line - 1]?.trim();
   return { ...at, text: `${err.name === "Error" ? "" : `${err.name}: `}${text}${line ? ` In: ${line.slice(0, 100)}` : ""}` };
 }

@@ -11,7 +11,8 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   flowGive(id: string, call: number, a: FlowAnswer): Promise<string>;
   /** no: the run they were asked about. */
   flowStop(id: string, no: number): void;
-  flowConsent(id: string, yes: boolean): void;
+  /** no: the request they answer. */
+  flowConsent(id: string, yes: boolean, no: number): void;
   /** The user writes in a square's chat; call: one of the square, when it has any. "" when it was said, else why not. */
   flowSay(id: string, square: string, call: number | undefined, text: string, files: FlowPut[]): Promise<string>;
   /** The calls of an interrupted run that would be made again, with the files they had made. */

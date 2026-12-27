@@ -3,9 +3,12 @@ import { type ChildProcess, fork } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowBuild, FlowCall, FlowFault, FlowGiven, FlowRun } from "../../flowTypes";
+import { inFolder } from "../core/folders";
 import { log } from "../core/log";
 import type { Ran } from "./build";
 import { givenOf } from "./engine";
+import { allSquares } from "./graph";
+import { folderOf, isDir, shownFile } from "./places";
 import type { SchemeOrder, SchemeReply } from "./schemeWorker";
 
 /** A file that builds longer than this has a loop without an end. */
@@ -23,31 +26,32 @@ export interface Scheme extends FlowBuild {
   before?: FlowGiven[];
 }
 
-/** A sandboxed Node: it reads its own code and the tab's folder, writes nothing, starts nothing, has no network (schemeWorker.ts). */
-function start(home: string): ChildProcess {
+/** A sandboxed Node: it reads its own code, the tab's folder and that of the scheme, writes nothing, starts nothing, has no network (schemeWorker.ts). */
+function start(home: string, folder: string): ChildProcess {
   const here = __dirname.replace(/\bapp\.asar\b(?!\.unpacked)/, "app.asar.unpacked"); // (packed files are read past the permission)
   const env: NodeJS.ProcessEnv = process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {};
   return fork(path.join(here, "schemeWorker.js"), [], {
-    cwd: home, env, stdio: ["ignore", "ignore", "pipe", "ipc"], execArgv: ["--no-warnings", "--permission", `--allow-fs-read=${here}`, `--allow-fs-read=${home}`],
+    cwd: home, env, stdio: ["ignore", "ignore", "pipe", "ipc"], execArgv: ["--no-warnings", "--permission", `--allow-fs-read=${here}`, `--allow-fs-read=${home}`, ...(!inFolder(home, folder) && isDir(folder) ? [`--allow-fs-read=${folder}`] : [])],
     ...({ windowsHide: true } as object),
   });
 }
 
 const errors = (b: FlowBuild) => b.faults.some((f) => !f.warn);
 
-/** as: the file's text as a run began with it, instead of what is there now. */
-export async function openScheme(home: string, file: string, as?: string): Promise<Scheme> {
+/** as: the file's text as a run began with it, instead of what is there now; folder: where what it brings along lies for that run, else beside the file. */
+export async function openScheme(home: string, file: string, as?: string, folder = folderOf(file)): Promise<Scheme> {
   const wrong = (text: string, source = ""): Scheme => ({ file, source, faults: [{ text }], code: async () => ({}), end: () => undefined });
   let source: string;
   if (as !== undefined) source = as; else try { source = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""); } catch (e) { return wrong(`The file cannot be read: ${e instanceof Error ? e.message : e}`); }
-  let ended = false, n = 0, now = await raise(home, source), again: Promise<Raised> | undefined;
+  const name = path.basename(file).replace(/\.ts$/i, "");
+  let ended = false, n = 0, now = await raise(home, source, name, folder), again: Promise<Raised> | undefined;
   const end = () => { ended = true; now.p.kill(); };
   // no code of its own: its process has nothing more to do
-  if (errors(now.built) || !now.built.scheme?.squares.some((q) => q.asks || q.checks || q.code)) end();
+  if (errors(now.built) || !now.built.scheme || !allSquares(now.built.scheme).some((q) => q.asks || q.checks || (q.code && !q.code.join))) end();
   const me: Scheme = {
     ...now.built, file, source, end,
     code: async (on, r, call, given, ran) => {
-      if (!ended && !now.p.connected) now = await (again ??= raise(home, source).finally(() => { again = undefined; })); // the last code hung or broke it: a fresh one
+      if (!ended && !now.p.connected) now = await (again ??= raise(home, source, name, folder).finally(() => { again = undefined; })); // the last code hung or broke it: a fresh one
       if (ended) { now.p.kill(); return { fault: { text: "The scheme's process is gone." } }; }
       const { p, waiting } = now, id = ++n;
       if (!p.connected) return { fault: now.built.faults[0] ?? { text: "The scheme's process is gone." } };
@@ -67,8 +71,8 @@ export async function openScheme(home: string, file: string, as?: string): Promi
 
 interface Raised { p: ChildProcess; built: FlowBuild; waiting: Map<number, (r: { value?: unknown; fault?: FlowFault }) => void> }
 /** A process with the file built in it. */
-function raise(home: string, source: string): Promise<Raised> {
-  const p = start(home), waiting: Raised["waiting"] = new Map();
+function raise(home: string, source: string, name: string, folder: string): Promise<Raised> {
+  const p = start(home, folder), waiting: Raised["waiting"] = new Map();
   let said = "";
   p.stderr?.on("data", (d) => { said = (said + d).slice(-2000); });
   return new Promise((ready) => {
@@ -86,6 +90,6 @@ function raise(home: string, source: string): Promise<Raised> {
       for (const over of waiting.values()) over({ fault: { text: `The scheme's process ended (${code ?? "stopped"}).` } });
       waiting.clear();
     });
-    if (p.connected) p.send({ op: "build", source } satisfies SchemeOrder);
+    if (p.connected) p.send({ op: "build", source, name, folder: shownFile(home, folder).replace(/\\/g, "/") } satisfies SchemeOrder);
   });
 }

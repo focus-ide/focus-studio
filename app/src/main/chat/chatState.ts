@@ -74,6 +74,8 @@ export interface TabState {
   flow?: string;
   /** The template it was opened from (tabs/templates.ts); "": a new one is being made in it. */
   template?: string;
+  /** Why the workflow of that template did not come into the tab. */
+  templateFault?: string;
   /** The panels as the user left them (the window's own shape: order, widths, terminals shown). */
   layout?: unknown;
 }

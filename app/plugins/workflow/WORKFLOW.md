@@ -22,6 +22,11 @@ runs the tests, another AI reads the change. "Picture series": single things are
 
 ## Order of work
 
+Two questions come before the file:
+
+- **What will the user want to look at and accept on the way?** Each such result ends a stage: a scheme of more than six squares is told in stages, see "Stages".
+- **Is it one task for several heads, or are there several tasks?** AIs in one square solve one task together, all of them all of it, see "Together". Parts of a work go to squares of their own.
+
 Read this → write the file → `workflow_open(name)` after each edit (the scheme, or every error with its line) →
 `workflow_try` (played through without AIs, spends nothing) → show the user the scheme → `workflow_start` when they say so.
 A try goes along the arrows with stand-ins: made-up texts and tiny files. It runs your code on them (`onCall`, `onGive`, `run`; no programs), and counts the calls of each AI on every way:
@@ -34,7 +39,7 @@ workflow_try(steps: [
   { at: "makes", parcel: "Labels", files: ["01.png", "02.png"], expect: "refused" },
 ])
 ```
-"Save it", "save it under another name": copy the file into the user's folder. "Only this time": change the copy in the tab's folder.
+"Save it", "save it under another name": copy the file into the user's folder, and the folder of its name together with it, under the same new name. "Only this time": change the copy in the tab's folder.
 
 ## The smallest scheme
 
@@ -69,6 +74,9 @@ block.ai(kind, { name, prompt, model?, effort?, tier?, memory?, allow?, mcp? }):
 block.team([a, b, ...], { gives?, messages? }): Participant   // 2 to 6 AIs that do a square together, see "Together"
 block.person: Participant                       // the user
 block.code.does(what, { run })                  // a square without an AI: your code; or { command, exit, in?, timeout? }: a program
+block.join(what, { some, none, reject?, pass?, shows? }): Square   // a square without an AI that brings the answers of several checkers together, see "Squares without an AI"
+block.stage(name)                               // the squares told after it are this stage, until the next one, see "Stages"
+flow.folder                                     // where the scripts and samples of the scheme lie, see "The scheme's own folder"
 block.arrow(from, to, parcel, options?)
 block.each(name, { of, item?, atOnce? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
 
@@ -144,6 +152,34 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
 - If Focus is closed, or is updated, the run is interrupted, not lost: what was given stays, `workflow_resume()` or "Go on" in the frame goes on with it. The calls that were under way are taken
   up again, in the same conversations. The time the computer sleeps is not counted.
 
+## Stages
+
+A long scheme is told in stages. The user sees them one under another, each folded to a line with its number, its name and who works there; the one where the work is opens by itself, and folds when it is done.
+
+```ts
+block.stage("Sketch");
+const draws = artist.does("draws"), looks = critic.does("checks"), picks = block.person.does("Choose a sketch");
+block.stage("Model");
+const models = modeller.does("models"), tests = block.code.does("looks for holes", { command, exit }), judges = critic.does("checks the model");
+block.stage("Edits");
+const turns = block.person.does("Turn the model"), mends = modeller.does("mends"), retests = block.code.does("looks at the edit", { command, exit });
+```
+
+- Stages are for schemes of more than six squares; a smaller one has none.
+- A stage ends with something that can be shown and accepted: a sketch is chosen, a model has passed its checks, a chapter is written. Usually there are 2 to 5 stages of 3 to 6 squares. A stage of one square is a sign that the
+  border is in the wrong place.
+- A circle of corrections (an arrow back with `rounds`) lies whole inside one stage: who makes, who checks, who sums up.
+- The user's square that accepts the result is the last one of its stage; its button leads into the next.
+- A check by a program and the summing up of remarks stand in the stage of what they check.
+- Divide by results, not by participants: one AI works in several stages. Do not make a new one for each stage, it would remember nothing of the work.
+- A stage is named by its result, with a noun: "Sketch", "Model", "Edits".
+- Declare the squares stage by stage, from the top down; the arrows may stand wherever it is convenient, and lead from any stage into any. A square that is added later goes under the line of its stage, not to the end of the file.
+  `workflow_open` lists the stages with their squares: look there whether each is where it belongs.
+- There are no stages inside a stage, nor inside a "for each".
+
+`block.stage(name)` takes the name alone. With stages every square is in one: the first `block.stage` stands before the first square. Parcels and participants belong to none.
+The run goes along the arrows as ever, the stages are for the eye. When the work returns to an earlier stage, that one opens again, and the ones below are marked as an earlier round until it comes to them.
+
 ## Work on a project
 
 - To keep the work apart from the user's own, call `open_branch` first: the tab then stands on a copy of the project of its own, and so do the participants.
@@ -151,7 +187,7 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
   for anything else their programs ask the user.
 - They change the project's files where they are. The parcel holds a description and the changed files: Focus keeps a copy of them as they
   were at that moment. `const patch = block.parcel("Patch", { text: true, files: [1, 30], kind: "code" })`.
-- Tests and programs are run by an AI's square: say in its prompt what to run and what to give for a failure. An AI's program may ask the user
+- Tests and programs are best run by a square without an AI, see there. When an AI runs them, say in its prompt what to run and what to give for a failure. An AI's program may ask the user
   for permission, as it does in the chat; the call waits for the answer.
 
 ## Your own code
@@ -174,11 +210,26 @@ draws.onGive(async (call, given) => given.files.every((f) => f.name.endsWith(".p
   path, crypto, zlib, util, url, buffer, assert. It writes nothing, starts no programs and has no network: that is work for an AI.
 - `onCall` has 2 minutes, `onGive` 45 seconds.
 
-Types for an editor: `focus-workflow.d.ts`, Focus puts it beside the schemes of the tab and of the user.
+## The scheme's own folder
+
+Scripts, rules, samples that a scheme needs at each run lie beside its file in a folder of its name: `Check.ts` and `Check/`. In the code it is `flow.folder`, in a command `{folder}`:
+
+```ts
+makes.onCall(() => ({ note: fs.readFileSync(`${flow.folder}/rules.md`, "utf8"), refs: [`${flow.folder}/samples.png`] }));
+const tests = block.code.does("measures", { command: ["python", "{folder}/measure.py", "{files:Model}"], in: "tab", exit });
+```
+
+- Name it by `flow.folder` and `{folder}` only, never by a path of your own: a run takes a copy of the folder at its beginning, and both lead there. So an edit of a script counts from the next start, as an edit of the scheme does.
+- The file and its folder belong together: whoever copies the scheme copies both. `template_save` and opening a template do so by themselves.
+- Nothing else goes along. A scheme that names another folder under `workflow/` breaks in the next tab; `template_save` says so.
+- Only files and folders may lie in it, no links. A scheme cannot be called "runs": the runs lie in that folder.
+- The user agrees to a command together with all that lies in the folder: when a file of it has changed, they are asked anew.
+- What belongs to one task alone is not for this folder: it comes with the input.
 
 ## Together
 
-Two or more AIs talk a thing over and hand over one result: a sketch made by two, remarks agreed on by three.
+Two or more AIs solve ONE task together and hand over one result: a sketch made by two, remarks agreed on by three. Each of them answers for all of it: every point is gone through by everybody, talked over and settled
+together, then the next. They do not divide the work, and the scheme does not divide it for them.
 
 ```ts
 const pair = block.team([anna, vera], { messages: 12 });            // the first one hands over the result
@@ -191,7 +242,17 @@ const talks = critics.does("discuss the sketch", { shows: [task, sketch] });
   may be in several of them and have squares of its own.
 - They hear only each other, in the chat of that square: not the other teams, not the chat of the tab. Files they show each other lie in the call's folder.
 - The one who gives says in the chat what it is going to give; the parcel is taken once each of the others has agreed, or when the `messages` of the call are used up (20 without it; from one for each to 60): then its text says
-  where they differ. Focus tells them all this; the prompts say what each looks at: "you mind the form", "you mind the material". Give them different views, else they only nod.
+  where they differ. Focus tells them all this, and that nobody takes a part.
+- **The prompts give nobody a part or a side of the task.** They may differ in experience and in temper, never in the share of the work; the task and what to look at is the same for all, best the same text (a const). Against mere
+  nodding: each says an opinion of their own with a reason on every point before agreeing, and agrees only after having looked at the whole result.
+
+  | Wrong: each has a piece, nobody sees the whole | Right: one task, several heads |
+  |---|---|
+  | Anna: "You mind the form of the sketch." Vera: "You mind the materials." | both: "Is the sketch what [Task] asks for? Go through form, materials, colours and whether it can be made, point by point." Anna: "...You have made costumes for the stage for twenty years." Vera: "...You are hard to please: you look for what will fall apart." |
+  | Lev: "Write chapters 1 to 3." Eva: "Write chapters 4 to 6." | both: "Write the text of [Task] together: agree on every chapter before it is written, read every line of the other." |
+
+- **When the task is to be cut into parts, that is another scheme**, not a team: first a square of one AI that divides it and gives the parts, each part to a square of its own, and what comes out is joined.
+  `plans → (writes the server | writes the page) → joins` with a parcel for each part, or `plans → each("Chapters") → joins` when there are many alike, see "For each". A team may stand in any of those squares: then it solves that part together.
 - Every message is read by everyone in the team, so a talk of three costs several times what one AI costs. Take a team where opinions matter, one AI where work is to be done.
 - Do not draw a discussion with arrows between single AIs: that is what a team is for, and the user sees it as one square with their names and their talk in it.
 
@@ -263,8 +324,29 @@ const tests = block.code.does("runs the tests", {
 - `run` and `exit` are your code, shut in like `onCall`. They return `{ parcel, text, files }`; `files`: names of files in the call's folder, or `{ name, text }` for small new
   ones, Focus writes them.
 - `command` is started by Focus itself, without a shell: the program and each of its words apart, no pipes, no `&&`. `{dir}` is the call's folder, `{file:Patch}` the first file of the last
-  [Patch], `{files:Patch}` all of them. `in`: `"project"` (without it), `"tab"` or `"call"` (its own folder). `timeout` in seconds. `ran`: `{ code, ok, timedOut, seconds, text }`, `text` the
-  end of what it said, the whole is `output.txt` in the call's folder.
+  [Patch], `{files:Patch}` all of them, `{folder}` the scheme's own folder. `in`: `"project"` (without it), `"tab"` or `"call"` (its own folder). `timeout` in seconds. `ran`: `{ code, ok, timedOut, seconds, text }`, `text`
+  what it said, up to a million signs from its end, the whole is `output.txt` in the call's folder. Give on only what the next one needs of it: `ran.text.slice(-3000)`.
+- **The same check at two places** (after the making and after an edit) is one const used by two squares; what the two do differs only in the arrows:
+
+  ```ts
+  const check = { command: ["python", "{folder}/check.py", "{files:Model}"], in: "tab", exit: (call, ran) => (ran.ok ? { parcel: sound } : { parcel: broken, text: ran.text.slice(-3000) }) };
+  const tests = block.code.does("looks for faults", check), retests = block.code.does("looks at the edit", check);
+  ```
+- **Several checkers, one answer.** `block.join` waits for one answer of every square whose arrow leads to it and puts all their words together under their names. It has two forms:
+
+  ```ts
+  // marks: every checker marks in the same series what is to be made again, or nothing; one thing marked by two goes back once
+  const fit = block.parcel("Is it the task", { pick: [0, 5], of: sketches, text: true }), able = block.parcel("Can it be made", { pick: [0, 5], of: sketches, text: true });
+  const sums = block.join("sums up the remarks", { some: redraw, none: ready });      // redraw = { revise: sketches, text: true }, ready = { text: true }
+  // words: every checker has two ways into it, one parcel that refuses and one that says all is well; the parcel it chooses is its vote
+  const bad = block.parcel("Faults", { text: true }), ok = block.parcel("Checked", { text: true });
+  const joins = block.join("sums up the tests", { some: mend, none: clean, reject: [bad], pass: [ok] });
+  block.arrow(eva, joins, bad); block.arrow(eva, joins, ok); block.arrow(leo, joins, bad); block.arrow(leo, joins, ok);
+  ```
+
+  `some` goes on when anybody marked or refused, else `none`. What the words say decides nothing: "all fine" written in [Faults] is a refusal, so say in the prompts which parcel means what. What comes with `context: true` has no
+  vote. An answer that is missing, or marks on an earlier version of the series, stop the call, and you are told whose. Inside a "for each" it is `one.join`.
+- On the scheme, in the calls and in what you read such a square stands under the name Focus. No participant may have that name.
 - The user sees the exact commands before the first run and agrees to them once. If a script named in a command, or the scripts of package.json, change, they are asked again, in the middle of a run
   too.
 - If it fails (no such program, an error in your code), the call stands and you are woken: correct what is wrong outside, `workflow_answer(call)` runs it again.

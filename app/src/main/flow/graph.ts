@@ -1,10 +1,15 @@
 // A scheme as a graph: which arrows lead back, what is above a square, circles that nothing would stop.
-import type { FlowArrow, FlowFault, FlowScheme } from "../../flowTypes";
+import type { FlowArrow, FlowFault, FlowScheme, FlowSquare } from "../../flowTypes";
 
 /** Who stands in a square without an AI. */
 export const CODE = "code";
 /** ... and in one that does a scheme of its own for each thing. */
 export const EACH = "each";
+/** Who does a square, as it is told to the AIs and the user: without an AI it is Focus itself; "": the user. */
+export const doneBy = (q: Pick<FlowSquare, "who" | "team">) => q.team?.join(" + ") ?? (q.who === CODE ? "Focus" : q.who);
+
+/** Every square there is, those inside of a "for each" too. */
+export const allSquares = (s: FlowScheme): FlowSquare[] => s.squares.flatMap((q) => [q, ...(q.each ? allSquares(q.each.scheme) : [])]);
 
 type Arrows = Pick<FlowArrow, "id" | "from" | "to">[];
 
@@ -36,6 +41,9 @@ function dominators(arrows: Arrows, points: string[]): Map<string, Set<string>> 
 type Way = FlowArrow & { thenOf?: FlowArrow };
 export const withThen = (arrows: FlowArrow[]): Way[] =>
   arrows.flatMap((a): Way[] => (a.then ? [a, { ...a, id: `${a.id}!`, to: a.then, back: a.backThen, thenOf: a }] : [a]));
+
+/** The arrows that wake a square, past a full valve too: who answers there stands at their beginnings. */
+export const wakersOf = (s: FlowScheme, square: string): FlowArrow[] => withThen(s.arrows.filter((a) => !a.context)).filter((a) => a.to === square);
 
 /** Marks the arrows that lead back and finds what is wrong with the circles. An arrow leads back when every way to its beginning
  *  goes through its end: this does not depend on the order in which the scheme is written. */

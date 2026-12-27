@@ -1,10 +1,11 @@
 // A scheme and its run told in words, for the AIs: they do not see the Workflow frame.
 import type { FlowArrow, FlowBuild, FlowCall, FlowFault, FlowGiven, FlowRun, FlowScheme } from "../../flowTypes";
 import { begin, give, givenOf, holds, squareOf, toAsk, waysOut } from "./engine";
+import { above, allSquares, doneBy } from "./graph";
 
 const KIND = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
 /** A square by its participant and what it does. */
-export const label = (s: FlowScheme, id: string) => { const q = squareOf(s, id); return q ? `"${q.each ? "for each" : q.team?.join(" + ") ?? (q.who || "user")}: ${q.what}"` : id; };
+export const label = (s: FlowScheme, id: string) => { const q = squareOf(s, id); return q ? `"${q.each ? "for each" : doneBy(q) || "user"}: ${q.what}"` : id; };
 
 const arrowLine = (s: FlowScheme, a: FlowArrow) => `${label(s, a.from)} -> ${label(s, a.to)} [${a.parcel}]` +
   [a.back ? "back" : "", a.context ? "context, wakes nobody" : "", a.rounds ? `at most ${a.rounds} round(s), then ${label(s, a.then!)}` : "", a.button ? `button "${a.button}"` : ""]
@@ -15,8 +16,9 @@ export function schemeWords(s: FlowScheme): string {
     ...(s.ais.length || !s.squares.some((q) => q.who) ? [] : ["(inside)"]),
     `AIs: ${s.ais.map((a) => `${a.name} (${KIND[a.kind]}${a.model ? `, ${a.model}` : ""}${a.effort ? `, effort ${a.effort}` : ""}${a.tier ? `, ${a.tier}` : ""}${a.memory === "call" ? ", remembers nothing between calls" : a.memory ? ", a new conversation for each thing" : ""}${a.copies ? `, ${a.copies} copies` : ""}${a.allow ? `, may without a question: ${a.allow.join(", ")}` : ""})`).join(", ") || "none"}.`,
     `Input [${s.input}]: ${holds(s.parcels.find((p) => p.name === s.input)!)}.`,
+    ...(s.stages ? ["Stages and their squares, as they are written:", ...s.stages.map((x, i) => `  ${i + 1}. ${x.name}: ${s.squares.filter((q) => q.stage === x.name).map((q) => label(s, q.id)).join(", ")}`)] : []),
     ...s.arrows.map((a) => arrowLine(s, a)),
-    ...[...s.squares, ...s.squares.flatMap((q) => q.each?.scheme.squares ?? [])].flatMap((q) => (q.team ? [`"${q.team.join(" + ")}: ${q.what}" is done together: they talk it over in a chat of their own, up to ${q.says} messages a call, ${q.who} gives the common result.`] : [])),
+    ...allSquares(s).flatMap((q) => (q.team ? [`"${q.team.join(" + ")}: ${q.what}" is done together: they talk it over in a chat of their own, up to ${q.says} messages a call, ${q.who} gives the common result.`] : [])),
     ...s.squares.flatMap((q) => (q.each ? [`Inside "for each: ${q.what}", for every file or line of [${q.each.of}], ${q.each.atOnce} at once; one of them is [${q.each.item}]; all that comes out is [${q.each.all}]:`,
       ...q.each.scheme.arrows.map((a) => `  ${arrowLine(q.each!.scheme, a)}`)] : []))].join("\n");
 }
@@ -43,11 +45,21 @@ export function runWords(s: FlowScheme, r: FlowRun): string {
     const own = squareOf(s, c.square)!.each!.scheme, open = x.run?.calls.filter((y) => y.state !== "done") ?? [], out = x.run?.givens.at(-1);
     return `    ${x.key}: ${!x.run ? "its turn has not come" : x.run.state === "done" ? `through, ${x.run.calls.length} calls${out ? `, ${givenWords(out, 120).replace(/\n\s*/g, " ")}` : ""}` : open.map((y) => line(own, x.run!, y).slice(2)).join("; ") || "goes on"}`;
   });
-  return [head, "Calls:", ...r.calls.flatMap((c) => [line(s, r, c), ...inside(c)]),
+  const stages = s.stages?.map((x, i) => {
+    const all = r.calls.filter((c) => squareOf(s, c.square)?.stage === x.name), on = all.filter((c) => c.state !== "done"), last = (id: string) => r.calls.filter((c) => c.square === id).at(-1)?.id ?? 0;
+    const old = !on.length && s.squares.some((q) => q.stage === x.name && last(q.id) && above(s, q.id).some((u) => squareOf(s, u)!.stage !== x.name && last(u) > last(q.id)));
+    return `${i + 1}. ${x.name}: ${!all.length ? "its turn has not come" : old ? "of an earlier round, the work above it has begun anew" : !on.length ? "done" : on.some((c) => c.trouble) ? "stands" : on.every((c) => c.state === "open" && !squareOf(s, c.square)!.who) ? "waits for the user" : "at work"}`;
+  });
+  return [head, ...(stages ? [`Stages: ${stages.join("; ")}.`] : []), "Calls:", ...r.calls.flatMap((c) => [line(s, r, c), ...inside(c)]),
     "Parcels:", ...r.givens.map((g) => `- ${g.from === "start" ? "" : `${label(s, g.from)}: `}${givenWords(g)}`), ...(valves.length ? ["Valves:", ...valves] : [])].join("\n");
 }
 
 const MOST = 60; // calls of a trial
+/** Of the ways on from a square the one that was taken least so far: a trial comes out of a circle of the user's too. */
+export const least = (r: FlowRun, square: string, outs: string[]): string => {
+  const times = (p: string) => r.givens.filter((g) => g.from === square && g.parcel === p).length;
+  return outs.reduce((a, b) => (times(b) < times(a) ? b : a));
+};
 /** Plays a scheme with stand-ins that give empty parcels, no AI is started: once straight down, once with every return taken as long
  *  as the valves let it, once with one return from each square, so that the circles further down have their turn too. The scheme's own
  *  code (onCall, onGive) is not run. */
@@ -75,17 +87,18 @@ export function trial(whole: FlowScheme): string {
     if (r.state === "running") lines.push(`…still going after ${MOST} calls: the count below is not whole`); else lines.push("The work left the block.");
     for (const c of r.calls) if (c.state !== "waiting" && !c.square.startsWith("each/")) { const q = squareOf(s, c.square)!; for (const who of q.team ?? [q.who || "the user"]) times.set(who, (times.get(who) ?? 0) + 1); }
     if (s !== whole) return { title, lines: lines.map((l) => (l === "The work left the block." ? "It is through." : l)), ok: r.state === "done" };
-    if (times.has("code")) { const n = times.get("code")!; times.delete("code"); times.set("code (no AI)", n); }
+    if (times.has("code")) { const n = times.get("code")!; times.delete("code"); times.set("Focus (no AI)", n); }
     lines.push(`Calls on this way${s.squares.some((q) => q.each) ? ` (a "for each" counted with ${TWO} things)` : ""}: ${[...times].map(([who, n]) => `${who} ${n}`).join(", ")}.`);
     return { title, lines, ok: r.state === "done" };
   };
   const returns = (s: FlowScheme, c: FlowCall, name: string) => s.arrows.some((a) => a.from === c.square && a.parcel === name && a.back && !a.context);
-  const straight = play("Straight down", (c, _r, outs, s) => outs.find((o) => !returns(s, c, o)) ?? outs[0]);
+  const onward = (s: FlowScheme, c: FlowCall, r: FlowRun, outs: string[]) => { const on = outs.filter((o) => !returns(s, c, o)); return least(r, c.square, on.length ? on : outs); };
+  const straight = play("Straight down", (c, r, outs, s) => onward(s, c, r, outs));
   /** once: who returns the work a single time (the user always does). */
   const around = (title: string, once: (who: string) => boolean) => {
     const did = new Map<FlowRun, Set<string>>();
     return play(title, (c, r, outs, s) => {
-      const back = outs.find((o) => returns(s, c, o)), on = outs.find((o) => !returns(s, c, o)) ?? outs[0], mine = did.get(r) ?? new Set<string>();
+      const back = outs.find((o) => returns(s, c, o)), on = onward(s, c, r, outs), mine = did.get(r) ?? new Set<string>();
       if (!back || (once(squareOf(s, c.square)!.who) && mine.has(c.square))) return on;
       did.set(r, mine.add(c.square));
       return back;

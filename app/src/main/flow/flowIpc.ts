@@ -19,7 +19,7 @@ export function registerFlowIpc() {
   ipcMain.handle("flow-say", (_e, id: string, square: string, call: number | undefined, text: string, files: unknown) =>
     sayByPerson(String(id), String(square), call === undefined ? undefined : Number(call), String(text ?? ""), puts(files)));
   ipcMain.on("flow-reveal", (_e, id: string, file: string) => { const t = tabs.get(String(id)); if (t && inFolder(t.home, String(file))) shell.showItemInFolder(String(file)); });
-  ipcMain.on("flow-consent", (_e, id: string, yes: boolean) => void flowConsent(String(id), yes === true));
+  ipcMain.on("flow-consent", (_e, id: string, yes: boolean, no: number) => void flowConsent(String(id), yes === true, Number(no)));
   // a run that Focus's end interrupted: what would be made again; "" or why it does not go on
   ipcMain.handle("flow-cut", (_e, id: string) => cutCalls(String(id)));
   ipcMain.handle("flow-resume", async (_e, id: string) => { const t = tabs.get(String(id)), l = t && await resumeRun(t); return typeof l === "string" ? l : ""; });

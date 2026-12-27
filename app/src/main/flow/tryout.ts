@@ -2,11 +2,12 @@
 // checks as in a run, the calls are shown as their participants would read them. No AI is started, no program of a square runs.
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowCall, FlowFile, FlowKind, FlowParcel, FlowRun, FlowScheme } from "../../flowTypes";
+import type { FlowCall, FlowFault, FlowFile, FlowKind, FlowParcel, FlowRun, FlowScheme } from "../../flowTypes";
 import { asked, begin, type Gift, give, givenOf, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
-import { CODE } from "./graph";
+import { CODE, doneBy } from "./graph";
+import { joined } from "./join";
 import type { Scheme } from "./scheme";
-import { faultLine, label } from "./words";
+import { faultLine, label, least } from "./words";
 import { callWords } from "./workerWords";
 
 /** A step of a script: who answers (its square's words or its name), what it gives; expect "refused": the check is to turn it down. */
@@ -40,6 +41,8 @@ class Stage {
   }
   end() { fs.rmSync(this.dir, { recursive: true, force: true }); }
 }
+/** What a square that sums up others gives, or what is wrong with their answers. */
+const summed = (s: FlowScheme, r: FlowRun, c: FlowCall): { value?: Gift; fault?: FlowFault } => { try { return { value: joined(s, r, c) }; } catch (e) { return { fault: { text: e instanceof Error ? e.message : String(e) } }; } };
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
 /** The scheme's own code on stand-ins, along the way straight down. */
@@ -64,11 +67,11 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
         lines.push(x.fault ? `onCall of ${who}: ${faultLine(x.fault, file)}` : `onCall of ${who}: ${note || refs.length ? `adds "${cut(note.replace(/\s+/g, " "), 120)}"${refs.length ? `, files: ${refs.join(", ")}` : ""}` : "adds nothing"}`);
       }
       if (q.code) {
-        const x = await scheme.code("run", r, c, undefined, q.code.argv ? { code: 0, ok: true, timedOut: false, seconds: 1, text: "(the program is not run in a try)" } : undefined);
-        const v = x.value as { parcel?: string | { name: string }; text?: string; files?: (string | { name: string })[]; pick?: number[] } | undefined, name = typeof v?.parcel === "string" ? v.parcel : v?.parcel?.name;
+        const x: { value?: unknown; fault?: FlowFault } = q.code.join ? summed(s, r, c) : await scheme.code("run", r, c, undefined, q.code.argv ? { code: 0, ok: true, timedOut: false, seconds: 1, text: "(the program is not run in a try)" } : undefined);
+        const v = x.value as { parcel?: string | { name: string }; text?: string; files?: (string | { name: string })[]; pick?: number[]; picked?: number[] } | undefined, name = typeof v?.parcel === "string" ? v.parcel : v?.parcel?.name;
         if (x.fault) lines.push(`code of ${who}: ${faultLine(x.fault, file)}`);
         else {
-          gift = { parcel: name ?? "", text: v?.text, files: (v?.files ?? []).map((f) => stage.file(typeof f === "string" ? f : f.name)), picked: v?.pick };
+          gift = { parcel: name ?? "", text: v?.text, files: (v?.files ?? []).map((f) => stage.file(typeof f === "string" ? f : f.name)), picked: v?.picked ?? v?.pick };
           const no = refusal(s, r, c, gift);
           lines.push(no ? `ERROR code of ${who} returned what cannot be taken: ${no}` : `code of ${who}: on stand-ins gives [${name}]${gift.text ? ` "${cut(gift.text.replace(/\s+/g, " "), 100)}"` : ""}`);
           if (no) gift = undefined;
@@ -76,7 +79,7 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
       }
       if (showCalls && q.who && !q.code && !shown.has(q.id)) { shown.add(q.id); lines.push(`--- the first call of ${who}, as it reads it:\n${cut(callWords(s, r, c, "<the folder of the call>", { note, refs }), 2500)}\n---`); }
       // on it goes: down, whatever the code would have chosen on made-up data
-      const on = outs.find((p) => !back(c, p.name)) ?? outs[0];
+      const down = outs.filter((p) => !back(c, p.name)), to = least(r, c.square, (down.length ? down : outs).map((p) => p.name)), on = outs.find((p) => p.name === to)!;
       if (!gift || back(c, gift.parcel)) gift = stage.gift(s, r, on);
       const no = refusal(s, r, c, gift);
       if (no) { lines.push(`ERROR ${who} could never give [${gift.parcel}]: ${no}`); break; }
@@ -105,7 +108,7 @@ export async function trySteps(scheme: Scheme, file: string, home: string, kindO
     for (const [i, x] of steps.entries()) {
       const calls = toAsk(s, r);
       for (const c of calls) c.state = "open";
-      const open = r.calls.filter((c) => c.state === "open"), low = x.at.trim().toLowerCase(), c = open.find((y) => { const q = squareOf(s, y.square)!; return [q.what, q.who || "user", `${q.who || "user"}: ${q.what}`].some((w) => w.toLowerCase() === low); });
+      const open = r.calls.filter((c) => c.state === "open"), low = x.at.trim().toLowerCase(), c = open.find((y) => { const q = squareOf(s, y.square)!; const who = doneBy(q) || "user"; return [q.what, who, `${who}: ${q.what}`].some((w) => w.toLowerCase() === low); });
       const say = (ok: boolean, text: string) => { if (!ok) bad++; lines.push(`${i + 1}. ${ok ? "ok" : "NOT AS EXPECTED"}: ${text}`); };
       if (!c) { say(false, `"${x.at}" is not called now. Open: ${open.map((y) => label(s, y.square)).join(", ") || `nothing, the run is ${r.state}`}.`); break; }
       const q = squareOf(s, c.square)!, name = x.parcel.replace(/^\[(.*)\]$/, "$1"), gift: Gift = { parcel: name, text: x.text, files: (x.files ?? []).map(real(name)), picked: x.pick ?? [] };
@@ -114,10 +117,18 @@ export async function trySteps(scheme: Scheme, file: string, home: string, kindO
       const refused = x.expect === "refused";
       if (no) { say(refused, `${label(s, q.id)} gives [${gift.parcel}]: turned down: ${no}`); if (!refused) break; continue; }
       if (refused) { say(false, `${label(s, q.id)} gives [${gift.parcel}]: taken, a refusal was expected`); break; }
-      const g = give(s, r, c, gift), next = r.state === "running" ? toAsk(s, r).map((y) => label(s, y.square)) : [];
-      say(true, `${label(s, q.id)} gives [${g.parcel}]${g.files.length ? ` with ${g.files.map((f, k) => f.name + (g.fresh?.includes(k + 1) ? " (new)" : "")).join(", ")}` : ""}. ${r.state === "running" ? `Now: ${next.join(", ") || "nobody"}` : "The work left the block"}`);
+      const g = give(s, r, c, gift), sums: string[] = [];
+      // what the answers of others come to is worked out here as in a run
+      for (let y = toAsk(s, r).find((z) => squareOf(s, z.square)!.code?.join); y; y = toAsk(s, r).find((z) => squareOf(s, z.square)!.code?.join)) {
+        const v = summed(s, r, y), no_ = v.fault?.text ?? refusal(s, r, { ...y, state: "open" }, v.value!);
+        if (no_) { sums.push(`${label(s, y.square)} stands: ${no_}`); break; }
+        const to = give(s, r, y, v.value!);
+        sums.push(`${label(s, y.square)} gives [${to.parcel}]${to.files.length ? ` with ${to.files.map((f) => f.name).join(", ")}` : ""}`);
+      }
+      const next = r.state === "running" ? toAsk(s, r).map((y) => label(s, y.square)) : [];
+      say(true, `${label(s, q.id)} gives [${g.parcel}]${g.files.length ? ` with ${g.files.map((f, k) => f.name + (g.fresh?.includes(k + 1) ? " (new)" : "")).join(", ")}` : ""}. ${sums.map((x_) => `${x_}. `).join("")}${r.state === "running" ? `Now: ${next.join(", ") || "nobody"}` : "The work left the block"}`);
     }
-    const codes = r.calls.filter((c) => c.state !== "done" && squareOf(s, c.square)!.who === CODE).length;
+    const codes = r.calls.filter((c) => c.state !== "done" && squareOf(s, c.square)!.who === CODE && !squareOf(s, c.square)!.code?.join).length;
     if (codes) lines.push("(A square of code gives nothing by itself here: write its answer as a step too.)");
   } finally { stage.end(); }
   return `${bad ? "The script did not go as expected." : "The script went as expected."}\n${lines.join("\n")}\nNot looked at: whether an AI understands its words, whether the programs are there.`;

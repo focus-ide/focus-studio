@@ -22,8 +22,9 @@ export interface FlowAi {
 /** One thing a participant does: a call of it. who: an AI's name, "" = the person. shows: parcels put before it as they are at the
  *  call. asks, checks: the scheme's own code runs before the call and on what was given.
  *  showsAll: parcels put before it with everything given under their names; wait: the user did not answer for so long, then this parcel goes.
+ *  stage: the part of the work it belongs to.
  *  team: it is done by several AIs that talk it over in the square's chat, who among them gives the parcel; says: so many messages of AIs a call may have there. */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; at: FlowAt }
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -33,15 +34,19 @@ export interface FlowSub { key: string; text: string; files: FlowFile[]; run?: F
 /** What came out of one thing. */
 export interface FlowPart { key: string; text: string; files: FlowFile[] }
 /** A square without an AI (who: "code"): the scheme's own code works out what it gives; with argv Focus runs that program first, the user
- *  has agreed to it. in: where it runs; timeout: seconds. */
-export interface FlowCode { argv?: string[]; in?: "project" | "tab" | "call"; timeout?: number }
+ *  has agreed to it. in: where it runs; timeout: seconds. join: no code, it brings the answers of several checkers together. */
+export interface FlowCode { argv?: string[]; in?: "project" | "tab" | "call"; timeout?: number; join?: FlowJoin }
+/** some: goes on when anybody marked something, or gave a parcel of reject; none: when nobody did. Without reject and pass every answer is a choice of
+ *  things of one series. */
+export interface FlowJoin { some: string; none: string; reject?: string[]; pass?: string[] }
 /** Carries one parcel. from: a square's id or "start"; to: a square's id or "end".
  *  rounds: the valve - the parcel that is the rounds-th to come goes to `then` instead. context: it comes along, it wakes nobody.
  *  back: it leads up, backThen: its way to `then` does (both found by the build). button: the person's button for it. */
 export interface FlowArrow {
   id: string; from: string; to: string; parcel: string; rounds?: number; then?: string; button?: string; context?: true; back?: true; backThen?: true; at: FlowAt;
 }
-export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[] }
+/** stages: the parts of the work in their order, for the eye alone: the work goes along the arrows. Every square is in one of them, or there are none. */
+export interface FlowScheme { block: string; input: string; parcels: FlowParcel[]; ais: FlowAi[]; squares: FlowSquare[]; arrows: FlowArrow[]; stages?: { name: string; at: FlowAt }[] }
 
 /** What is wrong in a scheme's file, or worth a look (warn). */
 export interface FlowFault extends Partial<FlowAt> { text: string; warn?: true }
@@ -95,8 +100,8 @@ export interface FlowShot {
   workers: Record<string, MemberInfo>;
   /** Whose limits its AIs spend, by their names: of those not called yet too. */
   accounts: Record<string, AiPick>;
-  /** The run waits for the user's word: what its AIs want to do without a question. */
-  consent?: FlowRights[];
+  /** The run waits for the user's word: what its AIs want to do without a question. no: of this very request, the answer names it. */
+  consent?: { no: number; rights: FlowRights[] };
 }
 /** What an AI of a scheme asks to do without a question: "web", or commands by their beginnings. */
 export interface FlowRights { who: string; kind: MemberKind | "code"; what: string[]; /** Of the scripts it runs: other contents are asked about anew. */ seal?: string }

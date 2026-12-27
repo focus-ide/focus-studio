@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { addTab, main, tmp } = require("./setup");
-const { beginWith, templateCall, templateWords } = main("tabs/templates");
+const { beginWith, templateCall, templateLine, templateWords } = main("tabs/templates");
 const { tabState } = main("chat/chatState");
 const { tabRoot } = main("flow/places");
 const { rulesFor } = main("members/agentRules");
@@ -58,5 +58,28 @@ test("a new template is empty; a tab kept as one opens so: frames, the chat's si
   beginWith("Doors of the castle", s3, path.join(tmp, "third"));
   assert.equal(fs.readFileSync(path.join(tabRoot(path.join(tmp, "third")), "Doors.ts"), "utf8"), "// v2");
   assert.match(templateWords(s3), /Ask for the size first/);
+  // what the workflow brings along goes with it, and what does not is told of
+  const own = tabRoot(t.home), carried = path.join(tmp, "carried");
+  for (const [dir, file] of [["Doors", "check.js"], ["bits", "a.png"]]) { fs.mkdirSync(path.join(own, dir)); fs.writeFileSync(path.join(own, dir, file), "x"); }
+  assert.match(call({ name: "Doors of the castle" }), /the files of its folder workflow\/Doors\/ \(check\.js\)/);
+  beginWith("Doors of the castle", {}, carried);
+  assert.equal(fs.readFileSync(path.join(tabRoot(carried), "Doors", "check.js"), "utf8"), "x");
+  fs.writeFileSync(path.join(own, "Doors.ts"), 'const a = "workflow/bits/a.png", b = "workflow/Doors/check.js", c = "workflow/runs/1";');
+  assert.match(call({ name: "Doors of the castle" }), /ATTENTION: the workflow names workflow\/bits\/, which/);
+  // what cannot be copied whole is not saved, the version before stands; and is not opened, nor another scheme of its name
+  fs.symlinkSync(tmp, path.join(own, "Doors", "out"), "junction");
+  assert.match(call({ name: "Doors of the castle", about: "other" }), /^Not saved, the template stands as it was: out is no plain file/);
+  // Focus ended between the two moves of a saving: the version before is there again
+  fs.renameSync(path.join(tmp, "data", "plugins", "template", "Doors of the castle"), path.join(tmp, "data", "plugins", "template", ".Doors of the castle.old"));
+  assert.match(call({ name: "Doors of the castle", about: "other" }), /the template stands as it was/);
+  const root = path.join(tmp, "data", "plugins", "template"), s4 = {}, s5 = {}, half = path.join(tmp, "half");
+  assert.deepEqual(fs.readdirSync(root), ["Doors of the castle"]);
+  beginWith("Doors of the castle", s4, path.join(tmp, "whole"));
+  assert.deepEqual([s4.flow, s4.templateFault, JSON.parse(fs.readFileSync(path.join(root, "Doors of the castle", "template.json"), "utf8")).about], ["Doors", undefined, "doors"]);
+  fs.symlinkSync(tmp, path.join(root, "Doors of the castle", "Doors", "out"), "junction");
+  beginWith("Doors of the castle", s5, half);
+  assert.deepEqual([s5.flow, fs.existsSync(path.join(tabRoot(half), "Doors.ts")), fs.existsSync(path.join(tabRoot(half), "Doors"))], [undefined, false, false]);
+  assert.match(templateLine(s5), /open without its workflow[\s\S]*out is no plain file/);
+  assert.match(templateWords(s5), /ITS WORKFLOW IS NOT HERE/);
   assert.equal(beginWith("none such", {}, home), undefined);
 });

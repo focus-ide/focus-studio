@@ -37,13 +37,18 @@ interface AiSquare extends PersonSquare {
   /** Your code before the call: a note to it, and files to look at. */
   onCall(note: (call: Call) => string | { note?: string; refs?: string[] } | undefined | void | Promise<string | { note?: string; refs?: string[] } | undefined | void>): void;
 }
-/** What a program that Focus ran has done; text: the end of what it said (all of it lies in output.txt of the call's folder). */
+/** What a program that Focus ran has done; text: what it said, up to a million signs from the end (all of it lies in output.txt of the call's folder). */
 interface Ran { code: number | null; ok: boolean; timedOut: boolean; seconds: number; text: string }
 /** What a square of code gives. files: names of files in the call's folder, or new ones with their text. */
 interface Worked { parcel: Parcel; text?: string; files?: (string | { name: string; text: string })[]; pick?: number[] }
 type CodeOptions =
   | { run: (call: Call) => Worked | Promise<Worked>; shows?: Parcel[] }
   | { command: string[]; exit: (call: Call, ran: Ran) => Worked | Promise<Worked>; in?: "project" | "tab" | "call"; timeout?: number; shows?: Parcel[] };
+
+/** some: goes on when anybody marked something or refused, none: when nobody did. Without reject and pass every checker marks in one series what is to be made again,
+ *  { pick: [0, 5], of: series }; with them the parcel it chose is its vote: one of reject, or one of pass. */
+type JoinOptions = { some: Parcel; none: Parcel; shows?: Parcel[] } & ({ reject?: undefined; pass?: undefined } | { reject: Parcel[]; pass: Parcel[] });
+interface Stage { readonly name: string }
 
 interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[] }): S }
 interface TeamOptions {
@@ -90,6 +95,7 @@ interface One {
   readonly item: Parcel;
   readonly person: Person;
   readonly code: { does(what: string, options: CodeOptions): Square };
+  join(what: string, options: JoinOptions): Square;
   parcel(name: string, content?: Content): Parcel;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
 }
@@ -100,15 +106,23 @@ interface Block {
   all(parcel: Parcel): AllOf;
   /** Without an AI: your code, or a program the user agreed to. */
   readonly code: { does(what: string, options: CodeOptions): Square };
+  /** Without an AI: one answer of every square that leads to it, their words together under their names. */
+  join(what: string, options: JoinOptions): Square;
+  /** The squares told after it belong to this stage, until the next one: the scheme shows the stages, each opens while its work goes on. */
+  stage(name: string): Stage;
   input(name: string, content?: Content): Parcel;
   parcel(name: string, content?: Content): Parcel;
   ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
-  /** 2 to 6 AIs that do a square together: they talk it over in its chat, one of them gives the common result. */
+  /** 2 to 6 AIs that solve ONE task together, each of them all of it: they talk every point over in the square's chat, one of them gives the common result. */
   team(members: Participant<AiSquare>[], options?: TeamOptions): Participant<AiSquare>;
   arrow(from: Square, to: Square, parcel: Parcel, options?: ArrowOptions): void;
   /** A small scheme for every file, or every line, of a parcel. all: what came out of them, in order. */
   each(name: string, options: { of: Parcel; item?: string; atOnce?: number }, tell: (one: One) => void): Square & { readonly all: Parcel };
 }
-interface Flow { block(name: string): Block }
+interface Flow {
+  block(name: string): Block;
+  /** The scheme's own folder, of its name, beside its file: what it brings along. In a run it is the copy that run took. In a command: {folder}. */
+  readonly folder: string;
+}
 
 declare function require(name: "fs" | "fs/promises" | "path" | "crypto" | "zlib" | "util" | "url" | "buffer" | "assert"): any;

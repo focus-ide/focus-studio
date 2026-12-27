@@ -1,5 +1,5 @@
 // The process a scheme's file runs in: builds the scheme, then answers for its own code (onCall, onGive) as long as the run goes.
-// It may read the tab's folder, and that is all: it is started without the right to write files or start programs (scheme.ts), and
+// It may read the tab's folder and that of the scheme, and that is all: it is started without the right to write files or start programs (scheme.ts), and
 // locked() takes the network away. Not part of main.ts: compiled by itself (tsconfig.json).
 import dgram from "dgram";
 import dns from "dns"; // (the module itself: "* as" gives a copy, and closing that one closes nothing)
@@ -24,7 +24,7 @@ function locked() {
 }
 
 /** From scheme.ts: build this file; run its code for a call, or on what was given in it. */
-export type SchemeOrder = { op: "build"; source: string } |
+export type SchemeOrder = { op: "build"; source: string; name: string; folder: string } |
   { op: "code"; id: number; on: "call" | "give" | "run"; call: FlowCall; square: string; came: FlowGiven[]; givens: FlowGiven[]; given?: FlowGiven; ran?: Ran; before?: FlowGiven[] };
 export type SchemeReply = { op: "built"; build: FlowBuild } | { op: "answer"; id: number; value?: unknown; fault?: FlowFault };
 
@@ -38,7 +38,7 @@ locked();
 own.on("message", async (o: SchemeOrder) => {
   if (o.op === "build") {
     source = o.source;
-    built = build(o.source);
+    built = build(o.source, o.name, o.folder);
     return tell({ op: "built", build: { scheme: built.scheme, faults: built.faults } });
   }
   try {

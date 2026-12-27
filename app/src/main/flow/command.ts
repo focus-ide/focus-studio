@@ -6,21 +6,30 @@ import * as path from "path";
 import type { FlowCode } from "../../flowTypes";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import type { Ran } from "./build";
+import { printsOf } from "./places";
 
-const TAIL = 12_000, MOST_KEPT = 5_000_000;
+/** So much of what a program says goes to the scheme's code; so much of that into a parcel; so much is kept in its file. */
+const TAIL = 1_000_000, TOLD = 12_000, MOST_KEPT = 5_000_000;
 
-/** Its words with the places filled in: {dir}, {file:Parcel}, {files:Parcel}. files: of the last parcel of that name. */
-export function filled(argv: string[], dir: string, files: (parcel: string) => string[]): string[] {
+/** A parcel's text with all that a program said in it: the end is enough, the whole lies in its file. */
+export const told = (text: string, said: string) => (said.length > TOLD ? text.split(said).join(`(the beginning is in output.txt)\n${said.slice(-TOLD)}`) : text);
+
+/** Its words with the places filled in: {dir}, {folder}, {file:Parcel}, {files:Parcel}. folder: the scheme's own; files: of the last parcel of that name. */
+export function filled(argv: string[], dir: string, folder: string, files: (parcel: string) => string[]): string[] {
   return argv.flatMap((w) => {
     const all = /^\{files:([^}]*)\}$/.exec(w);
     if (all) return files(all[1]);
-    return [w.replace(/\{dir\}/g, () => dir).replace(/\{files?:([^}]*)\}/g, (_m, p: string) => files(p)[0] ?? "")];
+    return [w.replace(/\{dir\}/g, () => dir).replace(/\{folder\}/g, () => folder).replace(/\{files?:([^}]*)\}/g, (_m, p: string) => files(p)[0] ?? "")];
   });
 }
 
-/** What the scripts it names hold (and those of package.json, when npm and its like run them): the user agreed to these very ones. */
-export function sealOf(code: FlowCode, cwd: string): string {
+/** It works with what lies in the scheme's own folder. */
+export const usesFolder = (code?: FlowCode) => !!code?.argv?.some((w) => w.includes("{folder}"));
+/** What the scripts it names hold (and those of package.json, when npm and its like run them; and all of the scheme's own folder, when it works with
+ *  that): the user agreed to these very ones. */
+export function sealOf(code: FlowCode, cwd: string, folder: string): string {
   const sum = createHash("sha1"), argv = code.argv ?? [];
+  if (usesFolder(code)) try { sum.update(JSON.stringify(printsOf(folder))); } catch { /* there is none: the run does not begin */ }
   for (const w of argv) try { const f = path.resolve(cwd, w); if (!w.includes("{") && fs.statSync(f).isFile() && fs.statSync(f).size < 50_000_000) sum.update(`${w}\0`).update(fs.readFileSync(f)); } catch { /* not a file */ }
   if (/^(npm|npx|pnpm|yarn|bun)$/i.test(argv[0] ?? "")) try { sum.update(JSON.stringify(JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8")).scripts ?? {})); } catch { /* none */ }
   return sum.digest("hex");
