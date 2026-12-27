@@ -30,7 +30,7 @@ export class PersonSquare {
 
     const over = call.came.find((c) => c.over);
     if (over) this.root.append(h("div", "flow-over", t("flow.overYou", { no: over.over! })));
-    const pick = outs.find((o) => o.content.pick), from = pick && (seen.find((g) => g.parcel === pick.content.of) ?? r.givens.filter((g) => g.parcel === pick.content.of).at(-1));
+    const pick = outs.find((o) => o.content.pick), from = pick && (seen.filter((g) => g.parcel === pick.content.of).reduce<FlowGiven | undefined>((a, b) => (!a || b.no > a.no ? b : a), undefined) ?? r.givens.filter((g) => g.parcel === pick.content.of).at(-1));
     for (const g of [...(from && !seen.includes(from) ? [from] : []), ...seen]) {
       const box = h("div", "flow-came");
       if (seen.length > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));

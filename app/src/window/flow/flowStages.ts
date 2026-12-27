@@ -31,7 +31,8 @@ export function stagesOf(s: FlowScheme): { outer: Drawn; stages: Stage[] } | und
   const at = new Map(s.squares.map((q) => [q.id, `${STAGE}/${q.stage}`])), place = (id: string) => at.get(id) ?? id;
   const across = s.arrows.flatMap((a): Way[] => {
     const from = place(a.from), to = place(a.to), then = a.then && place(a.then);
-    if (from !== to) return [{ ...a, from, to, then: then === from ? undefined : then, button: undefined }];
+    // (a valve whose other way stays in its stage is drawn there: here it is an arrow like the others)
+    if (from !== to) return [{ ...a, from, to, button: undefined, ...(then && then !== from ? { then } : { rounds: undefined, then: undefined }) }];
     return then && then !== from ? [past(a, from, then)] : [];
   });
   const stages = s.stages.map(({ name }, i): Stage => {
@@ -39,8 +40,10 @@ export function stagesOf(s: FlowScheme): { outer: Drawn; stages: Stage[] } | und
     // what leads back goes out at the upper edge and comes in at the lower one
     const ways = s.arrows.flatMap((a): Way[] => {
       const from = here(a.from), to = here(a.to), then = !!a.then && here(a.then);
+      const { rounds: _n, then: _t, button, ...plain } = a;
+      // a valve stands once: here, or where the stages are drawn when both of its ways lead out of this one
+      if (from && a.then && !to && !then) return [{ ...plain, ...(button ? { button } : {}), to: a.back ? "start" : "end" }, ...(!!a.back !== !!a.backThen ? [past(a, a.from, a.backThen ? "start" : "end")] : [])];
       if (from) return [{ ...a, to: to ? a.to : a.back ? "start" : "end", ...(a.then && !then ? { then: a.backThen ? "start" : "end" } : {}) }];
-      const { rounds: _n, then: _t, button: _b, ...plain } = a;
       return [...(to ? [{ ...plain, from: a.back ? "end" : "start" }] : []), ...(then ? [past(a, a.backThen ? "end" : "start", a.then!)] : [])];
     });
     const { arrows, of } = merged(ways, false), alone = (end: "from" | "to", x: string) => { const l = arrows.filter((a) => a[end] === x && !a.back); return l.length === 1 && !l[0].rounds ? [l[0].id] : []; };
@@ -57,13 +60,16 @@ function above(s: FlowScheme, square: string): Set<string> {
   return seen;
 }
 
+/** The calls of a run that are not done, those inside of a "for each" too. */
+export const openCalls = (r: FlowRun): FlowCall[] => r.calls.filter((c) => c.state !== "done").flatMap((c) => [c, ...(c.subs ?? []).flatMap((x) => (x.run ? openCalls(x.run) : []))]);
+
 /** none: there was no run; later: its turn has not come; you: it waits for the user; off: the run ended in the middle of it; old: done, but the work
  *  above it has begun anew since. */
 export type StageState = "none" | "later" | "work" | "you" | "stuck" | "off" | "old" | "done";
 /** waits: this call waits for the user, or something inside of it does. why: what it stands at. */
 export function stateOf(x: Stage, s: FlowScheme, r: FlowRun | undefined, waits: (c: FlowCall) => boolean): { state: StageState; why?: string } {
   if (!r) return { state: "none" };
-  const mine = new Set(x.squares.map((q) => q.id)), all = r.calls.filter((c) => mine.has(c.square)), on = all.filter((c) => c.state !== "done"), why = on.find((c) => c.trouble)?.trouble?.text;
+  const mine = new Set(x.squares.map((q) => q.id)), all = r.calls.filter((c) => mine.has(c.square)), on = all.filter((c) => c.state !== "done"), why = openCalls({ ...r, calls: on }).find((c) => c.trouble)?.trouble?.text;
   if (on.length) return r.state !== "running" ? { state: "off", why } : on.some(waits) ? { state: "you" } : why !== undefined ? { state: "stuck", why } : { state: "work" };
   if (!all.length) return { state: "later" };
   // (calls have their numbers in their order)
@@ -76,7 +82,7 @@ export function cameOut(x: Stage, s: FlowScheme, r: FlowRun): { given: FlowGiven
   const mine = new Set(x.squares.map((q) => q.id)), arrow = (id: string) => s.arrows.find((a) => a.id === id), of = (no: number) => r.givens.find((g) => g.no === no && mine.has(g.from));
   const came = [...r.calls.filter((c) => !mine.has(c.square)).flatMap((c) => c.came), ...Object.entries(r.boxes).flatMap(([id, l]) => (mine.has(id) ? [] : l))].flatMap((c) => {
     const given = of(c.given), a = arrow(c.arrow);
-    return given && a && !(c.over ? a.backThen : a.back) ? [{ given, over: c.over }] : [];
+    return given && a && !a.context && !(c.over ? a.backThen : a.back) ? [{ given, over: c.over }] : [];
   });
   const end = r.state === "done" ? of(r.givens.at(-1)?.no ?? 0) : undefined, by = end && s.arrows.filter((a) => a.from === end.from && a.parcel === end.parcel);
   if (end && by) came.push({ given: end, over: by.some((a) => a.to === "end") ? undefined : by.find((a) => a.then === "end")?.rounds });

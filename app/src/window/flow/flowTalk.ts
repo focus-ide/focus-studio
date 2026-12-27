@@ -72,6 +72,8 @@ export class TalkBox implements Moving {
     this.root.append(this.list, this.tell);
   }
   dispose() { this.field.dispose(); }
+  /** Something lies in its field that is not sent yet. */
+  get written() { return !!this.field.input.value.trim() || this.field.attached.files.length > 0; }
 
   private async send() {
     if (this.sending) return;

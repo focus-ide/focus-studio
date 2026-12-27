@@ -15,7 +15,7 @@ import { across, down, type FlowPlan, OPEN_WIDE } from "./flowLayout.js";
 import { along, ease, Fold, type Moving } from "./flowMoves.js";
 import { focusMark, givensView, holdsLine, parcelChip, parcelColors, see, sign } from "./flowParts.js";
 import { PersonSquare } from "./flowPerson.js";
-import { cameOut, type Drawn, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
+import { cameOut, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
 
 /** The scheme is not drawn smaller than that: it is scrolled then. */
@@ -110,7 +110,11 @@ export class FlowFrame {
   setState(mid: string, st: MemberState) {
     const asks = this.states.get(mid)?.state === "wait";
     this.states.set(mid, st);
-    if (asks !== (st.state === "wait") && this.shot?.scheme?.stages) this.fit(); // its stage calls the user, or does not any more
+    if (asks !== (st.state === "wait") && this.shot?.scheme?.stages) { // its stage calls the user, or does not any more
+      const s = this.shot.scheme, name = Object.entries(this.shot.workers).find(([, m]) => m.id === mid)?.[0];
+      if (st.state === "wait") for (const c of this.shot.run?.calls ?? []) if (this.asksAt(s, c, undefined, (n) => n === name)) this.folds.get(s.squares.find((q) => q.id === c.square)?.stage ?? "")?.free();
+      this.fit();
+    }
     this.drawHead();
     this.tellDoings();
     this.onChange?.();
@@ -131,8 +135,7 @@ export class FlowFrame {
 
   set(shot: FlowShot | undefined) {
     const first = !this.shot, asks = !!shot?.consent && !this.shot?.consent;
-    if (shot?.name !== this.shot?.name || shot?.run?.no !== this.shot?.run?.no) this.closeCard();
-    if (shot?.name !== this.shot?.name) this.folds.clear();
+    if (shot?.name !== this.shot?.name || shot?.run?.no !== this.shot?.run?.no) { this.closeCard(); this.folds.clear(); }
     this.shot = shot;
     const here = new Set(this.workers.map((m) => m.id));
     for (const mid of [...this.states.keys()]) if (!here.has(mid)) this.states.delete(mid);
@@ -188,7 +191,7 @@ export class FlowFrame {
   // ---- drawing ----
 
   private drawHead() {
-    const f = this.shot, r = f?.run, stuck = r?.calls.some((c) => c.state !== "done" && c.trouble), mine = this.waits.length > 0 || this.workers.some((m) => { const s = this.states.get(m.id); return !!s?.running && s.state === "wait"; });
+    const f = this.shot, r = f?.run, stuck = !!r && openCalls(r).some((c) => c.trouble), mine = this.waits.length > 0 || this.workers.some((m) => { const s = this.states.get(m.id); return !!s?.running && s.state === "wait"; });
     const [cls, text] = !f ? ["", ""] : r?.state === "running" ? (mine ? ["you", "flow.waitsYou"] : stuck ? ["stuck", "flow.stands"] : ["on", "flow.runs"])
       : f.consent ? ["you", "flow.waitsYou"] : r?.state === "cut" ? ["stuck", "flow.isCut"] : f.faults.some((x) => !x.warn) ? ["bad", "flow.bad"] : r ? [r.state === "done" ? "done" : "off", r.state === "done" ? "flow.isDone" : "flow.isStopped"] : ["", ""];
     this.nameEl.textContent = f?.name ?? "";
@@ -311,7 +314,8 @@ export class FlowFrame {
   private layInside(el: HTMLElement, q: FlowSquare, r: FlowRun | undefined): () => number {
     const each = q.each!, c = r?.calls.filter((x) => x.square === q.id).at(-1), subs = c?.subs ?? [], row = h("div", "flow-things"), inside = h("div", "flow-inside"), room = h("div", "flow-room");
     const open = new Set(this.yours().flatMap((x) => (x.sub ? [x.sub] : []))), stuck = (x: FlowSub) => !!x.run?.calls.some((y) => y.state !== "done" && y.trouble);
-    const at = subs.find((x) => x.key === this.looked.get(c!.id)) ?? subs.find((x) => open.has(x)) ?? subs.find(stuck) ?? subs.find((x) => x.run?.state === "running") ?? subs.filter((x) => x.run).at(-1);
+    const writes = (x: FlowSub) => !!x.run && !!this.grown?.startsWith(`${this.shot!.run!.no}|${x.run.first}|`); // the user is in one of its chats
+    const at = subs.find(writes) ?? subs.find((x) => x.key === this.looked.get(c!.id)) ?? subs.find((x) => open.has(x)) ?? subs.find(stuck) ?? subs.find((x) => x.run?.state === "running") ?? subs.filter((x) => x.run).at(-1);
     for (const x of subs) {
       const b = h("button", `flow-thing ${open.has(x) ? "you" : stuck(x) ? "stuck" : x.run?.state === "done" ? "done" : x.run ? "on" : ""}${x === at ? " at" : ""}`.trim(), x.key);
       b.title = x.run ? x.key : `${x.key}: ${t("flow.eachWaits")}`;
@@ -375,9 +379,15 @@ export class FlowFrame {
     let fold = this.folds.get(x.name);
     if (!fold) { fold = new Fold((f) => { this.moving.add(f); this.move(); }); this.folds.set(x.name, fold); }
     const f = fold, was = f.open;
-    const written = !!this.grown && x.squares.some((q) => this.grown!.endsWith(`|${q.id}`)); // the user is in one of its chats
+    // the user is in one of its chats, or has left something in its field
+    const ids = x.squares.flatMap((q) => [q.id, ...(q.each?.scheme.squares.map((y) => y.id) ?? [])]), here = (key: string) => ids.some((id) => key.endsWith(`|${id}`));
+    const written = (!!this.grown && here(this.grown)) || [...this.talks].some(([key, y]) => y.written && here(key));
     f.see(state, written || ["work", "you", "stuck", "off"].includes(state)); // where the run stopped stays in sight
     if (f.open && !was) this.still = { of: x.id, at: performance.now(), bring: true };
+    else if (!f.open && was && !this.still) { // what the user looks at stays where it is: this stage, or the one under it when its head is out of the view
+      const seen = this.canvas.querySelector(`.flow-stage[data-stage="${CSS.escape(x.id)}"]`), next = s.stages?.[x.no];
+      this.still = { of: !next || (seen && seen.getBoundingClientRect().top >= this.scroll.getBoundingClientRect().top) ? x.id : `${STAGE}/${next.name}`, at: performance.now(), bring: false };
+    }
     const out = r && (state === "done" || state === "old") ? cameOut(x, s, r) : undefined;
     const el = h("div", `flow-stage ${state}${out?.over ? " past" : ""}`), head = h("div", "flow-shead"), turn = h("button", "flow-turn"), room = h("div", "flow-sroom"), inside = h("div", "flow-inside"), faces = h("span", "flow-faces");
     el.dataset.stage = x.id;
@@ -409,11 +419,15 @@ export class FlowFrame {
     el.addEventListener("click", (e) => { e.stopPropagation(); if (pic) viewPicture(this.page, f.path); else if (f) see(this.id, this.page, this.api, [{ path: f.path, label: f.name }]); else this.openParcel(s, r, g.parcel, el); });
     return el;
   }
-  /** An AI that is at this call, or at something inside of it, asks for a permission. */
-  private asksAt(s: FlowScheme, c: FlowCall): boolean {
-    if (c.state !== "open") return false;
-    const q = s.squares.find((x) => x.id === c.square), who = [...(c.by ? [c.by] : []), ...(q?.team ?? (q?.who ? [q.who] : [])), ...(c.subs ?? []).flatMap((x) => (x.run?.state === "running" ? Object.values(x.by ?? {}) : []))];
-    return who.some((n) => { const w = this.shot!.workers[n], st = w && this.states.get(w.id); return !!st?.running && st.state === "wait"; });
+  /** The AIs at a call of a square, by their own names. by: in a "for each", which copies of the participants work on its thing. */
+  private castAt(q: FlowSquare, c: FlowCall | undefined, by?: Record<string, string>): string[] {
+    return q.team?.map((n, i) => (i ? by?.[n] : c?.by) ?? n) ?? (q.who && !q.each && !q.code ? [c?.by ?? q.who] : []);
+  }
+  /** An AI that is at this call, or at something inside of it, asks for a permission. asks: which of them count. */
+  private asksAt(s: FlowScheme, c: FlowCall, by?: Record<string, string>, asks = (_name: string) => true): boolean {
+    const q = c.state === "open" ? s.squares.find((x) => x.id === c.square) : undefined;
+    if (q?.each) return !!c.subs?.some((x) => x.run?.state === "running" && x.run.calls.some((y) => this.asksAt(q.each!.scheme, y, x.by, asks)));
+    return !!q && this.castAt(q, c, by).some((n) => { const w = this.shot!.workers[n], st = w && this.states.get(w.id); return asks(n) && !!st?.running && st.state === "wait"; });
   }
   /** A command as the user reads it: the scheme's own folder by its name. */
   private command(words: string) { return words.replace(/\{folder\}/g, () => `workflow/${this.shot!.name}`); }
@@ -457,7 +471,7 @@ export class FlowFrame {
   private square(s: FlowScheme, q: FlowSquare, r: FlowRun | undefined, by?: Record<string, string>): HTMLElement {
     const calls = r?.calls.filter((c) => c.square === q.id) ?? [], c = calls.at(-1), on = r?.state === "running" && c && c.state !== "done" ? c : undefined;
     const el = h("div", `flow-sq ${q.each ? "each" : q.code ? "code" : q.team ? "team" : q.who ? this.who(q.who).cls : "you"}`), row = h("div", "flow-row");
-    const cast = q.team?.map((n, i) => (i ? by?.[n] : c?.by) ?? n) ?? (q.who && !q.each && !q.code ? [c?.by ?? q.who] : []);
+    const cast = this.castAt(q, c, by);
     if (q.each) row.append(h("b", "flow-what", q.what));
     else if (q.code) row.append(focusMark(), h("b", "", "Focus"), h("span", "flow-what", q.what));
     else if (q.team) {
@@ -517,8 +531,9 @@ export class FlowFrame {
   /** The chat of a square of AIs: a few lines while it is at work; a click on the square lets it grow, a click past it makes it small. */
   private talk(el: HTMLElement, row: HTMLElement, q: FlowSquare, r: FlowRun, on: FlowCall | undefined, cast: string[]) {
     const says = r.chats?.[q.id]?.says ?? [], live = this.running && r.state === "running", key = `${this.shot!.run!.no}|${r.first ?? 0}|${q.id}`;
-    if (!live && !says.length) return;
     let x = this.talks.get(key);
+    const held = this.grown === key && !!x?.written; // what is being written does not go from under the hands, even when the work there is over
+    if (!live && !says.length && !held) return;
     if (!x) {
       const box = x = new TalkBox(this.id, this.page, this.api, {
         send: (text, files) => this.api.flowSay(this.id, q.id, this.calls.get(key), text, files),
@@ -528,7 +543,7 @@ export class FlowFrame {
     }
     this.calls.set(key, r.calls.filter((c) => c.square === q.id).at(-1)?.id ?? (r.first ? r.calls.at(-1)?.id : undefined));
     const next = !on || on.state !== "open";
-    x.set({ says, who: (n) => this.who(n), works: !!on && on.state === "open", writes: live,
+    x.set({ says, who: (n) => this.who(n), works: !!on && on.state === "open", writes: live || held,
       hint: t(next ? "flow.sayNext" : cast.length > 1 ? "flow.sayThem" : "flow.sayIt", { who: cast[0] }) });
     const mark = h("i", "flow-chatmark");
     mark.innerHTML = sign("chat");
@@ -554,7 +569,10 @@ export class FlowFrame {
     if (key) { this.closeCard(); this.talks.get(key)?.grow(true); }
   }
   /** A press past the grown square makes it small again; what was opened from it (a picture, the voice models) lies over everything. */
-  private readonly outside = (e: Event) => { if (this.grown && !(e.target as Element).closest?.(".voice-pop, .chat-view") && (e.target as Element).closest?.<HTMLElement>(".flow-sq[data-talk]")?.dataset.talk !== this.grown) this.grow(undefined); };
+  private readonly outside = (e: PointerEvent) => {
+    if (e.target === this.scroll && (e.offsetX >= this.scroll.clientWidth || e.offsetY >= this.scroll.clientHeight)) return; // the frame is scrolled by its bar
+    if (this.grown && !(e.target as Element).closest?.(".voice-pop, .chat-view") && (e.target as Element).closest?.<HTMLElement>(".flow-sq[data-talk]")?.dataset.talk !== this.grown) this.grow(undefined);
+  };
   /** Heights on their way: a step of each, then the whole scheme by them; the grown square is kept in view. */
   private move() {
     if (this.frame) return;
