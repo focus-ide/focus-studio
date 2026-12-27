@@ -1,7 +1,7 @@
 import { glb, box } from "../_lib/glb.js";
 import { measure } from "./silhouette.js";
 import { readGLB, writeGLB } from "./glb.js";
-import { reducer } from "./geometry.js";
+import { reducer, opposed } from "./geometry.js";
 
 // A flat rim surrounding a smooth bump. From +Z a flattened bump looks perfect.
 export function patch(n, height = 0, skin = false) {
@@ -124,6 +124,42 @@ function faceted(radius,center,steps = 6) {
   return { name:"facets",positions,indices,normals };
 }
 export const flatBall = () => glb([faceted([1,1,1],[0,0,0],24)]);
+// The two faces of a corrugation have normals more than 90 degrees apart.
+// Flattening across a crease can leave the light on the wrong side of a new face.
+export function pleats() {
+  const positions=[],indices=[],normals=[];
+  for (let i=0;i<32;i++) {
+    const h=i%2 ? 0.125 : 0;
+    for (let j=0;j<20;j++) {
+      const a=[i/16-1,j/10-1,h],b=[(i+1)/16-1,j/10-1,0.125-h];
+      const c=[a[0],(j+1)/10-1,a[2]],d=[b[0],(j+1)/10-1,b[2]];
+      for (const p of [a,b,c,c,b,d]) {
+        indices.push(indices.length);
+        positions.push(...p);
+        normals.push((h?2:-2)/Math.sqrt(5),0,1/Math.sqrt(5));
+      }
+    }
+  }
+  return glb([{positions,indices,normals,name:"Pleats"}]);
+}
+async function foldedNormals(kit) {
+  const bytes = pleats(), source=readGLB(bytes), part=source.parts[0];
+  const check = (p,ids) => {
+    let bad=0;
+    opposed(p,ids,()=>bad++);
+    return bad;
+  };
+  // Two points retained from the left face, one point on the right face.
+  if (check(part,part.indices)!==0 || check(part,[1,121,5])!==1)
+    throw new Error("Missing opposition on a known fold");
+  part.scale=1;
+  const simplify = await reducer({parts:source.parts,span:2},{normal:0,uv:0,borders:true,seams:"screen"});
+  for (const size of [100,40,12]) {
+    const copy=readGLB(writeGLB(source,simplify(1/size))).parts[0];
+    if (check(copy,copy.indices)) throw new Error("A corner normal pair opposes a simplified face");
+  }
+  return [await kit.file("fold.glb",bytes)];
+}
 export function assembly() {
   const pieces = [faceted([0.38,0.42,0.24],[0,0,0],18),faceted([0.27,0.24,0.25],[0,0.6,0],16)];
   for (const side of [-1,1]) for (const [x,y] of [[0.52,0.22],[0.59,-0.16],[0.18,-0.54],[0.2,-0.92]]) {
@@ -181,6 +217,7 @@ function closedPatch() {
   return glb([patch(158,0.65),walls,box([0.03,0.02,0.03],[1.2,0.2,0.1])]);
 }
 export default [
+  {name:"corner normals on sharp pleats",make:foldedNormals,set:{normal:0,sizes:[100,40],reduction:false},expect:good},
   one("flat shaded sphere",flatBall,{sizes:[64],reduction:{least:30}},good),
   one("lock every hard edge",flatBall,{sizes:[64],seams:"lock"},noSavings),
   one("faceted assembly at forty pixels",assembly,{sizes:[40],reduction:{least:70}},good),

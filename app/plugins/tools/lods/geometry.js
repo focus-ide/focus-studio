@@ -69,6 +69,10 @@ export function scene(source, T) {
     for (const index of groups[node.mesh]) {
       const part = parts[index];
       const pos = worldVertices(part, world, joints, node.weights ?? doc.meshes[node.mesh].weights ?? [], T, box);
+      if (part.attrs.NORMAL) {
+        part.normalFrames ??= [];
+        part.normalFrames.push(new T.Matrix3().getNormalMatrix(world).elements);
+      }
       for (const m of joints ?? [world]) part.scale = Math.max(part.scale, m.getMaxScaleOnAxis());
       items.push({ index, pos, mirrored: world.determinant() < 0 });
     }
@@ -184,6 +188,65 @@ function attributes(parts, offsets, count, set) {
   return { data, weights };
 }
 
+// Test stored corner normals under each instance's inverse-transpose transform.
+// The original mesh may already have bad faces. Never change its vertex attributes.
+export function opposed(part,ids,visit) {
+  const normal = part.attrs.NORMAL, p = part.positions;
+  if (!normal) return;
+  for (let k=0;k<ids.length;k+=3) {
+    const a=3*ids[k], b=3*ids[k+1], c=3*ids[k+2];
+    const u=p[b]-p[a], v=p[b+1]-p[a+1], w=p[b+2]-p[a+2];
+    const x=p[c]-p[a], y=p[c+1]-p[a+1], z=p[c+2]-p[a+2];
+    const nx=v*z-w*y, ny=w*x-u*z, nz=u*y-v*x;
+    for (const m of part.normalFrames ?? [[1,0,0,0,1,0,0,0,1]]) {
+      const fx=m[0]*nx+m[3]*ny+m[6]*nz, fy=m[1]*nx+m[4]*ny+m[7]*nz, fz=m[2]*nx+m[5]*ny+m[8]*nz;
+      const size2 = fx*fx+fy*fy+fz*fz;
+      let reversed = 0;
+      for (let j=k;j<k+3;j++) {
+        const i=ids[j], a=normal.value(i,0), b=normal.value(i,1), c=normal.value(i,2);
+        const dx=m[0]*a+m[3]*b+m[6]*c, dy=m[1]*a+m[4]*b+m[7]*c, dz=m[2]*a+m[5]*b+m[8]*c;
+        const dot = dx*fx+dy*fy+dz*fz;
+        // A small margin accommodates roundoff when a DCC loads the file.
+        if (dot<0 && dot*dot>0.19**2*size2*(dx*dx+dy*dy+dz*dz)) reversed++;
+      }
+      if (reversed>=2) {
+        visit(ids[k],ids[k+1],ids[k+2]);
+        break;
+      }
+    }
+  }
+}
+
+function protectFold(parts,levels,offsets,locks) {
+  const pinned = new Set();
+  const key = (p,i) => [p.positions[3*i],p.positions[3*i+1],p.positions[3*i+2]].join(",");
+  for (const [k,p] of parts.entries()) {
+    if (p.indices===levels[k]) continue;
+    opposed(p,levels[k],(a,b,c)=>{
+      if (!p.originalOpposed) {
+        p.originalOpposed = new Set();
+        opposed(p,p.indices,(i,j,k)=>p.originalOpposed.add([i,j,k].join(",")));
+      }
+      if (!p.originalOpposed.has([a,b,c].join(",")))
+        for (const i of [a,b,c]) pinned.add(key(p,i));
+    });
+  }
+  if (!pinned.size) return false;
+  // Pin a one-ring neighbourhood across all matching UV and material splits.
+  const ring = new Set();
+  for (const p of parts) {
+    const marked = new Uint8Array(p.count), ids = p.indices;
+    for (let i=0;i<p.count;i++) if (p.used[i] && pinned.has(key(p,i))) marked[i]=1;
+    for (let i=0;i<ids.length;i+=3) {
+      if (!marked[ids[i]] && !marked[ids[i+1]] && !marked[ids[i+2]]) continue;
+      for (let j=i;j<i+3;j++) ring.add(key(p,ids[j]));
+    }
+  }
+  for (const [k,p] of parts.entries())
+    for (let i=0;i<p.count;i++) if (p.used[i] && ring.has(key(p,i))) locks[offsets[k]+i] |= LOCK;
+  return true;
+}
+
 // Submit all primitives of a mesh together. Two independent simplifications
 // can otherwise choose different points along the same material boundary.
 function meshReducer(parts,set,span) {
@@ -214,10 +277,10 @@ function meshReducer(parts,set,span) {
   if (set.seams === "screen") flags.push("Permissive");
   if (parts.some(p => p.used.includes(0))) flags.push("Sparse");
   const size = scale * simplify.getScale(positions,3) / span;
-  return tolerance => {
+  function candidate(tolerance,pins) {
     if (!size || !tolerance || length <= 3) return original;
     const [ids] = simplify.simplifyWithAttributes(indices,positions,3,data,weights.length,
-      weights,locks,3,tolerance/size,flags);
+      weights,pins,3,tolerance/size,flags);
     if (parts.length === 1) return [keep[0](ids)];
     const local = parts.map(() => []);
     for (let i = 0; i < ids.length; i += 3) {
@@ -226,6 +289,15 @@ function meshReducer(parts,set,span) {
       local[k].push(ids[i]-base,ids[i+1]-base,ids[i+2]-base);
     }
     return local.map((list,i) => keep[i](new Uint32Array(list)));
+  }
+  return tolerance => {
+    const pins = locks.slice();
+    for (let pass=0;pass<5;pass++) {
+      const result = candidate(tolerance,pins);
+      if (!protectFold(parts,result,offsets,pins)) return result;
+      if (pass>=2) tolerance *= 0.5;
+    }
+    return original;
   };
 }
 

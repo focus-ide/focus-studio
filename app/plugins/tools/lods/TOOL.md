@@ -21,21 +21,20 @@ Use `seams:"follow"` to preserve normal seams too, or `"lock"` to pin every spli
 Lower `weightStep` to protect more joints. Zero locks any weight transition.
 Increase `normal` or `uv` to favour shading or texture coordinates over triangle savings.
 Surviving vertex data is copied exactly, including skin weights and morph deltas.
+When two corner normals oppose a new face, the tool pins the surrounding vertices and retries.
+If that fails it keeps the source mesh. Check pre-existing defects and animated poses with `mesh`.
 Set `reduction.least` to flag levels that save too little. It never forces a collapse.
 
-Each `lod-N.glb` has a matching image for the worst measured view when available.
-Orange means lost area, mint means added area. A ring marks the largest shift.
+On each worst-view image orange means lost area, mint added area. A ring marks the largest shift.
 Distance is the maximum nearest covered sample distance in either direction.
 Both masks use the same orthographic projection and pixel grid. Empty views are counted separately.
 A tight limit can restore the full source mesh. Skip levels that do not save enough.
 Measure again at the actual switch size after changing scale or camera framing.
-
 Use `relief` to compare the nearest visible depths along each axis on shared samples.
 The nearer visible layer in either image seeks a depth match within `depth.radius` pixels on the other.
 A default radius of 1 allows small shifts at occlusion edges. Set 0 for narrow slots or exact alignment.
 Depth reports shifts after simplification. It does not force retries. Check steep edges visually.
 Depth alone uses seven axes with one sample per pixel. With silhouettes it shares their grid.
 Only the initial pose is measured. Opaque face culling respects mirrored nodes and double-sided materials.
-Interior UV stretch is not measured. Check it with `uv`.
-Tiny gaps, hidden parts, alpha cuts, lighting, texture drift and other poses need separate checks.
+Use `uv` for texture stretch. Inspect gaps, hidden parts, alpha cuts, lighting and other poses separately.
 The tool does not remove occluded faces or push geometry away from a body.
