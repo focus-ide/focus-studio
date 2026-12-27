@@ -3,7 +3,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { FlowCall, FlowFile, FlowKind, FlowParcel, FlowRun, FlowScheme } from "../../flowTypes";
-import { asked, begin, type Gift, give, givenOf, made, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
+import { asked, begin, type Gift, give, givenOf, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
 import { CODE } from "./graph";
 import type { Scheme } from "./scheme";
 import { faultLine, label } from "./words";
@@ -25,11 +25,18 @@ class Stage {
     fs.writeFileSync(to, body);
     return { name: path.basename(name), path: to, kind: this.kindOf(name), size: body.length };
   }
+  folder(name: string): FlowFile {
+    const to = path.join(this.dir, `${++this.n}`, path.basename(name));
+    fs.mkdirSync(to, { recursive: true });
+    return { name: path.basename(name), path: to, kind: "any", size: 0 };
+  }
   /** Something of the right form for a parcel. */
   gift(s: FlowScheme, r: FlowRun, p: FlowParcel): Gift {
-    const c = p.content, again = asked(s, r, p), n = c.files ? Math.max(1, c.files[0]) : 0, ext = EXT[c.kind ?? "any"];
-    const names = again ? again.was.files.filter((f) => again.keys.includes(f.name.replace(/\.[^.]*$/, "").toLowerCase())).map((f) => f.name) : Array.from({ length: n }, (_x, i) => `${p.name}-${i + 1}${ext}`);
-    return { parcel: p.name, ...(c.text ? { text: `(the text of [${p.name}], 1)` } : {}), files: names.map((x) => this.file(x)), picked: c.pick ? Array.from({ length: c.pick[0] }, (_x, i) => i + 1) : [] };
+    const c = p.content, again = asked(s, r, p), n = c.files ? Math.max(1, c.files[0]) : 0, ext = EXT[c.kind ?? "any"], plain = (x: string) => x.replace(/[<>:"/\\|?*]/g, "-");
+    // files by their roles: as many of each as there have to be, at least one in all
+    const roles = c.roles?.flatMap((x, i, all) => Array.from({ length: x.count[0] || Number(!i && all.every((y) => !y.count[0])) }, (_x, k) => x.name ?? `${plain(x.role)}-${k + 1}${x.ext ?? EXT[x.kind ?? "any"]}`));
+    const names = roles ?? (again ? again.was.files.filter((f) => again.keys.includes(f.name.replace(/\.[^.]*$/, "").toLowerCase())).map((f) => f.name) : Array.from({ length: n }, (_x, i) => `${plain(p.name)}-${i + 1}${ext}`));
+    return { parcel: p.name, ...(c.text ? { text: `(the text of [${p.name}], 1)` } : {}), files: c.folder ? [this.folder(plain(p.name))] : names.map((x) => this.file(x)), picked: c.pick ? Array.from({ length: c.pick[0] }, (_x, i) => i + 1) : [] };
   }
   end() { fs.rmSync(this.dir, { recursive: true, force: true }); }
 }
@@ -87,17 +94,21 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
 /** A script of answers played through the real checks. */
 export async function trySteps(scheme: Scheme, file: string, home: string, kindOf: (f: string) => FlowKind, input: { text: string; files: string[] }, steps: Step[]): Promise<string> {
   const s = scheme.scheme!, stage = new Stage(path.join(home, "workflow", "runs", "try"), kindOf), lines: string[] = [];
-  const real = (f: string): FlowFile => { const at = path.resolve(home, f); try { const st = fs.statSync(at); if (st.isFile()) return { name: path.basename(at), path: at, kind: kindOf(at), size: st.size }; } catch { /* a stand-in */ } return stage.file(f); };
+  const real = (parcel: string) => (f: string): FlowFile => {
+    const at = path.resolve(home, f), folder = !!parcelOf(s, parcel)?.content.folder;
+    try { const st = fs.statSync(at); if (folder ? st.isDirectory() : st.isFile()) return { name: path.basename(at), path: at, kind: folder ? "any" : kindOf(at), size: folder ? 0 : st.size }; } catch { /* a stand-in */ }
+    return folder ? stage.folder(f) : stage.file(f);
+  };
   let bad = 0;
   try {
-    const r = begin(s, 0, { text: input.text || "(task)", files: input.files.map(real) });
+    const r = begin(s, 0, { text: input.text || "(task)", files: input.files.map(real(s.input)) });
     for (const [i, x] of steps.entries()) {
       const calls = toAsk(s, r);
       for (const c of calls) c.state = "open";
       const open = r.calls.filter((c) => c.state === "open"), low = x.at.trim().toLowerCase(), c = open.find((y) => { const q = squareOf(s, y.square)!; return [q.what, q.who || "user", `${q.who || "user"}: ${q.what}`].some((w) => w.toLowerCase() === low); });
       const say = (ok: boolean, text: string) => { if (!ok) bad++; lines.push(`${i + 1}. ${ok ? "ok" : "NOT AS EXPECTED"}: ${text}`); };
       if (!c) { say(false, `"${x.at}" is not called now. Open: ${open.map((y) => label(s, y.square)).join(", ") || `nothing, the run is ${r.state}`}.`); break; }
-      const q = squareOf(s, c.square)!, gift: Gift = { parcel: x.parcel.replace(/^\[(.*)\]$/, "$1"), text: x.text, files: (x.files ?? []).map(real), picked: x.pick ?? [] };
+      const q = squareOf(s, c.square)!, name = x.parcel.replace(/^\[(.*)\]$/, "$1"), gift: Gift = { parcel: name, text: x.text, files: (x.files ?? []).map(real(name)), picked: x.pick ?? [] };
       let no = refusal(s, r, c, gift);
       if (!no && q.checks) { const v = await scheme.code("give", r, c, { ...made(s, r, c, gift), no: 0, round: roundOf(r, gift.parcel, c.square), at: 0 }); no = v.fault ? faultLine(v.fault, file) : typeof v.value === "string" ? v.value.trim() : ""; }
       const refused = x.expect === "refused";

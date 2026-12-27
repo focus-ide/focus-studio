@@ -312,6 +312,32 @@ test("a try runs the scheme's own code on stand-ins; a script goes through the r
   assert.equal(fs.existsSync(path.join(places.tabRoot(t.home), "runs", "try")), false);
 });
 
+test("a try: stand-ins follow the roles of the files, a parcel may be a folder", async () => {
+  const { tryCode, trySteps } = main("flow/tryout"), t = addTab("props", [["m1", "claude", "Lead"]]), file = path.join(places.tabRoot(t.home), "Props.ts"), kindOf = main("flow/files").kindOf;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `export default (flow) => {
+  const block = flow.block("Props"), shots = block.input("Shots", { folder: true }), ok = block.parcel("Ok"), dir = block.parcel("Scene", { folder: true });
+  const prop = block.parcel("Prop", { files: { "for: game": { ext: ".glb" }, source: { ext: ".blend" }, cover: { name: "cover.png" }, views: { kind: "image", count: [3, 4] }, notes: { count: [0, 2] } } });
+  const ann = block.ai("claude", { name: "Ann", prompt: "model" }), makes = ann.does("makes"), sets = ann.does("sets"), looks = block.person.does("looks");
+  block.arrow(block.start, makes, shots); block.arrow(makes, sets, prop); block.arrow(sets, looks, dir); block.arrow(looks, block.end, ok);
+  makes.onGive((call, g) => \`roles \${g.files.map((f) => f.role).join(",")}\`); sets.onGive((call, g) => \`a folder \${g.files.length}\`);
+};`);
+  const s = await openScheme(t.home, file), code = await tryCode(s, "Props.ts", t.home, kindOf, false);
+  assert.match(code, /"Ann: makes": would turn the stand-in down: "roles for: game,source,cover,views,views,views"[\s\S]*"Ann: sets": would turn the stand-in down: "a folder 1"/);
+  assert.doesNotMatch(code, /ERROR/);
+  s.end();
+  const l = await run.startRun(t, "Props", "m1", { text: "", files: [t.home] });
+  await turn();
+  l.scheme.code = async () => ({});
+  const of = t.workers.find((m) => m.name === "Ann"), dir = path.join(l.dir, "call-101");
+  for (const f of ["a.glb", "a.blend", "cover.png", "1.png", "2.png", "3.png"]) fs.writeFileSync(path.join(dir, f), f);
+  assert.match(await given("props", of, 101, { parcel: "Prop", files: fs.readdirSync(dir).map((f) => path.join(dir, f)) }), /^Taken/);
+  await turn();
+  assert.match(await given("props", of, 102, { parcel: "Scene", files: [path.join(dir, "a.glb")] }), /^Not taken/);
+  assert.match(await given("props", of, 102, { parcel: "Scene", files: [dir] }), /^Taken/);
+  assert.equal(l.r.givens.at(-1).files[0].path, dir);
+});
+
 const BOOK = `export default (flow) => {
   const block = flow.block("Book"), task = block.input("Task", { text: true }), plan = block.parcel("Plan", { text: true });
   const chapter = block.parcel("Text", { text: true }), wrong = block.parcel("Wrong", { text: true }), fine = block.parcel("Fine");

@@ -700,13 +700,14 @@ const CHECKED = "What was given in this call is being checked right now: wait fo
 async function take(l: Live, c: FlowCall | undefined, g: { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[] } = {}): Promise<string> {
   if (c && l.taking.has(c.id)) return CHECKED;
   const p = c ? at(l, c) : { s: l.s, r: l.r }, no0 = l.r.state !== "running" ? "The run is over: nothing more is taken." : undefined;
-  const plain = (list: string[] = []): FlowFile[] => list.map((f) => ({ name: path.basename(f), path: f, kind: kindOf(f), size: 1 })), along = plain(g.along?.map((f) => f.path));
-  const early = no0 ?? refusal(p.s, p.r, c, { ...g, files: plain(g.files), along });
+  const folder = !!parcelOf(p.s, g.parcel)?.content.folder; // it is read where it lies
+  const plain = (list: string[] = [], dir = false): FlowFile[] => list.map((f) => ({ name: path.basename(f), path: f, kind: dir ? "any" : kindOf(f), size: dir ? 0 : 1 })), along = plain(g.along?.map((f) => f.path));
+  const early = no0 ?? refusal(p.s, p.r, c, { ...g, files: plain(g.files, folder), along });
   if (early || !c) return early ?? "There is no such call.";
   l.taking.add(c.id);
   let gift: Gift;
   try {
-    const files = await lookOver(l.tab.home, g.files ?? [], callDir(l, c), o.only), wrong = typeof files === "string" ? files : refusal(p.s, p.r, c, { ...g, files, along });
+    const files = await lookOver(l.tab.home, g.files ?? [], callDir(l, c), o.only, folder), wrong = typeof files === "string" ? files : refusal(p.s, p.r, c, { ...g, files, along });
     if (wrong) return wrong;
     const kept = await keep(files as FlowFile[], callDir(l, c));
     if (typeof kept === "string") return kept;
