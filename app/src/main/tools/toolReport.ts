@@ -22,8 +22,8 @@ const put = (s: string, vars: Record<string, Value> = {}) => s.replace(/\{(\w+)\
 
 const bare = (p: string) => p.replace(/^.*[\\/]/, "");
 const textsIn = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(textsIn) : []);
-/** Words without what is another one in each version: coordinates, sizes, numbers that stand alone. The digits of a name (Strap.001, LOD1, 07.png) stay. */
-const steady = (s: string) => s.replace(/-?\d+(?:\.\d+)?(?:\s*[,×x]\s*-?\d+(?:\.\d+)?)+(?:\s*px)?/g, "").replace(/(?<![\p{L}\p{N}_.-])[-+]?\d+(?:[.,]\d+)?(?![\p{L}\p{N}_]|[.-]\p{L})(?:\s*(?:px²?|%|°|mm|cm|m|ms|s|мм|см|м|мс|с)(?![\p{L}\p{N}]))?/gu, "")
+/** Words without what is another one in each version: coordinates, sizes, numbers that stand alone with their unit (a letter or two). The digits of a name (Strap.001, LOD1, 07.png) stay. */
+const steady = (s: string) => s.replace(/-?\d+(?:\.\d+)?(?:\s*[,×x]\s*-?\d+(?:\.\d+)?)+(?:\s*px)?/g, "").replace(/(?<![\p{L}\p{N}_.-])[-+]?\d+(?:[.,]\d+)?(?![\p{L}\p{N}_]|[.-]\p{L})(?:\s*(?:%|°|\p{L}{1,2}²?)(?![\p{L}\p{N}]))?/gu, "")
   .replace(/\(\s*[,·/]*\s*\)|\[\s*\]/g, "").replace(/\s+/g, " ").replace(/^[\s:,.;()·/#–—-]+|[\s:,.;(·/#–—-]+$/g, "");
 /** files: what the tool was handed, by role. The only file of a role may be called anything: it is the same work under a new name. */
 function keyOf(f: Found, files: Record<string, string[]>): string {
