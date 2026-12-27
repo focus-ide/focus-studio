@@ -1,5 +1,6 @@
 // The tools from the command line, for whoever writes one: a hidden Electron without Focus around it. `electron out/main/tools/cli.js list | help <id> |
-// run <id> [role=]file… --out folder [--set '{…}'] [--sheet file] | test <id> [sample]`, --lang ru. FOCUS_TOOLS_DIR: the folder a tool is being written in.
+// run <id> [role=]file… --out folder [--set '{…}'] [--sheet file] | test <id> [sample]`, --lang ru. FOCUS_TOOLS_DIR: the folder a tool is being written in. A "--" before
+// the words lets role=C:/… through: Electron takes that for an address and does not start.
 import { app } from "electron";
 import * as fs from "fs";
 import * as os from "os";
@@ -12,7 +13,7 @@ import type { Tool } from "./toolSpec";
  *  found, unless loose; unchecked: checks that have to say so; wrong: a part of the words with which the call is refused. */
 interface Sample { name: string; set?: Record<string, unknown>; expect: { verdict?: string; finds?: Record<string, number | true | [number, number]>; unchecked?: string[]; loose?: boolean; wrong?: string } }
 
-const argv = process.argv.slice(process.argv.findIndex((a) => /cli\.js$/.test(a)) + 1), opt = (n: string) => { const i = argv.indexOf(`--${n}`); return i < 0 ? undefined : argv.splice(i, 2)[1]; };
+const argv = process.argv.slice(process.argv.findIndex((a) => /cli\.js$/.test(a)) + 1).filter((a, i) => i || a !== "--"), opt = (n: string) => { const i = argv.indexOf(`--${n}`); return i < 0 ? undefined : argv.splice(i, 2)[1]; };
 const say = (t: string) => { fs.writeSync(1, `${t}\n`); };
 const never = new AbortController().signal;
 
