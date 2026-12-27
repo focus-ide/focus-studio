@@ -1,4 +1,5 @@
 // Small, self-contained pages. Every fault has a neighbouring case that should pass.
+import { logIssues, run } from "./main.js";
 const clean = { verdict:"clean" };
 const hit = (id,n = 1) => ({
   verdict:["clip","scroll","errors"].includes(id) ? "fault" : "look", finds:{[id]:n}
@@ -18,8 +19,80 @@ const button = "<button id='choose' aria-label='Choose'></button>";
 const canvas = "<canvas width='80' height='40'></canvas>";
 const empty = "document.querySelector('canvas').getContext('2d')";
 const script = js => `<script>${js}</script>`;
+const bare = "<button>Buy</button>", ugly = "button{height:16px;width:60px}";
 
 export default [
+  {name:"address or file required",make:async()=>[],set:{},expect:{wrong:"one HTML file"}},
+  {name:"address with credentials refused",make:async()=>[],set:{url:"http://user:pass@127.0.0.1/"},
+    expect:{wrong:"without credentials"}},
+  {name:"non-web scheme refused",make:async()=>[],set:{url:"file:///index.html"},expect:{wrong:"HTTP(S)"}},
+  {name:"malformed web address refused",make:async()=>[],set:{url:"http:127.0.0.1"},expect:{wrong:"HTTP(S)"}},
+  sample("ambiguous address",line,{wrong:"one HTML file"},{url:"http://127.0.0.1/"}),
+  {name:"modules at own origin and other port",make:async kit=>{
+    const view={hits:[],unable:{}};
+    logIssues(["200 http://127.0.0.1:5000/app.js","200 data:text/plain,https://example.invalid/",
+      "404 http://127.0.0.1:5000/icon.png",
+      "net::ERR_BLOCKED_BY_CLIENT http://127.0.0.1:5001/","net::ERR_BLOCKED_BY_CLIENT http://127.0.0.1:5001/other"]
+      .map(text=>({level:"request",text})),{external:true,errors:true},view,"http://127.0.0.1:5000");
+    if (view.hits.length!==2 || view.hits[0].id!=="errors" || view.hits[1].detail!=="http://127.0.0.1:5001")
+      throw new Error("An origin includes the protocol and port");
+    return [await kit.file("page.html",page(line))];
+  },set:{preset:"quick"},expect:clean},
+  {name:"socket protocol and port must match",make:async kit=>{
+    const view={hits:[],unable:{}};
+    logIssues(["101 wss://127.0.0.1/live","200 https://127.0.0.1/main.js",
+      "net::ERR_BLOCKED_BY_CLIENT ws://127.0.0.1:443/live",
+      "net::ERR_BLOCKED_BY_CLIENT wss://127.0.0.1:8443/live"]
+      .map(text=>({level:"request",text})),{external:true,errors:true},view,"https://127.0.0.1");
+    if (view.hits.map(x=>x.detail).join(" ")!=="ws://127.0.0.1:443 wss://127.0.0.1:8443")
+      throw new Error("A secure socket at the selected HTTPS address is local");
+    return [await kit.file("page.html",page(line))];
+  },set:{preset:"quick"},expect:clean},
+  {name:"old host does not attempt a URL",make:async kit=>{
+    const unchecked=[];
+    await run({files:{page:[]},set:{url:" http://127.0.0.1:4173/ ",sizes:[[360,740]],languages:["en"],
+      themes:["light"],grow:0,ignore:[]},io:{},on:id=>id==="errors",of:()=>({}),seen(){},fact(){},
+      unchecked:(id,why)=>unchecked.push([id,why])});
+    if (unchecked.length!==1 || unchecked[0][0]!=="errors" || unchecked[0][1]!=="urlUnsupported")
+      throw new Error("Missing network isolation must be reported before opening a page");
+    return [await kit.file("page.html",page(line))];
+  },set:{preset:"quick"},expect:clean},
+  sample("one label fails on all six views",line,hit("clip"),{preset:[],only:["clip"]},
+    narrow+"#name{width:7ch}"),
+  sample("multiple lines of one clipped label","<div id='name'>ABCDEFGHIJ<br>ABCDEF0123456789</div>",
+    hit("clip"),{themes:["light","dark"],only:["clip"]},narrow+"#name{width:7ch}"),
+  sample("visible submit button caption","<input type='submit' value='Send request' aria-label='Send'>",
+    hit("small"),{themes:["light","dark"],only:["small"]},"input{height:16px}"),
+  sample("two separate buttons with identical text","<button>Add</button><button>Add</button>",hit("small",2),
+    {themes:["light","dark"],only:["small"]},"button{height:16px;width:40px}"),
+  sample("two errors remain distinct across themes",script("console.error('Red');console.error('Blue')"),hit("errors",2),
+    {themes:["light","dark"],only:["errors"]}),
+  sample("weak in both themes, by other colours in each: two faults",line,hit("contrast",2),{themes:["light","dark"],only:["contrast"]},
+    "body{color:#999}@media(prefers-color-scheme:dark){body{background:#171717;color:#444}}"),
+  sample("weak in both themes by the same colours: one fault",line,hit("contrast"),{themes:["light","dark"],only:["contrast"]},"body{color:#999}"),
+  sample("cut at the side in one window, below in another: two faults","<div id='name'>ABCDEFGHIJ</div>",hit("clip",2),
+    {sizes:[[360,600],[920,720]],only:["clip"]},"#name{width:20ch;height:12px;overflow:hidden;white-space:nowrap;font:20px/1.5 monospace}@media(max-width:500px){#name{width:5ch;height:40px}}"),
+  sample("the same path leads to another button in a wide window",script("document.body.innerHTML=innerWidth<500?'<button>Menu</button>':'<button>Search</button>'"),
+    hit("small",2),{sizes:[[360,600],[920,720]],only:["small"]},"button{height:16px;width:70px}"),
+  sample("one button in two languages and two windows",script("document.body.innerHTML=navigator.language.startsWith('fr')?'<button>Menu principal</button>':'<button>Main menu</button>'"),
+    hit("small"),{sizes:[[360,600],[920,720]],languages:["en","fr"],only:["small"]},"button{height:16px;width:140px}"),
+  sample("its styles lie on another server",bare+"<link rel='stylesheet' href='https://assets.invalid/site.css'>",
+    {verdict:"partly",unchecked:["clip","overlap","small","scroll","contrast"]},{external:false},ugly),
+  sample("a style sheet takes in one of another server",bare+"<style>@import url('https://assets.invalid/theme.css');</style>",
+    {verdict:"partly",unchecked:["clip","small"]},{external:false},ugly),
+  sample("only the typefaces lie on another server",bare+"<link rel='stylesheet' href='https://fonts.assets.invalid/css2?family=Inter'>",hit("small"),{external:false},ugly),
+  sample("a library of another server is missing","<script src='https://assets.invalid/lib.js'></script>"+bare+script("lib.start()"),
+    {verdict:"look",finds:{external:1},unchecked:["errors","small","blank"]},{},ugly),
+  sample("a module takes in a library of another server",bare+"<script type='module'>import {go} from 'https://assets.invalid/lib.js';go()</script>",
+    {verdict:"partly",unchecked:["errors","small"]},{external:false,wait:300},ugly),
+  sample("a visit counter of another server",bare+"<script async src='https://assets.invalid/count.js'></script>",hit("small"),{external:false},ugly),
+  sample("the page is the same without that server",bare+"<link rel='stylesheet' href='https://assets.invalid/site.css'>",hit("small"),
+    {external:false,unneeded:["assets.invalid"]},ugly),
+  sample("its data lie on another server",bare+script("fetch('https://assets.invalid/list')"),{verdict:"look",finds:{small:1},unchecked:["errors"]},
+    {external:false,wait:300},ugly),
+  sample("a fault of its own beside missing data",line+script("fetch('https://assets.invalid/list').catch(()=>{});nothing.here()"),hit("errors"),{external:false,wait:300}),
+  sample("same collision with reversed vertical order",stack,hit("overlap"),
+    {themes:["light","dark"],only:["overlap"]},positioned+"#two{top:17px}@media(prefers-color-scheme:dark){#one{top:19px}}"),
   sample("text clips on narrow screens",line,hit("clip"),{sizes:[[360,600],[920,720]]},
     narrow+"@media(max-width:500px){#name{width:7ch}}"),
   sample("ten letters fit",line,clean,{},narrow),

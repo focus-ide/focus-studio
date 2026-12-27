@@ -29,7 +29,7 @@ const wordsIn = (v: unknown): string[] => (typeof v === "string" ? [v] : v && ty
 /** A page looked at: a window with an empty storage of its own. */
 class Looked {
   readonly win: BrowserWindow;
-  private readonly said: { level: string; text: string; at?: string }[] = [];
+  private readonly said: { level: string; text: string; at?: string; kind?: string }[] = [];
   private view: { width: number; height: number; scale: number };
   /** The one server that may answer a page that is cut off, "": none. It is set when the window opens and does not move with the page. */
   private readonly only: string;
@@ -46,7 +46,7 @@ class Looked {
     w.on("console-message", (e) => { const m = e as unknown as { level?: string; message?: string; lineNumber?: number; sourceId?: string }; this.tell(m.level ?? "info", m.message ?? "", m.sourceId ? `${m.sourceId}:${m.lineNumber ?? 0}` : undefined); });
     w.on("render-process-gone", (_e, d) => this.tell("error", `the page crashed (${d.reason})`));
     w.on("did-fail-load", (_e, code, text, url) => { if (code !== -3) this.tell("error", `not loaded (${text}): ${url}`); });
-    // everything it asked for, and from where
+    // everything it asked for, from where, and what for (kind: stylesheet, script, image, font, xhr...)
     const net = w.session.webRequest;
     this.only = o.offline ? originOf(o.url) : "";
     if (o.offline) {
@@ -54,8 +54,8 @@ class Looked {
       net.onBeforeRequest((d, done) => done({ cancel: this.only ? !sameServer(d.url, this.only) && !/^(data|blob|devtools):/.test(d.url) : !LOCAL.test(d.url) }));
       w.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
     }
-    net.onErrorOccurred((d) => { if (d.error !== "net::ERR_ABORTED") this.tell("request", `${d.error} ${d.url}`); });
-    net.onCompleted((d) => this.tell("request", `${d.statusCode} ${d.url}`));
+    net.onErrorOccurred((d) => { if (d.error !== "net::ERR_ABORTED") this.tell("request", `${d.error} ${d.url}`, undefined, d.resourceType); });
+    net.onCompleted((d) => this.tell("request", `${d.statusCode} ${d.url}`, undefined, d.resourceType));
   }
   static async open(o: Look): Promise<Looked> {
     const me = new Looked(o), d = me.win.webContents.debugger;
@@ -73,7 +73,7 @@ class Looked {
     await me.go(o.url ?? pathToFileURL(o.file ?? "").href);
     return me;
   }
-  private tell(level: string, text: string, at?: string) { if (!/^(%c)?Electron Security Warning/.test(text) && this.said.length < 2000) this.said.push({ level, text, ...(at ? { at } : {}) }); }
+  private tell(level: string, text: string, at?: string, kind?: string) { if (!/^(%c)?Electron Security Warning/.test(text) && this.said.length < 2000) this.said.push({ level, text, ...(at ? { at } : {}), ...(kind ? { kind } : {}) }); }
   async go(url: string) { await this.win.loadURL(url).catch((e) => this.tell("error", String(e instanceof Error ? e.message : e))); }
   async size(width: number, height: number, scale = this.view.scale) {
     this.view = { width, height, scale };

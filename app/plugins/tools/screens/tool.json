@@ -1,6 +1,6 @@
 {
   "id":"screens","v":1,"env":"page","code":"main.js","timeout":120,
-  "takes":[{"role":"page","ext":[".html",".htm"],"count":[1,1]}],
+  "takes":[{"role":"page","ext":[".html",".htm"],"count":[0,1]}],
   "checks":{
     "clip":{"as":"fault","set":{"slack":{"value":2,"unit":"px","min":0,"max":100}}},
     "truncate":{"as":"look","set":{"visible":{"value":50,"unit":"%","min":0,"max":100}}},
@@ -13,12 +13,14 @@
     "external":{"as":"look"}
   },
   "set":{
+    "url":{"value":""},
     "sizes":{"value":[[360,740],[768,960],[1366,800]]},
     "themes":{"value":["light","dark"],"of":["light","dark"]},
     "languages":{"value":["en"]},
     "grow":{"value":0,"unit":"%","min":0,"max":100},
     "wait":{"value":50,"unit":"ms","min":0,"max":1500},
     "ignore":{"value":[]},
+    "unneeded":{"value":[]},
     "full":{"value":true}
   },
   "presets":{

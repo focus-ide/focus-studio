@@ -27,7 +27,7 @@ export async function settle(wait, grow, ignore) {
 export function inspect(check, ignore) {
   const root = document.documentElement, body = document.body, width = root.clientWidth;
   const style = e => getComputedStyle(e);
-  const hits = [], unable = {}, measured = {}, seen = new Set();
+  const hits = [], unable = {}, measured = {}, seen = new Map();
   const selectors = new Map(), skip = ["script","style","template","noscript",...ignore].join(",");
   const selector = e => {
     if (selectors.has(e)) return selectors.get(e);
@@ -51,12 +51,30 @@ export function inspect(check, ignore) {
     s.of++;
     if (ok) s.done++;
   };
-  const report = (id,e,r,value,limit,unit,other) => {
-    const mark = selector(e), key = [id,mark,other && selector(other)].join("|");
-    if (seen.has(key)) return;
-    seen.add(key);
-    hits.push({ id,selector:mark,other:other && selector(other),
-      rect:[r.left+scrollX,r.top+scrollY,r.width,r.height],value,limit,unit });
+  function caption(e) {
+    if (!e || e===root || e===body) return "";
+    // Prefer what the reader sees. Never use a typed value as a field's label.
+    const visible = e.matches("input[type=button],input[type=submit],input[type=reset]") ? e.value :
+      e.matches("input,textarea,select") ? e.labels?.[0]?.innerText : e.innerText;
+    const raw = visible?.trim() || e.getAttribute("aria-label") || e.getAttribute("alt") ||
+      e.getAttribute("placeholder") || e.title || "";
+    const s = String(raw).trim().replace(/\s+/g," ");
+    return s.length>76 ? s.slice(0,75)+"…" : s;
+  }
+  // An element without words is told from another one on the same path by its class and source.
+  const sign = e => e ? caption(e) || [e.getAttribute("class"),e.getAttribute("src")].filter(Boolean).join(" ") : "";
+  // how: which fault it is when one check can find several in an element (cut at the side or below, these two colours).
+  const report = (id,e,r,value,limit,unit,other,how = "",detail) => {
+    const mark = selector(e), pair = [mark,other && selector(other)], signs = [sign(e),sign(other)];
+    if (id==="overlap") { pair.sort(); signs.sort(); }
+    const key = JSON.stringify([id,...pair,how]);
+    // Several lines can fail in the same element. Mark the one furthest past the limit.
+    const i = seen.get(key) ?? hits.length, old = hits[i];
+    if (old && Math.abs(old.value-old.limit) >= Math.abs(value-limit)) return;
+    seen.set(key,i);
+    hits[i] = { id,selector:mark,other:other && selector(other),text:caption(e),otherText:caption(other),
+      sign:signs.join("\n"),how,detail,
+      rect:[r.left+scrollX,r.top+scrollY,r.width,r.height],value,limit,unit };
   };
 
   function color(raw) {
@@ -87,8 +105,9 @@ export function inspect(check, ignore) {
     }
     if (bg[3] < 1 && style(root).colorScheme !== "normal") return null;
     const paper = over(bg,[255,255,255,1]);
-    const a = luminance(over(ink,paper)), b = luminance(paper);
-    return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+    const shown = over(ink,paper), a = luminance(shown), b = luminance(paper);
+    const hex = c => "#"+c.slice(0,3).map(x => Math.round(x).toString(16).padStart(2,"0")).join("");
+    return { ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05), colors:hex(shown)+" / "+hex(paper) };
   }
   function contrast(e,line) {
     const text = style(e), ink = color(text.webkitTextFillColor || text.color);
@@ -104,11 +123,11 @@ export function inspect(check, ignore) {
       if (x < 0 || y < 0 || x >= width || y >= innerHeight) continue;
       const layers = document.elementsFromPoint(x,y).filter(p => p.checkVisibility({opacityProperty:true,visibilityProperty:true}));
       if (layers[0] !== e) return null;
-      const ratio = ratioAt(layers,ink);
-      if (ratio === null) return null;
-      ratios.push(ratio);
+      const at = ratioAt(layers,ink);
+      if (at === null) return null;
+      ratios.push(at);
     }
-    return ratios.length ? Math.min(...ratios) : ratioAt(parents,ink);
+    return ratios.length ? ratios.reduce((a,b) => b.ratio < a.ratio ? b : a) : ratioAt(parents,ink);
   }
   function visibleLine(e,r,isText = true) {
     let l = r.left, t = r.top, hi = r.right, bottom = r.bottom;
@@ -124,8 +143,10 @@ export function inspect(check, ignore) {
       const dy = hidden(s.overflowY) && !(parseInt(s.webkitLineClamp) > 0) ?
         Math.max(y0-t,bottom-y1) : 0;
       const amount = Math.max(dx,dy);
-      if (isText && check.clip && amount > check.clip.slack && box.width && box.height)
-        report("clip",e,p === root ? r : box,amount,check.clip.slack,"px",p);
+      if (isText && check.clip && amount > check.clip.slack && box.width && box.height) {
+        const side = dx >= dy ? (x0-l > hi-x1 ? "left" : "right") : y0-t > bottom-y1 ? "top" : "bottom";
+        report("clip",e,p === root ? r : box,amount,check.clip.slack,"px",p,dx >= dy ? "across" : "down",side);
+      }
       if (s.overflowX !== "visible" && (p !== root || hidden(s.overflowX))) { l = Math.max(l,x0); hi = Math.min(hi,x1); }
       if (s.overflowY !== "visible" && (p !== root || hidden(s.overflowY))) { t = Math.max(t,y0); bottom = Math.min(bottom,y1); }
       if (hi <= l || bottom <= t) return null;
@@ -171,13 +192,13 @@ export function inspect(check, ignore) {
         if (!line) continue;
         if (check.overlap && !control) boxes.push({e,r:line});
         if (!check.contrast || e.closest(":disabled")) continue;
-        const ratio = contrast(e,line);
-        account("contrast",ratio !== null);
+        const found = contrast(e,line);
+        account("contrast",found !== null);
         const s = style(e), size = parseFloat(s.fontSize);
         const large = size >= 24 || (Number(s.fontWeight) >= 700 && size >= 56/3);
         const limit = large ? check.contrast.large : check.contrast.text;
-        if (ratio === null) unable.contrast = "complex";
-        else if (ratio < limit) report("contrast",e,line,ratio,limit,"");
+        if (found === null) unable.contrast = "complex";
+        else if (found.ratio < limit) report("contrast",e,line,found.ratio,limit,"",undefined,found.colors,found.colors);
       }
     }
     if (check.overlap) {
@@ -246,6 +267,9 @@ export function inspect(check, ignore) {
     report("scroll",culprit,culprit.getBoundingClientRect(),scroll,check.scroll.slack,"px");
   }
   if (check.blank) canvases();
-  return { hits, unable, measured, width:root.scrollWidth, height:root.scrollHeight,
-    address:location.protocol, language:navigator.language, title:document.title };
+  // Scripts the page waits for, and those that come when they come (counters and the like put themselves in so).
+  const scripts = [...document.scripts].filter(s => s.src).map(s => ({url:s.src,late:s.async}));
+  const empty = !body.innerText.trim() && ![...body.querySelectorAll(media)].some(e => enabled(e) && e.getBoundingClientRect().width > 0);
+  return { hits, unable, measured, scripts, empty, width:root.scrollWidth, height:root.scrollHeight,
+    address:location.protocol, origin:location.origin, language:navigator.language, title:document.title };
 }
