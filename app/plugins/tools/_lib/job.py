@@ -23,6 +23,10 @@ class Job:
         """Is this check wanted at all? One that is off costs nothing: ask before the work, not after."""
         return self.check(id)["on"]
 
+    def asked(self, id):
+        """Did somebody name this check, or is it on by itself or by a preset? See job.js."""
+        return bool(self.check(id).get("asked"))
+
     def of(self, id):
         """The numbers of a check as they are set: job.of("holes").least"""
         return Bag(self.check(id)["set"])

@@ -23,7 +23,7 @@ export type Texts = Record<string, Record<string, string>>;
 export interface Tool { dir: string; spec: ToolSpec; texts: Texts }
 
 /** How a check stands for one job, all the layers put together. */
-export interface SetCheck { on: boolean; as: Level; set: Record<string, Value> }
+export interface SetCheck { on: boolean; as: Level; set: Record<string, Value>; /** Somebody named it: the call or a sheet, not a preset. */ asked?: true }
 export interface Settings { checks: Record<string, SetCheck>; set: Record<string, Value>; /** What differs from the tool's own, in words: who said it. */ said: string[] }
 
 const LEVELS: Level[] = ["fault", "look", "fact"];
@@ -64,33 +64,34 @@ export function settle(t: Tool, layers: { from: string; set?: Record<string, unk
   const { spec } = t, wrong: string[] = [], said: string[] = [];
   const out: Settings = { checks: Object.fromEntries(Object.entries(spec.checks).map(([id, c]) => [id, { on: c.on ?? true, as: c.as ?? "fault", set: Object.fromEntries(Object.entries(c.set ?? {}).map(([k, x]) => [k, x.value])) }])),
     set: Object.fromEntries(Object.entries(spec.set ?? {}).map(([k, x]) => [k, x.value])), said };
-  const lay = (from: string, set: Record<string, unknown>) => {
+  const lay = (from: string, set: Record<string, unknown>, own = true) => {
     for (const name of [set.preset ?? []].flat()) {
       const p = spec.presets?.[String(name)];
-      if (p) { said.push(`preset ${name} (${from})`); lay(`preset ${name}`, p); } else wrong.push(`${from}: there is no preset "${name}"; there are ${Object.keys(spec.presets ?? {}).join(", ") || "none"}`);
+      if (p) { said.push(`preset ${name} (${from})`); lay(`preset ${name}`, p, false); } else wrong.push(`${from}: there is no preset "${name}"; there are ${Object.keys(spec.presets ?? {}).join(", ") || "none"}`);
     }
     if (set.only !== undefined) {
       const keep = [set.only].flat().map(String);
       for (const x of keep) if (!spec.checks[x]) wrong.push(`${from}, only: there is no check "${x}"`);
-      for (const [id, c] of Object.entries(out.checks)) c.on = keep.includes(id);
+      for (const [id, c] of Object.entries(out.checks)) { c.on = keep.includes(id); if (own && c.on) c.asked = true; }
       said.push(`only ${keep.join(", ")} (${from})`);
     }
     for (const [k, v] of Object.entries(set)) {
       if (k === "preset" || k === "only") continue;
-      const c = out.checks[k], own = spec.checks[k];
+      const c = out.checks[k], its = spec.checks[k];
       if (!c) {
         const knob = spec.set?.[k], r = knob ? fit(knob, v) : `the tool has no "${k}". Its checks: ${Object.keys(spec.checks).join(", ") || "none"}; its settings: ${Object.keys(spec.set ?? {}).join(", ") || "none"}`;
         if (typeof r === "string") wrong.push(`${from}: ${knob ? `${k}: ${r}` : r}`); else { out.set[k] = r.v; said.push(`${k} = ${JSON.stringify(r.v)} (${from})`); }
         continue;
       }
+      if (own && v !== false && !(plain(v) && v.on === false)) c.asked = true;
       if (typeof v === "boolean") { c.on = v; said.push(`${k} ${v ? "on" : "off"} (${from})`); continue; }
       if (LEVELS.includes(v as Level)) { c.on = true; c.as = v as Level; said.push(`${k} as ${v} (${from})`); continue; }
-      if (!plain(v)) { wrong.push(`${from}: ${k} is true, false, "fault", "look", "fact" or { on, as, ${Object.keys(own.set ?? {}).join(", ")} }`); continue; }
+      if (!plain(v)) { wrong.push(`${from}: ${k} is true, false, "fault", "look", "fact" or { on, as, ${Object.keys(its.set ?? {}).join(", ")} }`); continue; }
       for (const [x, y] of Object.entries(v)) {
         if (x === "on" && typeof y === "boolean") { c.on = y; said.push(`${k} ${y ? "on" : "off"} (${from})`); }
         else if (x === "as" && LEVELS.includes(y as Level)) { c.as = y as Level; said.push(`${k} as ${y} (${from})`); }
         else {
-          const knob = own.set?.[x], r = knob ? fit(knob, y) : `${k} has no "${x}"; it has on, as${Object.keys(own.set ?? {}).map((n) => `, ${n}`).join("")}`;
+          const knob = its.set?.[x], r = knob ? fit(knob, y) : `${k} has no "${x}"; it has on, as${Object.keys(its.set ?? {}).map((n) => `, ${n}`).join("")}`;
           if (typeof r === "string") wrong.push(`${from}: ${knob ? `${k}.${x}: ${r}` : r}`); else { c.set[x] = r.v; said.push(`${k}.${x} = ${JSON.stringify(r.v)} (${from})`); }
         }
       }

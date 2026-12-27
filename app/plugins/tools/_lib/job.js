@@ -17,6 +17,9 @@ export class Job {
   check(id) { const c = this.checks[id]; if (!c) throw new Error(`the tool has no check "${id}" in its tool.json`); return c; }
   /** Is this check wanted at all? One that is off costs nothing: ask before the work, not after. */
   on(id) { return this.check(id).on; }
+  /** Did somebody name this check - the call or a sheet of the project, by "only", "true" or a number of it - or is it on by itself or by a preset? What was asked for
+   *  and cannot be told of this file is "not checked"; what nobody asked for may be a mere fact there. */
+  asked(id) { return !!this.check(id).asked; }
   /** The numbers of a check as they are set: job.of("holes").least */
   of(id) { return this.check(id).set; }
   /** Something was found. o: say - a key of texts.json (without it "<check>.say"), vars - what stands in {braces} there; measured, limit, unit; n - how many; where -

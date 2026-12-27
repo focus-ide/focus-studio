@@ -36,10 +36,11 @@ class Blender {
   busy = false;
   constructor(private readonly exe: string, private readonly lib: string, private readonly left: (b: Blender) => void) {}
 
-  /** Until it says it is up; what it says goes line by line to whoever waits. */
+  /** (Blender itself takes no heed of PYTHON…: blender.py sets the same for it; the variable is for a Python that a script starts. A cache written beside the tools would
+   *  break the signature of the program on a Mac.) Until it says it is up; what it says goes line by line to whoever waits. */
   private async up() {
     if (this.p) return;
-    const from = Date.now(), p = spawn(this.exe, ["-b", "--factory-startup", "--python", path.join(this.lib, "blender.py")], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1" } });
+    const from = Date.now(), p = spawn(this.exe, ["-b", "--factory-startup", "--python", path.join(this.lib, "blender.py")], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, PYTHONUTF8: "1", PYTHONDONTWRITEBYTECODE: "1" } });
     this.p = p;
     const hear = (d: Buffer) => {
       const text = d.toString("utf8");

@@ -38,9 +38,12 @@ afterEach(() => { for (const id of [...tabs.keys()]) run.flowClosed(id); tabs.cl
 
 test("a tool is set by layers: its own, the project's sheet, the call; every wrong word is told at once", () => {
   const s = settle(tool, [{ from: "the sheet", set: { long: { most: 20 }, mode: "first" } }, { from: "the call", set: { long: { as: "look" }, twice: false, blank: true } }]);
-  assert.deepEqual([s.checks, s.set], [{ long: { on: true, as: "look", set: { most: 20 } }, twice: { on: false, as: "look", set: {} }, blank: { on: true, as: "fault", set: {} } }, { mode: "first" }]);
+  assert.deepEqual([s.checks, s.set], [{ long: { on: true, as: "look", set: { most: 20 }, asked: true }, twice: { on: false, as: "look", set: {} }, blank: { on: true, as: "fault", set: {}, asked: true } }, { mode: "first" }]);
   assert.equal(s.said.length, 5);
   assert.deepEqual(Object.entries(settle(tool, [{ from: "x", set: { only: ["blank"], preset: "short" } }]).checks).map(([k, c]) => [k, c.on, c.set.most]), [["long", false, 3], ["twice", false, undefined], ["blank", true, undefined]]);
+  // asked: somebody named the check, be it with the settings it has anyway; a preset and what is on by itself are nobody's word for it
+  const asked = (set) => Object.entries(settle(tool, [{ from: "the call", set }]).checks).filter(([, c]) => c.asked).map(([k]) => k);
+  assert.deepEqual([{}, { preset: "short" }, { only: ["long"] }, { twice: true, long: { most: 10 } }, { twice: false }].map(asked), [[], [], ["long"], ["long", "twice"], []]);
   const wrong = settle(tool, [{ from: "the call", set: { long: { most: 1000, least: 1 }, twise: false, mode: "last", preset: "none" } }]);
   for (const x of [/between 1 and 100/, /no "least"/, /no "twise"/, /one of all, first/, /no preset "none"/]) assert.match(wrong, x);
 });
