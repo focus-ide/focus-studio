@@ -266,9 +266,9 @@ export class FlowFrame {
   // ---- drawing ----
 
   private drawHead() {
-    const f = this.shot, r = f?.run, stuck = !!r && openCalls(r).some((c) => c.trouble), asks = (mid: string) => { const s = this.states.get(mid); return !!s?.running && s.state === "wait"; }, mine = this.yours().length > 0 || this.here.some((m) => asks(m.id));
+    const f = this.shot, r = f?.run, wakes = !!f?.copies.some((c) => c.no === r?.no && c.wakes), stuck = !!r && openCalls(r).some((c) => c.trouble), asks = (mid: string) => { const s = this.states.get(mid); return !!s?.running && s.state === "wait"; }, mine = this.yours().length > 0 || this.here.some((m) => asks(m.id));
     const [cls, text] = !f ? ["", ""] : r?.state === "running" ? (mine ? ["you", "flow.waitsYou"] : stuck ? ["stuck", "flow.stands"] : ["on", "flow.runs"])
-      : r?.state === "cut" ? ["stuck", "flow.isCut"] : f.faults.some((x) => !x.warn) ? ["bad", "flow.bad"] : r ? [r.state === "done" ? "done" : "off", r.state === "done" ? "flow.isDone" : "flow.isStopped"] : ["", ""];
+      : wakes ? ["", "flow.wakes"] : r?.state === "cut" ? ["stuck", "flow.isCut"] : f.faults.some((x) => !x.warn) ? ["bad", "flow.bad"] : r ? [r.state === "done" ? "done" : "off", r.state === "done" ? "flow.isDone" : "flow.isStopped"] : ["", ""];
     this.nameEl.textContent = f?.name ?? "";
     this.nameEl.title = f?.file ?? "";
     this.stateEl.className = `flow-state ${cls}`.trim();
@@ -276,7 +276,7 @@ export class FlowFrame {
     this.changedEl.hidden = !f?.changed;
     this.places.set(f?.places ?? []);
     this.stopBtn.hidden = r?.state !== "running" && r?.state !== "cut";
-    this.goOnBtn.hidden = r?.state !== "cut";
+    this.goOnBtn.hidden = r?.state !== "cut" || wakes;
     this.copies.set(f?.copies ?? [], this.at, (c) => c.state === "running" && c.workers.some(asks));
     this.root.classList.toggle("running", r?.state === "running");
   }
@@ -286,8 +286,9 @@ export class FlowFrame {
     if (this.stale) return;
     const f = this.shot, s = f?.scheme;
     this.wide = this.scroll.clientWidth;
-    const bad = (f?.faults ?? []).filter((x) => !x.warn); // (a warning is for the AI that writes the file: it is told of it)
-    this.faults.replaceChildren(...bad.map((x) => h("div", "", (x.line ? `${t("flow.line", { no: x.line })}: ` : "") + x.text)));
+    const bad = (f?.faults ?? []).filter((x) => !x.warn).map((x) => (x.line ? `${t("flow.line", { no: x.line })}: ` : "") + x.text); // (a warning is for the AI that writes the file: it is told of it)
+    if (f?.run?.state === "cut" && f.run.why) bad.push(t("flow.cutWhy", { why: f.run.why }));
+    this.faults.replaceChildren(...bad.map((x) => h("div", "", x)));
     this.faults.hidden = !bad.length;
     this.doings.clear();
     this.ovals = [];

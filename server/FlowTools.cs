@@ -92,8 +92,8 @@ public sealed class FlowTools(TabContext ctx)
         Ask("workflow_places", new JsonObject { ["chatgpt"] = chatgpt, ["claude"] = claude, ["gemini"] = gemini, ["programs"] = programs });
 
     [McpServerTool(Name = "workflow_resume"), Description(
-        "Go on with the run of the open workflow that was interrupted because Focus was closed: what was given stays, the calls that were under way are taken " +
-        "up again. That may cost a second time what they had begun, so only at the user's word.")]
+        "Go on with a run of the open workflow that is interrupted (workflow_state says so): what was given stays, the calls that were under way are taken " +
+        "up again. That may cost a second time what they had begun, so only at the user's word. After a restart of Focus runs go on by themselves, this is not needed for them.")]
     public Task<string> Resume([Description("The number of the run, when several were interrupted.")] int? run = null) =>
         Ask("workflow_resume", new JsonObject { ["run"] = run });
 

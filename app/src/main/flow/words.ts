@@ -42,7 +42,7 @@ const callWords = (s: FlowScheme, c: FlowCall) => `call ${c.id}, ${label(s, c.sq
     : squareOf(s, c.square)!.who ? "at work" : "waits for the user");
 const said = (r: FlowRun, c: FlowCall) => { const all = (r.chats?.[c.square]?.says ?? []).filter((x) => x.call === c.id); return all.length && c.state !== "done" ? `\n    its chat, ${all.length} message(s), the last: ${all.slice(-3).map((x) => `${x.from || "the user"}: ${cut(x.text.replace(/\s+/g, " "), 160)}${x.files ? ` [${x.files.map((f) => f.path).join(", ")}]` : ""}`).join(" | ")}` : ""; };
 /** One of several runs in a line. */
-export const copyWords = (c: FlowCopy) => `- run ${c.no}, copy ${c.copy} "${c.title}": ${c.state === "running" ? `${c.place ? `waits for a place among the ${SORT[c.place]}` : "at work"}, ${c.doing || "just begun"}` : c.state === "done" ? "finished" : c.state === "cut" ? "interrupted" : "stopped"}` +
+export const copyWords = (c: FlowCopy) => `- run ${c.no}, copy ${c.copy} "${c.title}": ${c.state === "running" ? `${c.place ? `waits for a place among the ${SORT[c.place]}` : "at work"}, ${c.doing || "just begun"}` : c.state === "done" ? "finished" : c.state === "cut" ? (c.wakes ? "about to go on by itself, Focus has just been opened" : "interrupted") : "stopped"}` +
   `${c.stands ? "; something in it STANDS" : ""}${c.waits.length ? `; waits for the user: ${c.waits.map((w) => `"${w.what}" (call ${w.call})`).join(", ")}` : ""}`;
 /** Why there cannot be fewer of a sort. */
 export const leastWords = (p: FlowPlaces) => (p.least > 1 ? `${p.least} live at the same time in ${p.block ? `"${p.block}"` : "the outer block"}: ${p.names.join(", ")}` : "");
@@ -51,7 +51,7 @@ export const placesWords = (all: FlowPlaces[]) => (all.length ? `At work at the 
   `${SORT[p.kind]} at most ${p.most}, ${[`now ${p.busy}`, ...(p.waits ? [`${p.waits} call(s) wait for a place`] : []), `one run needs ${p.least} at its peak, fewer cannot be${p.least > 1 ? `: ${leastWords(p)}` : ""}`].join("; ")}`).join(". ")}.` : "");
 /** Where a run stands. */
 export function runWords(s: FlowScheme, r: FlowRun): string {
-  const head = `Run ${r.no} is ${r.state === "running" ? "going on" : r.state === "done" ? "finished" : r.state === "cut" ? "interrupted: Focus was closed. workflow_resume goes on with it" : `stopped${r.why ? `: ${r.why}` : ""}`}.`;
+  const head = `Run ${r.no} is ${r.state === "running" ? "going on" : r.state === "done" ? "finished" : r.state === "cut" ? `interrupted${r.why ? `, it did not go on by itself (${r.why.replace(/\.$/, "")})` : ""}: workflow_resume goes on with it, at the user's word` : `stopped${r.why ? `: ${r.why}` : ""}`}.`;
   const valves = s.arrows.filter((a) => a.rounds && r.counts[a.id]).map((a) => `${arrowLine(s, a)}: ${r.counts[a.id]} of ${a.rounds} so far`);
   const line = (s_: FlowScheme, r_: FlowRun, c: FlowCall) => `- ${callWords(s_, c)}${c.gave ? ` -> [${givenOf(r_, c.gave)?.parcel}]` : ""}${said(r_, c)}`;
   const inside = (c: FlowCall) => (c.subs ?? []).map((x) => {

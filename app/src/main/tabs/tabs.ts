@@ -35,6 +35,7 @@ export interface Tab extends Place {
   workers?: Member[]; // the participants of its workflow's run: they work without the chat (main/flow)
   starting?: boolean; // folder and server still coming up in the background
   placed?: boolean;   // the branch's folder decided (main folder or copy)
+  restored?: boolean; // it was open when Focus closed, the runs of its workflow have not gone on yet (flow/run.ts, wakeRuns)
   serverError?: string;
   byHelper?: Set<string>; // the AIs whose last call that moves the tab was a helper's
   moves?: number;     // how many times a move to the main folder has changed the folder under this tab, or the tab's folder

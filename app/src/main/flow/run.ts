@@ -25,6 +25,7 @@ import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
+import { closedAt } from "../window/windowState";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, titleOf, waitsOf } from "./copies";
 import { callIn, feed, gathered, openEach, type Part, partOf, partsOf } from "./each";
@@ -36,7 +37,7 @@ import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, t
 import { openScheme, type Scheme } from "./scheme";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, chatOf, hear, left, say, saysOf, unhear, unheard, wakes } from "./talk";
-import { faultLine } from "./words";
+import { faultLine, SORT } from "./words";
 import { answerWords, callWords, chatWords, goOnWords, nudgeWords, sayLines, silentWords, workerRules } from "./workerWords";
 
 /** A run on view: under way, interrupted, or over. Several of one scheme may be, side by side: its copies. */
@@ -56,6 +57,8 @@ export interface Live {
   procs: Set<ChildProcess>;
   /** Ends the precise tools that work for them. */
   off: AbortController;
+  /** It was at work when Focus closed: it goes on by itself once Focus is open again (wakeRuns). woke: when it did, for as long as it is not sure that Focus stands that. */
+  sleeps?: true; woke?: number;
   /** Which copy it is, the number its AIs have after their names, and what it is about. closed: the user took it off the view. */
   copy: number; title: string; closed?: true;
   /** What the scheme brings along, as it was when the run began: a copy in the run's folder, its files with a print of each. */
@@ -102,6 +105,8 @@ interface Flow { name: string; file: string; draft: Scheme; good?: FlowScheme; l
 
 const flows = new Map<string, Flow>();
 const LOOK_MS = 2000;
+/** Focus that ended without a word so soon after a run went on by itself: that run may be the reason, it waits for the user the next time. */
+const SURE_MS = 2 * 60_000;
 /** So long nothing moves: a call typed in whose turn never showed is looked at as ended, a program that does not come up as failed, a
  *  turn that goes on after its parcel was taken is stopped. */
 const LOST_MS = 150_000;
@@ -126,6 +131,8 @@ const runsDir = (t: Tab) => path.join(tabRoot(t.home), "runs");
 // ---- what the window shows ----
 
 const running = (f?: Flow): Live[] => f?.lives.filter((l) => l.r.state === "running") ?? [];
+/** ... and those that are about to go on by themselves: they have their places already. */
+const atWork = (f?: Flow): Live[] => f?.lives.filter((l) => l.r.state === "running" || l.sleeps) ?? [];
 const ended = (l: Live) => l.r.state === "done" || l.r.state === "stopped";
 const looked = (f: Flow) => f.lives.find((l) => l.r.no === f.at);
 /** A participant's own name in the scheme, and what it is called in this copy. */
@@ -148,16 +155,18 @@ export function flowShot(id: string): FlowShot | undefined {
     ...(l ? { run: l.r, copy: l.copy } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([seat, m]) => [seat, infoOf(m)])) : {}, places: placesNow(id),
     others: f.lives.filter((x) => x !== l).flatMap((x) => [...x.workers.values()].map(infoOf)),
-    copies: f.lives.map((x) => copyOf(x.s, x.r, x.copy, x.title, [...x.workers.values()].map((m) => m.id))),
+    copies: f.lives.map((x) => ({ ...copyOf(x.s, x.r, x.copy, x.title, [...x.workers.values()].map((m) => m.id)), ...(x.sleeps ? { wakes: true as const } : {}) })),
   };
 }
 /** front: the frame comes to the front (an AI opened the scheme or started a run). */
 function show(id: string, front = false) { win?.webContents.send("flow", id, flowShot(id), front); }
 
-/** The run as it is kept in its folder: paths from the tab's folder, which may be moved. */
+/** The run as it is kept in its folder: paths from the tab's folder, which may be moved. "running": it is at work, or was when Focus closed; v: a file without it
+ *  is of a Focus that put every run down as interrupted at its end. */
 function save(l: Live) {
   const talks = { ...l.talks, ...Object.fromEntries([...l.workers].map(([seat, m]) => [seat, { session: m.session, sub: m.sub }])) };
-  const home = l.tab.home, data = { name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.r, talks, asks: [...l.asks].map(([no, { note, refs }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)) }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
+  const home = l.tab.home, data = { v: 2, name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.sleeps && l.r.state === "cut" ? { ...l.r, state: "running" } : l.r, woke: l.woke, talks,
+    asks: [...l.asks].map(([no, { note, refs, until, more }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)), until, more }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
   try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = undefined; }
   catch (e) {
     log(`workflow [${l.tab.id}]: the run is not saved: ${e}`);
@@ -165,28 +174,35 @@ function save(l: Live) {
   }
 }
 /** What is known of the runs at work goes into their folders now: the tab is about to be put into an archive. */
-export const keepRuns = (id: string) => { for (const l of running(flows.get(id))) save(l); };
+export const keepRuns = (id: string) => { for (const l of atWork(flows.get(id))) save(l); };
 /** A path as a run keeps it, from the tab's folder; it may have been written on a computer of another kind. */
 const fromHome = (t: Tab, p: string) => path.resolve(t.home, path.sep === "/" ? p.replace(/\\/g, "/") : p);
 /** A run as its folder keeps it. */
 function keptRun(t: Tab, no: number): any {
   try { return JSON.parse(fs.readFileSync(newest(path.join(runsDir(t), String(no), "run.json")), "utf8"), (k, v) => (k === "path" && typeof v === "string" ? fromHome(t, v) : v)); } catch { return undefined; } // not a run's folder, or cut
 }
-/** The runs of a scheme that were on view when Focus was closed, from their folders. (Of those from before there were copies the last one.) */
+/** It was at work when Focus closed. (Of a file without v, which says "cut" then too: it was interrupted at that end, or little before.) */
+const wasAtWork = (d: any): boolean => d?.run?.state === "running" || (!d?.v && d?.run?.state === "cut" && Number(d.run.endAt ?? 0) > closedAt - 30 * 60_000);
+/** The runs of a scheme that were on view when Focus was closed, from their folders. (Of those from before there were copies the last one.) In a tab that was open then those that
+ *  were at work are about to go on (wakeRuns); anywhere else, in a tab from an archive too, they are interrupted. */
 function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
   const out: Live[] = [];
   for (const no of runNumbers(t).reverse().slice(0, 40)) {
     const d = keptRun(t, no);
     if (d?.name !== name || !d.run || d.closed || out.some((l) => l.copy === (d.copy ?? 1))) continue;
-    const r = d.run as FlowRun;
-    cut(r); // (Focus ended without a word)
+    const r = d.run as FlowRun, worked = wasAtWork(d), sleeps = !!t.restored && !d.woke && worked;
+    cut(r, r.endAt ?? savedAt(t, no)); // (none: Focus ended without a word)
     if (d.run.state === "queued") r.state = "cut"; // (of a Focus in which whole runs waited for one another)
-    out.push({ tab: t, name, dir: path.join(runsDir(t), String(no)), scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
-      asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no) });
+    if (worked && d.woke) r.why = tr("flow.cutCrash");
+    const l: Live = { tab: t, name, dir: path.join(runsDir(t), String(no)), scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
+      asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no), ...(sleeps ? { sleeps: true } : {}) };
+    out.push(l);
+    if (worked && !sleeps) save(l); // the next start is not to take it for one that was at work
     if (!d.copy) break;
   }
   return out.sort((a, b) => a.copy - b.copy);
 }
+function savedAt(t: Tab, no: number): number { try { return fs.statSync(newest(path.join(runsDir(t), String(no), "run.json"))).mtimeMs; } catch { return Date.now(); } }
 /** The last run of a scheme that came to its end. */
 function finished(t: Tab, name: string): FlowRun | undefined {
   for (const no of runNumbers(t).reverse().slice(0, 40)) { const d = keptRun(t, no); if (d?.name === name && d.run?.state === "done") return d.run; }
@@ -220,7 +236,7 @@ export async function openFlow(t: Tab, name: string, front = true, stay = false)
   if (!stay) draft.end();
   if (tabs.get(id) !== t || all.last !== no) return draft;
   const now = flows.get(id);
-  if (!now || now.name === name || !running(now).length) adopt(t, name, draft, front);
+  if (!now || now.name === name || !atWork(now).length) adopt(t, name, draft, front);
   return draft;
 }
 /** A scheme becomes the one that is open in the tab. */
@@ -235,7 +251,8 @@ function adopt(t: Tab, name: string, draft: Scheme, front: boolean): Flow {
   if (!same) {
     t.workers = [];
     f.lives = pastRunsOnView(t, name, draft);
-    f.at = (f.lives.find((l) => l.r.state === "cut") ?? [...f.lives].sort((a, b) => b.r.no - a.r.no)[0])?.r.no ?? 0;
+    const at = t.restored ? tabState(id).flowAt : undefined; // (what was looked at when Focus closed)
+    f.at = at !== undefined && (!at || f.lives.some((l) => l.r.no === at)) ? at : (f.lives.find((l) => l.r.state === "cut") ?? [...f.lives].sort((a, b) => b.r.no - a.r.no)[0])?.r.no ?? 0;
   }
   const seen = looked(f); // one that is over gives way to the scheme that was changed since
   if (seen && ended(seen) && seen.scheme.source !== draft.source) f.at = 0;
@@ -298,11 +315,11 @@ function inTurn<T>(id: string, what: () => Promise<T>): Promise<T> {
 const needsKept = new WeakMap<FlowScheme, Needs>();
 const needsIn = (s: FlowScheme) => { const n = needsKept.get(s) ?? needsOf(s); needsKept.set(s, n); return n; };
 /** What the scheme that is open and those of the runs at work need. */
-const needsNow = (f: Flow) => together([f.draft.scheme ?? f.good, ...running(f).map((l) => l.s)].flatMap((s) => (s ? [needsIn(s)] : [])));
+const needsNow = (f: Flow) => together([f.draft.scheme ?? f.good, ...atWork(f).map((l) => l.s)].flatMap((s) => (s ? [needsIn(s)] : [])));
 const takes = (l: Live, c: FlowCall): Takes => { const p = at(l, c); return takesOf(l.s, squareOf(p.s, c.square)!, p.sub && p.s); };
 /** It has its places. One that stands gives them back, but for one at its limit: that goes on by itself. (A word sets one that stands going at once, without a wait.) */
 const works = (l: Live, c: FlowCall) => l.asks.has(c.id) && c.state !== "done" && (!c.trouble || c.trouble.k === "limit");
-const callsNow = (f: Flow) => running(f).flatMap((l) => allCalls(l).map((c) => ({ l, c })));
+const callsNow = (f: Flow) => atWork(f).flatMap((l) => allCalls(l).map((c) => ({ l, c })));
 /** Of which sort there is no place for a call now. since: it has been asking so long; without it: it is only coming. */
 function lacking(l: Live, c: FlowCall, since?: number): FlowSlot | undefined {
   const mine = takes(l, c), f = flows.get(l.tab.id);
@@ -333,7 +350,7 @@ export function setPlaces(id: string, want: Takes): FlowSlot[] {
 /** The work begins. most: so many calls of the AIs at most; title: what it is about. A string: why it does not. */
 export const startRun = (t: Tab, name: string, by: string, input: { text: string; files: string[] }, most?: number, o: { title?: string } = {}): Promise<Live | string> => inTurn(t.id, () => start(t, name, by, input, most, o));
 async function start(t: Tab, name: string, by: string, input: { text: string; files: string[] }, most: number | undefined, o: { title?: string }): Promise<Live | string> {
-  const was = flows.get(t.id), busy = was && was.name !== name ? running(was) : [];
+  const was = flows.get(t.id), busy = was && was.name !== name ? atWork(was) : [];
   if (busy.length) return `"${was!.name}" is at work in this tab, run ${busy.map((l) => l.r.no).join(", ")}: another workflow starts here when that is over. workflow_state shows where it is.`;
   let scheme: Scheme | undefined, dir = "", l: Live | undefined;
   try {
@@ -431,18 +448,45 @@ export const resumeRun = (t: Tab, by = "", no?: number): Promise<Live | string> 
   show(t.id, true);
   return live;
 });
-/** What was given stays, the calls that were under way are taken up by their participants in the conversations they had. */
-async function wake(t: Tab, f: Flow, l: Live, by = ""): Promise<Live | string> {
+/** Focus is open again: the runs that were at work when it closed go on by themselves, one after another. Those that wait for the user wait on, nobody is started for them, and
+ *  nobody of the chat is woken. */
+export const wakeRuns = (t: Tab): Promise<void> => (waking = waking.then(() => wakeAll(t)).catch((e) => log(`workflow [${t.id}]: its runs do not go on: ${e}`)));
+let waking: Promise<void> = Promise.resolve();
+async function wakeAll(t: Tab) {
+  const name = tabState(t.id).flow, there = () => tabs.get(t.id) === t;
+  if (there() && name && !flows.has(t.id) && runNumbers(t).slice(-40).some((no) => { const d = keptRun(t, no); return d?.name === name && !d.closed && wasAtWork(d); })) await flowSeen(t.id);
+  t.restored = undefined;
+  const f = flows.get(t.id), all = f?.lives.filter((l) => l.sleeps) ?? [];
+  for (const l of all.sort((a, b) => Number(b.r.no === f!.at) - Number(a.r.no === f!.at))) await inTurn(t.id, async () => { // (the one that is looked at first)
+    const here = () => there() && flows.get(t.id) === f;
+    if (!here() || !l.sleeps || l.r.state !== "cut" || !f!.lives.includes(l)) return; // the user was faster
+    if (allCalls(l).some((c) => c.state !== "done" && ![EACH, ""].includes(whoOf(l, c)))) l.woke = Date.now(); // (one that only waits for the user starts nothing)
+    save(l);
+    const live = await wake(t, f!, l, "", true).catch((e) => (e instanceof Error ? e.message : String(e)));
+    if (!here()) return;
+    if (typeof live === "string") {
+      log(`workflow [${t.id}]: run ${l.r.no} does not go on by itself: ${live}`);
+      if (!f!.lives.includes(l)) return;
+      l.sleeps = l.woke = undefined;
+      l.r.why = live;
+      save(l);
+    } else if (live.woke) setTimeout(() => { live.woke = undefined; if (flows.get(t.id) === f && live.r.state === "running") save(live); }, SURE_MS).unref?.();
+    show(t.id);
+  });
+}
+/** What was given stays, the calls that were under way are taken up by their participants in the conversations they had. itself: nobody asked for it, so what stood goes on
+ *  standing, and nobody is told of it a second time. */
+async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<Live | string> {
   const missing = [...new Set(allAis(l.s).filter((a) => !program[a.kind]()).map((a) => a.kind))];
-  if (missing.length) return `It cannot go on: these programs are not on this computer: ${missing.join(", ")}.`;
+  if (missing.length) return tr("flow.cutPrograms", { names: missing.map((k) => SORT[k]).join(", ") });
   const gone = l.r.givens.flatMap((g) => g.files).filter((x) => { try { return fs.statSync(x.path).size !== x.size && x.size > 0; } catch { return true; } });
-  if (gone.length) return `It cannot go on: files of the run are missing or were changed since: ${gone.map((x) => shownFile(t.home, x.path)).join(", ")}.`;
+  if (gone.length) return tr("flow.cutFiles", { files: gone.map((x) => shownFile(t.home, x.path)).join(", ") });
   const other = otherFolder(l);
-  if (other) return `It cannot go on. ${other}`;
+  if (other) return other;
   const scheme = await openScheme(t.home, l.scheme.file, l.scheme.source, ownFolder(l));
-  if (!scheme.scheme) { scheme.end(); return `It cannot go on: its scheme is not built any more. ${scheme.faults[0]?.text ?? ""}`; }
-  if (flows.get(t.id) !== f || !f.lives.includes(l) || ended(l)) { scheme.end(); return "It is not on view any more."; }
-  const live: Live = { ...l, ...idle(), scheme, by: memberOf(t.id, by) ? by : l.by, asks: l.asks, notes: l.notes };
+  if (!scheme.scheme) { scheme.end(); return tr("flow.cutScheme", { why: scheme.faults[0]?.text ?? "" }); }
+  if (flows.get(t.id) !== f || !f.lives.includes(l) || ended(l)) { scheme.end(); return tr("flow.over"); }
+  const closed = l.r.endAt ?? Date.now(), live: Live = { ...l, ...idle(), sleeps: undefined, scheme, by: memberOf(t.id, by) ? by : l.by, asks: l.asks, notes: l.notes };
   f.lives = f.lives.map((x) => (x === l ? live : x));
   goOn(live.r);
   live.timer = setInterval(() => look(live), LOOK_MS);
@@ -450,14 +494,22 @@ async function wake(t: Tab, f: Flow, l: Live, by = ""): Promise<Live | string> {
   for (const c of allCalls(live)) {
     const who = whoOf(live, c);
     if (who === EACH) { if (c.state === "open") feed(live.s, live.r, c); continue; }
-    if (c.state !== "open") { if (c.state === "waiting") { live.asks.delete(c.id); if (c.trouble?.k !== "failed") c.trouble = undefined; } continue; }
-    c.askedAt = Date.now();
-    if (!who) continue;
+    if (c.state !== "open") { if (c.state === "waiting") { live.asks.delete(c.id); if (!itself && c.trouble?.k !== "failed") c.trouble = undefined; } continue; }
+    if (!who) { if (squareOfCall(live, c).wait) c.askedAt = Date.now() - Math.max(0, closed - (c.askedAt ?? closed)); continue; } // (it waits for the user so long, not counting the time Focus was closed)
     if (who === CODE) { c.state = "waiting"; c.trouble = undefined; live.asks.delete(c.id); continue; } // worked out anew
     const a: Ask = live.asks.get(c.id) ?? {};
     live.asks.set(c.id, a);
+    const all = allOf(live, c).map((n) => workerOf(live, c, n));
+    if (itself && c.trouble) { // their programs come up with the word it waits for
+      for (const m of all) m.worker!.rested = true;
+      if (c.trouble.k !== "limit" && paused(live)) live.unheard.add(c.id);
+      continue;
+    }
+    c.askedAt = Date.now();
     c.trouble = undefined;
-    for (const m of allOf(live, c).map((n) => workerOf(live, c, n))) {
+    const full = all.find((m) => heldTill(m, true)); // its limit was used up meanwhile
+    if (full) { for (const m of all) m.worker!.rested = true; held(live, c, full, heldTill(full, true)!); continue; }
+    for (const m of all) {
       memberSend(m, goOnWords(c, "Focus was closed and is open again. Look into the folder of the call first: what you had made by then lies there, do not make it a second time.", wordsOf(live, c, m, a)));
       startMember(m, true);
     }
@@ -1043,11 +1095,11 @@ export function stopRun(id: string, by?: string, no?: number): string {
   if (!l) return all.length ? `Which run? There are ${listed(all)}. Give its number, one call for each.` : "No run is going on in this tab.";
   const m = by ? memberOf(id, by) : undefined;
   stop(l.r, m ? `by ${fullName(m)}` : "by the user");
+  l.sleeps = undefined;
   over(l, true);
   tell(l, "flow.stopped", { no: l.r.no }, { quiet: !!m && m === leader(l) });
   return `Run ${l.r.no} is stopped. Its files stay in ${path.relative(l.tab.home, l.dir).replace(/\\/g, "/")}.`;
 }
-/** The tab closes (its AIs are stopped there). */
 /** An AI takes runs that are over off the view, at the user's word. What became of each, in words. */
 export function closeRuns(id: string, runs: number[]): string {
   const f = flows.get(id), said = (l: Live) => `run ${l.r.no}, "${l.title}"`;
@@ -1059,10 +1111,12 @@ export function closeRuns(id: string, runs: number[]): string {
   return [gone.length ? `Off the view: ${gone.map(said).join("; ")}. Their files stay in workflow/runs.` : "", on.length ? `Not over yet, so left as they are: ${on.map(said).join("; ")}. workflow_stop(run) ends one first, if the user wants that.` : "",
     none.length ? `Not on view: ${none.join(", ")}.` : ""].filter(Boolean).join(" ");
 }
-export function flowClosed(id: string) {
+/** The tab closes, its AIs are stopped there. atQuit: Focus closes with it, what was at work goes on by itself once Focus is open again. */
+export function flowClosed(id: string, atQuit = false) {
   const f = flows.get(id);
   if (!f) return;
-  for (const l of running(f)) { cut(l.r); over(l, false); }
+  for (const l of atWork(f)) { cut(l.r); l.sleeps = atQuit || undefined; l.woke = undefined; over(l, false); }
+  if (tabState(id).flowAt !== f.at) { tabState(id).flowAt = f.at; saveTabState(id); }
   closeWatch(f);
   flows.delete(id);
   openings.delete(id);

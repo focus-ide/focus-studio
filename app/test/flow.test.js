@@ -231,7 +231,7 @@ test("what the AIs may do without a question is what the scheme says; the run be
   run.stopRun("t4");
 });
 
-test("a run that Focus's end interrupted goes on: what was given stays, the call under way is taken up in its conversation", async () => {
+test("a run that the closing of its tab interrupted goes on: what was given stays, the call under way is taken up in its conversation", async () => {
   const t = writing("t5"), l = await run.startRun(t, "Notes", "m1", { text: "the task", files: [] });
   await turn();
   await given("t5", t.workers[0], 101, { parcel: "Note", text: "first" });
@@ -407,7 +407,7 @@ test("copies of a scheme: they all begin; each has its AIs, its calls, its numbe
   assert.deepEqual(copies(), [[5, 1, "a belt", "running"], [4, 2, "boots", "running"], [3, 3, "Gloves", "running"]]);
 });
 
-test("copies outlive Focus: those at work are interrupted, each goes on by itself", async () => {
+test("copies outlive the closing of their tab: those at work are interrupted, each goes on by itself", async () => {
   const t = writing("c2"), start = (title) => run.startRun(t, "Notes", "m1", { text: title, files: [] }, undefined, { title }), states = () => run.flowShot("c2").copies.map((c) => c.state);
   for (const x of ["One", "Two", "Three"]) await start(x);
   await turn();
@@ -419,6 +419,91 @@ test("copies outlive Focus: those at work are interrupted, each goes on by itsel
   await run.resumeRun(t, "", 2);
   await turn(); await turn();
   assert.deepEqual([states(), told.map((x) => x[0]), run.flowShot("c2").run.no], [["cut", "running", "cut"], ["Ann-2"], 2]);
+});
+
+/** The tab as it comes back when Focus is opened again. */
+const reopened = async (t) => { t.workers = []; t.restored = true; told.length = 0; await run.wakeRuns(t); await turn(); };
+const runFile = (l) => path.join(l.dir, "run.json"), kept = (l) => JSON.parse(fs.readFileSync(runFile(l), "utf8"));
+const rewrite = (l, change) => { const d = kept(l); change(d); fs.writeFileSync(runFile(l), JSON.stringify(d)); };
+
+test("Focus is closed and opened again: every run stands as it stood", async () => {
+  const t = writing("q1"), start = (title) => run.startRun(t, "Notes", "m1", { text: title, files: [] }, undefined, { title }), copies = () => run.flowShot("q1").copies;
+  const lives = [];
+  for (const x of ["Waits", "Works", "Stands", "Over"]) lives.push(await start(x));
+  await turn();
+  const of = (n) => t.workers.find((m) => m.name === n);
+  await given("q1", of("Ann-1"), 101, { parcel: "Note", text: "first" });
+  await given("q1", of("Ann-3"), 301, { cannot: "no sample" });
+  run.stopRun("q1", undefined, 4);
+  await turn();
+  of("Ann-2").session = "talk-2";
+  run.flowShow("q1", 3);
+  const asked = lives[0].r.calls[1].askedAt, words = tabState("q1").msgs.length;
+  run.flowClosed("q1", true);
+  assert.deepEqual(lives.map((l) => kept(l).run.state), ["running", "running", "running", "stopped"]);
+  await reopened(t);
+  assert.deepEqual([copies().map((c) => c.state), copies().some((c) => c.wakes), run.flowShot("q1").run.no], [["running", "running", "running", "stopped"], false, 3]);
+  assert.deepEqual(lives.slice(0, 3).map((l) => !!kept(l).woke), [false, true, true]); // what starts nobody cannot bring Focus down
+  // one goes on with its work, in its conversation; nobody is started for the others, nothing is said in the chat
+  assert.deepEqual([told.map((x) => x[0]), t.workers.filter((m) => m.pty).map((m) => [m.name, m.session]), tabState("q1").msgs.length], [["Ann-2"], [["Ann-2", "talk-2"]], words]);
+  assert.match(told[0][1], /Focus was closed and is open again[\s\S]*Call 201/);
+  // the user's answer is taken at once; what stood waits for its word and goes on with it
+  assert.deepEqual(copies()[0].waits.map((w) => w.call), [102]);
+  assert.equal(run.flowNow("q1").lives[0].r.calls[1].askedAt, asked);
+  assert.equal(await run.giveByPerson("q1", 102, { parcel: "Ok" }), "");
+  assert.equal(copies()[0].state, "done");
+  assert.equal(copies()[2].stands, true);
+  assert.match(await run.answerByAi("q1", "m1", { call: 301, parcel: "", text: "take the second", files: [], picked: [] }), /goes on with call 301/);
+  assert.deepEqual([told.at(-1)[0], copies()[2].stands], ["Ann-3", undefined]);
+});
+
+test("which runs go on by themselves: not those of a tab that was closed, not after a crash that came right after it, nor what cannot", async () => {
+  const t = writing("q2"), l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), state = () => { const { run: r } = run.flowShot("q2"); return [r.state, r.why ?? ""]; };
+  await turn();
+  run.flowClosed("q2"); // the tab alone
+  await reopened(t);
+  assert.equal(run.flowShot("q2"), undefined); // not even looked at
+  await run.flowSeen("q2");
+  assert.deepEqual(state(), ["cut", ""]);
+  await run.resumeRun(t);
+  run.flowClosed("q2", true);
+  await reopened(t);
+  assert.deepEqual(state(), ["running", ""]);
+  // Focus is gone without a word soon after that
+  const crashed = fs.readFileSync(runFile(l), "utf8");
+  run.flowClosed("q2", true);
+  fs.writeFileSync(runFile(l), crashed);
+  await reopened(t);
+  await run.flowSeen("q2");
+  assert.equal(state()[0], "cut");
+  assert.match(state()[1], /abnormally|сбоя/);
+  run.flowClosed("q2", true);
+  assert.equal(kept(l).run.state, "cut"); // the next start leaves it too
+  await reopened(t);
+  await run.flowSeen("q2");
+  await run.resumeRun(t);
+  assert.deepEqual(state(), ["running", ""]);
+  // a tab that comes from its folder, not with the start
+  run.flowClosed("q2", true);
+  await run.wakeRuns(t);
+  assert.deepEqual([state()[0], kept(l).run.state], ["cut", "cut"]);
+  await run.resumeRun(t);
+  // a file of the run is gone
+  run.flowClosed("q2", true);
+  rewrite(l, (d) => { d.run.givens[0].files = [{ name: "a.png", path: "a.png", kind: "image", size: 5 }]; });
+  await reopened(t);
+  assert.equal(state()[0], "cut");
+  assert.match(state()[1], /a\.png/);
+  assert.match(await stateNow(t), /interrupted, it did not go on by itself \(.*a\.png/);
+  // a Focus that put every run down as interrupted at its end
+  main("window/windowState").closedAt = Date.now() - 24 * 3600_000;
+  for (const [ago, is] of [[24 * 3600_000 + 60_000, "running"], [25 * 3600_000, "cut"]]) {
+    run.flowClosed("q2", true);
+    rewrite(l, (d) => { delete d.v; Object.assign(d.run, { state: "cut", why: undefined, endAt: Date.now() - ago }); d.run.givens[0].files = []; });
+    await reopened(t);
+    await run.flowSeen("q2");
+    assert.equal(state()[0], is);
+  }
 });
 
 const { needsOf, lacks } = main("flow/slots");
@@ -1073,11 +1158,11 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   assert.match(l.r.calls.at(-1).trouble.text, /changed or are gone: part\.js\. In .*Kit they are others by now.*workflow\/runs\/1\/folder/);
   run.flowClosed("own");
   await run.openFlow(t, "Kit");
-  assert.match(await run.resumeRun(t), /It cannot go on\. Files of the scheme's folder[\s\S]*: part\.js/);
+  assert.match(await run.resumeRun(t), /^Files of the scheme's folder[\s\S]*: part\.js/);
   // the same one lies beside the scheme again: Focus brings it back by itself; one that was not there is to be taken away
   fs.writeFileSync(path.join(own, "part.js"), "module.exports = 1;");
   fs.writeFileSync(path.join(copy, "more.js"), "x");
-  assert.match(await run.resumeRun(t), /It cannot go on\. Files have come into .*folder.*: more\.js/);
+  assert.match(await run.resumeRun(t), /^Files have come into .*folder.*: more\.js/);
   assert.equal(fs.readFileSync(path.join(copy, "part.js"), "utf8"), "module.exports = 1;");
   assert.throws(() => fs.writeFileSync(path.join(copy, "part.js"), "x"), { code: "EPERM" });
   fs.rmSync(path.join(copy, "more.js"));

@@ -11,6 +11,7 @@ import { projectKey } from "../core/folders";
 import { log, mark } from "../core/log";
 import { versionsOn, loadSettings, saveSettings } from "../core/settings";
 import { tr } from "../core/strings";
+import { wakeRuns } from "../flow/run";
 import * as Versions from "../git/versions";
 import { healLfs, lfsChecked } from "../git/lfsHeal";
 import { tellCutMoves } from "../git/cutMoves";
@@ -57,7 +58,7 @@ async function createTab(o: CreateOpts): Promise<TabInfo | { error: string }> {
     st.members = firstMembers(ais.map((x) => (subGone(x) ? { kind: x.kind } : x)));
     if (o.kind) noteLast(st.members[0]);
   }
-  const tab: Tab = { id, home: dir, project: dir, thin: false, port: 0, members: [], starting: true,
+  const tab: Tab = { id, home: dir, project: dir, thin: false, port: 0, members: [], starting: true, ...(saved ? { restored: true } : {}),
     skin: saved ? saved.skin ?? skinOf(repo ?? st.place?.repo) : last.lastSkin ?? skinOf(repo) };
   tab.members = st.members.map((i) => newMember(tab, i));
   tabs.set(id, tab);
@@ -108,6 +109,7 @@ async function prepareTab(tab: Tab, want: Partial<Place>, o: CreateOpts) {
   for (const m of presentIn(tab)) if (m.want) startMember(m);
   autoCheckAll();
   alarmsOpened(tab);
+  void wakeRuns(tab);
 }
 
 export const tabInfo = (t: Tab): TabInfo => ({

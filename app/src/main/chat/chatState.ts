@@ -75,6 +75,8 @@ export interface TabState {
   grown?: number;
   /** The workflow that is open in the tab, by its name (flow/places.ts finds its file). */
   flow?: string;
+  /** Which of its runs was looked at when the tab closed, 0: the scheme itself. */
+  flowAt?: number;
   /** So many AIs of each program work at once in all its runs, by the person's word (flow/slots.ts). */
   flowMost?: Partial<Record<FlowSlot, number>>;
   /** The template it was opened from (tabs/templates.ts); "": a new one is being made in it. */

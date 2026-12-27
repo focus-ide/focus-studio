@@ -38,7 +38,7 @@ export class CopyTabs {
       const x = this.tab(c.no), look = this.lookOf(c, asks(c)), over = c.state === "done" || c.state === "stopped";
       if (before.nextElementSibling !== x.el) before.after(x.el);
       before = x.el;
-      const note = look === "wait" ? t("flow.copyWaits") : look === "queued" ? waitsFor(c.place!) : c.state === "cut" ? t("flow.copyCut") : c.state === "stopped" ? t("flow.copyStopped") : look === "done" ? t("flow.copyDone") : look === "stuck" ? t("flow.copyStands") : c.doing;
+      const note = look === "wait" ? t("flow.copyWaits") : look === "queued" ? waitsFor(c.place!) : c.state === "cut" ? t(c.wakes ? "flow.copyWakes" : "flow.copyCut") : c.state === "stopped" ? t("flow.copyStopped") : look === "done" ? t("flow.copyDone") : look === "stuck" ? t("flow.copyStands") : c.doing;
       x.name.replaceChildren(h("i", "", String(c.copy)), c.title);
       x.note.textContent = note;
       x.el.title = [c.title, ...(c.waits.length ? c.waits.map((w) => w.what) : c.doing && c.state === "running" ? [c.doing] : [])].join("\n");

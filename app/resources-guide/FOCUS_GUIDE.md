@@ -941,7 +941,9 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   a row under it holds the other things, a click shows one large. At the side: how the work got here, stage by stage, with the choices and corrections of the user, and the last word of the checkers (a click shows
   it whole). Under it: "Open large" (over the page), "Beside: …" (next to the chosen picture, in the Result frame), "Textures" of a model, "Show in its folder".
 - **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. When Focus
-  or the tab is closed the run is interrupted: after a restart its results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with it; the participants that were at work take their work up again. The time the computer sleeps is not counted.
+  is closed and opened again, its runs stand as they stood: what waited for the user waits on, the participants that were at work take their work up again by themselves, a few seconds after the start. Closing the tab interrupts its runs:
+  when it is opened again their results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with them. The same button stands at a run that could not go on by itself; the reason is written above the scheme:
+  a program is missing, its files were changed, Focus ended abnormally within two minutes after its participants had gone on. The time Focus is closed or the computer sleeps is not counted.
 - **Several at once.** One scheme may work on several tasks side by side: "make the helmet, the boots and the gloves" starts a copy of it for each. Above the scheme stands a row of tabs: first the scheme itself,
   without a run, then the copies with their numbers and what each is about. A copy has AIs of its own, called by its number (Elsa-1, Elsa-2), its own files and its own chats. The sign in a tab's corner tells how it stands: a blinking "!" - it waits for
   the user, a turning ring - at work, a tick - done, a clock - it waits until an AI is free, a plain "!" - something in it stands, two bars - stopped or interrupted. Stop and "Go on" belong to the copy that is open. When the user has decided in one copy and another waits for them, that one comes into view. A
@@ -1075,7 +1077,7 @@ Workflow (see "Workflow"):
 - `workflow_try(name?)` — play it through without AIs.
 - `workflow_start(name?, text?, files?, again?, max_calls?, title?)` — start a run with its task; the caller leads it and is woken when it ends or is stuck. Several starts: copies side by side.
 - `workflow_places(chatgpt?, claude?, gemini?, programs?)` — how many AIs of each program work at the same time, over all runs of the tab; without numbers: how it stands, what one run needs at its peak. Fewer than that is refused, with the reason.
-- `workflow_state(run?)`, `workflow_stop(run?)`, `workflow_resume(run?)` (goes on with a run that was interrupted because Focus was closed), `workflow_close(runs)` (runs that are over leave the row of tabs, their files stay).
+- `workflow_state(run?)`, `workflow_stop(run?)`, `workflow_resume(run?)` (goes on with an interrupted run; after a restart of Focus runs go on by themselves), `workflow_close(runs)` (runs that are over leave the row of tabs, their files stay).
 - `workflow_answer(call, message?, parcel?, text?, pick?, files?)` — pass on the user's decision told in the chat (`message` — the
   number of their message), or words for a stuck participant.
 - `workflow_give(…)` and `workflow_say(call, text?, agree?)` — the two tools of a run's participant: gives its parcel; speaks in the chat of its square, without a text reads it.

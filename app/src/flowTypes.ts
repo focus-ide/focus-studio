@@ -91,6 +91,7 @@ export interface FlowChat { says: FlowSay[]; heard: Record<string, number> }
 
 /** cut: Focus was closed while it went on; it can be gone on with. most: so many calls of its AIs at most. */
 export interface FlowRun {
+  /** why: why it was stopped, or why one that was interrupted did not go on by itself. */
   no: number; state: "running" | "done" | "stopped" | "cut"; at: number; endAt?: number; why?: string; most?: number;
   /** Of one thing of a "for each": the number its calls begin with, and how far the next one is from it (the numbers between are those of the other
    *  things); what of the scheme around it its squares show. */
@@ -105,8 +106,8 @@ export interface FlowRun {
 }
 
 /** A run as its tab above the scheme shows it. copy: the number its AIs have after their names; title: what it is about, in a few words; doing: the stage or the
- *  square it is at; stands: something in it does not go on; place: nothing in it is at work, it waits for a place of this sort; waits: the calls that wait for the user; workers: the AIs it started, by their ids. */
-export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; stands?: true; place?: FlowSlot; waits: { call: number; what: string }[]; workers: string[] }
+ *  square it is at; wakes: it was at work when Focus closed and is about to go on by itself; stands: something in it does not go on; place: nothing in it is at work, it waits for a place of this sort; waits: the calls that wait for the user; workers: the AIs it started, by their ids. */
+export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; wakes?: true; stands?: true; place?: FlowSlot; waits: { call: number; what: string }[]; workers: string[] }
 
 /** What of there are only so many at work at once in a tab: the AIs of each program, and the programs the scheme's own squares run. */
 export type FlowSlot = MemberKind | "program";
