@@ -4,7 +4,8 @@ import * as fs from "fs";
 import * as path from "path";
 import type { FlowFile, FlowGiven, FlowKind, FlowPut } from "../../flowTypes";
 import { inFolder, realPath } from "../core/folders";
-import { tabRoot } from "./places";
+import { lockedNow, tabRoot } from "./places";
+import { alsoNamed } from "./store";
 
 const KINDS: [FlowKind, RegExp][] = [["image", /\.(png|jpe?g|webp|gif|bmp|avif|svg|heic|heif|tiff?|tga|psd)$/i], ["model", /\.(fbx|glb|gltf|obj|stl|ply|blend|dae|usdz?)$/i],
   ["video", /\.(mp4|webm|mov|mkv|avi)$/i], ["audio", /\.(wav|mp3|ogg|m4a|flac|opus)$/i],
@@ -35,15 +36,16 @@ export async function lookOver(home: string, list: string[], dir: string, only?:
   }
   return files;
 }
-/** Files into a folder of the run, under names of their own there, each with a print of its content; those that lie in it already stay; so do pictures that lie in the folder rests. A string: why it did not work. */
-export async function keep(list: FlowFile[], dir: string, rests = dir): Promise<{ files: FlowFile[]; copied: string[] } | string> {
+/** Files into a folder of the run, under names of their own there, each with a print of its content; those that lie in it already stay; so do pictures that lie in the folder rests. given: what the run was given
+ *  so far: such a file gets another name there instead of a copy. A string: why it did not work. */
+export async function keep(list: FlowFile[], dir: string, { rests = dir, given = [] as FlowFile[] } = {}): Promise<{ files: FlowFile[]; copied: string[] } | string> {
   const files: FlowFile[] = [], copied: string[] = [];
   for (const f of list) {
     let to = f.path;
     if (f.size && !inFolder(dir, to) && !(f.kind === "image" && inFolder(rests, to))) { // (a folder is read where it lies)
       const { name, ext } = path.parse(f.path);
       for (let n = 1; ; n++) { to = path.join(dir, n === 1 ? name + ext : `${name}-${n}${ext}`); if (!fs.existsSync(to)) break; }
-      try { fs.mkdirSync(dir, { recursive: true }); copied.push(to); await fs.promises.copyFile(f.path, to); } catch (e) { drop(copied); return `The file was not copied: ${f.path}: ${e instanceof Error ? e.message : e}`; }
+      try { fs.mkdirSync(dir, { recursive: true }); copied.push(to); if (!given.some((x) => x.path === f.path && x.size === f.size && lockedNow(x.path)) || !await alsoNamed(f.path, to)) await fs.promises.copyFile(f.path, to); } catch (e) { drop(copied); return `The file was not copied: ${f.path}: ${e instanceof Error ? e.message : e}`; }
     }
     let print: string | undefined;
     if (f.size) try { print = await sum(to); } catch (e) { drop(copied); return `The file cannot be read: ${to}: ${e instanceof Error ? e.message : e}`; }
@@ -51,10 +53,10 @@ export async function keep(list: FlowFile[], dir: string, rests = dir): Promise<
   }
   return { files, copied };
 }
-export const drop = (list: string[]) => { for (const f of list) try { fs.rmSync(f, { force: true }); } catch { /* it stays */ } };
+export const drop = (list: string[]) => { for (const f of list) try { fs.unlinkSync(f); } catch { /* it stays */ } }; // (rmSync leaves what is read-only)
 /** What the user put beside their words, into a folder of the run: a clip with its frames and its sound. A string: why it did not work. */
 export async function keepAlong(home: string, list: FlowPut[], dir: string): Promise<FlowFile[] | string> {
-  const seen = await lookOver(home, list.map((f) => f.path), dir), kept = typeof seen === "string" ? seen : await keep(seen, dir, path.join(tabRoot(home), "runs")); // (what a run was given stays in its folder: a link to it is enough)
+  const seen = await lookOver(home, list.map((f) => f.path), dir), kept = typeof seen === "string" ? seen : await keep(seen, dir, { rests: path.join(tabRoot(home), "runs") }); // (what a run was given stays in its folder: a link to it is enough)
   if (typeof kept === "string") return kept;
   return Promise.all(kept.files.map(async (f, i): Promise<FlowFile> => {
     const { sec, frames = [], sound } = list[i], base = f.path.replace(/\.[^.\\/]*$/, ""), out: FlowFile = { ...f, ...(sec ? { sec } : {}) };

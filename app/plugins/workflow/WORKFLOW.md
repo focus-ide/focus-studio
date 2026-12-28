@@ -126,6 +126,8 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
 - A file may be up to 500 MB. An empty file is not taken.
 - A model is given with all that belongs to it in one parcel: `Hat.glb`, `Hat.fbx`, `Hat.blend`, `Hat_Albedo.png`, `Hat_Normal.png`… Files of one name in different formats and the textures
   that begin with that name (or have a role such as "textures") are shown as one thing, by its `.glb`; an `.fbx` or `.obj` without a `.glb` is shown with the textures beside it.
+- What was given once stays as it was given: Focus marks it read-only, whoever saves into it is told so and saves anew into the folder of the call. A file that has not changed is given again by the path it has: it gets a
+  place in the folder of the new call too, but takes its room on the disk once. A program of a square writes its results as new files, never over what it was handed.
 - The user's square shows first and large what is decided there, a model to be turned right in it, under it the beginning of the parcel's text and the last words of the checkers; the other
   parcels are folded rows. Focus finds the main one itself (the work that came, a model before the pictures of it). Another one: `person.does("…", { shows: [model, shots], main: shots })`. A square with a
   choice shows what is chosen from. A click opens any file large over the page; "Side by side" and "By rounds" open the Result frame. The first lines of the text say what to look at.

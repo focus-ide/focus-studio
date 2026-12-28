@@ -12,6 +12,9 @@ export const partsOf = (s: FlowScheme, r: FlowRun): Part[] => [{ s, r }, ...r.ca
 export const partOf = (s: FlowScheme, r: FlowRun, c: FlowCall): Part => (r.calls.includes(c) ? { s, r } : partsOf(s, r).find((p) => p.r.calls.includes(c)) ?? { s, r });
 export const callIn = (s: FlowScheme, r: FlowRun, id: number): FlowCall | undefined => { for (const p of partsOf(s, r)) { const c = callOf(p.r, id); if (c) return c; } return undefined; };
 
+/** Every file the run was given so far, in its order: what came in, the parcels of all its parts. */
+export const filesOf = (s: FlowScheme, r: FlowRun): FlowFile[] => partsOf(s, r).flatMap((p) => p.r.givens).sort((a, b) => a.at - b.at).flatMap((g) => [...g.files, ...(g.along ?? []), ...(g.parts ?? []).flatMap((x) => x.files)]);
+
 /** Things' names: of a file, or the beginning of a line; each once. */
 function names(list: string[]): string[] {
   const plain = list.map((x, i) => x.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48).replace(/[. ]+$/, "") || String(i + 1)), taken = new Set<string>(), own = new Set(plain.map((x) => x.toLowerCase()));

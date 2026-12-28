@@ -30,13 +30,14 @@ import { entered, gateWay, judged, knows, lookedAt, newsFor, pointsOf, reaches, 
 import { caseText, coverOf, pointShort, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
-import { callIn, feed, gathered, openEach, type Part, partOf, partsOf } from "./each";
+import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf } from "./each";
 import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
 import { byAnswer, foundBy, foundWords } from "./toolSquare";
 import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
+import { once, seal } from "./store";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, hear, left, readable, say, saysOf, silent, unhear, unheard, unseal, wakes } from "./talk";
 import { faultLine, SORT } from "./words";
@@ -403,6 +404,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     for (const x of again ? [again] : past.slice(0, Math.max(0, past.length + 1 - MOST_OVER))) takeOff(f, x);
     const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}), copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
     const seen = looked(f);
+    seal(kept.files, dir);
     f.lives = [...f.lives, l = live].sort((a, b) => a.copy - b.copy);
     if (seen?.r.state !== "running") f.at = no;
     live.timer = setInterval(() => look(live), LOOK_MS);
@@ -1088,7 +1090,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quot
   try {
     const files = await lookOver(l.tab.home, g.files ?? [], callDir(l, c), o.only, folder), bad = typeof files === "string" ? files : wrong({ ...g, files, along });
     if (bad) return bad;
-    const kept = await keep(files as FlowFile[], callDir(l, c));
+    const kept = await keep(files as FlowFile[], callDir(l, c), { given: filesOf(l.s, l.r) });
     if (typeof kept === "string") return kept;
     gift = { parcel: g.parcel, text: g.text, files: kept.files, picked: g.picked, along, by: g.by, quote: g.quote, points: g.points, checked: g.checked };
     const over = () => (l.r.state !== "running" ? "The run is over: nothing more is taken." : wrong(gift)); // (it may have been stopped meanwhile)
@@ -1111,7 +1113,10 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quot
       if (squareOf(p.s, c.square)!.gate) { gift.parcel = gateWay(l.s, l.r, p, c, gift).parcel; no = refusal(p.s, p.r, c, gift); }
     }
     if (no) { drop(kept.copied); return no; }
+    const before = filesOf(l.s, l.r), now = [...(gift.files ?? []), ...(gift.along ?? [])];
     give(p.s, p.r, c, gift);
+    seal(now, l.dir);
+    void once(now, before, l.dir).catch((e) => log(`workflow [${l.tab.id}]: run ${l.r.no}: the same files are not kept as one: ${e}`));
   } finally { l.taking.delete(c.id); }
   l.asks.delete(c.id);
   numbered(l.s, l.r);

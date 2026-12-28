@@ -59,7 +59,9 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     ai.memory === "call" ? "MEMORY: each call is a new conversation: you know nothing of the calls before it. All you need is in the call; open the files it names." :
     "MEMORY: this is one conversation from call to call. Do not open again what is still before you; what you no longer remember in detail " +
     "(a long conversation is shortened by your program) open again, the earlier files stay where they were.",
-    "FILES: those that came are read-only. Put yours into the folder the call names, under clear names; Focus keeps every version. You " +
+    "FILES: those that came, and whatever was given once, stay as they are: they are marked read-only on the disk, a program that saves into them says that it cannot. To change one, save it anew, into the folder the call names; " +
+    "a copy of it carries the mark, take it off the copy first (attrib -R, chmod u+w). What has not changed you give by the path it has, without a copy: of a model with a new texture only the texture is a new file. " +
+    "Put yours into the folder the call names, under clear names; Focus keeps every version. You " +
     `work in ${o.home}. If the job is to change a project, change its files where they are and give the changed files, by their paths there. ` +
     "Do not touch the scheme (workflow/*.ts and what it brings along) or the folders of other calls. Do not start servers or anything else that goes on after your turn.",
     "PRECISE TOOLS: what can be measured is measured, not judged by eye: tool_help() of Focus tells which tools there are, tool_run runs one. " +
