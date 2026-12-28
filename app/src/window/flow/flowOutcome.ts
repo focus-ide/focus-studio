@@ -57,11 +57,14 @@ export function mainAt(s: FlowScheme, r: FlowRun, q: FlowSquare, c: FlowCall): F
   const work = workAt(s, r, c);
   return work && (all.includes(work.no) || !content(s, work.parcel)?.hidden) ? work : undefined;
 }
-/** What those who check said last, each of them once, the latest first. but: the work itself. */
+/** What those who check said last, each of them once, the latest first: with no words of theirs it is what they gave that says it. but: the work itself. */
 export function lastWords(s: FlowScheme, r: FlowRun, but?: FlowGiven): Outcome["words"] {
-  return s.squares.filter((q) => checks(s, q) && !q.code).flatMap((q) => { const given = r.givens.filter((g) => g.from === q.id && g.text.trim()).at(-1); return given && given !== but ? [{ q, given }] : []; })
+  return s.squares.filter((q) => checks(s, q) && !q.code).flatMap((q) => { const given = r.givens.filter((g) => g.from === q.id).at(-1); return given && given !== but ? [{ q, given }] : []; })
     .sort((a, b) => b.given.no - a.given.no).filter((x, i, l) => l.findIndex((y) => y.q.who === x.q.who) === i);
 }
+
+/** The words of a parcel without the signs of Markdown; of one that has none, its name. */
+export const wordsOf = (g: FlowGiven): string => g.text.replace(/^\s*#+\s*/gm, "").replace(/\*\*|`/g, "").trim() || g.parcel;
 
 /** The very files of the round before: they were given again as they are. */
 export function sameAgain(r: Pick<FlowRun, "givens">, g: FlowGiven): boolean {

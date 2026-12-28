@@ -103,7 +103,7 @@ test("a tab whose folder some program holds is not handed to Windows: it waits, 
   if (process.platform === "win32") { // (elsewhere an open file holds nothing)
     const held = fs.openSync(file, "r");
     LET_GO.ms = 500;
-    assert.match((await calls["earlier-tab-delete"](home)).error, /^Some program holds the tab's folder/);
+    assert.match((await calls["earlier-tab-delete"](home)).error, /^Some program holds the folder of the tab “Held”/);
     assert.deepEqual([binned, await listed(), fs.readdirSync(homesRoot()).filter((n) => /focus-bin/.test(n))], [[], ["Held"], []]);
     LET_GO.ms = whole;
     setTimeout(() => fs.closeSync(held), 700);

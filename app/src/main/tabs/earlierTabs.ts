@@ -184,7 +184,7 @@ async function deleted(dir: string): Promise<{ error?: string }> {
   const copies = copiesIn(d), repos = await projectsOf(d);
   if (tabInDir(d)) return { error: tr("earlier.isOpen") };
   try { await toBin(d); }
-  catch (e) { log(`a tab is not deleted: ${d}: ${e}`); return { error: e instanceof Held ? tr("earlier.held", { dir: d }) : tr("earlier.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
+  catch (e) { log(`a tab is not deleted: ${d}: ${e}`); return { error: e instanceof Held ? tr("earlier.held", { tab: titleAt(d), dir: d }) : tr("earlier.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
   saveMovedFolders(movedFolders().filter((p) => projectKey(p) !== projectKey(d)));
   folderSizes.delete(projectKey(d));
   for (const x of [...copies, d]) dropCopyData(x);

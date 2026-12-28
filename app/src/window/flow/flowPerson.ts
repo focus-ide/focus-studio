@@ -15,7 +15,7 @@ import type { FlowApi } from "./flowApi.js";
 import type { AddedFile, Draft } from "./flowDrafts.js";
 import { FlowField } from "./flowField.js";
 import { handAt } from "./flowHomes.js";
-import { lastWords, mainAt, sameAgain } from "./flowOutcome.js";
+import { lastWords, mainAt, sameAgain, wordsOf } from "./flowOutcome.js";
 import { RemarkList, type RemarkDeeds } from "./flowRemarks.js";
 import { filesBox, fileTile, fileTiles, openSkins, openThing, packOf, seeRow, sign, thingPicture, took } from "./flowParts.js";
 
@@ -182,7 +182,7 @@ export class PersonSquare {
     const el = h("div", "flow-said"), line = h("div", "flow-saidline"), body = h("div", "flow-text");
     body.hidden = true;
     line.append(...all.map(({ q, given }) => {
-      const b = h("button", ""), plain = given.text.replace(/^\s*#+\s*/gm, "").replace(/\*\*|`/g, "").trim(), first = plain.split(/\r?\n/)[0], short = first.length > WORD ? `${first.slice(0, WORD).trimEnd()}…` : first;
+      const b = h("button", ""), plain = wordsOf(given), first = plain.split(/\r?\n/)[0], short = first.length > WORD ? `${first.slice(0, WORD).trimEnd()}…` : first;
       b.append(aiMark({ kind: handAt(this.s, q, q.who)?.ai.kind ?? "claude" }), h("span", "", short));
       b.title = `${q.who}: ${given.parcel}`;
       if (plain === short) b.classList.add("all"); else b.addEventListener("click", () => {
@@ -195,7 +195,7 @@ export class PersonSquare {
       return b;
     }));
     el.append(line, body);
-    return { el, said: all.map((x) => x.given) };
+    return { el, said: all.map((x) => x.given).filter((g) => !g.files.length && !g.along?.length) }; // (their files have a row)
   }
 
   /** Everything else, a row each: its name, its small pictures; a click opens it. */

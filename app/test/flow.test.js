@@ -1646,13 +1646,16 @@ test("the result: the work that was accepted, what else was made as it was last,
   assert.deepEqual(run_(scheme(`${MADE} block.result({ main: shots, also: [] });`).scheme), ["1.png", "skin.png"]);
   assert.match(errors(scheme(`${MADE} block.result({ main: ok });`))[0].text, /block\.result: \[Ok\] holds nothing/);
   // before the end the user's square is about the same: the model, not the pictures that woke it; or the parcel it names
-  const { mainAt, lastWords } = await import("../out/window/flow/flowOutcome.js");
+  const { mainAt, lastWords, wordsOf } = await import("../out/window/flow/flowOutcome.js");
   const main = (src) => { const x = scheme(src).scheme, y = begin(x, 1, { text: "t", files: [] }, 1), go = (parcel, files = []) => { const c = toAsk(x, y)[0]; c.state = "open"; give(x, y, c, { parcel, files, text: "w" }, 1); };
     go("Model", [{ name: "hat.glb", kind: "model", size: 5, path: path.join(tmp, "a", "hat.glb") }]); go("Shots", [{ name: "1.png", kind: "image", size: 5, path: path.join(tmp, "b", "1.png") }]);
     const c = toAsk(x, y)[0], q = x.squares.find((z) => z.id === c.square); return mainAt(x, y, q, c)?.parcel; };
   assert.equal(main(MADE), "Model");
   assert.equal(main(MADE.replace('"looks", { shows: [model] }', '"looks", { shows: [model], main: shots }')), "Shots");
   assert.equal(lastWords(s, r, o.items[0].given).length, 2);
+  // the last of one who checks may have no words: it is what they gave, not what they had said before that
+  const said = lastWords(s, r)[0], mute = { ...said.given, no: 99, parcel: "Ok", text: " " };
+  assert.deepEqual([lastWords(s, { ...r, givens: [...r.givens, mute] })[0].given.no, wordsOf(mute), wordsOf({ ...mute, text: "## **Good**" })], [99, "Ok", "Good"]);
   // a mere sign of one who checks: about the work that came to them, or that the word which came speaks of, not about what they are shown beside it, nor what is hidden
   const { judgedAt, sameAgain } = await import("../out/window/flow/flowOutcome.js");
   const KEY = `const task = block.input("Task", { text: true }), key = block.parcel("Key", { text: true, hidden: true }), poster = block.parcel("Poster", { files: 1 }), fine = block.parcel("Fine", { text: true }), no = block.parcel("No", { text: true }), ok = block.parcel("Ok");

@@ -77,7 +77,7 @@ function givenEvents(t: Told, p: Part): Entry[] {
     if (q.code?.join || q.each || t.veiled(p, g)) return []; // (it only brings together what stands there already)
     const v = works.includes(g.parcel) ? t.versions(thing, g.parcel).find((x) => x.p.r === p.r && x.g.no === g.no) : undefined, word = g.word !== undefined ? t.words.find((w) => w.no === g.word) : undefined, code = q.who === CODE, checks = !!parcelOf(p.s, g.parcel)?.content.review || (code && !!(g.points || g.checked));
     const mended = t.all.filter((x) => x.steps.some((y) => y.kind === "program" && y.state === "fixed" && y.from === g.from && y.at === g.at)).map((x) => x.what), points = (g.points ?? []).flatMap((m) => saidOf(t, p, g, m)), verdict = code && checks ? verdictOf(t, p, g) : undefined;
-    return [{ ...base, kind: !q.who ? (word ? "word" : "gave") : v ? "work" : checks ? "review" : "gave", who: !q.who ? [] : code ? [CODE] : castOf(q), square: p.call?.square ?? g.from,
+    return [{ ...base, kind: !q.who ? (word ? "word" : "gave") : v ? "work" : checks ? "review" : "gave", who: !q.who ? [] : code ? [CODE] : castOf(q), square: p.call?.square ?? g.from, ...(g.term ? { term: true as const } : {}),
       ...(v ? { version: v.no, ...(v.again ? { same: true as const } : {}) } : {}), ...(word ? { word: wordIn(word) } : {}), ...(points.length ? { points } : {}), ...(mended.length ? { mended } : {}), ...(verdict ? { verdict } : {}) }];
   });
 }

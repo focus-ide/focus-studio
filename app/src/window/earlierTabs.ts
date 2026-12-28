@@ -272,24 +272,29 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
     const ais = info.ais ?? [], has = ais.some((a) => a.memory) || !!runs?.goes, heft = h("span", "export-size");
     /** The bytes of the conversations; those of the participants of runs go with the runs. */
     const memory = () => (info.memory ?? 0) + (runs && take !== "none" ? runs.memory : 0);
-    mem.checked = has;
+    let want = mem.checked = has;
+    /** Is there a conversation to take along with what is chosen? */
+    const talks = () => ais.some((a) => a.memory) || (take !== "none" && !!runs?.goes);
     mem.disabled = !has;
     row.append(mem, h("span", "", t("transfer.exportMemory")), heft);
     const lines = h("div", "export-ais"), n = { n: runs?.names.length ?? 0, all: runs?.all ?? 0, goes: runs?.goes ?? 0 };
     const flow = oneOf("p", "dlg-note", runs ? [t("transfer.runsNone", n), t(runs.goes < runs.all ? "transfer.runsSome" : runs.done ? "transfer.runsGoOn" : "transfer.runsGo", n)] : []);
-    const note = oneOf("p", "dlg-note", has ? [t("transfer.exportMemoryNote"), t("transfer.exportMemoryOff")] : [t("transfer.exportNoMemory")]);
+    const note = oneOf("p", "dlg-note", [...(has ? [t("transfer.exportMemoryNote"), t("transfer.exportMemoryOff")] : []), t("transfer.exportNoMemory")]);
     const each = ais.map((a) => ({ a, ...oneOf("span", "", a.memory ? [t("transfer.aiGoes"), t("transfer.aiWithout")] : [t(a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone")]) }));
     lines.append(...each.flatMap(({ a, el }) => [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), el]));
     const draw = () => {
+      const any = talks();
+      mem.disabled = !any;
+      mem.checked = any && want;
       for (const { a, say } of each) say(a.memory && !mem.checked ? 1 : 0, a.memory && mem.checked ? "" : "stays");
-      heft.textContent = has ? fmtBytes(memory()) : "";
+      heft.textContent = any ? fmtBytes(memory()) : "";
       flow.say(!runs?.all || take === "none" ? -1 : mem.checked && runs.goes ? 1 : 0);
-      note.say(has && !mem.checked ? 1 : 0);
+      note.say(!any ? (has ? 2 : 0) : want ? 0 : 1);
       about.say(take === "none" ? 1 : 0, take === "none" ? "stays" : "");
       count();
     };
     draw();
-    mem.addEventListener("change", draw);
+    mem.addEventListener("change", () => { want = mem.checked; draw(); });
     box.append(row, lines, ...(runs?.all ? [flow.el] : []), note.el);
     const bar = h("div", "confirm-bar");
     const ok = h("button", "dlg-primary", t("transfer.exportSave"));

@@ -20,7 +20,7 @@ const AHEAD = "400px";
 type Said = NonNullable<FlowEvent["points"]>[number];
 
 export interface CaseLook { no: number; title: string; s: FlowScheme; r: FlowRun; c: FlowCase; still: boolean; /** The numbers of all runs on view. */ all: number[] }
-export interface CaseDeeds extends Pick<RemarkDeeds, "let" | "drafts"> {
+export interface CaseDeeds extends Pick<RemarkDeeds, "let" | "drafts" | "begun"> {
   /** Names as the frame draws them: a mark and the name in its colour; cls: the colours of the first. */
   who(names: string[], square?: string): { nodes: Node[]; cls: string };
   /** The scheme comes to this square. */
@@ -69,7 +69,7 @@ export class CaseBox {
     this.title.textContent = t("flow.caseOf", { name: look.title });
     for (const no of [...this.lists.keys()]) if (!look.all.includes(no)) this.lists.delete(no);
     let list = this.lists.get(look.no);
-    if (!list) this.lists.set(look.no, list = new RemarkList(look.no, { let: this.deeds.let, drafts: this.deeds.drafts, onSize: () => undefined, by: (who) => this.deeds.who([who], undefined).nodes }));
+    if (!list) this.lists.set(look.no, list = new RemarkList(look.no, { let: this.deeds.let, drafts: this.deeds.drafts, begun: this.deeds.begun, onSize: () => undefined, by: (who) => this.deeds.who([who], undefined).nodes }));
     list.set(look.c.points, look.still, t("flow.remNone"));
     if (this.remarks.firstElementChild !== list.root) this.remarks.replaceChildren(list.root);
     const now = JSON.stringify([look.c.words, look.c.work]);
@@ -120,7 +120,7 @@ export class CaseBox {
   }
 
   private frameOf(e: FlowEvent, what: string): { el: HTMLElement; card: HTMLElement } {
-    const { nodes, cls } = this.deeds.who(e.who, e.square), el = h("div", `flow-ev ${e.kind} ${cls}`), card = h("div", "flow-evcard"), head = h("div", "flow-evby");
+    const { nodes, cls } = e.term ? { nodes: [h("span", "flow-evterm", t("flow.byTerm"))], cls: "term" } : this.deeds.who(e.who, e.square), el = h("div", `flow-ev ${e.kind} ${cls}`), card = h("div", "flow-evcard"), head = h("div", "flow-evby");
     head.append(...nodes, ...(what ? [h("span", "flow-evwhat", what)] : []), h("time", "", clock(e.at)), ...this.way(e));
     card.append(head);
     el.append(h("i", "flow-evdot"), card);

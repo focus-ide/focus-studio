@@ -1,6 +1,7 @@
 // Open remarks on the work, a row each: what is wrong, the number with the way it came to be, who found it, and "Let it be" with a reason if there is one. The same rows stand in the
 // user's square and in the case. A row stays the same element while it is there: what is being written in it is not lost when something else changes. It belongs to one run, and a decision goes with
-// what stood before the user as they opened its form: when that is something else by now, they see what changed and say it once more.
+// what stood before the user as they opened its form: when that is something else by now, they see what changed and say it once more. A row whose form is open stays under their hands, even when there is nothing to decide
+// any more: it says so, and goes when they close it.
 import type { FlowCasePoint, FlowLet, FlowLetAnswer } from "../../flowTypes.js";
 import { h, named, words } from "../helpers.js";
 import { lang, t } from "../i18n.js";
@@ -10,11 +11,15 @@ export interface RemarkDeeds {
   let(a: FlowLet): Promise<FlowLetAnswer>;
   /** Where a reason lies that was written and not said yet. */
   drafts: Drafts;
+  /** A reason was begun, or taken back. */
+  begun(): void;
   /** Who found it or spoke of it, as the frame draws them. */
   by(who: string): Node[];
   /** The rows became higher or lower. */
   onSize(): void;
 }
+/** Under what a reason not said yet is kept: of which run, for which remark. */
+export const reasonOf = (run: number, point: number) => `${run}|remark|${point}`;
 export const count = (n: number) => n.toLocaleString(lang());
 /** "3,450 → you said 5,000 → now 5,428". */
 export function numberWay(p: FlowCasePoint): HTMLElement | undefined {
@@ -30,7 +35,10 @@ export function numberWay(p: FlowCasePoint): HTMLElement | undefined {
 type Stand = NonNullable<FlowLetAnswer["now"]>;
 const standOf = ({ state, version, value, count: n, unit }: FlowCasePoint): Stand => ({ state, version, value, count: n, unit });
 const alike = (a: Stand, b: Stand) => a.state === b.state && a.version === b.version && a.value === b.value && (a.count ?? 1) === (b.count ?? 1);
-const told = (x: Stand) => [x.value === undefined ? "" : [count(x.value), x.unit].filter(Boolean).join(" "), x.state === "open" ? "" : t(`flow.fate_${x.state}`), t("flow.version", { no: x.version })].filter(Boolean).join(", ");
+const told = (x: Stand) => [x.value === undefined ? "" : [count(x.value), x.unit].filter(Boolean).join(" "), t(`flow.fate_${x.state}`), t("flow.version", { no: x.version })].filter(Boolean).join(", ");
+
+/** So long after a change was told nothing is decided: a click may have been meant for what stood there before. */
+const JUST = 700;
 
 class Row {
   readonly el = h("div", "flow-rem");
@@ -45,20 +53,29 @@ class Row {
   private busy = false;
   /** How it stood as the form was opened, or as the user was told of it last. */
   private before?: Stand;
+  /** What the user was told of a change: how it was, how it is, and when they were told. */
+  private news?: { was: Stand; now: Stand; at: number };
+  private readonly yes = h("button", "flow-let main", t("flow.letBeIt")) as HTMLButtonElement;
+  /** There is nothing to decide any more, and the form is still open. */
+  private over = false;
 
-  constructor(private readonly run: number, private readonly id: number, private readonly deeds: RemarkDeeds) {
-    const yes = h("button", "flow-let main", t("flow.letBeIt")) as HTMLButtonElement, no = named(h("button", "flow-x", "×"), t("flow.close")) as HTMLButtonElement;
+  /** again: the row has its place anew. */
+  constructor(private readonly run: number, private readonly id: number, private readonly deeds: RemarkDeeds, private readonly again: () => void) {
+    const no = named(h("button", "flow-x", "×"), t("flow.close")) as HTMLButtonElement;
     no.type = "button";
-    this.why.addEventListener("input", () => deeds.drafts.set(this.key, { text: this.why.value }));
+    this.why.addEventListener("input", () => { deeds.drafts.set(this.key, { text: this.why.value }); deeds.begun(); });
     this.ask.hidden = this.note.hidden = true;
-    this.ask.append(this.why, yes, no);
+    this.ask.append(this.why, this.yes, no);
     this.ask.addEventListener("submit", (e) => { e.preventDefault(); void this.do(true); });
     this.why.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); this.open(false); } });
     no.addEventListener("click", () => this.open(false));
     this.go.addEventListener("click", () => { if (this.p.state === "allowed") void this.do(false); else this.open(true); });
     this.el.append(h("i", "flow-remdot"), this.what, this.go, this.body, this.ask, this.note);
   }
+  /** Its form is open: it is not taken from under the hands. gone: the remark is not there any more; else it was let be, by the decision that is just being said maybe. */
+  inHand(gone: boolean): boolean { return !this.ask.hidden && (gone || !this.busy); }
   private open(on: boolean) {
+    if (this.over) { this.deeds.drafts.set(this.key); this.shut(); this.again(); this.deeds.onSize(); return; }
     this.before = on ? standOf(this.p) : undefined;
     this.ask.hidden = !on;
     this.go.hidden = on;
@@ -66,29 +83,40 @@ class Row {
     this.deeds.onSize();
     if (on) { this.why.value = this.deeds.drafts.get(this.key)?.text ?? ""; this.why.focus({ preventScroll: true }); }
   }
-  private get key() { return `${this.run}|remark|${this.id}`; }
-  private say(text: string) { this.note.textContent = text; this.note.hidden = !text; }
+  private get key() { return reasonOf(this.run, this.id); }
+  private say(text: string) { this.news = undefined; this.note.textContent = text; this.note.hidden = !text; }
   /** It stands otherwise than the user had it before them: what changed, and nothing is decided yet. */
   private changed(was: Stand, now: Stand) {
     const same = was.state === now.state || (now.state !== "allowed" && now.state !== "fixed" && now.state !== "nofault");
     if (this.before) this.before = now;
     this.say(t(same ? "flow.remMoved" : "flow.remSettled", { was: told(was), now: told(now) }));
+    this.news = { was, now, at: Date.now() };
+  }
+  /** Closed by the checker, or let be at another place (now: how it stands), while its form is open: what was written can still be read and copied. */
+  settle(now?: FlowCasePoint) {
+    if (this.over) return;
+    if (now) this.changed(this.before ?? standOf(this.p), standOf(now)); else if (!["fixed", "nofault"].includes(this.news?.now.state ?? "")) this.say(t("flow.remGone"));
+    this.over = this.yes.hidden = this.why.readOnly = true;
+    this.el.classList.add("over");
+    this.look = "";
+    this.deeds.onSize();
   }
   private async do(allow: boolean) {
-    if (this.busy) return;
+    if (this.busy || this.over || Date.now() - (this.news?.at ?? 0) < JUST) return;
     const was = this.before ?? standOf(this.p), now = standOf(this.p), why = allow ? this.why.value.trim() : "";
     if (!alike(was, now)) { this.changed(was, now); this.deeds.onSize(); return; }
     if (allow && this.p.hard && !why) { this.say(t("flow.letNeeds")); this.deeds.onSize(); this.why.focus({ preventScroll: true }); return; }
     this.busy = this.why.readOnly = true;
     this.el.classList.add("busy");
     const got = await this.deeds.let({ run: this.run, point: this.p.id, state: was.state, version: was.version, value: was.value, count: was.count, allow, why }).catch((e): FlowLetAnswer => ({ why: words(e) }));
-    this.busy = this.why.readOnly = false;
+    this.busy = false;
+    this.why.readOnly = this.over;
     this.el.classList.remove("busy");
-    if (got.now) this.changed(was, got.now); else if (got.why) this.say(got.why); else { this.deeds.drafts.set(this.key); this.shut(); }
+    if (got.now) this.changed(was, got.now); else if (got.why) this.say(got.why); else { this.deeds.drafts.set(this.key); this.shut(); this.again(); }
     this.deeds.onSize();
   }
   /** The form is not there any more: it was said, here or at the other place where this remark stands. */
-  private shut() { this.before = undefined; this.ask.hidden = true; this.go.hidden = false; this.say(""); }
+  private shut() { this.before = undefined; this.over = this.yes.hidden = this.why.readOnly = false; this.ask.hidden = true; this.go.hidden = false; this.say(""); }
   /** The user's own words by which it is let be, and who took them so. */
   private letBy(l: NonNullable<FlowCasePoint["let"]>): HTMLElement[] {
     const el = h("div", "flow-remtells yours"), who = h("span", "flow-remwho"), by = l.by ? h("div", "flow-evnote", [t("flow.caseBy", { who: l.by }), l.note].filter(Boolean).join(": ")) : undefined;
@@ -108,6 +136,7 @@ class Row {
     const look = JSON.stringify([p, still]);
     if (look === this.look) return;
     const was = this.p?.state;
+    if (this.over) { this.over = this.yes.hidden = this.why.readOnly = false; this.say(""); } // (it is open again)
     this.look = look;
     this.p = p;
     this.el.className = `flow-rem ${p.state}${p.claim && p.state !== "allowed" ? " claim" : ""}${this.busy ? " busy" : ""}`;
@@ -119,6 +148,9 @@ class Row {
     this.go.textContent = t(p.state === "allowed" ? "flow.letBack" : "flow.letBeIt");
     this.go.classList.toggle("back", p.state === "allowed");
     if (still) this.ask.hidden = this.go.hidden = true; else if (was && (was === "allowed") !== (p.state === "allowed")) this.shut(); else if (this.ask.hidden) this.go.hidden = false;
+    // what they were told of a change is told anew when it changes again
+    const now = standOf(p), n = this.news;
+    if (n && !this.busy && !alike(n.now, now)) { if (alike(n.was, now)) { this.say(""); if (this.before) this.before = now; } else this.changed(n.was, now); this.deeds.onSize(); }
   }
 }
 
@@ -131,6 +163,7 @@ export class RemarkList {
   private readonly more = h("button", "flow-remmore");
   private readonly rows = new Map<number, Row>();
   private shown = false;
+  private last: [FlowCasePoint[], boolean, string] = [[], false, ""];
 
   constructor(private readonly run: number, private readonly deeds: RemarkDeeds) {
     this.root.hidden = true;
@@ -140,20 +173,24 @@ export class RemarkList {
   }
   /** still: the run is over, nothing is decided any more; empty: what is said when there are none, else the list is not there then. */
   set(all: FlowCasePoint[], still: boolean, empty = "") {
-    const open = all.filter((p) => p.state !== "allowed"), allowed = all.filter((p) => p.state === "allowed");
-    for (const [id, r] of [...this.rows]) if (!all.some((p) => p.id === id)) { r.el.remove(); this.rows.delete(id); }
-    for (const [list, box] of [[open, this.open], [allowed, this.let_]] as const) for (const [i, p] of list.entries()) {
-      let r = this.rows.get(p.id);
-      if (!r) this.rows.set(p.id, r = new Row(this.run, p.id, this.deeds));
-      r.set(p, still);
-      if (box.children[i] !== r.el) box.insertBefore(r.el, box.children[i] ?? null);
+    this.last = [all, still, empty];
+    const kept = new Map<number, { row: Row; at: number }>(), was = Array.from(this.open.children);
+    for (const [id, row] of [...this.rows]) {
+      const p = all.find((x) => x.id === id), at = was.indexOf(row.el);
+      if (!still && at >= 0 && (!p || p.state === "allowed") && row.inHand(!p)) { row.settle(p); kept.set(id, { row, at }); }
+      else if (!p) { row.el.remove(); this.rows.delete(id); }
     }
+    const open = all.filter((p) => p.state !== "allowed"), allowed = all.filter((p) => p.state === "allowed" && !kept.has(p.id));
+    const rowOf = (p: FlowCasePoint) => { let r = this.rows.get(p.id); if (!r) this.rows.set(p.id, r = new Row(this.run, p.id, this.deeds, () => this.set(...this.last))); r.set(p, still); return r; };
+    const up = open.map(rowOf);
+    for (const { row, at } of [...kept.values()].sort((a, b) => a.at - b.at)) up.splice(at, 0, row);
+    for (const [list, box] of [[up, this.open], [allowed.map(rowOf), this.let_]] as const) for (const [i, r] of list.entries()) if (box.children[i] !== r.el) box.insertBefore(r.el, box.children[i] ?? null);
     this.head.textContent = open.length ? t("flow.remOpen", { n: open.length }) : empty;
     this.head.classList.toggle("none", !open.length);
     this.head.hidden = !this.head.textContent;
     this.more.hidden = !allowed.length;
     this.more.textContent = t("flow.remLet", { n: allowed.length });
     if (!allowed.length) { this.shown = false; this.let_.hidden = true; }
-    this.root.hidden = !open.length && !allowed.length && !empty;
+    this.root.hidden = !up.length && !allowed.length && !empty;
   }
 }

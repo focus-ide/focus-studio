@@ -24,6 +24,7 @@ import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
 import { mainAt } from "./flowOutcome.js";
 import { Places, waitsFor } from "./flowSlots.js";
+import { reasonOf } from "./flowRemarks.js";
 import { cameOut, doorOf, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
 import { hearLine, TellStrip } from "./flowTell.js";
@@ -146,7 +147,7 @@ export class FlowFrame {
     this.ground.append(this.canvas);
     this.scroll.append(this.ground);
     this.strip = new TellStrip(id, page, api, this.drafts, () => this.showCase(this.kase.root.hidden));
-    this.kase = new CaseBox(id, page, api, { let: this.letBe, drafts: this.drafts, who: (names, square) => this.named(names, square), goTo: (square) => this.goTo(square), close: () => this.showCase(false) });
+    this.kase = new CaseBox(id, page, api, { let: this.letBe, drafts: this.drafts, begun: this.timeStands, who: (names, square) => this.named(names, square), goTo: (square) => this.goTo(square), close: () => this.showCase(false) });
     this.root.append(this.head, this.copies.root, this.strip.root, this.faults, this.scroll, this.strip.card, this.kase.root, this.aside);
     panByHand(this.scroll);
     for (const e of ["wheel", "pointerdown", "keydown"]) this.scroll.addEventListener(e, () => { this.sought = undefined; }, { passive: true, capture: true });
@@ -230,12 +231,19 @@ export class FlowFrame {
         } }];
     }));
   }
-  /** What the user has written at a step and not sent: its time stands from the first of it on. */
+  /** What the user has written at a step and not sent; it may be a step of a run that is not on the view. */
   private keepAnswer(key: string, call: number, d?: Draft) {
     const was = this.drafts.has(key);
     this.drafts.set(key, d);
-    if (this.drafts.has(key) !== was) this.api.flowBegun(this.id, call, !was);
+    if (!was && this.drafts.has(key)) this.api.flowBegun(this.id, call, true); else this.timeStands();
   }
+  /** The time of a step of the user stands while an answer is begun there: at the step itself, or a reason at one of its remarks. */
+  private readonly timeStands = () => {
+    for (const { q, c, r } of this.yours()) if (q.wait) {
+      const begun = this.drafts.has(`${r.no}.${c.id}`) || this.pointsOf(c.id).some((p) => this.drafts.has(reasonOf(this.at, p.id)));
+      if (!!c.term?.held !== begun) this.api.flowBegun(this.id, c.id, begun);
+    }
+  };
   private yours(): { q: FlowSquare; c: FlowCall; s: FlowScheme; r: FlowRun; sub?: FlowSub }[] {
     const s = this.shot?.scheme, r = this.shot?.run;
     const of = (s_: FlowScheme, r_: FlowRun, sub?: FlowSub): { q: FlowSquare; c: FlowCall; s: FlowScheme; r: FlowRun; sub?: FlowSub }[] => r_.calls.flatMap((c) => {
@@ -269,6 +277,7 @@ export class FlowFrame {
     this.drawHead();
     this.fit();
     this.keepHeld();
+    this.timeStands(); // (what is begun came by an archive, or was there before Focus was closed)
     if (moved) for (const x of open) this.you.get(key(x.c))?.rest();
     if (moved) {
       this.look(back?.eye);
@@ -315,15 +324,16 @@ export class FlowFrame {
     const q = s.squares.find((x) => x.id === square), hands = all.map((n) => { const ai = allAis(s).find((a) => a.name === n); return (q && handAt(s, q, n)) ?? (ai && handOf(ai)); });
     return { nodes: hands.flatMap((x, i) => { const one = h("span", `flow-one ${x ? this.who(x).cls : ""}`.trim()); one.append(...(x ? [aiMark(this.who(x).info)] : []), h("b", "", all[i])); return [one]; }), cls: hands[0] ? this.who(hands[0]).cls : "" };
   }
-  /** The scheme shows this square, its stages open; the case goes aside when it lies over all of it. */
+  /** The scheme shows this square, its stages open; the case goes aside when it lies over it. */
   private goTo(square: string) {
-    if (this.kase.root.offsetWidth > this.root.clientWidth * 0.7) this.showCase(false);
     this.unfold(square);
     this.fold(square);
     const show = () => {
       const el = this.canvas.querySelector<HTMLElement>(`[data-square="${CSS.escape(square)}"]`);
       if (!el) return;
-      this.bring(el, el.getBoundingClientRect().height > this.scroll.clientHeight - this.covered ? "start" : "center");
+      const a = el.getBoundingClientRect(), b = this.kase.root.getBoundingClientRect(); // (none while it is closed)
+      if (b.width && a.right > b.left && a.left < b.right) this.showCase(false);
+      this.bring(el, a.height > this.scroll.clientHeight - this.covered ? "start" : "center");
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches) el.animate([{ outline: "3px solid var(--accent)", outlineOffset: "3px" }, { outline: "3px solid transparent", outlineOffset: "9px" }], { duration: 1300, delay: 250, easing: "ease-out", fill: "backwards" });
     };
     if (this.moving.size) this.settled = show; else show();
@@ -788,9 +798,8 @@ export class FlowFrame {
       const key = `${r!.no}.${on.id}`;
       let y = this.you.get(key);
       if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on, this.drafts.get(key), (d) => this.keepAnswer(key, on.id, d)); this.you.set(key, y); } else y.renew(on);
-      if (q.wait && !!on.term?.held !== this.drafts.has(key)) this.api.flowBegun(this.id, on.id, this.drafts.has(key)); // (it came by an archive, or was begun before Focus was closed)
       y.onSize = () => this.fit();
-      y.points(this.at, this.pointsOf(on.id), { let: this.letBe, drafts: this.drafts, by: (who) => this.named([who]).nodes });
+      y.points(this.at, this.pointsOf(on.id), { let: this.letBe, drafts: this.drafts, begun: this.timeStands, by: (who) => this.named([who]).nodes });
       el.classList.add("wait");
       el.classList.toggle("timed", !!q.wait);
       row.append(h("span", "flow-now", t("flow.waitsYou")));

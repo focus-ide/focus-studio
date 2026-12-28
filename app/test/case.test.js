@@ -559,6 +559,9 @@ test("the case as the window shows it: what holds now, the number the user named
   g.tells("I let remark 1 be: Triangles, 5428.\nthe head is seen close", { on: [{ id: 1, state: "allowed", version: 2, why: "the head is seen close" }] });
   assert.deepEqual([see().points[0].state, see().points[0].let, see().points[0].said.value, see().words.length], ["allowed", { text: "the head is seen close" }, 5000, 1]);
   assert.deepEqual([see().events.at(-1).kind, see().events.at(-1).points], ["let", [{ id: 1, what: "Triangles", state: "allowed", why: "the head is seen close", value: 5428 }]]);
+  // what the time gave in the user's place is not told as theirs
+  g.r.givens.push({ ...g.r.givens.at(-1), no: 90, from: s.squares.find((q) => q.who === "").id, at: Date.now() + 9e6, term: true, points: undefined, text: "", files: [] });
+  assert.deepEqual([see().events.at(-1).kind, see().events.at(-1).term, see().events.at(-2).term], ["gave", true, undefined]);
   assert.equal(caseView(s, g.r, false).events, undefined);
 });
 

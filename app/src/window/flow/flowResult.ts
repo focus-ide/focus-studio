@@ -12,7 +12,7 @@ import { fileUrl } from "../pictureView.js";
 import { aiMark } from "../subs.js";
 import { handAt } from "./flowHomes.js";
 import { fileTile, type FlowPack, type FlowPartsApi, openSkins, openThing, packOf, see, type Seen, sign, thingPicture, took } from "./flowParts.js";
-import { expected, type Item, type Outcome, outcomeOf, runTitle, type Step } from "./flowOutcome.js";
+import { expected, type Item, type Outcome, outcomeOf, runTitle, type Step, wordsOf } from "./flowOutcome.js";
 
 /** A page with a model or a sound goes when nobody has seen it for so long. */
 const GONE_MS = 1500;
@@ -78,7 +78,7 @@ export class ResultBox {
     if (o.words.length) side.append(h("h4", "", t("flow.lastWords")), ...o.words.slice(0, 4).map(({ q, given }) => {
       const b = h("button", "flow-last"), ai = handAt(s, q, q.who)?.ai, mark = aiMark({ kind: ai?.kind ?? "claude" });
       mark.title = q.who;
-      b.append(mark, h("span", "", given.text.replace(/^\s*#+\s*/gm, "").replace(/\*\*|`/g, "").trim().slice(0, 400)));
+      b.append(mark, h("span", "", wordsOf(given).slice(0, 400)));
       b.title = `${q.who}: ${q.what}`;
       b.addEventListener("click", (e) => { e.stopPropagation(); this.open(given.parcel, b); });
       return b;
