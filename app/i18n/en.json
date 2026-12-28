@@ -1079,7 +1079,7 @@
   "alarm.willJoin": "{name} will join the chat",
   "alarm.addNote": "If the limits have run out, it starts when they renew",
   "alarm.mark": "alarm",
-  "alarm.takeOff": "Take off",
+  "alarm.takeOff": "Cancel the alarm",
   "alarm.missed": "Missed the alarm for {when}.",
   "alarm.whyClosed": "Focus was closed.",
   "alarm.whyTab": "The tab was closed.",

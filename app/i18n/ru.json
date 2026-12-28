@@ -1079,7 +1079,7 @@
   "alarm.willJoin": "{name} появится в чате",
   "alarm.addNote": "Если лимиты кончились, начнёт, когда они вернутся",
   "alarm.mark": "будильник",
-  "alarm.takeOff": "Снять",
+  "alarm.takeOff": "Отменить будильник",
   "alarm.missed": "Пропущен будильник на {when}.",
   "alarm.whyClosed": "Focus был закрыт.",
   "alarm.whyTab": "Вкладка была закрыта.",
