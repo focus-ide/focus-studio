@@ -108,6 +108,20 @@ test("the same files go into the archive once and come out each in its place; na
   assert.throws(() => fs.writeFileSync(there("g/kept.bin"), "spoilt"), { code: "EPERM" });
 });
 
+test("a tab of many thousands of folders goes into the archive whole", async () => {
+  const many = path.join(tmp, "many", "2030-01-02-1200"), out = path.join(tmp, "many.zip");
+  fs.mkdirSync(path.join(many, ".duo"), { recursive: true });
+  fs.writeFileSync(path.join(many, ".duo", "state.json"), "{}");
+  for (let i = 0; i < 70; i++) for (let k = 0; k < 90; k++) fs.mkdirSync(path.join(many, "deep", `${i}`, `${k}`), { recursive: true });
+  for (let i = 0; i < 1200; i++) fs.writeFileSync(path.join(many, "deep", `${i % 70}`, `${i}.txt`), `${i}`);
+  const made = await exportTab({ dir: many, out, title: "Many", withMemory: false, homes, focusVersion: "0.0.0" });
+  assert.deepEqual([made.files, made.skipped], [1201, 0]);
+  const back = await importTab({ zip: out, root, homes }), there = fs.readdirSync(back.dir, { recursive: true, withFileTypes: true });
+  assert.equal(there.filter((e) => e.isFile()).length, 1201);
+  assert.equal(there.filter((e) => e.isDirectory()).length, 70 * 90 + 70 + 2);
+  assert.equal(fs.readFileSync(path.join(back.dir, "deep", "9", "1199.txt"), "utf8"), "1199");
+});
+
 test("what is no tab is refused", async () => {
   const empty = path.join(tmp, "empty");
   fs.mkdirSync(empty);

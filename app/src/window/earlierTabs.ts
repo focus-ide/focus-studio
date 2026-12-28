@@ -371,6 +371,9 @@ function transferCard(api: EarlierTabsApi, what: string) {
   return { job, end };
 }
 
+/** It broke off without an answer: said on the card, which would stand still else. */
+const failed = (e: unknown): { error: string; file?: string; dir?: string; bytes?: number; notes?: string[]; title?: string } => ({ error: String(e instanceof Error ? e.message : e) });
+
 /** Export: what goes (the dialog), where (the system's Save), then the card with its progress and result. */
 export async function exportTab(api: EarlierTabsApi, p: EarlierTab) {
   const info = await api.tabExportInfo(p.dir);
@@ -378,7 +381,7 @@ export async function exportTab(api: EarlierTabsApi, p: EarlierTab) {
   const choice = await askExport(p, info);
   if (!choice) return;
   const card = transferCard(api, t("transfer.exporting", { title: p.title }));
-  const r = await api.tabExport(p.dir, choice.memory, choice.parts, choice.runs, card.job);
+  const r = await api.tabExport(p.dir, choice.memory, choice.parts, choice.runs, card.job).catch(failed);
   if (r.error) card.end(r.error, { error: true });
   else if (!r.file) card.end(t("transfer.cancelled"));
   else card.end(t("transfer.exported", { title: p.title, size: fmtBytes(r.bytes) }), { notes: r.notes, file: r.file });
@@ -392,7 +395,7 @@ export async function importTab(api: EarlierTabsApi, host: EarlierTabHost) {
   if ((pick.bytes ?? 0) > BIG &&
     !(await confirmYesNo(t("transfer.importBigQ", { title: pick.title ?? "" }), t("transfer.importBigText", { size: fmtBytes(pick.bytes) })))) return;
   const card = transferCard(api, t("transfer.importing", { title: pick.title ?? "" }));
-  const r = await api.tabImport(pick.file, card.job);
+  const r = await api.tabImport(pick.file, card.job).catch(failed);
   if (r.error || !r.dir) return card.end(r.error ?? "?", { error: true });
   card.end(t("transfer.imported", { title: r.title ?? "" }), { notes: r.notes, file: r.dir });
   host.changed();

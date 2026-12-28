@@ -15,12 +15,12 @@ import { Readable, Transform } from "stream";
 import { pipeline } from "stream/promises";
 import { pathToFileURL } from "url";
 import * as yauzl from "yauzl";
-import * as yazl from "yazl";
 import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/boardStore";
 import { manyNamed } from "../core/folders";
 import { newest } from "../core/safeFile";
 import { RUNS, runsOf, settleRuns, unfinishedRuns } from "../flow/runsAlong";
 import type { AiMemory, HeavyPart, MemberKind, PartChoice, RunsAlong, RunsChoice } from "../../tabTypes";
+import { LongZip } from "./longZip";
 import { alike, eachOnce, repeated, type SameFile, sameFiles } from "./sameFiles";
 import { SCRATCH, SCRATCH_SEEN } from "./tabScratch";
 import { goesAlong, heavyParts } from "./tabWeight";
@@ -303,7 +303,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   const same = await sameFiles(pairs, (n) => { done += n; o.onProgress?.(done, total); }), twice = new Set(same.map((x) => x.to));
   if (same.length) Object.assign(manifest, { format: 2, same });
   const part = `${o.out}.part`;
-  const zip = new yazl.ZipFile();
+  const long = new LongZip(), zip = long.zip;
   const ws = fs.createWriteStream(part);
   let fail: (e: unknown) => void = () => undefined;
   const finished = new Promise<void>((resolve, reject) => {
@@ -326,19 +326,18 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   /** false: a name the zip refuses (left out). */
   const add = (fn: () => void) => { try { fn(); return true; } catch { skipped++; return false; } };
   try {
-    zip.addBuffer(Buffer.from(JSON.stringify(manifest, null, 2)), MANIFEST);
     // folders too: an empty one (git's refs/) must come back
-    for (const d of list.dirs) add(() => zip.addEmptyDirectory(`${folder}/${d.rel}/`, { mtime: d.mtime }));
+    for (const d of list.dirs) add(() => long.folder(`${folder}/${d.rel}/`, { mtime: d.mtime }));
     for (const f of list.files) {
       const name = `${folder}/${f.rel}`;
       if (twice.has(f.rel)) { files++; done += f.size; continue; }
       const buf = f.rel === ".duo/state.json" ? stateBuf : rebased.get(f.rel);
       if (buf) { if (add(() => zip.addBuffer(buf, name, { mtime: f.mtime }))) files++; done += f.size; continue; }
       const compress = !STORED.test(f.rel) && !f.rel.startsWith(".git/objects/"); // git's objects are compressed already
-      if (add(() => zip.addReadStreamLazy(name, { mtime: f.mtime, mode: f.mode, compress }, (cb) => cb(null, source(f.abs))))) files++;
+      if (add(() => long.file(name, { mtime: f.mtime, mode: f.mode, compress }, () => source(f.abs)))) files++;
     }
-    for (const m of memory) zip.addReadStreamLazy(m.rel, { mtime: m.mtime, compress: !STORED.test(m.rel) }, (cb) => cb(null, source(m.abs)));
-    zip.end();
+    for (const m of memory) long.file(m.rel, { mtime: m.mtime, compress: !STORED.test(m.rel) }, () => source(m.abs));
+    long.end(MANIFEST, Buffer.from(JSON.stringify(manifest, null, 2)));
     await finished;
     fs.renameSync(part, o.out);
   } catch (e) {
