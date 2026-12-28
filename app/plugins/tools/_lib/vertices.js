@@ -1,5 +1,4 @@
-// Read uncompressed, self-contained GLB files. Preserve vertex bytes, including
-// normalized integers, extra UVs, tangents, morph deltas and joint order.
+// The vertices of a self-contained, uncompressed .glb, rewritten with nothing lost: normalized integers, further UVs, tangents, morph deltas and joint order stay byte for byte.
 const JSON_TAG = 0x4e4f534a, BIN_TAG = 0x004e4942, MAGIC = 0x46546c67;
 const classes = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const dims = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
@@ -47,7 +46,8 @@ function stream(source, id) {
   return { a, n, width, offset, step, get, value };
 }
 
-function primitive(source, p, mesh) {
+function primitive(source, p, mesh, loose) {
+  if (loose && (p.mode ?? 4) !== 4) return { mesh, other: true };
   requireData((p.mode ?? 4) === 4 && !p.extensions?.KHR_draco_mesh_compression, "format");
   const attrs = Object.fromEntries(Object.entries(p.attributes).map(([key, id]) => [key, stream(source, id)]));
   const pos = attrs.POSITION;
@@ -71,12 +71,13 @@ function primitive(source, p, mesh) {
   return { mesh, positions, indices, attrs, targets, weights, count, used, double };
 }
 
-export function readGLB(bytes) {
+/** loose: lines and points are no fault, they are marked as other and stay as they are. */
+export function readGLB(bytes, loose = false) {
   const source = chunks(bytes), { doc } = source;
   // Unknown extensions can contain accessor IDs. Do not silently renumber them.
   const allowed = /^(KHR_materials_\w+|KHR_texture_\w+|KHR_mesh_quantization|KHR_lights_punctual|EXT_texture_webp|EXT_texture_avif|EXT_mesh_features)$/;
   requireData(!(doc.extensionsUsed ?? []).some(x => !allowed.test(x)), "format");
-  source.parts = doc.meshes.flatMap((m, i) => m.primitives.map(p => primitive(source, p, i)));
+  source.parts = doc.meshes.flatMap((m, i) => m.primitives.map(p => primitive(source, p, i, loose)));
   requireData(source.parts.length > 0);
   source.accessor = id => stream(source, id);
   return source;
@@ -128,8 +129,17 @@ function writer(source) {
     s.input = retain(s.input);
     s.output = retain(s.output);
   }
+  const copies = new Map();
+  /** What was written for these numbers with this key before (two meshes with one set of vertices and the same cuts share them), or what make() writes now. */
+  function once(key, numbers, make) {
+    const list = copies.get(key) ?? [], was = list.find(x => x.numbers.length === numbers.length && x.numbers.every((v, i) => v === numbers[i]));
+    if (was) return was.id;
+    const id = make();
+    copies.set(key, [...list, { numbers, id }]);
+    return id;
+  }
   const finish = () => { doc.buffers[0].byteLength = size; return assemble(doc, blocks); };
-  return { doc, put, finish };
+  return { doc, put, retain, once, finish };
 }
 
 function copyVertices(w, bin, s, used) {
@@ -149,21 +159,41 @@ function copyVertices(w, bin, s, used) {
     ...(s.a.min ? { min } : {}), ...(s.a.max ? { max } : {}) }) - 1;
 }
 
-export function writeGLB(source, levels) {
-  const w = writer(source);
-  const primitives = w.doc.meshes.flatMap(m => m.primitives);
+/** parts: for each primitive { used: the old vertex behind each new one, ids: the triangles in new ones, add: { TEXCOORD_0: Float32Array, … } what is put in place of the old or beside it, drop: names of what goes },
+ *  or nothing: it stays as it is. change: what else is to be otherwise in the document. */
+export function rewriteGLB(source, parts, change) {
+  const w = writer(source), primitives = w.doc.meshes.flatMap(m => m.primitives);
   for (const [i, p] of primitives.entries()) {
-    const part = source.parts[i], ids = levels[i], used = [], map = new Int32Array(part.count).fill(-1);
-    for (const j of ids) if (map[j] < 0) map[j] = used.push(j) - 1;
-    const Index = used.length < 65536 ? Uint16Array : Uint32Array;
-    const bytes = new Uint8Array(Index.from(ids, j => map[j]).buffer);
-    const bufferView = w.put(bytes, { target: 34963 });
-    p.indices = w.doc.accessors.push({ bufferView, type: "SCALAR", count: ids.length, componentType: Index === Uint16Array ? 5123 : 5125 }) - 1;
-    const replace = (to, from) => {
-      for (const k of Object.keys(to)) to[k] = copyVertices(w, source.bin, from[k], used);
+    const part = source.parts[i], now = parts[i];
+    if (!now) {
+      for (const list of [p.attributes, ...(p.targets ?? [])]) for (const k of Object.keys(list)) list[k] = w.retain(list[k]);
+      if (p.indices != null) p.indices = w.retain(p.indices);
+      continue;
+    }
+    const { used, ids, add = {}, drop = [] } = now, Index = used.length < 65536 ? Uint16Array : Uint32Array;
+    p.indices = w.once(Index, ids, () => {
+      const bufferView = w.put(new Uint8Array(Index.from(ids).buffer), { target: 34963 });
+      return w.doc.accessors.push({ bufferView, type: "SCALAR", count: ids.length, componentType: Index === Uint16Array ? 5123 : 5125 }) - 1;
+    });
+    const replace = (to, from) => { // (what a morph target adds to numbers that are gone goes with them)
+      for (const k of Object.keys(to)) if (drop.includes(k) || add[k]) delete to[k]; else to[k] = w.once(from[k].a, used, () => copyVertices(w, source.bin, from[k], used));
     };
     replace(p.attributes, part.attrs);
+    for (const [k, data] of Object.entries(add)) {
+      const n = data.length / used.length, view = w.put(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), { target: 34962 });
+      p.attributes[k] = w.doc.accessors.push({ bufferView: view, type: `VEC${n}`, count: used.length, componentType: 5126 }) - 1;
+    }
     part.targets.forEach((t, j) => replace(p.targets[j], t));
   }
+  change?.(w.doc);
   return w.finish();
+}
+
+/** levels: for each primitive the triangles that stay, in old vertices; vertices nobody needs go. */
+export function writeGLB(source, levels) {
+  return rewriteGLB(source, levels.map((old, i) => {
+    const used = [], map = new Int32Array(source.parts[i].count).fill(-1);
+    for (const j of old) if (map[j] < 0) map[j] = used.push(j) - 1;
+    return { used, ids: Uint32Array.from(old, j => map[j]) };
+  }));
 }

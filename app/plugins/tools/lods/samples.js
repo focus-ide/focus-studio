@@ -1,6 +1,6 @@
 import { glb, box } from "../_lib/glb.js";
 import { measure } from "./silhouette.js";
-import { readGLB, writeGLB } from "./glb.js";
+import { readGLB, writeGLB } from "../_lib/vertices.js";
 import { reducer, opposed } from "./geometry.js";
 import { conflicts } from "./layers.js";
 

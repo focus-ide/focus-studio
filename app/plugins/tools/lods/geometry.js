@@ -1,4 +1,4 @@
-import { requireData } from "./glb.js";
+import { requireData } from "../_lib/vertices.js";
 import { conflicts } from "./layers.js";
 import { MeshoptSimplifier as simplify } from "./vendor/meshopt_simplifier.js";
 
