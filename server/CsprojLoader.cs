@@ -40,14 +40,16 @@ internal static class CsprojLoader
         Directory.Exists(Path.Combine(root, "Assets")) && Directory.Exists(Path.Combine(root, "ProjectSettings"))
         && Directory.EnumerateFiles(root, "*.csproj").Any();
 
-    /// <summary>.csproj paths listed in a .sln/.slnx (both formats quote the path).</summary>
-    public static List<string> ProjectsOfSolution(string sln)
+    /// <summary>.csproj paths listed in a .sln/.slnx (both formats quote the path), also of those that are not there.</summary>
+    public static List<string> ListedIn(string sln)
     {
         var dir = Path.GetDirectoryName(sln)!;
         return Regex.Matches(File.ReadAllText(sln), "\"([^\"]+\\.csproj)\"", RegexOptions.IgnoreCase)
             .Select(m => Path.GetFullPath(Path.Combine(dir, m.Groups[1].Value.Replace('\\', Path.DirectorySeparatorChar))))
-            .Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    public static List<string> ProjectsOfSolution(string sln) => ListedIn(sln).Where(File.Exists).ToList();
 
     /// <param name="skipped">Files the index does not walk (Library/, bin/...). In Unity, a project made only of such
     /// files (a package from Library/PackageCache) is replaced by its compiled DLL from Library/ScriptAssemblies.</param>

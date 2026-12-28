@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -30,7 +32,9 @@ public sealed class CodeGraph
 /// <summary>
 /// Roslyn index of the project folder. The project is loaded once (MSBuildWorkspace, fallback AdhocWorkspace) and kept
 /// in memory; then only changed .cs files are re-read (Solution.WithDocumentText) and re-walked. A full reload happens
-/// only when a .csproj/.sln actually changes. Changes come from a FileSystemWatcher and from the Claude Code edit hook.
+/// only when a .csproj, or the list of projects in a .sln/.slnx, actually changes. The old workspace is let go before the new
+/// one is read, two of a large project would not fit into memory; the graph goes on answering meanwhile.
+/// Changes come from a FileSystemWatcher and from the Claude Code edit hook.
 /// </summary>
 public sealed class CodeIndex : IDisposable
 {
@@ -49,8 +53,8 @@ public sealed class CodeIndex : IDisposable
     // Loaded state: only under _gate.
     private Loaded? _cur;
     private Task? _reload;
-    private bool _reloadAgain;
-    private HashSet<string>? _sinceReload;
+    private readonly HashSet<string> _projectsChanged = new(StringComparer.OrdinalIgnoreCase); // project files a reload waits for
+    private Timer? _quiet;                                                                      // until they are written no more
 
     private readonly ConcurrentDictionary<string, byte> _pending = new(StringComparer.OrdinalIgnoreCase);
     private FileSystemWatcher? _watcher;
@@ -61,17 +65,18 @@ public sealed class CodeIndex : IDisposable
 
     private Task? _verify;              // cache start: background workspace load + re-index of files changed since the cache
     private Task? _links;               // first start: phase 2 (links) in background
+    private readonly CancellationTokenSource _linksStop = new(); // a reload makes them needless
     private Timer? _saveTimer;
     private Task? _lastWrite;
     private string _startKind = "";     // "cache" or "full" (self-test output)
 
     private sealed class Loaded
     {
-        public required Workspace? Ws;  // null while served from the cache and the workspace is not open yet
+        public required Workspace? Ws;  // null while the workspace is not open: served from the cache at a start, or a reload is on
         public required Solution? Sol;
         public required GraphStore Store;
         public required Dictionary<string, ProjectId> WalkProject;  // rel path -> project whose compilation walks it
-        public required Dictionary<string, string> ProjectHashes;   // abs path of .sln/.csproj -> content hash
+        public required Dictionary<string, string> ProjectStamps;   // abs path of .sln/.csproj -> what the load went by (StampOf)
         public required string Source;
         public required List<string> Warnings;
         public List<(Compilation Comp, SyntaxTree Tree)>? LinkItems; // phase 2 work (first start without cache)
@@ -134,10 +139,10 @@ public sealed class CodeIndex : IDisposable
         var until = DateTime.UtcNow.AddMilliseconds(waitMs);
         if (!_initial!.IsCompleted) await Task.WhenAny(_initial, Task.Delay(waitMs));
         if (!_initial.IsCompleted) return null;
-        if (_cur?.Sol == null && _verify != null)
+        if (_cur?.Sol == null && (_reload ?? _verify) is { } opening)
         {
             var left = until - DateTime.UtcNow;
-            if (left > TimeSpan.Zero) await Task.WhenAny(_verify, Task.Delay(left));
+            if (left > TimeSpan.Zero) await Task.WhenAny(opening, Task.Delay(left));
         }
         if (!_pending.IsEmpty) await FlushSafeAsync();
         await _gate.WaitAsync();
@@ -159,6 +164,7 @@ public sealed class CodeIndex : IDisposable
     {
         _watcher?.Dispose();
         _debounce?.Dispose();
+        _quiet?.Dispose();
         _saveTimer?.Dispose();
         try { _lastWrite?.Wait(15000); } catch { } // let a running cache write finish
         _cur?.Ws?.Dispose();
@@ -179,7 +185,7 @@ public sealed class CodeIndex : IDisposable
                 _cur = new Loaded
                 {
                     Ws = null, Sol = null, Store = cached.Store, Source = cached.Source + " (cache)", Warnings = cached.Warnings,
-                    WalkProject = new(StringComparer.OrdinalIgnoreCase), ProjectHashes = new(StringComparer.OrdinalIgnoreCase),
+                    WalkProject = new(StringComparer.OrdinalIgnoreCase), ProjectStamps = new(StringComparer.OrdinalIgnoreCase),
                 };
                 Publish();
             }
@@ -221,10 +227,10 @@ public sealed class CodeIndex : IDisposable
         {
             var sw = Stopwatch.StartNew();
             var warnings = new List<string>();
+            var projectStamps = StampProjects();
             var (ws, sol, source) = await OpenWorkspaceAsync(warnings);
+            StampProjects(projectStamps, sol);
             var walk = WalkMap(sol);
-            var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in ProjectFilesOf(sol)) { var h = HashFile(f); if (h != null) hashes[f] = h; }
 
             int changed = 0;
             foreach (var rel in walk.Keys)
@@ -242,7 +248,7 @@ public sealed class CodeIndex : IDisposable
             try
             {
                 var cur = _cur!;
-                cur.Ws = ws; cur.Sol = sol; cur.WalkProject = walk; cur.ProjectHashes = hashes;
+                cur.Ws = ws; cur.Sol = sol; cur.WalkProject = walk; cur.ProjectStamps = projectStamps;
                 cur.Source = source; cur.Warnings = warnings;
                 Publish();
             }
@@ -252,6 +258,7 @@ public sealed class CodeIndex : IDisposable
             await FlushSafeAsync();
             SetProgress(100, "ready");
             if (changed > 0) { await _gate.WaitAsync(); try { SaveCacheLocked(); } finally { _gate.Release(); } }
+            GiveMemoryBack();
             return true;
         }
         catch (Exception ex) { _log.LogWarning("Code index: cache check failed: {Msg}", ex.Message); return false; }
@@ -272,6 +279,7 @@ public sealed class CodeIndex : IDisposable
     private void SaveCacheLocked()
     {
         if (_cur?.LinksPending != null) return; // links still being indexed: only a complete graph is cached
+        if (_cur?.Sol == null) return; // edits wait for the workspace, and the cache would take their files for indexed; it is written after the load
         try
         {
             var sw = Stopwatch.StartNew();
@@ -310,7 +318,9 @@ public sealed class CodeIndex : IDisposable
         var warnings = new List<string>();
         SetProgress(0, "opening projects");
 
+        var projectStamps = StampProjects();
         var (ws, sol, source) = await OpenWorkspaceAsync(warnings);
+        StampProjects(projectStamps, sol);
 
         var projects = sol.Projects.Where(p => p.Language == LanguageNames.CSharp && p.DocumentIds.Count > 0).ToList();
         int compiled = 0;
@@ -353,15 +363,12 @@ public sealed class CodeIndex : IDisposable
         var store = new GraphStore();
         foreach (var r in results) if (r != null) store.Merge(r);
 
-        var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var f in ProjectFilesOf(sol)) { var h = HashFile(f); if (h != null) hashes[f] = h; }
-
         SetProgress(100, linksInBackground ? "ready, links 0%" : "ready");
         _log.LogWarning("Code index: {Source}: {Files} files, {Symbols} symbols, {Edges} edges, {What} in {Sec:0.0} s",
             source, items.Count, store.Symbols.Count, store.EdgeCount, linksInBackground ? "declarations" : "loaded", sw.Elapsed.TotalSeconds);
         return new Loaded
         {
-            Ws = ws, Sol = sol, Store = store, WalkProject = walkProject, ProjectHashes = hashes,
+            Ws = ws, Sol = sol, Store = store, WalkProject = walkProject, ProjectStamps = projectStamps,
             Source = source, Warnings = warnings,
             LinkItems = linksInBackground ? items : null,
             LinksPending = linksInBackground ? items.Select(it => GraphBuilder.Rel(_opts.Project, it.Tree.FilePath)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null,
@@ -379,7 +386,7 @@ public sealed class CodeIndex : IDisposable
         var queue = new ConcurrentQueue<FileResult>();
         int walked = 0;
         var producer = Task.Run(() => Parallel.For(0, items.Count,
-            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) }, i =>
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2), CancellationToken = _linksStop.Token }, i =>
             {
                 try { queue.Enqueue(GraphBuilder.WalkFile(items[i].Comp, items[i].Tree, _opts.Project, decls: false, refs: true)); }
                 catch (Exception ex) { lock (st.Warnings) if (st.Warnings.Count < 20) st.Warnings.Add($"{items[i].Tree.FilePath}: {ex.Message}"); }
@@ -412,7 +419,8 @@ public sealed class CodeIndex : IDisposable
             await Task.WhenAny(producer, Task.Delay(3000));
             await MergeAsync();
         }
-        await producer;
+        try { await producer; }
+        catch (OperationCanceledException) { return; } // a reload began: it reads the links too
         await MergeAsync();
 
         await _gate.WaitAsync();
@@ -429,6 +437,7 @@ public sealed class CodeIndex : IDisposable
         SetProgress(100, "ready");
         _log.LogWarning("Code index: links done in {Sec:0.0} s: {Symbols} symbols, {Edges} edges",
             sw.Elapsed.TotalSeconds, st.Store.Symbols.Count, st.Store.EdgeCount);
+        GiveMemoryBack();
     }
 
     /// <summary>
@@ -512,7 +521,7 @@ public sealed class CodeIndex : IDisposable
         {
             // Read-only self-test: nothing may appear inside the project (old-style csproj create obj/, Temp/bin/).
             var tmp = Path.Combine(Path.GetTempPath(), "focus-msbuild", Convert.ToHexString(SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes(_opts.Project.ToLowerInvariant())))[..12]) + Path.DirectorySeparatorChar;
+                Encoding.UTF8.GetBytes(_opts.Project.ToLowerInvariant())))[..12]) + Path.DirectorySeparatorChar;
             d["BaseIntermediateOutputPath"] = tmp + "obj" + Path.DirectorySeparatorChar;
             d["IntermediateOutputPath"] = tmp + "obj" + Path.DirectorySeparatorChar;
             d["OutputPath"] = tmp + "bin" + Path.DirectorySeparatorChar;
@@ -527,7 +536,7 @@ public sealed class CodeIndex : IDisposable
         var pid = ProjectId.CreateNewId("FocusAdhoc");
         var docs = SourceFiles().Select(f => DocumentInfo.Create(
             DocumentId.CreateNewId(pid, f), Path.GetFileName(f),
-            loader: new FileTextLoader(f, System.Text.Encoding.UTF8), filePath: f)).ToList();
+            loader: new FileTextLoader(f, Encoding.UTF8), filePath: f)).ToList();
 
         // Framework references from the running runtime; project-specific DLLs are unknown here.
         var tpa = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?.Split(Path.PathSeparator) ?? Array.Empty<string>();
@@ -555,19 +564,16 @@ public sealed class CodeIndex : IDisposable
         await _gate.WaitAsync();
         try
         {
-            if (_cur?.Sol == null || _pending.IsEmpty) return; // cache start: workspace not open yet, keep pending
+            if (_cur?.Sol == null || _pending.IsEmpty) return; // the workspace is not open (cache start, reload): keep pending
             var paths = new List<string>();
             foreach (var k in _pending.Keys) if (_pending.TryRemove(k, out _)) paths.Add(k);
-            _sinceReload?.UnionWith(paths);
 
             var sources = new List<(string Abs, SourceText? Text)>();
             foreach (var p in paths)
             {
                 if (IsProjectFile(p))
                 {
-                    var h = File.Exists(p) ? HashFile(p) : null;
-                    _cur.ProjectHashes.TryGetValue(p, out var old);
-                    if (h != old) StartReloadLocked(p);
+                    if (ProjectChangedLocked(p)) AskReloadLocked(p);
                     continue;
                 }
                 var (exists, text) = ReadText(p);
@@ -668,47 +674,83 @@ public sealed class CodeIndex : IDisposable
         return dirty.Count;
     }
 
-    private void StartReloadLocked(string why)
+    /// <summary>Whether a project file is another one than the load went by. One that no loaded project comes from counts only
+    /// at the root, where projects are looked for.</summary>
+    private bool ProjectChangedLocked(string path)
     {
-        if (_reload is { IsCompleted: false }) { _reloadAgain = true; return; }
-        _log.LogWarning("Code index: {File} changed, full reload in background", GraphBuilder.Rel(_opts.Project, why));
-        _sinceReload = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        path = Path.GetFullPath(path);
+        if (!_cur!.ProjectStamps.TryGetValue(path, out var old))
+        {
+            if (!string.Equals(Path.GetDirectoryName(path), Path.TrimEndingDirectorySeparator(Path.GetFullPath(_opts.Project)), StringComparison.OrdinalIgnoreCase)) return false;
+            old = "";
+        }
+        return StampOf(path) != old;
+    }
+
+    private const int QuietMs = 4000;
+
+    /// <summary>A project file changed: read everything anew once they are quiet (Unity writes them one after another).
+    /// Until then edits go into the workspace that is there. Caller holds _gate.</summary>
+    private void AskReloadLocked(string why)
+    {
+        _projectsChanged.Add(why);
+        _quiet ??= new Timer(_ => _ = StartReloadAsync(), null, Timeout.Infinite, Timeout.Infinite);
+        _quiet.Change(QuietMs, Timeout.Infinite);
+    }
+
+    private async Task StartReloadAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (_cur?.Sol == null) return; // one is on: what changes meanwhile is looked at after it
+            var why = _projectsChanged.FirstOrDefault(ProjectChangedLocked); // (one caught half written, or changed back, is none)
+            _projectsChanged.Clear();
+            if (why != null) BeginReloadLocked(GraphBuilder.Rel(_opts.Project, why));
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>Let the workspace go and read a new one in background. The graph goes on answering; edits wait in _pending, as at
+    /// a start from the cache. Caller holds _gate.</summary>
+    private void BeginReloadLocked(string why)
+    {
+        _log.LogWarning("Code index: {File} changed, full reload in background", why);
+        var cur = _cur!;
+        cur.Ws?.Dispose();
+        cur.Ws = null; cur.Sol = null; cur.LinkItems = null;
+        _linksStop.Cancel();
         _reload = Task.Run(ReloadAsync);
     }
 
-    /// <summary>Full reload after a project file change; the old graph keeps serving until the new one is ready.</summary>
+    /// <summary>A failed load is tried again, more and more rarely; till then the graph stays as it was and edits wait.</summary>
     private async Task ReloadAsync()
     {
-        while (true)
+        if (_links != null) { await _links; _links = null; } // it holds the old compilations till its last file
+        GiveMemoryBack();
+        for (var wait = 30; ; wait = Math.Min(wait * 2, 600))
         {
-            Loaded st;
-            try { st = await LoadAllAsync(); }
-            catch (Exception ex)
-            {
-                _log.LogWarning("Code index reload failed: {Msg}", ex.Message);
-                await _gate.WaitAsync();
-                try { _sinceReload = null; } finally { _gate.Release(); }
-                return;
-            }
-            bool again;
-            await _gate.WaitAsync();
             try
             {
-                var old = _cur;
-                _cur = st;
-                Publish();
-                // Edits seen during the reload: re-check them (unchanged ones are skipped by hash).
-                if (_sinceReload != null) foreach (var p in _sinceReload) _pending[p] = 0;
-                again = _reloadAgain;
-                _reloadAgain = false;
-                _sinceReload = again ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
-                if (old != null && !ReferenceEquals(old.Ws, st.Ws)) old.Ws?.Dispose();
-                SaveCacheLocked();
+                var st = await LoadAllAsync();
+                await _gate.WaitAsync();
+                try { _cur = st; Publish(); } finally { _gate.Release(); }
+                break;
             }
-            finally { _gate.Release(); }
-            if (!again) break;
+            catch (Exception ex) { _log.LogWarning("Code index reload failed, tried again in {Sec} s: {Msg}", wait, ex.Message); }
+            await Task.Delay(TimeSpan.FromSeconds(wait));
         }
-        await FlushSafeAsync();
+        await FlushSafeAsync(); // edits seen during the reload (unchanged files are skipped by hash)
+        await _gate.WaitAsync();
+        try { SaveCacheLocked(); } finally { _gate.Release(); }
+        GiveMemoryBack();
+    }
+
+    /// <summary>After a load, and before the next one: the system gets back what is free, the garbage collector would keep it.</summary>
+    private static void GiveMemoryBack()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
     private void Publish() => _graph = _cur!.Store.Snapshot(_cur.Source, _cur.Warnings, _cur.LinksPercent);
@@ -802,10 +844,40 @@ public sealed class CodeIndex : IDisposable
         return false;
     }
 
-    private IEnumerable<string> ProjectFilesOf(Solution sol)
+    /// <summary>The project files at the root and those a root solution lists, with their stamps. Taken before they are read: one
+    /// that is written meanwhile differs afterwards.</summary>
+    private Dictionary<string, string> StampProjects()
     {
-        if (sol.FilePath != null) yield return sol.FilePath;
-        foreach (var p in sol.Projects) if (p.FilePath != null) yield return p.FilePath;
+        var stamps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var solutions = new[] { "*.sln", "*.slnx" }.SelectMany(x => Directory.EnumerateFiles(_opts.Project, x)).ToList();
+        foreach (var f in solutions.Concat(Directory.EnumerateFiles(_opts.Project, "*.csproj")))
+            stamps[Path.GetFullPath(f)] = StampOf(f);
+        foreach (var sln in solutions)
+        {
+            try { foreach (var f in CsprojLoader.ListedIn(sln)) if (!stamps.ContainsKey(f)) stamps[f] = StampOf(f); }
+            catch (IOException) { } // being written: it differs afterwards
+        }
+        return stamps;
+    }
+
+    /// <summary>... and those that were loaded besides (referenced by the others).</summary>
+    private static void StampProjects(Dictionary<string, string> stamps, Solution sol)
+    {
+        foreach (var f in sol.Projects.Select(p => p.FilePath).Append(sol.FilePath).OfType<string>())
+            if (!stamps.ContainsKey(Path.GetFullPath(f))) stamps[Path.GetFullPath(f)] = StampOf(f);
+    }
+
+    /// <summary>What of a project file the index goes by: of a .sln/.slnx the list of its projects in any order (Unity and IDEs write it
+    /// anew with the same ones), of a .csproj all of it. "": not there, or not to be read now.</summary>
+    private static string StampOf(string path)
+    {
+        try
+        {
+            return Convert.ToHexString(SHA256.HashData(path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+                ? File.ReadAllBytes(path)
+                : Encoding.UTF8.GetBytes("projects\n" + string.Join('\n', CsprojLoader.ListedIn(path).Order(StringComparer.OrdinalIgnoreCase)))));
+        }
+        catch { return ""; }
     }
 
     private static int CountProjectsInSolution(string sln)
@@ -835,12 +907,6 @@ public sealed class CodeIndex : IDisposable
             catch (UnauthorizedAccessException) { Thread.Sleep(50); }
         }
         return (true, null);
-    }
-
-    private static string? HashFile(string path)
-    {
-        try { return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))); }
-        catch { return null; }
     }
 
     internal static byte[] Hash(SourceText text)
@@ -883,7 +949,7 @@ public sealed class CodeIndex : IDisposable
         public void Report(ProjectLoadProgress value) => on(value);
     }
 
-    // ---------- self-test (read-only): --project <dir> --index-selftest <file to modify in memory> ----------
+    // ---------- self-test (read-only): --project <dir> --index-selftest <file to modify in memory> [--fresh] [--reload] ----------
 
     public static async Task<int> SelfTestAsync(string[] args)
     {
@@ -934,6 +1000,24 @@ public sealed class CodeIndex : IDisposable
         Console.WriteLine($"selftest: calls {GraphBuilder.CallsTotal}, bound {GraphBuilder.CallsResolved}, into UnityEngine.* {GraphBuilder.CallsUnity}");
         Console.WriteLine($"selftest: memory after load {MemoryLine()}");
         foreach (var w in g.Warnings.Take(5)) Console.WriteLine("selftest: warning: " + w);
+
+        if (args.Contains("--reload")) // as after a change of a project file: how much is held meanwhile
+        {
+            using var me = Process.GetCurrentProcess();
+            long Private() { me.Refresh(); return me.PrivateMemorySize64 / 1048576; }
+            long before = Private(), least = before, most = 0;
+            sw.Restart();
+            await index._gate.WaitAsync();
+            try { index.BeginReloadLocked("--reload"); } finally { index._gate.Release(); }
+            while (!index._reload!.IsCompleted)
+            {
+                await Task.Delay(50);
+                var now = Private();
+                if (most == 0 && now <= least) least = now; else most = Math.Max(most, now);
+            }
+            Console.WriteLine($"selftest: reloaded in {sw.Elapsed.TotalSeconds:0.0} s, private memory {before} MB before, {least} MB with the old workspace gone, {most} MB at most, {Private()} MB after; " +
+                $"{index._graph!.Symbols.Count} symbols, {index._graph.Out.Values.Sum(l => l.Count)} edges");
+        }
 
         // Change one file in memory only: add a method that calls an existing parameterless method of the first class.
         var abs = Path.GetFullPath(Path.Combine(project, probe));
@@ -1085,7 +1169,7 @@ internal sealed class GraphStore
         }
 
         using var body = new MemoryStream();
-        using (var b = new BinaryWriter(body, System.Text.Encoding.UTF8, leaveOpen: true))
+        using (var b = new BinaryWriter(body, Encoding.UTF8, leaveOpen: true))
         {
             b.Write(Symbols.Count);
             foreach (var s in Symbols.Values)
