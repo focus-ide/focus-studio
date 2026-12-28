@@ -81,11 +81,12 @@ function settle(s: FlowScheme, r: FlowRun, now: number) {
     const came = r.boxes[q.id];
     delete r.boxes[q.id];
     // a circle entered anew counts from zero: what wakes one of its squares comes from outside of it, or returns to its beginning
-    // by another arrow than its valve
+    // by another arrow than its valve. What another judge of the same work returns is no new entrance: of two circles, neither of which lies in the other, each goes on counting
     const by = came.filter((c) => arrives(s, c)).map((c) => ({ over: c.over !== undefined, a: arrowOf(s, c.arrow)! }));
     for (const v of s.arrows) if (v.rounds !== undefined && r.counts[v.id]) {
       const circle = circleOf(s, v);
-      if (circle.has(q.id) && by.some((x) => !circle.has(x.a.from) || (v.to === q.id && (x.over || x.a.rounds === undefined)))) delete r.counts[v.id];
+      const beside = (x: { over: boolean; a: FlowArrow }) => { const own = x.a.rounds !== undefined && !x.over ? circleOf(s, x.a) : undefined; return !!own && [...circle].some((id) => !own.has(id)); };
+      if (circle.has(q.id) && by.some((x) => (!circle.has(x.a.from) && !beside(x)) || (v.to === q.id && (x.over || x.a.rounds === undefined)))) delete r.counts[v.id];
     }
     const shows = [...new Set([...(q.showsAll ?? []).flatMap((p) => r.givens.filter((g) => g.parcel === p)), ...q.shows.flatMap((p) => lastOf(r, p) ?? [])])];
     const old = shows.filter((g) => !q.showsAll?.includes(g.parcel) && g.from !== "start" && above(s, g.from).some((u) => r.givens.some((x) => x.from === u && x.no > g.no)));
