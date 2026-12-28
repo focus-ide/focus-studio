@@ -14,7 +14,7 @@ import { takeStatusLine } from "../members/claudeStatusLine";
 import { helperMoves } from "../members/codexSessions";
 import { geminiHook, takeGeminiLine } from "../members/geminiState";
 import { tellPlace } from "../tabs/tabPlace";
-import { aiOf, type Member, type Tab, tabs } from "../tabs/tabs";
+import { aiOf, type Member, projectDirs, type Tab, tabs } from "../tabs/tabs";
 import { acquireServer, type Server, servers } from "./servers";
 
 export let statusPort = 0;
@@ -125,7 +125,8 @@ export function folderAccess(m: Member, j: any): string {
   const raw = String(j?.tool_input?.file_path ?? j?.tool_input?.notebook_path ?? j?.tool_input?.path ?? "");
   const abs = path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, raw || ".");
   if (inFolder(m.tab.home, abs)) return "";
-  const at = [m.tab.project, edit && m.tab.thin ? undefined : m.tab.repo].find((d) => !!d && inFolder(d, abs));
+  const [project, repo] = projectDirs(m), copy = m.worker ? !!repo && projectKey(project) !== projectKey(repo) : m.tab.thin; // (a participant works in the project of its run)
+  const at = [project, edit && copy ? undefined : repo].find((d) => !!d && inFolder(d, abs));
   if (!at || !inFolder(realPath(at), realPath(abs))) return "";
   // folders and files with a dot (.git, .claude, .vscode...) stay the person's to allow, as in Claude's own folder
   if (edit && (j?.permission_mode !== "acceptEdits" || path.relative(at, abs).split(path.sep).some((s) => s.startsWith(".")))) return "";

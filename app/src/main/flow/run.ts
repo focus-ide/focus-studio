@@ -7,11 +7,13 @@ import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowPlaces, F
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
+import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { lookAtClock, onWake } from "../core/asleep";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import { newest, writeSafe } from "../core/safeFile";
 import { tr, uiLang } from "../core/strings";
+import { worktreesAt } from "../git/gitFiles";
 import { memberMark } from "../members/agentRules";
 import { autoStop, autoWhen, autoWindows, overSoft, pauseLines } from "../members/autopause";
 import { findCodex } from "../members/codexProgram";
@@ -19,6 +21,7 @@ import { findGemini } from "../members/geminiProgram";
 import { conversationAt, pickFor, startMember, stopMember } from "../members/memberLifecycle";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { codexHome } from "../members/subscriptions";
+import { projectName } from "../projects/projects";
 import { flush, memberSend } from "../members/terminalInput";
 import { runTool, SHEET, toolNamed, unitWord } from "../tools/toolHost";
 import type { Report } from "../tools/toolReport";
@@ -44,6 +47,7 @@ import { against, hear, left, readable, say, saysOf, silent, unhear, unheard, un
 import { faultLine, SORT } from "./words";
 import { aloneWords, answerWords, callWords, chatWords, goOnWords, lateWords, nudgeWords, sayLines, silentWords, workerRules } from "./workerWords";
 
+interface RunPlace { project: string; repo?: string; branch?: string; name?: string }
 /** A run on view: under way, interrupted, or over. Several of one scheme may be, side by side: its copies. */
 export interface Live {
   tab: Tab; name: string; dir: string; scheme: Scheme; s: FlowScheme; r: FlowRun;
@@ -63,6 +67,8 @@ export interface Live {
   talks?: Record<string, { session?: string; sub?: string }>;
   /** It began with a Focus that keeps its folders in order (tidy.ts); those of before are left as they are. */
   tidies?: true;
+  /** Where it works: what the tab looked at when it began. The tab may look elsewhere since. name: of the project, by it that is found again on another computer. */
+  place: RunPlace;
   /** Programs that run for its squares of code. */
   procs: Set<ChildProcess>;
   /** Ends the precise tools that work for them. */
@@ -177,7 +183,7 @@ function show(id: string, front = false) { win?.webContents.send("flow", id, flo
 function save(l: Live) {
   const talks = { ...l.talks, ...Object.fromEntries([...l.workers].map(([seat, m]) => [seat, { session: m.session, sub: m.sub }])) };
   const home = l.tab.home, data = { v: 2, name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.sleeps && l.r.state === "cut" ? { ...l.r, state: "running" } : l.r, woke: l.woke, talks,
-    asks: [...l.asks].map(([no, { note, refs, until, more, told }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)), until, more, told }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), ...(l.tidies ? { tidies: true } : {}), copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
+    asks: [...l.asks].map(([no, { note, refs, until, more, told }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)), until, more, told }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), ...(l.tidies ? { tidies: true } : {}), place: { ...l.place, project: inFolder(home, l.place.project) ? path.relative(home, l.place.project) : l.place.project }, copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
   try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = undefined; }
   catch (e) { notKept(l, e); }
 }
@@ -212,7 +218,7 @@ function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
     const sleeps = onlyWaits(d.scheme, r) || (!!t.restored && !d.woke && worked);
     if (t.restored && worked && d.woke) r.why = tr("flow.cutCrash");
     const l: Live = { tab: t, name, dir: path.join(runsDir(t), String(no)), scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
-      asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), ...(d.tidies ? { tidies: true as const } : {}), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no), ...(sleeps ? { sleeps: true } : {}) };
+      asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), ...(d.tidies ? { tidies: true as const } : {}), place: typeof d.place?.project === "string" ? { ...d.place, project: fromHome(t, d.place.project) } : placeNow(t), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no), ...(sleeps ? { sleeps: true } : {}) };
     out.push(l);
     if (worked && !sleeps) save(l); // the next start is not to take it for one that was at work
     if (!d.copy) break;
@@ -318,7 +324,23 @@ export const installed = (): MemberKind[] => (["claude", "codex", "gemini"] as c
 const notHere = (of: Takes) => (["claude", "codex", "gemini"] as const).filter((k) => of[k] && !program[k]()).map((k) => SORT[k]).join(", ");
 
 /** Where a square of code runs its program. */
-const cwdOf = (t: Tab, q: FlowSquare, dir: string) => (q.code!.in === "call" ? dir : q.code!.in === "tab" ? t.home : t.project || t.home);
+const placeNow = (t: Tab): RunPlace => ({ project: t.project || t.home, ...(t.repo ? { repo: t.repo, name: projectName(t.repo) } : {}), ...(t.branch ? { branch: t.branch } : {}) });
+/** The folder of the project a run works in: that of its branch, wherever this one lies now. Throws in the user's words when it is not there: nothing is done in another one instead. */
+function projectOf(l: Live): string {
+  const p = l.place, t = l.tab;
+  if (!p.repo || (projectKey(t.project) === projectKey(p.project) && fs.existsSync(p.project))) return p.project;
+  if (!fs.existsSync(p.repo)) { // (the tab came from another computer: the project of this name that is open in it now)
+    if (!t.repo || projectName(t.repo).toLowerCase() !== p.name?.toLowerCase()) throw new Error(tr("flow.projectGone", { project: p.name ?? path.basename(p.repo), dir: p.repo }));
+    l.place = placeNow(t);
+    return t.project;
+  }
+  const at = p.branch ? worktreesAt(p.repo)?.find((w) => w.branch === p.branch)?.dir : p.project;
+  if (!at || !fs.existsSync(at)) throw new Error(p.branch ? tr("flow.branchGone", { project: p.name ?? path.basename(p.repo), branch: p.branch }) : tr("flow.projectGone", { project: p.name ?? path.basename(p.repo), dir: p.project }));
+  return at;
+}
+/** ... and the main one: where its participants work, and give files from; none when it is not there (a step that needs it says so). */
+const dirsOf = (l: Live): string[] => { try { return [projectOf(l), l.place.repo ?? ""].filter(Boolean); } catch { return []; } };
+const cwdOf = (l: Live, q: FlowSquare, dir: string) => (q.code!.in === "call" ? dir : q.code!.in === "tab" ? l.tab.home : projectOf(l));
 /** The copy of the scheme's own folder a run works with; one that has none, or began before there were copies: beside its file. */
 const frozen = (dir: string) => path.join(dir, "folder");
 const ownFolder = (l: Live) => (l.folder ? frozen(l.dir) : folderOf(l.scheme.file));
@@ -407,7 +429,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     // one that is over and was about the same gives its place; so do the oldest when there are too many
     const title = titleOf(o.title ?? "", input.text, files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase());
     for (const x of again ? [again] : past.slice(0, Math.max(0, past.length + 1 - MOST_OVER))) takeOff(f, x);
-    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}), tidies: true, copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
+    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}), tidies: true, place: placeNow(t), copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
     const seen = looked(f);
     seal(kept.files, dir);
     f.lives = [...f.lives, l = live].sort((a, b) => a.copy - b.copy);
@@ -569,7 +591,7 @@ function workerOf(l: Live, c: FlowCall, name: string): Member {
   const m = newMember(t, { id: `w${workerSeq++}`, kind: ai.kind, name: shownAs(l, name), tint: [...l.workers.values()].filter((x) => x.kind === ai.kind).length, sub, ...(home ? { home } : {}), ...(talk?.session && ai.memory !== "call" ? { session: talk.session } : {}) });
   m.knows.set("", t.moves ?? 0);
   m.worker = {
-    as: name, ai, seat, model: ai.model ?? usual.model, effort: ai.effort ?? usual.effort, rules: "", dir: l.dir, allow: ai.allow ?? [], ...(ai.bare ? { bare: true as const } : {}),
+    as: name, ai, seat, model: ai.model ?? usual.model, effort: ai.effort ?? usual.effort, rules: "", dir: l.dir, dirs: () => dirsOf(l), allow: ai.allow ?? [], ...(ai.bare ? { bare: true as const } : {}),
     moved: () => { clearTimeout(l.soon); l.soon = setTimeout(() => look(l), 300); },
     failed: (why) => { for (const c of allCalls(l)) if (isHis(l, c, m) && c.state !== "done" && (c.state === "open" || l.asks.has(c.id))) trouble(l, c, "failed", why, m); },
     talk: talkOf(l, m),
@@ -707,7 +729,7 @@ function things(l: Live, c: FlowCall): boolean {
 
 /** A square without an AI: its program or its tool runs, if it has one, then the scheme's code says what is given; of a tool Focus may know it by the answer. */
 async function compute(l: Live, c: FlowCall, a: Ask) {
-  const q = squareOfCall(l, c), r = at(l, c).r, t = l.tab, dir = callDir(l, c), cwd = cwdOf(t, q, dir), gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
+  const q = squareOfCall(l, c), r = at(l, c).r, t = l.tab, dir = callDir(l, c), cwd = q.code!.argv ? cwdOf(l, q, dir) : "", gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
   fs.mkdirSync(dir, { recursive: true });
   knows(l.s, l.r, at(l, c), c, CODE);
   let ran: Awaited<ReturnType<typeof runCommand>> | Report | undefined;
@@ -723,7 +745,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   if (q.code!.tool) {
     const x = q.code!.tool, own = ownFolder(l), of = (words: string[]) => handed({ ...x, files: words }, own, last);
     // the numbers of the project, then those that go with the scheme, then what the square says
-    ran = await runTool({ tool: x.name, files: of(x.files), set: x.set, sheets: [path.join(t.project || t.home, SHEET), path.join(own, SHEET)], out: dir, lang: uiLang(), stop: l.off.signal });
+    ran = await runTool({ tool: x.name, files: of(x.files), set: x.set, sheets: [path.join(projectOf(l), SHEET), path.join(own, SHEET)], out: dir, lang: uiLang(), stop: l.off.signal });
     if (gone()) return;
     if (x.pass) {
       const given = of(x.files.filter((w) => !w.includes("{folder}"))).map((f) => f.replace(/^[a-z][a-z0-9]*=/, "")), { along, ...g } = byAnswer(x, ran, (n) => parcelOf(at(l, c).s, n)?.content ?? {}, dir, given);
@@ -755,7 +777,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   if (q.gate && none) throw new Error(tr("flow.gateNothing", { why: said }));
   const text = said || (its.checked && !its.points?.length ? tr(none ? "flow.checkedNothing" : "flow.foundNothing") : undefined);
   const why = await take(l, c, { parcel: name, text, files, picked: Array.isArray(v.pick) ? v.pick.map(Number) : undefined,
-    ...its }, { only: [t.home, t.project, t.repo ?? ""].filter(Boolean), program: true });
+    ...its }, { only: [t.home, ...dirsOf(l)], program: true });
   if (why && !gone()) throw new Error(why);
 }
 /** The run's copy of the scheme's folder is what it began with, or is made so again. What cannot be: which files, and what is to be done about them. */
@@ -1179,8 +1201,8 @@ export async function giveByWorker(id: string, by: string, call: number, g: { pa
   if (quiet.length) return `Not taken yet. In this call each of you first says what it sees itself. ${aloneWords(c, quiet, as(m))}`;
   const unknown = late(l, c, as(m)) || notAgreed(l, c); // nothing is given past what was just said
   if (unknown) return unknown;
-  const { home, project, repo } = l.tab;
-  const why = await take(l, c, g, { only: [home, project, ...(repo ? [repo] : []), ...(m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : [])].filter(Boolean), who: as(m) });
+  const { home } = l.tab;
+  const why = await take(l, c, g, { only: [home, ...dirsOf(l), ...(m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : [])].filter(Boolean), who: as(m) });
   return why ? (why.startsWith("Not taken") ? why : `Not taken. ${why}`) : `Taken: [${g.parcel}].${l.unsaved ? UNSAVED : ""} End your turn now, without a summary.`;
 }
 /** The user's answer at their square, by a button of the frame. */

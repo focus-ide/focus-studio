@@ -1223,6 +1223,8 @@
   "flow.byWords": "Workflow «{name}»: принято по вашим словам #{msg}: {parcel}",
   "flow.done": "Workflow «{name}»: запуск {no} закончен",
   "flow.wordsInFile": "Это начало, все слова целиком в файле {file} рядом.",
+  "flow.projectGone": "Проекта {project} нет на месте ({dir}), а запуск начат в нём. Верните его или откройте в этой вкладке, потом повторите шаг.",
+  "flow.branchGone": "Запуск начат в ветке {branch} проекта {project}, а её сейчас нет ни в одной папке. Откройте эту ветку, потом повторите шаг.",
   "flow.stopped": "Workflow «{name}»: запуск {no} остановлен",
   "template.menu": "Шаблоны",
   "template.menuNew": "Новый шаблон…",

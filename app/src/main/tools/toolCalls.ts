@@ -4,7 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { inFolder, realPath } from "../core/folders";
 import { uiLang } from "../core/strings";
-import { aiOf, type Member, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
+import { aiOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
 import { SCRATCH } from "../tabs/tabScratch";
 import { runTool, SHEET, toolHelp, toolNamed } from "./toolHost";
 import { mayStart } from "./toolSpec";
@@ -15,21 +15,21 @@ interface Job { tab: string; tool: string; from: number; answer: Promise<string>
 const jobs = new Map<number, Job>();
 let last = 0;
 
-const roots = (t: Tab) => [t.home, t.project, t.repo ?? ""].filter(Boolean);
+const roots = (m: Member) => [m.tab.home, ...projectDirs(m)];
 /** A file as an AI names it: a full path, or one from the tab's folder, else from the project's; "role=" stays before it. */
-function found(t: Tab, word: string): string | undefined {
-  const m = /^([a-z][a-z0-9]*=)?(.+)$/s.exec(word.trim()), dirs = roots(t);
+function found(ai: Member, word: string): string | undefined {
+  const m = /^([a-z][a-z0-9]*=)?(.+)$/s.exec(word.trim()), dirs = roots(ai);
   const at = (p: string) => dirs.map((d) => path.resolve(d, p)).find((f) => fs.existsSync(f)), whole = at(word.trim());
   if (whole || !m) return whole;
   const f = at(m[2]);
   return f && `${m[1] ?? ""}${f}`;
 }
 /** Focus writes there for an AI that may write only into its own folders. */
-function answerDir(t: Tab, out: string, tool: string): string | undefined {
-  const dir = out ? path.resolve(t.home, out) : path.join(t.home, SCRATCH, "tools", `${tool}-${Date.now().toString(36)}`);
+function answerDir(m: Member, out: string, tool: string): string | undefined {
+  const { home } = m.tab, dir = out ? path.resolve(home, out) : path.join(home, SCRATCH, "tools", `${tool}-${Date.now().toString(36)}`);
   let there = dir;
   while (!fs.existsSync(there) && path.dirname(there) !== there) there = path.dirname(there);
-  return roots(t).some((d) => inFolder(d, dir) && inFolder(realPath(d), realPath(there))) ? dir : undefined;
+  return roots(m).some((d) => inFolder(d, dir) && inFolder(realPath(d), realPath(there))) ? dir : undefined;
 }
 /** Settings as an object, or as its JSON. */
 function settings(v: unknown): Record<string, unknown> | undefined | string {
@@ -73,13 +73,13 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   if (typeof set === "string") return set;
   const no = barred(m, name);
   if (no) return `Not run: ${no}`;
-  const list = (Array.isArray(msg.files) ? msg.files : []).map(String).filter((x: string) => x.trim()), files = list.map((x: string) => found(t, x)), lost = list.filter((_x: string, i: number) => !files[i]);
+  const list = (Array.isArray(msg.files) ? msg.files : []).map(String).filter((x: string) => x.trim()), files = list.map((x: string) => found(m, x)), lost = list.filter((_x: string, i: number) => !files[i]);
   if (lost.length) return `Not run: there is no such file: ${lost.join(", ")}. Give full paths, or paths from the tab's folder (${t.home}).`;
-  const out = answerDir(t, String(msg.out ?? "").trim(), name);
-  if (!out) return `Not run: out is a folder inside of ${roots(t).join(" or ")}.`;
+  const out = answerDir(m, String(msg.out ?? "").trim(), name);
+  if (!out) return `Not run: out is a folder inside of ${roots(m).join(" or ")}.`;
   if ([...jobs.values()].filter((j) => j.tab === id && !j.over).length >= MOST) return `Not run: ${MOST} jobs of this tab are at work already. Wait for one of them.`;
   const nr = ++last, j: Job = { tab: id, tool: name, from: Date.now(), answer: Promise.resolve("") };
-  j.answer = runTool({ tool: name, files, set, sheets: [path.join(t.project || t.home, SHEET)], out, lang: uiLang() }).then(
+  j.answer = runTool({ tool: name, files, set, sheets: [path.join(projectDirs(m)[0] || t.home, SHEET)], out, lang: uiLang() }).then(
     (r) => `${r.text}\n\n${[...r.files, ...r.images].length ? `Files in ${out}: ${[...r.files, ...r.images, "report.json"].join(", ")}` : `All of it exactly: ${path.join(out, "report.json")}`}. ${r.seconds} s.`,
     (e) => `Not done. ${e instanceof Error ? e.message : e}`).finally(() => { j.over = true; });
   jobs.set(nr, j);

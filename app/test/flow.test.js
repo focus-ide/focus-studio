@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { afterEach, test } = require("node:test");
-const { addTab, main, tmp, withScheme } = require("./setup");
+const { addTab, main, tmp, withGit, withScheme } = require("./setup");
 
 // no AI's program and no process of the scheme starts: the scheme is built here, what an AI is told is kept
 const members = main("members/memberLifecycle"), input = main("members/terminalInput"), processes = main("core/processes");
@@ -307,6 +307,43 @@ test("nothing the user writes is lost: long words go whole, words and files go a
   assert.equal(await run.giveByPerson("t2w", 102, { parcel: "Ok", text: "but mind this", along: [{ path: pic }] }), "");
   const ok = l.r.givens.at(-1);
   assert.deepEqual([ok.parcel, ok.text, ok.along.map((f) => f.name), l.r.state], ["Ok", "but mind this", ["mark.png"], "done"]);
+});
+
+test("a run works in the project and the branch it began in, wherever the tab looks later; when they are gone it stands and says so", async () => {
+  withScheme(); withGit();
+  processes.findExecutable = (name) => (name === "node" ? process.execPath : "claude.exe");
+  const git = (dir, ...a) => new Promise((ok, no) => require("node:child_process").execFile("git", ["-C", dir, "-c", "user.name=x", "-c", "user.email=x@x", ...a], (e, out) => (e ? no(e) : ok(out))));
+  const t = addTab("t2p", [["m1", "claude", "John"]]), repo = (name) => path.join(tmp, "t2p-repos", name), side = path.join(tmp, "t2p-repos", "one-side");
+  for (const n of ["one", "two"]) {
+    fs.mkdirSync(repo(n), { recursive: true });
+    await git(repo(n), "init", "-q", "-b", "main");
+    fs.writeFileSync(path.join(repo(n), "where.js"), `console.log("${n} " + require("path").basename(process.cwd()));`);
+    await git(repo(n), "add", "."); await git(repo(n), "commit", "-q", "-m", "x");
+  }
+  await git(repo("one"), "worktree", "add", "-q", "-b", "side", side);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Where.ts"), `export default (flow) => {
+  const block = flow.block("Where"), task = block.input("Task", { text: true }), at = block.parcel("At", { text: true }), more = block.parcel("More");
+  const runs = block.code.does("runs", { command: ["node", "where.js"], timeout: 20, exit: (call, ran) => ({ parcel: at, text: ran.text }) }), reads = block.person.does("reads");
+  block.arrow(block.start, runs, task); block.arrow(runs, reads, at); block.arrow(reads, runs, more, { button: "More" }); block.arrow(reads, block.end, block.parcel("Ok"), { button: "Accept" });
+};`);
+  Object.assign(t, { project: side, repo: repo("one"), branch: "side" });
+  const l = await run.startRun(t, "Where", "m1", { text: "x", files: [] }), open = () => l.r.calls.at(-1), until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((go) => setTimeout(go, 30)); };
+  assert.equal(typeof l, "object");
+  const go = async () => { const n = l.r.calls.length; assert.equal(await run.giveByPerson("t2p", open().id, { parcel: "More", text: "" }), ""); await until(() => l.r.calls.length > n + 1 || open().trouble); return open().trouble?.text ?? l.r.givens.at(-1).text.trim(); };
+  await until(() => l.r.calls.length > 1);
+  assert.equal(l.r.givens.at(-1).text.trim(), "one one-side");
+  Object.assign(t, { project: repo("two"), repo: repo("two"), branch: undefined }); // use_project
+  assert.equal(await go(), "one one-side");
+  await git(repo("one"), "worktree", "remove", side); await git(repo("one"), "switch", "-q", "side"); // the branch jumped into the main folder
+  assert.equal(await go(), "one one");
+  await git(repo("one"), "switch", "-q", "main");
+  assert.match(await go(), /The run began in branch side of project one, and no folder has it now/);
+  await git(repo("one"), "switch", "-q", "side");
+  await run.answerByAi("t2p", "m1", { call: open().id, parcel: "", text: "", files: [], picked: [] }); // made again at the word of the one who leads
+  await until(() => l.r.givens.at(-1).parcel === "At");
+  assert.equal(l.r.givens.at(-1).text.trim(), "one one");
+  run.stopRun("t2p");
 });
 
 test("the input is looked over before anything is copied", async () => {

@@ -124,6 +124,8 @@ export interface Worker {
   as: string; ai: FlowAi; seat: string;
   /** The work has left the block it lives in; rested: its program was closed for that, or because it had nothing to do for long. */
   rests(): boolean; rested?: true;
+  /** The folders of the project its run works in, wherever the tab looks now. */
+  dirs(): string[];
   rules: string; dir: string; model?: string; effort?: string; moved(): void; failed(why: string): void;
   /** What it may do without a question, by the person's word: "web", or a command by its beginning ("npm test"). bare: without the
    *  person's own MCP servers (Claude). */
@@ -144,6 +146,8 @@ export const newMember = (tab: Tab, i: MemberInfo & { session?: string }): Membe
 /** The AIs settled in the tab now. */
 export const presentIn = (t: Tab) => t.members.filter((m) => !m.gone);
 export const memberOf = (id: string, mid: string): Member | undefined => tabs.get(id)?.members.find((m) => m.id === mid && !m.gone);
+/** The folders of the project an AI works in: those of its tab, of a participant those of its run. */
+export const projectDirs = (m: Member): string[] => (m.worker?.dirs ? m.worker.dirs() : [m.tab.project, m.tab.repo ?? ""]).filter(Boolean);
 /** An AI of the tab, of its chat or of its workflow: whose program calls, whose console it is. */
 export const aiOf = (id: string, mid: string): Member | undefined => memberOf(id, mid) ?? tabs.get(id)?.workers?.find((m) => m.id === mid);
 /** Every AI whose program runs in the tab or may run. */
