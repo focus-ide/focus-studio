@@ -268,7 +268,7 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
       }));
       heft.textContent = has ? fmtBytes(memory()) : "";
       flow.hidden = !runs?.all || take === "none";
-      if (runs) flow.textContent = t(!mem.checked || !runs.goes ? "transfer.runsNone" : runs.goes < runs.all ? "transfer.runsSome" : "transfer.runsGo", { n: runs.names.length, all: runs.all, goes: runs.goes });
+      if (runs) flow.textContent = t(!mem.checked || !runs.goes ? "transfer.runsNone" : runs.goes < runs.all ? "transfer.runsSome" : runs.done ? "transfer.runsGoOn" : "transfer.runsGo", { n: runs.names.length, all: runs.all, goes: runs.goes });
       const stay = take === "none" && !!names;
       about.hidden = !names;
       about.classList.toggle("stays", stay);

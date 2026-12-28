@@ -105,8 +105,8 @@ function aisOf(st: Record<string, unknown>): { kind: MemberKind; name: string; i
 function sessionsOf(st: Record<string, unknown>): { kind: Kind; id: string; sub?: string }[] {
   return aisOf(st).filter((x): x is { kind: Kind; name: string; id: string } => !!x.id && x.kind !== "gemini");
 }
-/** ... and those of the participants of its unfinished workflow runs. */
-const talksIn = (dir: string) => runsOf(dir).talks.filter((x): x is { kind: Kind; id: string; sub?: string } => !!validId(x.id) && x.kind !== "gemini");
+/** ... and those of the participants of its unfinished workflow runs whom the work may still come to. */
+const talksIn = (dir: string) => runsOf(dir).talks.filter((x) => !x.done).filter((x): x is { kind: Kind; id: string; sub?: string } => !!validId(x.id) && x.kind !== "gemini");
 function findSession(homes: AgentHomes, s: { kind: Kind; id: string; sub?: string }, dir: string): string | undefined {
   const own = s.sub ? homes.subs?.[s.sub] : undefined;
   if (s.sub && !own) return undefined; // its subscription is deleted, its conversations with it
@@ -259,7 +259,7 @@ export async function exportInfo(dir: string, homes: AgentHomes): Promise<Export
   const weigh = (all: typeof own) => sizeOf(all.flatMap((x) => x.files));
   const again = await repeated(inRuns); // (the archive takes them once)
   const runs = inRuns.length ? { names: unfinishedRuns(dir), bytes: sizeOf(inRuns.filter((f) => !again.has(f))), files: inRuns.length,
-    all: runsOf(dir).talks.length, goes: talksIn(dir).filter((x) => findSession(homes, x, dir)).length, memory: weigh(others) } : undefined;
+    all: runsOf(dir).talks.filter((x) => !x.done).length, done: runsOf(dir).talks.filter((x) => x.done).length, goes: talksIn(dir).filter((x) => findSession(homes, x, dir)).length, memory: weigh(others) } : undefined;
   const page = (st.result as { target?: unknown } | undefined)?.target, rel = typeof page === "string" && path.isAbsolute(page) ? path.relative(dir, page) : "";
   const keep = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : undefined;
   return { bytes: sizeOf(list), files: list.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(eachOnce(list), keep), ais, memory: weigh(own), runs };

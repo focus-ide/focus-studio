@@ -2,11 +2,12 @@
 // those of the chat's AIs do; in the new place what of them has come is kept. Plain files, the tab need not be open. No electron here.
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowRun, FlowScheme } from "../../flowTypes";
+import type { FlowAi, FlowRun, FlowScheme } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
 import { newest, writeSafe } from "../core/safeFile";
 import { filesOf } from "./each";
-import { aiOfSeat } from "./graph";
+import { castOf } from "./engine";
+import { ahead, aiAt, aiOfSeat } from "./graph";
 import { seal } from "./store";
 
 /** A run as run.ts keeps it, as far as it matters here. */
@@ -31,13 +32,19 @@ const unfinished = (dir: string) => kept(dir).filter(({ d }) => d.run.state !== 
 /** The names of the tab's runs that are not over. */
 export const unfinishedRuns = (dir: string) => unfinished(dir).map(({ d }) => d.title || d.name || String(d.run.no));
 
-/** How many runs of the tab are not over, and the conversations of their participants. (One with memory of a call alone has none to go on with.) */
-export function runsOf(dir: string): { n: number; talks: { kind: MemberKind; id: string; sub?: string }[] } {
+/** The AIs a run may still call: those of the squares it can come to from where it stands. One that is nowhere (it was cut between two steps) may call any. */
+function wanted({ scheme: s, run: r }: Kept): Set<FlowAi> {
+  const now = [...r.calls.filter((c) => c.state !== "done").map((c) => c.square), ...Object.entries(r.boxes ?? {}).filter(([, l]) => l.length).map(([id]) => id)];
+  const at = now.length ? ahead(s, now) : new Set(s.squares.map((q) => q.id));
+  return new Set(s.squares.filter((q) => at.has(q.id)).flatMap((q) => [...castOf(q).map((n) => aiAt(s, q, n)), ...(q.each?.scheme.squares ?? []).flatMap((x) => castOf(x).map((n) => aiAt(s, q, n, q.each!.scheme)))]).filter((a) => a !== undefined));
+}
+/** How many runs of the tab are not over, and the conversations of their participants; done: of one the work cannot come to any more. (One with memory of a call alone has none to go on with.) */
+export function runsOf(dir: string): { n: number; talks: { kind: MemberKind; id: string; sub?: string; done?: true }[] } {
   const all = unfinished(dir);
-  return { n: all.length, talks: all.flatMap(({ d }) => Object.entries(d.talks ?? {}).flatMap(([seat, { session, sub }]) => {
+  return { n: all.length, talks: all.flatMap(({ d }) => { const still = wanted(d); return Object.entries(d.talks ?? {}).flatMap(([seat, { session, sub }]) => {
     const ai = aiOfSeat(d.scheme, seat);
-    return session && ai && ai.memory !== "call" ? [{ kind: ai.kind, id: session, sub }] : [];
-  })) };
+    return session && ai && ai.memory !== "call" ? [{ kind: ai.kind, id: session, sub, ...(still.has(ai) ? {} : { done: true as const }) }] : [];
+  }); }) };
 }
 
 /** The tab has come to a new place. own: the conversations that are there for it: a participant without one begins anew. The subscriptions are those of the other

@@ -115,7 +115,8 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   recorded of a folder goes with its `.git`) and the checkbox for the AIs' memory with its size (on by default): their
   conversations go in too - the file then holds the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
   ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
-  The same holds for the participants of workflow runs that are not over (a line says how many of them keep their memory); one without it gets its task anew. Of finished and stopped runs only the files go.
+  The same holds for the participants whom workflow runs that are not over may still call from where they stand (a line says how many these are and how many of them keep their memory); one without it gets its task anew. The conversations
+  of those who have done their part, a sketcher once the sketch is chosen and nothing leads back, stay here. Of finished and stopped runs only the files go.
   Subscriptions do not go along: on the other computer the AIs work under the login that is there.
 - **Temporary files** live in `.tmp` of the tab's folder: the AIs put there what may go at any moment (check shots, tries,
   intermediate builds). Focus deletes from it what nobody touched for a week (a folder moved into it gets its week from then; a

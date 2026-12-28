@@ -60,6 +60,8 @@ export function reach(arrows: Arrows, from: string): Set<string> {
     for (const a of arrows) if (a.from === at && !seen.has(a.to)) { seen.add(a.to); go.push(a.to); }
   return seen;
 }
+/** The squares the work may still come to from these, themselves too: on, back, past full valves. */
+export function ahead(s: FlowScheme, from: string[]): Set<string> { const ways = withThen(s.arrows.filter((a) => !a.context)); return new Set([...from, ...from.flatMap((id) => [...reach(ways, id)])]); }
 const circle = (arrows: Arrows, points: string[]) => points.find((p) => reach(arrows, p).has(p));
 
 /** The points through which every way from the start to a point goes (itself too). */
