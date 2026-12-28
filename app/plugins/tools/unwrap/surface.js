@@ -16,7 +16,7 @@ export function extent(pos) {
   const wide = lo.map((v, c) => Math.max(0, hi[c] - v));
   return { mid: lo.map((v, c) => (v + hi[c]) / 2), wide, long: Math.hypot(...wide) };
 }
-/** Corners in one place get one number, whatever cuts their normals or an older layout have there: { id, n: so many places, long: the size of all }. */
+/** Corners in one place get one number, whatever cuts their normals or an older layout have there: { id, n: so many places, first: a corner at each of them, long: the size of all }. */
 export function weld(pos) {
   const { mid, long } = extent(pos), near = long * 1e-7 || 1e-9, cell = near * 4, id = new Uint32Array(pos.length / 3), first = [], more = [], rows = new Map(), key = (x, y, z) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 0;
   // the cells in which a corner may have its like: its own, and one beside it where it lies near a wall
@@ -28,14 +28,14 @@ export function weld(pos) {
     if (found < 0) { const k = key(xs[0], ys[0], zs[0]); found = first.length; first.push(v); more.push(rows.get(k) ?? -1); rows.set(k, found); }
     id[v] = found;
   }
-  return { id, n: first.length, long };
+  return { id, n: first.length, first, long };
 }
 
-/** What hangs together in a body { pos, index, normals? }: id, n: its places (weld); N: the normal of each triangle, as long as twice its area; edges: every edge with exactly two triangles that lie the same way round, as { k, q }: the
+/** What hangs together in a body { pos, index, normals? }: id, n, first: its places (weld); N: the normal of each triangle, as long as twice its area; edges: every edge with exactly two triangles that lie the same way round, as { k, q }: the
  *  corner it begins at in the one and the corner of the same place in the other, bend: the cosine between the two, long: its length, split: its normals part there (a model without normals says nothing of it). rim: the places of all other edges; area: of all of it. */
 export function mesh(m) {
   if (m.mesh) return m.mesh;
-  const { id, n, long: size } = weld(m.pos), F = m.index.length / 3, N = facing(m.pos, m.index), by = new Map(), edges = [], rim = new Set(), at = (k, c) => m.pos[m.index[k] * 3 + c];
+  const { id, n, first, long: size } = weld(m.pos), F = m.index.length / 3, N = facing(m.pos, m.index), by = new Map(), edges = [], rim = new Set(), at = (k, c) => m.pos[m.index[k] * 3 + c];
   for (let f = 0; f < F; f++) {
     const [p, q, r] = [id[m.index[f * 3]], id[m.index[f * 3 + 1]], id[m.index[f * 3 + 2]]];
     if (p === q || q === r || r === p || Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) < size * size * 1e-14) N.fill(0, f * 3, f * 3 + 3); // (a line or a point: its area is the rounding of its numbers)
@@ -54,7 +54,7 @@ export function mesh(m) {
   }
   let area = 0;
   for (let f = 0; f < F; f++) area += Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) / 2;
-  return m.mesh = { id, n, N, edges, rim, area };
+  return m.mesh = { id, n, first, N, edges, rim, area };
 }
 /** The normal of each triangle, as long as twice its area. */
 function facing(pos, index) {

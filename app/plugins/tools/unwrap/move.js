@@ -4,10 +4,10 @@ import { join } from "../uv/layout.js";
 /** Two islands lie on one place when their outlines are nowhere further apart than this, in the size of the texture (half a point of 1024). */
 const NEAR = 0.5 / 1024;
 
-/** S: the triangles of the old layout, corners: the number of the corner of each (of all parts, one after another). Comes back: list: what pack() takes, back(moves of its first mesh): the new places by corner and island.
+/** S: the triangles of the old layout, corners: the number of the corner of each (of all parts, one after another), apart: no two islands may share a place. Comes back: list: what pack() takes, back(moves of its first mesh): the new places by corner and island.
  *  An island goes as a whole, with what lies folded over itself; islands that lie exactly over each other (a mirrored half, a stacked copy) go together, also those one square further. Undefined: islands go beyond the texture
  *  to repeat it, they cannot be moved. */
-export function islands(S, corners) {
+export function islands(S, corners, apart) {
   const label = join(S, true), all = new Map(), at = (k) => [S.U[k * 2], S.U[k * 2 + 1]];
   for (let t = 0; t < S.n; t++) { const l = all.get(label[t]); if (l) l.tris.push(t); else all.set(label[t], { tris: [t], lo: [Infinity, Infinity], hi: [-Infinity, -Infinity] }); }
   for (const o of all.values()) {
@@ -17,7 +17,7 @@ export function islands(S, corners) {
   }
   const leads = [], uvs = [], ids = [], group = [];
   for (const o of all.values()) {
-    o.lead = leads.find((l) => over(S, l, o));
+    o.lead = apart ? undefined : leads.find((l) => over(S, l, o));
     if (o.lead) continue;
     leads.push(o); o.lead = o; o.group = leads.length;
     const own = new Map();
@@ -30,13 +30,14 @@ export function islands(S, corners) {
       }
     }
   }
+  // (an island that is moved by itself comes to the first square)
   const back = (moves) => {
     const home = new Map(), used = [], out = [], tris = new Uint32Array(S.n * 3);
     for (let t = 0; t < S.n; t++) {
       const o = all.get(label[t]), move = moves.get(o.lead.group) ?? ((u, v) => [u, v]); // (an island without an area stays)
       for (let k = t * 3; k < t * 3 + 3; k++) {
         const key = `${corners[k]};${label[t]}`;
-        if (!home.has(key)) { home.set(key, used.length); used.push(corners[k]); const [u, v] = at(k), to = move(u - o.square[0], v - o.square[1]); out.push(to[0] + o.square[0], to[1] + o.square[1]); }
+        if (!home.has(key)) { home.set(key, used.length); used.push(corners[k]); const [u, v] = at(k), to = move(u - o.square[0], v - o.square[1]); out.push(to[0] + (apart ? 0 : o.square[0]), to[1] + (apart ? 0 : o.square[1])); }
         tris[k] = home.get(key);
       }
     }

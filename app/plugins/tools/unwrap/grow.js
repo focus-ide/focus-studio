@@ -1,4 +1,5 @@
 // The first pieces of a surface: patches that all look more or less one way, grown side by side from their middles.
+import { queue } from "./queue.js";
 import { mesh } from "./surface.js";
 
 /** What counts against a triangle: 1 for how far it is turned from its patch, this for how far it is from its middle. */
@@ -21,11 +22,11 @@ export function patches(m, isSharp, cone) {
   const grow = (seeds, way, centre) => {
     patch.fill(-1);
     const off = (f, p) => { const turn = look[f * 3] * way[p * 3] + look[f * 3 + 1] * way[p * 3 + 1] + look[f * 3 + 2] * way[p * 3 + 2]; return turn < least ? Infinity : 1 - turn + (FAR * Math.hypot(mid[f * 3] - centre[p * 3], mid[f * 3 + 1] - centre[p * 3 + 1], mid[f * 3 + 2] - centre[p * 3 + 2])) / size; };
-    const run = () => { for (let e = heap.pop(); e; e = heap.pop()) { const [f, p] = e; if (patch[f] >= 0) continue; patch[f] = p; for (let i = from[f]; i < from[f + 1]; i++) if (patch[to[i]] < 0) { const cost = off(to[i], p); if (cost < Infinity) heap.push(cost, to[i], p); } } };
-    seeds.forEach((f, p) => heap.push(0, f, p));
+    const run = () => { for (let e = heap.pop(); e; e = heap.pop()) { const [f, p] = e.item; if (patch[f] >= 0) continue; patch[f] = p; for (let i = from[f]; i < from[f + 1]; i++) if (patch[to[i]] < 0) { const cost = off(to[i], p); if (cost < Infinity) heap.push(cost, [to[i], p]); } } };
+    seeds.forEach((f, p) => heap.push(0, [f, p]));
     run();
     let n = seeds.length;
-    for (const f of order) if (patch[f] < 0 && wide[f] > 0) { for (let c = 0; c < 3; c++) { way.push(look[f * 3 + c]); centre.push(mid[f * 3 + c]); } heap.push(0, f, n++); run(); }
+    for (const f of order) if (patch[f] < 0 && wide[f] > 0) { for (let c = 0; c < 3; c++) { way.push(look[f * 3 + c]); centre.push(mid[f * 3 + c]); } heap.push(0, [f, n++]); run(); }
     return n;
   };
   let n = grow([], [], []);
@@ -61,18 +62,4 @@ function beside(edges, isSharp, F) {
   const to = new Uint32Array(soft.length * 2);
   for (const [f, g] of soft) { to[from[f + 1]++] = g; to[from[g + 1]++] = f; }
   return { from, to };
-}
-/** What costs least comes first; of what costs the same, what was there first. */
-function queue() {
-  const heap = [];
-  let turn = 0;
-  const less = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[3] < b[3]);
-  return {
-    push(cost, f, p) { const e = [cost, f, p, turn++]; let i = heap.length; for (heap.push(e); i > 0; ) { const up = (i - 1) >> 1; if (!less(e, heap[up])) break; heap[i] = heap[up]; i = up; } heap[i] = e; },
-    pop() {
-      const top = heap[0], e = heap.pop();
-      if (heap.length) { let i = 0; for (;;) { let k = i * 2 + 1; if (k >= heap.length) break; if (k + 1 < heap.length && less(heap[k + 1], heap[k])) k++; if (!less(heap[k], e)) break; heap[i] = heap[k]; i = k; } heap[i] = e; }
-      return top && [top[1], top[2]];
-    },
-  };
 }

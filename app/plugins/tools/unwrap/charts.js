@@ -1,8 +1,10 @@
 // Where a surface is cut: it is taken apart into patches (grow.js), those that lie flat together are joined again (join.js), each lies by its real shape (surface.js) and the right way up (stand.js).
 import { twins } from "./twins.js";
-import { extent, flatten, folds, mesh, plane, sharpness, strain } from "./surface.js";
-import { join, trim } from "./join.js";
+import { extent, flatten, folds, laid, mesh, plane, sharpness, strain } from "./surface.js";
+import { crumbs, join, trim } from "./join.js";
 import { stand } from "./stand.js";
+import { redraw } from "./redraw.js";
+import { strips } from "./strips.js";
 import { patches } from "./grow.js";
 
 /** A layout in the making. Of a body it holds vert: the corner of the layout under each corner of each triangle, uv: where the corners of the layout lie, piece: which piece a triangle belongs to (-1: it has no area
@@ -93,20 +95,38 @@ function straight(m, L, how) {
   if (!each(m, L, (p) => { flatten(p, 12); return !folds(p, how.fine) && strain(p).mean <= how.mean * 1.02; })) Object.assign(L, was);
 }
 
-/** The layout of one body: cut, joined, laid flat, straightened, each piece turned the right way up. Stretched more than it may be it is made again of smaller pieces, at last of small patches with nothing joined. */
+/** The layout of one body: belts and tubes as straight strips, the rest cut into pieces that lie flat, each piece turned the right way up. */
 function layout(m, o) {
-  const how = { ...o, side: o.side / m.grow, fine: o.fine / m.grow, sharp: sharpness(m, o), seen: (at, up) => o.seen(at.map((v, c) => v * m.grow + m.mid[c]), up) };
+  const how = { ...o, side: o.side / m.grow, fine: o.fine / m.grow, sharp: sharpness(m, o), seen: near((at, up) => o.seen(at.map((v, c) => v * m.grow + m.mid[c]), up)) }, { strips: list, rest } = strips(m, how), L = layoutOf(m.index.length / 3);
+  const add = (faces, corners, uv, piece) => { const first = L.uv.length / 2; for (const v of uv) L.uv.push(v); faces.forEach((f, i) => { L.piece[f] = piece(i); for (let k = 0; k < 3; k++) L.vert[f * 3 + k] = first + corners[i * 3 + k]; }); };
+  for (const s of list) { add(s.faces, s.corners, s.uv, () => L.n); L.n++; }
+  if (rest.length) { const part = pieced(list.length ? some(m, rest) : m, how), n = L.n; add(rest, part.vert, part.uv, (i) => (part.piece[i] < 0 ? -1 : n + part.piece[i])); L.n += part.n; }
+  each(m, L, upright(L));
+  return L;
+}
+/** Turns a piece the right way up and notes whether it has one: a floor may as well be turned by a quarter. */
+function upright(L) {
+  L.floor = new Set();
+  let n = 0;
+  return (p) => { if (stand(p)) L.floor.add(n); n++; return true; };
+}
+/** seen() asked once for all places of a body that are near each other and look about one way: that changes slowly, and a ray costs. */
+function near(seen) {
+  const known = new Map();
+  return (at, up) => { const key = `${at.map((v) => Math.round(v * 48))};${up.map((v) => Math.round(v * 2))}`; let s = known.get(key); if (s === undefined) known.set(key, s = seen(at, up)); return s; };
+}
+/** A body cut, joined, laid flat, straightened. Stretched more than it may be it is made again of smaller pieces, at last of small patches with nothing joined. */
+function pieced(m, how) {
   let best;
-  for (const [mean, cone] of [[o.mean, CONE], [1 + (o.mean - 1) / 3, CONE], [1, CONE / 2]]) {
+  for (const [mean, cone] of [[how.mean, CONE], [1 + (how.mean - 1) / 3, CONE], [1, CONE / 2]]) {
     const L = patched(m, how.sharp, cone);
     trim(m, L, how.sharp);
     lay(m, L, how, cone);
-    if (mean > 1) { join(m, L, { ...how, mean }); straight(m, L, { ...how, mean }); }
-    const bad = stretched(m, L, o);
+    if (mean > 1) { join(m, L, { ...how, mean }); crumbs(m, L, { ...how, mean }); straight(m, L, { ...how, mean }); redraw(m, L, { ...how, mean }); }
+    const bad = stretched(m, L, how);
     if (!best || bad < best.bad) best = { L, bad };
-    if (bad <= o.least) break;
+    if (bad <= how.least) break;
   }
-  each(m, best.L, (p) => { stand(p); return true; });
   return best.L;
 }
 /** The share of all the surface, in percent, on which the texture is drawn out one way more than it may be. */
@@ -115,18 +135,19 @@ function stretched(m, L, { skew, area }) {
   each(m, L, (p) => { bad += strain(p, skew).worst; return true; });
   return (bad * m.grow ** 2 * 100) / area;
 }
-/** The same cuts on the same triangles in another place, drawn out otherwise maybe: undefined: they do not do there. */
+/** The same cuts on the same triangles in another place, drawn out otherwise maybe: undefined: they do not do there, or an edge is sharp there that is not cut. */
 function again(m, L, o) {
   const it = { ...L, uv: [...L.uv] }, fine = o.fine / m.grow;
+  if (laid(m, L, sharpness(m, o)).some((e) => e.sharp && e.whole)) return undefined;
   if (!each(m, it, (p) => { flatten(p, 30); return !folds(p, fine); }) || stretched(m, it, o) > o.least) return undefined;
-  each(m, it, (p) => { stand(p); return true; });
+  each(m, it, upright(it));
   return it;
 }
 
 /** parts: [{ pos, index, normals?, as?: the part before it that has the same triangles in another place }] in metres; o: { sharp, hard: cosines, which edges are always cut (surface.js, sharpness), mean: how much a piece may
  *  be stretched on the average, skew, least: and at one place, on such a share of the surface, size: the side of the texture in points, seen(at, up): how well the surface is seen at a place, 0..1, stack: "none", or what may lie
  *  over each other: "copies", "halves" }. Comes back { made: for each part { corners: its corner behind each corner of the new layout, ids: its triangles in the new corners, uvs: these laid flat, in metres, v down as in a
- *  picture, group: the piece of each triangle, 0: none, like: for a corner that lies over another one [part, corner] }, copies: so many bodies that lie over another one, folded: [the axis (0, 1, 2) for each that was folded] }. */
+ *  picture, group: the piece of each triangle, 0: none, like: for a corner that lies over another one [part, corner], loose: the pieces that are floors }, copies: so many bodies that lie over another one, folded: [the axis (0, 1, 2) for each that was folded] }. */
 export function cut(parts, o) {
   const all = parts.map((p) => bodies(p)), after = new Map(), list = [];
   all.forEach((l, part) => {
@@ -146,18 +167,19 @@ export function cut(parts, o) {
       for (const { whole } of as[k]) if (whole) { const [t, u] = whole[0].map((c) => (c / 3) | 0); m.bound[t] = u; m.bound[u] = t; }
       laid.set(m, layout(m, how));
     });
-    // what lies on a leader that was cut there all the same is laid by itself
-    const split = as.flatMap((uses, k) => { const { vert } = laid.get(lead[k]); return uses.filter((u) => u.whole?.some(([p, q]) => vert[p] !== vert[q])).map((u) => u.body); });
+    // what does not do on its leader is laid by itself: a cut goes between two triangles it takes for one, or it has a sharp edge where the leader has none
+    const split = o.stack === "none" ? [] : unlike(list, lead, as, (m) => laid.get(m), how);
     if (!split.length) break;
     for (const m of split) alone.add(m);
     ({ lead, as, folded } = twins(list, o.stack, alone));
   }
-  const made = parts.map((p) => ({ ids: new Uint32Array(p.index.length), group: new Uint32Array(p.index.length / 3), corners: [], uvs: [], like: new Map(), met: new Map() }));
+  const made = parts.map((p) => ({ ids: new Uint32Array(p.index.length), group: new Uint32Array(p.index.length / 3), corners: [], uvs: [], like: new Map(), loose: new Set(), met: new Map() }));
   let next = 0, n = 0;
   /** Writes the layout of a body into its part, and into those of all that lie over it. */
   const put = (m, L, uses) => {
-    const home = new Map();
+    const home = new Map(), own = uses[0].body.part;
     n++;
+    for (const p of L.floor) made[own].loose.add(next + p + 1);
     uses.forEach(({ body, face, at }, i) => {
       const { part, faces } = body, to = made[part], f = faces[face], none = at.some((c) => L.piece[(c / 3) | 0] < 0), own = i < L.piece.length; // (its own triangles come first, copies after them)
       if (own && !none) to.group[f] = next + L.piece[(at[0] / 3) | 0] + 1;
@@ -178,7 +200,17 @@ export function cut(parts, o) {
     put(m, L, as[k]);
     for (const b of after.get(m) ?? []) put(b, again(b, L, how) ?? layout(b, how), self(b));
   });
-  return { made: made.map(({ ids, group, corners, uvs, like }) => ({ ids, group, corners: Uint32Array.from(corners), uvs: Float64Array.from(uvs), like })), copies: list.length - lead.length, folded };
+  return { made: made.map(({ ids, group, corners, uvs, like, loose }) => ({ ids, group, corners: Uint32Array.from(corners), uvs: Float64Array.from(uvs), like, loose })), copies: list.length - lead.length, folded };
+}
+/** Bodies for which the layout of the body they lie on does not do. */
+function unlike(list, lead, as, layoutOf, how) {
+  const lies = new Map(list.map((m) => [m, new Array(m.index.length)])), out = new Set();
+  as.forEach((uses, k) => {
+    const { vert } = layoutOf(lead[k]);
+    uses.forEach((u, i) => { u.at.forEach((c, n) => { lies.get(u.body)[u.face * 3 + n] = `${k};${vert[c]};${i < vert.length / 3}`; }); if (u.whole?.some(([p, q]) => vert[p] !== vert[q])) out.add(u.body); });
+  });
+  for (const [m, at] of lies) { const isSharp = sharpness(m, how); if (mesh(m).edges.some((e) => isSharp(e) && at[e.k] === at[e.q] && at[e.k % 3 === 2 ? e.k - 2 : e.k + 1] === at[e.q % 3 === 0 ? e.q + 2 : e.q - 1])) out.add(m); }
+  return [...out].filter((m) => !lead.includes(m)); // (one that is laid by itself is as good as it can be)
 }
 /** So far a patch may turn, in degrees, to be seen from straight above without folding and laid flat with little stretch. Larger ones are harder to join, smaller ones are many. */
 const CONE = 45;

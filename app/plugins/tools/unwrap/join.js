@@ -15,7 +15,7 @@ export function join(m, L, how) {
   const area = of.map((faces) => faces.reduce((s, f) => s + Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) / 2, 0)), name = (c) => `${c.a};${age[c.a]};${c.b};${age[c.b]};${c.key}`, worth = (c) => c.worth / Math.sqrt(Math.min(area[c.a], area[c.b])); // (a crumb goes to a neighbour before that one is as large as it can be)
   let work = L.piece.length * TRIES + 20000;
   for (;;) {
-    const best = chains(cuts, L).filter((c) => !refused.has(name(c))).reduce((a, b) => (a && worth(a) >= worth(b) ? a : b), undefined);
+    const best = runs(cuts, L).filter((c) => c.a !== c.b && !refused.has(name(c))).reduce((a, b) => (a && worth(a) >= worth(b) ? a : b), undefined);
     if (!best) break;
     const { a, b } = best;
     work -= of[a].length + of[b].length;
@@ -25,8 +25,18 @@ export function join(m, L, how) {
   }
   counted(L);
 }
+/** A piece less than a point of the texture wide goes with a neighbour, over a sharp edge too: by itself it would get no paint, and a gap around it. */
+export function crumbs(m, L, how) {
+  const of = pieces(L), width = (faces) => box(taken(m, L.vert, faces, (v) => [L.uv[v * 2], L.uv[v * 2 + 1]]).uv).short, thin = [...of.keys()].filter((p) => width(of[p]) < how.fine);
+  for (const p of thin) {
+    if (!of[p].length || width(of[p]) >= how.fine) continue; // (it went with another one, or one with it)
+    const list = runs(laid(m, L, how.sharp).filter((e) => !e.whole && (L.piece[e.f] === p || L.piece[e.g] === p)).map((e) => ({ ...e, worth: e.long })), L).filter((c) => c.a !== c.b).sort((a, b) => b.worth - a.worth || a.key - b.key);
+    list.some((c) => together(m, L, how, of, c));
+  }
+  if (thin.length) counted(L);
+}
 /** The numbers of the pieces without gaps again. */
-function counted(L) {
+export function counted(L) {
   const names = new Map();
   L.piece.forEach((p, f) => { if (p < 0) return; if (!names.has(p)) names.set(p, names.size); L.piece[f] = names.get(p); });
   L.n = names.size;
@@ -63,28 +73,25 @@ export function trim(m, L, sharp) {
   return changed.size > 0;
 }
 
-/** The cuts between two pieces, each run of edges by itself: only one run at a time can be closed, or a tube would close. worth: how long it is and how much it is seen. */
-function chains(cuts, L) {
-  const by = new Map();
+/** The cuts between two pieces, or of one piece with itself, each run of edges by itself: only one run at a time can be closed, or a tube would close. Comes back: [{ a, b: the pieces, edges, key, worth: how long it is and how much it
+ *  is seen (if the edges say so) }]. */
+export function runs(cuts, L) {
+  const by = new Map(), out = [];
   for (const e of cuts) {
-    const a = L.piece[e.f], b = L.piece[e.g];
-    if (a === b) continue;
-    const key = a < b ? `${a};${b}` : `${b};${a}`, l = by.get(key);
-    if (l) l.push(e); else by.set(key, [e]);
+    const a = Math.min(L.piece[e.f], L.piece[e.g]), b = Math.max(L.piece[e.f], L.piece[e.g]), key = a * L.piece.length + b, l = by.get(key);
+    if (l) l.edges.push(e); else by.set(key, { a, b, edges: [e] });
   }
-  const out = [];
-  for (const [key, edges] of by) {
-    const [a, b] = key.split(";").map(Number), up = edges.map((_e, i) => i), find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, at = new Map();
+  for (const { a, b, edges } of by.values()) {
+    const up = edges.map((_e, i) => i), find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, at = new Map(), n = L.uv.length / 2, list = new Map();
     // two edges are of one run when they meet in one corner on both sides
-    edges.forEach((e, i) => { for (const s of ends(e, L, a)) { const k = s.join(";"), was = at.get(k); if (was === undefined) at.set(k, i); else up[find(i)] = find(was); } });
-    const runs = new Map();
-    edges.forEach((e, i) => { const r = find(i), l = runs.get(r); if (l) l.push(e); else runs.set(r, [e]); });
-    for (const run of runs.values()) out.push({ a, b, edges: run, key: run[0].k, worth: run.reduce((s, e) => s + e.worth, 0) });
+    edges.forEach((e, i) => { for (const [p, q] of ends(e, L, a)) { const k = a === b && p > q ? q * n + p : p * n + q, was = at.get(k); if (was === undefined) at.set(k, i); else up[find(i)] = find(was); } });
+    edges.forEach((e, i) => { const r = find(i), l = list.get(r); if (l) l.push(e); else list.set(r, [e]); });
+    for (const run of list.values()) out.push({ a, b, edges: run, key: run[0].k, worth: run.reduce((s, e) => s + (e.worth ?? 0), 0) });
   }
   return out;
 }
 /** The two ends of a cut edge, each as [corner on the side of piece a, corner on the other side]. */
-function ends(e, L, a) {
+export function ends(e, L, a) {
   const f = [L.vert[e.k], L.vert[e.k2]], g = [L.vert[e.q], L.vert[e.q2]];
   return L.piece[e.f] === a ? [[f[0], g[0]], [f[1], g[1]]] : [[g[0], f[0]], [g[1], f[1]]];
 }

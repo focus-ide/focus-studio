@@ -5,9 +5,10 @@ const PACKED = ["KHR_draco_mesh_compression", "EXT_meshopt_compression"];
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 const align = (n) => Math.ceil(n / 4) * 4;
 
-/** Comes back: { bytes, missing: pictures that are named and are not there }. change(doc): what is to be otherwise in it beforehand. A failure is a key of the texts: "no-open", "glb.packed". */
+/** Comes back: { bytes, missing: pictures that are named and are not there, brought: so many were files beside it, full: so many lists of numbers were stored sparsely }. change(doc): what is to be otherwise in it beforehand. A failure is a key of the texts: "no-open", "glb.packed". */
 export async function whole(io, path, change) {
-  const file = await io.read(path), dir = path.replace(/[^\\/]*$/, ""), missing = [];
+  const file = await io.read(path), dir = path.replace(/[^\\/]*$/, ""), missing = [], sparse = (a) => a.sparse || a.bufferView === undefined;
+  let brought = 0;
   let doc, bin = new Uint8Array(0);
   try {
     const v = new DataView(file.buffer, file.byteOffset, file.byteLength);
@@ -30,13 +31,14 @@ export async function whole(io, path, change) {
   const view = (bytes) => (doc.bufferViews ??= []).push({ buffer: 0, byteOffset: put(bytes), byteLength: bytes.length }) - 1;
   for (const im of doc.images ?? []) {
     if (!im.uri || im.uri.startsWith("data:")) continue;
-    try { im.bufferView = view(await bring(im.uri)); im.mimeType ??= MIME[im.uri.split(".").pop().toLowerCase()]; im.name ??= decodeURIComponent(im.uri); delete im.uri; } catch { missing.push(decodeURIComponent(im.uri)); }
+    try { im.bufferView = view(await bring(im.uri)); im.mimeType ??= MIME[im.uri.split(".").pop().toLowerCase()]; im.name ??= decodeURIComponent(im.uri); delete im.uri; brought++; } catch { missing.push(decodeURIComponent(im.uri)); }
   }
   const joined = () => { const out = new Uint8Array(size); for (const [at, bytes] of blocks) out.set(bytes, at); return out; };
-  if ((doc.accessors ?? []).some((a) => a.sparse || a.bufferView === undefined)) { const all = joined(); for (const a of doc.accessors) if (a.sparse || a.bufferView === undefined) full(doc, all, a, view); }
+  const short = (doc.accessors ?? []).filter(sparse);
+  if (short.length) { const all = joined(); for (const a of short) full(doc, all, a, view); }
   if (doc.meshes?.some((m) => m.primitives.some((p) => p.mode === STRIP || p.mode === FAN))) { const all = joined(); for (const m of doc.meshes) for (const p of m.primitives) if (p.mode === STRIP || p.mode === FAN) listed(doc, all, p, view); }
   doc.buffers = [{ byteLength: size }];
-  return { bytes: glbOf(doc, joined()), missing };
+  return { bytes: glbOf(doc, joined()), missing, brought, full: short.length };
 }
 
 const STRIP = 5, FAN = 6;

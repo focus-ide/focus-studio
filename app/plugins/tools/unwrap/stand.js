@@ -4,16 +4,20 @@ import { box } from "./plane.js";
 const QUARTER = Math.PI / 2;
 /** Edges this near to one direction (2 degrees) are along it, and that much of the border has to be for the piece to be a straight one. */
 const NEAR = (2 * Math.PI) / 180, STRAIGHT = 0.4;
+/** A floor so many times longer than wide lies along the texture, as a belt does. */
+const LONG = 4;
 
-/** Turns a piece { P, tris, uv } where it lies; v goes up here. It is never mirrored. */
+/** Turns a piece { P, tris, uv } where it lies; v goes up here. It is never mirrored. true: it is a floor, up means little there. */
 export function stand(p) {
-  const { uv } = p, up = upward(p), along = straight(p), base = along ?? (up.sure ? up.turn - QUARTER : box(uv).turn);
+  const { uv } = p, up = upward(p), along = straight(p), { turn: tight, long, short, across } = box(uv), base = along ?? (up.sure ? up.turn - QUARTER : tight);
+  if (up.floor && long > LONG * short) up.turn = across;
   // of the four turns that keep the edges straight the one that brings the top nearest to up
   const turn = QUARTER - (base + QUARTER * Math.round((up.turn - base) / QUARTER)), c = Math.cos(turn), s = Math.sin(turn);
   for (let k = 0; k < uv.length; k += 2) { const [x, y] = [uv[k], uv[k + 1]]; uv[k] = c * x - s * y; uv[k + 1] = s * x + c * y; }
+  return up.floor;
 }
 
-/** The direction in the layout in which the surface goes up: { turn: its angle, sure: is it a wall rather than a floor }. On a floor and a ceiling the back is up, as on a plan. */
+/** The direction in the layout in which the surface goes up: { turn: its angle, sure: is it a wall, floor: is it none }. On a floor and a ceiling the back is up, as on a plan. */
 function upward({ P, tris, uv }) {
   const slope = [[0, 0], [0, 0], [0, 0]];
   let all = 0;
@@ -24,7 +28,7 @@ function upward({ P, tris, uv }) {
     for (let c = 0; c < 3; c++) { const a = P[j * 3 + c] - P[i * 3 + c], b = P[l * 3 + c] - P[i * 3 + c]; slope[c][0] += a * by - b * ay; slope[c][1] += b * ax - a * bx; }
   }
   const [x, y, z] = slope, steep = Math.hypot(...y) / (all || 1), [u, v] = steep > 0.3 ? y : Math.hypot(...z) > 0.3 * all ? z.map((d) => -d) : x;
-  return { turn: Math.atan2(v, u), sure: steep > 0.6 };
+  return { turn: Math.atan2(v, u), sure: steep > 0.6, floor: steep <= 0.3 };
 }
 
 /** The angle along which much of the border runs, or square to it; undefined: the piece has no such edges. */

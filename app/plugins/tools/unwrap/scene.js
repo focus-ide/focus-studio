@@ -67,14 +67,11 @@ function pictures(doc, p, channel) {
 }
 const called = (doc, what) => { const i = +what.split(" ")[1]; return what.startsWith("is") ? nameOf(doc.materials, i, "material") : nameOf(doc.images, i, "picture"); };
 
-/** Pictures that were made for the layout that is gone: [{ material, files }]. */
-export function stale(doc, groups, channel) {
-  return [...new Set(groups.flatMap((g) => g.list.flatMap(({ p }) => materialsOf(p))))].flatMap((i) => {
-    const files = [...new Set(slots(doc.materials[i]).filter((s) => channelOf(s) === channel).map((s) => imageOf(doc, s.index)))].map((k) => nameOf(doc.images, k, "picture"));
-    return files.length ? [{ material: nameOf(doc.materials, i, "material"), files: files.join(", ") }] : [];
-  });
+/** The pictures that look at a set of UVs of these primitives: [{ material, picture, repeats: does it repeat to both sides }]. */
+export function lookers(doc, list, channel) {
+  return [...new Set(list.flatMap(({ p }) => materialsOf(p)))].flatMap((i) => slots(doc.materials[i]).filter((s) => channelOf(s) === channel).map((s) => { const wrap = doc.samplers?.[doc.textures?.[s.index]?.sampler]; return { material: nameOf(doc.materials, i, "material"), picture: nameOf(doc.images, imageOf(doc, s.index), "picture"), repeats: (wrap?.wrapS ?? REPEAT) === REPEAT }; }));
 }
-
+const REPEAT = 10497;
 /** Do the stored tangents of a primitive hang on this set of UVs? They run along the texture of the normal map. */
 export const tangents = (doc, p, channel) => (doc.materials?.[p.material]?.normalTexture ? channelOf(doc.materials[p.material].normalTexture) : 0) === channel;
 

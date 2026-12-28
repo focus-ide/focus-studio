@@ -1,8 +1,21 @@
-// Pieces laid flat are put into the square of the texture (xatlas), as large as they all fit with the gap that was asked for. They are only moved: which way a piece lies is settled before (stand.js).
+// Pieces laid flat are put into the square of the texture (xatlas), as large as they all fit with the gap that was asked for. Which way a piece lies is settled before (stand.js), here at most floors are turned by a quarter.
 
+/** Pieces that may be turned by a quarter (loose, of each mesh) are tried as they lie, all upright and all across: what comes out largest is taken. The rest as in placed(). */
+export function pack(x, list, size, px, free = false) {
+  const tried = new Map();
+  let best;
+  for (const how of ["as it is", "upright", "across"]) {
+    const turned = list.map((m) => { const on = new Set(), uvs = Float64Array.from(m.uvs); for (const [g, { all, wide }] of corners(m)) if ((free || m.loose?.has(g)) && how !== "as it is" && (how === "upright") !== wide[1] >= wide[0]) { on.add(g); for (const v of all) { uvs[v * 2] = -m.uvs[v * 2 + 1]; uvs[v * 2 + 1] = m.uvs[v * 2]; } } return { m: { ...m, uvs }, on }; }), name = turned.map(({ on }) => [...on].join()).join(";");
+    if (tried.has(name)) continue;
+    tried.set(name, true);
+    const got = placed(x, turned.map((t) => t.m), size, px);
+    if (!best || got.room > best.room * 1.005) best = got;
+  }
+  return best;
+}
 /** x: xatlas; list: [{ uvs, ids, group, like? }]: flat corners in one scale, triangles, the piece of each triangle (0: none), corners that lie over another one: [mesh, corner]. Comes back { uvs: for each mesh its corners in 0..1,
  *  moves: for each mesh, by the piece, (u, v) to its new place, room: so many points of the texture a unit became }. */
-export function pack(x, list, size, px) {
+function placed(x, list, size, px) {
   const a = x.createAtlas(), inner = size - px, of = list.map(corners); // (half of the gap is left along the border: the square may be repeated)
   try {
     const wide = Math.max(...of.flatMap((m) => [...m.values()].map((p) => Math.max(...p.wide)))), unit = Math.sqrt(list.reduce((s, m) => s + areaOf(m), 0)) / size;

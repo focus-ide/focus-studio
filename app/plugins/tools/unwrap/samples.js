@@ -12,7 +12,7 @@ import { flatten } from "./surface.js";
 
 const { ball, pictured, rich } = made, here = new URL(".", import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/, "").replace(/\/$/, "");
 
-const clean = { verdict: "clean" }, nothing = { verdict: "partly", unchecked: ["stretch", "overlap", "padding", "small", "textures"] }, need = (ok, what) => { if (!ok) throw new Error(what); };
+const clean = { verdict: "clean" }, nothing = { verdict: "partly", unchecked: ["stretch", "edges", "overlap", "padding", "small", "textures"] }, need = (ok, what) => { if (!ok) throw new Error(what); };
 
 /** The tool's own steps on a file with these settings: { was: the model, now: what it became, facts, uv(mesh, channel): the corners of its triangles, area(mesh, channel): of its triangles in the layout }. */
 async function worked(file, set) {
@@ -75,7 +75,14 @@ export default [
   looked("for baked light every place of a mesh has its own", made.banner, { preset: "lightmap" }, clean, ({ now, uv, was }) => { need(apart(uv("Small", 1), uv("Banner", 1)), "two places share one piece"); need(alike(sizeOf(uv("Banner", 1)).reduce((a, b) => Math.max(a, b) / Math.min(a, b)), 9), "Banner is drawn out"); need(now.doc.meshes.length === was.doc.meshes.length + 1 && now.doc.meshes[0].primitives[0].attributes.POSITION === now.doc.meshes.at(-1).primitives[0].attributes.POSITION, "the numbers of the two are not shared"); }),
   { name: "a place that draws the texture out is named", make: async (k) => [await k.file("banner.glb", made.banner())], expect: { verdict: "fault", finds: { stretch: 1 } } },
   { name: "baked light and pieces over each other do not go together", make: async (k) => [await k.file("banner.glb", made.banner())], set: { preset: "lightmap", stack: "halves" }, expect: { wrong: "take one of the two" } },
+  looked("a fold that is sharp only where the mesh is stretched is cut there", made.tent, { preset: "lightmap" }, clean, ({ facts }) => need(facts.find((f) => f.key === "layout").vars.n === 3 && facts.some((f) => f.key === "own"), "First was cut, or Steep was not")),
+  { name: "one layout for both places leaves a sharp edge uncut: it is named", make: async (k) => [await k.file("tent.glb", made.tent())], expect: { verdict: "fault", finds: { edges: 1 } } },
+  looked("islands on one place are taken apart for baked light", made.stacked, { preset: "lightmap", mode: "pack", channel: 0 }, clean, ({ uv }) => need(apart(uv("One"), uv("Two")), "they still share one place")),
+  looked("else they stay on one place, and that is said", made.stacked, { mode: "pack" }, clean, ({ facts }) => need(facts.find((f) => f.key === "same")?.value === 1, "it was not said")),
+  { name: "a second set that a picture lies by is not taken without a word", make: async (k) => [await k.file("sleeve.glb", made.sleeve())], set: { preset: "lightmap" }, expect: { verdict: "partly", unchecked: ["stretch", "edges", "overlap", "padding", "small"] } },
   // what lies over what
+  { name: "copies beside the square need a picture that repeats", make: async (k) => [await k.file("clamped.glb", made.clamped())], set: { stack: "copies" }, expect: nothing },
+  looked("a body whose sides are alike but not their normals is not folded", made.tray, { stack: "halves" }, clean, ({ facts }) => need(!facts.some((f) => f.key === "folded" && f.vars.axis === "X"), "the side with the hard edge lies on the smooth one")),
   looked("copies lie over each other however they are turned, one square further", made.shield, { stack: "copies" }, clean, ({ facts, uv }) => { need(facts.find((f) => f.key === "copies")?.value === 17, "sixteen rivets are not one, or the trims are not two"); need(Math.min(...uv("rivet 9").filter((_v, i) => i % 2 === 0)) >= 1, "a copy stands in the square itself"); }),
   looked("a sheet folded at a right angle is no copy of the flat one", made.hinges, { stack: "copies" }, clean, ({ facts }) => need(!facts.some((f) => f.key === "copies") && facts.find((f) => f.key === "layout").vars.n === 3, "the folded one took the place of the flat one")),
   looked("a helmet is folded in half, along which axis is said", made.helmet, { stack: "halves" }, clean, ({ facts, uv }) => { need(facts.find((f) => f.key === "folded")?.vars.axis === "X", "it was not folded along X"); need(Math.max(...uv("helmet").filter((_v, i) => i % 2 === 0)) > 1, "the halves lie in one square"); }),
@@ -83,6 +90,10 @@ export default [
   // where it is cut
   looked("no piece goes over an edge of more than 30 degrees at which the normals part", made.crate, undefined, clean, ({ now }) => { const p = now.parts[0], N = p.attrs.NORMAL, U = p.attrs.TEXCOORD_0, at = new Map(); for (const v of p.indices) { const key = [0, 1].map((d) => U.value(v, d).toFixed(6)).join(), n = [0, 1, 2].map((c) => N.value(v, c)), was = at.get(key); need(!was || n.reduce((s, x, c) => s + x * was[c], 0) > 0.85, "a side and its chamfer hang together"); at.set(key, n); } }),
   looked("a crate with smooth normals is cut at its edges all the same", () => { const b = box([1, 1, 1]); return glb([{ name: "crate", positions: b.positions, normals: b.positions.map((v) => v * 2 / Math.sqrt(3)), indices: b.indices }]); }, undefined, clean, ({ facts }) => need(facts.find((f) => f.key === "layout").vars.n === 6, "its sides hang together")),
+  looked("a belt that is half cut by a hard edge is no straight strip", made.pleat, undefined, clean, ({ facts }) => need(facts.find((f) => f.key === "cuts").value > 0.5, "the hard edge was passed over")),
+  looked("a tab that narrows keeps its shape", made.tab, undefined, clean, ({ facts }) => need(facts.find((f) => f.key === "even").value < 1.01, "its end was drawn out")),
+  looked("a flap that comes back over itself is cut like anything else", made.flap, undefined, clean, ({ now }) => need(now.parts[0].indices.length === 72, "triangles were lost")),
+  looked("the collar's rings are opened and lie straight", made.collar, undefined, clean, ({ facts }) => need(facts.find((f) => f.key === "layout").vars.taken > 45, "they lie as rings")),
   // islands put closer
   { name: "islands are put closer, halves over each other stay so", make: async (k) => [await k.file("halves.glb", made.halves())], set: { mode: "pack", atlas: "one" }, expect: clean },
   looked("islands almost over each other are two, and both stay in the square", made.shifted, { mode: "pack" }, clean, ({ uv }) => { need(apart(uv("Front"), uv("Lining")), "Front and Lining lie over each other"); for (const n of ["Front", "Lining", "Rest"]) need(uv(n).every((v) => v >= 0 && v <= 1), `${n} stands outside`); }),

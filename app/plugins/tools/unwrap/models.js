@@ -119,6 +119,36 @@ export function hinges() {
   const at = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 0], [2, 1, 0], [3, 0, 0], [4, 0, 0], [4, 1, 0], [3, 1, 0], [4, 0, 1], [4, 1, 1]], one = [0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2];
   return glb([{ name: "Hinges", positions: at.flat(), indices: [...one, ...one.map((v) => v + 6)] }]);
 }
+/** Four-cornered faces of these corners, one corner for each place (and normal, if they have one): cells: [[p, p, p, p], …], p: [x, y, z] or [place, normal]. */
+function net(name, cells) {
+  const at = new Map(), positions = [], normals = [], indices = [];
+  for (const cell of cells) { const [a, b, c, d] = cell.map((p) => { const [q, n] = Array.isArray(p[0]) ? p : [p], key = [q, n].join(";"); if (!at.has(key)) { at.set(key, at.size); positions.push(...q); if (n) normals.push(...n); } return at.get(key); }); indices.push(a, b, c, a, c, d); }
+  return { name, positions, ...(normals.length ? { normals } : {}), indices };
+}
+const CELL = [[0, 0], [1, 0], [1, 1], [0, 1]], cells = (w, h, at) => Array.from({ length: w * h }, (_v, k) => CELL.map(([i, j]) => at((k % w) + i, Math.floor(k / w) + j, k % w)));
+/** A sheet with a fold of 14 degrees, and the same mesh once more, eight times as deep: there the fold is a right angle. */
+export const tent = () => altered(glb([net("tent", cells(2, 1, (x, y) => [x, y, x === 1 ? 0.125 : 0]))]), (doc) => { doc.nodes[0].name = "First"; doc.scenes[0].nodes.push(doc.nodes.push({ name: "Steep", mesh: 0, scale: [1, 1, 8], translation: [3, 0, 0] }) - 1); });
+/** A long sheet of two rows bent by 40 degrees: in the upper row its normals part at the bend, in the lower one they do not. */
+export function pleat() {
+  const t = (40 * Math.PI) / 180;
+  return glb([net("pleat", cells(8, 2, (x, y, i) => { const a = x === 2 && y < 2 ? t / 2 : i >= 2 ? t : 0; return [[Math.min(x, 2) + Math.max(0, x - 2) * Math.cos(t), y * 0.55, Math.max(0, x - 2) * Math.sin(t)], [-Math.sin(a), 0, Math.cos(a)]]; }))]);
+}
+/** A tray alike on both sides, its rims bent up by 40 degrees: on the left the normals part at the bend, on the right they do not. */
+export function tray() {
+  const t = (40 * Math.PI) / 180;
+  return glb([net("tray", cells(8, 2, (x, y, i) => { const u = x - 4, side = Math.sign(u), far = Math.max(0, Math.abs(u) - 2), a = u === 2 ? t / 2 : i < 2 || i > 5 ? t : 0; return [[side * (Math.min(2, Math.abs(u)) + far * Math.cos(t)), y * 0.55, far * Math.sin(t)], [-side * Math.sin(a), 0, Math.cos(a)]]; }))]);
+}
+/** A flat tab of 160 faces, five metres by one, the last of which narrows to a fifth. */
+export const tab = () => glb([net("tab", cells(160, 1, (x, y) => [x / 32, y * (x === 160 ? 0.2 : 1), 0]))]);
+/** A panel with a flap bent back over it: as a net two faces of it have one place, and another place is empty. */
+export function flap() {
+  const t = (35 * Math.PI) / 180, at = (up) => (x, y) => (up ? [2 - (2 - x) * Math.cos(t), y, (2 - x) * Math.sin(t)] : [x, y, 0]);
+  return glb([net("flap", [...[[0, 0], [1, 0], [2, 0], [3, 0], [2, 1], [3, 1], [2, 2], [3, 2]].map((c) => [c, false]), ...[[1, 2], [0, 2], [0, 1], [0, 0]].map((c) => [c, true])].map(([[x, y], up]) => CELL.map(([i, j]) => at(up)(x + i, y + j))))]);
+}
+/** Two plates that take the very same place of the texture. */
+export const stacked = () => glb([plate("One", [0, 0, 1, 1], [0, 0, 1, 1]), plate("Two", [1.3, 0, 1, 1], [0, 0, 1, 1])]);
+/** The shield with a picture that does not repeat to the sides. */
+export const clamped = () => altered(pictured(shield()), (doc) => { doc.samplers = [{ wrapS: 33071, wrapT: 10497 }]; doc.textures[0].sampler = 0; });
 /** A closed fluted ring whose tube is twisted twice. */
 export function braid(n = 64, k = 16) {
   const at = [], tris = [];
