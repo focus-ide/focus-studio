@@ -379,13 +379,18 @@ function projectOf(l: Live): string {
   const at = whereNow(repo, p), now = at ? undefined : branchNow(l);
   // (a tab that came by an archive of one that is still here: two tabs do not write into one folder)
   const other = at && [...tabs.values()].find((x) => x !== t && inFolder(x.home, at));
-  if (other) throw new Error(tr("flow.branchElsewhere", { project, branch: p.branch ?? p.commit!.slice(0, 8), title: titleOf_(other) }));
+  if (other) { const next = branchNow(l); throw new Error(tr(next ? "flow.branchElsewhereNow" : "flow.branchElsewhere", { project, branch: p.branch ?? p.commit!.slice(0, 8), title: titleOf_(other), dir: p.project, ...(next ? { now: next } : {}) })); }
   if (!at) throw new Error(now ? tr("flow.branchOther", { project, branch: p.branch ?? p.commit!.slice(0, 8), dir: p.project, now }) : (p.branch || p.commit) && treesOf(repo).length ? tr("flow.branchGone", { project, branch: p.branch ?? p.commit!.slice(0, 8) }) : tr(fs.existsSync(p.project) ? "flow.branchUnknown" : "flow.projectGone", { project, dir: p.project }));
   if (came) l.place = { ...p, repo, project: at };
   return at;
 }
 /** The other branch that lies in the folder of the run now. */
 const branchNow = (l: Live): string | undefined => { const { repo, project } = l.place, now = repo && fs.existsSync(repo) ? treesOf(repo).find((w) => projectKey(w.dir) === projectKey(project))?.branch : undefined; return now && now !== l.place.branch ? now : undefined; };
+/** Whether a run of this tab that is not over works in that branch in the project's main folder: it is at work, or interrupted. */
+export function runsOn(t: Tab, repo: string, branch: string): "work" | "cut" | undefined {
+  const all = flows.get(t.id)?.lives.filter((l) => !ended(l) && l.place.branch === branch && projectKey(dirsOf(l)[0] ?? "") === projectKey(repo)) ?? [];
+  return all.some((l) => l.r.state === "running") ? "work" : all.length ? "cut" : undefined;
+}
 const lostOf = (l: Live): string => { try { projectOf(l); return ""; } catch (e) { return e instanceof Error ? e.message : String(e); } };
 /** Every path in the data of a run that lies in one folder leads into another one now. */
 function rebase(l: Live, from: string, to: string) { const walk = (v: any): void => { if (v && typeof v === "object") { if (typeof v.path === "string" && inFolder(from, v.path) && !inFolder(l.dir, v.path)) v.path = path.join(to, path.relative(from, v.path)); Object.values(v).forEach(walk); } }; walk(l.r); }
@@ -1533,11 +1538,12 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   if (who === EACH) return `Call ${c.id} goes through its things: answer the calls inside of it (workflow_state).`;
   if (a.without?.length) return goWithout(l, c, a.without, a.text.trim());
   if (who) {
-    const text = a.text.trim(), ask = l.asks.get(c.id), till = m && heldTill(m);
+    const word = a.text.trim(), moves = !!word && (who !== CODE || c.trouble?.k === "failed") && word === branchNow(l) && !!lostOf(l);
+    if (moves) { l.place = { ...l.place, branch: word, commit: undefined }; log(`workflow [${id}]: run ${l.r.no} goes on in branch ${word}`); }
+    const text = moves && who !== CODE ? `Go on in branch ${word}. ${placeWords(l)}` : word, ask = l.asks.get(c.id), till = m && heldTill(m);
     if (!text && who !== CODE) return "text is empty: say what the participant needs to go on.";
     if (who === CODE) {
       if (c.trouble?.k !== "failed") return `Call ${c.id} is being worked out: nothing is to be said to it.`;
-      if (text && text === branchNow(l) && lostOf(l)) { l.place = { ...l.place, branch: text, commit: undefined }; log(`workflow [${id}]: run ${l.r.no} goes on in branch ${text}`); }
       c.trouble = undefined;
       step(l);
       return `Call ${c.id} is made again.`;

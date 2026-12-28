@@ -549,9 +549,11 @@ The jump starts at once and restarts nobody: the AIs keep their conversations an
 2. The uncommitted work of both folders is written into the project's git first. Then the main folder's files that differ are
    replaced by those of the jumping branch with its uncommitted work: what was staged stays staged, new files come along.
 3. The tab whose branch was in the main folder gets it with its uncommitted work in a copy; its AIs read a note about it in
-   their chat. So do those of a tab that looks at the main folder without a branch: other files lie there now. A run of a workflow
-   works on in the branch it began with, in whatever folder that lies; when it lies in another tab's copy or in no folder, the participants
-   are told to touch nothing of the project, and a step done by a program stands and says why.
+   their chat. When no tab has that branch, but a run of a workflow works in it in a tab without a branch of its own, that tab gets it in
+   the same way and the run goes on in the copy. The AIs of any other tab that looks at the main folder without a branch read that other
+   files lie there now. A run works on in the branch it began with, in whatever folder that lies; when it lies in another tab's copy or in
+   no folder, the participants are told to touch nothing of the project, and a step done by a program stands and says why. The one who
+   leads answers such a step with the name of the branch that lies in the main folder now, and the run goes on in that one.
 
 A jump takes a few seconds, more on a big project, a slow disk or a computer short of memory, and as long as the download lasts
 when the branch has large files that are not on this computer. All that time it is shown in every tab of the project: "Switching to
