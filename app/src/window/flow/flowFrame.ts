@@ -54,7 +54,7 @@ const GLOW = [[40, 0.016], [34, 0.02], [28, 0.026], [22.5, 0.035], [17.5, 0.05],
 /** Side by side: so many at most, how wide each is at least, what lies between them; in a scheme inside of a step. */
 const ABREAST = 4, SIDE_LEAST = 240, SIDE_APART = 74, INNER_WIDE = 560;
 /** For how high a card what was made is drawn. */
-const BIG_HIGH = 158, MID_HIGH = 112, LOW_HIGH = 44;
+const BIG_HIGH = 158, MID_HIGH = 112, FOLD_HIGH = 84, LOW_HIGH = 44;
 /** A card that has nothing to show yet is as wide as its words, all of them alike, between these. */
 const CALM = [250, 400];
 /** So many letters said there are not worth a larger one. */
@@ -194,6 +194,8 @@ export class FlowFrame {
     for (const e of ["wheel", "pointerdown", "keydown"]) this.scroll.addEventListener(e, () => { this.sought = undefined; }, { passive: true, capture: true });
     this.scroll.addEventListener("scroll", () => { this.last = this.eye; }, { passive: true });
     new ResizeObserver(() => { this.root.style.setProperty("--under", `${this.strip.root.offsetTop + this.strip.root.offsetHeight}px`); }).observe(this.strip.root);
+    // a name that was lit when all was drawn anew may lie elsewhere now
+    this.scroll.addEventListener("pointerover", (e) => { if (this.lit && !this.lit.el.contains(e.target as Node)) { this.lit.off(); this.lit = undefined; } });
     new ResizeObserver(() => { if (!this.shown) return; if (Math.abs(this.scroll.clientWidth - this.wide) > 1) this.draw(); else if (!this.stale) this.place(); }).observe(this.scroll);
     this.canvas.addEventListener("click", () => this.closeCard());
     document.addEventListener("pointerdown", this.outside, true);
@@ -243,7 +245,7 @@ export class FlowFrame {
     this.onChange?.();
   }
   /** The stages around a square open, whatever the user made of them before. */
-  private unfold(square?: string) { const s = this.shot!.scheme!; for (const name of stagesAround(s, s.squares.find((q) => q.id === square)?.stage)) this.folds.get(name)?.free(); }
+  private unfold(square?: string) { const s = this.shot!.scheme!; for (const name of stagesAround(s, s.squares.find((q) => q.id === square)?.stage)) { const f = this.folds.get(name) ?? new Fold(); this.folds.set(name, f); f.need(); } }
   /** The user has this console open, or none. */
   setConsole(mid?: string) { this.console = mid; this.keepHeld(); }
   /** Main hears whose console is open and to whom the user writes: these are not closed. */
@@ -507,33 +509,35 @@ export class FlowFrame {
       names.set(n.key, el);
     }
     for (const x of sc.heads) titles.set(x.stage.name, this.stageTitle(x, s, r, states.get(x.stage.name)!));
-    const zones = new Map(sc.heads.map((x) => [x.stage.name, this.groundOf(x)]));
+    const zones = new Map(sc.heads.map((x) => [x.stage.name, this.groundOf(x)])), grounds = [...zones.values()];
     const top = inner ? undefined : this.crewOf(s), lines = svg("svg", { class: "flow-lines" });
     // (the result is not taken out and put in again: a page in it would load anew)
-    const all = [...zones.values(), lines, ...(top ? [top] : []), ...titles.values(), ...parts.values(), ...names.values(), ...(inner ? [] : this.sparks.values())], stays = inner ? undefined : this.result?.el;
+    const all = [...grounds.map((x) => x.el), lines, ...(top ? [top] : []), ...titles.values(), ...parts.values(), ...names.values(), ...grounds.map((x) => x.side), ...(inner ? [] : this.sparks.values())], stays = inner ? undefined : this.result?.el;
     for (const x of Array.from(canvas.childNodes)) if (x !== stays) x.remove();
     if (stays?.parentNode === canvas) { const at = all.indexOf(stays); stays.before(...all.slice(0, at)); stays.after(...all.slice(at + 1)); } else canvas.append(...all);
 
     // the small schemes inside first: their steps are as large as they need
     const least = new Map<string, number>(), inside = s.squares.flatMap((q) => (q.each && parts.has(q.id) ? [{ id: q.id, place: this.layInside(parts.get(q.id)!, q, r) }] : []));
     const waits = new Set(this.yours().filter((x) => x.r === r).map((x) => x.q.id)), grown = (id: string) => this.talks.get(parts.get(id)?.dataset.talk ?? "")?.share ?? 0;
-    /** How wide the cards with nothing to show are now: those of a row side by side, and all others. */
+    /** How wide the cards with nothing to show are now. Alike are those of one block, one under another, and those side by side: as wide as the longest
+     *  words among them need. (Where one of a row has more to show, the row is as wide as the frame allows.) */
     const calm = new Map<string, number>();
-    const quiet = new Set([...parts].filter(([id, el]) => sizes.get(id)!.kind === "mid" && !el.classList.contains("each") && !this.mades.has(el) && !Array.from(el.querySelectorAll<HTMLElement>(".flow-saying")).some((x) => this.said.get(x)!.trim().length > FEW)).map(([id]) => id));
+    const quiet = new Set([...parts].filter(([id, el]) => sizes.get(id)!.kind === "mid" && !["each", "now"].some((x) => el.classList.contains(x)) && !this.mades.has(el) && !Array.from(el.querySelectorAll<HTMLElement>(".flow-saying")).some((x) => this.said.get(x)!.trim().length > FEW)).map(([id]) => id));
     for (const id of quiet) parts.get(id)!.classList.add("calm");
     const measure = (el: HTMLElement): Size => ({ w: el.offsetWidth, h: el.offsetHeight }), put = (el: HTMLElement, x: number, y: number) => { el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`; };
     const draws = this.lines(lines, sc, hues, names, !r ? undefined : (l) => over(l.ids));
     /** The way it is laid out now: how, and what of it does not change while a chat grows. */
     let now: { how: How; view: number; card: Map<string, Size>; names: Map<string, Size>; heads: Map<string, Size>; discs: Map<string, Disc | undefined>; rises: Map<string, number>; more: Map<number, number>; top?: Size } | undefined;
     const widthOf = (id: string, how: How, share: number) => {
-      const { kind, of } = sizes.get(id)!, own = of > 1 ? Math.min(how.mid, Math.max(SIDE_LEAST, (how.row - (of - 1) * SIDE_APART) / of)) : kind === "end" ? (parts.get(id)!.classList.contains("done") ? how.big * 1.16 : how.mid) : kind === "big" ? how.big : quiet.has(id) ? Math.min(calm.get(id)!, how.mid) : how.mid;
+      const { kind, of } = sizes.get(id)!, row = Math.min(how.mid, Math.max(SIDE_LEAST, (how.row - (of - 1) * SIDE_APART) / of)), own = of > 1 ? Math.min(calm.get(id) ?? row, row) : kind === "end" ? (parts.get(id)!.classList.contains("done") ? how.big * 1.16 : how.mid) : kind === "big" ? how.big : quiet.has(id) ? Math.min(calm.get(id)!, how.mid) : how.mid;
       return Math.max(waits.has(id) ? how.big : 0, least.get(id) ?? 0, own + Math.max(0, how.big - own) * share);
     };
     /** Every part as large as it is to be, measured. */
     const size = (how: How, view: number) => {
       for (const id of quiet) { const { style } = parts.get(id)!; style.minHeight = ""; style.width = "max-content"; }
-      const alone = sc.rows.filter((row) => row.length === 1).flat(), own = new Map([...quiet].map((id) => [id, parts.get(id)!.offsetWidth + 1]));
-      for (const row of [alone, ...sc.rows.filter((x) => x.length > 1)]) { const all = row.filter((id) => quiet.has(id)), wide = Math.min(CALM[1], Math.max(CALM[0], ...all.map((id) => own.get(id)!))); for (const id of all) calm.set(id, wide); }
+      const blocks = new Map<string, string[]>(), own = new Map([...quiet].map((id) => [id, parts.get(id)!.offsetWidth + 1]));
+      for (const [id] of sc.rows.filter((row) => row.length === 1)) { const at = sc.heads.filter((x) => x.steps.includes(id)).at(-1)?.stage.name ?? ""; blocks.set(at, [...(blocks.get(at) ?? []), id]); }
+      for (const row of [...blocks.values(), ...sc.rows.filter((x) => x.length > 1 && x.every((id) => quiet.has(id)))]) { const all = row.filter((id) => quiet.has(id)), wide = Math.min(CALM[1], Math.max(CALM[0], ...all.map((id) => own.get(id)!))); for (const id of all) calm.set(id, wide); }
       for (const [id, el] of parts) {
         const { kind, of } = sizes.get(id)!, share = grown(id), w = widthOf(id, how, share), low = kind === "low";
         el.style.width = low && of === 1 ? "max-content" : `${w}px`;
@@ -585,7 +589,7 @@ export class FlowFrame {
       for (const [id, b] of p!.boxes) put(parts.get(id)!, b.x, b.y);
       for (const [key, at] of p!.names) { const { w, h: high } = now!.names.get(key)!; put(names.get(key)!, at.x - w / 2, at.y - high / 2); }
       for (const [stage, at] of p!.heads) put(titles.get(stage)!, at.x, at.y);
-      for (const [stage, b] of p!.zones) { const el = zones.get(stage)!; put(el, b.x, b.y); el.style.width = `${Math.round(b.w)}px`; el.style.height = `${Math.round(b.h)}px`; }
+      for (const [stage, b] of p!.zones) { const { el, side } = zones.get(stage)!; put(el, b.x, b.y); put(side, b.x + b.w - 40, b.y); el.style.width = `${Math.round(b.w)}px`; el.style.height = side.style.height = `${Math.round(b.h)}px`; }
       if (top) put(top, p!.top.x, p!.top.y);
       draws(p!);
       if (!inner) this.middle = { of: `${this.at} ${view} ${now!.how.wide} ${now!.how.big}`, x: p!.center };
@@ -641,7 +645,7 @@ export class FlowFrame {
   /** The ribbons: from the colour of the one who gives to the colour of the one who takes, glowing where something has gone, and what comes back. went:
    *  whether something has gone there; without a run there is no such difference. All of them are made here once; the answer draws them where they lie now. */
   private lines(box: SVGElement, sc: Scene, hues: Map<string, Hue>, names: Map<string, HTMLElement>, went?: (l: Line) => boolean): (plan: FlowPlan) => void {
-    const defs = svg("defs", {}), lit = (l: Line) => went?.(l) ?? false, made = new Map<string, { g: SVGElement; ways: SVGElement[]; grad?: SVGElement; tip?: SVGElement; d: string }>();
+    const defs = svg("defs", {}), lit = (l: Line) => went?.(l) ?? false, made = new Map<string, { g: SVGElement; ways: SVGElement[]; grad?: SVGElement; tips: SVGElement[]; d: string }>();
     box.append(defs);
     // (a glow of a few broad pale strokes: a blur would be worked out anew at every step of a chat that grows)
     const glowing = (back: boolean) => (back ? GLOW_BACK : GLOW).map(([w, o]) => svg("path", { "stroke-width": w, opacity: o }));
@@ -663,15 +667,28 @@ export class FlowFrame {
         defs.append(grad);
         g.setAttribute("stroke", `url(#${id})`);
       }
-      const ways = [svg("path", { class: "halo" }), ...(on && !shared.some((x) => x.keys.has(l.key)) ? glowing(back) : []), svg("path", { class: "way" })];
-      const tip = l.go === "down" ? undefined : svg("path", { d: "M-8,-7L1,0L-8,7", class: "tip", stroke: back ? (on ? BACK_USED : BACK) : hues.get(l.to)![0] });
-      g.append(...ways, ...(tip ? [tip] : []));
-      (pale.get(l) ?? box).append(g);
-      made.set(l.key, { g, ways, grad, tip, d: "" });
+      const halo = () => svg("path", { class: "halo" }), way = () => svg("path", { class: "way" }), tip = () => (l.go === "down" ? [] : [svg("path", { d: "M-8,-7L1,0L-8,7", class: "tip", stroke: back ? (on ? BACK_USED : BACK) : hues.get(l.to)![0] })]);
+      const ways = [...(on && !shared.some((x) => x.keys.has(l.key)) ? glowing(back) : []), way()], tips = tip(), group = pale.get(l);
+      let light = g;
+      if (group) { // (it lights up over the others that are pale together with it)
+        light = g.cloneNode() as SVGElement;
+        light.classList.add("alone");
+        const own = [halo(), way()], ends = tip();
+        light.append(...own, ...ends);
+        g.append(...ways, ...tips);
+        group.append(g);
+        ways.push(...own);
+        tips.push(...ends);
+      } else { const x = halo(); g.append(x, ...ways, ...tips); ways.push(x); }
+      box.append(light);
+      made.set(l.key, { g: light, ways, grad, tips, d: "" });
     }
     // under the mouse a name lights up a little, and with it the ribbons it is the name of
     for (const tag of sc.tags) for (const n of tag.names) {
-      const el = names.get(n.key)!, light = (yes: boolean) => () => { for (const key of tag.lines) made.get(key)?.g.classList.toggle("near", yes); };
+      const el = names.get(n.key)!, of = box.parentElement === this.canvas ? n.key : `${n.key} inside`, show = (yes: boolean) => { el.classList.toggle("near", yes); for (const key of tag.lines) made.get(key)?.g.classList.toggle("near", yes); };
+      const light = (yes: boolean) => () => { this.lit?.off(); this.lit = yes ? { of, el, off: () => show(false) } : undefined; show(yes); };
+      // drawn anew under the mouse: it is lit from the first moment on
+      if (this.lit?.of === of) { this.lit = { of, el, off: () => show(false) }; show(true); }
       for (const e of ["pointerenter", "focus"]) el.addEventListener(e, light(true));
       for (const e of ["pointerleave", "blur"]) el.addEventListener(e, light(false));
     }
@@ -686,13 +703,16 @@ export class FlowFrame {
         if (spark) spark.style.offsetPath = `path("${run ?? d}")`;
         for (const w of x.ways) w.setAttribute("d", d);
         if (x.grad) for (const [k, v] of [["x1", from.x], ["y1", from.y], ["x2", to.x], ["y2", to.y]] as const) x.grad.setAttribute(k, String(v));
-        if (tip) x.tip?.setAttribute("transform", `translate(${tip.x} ${tip.y}) rotate(${tip.turn})`);
+        if (tip) for (const y of x.tips) y.setAttribute("transform", `translate(${tip.x} ${tip.y}) rotate(${tip.turn})`);
       }
       for (const x of shared) { const d = plan.strokes.filter((y) => x.keys.has(y.line.key)).map((y) => y.d).join(""); if (d !== x.d) { x.d = d; for (const w of x.ways) w.setAttribute("d", d); } }
       const fresh = this.lights.size && box.parentElement === this.canvas ? plan.strokes.filter((x) => lit(x.line) && x.line.ids.some((id) => this.lights.has(id))) : [];
       if (fresh.length) this.shine(fresh, hues);
     };
   }
+  /** The name that is under the mouse. */
+  private lit?: { of: string; el: HTMLElement; off(): void };
+
   /** Something has just been handed over: a light runs along its ribbon. */
   private shine(all: Stroke[], hues: Map<string, Hue>) {
     this.lights.clear();
@@ -710,7 +730,7 @@ export class FlowFrame {
 
   // ---- the stages ----
 
-  /** How each stage stands, and whether it is open: by itself while the work is there, or as the user turned it. */
+  /** How each stage stands, and whether it is open: as the user turned it, by itself only where the user is needed. */
   private turnStages(s: FlowScheme, r: FlowRun | undefined): Map<string, StageLook> {
     const out = new Map<string, StageLook>(), mine = this.yours();
     const see = (level?: Level) => {
@@ -721,7 +741,7 @@ export class FlowFrame {
         // the user is in one of its chats, or has left something in its field
         const ids = x.squares.flatMap((q) => [q.id, ...(q.each?.scheme.squares.map((y) => y.id) ?? [])]), here = (key: string) => ids.some((id) => key.endsWith(`|${id}`));
         const written = (!!this.grown && here(this.grown)) || [...this.talks].some(([key, y]) => y.written && here(key));
-        fold.see(state, written || ["work", "you", "stuck", "off"].includes(state)); // where the run stopped stays in sight
+        fold.see(written || state === "you", ["done", "old", "off", "none", "later"].includes(state));
         const gone = r && (state === "done" || state === "old") ? cameOut(x, s, r) : undefined, rounds = Math.max(1, ...(r?.calls ?? []).filter((c) => x.squares.some((q) => q.id === c.square)).map((c) => c.n));
         const TELLS: Record<StageState, string> = { none: t("flow.squares", { n: x.squares.length }), later: t("flow.stageLater"), work: t("flow.runs"), you: t("flow.waitsYou"), stuck: t("flow.stands"), off: t(r?.state === "cut" ? "flow.isCut" : "flow.isStopped"), old: t("flow.stageOld"),
           done: gone?.over ? t("flow.stagePast", { no: gone.over }) : t("flow.isDone") };
@@ -744,15 +764,18 @@ export class FlowFrame {
     el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
     return el;
   }
-  /** The ground an open stage stands on: a click on its upper edge folds it, or on the button at its right, which goes along with the view. */
-  private groundOf({ stage: x, deep }: Head): HTMLElement {
-    const el = h("div", `flow-zone${deep ? " deep" : ""}`), edge = h("div", "flow-zedge"), b = named(h("button", "flow-zfold"), t("flow.stageFold", { name: x.name }));
+  /** The ground an open stage stands on: a click on its upper edge folds it, or on the button at its right, which goes along with the view. The button lies over
+   *  all else, in a part of its own: what goes along with the view gets a layer, and all that lies over it would get one too. */
+  private groundOf({ stage: x, deep }: Head): { el: HTMLElement; side: HTMLElement } {
+    const cls = deep ? " deep" : "", el = h("div", `flow-zone${cls}`), edge = h("div", "flow-zedge"), side = h("div", `flow-zside${cls}`), b = named(h("button", "flow-zfold"), t("flow.stageFold", { name: x.name }));
     b.innerHTML = sign("fold");
     b.setAttribute("aria-expanded", "true");
     edge.title = b.title;
     for (const y of [edge, b]) y.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
-    el.append(edge, b);
-    return el;
+    for (const [e, on] of [["pointerenter", true], ["pointerleave", false]] as const) edge.addEventListener(e, () => b.classList.toggle("near", on));
+    el.append(edge);
+    side.append(b);
+    return { el, side };
   }
   /** Those who live in the scheme itself, over its first step (its name is said at the top of the frame). */
   private crewOf(s: FlowScheme): HTMLElement | undefined {
@@ -773,10 +796,22 @@ export class FlowFrame {
     title.append(h("i", "flow-no", x.no), x.name);
     turn.innerHTML = sign("fold");
     turn.setAttribute("aria-expanded", "false");
-    body.append(title, h("div", "flow-q plain", why ? `${tells}. ${why}` : tells));
+    // the one where something is going on is found at a glance: it is lit in the colour of who works there, and says what is being done
+    const on = ["work", "you", "stuck"].includes(state) ? r!.calls.filter((c) => c.state !== "done" && x.squares.some((q) => q.id === c.square)) : [], what = [...new Set(on.map((c) => x.squares.find((q) => q.id === c.square)!.what))].join(", ");
+    body.append(title, h("div", "flow-q plain", why ? `${tells}. ${why}` : what ? `${tells}: ${what}` : tells));
+    if (on.length) {
+      const q = x.squares.find((y) => y.id === on[0].square)!, who = this.castAt(q, on[0]), [a, b] = state === "you" || (!who.length && !q.code) ? YOU : who.length ? hueOf(this.who(who[0]).info) : CODE, line = h("div", "flow-doing");
+      el.classList.add("now", ...(state === "work" ? ["busy"] : state === "you" ? ["asks"] : []));
+      el.style.setProperty("--a", a);
+      el.style.setProperty("--b", b);
+      if (state === "work") {
+        for (const c of on) for (const n of this.castAt(x.squares.find((y) => y.id === c.square)!, c)) { const w = this.shot!.workers[n.seat]; if (w) { const one = h("span", ""); line.append(one); this.doings.set(w.id, { el: one, name: this.called(n) }); } }
+        body.append(line);
+      }
+    }
     // (a mere sign that it is done shows nothing: then the newest thing that was made there)
     const ids = new Set(x.squares.map((q) => q.id)), shows = (g: FlowGiven) => g.files.length > 0 && !(s.parcels.find((p) => p.name === g.parcel)?.content.hidden && r!.state === "running"), made = r?.givens.filter((g) => ids.has(g.from) && shows(g)) ?? [];
-    this.dress(el, discs, body, gave && shows(gave) ? gave : made.filter((g) => g.files.some((f) => f.kind === "model")).at(-1) ?? made.at(-1), s, r, MID_HIGH);
+    this.dress(el, discs, body, gave && shows(gave) ? gave : made.filter((g) => g.files.some((f) => f.kind === "model")).at(-1) ?? made.at(-1), s, r, FOLD_HIGH);
     el.append(turn);
     el.classList.toggle("dim", state === "later");
     el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
@@ -1133,7 +1168,7 @@ export class FlowFrame {
       moved = true;
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: MOVE_MS, easing: "cubic-bezier(.3,0,.2,1)" });
     }
-    if (moved) for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement | SVGElement>(":scope > .flow-lines, :scope > .flow-zone, :scope > .flow-par"))) el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: getComputedStyle(el).opacity }], { duration: MOVE_MS + 120 });
+    if (moved) for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement | SVGElement>(":scope > .flow-lines, :scope > :is(.flow-zone, .flow-zside), :scope > .flow-par"))) el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: getComputedStyle(el).opacity }], { duration: MOVE_MS + 120 });
   }
 
   // ---- what a click opens ----

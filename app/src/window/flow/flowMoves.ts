@@ -10,23 +10,23 @@ export const along = (began: number, at: number) => (still.matches ? 1 : Math.mi
 /** A step; true while there is more of it. */
 export interface Moving { step(at: number): boolean }
 
-/** A stage folded into one card, or open. */
+/** A stage folded into one card, or open: as the user turned it. By itself it opens only where the user is needed, and folds when that is over. */
 export class Fold {
   open = false;
-  /** The user turned it over; that holds as long as its state is this one. */
-  private held?: { open: boolean; was: string };
-  private state?: string;
+  private held = false;
+  private own = false;
 
-  /** What it is to be in this state, by itself: open. */
-  see(state: string, open: boolean) {
-    this.state = state;
-    if (this.held?.was !== state) this.held = undefined;
-    this.open = this.held?.open ?? open;
+  /** needed: the user has something to do in it; over: nothing is going on there any more. */
+  see(needed: boolean, over: boolean) {
+    if (this.held) return;
+    if (needed && !this.open) this.open = this.own = true;
+    else if (!needed && over && this.own) this.open = this.own = false;
   }
-  /** What the user made of it does not hold any more. */
-  free() { this.held = undefined; }
+  /** Something in it is to be seen now, whatever the user made of it. */
+  need() { this.held = false; if (!this.open) this.open = this.own = true; }
   turn() {
-    this.held = { open: !this.open, was: this.state ?? "" };
     this.open = !this.open;
+    this.held = true;
+    this.own = false;
   }
 }
