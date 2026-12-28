@@ -1329,7 +1329,8 @@ test("several checkers brought together: one answer of each, the parcel or the m
   const no = (n) => [["Ann/writes", "Text", `land ${n}`], ["Bob/reads", "Good"], ["Cid/reads", "Bad", "too short"], ["code/sums up"]];
   inside(1, [...no(1), ...no(2)]);
   const out = gathered(outer, run1, each1, (key, text) => { got.push([key, text]); return { name: `${key}.md`, path: key, kind: "code", size: 1 }; }, 1);
-  assert.deepEqual(got, [["Sea", "sea"], ["Land", "land 2\n\n[Mend]: Bob: [Good]\n\nCid, [Bad]:\ntoo short"]]);
+  assert.deepEqual(got, [["Sea", "sea"], ["Land", "land 2"]]); // the work to the letter, the words of the last refusal beside it
+  assert.deepEqual([out.parts.map((p) => p.note), out.text], [[undefined, "[Mend]: Bob: [Good]\n\nCid, [Bad]:\ntoo short"], "Sea: sea\nLand: land 2\n[Mend]: Bob: [Good]\n\nCid, [Bad]:\ntoo short"]);
   assert.deepEqual(out.parts.map((p) => p.text), got.map(([, text]) => text));
   const ids = each1.subs.flatMap((x) => x.run.calls.map((c) => c.id));
   assert.equal(new Set(ids).size, ids.length);

@@ -438,11 +438,11 @@ block.arrow(reads, chapters, redo, { button: "Return the marked ones" });
 
 - The things are the files of the parcel `of`; if it has none, the lines of its text, one thing in a line. Say so in the prompt of the one who makes the list: "one chapter in a line, nothing else".
 - Inside, `one` is what `block` is outside: `one.start` gives the thing, what comes to `one.end` is its outcome. If that is a mere sign ("Fine"), the answer of a `one.join` or a refusal that went past its valve, the outcome is the
-  work it speaks of; of a refusal its words go with it. Valves count for each thing alone. The squares are told inside the function; they may show parcels from outside. A participant told outside works on all the things, one told with
+  work it speaks of; what was said with it stands beside the work, in `note` and in the line of the thing. Valves count for each thing alone. The squares are told inside the function; they may show parcels from outside. A participant told outside works on all the things, one told with
   `one.ai(...)` on a single one: every thing gets an AI of its own, whose program is closed when the thing is through.
 - `atOnce`: so many things side by side (1 without it). An AI does one call at a time, so give it as many `copies`: "Ann", "Ann 2"; a thing stays with the copy that began it. `memory: "item"`: a new
   conversation for each thing. Do not let several change the same files of a project at once.
-- `chapters.all` holds what came out of every thing in order: its files (words alone become a file), a line for each in the text; in your code `given.parts`: `[{ key, text, files }]`. A `revise`
+- `chapters.all` holds what came out of every thing in order: its files (words alone become a file), a line for each in the text; in your code `given.parts`: `[{ key, text, files, note }]`. A `revise`
   parcel of it that leads back does only the marked things again, with the user's words and what was made before.
 - When a thing fails for good it is better to ask the user inside (`one.person`) than to pass it on as if it were ready.
 - One `each` inside another is not there.

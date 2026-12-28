@@ -93,7 +93,7 @@ export class TalkBox implements Moving {
       f.input.readOnly = true;
       const why = await this.deeds.send(has.text, has.files).catch(words);
       if (why) { this.say(why); return; }
-      f.clear();
+      f.clear(has.files.map((x) => x.path));
       this.end = true;
     } finally { f.input.readOnly = false; this.sending = false; }
   }

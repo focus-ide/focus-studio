@@ -86,8 +86,7 @@ export function gathered(s: FlowScheme, r: FlowRun, c: FlowCall, texts: (key: st
     const run = x.run!, g = run.givens.at(-1)!, out = each.scheme.arrows.filter((y) => y.from === g.from && y.parcel === g.parcel);
     // a refusal that went past its valve speaks of the work too, and goes with it
     const over = !out.some((y) => y.to === "end"), work = workOf(each.scheme, run, g), last = over && work === g ? workBefore(each.scheme, run, g) ?? g : work, said = last !== g && (over || sign(each.scheme, g)) ? textOf(g) : "", words = said ? `[${g.parcel}]: ${said}` : "";
-    const text = [last.text, ...(over ? [words] : [])].filter(Boolean).join("\n\n");
-    return { key: x.key, text, ...(words && !over ? { note: words } : {}), files: last.files.length ? last.files : [texts(x.key, text)] };
+    return { key: x.key, text: last.text, ...(words ? { note: words } : {}), files: last.files.length ? last.files : [texts(x.key, last.text)] };
   });
   const was = lastOf(r, each.all)?.parts ?? [], again = c.came.some((x) => { const p = parcelOf(s, givenOf(r, x.given)?.parcel ?? "")?.content; return p?.revise && p.of === each.all; });
   const parts = again ? was.map((p) => made.find((m) => m.key === p.key) ?? p) : made, files = parts.flatMap((p) => p.files);

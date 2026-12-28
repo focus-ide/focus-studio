@@ -50,7 +50,8 @@ export class Attached {
   }
 
   get files(): AttachedFile[] { return this.items.map(({ path, media }) => ({ path, ...(media ? { media } : {}) })); }
-  /** Why a picture could not be saved: said again when the message is about to go without it, which is then not done. */
+  private fails(why: string) { this.failed = why; this.say(why); }
+  /** Why a picture or a clip could not be saved: said again when the message is about to go without it, which is then not done. */
   private failed = "";
   /** Waits for what is still being saved or prepared. false: some of it is not here. */
   async ready(): Promise<boolean> {
@@ -70,9 +71,10 @@ export class Attached {
       if (!this.has(path)) this.clipDone(this.clipWaits(""), { path, media }, name);
     }
   }
-  clear() {
-    this.items = [];
-    this.root.replaceChildren();
+  /** sent: only what has gone; what was put here since stays. */
+  clear(sent = this.items.map((x) => x.path)) {
+    for (const x of this.items) if (sent.includes(x.path)) x.el.remove();
+    this.items = this.items.filter((x) => !sent.includes(x.path));
     this.shown();
   }
 
@@ -80,9 +82,9 @@ export class Attached {
   private waited<T>(job: Promise<T>): Promise<T> { this.preparing.add(job); void job.catch(() => undefined).then(() => this.preparing.delete(job)); return job; }
   private async addAll(files: File[]) {
     for (const f of files) {
-      if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) await this.addImage(f).catch((e) => { this.failed = t("chat.badImage", { name: f.name, why: words(e) }); this.say(this.failed); });
+      if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) await this.addImage(f).catch((e) => this.fails(t("chat.badImage", { name: f.name, why: words(e) })));
       else if (/^(audio|video)\//.test(f.type) || MEDIA_FILE.test(f.name)) {
-        void this.waited(this.addClip(f).catch(() => this.say(t("chat.badMedia", { name: f.name }))));
+        void this.waited(this.addClip(f).catch(() => this.fails(t("chat.badMedia", { name: f.name }))));
       } else {
         const p = this.api.pathForFile(f);
         if (p) { if (this.other) await this.other(p); else this.showFile(p, f.name); }

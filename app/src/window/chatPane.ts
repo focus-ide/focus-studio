@@ -701,9 +701,14 @@ export class ChatPane {
     this.onChange?.();
   }
 
+  private waiting = false;
   private async send() {
-    if (this.voice.on && !(await this.voice.finish())) return; // what is being said goes with it
-    if (!(await this.attached.ready())) return; // clips still being prepared: the message goes once they are
+    if (this.waiting) return; // it goes already, once all is here
+    this.waiting = true;
+    try {
+      if (this.voice.on && !(await this.voice.finish())) return; // what is being said goes with it
+      if (!(await this.attached.ready())) return; // clips still being prepared: the message goes once they are
+    } finally { this.waiting = false; }
     const text = this.input.value.trim();
     const files = this.attached.files, images = files.filter((x) => !x.media).map((x) => x.path), media = files.flatMap((x) => (x.media ? [x.media] : []));
     if (!text && !files.length) return;

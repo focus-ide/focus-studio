@@ -64,9 +64,10 @@ export class FlowField {
     if (!(await this.attached.ready())) return undefined;
     return { text: this.input.value.trim(), files: this.attached.files.map(({ path, media }) => ({ path, ...(media ? { sec: media.sec, frames: media.frames, sound: media.audio } : {}) })) };
   }
-  clear() {
+  /** sent: the files that have gone with the words; what was put here since stays. */
+  clear(sent?: string[]) {
     this.input.value = "";
-    this.attached.clear();
+    this.attached.clear(sent);
     this.say("");
     this.fit();
     this.onChange?.();
