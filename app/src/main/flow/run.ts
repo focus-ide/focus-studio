@@ -386,11 +386,8 @@ function projectOf(l: Live): string {
 }
 /** The other branch that lies in the folder of the run now. */
 const branchNow = (l: Live): string | undefined => { const { repo, project } = l.place, now = repo && fs.existsSync(repo) ? treesOf(repo).find((w) => projectKey(w.dir) === projectKey(project))?.branch : undefined; return now && now !== l.place.branch ? now : undefined; };
-/** Whether a run of this tab that is not over works in that branch in the project's main folder: it is at work, or interrupted. */
-export function runsOn(t: Tab, repo: string, branch: string): "work" | "cut" | undefined {
-  const all = flows.get(t.id)?.lives.filter((l) => !ended(l) && l.place.branch === branch && projectKey(dirsOf(l)[0] ?? "") === projectKey(repo)) ?? [];
-  return all.some((l) => l.r.state === "running") ? "work" : all.length ? "cut" : undefined;
-}
+/** Whether a run of this tab is at work in that branch in the project's main folder. (An interrupted one asks for its branch when it goes on.) */
+export const runsOn = (t: Tab, repo: string, branch: string): boolean => atWork(flows.get(t.id)).some((l) => l.place.branch === branch && projectKey(dirsOf(l)[0] ?? "") === projectKey(repo));
 const lostOf = (l: Live): string => { try { projectOf(l); return ""; } catch (e) { return e instanceof Error ? e.message : String(e); } };
 /** Every path in the data of a run that lies in one folder leads into another one now. */
 function rebase(l: Live, from: string, to: string) { const walk = (v: any): void => { if (v && typeof v === "object") { if (typeof v.path === "string" && inFolder(from, v.path) && !inFolder(l.dir, v.path)) v.path = path.join(to, path.relative(from, v.path)); Object.values(v).forEach(walk); } }; walk(l.r); }

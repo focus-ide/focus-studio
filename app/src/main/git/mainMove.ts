@@ -192,9 +192,7 @@ const hurry = new Set<string>(); // the next one waits for that: what can be lef
 /** The branch that leaves is no tab's, but a run of a tab without a branch works in it: that tab gets it, with the copy, so the run and
  *  its uncommitted work stay together. (It has the branch only once the move is over: tellOthers.) */
 function runner(x: Tab, repo: string, cur: string): Tab | undefined {
-  if (tabOfBranch(repo, cur)) return undefined;
-  const all = inMain(repo).filter((t) => t !== x && !t.branch).map((t) => ({ t, at: runsOn(t, repo, cur) }));
-  return (all.find((o) => o.at === "work") ?? all.find((o) => o.at))?.t;
+  return tabOfBranch(repo, cur) ? undefined : inMain(repo).find((t) => t !== x && !t.branch && runsOn(t, repo, cur));
 }
 
 /** Undefined: what it began with is not so any more; nothing was touched. */
