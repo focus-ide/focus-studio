@@ -89,7 +89,7 @@ export class TellStrip {
     // a run that is over hears nothing; what was written to it can still be copied
     this.tellBtn.hidden = !look.writes && !this.kept;
     if (this.tellBtn.hidden) this.open(false);
-    this.faces.replaceChildren(...look.here.slice(0, 5).map(aiMark));
+    this.faces.replaceChildren(...look.here.slice(0, 5).map(aiMark), ...(look.here.length > 5 ? [h("small", "", `+${look.here.length - 5}`)] : []));
     if (other) this.told("");
     this.hearing();
     if (!this.card.hidden) this.fill(this.desk(look.no));

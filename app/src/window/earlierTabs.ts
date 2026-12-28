@@ -165,7 +165,9 @@ export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y:
     if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), text.filter(Boolean).join("\n")))) return;
     if (!await api.earlierTabMayGo(p.dir)) return; // (nothing of the tab was touched yet)
     if (p.open) await host.close(p);
-    const r = await api.earlierTabDelete(p.dir);
+    let card: HTMLElement | undefined; // (a program may hold the folder for a while: that is not to look as if nothing went on)
+    const slow = setTimeout(() => { card = corner(h("div", "transfer-text", t("earlier.waits", { title: p.title }))); }, 1500);
+    const r = await api.earlierTabDelete(p.dir).finally(() => { clearTimeout(slow); card?.remove(); });
     if (r.error) await showError(r.error);
     host.changed();
   })());
@@ -320,6 +322,13 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
   });
 }
 
+/** A card in the window's corner. */
+function corner(...what: HTMLElement[]): HTMLElement {
+  const el = h("div", "transfer-card"), host = document.getElementById("transfers") ?? document.body.appendChild(Object.assign(h("div"), { id: "transfers" }));
+  el.append(...what);
+  host.appendChild(el);
+  return el;
+}
 /** A transfer's card in the window's corner: "Export… 40%" with a bar, then the result ("Show in folder") or the error. */
 const cards = new Map<string, { label: HTMLElement; fill: HTMLElement; what: string }>();
 let listening = false;
@@ -334,13 +343,10 @@ function transferCard(api: EarlierTabsApi, what: string) {
     });
   }
   const job = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const el = h("div", "transfer-card");
   const label = h("div", "transfer-text", `${what} 0%`);
   const track = h("div", "transfer-bar"), fill = h("i");
   track.appendChild(fill);
-  el.append(label, track);
-  const host = document.getElementById("transfers") ?? document.body.appendChild(Object.assign(h("div"), { id: "transfers" }));
-  host.appendChild(el);
+  const el = corner(label, track);
   cards.set(job, { label, fill, what });
   const close = () => { cards.delete(job); el.remove(); };
   /** The end: its text, notes under it, "Show in folder" for a file; it stays until closed (an error) or a while. */

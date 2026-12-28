@@ -21,14 +21,14 @@ export function titleOf(title: string, text: string, files: string[], no: number
 export const freeNumber = (taken: number[]) => { let n = 1; while (taken.includes(n)) n++; return n; };
 
 /** The calls that are not done, with the scheme each belongs to; those inside of a "for each" too. */
-const open = (s: FlowScheme, r: FlowRun): { s: FlowScheme; c: FlowCall }[] => r.calls.filter((c) => c.state !== "done").flatMap((c) => {
+const open = (s: FlowScheme, r: FlowRun, thing?: string): { s: FlowScheme; c: FlowCall; thing?: string }[] => r.calls.filter((c) => c.state !== "done").flatMap((c) => {
   const each = squareOf(s, c.square)?.each;
-  return [{ s, c }, ...(each ? (c.subs ?? []).flatMap((x) => (x.run?.state === "running" ? open(each.scheme, x.run) : [])) : [])];
+  return [{ s, c, thing }, ...(each ? (c.subs ?? []).flatMap((x) => (x.run?.state === "running" ? open(each.scheme, x.run, x.key) : [])) : [])];
 });
-/** What waits for the user in a run. */
-export const waitsOf = (s: FlowScheme, r: FlowRun): FlowCopy["waits"] => (r.state !== "running" ? [] : open(s, r).flatMap(({ s: s_, c }) => {
+/** What waits for the user in a run; of a "for each" with the thing it is about, square: its step alone then. */
+export const waitsOf = (s: FlowScheme, r: FlowRun): FlowCopy["waits"] => (r.state !== "running" ? [] : open(s, r).flatMap(({ s: s_, c, thing }) => {
   const q = squareOf(s_, c.square);
-  return q && !q.who && c.state === "open" ? [{ call: c.id, what: q.what }] : [];
+  return q && !q.who && c.state === "open" ? [{ call: c.id, what: thing ? `${thing}: ${q.what}` : q.what, ...(thing ? { square: q.what } : {}) }] : [];
 }));
 /** All that is open in a run waits for the user: when it goes on, nobody is started and no limit is spent. (Not one with a time set for the answer: when that is over, others begin.) */
 export function onlyWaits(s: FlowScheme, r: FlowRun): boolean {

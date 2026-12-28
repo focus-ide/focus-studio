@@ -312,7 +312,8 @@ function adopt(t: Tab, name: string, draft: Scheme, front: boolean): Flow {
   flows.set(id, f);
   if (path.dirname(file) === tabRoot(t.home)) putTypes(tabRoot(t.home));
   watch(t, f);
-  if (tabState(id).flow !== name) { tabState(id).flow = name; saveTabState(id); tellTitle(t); }
+  const st = tabState(id), first = [...f.lives].sort((a, b) => a.r.no - b.r.no)[0];
+  if (st.flow !== name || (!st.flowTask && first && about(first))) { st.flowTask = (st.flow === name && st.flowTask) || (first && about(first)); st.flow = name; saveTabState(id); tellTitle(t); }
   show(id, front);
   if (!same && !t.starting && f.lives.some((l) => l.sleeps)) void wakeRuns(t); // (the runs of a tab that is just coming up: at the end of that)
   return f;
@@ -514,7 +515,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     const now = flows.get(t.id), f = now?.name === name ? now : adopt(t, name, scheme, true); // (another one may have been opened meanwhile)
     scheme.before = finished(t, name)?.givens;
     // one that is over and was about the same gives its place; so do the oldest when there are too many
-    const title = titleOf(o.title ?? "", input.text, files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase());
+    const title = titleOf(o.title ?? "", input.text, files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase() && (!title.endsWith("…") || x.r.givens[0]?.text.trim() === input.text.trim())); // (what was cut off may be another task)
     for (const x of again ? [again] : past.slice(0, Math.max(0, past.length + 1 - MOST_OVER))) takeOff(f, x);
     const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}), tidies: true, place, copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
     const seen = looked(f);
@@ -522,6 +523,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     f.lives = [...f.lives, l = live].sort((a, b) => a.copy - b.copy);
     if (seen?.r.state !== "running") f.at = no;
     live.timer = setInterval(() => look(live), LOOK_MS);
+    if (!tabState(t.id).flowTask && about(live)) { tabState(t.id).flowTask = title; saveTabState(t.id); tellTitle(t); }
     log(`workflow [${t.id}]: run ${no} of "${name}" begins`);
     step(live);
     show(t.id, true);
@@ -571,6 +573,8 @@ export function cutCalls(id: string, no?: number): { what: string; files: number
   });
 }
 /** Runs in a few words, for the AI that has to name one of them. */
+/** What a run is about in its few words; one that was not named and began without words has only its number. */
+const about = (l: Live) => (l.title === String(l.r.no) ? undefined : l.title);
 const listed = (all: Live[]) => all.map((l) => `${l.r.no} ("${l.title}")`).join(", ");
 /** A run that Focus's end interrupted goes on. no: which one, when there are several. A string: why not. */
 export const resumeRun = (t: Tab, by = "", no?: number): Promise<Live | string> => inTurn(t.id, async () => {
@@ -894,7 +898,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
       const given = of(x.files.filter((w) => !w.includes("{folder}"))).map((f) => f.replace(/^[a-z][a-z0-9]*=/, "")), { along, ...g } = byAnswer(x, ran, (n) => parcelOf(at(l, c).s, n)?.content ?? {}, dir, given);
       const its: Pick<Gift, "points" | "checked" | "missed"> = judged(at(l, c), c, g.parcel) ? remarksOf({ ...ran, found: ran.found.map((f) => (f.unit ? { ...f, unit: unitWord(f.unit, uiLang()) } : f)) }, foundWords(toolNamed(x.name), uiLang()), given, !!q.gate) : {};
       if (q.gate && !its.points?.length && !its.checked?.length) throw new Error(tr("flow.gateNothing", { why: ran.text }));
-      const why = await take(l, c, { ...g, ...its }, { along, program: true });
+      const why = await take(l, c, { ...g, ...its, ...(ran.missed ? { missed: ran.missed } : {}) }, { along, program: true });
       if (why && !gone()) throw new Error(why);
       return;
     }

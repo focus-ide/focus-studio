@@ -73,9 +73,9 @@ export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?
  *  was given again, which files are new (from 1); parts: of a "for each", thing by thing; along: what was put beside the words (by the user, or by checkers whose answers
  *  are summed up), it is not what the parcel holds; of: the number of the very parcel it chooses from, when nothing was chosen too, or of the version of the work it speaks of.
  *  term: of a square of the user, it went on by itself when the time for their answer was over; by: the AI that gave it in their place; quote: the user's own words it had for that; word: the number the user's words have in the run; basis: up to which
- *  of these numbers its giver knew them; points: what is said in it of the work; checked: what a program has really looked at, missed: some of what it had to look at it could not. */
+ *  of these numbers its giver knew them; points: what is said in it of the work; checked: what a program has really looked at, missed: some of what it had to look at it could not, and why. */
 export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[]; of?: number;
-  term?: true; by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; missed?: true; ord?: number }
+  term?: true; by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; missed?: true | string; ord?: number }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
@@ -179,7 +179,7 @@ export interface FlowTold { no: number; word?: number; why?: string }
 
 /** A run as its tab above the scheme shows it. copy: the number its AIs have after their names; title: what it is about, in a few words; made: the files of its newest model or picture; doing: the stage or the
  *  square it is at; wakes: it was at work when Focus closed and is about to go on by itself; stands: something in it does not go on; place: nothing in it is at work, it waits for a place of this sort; waits: the calls that wait for the user; workers: the AIs it started, by their ids. */
-export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; wakes?: true; stands?: true; place?: FlowWait; waits: { call: number; what: string }[]; workers: string[]; made?: FlowFile[] }
+export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; wakes?: true; stands?: true; place?: FlowWait; waits: { call: number; what: string; square?: string }[]; workers: string[]; made?: FlowFile[] }
 
 /** What of there are only so many at work at once in a tab: the AIs of each program, and the programs the scheme's own squares run. */
 export type FlowSlot = MemberKind | "program";

@@ -124,7 +124,7 @@ export function outcomeOf(s: FlowScheme, r: FlowRun): Outcome {
   const seen = new Set<string>(), items = [...(first ? [first] : []), ...more].flatMap((g) => thingsOf(r, g).map((x) => (r.stale?.includes(g.no) ? { ...x, stale: true as const } : x))).filter(({ file: f, thing }) => {
     // the same file goes from hand to hand, sometimes as a copy
     if (!f) return true;
-    const keys = (x: FlowFile) => [x.path.toLowerCase(), `${x.name.toLowerCase()} ${x.size}`];
+    const keys = (x: FlowFile) => [x.path.toLowerCase(), `${x.name.toLowerCase()} ${x.print ?? x.size}`];
     if (f.size && keys(f).some((k) => seen.has(k))) return false;
     for (const x of thing!.files) for (const k of keys(x)) seen.add(k);
     return true;

@@ -11,10 +11,15 @@ import { projectName } from "../projects/projects";
 import { tabFolderOf, tabDataDir } from "./tabFolders";
 import { type Place, type Tab, TAB_GONE, tabs } from "./tabs";
 
-const begunAs = ({ template, flow }: { template?: string; flow?: string }) => (template !== undefined ? template || tr("template.newTitle") : flow ? `Workflow: ${flow}` : undefined);
-/** What a tab is called, open or closed, wherever it is named: the task's name, else its template or workflow, else its first words, and only then where it looks. "": there is nothing to call it by. */
+/** By its template or workflow, and what it is about there: several tabs may have the same. */
+function begunAs(st: TabState): string | undefined {
+  const { template, flow } = st, from = template !== undefined ? template || tr("template.newTitle") : flow, about = (flow && st.flowTask) || firstWords(st);
+  return !from ? undefined : about ? `${from}: ${about}` : template === undefined ? `Workflow: ${from}` : from;
+}
+const firstWords = (st: TabState | undefined) => titleFromText(st?.msgs.find((m) => m.from === "user")?.text ?? "");
+/** What a tab is called, open or closed, wherever it is named: the task's name, else its template or workflow with what it is about, else its first words, and only then where it looks. "": there is nothing to call it by. */
 export const nameOf = (st: TabState | undefined, at: Partial<Place> = st?.place ?? {}): string => st?.title || (at.review ? tr("main.reviewTitle", { branch: at.reviewBranch ?? "" }) : "")
-  || (st && begunAs(st)) || titleFromText(st?.msgs.find((m) => m.from === "user")?.text ?? "") || at.branch || (at.repo ? projectName(at.repo) : "");
+  || (st && begunAs(st)) || firstWords(st) || at.branch || (at.repo ? projectName(at.repo) : "");
 /** The same of an open one. */
 export const titleOf = (t: Tab): string => nameOf(tabState(t.id), t) || tr("main.newTab");
 /** The window hears what the tab is called now. */

@@ -63,10 +63,11 @@ function saidOf(t: Told, p: Part, g: FlowGiven, m: FlowRemark): NonNullable<Flow
 }
 /** Did a program that checks really look? What it found before and says nothing of now was not looked at. */
 function verdictOf(t: Told, p: Part, g: FlowGiven): FlowEvent["verdict"] {
+  if (g.missed) return "part";
   if (!g.points?.length && !g.checked?.length) return g.files.length ? undefined : "none"; // (one that only takes pictures checks nothing)
   const left = t.all.some((x) => x.from === g.from && x.thing === thingOf(p) && x.steps[0].at < g.at && !g.points?.some((m) => m.id === x.id) && ["open", "disputed"].includes(standing(x.steps.filter((y) => y.at <= g.at)) ?? ""));
   const tool = squareOf(p.s, g.from)?.code?.tool;
-  return g.missed || left ? "part" : g.points?.length || (tool && toolNamed(tool.name)?.spec.shows) ? undefined : "clean";
+  return left ? "part" : g.points?.length || (tool && toolNamed(tool.name)?.spec.shows) ? undefined : "clean";
 }
 type Entry = FlowEvent & { ord: number };
 function givenEvents(t: Told, p: Part): Entry[] {
@@ -75,7 +76,7 @@ function givenEvents(t: Told, p: Part): Entry[] {
     const q = squareOf(p.s, g.from), base = { at: g.at, ord: g.ord ?? 0, key: `${part ? `${part.call}.${part.key}.` : ""}${g.no}`, given: g.no, ...(part ? { part } : {}) };
     if (!q) return part ? [] : [{ ...base, kind: "task", who: [] }];
     if (q.code?.join || q.each || t.veiled(p, g)) return []; // (it only brings together what stands there already)
-    const v = works.includes(g.parcel) ? t.versions(thing, g.parcel).find((x) => x.p.r === p.r && x.g.no === g.no) : undefined, word = g.word !== undefined ? t.words.find((w) => w.no === g.word) : undefined, code = q.who === CODE, checks = !!parcelOf(p.s, g.parcel)?.content.review || (code && !!(g.points || g.checked));
+    const v = works.includes(g.parcel) ? t.versions(thing, g.parcel).find((x) => x.p.r === p.r && x.g.no === g.no) : undefined, word = g.word !== undefined ? t.words.find((w) => w.no === g.word) : undefined, code = q.who === CODE, checks = !!parcelOf(p.s, g.parcel)?.content.review || (code && !!(g.points || g.checked || g.missed));
     const mended = t.all.filter((x) => x.steps.some((y) => y.kind === "program" && y.state === "fixed" && y.from === g.from && y.at === g.at)).map((x) => x.what), points = (g.points ?? []).flatMap((m) => saidOf(t, p, g, m)), verdict = code && checks ? verdictOf(t, p, g) : undefined;
     return [{ ...base, kind: !q.who ? (word ? "word" : "gave") : v ? "work" : checks ? "review" : "gave", who: !q.who ? [] : code ? [CODE] : castOf(q), square: p.call?.square ?? g.from, ...(g.term ? { term: true as const } : {}),
       ...(v ? { version: v.no, ...(v.again ? { same: true as const } : {}) } : {}), ...(word ? { word: wordIn(word) } : {}), ...(points.length ? { points } : {}), ...(mended.length ? { mended } : {}), ...(verdict ? { verdict } : {}) }];

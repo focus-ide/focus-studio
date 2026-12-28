@@ -75,6 +75,8 @@ export interface TabState {
   grown?: number;
   /** The workflow that is open in the tab, by its name (flow/places.ts finds its file). */
   flow?: string;
+  /** What its first run was about: tabs with one workflow are told apart by it. */
+  flowTask?: string;
   /** Which of its runs was looked at when the tab closed, 0: the scheme itself. */
   flowAt?: number;
   /** So many AIs of each program work at once in all its runs, by the person's word (flow/slots.ts). */

@@ -254,7 +254,7 @@ export class FlowFrame {
     if (!s) return [];
     const find = (x: FlowScheme, what: string): { x: FlowScheme; q: FlowSquare } | undefined => { const q = x.squares.find((y) => !y.who && y.what === what); return q ? { x, q } : x.squares.flatMap((y) => (y.each && find(y.each.scheme, what)) || [])[0]; };
     return all.flatMap((c) => c.waits.flatMap((w): Desk[] => {
-      const key = `${c.no}.${w.call}`, mine = c.no === this.at ? open.find((o) => o.c.id === w.call) : undefined, at = mine ? { x: mine.s, q: mine.q } : find(s, w.what);
+      const key = `${c.no}.${w.call}`, mine = c.no === this.at ? open.find((o) => o.c.id === w.call) : undefined, at = mine ? { x: mine.s, q: mine.q } : find(s, w.square ?? w.what);
       if (!at || !at.x.arrows.some((a) => a.from === at.q.id && at.x.parcels.find((p) => p.name === a.parcel)?.content.text)) return [];
       // what it is about: the parcels before it, in every round
       const givens = mine ? [...(mine.r.above ?? []), ...mine.r.givens] : [], nos = mine ? [...mine.c.shows, ...mine.c.came.map((x) => x.given)] : [];
@@ -492,7 +492,7 @@ export class FlowFrame {
       const line = sc.lines.find((l) => l.key === g.lines[0])!, a = n.a, back = line.go === "back";
       const el = parcelChip(s.parcels.find((p) => p.name === n.parcel)!, (at) => this.openParcel(s, r, n.parcel, at), back && a.rounds && !n.past ? { gone: Math.min(used(a), a.rounds), of: a.rounds } : undefined);
       el.style.setProperty("--c", back ? (over(n.ids) ? BACK_USED : BACK) : hues.get(line.from)![0]);
-      if (a.rounds) el.title = n.past ? t("flow.after", { no: a.rounds }) : t("flow.valve", { no: a.rounds, to: this.valveTo(s, a.id) });
+      if (a.rounds) el.title = n.past ? t("flow.after", { no: a.rounds }) : t("flow.valve", { n: Math.min(used(a), a.rounds), no: a.rounds, to: this.valveTo(s, a.id) });
       el.classList.toggle("dim", !!r && !over(n.ids));
       names.set(n.key, el);
     }
@@ -626,8 +626,16 @@ export class FlowFrame {
   private lines(box: SVGElement, sc: Scene, hues: Map<string, Hue>, names: Map<string, HTMLElement>, went?: (l: Line) => boolean): (plan: FlowPlan) => void {
     const defs = svg("defs", {}), lit = (l: Line) => went?.(l) ?? false, made = new Map<string, { g: SVGElement; ways: SVGElement[]; grad?: SVGElement; tip?: SVGElement; d: string }>();
     box.append(defs);
+    // (a glow of a few broad pale strokes: a blur would be worked out anew at every step of a chat that grows)
+    const glowing = (back: boolean) => (back ? GLOW_BACK : GLOW).map(([w, o]) => svg("path", { "stroke-width": w, opacity: o }));
+    // lines that share a trunk glow together: one glow over the other would grow with every line
+    const shared = sc.trunks.flatMap((t) => { const all = t.lines.filter(lit), back = t.lines[0].go === "back"; return all.length > 1 ? [{ keys: new Set(all.map((l) => l.key)), ways: glowing(back), hue: back ? BACK_USED : hues.get(t.hub)![0], d: "" }] : []; });
     // what has not been gone lies under the others
-    for (const l of [...sc.lines].sort((a, b) => Number(lit(a)) - Number(lit(b)))) {
+    const all = [...sc.lines].sort((a, b) => Number(lit(a)) - Number(lit(b))), first = all.find(lit), pale = new Map<Line, SVGElement>();
+    // of a run those that nothing went along are pale together: one pale line over the other would be a bright one
+    if (went) for (const t of sc.trunks) { const own = t.lines.filter((l) => !lit(l)); if (own.length > 1) { const g = svg("g", { class: `flow-pale ${own[0].go}` }); for (const l of own) pale.set(l, g); box.append(g); } }
+    for (const l of all) {
+      if (l === first) for (const x of shared) { const g = svg("g", { class: "flow-line on", stroke: x.hue }); g.append(...x.ways); box.append(g); }
       const on = lit(l), back = l.go === "back", g = svg("g", { class: `flow-line ${l.go}${on ? " on" : went ? " off" : ""}${l.over ? " over" : ""}${l.faint ? " faint" : ""}` });
       let grad: SVGElement | undefined;
       if (back) g.setAttribute("stroke", on ? BACK_USED : BACK);
@@ -638,11 +646,10 @@ export class FlowFrame {
         defs.append(grad);
         g.setAttribute("stroke", `url(#${id})`);
       }
-      // (a glow of a few broad pale strokes: a blur would be worked out anew at every step of a chat that grows)
-      const ways = [svg("path", { class: "halo" }), ...(on ? (back ? GLOW_BACK : GLOW) : []).map(([w, o]) => svg("path", { "stroke-width": w, opacity: o })), svg("path", { class: "way" })];
+      const ways = [svg("path", { class: "halo" }), ...(on && !shared.some((x) => x.keys.has(l.key)) ? glowing(back) : []), svg("path", { class: "way" })];
       const tip = l.go === "down" ? undefined : svg("path", { d: "M-8,-7L1,0L-8,7", class: "tip", stroke: back ? (on ? BACK_USED : BACK) : hues.get(l.to)![0] });
       g.append(...ways, ...(tip ? [tip] : []));
-      box.append(g);
+      (pale.get(l) ?? box).append(g);
       made.set(l.key, { g, ways, grad, tip, d: "" });
     }
     // under the mouse a name lights up a little, and with it the ribbons it is the name of
@@ -664,6 +671,7 @@ export class FlowFrame {
         if (x.grad) for (const [k, v] of [["x1", from.x], ["y1", from.y], ["x2", to.x], ["y2", to.y]] as const) x.grad.setAttribute(k, String(v));
         if (tip) x.tip?.setAttribute("transform", `translate(${tip.x} ${tip.y}) rotate(${tip.turn})`);
       }
+      for (const x of shared) { const d = plan.strokes.filter((y) => x.keys.has(y.line.key)).map((y) => y.d).join(""); if (d !== x.d) { x.d = d; for (const w of x.ways) w.setAttribute("d", d); } }
       const fresh = this.lights.size && box.parentElement === this.canvas ? plan.strokes.filter((x) => lit(x.line) && x.line.ids.some((id) => this.lights.has(id))) : [];
       if (fresh.length) this.shine(fresh, hues);
     };
@@ -764,7 +772,23 @@ export class FlowFrame {
     el.append(top);
   }
   /** A picture has come and takes another place than thought: placed anew, once for all that come together. */
-  private settle() { if (!this.settling) this.settling = requestAnimationFrame(() => { this.settling = 0; if (!this.stale && this.canvas.isConnected) this.place(); }); }
+  private settle() {
+    if (!this.settling) this.settling = requestAnimationFrame(() => {
+      this.settling = 0;
+      if (this.stale || !this.canvas.isConnected) return;
+      // a picture above has come or gone: what is looked at stays where it is, before all the step that waits for the user
+      const was = this.standing(), yours = new Set(this.yours().map((x) => x.q.id)), keep = this.nearest(was, (id) => yours.has(id)) ?? this.nearest(was);
+      this.place();
+      const now = keep && this.standing().get(keep), off = now ? now.top - was.get(keep)!.top : 0;
+      if (Math.abs(off) >= 1) this.scroll.scrollTop += off;
+      if (this.sought && Date.now() < this.sought.until) this.sought.show();
+    });
+  }
+  /** The part that is looked at: the one nearest to the upper edge of the view. */
+  private nearest(was: Map<string, DOMRect>, of: (id: string) => boolean = () => true): string | undefined {
+    const view = this.scroll.getBoundingClientRect(), far = (b: DOMRect) => Math.abs(b.top - view.top - 60);
+    return [...was].filter(([id, b]) => id !== "end" && of(id) && b.bottom > view.top + 40 && b.top < view.bottom).sort((a, b) => far(a[1]) - far(b[1]))[0]?.[0];
+  }
   private settling = 0;
 
   /** The AIs at a call of a square. */
@@ -893,9 +917,11 @@ export class FlowFrame {
     // the last words said there, of a chat or in what was given
     const says = r?.chats?.[q.id]?.says ?? [], mine = r?.givens.filter((g) => g.from === q.id) ?? [], hidden = (g: FlowGiven) => !!s.parcels.find((p) => p.name === g.parcel)?.content.hidden && !this.over;
     const about = !q.who && c ? mainAt(s, r!, q, c) : undefined, say = says.filter((x) => x.from && x.text.trim()).at(-1), gave = mine.filter((g) => g.text.trim() && !hidden(g)).at(-1);
+    const part = q.code && mine.at(-1)?.missed; // a check that could not look at all it had to
+    if (part) { const x = h("div", "flow-q plain part", typeof part === "string" ? `${t("flow.checkedPart")}: ${part}` : t("flow.checkedPart")); x.title = x.textContent!; body.append(x); }
     const words_ = !low && !waits ? say?.text ?? gave?.text : undefined;
     if (words_?.trim()) { const line = h("div", "flow-q"); line.append(this.saying(words_)); if (say && cast.length > 1) line.prepend(h("b", "", `${this.who(this.hand(q, say.from, thing)).name}: `)); body.append(line); }
-    else if (!q.who && mine.length && !waits) body.append(h("div", "flow-q plain", mine.at(-1)!.parcel));
+    else if (!q.who && mine.length && !waits) { const g = mine.at(-1)!; body.append(h("div", "flow-q plain", [s.arrows.find((a) => a.from === q.id && a.parcel === g.parcel && a.button)?.button ?? g.parcel, ...(g.term ? [t("flow.byTerm")] : [])].join(" · "))); }
     else if (!q.who && !q.each && r && !c) body.append(h("div", "flow-q plain", t("flow.youLater")));
     // (what the user decided upon stands at their step when they gave no files themselves)
     const made = mine.filter((g) => g.files.length && !hidden(g)).at(-1) ?? (about?.files.length ? about : undefined);
@@ -1047,7 +1073,7 @@ export class FlowFrame {
     const at = document.activeElement as HTMLElement | null, eye = this.eye, sel = at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : undefined;
     const lines = Array.from(this.canvas.querySelectorAll<HTMLElement>("textarea, .voice-ghost"), (x) => [x, x.scrollTop] as const).filter(([, y]) => y);
     const s = getSelection(), marked = s?.type === "Range" && s.anchorNode && s.focusNode && this.canvas.contains(s.anchorNode) && !sel ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] as const : undefined;
-    const view = this.scroll.getBoundingClientRect(), was = this.stale ? new Map<string, DOMRect>() : this.standing(), keep = by ?? [...was].filter(([id, b]) => id !== "end" && b.bottom > view.top + 40 && b.top < view.bottom).sort((a, b) => Math.abs(a[1].top - view.top - 60) - Math.abs(b[1].top - view.top - 60))[0]?.[0];
+    const view = this.scroll.getBoundingClientRect(), was = this.stale ? new Map<string, DOMRect>() : this.standing(), keep = by ?? this.nearest(was);
     this.draw();
     if (marked?.[0].isConnected && marked[2].isConnected) s!.setBaseAndExtent(...marked);
     this.look(eye);

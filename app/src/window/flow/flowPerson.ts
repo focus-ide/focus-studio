@@ -59,6 +59,8 @@ export class PersonSquare {
     const outs = [...ways].map(([name, w]) => ({ name, content: s.parcels.find((p) => p.name === name)!.content, ...w }));
     const given = (no: number) => r.givens.find((g) => g.no === no) ?? r.above?.find((g) => g.no === no);
     const seen = [...new Set([...call.shows, ...call.came.map((c) => c.given)])].map(given).filter((g): g is FlowGiven => !!g && (!!g.text || !!g.files.length || !!g.along?.length));
+    // of what one gave again and again the last stands here, unless the scheme asks for all of it; the others are in the case
+    const newest = seen.filter((g) => q.showsAll?.includes(g.parcel) || !seen.some((x) => x.no > g.no && x.from === g.from && x.parcel === g.parcel));
 
     const over = call.came.find((c) => c.over);
     if (over) this.root.append(h("div", "flow-over", t("flow.overYou", { no: over.over! })));
@@ -69,8 +71,8 @@ export class PersonSquare {
     }
     for (const [of, l] of Object.entries(was.picked ?? {})) this.picks.set(of, new Set(l));
     const main = picks.length ? undefined : mainAt(s, r, q, call), last = main ? this.lastWords(main, seen) : undefined;
-    if (main) this.root.append(...this.first(main), ...(last ? [last.el] : []), this.openAt, ...this.rows([...seen.filter((g) => g !== main && !last?.said.includes(g))], main));
-    else for (const g of [...[...froms.keys()].filter((x) => !seen.includes(x)), ...seen]) {
+    if (main) this.root.append(...this.first(main), ...(last ? [last.el] : []), this.openAt, ...this.rows(newest.filter((g) => g !== main && !last?.said.includes(g)), main));
+    else for (const g of [...[...froms.keys()].filter((x) => !newest.includes(x)), ...newest]) {
       const box = h("div", "flow-came");
       if (seen.length > 1 || froms.size > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
       if (g.text) box.append(h("div", "flow-text", g.text));

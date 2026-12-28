@@ -111,7 +111,7 @@ test("a tab whose folder some program holds is not handed to Windows: it waits, 
   assert.deepEqual([await calls["earlier-tab-delete"](home), binned, await listed()], [{}, ["t4"], []]);
 });
 
-test("a tab has one name wherever it is named: its own, that of its workflow, its first words; where it looks and its folder only when there is no other", async () => {
+test("a tab has one name wherever it is named: its own, that of its workflow or template with what it is about, its first words; where it looks and its folder only when there is no other", async () => {
   const calls = {}, { homesRoot } = main("tabs/tabFolders"), { titleOf } = main("tabs/tabTitle"), { tabs } = main("tabs/tabs");
   electron.ipcMain.handle = (name, f) => { calls[name] = (...a) => f({}, ...a); };
   main("tabs/earlierTabs").registerEarlierTabsIpc();
@@ -121,11 +121,13 @@ test("a tab has one name wherever it is named: its own, that of its workflow, it
   put("n3", { msgs: [{ n: 1, from: "user", text: "Draw a lamp", at: 1 }], place });
   put("n4", { place });
   put("n5", {});
+  put("n7", { flow: "Lamp", flowTask: "for the desk", msgs: [{ n: 1, from: "user", text: "Draw a lamp", at: 1 }] });
+  put("n8", { template: "Drawing", msgs: [{ n: 1, from: "user", text: "Draw a chair", at: 1 }] });
   const open = put("n6", { place });
   tabs.set("n6", { id: "n6", home: open, project: open, repo: place.repo, members: [] }); // (it looks at the project itself since)
   try {
     const all = Object.fromEntries((await calls["earlier-tabs"]()).map((p) => [path.basename(p.dir), p.title]));
     assert.deepEqual(["n1", "n2", "n3", "n4", "n5", "n6"].map((n) => all[n]), ["Mine", "Workflow: Lamp", "Draw a lamp", "side", "n5", titleOf(tabs.get("n6"))]);
-    assert.equal(all.n6, "lamps");
+    assert.deepEqual([all.n6, all.n7, all.n8], ["lamps", "Lamp: for the desk", "Drawing: Draw a chair"]);
   } finally { tabs.delete("n6"); }
 });

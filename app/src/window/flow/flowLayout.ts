@@ -121,8 +121,11 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     const a = box(l.from), b = box(l.to), i = item(l.to).row, twins = lines.filter((x) => x.go === "down" && x.from === l.from && x.to === l.to), k = twins.indexOf(l);
     // one under another they do not hang straight: it would look like a rod
     const swing = item(l.from).of === 1 && item(l.to).of === 1 ? (i % 2 ? 1 : -1) * Math.min(24, a.w * 0.06) : 0;
-    const p = wire({ x: a.x + a.w / 2 + swing + k * 46, y: a.y + a.h }, { x: b.x + b.w / 2 - swing + k * 46, y: b.y });
-    ways.push({ l, side: 0, x: 0, way: [p], points: along([p]), high: p[0].y, low: p[3].y, ends: [] });
+    const from = { x: a.x + a.w / 2 + swing + k * 46, y: a.y + a.h }, to = { x: b.x + b.w / 2 - swing + k * 46, y: b.y }, under = { x: from.x, y: low[item(l.from).row] };
+    let way = [wire(from, to)];
+    // beside a higher step it goes straight on till that one has ended too
+    if (under.y > from.y + 1 && along(way).some((p) => cards.some((c) => c.id !== l.from && c.id !== l.to && inside(p, c, 10)))) way = [straight(from, under), wire(under, to)];
+    ways.push({ l, side: 0, x: 0, way, points: along(way), high: from.y, low: to.y, ends: [] });
   }
   const wayOf = (key: string) => ways.find((w) => w.l.key === key)!;
   const free = (b: Box, own?: string[]) => !cards.some((c) => touch(b, c, 7)) && !taken.some((t) => touch(b, t, 5)) && !ways.some((w) => !own?.includes(w.l.key) && w.points.some((p) => inside(p, b, 5)));
@@ -131,11 +134,11 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     if (mine.some((w) => !w)) continue;
     const s = pile(t), n = mine.length, spots: Box[] = [];
     if (n > 1) { // between them, there where they stand apart
-      const ends = mine.map((w) => w.way[0]), mid = (k: 0 | 3) => ends.reduce((x, e) => x + e[k].x, 0) / n, fork = mine.every((w) => w.l.from === mine[0].l.from), y0 = ends[0][0].y, y1 = ends[0][3].y;
+      const ends = mine.map((w) => w.way.at(-1)!), mid = (k: 0 | 3) => ends.reduce((x, e) => x + e[k].x, 0) / n, fork = mine.every((w) => w.l.from === mine[0].l.from), y0 = ends[0][0].y, y1 = ends[0][3].y;
       for (const k of [0, 6, 12, 18, 24]) spots.push(fork ? middle(mid(3), y1 - s.h / 2 - 10 - k, s) : middle(mid(0), y0 + s.h / 2 + 10 + k, s));
     }
-    for (const w of mine) for (const k of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) for (const side of n > 1 || item(w.l.from).of > 1 || item(w.l.to).of > 1 ? [Math.sign(w.way[0][0].x + w.way[0][3].x) || 1, -(Math.sign(w.way[0][0].x + w.way[0][3].x) || 1)] : [1, -1]) {
-      const p = at(w.way[0], k), near = w.points.filter((q) => Math.abs(q.y - p.y) < s.h / 2 + 4).map((q) => q.x), x = side > 0 ? Math.max(p.x, ...near) + BESIDE + s.w / 2 : Math.min(p.x, ...near) - BESIDE - s.w / 2;
+    for (const w of mine) for (const k of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) for (const side of n > 1 || item(w.l.from).of > 1 || item(w.l.to).of > 1 ? [Math.sign(w.way[0][0].x + w.way.at(-1)![3].x) || 1, -(Math.sign(w.way[0][0].x + w.way.at(-1)![3].x) || 1)] : [1, -1]) {
+      const p = at(w.way.at(-1)!, k), near = w.points.filter((q) => Math.abs(q.y - p.y) < s.h / 2 + 4).map((q) => q.x), x = side > 0 ? Math.max(p.x, ...near) + BESIDE + s.w / 2 : Math.min(p.x, ...near) - BESIDE - s.w / 2;
       spots.push(middle(x, p.y, s));
     }
     const good = spots.find((b) => free(b));

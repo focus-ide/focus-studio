@@ -145,7 +145,7 @@ class Row {
     const way = numberWay(p), by = h("div", "flow-remby"), tells = p.state === "disputed" ? t("flow.remDisputed", { why: p.why ?? "" }) : p.claim ? (p.claim === "-" ? t("flow.remClaim") : t("flow.remClaimWhy", { why: p.claim })) : "";
     by.append(...this.deeds.by(p.by), ...(p.old ? [h("span", "", t("flow.remOld", { no: p.version }))] : []));
     this.what.textContent = [p.thing ?? p.item, p.what].filter(Boolean).join(": ");
-    this.body.replaceChildren(...(way ? [way] : []), ...(p.where ? [h("div", "flow-remwhere", p.where)] : []), by, ...(p.let ? this.letBy(p.let) : p.word ? [this.judged(p.word, p.by)] : []), ...(tells ? [h("div", "flow-remtells", tells)] : []));
+    this.body.replaceChildren(...(way ? [way] : []), ...(p.where ? [h("div", "flow-remwhere", p.where)] : []), by, ...(p.let ? this.letBy(p.let) : p.word ? [this.judged(p.word, p.by)] : []), ...(tells ? [h("div", "flow-remtells stands", tells)] : []));
     this.why.placeholder = t(p.hard ? "flow.letWhyHard" : "flow.letWhy");
     this.go.textContent = t(p.state === "allowed" ? "flow.letBack" : "flow.letBeIt");
     this.go.classList.toggle("back", p.state === "allowed");

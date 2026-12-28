@@ -204,7 +204,7 @@ export class CaseBox {
   private programs(all: FlowEvent[]): HTMLElement {
     const n = all.filter((e) => this.verdict(e).cls).length, { el, card } = this.frameOf({ ...all[0], square: all.length > 1 ? undefined : all[0].square }, all.length > 1 && n ? t("flow.caseChecks", { n }) : ""); // (to take pictures is no check)
     for (const e of all) {
-      const { s } = this.runOf(e), g = this.givenOf(e)!, line = h("div", "flow-evcheck"), head = h("div", "flow-evcheckhead"), v = this.verdict(e), says = g.text.trim();
+      const { s } = this.runOf(e), g = this.givenOf(e)!, line = h("div", "flow-evcheck"), head = h("div", "flow-evcheckhead"), v = this.verdict(e), says = g.text.trim() || (typeof g.missed === "string" ? g.missed : "");
       head.append(h("i", v.cls), h("span", "", s.squares.find((q) => q.id === g.from)?.what ?? ""), h("small", "", v.text), ...(all.length > 1 ? this.way(e) : []));
       line.append(head);
       if (says && (e.verdict === "none" || e.verdict === "part")) line.append(this.words(`${e.key} says`, says, "flow-evnote says"));

@@ -106,6 +106,21 @@ test("a valve inside a wider circle counts anew each time that circle goes round
   assert.deepEqual(ask(s, r), ["/decides"]);
 });
 
+test("several who judge the same work side by side: what one of them returns does not give the others their rounds anew", () => {
+  const { scheme: s } = scheme(`  const task = block.input("Task", { text: true }), draft = block.parcel("Draft", { text: true }), w = block.ai("claude", { name: "W", prompt: "w" }).does("writes"), u = block.person.does("accepts", { shows: [draft] });
+  block.arrow(block.start, w, task);
+  for (const n of ["A", "B", "C"]) { const c = block.ai("codex", { name: n, prompt: "c" }).does("checks " + n); block.arrow(w, c, draft); block.arrow(c, w, block.parcel("No " + n), { rounds: 3, then: u }); block.arrow(c, u, block.parcel("Yes " + n)); }
+  block.arrow(u, w, block.parcel("Redo")); block.arrow(u, block.end, block.parcel("Accepted"));`);
+  const r = begin(s, 1, { text: "t", files: [] });
+  for (let i = 0; i < 40 && !r.calls.some((c) => c.square === "/accepts"); i++) for (const c of toAsk(s, r)) {
+    c.state = "open";
+    const name = c.square.split("/")[0];
+    give(s, r, c, name === "W" ? { parcel: "Draft", text: "v" } : { parcel: `${name === "C" && c.n > 1 ? "Yes" : "No"} ${name}` }, 1);
+  }
+  // two return it again and again, the third is content with the second one: the third return of the two is the last
+  assert.deepEqual([["A", "B", "C"].map((n) => r.givens.filter((g) => g.parcel === `No ${n}`).length), toAsk(s, r).map((c) => c.square), r.calls.at(-1).came.filter((c) => c.over).map((c) => c.over)], [[3, 3, 1], ["/accepts"], [3, 3]]);
+});
+
 test("the course: a valve lets the work back a counted number of times, the user's return counts anew", () => {
   const { scheme: s } = build(sketches), r = begin(s, 1, { text: "a kettle", files: [] });
   const [draws, checks, decides] = s.squares.map((q) => q.id), last = () => r.calls.at(-1), two = [image("1"), image("2")];
@@ -444,7 +459,7 @@ test("a run works in the project and the branch it began in, wherever the tab lo
   fs.writeFileSync(path.join(repo("one"), "where.js"), "setTimeout(() => {}, 5000)");
   const l2 = await run.startRun(t, "Where", "m1", { text: "y", files: [] }), { commandIn } = main("git/commandsAt");
   await until(() => commandIn([repo("one")]));
-  assert.deepEqual([l2.place.branch, commandIn([repo("one")]).what, commandIn([repo("two")]), (await main("git/mainMove").takeMain(t, repo("one"), "main", undefined, async () => {})).message.slice(0, 85)], ["other", "Workflow (runs)", undefined, "The main folder's branch cannot be switched: Workflow (runs) of the tab “Workflow: Wh"]);
+  assert.deepEqual([l2.place.branch, commandIn([repo("one")]).what, commandIn([repo("two")]), (await main("git/mainMove").takeMain(t, repo("one"), "main", undefined, async () => {})).message.slice(0, 85)], ["other", "Workflow (runs)", undefined, "The main folder's branch cannot be switched: Workflow (runs) of the tab “Where: x” is"]);
   run.stopRun("t2p");
   await until(() => !commandIn([repo("one")]));
 });

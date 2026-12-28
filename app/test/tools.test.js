@@ -58,6 +58,7 @@ test("the answer: what is off, softer than the check says, not looked at and cle
   const raw = (x) => ({ found: [], unchecked: [], facts: [], files: [], images: [], seen: {}, ...x }), usual = settle(tool, []), of = (x, s = usual, lang = "en") => report(tool, raw(x), s, 1, lang, shared);
   assert.equal(of({}).verdict, "clean");
   assert.equal(of({ unchecked: [{ check: "twice", why: "one line" }] }).verdict, "partly");
+  assert.deepEqual([of({}).missed, /: one line; .*: no file$/.test(of({ unchecked: [{ check: "long", why: "one line" }, { check: "twice", why: "no file" }], found: [{ check: "long" }] }).missed)], [undefined, true]);
   assert.equal(of({ seen: { long: { of: 5, done: 3 } } }).verdict, "partly");
   assert.match(of({ unchecked: [{ check: "long", why: "no file" }, { check: "twice", why: "no file" }] }, settle(tool, [{ from: "the call", set: { twice: true } }])).text, /\n- [^\n,:]+, [^\n,:]+: no file(\n|$)/);
   assert.equal(of({ found: [{ check: "long", as: "look" }] }).verdict, "look");
@@ -67,6 +68,13 @@ test("the answer: what is off, softer than the check says, not looked at and cle
   assert.match(many.text, /^Строки: есть брак\.\nВыключено: Empty lines\.\nБРАК\n- Длинные строки: line 0 \(12, предел 10\)/);
   assert.match(many.text, /ещё 20, все в report\.json/);
   assert.equal(many.found.length, 30);
+});
+
+test("a picture for the eye keeps its colours as fine as its light, and is a whole JPEG", async () => {
+  const { jpegOf } = await import("../plugins/tools/_lib/jpeg.js"), w = 19, h = 9, data = new Uint8ClampedArray(w * h * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 37) % 256)), b = Buffer.from(jpegOf({ width: w, height: h, data }));
+  const at = b.indexOf(Buffer.from([0xff, 0xc0]));
+  assert.deepEqual([b.readUInt16BE(0), b.readUInt16BE(b.length - 2), b.readUInt16BE(at + 5), b.readUInt16BE(at + 7), b[at + 11], b[at + 14], b[at + 17]], [0xffd8, 0xffd9, h, w, 0x11, 0x11, 0x11]);
+  for (let i = b.indexOf(Buffer.from([0xff, 0xda])) + 14; i < b.length - 2; i++) if (b[i] === 0xff) assert.equal(b[i + 1], 0); // (else a reader takes it for a mark)
 });
 
 test("a finding is known again in the next version: by its place without numbers and paths, never by nothing; several of one key are a group", () => {

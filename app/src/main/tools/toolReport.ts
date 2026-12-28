@@ -13,7 +13,8 @@ export interface Kept extends Found { as: Level; key: string }
 export interface Raw { found: Found[]; unchecked: { check: string; why: string }[]; facts: { key: string; vars?: Record<string, Value>; value?: Value; unit?: string }[]; files: string[]; images: string[]; seen?: Record<string, { of: number; done: number }> }
 /** fault: something must be mended; look: somebody has to look; partly: nothing was found, but not all could be looked at; clean. */
 export type Verdict = "fault" | "look" | "partly" | "clean";
-export interface Report extends Raw { tool: string; v: number; found: Kept[]; verdict: Verdict; off: string[]; settings: Settings; seconds: number; text: string }
+/** missed: what could not be looked at and why, in a line. */
+export interface Report extends Raw { tool: string; v: number; found: Kept[]; verdict: Verdict; off: string[]; settings: Settings; seconds: number; text: string; missed?: string }
 
 /** Of each check the words tell so many. */
 const FEW = 10;
@@ -50,8 +51,17 @@ export function report(t: Tool, raw: Raw, settings: Settings, seconds: number, l
   const unchecked = raw.unchecked.filter((u) => on(u.check)), off = Object.entries(settings.checks).filter(([, c]) => !c.on).map(([id]) => id);
   const verdict: Verdict = found.some((f) => f.as === "fault") ? "fault" : found.some((f) => f.as === "look") ? "look" : unchecked.length || Object.values(raw.seen ?? {}).some((s) => s.done < s.of) ? "partly" : "clean";
   const r: Report = { tool: t.spec.id, v: t.spec.v, verdict, ...raw, found, unchecked, off, settings, seconds, text: "" };
+  const left = [...unlooked(t, r, lang, shared)];
   r.text = inWords(t, r, lang, shared);
-  return r;
+  return left.length ? { ...r, missed: left.map(([text, ids]) => `${ids.join(", ")}: ${text}`).join("; ") } : r;
+}
+/** What was not looked at: checks with one reason together. */
+function unlooked(t: Tool, r: Report, lang: string, shared: Texts): Map<string, string[]> {
+  const w = (k: string) => shared[lang]?.[k] ?? shared.en[k], called = (id: string) => word(t, lang, id) ?? id, few = Object.entries(r.seen ?? {}).filter(([, s]) => s.done < s.of);
+  const why = new Map<string, string[]>(), left = Object.fromEntries(few.map(([id, s]) => [id, put(w("seen"), { ...s })]));
+  for (const [id, text] of [...r.unchecked.map((u): [string, string] => [u.check, put(word(t, lang, u.why) ?? w(u.why) ?? u.why) + (left[u.check] ? ` (${left[u.check]})` : "")]), ...few.filter(([id]) => !r.unchecked.some((u) => u.check === id)).map(([id]): [string, string] => [id, left[id]])])
+    if (!why.get(text)?.includes(called(id))) why.set(text, [...(why.get(text) ?? []), called(id)]);
+  return why;
 }
 /** The code may take a thing for less than the check is set to ("only a look: it is hidden"), never for more. */
 const rank = (l: Level) => ["fault", "look", "fact"].indexOf(l);
@@ -66,11 +76,8 @@ function inWords(t: Tool, r: Report, lang: string, shared: Texts): string {
   /** Of each check the first few: whoever mends them needs no hundred of one sort, and all of them lie in the file. */
   const few_ = (l: Found[]) => [...new Set(l.map((f) => f.check))].flatMap((id) => { const all = l.filter((f) => f.check === id); return [...all.slice(0, FEW).map(line), ...(all.length > FEW ? [`- ${called(id)}: ${put(w("more"), { n: all.length - FEW })}`] : [])]; });
   const part = (as: Level) => { const l = few_(r.found.filter((f) => f.as === as)); return l.length ? [w(as), ...l] : []; };
-  const facts = r.facts.map((f) => `- ${put(word(t, lang, f.key) ?? w(f.key) ?? f.key, f.vars)}${f.value !== undefined ? `: ${num(f.value)}${unit(f.unit)}` : ""}`), few = Object.entries(r.seen ?? {}).filter(([, s]) => s.done < s.of);
-  /** What was not looked at: checks with one reason stand in one line. */
-  const why = new Map<string, string[]>(), left = Object.fromEntries(few.map(([id, s]) => [id, put(w("seen"), { ...s })]));
-  for (const [id, text] of [...r.unchecked.map((u): [string, string] => [u.check, put(word(t, lang, u.why) ?? w(u.why) ?? u.why) + (left[u.check] ? ` (${left[u.check]})` : "")]), ...few.filter(([id]) => !r.unchecked.some((u) => u.check === id)).map(([id]): [string, string] => [id, left[id]])])
-    if (!why.get(text)?.includes(called(id))) why.set(text, [...(why.get(text) ?? []), called(id)]);
+  const facts = r.facts.map((f) => `- ${put(word(t, lang, f.key) ?? w(f.key) ?? f.key, f.vars)}${f.value !== undefined ? `: ${num(f.value)}${unit(f.unit)}` : ""}`);
+  const why = unlooked(t, r, lang, shared);
   return [`${called("name")}: ${w(`verdict.${r.verdict}`)}.`, ...(r.off.length ? [`${w("off")}: ${r.off.map(called).join(", ")}.`] : []), ...part("fault"), ...part("look"),
     ...(why.size ? [w("partly"), ...[...why].map(([text, ids]) => `- ${ids.join(", ")}: ${text}`)] : []),
     ...(facts.length || r.found.some((f) => f.as === "fact") ? [w("fact"), ...few_(r.found.filter((f) => f.as === "fact")), ...facts] : []), ...(r.settings.said.length ? [`${w("set")}: ${r.settings.said.join("; ")}.`] : [])].join("\n");
