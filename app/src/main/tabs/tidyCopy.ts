@@ -1,5 +1,6 @@
 // The copies of branches a tab leaves behind: one whose work is all in git and pushed goes by itself, of any other the person decides. A tab's folder is not deleted over the head of a copy they keep.
-import { dialog } from "electron";
+import { dialog, shell } from "electron";
+import * as fs from "fs";
 import * as path from "path";
 import { win } from "../core/appState";
 import { inFolder, projectKey } from "../core/folders";
@@ -14,9 +15,18 @@ import { tabs } from "./tabs";
 
 /** A copy that stays, and the branch it is of. */
 export interface LeftCopy { branch: string; dir: string }
-/** Copies the person gave up, with what they held then: such a one goes with the folder of its tab without another question, unless something was done in it since. */
-const givenUp = new Map<string, string>();
-const printOf = async (dir: string) => { const all = await Promise.all([["rev-parse", "HEAD"], ["status", "--porcelain", "--untracked-files=all"]].map((x) => G.git(dir, x))); return all.map((x) => `${x.code} ${x.out}`).join("\n"); };
+/** What a copy holds at a moment that git has nowhere else: its commit, the files that are changed or new, with the time of each. */
+async function printOf(dir: string): Promise<string> {
+  const [head, st] = await Promise.all([["rev-parse", "HEAD"], ["status", "--porcelain", "-z", "--untracked-files=all"]].map((x) => G.git(dir, x)));
+  return [head.code, head.out, st.code, ...st.out.split("\0").map((x) => { const s = fs.statSync(path.join(dir, x.slice(3)), { throwIfNoEntry: false }); return `${x} ${s?.size} ${s?.mtimeMs}`; })].join("\n");
+}
+/** A copy goes. When files lie in it that git was told to leave alone (a draft, a build) it goes to the Recycle Bin whole: nobody was asked about those. */
+async function takeAway(repo: string, dir: string) {
+  const all = await G.git(dir, ["status", "--porcelain", "--ignored"]), bin = all.code !== 0 || /^!! /m.test(all.out);
+  if (bin) { await shell.trashItem(dir); await G.git(repo, ["worktree", "prune"]); } else await removeCopyWithRetry(repo, dir);
+  dropCopyData(dir);
+  log(`thin copy ${bin ? "moved to the Recycle Bin" : "removed"}: ${dir}`);
+}
 
 const workWords = (work: { dirty: boolean; unpushed: number }) => [work.dirty ? tr("main.uncommitted") : "", work.unpushed ? tr("main.unpushed", { n: work.unpushed }) : ""].filter(Boolean).join(", ");
 /** The copies in a tab's folder whose work is not all committed and pushed, each with what it holds. */
@@ -42,12 +52,9 @@ export async function tidyCopy(dir: string): Promise<LeftCopy | undefined> {
       message: tr("main.branchHasWork", left), detail: tr("main.copyStays"),
     });
     if (r.response !== 1) return { branch: left.branch, dir };
-    givenUp.set(projectKey(dir), await printOf(dir));
     await withRepoLock(repo, async () => {
       if (used() || (await G.currentBranch(dir)) !== left.branch) return; // it is another's by now
-      await removeCopyWithRetry(repo, dir);
-      dropCopyData(dir);
-      log(`thin copy removed: ${dir}`);
+      await takeAway(repo, dir);
     });
   } catch (e) { log(`thin copy stays: ${dir}: ${e}`); }
   return undefined;
@@ -64,27 +71,23 @@ async function dropIdle(repo: string, dir: string, used: () => boolean): Promise
     const what = workWords(await G.branchHasWork(dir));
     if (what) return { branch, what };
   }
-  await removeCopyWithRetry(repo, dir);
-  dropCopyData(dir);
-  log(`thin copy removed: ${dir}`);
+  await takeAway(repo, dir);
   return undefined;
 }
 
 /** The tab in this folder is to be deleted: the copies in it that stay, by the person's word. Nothing is taken away here: the others go to the Recycle Bin with the folder, with all that git does not know of too. (One of which git
- *  cannot say what it holds is asked about as well.) */
-export async function copiesToKeep(home: string): Promise<LeftCopy[]> {
-  const stay: LeftCopy[] = [];
+ *  cannot say what it holds is asked about as well.) same: whether the others still are what they were then; a yes holds for that alone. */
+export async function copiesToKeep(home: string): Promise<{ stay: LeftCopy[]; same: () => Promise<boolean> }> {
+  const stay: LeftCopy[] = [], prints = new Map<string, string>();
   for (const d of copiesIn(home)) {
     const branch = await G.currentBranch(d).catch(() => ""), what = workWords(await G.branchHasWork(d)), sure = !!branch || await onBranch(d);
-    if (!what && sure) { givenUp.delete(projectKey(d)); continue; }
-    if (givenUp.get(projectKey(d)) === await printOf(d)) continue;
+    prints.set(d, await printOf(d));
+    if (!what && sure) continue;
     const r = await dialog.showMessageBox(win!, { type: "question", buttons: [tr("main.keepCopy"), tr("main.deleteCopy")], defaultId: 0, cancelId: 0, message: branch && what ? tr("main.branchHasWork", { branch, what }) : tr("main.copyUnsure"), detail: d });
-    if (r.response === 1) givenUp.set(projectKey(d), await printOf(d)); else stay.push({ branch: branch || path.basename(d), dir: d });
+    if (r.response !== 1) stay.push({ branch: branch || path.basename(d), dir: d });
   }
-  return stay;
+  return { stay, same: async () => { for (const d of copiesIn(home)) if (prints.get(d) !== await printOf(d)) return false; return true; } };
 }
-/** ... whether it still is as it was when that was asked. */
-export const sameCopies = async (home: string): Promise<boolean> => { for (const d of copiesIn(home)) if (givenUp.has(projectKey(d)) ? givenUp.get(projectKey(d)) !== await printOf(d) : !!workWords(await G.branchHasWork(d))) return false; return true; };
 /** The projects of the copies in a folder: git forgets the copies once the folder is gone. */
 export async function projectsOf(home: string): Promise<string[]> { const all = await Promise.all(copiesIn(home).map(async (d) => (await worktrees(d).catch(() => []))[0]?.dir)); return [...new Set(all.filter((x): x is string => !!x && !inFolder(home, x)))]; }
 export async function forgetCopies(repos: string[]) { for (const r of repos) await withRepoLock(r, () => G.git(r, ["worktree", "prune"])).catch((e) => log(`copies of a deleted tab: ${r}: ${e}`)); }

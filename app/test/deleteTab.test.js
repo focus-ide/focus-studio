@@ -36,6 +36,29 @@ test("a copy of a branch that the person keeps is not deleted with the tab; one 
   // given up: it goes with the tab, and git forgets it
   electron.dialog.showMessageBox = async (_w, o) => { asked.push(o.message); return { response: answer }; };
   answer = 1;
+  const changes = path.join(copy, "b.txt"), ask = electron.dialog.showMessageBox;
+  electron.dialog.showMessageBox = async (w, o) => { electron.dialog.showMessageBox = ask; const r = await ask(w, o); setImmediate(() => fs.writeFileSync(changes, "written into while the person thought")); await new Promise((go) => setTimeout(go, 60)); return r; };
   assert.deepEqual(await calls["earlier-tab-delete"](home), {});
-  assert.deepEqual([asked.length, binned, held, fs.existsSync(home), (await git(repo, "worktree", "list")).trim().split("\n").length], [2, [home], true, false, 1]);
+  assert.deepEqual([asked.length >= 2, binned, held, fs.existsSync(home), (await git(repo, "worktree", "list")).trim().split("\n").length], [true, [home], true, false, 1]);
+});
+
+test("a tab is closed: a copy whose work is all on the server goes; with files that git was told to leave alone it goes to the Recycle Bin whole", async () => {
+  withGit();
+  const git = (dir, ...args) => new Promise((ok, no) => execFile("git", ["-C", dir, "-c", "user.name=x", "-c", "user.email=x@x", ...args], (e, out) => (e ? no(e) : ok(out)))), { homesRoot } = main("tabs/tabFolders"), repo = path.join(tmp, "repo2"), binned = [];
+  electron.shell.trashItem = async (d) => { binned.push([path.basename(d), fs.existsSync(path.join(d, "draft.psd"))]); await fs.promises.rm(d, { recursive: true, force: true }); };
+  electron.dialog.showMessageBox = async () => { throw new Error("nobody is to be asked"); };
+  fs.mkdirSync(repo);
+  await git(repo, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo, ".gitignore"), "*.psd\n");
+  await git(repo, "add", ".");
+  await git(repo, "commit", "-q", "-m", "one");
+  for (const name of ["bare", "drawn"]) {
+    const copy = path.join(homesRoot(), "t2", name);
+    await git(repo, "worktree", "add", "-q", "-b", name, copy);
+    await git(repo, "update-ref", `refs/remotes/origin/${name}`, name);
+    if (name === "drawn") fs.writeFileSync(path.join(copy, "draft.psd"), "x");
+    assert.equal(await main("tabs/tidyCopy").tidyCopy(copy), undefined);
+    assert.equal(fs.existsSync(copy), false);
+  }
+  assert.deepEqual([binned, (await git(repo, "worktree", "list")).trim().split("\n").length], [[["drawn", true]], 1]);
 });
