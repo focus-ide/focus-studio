@@ -1530,96 +1530,59 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   assert.ok(main("flow/command").told(`So: ${said}`, said).length < 13_000);
 });
 
-test("on the drawing a parcel's name stands on its own line alone", async () => {
-  const { across, down } = await import("../out/window/flow/flowLayout.js"), to = (from, to_, parcel, o = {}) => ({ id: `${from}>${to_}:${parcel}`, from, to: to_, parcel, ...o });
-  // two check the same thing one under the other, each with two ways on
-  const two = { squares: ["makes", "tests", "ann", "bob", "sums", "you"].map((id) => ({ id })), arrows: [to("start", "makes", "Task"), to("makes", "tests", "Model"), to("tests", "makes", "Broken", { back: true, rounds: 4, then: "you" }),
-    to("tests", "ann", "Measures and shots"), to("tests", "bob", "Measures and shots"), to("ann", "sums", "Faults by Ann"), to("ann", "sums", "Ann: clean"), to("bob", "sums", "Faults by Bob"), to("bob", "sums", "Bob: clean"),
-    to("sums", "makes", "Faults", { back: true, rounds: 3, then: "you" }), to("sums", "you", "Checked"), to("you", "end", "Accepted"), to("you", "makes", "Once more", { back: true })] };
-  const ready = ["en", "ru"].flatMap((l) => fs.readdirSync(path.join(places.readyRoot(), l)).map((f) => build(fs.readFileSync(path.join(places.readyRoot(), l, f), "utf8")).scheme));
-  for (const s of [two, ...ready]) for (const wide of [500, 1100]) {
-    const size = (key) => { const w = (key.endsWith("!") ? "round 5 over" : s.arrows.find((a) => a.id === key).parcel).length * 7.6 + 34; return w > 118 ? { w: 118, h: 40 } : { w, h: 28 }; };
-    const p = down(s, across(s, wide, (k) => size(k).w, () => 0), () => 62, size), at = [...p.labels].map(([key, { x, y }]) => ({ key, x, y, ...size(key) }));
-    const straight = p.lines.flatMap((l) => { const v = [...l.d.matchAll(/[MLQ]([^MLQ]+)/g)].map((m) => m[1].split(/[ ,]+/).map(Number).slice(-2)); return v.slice(1).map((b, i) => ({ ids: l.ids, a: v[i], b })); }).filter(({ a, b }) => a[0] === b[0] || a[1] === b[1]);
-    for (const n of at) {
-      const over = straight.find(({ ids, a, b }) => !ids.includes(n.key) && [0, 1].every((k) => { const c = k ? n.y : n.x, half = (k ? n.h : n.w) / 2 - 1; return Math.min(a[k], b[k]) < c + half && Math.max(a[k], b[k]) > c - half; }));
-      assert.equal(over, undefined, `${s.block ?? "two"}: ${n.key}`);
-      assert.equal(at.find((m) => m.key !== n.key && Math.abs(m.x - n.x) < (m.w + n.w) / 2 - 1 && Math.abs(m.y - n.y) < (m.h + n.h) / 2 - 1), undefined, `${s.block ?? "two"}: ${n.key}`);
+/** The drawing of a scheme laid out with parts of plain sizes, so many side by side at most. on: points along each line, by its key. */
+async function drawn(body, abreast = 2) {
+  const { lie } = await import("../out/window/flow/flowLayout.js"), { sceneOf } = await import("../out/window/flow/flowScene.js"), b = scheme(body);
+  assert.deepEqual(errors(b), []);
+  const sc = sceneOf(b.scheme, () => true, (ids) => ids.length <= abreast, new Set()), names = new Map(sc.tags.flatMap((t) => t.names.map((n) => [n.key, { w: 40 + 7 * n.parcel.length, h: 29 }])));
+  const plan = lie(sc, { card: (id) => ({ w: sc.items.get(id).of > 1 ? 280 : 460, h: 116 }), disc: () => ({ out: 34, r: 37, y: 58 }), rise: () => 0, name: (key) => names.get(key), head: () => ({ w: 150, h: 50 }), side: true, far: 0.22, view: 1000 });
+  const on = new Map(plan.strokes.map((x) => {
+    const n = (x.run ?? x.d).match(/-?[\d.]+/g).map(Number), out = [];
+    for (let i = 0; i + 7 < n.length; i += 6) for (let k = 0; k <= 40; k++) { const t = k / 40, u = 1 - t, at = (o) => u ** 3 * n[i + o] + 3 * u * u * t * n[i + 2 + o] + 3 * u * t * t * n[i + 4 + o] + t ** 3 * n[i + 6 + o]; out.push({ x: at(0), y: at(1) }); }
+    return [x.line.key, out];
+  }));
+  return { sc, plan, on, names: [...plan.names].map(([key, p]) => ({ key, x: p.x - names.get(key).w / 2, y: p.y - 14.5, ...names.get(key), mid: p })), cards: [...plan.boxes].map(([id, c]) => ({ id, ...c })) };
+}
+const over = (a, b, by = 0) => a.x < b.x + b.w - by && b.x < a.x + a.w - by && a.y < b.y + b.h - by && b.y < a.y + a.h - by;
+const nearest = (p, all) => Math.min(...all.map((q) => Math.hypot(p.x - q.x, p.y - q.y)));
+/** Eight look at the same thing, each sends it back and each lets it pass. */
+const EIGHT = `  const task = block.input("Task"), draft = block.parcel("Draft"), w = block.ai("claude", { name: "Author", prompt: "w" }).does("writes"), u = block.person.does("Decide");
+  block.arrow(block.start, w, task);
+  for (let i = 1; i <= 8; i++) {
+    const c = block.ai("codex", { name: "Checker " + i, prompt: "c" }).does("checks " + i);
+    block.arrow(w, c, draft); block.arrow(c, w, block.parcel("Faults " + i), { rounds: 3, then: u }); block.arrow(c, u, block.parcel("Fine " + i));
+  }
+  block.arrow(u, w, block.parcel("Mend")); block.arrow(u, block.end, block.parcel("Accepted"));`;
+/** So many one after another, each sends it back to the first. */
+const row = (n) => `  const w = block.ai("claude", { name: "Author", prompt: "w" }).does("makes"), u = block.person.does("Decide");
+  block.arrow(block.start, w, block.input("Task"));
+  let last = w, p = block.parcel("Made");
+  for (let i = 1; i <= ${n}; i++) { const c = block.ai("codex", { name: "Checker " + i, prompt: "c" }).does("checks " + i); block.arrow(last, c, p); block.arrow(c, w, block.parcel("Faults " + i), { rounds: 2, then: u }); last = c; p = block.parcel("Fine " + i); }
+  block.arrow(last, u, p); block.arrow(u, block.end, block.parcel("Accepted"));`;
+
+test("the drawing: no name covers a step or another name, no line goes through a step, what goes aside has its name on its own line, beside the step that gives", async () => {
+  for (const [body, abreast] of [[EIGHT, 2], [EIGHT, 3], [EIGHT, 4], [row(7), 2], [row(2), 2], [STAGED, 2]]) {
+    const { sc, on, names, cards } = await drawn(body, abreast);
+    names.forEach((a, i) => { for (const b of names.slice(i + 1)) assert.ok(!over(a, b, 1), `${a.key} lies on ${b.key}`); for (const c of cards) assert.ok(!over(a, c, 1), `${a.key} lies on ${c.id}`); });
+    for (const l of sc.lines) for (const c of cards) if (c.id !== l.from && c.id !== l.to) assert.ok(!on.get(l.key).some((p) => p.x > c.x + 2 && p.x < c.x + c.w - 2 && p.y > c.y + 2 && p.y < c.y + c.h - 2), `${l.key} goes through ${c.id}`);
+    for (const t of sc.tags) {
+      const l = sc.lines.find((x) => x.key === t.lines[0]);
+      if (l.go === "down" || t.names.length > 1) continue;
+      const { mid } = names.find((n) => n.key === t.names[0].key), from = cards.find((c) => c.id === l.from);
+      assert.ok(nearest(mid, on.get(l.key)) < 8, `${t.key} is not on its line`);
+      assert.ok(mid.y > from.y && mid.y < from.y + from.h + 40 * abreast, `${t.key} is not beside the step that gives`);
     }
   }
 });
 
-test("squares that work at the same time stand side by side, the lines go around them", async () => {
-  const { across, down } = await import("../out/window/flow/flowLayout.js"), to = (from, to_, parcel, o = {}) => ({ id: `${from}>${to_}:${parcel}`, from, to: to_, parcel, ...o });
-  const three = ["ann", "bob", "eve"], s = { squares: ["makes", ...three, "sums", "you"].map((id) => ({ id })), arrows: [to("start", "makes", "Task"), to("start", "bob", "Task", { context: true }), ...three.map((id) => to("makes", id, "Model")),
-    ...three.map((id) => to(id, "sums", `Found by ${id}`)), to("bob", "makes", "Broken", { back: true, rounds: 2, then: "you" }), to("sums", "you", "Checked"), to("you", "end", "Accepted"), ...["makes", ...three].map((id) => to("you", id, "Once more", { back: true }))] };
-  const size = (key) => { const w = (key.endsWith("!") ? "round 5 over" : s.arrows.find((a) => a.id === key).parcel).length * 7.6 + 34; return w > 118 ? { w: 118, h: 40 } : { w, h: 28 }; };
-  const plan = (o = {}, wide = () => 0) => { const x = across(s, 700, (k) => size(k).w, wide, o); return { x, p: down(s, x, (id) => (id === "bob" ? 120 : 62), size) }; };
-  for (const grown of [undefined, (id) => Number(id === "eve")]) {
-    const { x, p } = plan({ grown }), b = three.map((id) => p.boxes.get(id)), all = [...p.boxes];
-    assert.deepEqual(x.rows, [["start"], ["makes"], three, ["sums"], ["you"], ["end"]]);
-    assert.ok(b.every((q, i) => q.y === b[0].y && (!i || q.x >= b[i - 1].x + b[i - 1].w + 10)) && (!grown || b[2].w >= 340));
-    const straight = p.lines.flatMap((l) => { const v = [...l.d.matchAll(/[MLQ]([^MLQ]+)/g)].map((m) => m[1].split(/[ ,]+/).map(Number).slice(-2)); return v.slice(1).map((q, i) => [v[i], q, l.ids]); }).filter(([a, q]) => a[0] === q[0] || a[1] === q[1]);
-    const over = (c, half) => straight.filter(([a, q, ids]) => [0, 1].every((k) => Math.min(a[k], q[k]) < c[k] + half[k] && Math.max(a[k], q[k]) > c[k] - half[k])).flatMap(([, , ids]) => ids);
-    for (const [id, q] of all) assert.deepEqual(over([q.x + q.w / 2, q.y + q.h / 2], [q.w / 2 - 2, q.h / 2 - 2]), [], id);
-    for (const [key, c] of p.labels) assert.deepEqual(over([c.x, c.y], [size(key).w / 2 - 1, size(key).h / 2 - 1]).filter((id) => id !== key && size(id).w !== size(key).w), [], key);
-    // the same parcel to all three: its name once
-    assert.equal([...p.labels.keys()].filter((k) => k.endsWith(":Model")).length, 1);
-  }
-  // no room for them in one row, or one of them leads to another: one under the other
-  assert.ok(plan({}, (id) => (three.includes(id) ? 700 : 0)).x.rows.every((r) => r.length === 1));
-  s.arrows.push(to("ann", "bob", "Hint"));
-  assert.deepEqual(plan().x.rows.filter((r) => r.length > 1), [["ann", "eve"]]);
-});
-
-test("a line goes on inside of an open stage from the very point where it came to its edge, at every depth", async () => {
-  const { across, down } = await import("../out/window/flow/flowLayout.js"), { arrowsOf, doorOf, stagesOf } = await import("../out/window/flow/flowStages.js"), HEAD = 60, size = () => ({ w: 90, h: 28 });
-  /** A drawing with all its stages open, each with those who live there at its left side, so far down. */
-  const laid = (d, stages, shade) => {
-    const inner = (stages ?? []).map((x) => { const in_ = x.level?.outer ?? x.scheme; return { x, in_, ...laid(in_, x.level?.stages, 30) }; }), c = Math.max(0, ...inner.map((i) => i.c)) + 14, w = c + Math.max(0, ...inner.map((i) => i.w - i.c)) + 14;
-    const doors = new Map(inner.map((i) => [i.x.id, doorOf(d, i.in_, i.plan, c - i.c, HEAD, { head: HEAD, room: i.plan.h, k: 1 })])), of = (id) => inner.find((i) => i.x.id === id);
-    const x = across(d, 700, () => 90, (id) => (of(id) ? w : 0), { edge: shade !== undefined, doors: (id) => doors.get(id), ...(inner.length ? { frame: { w, c } } : {}) }), plan = down(d, x, (id) => (of(id) ? HEAD + of(id).plan.h : shade !== undefined && /^(start|end)$/.test(id) ? 0 : 62), size, shade !== undefined && { shade });
-    return { d, plan, inner, c: x.center, w: x.width, at: c };
-  };
-  const ends = ({ d, plan }) => plan.lines.flatMap((l) => { const v = l.d.match(/-?[\d.]+/g).map(Number), ids = l.ids.flatMap((id) => arrowsOf(d, id)); return [[v[0], v[1], ids], [...v.slice(-2), ids]]; });
-  const met = { over: 0, under: 0, left: 0, stop: 0 };
-  const look = (o) => {
-    for (const i of o.inner) {
-      const b = o.plan.boxes.get(i.x.id), dx = b.x + o.at - i.c, dy = b.y + HEAD, there = ends(o), here = ends(i), one = (l, x, y, ids) => l.some(([p, q, own]) => Math.abs(p - x) < 1 && Math.abs(q - y) < 1 && own.some((id) => ids.includes(id)));
-      const heads = (o.plan.heads.get(i.x.id) ?? []).map((l) => ({ ...l, ids: l.ids.flatMap((id) => arrowsOf(o.d, id)) }));
-      for (const [x, y, ids] of here) {
-        const where = `${i.x.name}: ${ids}`;
-        if (y === 0) { met.over++; assert.ok(heads.some((l) => Math.abs(b.x + l.to - x - dx) < 1 && l.ids.some((id) => ids.includes(id)) && one(there, b.x + l.x, b.y, l.ids)), where); }
-        else if (y === i.plan.h) { met.under++; assert.ok(one(there, x + dx, b.y + b.h, ids), where); }
-        else if (x < -1000) { met.left++; assert.ok(one(there, b.x, y + dy, ids), where); }
-      }
-      // and none ends at an edge where nothing goes on
-      for (const [x, y, ids] of there) {
-        if (Math.abs(x - b.x) < 1 && y > b.y + 1 && y < b.y + b.h - 1) assert.ok(here.some(([p, q, own]) => p < -1000 && Math.abs(q + dy - y) < 1 && own.some((id) => ids.includes(id))), `${i.x.name}, from the left: ${ids}`);
-        if (Math.abs(y - b.y - b.h) < 1 && x > b.x && x < b.x + b.w) assert.ok(one(here, x - dx, i.plan.h, ids), `${i.x.name}, below: ${ids}`);
-        if (Math.abs(y - b.y) < 1 && x > b.x && x < b.x + b.w) assert.ok(heads.some((l) => Math.abs(b.x + l.x - x) < 1), `${i.x.name}, above: ${ids}`);
-      }
-      // but for what came past a full valve to a square that others lead to as well: a head at the edge, nothing of it inside
-      const tips = o.plan.lines.filter((l) => l.tip && Math.abs(l.tip.y - b.y) < 6 && l.tip.x > b.x && l.tip.x < b.x + b.w), inside = here.flatMap(([, , own]) => own);
-      met.stop += tips.length;
-      assert.ok(tips.every((l) => l.dash && !l.ids.flatMap((id) => arrowsOf(o.d, id)).some((id) => inside.includes(id))), "no other head at the edge");
-      look(i);
-    }
-  };
-  for (const text of [DEEP, STAGED]) { const { outer, stages } = stagesOf(scheme(text).scheme); look(laid(outer, stages)); }
-  assert.ok(met.over > 5 && met.under > 5 && met.left > 5 && met.stop, JSON.stringify(met));
-});
-
-test("those who live in a stage stand at its left side, what lies inside begins right under its head and is not covered by them", async () => {
-  const { across, down, CLEAR } = await import("../out/window/flow/flowLayout.js"), { stagesOf } = await import("../out/window/flow/flowStages.js"), s = stagesOf(scheme(STAGED).scheme).stages[1].scheme, size = (key) => (s.quiet.has(key) ? { w: 0, h: 0 } : { w: 90, h: 28 });
-  const x = across(s, 500, () => 90, () => 0, { edge: true }), at = (shade) => down(s, x, (id) => (/^(start|end)$/.test(id) ? 0 : 62), size, { shade }), first = (p) => Math.min(...s.squares.map((q) => p.boxes.get(q.id).y)), [none, one, five] = [0, 30, 190].map(at);
-  assert.equal(first(one), 30 + CLEAR); // one of them: over what lies inside
-  assert.equal(one.near(30 + CLEAR), Infinity);
-  assert.equal(first(five), first(none)); // more: beside it, that tells how far it has to go aside
-  const beside = [...s.squares.map((q) => five.boxes.get(q.id)), ...[...five.labels].map(([key, q]) => ({ x: q.x - size(key).w / 2, y: q.y })), ...[...five.valves.values()].map((q) => ({ x: q.x - 25, y: q.y }))].filter((b) => b.y < 190);
-  assert.ok(beside.length > 2 && beside.every((b) => b.x >= five.near(190 + CLEAR)) && five.near(190 + CLEAR) > 0);
-  for (const y of [...five.left.values()].flat()) assert.ok(y > 190, "what comes from the left goes under them");
-  assert.ok(five.h >= 190 + CLEAR);
+test("the drawing: two lines into one step turn about one middle; where many meet they share one way and one head", async () => {
+  const two = await drawn(row(2)), [inner, outer] = two.sc.lines.filter((l) => l.go === "back").map((l) => two.on.get(l.key)), top = outer.filter((p) => p.y < Math.min(...outer.map((q) => q.y)) + 120), gap = top.map((p) => nearest(p, inner));
+  assert.equal(two.sc.trunks.length, 0);
+  assert.ok(Math.max(...gap.slice(0, -4)) - Math.min(...gap) < 3, "they stay side by side all along the bend");
+  const many = await drawn(row(7)), tips = many.plan.strokes.filter((x) => x.line.go === "back").map((x) => `${x.tip.x} ${x.tip.y}`);
+  assert.deepEqual([many.sc.trunks.length, tips.length, new Set(tips).size], [1, 7, 1]);
+  const eight = await drawn(EIGHT), [first] = eight.sc.trunks.filter((t) => !t.end);
+  assert.ok(first.lines.length > 1 && eight.sc.tags.filter((t) => t.lines.includes(first.lines[0].key)).length === 1, "what goes to many is named once");
 });
 
 test("the result: the work that was accepted, what else was made as it was last, the way to it", async () => {
@@ -1670,14 +1633,6 @@ test("the result: the work that was accepted, what else was made as it was last,
   assert.deepEqual(y.givens.filter((g) => g.parcel === "Poster").map((g) => sameAgain(y, g)), [false, true]);
   assert.match(errors(scheme(MADE.replace('"looks", { shows: [model] }', '"looks", { main: "Shots" }')))[0].text, /does, main: a parcel is needed/);
   assert.match(errors(scheme(`${MADE} block.result({ main: "Model" });`))[0].text, /block\.result, main: a parcel is needed/);
-});
-
-test("the end of a scheme is as wide as its block, inside of a stage it stays as it was", async () => {
-  const { across, down } = await import("../out/window/flow/flowLayout.js"), s = scheme(STAGED).scheme, label = () => ({ w: 90, h: 28 });
-  const at = (o) => down(s, across(s, 900, () => 90, () => 0, o), (id) => (id === "end" ? 400 : 62), label, !!o.edge), wide = at({ broad: true }), end = wide.boxes.get("end");
-  assert.deepEqual([end.x, end.w], [wide.block.x, wide.block.w]);
-  assert.ok(end.y > wide.block.y + wide.block.h && wide.h > end.y + 400);
-  assert.ok(at({ edge: true }).boxes.get("end").w < wide.block.w);
 });
 
 test("the help and the types name every option a scheme may use", () => {
