@@ -1189,8 +1189,8 @@ test("stages: every square is in one; they are drawn as squares with a scheme in
   const inner = stages[1].scheme, valve = inner.arrows.find((a) => a.rounds);
   assert.deepEqual([valve.from, valve.to, valve.then, inner.squares.length], ["code/joins", "Ann/models", "end", 4]);
   const says = (body) => errors(scheme(body)).map((f) => f.text).join("\n");
-  assert.match(says(`  const a = block.person.does("early"); block.stage("One"); block.stage("One"); block.stage("Two", { x: 1 }); block.block("inner");`),
-    /"user: early" stands before the first block\.stage[\s\S]*a stage "One" already[\s\S]*takes a name, and[\s\S]*block\.stage\(name\)/);
+  assert.match(says(`  const a = block.person.does("early"); block.stage("One"); block.stage("One"); block.stage("Two", 5); block.stage("Three", { x: 1 }); block.block("inner");`),
+    /"user: early" stands before the first block\.stage[\s\S]*a stage "One" already[\s\S]*takes a name, options[\s\S]*no option "x"[\s\S]*block\.stage\(name\)/);
   assert.match(says(STAGED.replace('block.stage("Edits")', 'block.stage("Empty"); block.stage("Edits")')), /The stage "Empty" has no squares/);
   // a square that was written under another stage than its own
   assert.match(scheme(STAGED.replace(', weighs = cid.does("weighs")', "").replace('const turns =', 'const weighs = cid.does("weighs"), turns =').replace("const task", "let sums, picks; const task").replace('sums = block.join("sums up"', 'z = 0; sums = block.join("sums up"').replace('ready }), picks = block', "ready }); picks = block")).faults.map((f) => f.text).join("\n"),

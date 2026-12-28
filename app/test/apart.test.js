@@ -170,3 +170,87 @@ test("a picture loses the words in it, a photo keeps which way up it is", () => 
   assert.deepEqual([plain.includes("a secret"), plain.includes("JFIF"), plain.includes("scan"), wordless(plain).equals(plain)], [false, true, true, true]);
   assert.equal(plain[plain.indexOf("Exif") + 6 + 8 + 2 + 9], 6);
 });
+
+/** A run of a scheme with these squares; ask: the last words typed to one of its AIs. */
+async function begun(id, body) {
+  const t = addTab(id, [["m1", "claude", "John"]]);
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Work.ts"), `export default (flow) => {\n  const block = flow.block("Work");\n${body}\n};`);
+  const from = told.length, l = await run.startRun(t, "Work", "m1", { text: "the whole task", files: [] });
+  assert.equal(typeof l, "object", String(l));
+  const who = (name) => t.workers.find((m) => m.name.startsWith(name)), calls = () => l.r.calls.concat(l.r.calls.flatMap((c) => (c.subs ?? []).flatMap((x) => x.run?.calls ?? [])));
+  /** The call that stands open at a square, once it is there and typed. */
+  const open = async (square) => { let c; await until(() => (c = calls().find((x) => x.square === square && x.state === "open" && x.askedAt)) && told.slice(from).some(([, text]) => text.includes(`Call ${c.id}:`))); return { c, text: told.slice(from).filter(([, text]) => text.includes(`Call ${c.id}:`)).at(-1)[1] }; };
+  return { t, l, who, open };
+}
+
+test("a series comes back: its things under the names they have in the folder, and under their own again in the run; answers brought together come without the names of those who gave them", async () => {
+  const { t, l, who, open } = await begun("ap3", `  const task = block.input("Task", { text: true }), icons = block.parcel("Icons", { series: true, files: [2, 2], kind: "image" }), redo = block.parcel("Redo", { revise: icons, text: true }), fine = block.parcel("Fine", { text: true });
+  const bad1 = block.parcel("Bad one", { revise: icons, text: true }), bad2 = block.parcel("Bad two", { revise: icons, text: true });
+  const dan = block.ai("codex", { name: "Dan", prompt: "Draw the icons." }).does("draws", { sees: "only" });
+  const eve = block.ai("claude", { name: "Eve", prompt: "Look." }).does("looks"), kim = block.ai("claude", { name: "Kim", prompt: "Look too." }).does("looks too");
+  const sum = block.join("sums up", { some: redo, none: fine });
+  block.arrow(block.start, dan, task); block.arrow(dan, eve, icons); block.arrow(dan, kim, icons); block.arrow(eve, sum, bad1); block.arrow(kim, sum, bad2);
+  block.arrow(sum, dan, redo, { rounds: 2, then: block.end }); block.arrow(sum, block.end, fine);`);
+  const first = await open("Dan/draws"), home = who("Dan").worker.home, put = (dir, name, s) => { const f = path.join(dir, name); fs.writeFileSync(f, png(name, s)); return f; };
+  assert.match(first.text, /MATERIAL 1:\nthe whole task/);
+  assert.match(await given("ap3", who("Dan"), first.c.id, { parcel: "Icons", files: [put(home, "crown.png", "h"), put(home, "boots.png", "b")] }), /^Taken/);
+  const e = await open("Eve/looks"), k = await open("Kim/looks too"), note = put(path.join(l.dir, `call-${e.c.id}`), "eve-shot.png", "note");
+  assert.match(await given("ap3", who("Eve"), e.c.id, { parcel: "Bad one", text: `the brim is torn, see ${note}`, picked: [1] }), /^Taken/);
+  assert.match(await given("ap3", who("Kim"), k.c.id, { parcel: "Bad two", text: "too dark", picked: [1] }), /^Taken/);
+  const again = await open("Dan/draws"), at = who("Dan").worker.home;
+  for (const w of ["Eve", "Kim", "Bad one", "sums up", "crown", "boots", "eve-shot", t.home]) assert.equal(again.text.includes(w), false, `${w}: ${again.text}`);
+  assert.match(again.text, /the brim is torn, see \(a file elsewhere\)\n\ntoo dark/);
+  const one = /named as they are here: (\d+)\. The others/.exec(again.text)[1];
+  assert.equal(fs.readFileSync(path.join(at, `${one}.png`)).includes("crown.png"), false);
+  assert.match(await given("ap3", who("Dan"), again.c.id, { parcel: "Icons", files: [put(at, "new.png", "h2")] }), new RegExp(`only these were returned: ${one};[^]*Missing: ${one}\\.$`));
+  assert.match(await given("ap3", who("Dan"), again.c.id, { parcel: "Icons", files: [put(at, `${one}.png`, "h2")] }), /^Taken/);
+  assert.deepEqual(l.r.givens.at(-1).files.map((f) => f.name), ["crown.png", "boots.png"]);
+  run.stopRun("ap3", "m1");
+});
+
+test("a for each that comes back: every thing is told what was said of it, not of the others", async () => {
+  const { l, who, open } = await begun("ap4", `  const task = block.input("Task", { text: true }), list = block.parcel("List", { text: true }), ok = block.parcel("Ok");
+  const writes = block.ai("claude", { name: "Ann", prompt: "List." }).does("lists");
+  const each = block.each("Lines", { of: list, atOnce: 2, sees: "only" }, (one) => { const line = one.parcel("Line", { text: true }), dan = one.ai("codex", { name: "Dan", prompt: "Write." }).does("writes"); one.arrow(one.start, dan, one.item); one.arrow(dan, one.end, line); });
+  const redo = block.parcel("Redo", { revise: each.all, text: true }), reads = block.person.does("reads", { shows: [each.all] });
+  block.arrow(block.start, writes, task); block.arrow(writes, each, list); block.arrow(each, reads, each.all); block.arrow(reads, each, redo, { button: "Redo", rounds: 3, then: block.end }); block.arrow(reads, block.end, ok, { button: "Ok" });`);
+  assert.match(await given("ap4", who("Ann"), (await open("Ann/lists")).c.id, { parcel: "List", text: "raven\nmagpie" }), /^Taken/);
+  const subs = () => l.r.calls.filter((c) => c.square === "each/Lines").at(-1).subs, workers = () => l.tab.workers.filter((m) => m.name.startsWith("Dan"));
+  await until(() => subs()?.every((x) => x.run?.calls[0]?.askedAt));
+  for (const x of subs()) { const id = x.run.calls[0].id, m = workers().find((y) => told.some(([n, text]) => n === y.name && text.includes(`Call ${id}:`)) && y.worker.seat.endsWith(`# ${x.key}`)); assert.match(await given("ap4", m, id, { parcel: "Line", text: `about ${x.key}` }), /^Taken/); }
+  const back = await (async () => { await until(() => l.r.calls.at(-1).square === "/reads" && l.r.calls.at(-1).state === "open"); return l.r.calls.at(-1); })();
+  assert.equal(await run.giveByPerson("ap4", back.id, { parcel: "Redo", text: "raven: longer\nmagpie: shorter\nboth drier", picked: [1, 2] }), "");
+  await until(() => subs().every((x) => x.run?.calls[0]?.askedAt) && subs()[0].run.calls[0].id > back.id);
+  const says = (x) => told.filter(([, text]) => text.includes(`Call ${x.run.calls[0].id}:`)).at(-1)[1];
+  assert.match(says(subs()[0]), /Made of it before: \d+\.\w+\. What was said to that:\nraven: longer\nboth drier/);
+  assert.deepEqual([says(subs()[0]).includes("magpie"), says(subs()[1]).includes("raven"), says(subs()[1]).includes("magpie: shorter")], [false, false, true]);
+  run.stopRun("ap4", "m1");
+});
+
+test("a judge that sees only what it was handed: each time it names all it sees, without numbers; what it said of an earlier version has had its day", async () => {
+  const { l, who, open } = await begun("ap5", `  const task = block.input("Task", { text: true }), text = block.parcel("Text", { text: true }), bad = block.review("Remarks", { of: text }), good = block.parcel("Good");
+  const ann = block.ai("claude", { name: "Ann", prompt: "Write." }).does("writes", { shows: [task] }), eve = block.ai("claude", { name: "Eve", prompt: "Judge it." }).does("judges", { sees: "only" });
+  block.arrow(block.start, ann, task); block.arrow(ann, eve, text); block.arrow(eve, ann, bad, { rounds: 3, then: block.end }); block.arrow(eve, block.end, good);`);
+  const { pointsOf } = main("flow/case"), states = () => pointsOf(l.s, l.r).map((x) => [x.what, x.state]), ann = async (text) => given("ap5", who("Ann"), (await open("Ann/writes")).c.id, { parcel: "Text", text });
+  assert.match(await ann("one"), /^Taken/);
+  const first = await open("Eve/judges");
+  assert.match(first.text, /MATERIAL 1:\none[^]*\[Remarks\]: a text and points: remarks on MATERIAL 1/);
+  assert.match(await given("ap5", who("Eve"), first.c.id, { parcel: "Remarks", points: [{ id: 1, state: "fixed" }] }), /You have no numbers of remarks here/);
+  assert.match(await given("ap5", who("Eve"), first.c.id, { parcel: "Remarks", points: [{ what: "too short" }] }), /^Taken/);
+  assert.match((await open("Ann/writes")).text, /Open remarks:[^]*too short/); // the one who writes sees the case as ever
+  assert.match(await ann("one and two"), /^Taken/);
+  const next = await open("Eve/judges");
+  assert.deepEqual([next.text.includes("too short") && !/YOUR WORK so far/.test(next.text), next.text.includes("the whole task")], [false, false]);
+  assert.match(await given("ap5", who("Eve"), next.c.id, { parcel: "Remarks", points: [{ what: "no end" }] }), /^Taken/);
+  assert.deepEqual(states(), [["too short", "fixed"], ["no end", "open"]]);
+  run.stopRun("ap5", "m1");
+});
+
+test("a try shows the call as such a step will read it", async () => {
+  const file = path.join(tmp, "Try.ts");
+  fs.writeFileSync(file, `export default (flow) => { const block = flow.block("Secret plan"), task = block.input("Task", { text: true, files: [1, 1] }), a = block.parcel("A", { text: true }); const ann = block.ai("claude", { name: "Ann", prompt: "x" }).does("tells", { sees: "only" }); block.arrow(block.start, ann, task); block.arrow(ann, block.end, a); };`);
+  const s = await main("flow/scheme").openScheme(tmp, file), text = await main("flow/tryout").tryCode(s, "Try.ts", path.join(tmp, "try-home"), () => "any", true);
+  assert.match(text, /MATERIAL 1:[^]*<a folder of its own>\/1\./);
+  assert.equal(/Secret plan|\[Task\]/.test(/--- the first call[^]*?\n---/.exec(text)[0].replace("(the text of [Task], 1)", "")), false);
+});
