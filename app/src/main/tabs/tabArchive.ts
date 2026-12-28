@@ -18,8 +18,8 @@ import * as yauzl from "yauzl";
 import * as yazl from "yazl";
 import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/boardStore";
 import { newest } from "../core/safeFile";
-import { runsOf, settleRuns } from "../flow/runsAlong";
-import type { AiMemory, HeavyPart, MemberKind, PartChoice, RunsMemory } from "../../tabTypes";
+import { RUNS, runsOf, settleRuns, unfinishedRuns } from "../flow/runsAlong";
+import type { AiMemory, HeavyPart, MemberKind, PartChoice, RunsAlong, RunsChoice } from "../../tabTypes";
 import { SCRATCH, SCRATCH_SEEN } from "./tabScratch";
 import { goesAlong, heavyParts } from "./tabWeight";
 
@@ -42,6 +42,8 @@ export interface ArchiveManifest {
   /** Every AI's conversation, those of the participants of unfinished workflow runs too; claude and codex: an archive with one of each. */
   memory?: (AgentMemory & { kind: Kind })[];
   claude?: AgentMemory; codex?: AgentMemory;
+  /** The unfinished workflow runs that stayed where the archive was made: what they are about. */
+  runsLeft?: string[];
   /** Files (besides state.json) whose paths into the tab's folder were written as "<duo>…" (the board's links, if any). */
   rebased?: string[];
 }
@@ -199,16 +201,34 @@ export const isCopy = (abs: string) => { try { return fs.statSync(path.join(abs,
 const RUNS_COPY = /^workflow\/runs\/\d+\/folder\//;
 const leftOut = (rel: string, name: string, abs: string) => (SKIP_ANY.has(name) && !RUNS_COPY.test(rel)) || SKIP_TOP.has(rel) || (!rel.includes("/") && isCopy(abs));
 
-/** The tab's files for an export: without the heavy folders left out; of the board's pictures (.duo/board/) only those its
+const isRuns = (rel: string) => rel === RUNS || rel.startsWith(`${RUNS}/`);
+
+/** The tab's files for an export: without the heavy folders left out, without the workflow runs if they are to stay; of the board's pictures (.duo/board/) only those its
  *  scene uses, and not the old-format copy of the scene kept when the board moved to picture files. */
-async function tabTree(dir: string, choice: PartChoice[] = []) {
-  const goes = goesAlong(choice);
+async function tabTree(dir: string, choice: PartChoice[] = [], runs: RunsChoice = "all") {
+  const part = goesAlong(choice), goes = (rel: string) => (isRuns(rel) ? runs === "all" : part(rel));
   const t = await walkTree(dir, leftOut), pics = `.duo/${BOARD_DIR}/`;
   let used = new Set<string>();
   try { used = boardUsed(fs.readFileSync(path.join(dir, ".duo", BOARD_SCENE), "utf8")); } catch { /* no board */ }
   const files = t.files.filter((f) => goes(f.rel) && f.rel !== `.duo/${BOARD_OLD}` && f.rel !== `.duo/${SCRATCH_SEEN}` && !/^\.duo\/state\.json\../.test(f.rel) && // (its spare copies)
      (!f.rel.startsWith(pics) || used.has(f.rel.slice(pics.length))));
-  return { files, dirs: t.dirs.filter((d) => goes(d.rel)), bytes: files.reduce((s, f) => s + f.size, 0) };
+  return { files, dirs: t.dirs.filter((d) => goes(d.rel)), bytes: sizeOf(files) };
+}
+const sizeOf = (list: { size: number }[]) => list.reduce((s, f) => s + f.size, 0);
+
+/** The conversations' files as they go into the archive, each once: Claude's subagents' talks and big tool results lie beside its own, in a folder named by the id. */
+async function memoryFiles(homes: AgentHomes, list: { kind: Kind; id: string; sub?: string }[], dir: string) {
+  const out: { memory: AgentMemory & { kind: Kind }; files: Item[] }[] = [];
+  for (const s of list) {
+    const file = findSession(homes, s, dir);
+    if (!file) continue;
+    const st = fs.statSync(file), rel = s.kind === "claude" ? `__focus/claude/${s.id}.jsonl` : `__focus/codex/${path.basename(file)}`;
+    if (out.some((x) => x.memory.file === rel)) continue;
+    const files: Item[] = [{ rel, abs: file, size: st.size, mtime: st.mtime, mode: st.mode }], extra = path.join(path.dirname(file), s.id);
+    if (s.kind === "claude" && fs.existsSync(extra)) for (const f of (await walkTree(extra, () => false)).files) files.push({ ...f, rel: `__focus/claude/${s.id}/${f.rel}` });
+    out.push({ memory: { kind: s.kind, session: s.id, at: st.mtimeMs, file: rel }, files });
+  }
+  return out;
 }
 
 /** The subscriptions are this computer's: elsewhere the tab's AIs work under the login they find there. So are the marks of an
@@ -222,53 +242,46 @@ const withoutSubs = (st: Record<string, unknown>) => {
     alarms: each(st.alarms, (a) => ({ ...a, at: undefined, warned: undefined, missed: undefined, ...(a.ai ? { ai: { ...a.ai, sub: undefined } } : {}) })) };
 };
 
-/** What an export of the tab takes: its files' bytes and count with every heavy folder, these folders, the bytes of .tmp that stay
- *  here, each of its AIs: whether its conversation can go along, and the same of its unfinished workflow runs. */
-export interface ExportInfo { bytes: number; files: number; tmp: number; parts: HeavyPart[]; ais: AiMemory[]; runs?: RunsMemory }
+/** What an export of the tab takes: its files' bytes and count with every heavy folder but without its workflow runs, these folders, the bytes of .tmp that stay
+ *  here, each of its AIs: whether its conversation can go along, the bytes of these (memory), and its workflow runs. */
+export interface ExportInfo { bytes: number; files: number; tmp: number; parts: HeavyPart[]; ais: AiMemory[]; memory: number; runs?: RunsAlong }
 export async function exportInfo(dir: string, homes: AgentHomes): Promise<ExportInfo> {
-  const list = await tabTree(path.resolve(dir));
+  dir = path.resolve(dir);
+  const tree = await tabTree(dir), [list, inRuns] = [tree.files.filter((f) => !isRuns(f.rel)), tree.files.filter((f) => isRuns(f.rel))];
   let st: Record<string, unknown> = {};
   try { st = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const ais = aisOf(st).map(({ kind, name, id, sub }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!findSession(homes, { kind, id, sub }, dir) }));
-  const { n, talks } = runsOf(dir), runs = talks.length ? { n, all: talks.length, goes: talksIn(dir).filter((x) => findSession(homes, x, dir)).length } : undefined;
+  const own = await memoryFiles(homes, sessionsOf(st), dir), others = (await memoryFiles(homes, talksIn(dir), dir)).filter((x) => !own.some((y) => y.memory.file === x.memory.file));
+  const weigh = (all: typeof own) => sizeOf(all.flatMap((x) => x.files));
+  const runs = inRuns.length ? { names: unfinishedRuns(dir), bytes: sizeOf(inRuns), files: inRuns.length,
+    all: runsOf(dir).talks.length, goes: talksIn(dir).filter((x) => findSession(homes, x, dir)).length, memory: weigh(others) } : undefined;
   const page = (st.result as { target?: unknown } | undefined)?.target, rel = typeof page === "string" && path.isAbsolute(page) ? path.relative(dir, page) : "";
   const keep = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : undefined;
-  return { bytes: list.bytes, files: list.files.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(list.files, keep), ais, runs };
+  return { bytes: sizeOf(list), files: list.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(list, keep), ais, memory: weigh(own), runs };
 }
 
 export interface ExportOptions {
   dir: string; out: string; title: string; withMemory: boolean; homes: AgentHomes; focusVersion: string;
   /** The heavy folders and whether each goes along; what is not named goes. */
   parts?: PartChoice[];
+  /** The workflow runs; by itself all of them. */
+  runs?: RunsChoice;
   onProgress?: (done: number, total: number) => void;
 }
 
 /** The tab's folder (and with memory, the agents' conversations) into the .zip at out: written beside it first, the
- *  finished file takes its name only at the end. */
-export async function exportTab(o: ExportOptions): Promise<{ bytes: number; files: number; skipped: number; ais: AiMemory[] }> {
+ *  finished file takes its name only at the end. left: the unfinished workflow runs that stay here. */
+export async function exportTab(o: ExportOptions): Promise<{ bytes: number; files: number; skipped: number; ais: AiMemory[]; left: string[] }> {
   const dir = path.resolve(o.dir), folder = path.basename(dir);
   let state: Record<string, unknown>;
   try { state = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const stateBuf = Buffer.from(JSON.stringify(rebaseOut(withoutSubs(state), dir)));
-  const list = await tabTree(dir, o.parts);
+  const runs = o.runs ?? "all", list = await tabTree(dir, o.parts, runs), left = runs === "none" ? unfinishedRuns(dir) : [];
   const manifest: ArchiveManifest = {
-    format: FORMAT, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir,
+    format: FORMAT, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir, ...(left.length ? { runsLeft: left } : {}),
   };
-  const memory: Item[] = [];
-  if (o.withMemory) {
-    for (const s of [...sessionsOf(state), ...talksIn(dir)]) {
-      const file = findSession(o.homes, s, dir);
-      if (!file) continue;
-      const st = fs.statSync(file), rel = s.kind === "claude" ? `__focus/claude/${s.id}.jsonl` : `__focus/codex/${path.basename(file)}`;
-      if (memory.some((m) => m.rel === rel)) continue;
-      (manifest.memory ??= []).push({ kind: s.kind, session: s.id, at: st.mtimeMs, file: rel });
-      memory.push({ rel, abs: file, size: st.size, mtime: st.mtime, mode: st.mode });
-      // Claude's subagents' talks and big tool results live beside it, in a folder named by the id
-      const extra = path.join(path.dirname(file), s.id);
-      if (s.kind === "claude" && fs.existsSync(extra))
-        for (const f of (await walkTree(extra, () => false)).files) memory.push({ ...f, rel: `__focus/claude/${s.id}/${f.rel}` });
-    }
-  }
+  const talks = o.withMemory ? await memoryFiles(o.homes, [...sessionsOf(state), ...(runs === "none" ? [] : talksIn(dir))], dir) : [], memory = talks.flatMap((x) => x.files);
+  if (talks.length) manifest.memory = talks.map((x) => x.memory);
   // the board goes byte for byte, unless it names files of the tab by their full path (those follow the new place)
   const rebased = new Map<string, Buffer>();
   for (const f of list.files) {
@@ -279,7 +292,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
     } catch { /* read with the rest */ }
   }
   if (rebased.size) manifest.rebased = [...rebased.keys()];
-  const total = list.bytes + memory.reduce((s, m) => s + m.size, 0);
+  const total = list.bytes + sizeOf(memory);
   let done = 0, skipped = 0, files = 0;
   const part = `${o.out}.part`;
   const zip = new yazl.ZipFile();
@@ -327,7 +340,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   let bytes = 0;
   try { bytes = fs.statSync(o.out).size; } catch { /* just written */ }
   const ais = aisOf(state).map(({ kind, name, id }) => ({ kind, name, memory: !!manifest.memory?.some((m) => m.kind === kind && m.session === id) }));
-  return { bytes, files, skipped, ais };
+  return { bytes, files, skipped, ais, left };
 }
 
 // ---------- import ----------
@@ -500,6 +513,8 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     const stateFile = path.join(staging, ".duo", "state.json");
     if (!fs.existsSync(stateFile)) throw new TransferError("notTab");
     if (left) notes.push({ code: "namesLeft", vars: { n: left } });
+    const stayed = (Array.isArray(m.runsLeft) ? m.runsLeft : []).filter((x) => typeof x === "string").slice(0, 40).map((x) => x.slice(0, 80));
+    if (stayed.length) notes.push({ code: "runsStayed", vars: { names: stayed.join(", ") } });
     // its place: the archive's folder name, never over an existing folder
     const base = path.join(o.root, folderName(m.folder));
     let dir = base;

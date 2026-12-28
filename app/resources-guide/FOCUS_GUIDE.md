@@ -108,10 +108,11 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   images, the result page and Claude's conversations are found there); **Delete…** (asks, naming it, its size,
   its unfinished workflow runs and who is at work; an open tab closes, the folder goes to the Recycle Bin); **Export…**. An open tab has no Move.
 - **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
-  folder with its chat, board, result and summary; `node_modules`, `.tmp`, temporary shots and version views stay out; above 2
-  GB it warns), the biggest folders with their sizes when there are any over 100 MB (an unticked one stays out; those that
+  folder with its chat, board, result and summary; `node_modules`, `.tmp`, temporary shots and version views stay out), how much it is before it
+  is packed, the AIs' memory counted in (above 2 GB it warns), and, when the tab has workflow runs, "Workflow runs" with the names of those that are not over. Unticked, only the scheme and the chat
+  go: the dialog names the runs that stay here, the card after the export and the one after the import in the other place say it again. Then come the biggest other folders with their sizes when there are any over 100 MB (an unticked one stays out; those that
   programs make anew, such as Unity's `Library` or a build's `obj`, are unticked at first; what a git repository in the tab has already
-  recorded of a folder goes with its `.git`) and the checkbox for the AIs' memory (on by default): their
+  recorded of a folder goes with its `.git`) and the checkbox for the AIs' memory with its size (on by default): their
   conversations go in too - the file then holds the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
   ChatGPT's do; Gemini's cannot be moved, and an AI without a saved conversation has none: these start from the chat's summary.
   The same holds for the participants of workflow runs that are not over (a line says how many of them keep their memory); one without it gets its task anew. Of finished and stopped runs only the files go.

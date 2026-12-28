@@ -51,8 +51,11 @@ export interface AlarmInfo {
 
 /** An AI of a tab in its export: whether its conversation goes into the archive. */
 export interface AiMemory { kind: MemberKind; name: string; memory: boolean }
-/** The workflow runs of a tab that are not over (n): how many participants of them have a conversation, and with how many it can go along. */
-export interface RunsMemory { n: number; all: number; goes: number }
+/** The workflow runs of a tab in its export. names: what those that are not over are about; bytes, files: of all runs; all: how many
+ *  participants of those not over have a conversation, goes: with how many it can go along, memory: its bytes. */
+export interface RunsAlong { names: string[]; bytes: number; files: number; all: number; goes: number; memory: number }
+/** What of them goes: nothing or everything. */
+export type RunsChoice = "none" | "all";
 /** A heavy folder of a tab (path from the tab's folder, with "/"). remade: programs make it anew. */
 export interface HeavyPart { path: string; bytes: number; files: number; remade: boolean }
 /** The export's choice: whether a heavy folder goes along. */

@@ -10,8 +10,10 @@ import { aiOfSeat } from "./graph";
 /** A run as run.ts keeps it, as far as it matters here. */
 interface Kept { title?: string; name?: string; run: FlowRun; scheme: FlowScheme; talks?: Record<string, { session?: string; sub?: string }>; folder?: Record<string, string> }
 
+/** The folder of the runs, from the tab's. */
+export const RUNS = "workflow/runs";
 function unfinished(dir: string): { at: string; d: Kept }[] {
-  const root = path.join(dir, "workflow", "runs");
+  const root = path.join(dir, RUNS);
   let all: string[] = [];
   try { all = fs.readdirSync(root).filter((n) => /^\d+$/.test(n)); } catch { /* the tab has none */ }
   return all.flatMap((n) => {

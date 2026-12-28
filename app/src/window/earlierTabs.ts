@@ -5,12 +5,12 @@ import { lang, t } from "./i18n.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { h, named } from "./helpers.js";
 import { familyName, llmIcon } from "./llmIcons.js";
-import type { AiMemory, HeavyPart, PartChoice, RunsMemory } from "../tabTypes.js";
+import type { AiMemory, HeavyPart, PartChoice, RunsAlong, RunsChoice } from "../tabTypes.js";
 
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
 export interface EarlierTab { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
 
-interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[]; runs?: RunsMemory }
+interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[]; memory?: number; runs?: RunsAlong }
 
 export interface EarlierTabsApi {
   earlierTabs(): Promise<EarlierTab[]>;
@@ -23,11 +23,11 @@ export interface EarlierTabsApi {
   /** Asks for the place itself; {} = cancelled. */
   earlierTabMove(dir: string): Promise<{ dir?: string; error?: string }>;
   earlierTabDelete(dir: string): Promise<{ error?: string }>;
-  /** What an export takes: the files' bytes and count (without node_modules and temporary shots), its heavy folders (counted in
-   *  them), the bytes of the folder for temporary things that stay here, its AIs and its unfinished workflow runs. */
+  /** What an export takes: the files' bytes and count (without node_modules, temporary shots and the workflow runs), its heavy folders
+   *  (counted in them), the bytes of the folder for temporary things that stay here, its AIs, the bytes of their conversations and the runs. */
   tabExportInfo(dir: string): Promise<ExportInfo & { error?: string }>;
   /** Asks for the place itself; {} = cancelled. job: the progress events' id. */
-  tabExport(dir: string, withMemory: boolean, parts: PartChoice[], job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
+  tabExport(dir: string, withMemory: boolean, parts: PartChoice[], runs: RunsChoice, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }>;
   /** Asks for the .zip and reads it (not unpacked); {} = cancelled. */
   tabImportPick(): Promise<{ file?: string; title?: string; bytes?: number; memory?: boolean; error?: string }>;
   tabImport(file: string, job: string): Promise<{ dir?: string; title?: string; notes?: string[]; error?: string }>;
@@ -217,40 +217,48 @@ const BIG = 2 * 1024 * 1024 * 1024;
 
 /** The export's question: what goes in - which of the heavy folders (what programs make anew is left out unless ticked), with
  *  or without the AIs' memory (a line for each of them). undefined = cancelled. */
-interface ExportChoice { memory: boolean; parts: PartChoice[] }
+interface ExportChoice { memory: boolean; parts: PartChoice[]; runs: RunsChoice }
 function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");
     const box = h("div", "dlg");
     const what = h("p", "dlg-note"), long = h("p", "dlg-err", t("transfer.exportBig")), heavy = h("div", "export-parts");
     const parts = (info.parts ?? []).map((x) => ({ ...x, on: !x.remade }));
+    const runs = info.runs, names = runs?.names.join(", ") ?? "";
+    /** A line with a tick: what it is of, a word beside it, its size. */
+    const ticked = (on: boolean, text: string, size: number, set: (on: boolean) => void, note = "") => {
+      const line = h("label", "export-part"), tick = h("input") as HTMLInputElement, name = h("span", "export-path", text);
+      tick.type = "checkbox";
+      tick.checked = on;
+      tick.addEventListener("change", () => { set(tick.checked); draw(); });
+      name.title = text;
+      line.append(tick, name, h("small", "", note), h("span", "export-size", fmtBytes(size)));
+      return line;
+    };
+    let take: RunsChoice = "all";
+    const flows = h("div", "export-parts"), about = h("p", "export-runs");
+    if (runs) flows.append(ticked(true, t("transfer.runs"), runs.bytes, (on) => { take = on ? "all" : "none"; }), about);
     const count = () => {
-      const left = parts.filter((x) => !x.on), bytes = left.reduce((n, x) => n - x.bytes, info.bytes ?? 0);
-      what.textContent = t("transfer.exportWhat", { size: fmtBytes(bytes), n: left.reduce((n, x) => n - x.files, info.files ?? 0) });
+      const left = parts.filter((x) => !x.on), along = take === "all" ? runs : undefined, files = left.reduce((n, x) => n - x.files, info.files ?? 0) + (along?.files ?? 0);
+      const bytes = left.reduce((n, x) => n - x.bytes, info.bytes ?? 0) + (along?.bytes ?? 0) + (mem.checked ? memory() : 0);
+      what.textContent = t("transfer.exportWhat", { size: fmtBytes(bytes), n: files });
       long.hidden = bytes <= BIG;
     };
-    for (const x of parts) {
-      const line = h("label", "export-part"), tick = h("input") as HTMLInputElement;
-      tick.type = "checkbox";
-      tick.checked = x.on;
-      tick.addEventListener("change", () => { x.on = tick.checked; count(); });
-      const name = h("span", "export-path", x.path);
-      name.title = x.path;
-      line.append(tick, name, h("small", "", x.remade ? t("transfer.exportRemade") : ""), h("span", "export-size", fmtBytes(x.bytes)));
-      heavy.append(line);
-    }
-    count();
+    for (const x of parts) heavy.append(ticked(x.on, x.path, x.bytes, (on) => { x.on = on; }, x.remade ? t("transfer.exportRemade") : ""));
     box.append(h("h2", "", t("transfer.exportQ", { title: p.title })), what);
+    if (runs) box.append(flows);
     if (parts.length) box.append(h("p", "dlg-note", t("transfer.exportHeavy")), heavy);
     if (info.tmp) box.append(h("p", "dlg-note", t("transfer.exportTmp", { size: fmtBytes(info.tmp) })));
     box.append(long);
     const row = h("label", "upd-auto");
     const mem = h("input") as HTMLInputElement;
     mem.type = "checkbox";
-    const ais = info.ais ?? [], runs = info.runs, has = ais.some((a) => a.memory) || !!runs?.goes;
+    const ais = info.ais ?? [], has = ais.some((a) => a.memory) || !!runs?.goes, heft = h("span", "export-size");
+    /** The bytes of the conversations; those of the participants of runs go with the runs. */
+    const memory = () => (info.memory ?? 0) + (runs && take !== "none" ? runs.memory : 0);
     mem.checked = has;
     mem.disabled = !has;
-    row.append(mem, h("span", "", t("transfer.exportMemory")));
+    row.append(mem, h("span", "", t("transfer.exportMemory")), heft);
     const lines = h("div", "export-ais"), flow = h("p", "dlg-note");
     const draw = () => {
       lines.replaceChildren(...ais.flatMap((a) => {
@@ -258,7 +266,14 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
         return [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), h("span", goes ? "" : "stays",
           t(goes ? "transfer.aiGoes" : a.memory ? "transfer.aiWithout" : a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone"))];
       }));
-      if (runs) flow.textContent = t(!mem.checked || !runs.goes ? "transfer.runsNone" : runs.goes < runs.all ? "transfer.runsSome" : "transfer.runsGo", { ...runs });
+      heft.textContent = has ? fmtBytes(memory()) : "";
+      flow.hidden = !runs?.all || take === "none";
+      if (runs) flow.textContent = t(!mem.checked || !runs.goes ? "transfer.runsNone" : runs.goes < runs.all ? "transfer.runsSome" : "transfer.runsGo", { n: runs.names.length, all: runs.all, goes: runs.goes });
+      const stay = take === "none" && !!names;
+      about.hidden = !names;
+      about.classList.toggle("stays", stay);
+      about.textContent = t(stay ? "transfer.runsStay" : "transfer.runsOpen", { names });
+      count();
     };
     draw();
     mem.addEventListener("change", draw);
@@ -279,7 +294,7 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
     };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } };
     document.addEventListener("keydown", key, true);
-    ok.addEventListener("click", () => done({ memory: mem.checked, parts: parts.map(({ path, on }) => ({ path, on })) }));
+    ok.addEventListener("click", () => done({ memory: mem.checked, parts: parts.map(({ path, on }) => ({ path, on })), runs: take }));
     no.addEventListener("click", () => done());
     back.addEventListener("mousedown", (e) => { if (e.target === back) done(); });
     ok.focus();
@@ -338,7 +353,7 @@ export async function exportTab(api: EarlierTabsApi, p: EarlierTab) {
   const choice = await askExport(p, info);
   if (!choice) return;
   const card = transferCard(api, t("transfer.exporting", { title: p.title }));
-  const r = await api.tabExport(p.dir, choice.memory, choice.parts, card.job);
+  const r = await api.tabExport(p.dir, choice.memory, choice.parts, choice.runs, card.job);
   if (r.error) card.end(r.error, { error: true });
   else if (!r.file) card.end(t("transfer.cancelled"));
   else card.end(t("transfer.exported", { title: p.title, size: fmtBytes(r.bytes) }), { notes: r.notes, file: r.file });

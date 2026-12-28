@@ -62,6 +62,33 @@ test("a copy on the same computer leaves the conversations to the first tab, and
   assert.deepEqual([st.paused, st.off, st.autoHold, st.autoLet], [{ m2: true }, {}, undefined, undefined]);
 });
 
+test("workflow runs go by themselves: whole or not at all, and then it is said", async () => {
+  const from = path.join(tmp, "runs", "2030-01-03-1200"), out = (n) => path.join(tmp, `runs-${n}.zip`), at = (no, rel) => path.join(from, "workflow", "runs", String(no), rel);
+  const lay = (no, rel, text) => { fs.mkdirSync(path.dirname(at(no, rel)), { recursive: true }); fs.writeFileSync(at(no, rel), text); };
+  const ai = (name, memory) => ({ name, kind: "codex", prompt: "", ...(memory ? { memory } : {}) }), square = (id, who) => ({ id, who, what: "", shows: [] }), session = "aaaaaaaa-1111-2222-3333-444444444444";
+  const scheme = { block: "", input: "Task", parcels: [], ais: [ai("Cid"), ai("Bob", "call")], squares: [square("Cid/models", "Cid"), square("Bob/looks", "Bob"), square("/Look", "")], arrows: [] };
+  const call = (id, q, state = "done") => ({ id, square: q, n: 1, came: [], shows: [], state, at: id, askedAt: id }), given = (no, rel) => ({ no: 1, parcel: "Work", from: "", text: "", round: 1, at: 1, files: [{ name: "x", path: `workflow\\runs\\${no}\\${rel.replace(/\//g, "\\")}`, kind: "any", size: 1 }] });
+  const kept = (no, title, state) => {
+    lay(no, "run.json", JSON.stringify({ v: 2, name: "Lamp", title, scheme, talks: { Cid: { session } }, run: { no, state, at: 1, givens: [given(no, "call-1/out/lamp.glb")], calls: [call(1, "Cid/models"), call(2, "Bob/looks"), call(3, "Cid/models"), call(4, "/Look", state === "done" ? "done" : "open")], counts: {}, boxes: {} } }));
+    for (const rel of ["call-1/out/lamp.glb", "call-1/out/try.blend", "call-1/tries/a.png", "call-2/note.txt", "call-3/work.blend", "input/task.png", "case-3.md"]) lay(no, rel, "0123456789");
+  };
+  kept(1, "Red", "running"); kept(2, "Blue", "done");
+  fs.mkdirSync(path.join(from, ".duo"), { recursive: true });
+  fs.writeFileSync(path.join(from, ".duo", "state.json"), JSON.stringify({ msgs: [], members: [] }));
+  const day = path.join(homes.codexHome, "sessions", "2030", "01", "03");
+  fs.mkdirSync(day, { recursive: true });
+  fs.writeFileSync(path.join(day, `rollout-2030-01-03T12-00-00-${session}.jsonl`), "{}\n");
+  const info = await exportInfo(from, homes);
+  assert.deepEqual([info.files, info.memory, info.runs.names, info.runs.files, info.runs.all, info.runs.goes, info.runs.memory], [1, 0, ["Red"], 16, 1, 1, 3]);
+
+  const go = async (runs) => { await exportTab({ dir: from, out: out(runs), title: "Runs", withMemory: true, runs, homes, focusVersion: "0.0.0" }).then((x) => { go.left = x.left; }); const back = await importTab({ zip: out(runs), root: path.join(tmp, `runs-${runs}`), homes }); return { ...back, memory: (await peekTab(out(runs))).memory }; };
+  const list = (dir, no) => { const base = path.join(dir, "workflow", "runs", String(no)); return fs.existsSync(base) ? fs.readdirSync(base, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(base, path.join(e.parentPath, e.name)).replace(/\\/g, "/")).sort() : undefined; };
+  const all = await go("all");
+  assert.deepEqual([list(all.dir, 1).length, go.left, all.memory], [8, [], true]);
+  const none = await go("none");
+  assert.deepEqual([list(none.dir, 1), go.left, none.memory, none.notes], [undefined, ["Red"], false, [{ code: "runsStayed", vars: { names: "Red" } }]]);
+});
+
 test("what is no tab is refused", async () => {
   const empty = path.join(tmp, "empty");
   fs.mkdirSync(empty);

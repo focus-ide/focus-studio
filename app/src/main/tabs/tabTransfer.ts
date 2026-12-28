@@ -9,7 +9,7 @@ import { log } from "../core/log";
 import { keepRuns } from "../flow/run";
 import { downloads } from "../core/downloads";
 import { tr } from "../core/strings";
-import type { PartChoice } from "../../tabTypes";
+import type { PartChoice, RunsChoice } from "../../tabTypes";
 import { claudeHome, codexHome, subDir, subs } from "../members/subscriptions";
 import * as TabArchive from "./tabArchive";
 import { folderNameFor, tabOfFolder, isEarlierTab } from "./earlierTabs";
@@ -58,7 +58,7 @@ async function earlierTabExportInfo(dir: string): Promise<Partial<TabArchive.Exp
 
 /** Export: the place is asked (Downloads, "<title>.zip"), then the tab's folder goes into it; an open one too (it is only
  *  read). {} = cancelled. */
-async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[], job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }> {
+async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[], runs: RunsChoice, job: string): Promise<{ file?: string; bytes?: number; notes?: string[]; error?: string }> {
   const d = path.resolve(dir);
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
   flushState(d);
@@ -73,13 +73,14 @@ async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[]
   if (projectKey(out).startsWith(projectKey(d) + path.sep)) return { error: tr("transfer.exportInside") };
   flushState(d);
   try {
-    const x = await TabArchive.exportTab({ dir: d, out, title, withMemory, parts, homes: agentHomes(), focusVersion: app.getVersion(), onProgress: transferProgress(job) });
+    const x = await TabArchive.exportTab({ dir: d, out, title, withMemory, parts, runs, homes: agentHomes(), focusVersion: app.getVersion(), onProgress: transferProgress(job) });
     transferFiles.add(out);
     const notes: string[] = [];
+    if (x.left.length) notes.push(tr("transfer.runsLeft", { names: x.left.join(", ") }));
     if (x.skipped) notes.push(tr("transfer.skipped", { n: x.skipped }));
     const left = x.ais.filter((a) => !a.memory).map((a) => `${{ claude: "Claude", codex: "GPT", gemini: "Gemini" }[a.kind]} ${a.name}`.trim());
     if (withMemory && left.length) notes.push(tr("transfer.noMemoryOf", { who: left.join(", ") }));
-    log(`a tab exported: ${d} -> ${out} (${x.bytes} bytes, ${x.files} files${parts.some((p) => !p.on) ? `, without ${parts.filter((p) => !p.on).map((p) => p.path).join(", ")}` : ""}${withMemory ? `, memory: ${x.ais.map((a) => `${a.kind} ${a.memory}`).join(", ")}` : ""})`);
+    log(`a tab exported: ${d} -> ${out} (${x.bytes} bytes, ${x.files} files${parts.some((p) => !p.on) ? `, without ${parts.filter((p) => !p.on).map((p) => p.path).join(", ")}` : ""}, workflow runs: ${runs}${withMemory ? `, memory: ${x.ais.map((a) => `${a.kind} ${a.memory}`).join(", ")}` : ""})`);
     return { file: out, bytes: x.bytes, notes };
   } catch (e) {
     log(`a tab's export failed: ${e}`);
@@ -116,8 +117,8 @@ async function importFromZip(file: string, job: string): Promise<{ dir?: string;
 
 export function registerTransferIpc() {
   ipcMain.handle("tab-export-info", (_e, dir: string) => earlierTabExportInfo(String(dir)));
-  ipcMain.handle("tab-export", (_e, dir: string, withMemory: boolean, parts: unknown, job: string) => exportToZip(String(dir), !!withMemory,
-    (Array.isArray(parts) ? parts : []).map((x) => ({ path: String(x?.path ?? ""), on: x?.on === true })).filter((x) => x.path), String(job)));
+  ipcMain.handle("tab-export", (_e, dir: string, withMemory: boolean, parts: unknown, runs: unknown, job: string) => exportToZip(String(dir), !!withMemory,
+    (Array.isArray(parts) ? parts : []).map((x) => ({ path: String(x?.path ?? ""), on: x?.on === true })).filter((x) => x.path), runs === "none" ? "none" : "all", String(job)));
   ipcMain.handle("tab-import-pick", () => pickArchive());
   ipcMain.handle("tab-import", (_e, file: string, job: string) => importFromZip(String(file), String(job)));
   ipcMain.handle("tab-transfer-reveal", (_e, file: string) => { if (transferFiles.has(String(file))) shell.showItemInFolder(String(file)); });
