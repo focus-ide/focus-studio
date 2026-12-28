@@ -129,8 +129,17 @@ function writer(source) {
     s.input = retain(s.input);
     s.output = retain(s.output);
   }
+  const copies = new Map();
+  /** What was written for these numbers with this key before (two meshes with one set of vertices and the same cuts share them), or what make() writes now. */
+  function once(key, numbers, make) {
+    const list = copies.get(key) ?? [], was = list.find(x => x.numbers.length === numbers.length && x.numbers.every((v, i) => v === numbers[i]));
+    if (was) return was.id;
+    const id = make();
+    copies.set(key, [...list, { numbers, id }]);
+    return id;
+  }
   const finish = () => { doc.buffers[0].byteLength = size; return assemble(doc, blocks); };
-  return { doc, put, retain, finish };
+  return { doc, put, retain, once, finish };
 }
 
 function copyVertices(w, bin, s, used) {
@@ -162,10 +171,12 @@ export function rewriteGLB(source, parts, change) {
       continue;
     }
     const { used, ids, add = {}, drop = [] } = now, Index = used.length < 65536 ? Uint16Array : Uint32Array;
-    const bufferView = w.put(new Uint8Array(Index.from(ids).buffer), { target: 34963 });
-    p.indices = w.doc.accessors.push({ bufferView, type: "SCALAR", count: ids.length, componentType: Index === Uint16Array ? 5123 : 5125 }) - 1;
-    const replace = (to, from) => {
-      for (const k of Object.keys(to)) if (drop.includes(k)) delete to[k]; else if (!add[k] || to !== p.attributes) to[k] = copyVertices(w, source.bin, from[k], used);
+    p.indices = w.once(Index, ids, () => {
+      const bufferView = w.put(new Uint8Array(Index.from(ids).buffer), { target: 34963 });
+      return w.doc.accessors.push({ bufferView, type: "SCALAR", count: ids.length, componentType: Index === Uint16Array ? 5123 : 5125 }) - 1;
+    });
+    const replace = (to, from) => { // (what a morph target adds to numbers that are gone goes with them)
+      for (const k of Object.keys(to)) if (drop.includes(k) || add[k]) delete to[k]; else to[k] = w.once(from[k].a, used, () => copyVertices(w, source.bin, from[k], used));
     };
     replace(p.attributes, part.attrs);
     for (const [k, data] of Object.entries(add)) {
