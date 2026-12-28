@@ -141,7 +141,10 @@ const inHands = new Map<string, Set<string>>();
 export const flowHold = (id: string, ids: string[]) => { inHands.set(id, new Set(ids)); };
 /** Silence before this moment is not counted: the computer slept. */
 let wokeAt = 0;
-onWake(() => { wokeAt = Date.now(); });
+onWake(() => {
+  wokeAt = Date.now();
+  for (const f of flows.values()) for (const l of running(f)) for (const c of allCalls(l)) if (c.state === "open" && squareOfCall(l, c).wait) c.term = { ...c.term, from: wokeAt }; // (the user was away with it: they get their time anew)
+});
 
 /** Over runs that stay on view, and how many of them with their AIs' consoles; that much later than the user's answer another copy that waits for them comes into view. */
 const MOST_OVER = 12, WITH_CONSOLES = 3, FOLLOW_MS = 900;
@@ -1063,7 +1066,9 @@ function look(l: Live) {
   for (const m of l.workers.values()) if (!openOf(l, m)) curb(m); // it goes on after its parcel
   for (const c of allCalls(l)) { // the user did not answer for as long as the scheme waits
     const w = c.state === "open" ? squareOfCall(l, c).wait : undefined;
-    if (w && Date.now() - (c.askedAt ?? 0) > w.ms && !l.taking.has(c.id)) { tell(l, "flow.waited", { square: squareName(l, c), parcel: w.then }, { quiet: true, chat: true }); void take(l, c, { parcel: w.then }); return; }
+    if (!w || c.term?.no !== undefined || l.taking.has(c.id) || Date.now() - (c.term?.from ?? c.askedAt ?? 0) <= w.ms) continue;
+    const square = squareName(l, c), not = (why: string) => { if (c.state !== "open" || l.r.state !== "running") return; c.term = { ...c.term, no: why }; tell(l, "flow.waitedNot", { square, parcel: w.then, why }, { quiet: true, chat: true }); save(l); show(l.tab.id); };
+    void take(l, c, { parcel: w.then }, { taken: () => tell(l, "flow.waited", { square, parcel: w.then }, { quiet: true, chat: true }) }).then((why) => { if (why) not(why); }, (e) => not(e instanceof Error ? e.message : String(e)));
   }
   const next = todo(l);
   for (const c of next) hurry(l, c);
@@ -1077,7 +1082,7 @@ function look(l: Live) {
         continue;
       }
       c.trouble = undefined;
-      memberSend(m, goOnWords(c, `Your usage limit renewed.${a.more ? ` The one who leads the workflow adds: ${a.more}\n` : ""}`));
+      memberSend(m, goOnWords(c, `Your usage limit renewed.${a.more ? ` The one who leads the workflow adds: ${a.more}\n` : ""}`, afresh(l, c, m, a)));
       a.nudged = a.until = a.more = undefined;
       startMember(m, true);
       show(l.tab.id);
@@ -1360,10 +1365,12 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   return `Taken as the user's answer: [${a.parcel}]${what}.${l.unsaved ? UNSAVED : ""}`;
 }
 
+/** The whole call, for one that is switched off and has no conversation to go on with. */
+const afresh = (l: Live, c: FlowCall, m: Member, a: Ask) => (!m.pty && conversationAt(m) === undefined ? wordsOf(l, c, m, a) : undefined);
 /** The word of the one who leads to a participant that stands; one that has no conversation any more gets the whole call with it. */
 function answered(l: Live, c: FlowCall, m: Member, a: Ask, text: string) {
   tells(c, [text]);
-  memberSend(m, answerWords(c, text, !m.pty && conversationAt(m) === undefined ? wordsOf(l, c, m, a) : undefined));
+  memberSend(m, answerWords(c, text, afresh(l, c, m, a)));
   m.worker!.rested = undefined;
   startMember(m, true);
 }

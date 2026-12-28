@@ -1142,6 +1142,8 @@
   "flow.new": "новое",
   "flow.waitLeft": "Через {time} сам нажмёт «{parcel}»",
   "flow.waitOver": "Срок вышел, сейчас сам нажмёт «{parcel}»",
+  "flow.waitNot": "Срок вышел, но «{parcel}» само не принялось: {why} Шаг ждёт вас.",
+  "flow.waitedNot": "Workflow «{name}»: в «{square}» ответа не было дольше срока, но «{parcel}» само не принялось: {why} Шаг ждёт человека.",
   "flow.waited": "Workflow «{name}»: в «{square}» ответа не было дольше срока, дальше само пошло «{parcel}»",
   "flow.hidden": "Скрыто до конца запуска",
   "flow.through": "готово {no} из {all}",

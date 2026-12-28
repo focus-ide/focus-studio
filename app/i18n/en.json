@@ -1142,6 +1142,8 @@
   "flow.new": "new",
   "flow.waitLeft": "In {time} it presses \"{parcel}\" by itself",
   "flow.waitOver": "The time is over, now it presses \"{parcel}\" by itself",
+  "flow.waitNot": "The time is over, but \"{parcel}\" was not taken by itself: {why} The step waits for you.",
+  "flow.waitedNot": "Workflow “{name}”: no answer in {square} for as long as it waits, and [{parcel}] could not go on by itself: {why} The step waits for the user.",
   "flow.waited": "Workflow “{name}”: no answer in {square} for as long as it waits, [{parcel}] goes on by itself",
   "flow.hidden": "Hidden until the run ends",
   "flow.through": "{no} of {all} are through",

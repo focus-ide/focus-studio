@@ -1850,8 +1850,49 @@ test("a participant at its limit goes through the three steps of the chat's AIs:
     limits[aiKey(ann)] = { five: { pct: 1, resets: Date.now() / 1000 + 18_000 } };
     told.length = 0;
     run.flowLimits();
-    assert.match(told.at(-1)[1], /Your usage limit renewed/);
+    assert.match(told.at(-1)[1], /Your usage limit renewed[^]*The call once more:\n\n\[Focus workflow\] Call 101/); // it was switched off, and has no conversation to go on with
   } finally { delete limits[aiKey(ann)]; run.stopRun("lim"); }
+});
+
+test("the time for an answer: anew after the computer slept; what is not taken then is said once and waits for the user", async () => {
+  const t = addTab("late1", [["m1", "claude", "John"]]), now = Date.now, chat = () => tabState("late1").msgs.map((m) => m.text).filter((x) => /for as long as it waits/.test(x));
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Late.ts"), `export default (flow) => {
+  const block = flow.block("Late"), task = block.input("Task", { text: true }), late = block.parcel("Late");
+  const reads = block.person.does("reads", { wait: "30m", then: late });
+  block.arrow(block.start, reads, task); block.arrow(reads, block.end, late);
+};`);
+  const l = await run.startRun(t, "Late", "m1", { text: "x", files: [] }), c = l.r.calls[0];
+  try {
+    main("core/asleep").lookAtClock();
+    Date.now = () => now() + 8 * 3600_000;
+    run.flowLimits();
+    assert.deepEqual([c.state, c.term.from > now() + 7 * 3600_000, chat()], ["open", true, []]);
+    l.s.squares[0].checks = true;
+    l.scheme.code = async () => ({ value: "not today" });
+    c.term.from -= 31 * 60_000;
+    for (let i = 0; i < 3; i++) { run.flowLimits(); await turn(); }
+    assert.deepEqual([c.state, c.term.no, chat().length], ["open", "not today", 1]);
+    assert.match(chat()[0], /\[Late\] could not go on by itself: not today/);
+    l.s.squares[0].checks = undefined;
+    assert.equal(await run.giveByPerson("late1", c.id, { parcel: "Late" }), "");
+  } finally { Date.now = now; }
+  assert.equal(l.r.state, "done");
+});
+
+test("a remark beside an empty decision is not the work: of a thing the model goes on, not a file with \"ok\"", () => {
+  const { gathered, openEach, feed } = main("flow/each"), { scheme: s, faults } = scheme(`  const list = block.input("List", { text: true }), made = block.parcel("Made", { files: 1 }), redo = block.parcel("Redo", { text: true }), ok = block.parcel("Ok");
+  const all = block.each("Things", { of: list }, (one) => { const w = one.ai("claude", { name: "Ann", prompt: "a" }).does("makes"), u = one.person.does("looks"); one.arrow(one.start, w, one.item); one.arrow(w, u, made); one.arrow(u, w, redo, { button: "Redo" }); one.arrow(u, one.end, ok, { button: "Take" }); });
+  block.arrow(block.start, all, list); block.arrow(all, block.end, all.all);`);
+  assert.deepEqual(faults, []);
+  const r = begin(s, 1, { text: "Cap", files: [] }, 1), call = toAsk(s, r)[0], inner = s.squares[0].each.scheme, model = { name: "cap.glb", path: "cap.glb", kind: "model", size: 1 };
+  openEach(s, r, call);
+  feed(s, r, call, 1);
+  const its = call.subs[0].run, next = (gift) => { const c = toAsk(inner, its)[0]; c.state = "open"; give(inner, its, c, gift); };
+  next({ parcel: "Made", files: [model] });
+  next({ parcel: "Ok", text: "ok" });
+  const out = gathered(s, r, call, () => { throw new Error("no file of words"); }, 1);
+  assert.deepEqual([out.files.map((f) => f.name), out.parts[0].text], [["cap.glb"], "[Ok]: ok"]);
 });
 
 test("of a team that speaks blind first each has one word, and it says something; one at its limit before the call began is left out", async () => {

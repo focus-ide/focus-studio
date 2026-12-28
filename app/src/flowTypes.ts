@@ -85,6 +85,8 @@ export interface FlowCall {
   id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; stale?: number[]; state: "waiting" | "open" | "done"; at: number;
   /** Up to which of the user's words each of its participants took them into account. */
   basis?: Record<string, number>;
+  /** Of the user's square with a time for the answer. from: it is counted from here (the computer slept); no: what was to go on by itself was not taken, for this reason, so it waits for the user alone. */
+  term?: { from?: number; no?: string };
   /** What an AI was told in it beside the parcels, by the scheme's code and by the one who leads. */
   told?: { note?: string; refs?: { path: string }[] };
   askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number; /** Of a team: with whom. */ who?: string };
