@@ -67,11 +67,13 @@ export function feed(s: FlowScheme, r: FlowRun, c: FlowCall, now = Date.now()) {
 }
 
 const newest = (l: FlowGiven[]) => l.reduce<FlowGiven | undefined>((a, b) => (!a || b.no > a.no ? b : a), undefined), holds = (g: FlowGiven) => !!g.text || !!g.files.length;
+/** By its declaration it holds nothing: "Good", "Accepted". Words that come with it are a remark, never the work. */
+const sign = (s: FlowScheme, g: FlowGiven) => { const c = parcelOf(s, g.parcel)?.content; return !!c && !c.text && !c.files && !c.pick && !c.folder; };
 /** The work a parcel speaks of: behind answers that were brought together it is what was checked, behind a mere sign ("Good") what came to the one who gave it. */
 function workOf(s: FlowScheme, r: FlowRun, g: FlowGiven): FlowGiven {
   const q = squareOf(s, g.from);
   if (q?.code?.join) return newest(checkedBy(s, q).flatMap((p) => lastOf(r, p) ?? [])) ?? g;
-  return holds(g) ? g : workBefore(s, r, g) ?? g;
+  return holds(g) && !sign(s, g) ? g : workBefore(s, r, g) ?? g;
 }
 const workBefore = (s: FlowScheme, r: FlowRun, g: FlowGiven) => callOf(r, g.call ?? 0)?.came.flatMap((y) => givenOf(r, y.given) ?? []).map((y) => workOf(s, r, y)).filter(holds).at(-1);
 
@@ -83,7 +85,7 @@ export function gathered(s: FlowScheme, r: FlowRun, c: FlowCall, texts: (key: st
   const made: FlowPart[] = subs.map((x) => {
     const run = x.run!, g = run.givens.at(-1)!, out = each.scheme.arrows.filter((y) => y.from === g.from && y.parcel === g.parcel);
     // a refusal that went past its valve speaks of the work too, and goes with it
-    const over = !out.some((y) => y.to === "end"), work = workOf(each.scheme, run, g), last = over && work === g ? workBefore(each.scheme, run, g) ?? g : work, said = over && last !== g ? textOf(g) : "";
+    const over = !out.some((y) => y.to === "end"), work = workOf(each.scheme, run, g), last = over && work === g ? workBefore(each.scheme, run, g) ?? g : work, said = last !== g && (over || sign(each.scheme, g)) ? textOf(g) : "";
     const text = [last.text, ...(said ? [`[${g.parcel}]: ${said}`] : [])].filter(Boolean).join("\n\n");
     return { key: x.key, text, files: last.files.length ? last.files : [texts(x.key, text)] };
   });

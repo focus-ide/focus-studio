@@ -50,11 +50,10 @@ export class Attached {
   }
 
   get files(): AttachedFile[] { return this.items.map(({ path, media }) => ({ path, ...(media ? { media } : {}) })); }
-  /** Waits for the clips that are still being prepared. */
+  /** Waits for what is still being saved or prepared. */
   async ready() {
-    if (!this.preparing.size) return;
-    this.say(t("chat.preparing"));
-    await Promise.allSettled([...this.preparing]);
+    if (this.preparing.size) this.say(t("chat.preparing"));
+    while (this.preparing.size) await Promise.allSettled([...this.preparing]);
   }
   /** What a draft had. A picture that is not there any more goes. */
   restore(files: AttachedFile[]) {
@@ -71,13 +70,13 @@ export class Attached {
     this.shown();
   }
 
-  async add(files: File[]) {
+  add(files: File[]): Promise<void> { return this.waited(this.addAll(files)); }
+  private waited<T>(job: Promise<T>): Promise<T> { this.preparing.add(job); void job.catch(() => undefined).then(() => this.preparing.delete(job)); return job; }
+  private async addAll(files: File[]) {
     for (const f of files) {
       if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) await this.addImage(f);
       else if (/^(audio|video)\//.test(f.type) || MEDIA_FILE.test(f.name)) {
-        const job = this.addClip(f).catch(() => this.say(t("chat.badMedia", { name: f.name })));
-        this.preparing.add(job);
-        void job.finally(() => this.preparing.delete(job));
+        void this.waited(this.addClip(f).catch(() => this.say(t("chat.badMedia", { name: f.name }))));
       } else {
         const p = this.api.pathForFile(f);
         if (p) { if (this.other) await this.other(p); else this.showFile(p, f.name); }
@@ -181,8 +180,8 @@ export class Attached {
     img.src = fileUrl(file);
     el.append(img);
     this.root.appendChild(el);
-    this.shown();
     this.keep({ path: file, el }, t("chat.removeImage"));
+    this.shown(); // (whoever hears of it looks at what is kept)
   }
   /** Any other file, by its name. */
   private showFile(file: string, name: string) {
@@ -192,7 +191,7 @@ export class Attached {
     el.title = name;
     el.append(label);
     this.root.appendChild(el);
-    this.shown();
     this.keep({ path: file, el }, t("flow.fileOff"));
+    this.shown();
   }
 }
