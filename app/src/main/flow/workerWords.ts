@@ -1,7 +1,7 @@
 // What a participant of a workflow is told: its rules at the start, each call, a reminder.
 import * as path from "path";
 import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowSay, FlowScheme } from "../../flowTypes";
-import type { MemberKind } from "../../tabTypes";
+import type { LimitKind, MemberKind } from "../../tabTypes";
 import { asked, before as laid, givenOf, holds, pickFrom, squareOf, waysOut } from "./engine";
 import { beside, textOf } from "./files";
 import { mayStart } from "../tools/toolSpec";
@@ -82,6 +82,9 @@ const arrowOf = (s: FlowScheme, c: FlowCame): FlowArrow | undefined => s.arrows.
 
 const KIND: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
 /** Messages of a square's chat as an AI reads them. */
+/** It comes to the limit of its account in the middle of a call. */
+export const limitWords = (c: FlowCall, w: { kind: LimitKind; pct: number }, when: string, helpers: boolean) => `[Focus] Your ${w.kind === "five" ? "5-hour" : "weekly"} usage limit is at ${Math.round(w.pct)}%. Bring call ${c.id} to its end: finish what you are on and give its parcel. ` +
+  `Begin nothing new in it that takes long${helpers ? ", and have your helpers finish" : ""}. If it cannot be brought to an end soon, leave the work in the folder of the call so that it can be taken up, with a note of where you are, and end your turn: about ${when}, when the limit renews, Focus calls you again in this conversation.`;
 export const sayLines = (list: FlowSay[]) => list.map((x) => `  ${x.from || "THE USER"}${x.agrees ? " (agrees)" : ""}: ${x.text}${x.files ? `\n  files with it:\n${beside(x.files)}` : ""}`).join("\n");
 /** What a team is told of doing a call together. all: the team, the one who gives first; me: whom it is told to. */
 function togetherWords(whole: FlowScheme, s: FlowScheme, call: FlowCall, all: string[], me: string): string {

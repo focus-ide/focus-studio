@@ -15,14 +15,14 @@ import { newest, writeSafe } from "../core/safeFile";
 import { tr, uiLang } from "../core/strings";
 import { worktreesAt } from "../git/gitFiles";
 import { memberMark } from "../members/agentRules";
-import { autoStop, autoWhen, autoWindows, overSoft, pauseLines } from "../members/autopause";
+import { autoStop, autoWhen, autoWindows, overSoft, pauseLines, worksInFact } from "../members/autopause";
 import { findCodex } from "../members/codexProgram";
 import { findGemini } from "../members/geminiProgram";
 import { conversationAt, pickFor, startMember, stopMember } from "../members/memberLifecycle";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { codexHome } from "../members/subscriptions";
 import { projectName } from "../projects/projects";
-import { flush, memberSend } from "../members/terminalInput";
+import { flush, memberSend, typeIn } from "../members/terminalInput";
 import { runTool, SHEET, toolNamed, unitWord } from "../tools/toolHost";
 import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
@@ -45,7 +45,7 @@ import { doTidy, planTidy, tabSpoken } from "./tidy";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, hear, left, readable, say, saysOf, silent, unhear, unheard, unseal, wakes } from "./talk";
 import { faultLine, SORT } from "./words";
-import { aloneWords, answerWords, callWords, chatWords, goOnWords, lateWords, nudgeWords, sayLines, silentWords, workerRules } from "./workerWords";
+import { aloneWords, answerWords, callWords, chatWords, goOnWords, lateWords, limitWords, nudgeWords, sayLines, silentWords, workerRules } from "./workerWords";
 
 interface RunPlace { project: string; repo?: string; branch?: string; name?: string }
 /** A run on view: under way, interrupted, or over. Several of one scheme may be, side by side: its copies. */
@@ -551,8 +551,8 @@ async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<
     }
     c.askedAt = Date.now();
     c.trouble = undefined;
-    const full = all.find((m) => heldTill(m, true)); // its limit was used up meanwhile
-    if (full) { for (const m of all) m.worker!.rested = true; held(live, c, full, heldTill(full, true)!); continue; }
+    const full = all.find((m) => heldTill(m, 1)); // its limit was used up meanwhile
+    if (full) { for (const m of all) m.worker!.rested = true; held(live, c, full, heldTill(full, 1)!); continue; }
     const p = at(live, c), quiet = silent(p.r, squareOf(p.s, c.square)!, c, all.map(as));
     for (const m of all) {
       if (quiet.length && !quiet.includes(as(m)) && conversationAt(m) !== undefined) memberSend(m, aloneWords(c, quiet, as(m)));
@@ -610,11 +610,38 @@ const TIERS: Record<MemberKind, Record<NonNullable<FlowAi["tier"]>, { model?: st
   gemini: { fast: { effort: "low" }, balanced: { effort: "medium" }, strong: { effort: "high" } },
 };
 
-/** Until when its account's limit holds an AI (unix seconds): before a call from the line where the AIs of the chat pause too; hard:
- *  in the middle of one, from the line where they are stopped. */
-function heldTill(m: Member, hard = false): number | undefined {
-  const lines = pauseLines(), over = hard ? autoWindows(m).filter((w) => w.pct >= (lines[w.kind].on ? lines[w.kind].at[1] : 100)) : overSoft(m, lines);
+/** The usage windows of an AI's account that are over a line, those of the AIs of the chat: 0 - they pause, 1 - they are stopped in the middle of a turn, 2 - they are switched off. */
+function overLine(m: Member, line: 0 | 1 | 2 = 0) {
+  const lines = pauseLines();
+  return line ? autoWindows(m).filter((w) => w.pct >= (lines[w.kind].on ? lines[w.kind].at[line] : 100)) : overSoft(m, lines);
+}
+/** Until when these hold it (unix seconds); undefined: they do not. */
+function heldTill(m: Member, line: 0 | 1 | 2 = 0): number | undefined {
+  const over = overLine(m, line);
   return over.length ? Math.max(...over.map((w) => w.resets)) : undefined;
+}
+/** So long after a stop a participant that works on is switched off: at the last line, and before it, when no stop reaches it. */
+const OFF_MS = 8_000, DEAF_MS = 40_000;
+/** A participant that comes to its limit, in the three steps of the AIs of the chat (autopause.ts): over the first line it is told, once, to bring its call to an end and begin nothing new; over the second its turn is stopped; when it
+ *  works on all the same its program ends, until the limit renews. c: the call it is at. true: it was over the second line and at work. */
+function curb(m: Member, c?: FlowCall): boolean {
+  const w = m.worker!, last = !!heldTill(m, 2);
+  if (!m.pty) return false;
+  if (heldTill(m, 1)) {
+    if (!isBusy(m) && !(last && worksInFact(m))) { w.stopped = undefined; return false; }
+    if (w.stopped && Date.now() - w.stopped > (last ? OFF_MS : DEAF_MS)) { log(`workflow [${m.tab.id}]: ${m.name} works on after a stop at its limit, switched off`); stopMember(m); w.stopped = undefined; return true; }
+    if (autoStop(m, last)) w.stopped ??= Date.now();
+    return true;
+  }
+  w.stopped = undefined;
+  const till = c && isBusy(m) && !asksPerson(m) ? heldTill(m) : undefined;
+  if (till && Math.abs((w.warned ?? 0) - till) > 120) { // (the moment a window renews is told with some seconds' difference)
+    const top = overLine(m).reduce((a, b) => (b.resets > a.resets ? b : a));
+    w.warned = till;
+    typeIn(m, limitWords(c!, top, autoWhen(till), helpersOf(m) > 0));
+    log(`workflow [${m.tab.id}]: ${m.name} is at ${Math.round(top.pct)}% of its limit, told to bring call ${c!.id} to an end`);
+  }
+  return false;
 }
 /** How it is told of to the user: "Ann-1 (Sketch)", by the block it lives in. */
 const inWords = (m: Member) => (m.home ? `${m.name} (${m.home})` : m.name);
@@ -994,7 +1021,7 @@ function look(l: Live) {
   if (l.r.state !== "running") return;
   lookAtClock();
   if (!paused(l)) for (const id of [...l.unheard]) { const c = callIn(l.s, l.r, id); if (c?.trouble && c.trouble.k !== "limit" && c.state !== "done") tellStuck(l, c); else l.unheard.delete(id); }
-  for (const m of l.workers.values()) if (m.pty && isBusy(m) && !openOf(l, m) && heldTill(m, true)) autoStop(m); // it goes on after its parcel
+  for (const m of l.workers.values()) if (!openOf(l, m)) curb(m); // it goes on after its parcel
   for (const c of allCalls(l)) { // the user did not answer for as long as the scheme waits
     const w = c.state === "open" ? squareOfCall(l, c).wait : undefined;
     if (w && Date.now() - (c.askedAt ?? 0) > w.ms && !l.taking.has(c.id)) { tell(l, "flow.waited", { square: squareName(l, c), parcel: w.then }, { quiet: true, chat: true }); void take(l, c, { parcel: w.then }); return; }
@@ -1007,8 +1034,7 @@ function look(l: Live) {
     if (c.trouble?.k === "limit") {
       const m = all.find((x) => as(x) === c.trouble!.who) ?? all[0];
       if (heldTill(m) || (a.until ?? 0) > Date.now() / 1000) {
-        if (!heldTill(m, true) || !isBusy(m)) continue;
-        if (Date.now() - c.trouble.at < 40_000) autoStop(m); else stopMember(m); // no stop reaches it: its program ends
+        curb(m);
         continue;
       }
       c.trouble = undefined;
@@ -1018,8 +1044,8 @@ function look(l: Live) {
       show(l.tab.id);
       continue;
     }
-    const hard = all.find((m) => m.pty && isBusy(m) && heldTill(m, true));
-    if (hard) { autoStop(hard); held(l, c, hard, heldTill(hard, true)!); continue; }
+    const [hard] = all.filter((m) => curb(m, c));
+    if (hard) { held(l, c, hard, heldTill(hard, 1)!); continue; }
     if (c.trouble) continue; // the one who leads was told
     if (all.filter((m) => !atIt(l, c, m, a)).length) continue;
     // their turns with this call have ended: each was typed in after the call was made, began and is over

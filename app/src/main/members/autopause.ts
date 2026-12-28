@@ -99,7 +99,7 @@ export function autoStop(m: Member, sure = false): boolean {
 
 /** It works, whatever its state says: its screen moves without a pause or its conversation's files grow, a helper's too.
  *  For the last resort only, which must not trust what failed before it. */
-function worksInFact(m: Member): boolean {
+export function worksInFact(m: Member): boolean {
   if (!m.pty) return false;
   const now = Date.now(), out = m.outAt ?? 0;
   if ((autoWorking(m) && !asksPerson(m)) || helpersOf(m) > 0) return true;

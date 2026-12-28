@@ -1685,6 +1685,33 @@ test("a team and words that come at a bad moment: a second try of one parcel, an
   delete global.checking;
 });
 
+test("a participant at its limit goes through the three steps of the chat's AIs: told to finish, stopped, switched off", async () => {
+  const { limits } = main("members/limits"), { aiKey } = main("members/subscriptions"), t = writing("lim"), l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), typed = [];
+  await turn();
+  const ann = t.workers[0], at = (pct) => { limits[aiKey(ann)] = { five: { pct, resets: Date.now() / 1000 + 3600 } }; run.flowLimits(); };
+  ann.pty = { write: (d) => typed.push(d), kill() {} };
+  Object.assign(ann, { state: "busy", sentAt: Date.now() });
+  try {
+    at(80);
+    assert.deepEqual(typed, []);
+    at(86); at(87);
+    assert.equal(typed.length, 1); // once
+    assert.match(typed[0], /5-hour usage limit is at 86%\. Bring call 101 to its end[^]*Begin nothing new/);
+    assert.equal(l.r.calls[0].trouble, undefined);
+    at(96);
+    assert.deepEqual([typed.at(-1), l.r.calls[0].trouble.k, !!ann.pty], ["\x1b", "limit", true]);
+    ann.worker.stopped -= 9_000; at(97);
+    assert.equal(!!ann.pty, true); // not at the end yet: it may still hear the stop
+    at(99);
+    assert.equal(ann.pty, undefined); // works on at the very end: its program is closed
+    ann.state = "idle";
+    limits[aiKey(ann)] = { five: { pct: 1, resets: Date.now() / 1000 + 18_000 } };
+    told.length = 0;
+    run.flowLimits();
+    assert.match(told.at(-1)[1], /Your usage limit renewed/);
+  } finally { delete limits[aiKey(ann)]; run.stopRun("lim"); }
+});
+
 test("of a team that speaks blind first each has one word, and it says something; one at its limit before the call began is left out", async () => {
   const t = addTab("blind1", [["m1", "claude", "John"]]);
   fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
