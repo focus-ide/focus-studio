@@ -131,8 +131,8 @@ button.flow-disc { cursor: pointer; } button.flow-disc:hover { background: linea
 .flow-q { max-width: 100%; max-height: calc(4.2em * (1 - var(--share, 0))); opacity: calc(1 - var(--share, 0)); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: #cfe0ea; font-size: 14.5px; line-height: 1.36; overflow-wrap: anywhere; }
 .big > .flow-top .flow-q { font-size: 16.5px; } .slim > .flow-top .flow-q { font-size: 13.5px; }
 .flow-q b { color: #fff; font-weight: 600; } .flow-q.plain { color: #a9b8c8; }
-.flow-meta-line { max-width: 100%; display: flex; align-items: center; gap: 12px; white-space: nowrap; color: #92a2b4; font-size: 12.5px; line-height: 1.35; }
 .flow-lock { flex: none; display: inline-flex; margin-left: -6px; } .flow-lock svg { width: 14px; height: 14px; }
+.flow-meta-line { max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; white-space: nowrap; color: #92a2b4; font-size: 12.5px; line-height: 1.35; }
 .flow-meta-line:empty { display: none; } .flow-meta-line > span { flex: none; } .flow-meta-line > .flow-names { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .flow-now { color: var(--cl-wait, var(--warn)); font-weight: 600; }
 .flow-chatmark { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 600 12px var(--font-ui); } .flow-chatmark svg { width: 15px; height: 15px; }
