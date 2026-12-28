@@ -437,6 +437,9 @@ export async function run(job) {
   const rendered = [];
   let heroMetrics, backfaceMetrics, letOff = 0;
 
+  // what is see-through has to stay so: those views are PNG whatever was asked (the sheet has a ground of its own)
+  const plain = job.set.format === "png" ? ".png" : ".jpg", clear = bg === "transparent" ? ".png" : plain;
+  const shoot = async (name, canvas, end) => job.image(`${name}${end}`, await (end === ".png" ? job.io.png(canvas) : job.io.jpeg(canvas)));
   for (const name of views) {
     const spec = ANGLE_VIEWS[name];
     if (!spec) continue;
@@ -521,7 +524,7 @@ export async function run(job) {
     if (job.set.labels) drawTileLabel(ctx, tile, badge, bg, badBack);
 
     rendered.push({ name, canvas: outCanvas, metrics });
-    if (job.set.individual) await job.image(`${name}.png`, await job.io.png(outCanvas));
+    if (job.set.individual) await shoot(name, outCanvas, clear);
   }
 
   // Contact sheet
@@ -553,10 +556,10 @@ export async function run(job) {
       ctx.lineWidth = 1;
       ctx.strokeRect(x + 0.5, y + 0.5, tile - 1, tile - 1);
     });
-    primaryShot = await job.image("sheet.png", await job.io.png(sheet));
+    primaryShot = await shoot("sheet", sheet, plain);
   } else if (rendered.length) {
-    primaryShot = `${rendered[0].name}.png`;
-    if (!job.set.individual) primaryShot = await job.image(primaryShot, await job.io.png(rendered[0].canvas));
+    primaryShot = `${rendered[0].name}${clear}`;
+    if (!job.set.individual) primaryShot = await shoot(rendered[0].name, rendered[0].canvas, clear);
   }
 
   if (letOff >= 0.05) job.fact("double-sided-back", Number(letOff.toFixed(1)), "%");
@@ -579,7 +582,7 @@ export async function run(job) {
             limit,
             unit: "%",
             where: { file: modelPath, view: heroMetrics.name },
-            shot: job.set.sheet ? primaryShot : `${heroMetrics.name}.png`,
+            shot: job.set.sheet ? primaryShot : `${heroMetrics.name}${clear}`,
           });
         }
       }
@@ -596,7 +599,7 @@ export async function run(job) {
             limit,
             unit: "%",
             where: { file: modelPath, view: "backface" },
-            shot: job.set.individual ? "backface.png" : primaryShot,
+            shot: job.set.individual ? `backface${clear}` : primaryShot,
           });
         }
       }

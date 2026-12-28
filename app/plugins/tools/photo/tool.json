@@ -1,6 +1,6 @@
 {
   "id": "photo",
-  "v": 1,
+  "v": 2,
   "env": "page",
   "shows": true,
   "code": "main.js",
@@ -39,6 +39,7 @@
     "labels": { "value": true },
     "refHeight": { "value": 0, "unit": "m", "min": 0, "max": 100 },
     "frontAxis": { "value": "+z", "of": ["+z", "-z", "+x", "-x"] },
+    "format": { "value": "jpeg", "of": ["jpeg", "png"] },
     "columns": { "value": 0, "min": 0, "max": 6 }
   },
   "presets": {

@@ -1,5 +1,6 @@
 // A tool in a hidden window of Focus (main/tools/envPage.ts): it can read pictures, sound and clips as a browser does, draw in 3D, and look at other pages.
 import { Job } from "./job.js";
+import { jpegOf } from "./jpeg.js";
 
 const io = window.toolIo;
 /** Another hidden window with a page in it: await w.eval("document.title"), w.shot(), w.log(), w.size(w, h), w.go(url), w.cdp(method, params), w.close(). */
@@ -50,6 +51,8 @@ const ways = {
       return g.getImageData(0, 0, b.width, b.height);
     } finally { b.close(); }
   },
+  /** A canvas as the bytes of a JPEG that keeps thin coloured lines (jpeg.js): several times less than a PNG for a shot with light and shade. Not for what is measured point by point or is see-through. */
+  jpeg: async (c, quality) => jpegOf(c.getContext("2d").getImageData(0, 0, c.width, c.height), quality),
   /** A canvas as the bytes of a PNG. */
   png: async (c) => new Uint8Array(await (c.convertToBlob ? await c.convertToBlob({ type: "image/png" }) : await new Promise((ok) => c.toBlob(ok, "image/png"))).arrayBuffer()),
 };
