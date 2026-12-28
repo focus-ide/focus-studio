@@ -58,8 +58,8 @@ const ABREAST = 4, SIDE_LEAST = 240, SIDE_APART = 74, INNER_WIDE = 560;
 const BIG_HIGH = 158, MID_HIGH = 112, FOLD_HIGH = 84, LOW_HIGH = 44;
 /** A card that has nothing to show yet is as wide as its words, all of them alike, between these. */
 const CALM = [250, 400];
-/** So high is a step of a run from its beginning on: three lines of its words, who and which round. */
-const STEP_HIGH = 140;
+/** So high is a step of a run from its first words or picture on: two lines of its words, who and which round. (Till then it is as large as it was before: at work it glows, it does not grow.) */
+const STEP_HIGH = 118;
 /** So many letters said there are not worth a larger one. */
 const FEW = 36;
 /** What comes back: not yet, and when it has. */
@@ -528,7 +528,12 @@ export class FlowFrame {
     const calm = new Map<string, number>();
     /** A step of a run that goes on keeps the room it had: what is said there and shown gets longer and shorter with every round, the scheme does not. */
     const goes = !inner && !!r && r.state !== "done" && r.state !== "stopped", begun = new Set(goes ? r.calls.map((c) => c.square) : []);
-    const quiet = new Set([...parts].filter(([id, el]) => sizes.get(id)!.kind === "mid" && !(begun.has(id) && s.squares.some((q) => q.id === id && (q.who || q.team))) && !["each", "now"].some((x) => el.classList.contains(x)) && !this.mades.has(el) && !Array.from(el.querySelectorAll<HTMLElement>(".flow-saying")).some((x) => this.said.get(x)!.trim().length > FEW)).map(([id]) => id));
+    const fills = (id: string, el: HTMLElement) => { // (once it had something to show in this run, it keeps the room for it)
+      const key = `${this.at} shown ${id}`, has = this.mades.has(el) || Array.from(el.querySelectorAll<HTMLElement>(".flow-saying")).some((x) => this.said.get(x)!.trim().length > FEW);
+      if (has && begun.has(id)) this.rooms.set(key, { w: 0, h: 0 });
+      return has || (begun.has(id) && this.rooms.has(key));
+    };
+    const quiet = new Set([...parts].filter(([id, el]) => sizes.get(id)!.kind === "mid" && !["each", "now"].some((x) => el.classList.contains(x)) && !fills(id, el)).map(([id]) => id));
     for (const id of quiet) parts.get(id)!.classList.add("calm");
     // (a folded stage only while something goes on in it)
     const keeps = (id: string) => goes && !waits.has(id) && !grown(id) && !least.has(id) && id !== "end" && (!parts.get(id)!.classList.contains("fold") || parts.get(id)!.classList.contains("now"));
@@ -546,7 +551,7 @@ export class FlowFrame {
       for (const id of quiet) { const { style } = parts.get(id)!; style.minHeight = ""; style.width = "max-content"; }
       const blocks = new Map<string, string[]>(), own = new Map([...quiet].map((id) => [id, parts.get(id)!.offsetWidth + 1]));
       for (const [id] of sc.rows.filter((row) => row.length === 1)) { const at = sc.heads.filter((x) => x.steps.includes(id)).at(-1)?.stage.name ?? ""; blocks.set(at, [...(blocks.get(at) ?? []), id]); }
-      for (const row of [...blocks.values(), ...sc.rows.filter((x) => x.length > 1 && x.every((id) => quiet.has(id)))]) { const all = row.filter((id) => quiet.has(id)), wide = Math.min(CALM[1], Math.max(CALM[0], ...all.map((id) => own.get(id)!))); for (const id of all) calm.set(id, wide); }
+      for (const [of, row] of [...blocks, ...sc.rows.filter((x) => x.length > 1 && x.every((id) => quiet.has(id))).map((x) => [x.join(), x] as const)]) { const all = row.filter((id) => quiet.has(id)), key = `${this.at} ${Math.round(how.mid)} like ${of}`, wide = Math.min(CALM[1], Math.max(CALM[0], this.rooms.get(key)?.w ?? 0, ...all.map((id) => own.get(id)!))); this.rooms.set(key, { w: wide, h: 0 }); for (const id of all) calm.set(id, wide); }
       const wide = new Map([...parts.keys()].map((id) => [id, widthOf(id, how, grown(id))]));
       for (const [id, el] of parts) {
         const { kind, of } = sizes.get(id)!, w = wide.get(id)!, low = kind === "low";
@@ -563,15 +568,15 @@ export class FlowFrame {
       for (const [id, el] of parts) {
         const { kind } = sizes.get(id)!, w = wide.get(id)!, low = kind === "low", made = this.mades.get(el), from = begins.get(id)!;
         made?.fit(low ? 220 : w, from);
-        // the words by the room they have: three lines of them
+        // the words by the room they have: two lines of them, three where the user is waited for
         const line = el.querySelector<HTMLElement>(":scope > .flow-top .flow-saying");
-        if (line) { const row = (w - from - (made ? made.width + 18 : 0) - 26) / (kind === "big" ? 9 : w < 350 ? 7.4 : 7.9); line.textContent = `«${quote(this.said.get(line)!, Math.max(20, Math.floor(row * 2.75 - Math.max(0, 34 - row) * 0.6) - (line.previousSibling?.textContent?.length ?? 0)))}»`; }
+        if (line) { const row = (w - from - (made ? made.width + 18 : 0) - 26) / (kind === "big" ? 9 : w < 350 ? 7.4 : 7.9); line.textContent = `«${quote(this.said.get(line)!, Math.max(20, Math.floor(row * (kind === "big" ? 2.75 : 1.8) - Math.max(0, 34 - row) * 0.6) - (line.previousSibling?.textContent?.length ?? 0)))}»`; }
       }
       for (const el of titles.values()) el.style.maxWidth = `${how.mid}px`;
       if (goes) {
         const own_ = new Map([...parts].filter(([id]) => keeps(id)).map(([id, el]) => [id, measure(el)]));
         for (const [id, x] of own_) {
-          const key = roomOf(id, how), was = this.rooms.get(key), low = sizes.get(id)!.kind === "low", room = { w: Math.max(x.w, was?.w ?? 0), h: Math.max(x.h, was?.h ?? 0, !low && begun.has(id) ? STEP_HIGH : 0) };
+          const key = roomOf(id, how), was = this.rooms.get(key), low = sizes.get(id)!.kind === "low", room = { w: Math.max(x.w, was?.w ?? 0), h: Math.max(x.h, was?.h ?? 0, !low && begun.has(id) && !quiet.has(id) ? STEP_HIGH : 0) };
           this.rooms.set(key, room);
           if (room.h > x.h) parts.get(id)!.style.minHeight = `${room.h}px`;
           if (low && room.w > x.w) parts.get(id)!.style.minWidth = `${room.w}px`;
@@ -752,7 +757,7 @@ export class FlowFrame {
       this.sparks.get(x.line.key)?.remove();
       this.sparks.set(x.line.key, spark);
       this.canvas.append(spark);
-      void spark.animate([{ offsetDistance: "0%", opacity: 0 }, { offsetDistance: "12%", opacity: 1 }, { offsetDistance: "88%", opacity: 1 }, { offsetDistance: "100%", opacity: 0 }], { duration: LIGHT_MS, delay: MOVE_MS, easing: "cubic-bezier(.35, 0, .65, 1)", iterations: 2 }).finished.catch(() => undefined).then(() => { spark.remove(); if (this.sparks.get(x.line.key) === spark) this.sparks.delete(x.line.key); });
+      void spark.animate([{ offsetDistance: "0%", opacity: 0 }, { offsetDistance: "12%", opacity: 1 }, { offsetDistance: "88%", opacity: 1 }, { offsetDistance: "100%", opacity: 0 }], { duration: LIGHT_MS, delay: MOVE_MS, easing: "cubic-bezier(.35, 0, .65, 1)" }).finished.catch(() => undefined).then(() => { spark.remove(); if (this.sparks.get(x.line.key) === spark) this.sparks.delete(x.line.key); });
     }
   }
   private valveTo(s: FlowScheme, id: string) { const then = s.arrows.find((a) => a.id === id)?.then; return s.squares.find((q) => q.id === then)?.what ?? t("flow.end"); }

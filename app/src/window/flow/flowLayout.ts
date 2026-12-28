@@ -24,6 +24,8 @@ export interface FlowPlan { w: number; h: number; center: number; boxes: Map<str
 const PAD = 18, TOP = 14, APART = 40, GAP = 66, NEAR = 36, STAGE = 18, HEAD = 18, PILE = 5, BESIDE = 13, LAST = 40;
 /** The ground of a stage: what lies around its steps at the left, at the right (the fold's button), over its name and under them; what one that holds another has more, at its right for a button of its own. */
 const ZONE = { left: 22, right: 50, over: 9, under: 16, more: 11, aside: 40 };
+/** So far the ground of a stage reaches from the line down the middle, in a frame that has the room: whatever is opened or folded beside it, it stays as it is. */
+const GROUND = { left: 512, right: 455 };
 /** An arc: how wide the least and the widest is, up to which height it grows wider, the radius of its bends, the softest first, so far one stands from another. */
 const ARC = { least: 46, most: 230, tall: 460, bends: [110, 80, 54], apart: 30 };
 /** The bend of a branch that leaves a shared way; so far a line goes straight on beside its name before it turns, in a wide frame. */
@@ -249,20 +251,25 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     settle(t, good ?? spots.find((b) => !cards.some((c) => touch(b, c, 3)) && !taken.some((x) => touch(b, x, 2))) ?? spots[0]);
   }
 
-  // ---- the ground of the stages: all as wide, one that lies in another a little less ----
-  const zones = new Map<string, Box>(), inmost = Math.max(0, ...heads.map((x) => x.deep));
+  // ---- the ground of the stages: as wide as the frame allows, one that lies in another a little less; wider only for what lies on it itself ----
+  const zones = new Map<string, Box>();
   const grounds = heads.map((x) => {
     const own = new Set(x.steps), mine = ways.filter((w) => own.has(w.l.from) && own.has(w.l.to)), head = headAt.get(x.stage.name)!, last = x.steps.at(-1)!;
     const said = tags.filter((t) => t.lines.every((key) => mine.some((w) => w.l.key === key))).flatMap((t) => t.names.map((n) => { const s = m.name(n.key), p = names.get(n.key)!; return { x: p.x - s.w / 2, y: p.y - s.h / 2, ...s }; }));
     const all = [...cards.filter((c) => own.has(c.id)), ...said], dots = mine.flatMap((w) => w.points), inner = Math.max(...heads.filter((y) => y.steps.includes(last) && y.deep >= x.deep).map((y) => y.deep)) - x.deep;
     return { x, y0: head.y - ZONE.over, y1: Math.max(...all.map((b) => b.y + b.h), ...dots.map((p) => p.y)) + ZONE.under + inner * ZONE.more, x0: Math.min(...all.map((b) => b.x), ...dots.map((p) => p.x)), x1: Math.max(...all.map((b) => b.x + b.w), ...dots.map((p) => p.x)) };
   });
-  const g0 = Math.min(...grounds.map((g) => g.x0)) - ZONE.left, g1 = Math.max(...grounds.map((g) => g.x1)) + ZONE.right;
-  for (const { x, y0, y1 } of grounds) {
-    const more = (inmost - x.deep) * ZONE.more, aside = (inmost - x.deep) * ZONE.aside, spot = headAt.get(x.stage.name)!, s = m.head(x.stage.name);
-    zones.set(x.stage.name, { x: g0 - more, y: y0, w: g1 - g0 + more + aside, h: y1 - y0 });
+  const room = Math.max(0, m.view / 2 - PAD), from = new Map<string, number>();
+  for (const { x, y0, y1, x0, x1 } of [...grounds].sort((a, b) => b.x.deep - a.x.deep)) {
+    const inner = grounds.filter((g) => g.x.deep === x.deep + 1 && g.x.steps.every((id) => x.steps.includes(id))).map((g) => zones.get(g.x.stage.name)!);
+    const g0 = Math.min(x.deep * ZONE.more - Math.min(GROUND.left, room), x0 - ZONE.left, ...inner.map((b) => b.x - ZONE.more)), g1 = Math.max(Math.min(GROUND.right, room) - x.deep * ZONE.aside, x1 + ZONE.right, ...inner.map((b) => b.x + b.w + ZONE.aside));
+    from.set(x.stage.name, g0);
+    zones.set(x.stage.name, { x: g0, y: y0, w: g1 - g0, h: y1 - y0 });
+  }
+  for (const { x } of grounds) {
+    const spot = headAt.get(x.stage.name)!, s = m.head(x.stage.name);
     // (what comes back from below may pass there)
-    spot.x = g0 - more + ZONE.left;
+    spot.x = from.get(x.stage.name)! + ZONE.left;
     for (let k = 0; k < 40 && [...ways.flatMap((w) => w.points).filter((p) => inside(p, { ...spot, ...s }, 6)), ...taken.filter((b) => touch(b, { ...spot, ...s }, 4))].length; k++) spot.x += 12;
   }
 
