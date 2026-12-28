@@ -60,7 +60,8 @@ export async function closeTab(id: string, atQuit = false, whole = false): Promi
   tabs.delete(id);
   lastParts.delete(id);
   treeCache.delete(id);
-  if (!tab.starting) releaseServer(tab.project, true); // one still starting lets its server go itself
+  const server = tab.starting ? undefined : releaseServer(tab.project, true); // one still starting lets its server go itself
+  if (server?.proc.pid) pids.push(server.proc.pid);
   if (atQuit) return left;
   const copies = new Map((whole ? [] : copiesIn(tab.home)).map((d) => [projectKey(d), d]));
   if (tab.thin && !(whole && inFolder(tab.home, tab.project))) copies.set(projectKey(tab.project), tab.project);

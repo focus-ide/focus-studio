@@ -32,7 +32,7 @@ import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
 import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
-import { titleOf as titleOf_ } from "../tabs/tabTitle";
+import { tellTitle, titleOf as titleOf_ } from "../tabs/tabTitle";
 import { closedAt } from "../window/windowState";
 import { entered, gateWay, judged, knows, lookedAt, newsFor, pointsOf, reaches, remarksOf, tell as noted, thingOf, type Word, wordsFor, wordsOf as numbered, wrongPoints } from "./case";
 import { caseView } from "./caseView";
@@ -311,7 +311,7 @@ function adopt(t: Tab, name: string, draft: Scheme, front: boolean): Flow {
   flows.set(id, f);
   if (path.dirname(file) === tabRoot(t.home)) putTypes(tabRoot(t.home));
   watch(t, f);
-  if (tabState(id).flow !== name) { tabState(id).flow = name; saveTabState(id); }
+  if (tabState(id).flow !== name) { tabState(id).flow = name; saveTabState(id); tellTitle(t); }
   show(id, front);
   if (!same && !t.starting && f.lives.some((l) => l.sleeps)) void wakeRuns(t); // (the runs of a tab that is just coming up: at the end of that)
   return f;

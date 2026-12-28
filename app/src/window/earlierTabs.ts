@@ -22,6 +22,8 @@ export interface EarlierTabsApi {
   /** Its workflow runs that are not over. */
   earlierTabRuns(dir: string): Promise<string[]>;
   earlierTabCopies(dir: string): Promise<CopyWork[]>;
+  /** Asks about each copy of a branch with work of its own: false when one of them stays, and the tab with it. */
+  earlierTabMayGo(dir: string): Promise<boolean>;
   earlierTabRename(dir: string, title: string): Promise<string | undefined>;
   earlierTabReveal(dir: string): Promise<void>;
   /** Asks for the place itself; {} = cancelled. */
@@ -161,6 +163,7 @@ export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y:
     const text = [t(p.open ? "earlier.deleteOpenText" : "earlier.deleteText", { size: fmtBytes(size), dir: p.dir }),
       runs.length ? t("earlier.deleteRuns", { n: runs.length, names: runs.join(", ") }) : "", copies.length ? t("earlier.deleteCopies", { list: copyWords(copies) }) : "", busy ? t("earlier.deleteBusy", { who: busy }) : ""];
     if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), text.filter(Boolean).join("\n")))) return;
+    if (!await api.earlierTabMayGo(p.dir)) return; // (nothing of the tab was touched yet)
     if (p.open) await host.close(p);
     const r = await api.earlierTabDelete(p.dir);
     if (r.error) await showError(r.error);

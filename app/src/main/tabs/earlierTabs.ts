@@ -15,10 +15,11 @@ import * as G from "../git/git";
 import { defaultParent } from "../projects/newProject";
 import { copiesIn } from "./copiesIn";
 import { tabDataDir, movedFolders, homeDirs, homesRoot, isTabFolder, saveMovedFolders } from "./tabFolders";
-import { setTabTitle, titleFromText } from "./tabTitle";
+import { nameOf, setTabTitle, titleOf } from "./tabTitle";
 import { tabs } from "./tabs";
 import { teamMoved } from "./teams";
-import { copiesToKeep, copiesWithWork, forgetCopies, type LeftCopy, projectsOf } from "./tidyCopy";
+import { copiesWithWork, copyToKeep, forgetCopies, forgetGiven, projectsOf } from "./tidyCopy";
+import { Held, toBin } from "./toBin";
 
 /** A tab's folder as the window lists it. at: when it was last worked on (its state's last save); cover: its picture
  *  (.duo/cover.jpg) as a file URL; size: the folder's bytes when known (earlierTabSize computes it); moved: it lives
@@ -27,6 +28,8 @@ interface EarlierTab { dir: string; title: string; at: number; cover?: string; s
 
 /** The tab open on this folder, if any. */
 export const tabOfFolder = (dir: string) => [...tabs.values()].find((t) => projectKey(t.home) === projectKey(dir));
+/** What the tab of this folder is called: as it stands on the tab; a closed one without any name by its folder. */
+export function titleAt(dir: string, st = readTabState(dir)): string { const t = tabOfFolder(dir); return t ? titleOf(t) : nameOf(st) || path.basename(dir); }
 /** Some tab works in this folder (its own, or its tools look into it): it can't move or go now. */
 const tabInDir = (dir: string) => [...tabs.values()].some((t) => inFolder(dir, t.home) || inFolder(dir, t.project));
 /** A folder is a tab's Focus knows: in its folder of tabs or a moved one. */
@@ -46,7 +49,7 @@ function earlierTabs(): EarlierTab[] {
     try { const f = path.join(tabDataDir(dir), "cover.jpg"); cover = `${pathToFileURL(f).href}?v=${Math.round(fs.statSync(f).mtimeMs)}`; }
     catch { /* no cover yet */ }
     const sz = folderSizes.get(projectKey(dir));
-    out.push({ dir, title: st.title || titleFromText(st.msgs.find((m) => m.from === "user")?.text ?? "") || st.place?.branch || path.basename(dir), at,
+    out.push({ dir, title: titleAt(dir, st), at,
       cover, size: sz && Date.now() - sz.at < SIZE_TTL ? sz.bytes : undefined, open: !!tabOfFolder(dir), moved });
   }
   return out.sort((a, b) => b.at - a.at);
@@ -138,8 +141,7 @@ async function moveEarlierTab(dir: string): Promise<{ dir?: string; error?: stri
   const pk = projectKey(parent), fk = projectKey(from);
   if (pk === fk || pk.startsWith(fk + path.sep)) return { error: tr("earlier.moveInside") };
   if (pk === projectKey(path.dirname(from))) return { dir: from }; // already there
-  const st = readTabState(from);
-  const base = path.join(path.resolve(parent), folderNameFor(st?.title ?? "", path.basename(from)));
+  const base = path.join(path.resolve(parent), folderNameFor(titleAt(from), path.basename(from)));
   let to = base;
   for (let i = 2; fs.existsSync(to); i++) to = `${base} ${i}`;
   try { fs.renameSync(from, to); }
@@ -168,23 +170,21 @@ async function moveEarlierTab(dir: string): Promise<{ dir?: string; error?: stri
   return { dir: to };
 }
 
-/** Why a tab is not deleted: copies of branches the person keeps lie in its folder. */
-const keptWords = (l: LeftCopy[]) => tr("earlier.copyKept", { list: l.map((x) => `${x.branch}: ${x.dir}`).join("\n") });
-/** Delete: the folder goes to the Recycle Bin (the window asked first and closed the tab). Never while a tab works in it, nor with a branch's copy in it that the person keeps. */
-async function deleteEarlierTab(dir: string): Promise<{ error?: string }> {
+/** Before a tab is closed to be deleted: false when the person keeps a copy of a branch in its folder. */
+const mayGo = async (dir: string): Promise<boolean> => !isEarlierTab(dir) || !await copyToKeep(path.resolve(dir));
+/** Delete: the folder goes to the Recycle Bin (the window asked first and closed the tab). Never while a tab works in it, nor with a branch's copy in it that the person keeps, nor while some program holds it. */
+const deleteEarlierTab = (dir: string) => deleted(dir).finally(() => forgetGiven(path.resolve(dir)));
+async function deleted(dir: string): Promise<{ error?: string }> {
   const d = path.resolve(dir);
   if (tabInDir(d)) return { error: tr("earlier.isOpen") };
   if (!fs.existsSync(d)) return {}; // an empty one went as its tab closed
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
-  const { stay, same } = await copiesToKeep(d);
-  if (stay.length) return { error: keptWords(stay) };
+  const stays = await copyToKeep(d);
+  if (stays) return { error: tr("earlier.copyKept", { list: `${stays.branch}: ${stays.dir}` }) };
   const copies = copiesIn(d), repos = await projectsOf(d);
-  if (!await same()) return deleteEarlierTab(d); // (something was written into one while the person thought)
   if (tabInDir(d)) return { error: tr("earlier.isOpen") };
-  // the programs of a tab closed a moment ago may still let go of its files
-  const bin = async (left: number): Promise<void> => { try { await shell.trashItem(d); } catch (e) { if (!left) throw e; await new Promise((r) => setTimeout(r, 1000)); return bin(left - 1); } };
-  try { await bin(3); }
-  catch (e) { return { error: tr("earlier.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
+  try { await toBin(d); }
+  catch (e) { log(`a tab is not deleted: ${d}: ${e}`); return { error: e instanceof Held ? tr("earlier.held", { dir: d }) : tr("earlier.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
   saveMovedFolders(movedFolders().filter((p) => projectKey(p) !== projectKey(d)));
   folderSizes.delete(projectKey(d));
   for (const x of [...copies, d]) dropCopyData(x);
@@ -199,6 +199,7 @@ export function registerEarlierTabsIpc() {
   ipcMain.handle("earlier-tab-size", (_e, dir: string) => earlierTabSize(String(dir)).catch(() => -1));
   ipcMain.handle("earlier-tab-runs", (_e, dir: string) => (isEarlierTab(String(dir)) ? unfinishedRuns(String(dir)) : []));
   ipcMain.handle("earlier-tab-copies", (_e, dir: string) => (isEarlierTab(String(dir)) ? copiesWithWork(String(dir)).catch(() => []) : []));
+  ipcMain.handle("earlier-tab-may-go", (_e, dir: string) => mayGo(String(dir)));
   ipcMain.handle("earlier-tab-rename", (_e, dir: string, title: string) => renameEarlierTab(String(dir), String(title ?? "")));
   ipcMain.handle("earlier-tab-reveal", async (_e, dir: string) => { if (isEarlierTab(String(dir))) await shell.openPath(String(dir)); });
   ipcMain.handle("earlier-tab-move", (_e, dir: string) => moveEarlierTab(String(dir)));

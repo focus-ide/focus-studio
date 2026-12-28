@@ -14,7 +14,7 @@ import { loadSettings } from "../core/settings";
 import { tr, uiLang } from "../core/strings";
 import { copyFlow, filesIn, findFlow, folderOf, isDir, own as ownFlows, putTypes, strangers, tabRoot } from "../flow/places";
 import { isSubId } from "../members/subscriptions";
-import { titleOf } from "./tabTitle";
+import { tellTitle } from "./tabTitle";
 import { memberOf, presentIn, TAB_GONE, type Tab, tabs } from "./tabs";
 
 /** template.json. frames: a ready set or an arrangement (window/arrange.ts); share: the chat's percent of the width; ais: who is settled in the
@@ -120,7 +120,7 @@ function save(t: Tab, name: string, about: string, words: string): string {
   st.template = was?.name ?? name;
   saveTabState(t.id);
   const left = flow ? strangers(t.home, flow.file) : [], along = flow && isDir(folderOf(flow.file)) ? filesIn(folderOf(flow.file)) : [];
-  win?.webContents.send("tab-title", t.id, titleOf(t));
+  tellTitle(t);
   return `${was ? "Saved over the template of this name" : "Saved"}: the template "${st.template}", ${dir}. In it: frames ${data.frames}, the chat at the ${data.chat!.side}, ` +
     `${flow ? `the workflow "${flow.name}"${along.length ? ` with the files of its folder workflow/${flow.name}/ (${along.slice(0, 12).join(", ")}${along.length > 12 ? ` and ${along.length - 12} more` : ""})` : ""}` : "no workflow"}, ${data.ais!.map((a) => a.kind).join(" + ") || "no AIs"}${data.words ? ", your words to them" : ", no words to them"}. The user opens it with "+" -> "Templates". ` +
     "What is not in it: the project, the chat, the files of the work." +

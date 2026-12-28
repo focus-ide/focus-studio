@@ -1,5 +1,5 @@
 // The copies of branches a tab leaves behind: one whose work is all in git and pushed goes by itself, of any other the person decides. A tab's folder is not deleted over the head of a copy they keep.
-import { dialog, shell } from "electron";
+import { dialog } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { win } from "../core/appState";
@@ -12,6 +12,7 @@ import * as G from "../git/git";
 import { withRepoLock } from "../git/repoLock";
 import { copiesIn } from "./copiesIn";
 import { tabs } from "./tabs";
+import { toBin } from "./toBin";
 
 /** A copy that stays, and the branch it is of. */
 export interface LeftCopy { branch: string; dir: string }
@@ -23,12 +24,21 @@ async function printOf(dir: string): Promise<string> {
 /** A copy goes: to the Recycle Bin whole when anything lies in it that git has nowhere else, changed, new, or left alone by its word (a draft, a build); for good only when nothing does. */
 async function takeAway(repo: string, dir: string) {
   const all = await G.git(dir, ["status", "--porcelain", "--ignored"]), bin = all.code !== 0 || !!all.out.trim();
-  if (bin) { await shell.trashItem(dir); await G.git(repo, ["worktree", "prune"]); } else await removeCopyWithRetry(repo, dir);
+  if (bin) { await toBin(dir); await G.git(repo, ["worktree", "prune"]); } else await removeCopyWithRetry(repo, dir);
   dropCopyData(dir);
   log(`thin copy ${bin ? "moved to the Recycle Bin" : "removed"}: ${dir}`);
 }
 
 const workWords = (work: { dirty: boolean; unpushed: number }) => [work.dirty ? tr("main.uncommitted") : "", work.unpushed ? tr("main.unpushed", { n: work.unpushed }) : ""].filter(Boolean).join(", ");
+/** What the person decides about a copy upon: which files git has nowhere else, and what each of the buttons does. */
+async function askCopy(dir: string, message: string, keep: string, drop: string): Promise<boolean> {
+  const st = await G.git(dir, ["-c", "core.quotepath=off", "status", "--porcelain", "--untracked-files=all"]), files = st.out.split(/\r?\n/).filter(Boolean).map((x) => x.slice(3).replace(/^.* -> /, "").replace(/^"|"$/g, ""));
+  const list = !files.length ? "" : files.length > FILES ? tr("main.copyFilesMore", { list: files.slice(0, FILES).join(", "), n: files.length - FILES }) : tr("main.copyFiles", { list: files.join(", ") });
+  const r = await dialog.showMessageBox(win!, { type: "question", buttons: [tr("main.keepCopy"), tr("main.deleteCopy")], defaultId: 0, cancelId: 0, noLink: true, message, detail: [list, `${tr(keep)}\n${tr(drop)}`, dir].filter(Boolean).join("\n\n") });
+  return r.response === 1;
+}
+/** So many files are named. */
+const FILES = 5;
 /** The copies in a tab's folder whose work is not all committed and pushed, each with what it holds. */
 export async function copiesWithWork(home: string): Promise<{ branch: string; what: string }[]> {
   const out: { branch: string; what: string }[] = [];
@@ -47,11 +57,8 @@ export async function tidyCopy(dir: string): Promise<LeftCopy | undefined> {
     const used = () => !!commandIn([dir]) || [...tabs.values()].some((t) => inFolder(dir, t.project));
     const left = await withRepoLock(repo, () => dropIdle(repo, dir, used)); // no move gives the copy to a tab meanwhile
     if (!left) return undefined;
-    const was = await printOf(dir), r = await dialog.showMessageBox(win!, {
-      type: "question", buttons: [tr("main.keepCopy"), tr("main.deleteCopy")], defaultId: 0, cancelId: 0,
-      message: tr("main.branchHasWork", left), detail: tr("main.copyStays"),
-    });
-    if (r.response !== 1) return { branch: left.branch, dir };
+    const was = await printOf(dir);
+    if (!await askCopy(dir, tr("main.branchHasWork", left), "main.keepStays", "main.dropBin")) return { branch: left.branch, dir };
     if (await printOf(dir) !== was) return tidyCopy(dir); // (something was written into it while they thought)
     await withRepoLock(repo, async () => {
       if (used() || (await G.currentBranch(dir)) !== left.branch) return; // it is another's by now
@@ -76,19 +83,28 @@ async function dropIdle(repo: string, dir: string, used: () => boolean): Promise
   return undefined;
 }
 
-/** The tab in this folder is to be deleted: the copies in it that stay, by the person's word. Nothing is taken away here: the others go to the Recycle Bin with the folder, with all that git does not know of too. (One of which git
- *  cannot say what it holds is asked about as well.) same: whether the others still are what they were then; a yes holds for that alone. */
-export async function copiesToKeep(home: string): Promise<{ stay: LeftCopy[]; same: () => Promise<boolean> }> {
-  const stay: LeftCopy[] = [], prints = new Map<string, string>();
-  for (const d of copiesIn(home)) {
-    const branch = await G.currentBranch(d).catch(() => ""), what = workWords(await G.branchHasWork(d)), sure = !!branch || await onBranch(d);
-    prints.set(d, await printOf(d));
-    if (!what && sure) continue;
-    const r = await dialog.showMessageBox(win!, { type: "question", buttons: [tr("main.keepCopy"), tr("main.deleteCopy")], defaultId: 0, cancelId: 0, message: branch && what ? tr("main.branchHasWork", { branch, what }) : tr("main.copyUnsure"), detail: d });
-    if (r.response !== 1) stay.push({ branch: branch || path.basename(d), dir: d });
+/** What the person gave up in a folder that is about to be deleted: each copy as it was when they were asked. */
+const given = new Map<string, string>();
+/** The tab in this folder is to be deleted: the copy in it that stays by the person's word, and the tab with it. Asked before the tab is closed, and once more before the folder goes: then only about what has changed since.
+ *  Nothing is taken away here: the copies go to the Recycle Bin with the folder, with all that git does not know of too. (One of which git cannot say what it holds is asked about as well.) */
+export async function copyToKeep(home: string): Promise<LeftCopy | undefined> {
+  for (let asked = true; asked;) {
+    asked = false;
+    for (const d of copiesIn(home)) {
+      const print = await printOf(d);
+      if (given.get(d) === print) continue;
+      const branch = await G.currentBranch(d).catch(() => ""), what = workWords(await G.branchHasWork(d)), sure = !!branch || await onBranch(d);
+      if (what || !sure) {
+        asked = true;
+        if (!await askCopy(d, branch && what ? tr("main.branchHasWork", { branch, what }) : tr("main.copyUnsure"), "main.keepTab", "main.dropTab")) { forgetGiven(home); return { branch: branch || path.basename(d), dir: d }; }
+      }
+      given.set(d, print);
+    }
   }
-  return { stay, same: async () => { for (const d of copiesIn(home)) if (prints.get(d) !== await printOf(d)) return false; return true; } };
+  return undefined;
 }
+/** A yes holds for one time. */
+export function forgetGiven(home: string) { for (const d of [...given.keys()]) if (inFolder(home, d)) given.delete(d); }
 /** The projects of the copies in a folder: git forgets the copies once the folder is gone. */
 export async function projectsOf(home: string): Promise<string[]> { const all = await Promise.all(copiesIn(home).map(async (d) => (await worktrees(d).catch(() => []))[0]?.dir)); return [...new Set(all.filter((x): x is string => !!x && !inFolder(home, x)))]; }
 export async function forgetCopies(repos: string[]) { for (const r of repos) await withRepoLock(r, () => G.git(r, ["worktree", "prune"])).catch((e) => log(`copies of a deleted tab: ${r}: ${e}`)); }

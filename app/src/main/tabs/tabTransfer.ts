@@ -12,10 +12,10 @@ import { tr } from "../core/strings";
 import type { PartChoice, RunsChoice } from "../../tabTypes";
 import { claudeHome, codexHome, subDir, subs } from "../members/subscriptions";
 import * as TabArchive from "./tabArchive";
-import { folderNameFor, tabOfFolder, isEarlierTab } from "./earlierTabs";
+import { folderNameFor, tabOfFolder, isEarlierTab, titleAt } from "./earlierTabs";
 import { tabDataDir, homesRoot } from "./tabFolders";
 import { copiesWithWork } from "./tidyCopy";
-import { titleFromText } from "./tabTitle";
+import { nameOf } from "./tabTitle";
 
 const agentHomes = (): TabArchive.AgentHomes => ({ claudeProjects: path.join(claudeHome(), "projects"), codexHome: codexHome(),
   subs: Object.fromEntries(subs().filter((x) => x.id).map((x) => [x.id, subDir(x.id)])) });
@@ -63,8 +63,7 @@ async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[]
   const d = path.resolve(dir);
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
   flushState(d);
-  const st = readTabState(d);
-  const title = st?.title || titleFromText(st?.msgs.find((m) => m.from === "user")?.text ?? "") || path.basename(d);
+  const title = titleAt(d);
   const r = await dialog.showSaveDialog(win!, {
     title: tr("transfer.exportTitle"), defaultPath: path.join(downloads(), `${folderNameFor(title, "Focus")}.zip`),
     filters: [{ name: "Zip", extensions: ["zip"] }],
@@ -112,7 +111,7 @@ async function importFromZip(file: string, job: string): Promise<{ dir?: string;
     transferFiles.add(r.dir);
     fs.writeFileSync(path.join(tabDataDir(r.dir), "imported"), ""); // its files came from elsewhere (tabTrusted)
     log(`a tab imported: ${file} -> ${r.dir}${r.notes.length ? ` (${r.notes.map((n) => n.code).join(", ")})` : ""}`);
-    return { dir: r.dir, title: r.title, notes: r.notes.map((n) => tr(`transfer.${n.code}`, n.vars)) };
+    return { dir: r.dir, title: nameOf(readTabState(r.dir)) || r.title, notes: r.notes.map((n) => tr(`transfer.${n.code}`, n.vars)) };
   } catch (e) {
     log(`a tab's import failed: ${e}`);
     return { error: transferError(e) };

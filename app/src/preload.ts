@@ -170,6 +170,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   earlierTabSize: (dir: string) => ipcRenderer.invoke("earlier-tab-size", dir),
   earlierTabRuns: (dir: string) => ipcRenderer.invoke("earlier-tab-runs", dir),
   earlierTabCopies: (dir: string) => ipcRenderer.invoke("earlier-tab-copies", dir),
+  earlierTabMayGo: (dir: string) => ipcRenderer.invoke("earlier-tab-may-go", dir),
   earlierTabRename: (dir: string, title: string) => ipcRenderer.invoke("earlier-tab-rename", dir, title),
   earlierTabReveal: (dir: string) => ipcRenderer.invoke("earlier-tab-reveal", dir),
   earlierTabMove: (dir: string) => ipcRenderer.invoke("earlier-tab-move", dir),
