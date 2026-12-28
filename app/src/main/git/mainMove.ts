@@ -13,14 +13,18 @@ import { tr } from "../core/strings";
 import { projectName } from "../projects/projects";
 import { setPlace, tellMoved } from "../tabs/tabPlace";
 import { titleOf } from "../tabs/tabTitle";
+import { runsOn } from "../flow/run";
+import { asksPerson, isBusy } from "../members/memberState";
+import { typeIn } from "../members/terminalInput";
 import { atWork } from "./atWork";
 import { commandIn } from "./commandsAt";
 import { stepIfLong, wayStep } from "./branchWay";
-import { copyOfMain, fillCopy, findCopy, openCopy, keepLoose, leaveCopy, looseName, looseOf, ownCopy, placeBranch, takeCopy, unfillCopy, worktrees } from "./branchCopies";
+import { copyOfMain, fillCopy, findCopy, openCopy, keepLoose, leaveCopy, looseName, looseOf, ownCopy, placeBranch, tabOfBranch, takeCopy, unfillCopy, worktrees } from "./branchCopies";
 import { stuckMove, undoCutMoves } from "./cutMoves";
 import * as G from "./git";
 import { commitAt, gitDirAt } from "./gitFiles";
 import { pauseGit, resumeGit } from "./gitPause";
+import { runLies } from "./holdWrites";
 import { bigFiles, fetchLfs, healLfs, lfsWriting } from "./lfsHeal";
 import { type MoveNote, moveNotes, moving, noteKept, noteMove, withRepoLock } from "./repoLock";
 import { fillSubmodules, keepSubmodule, leavingSubmodules, moveOut } from "./submodules";
@@ -179,11 +183,17 @@ export async function takeMain(x: Tab, repo: string, branch: string, by: string 
 function heldUp(x: Tab, repo: string, by?: string): JumpError | undefined {
   const near = [...tabs.values()].filter((t) => t !== x && t.repo && t.thin && projectKey(t.repo) === projectKey(repo));
   const who = atWork(inMain(repo).filter((t) => t !== x), x, by, near);
-  return commandBusy([repo]) ?? (who && { message: tr(who.own ? "main.jumpAtWorkOwn" : who.here ? "main.jumpAtWorkHere" : who.asks ? "main.jumpAsks" : "main.jumpAtWork", { title: who.title, ai: who.ai }) });
+  return commandBusy([repo]) ?? (who && { message: tr(who.own ? "main.jumpAtWorkOwn" : who.run ? (who.asks ? "main.jumpRunAsks" : "main.jumpRunAtWork") : who.here ? "main.jumpAtWorkHere" : who.asks ? "main.jumpAsks" : "main.jumpAtWork", { title: who.title, ai: who.ai }) });
 }
-const commandBusy = (dirs: string[]): JumpError | undefined => { const c = commandIn(dirs); return c && { message: tr("main.jumpAtWork", { title: c.title, ai: c.what }) }; };
+const commandBusy = (dirs: string[]): JumpError | undefined => { const c = commandIn(dirs); return c && { message: tr("main.jumpRunAtWork", { title: c.title, ai: c.what }) }; };
 const ending = new Map<string, Promise<unknown>>(); // a project's last move: what still goes on after its answer
 const hurry = new Set<string>(); // the next one waits for that: what can be left undone is
+
+/** The branch that leaves is no tab's, but a run of a tab without a branch works in it: that tab gets it, with the copy, so the run and
+ *  its uncommitted work stay together. (It has the branch only once the move is over: tellOthers.) */
+function runner(x: Tab, repo: string, cur: string): Tab | undefined {
+  return tabOfBranch(repo, cur) ? undefined : inMain(repo).find((t) => t !== x && !t.branch && runsOn(t, repo, cur));
+}
 
 /** Undefined: what it began with is not so any more; nothing was touched. */
 async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place: (took: Took) => Promise<void>, by?: string, own?: string): Promise<JumpError | Took | undefined> {
@@ -203,7 +213,7 @@ async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place
   const busyGit = await unfinished(from ? [repo, from] : [repo]);
   if (busyGit) return busyGit;
   // everything that only asks goes at the same time: each start of git costs, up to 0.2 s where an antivirus looks at it
-  const key = projectKey(repo), holder = cur && cur !== branch ? inMain(repo).find((t) => t.branch === cur) : undefined;
+  const key = projectKey(repo), holder = cur && cur !== branch ? inMain(repo).find((t) => t.branch === cur) ?? runner(x, repo, cur) : undefined;
   let big = cur === branch ? undefined : bigFiles(repo, before.head, before.tip);
   const found = holder && findCopy(holder, repo, cur!), thin = [G.isThinCopy(repo), from ? G.isThinCopy(from) : undefined];
   for (const p of [big, found]) p?.catch(() => undefined); // (told of below)
@@ -395,16 +405,29 @@ const asideWord = (v: Move) => {
   return tr("main.movedAside", { files: all.slice(0, 8).map((k) => k.p).join(", ") + (all.length > 8 ? ` +${all.length - 8}` : ""), path: path.join(v.main.common, KEPT) });
 };
 
+/** The chat does not reach a participant of a workflow: one at work would read on in the main folder, in another branch than its run's. */
+function tellRuns(t: Tab, repo: string, branch: string) {
+  for (const m of t.workers ?? []) {
+    const lies = m.pty && !m.worker?.home && isBusy(m) && !asksPerson(m) && runLies(m);
+    if (lies) typeIn(m, `[Focus] Branch '${branch}' was switched to in the project's main folder (${repo}). ${lies}`);
+  }
+}
+
 /** The other tabs of the project: where their branch is now, whose branch took the folder they look at. */
 async function tellOthers(v: Move, came: Came, out: string) {
   const { x, repo, branch, holder } = v, title = titleOf(x);
   if (holder && holder !== x && !came.stuck) {
-    await setPlace(holder, { ...holder, project: out, thin: true });
-    tellMoved(holder, tr("main.jumpedOut", { branch: holder.branch ?? "", path: out, other: branch, title }));
+    const without = !holder.branch;
+    await setPlace(holder, { ...holder, ...(without ? { branch: v.cur, parent: await G.parentRef(repo) } : {}), project: out, thin: true });
+    tellMoved(holder, tr("main.jumpedOut", { branch: holder.branch ?? "", path: out, other: branch, title }) + (without ? " " + tr("main.runAlong") : ""));
+    tellRuns(holder, repo, branch);
   }
   const aside = came.stuck ?? came.aside?.label, said = came.held ? tr("main.workHeld") : aside ? tr("main.mainTakenStash", { label: aside }) : "", taken = tr("main.mainTaken", { branch, title });
   await moveGhosts(repo, x, (t) => `${t === holder ? taken : switchedOut(t)} ${said || tr("main.workStays")}`);
-  for (const t of inMain(repo)) if (t !== x && !t.branch) tellMoved(t, taken + (said ? " " + said : ""));
+  for (const t of inMain(repo)) if (t !== x && !t.branch) {
+    tellMoved(t, taken + (said ? " " + said : ""));
+    tellRuns(t, repo, branch);
+  }
   if (came.held || (came.stuck && holder === x)) tellMoved(x, said);
   if (came.held) void stashLater(x, repo, came.held);
   if (came.subs) tellMoved(holder ?? x, tr("main.subsWait", { branch: v.cur ?? came.loose ?? "" }));

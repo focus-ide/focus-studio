@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { test } = require("node:test");
-const { main, tmp, withGit } = require("./setup");
+const { addTab, main, tmp, withGit, withScheme } = require("./setup");
 
 withGit();
 process.env.GIT_CONFIG_COUNT = "3"; // the person's own settings must not decide what these tests see
@@ -245,6 +245,95 @@ test("an idle copy takes another commit: a file git ignores in the way is moved,
   assert.equal(read(copy, "x.log"), "theirs\n");
   assert.equal(read(path.join(d, ".git", W.KEPT), "out"), "mine\n");
   assert.equal(read(path.join(d, ".git", W.KEPT), "x.log"), "mine\n");
+});
+
+test("a tab that looks at the main folder without a branch holds a move up only while it writes; then it is told, a participant of a run too", async () => {
+  const d = repo("looks"), { takeMain } = main("git/mainMove"), { holdWrite } = main("git/holdWrites"), { commandAt } = main("git/commandsAt");
+  write(d, { "a.txt": "a\n" });
+  save(d);
+  git(d, "branch", "side"); git(d, "branch", "next");
+  const x = addTab("look1", [["m1", "claude", "Ann"]]), t = addTab("look2", [["m1", "claude", "John"], ["m2", "codex", "Bob"], ["m3", "claude", "Elder"]]), [m, gpt, elder] = t.members, typed = [];
+  for (const y of [x, t]) Object.assign(y, { repo: d, project: d, thin: false });
+  x.branch = "side";
+  for (const o of [...x.members, ...t.members]) o.pty = { write: (s) => typed.push([o.id, s]), kill() {} };
+  t.members = [m, gpt]; t.workers = [elder];
+  elder.worker = { dirs: () => [d], lost: () => "", moved() {} };
+  const take = (b) => takeMain(x, d, b, undefined, async () => { x.branch = b; }), on = () => git(d, "branch", "--show-current").trim();
+  m.state = elder.state = "busy";
+  m.running = new Map([["1", { k: "edit", what: "a.txt" }]]);
+  assert.match((await take("side")).message, /Claude John of the tab .* is working in it now\. Wait until that work ends, or press Stop there/);
+  m.running.clear();
+  gpt.busy = true;
+  assert.match((await take("side")).message, /GPT Bob/); // no hook holds its edits back
+  gpt.busy = false;
+  elder.running = new Map([["1", { k: "run", what: "make" }]]);
+  assert.match((await take("side")).message, /Claude Elder .* on a step of a workflow.*Do not press Stop/);
+  elder.worker.dirs = () => []; // it sees only what it was handed: nothing of its is there
+  const over = commandAt(d, "Lamp", "Workflow (build)");
+  assert.match((await take("side")).message, /Workflow \(build\) .*Do not press Stop/);
+  over();
+  Object.assign(elder.worker, { dirs: () => [d] });
+  elder.running.clear();
+  assert.equal(on(), "main");
+  // both think: the move goes on, and they are told where they are
+  Object.assign(elder.worker, { dirs: () => [], lost: () => "branch main is in no folder" });
+  assert.equal((await take("side")).message, undefined);
+  assert.equal(on(), "side");
+  assert.match(await holdWrite(m, "Edit", path.join(d, "a.txt")), /it is on 'side' now/);
+  assert.match(typed.filter(([id]) => id === "m3").map(([, s]) => s).join(""), /'side' was switched to .* out of reach now.*branch main is in no folder/);
+  assert.match(await holdWrite(elder, "Edit", path.join(d, "a.txt")), /out of reach now/);
+  // a tab whose own branch lies there is not disturbed while it thinks
+  Object.assign(t, { branch: "side" });
+  assert.match((await take("next")).message, /Claude John/);
+  for (const y of [x, t]) main("tabs/tabs").tabs.delete(y.id);
+  for (let i = 0; i < 100; i++) try { fs.renameSync(d, `${d}-over`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } // (what git does after a move is over)
+});
+
+test("a run in a tab without a branch goes along with the branch it works in: its edits too; a move that fails leaves the tab as it was", async () => {
+  withScheme();
+  const d = repo("along"), { takeMain } = main("git/mainMove"), run = main("flow/run"), places = main("flow/places"), servers = main("servers/servers"), processes = main("core/processes");
+  const real = [servers.acquireServer, servers.releaseServer, processes.findExecutable, W.layState];
+  Object.assign(servers, { acquireServer: async () => ({ port: 1 }), releaseServer() {} });
+  processes.findExecutable = (name) => (name === "node" ? process.execPath : undefined);
+  write(d, { "a.txt": "a\n", "where.js": 'console.log(require("path").basename(process.cwd()) + " " + require("fs").readFileSync("a.txt", "utf8"))' });
+  save(d);
+  git(d, "branch", "side"); git(d, "branch", "next");
+  const x = addTab("along1", [["m1", "claude", "Ann"]]), t = addTab("along2", [["m1", "claude", "John"]]), idle = addTab("along3", [["m1", "claude", "Eve"]]);
+  for (const y of [x, t, idle]) Object.assign(y, { repo: d, project: d, thin: false });
+  for (const y of [t, idle]) write(places.tabRoot(y.home), { "Where.ts": `export default (flow) => {
+  const block = flow.block("Where"), task = block.input("Task", { text: true }), at = block.parcel("At", { text: true }), more = block.parcel("More");
+  const runs = block.code.does("runs", { command: ["node", "where.js"], timeout: 20, exit: (call, ran) => ({ parcel: at, text: ran.text }) }), reads = block.person.does("reads");
+  block.arrow(block.start, runs, task); block.arrow(runs, reads, at); block.arrow(reads, runs, more, { button: "More" }); block.arrow(reads, block.end, block.parcel("Ok"), { button: "Accept" });
+};` });
+  const until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((go) => setTimeout(go, 30)); };
+  const more = async (l, t) => { const n = l.r.calls.length, open = () => l.r.calls.at(-1); assert.equal(await run.giveByPerson(t.id, open().id, { parcel: "More", text: "" }), ""); await until(() => l.r.calls.length > n + 1 || open().trouble); return open().trouble?.text ?? l.r.givens.at(-1).text.trim(); };
+  const [l, l2] = [await run.startRun(t, "Where", "m1", { text: "x", files: [] }), await run.startRun(idle, "Where", "m1", { text: "x", files: [] })];
+  await until(() => l.r.calls.length > 1 && l2.r.calls.length > 1);
+  assert.deepEqual([l.r.givens.at(-1).text.trim(), l.place.branch], ["along a", "main"]);
+  write(d, { "a.txt": "by the run\n", "new.txt": "n\n" });
+  const before = status(d), take = (b) => takeMain(Object.assign(x, { branch: b }), d, b, undefined, async () => {});
+  // half way it cannot go on: all is put back, and the tab has got no branch
+  let once = true;
+  W.layState = async (f, ...rest) => { if (once && f.dir === d) { once = false; throw new Error("no room"); } return real[3](f, ...rest); };
+  assert.match((await take("side")).message ?? "", /./);
+  W.layState = real[3];
+  assert.deepEqual([once, t.branch, t.project, git(d, "branch", "--show-current").trim(), status(d)], [false, undefined, d, "main", before]);
+  // now it goes: the copy is the tab's, with the edits; nothing is set aside
+  assert.equal((await take("side")).message, undefined);
+  assert.deepEqual([t.branch, t.thin, git(t.project, "branch", "--show-current").trim(), read(t.project, "a.txt"), read(t.project, "new.txt")], ["main", true, "main", "by the run\n", "n\n"]);
+  assert.deepEqual([git(d, "stash", "list"), status(d), read(d, "a.txt"), idle.branch, idle.project], ["", "", "a\n", undefined, d]);
+  assert.equal(await more(l, t), `${path.basename(t.project)} by the run`);
+  // the run of the other tab stands: the branch is not its own; at the word of the one who leads it goes on in the one that lies there now
+  const text = await more(l2, idle);
+  assert.match(text, /works with it now: two tabs do not write into one folder\..*goes on in side, .*in a branch of this tab's own/);
+  await run.answerByAi(idle.id, "m1", { call: l2.r.calls.at(-1).id, parcel: "", text: "side", files: [], picked: [] });
+  await until(() => !l2.r.calls.at(-1).trouble && l2.r.givens.at(-1).parcel === "At");
+  assert.deepEqual([l2.r.givens.at(-1).text.trim(), l2.place.branch], ["along a", "side"]);
+  run.stopRun(idle.id);
+  run.stopRun(t.id);
+  [servers.acquireServer, servers.releaseServer, processes.findExecutable] = real;
+  for (const y of [x, t, idle]) main("tabs/tabs").tabs.delete(y.id);
+  for (let i = 0; i < 100; i++) try { fs.renameSync(d, `${d}-over`); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
 });
 
 test("each file moved out of the way of a move cut short is known", () => {

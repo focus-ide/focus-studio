@@ -26,6 +26,13 @@ function names(text: string, dir: string): boolean {
 /** Whether a call goes to the project's main folder. command: its text, with the folder it runs in. */
 export const toMain = (t: Tab, file?: string, command?: string) => !!t.repo && (file ? inFolder(t.repo, file) : !!command && names(command, t.repo));
 
+/** Where the project of the run lies in which this AI takes part, in words for it, when that is not the main folder (any more). */
+export function runLies(m: Member): string | undefined {
+  const w = m.worker, lost = w?.lost?.(), dir = w?.dirs?.()[0];
+  if (lost) return `The project of your run is out of reach now, touch none of its files and do not go by what lies there: ${lost}`;
+  return dir && m.tab.repo && projectKey(dir) !== projectKey(m.tab.repo) ? `The project of your run lies in ${dir} now: read and work there.` : undefined;
+}
+
 /** Undefined: go on. Else why the tool is not let begin. file: the one it is to change, whole path; a command names none.
  *  agent: the helper whose call it is. */
 export async function holdWrite(m: Member, tool: string, file?: string, agent = "", command?: string): Promise<string | undefined> {
@@ -42,8 +49,12 @@ export async function holdWrite(m: Member, tool: string, file?: string, agent = 
   if (same || unheard()) {
     m.refused = { agent, at: Date.now(), n: same ? m.refused!.n + 1 : 1 };
     m.knows.set(agent, t.moves ?? 0);
+    const run = runLies(m), said = "Nothing was written or run.";
+    if (run) return `Not done: a branch was switched in this project. ${said} ${run}`;
+    if (!t.branch && !t.thin) return `Not done: the project's main folder (${repo}) was switched to another branch, it is on '${(await G.currentBranch(repo)) ?? "no branch"}' now: ` +
+      `other files lie there. ${said} If it is still needed, and not for the branch that was there, do it again.`;
     return `Not done: a branch was switched in this project, and this tab's folder is another one now: ${t.project}` +
-      `${t.branch ? ` (branch '${t.branch}')` : ""}. Nothing was written or run. If it is still needed, do it again there, by the new path.`;
+      `${t.branch ? ` (branch '${t.branch}')` : ""}. ${said} If it is still needed, do it again there, by the new path.`;
   }
   if (waits && inMain && t.thin) return "Not done: a branch was being switched in the project's main folder at that moment, it is on " +
     `'${(await G.currentBranch(repo)) ?? "no branch"}' now. Nothing was written or run. This tab's own folder is ${t.project}.`;
