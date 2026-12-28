@@ -1147,6 +1147,7 @@
   "flow.holdsNothing": "только знак, без содержимого",
   "flow.upTo": "до {no}",
   "flow.noneYet": "Пока пусто. Что внутри: {what}.",
+  "flow.decidedOn": "Вы смотрели: {what}",
   "flow.sign": "Без содержимого: знак идти дальше.",
   "flow.reveal": "{file}: показать в папке",
   "flow.side": "Рядом",

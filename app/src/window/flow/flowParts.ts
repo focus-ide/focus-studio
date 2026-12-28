@@ -1,5 +1,5 @@
 // The small parts of the Workflow frame: a parcel's name in its colour, its files as pictures and tiles, what a given parcel holds.
-import type { FlowFile, FlowGiven, FlowParcel, FlowScheme } from "../../flowTypes.js";
+import type { FlowCall, FlowFile, FlowGiven, FlowParcel, FlowScheme } from "../../flowTypes.js";
 import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
 import { lookOver, type LookRound } from "../lookOver.js";
@@ -171,8 +171,15 @@ export function holdsLine(p: FlowParcel): string {
     ...(c.pick ? [t("flow.holdsPick", { many: many(c.pick), of: c.of ?? "" })] : [])].join(", ") || t("flow.holdsNothing");
 }
 
-/** Everything given under one name in this run: the last round first, the earlier ones under it. */
-export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: FlowScheme, p: FlowParcel, givens: FlowGiven[], over = true): HTMLElement {
+/** The work the user decided upon when they gave a parcel without files ("accepted"): what stood first in their step. */
+function decidedOn(s: FlowScheme, p: FlowParcel, g: FlowGiven, givens: FlowGiven[], calls: FlowCall[]): FlowGiven | undefined {
+  const q = s.squares.find((x) => x.id === g.from);
+  if (!q || q.who || q.team || g.files.length || s.arrows.some((x) => x.from === g.from && x.parcel === p.name && x.back)) return undefined;
+  const shows = calls.find((c) => c.id === g.call)?.shows ?? [];
+  return shows.map((no) => givens.find((x) => x.no === no)).find((x) => !!x?.files.length);
+}
+/** Everything given under one name in this run: the last round first, the earlier ones under it. calls: the run's, over: it is. */
+export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: FlowScheme, p: FlowParcel, givens: FlowGiven[], calls: FlowCall[] = [], over = true): HTMLElement {
   const box = h("div", "flow-givens"), all = givens.filter((g) => g.parcel === p.name).reverse();
   if (!all.length) box.append(h("div", "flow-none", t("flow.noneYet", { what: holdsLine(p) })));
   for (const g of all) {
@@ -182,7 +189,10 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
     if (g.text) one.append(h("div", "flow-text", g.text));
     if (g.along?.length) one.append(fileTiles(id, page, api, g.along));
     if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, givens)), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
-    if (!g.text && !g.files.length && !g.along?.length) one.append(h("div", "flow-none", t("flow.sign")));
+    const on = decidedOn(s, p, g, givens, calls);
+    if (on) one.append(h("div", "flow-by", t("flow.decidedOn", { what: [on.parcel, ...(on.round > 1 ? [t("flow.round", { no: on.round })] : [])].join(" · ") })), fileTiles(id, page, api, on.files, undefined, packOf(s, on, givens)),
+      ...[seeRow(id, page, api, on, givens)].filter((x) => !!x));
+    else if (!g.text && !g.files.length && !g.along?.length) one.append(h("div", "flow-none", t("flow.sign")));
     box.append(one);
   }
   return box;
