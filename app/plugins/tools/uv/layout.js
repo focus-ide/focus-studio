@@ -1,6 +1,6 @@
 // The layout of one atlas: islands, how the texture lies on the surface, where islands cover each other or come too close.
 
-/** Triangles of the parts that use one atlas: P world positions (9 a triangle), U their UVs (6 a triangle), whose: the name of the part a triangle is of. */
+/** Triangles of the parts that use one atlas: P world positions (9 a triangle), U their UVs (6 a triangle), whose: the name of the part a triangle is of, starts: the first triangle of each part. */
 export function gather(parts, uvsOf) {
   const P = [], U = [], from = [];
   for (const part of parts) {
@@ -14,7 +14,7 @@ export function gather(parts, uvsOf) {
     }
   }
   const whose = (t) => from.findLast(([first]) => first <= t)[1];
-  return { P: Float64Array.from(P), U: Float64Array.from(U), n: P.length / 9, whose };
+  return { P: Float64Array.from(P), U: Float64Array.from(U), n: P.length / 9, whose, starts: from.map(([first]) => first) };
 }
 
 function find(up, a) { while (up[a] !== a) { up[a] = up[up[a]]; a = up[a]; } return a; }
