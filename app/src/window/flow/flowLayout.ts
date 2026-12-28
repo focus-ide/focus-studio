@@ -25,11 +25,13 @@ const PAD = 18, TOP = 14, APART = 40, GAP = 66, NEAR = 36, STAGE = 18, HEAD = 18
 /** The ground of a stage: what lies around its steps at the left, at the right (the fold's button), over its name and under them; what one that holds another has more, at its right for a button of its own. */
 const ZONE = { left: 22, right: 50, over: 9, under: 16, more: 11, aside: 40 };
 /** So far the ground of a stage reaches from the line down the middle, in a frame that has the room: whatever is opened or folded beside it, it stays as it is. */
-const GROUND = { left: 512, right: 455 };
+const GROUND = { left: 512, right: 500 };
 /** An arc: how wide the least and the widest is, up to which height it grows wider, the radius of its bends, the softest first, so far one stands from another. */
 const ARC = { least: 46, most: 230, tall: 460, bends: [110, 80, 54], apart: 30 };
 /** The bend of a branch that leaves a shared way; so far a line goes straight on beside its name before it turns, in a wide frame. */
 const BRANCH = 34, CLEAR = 64;
+/** A name keeps so far from the edge of a ground: it stands on it or outside, never across. */
+const EDGE = 7;
 
 type Piece = [Spot, Spot, Spot, Spot];
 const at = ([a, b, c, d]: Piece, t: number): Spot => { const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return { x: a.x * k[0] + b.x * k[1] + c.x * k[2] + d.x * k[3], y: a.y * k[0] + b.y * k[1] + c.y * k[2] + d.y * k[3] }; };
@@ -95,13 +97,20 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
   const lane = trunks.length ? 36 : 16;
   let y = TOP + (m.top ? m.top.h + 14 : 0);
   const headAt = new Map<string, Spot>(), low: number[] = [];
+  const lastRow = (x: (typeof heads)[number]) => Math.max(...x.steps.map((id) => item(id).row));
+  /** So far the ground of a stage reaches under its last step: what ends there inside of it lies on it. */
+  const under_ = (x: (typeof heads)[number]) => ZONE.under + (Math.max(...heads.filter((o) => lastRow(o) === lastRow(x) && o.deep >= x.deep).map((o) => o.deep)) - x.deep) * ZONE.more;
+  /** ... of all that end in this row. */
+  const ends_ = (row: number) => Math.max(0, ...heads.filter((x) => lastRow(x) === row).map(under_));
   rows.forEach((ids, i) => {
     const own = of.get(i) ?? [], sizes = own.map((x) => m.head(x.stage.name)), high = sizes.reduce((h, x) => h + x.h + HEAD, 0);
     if (i) {
       const between = tags.filter((t) => t.lines.some((k) => { const l = lines.find((x) => x.key === k)!; return l.go === "down" && item(l.to).row === i; })).map((t) => pile(t).h + (t.lines.length > 1 ? 52 : 19));
+      // between two grounds, or a ground and a step past it, a name has its own place
+      const past = ends_(i - 1), apart = past || own.length ? past + (own.length ? ZONE.over - STAGE : 0) + 2 * EDGE : 0;
       // small cards stand closer together than large ones
       const high_ = (k: number) => Math.max(...rows[k].map((id) => m.card(id).h));
-      y += Math.max(Math.min(GAP, NEAR + (high_(i - 1) + high_(i)) * 0.1), ...between) + (own.length ? STAGE : 0) + ((under.get(i - 1) ?? 0) + (over.get(i) ?? 0)) * lane + Math.max(0, ...ids.map(m.rise)) * 0.6 + (more.get(i) ?? 0);
+      y += Math.max(Math.min(GAP, NEAR + (high_(i - 1) + high_(i)) * 0.1), ...between, ...between.map((h) => (apart ? h - 19 + apart : 0))) + (own.length ? STAGE : 0) + ((under.get(i - 1) ?? 0) + (over.get(i) ?? 0)) * lane + Math.max(0, ...ids.map(m.rise)) * 0.6 + (more.get(i) ?? 0);
       if (own.length) y += high;
     }
     if (own.length) { let at = y - high; for (const [k, x] of own.entries()) { headAt.set(x.stage.name, { x: 0, y: at }); at += sizes[k].h + HEAD; } }
@@ -131,7 +140,10 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     ways.push({ l, side: 0, x: 0, way, points: along(way), high: from.y, low: to.y, ends: [] });
   }
   const wayOf = (key: string) => ways.find((w) => w.l.key === key)!;
-  const free = (b: Box, own?: string[]) => !cards.some((c) => touch(b, c, 7)) && !taken.some((t) => touch(b, t, 5)) && !ways.some((w) => !own?.includes(w.l.key) && w.points.some((p) => inside(p, b, 5)));
+  /** The upper and the lower edges of the grounds. */
+  const edges = heads.map((x) => ({ x, up: headAt.get(x.stage.name)!.y - ZONE.over, down: low[lastRow(x)] + under_(x) }));
+  const across = (b: Box) => edges.some(({ up, down }) => [up, down].some((y) => b.y - 4 < y && y < b.y + b.h + 4));
+  const free = (b: Box, own?: string[]) => !across(b) && !cards.some((c) => touch(b, c, 7)) && !taken.some((t) => touch(b, t, 5)) && !ways.some((w) => !own?.includes(w.l.key) && w.points.some((p) => inside(p, b, 5)));
   for (const t of tags) {
     const mine = t.lines.map(wayOf);
     if (mine.some((w) => !w)) continue;
@@ -140,9 +152,13 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
       const ends = mine.map((w) => w.way.at(-1)!), mid = (k: 0 | 3) => ends.reduce((x, e) => x + e[k].x, 0) / n, fork = mine.every((w) => w.l.from === mine[0].l.from), y0 = ends[0][0].y, y1 = ends[0][3].y;
       for (const k of [0, 6, 12, 18, 24]) spots.push(fork ? middle(mid(3), y1 - s.h / 2 - 10 - k, s) : middle(mid(0), y0 + s.h / 2 + 10 + k, s));
     }
-    for (const w of mine) for (const k of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) for (const side of n > 1 || item(w.l.from).of > 1 || item(w.l.to).of > 1 ? [Math.sign(w.way[0][0].x + w.way.at(-1)![3].x) || 1, -(Math.sign(w.way[0][0].x + w.way.at(-1)![3].x) || 1)] : [1, -1]) {
+    // out of a ground, or into one: the name stands between them
+    const out = n > 1 ? [] : edges.filter(({ x }) => x.steps.includes(mine[0].l.from) && !x.steps.includes(mine[0].l.to)), into = n > 1 ? [] : edges.filter(({ x }) => x.steps.includes(mine[0].l.to) && !x.steps.includes(mine[0].l.from));
+    const halfway = out.length || into.length ? (Math.max(mine[0].high, ...out.map((e) => e.down)) + Math.min(mine[0].low, ...into.map((e) => e.up))) / 2 : undefined;
+    const ks = halfway === undefined ? [] : [Array.from({ length: 41 }, (_, i) => i / 40).reduce((a, b) => (Math.abs(at(mine[0].way.at(-1)!, b).y - halfway) < Math.abs(at(mine[0].way.at(-1)!, a).y - halfway) ? b : a))];
+    for (const w of mine) for (const k of [...ks, 0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) for (const side of n > 1 || item(w.l.from).of > 1 || item(w.l.to).of > 1 ? [Math.sign(w.way[0][0].x + w.way.at(-1)![3].x) || 1, -(Math.sign(w.way[0][0].x + w.way.at(-1)![3].x) || 1)] : [1, -1]) {
       const p = at(w.way.at(-1)!, k), near = w.points.filter((q) => Math.abs(q.y - p.y) < s.h / 2 + 4).map((q) => q.x), x = side > 0 ? Math.max(p.x, ...near) + BESIDE + s.w / 2 : Math.min(p.x, ...near) - BESIDE - s.w / 2;
-      spots.push(middle(x, p.y, s));
+      spots.push(middle(x, k === ks[0] ? halfway! : p.y, s));
     }
     const good = spots.find((b) => free(b));
     if (!good) tight.add(item(mine[0].l.to).row);
@@ -227,15 +243,20 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
       for (const at of clearOf(Math.min(o.ends[0].p.y, o.ends[1].p.y), Math.max(o.ends[0].p.y, o.ends[1].p.y))) { const to = at - side * Math.abs(e.p.y - q.p.y); if ((to - x) * side > 0 && (to - x) * side < 90) x = to; }
     // (outside of the shorter ones it passes: they do not cross then)
     for (const w of ways) if (w.side === side && Math.min(span[1], w.low) - Math.max(span[0], w.high) > 8) x = outward(x, w.x + side * apart(w));
-    let made: Piece[][] = [];
-    find: for (let k = 0; k < 60; k++, x += side * 8) for (const bend of ARC.bends) {
-      turn(x, bend);
-      made = all.map(({ ends: [a, b] }) => arc(a.p, b.p, x, a.bend, b.bend));
-      if (all.every(({ l }, i) => {
+    // the nearest way that touches nothing; where there is none (it leaves its card between two names), the nearest of those that touch least
+    let made: Piece[][] = [], best: { hits: number; x: number; bend: number } | undefined;
+    const go = (x: number, bend: number) => { turn(x, bend); made = all.map(({ ends: [a, b] }) => arc(a.p, b.p, x, a.bend, b.bend)); };
+    find: for (let k = 0, to = x; k < 60; k++, to += side * 8) for (const bend of ARC.bends) {
+      go(to, bend);
+      const hits = all.reduce((sum, { l }, i) => {
         const own = names_.find((n) => n.t.lines.includes(l.key))?.t.names.map((n) => names.get(n.key)!) ?? [], points = along(made[i]);
-        return !cards.some((c) => c.id !== l.from && c.id !== l.to && points.some((p) => inside(p, c, 12))) && !taken.some((b) => !own.some((n) => inside(n, b, 0)) && points.some((p) => inside(p, b, 6)));
-      })) break find;
+        const cards_ = cards.filter((c) => c.id !== l.from && c.id !== l.to), said = taken.filter((b) => !own.some((n) => inside(n, b, 0)));
+        return sum + points.filter((p) => cards_.some((c) => inside(p, c, 12))).length * 10 + points.filter((p) => said.some((b) => inside(p, b, 6))).length;
+      }, 0);
+      if (!best || hits < best.hits) best = { hits, x: to, bend };
+      if (!hits) break find;
     }
+    go((x = best!.x), best!.bend);
     for (const [i, { l, lead, tail, ends }] of all.entries()) {
       const way = [...lead, ...made[i], ...tail], points = along(way);
       ways.push({ l, side, x, way, points, high: Math.min(ends[0].p.y, ends[1].p.y), low: Math.max(ends[0].p.y, ends[1].p.y), ends });
