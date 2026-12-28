@@ -1,7 +1,7 @@
 // The user's square of a scheme while it waits for them: first and large what they decide upon (flowOutcome.ts, mainAt), a model turned right here, under
 // it the words of the one who made it and of those who checked it, the rest folded; or the files to choose from. Then a field for words, files to add, one
 // button per parcel it gives. It is put together from the parcels alone, no scheme draws it.
-import type { FlowCall, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
+import type { FlowCall, FlowCasePoint, FlowFile, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { cacheGet, cachePut } from "../cache.js";
 import { h, named, words } from "../helpers.js";
 import { lang, t } from "../i18n.js";
@@ -16,6 +16,7 @@ import type { AddedFile, Draft } from "./flowDrafts.js";
 import { FlowField } from "./flowField.js";
 import { handAt } from "./flowHomes.js";
 import { lastWords, mainAt } from "./flowOutcome.js";
+import { RemarkList, type RemarkDeeds } from "./flowRemarks.js";
 import { filesBox, fileTile, fileTiles, openSkins, openThing, packOf, seeRow, sign, thingPicture, took } from "./flowParts.js";
 
 /** The rows the user has opened, by the square and the parcel: they are open the next time too. */
@@ -34,6 +35,9 @@ export class PersonSquare {
   /** It was given: nothing of it is kept as a draft any more. */
   private gone = false;
   private clock = 0;
+  /** The remarks on the work that are open, right under it. */
+  private open?: RemarkList;
+  private readonly openAt = h("div", "flow-openat");
   /** The model that is turned here. */
   private box?: ModelBox;
   /** Its height changed: the scheme is laid out anew. */
@@ -59,7 +63,7 @@ export class PersonSquare {
     }
     for (const [of, l] of Object.entries(was.picked ?? {})) this.picks.set(of, new Set(l));
     const main = picks.length ? undefined : mainAt(s, r, q, call), last = main ? this.lastWords(main, seen) : undefined;
-    if (main) this.root.append(...this.first(main), ...(last ? [last.el] : []), ...this.rows([...seen.filter((g) => g !== main && !last?.said.includes(g))], main));
+    if (main) this.root.append(...this.first(main), ...(last ? [last.el] : []), this.openAt, ...this.rows([...seen.filter((g) => g !== main && !last?.said.includes(g))], main));
     else for (const g of [...[...froms.keys()].filter((x) => !seen.includes(x)), ...seen]) {
       const box = h("div", "flow-came");
       if (seen.length > 1 || froms.size > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
@@ -69,6 +73,7 @@ export class PersonSquare {
       this.root.append(box);
     }
 
+    if (!main) this.root.append(this.openAt);
     const text = outs.filter((o) => o.content.text), files = outs.filter((o) => o.content.files);
     if (text.length) {
       const one = text[0], f = this.field = new FlowField(api, page, 2, 220, (x) => this.say(x));
@@ -115,6 +120,11 @@ export class PersonSquare {
     this.keep({ ...this.field?.draft, remarks: this.remarks.filter((r) => has.has(r.path)), picked: Object.fromEntries([...this.picks].map(([of, l]) => [of, [...l]])), added: this.added });
   }
 
+  /** The remarks as they are now; run: the number of the whole run. */
+  points(run: number, all: FlowCasePoint[], deeds: Omit<RemarkDeeds, "onSize">) {
+    if (!this.open) { if (!all.length) return; this.openAt.append((this.open = new RemarkList(run, { ...deeds, onSize: () => this.onSize?.() })).root); }
+    this.open.set(all, false);
+  }
   /** What is decided upon: a model with what belongs to it, pictures, any other files, or the words themselves. */
   private first(g: FlowGiven): HTMLElement[] { return [...(this.call.stale?.includes(g.no) ? [h("div", "flow-over", t("flow.stale", { parcel: g.parcel }))] : []), ...this.work(g)]; }
   private work(g: FlowGiven): HTMLElement[] {

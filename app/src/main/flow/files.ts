@@ -66,8 +66,8 @@ export async function wholeWords(text: string, dir: string, more: (file: string)
   if (typeof kept === "string") throw new Error(kept);
   return { text: `${text.slice(0, MOST_WORDS - 400).replace(/\s+\S*$/, "")}…\n\n${more(path.basename(file))}`, files: kept.files };
 }
-/** What the user put beside their words, into a folder of the run: a clip with its frames and its sound. A string: why it did not work. */
-export async function keepAlong(home: string, list: FlowPut[], dir: string): Promise<FlowFile[] | string> {
+/** What the user put beside their words, into a folder of the run: a clip with its frames and its sound. more: they are needed once more. A string: why it did not work. */
+export async function keepAlong(home: string, list: FlowPut[], dir: string, more = false): Promise<FlowFile[] | string> {
   const seen = await lookOver(home, list.map((f) => f.path), dir), kept = typeof seen === "string" ? seen : await keep(seen, dir, { rests: path.join(home, "workflow", "runs") }); // (what a run was given stays in its folder: a link to it is enough)
   if (typeof kept === "string") return kept;
   return Promise.all(kept.files.map(async (f, i): Promise<FlowFile> => {
@@ -80,11 +80,12 @@ export async function keepAlong(home: string, list: FlowPut[], dir: string): Pro
         await Promise.all(frames.map((x, n) => fs.promises.copyFile(x, path.join(to, `${String(n + 1).padStart(3, "0")}.jpg`))));
         out.frames = { path: to, n: frames.length };
       }
-      for (const x of [...frames, ...(sound ? [sound] : [])]) await fs.promises.rm(x, { force: true }); // the window made them for this alone
     } catch { /* the clip itself is there */ }
     return out;
-  }));
+  })).finally(() => (more ? undefined : dropMade(list)));
 }
+/** The window made the frames and sounds of clips for this alone. */
+export const dropMade = (list: FlowPut[]) => Promise.all(list.flatMap((f) => [...(f.frames ?? []), ...(f.sound ? [f.sound] : [])]).map((x) => fs.promises.rm(x, { force: true }).catch(() => undefined))).then(() => undefined);
 /** ... as the AIs read of it. */
 export const beside = (list: FlowFile[]) => list.map((f, i) => `  ${i + 1}. ${f.path}${f.frames || f.sound ? ` (${[f.sec ? `${Math.round(f.sec)} s` : "",
   f.frames ? `its frames in order: ${f.frames.path}, 001.jpg to ${String(f.frames.n).padStart(3, "0")}.jpg` : "", f.sound ? `its sound: ${f.sound.path}` : ""].filter(Boolean).join("; ")})` : ""}`).join("\n");

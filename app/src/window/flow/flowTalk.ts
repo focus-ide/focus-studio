@@ -27,6 +27,8 @@ export interface TalkLook {
   works: boolean;
   /** The user may write; hint: what stands in the empty field. */
   writes: boolean; hint: string;
+  /** Who hears at once what is written now; empty when the field itself names the only one. */
+  hears: HTMLElement;
 }
 export interface TalkDeeds {
   /** "" when it was said, else why not. */
@@ -53,6 +55,7 @@ export class TalkBox implements Moving {
   private readonly tell = h("div", "flow-tell");
   private readonly field: FlowField;
   private readonly note = h("div", "flow-why");
+  private readonly hears = h("div", "");
   private look?: TalkLook;
   /** The messages that are drawn, each by its number and its author's look. */
   private drawn: string[] = [];
@@ -75,13 +78,13 @@ export class TalkBox implements Moving {
     l.append(this.all);
     this.list.append(l, this.few);
     this.note.hidden = true;
-    inner.append(this.note, ...f.parts);
+    inner.append(this.note, this.hears, ...f.parts);
     this.tell.append(inner);
     this.root.append(this.list, this.tell);
   }
   dispose() { this.field.dispose(); }
   /** Something lies in its field that is not sent yet. */
-  get written() { return !!this.field.input.value.trim() || this.field.attached.files.length > 0; }
+  get written() { return this.field.written; }
 
   private async send() {
     if (this.sending) return;
@@ -111,6 +114,7 @@ export class TalkBox implements Moving {
       this.few.replaceChildren(...look.says.slice(-FEW).map((s) => this.line(s)));
       this.drawn = keys;
     }
+    this.hears.replaceChildren(look.hears);
     this.field.input.placeholder = look.hint;
     if (!look.writes) this.field.leave();
     if (first) { this.now = this.aim(); this.apply(); } else this.go();

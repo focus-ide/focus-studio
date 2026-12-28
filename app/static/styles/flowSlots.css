@@ -1,7 +1,7 @@
 /* How many AIs work at once: the signs in the head of the Workflow frame and the card with the numbers (src/window/flow/flowSlots.ts). */
-.flow-places { position: relative; flex: none; }
+.flow-places { position: relative; flex: 0 1 auto; min-width: 0; }
 .flow-places[hidden] { display: none; }
-.flow-pbtn { all: unset; display: flex; align-items: center; gap: 10px; padding: 3px 9px; border: 1px solid var(--card-border); border-radius: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; cursor: pointer; }
+.flow-pbtn { all: unset; box-sizing: border-box; max-width: 100%; overflow: hidden; display: flex; align-items: center; gap: 10px; padding: 3px 9px; border: 1px solid var(--card-border); border-radius: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; cursor: pointer; }
 .flow-pbtn:hover { border-color: color-mix(in srgb, var(--text-dim) 55%, transparent); color: var(--text-strong); }
 .flow-pbtn:focus-visible, .flow-pstep:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .flow-place { display: flex; align-items: center; gap: 5px; }

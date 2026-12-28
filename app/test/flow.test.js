@@ -1823,7 +1823,7 @@ test("a gate and those who judge blind, in a run: a fact goes back to its author
   assert.match(await says(t, { text: "let it fail", allow: [1] }), /allow goes with quote/);
   assert.match(await says(t, { quote: "let that test fail", allow: [1, 7] }), /Nobody was told anything: run 1 has no remark 7/);
   assert.match(await says(t, { quote: "let that test fail", allow: [1] }), /it is #1 there/);
-  assert.match(tabState(t.id).msgs.at(-1).text, /By your words "let that test fail" the workflow lets this be \([^)]*\): 1\. old date fails/); // the user sees what was made of their words
+  assert.match(tabState(t.id).msgs.at(-1).text, /By your words "let that test fail" this is left as is \([^)]*\): 1\. old date fails/); // the user sees what was made of their words
   assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x" }), /^Not taken yet[\s\S]*#1, THE USER, passed on by Claude John/);
   assert.match(await given(t.id, of("Bob"), 105, { parcel: "Good", text: "x" }), /^Taken/);
   assert.match(await stateNow(t), /Let be by the user:\n  1\. \[Patch\] version 2, Focus: old date fails - by #1: "let that test fail"/);
@@ -2193,4 +2193,37 @@ test("the usual test programs: one trouble is one remark under its whole name, a
 test("the scheme with a gate in the help is one that is taken as it stands", () => {
   const help = fs.readFileSync(path.join(__dirname, "..", "plugins", "workflow", "WORKFLOW.md"), "utf8"), text = /```ts\r?\n(export default \(flow\) => \{\r?\n  const block = flow\.block\("Catalogue"\)[\s\S]*?)```/.exec(help)[1];
   assert.deepEqual(build(text, "Catalogue", "workflow/runs/1/folder").faults, []);
+});
+
+test("the user tells all of the runs beside each other from the window, and lets a remark be as it was in the version they looked at", async () => {
+  const t = writing("tell2"), ask = (title) => run.startRun(t, "Notes", "m1", { text: "a note", files: [] }, undefined, { title }), a = await ask("One"), b = await ask("Two"), of = (n) => t.workers.find((m) => m.name === n);
+  await turn();
+  assert.deepEqual(run.flowShot(t.id).hears, { 1: [of("Ann-1").id], 2: [of("Ann-2").id] });
+  assert.deepEqual(await run.tellByPerson(t.id, [1, 2], " no rhymes "), [{ no: 1, word: 1 }, { no: 2, word: 1 }]);
+  for (const l of [a, b]) assert.deepEqual(l.r.notes.map((n) => [n.by, n.text]), [["", "no rhymes"]]);
+  const some = await run.tellByPerson(t.id, [7, 2], "x"); // each run answers for itself
+  assert.deepEqual([some.map((x) => [x.no, x.word, !!x.why])], [[[7, undefined, true], [2, 2, false]]]);
+  // long words go whole, in a file beside their beginning; what is not on the disk is not said yet
+  const long = `begin ${"word ".repeat(2000)}end`;
+  assert.deepEqual((await run.tellByPerson(t.id, [2], long)).map((x) => x.word), [3]);
+  assert.equal(fs.readFileSync(b.r.notes.at(-1).files[0].path, "utf8"), long);
+  // a remark of the first run, as one who looks at the work makes it
+  a.s.parcels.find((p) => p.name === "Note").content.review = "Note";
+  await given(t.id, of("Ann-1"), 101, { parcel: "Note", text: "it rhymes" });
+  await given(t.id, of("Ann-1"), 101, { parcel: "Note", text: "it rhymes" });
+  a.r.givens.at(-1).points = [{ id: 1, what: "Lines", value: 12, limit: 8 }];
+  const it = { run: 1, point: 1, state: "open", version: 1, value: 12, allow: true, why: "short ones" }, told = a.r.notes.length;
+  // it stands otherwise than it did before the user: nothing is decided, they are told how it stands
+  assert.deepEqual([(await run.letByPerson(t.id, { ...it, value: 11 })).now.value, (await run.letByPerson(t.id, { ...it, state: "allowed", allow: false })).now.state, a.r.notes.length], [12, "open", told]);
+  a.r.givens.at(-1).points[0].hard = true;
+  assert.match((await run.letByPerson(t.id, { ...it, why: "  " })).why, /exact check/);
+  assert.deepEqual(await run.letByPerson(t.id, it), {});
+  assert.deepEqual([a.r.notes.at(-1).on, a.r.notes.at(-1).text.split("\n").at(-1)], [[{ id: 1, state: "allowed", version: 1, why: "short ones" }], "short ones"]);
+  assert.deepEqual(await run.letByPerson(t.id, { ...it, state: "allowed", allow: false, why: "" }), {});
+  assert.equal(a.r.notes.at(-1).on[0].state, "open");
+  assert.ok((await run.letByPerson(t.id, { ...it, point: 9 })).why);
+  // the history is sent only while it is looked at
+  assert.equal(run.flowShot(t.id).case.events, undefined);
+  run.flowPast(t.id, true);
+  assert.ok(run.flowShot(t.id).case.events.length);
 });

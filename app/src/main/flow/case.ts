@@ -29,7 +29,7 @@ function said(s: FlowScheme, r: FlowRun): Said[] {
     return [...given.map((g): Said => ({ on: g, w: { by: g.by ?? "", ...(g.quote ? { quote: g.quote } : {}), text: `${g.text}${marks(g)}`.trim(), ...(g.along ? { files: g.along } : {}), at: g.at, ...at(g.from), ...(g.call ? { call: g.call } : {}), given: g.no } })),
       ...Object.entries(p.r.chats ?? {}).flatMap(([id, chat]) => chat.says.filter((x) => !x.from).map((x): Said => ({ on: x, w: { by: "", text: x.text, ...(x.files ? { files: x.files } : {}), at: x.at, ...at(id), ...(x.call ? { call: x.call } : {}) } })))];
   });
-  return [...inside, ...(r.notes ?? []).map((n): Said => ({ on: n, w: { by: n.by, ...(n.quote ? { quote: n.quote } : {}), text: n.text, ...(n.files ? { files: n.files } : {}), at: n.at, thing: "", ...(n.item ? { item: n.item, called: n.item } : {}) } }))];
+  return [...inside, ...(r.notes ?? []).map((n): Said => ({ on: n, w: { by: n.by, ...(n.quote ? { quote: n.quote } : {}), text: n.text, ...(n.files ? { files: n.files } : {}), at: n.at, thing: n.thing ?? "", ...(n.item ? { item: n.item, called: n.item } : {}) } }))];
 }
 /** All that the user said, in its order. One count for the whole run; what has no number yet gets the next one, the earlier first (so runs of an earlier Focus are read like any other). */
 export function wordsOf(s: FlowScheme, r: FlowRun): Word[] {
@@ -54,8 +54,8 @@ export function wordsFor(s: FlowScheme, r: FlowRun, p: Part): Word[] {
 }
 /** What was said since a participant took up its call, or was told of it last. What it made without knowing that is not taken yet. (A call of an earlier Focus tells nothing of that.) */
 export const newsFor = (s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string): Word[] => (c.basis ? wordsFor(s, r, p).filter((w) => w.no > (c.basis![who] ?? 0)) : []);
-/** Words that reach a call while it is under way: those to all, or to all of its thing, and those in the chat of its own square. What was said at another part of the work comes with the next call. */
-export const reaches = (p: Part, c: FlowCall, w: Word): boolean => !w.square || (w.given === undefined && w.square === c.square && w.thing === thingOf(p));
+/** Words that reach a call while it is under way: those to all, or to its thing, and those in the chat of its own square. What was said at another part of the work comes with the next call. */
+export const reaches = (p: Part, c: FlowCall, w: Word): boolean => (!w.square && (!w.thing || w.thing === thingOf(p))) || (w.given === undefined && !!w.square && w.square === c.square && w.thing === thingOf(p));
 /** It has them now: with the call itself, or with the refusal that named them. Not when they were just typed to it: it may be giving at that very moment. */
 export function knows(s: FlowScheme, r: FlowRun, p: Part, c: FlowCall, who: string): number {
   const last = wordsFor(s, r, p).at(-1)?.no ?? 0;
@@ -115,7 +115,7 @@ export const EVERY = "*";
 
 type Kind = FlowStep["kind"];
 /** As what a square speaks of a work: a program, the user, the one who makes it, one who judges it. Of a remark on the whole series a thing's own participants are authors. */
-function kindOf(p: Part, square: string, work: string, ofRun = false): Kind {
+export function kindOf(p: Part, square: string, work: string, ofRun = false): Kind {
   const q = squareOf(p.s, square);
   return q?.who === CODE && !q.code?.join ? "program" : q && !q.who ? "user" : makes(p.s, square, work) || (ofRun && !!p.call) ? "author" : "judge";
 }
@@ -134,7 +134,7 @@ export function pointsOf(s: FlowScheme, r: FlowRun, hide?: (p: Part, g: FlowGive
   const out = new Map<number, FlowPoint>();
   const all = partsOf(s, r).flatMap((p) => p.r.givens.filter((g) => (g.points || g.checked || g.of !== undefined) && !hide?.(p, g)).map((g) => ({ ord: g.ord, at: g.at, run: () => told(s, r, out, p, g) })));
   const notes = (r.notes ?? []).filter(isUsers).flatMap((n) => (n.on ?? []).map((on) => ({ ord: n.ord, at: n.at, run: () => {
-    const x = out.get(on.id), why = n.quote?.trim() || n.text.trim();
+    const x = out.get(on.id), why = on.why ?? (n.quote?.trim() || n.text.trim());
     if (x) put(x, { state: on.state, kind: "user", who: "", from: "", at: n.at, version: on.version ?? x.version, ...(why ? { why } : {}), ...(n.word ? { word: n.word } : {}) });
   } })));
   for (const e of [...all, ...notes].sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0) || a.at - b.at)) e.run();
@@ -272,14 +272,14 @@ function placeOf(f: Found, files: string[]): string {
 }
 /** The answer of a precise tool as remarks; mere numbers are none. checked: the checks that looked at all there is. say: a finding in words; files: what the tool was handed; gate: a gate asked it, there
  *  what is to be mended is a fact. */
-export function remarksOf(r: Pick<Report, "tool" | "found" | "unchecked" | "seen" | "settings">, say: (f: Found) => string, files: string[], gate = false): { points: FlowRemark[]; checked: FlowChecked[] } {
+export function remarksOf(r: Pick<Report, "tool" | "found" | "unchecked" | "seen" | "settings">, say: (f: Found) => string, files: string[], gate = false): { points: FlowRemark[]; checked: FlowChecked[]; missed?: true } {
   const partly = new Set([...r.unchecked.map((u) => u.check), ...Object.entries(r.seen ?? {}).flatMap(([id, x]) => (x.done < x.of ? [id] : []))]), named = (check: string) => `${r.tool}.${check}`;
   const points = r.found.filter((f) => f.as !== "fact").map((f: Found & { key?: string; worse?: FlowRemark["worse"] }): FlowRemark => {
     const value = f.measured ?? f.n, side = f.worse ? f.worse : f.measured === undefined ? "more" : f.limit === undefined || f.limit === f.measured ? undefined : f.measured > f.limit ? "more" : "less", error = f.vars?.said ?? f.vars?.error ?? f.vars?.message;
     return { what: say(f), ...(f.place ? { where: f.place } : {}), check: named(f.check), key: f.key ?? placeOf(f, files), ...(f.measured !== undefined && f.n && f.n > 1 ? { count: f.n } : {}), ...(value !== undefined ? { value, ...(side ? { worse: side } : {}) } : {}), ...(f.limit !== undefined ? { limit: f.limit } : {}), ...(f.unit ? { unit: f.unit } : {}),
       ...(value === undefined && error ? { cause: String(error) } : {}), ...(gate && f.as === "fault" ? { hard: true as const } : {}) };
   });
-  return { points, checked: Object.entries(r.settings.checks).filter(([id, c]) => c.on && !partly.has(id)).map(([id]) => ({ check: named(id) })) };
+  return { points, checked: Object.entries(r.settings.checks).filter(([id, c]) => c.on && !partly.has(id)).map(([id]) => ({ check: named(id) })), ...(partly.size ? { missed: true as const } : {}) };
 }
 
 const known = (m: Pick<FlowRemark, "check" | "item" | "key">) => [m.check ?? "", (m.item ?? "").toLowerCase(), m.key ?? ""].join("|");

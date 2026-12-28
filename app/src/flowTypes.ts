@@ -72,9 +72,9 @@ export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?
  *  was given again, which files are new (from 1); parts: of a "for each", thing by thing; along: what was put beside the words (by the user, or by checkers whose answers
  *  are summed up), it is not what the parcel holds; of: the number of the very parcel it chooses from, when nothing was chosen too, or of the version of the work it speaks of.
  *  by: of a square of the user, the AI that gave it in their place; quote: the user's own words it had for that; word: the number the user's words have in the run; basis: up to which
- *  of these numbers its giver knew them; points: what is said in it of the work; checked: what a program has really looked at. */
+ *  of these numbers its giver knew them; points: what is said in it of the work; checked: what a program has really looked at, missed: some of what it had to look at it could not. */
 export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[]; of?: number;
-  by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; ord?: number }
+  by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; missed?: true; ord?: number }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
@@ -132,8 +132,8 @@ export interface FlowRun {
 /** What becomes of a remark. disputed: the author does not agree; allowed: the user lets it be; nofault: it is none. */
 export type FlowFate = "open" | "disputed" | "fixed" | "allowed" | "nofault";
 /** Words to the whole run while it goes on. by: "" - the user, else the AI that leads it; quote: the user's own words it passes on; item: of one thing of a "for each" alone;
- *  on: what the user decides of remarks with them, version: of the work they had before them. */
-export interface FlowNote { word?: number; by: string; text: string; at: number; ord?: number; quote?: string; files?: FlowFile[]; item?: string; on?: { id: number; state: "allowed" | "open"; version?: number }[] }
+ *  thing: whose case it belongs to, when that is known (case.ts); on: what the user decides of remarks with them, version: of the work they had before them, why: their own reason, when it was asked for apart. */
+export interface FlowNote { word?: number; by: string; text: string; at: number; ord?: number; quote?: string; files?: FlowFile[]; item?: string; thing?: string; on?: { id: number; state: "allowed" | "open"; version?: number; why?: string }[] }
 /** One remark in a parcel. Without id it is a new one (it gets a number when the parcel is taken); with it, what its giver says of that one: state, why, word - the number of the
  *  user's words that allow it. item: of a series, which thing. Of a program: check - which of its checks; key - a name of the place that stays from version to version; value, limit, unit:
  *  the number and what it was held against; worse: which way it gets worse; count: so many such things at that place; cause: of a thing without a number, the first line of the error.
@@ -154,6 +154,26 @@ export interface FlowPoint extends Omit<FlowRemark, "id" | "what" | "state" | "w
   kept?: FlowMeasure & { state: "allowed" | "nofault"; why?: string; word?: number }; quiet?: number[];
 }
 
+/** The case of a run as the window shows it (main/flow/caseView.ts); the words and files themselves lie in the run.
+ *  A remark: item, thing: of which thing; by: who found it, of a program CODE; old: there is a newer version than the one it was looked at in; why: what its author says against it; let: by which words of the user it is let be,
+ *  by: who passed them on or took them so, with their note; word: what the judges said of it last, version: of an older one than it was looked at in since; said: a number of its kind that the user named, with their words. */
+export interface FlowCasePoint { id: number; what: string; where?: string; item?: string; thing?: string; work: string; by: string; state: FlowFate; version: number; value?: number; limit?: number; unit?: string; count?: number; hard?: true; old?: true; claim?: string; why?: string; let?: { text: string; by?: string; note?: string }; word?: { who: string; why: string; version?: number }; said?: { value: number; text: string } }
+/** Something the user said: to the whole run, to a square (square), of one thing (item); given: with that parcel. */
+export interface FlowCaseWord { no: number; at: number; text: string; by?: string; note?: string; square?: string; item?: string; files?: FlowFile[] }
+/** One entry of the history. who: names of AIs, CODE, none - the user; given: the number of the parcel, in the run of a thing (part) or in the whole one; version: of the work it is; same: the very files of the one before.
+ *  points: the remarks it speaks of, as they were said then, again: a check had found it before, was: what it measured then; claim: its author says so, held: what was said is an opinion, the remark stayed this; quote: the user's words it goes by.
+ *  mended: those a check did not find any more. verdict, of a program that checks: clean - it looked at all and found nothing, part - it did not look at all of it, none - at nothing. let: the user's word on remarks. */
+export interface FlowEvent { key: string; kind: "task" | "word" | "work" | "review" | "gave" | "let"; at: number; who: string[]; square?: string; part?: { call: number; key: string }; given?: number; version?: number; same?: true; word?: FlowCaseWord;
+  points?: { id: number; what: string; state: FlowFate; why?: string; value?: number; unit?: string; again?: true; was?: number; claim?: true; held?: FlowFate; quote?: string }[]; mended?: string[]; verdict?: "clean" | "part" | "none" }
+/** open: the remarks that are open or let be; yours: which of them belong to a call of the user; words: the last ones; work: the one the scheme calls its main, else the newest, behind: it was made before the user said the last of
+ *  them, stale: what it is made of is newer; events: the history, only while the window shows it. */
+export interface FlowCase { points: FlowCasePoint[]; yours: Record<number, number[]>; words: FlowCaseWord[]; work?: { given: number; version: number; behind?: true; stale?: true }; events?: FlowEvent[] }
+/** The user's decision on a remark: of which run, and how it stood before their eyes when they took it. The answer: why not, or how it stands by now when that is something else - then nothing is decided. */
+export interface FlowLet { run: number; point: number; state: FlowFate; version: number; value?: number; count?: number; allow: boolean; why: string }
+export interface FlowLetAnswer { why?: string; now?: Pick<FlowCasePoint, "state" | "version" | "value" | "count" | "unit"> }
+/** What became of words said to a run: their number there, or why they are not in it. */
+export interface FlowTold { no: number; word?: number; why?: string }
+
 /** A run as its tab above the scheme shows it. copy: the number its AIs have after their names; title: what it is about, in a few words; doing: the stage or the
  *  square it is at; wakes: it was at work when Focus closed and is about to go on by itself; stands: something in it does not go on; place: nothing in it is at work, it waits for a place of this sort; waits: the calls that wait for the user; workers: the AIs it started, by their ids. */
 export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; wakes?: true; stands?: true; place?: FlowWait; waits: { call: number; what: string }[]; workers: string[] }
@@ -171,6 +191,8 @@ export interface FlowPlaces { kind: FlowSlot; most: number; least: number; block
 export interface FlowShot {
   name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; copy?: number; copies: FlowCopy[]; others: MemberInfo[]; changed?: true;
   workers: Record<string, MemberInfo>;
+  /** The case of the run that is looked at; who of each run at work would hear a word at once: the ids of its AIs; heard: up to which word each of these has them. */
+  case?: FlowCase; hears: Record<number, string[]>; heard: Record<number, Record<string, number>>;
   /** How many work at once, over all the runs; of the sorts this scheme needs. */
   places: FlowPlaces[];
   /** Whose limits its AIs spend, by their seats: of those not called yet too. */

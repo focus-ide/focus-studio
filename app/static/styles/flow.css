@@ -3,11 +3,14 @@
 /* ---- the frame ---- */
 .flow-pane { display: flex; flex-direction: column; overflow: hidden; }
 .flow-pane.running { border-color: color-mix(in srgb, var(--ok) 65%, transparent); box-shadow: 0 0 20px color-mix(in srgb, var(--ok) 20%, transparent); }
-.flow-head { min-height: 26px; gap: 10px; }
+.flow-head { container: flow-head / inline-size; min-height: 26px; gap: 10px; }
 .flow-pane.running .flow-head { background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 26%, transparent), color-mix(in srgb, var(--ok) 8%, transparent)), var(--head-bg); border-bottom-color: color-mix(in srgb, var(--ok) 35%, transparent); }
-.flow-name { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.flow-sp { flex: 1; }
+/* the name has what the others leave; where that is too little to be read it falls to a second line, which is not seen */
+.flow-namebox { flex: 1 1 0; min-width: 0; height: 1.5em; line-height: 1.5em; display: flex; flex-wrap: wrap; overflow: hidden; }
+.flow-namebox::before { content: ""; height: 100%; }
+.flow-name { flex: 1 0 96px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-state { flex: none; display: flex; align-items: center; gap: 7px; color: var(--text-mute); white-space: nowrap; }
+@container flow-head (max-width: 500px) { .flow-state { gap: 0; font-size: 0; } } /* (the tab of the run says it too) */
 .flow-state:empty { display: none; }
 .flow-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .flow-state.on, .flow-state.done { color: var(--ok); }

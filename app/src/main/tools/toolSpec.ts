@@ -18,6 +18,8 @@ export interface Takes { role: string; ext: string[]; count: [number, number] }
 export interface ToolSpec {
   id: string; v: number; runs?: string; makes?: boolean; env: "node" | "page" | "blender"; code: string; timeout?: number; takes: Takes[]; checks: Record<string, Check>; set?: Record<string, Knob>;
   presets?: Record<string, Record<string, unknown>>;
+  /** It takes pictures of a work for others to look at: when it finds nothing, that says nothing of the work. */
+  shows?: true;
 }
 export type Texts = Record<string, Record<string, string>>;
 export interface Tool { dir: string; spec: ToolSpec; texts: Texts }

@@ -32,6 +32,8 @@ const ICONS = {
   clip: '<path d="M20 11.3 12.2 19a5 5 0 0 1-7.1-7.1l8.4-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.5"/>',
   fold: '<path d="M6 9.5l6 6 6-6"/>',
   up: '<path d="M12 19V5.500M6 11.200l6-6 6 6"/>',
+  case: '<path d="M4 7.500A1.500 1.500 0 0 1 5.500 6H9l2 2.500h7.500A1.500 1.500 0 0 1 20 10v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18z"/><path d="M8 12.500h8M8 15.700h5"/>',
+  go: '<path d="M5 12h13M12.500 6.500L18 12l-5.500 5.500"/>',
   flag: '<path d="M5.5 21V4.5M5.5 4.5h12l-2.5 4 2.5 4h-12"/>',
 };
 export const sign = (k: keyof typeof ICONS) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
@@ -174,7 +176,7 @@ export function holdsLine(p: FlowParcel): string {
 }
 
 /** What a parcel without content of its own was decided on ("accepted", "it may go on"): the work that stood first in the step of whoever gave it, be it files or words; the user's words beside it change nothing. */
-function decidedOn(s: FlowScheme, p: FlowParcel, g: FlowGiven, givens: FlowGiven[], calls: FlowCall[]): FlowGiven | undefined {
+export function decidedOn(s: FlowScheme, p: FlowParcel, g: FlowGiven, givens: FlowGiven[], calls: FlowCall[]): FlowGiven | undefined {
   const q = s.squares.find((x) => x.id === g.from), c = calls.find((x) => x.id === g.call), user = !!q && !q.who && !q.team;
   if (!q || !c || g.files.length || (g.along?.length && !user) || (g.text && (!user || s.arrows.some((x) => x.from === g.from && x.parcel === p.name && x.back)))) return undefined;
   const had = [...c.shows, ...c.came.map((x) => x.given)].map((no) => givens.find((x) => x.no === no)).filter((x) => !!x && x !== g && !!(x.files.length || x.text));

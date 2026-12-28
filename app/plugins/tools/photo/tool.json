@@ -2,6 +2,7 @@
   "id": "photo",
   "v": 1,
   "env": "page",
+  "shows": true,
   "code": "main.js",
   "timeout": 120,
   "takes": [

@@ -72,6 +72,8 @@ export class FlowField {
     this.fit();
     this.onChange?.();
   }
+  /** Something lies in it that is not sent yet. */
+  get written() { return !!this.input.value.trim() || this.attached.files.length > 0; }
   /** The person has left it: what is being said is written down, the keyboard stays where it is. */
   leave() { if (this.voice.on) void this.voice.finish(true); }
   dispose() { this.voice.dispose(); }

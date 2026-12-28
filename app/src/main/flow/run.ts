@@ -3,7 +3,7 @@
 import type { ChildProcess } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowPlaces, FlowPut, FlowRemark, FlowRun, FlowScheme, FlowShot, FlowSlot, FlowSquare } from "../../flowTypes";
+import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowLet, FlowLetAnswer, FlowPlaces, FlowPut, FlowRemark, FlowRun, FlowScheme, FlowShot, FlowSlot, FlowSquare, FlowTold } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -35,11 +35,12 @@ import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pas
 import { titleOf as titleOf_ } from "../tabs/tabTitle";
 import { closedAt } from "../window/windowState";
 import { entered, gateWay, judged, knows, lookedAt, newsFor, pointsOf, reaches, remarksOf, tell as noted, thingOf, type Word, wordsFor, wordsOf as numbered, wrongPoints } from "./case";
+import { caseView } from "./caseView";
 import { caseText, coverOf, pointShort, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
 import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf } from "./each";
-import { drop, keep, keepAlong, kindOf, lookOver, wholeWords } from "./files";
+import { drop, dropMade, keep, keepAlong, kindOf, lookOver, wholeWords } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
 import { byAnswer, foundBy, foundWords } from "./toolSquare";
@@ -125,7 +126,7 @@ function todo(l: Live): FlowCall[] {
  *  before then; more - words that wait for that; told - up to which of the user's words each of them was typed. */
 interface Ask { told?: Record<string, number>; note?: string; refs?: string[]; nudged?: true; restarted?: string[]; anew?: string[]; until?: number; more?: string }
 /** lives: its runs on view, in the order of their copies; at: the one that is looked at, by its number, 0: the scheme itself. */
-interface Flow { name: string; file: string; draft: Scheme; good?: FlowScheme; lives: Live[]; at: number; watch?: fs.FSWatcher; again?: NodeJS.Timeout }
+interface Flow { name: string; file: string; draft: Scheme; good?: FlowScheme; lives: Live[]; at: number; watch?: fs.FSWatcher; again?: NodeJS.Timeout; past?: boolean }
 
 const flows = new Map<string, Flow>();
 const LOOK_MS = 2000;
@@ -186,12 +187,14 @@ export function flowShot(id: string): FlowShot | undefined {
   return {
     name: f.name, file: shownFile(t.home, goes ? l.scheme.file : f.file), scheme, faults: l ? [] : f.draft.faults,
     accounts: Object.fromEntries((scheme ? seatsIn(scheme) : []).map(([seat, a]) => [seat, account(seat, a)])),
-    ...(l ? { run: seenOf(l), copy: l.copy } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
+    ...(l ? { run: seenOf(l), copy: l.copy, case: caseView(l.s, seenOf(l), !!f.past) } : {}), hears: Object.fromEntries(running(f).map((x) => [x.r.no, hearsNow(x).map((m) => m.id)])), heard: Object.fromEntries(running(f).map((x) => [x.r.no, heardBy(x)])), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([seat, m]) => [seat, infoOf(m)])) : {}, places: placesNow(id),
     others: f.lives.filter((x) => x !== l).flatMap((x) => [...x.workers.values()].map(infoOf)),
     copies: f.lives.map((x) => ({ ...copyOf(x.s, seenOf(x), x.copy, x.title, [...x.workers.values()].map((m) => m.id)), ...(x.sleeps ? { wakes: true as const } : {}) })),
   };
 }
+/** The window shows the history of the run that is looked at, or does not any more. */
+export function flowPast(id: string, on: boolean) { const f = flows.get(id); if (!f || !!f.past === on) return; f.past = on; if (on) show(id); }
 /** front: the frame comes to the front (an AI opened the scheme or started a run). */
 function show(id: string, front = false) { win?.webContents.send("flow", id, flowShot(id), front); }
 
@@ -869,7 +872,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
     if (gone()) return;
     if (x.pass) {
       const given = of(x.files.filter((w) => !w.includes("{folder}"))).map((f) => f.replace(/^[a-z][a-z0-9]*=/, "")), { along, ...g } = byAnswer(x, ran, (n) => parcelOf(at(l, c).s, n)?.content ?? {}, dir, given);
-      const its: Pick<Gift, "points" | "checked"> = judged(at(l, c), c, g.parcel) ? remarksOf({ ...ran, found: ran.found.map((f) => (f.unit ? { ...f, unit: unitWord(f.unit, uiLang()) } : f)) }, foundWords(toolNamed(x.name), uiLang()), given, !!q.gate) : {};
+      const its: Pick<Gift, "points" | "checked" | "missed"> = judged(at(l, c), c, g.parcel) ? remarksOf({ ...ran, found: ran.found.map((f) => (f.unit ? { ...f, unit: unitWord(f.unit, uiLang()) } : f)) }, foundWords(toolNamed(x.name), uiLang()), given, !!q.gate) : {};
       if (q.gate && !its.points?.length && !its.checked?.length) throw new Error(tr("flow.gateNothing", { why: ran.text }));
       const why = await take(l, c, { ...g, ...its }, { along, program: true });
       if (why && !gone()) throw new Error(why);
@@ -1033,6 +1036,53 @@ export async function tellRuns(id: string, by: string, a: { runs: number[]; text
   return [...lines, ...(cut.length ? [`Interrupted, so not told: ${listed(cut)}. Name them in runs if it is for them too.`] : [])].join("\n");
 }
 const typeAll = (l: Live) => { if (l.r.state === "running") for (const c of allCalls(l)) if (c.state === "open") for (const m of castNow(l, c)) flush(m); };
+/** Who hears at once what is said to all: those at a call that goes on. */
+const hearsNow = (l: Live): Member[] => [...new Set(allCalls(l).filter((c) => c.state === "open" && l.asks.has(c.id) && !c.trouble).flatMap((c) => castNow(l, c)))];
+/** Up to which of the user's words each AI at a call has them: with the call that was typed to it, or in the middle of it. */
+const heardBy = (l: Live): Record<string, number> => Object.fromEntries(allCalls(l).filter((c) => c.state === "open" && l.asks.has(c.id)).flatMap((c) => castNow(l, c).filter((m) => (m.sentAt ?? 0) >= (c.askedAt ?? 0)).map((m) => [m.id, Math.max(l.asks.get(c.id)!.told?.[as(m)] ?? 0, c.basis?.[as(m)] ?? 0)])));
+/** What the user wrote, whole, and what lies beside it, in the folder of a run. The window's own files for it stay: they are needed once more when it does not get to the disk. A string: why it did not work. */
+async function brought(l: Live, text: string, put: FlowPut[] = []): Promise<{ text: string; files: FlowFile[] } | string> {
+  const files = put.length ? await keepAlong(l.tab.home, put, path.join(l.dir, "chat"), true) : [];
+  if (typeof files === "string") return files;
+  const words = await inFull(l, text.trim());
+  return { text: words.text, files: [...files, ...words.files] };
+}
+/** The user says something to all of these runs: what became of it in each. It is said when it is on the disk. */
+export async function tellByPerson(id: string, runs: number[], text: string, put: FlowPut[] = []): Promise<FlowTold[]> {
+  const all = atWork(flows.get(id)), out: FlowTold[] = [];
+  for (const no of runs) {
+    const l = all.find((x) => x.r.no === no);
+    out.push(!l ? { no, why: tr("flow.over") } : await bringing(l, async (): Promise<FlowTold> => {
+      const has = await brought(l, text, put);
+      if (typeof has === "string") return { no, why: has };
+      if (ended(l)) return { no, why: tr("flow.over") };
+      const word = noted(l.s, l.r, { by: "", text: has.text, ...(has.files.length ? { files: has.files } : {}) });
+      spread(l);
+      return { no, word };
+    }).catch((e): FlowTold => ({ no, why: e instanceof Error ? e.message : String(e) })));
+  }
+  for (const x of out) if (x.word !== undefined) { const why = await written(all.find((l) => l.r.no === x.no)!); if (why) Object.assign(x, { word: undefined, why }); }
+  if (out.every((x) => !x.why)) await dropMade(put); // (else it is said once more)
+  return out;
+}
+/** The user lets a remark be as it stood before them, or takes it up again. When it stands otherwise by now nothing is decided: the answer says how. What only its check may close is let be with a reason alone. */
+export async function letByPerson(id: string, a: FlowLet): Promise<FlowLetAnswer> {
+  const l = atWork(flows.get(id)).find((x) => x.r.no === a.run);
+  if (!l) return { why: tr("flow.over") };
+  const got = await bringing(l, () => letIn(l, a)), why = got.why || got.now ? "" : await written(l);
+  return why ? { why } : got;
+}
+async function letIn(l: Live, a: FlowLet): Promise<FlowLetAnswer> {
+  const has = await brought(l, a.why), x = pointsOf(l.s, l.r).find((y) => y.id === a.point);
+  if (typeof has === "string" || !x || ended(l)) return { why: typeof has === "string" ? has : tr("flow.over") };
+  if (x.state !== a.state || x.version !== a.version || x.value !== a.value || (x.count ?? 1) !== (a.count ?? 1)) return { now: { state: x.state, version: x.version, value: x.value, count: x.count, unit: x.unit } };
+  if (a.allow && x.hard && !has.text) return { why: tr("flow.letNeeds") };
+  const thing = x.thing ? partsOf(l.s, l.r).find((p) => thingOf(p) === x.thing)?.sub?.key : undefined;
+  noted(l.s, l.r, { by: "", text: [tr(a.allow ? "flow.letWords" : "flow.openWords", { no: a.point, what: pointShort(x) }), has.text].filter(Boolean).join("\n"), ...(has.files.length ? { files: has.files } : {}), ...(thing ? { thing: x.thing, item: thing } : x.item ? { item: x.item } : {}),
+    on: [{ id: a.point, state: a.allow ? "allowed" : "open", version: a.version, why: has.text }] });
+  spread(l);
+  return {};
+}
 /** Something was said: it is written down, and all whom it concerns are typed it. */
 function spread(l: Live) {
   typeAll(l);
@@ -1057,7 +1107,7 @@ function talkOf(l: Live, m: Member): NonNullable<NonNullable<Member["worker"]>["
       const x = now();
       if (!x?.news.length && !x?.words.length) return undefined;
       const text = chatWords(x.p.s, x.p.r, x.c, x.all, as(m), x.news, wordLines(l.s, x.words), x.since), upTo = x.news.at(-1)?.n ?? 0, last = x.words.at(-1)?.no ?? 0, a = l.asks.get(x.c.id)!;
-      return { text, over: (sent) => { if (sent) { hear(x.p.r, x.q.id, as(m), upTo); if (last) (a.told ??= {})[as(m)] = last; save(l); } } };
+      return { text, over: (sent) => { if (sent) { hear(x.p.r, x.q.id, as(m), upTo); if (last) (a.told ??= {})[as(m)] = last; save(l); if (last) show(l.tab.id); } } };
     },
   };
 }
@@ -1100,15 +1150,17 @@ export function sayByWorker(id: string, by: string, call: number, text: string, 
 /** The user writes in a square's chat. no: of which run; call: one of the square (inside a "for each" it tells of which thing); "" when it was said, else why not. */
 export async function sayByPerson(id: string, no: number, square: string, call: number | undefined, text: string, put: FlowPut[] = []): Promise<string> {
   const l = running(flows.get(id)).find((x) => x.r.no === no);
-  return l ? await bringing(l, () => sayIn(l, square, call, text, put)) || await written(l) : tr("flow.over");
+  const why = l ? await bringing(l, () => sayIn(l, square, call, text, put)) || await written(l) : tr("flow.over");
+  if (!why) await dropMade(put);
+  return why;
 }
 async function sayIn(l: Live, square: string, call: number | undefined, text: string, put: FlowPut[]): Promise<string> {
-  const files = put.length ? await keepAlong(l.tab.home, put, path.join(l.dir, "chat")) : [], was = call !== undefined ? callIn(l.s, l.r, call) : undefined;
-  if (typeof files === "string") return files;
-  const words = await inFull(l, text.trim()), p = was ? at(l, was) : { s: l.s, r: l.r }, q = squareOf(p.s, square);
+  const has = await brought(l, text, put), was = call !== undefined ? callIn(l.s, l.r, call) : undefined;
+  if (typeof has === "string") return has;
+  const p = was ? at(l, was) : { s: l.s, r: l.r }, q = squareOf(p.s, square);
   if (!q || !castOf(q).length || p.r.state !== "running" || l.r.state !== "running") return tr("flow.over");
   const c = p.r.calls.find((x) => x.square === square && x.state === "open");
-  say(p.r, square, "", words.text, c?.id, false, [...files, ...words.files]);
+  say(p.r, square, "", has.text, c?.id, false, has.files);
   const back = c?.trouble?.k === "cannot" || c?.trouble?.k === "silent"; // it stood: the user's word sets it going
   if (back) { c!.trouble = undefined; l.unheard.delete(c!.id); }
   said(l, c);
@@ -1241,7 +1293,7 @@ const MORE_CALLS = 5;
 const CHECKED = "What was given in this call is being checked right now: wait for that answer.";
 /** Something is given in a call. "" when it was taken, else why not. taken: before anything follows from it; only: the folders its files
  *  may come from; along: files of the run that go beside the words as they lie; who: the AI that gives it - it must know all that the user said; program: one of the scheme's own. */
-async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quote" | "points" | "checked"> & { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[]; along?: FlowFile[]; who?: string; program?: true } = {}): Promise<string> {
+async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quote" | "points" | "checked" | "missed"> & { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[]; along?: FlowFile[]; who?: string; program?: true } = {}): Promise<string> {
   if (c && l.taking.has(c.id)) return CHECKED;
   const p = c ? at(l, c) : { s: l.s, r: l.r }, no0 = l.r.state !== "running" ? "The run is over: nothing more is taken." : undefined;
   const folder = !!parcelOf(p.s, g.parcel)?.content.folder; // it is read where it lies
@@ -1256,7 +1308,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quot
     if (bad) return bad;
     const kept = await keep(files as FlowFile[], callDir(l, c), { given: filesOf(l.s, l.r) });
     if (typeof kept === "string") return kept;
-    gift = { parcel: g.parcel, text: g.text, files: kept.files, picked: g.picked, along, by: g.by, quote: g.quote, points: g.points, checked: g.checked };
+    gift = { parcel: g.parcel, text: g.text, files: kept.files, picked: g.picked, along, by: g.by, quote: g.quote, points: g.points, checked: g.checked, missed: g.missed };
     const over = () => (l.r.state !== "running" ? "The run is over: nothing more is taken." : wrong(gift)); // (it may have been stopped meanwhile)
     let no = over();
     if (!no && squareOf(p.s, c.square)!.checks) {

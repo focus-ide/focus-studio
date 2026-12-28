@@ -28,11 +28,11 @@ export function foundBy(v: { points?: unknown; checked?: unknown }, gate = false
   return { points, checked };
 }
 
-/** One finding of a tool in words, for a remark. */
+/** One finding of a tool in words, for a remark: the check and what it says, or that alone when it is a sentence (it begins with a capital letter). */
 export const foundWords = (t: Tool | undefined, lang: string) => (f: Found): string => {
   const say = (key: string) => (t ? word(t, lang, key) : undefined), vars: Record<string, unknown> = { ...(f.n !== undefined ? { n: f.n } : {}), ...f.vars };
   const said = (say(f.say ?? `${f.check}.say`) ?? "").replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] === undefined ? m : [vars[k]].flat().join(", ")));
-  return [say(f.check) ?? f.check, said].filter(Boolean).join(": ");
+  return /^\p{Lu}/u.test(said) ? said : [say(f.check) ?? f.check, said].filter(Boolean).join(": ");
 };
 
 /** What a tool would answer when all is well, for a try in which nothing is run. */

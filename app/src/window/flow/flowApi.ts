@@ -1,5 +1,5 @@
 // What the Workflow frame asks of Focus (types only).
-import type { FlowAnswer, FlowPut, FlowShot, FlowSlot } from "../../flowTypes.js";
+import type { FlowAnswer, FlowLet, FlowLetAnswer, FlowPut, FlowShot, FlowSlot, FlowTold } from "../../flowTypes.js";
 import type { AttachApi } from "../attached.js";
 import type { VoiceApi } from "../voiceModels.js";
 import type { FlowPartsApi } from "./flowParts.js";
@@ -20,6 +20,12 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   flowHold(id: string, ids: string[]): void;
   /** The user writes in a square's chat. no: of which run; call: one of the square, when it has any. "" when it was said, else why not. */
   flowSay(id: string, no: number, square: string, call: number | undefined, text: string, files: FlowPut[]): Promise<string>;
+  /** The user says something to all of these runs: what became of it in each. */
+  flowTell(id: string, runs: number[], text: string, files: FlowPut[]): Promise<FlowTold[]>;
+  /** The user lets a remark be, as it is before them, or takes it up again. */
+  flowLet(id: string, a: FlowLet): Promise<FlowLetAnswer>;
+  /** The history of the run is looked at, or not any more: only then it is sent. */
+  flowPast(id: string, on: boolean): void;
   /** The calls of an interrupted run that would be made again, with the files they had made. */
   flowCut(id: string, no: number): Promise<{ what: string; files: number }[]>;
   /** "" when it goes on, else why not. */

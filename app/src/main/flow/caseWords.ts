@@ -18,7 +18,7 @@ const line = (t: string, n = LINE) => { const x = t.replace(/\s+/g, " ").trim();
 /** Where something was said: `at "Turn the model" (Model)`. */
 function place(s: FlowScheme, w: Word): string {
   const cut = w.thing.lastIndexOf("|"), inner = w.thing ? squareOf(s, w.thing.slice(0, cut))?.each?.scheme : s, q = w.square && inner ? squareOf(inner, w.square) : undefined;
-  return [q ? `at "${q.what}"${w.stage ? ` (${w.stage})` : ""}` : w.item ? `of "${w.item}"` : "to all", ...(w.thing ? [`of "${w.called ?? w.thing.slice(cut + 1)}"`] : [])].join(", ");
+  return [q ? `at "${q.what}"${w.stage ? ` (${w.stage})` : ""}` : w.thing ? "" : w.item ? `of "${w.item}"` : "to all", ...(w.thing ? [`of "${w.called ?? w.thing.slice(cut + 1)}"`] : [])].filter(Boolean).join(", ");
 }
 const speaker = (w: Word) => (!w.by ? "THE USER" : w.quote ? `THE USER, passed on by ${w.by}, who leads the run` : `${w.by}, who leads the run (not the user's own words)`);
 const spoken = (w: Word) => [w.quote ? `"${w.quote}"${w.text.trim() && w.text.trim() !== w.quote.trim() ? ` - ${w.text}` : ""}` : w.text, w.files?.length ? `files with it:\n${beside(w.files)}` : ""].filter(Boolean).join("\n  ");

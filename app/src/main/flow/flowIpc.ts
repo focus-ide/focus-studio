@@ -1,10 +1,10 @@
 // The window's calls about the tab's workflow: the Workflow frame, the user's answer at their square, "Stop".
 import { ipcMain, shell } from "electron";
-import type { FlowAnswer, FlowPut, FlowSlot } from "../../flowTypes";
+import type { FlowAnswer, FlowFate, FlowLet, FlowPut, FlowSlot } from "../../flowTypes";
 import { inFolder } from "../core/folders";
 import { tabs } from "../tabs/tabs";
 import { prepareOwn } from "./places";
-import { cutCalls, flowClose, flowHold, flowSeen, flowShot, flowShow, giveByPerson, resumeRun, sayByPerson, setPlaces, stopRun } from "./run";
+import { cutCalls, flowClose, flowHold, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, sayByPerson, setPlaces, stopRun, tellByPerson } from "./run";
 
 /** Files put beside the user's words, as the window tells of them. */
 const puts = (v: unknown): FlowPut[] => (Array.isArray(v) ? v as FlowPut[] : []).map((f) => ({ path: String(f?.path ?? ""), ...(Number(f?.sec) > 0 ? { sec: Number(f.sec) } : {}),
@@ -18,6 +18,10 @@ export function registerFlowIpc() {
   }));
   ipcMain.handle("flow-say", (_e, id: string, no: number, square: string, call: number | undefined, text: string, files: unknown) =>
     sayByPerson(String(id), Number(no), String(square), call === undefined ? undefined : Number(call), String(text ?? ""), puts(files)));
+  // to all who work in these runs; a remark is let be, or taken up again
+  ipcMain.handle("flow-tell", (_e, id: string, runs: unknown, text: string, files: unknown) => tellByPerson(String(id), (Array.isArray(runs) ? runs : []).map(Number), String(text ?? ""), puts(files)));
+  ipcMain.handle("flow-let", (_e, id: string, a: FlowLet) => letByPerson(String(id), { run: Number(a?.run), point: Number(a?.point), state: String(a?.state) as FlowFate, version: Number(a?.version), value: a?.value === undefined ? undefined : Number(a.value), count: a?.count === undefined ? undefined : Number(a.count), allow: a?.allow === true, why: String(a?.why ?? "") }));
+  ipcMain.on("flow-past", (_e, id: string, on: boolean) => flowPast(String(id), on === true));
   ipcMain.on("flow-reveal", (_e, id: string, file: string) => { const t = tabs.get(String(id)); if (t && inFolder(t.home, String(file))) shell.showItemInFolder(String(file)); });
   ipcMain.on("flow-show", (_e, id: string, no: number) => flowShow(String(id), Number(no)));
   ipcMain.on("flow-close", (_e, id: string, no: number) => flowClose(String(id), Number(no)));

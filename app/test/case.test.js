@@ -196,7 +196,7 @@ test("the answer of a precise tool as remarks: known again by the check and the 
   const at = { check: "open", as: "fault", n: 3, place: "Visor, high, left (12.5, 40 px)", where: { file: "D:/a/robot.glb", point: [1, 2, 3] } }, of = (r, file) => kase.remarksOf(r, (f) => `${f.check}!`, [file]);
   const a = of(report("robot.glb", [at, { check: "thin", as: "look", measured: 0.2, limit: 0.5, unit: "mm", where: { file: "D:/a/robot.glb", part: "Strap.001" } }, { check: "size", as: "fact", measured: 1 }]), "D:/a/robot.glb");
   assert.deepEqual(a, { points: [{ what: "open!", where: at.place, check: "mesh.open", key: "Visor, high, left", value: 3, worse: "more" }, { what: "thin!", check: "mesh.thin", key: "Strap.001", value: 0.2, worse: "less", limit: 0.5, unit: "mm" }],
-    checked: [{ check: "mesh.open" }, { check: "mesh.thin" }, { check: "mesh.size" }] });
+    checked: [{ check: "mesh.open" }, { check: "mesh.thin" }, { check: "mesh.size" }], missed: true });
   const b = of(report("robot_v2.glb", [{ ...at, n: 5, place: "Visor, high, left (12.9, 41 px)" }], { thin: { of: 9, done: 4 } }), "D:/b/robot_v2.glb");
   assert.deepEqual([b.points[0].key, b.checked.map((x) => x.check)], ["Visor, high, left", ["mesh.open", "mesh.size"]]);
   assert.equal(of({ ...report("", [{ check: "open", as: "fault", vars: { said: "it broke" } }]), unchecked: [] }, "x").points[0].cause, "it broke");
@@ -339,6 +339,10 @@ test("twenty icons: each has a case of its own, a word to all reaches those at w
   g.next("looks at the series"); // the one who raised it looks again
   assert.equal(g.gives({ parcel: "All of them", text: "x", points: [{ id: 3, state: "fixed" }] }), "");
   assert.deepEqual(g.points().map((x) => [x.id, x.state]), [[1, "fixed"], [2, "fixed"], [3, "fixed"], [4, "open"]]);
+  // a decision on one thing comes to that one alone
+  g.tells("leave its colour", { thing: kase.thingOf(part("03")), item: "03" });
+  const w = kase.wordsOf(s, r).at(-1), hears = (p) => kase.wordsFor(s, r, p).some((x) => x.no === w.no && kase.reaches(p, {}, x));
+  assert.deepEqual([hears(part("03")), hears(part("07")), hears(g.root())], [true, false, false]);
 });
 
 test("things whose small scheme keeps no remarks: one on the series reaches its author with nothing else said; a list given anew goes on with the things it has", () => {
@@ -412,6 +416,7 @@ test("two who judge side by side: neither is told what the other says of the sam
   g.next("a reads"); g.gives({ parcel: "A1", text: "x", points: [{ id: 1, state: "open", why: "still" }, { id: 2, state: "fixed" }] });
   g.next("b reads"); g.gives({ parcel: "B1", text: "x", points: [{ id: 1, state: "fixed" }] }); // B says nothing of its own remark, which A took for mended: it stays open
   assert.deepEqual(g.points().map((x) => [x.state, x.steps.at(-1).late ?? false]), [["open", true], ["open", false]]);
+  assert.deepEqual(main("flow/caseView").caseView(s, g.r).events.at(-1).points.map((x) => [x.state, x.held]), [["fixed", "open"]]);
   g.next("decides"); g.gives({ parcel: "No", text: "once more" });
   g.next("writes"); g.gives({ parcel: "Text", text: "v3" });
   g.next("a reads"); g.gives({ parcel: "A1", text: "x" }); // the other way round: A is silent first
@@ -529,8 +534,58 @@ test("a build that newer work did not come out of any more is not taken for it: 
   for (const n of [2, 3]) { hand(n); g.gives({ parcel: "Broken", text: "no second mesh" }); }
   g.next("takes");
   assert.deepEqual([g.call().shows, g.call().stale], [shows ? [built] : [], [built]]);
+  assert.deepEqual(main("flow/caseView").caseView(s, g.r).work, { given: built, version: 1, behind: true, stale: true });
   if (shows) assert.match(main("flow/workerWords").callWords(s, g.r, g.call(), "D:/x"), /NOT of the newest work: that did not get as far as \[Game file\]/);
   g.gives({ parcel: "Ok" });
   assert.deepEqual([g.r.state, g.r.stale], ["done", [built]]);
  }
+});
+
+test("the case as the window shows it: what holds now, the number the user named, the judges' last word, and all that happened in its order", () => {
+  const { caseView } = main("flow/caseView"), s = robot(), g = player(s, "Limit: 3450"), see = () => caseView(s, g.r), kinds = () => see().events.map((e) => [e.kind, e.version, (e.points ?? []).map((p) => [p.state, p.again, p.was])]);
+  g.next("makes"); g.tells("5000, a little more is fine"); g.gives({ parcel: "Model", text: "v1", files: [file("a.glb")] });
+  g.next("checks"); g.gives(triangles(8100));
+  g.next("looks"); g.gives({ parcel: "Faults", text: "too many", points: [{ id: 1, state: "open", why: "on the back, unseen" }] });
+  g.next("makes"); g.gives({ parcel: "Model", text: "v2", files: [file("b.glb")], points: [{ id: 1, state: "disputed", why: "the head goes flat" }] });
+  g.next("checks"); g.gives(triangles(5428));
+  g.next("looks"); g.gives({ parcel: "Fine", text: "good", points: [{ id: 1, state: "open", why: "leave it" }] });
+  g.next("turns");
+  const at = see(), [p] = at.points;
+  assert.deepEqual([p.limit, p.said, p.value, p.word, p.by, p.old], [3450, { value: 5000, text: "5000, a little more is fine" }, 5428, { who: "Claude + Neon", why: "leave it" }, "Focus", undefined]);
+  assert.deepEqual([at.yours[g.call().id], at.work, at.words.map((w) => w.text)], [[1], { given: 5, version: 2 }, ["5000, a little more is fine"]]);
+  assert.deepEqual(kinds(), [["task", undefined, []], ["word", undefined, []], ["work", 1, []], ["review", undefined, [["open", undefined, undefined]]], ["review", undefined, [["open", undefined, undefined]]],
+    ["work", 2, [["disputed", undefined, undefined]]], ["review", undefined, [["open", true, 8100]]], ["gave", undefined, [["open", undefined, undefined]]]]);
+  // let be: the words of that are no number the user named, the reason stands beside it
+  g.tells("I let remark 1 be: Triangles, 5428.\nthe head is seen close", { on: [{ id: 1, state: "allowed", version: 2, why: "the head is seen close" }] });
+  assert.deepEqual([see().points[0].state, see().points[0].let, see().points[0].said.value, see().words.length], ["allowed", { text: "the head is seen close" }, 5000, 1]);
+  assert.deepEqual([see().events.at(-1).kind, see().events.at(-1).points], ["let", [{ id: 1, what: "Triangles", state: "allowed", why: "the head is seen close", value: 5428 }]]);
+  assert.equal(caseView(s, g.r, false).events, undefined);
+});
+
+test("the case in the window promises nothing that did not happen: an author claims, a check that did not look is not clean, a number of something else is not the user's", () => {
+  const { caseView } = main("flow/caseView"), s = robot(), g = player(s, "a robot"), see = () => caseView(s, g.r), checks = () => see().events.filter((e) => e.who[0] === "code").map((e) => e.verdict), said = () => see().points[0].said?.value;
+  const round = (no, points, checked, more = {}) => { g.next("makes"); g.gives({ parcel: "Model", text: `v${no}`, files: [{ ...file(`${no}.glb`), print: `${no}` }], ...more }); g.next("checks"); g.gives({ parcel: "Measured", text: "x", points, checked }); g.next("looks"); };
+  g.next("makes"); g.tells("the texture is 4096, and 5000 x 5000 pixels are too many");
+  round(1, [], []); g.gives({ parcel: "Faults", text: "it was not read" });
+  round(2, triangles(5428).points, triangles(5428).checked); g.gives({ parcel: "Faults", text: "too many", points: [{ id: 1, state: "open", why: "fewer" }] });
+  round(3, [], [{ check: "holes" }], { points: [{ id: 1, state: "fixed", why: "I took some away" }] });
+  assert.deepEqual([checks(), said()], [["none", undefined, "part"], undefined]);
+  assert.deepEqual(see().events.filter((e) => e.version === 3)[0].points, [{ id: 1, what: "Triangles", state: "fixed", why: "I took some away", claim: true }]);
+  assert.deepEqual([see().points[0].claim, see().points[0].word], ["I took some away", { who: "Claude + Neon", why: "fewer", version: 2 }]);
+  g.tells("not over 7000 triangles", { item: "head" });
+  assert.equal(said(), undefined);
+  const word = g.tells("5 000 triangles are fine");
+  assert.equal(said(), 5000);
+  // allowed by one who judges, by the user's words: these stand as they were said, and who took them so
+  g.gives({ parcel: "Fine", text: "good", points: [{ id: 1, state: "allowed", word, why: "it is a little more" }] });
+  assert.deepEqual(see().points[0].let, { text: "5 000 triangles are fine", by: "Claude + Neon", note: "it is a little more" });
+  assert.equal(see().events.at(-1).points[0].quote, "5 000 triangles are fine");
+  // what is to be hidden till the end is hidden in a run that was interrupted too
+  parcelOf(s, "Measured").content.hidden = true;
+  const seen = (state) => { g.r.state = state; return checks().length; };
+  assert.deepEqual([seen("cut"), seen("done")], [0, 3]);
+  // a fact is let be with a reason alone
+  const f = code(), h = player(f, "t");
+  h.next("writes"); h.gives({ parcel: "Patch", text: "v1" }); h.next("tests"); h.gives(failed("old date"));
+  for (const [why, state] of [["", "open"], ["the date is right", "allowed"]]) { h.tells("I let remark 1 be.", { on: [{ id: 1, state: "allowed", version: 1, why }] }); assert.equal(h.points()[0].state, state); }
 });
