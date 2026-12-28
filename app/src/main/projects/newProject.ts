@@ -2,6 +2,7 @@
 import { app, ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
+import { systemFolder } from "../core/downloads";
 import { projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
@@ -16,7 +17,7 @@ import { loadProjects, type Project, saveProjects } from "./projects";
 /** Parent folder for new and cloned projects: next to the last added project. */
 export function defaultParent(): string {
   const last = loadProjects().at(-1)?.path ?? recent[0];
-  return last ? path.dirname(path.resolve(last)) : app.getPath("documents");
+  return last ? path.dirname(path.resolve(last)) : systemFolder("documents") ?? app.getPath("home");
 }
 
 export function addProject(dir: string, accountId?: string): Project {

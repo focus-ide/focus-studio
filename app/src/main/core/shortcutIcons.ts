@@ -4,6 +4,7 @@ import { execFile } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { systemFolder } from "./downloads";
 import { APP_ID } from "./env";
 import { log } from "./log";
 import { loadSettings, saveSettings } from "./settings";
@@ -20,7 +21,7 @@ export function refreshIconCache() {
   if (fs.existsSync(ico)) {
     const roaming = process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming");
     const dirs = [path.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs"),
-      path.join(roaming, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"), app.getPath("desktop")];
+      path.join(roaming, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"), systemFolder("desktop") ?? ""].filter(Boolean);
     const me = path.resolve(process.execPath).toLowerCase();
     for (const dir of dirs) {
       let names: string[] = [];
