@@ -4,17 +4,22 @@ import { raster } from "../uv/layout.js";
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
-const next = (k) => (k % 3 === 2 ? k - 2 : k + 1);
+/** The corner after this one in its triangle, and the one before it. */
+export const next = (k) => (k % 3 === 2 ? k - 2 : k + 1), before = (k) => (k % 3 === 0 ? k + 2 : k - 1);
+/** Things that belong together, by number: one(a, b) puts two together, find(a): the number all of them go by. */
+export function union(n) {
+  const up = Int32Array.from({ length: n }, (_v, i) => i), find = (a) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+  return { find, one: (a, b) => { up[find(a)] = find(b); } };
+}
 
 /** Two directions square to this one and to each other: what lies along it is seen by them from straight above. */
 export function plane(up) { const z = unit(up), x = unit(cross(Math.abs(z[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], z)); return [x, cross(z, x)]; }
 
-/** The box of a mesh: { mid, wide: its size along each axis, long: from corner to corner }. */
+/** The box of a mesh: { mid, long: from corner to corner }. */
 export function extent(pos) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let k = 0; k < pos.length; k++) { const v = pos[k], c = k % 3; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; }
-  const wide = lo.map((v, c) => Math.max(0, hi[c] - v));
-  return { mid: lo.map((v, c) => (v + hi[c]) / 2), wide, long: Math.hypot(...wide) };
+  return { mid: lo.map((v, c) => (v + hi[c]) / 2), long: Math.hypot(...lo.map((v, c) => Math.max(0, hi[c] - v))) };
 }
 /** Corners in one place get one number, whatever cuts their normals or an older layout have there: { id, n: so many places, first: a corner at each of them, long: the size of all }. */
 export function weld(pos) {
@@ -32,10 +37,10 @@ export function weld(pos) {
 }
 
 /** What hangs together in a body { pos, index, normals? }: id, n, first: its places (weld); N: the normal of each triangle, as long as twice its area; edges: every edge with exactly two triangles that lie the same way round, as { k, q }: the
- *  corner it begins at in the one and the corner of the same place in the other, bend: the cosine between the two, long: its length, split: its normals part there (a model without normals says nothing of it). rim: the places of all other edges; area: of all of it. */
+ *  corner it begins at in the one and the corner of the same place in the other, which runs it the other way, bend: the cosine between the two, long: its length, split: its normals part there (a model without normals says nothing of it). area: of all of it. */
 export function mesh(m) {
   if (m.mesh) return m.mesh;
-  const { id, n, first, long: size } = weld(m.pos), F = m.index.length / 3, N = facing(m.pos, m.index), by = new Map(), edges = [], rim = new Set(), at = (k, c) => m.pos[m.index[k] * 3 + c];
+  const { id, n, first, long: size } = weld(m.pos), F = m.index.length / 3, N = facing(m.pos, m.index), by = new Map(), edges = [], at = (k, c) => m.pos[m.index[k] * 3 + c];
   for (let f = 0; f < F; f++) {
     const [p, q, r] = [id[m.index[f * 3]], id[m.index[f * 3 + 1]], id[m.index[f * 3 + 2]]];
     if (p === q || q === r || r === p || Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) < size * size * 1e-14) N.fill(0, f * 3, f * 3 + 3); // (a line or a point: its area is the rounding of its numbers)
@@ -47,14 +52,14 @@ export function mesh(m) {
   }
   const same = (i, j) => { const [a, b] = [m.index[i] * 3, m.index[j] * 3]; return a === b || Math.abs(m.normals[a] - m.normals[b]) + Math.abs(m.normals[a + 1] - m.normals[b + 1]) + Math.abs(m.normals[a + 2] - m.normals[b + 2]) < 0.02; };
   for (const l of by.values()) {
-    const [k, o] = l, a = id[m.index[k]], b = id[m.index[next(k)]];
-    if (l.length !== 2 || id[m.index[o]] === a) { rim.add(a).add(b); continue; }
+    const [k, o] = l, a = id[m.index[k]];
+    if (l.length !== 2 || id[m.index[o]] === a) continue;
     const [f, g] = [(k / 3) | 0, (o / 3) | 0], u = [0, 1, 2].map((c) => N[f * 3 + c]), v = [0, 1, 2].map((c) => N[g * 3 + c]), both = Math.hypot(...u) * Math.hypot(...v);
     edges.push({ k, q: next(o), bend: both > 0 ? dot(u, v) / both : 1, long: Math.hypot(...[0, 1, 2].map((c) => at(k, c) - at(next(k), c))), split: !!m.normals && !(same(k, next(o)) && same(next(k), o)) });
   }
   let area = 0;
   for (let f = 0; f < F; f++) area += Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) / 2;
-  return m.mesh = { id, n, first, N, edges, rim, area };
+  return m.mesh = { id, n, first, N, edges, area };
 }
 /** The normal of each triangle, as long as twice its area. */
 function facing(pos, index) {
@@ -65,15 +70,13 @@ function facing(pos, index) {
   }
   return N;
 }
-/** The corner at the other end of an edge, on the side of its second triangle: that one runs the edge the other way. */
-const before = (q) => (q % 3 === 0 ? q + 2 : q - 1);
 /** The cosine two faces have to be under to be bent by more than so many degrees; a hair more, or a column of twelve sides is cut by how its numbers were rounded. */
 export const angle = (degrees) => Math.cos((degrees * Math.PI) / 180) - 1e-4;
 /** Is an edge always cut? { sharp, hard }: cosines: where the surface turns by more than sharp, and where it turns by more than hard and its normals part as well: baked detail needs a cut there. Where normals part at hundreds of
  *  small faces that then would all stand alone, that is a round thing shaded flat, and says nothing. */
 export function sharpness(m, { sharp, hard }) {
-  const { edges } = mesh(m), cuts = (e) => e.bend < sharp || (e.split && e.bend < hard), F = m.index.length / 3, up = Int32Array.from({ length: F }, (_v, i) => i), find = (a) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; }, size = new Uint32Array(F);
-  for (const e of edges) if (!cuts(e)) up[find((e.k / 3) | 0)] = find((e.q / 3) | 0);
+  const { edges } = mesh(m), cuts = (e) => e.bend < sharp || (e.split && e.bend < hard), F = m.index.length / 3, { find, one } = union(F), size = new Uint32Array(F);
+  for (const e of edges) if (!cuts(e)) one((e.k / 3) | 0, (e.q / 3) | 0);
   for (let f = 0; f < F; f++) size[find(f)]++;
   let alone = 0;
   for (let f = 0; f < F; f++) if (size[find(f)] <= 2) alone++;
@@ -97,7 +100,7 @@ export function spot(m, { k, k2, f, g }) {
 }
 
 /** How well a piece { P, tris, uv } keeps its shape and size: mean: how much the texture is drawn out or in on the average over it (1 is not at all), bad: the share of it where that is more than half, worst: how much of its
- *  surface has the texture drawn out one way more than skew. */
+ *  surface has the texture drawn out one way more than skew, each place as often as it is over that: a small one that is drawn out sixty times is no small thing. */
 export function strain({ P, tris, uv }, skew = Infinity) {
   let all = 0, sum = 0, bad = 0, worst = 0;
   for (let k = 0; k < tris.length; k += 3) {
@@ -109,10 +112,13 @@ export function strain({ P, tris, uv }, skew = Infinity) {
     const p = Math.sqrt((a + d) ** 2 + (c - b) ** 2) / 2, q = Math.sqrt((a - d) ** 2 + (c + b) ** 2) / 2, s = Math.max(p + q, 1 / Math.max(1e-6, p - q)), area = twice / 2;
     all += area; sum += area * Math.min(s, 10);
     if (s > 1.5) bad += area;
-    if (!(p + q < skew * Math.abs(p - q))) worst += area;
+    if (!(p + q < skew * Math.abs(p - q))) worst += area * Math.min((p + q) / Math.abs(p - q) / skew || MANY, MANY);
   }
   return { mean: all ? sum / all : 1, bad: all ? bad / all : 0, worst };
 }
+
+/** No place counts more often than that. */
+export const MANY = 1000;
 
 /** Does a piece cover itself? fine: the size of a point of the texture on the surface; most: so many of them along a side are looked at. */
 export function folds({ tris, uv }, fine, most = 2048) {

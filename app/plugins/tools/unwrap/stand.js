@@ -1,5 +1,6 @@
 // Which way a piece lies in the square: its long straight edges along the sides, the top of the thing up.
 import { box } from "./plane.js";
+import { next } from "./surface.js";
 
 const QUARTER = Math.PI / 2;
 /** Edges this near to one direction (2 degrees) are along it, and that much of the border has to be for the piece to be a straight one. */
@@ -34,10 +35,10 @@ function upward({ P, tris, uv }) {
 /** The angle along which much of the border runs, or square to it; undefined: the piece has no such edges. */
 function straight({ tris, uv }) {
   const n = uv.length / 2, met = new Map(), edges = [];
-  for (let k = 0; k < tris.length; k++) { const a = tris[k], b = tris[k % 3 === 2 ? k - 2 : k + 1], key = Math.min(a, b) * n + Math.max(a, b); met.set(key, met.has(key) ? -1 : k); }
+  for (let k = 0; k < tris.length; k++) { const a = tris[k], b = tris[next(k)], key = Math.min(a, b) * n + Math.max(a, b); met.set(key, met.has(key) ? -1 : k); }
   let all = 0;
   for (const k of met.values()) if (k >= 0) {
-    const a = tris[k], b = tris[k % 3 === 2 ? k - 2 : k + 1], x = uv[b * 2] - uv[a * 2], y = uv[b * 2 + 1] - uv[a * 2 + 1], long = Math.hypot(x, y);
+    const a = tris[k], b = tris[next(k)], x = uv[b * 2] - uv[a * 2], y = uv[b * 2 + 1] - uv[a * 2 + 1], long = Math.hypot(x, y);
     edges.push([((Math.atan2(y, x) % QUARTER) + QUARTER) % QUARTER, long]); all += long;
   }
   edges.sort((a, b) => a[0] - b[0]);

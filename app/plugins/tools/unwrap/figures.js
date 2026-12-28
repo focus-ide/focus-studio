@@ -3,7 +3,7 @@
 import { blobs, cover, gaps, groups, join, shape, stray, touching, unpair, wrapped } from "../uv/layout.js";
 import { bodies } from "./charts.js";
 import { box } from "./plane.js";
-import { mesh, sharpness, weld } from "./surface.js";
+import { before, MANY, mesh, next, sharpness, weld } from "./surface.js";
 
 /** A triangle of less than this, in points of the texture by points, is nothing: its corners are written as one. */
 const NOTHING = 1e-7;
@@ -17,7 +17,7 @@ function seams(S) {
   S.starts.forEach((from, i) => {
     const P = S.P.subarray(from * 9, (S.starts[i + 1] ?? S.n) * 9), { id } = weld(P), met = new Map(), n = P.length / 3;
     for (let k = 0; k < n; k++) {
-      let a = k, b = k % 3 === 2 ? k - 2 : k + 1;
+      let a = k, b = next(k);
       if (id[a] > id[b]) [a, b] = [b, a];
       const at = id[a] * n + id[b], lies = `${uv(from * 3 + a)};${uv(from * 3 + b)}`, was = met.get(at);
       if (was === undefined) met.set(at, lies);
@@ -55,7 +55,7 @@ export function figures(S, size, { skew = 2, px = 4, aside = false, together = f
     F, C, side, scale, aside: skip.size,
     taken: (taken / side / side) * 100, islands: list.size, seams: seams(S), stretch: even / all, area: all,
     // weight: the share of the surface, each place as often as it is over the limit: a small place that is drawn out sixty times is no small thing
-    stretched: groups(S, marked((_t, k) => k > skew), F.area).map((g) => ({ ...g, weight: (sum(g, (t) => F.area[t] * Math.min(F.skew[t] / skew, 1000)) / all) * 100 })),
+    stretched: groups(S, marked((_t, k) => k > skew), F.area).map((g) => ({ ...g, weight: (sum(g, (t) => F.area[t] * Math.min(F.skew[t] / skew, MANY)) / all) * 100 })),
     gone: groups(S, gone, F.area), back: groups(S, marked((t) => F.side[t] > 0 && !skip.has(island[t])), F.area).map((g) => ({ ...g, points: sum(g, (t) => F.dens[t] ** 2 * F.area[t]) })),
     narrow: [...list.values()].filter((o) => o.short < 1).sort((a, b) => a.short - b.short), beyond: [...list.values()].filter((o) => o.off > 0.5).sort((a, b) => b.off - a.off),
     over: blobs(stray(C, together ? SAME : 101), side, side).filter((b) => b.cells.length >= least), same: together ? [...C.pairs].filter(([key, n]) => { const [a, b] = unpair(key); return n >= (SAME / 100) * Math.max(C.area[a], C.area[b]); }).length : 0,
@@ -68,7 +68,7 @@ export function figures(S, size, { skew = 2, px = 4, aside = false, together = f
 export function uncut(m, how, size) {
   let n = 0, long = 0, at;
   for (const b of bodies(m)) {
-    const isSharp = sharpness(b, how), corner = (k) => m.index[b.faces[(k / 3) | 0] * 3 + (k % 3)] * 2, next = (k) => (k % 3 === 2 ? k - 2 : k + 1), before = (k) => (k % 3 === 0 ? k + 2 : k - 1), one = (k, q) => Math.abs(m.uv[corner(k)] - m.uv[corner(q)]) + Math.abs(m.uv[corner(k) + 1] - m.uv[corner(q) + 1]) < 1e-6;
+    const isSharp = sharpness(b, how), corner = (k) => m.index[b.faces[(k / 3) | 0] * 3 + (k % 3)] * 2, one = (k, q) => Math.abs(m.uv[corner(k)] - m.uv[corner(q)]) + Math.abs(m.uv[corner(k) + 1] - m.uv[corner(q) + 1]) < 1e-6;
     const high = (k) => { const [p, q, r] = [k, next(k), before(k)].map((i) => [m.uv[corner(i)] * size, m.uv[corner(i) + 1] * size]); return Math.abs((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])) / (Math.hypot(q[0] - p[0], q[1] - p[1]) || 1); };
     for (const e of mesh(b).edges) {
       if (!isSharp(e) || !one(e.k, e.q) || !one(next(e.k), before(e.q)) || Math.min(high(e.k), high(before(e.q))) < 1) continue;

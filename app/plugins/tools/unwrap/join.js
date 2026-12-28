@@ -1,7 +1,7 @@
 // Pieces that lie flat together as well as apart become one: the cuts that are seen most go first, a sharp edge stays cut.
 import { pieces, taken } from "./charts.js";
 import { box, onto } from "./plane.js";
-import { flatten, folds, laid, mesh, spot, strain } from "./surface.js";
+import { flatten, folds, laid, mesh, spot, strain, union } from "./surface.js";
 
 /** So many triangles are laid flat in tries for each triangle of a body at most: a dense one is not tried for ever. A count and not a time, so that the same model always comes out the same. */
 const TRIES = 30;
@@ -82,9 +82,9 @@ export function runs(cuts, L) {
     if (l) l.edges.push(e); else by.set(key, { a, b, edges: [e] });
   }
   for (const { a, b, edges } of by.values()) {
-    const up = edges.map((_e, i) => i), find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, at = new Map(), n = L.uv.length / 2, list = new Map();
+    const { find, one } = union(edges.length), at = new Map(), n = L.uv.length / 2, list = new Map();
     // two edges are of one run when they meet in one corner on both sides
-    edges.forEach((e, i) => { for (const [p, q] of ends(e, L, a)) { const k = a === b && p > q ? q * n + p : p * n + q, was = at.get(k); if (was === undefined) at.set(k, i); else up[find(i)] = find(was); } });
+    edges.forEach((e, i) => { for (const [p, q] of ends(e, L, a)) { const k = a === b && p > q ? q * n + p : p * n + q, was = at.get(k); if (was === undefined) at.set(k, i); else one(i, was); } });
     edges.forEach((e, i) => { const r = find(i), l = list.get(r); if (l) l.push(e); else list.set(r, [e]); });
     for (const run of list.values()) out.push({ a, b, edges: run, key: run[0].k, worth: run.reduce((s, e) => s + (e.worth ?? 0), 0) });
   }

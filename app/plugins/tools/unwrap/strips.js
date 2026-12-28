@@ -1,8 +1,8 @@
 // Belts, trims and tubes: where a surface is a net of four-cornered faces, much longer than wide or closed to a ring, it is laid as a straight strip, a ring opened by one cut.
 import { SLACK } from "./plane.js";
-import { mesh, spot, strain } from "./surface.js";
+import { before, mesh, next, spot, strain } from "./surface.js";
 
-const next = (k) => (k % 3 === 2 ? k - 2 : k + 1), before = (k) => (k % 3 === 0 ? k + 2 : k - 1), mod = (i, n) => ((i % n) + n) % n;
+const mod = (i, n) => ((i % n) + n) % n;
 /** An open net is laid straight when it is so many times longer than wide: a wide one lies better by its own shape. */
 const LONG = 4;
 /** No place of a straight strip is drawn out one way more than this. */

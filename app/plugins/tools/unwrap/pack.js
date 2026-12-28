@@ -1,22 +1,23 @@
 // Pieces laid flat are put into the square of the texture (xatlas), as large as they all fit with the gap that was asked for. Which way a piece lies is settled before (stand.js), here at most floors are turned by a quarter.
 
+/** Places are looked for on a grid of so many cells at most, whatever the size: finer ones win nothing and take many times as long. The gap is a whole number of cells, on a very large texture so a little wider than asked. */
+const FINE = 1024;
 /** Pieces that may be turned by a quarter (loose, of each mesh) are tried as they lie, all upright and all across: what comes out largest is taken. The rest as in placed(). */
 export function pack(x, list, size, px, free = false) {
-  const tried = new Map();
+  const tried = new Map(), cell = Math.max(1, size / FINE);
   let best;
   for (const how of ["as it is", "upright", "across"]) {
     const turned = list.map((m) => { const on = new Set(), uvs = Float64Array.from(m.uvs); for (const [g, { all, wide }] of corners(m)) if ((free || m.loose?.has(g)) && how !== "as it is" && (how === "upright") !== wide[1] >= wide[0]) { on.add(g); for (const v of all) { uvs[v * 2] = -m.uvs[v * 2 + 1]; uvs[v * 2 + 1] = m.uvs[v * 2]; } } return { m: { ...m, uvs }, on }; }), name = turned.map(({ on }) => [...on].join()).join(";");
     if (tried.has(name)) continue;
     tried.set(name, true);
-    const got = placed(x, turned.map((t) => t.m), size, px);
-    if (!best || got.room > best.room * 1.005) best = got;
+    best = placed(x, turned.map((t) => t.m), size / cell, px / cell, best?.room) ?? best;
   }
   return best;
 }
 /** x: xatlas; list: [{ uvs, ids, group, like? }]: flat corners in one scale, triangles, the piece of each triangle (0: none), corners that lie over another one: [mesh, corner]. Comes back { uvs: for each mesh its corners in 0..1,
- *  moves: for each mesh, by the piece, (u, v) to its new place, room: so many points of the texture a unit became }. */
-function placed(x, list, size, px) {
-  const a = x.createAtlas(), inner = size - px, of = list.map(corners); // (half of the gap is left along the border: the square may be repeated)
+ *  moves: for each mesh, by the piece, (u, v) to its new place, room: so many points of the texture a unit became }; undefined: it would not come out larger than beat, if that is given. */
+function placed(x, list, size, px, beat) {
+  const a = x.createAtlas(), inner = Math.floor(size - px), of = list.map(corners); // (half of the gap is left along the border: the square may be repeated)
   try {
     const wide = Math.max(...of.flatMap((m) => [...m.values()].map((p) => Math.max(...p.wide)))), unit = Math.sqrt(list.reduce((s, m) => s + areaOf(m), 0)) / size;
     if (!(wide > 0 && unit > 0) || wide === Infinity) throw new Error("no-pack");
@@ -25,14 +26,14 @@ function placed(x, list, size, px) {
     const how = { resolution: inner, padding: Math.ceil(px / 2), bilinear: false, rotateCharts: false, rotateChartsToAxis: false }, fits = (scale, close) => { a.packCharts({ ...how, bruteForce: close, blockAlign: close, texelsPerUnit: scale }); return a.atlasCount === 1; };
     // a piece larger than the square would be made smaller without a word, so this is as far as the scale can go
     const most = ((inner - 4) * unit) / wide;
-    // the largest scale at which one square is enough is not known beforehand: quick tries at random places find it roughly
+    // the largest scale at which one square is enough is not known beforehand: it is felt for in quick tries, pieces put down at random places, and then drawn close, every place tried for every piece
     let best = 0, over = Infinity, scale = Math.min(most, 0.8), close = false;
-    for (let k = 0; k < 24 && best < most && !(over / best < 1.02); k++) {
+    if (beat) { best = beat * unit * 1.005; close = true; if (best > most || !fits(best, true)) return undefined; }
+    for (let k = 0; !beat && k < 24 && best < most && !(over / best < 1.05); k++) {
       if (fits(scale, false)) best = scale; else over = scale;
       scale = Math.min(most, over === Infinity ? best * 1.2 : best ? Math.sqrt(best * over) : over / 1.5);
     }
     if (!best) throw new Error("no-pack");
-    // then every place is tried for every piece
     for (let step = 1.12; step > 1.005 && best < most;) {
       const next = Math.min(most, best * step);
       if (fits(next, true)) { best = next; close = true; } else step = Math.sqrt(step);

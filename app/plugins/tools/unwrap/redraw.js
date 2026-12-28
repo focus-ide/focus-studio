@@ -3,7 +3,7 @@ import { taken } from "./charts.js";
 import { counted, runs } from "./join.js";
 import { box, onto, SLACK } from "./plane.js";
 import { queue } from "./queue.js";
-import { flatten, folds, laid, mesh, spot, strain } from "./surface.js";
+import { flatten, folds, laid, mesh, next, spot, strain } from "./surface.js";
 
 /** What a full right angle in a cut costs, in edges like the one that comes after it, and what an edge costs that nobody sees, beside one that all see: 1.5. */
 const TURN = 2, HIDDEN = 0.5;
@@ -64,7 +64,7 @@ function shorter(m, L, how, { a, b, edges: run }, inside, id) {
   // a new cut may begin and end at the border of the two pieces and not touch it on its way
   const held = new Uint8Array(L.vert.length), shut = new Uint8Array(mesh(m).n);
   for (const e of inside) held[e.k] = held[e.q2] = 1;
-  L.piece.forEach((p, f) => { if (p === a || p === b) for (let k = f * 3; k < f * 3 + 3; k++) if (!held[k]) shut[id[m.index[k]]] = shut[id[m.index[k % 3 === 2 ? k - 2 : k + 1]]] = 1; });
+  L.piece.forEach((p, f) => { if (p === a || p === b) for (let k = f * 3; k < f * 3 + 3; k++) if (!held[k]) shut[id[m.index[k]]] = shut[id[m.index[next(k)]]] = 1; });
   const now = cheapest(m, how, run, new Uint8Array(shut.length), ends, id), way = cheapest(m, how, inside, shut, ends, id, now && now.cost * GAIN);
   return now && way ? new Set(way.edges) : undefined;
 }
