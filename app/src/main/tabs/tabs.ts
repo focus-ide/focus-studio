@@ -126,6 +126,8 @@ export interface Worker {
   rests(): boolean; rested?: true;
   /** The folders of the project its run works in, wherever the tab looks now. */
   dirs(): string[];
+  /** The folder of the call it is at. */
+  callDir(): string | undefined;
   rules: string; dir: string; model?: string; effort?: string; moved(): void; failed(why: string): void;
   /** What it may do without a question, by the person's word: "web", or a command by its beginning ("npm test"). bare: without the
    *  person's own MCP servers (Claude). */

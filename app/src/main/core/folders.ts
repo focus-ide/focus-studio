@@ -1,9 +1,8 @@
 // Folders compared: the key a folder is known by, whether one lies inside another.
 import * as fs from "fs";
 import * as path from "path";
-import { isWin } from "./env";
 
-export const projectKey = (p: string) => (isWin || process.platform === "darwin" ? path.resolve(p).toLowerCase() : path.resolve(p));
+export const projectKey = (p: string) => (process.platform === "win32" || process.platform === "darwin" ? path.resolve(p).toLowerCase() : path.resolve(p));
 
 /** p lies in the folder (or is it). */
 export function inFolder(dir: string, p: string): boolean {

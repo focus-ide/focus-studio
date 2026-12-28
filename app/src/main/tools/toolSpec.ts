@@ -14,9 +14,9 @@ export interface Check { on?: boolean; as?: Level; set?: Record<string, Knob> }
 export interface Takes { role: string; ext: string[]; count: [number, number] }
 /** env: where its code runs - "node": a process of its own; "page": a hidden window of Focus (reads pictures, sound, clips, draws in 3D); "blender": in a
  *  Blender that Focus keeps running. timeout: seconds. runs: the program whose script it is handed and starts, "*" - any command it is handed; an AI may call it by itself only when it was allowed
- *  that program, a square of a workflow always. */
+ *  that program, a square of a workflow always. makes: files to work on with come out of it, not only an answer. */
 export interface ToolSpec {
-  id: string; v: number; runs?: string; env: "node" | "page" | "blender"; code: string; timeout?: number; takes: Takes[]; checks: Record<string, Check>; set?: Record<string, Knob>;
+  id: string; v: number; runs?: string; makes?: boolean; env: "node" | "page" | "blender"; code: string; timeout?: number; takes: Takes[]; checks: Record<string, Check>; set?: Record<string, Knob>;
   presets?: Record<string, Record<string, unknown>>;
 }
 export type Texts = Record<string, Record<string, string>>;

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { afterEach, test } = require("node:test");
+const zlib = require("node:zlib");
 const { addTab, main, tmp, withGit, withScheme } = require("./setup");
 
 // no AI's program and no process of the scheme starts: the scheme is built here, what an AI is told is kept
@@ -249,45 +250,120 @@ test("what was given stays as it was given; the same file, given again by its pa
   run.stopRun("t2k");
 });
 
-test("the folders of a run in order: what a program can make again goes, what was given, spoken of or painted stays, and all that a given file calls for", async () => {
-  const t = writing("t2t"), file = path.join(places.tabRoot(t.home), "Notes.ts"), { planTidy, doTidy, tabSpoken, tidyRun, carryBack } = main("flow/tidy"), { filesOf } = main("flow/each");
+test("of the folder of a call only tmp is ever deleted, once its parcel was taken, and not when anything leads into it: a word, a file, what an AI was told", async () => {
+  const t = writing("t2t"), file = path.join(places.tabRoot(t.home), "Notes.ts"), { planTidy, sweep, tabSpoken, tidyRun } = main("flow/tidy"), { bringBack } = main("flow/putAway"), { filesOf } = main("flow/each");
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('block.parcel("Note", { text: true })', 'block.parcel("Note", { text: true, files: [1, 3] })'));
-  const l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), dir = l.dir, lay = (n, rel, text = `${n} ${rel}`) => { const f = path.join(dir, `call-${n}`, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  const l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), dir = l.dir, lay = (n, rel, text = `made by ${n}`) => { const f = path.join(dir, `call-${n}`, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
   l.tidies = undefined; // (by hand here)
   const here = (n) => fs.readdirSync(path.join(dir, `call-${n}`), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(path.join(dir, `call-${n}`), path.join(e.parentPath, e.name)).replace(/\\/g, "/")).sort();
-  const png = (w, more = "") => { const b = Buffer.alloc(64); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(w, 16); b.writeUInt32BE(w, 20); return Buffer.concat([b, Buffer.from(more)]); }, tidy = async (to) => doTidy(await planTidy(dir, l.s, l.r, await tabSpoken(t.home, [l.r])), filesOf(l.s, l.r), dir, to);
+  const told = (...words) => tabSpoken(t.home, [l.r], words), look = async (...words) => planTidy(dir, l.s, l.r, await told(...words)), free = async (...words) => (await look(...words)).free.map((x) => path.basename(path.dirname(x.at)));
+  const next = async (n, files) => { await turn(); assert.match(await given("t2t", t.workers[0], n, { parcel: "Note", text: "here it is", files }), /^Taken/); await turn(); }, more = async () => { await run.giveByPerson("t2t", l.r.calls.at(-1).id, { parcel: "More", text: "again" }); await turn(); };
   await turn();
-  // the first call: a model with what it calls for, and all that lies about when one works
-  const hat = [lay(101, "hat.obj", "mtllib hat.mtl"), lay(101, "tmp/best.txt")];
-  lay(101, "hat.mtl", "map_Kd paint.png"); lay(101, "paint.png", png(900, "the paint")); lay(101, "build.py"); lay(101, "old.blend"); lay(101, "work.blend");
-  fs.utimesSync(path.join(dir, "call-101", "old.blend"), 1000, 1000);
-  for (const f of ["bake.npz", "trial.glb", "odd.xyz", "tmp/try.png"]) lay(101, f);
-  lay(101, "wire.png", png(900, "a shot")); lay(101, "seen.png", png(900, "one more")); lay(101, "skin.png", png(1024, "a surface")); lay(101, "ig_1.png", png(900, "c2pa"));
-  assert.match(await given("t2t", t.workers[0], 101, { parcel: "Note", text: "look at seen.png", files: hat }), /^Taken/);
-  await turn();
-  await tidy();
-  const all = ["build.py", "hat.mtl", "hat.obj", "ig_1.png", "odd.xyz", "paint.png", "seen.png", "skin.png", "tmp/best.txt", "work.blend"], more = ["bake.npz", "old.blend", "trial.glb", "wire.png"];
-  assert.deepEqual(here(101), [...all, ...more].sort()); // its tries are gone, but for the one that was given
-  await run.giveByPerson("t2t", 102, { parcel: "More", text: "again" });
-  await turn();
-  await tidy();
-  assert.deepEqual(here(101), [...all, ...more].sort()); // the second call is under way
-  assert.match(await given("t2t", t.workers[0], 103, { parcel: "Note", text: "2", files: [(lay(103, "bake.npz"), ["a", "b", "c", "d"].forEach((x, i) => fs.utimesSync(lay(103, `${x}/lods.glb`, x.repeat(70_000)), 1000 + i, 1000 + i)), lay(103, "hat2.obj"))] }), /^Taken/);
-  await turn();
-  // carried away instead of deleted, and brought back; the dry look touches nothing
+  const own = ["Base.png", "MR.png", "build.py", "trial.glb", "work.blend"], tries = ["tmp/deep/bake.npz", "tmp/my plan.sql", "tmp/try.png", "tmp/Т.png", "tmp/x.y"];
+  for (const f of [...own, ...tries]) lay(101, f);
+  assert.deepEqual(await free(), []); // the call is not over
+  await next(101, [lay(101, "hat.obj")]);
+  assert.deepEqual(await free(), ["call-101"]);
+  // words: however the path is written, a folder in it by its name alone too
+  for (const w of ["keep call-101/tmp/x.y", "[keep](call-101/tmp/my%20plan.sql)", "%D0%A2.PNG is right", "see tmp/*.png", "all of ..\\call-101\\tmp", "it lies in deep", "it is _try.png_.", "`tmp/my plan.sql`", "D:\\old\\runs\\1\\call-101\\tmp\\gone.png"]) assert.deepEqual(await free(w), [], w);
+  for (const w of ["build/tmp/try2.png", "my-try.png", "try.png.bak", "call-103/tmp/x.y", "tmp", "deeper", "src/deep/a.c"]) assert.deepEqual(await free(w), ["call-101"], w);
+  // files that stay, of its own call and of another one under way
+  await more();
+  const ways = { "a.py": 'glob("tmp/*.png")', "b.py": 'os.path.join(here, "tmp", name)', "c.sh": "cd tmp && ls", "d.json": JSON.stringify({ text: "made\ntmp/x.y" }), "e.blend": zlib.gzipSync("..\0//tmp\\paint.png\0.."), "f.bin": Buffer.from("x//tmp/a.png", "utf16le") };
+  for (const [name, text] of Object.entries(ways)) { const f = lay(101, name, text); assert.deepEqual(await free(), [], name); fs.unlinkSync(f); }
+  for (const text of ["../call-101/tmp/a.png", "call-101%2Ftmp%2Fa.png", 'last = "../call-101"\nopen(last + "/tmp/a.png")']) { const f = lay(103, "b.py", text); assert.deepEqual(await free(), [], text); fs.unlinkSync(f); }
+  for (const text of [".tmp/a.png", "attempt/1", "tmp = 1", "../call-103/tmp/a.png"]) { const f = lay(103, "b.py", text); assert.deepEqual(await free(), ["call-101"], text); fs.unlinkSync(f); }
+  const bad = lay(103, "bad.blend", Buffer.from([0x1f, 0x8b, 1, 2, 3, 4])), blind = await look();
+  assert.deepEqual([blind.free, blind.unread], [[], bad]); // what cannot be read may lead anywhere
+  fs.unlinkSync(bad);
+  // a file given out of tmp stays where it is with all beside it, and what it leads to in the tmp of another call
+  await next(103, [lay(103, "tmp/hat.gltf", '{"uri":"tex.png","from":"../../call-101/tmp/a.png"}')]);
+  lay(103, "tmp/tex.png");
+  assert.deepEqual(await free(), []);
+  lay(101, "tmp/x.y");
+  fs.chmodSync(path.join(dir, "call-103", "tmp", "hat.gltf"), 0o666);
+  lay(103, "tmp/hat.gltf", '{"uri":"tex.png"}');
+  assert.deepEqual(await free(), ["call-101"]);
+  // what the scheme's code named to an AI, for good, though the call it was told in is over
+  l.s.squares[0].asks = true;
+  const code = l.scheme.code;
+  l.scheme.code = async (op) => (op === "call" ? { value: { note: "mind the colour", refs: ["workflow/runs/1/call-101/tmp/try.png"] } } : { value: "" });
+  await more();
+  await next(105, [lay(105, "a.txt", "a")]);
+  l.scheme.code = code;
+  assert.deepEqual([l.r.calls.find((c) => c.id === 105).told.note, await free()], ["mind the colour", []]);
+  l.r.calls.find((c) => c.id === 105).told = undefined;
   run.keepRuns("t2t");
-  const to = path.join(tmp, "t2t-away"), dry = await tidyRun(dir, { dry: true });
-  const old = ["a/lods.glb", "b/lods.glb"], stay = ["bake.npz", "c/lods.glb", "d/lods.glb", "hat2.obj"]; // of many tries of one thing in the last folder the two newest stay
-  assert.deepEqual([dry.plan.gone.map((f) => path.relative(dir, f.at).replace(/\\/g, "/")).sort(), here(101).length], [[...more.map((f) => `call-101/${f}`), ...old.map((f) => `call-103/${f}`)], all.length + more.length]);
-  await tidyRun(dir, { to });
-  assert.deepEqual([here(101), here(103)], [all, stay]);
-  assert.deepEqual(await carryBack(to), { back: more.length + old.length, stays: [] });
-  assert.deepEqual([here(101), here(103)], [[...all, ...more].sort(), [...old, ...stay].sort()]);
-  // and at the end by itself
-  l.tidies = true;
-  await run.giveByPerson("t2t", 104, { parcel: "Ok" });
-  await until(() => here(101).length === all.length);
-  assert.deepEqual(here(101), all);
+  for (const f of fs.readdirSync(dir)) if (f.startsWith("case-")) fs.unlinkSync(path.join(dir, f)); // (it stands there too)
+  assert.deepEqual(await free(), ["call-101"]);
+  // the last look is right before it is deleted; then only tmp goes. By hand it is carried away and can be brought back
+  const plan = await look(), before = here(101);
+  assert.deepEqual([sweep(plan, filesOf(l.s, l.r), dir, await told("x.y")).files, here(101)], [0, before]);
+  const to = path.join(tmp, "t2t-away"), left = [...own, "hat.obj"].sort();
+  assert.equal((await tidyRun(dir)).plan.free.length, 1);
+  await tidyRun(dir, to);
+  assert.deepEqual([here(101), fs.existsSync(path.join(dir, "call-101", "tmp")), here(103)], [left, false, ["tmp/hat.gltf", "tmp/tex.png"]]);
+  assert.deepEqual([await bringBack(to), here(101)], [{ back: 5, stays: [] }, before]);
+  await run.giveByPerson("t2t", 106, { parcel: "Ok" });
+  assert.deepEqual([sweep(await look(), filesOf(l.s, l.r), dir, await told()).files, here(101)], [5, left]);
+});
+
+test("a word in another run of the tab while a run is looked over: what it names stays", async () => {
+  const t = writing("t2r"), a = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }, undefined, { title: "A" }), b = await run.startRun(t, "Notes", "m1", { text: "y", files: [] }, undefined, { title: "B" }), aside = main("flow/tidyAside"), real = aside.planAside, f = path.join(a.dir, "call-101", "tmp", "try.png");
+  await turn();
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, "x");
+  run.CALM.ms = 20;
+  let looks = 0;
+  aside.planAside = async (o) => { const plan = await real(o); if (!looks++) assert.equal(await run.sayByPerson("t2r", b.r.no, b.s.squares[0].id, undefined, "take call-101/tmp/try.png for it"), ""); return plan; };
+  try { await given("t2r", t.workers.find((m) => m.name === "Ann-1"), 101, { parcel: "Note", text: "1" }); await until(() => looks); await new Promise((go) => setTimeout(go, 250)); } finally { aside.planAside = real; }
+  assert.deepEqual([fs.existsSync(f), a.tidied], [true, undefined]);
+});
+
+test("where the tools put what they make for a participant: pictures and reports into tmp of its call, models and what its script saves beside it", async () => {
+  const t = writing("t2o", ', allow: ["blender"]'), l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), host = main("tools/toolHost"), real = host.runTool, seen = [];
+  await turn();
+  fs.writeFileSync(path.join(t.home, "a.py"), "x");
+  host.runTool = async (w) => { seen.push([w.tool, path.relative(l.dir, w.out).replace(/\\/g, "/").replace(/-[a-z0-9]+-\d+$/, "-N"), w.report && path.relative(l.dir, w.report).replace(/\\/g, "/")]); return { text: "clean", files: ["x"], images: [], seconds: 1 }; };
+  const call = (name) => main("tools/toolCalls").toolCall("t2o", { action: "tool_run", agent: t.workers[0].id, name, files: ["a.py"] });
+  try { for (const name of ["photo", "lods", "blender", "blender"]) assert.match(await call(name), /^clean/); } finally { host.runTool = real; }
+  assert.deepEqual(seen.map((x) => x.slice(0, 2)), [["photo", "call-101/tmp/photo-N"], ["lods", "call-101/lods-N"], ["blender", "call-101"], ["blender", "call-101"]]);
+  assert.match(seen[2][2], /^call-101\/tmp\/blender-/);
+  assert.notEqual(seen[2][2], seen[3][2]);
+});
+
+test("the folders of a run are put in order by themselves, and how much went is told", async () => {
+  const t = writing("t2t2"), l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), at = (f) => path.join(l.dir, "call-101", f);
+  run.CALM.ms = 20;
+  await turn();
+  fs.mkdirSync(at("tmp"), { recursive: true });
+  for (const f of ["tmp/try.png", "build.py"]) fs.writeFileSync(at(f), "x");
+  await given("t2t2", t.workers[0], 101, { parcel: "Note", text: "1" });
+  await until(() => l.tidied);
+  await run.giveByPerson("t2t2", 102, { parcel: "Ok" });
+  await new Promise((go) => setTimeout(go, 150));
+  assert.deepEqual([fs.existsSync(at("tmp")), fs.existsSync(at("build.py")), l.tidied], [false, true, { files: 1, bytes: 1 }]);
+  assert.match(await main("flow/flowCalls").flowCall("t2t2", { action: "workflow_state", agent: "m1" }), /Deleted by Focus out of the folders tmp of calls that were over: 1 files, 0\.0 MB/);
+});
+
+test("the process that looks over the folders of a run has nothing of Electron: there is no app in it", () => {
+  const seen = new Set(), go = [path.resolve("out/main/flow/tidyWorker.js")], takes = [];
+  for (let f = go.pop(); f; f = go.pop()) if (!seen.has(f)) { seen.add(f); for (const [, name] of fs.readFileSync(f, "utf8").matchAll(/require\("([^"]+)"\)/g)) if (name[0] === ".") go.push(`${path.resolve(path.dirname(f), name)}.js`); else if (name === "electron") takes.push(path.basename(f)); }
+  assert.deepEqual([takes, seen.size > 8], [[], true]);
+});
+
+test("the files of a run that is stopped, and of a call that was not taken, stay", async () => {
+  const t = writing("t2s"), l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), f = path.join(l.dir, "call-101", "tmp", "try.png");
+  run.CALM.ms = 20;
+  await turn();
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, "x");
+  assert.match(await run.giveByWorker("t2s", t.workers[0].id, 101, { parcel: "", text: "", files: [], picked: [], cannot: "no paint" }), /./);
+  await new Promise((go) => setTimeout(go, 150));
+  assert.equal(fs.existsSync(f), true);
+  run.stopRun("t2s");
+  await new Promise((go) => setTimeout(go, 150));
+  assert.deepEqual([fs.existsSync(f), l.tidied], [true, undefined]);
 });
 
 test("nothing the user writes is lost: long words go whole, words and files go along with a parcel that holds none", async () => {

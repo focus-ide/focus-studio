@@ -1,174 +1,139 @@
-// The folders of a run kept in order. Every version that was given stays, whatever becomes of the run, and so does what the run, the case and the chats speak of. What nobody was given and a program can
-// make again (renders, caches, exports) goes when the same square has done its next call. What is in doubt stays. No electron here.
+// Every call has a folder of its own in that of its run, and in it one for tries, tmp: it is deleted once the parcel of the call was taken, unless something leads into it. Nothing else of a run is deleted, however old. In doubt a tmp
+// stays: when a file cannot be read now, when a word may mean it. No electron here.
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import { promisify } from "util";
+import { pipeline } from "stream/promises";
 import * as zlib from "zlib";
-import type { FlowCall, FlowFile, FlowRun, FlowScheme } from "../../flowTypes";
+import type { FlowFile, FlowRun, FlowScheme } from "../../flowTypes";
 import { inFolder, manyNamed, projectKey } from "../core/folders";
-import { newest, writeSafe } from "../core/safeFile";
-import { castOf, squareOf } from "./engine";
+import { newest } from "../core/safeFile";
 import { filesOf, partsOf } from "./each";
-import { kindOf } from "./files";
-import { CODE } from "./graph";
-import { lockedNow } from "./places";
-import { becomes, seal } from "./store";
+import { carryTo } from "./putAway";
+import { becomes, lockedNow, seal } from "./store";
 
-/** The folder in a call's own for what may go when it is over. */
+/** The folder in a call's own for tries. */
 export const TRIES = "tmp";
-export type Kind = "tries" | "renders" | "caches" | "exports" | "sources";
 interface Lying { at: string; size: number; mtime: number }
-/** gone: files that go, by what they are; same: given files that are equal to one that was given before (of) and become names of it; stays: what nobody was given and stays all the same, by the reason. */
-export interface Tidy { gone: (Lying & { kind: Kind })[]; same: { at: string; of: string; size: number }[]; stays: Record<string, { files: number; bytes: number }> }
+interface Tmp { at: string; files: Lying[] }
+/** free: the folders for tries that nothing leads into; held: so many that something does; same: files that are equal to one that was given before (of), by hand they become names of it; unread: this file could not be read, so
+ *  nothing is free. */
+export interface Tidy { free: Tmp[]; held: number; same: { at: string; of: string; size: number }[]; unread?: string }
 
-const TEXT = /\.(py|js|mjs|cjs|ts|ps1|sh|bat|cmd|cs|lua|gd|json|jsonl|md|txt|log|csv|tsv|ya?ml|toml|ini|xml|html?|css|mtl|patch|diff)$/i, TEXT_MOST = 1024 * 1024;
-const CACHE = /\.(npz|npy|pyc|blend\d+|blend@|exr\.cache)$/i, EXPORT = /\.(glb|gltf|fbx|obj|stl|ply|dae|usdz?|abc)$/i;
-const SOURCE = /\.(blend|psd|psb|kra|xcf|clip|afdesign|afphoto|ai|max|ma|mb|c4d|ztl|zpr|spp|sbs|hip|aep|prproj)$/i, SCRIPT = /\.(py|js|mjs|ts|ps1|sh|bat|cs)$/i;
-/** Files that name no others. */
-const ALONE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tiff?|tga|exr|hdr|stl|ply|mp4|webm|mov|mkv|avi|wav|mp3|ogg|m4a|flac|opus|npy|npz)$/i;
-
-/** What the runs of a tab speak of: files by their paths, folders whose every file counts, and all words as one text with "/" and small letters. */
+/** What the runs of a tab speak of: files by their paths, folders whose every file counts, and all words as one text. */
 export interface Spoken { files: Set<string>; folders: string[]; words: string }
+/** As words and names are compared: "/" between folders, small letters; what stands in an address (%20) or among signs of Markdown (\_, _so_) once more as it is meant. */
+function plain(text: string): string {
+  const own = text.normalize("NFC"), meant = own.replace(/(?:%[0-9a-f]{2})+/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } }).normalize("NFC"), bare = meant.replace(/\\([_*~`[\]()#+.!-])/g, "$1"), clear = bare.replace(/(?<![\p{L}\d])[_*~]+|[_*~]+(?![\p{L}\d])/gu, "");
+  return [...new Set([own, meant, bare, clear])].join("\n").replace(/\\+/g, "/").toLowerCase();
+}
 export function spokenIn(runs: FlowRun[], texts: string[]): Spoken {
   const files = new Set<string>(), folders: string[] = [];
   const walk = (v: unknown) => {
     if (Array.isArray(v)) return v.forEach(walk);
     if (!v || typeof v !== "object") return;
-    const x = v as Partial<FlowFile> & { n?: unknown };
-    if (typeof x.path === "string") { files.add(projectKey(x.path)); if (x.size === 0 || x.size === undefined) folders.push(x.path); } // (a folder that was given, the frames of a clip)
+    const x = v as Partial<FlowFile>;
+    if (typeof x.path === "string") { files.add(projectKey(x.path)); if (!x.size) folders.push(x.path); } // (a folder that was given, the frames of a clip, what the scheme's code named to an AI)
     Object.values(v).forEach(walk);
   };
   runs.forEach(walk);
-  return { files, folders, words: texts.join("\n").replace(/\\+/g, "/").toLowerCase() };
+  return { files, folders, words: plain(texts.join("\n")) };
 }
-/** Whether a file or a folder (rel, from the run's folder) stands in the words: by its name alone, or by a path that leads to it and nowhere else. */
-function says(words: string, rel: string): boolean {
-  const name = rel.slice(rel.lastIndexOf("/") + 1);
+/** Whether a file or a folder (rel, from the run's folder) stands in the words: by a path that ends as its own does, or goes on inside of the folder; by its name alone too, but for tmp itself. */
+function says(words: string, rel: string, folder = false): boolean {
+  const parts = rel.normalize("NFC").toLowerCase().split("/"), name = parts.pop()!, letter = (i: number) => /[\p{L}\d_-]/u.test(words[i] ?? "");
   for (let i = words.indexOf(name); i >= 0; i = words.indexOf(name, i + 1)) {
-    if (/[\p{L}\d_-]/u.test(words[i - 1] ?? "") || /^(\.?[\p{L}\d_-]|\/[^\s"'`),;])/u.test(words.slice(i + name.length, i + name.length + 2))) continue; // a part of another name, or a path that goes on
-    let from = i;
-    while (from && !/[\s"'`(),;<>|*]/.test(words[from - 1])) from--;
-    const way = words.slice(from, i + name.length).replace(/^(\.{0,2}\/)+/, "");
-    if (way === name || rel.endsWith(`/${way}`) || way === rel || way.endsWith(`/${rel}`)) return true;
+    const end = i + name.length, next = words.slice(end, end + 2);
+    if (letter(i - 1) || /^\.?[\p{L}\d_-]/u.test(next) || (!folder && /^\/[^\s"'`),;]/.test(next))) continue; // a part of another name, a path that goes on
+    let at = i, n = parts.length;
+    while (n && words[at - 1] === "/" && words.slice(0, at - 1).endsWith(parts[n - 1]) && !letter(at - 2 - parts[n - 1].length)) at -= parts[--n].length + 1;
+    if (n && words[at - 1] === "/" && !/(^|[\s"'`(/])\.{1,2}\/$/.test(words.slice(Math.max(0, at - 4), at))) continue; // a path from somewhere else
+    if (!folder || name !== TRIES || n < parts.length || words[end] === "/") return true;
   }
   return false;
 }
-
-const unzstd = promisify(zlib.zstdDecompress), ungzip = promisify(zlib.gunzip);
-/** What is in a file, a packed one (.blend) opened. undefined: that cannot be seen. */
-async function bodyOf(file: string): Promise<Buffer | undefined> {
-  try {
-    if (fs.statSync(file).size > 300 * 1024 * 1024) return undefined;
-    const b = await fs.promises.readFile(file);
-    return b.length > 4 && b.readUInt32LE(0) === 0xfd2fb528 ? await unzstd(b) : b[0] === 0x1f && b[1] === 0x8b ? await ungzip(b) : b;
-  } catch { return undefined; }
-}
-/** Whether what is in a file calls for another one beside it: it names it and does not hold it. */
-async function needs(body: Buffer | undefined, file: string): Promise<boolean> {
-  if (!body) return true;
-  const name = path.basename(file);
-  if (![name, encodeURI(name), Buffer.from(name, "utf16le")].some((n) => body.includes(n))) return false;
-  try {
-    const h = await fs.promises.open(file);
-    try { const { size } = await h.stat(), part = Buffer.alloc(Math.min(256, size)); await h.read(part, 0, part.length, Math.floor((size - part.length) / 2)); return part.length < 64 || !body.includes(part); } finally { await h.close(); }
-  } catch { return true; }
-}
-/** A picture that a generator painted carries a mark of its origin. */
-async function painted(file: string): Promise<boolean> {
-  try { const h = await fs.promises.open(file); try { const b = Buffer.alloc(256 * 1024), { bytesRead } = await h.read(b, 0, b.length, 0), head = b.subarray(0, bytesRead); return ["c2pa", "caBX", "jumb", "OpenAI", "Google AI"].some((x) => head.includes(x)); } finally { await h.close(); } }
-  catch { return true; }
+/** Something that lies in it, or the folder itself or one in it, was given or spoken of. dir: the folder of the run. */
+function meant(dir: string, tmp: Tmp, told: Spoken): boolean {
+  const rel = (f: string) => path.relative(dir, f).split(path.sep).join("/"), folders = new Set([tmp.at]);
+  for (const { at } of tmp.files) for (let d = path.dirname(at); d !== tmp.at && inFolder(tmp.at, d); d = path.dirname(d)) folders.add(d);
+  return tmp.files.some(({ at }) => told.files.has(projectKey(at)) || told.folders.some((d) => inFolder(d, at)) || says(told.words, rel(at))) || told.folders.some((d) => inFolder(tmp.at, d)) || [...folders].some((d) => says(told.words, rel(d), true));
 }
 
-/** A square picture of 512, 1024, 2048... is more likely a surface of a model than a shot of it. */
-async function surface(file: string): Promise<boolean> {
-  try {
-    const h = await fs.promises.open(file), b = Buffer.alloc(64 * 1024);
-    let n = 0;
-    try { n = (await h.read(b, 0, b.length, 0)).bytesRead; } finally { await h.close(); }
-    let wide = 0, high = 0;
-    if (b.readUInt32BE(0) === 0x89504e47) [wide, high] = [b.readUInt32BE(16), b.readUInt32BE(20)];
-    else if (b.readUInt16BE(0) === 0xffd8) { for (let i = 2; i + 9 < n && b[i] === 0xff; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(b[i + 1])) { high = b.readUInt16BE(i + 5); wide = b.readUInt16BE(i + 7); break; } }
-    return !wide || (wide === high && wide >= 512 && (wide & (wide - 1)) === 0);
-  } catch { return true; }
-}
-
+/** What is not there is not there; what cannot be read ends the look: nothing is deleted without having seen all. */
+const ifNone = <T>(none: T) => (e: NodeJS.ErrnoException): T => { if (e.code === "ENOENT") return none; throw e; };
 async function lying(dir: string): Promise<Lying[]> {
   const out: Lying[] = [];
-  for (const e of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [] as fs.Dirent[])) {
+  for (const e of await fs.promises.readdir(dir, { withFileTypes: true }).catch(ifNone([] as fs.Dirent[]))) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...await lying(p));
-    else if (e.isFile()) try { const st = await fs.promises.stat(p); out.push({ at: p, size: st.size, mtime: st.mtimeMs }); } catch { /* gone meanwhile */ }
+    else if (e.isFile()) { const st = await fs.promises.stat(p).catch(ifNone(undefined)); if (st) out.push({ at: p, size: st.size, mtime: st.mtimeMs }); }
   }
   return out;
 }
 
-/** What weighs less is not counted among the many tries of one thing; so many of these stay. */
-const HEAVY = 64 * 1024, NEWEST = 2;
-/** What may go of a run's folder now (dir), and which given files are the same. A call's folder tmp may go as soon as it is over; the rest once the same square has done a later call for the same thing, for its
- *  last folder is where one goes on from (of many tries of one thing there, the same name in several folders, the two newest stay), or once the run has come to its end. copies: what nobody was given and stays, but is equal to a given file, becomes a name of that one too (then it is not to be
- *  written to either: not while its author is at work). */
-export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spoken, copies = false): Promise<Tidy> {
-  const plan: Tidy = { gone: [], same: [], stays: {} }, end = r.state === "done";
-  const keep = (why: string, f: Lying) => { const x = (plan.stays[why] ??= { files: 0, bytes: 0 }); x.files++; x.bytes += f.size; };
-  const all = partsOf(s, r).flatMap((p) => p.r.calls.map((c) => ({ p, c, key: `${p.call?.id ?? ""} ${p.sub?.key ?? ""} ${c.square}` })));
-  const given = (f: string) => told.files.has(projectKey(f)) || told.folders.some((d) => inFolder(d, f));
-  const inCall = (c: FlowCall) => path.join(dir, `call-${c.id}`), lies = new Map<FlowCall, Lying[]>();
-  for (const { c } of all) if (c.state === "done") lies.set(c, await lying(inCall(c)));
-  // the newest working file of each sort a square has stays
-  const fresh = new Map<string, Lying>();
-  for (const { c, key } of all) for (const f of lies.get(c) ?? []) if (SOURCE.test(f.at) && !given(f.at)) { const k = `${key} ${path.extname(f.at).toLowerCase()}`; if (f.mtime > (fresh.get(k)?.mtime ?? 0)) fresh.set(k, f); }
-  const newestOf = new Set(fresh.values());
-  for (const { p, c, key } of all) {
-    const list = lies.get(c);
-    if (!list?.length) continue;
-    const q = squareOf(p.s, c.square), next = end || all.some((x) => x.key === key && x.c.id > c.id && x.c.state === "done"), tries = path.join(inCall(c), TRIES), its = list.filter((f) => given(f.at));
-    const paints = !!q && castOf(q).length > 0 && its.some((f) => kindOf(f.at) === "image") && !its.some((f) => kindOf(f.at) === "model"), made = q?.who === CODE || list.some((f) => SCRIPT.test(f.at) || kindOf(f.at) === "model");
-    const may: (Lying & { kind: Kind })[] = [], many = new Map<string, (Lying & { kind: Kind })[]>();
-    for (const f of list) {
-      if (its.includes(f)) continue;
-      const image = kindOf(f.at) === "image" && !SOURCE.test(f.at), trial = inFolder(tries, f.at), rel = path.relative(dir, f.at).split(path.sep).join("/").toLowerCase();
-      const up = CACHE.test(f.at) ? [] : rel.split("/").slice(0, -1).map((_x, i, l) => l.slice(0, i + 1).join("/")); // ("all pictures in .../call-12/" speaks of what one can look at)
-      if (says(told.words, rel) || up.some((d) => says(told.words, d))) { keep("spoken of", f); continue; }
-      if (image && (paints || await painted(f.at))) { keep("painted", f); continue; }
-      if (trial) { may.push({ ...f, kind: "tries" }); continue; }
-      if (!end && !(f.mtime <= (c.doneAt ?? 0))) { keep("changed after its call", f); continue; }
-      if (!next) { // the same thing under one name in several folders: tries of it, the newest stay
-        const kind = f.size < HEAVY ? undefined : CACHE.test(f.at) ? "caches" : EXPORT.test(f.at) ? "exports" : SOURCE.test(f.at) ? "sources" : image && made && !await surface(f.at) ? "renders" : undefined;
-        if (kind) { const k = path.basename(f.at).toLowerCase(); many.set(k, [...(many.get(k) ?? []), { ...f, kind }]); } else keep("the last folder of a square", f);
-        continue;
+/** Into the tmp of which calls a file leads (0: of its own), by its path, for as long as it is the same one. */
+export type Known = Record<string, { size: number; mtime: number; tmp: number[] }>;
+const LEADS = /(?:(?<![\w.-])|(?<=\\[nrt]|%2f|%5c))tmp(?:["']?(?:[\\/]|%2f|%5c)|["'])|(?<!\w)(?:cd|pushd)\s+["']?tmp(?!\w)/i, INSIDE = /(?<!\.)tmp[\\/]/i, CALLS = /call-(\d+)/gi;
+/** So much a packed file may hold. */
+const MOST = 8 * 1024 ** 3;
+/** A file with a way into a tmp may put it together of pieces: that of every call it names counts. It is read piece by piece, a packed one (.blend) opened. undefined: it cannot be read now, or not at all. */
+async function tmpOf(f: Lying, known: Known): Promise<number[] | undefined> {
+  const was = known[f.at];
+  if (was && was.size === f.size && was.mtime === f.mtime) return was.tmp;
+  try {
+    const h = await fs.promises.open(f.at), b = Buffer.alloc(4), calls = new Set<number>([0]);
+    try { await h.read(b, 0, 4, 0); } finally { await h.close(); }
+    const open = b.readUInt32LE(0) === 0xfd2fb528 ? [zlib.createZstdDecompress()] : b[0] === 0x1f && b[1] === 0x8b ? [zlib.createGunzip()] : [];
+    let rest = "", all = 0, leads = false;
+    await pipeline([fs.createReadStream(f.at, { highWaterMark: 1 << 20 }), ...open, async (parts: AsyncIterable<Buffer>) => {
+      for await (const part of parts) {
+        if ((all += part.length) > MOST) throw new Error("too much is packed in it");
+        const text = rest + part.toString("latin1");
+        const odd = text.includes("\0"); // (no text: anything may stand before a path; some programs of Windows write a zero after each letter)
+        for (const x of odd ? [text, text.replace(/\0/g, "")] : [text]) { leads ||= LEADS.test(x) || (odd && INSIDE.test(x)); for (const m of x.matchAll(CALLS)) calls.add(Number(m[1])); }
+        rest = text.slice(-128);
       }
-      if (TEXT.test(f.at) && f.size <= TEXT_MOST) { keep("texts and scripts", f); continue; }
-      if (newestOf.has(f)) { keep("the newest working files", f); continue; }
-      if (image && made && await surface(f.at)) { keep("a picture that may be a surface", f); continue; }
-      const kind: Kind | undefined = CACHE.test(f.at) ? "caches" : EXPORT.test(f.at) ? "exports" : SOURCE.test(f.at) ? "sources" : image && made ? "renders" : undefined;
-      if (kind) may.push({ ...f, kind }); else keep("of an unknown sort", f);
+    }] as never);
+    known[f.at] = { size: f.size, mtime: f.mtime, tmp: leads ? [...calls] : [] };
+    return known[f.at].tmp;
+  } catch { return undefined; }
+}
+
+/** Which folders for tries of a run (dir) may go now: of calls whose parcel was taken. known: what was read in the files before. copies: with what is one more copy of a given file (at one's word only: in what an author works with a
+ *  name of another file is not to be written to). */
+export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spoken, copies = false, known: Known = {}): Promise<Tidy> {
+  const plan: Tidy = { free: [], held: 0, same: [] }, there = await lying(dir), tmps = new Map<number, Tmp>();
+  for (const p of partsOf(s, r)) for (const c of p.r.calls) if (c.state === "done" && c.gave !== undefined) { const at = path.join(dir, `call-${c.id}`, TRIES), files = there.filter((f) => inFolder(at, f.at)); if (files.length) tmps.set(c.id, { at, files }); }
+  const free = new Map([...tmps].filter(([, x]) => !meant(dir, x, told))), callOf = (f: string) => Number(/^call-(\d+)[\\/]/.exec(path.relative(dir, f))?.[1] ?? 0);
+  // all that stays is looked into, what stays because of that too
+  const left = new Set(there.filter((f) => !/^run\.json/.test(path.relative(dir, f.at))));
+  for (let more = true; more && free.size;) {
+    more = false;
+    for (const f of left) if (![...free.values()].some((x) => inFolder(x.at, f.at))) {
+      left.delete(f);
+      const into = await tmpOf(f, known);
+      if (!into) { plan.unread = f.at; free.clear(); break; }
+      for (const no of into) if (free.delete(no || callOf(f.at))) more = true;
     }
-    for (const l of many.values()) for (const [i, f] of l.sort((a, b) => b.mtime - a.mtime).entries()) if (i < NEWEST) keep("the last folder of a square", f); else may.push({ ...f, kind: "tries" });
-    // what a file that stays calls for stays with it, and what that one calls for
-    const speakers = list.filter((f) => !ALONE.test(f.at) && !may.some((x) => x.at === f.at) && (its.includes(f) || f.size <= TEXT_MOST && /\.(mtl|gltf)$/i.test(f.at)));
-    for (let g = speakers.shift(); g && may.length; g = speakers.shift()) {
-      const body = await bodyOf(g.at);
-      for (const f of [...may]) if (await needs(body, f.at)) { may.splice(may.indexOf(f), 1); keep("needed by a file that was given", f); if (!ALONE.test(f.at)) speakers.push(f); }
-    }
-    plan.gone.push(...may);
   }
+  plan.free = [...free.values()];
+  plan.held = tmps.size - free.size;
+  if (!copies) return plan;
   // equal ones among what was given, the first of them keeps its place
-  const sizes = new Map<number, { f: FlowFile; id?: string }[]>(), seen = new Set<string>();
-  for (const f of filesOf(s, r)) if (f.size >= 4096 && inFolder(dir, f.path) && !seen.has(projectKey(f.path))) try {
-    seen.add(projectKey(f.path));
+  const sizes = new Map<number, { f: FlowFile; id?: string }[]>(), its = new Set<string>();
+  for (const f of filesOf(s, r)) if (f.size >= 4096 && inFolder(dir, f.path) && !its.has(projectKey(f.path))) try {
+    its.add(projectKey(f.path));
     const st = await fs.promises.stat(f.path);
     sizes.set(st.size, [...(sizes.get(st.size) ?? []), { f, id: await manyNamed(f.path, st) }]);
   } catch { /* it is not there */ }
-  const going = new Set(plan.gone.map((f) => f.at));
-  if (copies) for (const f of [...lies.values()].flat()) if (f.size >= 4096 && sizes.has(f.size) && !going.has(f.at) && !seen.has(projectKey(f.at))) try {
+  for (const f of there) if (callOf(f.at) && f.size >= 4096 && sizes.has(f.size) && !plan.free.some((x) => inFolder(x.at, f.at)) && !its.has(projectKey(f.at))) try {
     sizes.get(f.size)!.push({ f: { name: path.basename(f.at), path: f.at, kind: "any", size: f.size }, id: await manyNamed(f.at, await fs.promises.stat(f.at)) });
   } catch { /* gone meanwhile */ }
   for (const [size, group] of sizes) if (group.length > 1) {
     const sums = new Map<string, { f: FlowFile; id?: string }>();
     for (const x of group) try {
       const sum = (lockedNow(x.f.path) && x.f.print) || await sumOf(x.f.path), first = sums.get(sum);
-      if (!first) { if (seen.has(projectKey(x.f.path))) sums.set(sum, x); } else if (!x.id || x.id !== first.id) plan.same.push({ at: x.f.path, of: first.f.path, size });
+      if (!first) { if (its.has(projectKey(x.f.path))) sums.set(sum, x); } else if (!x.id || x.id !== first.id) plan.same.push({ at: x.f.path, of: first.f.path, size });
     } catch { /* held */ }
   }
   return plan;
@@ -176,75 +141,50 @@ export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spo
 
 async function sumOf(file: string): Promise<string> { const h = createHash("sha1"); for await (const part of fs.createReadStream(file)) h.update(part as Buffer); return h.digest("hex"); }
 
-/** The list beside files that were carried away: from where, and each of them. */
-const LIST = "moved.json";
-interface Moved { home: string; files: { rel: string; size: number; sum: string }[] }
-/** Files of a tab (home) go to a folder elsewhere, under the paths they had, and are listed there: carryBack brings them home. */
-async function carry(home: string, to: string, file: string): Promise<boolean> {
-  const rel = path.relative(home, file), there = path.join(to, rel), list = path.join(to, LIST), sum = await sumOf(file);
-  await fs.promises.mkdir(path.dirname(there), { recursive: true });
-  await fs.promises.copyFile(file, there);
-  const st = await fs.promises.stat(file);
-  if (await sumOf(there) !== sum) return false;
-  if (!lockedNow(there)) await fs.promises.utimes(there, st.atime, st.mtime);
-  const has: Moved = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, "utf8")) : { home, files: [] };
-  if (projectKey(has.home) !== projectKey(home)) throw new Error(`${to} holds files of another tab: ${has.home}`);
-  if (!writeSafe(list, JSON.stringify({ home, files: [...has.files.filter((x) => x.rel !== rel), { rel, size: st.size, sum }] }, null, 1))) return false;
-  await fs.promises.unlink(file); // (only now, that the other one is whole and on the list)
-  return true;
+/** Deletes what is free, at once: between the last look at what was said (told) and the end of it nobody says anything. files: what was given. What a program holds, or wrote meanwhile, is for another time (held). */
+export function sweep(plan: Tidy, files: FlowFile[], dir: string, told: Spoken): { files: number; bytes: number; held: number } {
+  const out = { files: 0, bytes: 0, held: plan.unread ? 1 : 0 };
+  for (const x of plan.free) if (/^call-\d+[\\/]tmp$/.test(path.relative(dir, x.at)) && !meant(dir, x, told)) {
+    for (const f of x.files) try { const st = fs.lstatSync(f.at); if (st.size !== f.size || st.mtimeMs !== f.mtime) throw new Error("another one by now"); fs.unlinkSync(f.at); out.files++; out.bytes += f.size; } catch { if (fs.existsSync(f.at)) out.held++; }
+    noEmpty(x);
+  }
+  if (out.files) seal(files, dir); // (one name of a read-only file is deleted: the mark may be lost with its other names)
+  return out;
 }
-/** What was carried away comes home, each file to its place; one that has another file there by now stays away. */
-export async function carryBack(to: string): Promise<{ back: number; stays: string[] }> {
-  const { home, files } = JSON.parse(fs.readFileSync(path.join(to, LIST), "utf8")) as Moved, stays: string[] = [];
-  let back = 0;
-  for (const f of files) try {
-    const there = path.join(to, f.rel), place = path.join(home, f.rel);
-    if (fs.existsSync(place)) { if (await sumOf(place) === f.sum) back++; else stays.push(f.rel); continue; }
-    await fs.promises.mkdir(path.dirname(place), { recursive: true });
-    await fs.promises.copyFile(there, place, fs.constants.COPYFILE_EXCL);
-    const st = await fs.promises.stat(there);
-    if (!lockedNow(place)) await fs.promises.utimes(place, st.atime, st.mtime);
-    if (await sumOf(place) === f.sum) back++; else stays.push(f.rel);
-  } catch { stays.push(f.rel); }
-  return { back, stays }; // (the files away are left there: they are deleted by hand)
-}
+/** The folders that are empty now go. */
+function noEmpty(x: Tmp) { for (const f of x.files) try { for (let d = path.dirname(f.at); inFolder(x.at, d); d = path.dirname(d)) fs.rmdirSync(d); } catch { /* one that is not empty stays */ } }
 
-/** Does it. What is held by a program stays for the next time. files: what was given; away: nothing is deleted, what goes is carried there from the tab's folder (home); free: the bytes. */
-export async function doTidy(plan: Tidy, files: FlowFile[], dir: string, away?: { home: string; to: string }): Promise<{ files: number; free: number }> {
-  let n = 0, free = 0;
-  seal(files, dir);
-  for (const x of plan.same) if (lockedNow(x.of) && await becomes(x.at, x.of).catch(() => false)) { n++; free += x.size; }
-  for (const f of plan.gone) try {
-    if (!/^call-\d+[\\/]/.test(path.relative(dir, f.at)) || fs.lstatSync(f.at).size !== f.size) continue; // (another one by now)
-    if (!away) await fs.promises.unlink(f.at); else if (!await carry(away.home, away.to, f.at)) continue;
-    n++; free += f.size;
-    for (let d = path.dirname(f.at); /^call-\d+[\\/]/.test(path.relative(dir, d)); d = path.dirname(d)) await fs.promises.rmdir(d); // (one that is not empty stays, that ends it)
-  } catch { /* held, or not empty */ }
-  return { files: n, free };
-}
-
-/** The runs of a tab as their folders keep them, and what is said in the tab. home: its folder. */
+/** The runs of a tab as their folders keep them, and what is said in the tab. home: its folder; live, more: its runs on view as they are now, and other words. */
 export async function tabSpoken(home: string, live: FlowRun[] = [], more: string[] = []): Promise<Spoken & { runs: Map<string, { scheme: FlowScheme; run: FlowRun }> }> {
   const root = path.join(home, "workflow", "runs"), full = (p: string) => path.resolve(home, path.sep === "/" ? p.replace(/\\/g, "/") : p), texts = [...more], runs = new Map<string, { scheme: FlowScheme; run: FlowRun }>();
-  const read = async (f: string) => { try { const t = await fs.promises.readFile(f, "utf8"); texts.push(t); return t; } catch { return undefined; } };
-  for (const no of (await fs.promises.readdir(root).catch(() => [] as string[])).filter((n) => /^\d+$/.test(n))) {
-    const t = await read(newest(path.join(root, no, "run.json")));
+  const read = (f: string) => fs.promises.readFile(f, "utf8").catch(ifNone(undefined));
+  for (const no of (await fs.promises.readdir(root).catch(ifNone([] as string[]))).filter((n) => /^\d+$/.test(n))) {
+    const t = await read(newest(path.join(root, no, "run.json"))), chat = path.join(root, no, "chat");
     if (t === undefined) continue;
-    runs.set(no, JSON.parse(t, (k, v) => (k === "path" && typeof v === "string" ? full(v) : v)));
-    texts[texts.length - 1] = said(runs.get(no)!.run);
+    const d = JSON.parse(t, (k, v) => (k === "path" && typeof v === "string" ? full(v) : v));
+    runs.set(no, d);
+    texts.push(said(d.run), wordsIn([d.asks, d.notes]));
+    for (const f of (await fs.promises.readdir(chat).catch(ifNone([] as string[]))).filter((n) => /^words.*\.md$/.test(n))) texts.push(await read(path.join(chat, f)) ?? ""); // (long words lie there whole, files.ts)
   }
-  for (const f of ["state.json", "board.excalidraw", "summary.md"]) await read(path.join(home, ".duo", f));
+  for (const f of ["state.json", "board.excalidraw", "summary.md"]) { const t = await read(path.join(home, ".duo", f)); if (t) texts.push(f.endsWith(".md") ? t : wordsIn(JSON.parse(t))); }
   return { ...spokenIn([...[...runs.values()].map((x) => x.run), ...live], [...texts, ...live.map(said)]), runs };
 }
-/** The words of a run: of its parcels, its chats, its remarks; not the paths of its files. */
-export const said = (r: FlowRun): string => { const out: string[] = []; JSON.stringify(r, (k, v) => { if (typeof v === "string" && !["path", "name", "print", "square", "arrow"].includes(k)) out.push(v); return v; }); return out.join("\n"); };
+/** The words of a run: of its parcels, its chats, its remarks, of what its AIs were told; not the paths of its files. */
+export const said = (r: FlowRun): string => wordsIn(r, ["path", "name", "print", "square", "arrow"]);
+/** All that is written in some data, but for the fields named in not. */
+export const wordsIn = (data: unknown, not: string[] = []): string => { const out: string[] = []; JSON.stringify(data, (k, v) => { if (typeof v === "string" && !not.includes(k)) out.push(v); return v; }); return out.join("\n"); };
 
-/** The folder of a run (<tab>/workflow/runs/N) is put in order at one's word, Focus may be open: the run itself is not written to. dry: it is only said what would be done; to: a folder elsewhere what goes is
- *  carried to instead of being deleted. */
-export async function tidyRun(dir: string, o: { dry?: boolean; to?: string } = {}): Promise<{ plan: Tidy; files: number; free: number }> {
+/** The folder of a run (<tab>/workflow/runs/N) is put in order at one's word, Focus may be open: the run itself is not written to. What goes is carried to a folder elsewhere (to), copies of what was given become names of it; without
+ *  one it is only said what would be done. */
+export async function tidyRun(dir: string, to?: string): Promise<{ plan: Tidy; done: number; free: number }> {
   dir = path.resolve(dir);
   const home = path.resolve(dir, "..", "..", ".."), told = await tabSpoken(home), its = told.runs.get(path.basename(dir));
   if (!its) throw new Error(`Not a run's folder: ${dir}`);
-  const plan = await planTidy(dir, its.scheme, its.run, told, true);
-  return { plan, ...(o.dry ? { files: 0, free: 0 } : await doTidy(plan, filesOf(its.scheme, its.run), dir, o.to ? { home, to: path.resolve(o.to) } : undefined)) };
+  const plan = await planTidy(dir, its.scheme, its.run, told, true), files = filesOf(its.scheme, its.run);
+  if (!to) return { plan, done: 0, free: 0 };
+  seal(files, dir);
+  const gone = await carryTo(home, plan.free.flatMap((x) => x.files), path.resolve(to)), same: number[] = [];
+  plan.free.forEach(noEmpty);
+  for (const x of plan.same) if (lockedNow(x.of) && await becomes(x.at, x.of).catch(() => false)) same.push(x.size);
+  return { plan, done: gone.length + same.length, free: [...gone.map((f) => f.size), ...same].reduce((a, b) => a + b, 0) };
 }

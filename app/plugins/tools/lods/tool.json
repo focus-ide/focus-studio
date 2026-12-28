@@ -1,5 +1,5 @@
 {
-  "id": "lods", "v": 1, "env": "page", "code": "main.js", "timeout": 120,
+  "id": "lods", "v": 1, "env": "page", "makes": true, "code": "main.js", "timeout": 120,
   "takes": [{ "role": "model", "ext": [".glb", ".fbx", ".blend"], "count": [1, 1] }],
   "checks": {
     "silhouette": { "as": "fault", "set": {

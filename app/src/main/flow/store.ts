@@ -3,12 +3,14 @@
 import * as fs from "fs";
 import type { FlowFile } from "../../flowTypes";
 import { inFolder } from "../core/folders";
-import { lock, lockedNow } from "./places";
 
 /** Smaller ones are not worth a link. */
 const LEAST = 4096;
 const twins = async (a: string, b: string) => { const [x, y] = await Promise.all([a, b].map((f) => fs.promises.stat(f, { bigint: true }))); return x.ino === y.ino && x.dev === y.dev; };
 
+/** Nobody is to write to it, or it may be written to again. */
+export const lock = (file: string, on: boolean) => { const { mode } = fs.statSync(file); fs.chmodSync(file, on ? mode & ~0o222 : mode | 0o200); };
+export const lockedNow = (file: string) => !(fs.statSync(file).mode & 0o200);
 /** Another name for a file that was given. false: there is none to be had (another drive, a disk without such names). */
 export const alsoNamed = (file: string, to: string): Promise<boolean> => fs.promises.link(file, to).then(() => true, () => false);
 

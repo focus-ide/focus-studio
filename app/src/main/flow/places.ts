@@ -8,6 +8,7 @@ import { inFolder } from "../core/folders";
 import { log } from "../core/log";
 import { builtinPluginsDir } from "../core/paths";
 import { tr, uiLang } from "../core/strings";
+import { lock } from "./store";
 
 export interface Found { name: string; file: string; from: "tab" | "own" | "focus" }
 
@@ -58,9 +59,6 @@ function printOf(file: string): string {
 }
 /** What each of them holds. */
 export const printsOf = (dir: string): Record<string, string> => Object.fromEntries(filesIn(dir).map((f) => [f, printOf(path.join(dir, f))]));
-/** Nobody is to write to it, or it may be written to again. */
-export const lock = (file: string, on: boolean) => { const { mode } = fs.statSync(file); fs.chmodSync(file, on ? mode & ~0o222 : mode | 0o200); };
-export const lockedNow = (file: string) => !(fs.statSync(file).mode & 0o200);
 /** The folder as it is at this moment, for one run: what happens to it later, wherever it lies, does not reach that run. */
 export async function freeze(from: string, to: string): Promise<Record<string, string>> {
   for (const f of filesIn(from)) {

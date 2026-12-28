@@ -5,12 +5,13 @@ import * as path from "path";
 import type { FlowCode, FlowTool } from "../../flowTypes";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import type { Ran } from "./build";
+import { TRIES } from "./tidy";
 
 /** So much of what a program says goes to the scheme's code; so much of that into a parcel; so much is kept in its file. */
 const TAIL = 1_000_000, TOLD = 12_000, MOST_KEPT = 5_000_000;
 
 /** A parcel's text with all that a program said in it: the end is enough, the whole lies in its file. */
-export const told = (text: string, said: string) => (said.length > TOLD ? text.split(said).join(`(the beginning is in output.txt)\n${said.slice(-TOLD)}`) : text);
+export const told = (text: string, said: string, file: string) => (said.length > TOLD ? text.split(said).join(`(the beginning is in ${file})\n${said.slice(-TOLD)}`) : text);
 
 /** Its words with the places filled in: {dir}, {folder}, {file:Parcel}, {files:Parcel}. folder: the scheme's own; files: of the last parcel of that name. */
 export function filled(argv: string[], dir: string, folder: string, files: (parcel: string) => string[]): string[] {
@@ -33,7 +34,7 @@ export const usesFolder = (code?: FlowCode) => !!(code?.argv ?? code?.tool?.file
 export async function runCommand(argv: string[], cwd: string, seconds: number, out: string, started: (p: ChildProcess) => void): Promise<Ran> {
   const [name, ...args] = argv, exe = /[\\/]/.test(name) ? path.resolve(cwd, name) : findExecutable(name, commonBinDirs);
   if (!exe || !fs.existsSync(exe)) throw new Error(`There is no program "${name}" on this computer.`);
-  const env = { ...process.env, CI: "1", NO_COLOR: "1", FORCE_COLOR: "0" } as NodeJS.ProcessEnv;
+  const env = { ...process.env, CI: "1", NO_COLOR: "1", FORCE_COLOR: "0", PYTHONPYCACHEPREFIX: path.join(path.dirname(out), TRIES, "pycache") } as NodeJS.ProcessEnv;
   delete env.ELECTRON_RUN_AS_NODE;
   const batch = /\.(cmd|bat)$/i.test(exe), odd = batch ? [exe, ...args].find((w) => /["%^&|<>!\r\n]/.test(w)) : undefined;
   if (odd) throw new Error(`"${name}" is a batch file: a word with one of " % ^ & | < > ! cannot be handed to it: ${odd}`);

@@ -71,7 +71,7 @@ class Blender {
   async run(m: Order, stop: AbortSignal): Promise<unknown> {
     clearTimeout(this.timer);
     this.busy = true;
-    const answer = path.join(m.out, ".answer.json"), off = () => this.end();
+    const answer = path.join(m.out, `.answer-${m.id}.json`), off = () => this.end();
     stop.addEventListener("abort", off, { once: true });
     try {
       await this.up();

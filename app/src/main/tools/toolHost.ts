@@ -15,8 +15,8 @@ import { readTool, type Settings, settle, sorted, type Tool, toolsIn, word } fro
 /** What the code of a tool is handed (plugins/tools/_lib). op "samples", "make": its samples are told, one of them is made (cli.ts). */
 export interface Order { id: number; op: "run" | "samples" | "make"; dir: string; code: string; lib: string; views: string; out: string; lang: string; files: Record<string, string[]>; settings: Settings; name?: string }
 /** files: full paths, "role=path" for one whose role its end does not tell. sheets: files with the settings of the project, by the tools' names; the later one is stronger; set: what the caller says, the
- *  strongest of all. out: a folder for the answer. */
-export interface Wanted { tool: string; files: string[]; set?: Record<string, unknown>; sheets?: string[]; out: string; lang: string; stop?: AbortSignal; waits?: (why?: { free?: number }) => void }
+ *  strongest of all. out: a folder for the answer; report: another one for report.json. */
+export interface Wanted { tool: string; files: string[]; set?: Record<string, unknown>; sheets?: string[]; out: string; report?: string; lang: string; stop?: AbortSignal; waits?: (why?: { free?: number }) => void }
 
 /** The file with the settings of a project: { "mesh": { … }, "lods": { … } }, in the project's folder; one in a scheme's own folder goes over it. */
 export const SHEET = "focus-tools.json";
@@ -94,7 +94,7 @@ export async function runTool(w: Wanted): Promise<Report> {
   for (const f of w.files) { const p = f.replace(/^[a-z][a-z0-9]*=(?=.)/, (m) => (fs.existsSync(f) ? m : "")); if (!fs.existsSync(p)) throw new Error(`There is no file ${p}.`); }
   const files = sorted(t, w.files);
   if (typeof files === "string") throw new Error(`The tool "${w.tool}": ${files}`);
-  fs.mkdirSync(w.out, { recursive: true });
+  for (const d of [w.out, w.report ?? w.out]) fs.mkdirSync(d, { recursive: true });
   const from = Date.now(), off = new AbortController(), seconds = t.spec.timeout ?? LIMIT;
   let late = false, timer: NodeJS.Timeout | undefined, left = seconds * 1000, since = 0, over = false;
   const clock: Clock = (goes = true, why) => {
@@ -108,7 +108,7 @@ export async function runTool(w: Wanted): Promise<Report> {
   try {
     const raw = await order(t, { op: "run", out: w.out, lang: w.lang, files, settings }, t.spec.env, off.signal, clock) as Raw;
     const r = report(t, raw, settings, Math.round((Date.now() - from) / 100) / 10, w.lang, shared(), files);
-    fs.writeFileSync(path.join(w.out, "report.json"), JSON.stringify(r, null, 1));
+    fs.writeFileSync(path.join(w.report ?? w.out, "report.json"), JSON.stringify(r, null, 1));
     return r;
   } catch (e) { throw new Error(late ? `The tool "${w.tool}" did not end in ${seconds} seconds.` : `The tool "${w.tool}" failed: ${e instanceof Error ? e.message : e}`); } finally { over = true; clearTimeout(timer); w.stop?.removeEventListener("abort", end); }
 }

@@ -4,8 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import type { FlowFile, FlowGiven, FlowKind, FlowPut } from "../../flowTypes";
 import { inFolder, realPath } from "../core/folders";
-import { lockedNow, tabRoot } from "./places";
-import { alsoNamed } from "./store";
+import { alsoNamed, lockedNow } from "./store";
 
 const KINDS: [FlowKind, RegExp][] = [["image", /\.(png|jpe?g|webp|gif|bmp|avif|svg|heic|heif|tiff?|tga|psd)$/i], ["model", /\.(fbx|glb|gltf|obj|stl|ply|blend|dae|usdz?)$/i],
   ["video", /\.(mp4|webm|mov|mkv|avi)$/i], ["audio", /\.(wav|mp3|ogg|m4a|flac|opus)$/i],
@@ -69,7 +68,7 @@ export async function wholeWords(text: string, dir: string, more: (file: string)
 }
 /** What the user put beside their words, into a folder of the run: a clip with its frames and its sound. A string: why it did not work. */
 export async function keepAlong(home: string, list: FlowPut[], dir: string): Promise<FlowFile[] | string> {
-  const seen = await lookOver(home, list.map((f) => f.path), dir), kept = typeof seen === "string" ? seen : await keep(seen, dir, { rests: path.join(tabRoot(home), "runs") }); // (what a run was given stays in its folder: a link to it is enough)
+  const seen = await lookOver(home, list.map((f) => f.path), dir), kept = typeof seen === "string" ? seen : await keep(seen, dir, { rests: path.join(home, "workflow", "runs") }); // (what a run was given stays in its folder: a link to it is enough)
   if (typeof kept === "string") return kept;
   return Promise.all(kept.files.map(async (f, i): Promise<FlowFile> => {
     const { sec, frames = [], sound } = list[i], base = f.path.replace(/\.[^.\\/]*$/, ""), out: FlowFile = { ...f, ...(sec ? { sec } : {}) };

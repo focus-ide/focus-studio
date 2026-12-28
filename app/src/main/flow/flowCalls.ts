@@ -65,9 +65,11 @@ function placesCall(id: string, msg: any): string {
 const lead = "While it goes on do not do its squares' work yourself, and do not poll: you are woken when it ends, is stopped or a square " +
   "is stuck. The user decides at their squares in the Workflow frame; if they tell you their decision in the chat instead, pass it on with workflow_answer. What they say of the work while no square waits for it (a change, a wish, \"let it be\") goes to every run it is about at once with workflow_tell, their words in quote.";
 
+/** What Focus deleted in the folders of a run. */
+const tidied = (x?: { files: number; bytes: number }) => (x ? `\nDeleted by Focus out of the folders tmp of calls that were over: ${x.files} files, ${(x.bytes / 1024 ** 2).toFixed(1)} MB.` : "");
 /** How the open scheme's runs stand: one of them whole, of several each in a line and whole the one that needs somebody. */
 function stateWords(id: string, no?: number): string {
-  const { lives } = flowNow(id)!, infos = lives.map((l) => copyOf(l.s, l.r, l.copy, l.title, [])), whole = (l: typeof lives[number]) => `${[runWords(l.s, l.r), caseLines(l.s, l.r)].filter(Boolean).join("\n")}\nLed by ${nameOf(l)}. Files: ${l.dir}`;
+  const { lives } = flowNow(id)!, infos = lives.map((l) => copyOf(l.s, l.r, l.copy, l.title, [])), whole = (l: typeof lives[number]) => `${[runWords(l.s, l.r), caseLines(l.s, l.r)].filter(Boolean).join("\n")}\nLed by ${nameOf(l)}. Files: ${l.dir}${tidied(l.tidied)}`;
   const one = no !== undefined ? lives.find((l) => l.r.no === no) : lives.length === 1 ? lives[0] : undefined;
   const places = placesWords(placesNow(id));
   if (one) return `${whole(one)}\n${places}`;

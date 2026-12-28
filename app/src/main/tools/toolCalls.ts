@@ -5,6 +5,7 @@ import * as path from "path";
 import { inFolder, realPath } from "../core/folders";
 import { uiLang } from "../core/strings";
 import { aiOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
+import { TRIES } from "../flow/tidy";
 import { SCRATCH } from "../tabs/tabScratch";
 import { runTool, SHEET, toolHelp, toolNamed } from "./toolHost";
 import { mayStart } from "./toolSpec";
@@ -13,7 +14,7 @@ import { mayStart } from "./toolSpec";
 const WAIT_MS = 45_000, MOST = 8;
 interface Job { tab: string; tool: string; from: number; answer: Promise<string>; over?: true }
 const jobs = new Map<number, Job>();
-let last = 0;
+let last = 0, folders = 0;
 
 const roots = (m: Member) => [m.tab.home, ...projectDirs(m)];
 /** A file as an AI names it: a full path, or one from the tab's folder, else from the project's; "role=" stays before it. */
@@ -24,12 +25,13 @@ function found(ai: Member, word: string): string | undefined {
   const f = at(m[2]);
   return f && `${m[1] ?? ""}${f}`;
 }
-/** Focus writes there for an AI that may write only into its own folders. */
-function answerDir(m: Member, out: string, tool: string): string | undefined {
-  const { home } = m.tab, dir = out ? path.resolve(home, out) : path.join(home, SCRATCH, "tools", `${tool}-${Date.now().toString(36)}`);
+/** Focus writes there for an AI that may write only into its own folders. Without a word of a participant pictures and reports go into tmp of its call, what a tool makes is work and lies in the folder
+ *  of the call (what its own script saves in Blender right there), apart from its report. */
+function answerDir(m: Member, out: string, tool: string): { out: string; report?: string } | undefined {
+  const { home } = m.tab, call = m.worker?.callDir(), its = `${tool}-${Date.now().toString(36)}-${++folders}`, makes = !!call && !!toolNamed(tool)?.spec.makes, dir = out ? path.resolve(home, out) : !call ? path.join(home, SCRATCH, "tools", its) : !makes ? path.join(call, TRIES, its) : tool === "blender" ? call : path.join(call, its);
   let there = dir;
   while (!fs.existsSync(there) && path.dirname(there) !== there) there = path.dirname(there);
-  return roots(m).some((d) => inFolder(d, dir) && inFolder(realPath(d), realPath(there))) ? dir : undefined;
+  return roots(m).some((d) => inFolder(d, dir) && inFolder(realPath(d), realPath(there))) ? { out: dir, ...(makes && !out ? { report: path.join(call!, TRIES, its) } : {}) } : undefined;
 }
 /** Settings as an object, or as its JSON. */
 function settings(v: unknown): Record<string, unknown> | undefined | string {
@@ -79,8 +81,8 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   if (!out) return `Not run: out is a folder inside of ${roots(m).join(" or ")}.`;
   if ([...jobs.values()].filter((j) => j.tab === id && !j.over).length >= MOST) return `Not run: ${MOST} jobs of this tab are at work already. Wait for one of them.`;
   const nr = ++last, j: Job = { tab: id, tool: name, from: Date.now(), answer: Promise.resolve("") };
-  j.answer = runTool({ tool: name, files, set, sheets: [path.join(projectDirs(m)[0] || t.home, SHEET)], out, lang: uiLang() }).then(
-    (r) => `${r.text}\n\n${[...r.files, ...r.images].length ? `Files in ${out}: ${[...r.files, ...r.images, "report.json"].join(", ")}` : `All of it exactly: ${path.join(out, "report.json")}`}. ${r.seconds} s.`,
+  j.answer = runTool({ tool: name, files, set, sheets: [path.join(projectDirs(m)[0] || t.home, SHEET)], ...out, lang: uiLang() }).then(
+    (r) => { const all = [...r.files, ...r.images], beside = all.length > 0 && !out.report; return `${r.text}\n\n${all.length ? `Files in ${out.out}: ${[...all, ...(beside ? ["report.json"] : [])].join(", ")}. ` : ""}${beside ? "" : `All of it exactly: ${path.join(out.report ?? out.out, "report.json")}. `}${r.seconds} s.`; },
     (e) => `Not done. ${e instanceof Error ? e.message : e}`).finally(() => { j.over = true; });
   jobs.set(nr, j);
   return waited(nr, j);

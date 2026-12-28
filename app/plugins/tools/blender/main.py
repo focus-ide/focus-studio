@@ -7,9 +7,14 @@ import sys
 import traceback
 
 
+def there(folder):
+    """The files in a folder, each with the moment it was written: one that is saved again is made too."""
+    return {e.name: e.stat().st_mtime_ns for e in os.scandir(folder) if e.is_file()}
+
+
 def run(job):
     script = os.path.abspath(job.files.script[0])
-    folder, argv, had = os.path.dirname(script), sys.argv, set(os.listdir(job.out))
+    folder, argv, had = os.path.dirname(script), sys.argv, there(job.out)
     said, why, leave = io.StringIO(), "", os._exit
 
     def ends(code=0):
@@ -36,7 +41,7 @@ def run(job):
     text = said.getvalue().strip()
     if text and job.set.said:
         job.fact("printed", text=text[-int(job.set.said):])
-    made = sorted(n for n in os.listdir(job.out) if n not in had and not n.startswith(".") and os.path.isfile(os.path.join(job.out, n)))
+    made = sorted(n for n, at in there(job.out).items() if had.get(n) != at and not n.startswith("."))
     for n in made:
         (job.image if n.lower().endswith((".png", ".jpg", ".jpeg")) else job.file)(n)
     if made:
