@@ -3,7 +3,7 @@
 import type { ChildProcess } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowLet, FlowLetAnswer, FlowPlaces, FlowPut, FlowRemark, FlowRun, FlowScheme, FlowShot, FlowSlot, FlowSquare, FlowTold } from "../../flowTypes";
+import type { FlowAi, FlowAnswer, FlowCall, FlowChecked, FlowFile, FlowGiven, FlowLet, FlowLetAnswer, FlowPlaces, FlowPoint, FlowPut, FlowRemark, FlowRun, FlowSay, FlowScheme, FlowShot, FlowSlot, FlowSquare, FlowTold } from "../../flowTypes";
 import { postToChat } from "../chat/chatMessages";
 import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
@@ -31,16 +31,17 @@ import { runTool, SHEET, toolNamed, unitWord } from "../tools/toolHost";
 import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
-import { begin, castOf, cut, give, givenOf, type Gift, goOn, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, squareOf, stop, toAsk, wrongIn } from "./engine";
+import { apartDir, bring, bringAll, bringBefore, dissolve, givenBack, madeThere, noPaths } from "./apart";
+import { asked, begin, behindJoin, callOf, castOf, cut, give, givenOf, type Gift, goOn, handed as handedTo, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, seesOnly, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { tellTitle, titleOf as titleOf_ } from "../tabs/tabTitle";
 import { closedAt } from "../window/windowState";
-import { entered, gateWay, judged, knows, lookedAt, newsFor, pointsOf, reaches, remarksOf, tell as noted, thingOf, type Word, wordsFor, wordsOf as numbered, wrongPoints } from "./case";
+import { entered, gateWay, judged, knows, lookedAt, newsFor, pointsOf, reaches, remarksOf, saidThere, tell as noted, thingOf, type Word, wordsAt, wordsFor, wordsOf as numbered, wrongPoints } from "./case";
 import { caseView } from "./caseView";
-import { caseText, coverOf, pointShort, wordLines } from "./caseWords";
+import { caseText, coverOf, pointLine, pointShort, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
 import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf } from "./each";
-import { drop, dropMade, keep, keepAlong, kindOf, lookOver, wholeWords } from "./files";
+import { beside, drop, dropMade, keep, keepAlong, kindOf, lookOver, wholeWords } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
 import { byAnswer, foundBy, foundWords } from "./toolSquare";
@@ -52,7 +53,7 @@ import { planAside } from "./tidyAside";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, hear, left, readable, say, saysOf, silent, unhear, unheard, unseal, wakes } from "./talk";
 import { faultLine, SORT } from "./words";
-import { aloneWords, answerWords, callWords, chatWords, goOnWords, lateWords, limitWords, nudgeWords, sayLines, silentWords, workerRules } from "./workerWords";
+import { aloneWords, answerWords, callWords, chatWords, goOnWords, lateWords, limitWords, nudgeWords, type OnlyPart, onlyWords, sayLines, silentWords, spokenOf, workerRules } from "./workerWords";
 
 /** at: the folder the paths of the run lead into the project by. */
 interface RunPlace { project: string; repo?: string; branch?: string; commit?: string; name?: string; at?: string }
@@ -187,7 +188,7 @@ export function flowShot(id: string): FlowShot | undefined {
   return {
     name: f.name, file: shownFile(t.home, goes ? l.scheme.file : f.file), scheme, faults: l ? [] : f.draft.faults,
     accounts: Object.fromEntries((scheme ? seatsIn(scheme) : []).map(([seat, a]) => [seat, account(seat, a)])),
-    ...(l ? { run: seenOf(l), copy: l.copy, case: caseView(l.s, seenOf(l), !!f.past) } : {}), hears: Object.fromEntries(running(f).map((x) => [x.r.no, hearsNow(x).map((m) => m.id)])), heard: Object.fromEntries(running(f).map((x) => [x.r.no, heardBy(x)])), ...(l && leader(l) ? { leads: leader(l)!.name } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
+    ...(l ? { run: seenOf(l), copy: l.copy, case: caseView(l.s, seenOf(l), !!f.past) } : {}), hears: Object.fromEntries(running(f).map((x) => [x.r.no, hearsNow(x).map((m) => m.id)])), deaf: Object.fromEntries(running(f).map((x) => [x.r.no, deafNow(x).map((m) => m.id)])), heard: Object.fromEntries(running(f).map((x) => [x.r.no, heardBy(x)])), ...(l && leader(l) ? { leads: leader(l)!.name } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([seat, m]) => [seat, infoOf(m)])) : {}, places: placesNow(id),
     others: f.lives.filter((x) => x !== l).flatMap((x) => [...x.workers.values()].map(infoOf)),
     copies: f.lives.map((x) => ({ ...copyOf(x.s, seenOf(x), x.copy, x.title, [...x.workers.values()].map((m) => m.id)), ...(x.sleeps ? { wakes: true as const } : {}) })),
@@ -409,6 +410,7 @@ function awayOf(l: Live, word: string): string {
 /** The program of a participant has the rights to the folder it began with. When the branch lies in another one by now, or nowhere, it is closed, and begins anew with what comes next, in the same conversation. */
 function resettle(l: Live, m: Member, now = dirsOf(l)[0] ?? "") {
   const w = m.worker!;
+  if (w.home) now = ""; // (it has no project)
   if (m.pty && w.at !== undefined && projectKey(w.at) !== projectKey(now)) { log(`workflow [${l.tab.id}]: the project of run ${l.r.no} lies in another folder now, the program of ${m.name} begins anew`); stopMember(m); w.rested = true; }
   if (!m.pty || w.at === undefined) w.at = now;
 }
@@ -564,7 +566,7 @@ export function cutCalls(id: string, no?: number): { what: string; files: number
   if (!l) return [];
   return allCalls(l).filter((c) => c.state === "open" && whoOf(l, c) && whoOf(l, c) !== EACH).map((c) => {
     let files = 0;
-    try { files = fs.readdirSync(callDir(l, c)).length; } catch { /* none */ }
+    try { files = only(l, c) ? madeThere(c) : fs.readdirSync(callDir(l, c)).length; } catch { /* none */ }
     return { what: squareName(l, c), files };
   });
 }
@@ -635,6 +637,7 @@ async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<
     const a: Ask = live.asks.get(c.id) ?? {};
     live.asks.set(c.id, a);
     const all = allOf(live, c).map((n) => workerOf(live, c, n));
+    for (const m of all) seated(live, c, m);
     if (itself && c.trouble) { // their programs come up with the word it waits for
       for (const m of all) m.worker!.rested = true;
       if (c.trouble.k !== "limit" && paused(live)) live.unheard.add(c.id);
@@ -646,8 +649,8 @@ async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<
     if (full) { for (const m of all) m.worker!.rested = true; held(live, c, full, heldTill(full, 1)!); continue; }
     const p = at(live, c), quiet = silent(p.r, squareOf(p.s, c.square)!, c, all.map(as));
     for (const m of all) {
-      if (quiet.length && !quiet.includes(as(m)) && conversationAt(m) !== undefined) memberSend(m, aloneWords(c, quiet, as(m)));
-      else memberSend(m, goOnWords(c, "Focus was closed and is open again. Look into the folder of the call first: what you had made by then lies there, do not make it a second time.", wordsOf(live, c, m, a)));
+      if (quiet.length && !quiet.includes(as(m)) && conversationAt(m) !== undefined) write(live, c, m, aloneWords(c, quiet, as(m)));
+      else write(live, c, m, goOnWords(c, "Focus was closed and is open again. Look into the folder of the call first: what you had made by then lies there, do not make it a second time.", wordsOf(live, c, m, a)));
       startMember(m, true);
     }
   }
@@ -679,21 +682,35 @@ function workerOf(l: Live, c: FlowCall, name: string): Member {
   if (has) return has;
   const t = l.tab, ai = aiAt(l.s, squareOf(p.s, c.square)!, name, p.sub && p.s)!, thing = p.sub && p.s.ais.includes(ai) ? { id: p.call!.square, key: p.sub.key } : undefined;
   const home = thing ? `${p.s.block} · ${thing.key}` : ai.home, talk = l.talks?.[seat], sub = talk ? talk.sub : pickFor(ai.kind, t.id, l.by).sub, usual = ai.tier ? TIERS[ai.kind][ai.tier] : {};
-  const m = newMember(t, { id: `w${workerSeq++}`, kind: ai.kind, name: shownAs(l, name), tint: [...l.workers.values()].filter((x) => x.kind === ai.kind).length, sub, ...(home ? { home } : {}), ...(talk?.session && ai.memory !== "call" ? { session: talk.session } : {}) });
+  const m = newMember(t, { id: `w${workerSeq++}`, kind: ai.kind, name: shownAs(l, name), tint: [...l.workers.values()].filter((x) => x.kind === ai.kind).length, sub, ...(home ? { home } : {}), ...(talk?.session && (ai.memory !== "call" || (c.state === "open" && only(l, c))) ? { session: talk.session } : {}) });
   m.knows.set("", t.moves ?? 0);
   m.worker = {
-    as: name, ai, seat, model: ai.model ?? usual.model, effort: ai.effort ?? usual.effort, rules: "", dir: l.dir, dirs: () => dirsOf(l), lost: () => lostOf(l), away: (file) => awayOf(l, file), callDir: () => { const c = openOf(l, m); return c && callDir(l, c); }, allow: ai.allow ?? [], ...(ai.bare ? { bare: true as const } : {}),
+    as: name, ai, seat, model: ai.model ?? usual.model, effort: ai.effort ?? usual.effort, rules: "", dir: l.dir, dirs: () => (m.worker!.home ? [] : dirsOf(l)), lost: () => (m.worker!.home ? "" : lostOf(l)), away: (file) => (m.worker!.home ? "" : awayOf(l, file)), callDir: () => { const c = openOf(l, m); return c && (only(l, c) ? apartDir(c) : callDir(l, c)); }, allow: ai.allow ?? [], ...(ai.bare ? { bare: true as const } : {}),
     moved: () => { clearTimeout(l.soon); l.soon = setTimeout(() => look(l), 300); },
     failed: (why) => { for (const c of allCalls(l)) if (isHis(l, c, m) && c.state !== "done" && (c.state === "open" || l.asks.has(c.id))) trouble(l, c, "failed", why, m); },
     talk: talkOf(l, m),
     rests: thing ? () => !partsOf(l.s, l.r).some((x) => x.sub?.key === thing.key && x.call!.square === thing.id && x.r.state === "running") : () => !!ai.home && restsAt(l.s, l.r, ai.home),
   };
-  m.worker.rules = workerRules(ai, l.s, { name, block: home ?? "", mark: memberMark(m), home: t.home, program: codexHome(sub) });
+  seated(l, c, m);
   l.workers.set(seat, m);
   (t.workers ??= []).push(m);
   return m;
 }
 let workerSeq = 1;
+/** A call whose AIs see only what they were handed (sees: "only"). */
+const only = (l: Live, c: FlowCall) => seesOnly(at(l, c).s, c);
+/** Where a participant is at work in a call, and by which rules: its program starts with both. */
+function seated(l: Live, c: FlowCall, m: Member) {
+  const w = m.worker!, apart = only(l, c) ? apartDir(c) : undefined;
+  if (w.rules && !apart && !w.home) return;
+  w.home = apart;
+  w.rules = workerRules(apart ? { ...w.ai, prompt: named(l, c, w.ai.prompt) } : w.ai, l.s, { name: w.as, block: m.home ?? "", mark: memberMark(m), home: apart ?? l.tab.home, program: codexHome(m.sub), ...(apart ? { only: true } : {}) });
+}
+/** What is typed to a participant in a call. To one that sees only what it was handed no path is told: the last look at everything Focus says to it. */
+const write = (l: Live, c: FlowCall, m: Member, text: string) => memberSend(m, plainTo(l, c, text));
+const plainTo = (l: Live, c: FlowCall, text: string) => (only(l, c) ? noPaths(c, text, l.tab.home, dirsOf(l)) : text);
+/** Words of the scheme's author, or such as are meant for this very call: the files they name come along. */
+const named = (l: Live, c: FlowCall, text: string) => noPaths(c, text, l.tab.home, dirsOf(l), ownFolder(l));
 /** What "fast", "balanced" and "strong" are in each program: Claude has a model for each, the other two think less or more with their usual one. */
 const TIERS: Record<MemberKind, Record<NonNullable<FlowAi["tier"]>, { model?: string; effort?: string }>> = {
   claude: { fast: { model: "haiku" }, balanced: { model: "sonnet" }, strong: { model: "opus" } },
@@ -750,7 +767,7 @@ const paused = (l: Live) => { const m = leader(l); return !!m && !!tabState(l.ta
 function tellStuck(l: Live, c: FlowCall) {
   const why = c.trouble!.text;
   if (paused(l)) l.unheard.add(c.id); else l.unheard.delete(c.id);
-  tell(l, "flow.stuck", { square: squareName(l, c), why: why.length > 700 ? `${why.slice(0, 699)}…` : why });
+  tell(l, "flow.stuck", { square: squareName(l, c), why: `${why.length > 700 ? `${why.slice(0, 699)}…` : why}${only(l, c) ? ` ${tr("flow.stuckOnly")}` : ""}` });
 }
 function held(l: Live, c: FlowCall, m: Member, till: number) {
   if (c.trouble?.k === "limit") return;
@@ -941,7 +958,8 @@ async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
     // a new conversation for this call, or for another thing than the one before
     const memory = m.worker!.ai.memory, thing = at(l, c).sub?.key, before = allCalls(l).filter((x) => x !== c && x.askedAt && isHis(l, x, m)).sort((x, y) => x.askedAt! - y.askedAt!).at(-1);
     if ((memory === "call" || (memory === "item" && before && at(l, before).sub?.key !== thing)) && (m.pty || m.session)) { stopMember(m); m.session = undefined; }
-    memberSend(m, wordsOf(l, c, m, a));
+    seated(l, c, m);
+    write(l, c, m, wordsOf(l, c, m, a));
     startMember(m, true); // one whose program has ended meanwhile goes on with its conversation
   }
   save(l);
@@ -956,6 +974,7 @@ function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
     log(`workflow [${l.tab.id}]: run ${l.r.no}: the conversation of ${inWords(m)} is not there, it begins a new one`);
     m.session = undefined;
   }
+  if (only(l, c)) return handedWords(l, c, m, a);
   const p = at(l, c), { ai } = m.worker!, mine = p.r.givens.filter((g) => { const q = squareOf(p.s, g.from); return q && aiAt(l.s, q, q.who, p.sub && p.s) === ai; }).at(-1), past = !m.pty && !m.session && mine && ai.memory !== "call" ? [p.r.givens[0], mine] : [];
   if (!m.pty && !m.session) unhear(p.r, c.square, as(m), c.id);
   const news = unheard(p.r, c.square, as(m)), dir = callDir(l, c), file = caseFile(l, c), cover = (at?: string) => coverOf(l.s, l.r, p, c, as(m), { anew: !m.pty && !m.session, news, told: past, file: at });
@@ -966,10 +985,35 @@ function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
   return callWords(p.s, p.r, c, dir, { note: [a.note, l.notes.get(c.id)].filter(Boolean).join("\n"), refs: a.refs, past, all: allOf(l, c), me: as(m), news, cover: its, place: placeWords(l) }, l.s);
 }
 
+/** A call in words for one that sees only what it was handed: all that it is told of the run is put together here. */
+function handedWords(l: Live, c: FlowCall, m: Member, a: Ask): string {
+  if (!m.pty && !m.session) unhear(at(l, c).r, c.square, as(m), c.id);
+  const p = at(l, c), { stuff, own } = handedTo(p.r, c), job = spokenOf(`${m.worker!.ai.prompt}\n${squareOf(p.s, c.square)!.what}`), part = (g: FlowGiven): OnlyPart => ({ g, files: bringAll(c, g.files), text: textFor(l, p, c, g), named: job.has(g.parcel) });
+  const news = unheard(p.r, c.square, as(m)).filter((x) => x.from), lies = stuff.map(part), was = own && callOf(p.r, own.call ?? 0), note = [a.note, l.notes.get(c.id)].filter(Boolean).join("\n");
+  const said = wordsAt(l.s, l.r, p, c).map((w): FlowSay => ({ n: 0, from: "", at: w.at, text: w.text, ...(w.files ? { files: w.files } : {}) }));
+  const text = onlyWords(p.s, p.r, c, apartDir(c), { stuff: lies, ...(own ? { own: part(own) } : {}), before: own && was && bringBefore(c, was, callDir(l, was), own.files.map((f) => f.name)), said: shown(l, c, said), news: shown(l, c, news), note: named(l, c, note), refs: (a.refs ?? []).map((f) => bring(c, f)), all: allOf(l, c), me: as(m) }, l.s);
+  hear(p.r, c.square, as(m));
+  knows(l.s, l.r, p, c, as(m));
+  return text;
+}
+/** Files are called as they lie in its folder, in words about them too. */
+const renamed = (text: string, was: FlowFile[], now: FlowFile[]) => was.reduce((t, f, i) => t.split(f.name).join(now[i].name), text);
+/** The words of a parcel for it, without who gave them and who passed them on; remarks that came with them, without their numbers; of what was brought together from several what each of them said. */
+function textFor(l: Live, p: Part, c: FlowCall, g: FlowGiven): string {
+  const list = behindJoin(p.s, p.r, g) ?? [g], all = list.some((x) => x.points?.some((y) => !y.what)) ? pointsOf(l.s, l.r) : [];
+  return list.map((x) => {
+    const quote = x.quote?.trim(), text = x.text.trim(), along = bringAll(c, x.along ?? []), points = (x.points ?? []).filter((y) => !y.state || y.state === "open").flatMap((y) => { const z = y.what ? y as FlowPoint : all.find((q) => q.id === y.id); return z ? [`- ${pointLine(z)}${y.why ? ` (${y.why})` : ""}`] : []; });
+    const words = [...(quote && quote !== text ? [`"${quote}"`] : []), ...(text ? [text] : []), ...points].join("\n");
+    return [renamed(renamed(words, x.along ?? [], along), g.files, bringAll(c, g.files)), ...(along.length ? [`  files that go with it:\n${beside(along)}`] : [])].filter(Boolean).join("\n");
+  }).filter(Boolean).join("\n\n");
+}
+/** Messages with their files as a participant of a call finds them. */
+const shown = (l: Live, c: FlowCall, list: FlowSay[]): FlowSay[] => (!only(l, c) ? list : list.map((x) => { const files = x.files && bringAll(c, x.files), text = x.from ? x.text : named(l, c, x.text); return { ...x, text: files ? renamed(text, x.files!, files) : text, ...(files ? { files } : {}) }; }));
+
 // ---- the user's words, wherever they were said ----
 
 /** Said in the chat of the very square of a call: that is typed as the talk there. */
-const saidHere = (l: Live, c: FlowCall, w: Word) => w.given === undefined && w.square === c.square && w.thing === thingOf(at(l, c));
+const saidHere = (l: Live, c: FlowCall, w: Word) => saidThere(at(l, c), c, w);
 /** What was said to all while a call is under way, and its participant was not typed yet. */
 const toType = (l: Live, c: FlowCall, m: Member): Word[] => newsFor(l.s, l.r, at(l, c), c, as(m)).filter((w) => w.no > (l.asks.get(c.id)?.told?.[as(m)] ?? 0) && reaches(at(l, c), c, w) && !saidHere(l, c, w));
 /** The number of what was said to all last that holds for a call: what its team agreed on without knowing it does not count any more. */
@@ -980,7 +1024,7 @@ function late(l: Live, c: FlowCall, who: string): string {
   if (!holds.length && !says.some((x) => (x.from ? !x.agrees : (x.word ?? Infinity) > was))) return "";
   hear(p.r, q.id, who);
   knows(l.s, l.r, p, c, who);
-  return lateWords(says, lines(holds), lines(words.filter((w) => !holds.includes(w))));
+  return lateWords(shown(l, c, says), lines(holds), lines(words.filter((w) => !holds.includes(w))));
 }
 /** One agrees and the user has said something meanwhile that has not come to it: it hears that first. "": there is nothing. */
 function early(l: Live, c: FlowCall, m: Member): string {
@@ -988,7 +1032,7 @@ function early(l: Live, c: FlowCall, m: Member): string {
   if (!words.length && !says.some((x) => !x.from)) return "";
   hear(p.r, c.square, as(m));
   if (a && words.length) (a.told ??= {})[as(m)] = words.at(-1)!.no;
-  return lateWords(says, wordLines(l.s, words), "", true);
+  return lateWords(shown(l, c, says), wordLines(l.s, words), "", true);
 }
 /** Why the one who gives for a team has to wait: not all of the others agree, and there is still something to be said. */
 function notAgreed(l: Live, c: FlowCall): string {
@@ -1032,7 +1076,7 @@ export async function tellRuns(id: string, by: string, a: { runs: number[]; text
     const now = l.r.state !== "running" ? [] : [...new Set(allCalls(l).filter((c) => c.state === "open" && l.asks.has(c.id)).flatMap((c) => castNow(l, c).filter((x) => toType(l, c, x).length)).map((x) => x.name))];
     spread(l);
     told_.push(l);
-    return `${name}: it is #${no} there. ${now.length ? `At work now, told at once: ${now.join(", ")}. ` : ""}All the others get it with their next call.${l.unsaved ? ` It is not written to the disk${l.r.state === "running" ? " yet, Focus goes on trying" : ""}.` : ""}`;
+    return `${name}: it is #${no} there. ${now.length ? `At work now, told at once: ${now.join(", ")}. ` : ""}${shutOf(l.s).length ? `It does not reach the steps that see only what they are handed: ${shutOf(l.s).map((q) => `"${q.what}"`).join(", ")}. ` : ""}All the others get it with their next call.${l.unsaved ? ` It is not written to the disk${l.r.state === "running" ? " yet, Focus goes on trying" : ""}.` : ""}`;
   })));
   const what = { runs: told_.map((l) => l.title).join(", "), text: (a.quote || a.text).slice(0, 300) };
   if (told_.length) postToChat(id, "focus", let_.length ? tr("flow.letBe", { ...what, points: let_.map((x) => `${x.id}. ${pointShort(x)}`).join("; ") }) : tr("flow.told", what), { quiet: true, knows: by });
@@ -1041,6 +1085,9 @@ export async function tellRuns(id: string, by: string, a: { runs: number[]; text
 const typeAll = (l: Live) => { if (l.r.state === "running") for (const c of allCalls(l)) if (c.state === "open") for (const m of castNow(l, c)) flush(m); };
 /** Who hears at once what is said to all: those at a call that goes on. */
 const hearsNow = (l: Live): Member[] => [...new Set(allCalls(l).filter((c) => c.state === "open" && l.asks.has(c.id) && !c.trouble).flatMap((c) => castNow(l, c)))];
+/** ... and those of them who do not, for they see only what they were handed. */
+const deafNow = (l: Live): Member[] => [...new Set(allCalls(l).filter((c) => c.state === "open" && only(l, c)).flatMap((c) => castNow(l, c)))];
+const shutOf = (s: FlowScheme) => allSquares(s).filter((q) => q.sees);
 /** Up to which of the user's words each AI at a call has them: with the call that was typed to it, or in the middle of it. */
 const heardBy = (l: Live): Record<string, number> => Object.fromEntries(allCalls(l).filter((c) => c.state === "open" && l.asks.has(c.id)).flatMap((c) => castNow(l, c).filter((m) => (m.sentAt ?? 0) >= (c.askedAt ?? 0)).map((m) => [m.id, Math.max(l.asks.get(c.id)!.told?.[as(m)] ?? 0, c.basis?.[as(m)] ?? 0)])));
 /** What the user wrote, whole, and what lies beside it, in the folder of a run. The window's own files for it stay: they are needed once more when it does not get to the disk. A string: why it did not work. */
@@ -1109,7 +1156,7 @@ function talkOf(l: Live, m: Member): NonNullable<NonNullable<Member["worker"]>["
     take: () => {
       const x = now();
       if (!x?.news.length && !x?.words.length) return undefined;
-      const text = chatWords(x.p.s, x.p.r, x.c, x.all, as(m), x.news, wordLines(l.s, x.words), x.since), upTo = x.news.at(-1)?.n ?? 0, last = x.words.at(-1)?.no ?? 0, a = l.asks.get(x.c.id)!;
+      const text = plainTo(l, x.c, chatWords(x.p.s, x.p.r, x.c, x.all, as(m), shown(l, x.c, x.news), wordLines(l.s, x.words), x.since)), upTo = x.news.at(-1)?.n ?? 0, last = x.words.at(-1)?.no ?? 0, a = l.asks.get(x.c.id)!;
       return { text, over: (sent) => { if (sent) { hear(x.p.r, x.q.id, as(m), upTo); if (last) (a.told ??= {})[as(m)] = last; save(l); if (last) show(l.tab.id); } } };
     },
   };
@@ -1124,15 +1171,19 @@ function said(l: Live, c: FlowCall | undefined) {
 const MOST_SAID = 4000;
 /** workflow_say of a participant: its words, or with none of them the chat as it stands. */
 export function sayByWorker(id: string, by: string, call: number, text: string, agrees: boolean): string {
+  const [l] = ofWorker(id, by), c = l && callIn(l.s, l.r, call), said = sayIt(id, by, call, text, agrees);
+  return l && c ? plainTo(l, c, said) : said;
+}
+function sayIt(id: string, by: string, call: number, text: string, agrees: boolean): string {
   const [l, m] = ofWorker(id, by), c = l && callIn(l.s, l.r, call);
   if (!l || !m) return "The run is over. End your turn.";
   if (!c || !isHis(l, c, m)) return `Call ${call} is not yours.`;
   if (c.state !== "open") return `Call ${call} is over: nothing more is said in it. End your turn.`;
   if (text.length > MOST_SAID) return `Not said: a message holds ${MOST_SAID} characters, yours has ${text.length}. Say what matters in it and put the rest into a file in the folder of the call, naming its path.`;
-  const { s, r } = at(l, c), q = squareOf(s, c.square)!, all = allOf(l, c), news = unheard(r, q.id, as(m)), alone = all.length < 2, yet = silent(r, q, c, all);
+  const { s, r } = at(l, c), q = squareOf(s, c.square)!, all = allOf(l, c), news = shown(l, c, unheard(r, q.id, as(m))), alone = all.length < 2, yet = silent(r, q, c, all);
   if (!text && !agrees) {
     hear(r, q.id, as(m));
-    const last = readable(r, q.id, as(m)).slice(-40);
+    const last = shown(l, c, readable(r, q.id, as(m)).slice(-40));
     return last.length ? `The chat of this square${last[0].n > 1 ? ", its end" : ""}:\n${sayLines(last)}` : "Nothing has been written in it yet.";
   }
   // of a team that speaks blind first each has one word before all have spoken, and it says something
@@ -1198,7 +1249,7 @@ function look(l: Live) {
       }
       c.trouble = undefined;
       resettle(l, m);
-      memberSend(m, goOnWords(c, `Your usage limit renewed.${a.more ? ` The one who leads the workflow adds: ${a.more}\n` : ""}`, afresh(l, c, m, a)));
+      write(l, c, m, goOnWords(c, `Your usage limit renewed.${a.more ? ` The one who leads the workflow adds: ${a.more}\n` : ""}`, afresh(l, c, m, a)));
       a.nudged = a.until = a.more = undefined;
       startMember(m, true);
       show(l.tab.id);
@@ -1217,12 +1268,12 @@ function look(l: Live) {
     if (names.some((n) => wakes(p.r, q, c, names, n, since)) || all.some((m) => toType(l, c, m).length)) { for (const m of all) flush(m); continue; } // it is just being typed in
     if (a.nudged) { trouble(l, c, "silent", tr("flow.silent")); continue; }
     a.nudged = true;
-    if (all.length < 2) { memberSend(all[0], nudgeWords(p.s, c)); continue; }
+    if (all.length < 2) { write(l, c, all[0], nudgeWords(p.s, c)); continue; }
     const quiet = silent(p.r, q, c, names);
-    if (quiet.length) { for (const m of all) if (quiet.includes(as(m))) memberSend(m, aloneWords(c, quiet, as(m))); continue; }
-    const news = unheard(p.r, q.id, names[0]);
+    if (quiet.length) { for (const m of all) if (quiet.includes(as(m))) write(l, c, m, aloneWords(c, quiet, as(m))); continue; }
+    const news = shown(l, c, unheard(p.r, q.id, names[0]));
     hear(p.r, q.id, names[0]);
-    memberSend(all[0], silentWords(c, against(p.r, c, names, since), news, !left(p.r, q, c)));
+    write(l, c, all[0], silentWords(c, against(p.r, c, names, since), news, !left(p.r, q, c)));
   }
   if (next.some((c) => c.trouble?.k !== "failed" && c.trouble?.k !== "most" && !l.asks.has(c.id) && ready(l, c))) step(l);
   rest(l);
@@ -1235,21 +1286,38 @@ function rest(l: Live) {
   for (const m of l.workers.values()) {
     const w = m.worker!;
     if (!m.pty || m.inbox.length || inHands.get(l.tab.id)?.has(m.id) || (!m.session && w.ai.memory !== "call")) continue;
-    const his = allCalls(l).filter((c) => isHis(l, c, m)), since = Math.max(m.started, wokeAt, ...his.map((c) => c.doneAt ?? c.trouble?.at ?? c.at)), idle = Date.now() - since;
-    if (his.some((c) => c.state !== "done" && !c.trouble) || (!free(m) && idle < (w.rests() && his.every((c) => c.state === "done") ? GAVE_MS : LOST_MS))) continue; // (the turn in which it gave ends first)
-    if (idle < REST_MS && !wanted.has(m.kind) && !wanted.has("memory") && (his.some((c) => c.state !== "done") || !w.rests())) continue;
+    const his = allCalls(l).filter((c) => isHis(l, c, m)), apart = !!w.home && his.every((c) => c.state !== "open"), since = Math.max(m.started, wokeAt, ...his.map((c) => c.doneAt ?? c.trouble?.at ?? c.at)), idle = Date.now() - since;
+    if (his.some((c) => c.state !== "done" && !c.trouble) || (!free(m) && idle < (apart || (w.rests() && his.every((c) => c.state === "done")) ? GAVE_MS : LOST_MS))) continue; // (the turn in which it gave ends first)
+    if (!apart && idle < REST_MS && !wanted.has(m.kind) && !wanted.has("memory") && (his.some((c) => c.state !== "done") || !w.rests())) continue;
     w.rested = some = true;
     stopMember(m);
     log(`workflow [${l.tab.id}]: run ${l.r.no}: ${inWords(m)} has nothing to do, its program is closed`);
   }
-  if (some) { save(l); show(l.tab.id); }
+  if (clearApart(l) || some) { save(l); show(l.tab.id); }
+}
+/** The folders apart of calls that are over are deleted, once no program stands in them; what was made there beside the parcel is kept in the folder of the call. */
+function clearApart(l: Live): boolean {
+  let some = false;
+  for (const c of allCalls(l)) {
+    if (!c.apart || (c.state !== "done" && !ended(l)) || l.taking.has(c.id)) continue;
+    const dir = apartDir(c);
+    if ([...l.workers.values()].some((m) => m.pty && m.worker!.home === dir) || !dissolve(c, callDir(l, c))) continue;
+    c.apart = undefined;
+    some = true;
+  }
+  return some;
+}
+/** ... of a run that has ended: its programs let go of them in a moment. */
+function clearLast(l: Live, times = 20) {
+  if (clearApart(l)) save(l);
+  if (times && allCalls(l).some((c) => c.apart)) setTimeout(() => clearLast(l, times - 1), 1500).unref?.();
 }
 /** The program of a participant runs and has got the call; else that is seen to. */
 function atIt(l: Live, c: FlowCall, m: Member, a: Ask): boolean {
   if (!m.pty) {
     if (m.worker!.rested) { // the call stood, the user's word set it going
       m.worker!.rested = undefined;
-      memberSend(m, goOnWords(c, "It goes on.", wordsOf(l, c, m, a)));
+      write(l, c, m, goOnWords(c, "It goes on.", wordsOf(l, c, m, a)));
       startMember(m, true);
       return false;
     }
@@ -1260,7 +1328,7 @@ function atIt(l: Live, c: FlowCall, m: Member, a: Ask): boolean {
       m.session = undefined;
       m.inbox = [];
     } else a.restarted = [...(a.restarted ?? []), as(m)];
-    if (!m.inbox.length) memberSend(m, goOnWords(c, "Your program stopped and was started again. What you had made by then lies in the folder of the call.", wordsOf(l, c, m, a)));
+    if (!m.inbox.length) write(l, c, m, goOnWords(c, "Your program stopped and was started again. What you had made by then lies in the folder of the call.", wordsOf(l, c, m, a)));
     startMember(m, true);
     return false;
   }
@@ -1295,8 +1363,8 @@ export function flowLimits() { for (const f of flows.values()) for (const l of r
 const MORE_CALLS = 5;
 const CHECKED = "What was given in this call is being checked right now: wait for that answer.";
 /** Something is given in a call. "" when it was taken, else why not. taken: before anything follows from it; only: the folders its files
- *  may come from; along: files of the run that go beside the words as they lie; who: the AI that gives it - it must know all that the user said; program: one of the scheme's own. */
-async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "term" | "by" | "quote" | "points" | "checked" | "missed"> & { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[]; along?: FlowFile[]; who?: string; program?: true } = {}): Promise<string> {
+ *  may come from, from: the one it works in, when that is not the tab's; along: files of the run that go beside the words as they lie; who: the AI that gives it - it must know all that the user said; program: one of the scheme's own. */
+async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "term" | "by" | "quote" | "points" | "checked" | "missed"> & { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[]; along?: FlowFile[]; who?: string; program?: true; from?: string } = {}): Promise<string> {
   if (c && l.taking.has(c.id)) return CHECKED;
   const p = c ? at(l, c) : { s: l.s, r: l.r }, no0 = l.r.state !== "running" ? "The run is over: nothing more is taken." : undefined;
   const folder = !!parcelOf(p.s, g.parcel)?.content.folder; // it is read where it lies
@@ -1307,7 +1375,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "term" | "by
   l.taking.add(c.id);
   let gift: Gift;
   try {
-    const files = await lookOver(l.tab.home, g.files ?? [], callDir(l, c), o.only, folder), bad = typeof files === "string" ? files : wrong({ ...g, files, along });
+    const files = await lookOver(o.from ?? l.tab.home, g.files ?? [], o.from ?? callDir(l, c), o.only, folder), bad = typeof files === "string" ? files : wrong({ ...g, files, along });
     if (bad) return bad;
     const kept = await keep(files as FlowFile[], callDir(l, c), { given: filesOf(l.s, l.r) });
     if (typeof kept === "string") return kept;
@@ -1385,6 +1453,10 @@ async function tidyNow(l: Live, again: number) {
 const UNSAVED = " It is not written to the disk yet, Focus goes on trying: do not give it again.";
 /** workflow_give of a participant. */
 export async function giveByWorker(id: string, by: string, call: number, g: { parcel: string; text: string; files: string[]; picked: number[]; cannot: string; points?: FlowRemark[] }): Promise<string> {
+  const [l] = ofWorker(id, by), c = l && callIn(l.s, l.r, call), said = await giveIt(id, by, call, g);
+  return l && c?.apart ? plainTo(l, c, said) : said;
+}
+async function giveIt(id: string, by: string, call: number, g: Parameters<typeof giveByWorker>[3]): Promise<string> {
   const [l, m] = ofWorker(id, by);
   if (!l || !m) return "The run is over: nothing more is taken. End your turn.";
   const c = callIn(l.s, l.r, call), mine = allCalls(l).filter((x) => x.state === "open" && isHis(l, x, m));
@@ -1404,8 +1476,10 @@ export async function giveByWorker(id: string, by: string, call: number, g: { pa
   if (quiet.length) return `Not taken yet. In this call each of you first says what it sees itself. ${aloneWords(c, quiet, as(m))}`;
   const unknown = late(l, c, as(m)) || notAgreed(l, c); // nothing is given past what was just said
   if (unknown) return unknown;
-  const { home } = l.tab;
-  const why = await take(l, c, g, { only: [home, ...dirsOf(l), ...(m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : [])].filter(Boolean), who: as(m) });
+  const { home } = l.tab, painted = m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : [], apart = only(l, c) ? apartDir(c) : undefined, x = apart ? parcelOf(p.s, g.parcel) : undefined;
+  // (what it gives out of its folder apart is kept in the folder of the call: its words name it there)
+  const gift = !apart ? g : { ...g, text: g.text.split(apart).join(callDir(l, c)), files: givenBack(c, g.files, callDir(l, c), x && asked(p.s, p.r, x, c)?.was.files) };
+  const why = await take(l, c, gift, { only: [...(apart ? [apart, l.dir, ...c.apart!.files.map((f) => f.path)] : [home, ...dirsOf(l)]), ...painted].filter(Boolean), who: as(m), ...(apart ? { from: apart } : {}) });
   return why ? (why.startsWith("Not taken") ? why : `Not taken. ${why}`) : `Taken: [${g.parcel}].${l.unsaved ? UNSAVED : ""} End your turn now, without a summary.`;
 }
 /** A parcel of the user's square as they know it: by its button. */
@@ -1505,7 +1579,7 @@ const afresh = (l: Live, c: FlowCall, m: Member, a: Ask) => (!m.pty && conversat
 function answered(l: Live, c: FlowCall, m: Member, a: Ask, text: string) {
   tells(c, [text]);
   resettle(l, m);
-  memberSend(m, answerWords(c, text, afresh(l, c, m, a)));
+  write(l, c, m, answerWords(c, only(l, c) ? named(l, c, text) : text, afresh(l, c, m, a)));
   m.worker!.rested = undefined;
   startMember(m, true);
 }
@@ -1525,7 +1599,7 @@ function goWithout(l: Live, c: FlowCall, names: string[], text: string): string 
   const words = [`${gone} cannot take part, go on without them; ${rest[0]} hands over the result${out.includes(all[0]) ? ` now, and writes its files: look first at what ${gone} left in the folder of the call` : ""}.`, text].filter(Boolean).join("\n");
   for (const m of castNow(l, c)) {
     if (quiet.length && !quiet.includes(as(m))) continue; // it has spoken, the others have not: it waits on
-    const till = heldTill(m), news = unheard(p.r, c.square, as(m));
+    const till = heldTill(m), news = shown(l, c, unheard(p.r, c.square, as(m)));
     if (till) { held(l, c, m, till); a.more = words; continue; }
     hear(p.r, c.square, as(m));
     answered(l, c, m, a, [words, ...(news.length ? [`What was said in the chat of the call:\n${sayLines(news)}`] : [])].join("\n"));
@@ -1551,6 +1625,7 @@ function over(l: Live, end: boolean) {
   save(l);
   if (l.unsaved) l.timer = setInterval(() => { save(l); if (!l.unsaved) clearInterval(l.timer); }, LOOK_MS);
   if (l.r.state === "done") tidyUp(l);
+  if (ended(l)) clearLast(l);
   if (end) for (const x of (flows.get(l.tab.id)?.lives ?? []).filter(ended).sort((a, b) => (b.r.endAt ?? 0) - (a.r.endAt ?? 0)).slice(WITH_CONSOLES)) if (x.workers.size) forget(x);
   show(l.tab.id);
 }

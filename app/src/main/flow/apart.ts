@@ -1,0 +1,154 @@
+// The folder apart of a call that sees only what it was handed (sees: "only" in a scheme). Its AI starts there and not in the tab's folder: an empty folder among Focus's own data under a name
+// that says nothing. What it was handed lies in it as copies under numbers, so that neither a path nor a name tells where they come from. What it gives is kept in the run's folder like
+// everybody's (run.ts); once the call is over the rest of what it made goes there too and the folder is deleted. This keeps nobody out of the disk: Focus only shows no way to the rest.
+import { app } from "electron";
+import { randomBytes } from "crypto";
+import * as fs from "fs";
+import * as path from "path";
+import type { FlowCall, FlowFile } from "../../flowTypes";
+import { inFolder, projectKey } from "../core/folders";
+import { log } from "../core/log";
+import { TRIES } from "./tidy";
+
+const root = () => path.join(app.getPath("userData"), "apart");
+/** One that nobody came back to for so long (a run that was interrupted for good, a tab that was deleted) is deleted. */
+const OLD_MS = 30 * 24 * 3600_000;
+let swept = false;
+function sweepOld() {
+  if (swept) return;
+  swept = true;
+  try { for (const n of fs.readdirSync(root())) { const d = path.join(root(), n); if (Date.now() - fs.statSync(d).mtimeMs > OLD_MS) fs.rmSync(d, { recursive: true, force: true }); } } catch { /* none yet, or held: the next time */ }
+}
+/** The folder of a call; it is made when it is not there. */
+export function apartDir(c: FlowCall): string {
+  if (!c.apart) { sweepOld(); c.apart = { name: randomBytes(5).toString("hex"), files: [] }; }
+  const dir = path.join(root(), c.apart.name);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+const its = (c: FlowCall, file: string) => c.apart?.files.find((x) => projectKey(x.path) === projectKey(file));
+/** What a file of the run is called there. */
+export const nameThere = (c: FlowCall, file: string): string | undefined => its(c, file)?.as;
+const bare = (f: string) => path.parse(f).name;
+
+/** A picture without the words that programs write into it: who made it, with what request, where. How a photo is turned stays. */
+export function wordless(b: Buffer): Buffer {
+  if (b.length > 8 && b.readUInt32BE(0) === 0x89504e47) {
+    const out = [b.subarray(0, 8)];
+    for (let at = 8; at + 12 <= b.length;) {
+      const end = at + 12 + b.readUInt32BE(at);
+      if (end > b.length) return b; // (cut, or no picture: as it is)
+      if (!/^(tEXt|zTXt|iTXt|eXIf|tIME)$/.test(b.toString("latin1", at + 4, at + 8))) out.push(b.subarray(at, end));
+      at = end;
+    }
+    return Buffer.concat(out);
+  }
+  if (b.length > 4 && b.readUInt16BE(0) === 0xffd8) {
+    const out = [b.subarray(0, 2)];
+    let at = 2;
+    for (; at + 4 <= b.length && b[at] === 0xff && b[at + 1] !== 0xda; at += 2 + b.readUInt16BE(at + 2)) {
+      const part = b.subarray(at, at + 2 + b.readUInt16BE(at + 2)), turned = b[at + 1] === 0xe1 ? turnOf(part) : 0;
+      if (![0xe1, 0xed, 0xfe].includes(b[at + 1])) out.push(part);
+      else if (turned > 1) out.push(Buffer.from([0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turned, 0, 0, 0, 0, 0, 0]));
+    }
+    return Buffer.concat([...out, b.subarray(at)]);
+  }
+  return b;
+}
+/** Which way up a photo is, out of its Exif; 0: it does not say. */
+function turnOf(part: Buffer): number {
+  if (part.toString("latin1", 4, 8) !== "Exif" || part.length < 24) return 0;
+  const t = part.subarray(10), le = t.toString("latin1", 0, 2) === "II", n16 = (o: number) => (le ? t.readUInt16LE(o) : t.readUInt16BE(o)), first = le ? t.readUInt32LE(4) : t.readUInt32BE(4);
+  try { for (let i = 0; i < n16(first); i++) { const o = first + 2 + i * 12; if (n16(o) === 0x112) { const v = n16(o + 8); return v <= 8 ? v : 0; } } } catch { /* cut */ }
+  return 0;
+}
+const copied = (from: string): Buffer | undefined => (/\.(png|jpe?g)$/i.test(from) ? wordless(fs.readFileSync(from)) : undefined);
+
+const next = (c: FlowCall) => Math.max(0, ...c.apart!.files.map((x) => parseInt(x.as, 10) || 0)) + 1;
+/** A copy of a file, or of a folder with all that lies in it, under this name; the one that is there stays. */
+function put(c: FlowCall, from: string, as: string): string {
+  const to = path.join(apartDir(c), as);
+  if (!its(c, from)) c.apart!.files.push({ path: from, as });
+  if (fs.existsSync(to)) return to;
+  try {
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    const plain = fs.statSync(from).isDirectory() ? undefined : copied(from);
+    if (plain) fs.writeFileSync(to, plain); else { fs.cpSync(from, to, { recursive: true }); if (!fs.statSync(to).isDirectory()) fs.chmodSync(to, 0o666); } // (what was given once is read-only in the run)
+  } catch (e) { log(`workflow: a file does not come into the folder of call ${c.id}: ${e}`); }
+  return to;
+}
+/** A file comes into the folder; where it lies there. */
+export const bring = (c: FlowCall, file: string): string => { apartDir(c); return put(c, file, nameThere(c, file) ?? `${next(c)}${path.extname(file).toLowerCase()}`); };
+const lies = (file: string, own: string) => { try { return fs.statSync(file).isFile() || (inFolder(own, file) && fs.existsSync(file)); } catch { return false; } };
+/** Words with every path into these folders taken out: what lies in the folder of the call is named by its place there, a file that does not is only said to be elsewhere. find: such words come from the scheme's author, or are
+ *  meant for this very call, so the files they name come along, and the folders in this one, the scheme's own. home: from where a path that begins with workflow/ leads. */
+export function noPaths(c: FlowCall, text: string, home: string, dirs: string[], find?: string): string {
+  const esc = (d: string) => path.resolve(d).split(/[\\/]+/).filter(Boolean).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]+"), lead = path.sep === "/" ? "/" : "";
+  const roots = [...new Set([home, ...dirs])].sort((a, b) => b.length - a.length).map((d) => lead + esc(d)), at = new RegExp(`(?:file:/+)?((?:${roots.join("|")})(?![\\w-])|(?<![\\w.\\\\/-])workflow(?=[\\\\/]))((?:[\\\\/][^"'<>|*?\\r\\n\`]*)?)`, "gi");
+  return text.replace(at, (_all, top: string, rest: string) => {
+    // the longest beginning that is a file: what follows it are words again
+    for (let r = rest; ; r = r.replace(/[\s,;:.)\]]*[^\s,;:.)\]]*$/, "")) {
+      const file = path.resolve(home, top + r), there = nameThere(c, file);
+      if (r && (there || (find !== undefined && lies(file, find)))) return bring(c, file) + rest.slice(r.length);
+      if (!r) return `(a file elsewhere)${rest.replace(/^\S*/, "")}`;
+    }
+  });
+}
+/** The files of a parcel, as they lie there. A model that names other files comes with them into a folder of its own, where they find each other. */
+export function bringAll(c: FlowCall, files: FlowFile[]): FlowFile[] {
+  apartDir(c);
+  const whole = files.length > 1 ? files.find((f) => /\.(gltf|obj)$/i.test(f.path) && !nameThere(c, f.path)) : undefined;
+  if (whole) {
+    const no = next(c), top = path.dirname(whole.path);
+    for (const f of files) if (!nameThere(c, f.path)) put(c, f.path, `${no}/${f === whole ? `${no}${path.extname(f.path).toLowerCase()}` : inFolder(top, f.path) ? path.relative(top, f.path).replace(/\\/g, "/") : path.basename(f.path)}`);
+  }
+  return files.map((f) => {
+    const to = bring(c, f.path), beside = (x: string, end: string) => put(c, x, nameThere(c, x) ?? `${bare(to)}${end}`);
+    return { ...f, name: path.basename(to), path: to, ...(f.frames ? { frames: { ...f.frames, path: beside(f.frames.path, "-frames") } } : {}), ...(f.sound ? { sound: { path: beside(f.sound.path, "-sound.wav") } } : {}) };
+  });
+}
+/** What it gives, by the paths of the run: a copy it did not touch is the very file it was made of; of a series that came back (was) each takes its own name again, under which it is kept in the folder of the call. */
+export function givenBack(c: FlowCall, list: string[], callDir: string, was: FlowFile[] = []): string[] {
+  const dir = apartDir(c);
+  return list.map((raw) => {
+    const f = path.resolve(dir, raw.trim().replace(/^file:\/\/\/?/, "")), one = c.apart!.files.find((x) => projectKey(path.join(dir, x.as)) === projectKey(f)), old = was.find((x) => bare(nameThere(c, x.path) ?? "").toLowerCase() === bare(f).toLowerCase());
+    try {
+      if (one && (copied(one.path) ?? fs.readFileSync(one.path)).equals(fs.readFileSync(f))) return one.path;
+      if (!old || !fs.statSync(f).isFile()) return f;
+      const to = path.join(callDir, bare(old.name) + path.extname(f));
+      fs.mkdirSync(callDir, { recursive: true });
+      fs.rmSync(to, { force: true });
+      fs.copyFileSync(f, to);
+      return to;
+    } catch { return f; } // (what is wrong with it is told by lookOver)
+  });
+}
+
+/** What was made in a folder beside what it was handed and its tries, top names only. */
+const own = (dir: string, not: Set<string>) => { try { return fs.readdirSync(dir).filter((n) => n !== TRIES && n !== BEFORE && !not.has(n.toLowerCase())); } catch { return []; } };
+const handed = (c: FlowCall) => new Set((c.apart?.files ?? []).map((x) => x.as.split(/[\\/]/)[0].toLowerCase()));
+/** So many things it has made there so far. */
+export const madeThere = (c: FlowCall): number => (c.apart ? own(path.join(root(), c.apart.name), handed(c)).length : 0);
+/** Where an AI finds what it had kept beside its work the last time. */
+export const BEFORE = "before";
+/** What the same AI kept beside its work in an earlier call comes along when the work comes back to it. given: names of files that were given then. */
+export function bringBefore(c: FlowCall, was: FlowCall, callDir: string, given: string[]): string | undefined {
+  const from = was.apart ? path.join(root(), was.apart.name) : callDir, to = path.join(apartDir(c), BEFORE), names = own(from, new Set([...handed(was), ...given.map((n) => n.toLowerCase())]));
+  if (fs.existsSync(to)) return to;
+  if (!names.length) return undefined;
+  try { for (const n of names) fs.cpSync(path.join(from, n), path.join(to, n), { recursive: true }); } catch (e) { log(`workflow: what lay beside the work does not come into the folder of call ${c.id}: ${e}`); }
+  return to;
+}
+/** The call is over: what it made besides goes into its folder in the run, tries and copies are deleted with the folder. false: a program still holds it. */
+export function dissolve(c: FlowCall, callDir: string): boolean {
+  const dir = path.join(root(), c.apart!.name);
+  try {
+    for (const n of own(dir, handed(c))) {
+      const from = path.join(dir, n), to = path.join(callDir, n);
+      if (!fs.existsSync(to)) fs.cpSync(from, to, { recursive: true }); // (what was given lies there under its name already)
+      fs.rmSync(from, { recursive: true, force: true });
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch { return false; }
+  return !fs.existsSync(dir);
+}

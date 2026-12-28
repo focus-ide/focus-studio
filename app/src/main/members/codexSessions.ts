@@ -8,7 +8,7 @@ import { projectKey } from "../core/folders";
 import { afterClaudeGit } from "../git/gitFetch";
 import { sleep } from "../core/processes";
 import { toMain } from "../git/holdWrites";
-import { everyoneIn, type Member, presentIn, type Running, tabs } from "../tabs/tabs";
+import { everyoneIn, homeOf, type Member, presentIn, type Running, tabs } from "../tabs/tabs";
 import { memberMark } from "./agentRules";
 import { takeLimits } from "./limits";
 import { cut, doingOfCommand, doingOfFocusTool, helpersOf, setMemberState, showMember } from "./memberState";
@@ -79,7 +79,7 @@ function findRollout(m: Member): string | undefined {
     if (taken.has(p)) continue;
     try { if (fs.statSync(p).mtimeMs < m.started - 2000) continue; } catch { continue; }
     const h = rolloutHead(p, memberMark(m));
-    if (!h?.cwd || h.root !== undefined || projectKey(h.cwd) !== projectKey(m.tab.home) || !(h.at >= m.started - 5000) || !(h.has || alone)) continue;
+    if (!h?.cwd || h.root !== undefined || projectKey(h.cwd) !== projectKey(homeOf(m)) || !(h.at >= m.started - 5000) || !(h.has || alone)) continue;
     if (!best || h.at < best.at) best = { p, at: h.at, id: h.id };
   }
   if (best?.id && best.id !== m.session) { m.session = best.id; saveMembers(m.tab); }

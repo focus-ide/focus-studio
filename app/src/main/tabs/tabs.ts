@@ -132,6 +132,8 @@ export interface Worker {
   away(file: string): string;
   /** The folder of the project its program began with. */
   at?: string;
+  /** The folder apart in which its program starts, when it is at a call that sees only what it was handed (main/flow/apart.ts); else it starts in the tab's. */
+  home?: string;
   /** The folder of the call it is at. */
   callDir(): string | undefined;
   rules: string; dir: string; model?: string; effort?: string; moved(): void; failed(why: string): void;
@@ -156,6 +158,8 @@ export const newMember = (tab: Tab, i: MemberInfo & { session?: string }): Membe
 /** The AIs settled in the tab now. */
 export const presentIn = (t: Tab) => t.members.filter((m) => !m.gone);
 export const memberOf = (id: string, mid: string): Member | undefined => tabs.get(id)?.members.find((m) => m.id === mid && !m.gone);
+/** The folder an AI's program starts in: that of the tab, or of a participant that is to see only what it was handed one apart. */
+export const homeOf = (m: Member): string => m.worker?.home ?? m.tab.home;
 /** The folders of the project an AI works in: those of its tab, of a participant those of its run. */
 export const projectDirs = (m: Member): string[] => (m.worker?.dirs ? m.worker.dirs() : [m.tab.project, m.tab.repo ?? ""]).filter(Boolean);
 /** An AI of the tab, of its chat or of its workflow: whose program calls, whose console it is. */

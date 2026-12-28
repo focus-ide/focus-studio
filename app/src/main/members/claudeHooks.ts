@@ -6,7 +6,7 @@ import { log } from "../core/log";
 import { afterClaudeGit } from "../git/gitFetch";
 import { holdWrite, toMain } from "../git/holdWrites";
 import { folderAccess, hookToServer, statusPort } from "../servers/toolAddress";
-import type { Member } from "../tabs/tabs";
+import { homeOf, type Member } from "../tabs/tabs";
 import { stopTurn } from "./autopause";
 import { doingOfTool, setMemberState, showMember, since, toolRuns } from "./memberState";
 import { claudeVersionNow } from "./programs";
@@ -41,7 +41,7 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
   if (e === "substart") { m.knows.set(agent, m.knows.get("") ?? 0); return ""; } // what the one that began it knew
   if (e === "pre" || e === "post" || e === "fail") {
     const from = Date.now(), turn = m.turns, p = m.pty, tool = String(j?.tool_name ?? ""), input = j?.tool_input && typeof j.tool_input === "object" ? j.tool_input : {};
-    const cwd = typeof j?.cwd === "string" ? j.cwd : m.tab.home, named = input.file_path ?? input.notebook_path;
+    const cwd = typeof j?.cwd === "string" ? j.cwd : homeOf(m), named = input.file_path ?? input.notebook_path;
     const file = typeof named === "string" ? path.resolve(cwd, named) : undefined, command = typeof input.command === "string" ? `${cwd}\n${input.command}` : undefined;
     if (e === "pre") { // before anything is told of it: a tool that waits does not work yet
       const why = await holdWrite(m, tool, file, agent, command);

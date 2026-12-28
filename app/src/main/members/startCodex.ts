@@ -9,7 +9,7 @@ import { plain } from "../selftest/selftestTools";
 import { statusPort } from "../servers/toolAddress";
 import * as TabArchive from "../tabs/tabArchive";
 import { tabTrusted } from "../tabs/tabFolders";
-import type { Member } from "../tabs/tabs";
+import { homeOf, type Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
 import { codexIndexDir } from "./codexIndex";
 import { codexConfigModel, codexMode, codexOwnMemories, codexOwnRoots, findCodex } from "./codexProgram";
@@ -26,7 +26,7 @@ import { trustForCodex } from "./trust";
 const TRUST_ASKED = /do\s*you\s*trust|one\s*you\s*trust|trust\s*(the|this)\s*(files|contents|folder|directory|project)/i;
 
 export function startCodex(m: Member, keep: boolean) {
-  const tab = m.tab, exe = findCodex();
+  const tab = m.tab, home = homeOf(m), exe = findCodex();
   if (!exe) { cannotStart(m, tr("main.noCodex"), true); return; }
   const { resume, goesOn } = conversationOf(m, keep);
   const toml = (v: string) => JSON.stringify(v); // a JSON string is a TOML basic string
@@ -36,7 +36,7 @@ export function startCodex(m: Member, keep: boolean) {
   if (model) m.model = { name: model, id: model, effort: pick.effort ?? m.model?.effort ?? own.effort ?? null };
   const args = [
     ...(resume ? ["resume"] : []),
-    "--no-alt-screen", "-C", tab.home, ...codexMode(m.sub), ...(tabTrusted(tab.home) ? trustForCodex(tab.home) : []),
+    "--no-alt-screen", "-C", home, ...codexMode(m.sub), ...(tabTrusted(tab.home) ? trustForCodex(home) : []),
     // where its sandbox lets it write besides the tab's folder (--add-dir would not let it start in a read-only folder)
     "-c", `sandbox_workspace_write.writable_roots=[${[...new Set([...codexOwnRoots(m.sub), ...workDirs(m)])].map(toml).join(",")}]`,
     // a participant of a workflow that the person allowed the internet
@@ -57,7 +57,7 @@ export function startCodex(m: Member, keep: boolean) {
   const env = cliEnv(m), index = codexIndexDir(m.sub, codexOwnMemories(m.sub));
   if (index) env.CODEX_SQLITE_HOME = index;
   let p: IPty;
-  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env }); }
+  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: home, env }); }
   catch (e) { cannotStart(m, String(e instanceof Error ? e.message : e)); return; }
   Object.assign(m, { pty: p, up: false, busy: false, blocked: false, ask: undefined, oscRest: undefined, started: Date.now(), recent: "",
     rollout: resume ? TabArchive.findCodexRollout(codexHome(m.sub), resume) : undefined, pos: 0, rest: "", eventAt: 0 });

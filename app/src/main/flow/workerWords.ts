@@ -2,9 +2,10 @@
 import * as path from "path";
 import type { FlowAi, FlowArrow, FlowCall, FlowCame, FlowFile, FlowGiven, FlowRun, FlowSay, FlowScheme } from "../../flowTypes";
 import type { LimitKind, MemberKind } from "../../tabTypes";
-import { asked, before as laid, givenOf, holds, pickFrom, squareOf, waysOut } from "./engine";
+import { asked, before as laid, givenOf, holds, pickFrom, squareOf, thingAs, waysOut } from "./engine";
 import { beside, textOf } from "./files";
 import { mayStart } from "../tools/toolSpec";
+import { BEFORE } from "./apart";
 import { aiAt, doneBy, placesOf } from "./graph";
 import { against, left, silent } from "./talk";
 import { label } from "./words";
@@ -29,15 +30,20 @@ const ASK = "WHAT YOU DO NOT HAVE OR DO NOT UNDERSTAND, ASK FOR: never guess and
   "when you are not sure what is meant, or a tool fails: call workflow_give(call, cannot = your question or what exactly you need, and what you have) BEFORE you do the work, and end your turn. That is no failure: the call stays open, the answer comes " +
   "here and you go on with it. What is only a matter of your craft or taste you decide yourself.";
 
+const ONLY_ASK = "WHAT YOU CANNOT DO THE WORK WITHOUT, ASK FOR: when a file does not open, the job contradicts itself or a tool fails, call workflow_give(call, cannot = your question, and what you have) BEFORE you do the work, and end your turn. " +
+  "The call stays open, the answer comes here and you go on with it. What is only a matter of your craft or taste you decide yourself.";
+
 /** The rules of a participant for the whole run: they stand in place of those of an AI of the chat. name: of one of its copies with a number; block: the one it
- *  lives in, "": the outer one; mark: Focus knows its session by it. */
-export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block: string; mark: string; home: string; program: string }): string {
-  const together = placesOf(s, ai).some((q) => q.team);
+ *  lives in, "": the outer one; mark: Focus knows its session by it; home: where it works. only: for a call that sees only what it was handed (its scheme says sees: "only"): of the workflow, its people and its places it is told nothing. */
+export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block: string; mark: string; home: string; program: string; only?: boolean }): string {
+  const together = placesOf(s, ai).some((q) => q.team && !!q.sees === !!o.only);
   const pictures = s.parcels.some((p) => p.content.kind === "image" || p.content.kind === "any" || (p.content.files && !p.content.kind));
   return [
+    o.only ? `${o.mark} You do one piece of work in Focus, a desktop app: it hands you material and takes what you make of it. Your job:` :
     `${o.mark} You work in Focus, a desktop app, as a participant of the workflow "${s.block}": AIs and the user hand named parcels to ` +
     `each other along its arrows. You are ${o.name}. ${o.block ? `You work in one part of it, "${o.block}": what is done elsewhere you know from your calls alone. ` : ""}Your job, written by the workflow's author:`,
     ai.prompt,
+    ...(o.only ? ["WHAT YOU SEE is what you are handed, and that is meant so: you are not told where it comes from, what it is for and what others were told. Work with that alone. Do not look for the rest on this computer, do not guess it, and do not remark that it is missing."] : []),
     "HOW IT GOES: Focus types your calls into this terminal, each headed '[Focus workflow] Call N'. A call says what came to you (texts, " +
     "files by their full paths) and which parcels you may give. Names in [square brackets] are parcels. Do the work of the call and give " +
     "exactly ONE of those parcels with Focus's tool workflow_give(call, parcel, text, files, pick, points): the whole result at once, nothing is " +
@@ -52,6 +58,9 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
         "and at the whole. If your job above names what you know best, that is what you bring into the talk, not your share of the work. In the other calls you are alone there with the user." : "You are alone there with the user."),
     "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given (or, in a call done together, before you have spoken): only workflow_give passes " +
     "your work on.",
+    ...(o.only ? [ONLY_ASK, "MEMORY: each call is a new conversation. When a work comes back to you, the call holds what you had given and what was said to it.",
+      `FILES: you work in ${o.home}, a folder of this call alone. What you were handed lies there under numbers, as copies. Save what you make there too, under names of your own, and give it by its path; Focus keeps what was given. What has not changed you give by the path it has. ` +
+      `Tries, shots for yourself and caches go into tmp of that folder. The folder is gone after the call; what you may need if the work comes back leave in it outside of tmp, then it lies before you again in ${BEFORE}. Do not start servers or anything else that goes on after your turn.`] : [
     "THE CASE: when the user has said something on the way, or there are remarks on the work, a call begins with THE CASE: their words by numbers (#1, #2), whomever they were said to, the version of the work and what is open. It holds for you as the task does. " +
     "What they say to all while you work is typed in here; if they come just as you give, the answer is 'Not taken yet' with the words in it: change what they change and give again, or at once if you had them in mind already. " +
     "Remarks go with the parcel in points of workflow_give, each by itself: what is wrong and where; a number of a remark that is there already keeps it apart from new ones.",
@@ -63,13 +72,13 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     "a copy of it carries the mark, take it off the copy first (attrib -R, chmod u+w). What has not changed you give by the path it has, without a copy: of a model with a new texture only the texture is a new file. " +
     "Put yours into the folder the call names, under clear names; Focus keeps every version that was given. Tries, shots for yourself and caches go into tmp of that folder: tmp is deleted for good once your parcel is taken. What you will need when changes are asked for keep outside of tmp, there it stays. What others are to see, give it. You " +
     `work in ${o.home}. If the job is to change a project, change its files where they are and give the changed files, by their paths there. ` +
-    "Do not touch the scheme (workflow/*.ts and what it brings along) or the folders of other calls. Do not start servers or anything else that goes on after your turn.",
+    "Do not touch the scheme (workflow/*.ts and what it brings along) or the folders of other calls. Do not start servers or anything else that goes on after your turn."]),
     "PRECISE TOOLS: what can be measured is measured, not judged by eye: tool_help() of Focus tells which tools there are, tool_run runs one. " +
       "A 3D model is read with measure (size, parts, whether two files are the same thing, gaps, cuts, what is hidden), seen with photo, its mesh checked with mesh, its UV with uv, .blend and .fbx too: Blender is for changing a model, not for looking into it. " + (mayStart(ai.allow, "blender")
       ? "Your own scripts for Blender go through its tool \"blender\": that one is up already, do not start another for each step."
       : "A program your task tells you to start (Blender, say) you start as it says; put several steps into one script instead of starting it anew for each."),
     ...(pictures ? [PICTURES[ai.kind](o.program)] : []),
-    "TEXTS of your parcels are read by the others and by the user: write them in the language of your job above, short and to the point.",
+    `TEXTS of your parcels are read by ${o.only ? "somebody who does not see your terminal" : "the others and by the user"}: write them in the language of your job above, short and to the point.`,
     "Wait for the first call.",
   ].join("\n");
 }
@@ -123,6 +132,27 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
     ...(all.length > 1 && me !== all[0] ? [`${all[0]} gives ${ways.length > 1 ? "ONE of these" : "this"}:`] : [`Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`]), ...ways,
     ...(place ? [place] : []), `The folder for your files of this call: ${dir}`, "Tries, shots for yourself and caches go into tmp of this folder, it is gone once the parcel is taken; what you will need for changes later keep beside it, outside of tmp."].join("\n");
 }
+
+/** A call as one reads it who sees only what it was handed. stuff: that, in its order, with the words and the copies as it gets them, named: the parcel's name, when its own job speaks of it by that; own: its last work, when it is
+ *  called again, before: where lies what it had kept beside it; said: what the user said to it; news: of a team, what the others wrote. */
+export function onlyWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, o: { stuff: OnlyPart[]; own?: OnlyPart; before?: string; said: FlowSay[]; news: FlowSay[]; note: string; refs: string[]; all: string[]; me: string }, whole = s): string {
+  const q = squareOf(s, call.square)!, part = (x: OnlyPart) => [x.text, x.files.length ? `  files:\n${files(x.files)}` : ""].filter(Boolean).join("\n") || "(it holds nothing but its name)", called = (parcel: string) => { const i = o.stuff.map((x) => x.g.parcel).lastIndexOf(parcel); return i >= 0 ? `MATERIAL ${i + 1}` : o.own?.g.parcel === parcel ? "your work so far" : "the work"; };
+  const ways = waysOut(s, q.id).map(({ parcel: p }) => {
+    const again = asked(s, r, p, call), names = again?.keys.map((k) => thingAs(s, call, again.was, k));
+    return `- [${p.name}]: ${names ? `exactly ${names.length} file(s), those that came back, named as they are here: ${names.join(", ")}. The others stand, do not give them` : holds(p, called)}.`;
+  });
+  return [`[Focus workflow] Call ${call.id}: ${q.what}.`,
+    ...(o.own ? [`YOUR WORK so far, you made it in an earlier call; it came back to you:\n${part(o.own)}`, ...(o.before ? [`  What you had kept beside it lies in ${o.before}`] : [])] : []),
+    ...o.stuff.map((x, i) => `MATERIAL ${i + 1}${x.named ? `, [${x.g.parcel}]` : ""}:\n${part(x)}`),
+    ...(o.note ? [o.note] : []), ...(o.refs.length ? [`Look at these too:\n${o.refs.map((f) => `  ${f}`).join("\n")}`] : []),
+    ...(o.said.length ? [`What the user said to you, in this order; a later word outweighs an earlier one and the job:\n${sayLines(o.said)}`] : []), ...(o.news.length ? [`Written in the chat of this call:\n${sayLines(o.news)}`] : []),
+    ...(o.all.length > 1 ? [togetherWords(whole, s, call, o.all, o.me)] : []),
+    ...(o.all.length > 1 && o.me !== o.all[0] ? [`${o.all[0]} gives ${ways.length > 1 ? "ONE of these" : "this"}:`] : [`Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`]), ...ways,
+    `Your folder: ${dir}`].join("\n");
+}
+export interface OnlyPart { g: Pick<FlowGiven, "parcel">; text: string; files: FlowFile[]; named?: boolean }
+/** Names in [brackets], as a job speaks of parcels. */
+export const spokenOf = (text: string) => new Set([...text.matchAll(/\[([^\[\]\n]{1,60})\]/g)].map((m) => m[1].trim()));
 
 /** What came to the chat while a call is open, and what the user said elsewhere that holds for it (words, since when). */
 export function chatWords(s: FlowScheme, r: FlowRun, call: FlowCall, all: string[], me: string, news: FlowSay[], words = "", since = 0): string {

@@ -1,7 +1,7 @@
 // "For each": one square of a scheme that carries every thing of a parcel through a small scheme of its own, several side by side. Each thing has
 // a run of its own (engine.ts plays it like any other), so its valves count for it alone. Plain rules over plain data.
 import type { FlowCall, FlowFile, FlowGiven, FlowPart, FlowRun, FlowScheme, FlowSub } from "../../flowTypes";
-import { begin, callOf, givenOf, lastOf, parcelOf, squareOf } from "./engine";
+import { begin, behindJoin, callOf, givenOf, lastOf, parcelOf, squareOf } from "./engine";
 import { textOf } from "./files";
 import { checkedBy } from "./graph";
 
@@ -33,6 +33,13 @@ export function thingsOf(g: FlowGiven): FlowSub[] {
   return names(lines).map((key, i) => ({ key, text: lines[i], files: [] }));
 }
 
+/** What was said to one thing of several that came back, for a scheme inside that sees only what it was handed: the remarks on it and the lines that name no other thing. */
+function wordsTo(s: FlowScheme, r: FlowRun, back: FlowGiven, key: string, others: string[]): string {
+  const all = behindJoin(s, r, back) ?? [back], has = (line: string, name: string) => line.toLowerCase().includes(name.toLowerCase());
+  const lines = all.flatMap((g) => [...[g.quote ?? "", g.text].flatMap((t, i, l) => (i && t.trim() === l[0].trim() ? [] : t.split(/\r?\n/))), ...(g.points ?? []).filter((m) => m.what && (!m.state || m.state === "open") && (!m.item || m.item.toLowerCase() === key.toLowerCase())).map((m) => `- ${m.what}${m.where ? `. Where: ${m.where}` : ""}`)]);
+  return lines.filter((l) => !others.some((o) => has(l, o))).join("\n").trim() || "it came back without words of its own";
+}
+
 /** The call of a "for each" square opens: which things it is to do. When what came out before was returned with some of it marked, only
  *  those, each with what was made of it and the words to it. A string: why there is nothing to do. */
 export function openEach(s: FlowScheme, r: FlowRun, c: FlowCall): string | undefined {
@@ -42,10 +49,11 @@ export function openEach(s: FlowScheme, r: FlowRun, c: FlowCall): string | undef
   const things = thingsOf(from);
   if (!things.length) return `[${each.of}] holds neither files nor lines: there is nothing to go through.`;
   if (back && was?.parts) {
-    const marked = new Set(back.files.map((f) => f.path));
+    const marked = new Set(back.files.map((f) => f.path)), only = each.scheme.squares.some((q) => q.sees);
     c.subs = was.parts.filter((p) => p.files.some((f) => marked.has(f.path))).map((p) => {
       const t = things.find((x) => x.key === p.key);
-      return { key: p.key, text: [t?.text, `[${back.parcel}]:\n${textOf(back)}`].filter(Boolean).join("\n\n"), files: [...(t?.files ?? []), ...p.files] };
+      const said = only ? `Made of it before: ${p.files.map((f) => f.name).join(", ")}. What was said to that:\n${wordsTo(s, r, back, p.key, was.parts!.filter((x) => x !== p).map((x) => x.key))}` : `[${back.parcel}]:\n${textOf(back)}`;
+      return { key: p.key, text: [t?.text, said].filter(Boolean).join("\n\n"), files: [...(t?.files ?? []), ...p.files] };
     });
     return c.subs.length ? undefined : `[${back.parcel}] marks nothing.`;
   }

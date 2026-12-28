@@ -9,7 +9,7 @@ import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { statusPort } from "../servers/toolAddress";
 import { tabTrusted } from "../tabs/tabFolders";
-import type { Member } from "../tabs/tabs";
+import { homeOf, type Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
 import { findGemini, GEMINI_SERVER, geminiOwn } from "./geminiProgram";
 import { geminiSignals, geminiState } from "./geminiState";
@@ -52,7 +52,7 @@ const GUARDED = [".git", ".agents", ".claude", ".codex", ".gemini", ".vscode"];
 /** Settings of this launch (never saved): besides the tab's folder it works in those of workDirs, and
  *  Focus's own tools go without a question. How it asks beyond that is the person's own mode; their rules go along. */
 function launchSettings(m: Member): object {
-  const own = geminiOwn(), dirs = workDirs(m), trusted = tabTrusted(m.tab.home) ? [m.tab.home] : [];
+  const own = geminiOwn(), dirs = workDirs(m), trusted = tabTrusted(m.tab.home) ? [homeOf(m)] : [];
   return {
     // Context, model and limits come from the status line's JSON; its own line stays empty.
     statusLine: post(m, "line", 5),
@@ -65,7 +65,7 @@ function launchSettings(m: Member): object {
     permissions: {
       allow: [...new Set([...own.allow, `mcp(${GEMINI_SERVER}/*)`, ...dirs.flatMap((d) => [`read_file(${d})`, `write_file(${d})`]),
         ...(m.worker?.allow ?? []).map((x) => (x === "web" ? "read_url(*)" : `command(${x})`))])],
-      ask: [...new Set([...own.ask, ...dirs.flatMap((d) => GUARDED.map((g) => `write_file(${path.join(d, g)})`)), ...(m.worker ? [`write_file(${path.join(m.tab.home, ".duo")})`] : [])])],
+      ask: [...new Set([...own.ask, ...dirs.flatMap((d) => GUARDED.map((g) => `write_file(${path.join(d, g)})`)), ...(m.worker && !m.worker.home ? [`write_file(${path.join(m.tab.home, ".duo")})`] : [])])],
       deny: own.deny,
     },
   };
@@ -88,7 +88,7 @@ export function startGemini(m: Member, keep: boolean) {
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
   log(`gemini [${tab.id}:${m.id}]: ${exe} ${resume ? `resume ${resume}` : "new"}`);
   let p: IPty;
-  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env }); }
+  try { p = pty.spawn(exe, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: homeOf(m), env }); }
   catch (e) { cannotStart(m, String(e instanceof Error ? e.message : e)); return; }
   Object.assign(m, { pty: p, up: false, busy: false, blocked: false, byHand: undefined, ask: undefined, oscRest: undefined, started: Date.now(), eventAt: 0 });
   noteProgram(m, exe);

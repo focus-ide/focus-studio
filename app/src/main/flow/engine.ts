@@ -115,12 +115,13 @@ export function toAsk(s: FlowScheme, r: FlowRun): FlowCall[] {
 }
 
 const many = ([lo, hi]: [number, number]) => (lo === hi ? `exactly ${lo}` : lo === 0 ? `up to ${hi}` : `${lo} to ${hi}`);
-/** What a parcel is to hold, in words. */
-export function holds(p: FlowParcel): string {
+const byName = (parcel: string) => `[${parcel}]`;
+/** What a parcel is to hold, in words. called: how the parcels it speaks of are called to the reader. */
+export function holds(p: FlowParcel, called = byName): string {
   const c = p.content, kind = `${c.kind && c.kind !== "any" ? ` (${c.kind})` : ""}${c.series ? ", a series: each is one thing, named by its file without the extension" : ""}`;
   if (c.folder) return [...(c.text ? ["a text"] : []), "one folder, read where it lies"].join(" and ");
   if (c.roles) return [...(c.text ? ["a text"] : []), `files: ${c.roles.map((x) => `${x.role} - ${many(x.count)}${x.name ? ` named ${x.name}` : x.ext ? ` ${x.ext}` : x.kind && x.kind !== "any" ? ` (${x.kind})` : ""}`).join("; ")}`].join(" and ");
-  const parts = [...(c.text ? ["a text"] : []), ...(c.review ? [`points: remarks on [${c.review}]`] : []), ...(c.files ? [`${many(c.files)} file(s)${kind}`] : []), ...(c.pick ? [`pick: ${many(c.pick)} of the files of [${c.of}] by their numbers${c.revise ? ", those to be made again" : ""}`] : [])];
+  const parts = [...(c.text ? ["a text"] : []), ...(c.review ? [`points: remarks on ${called(c.review)}`] : []), ...(c.files ? [`${many(c.files)} file(s)${kind}`] : []), ...(c.pick ? [`pick: ${many(c.pick)} of the files of ${called(c.of ?? "")} by their numbers${c.revise ? ", those to be made again" : ""}`] : [])];
   return parts.join(" and ") || "nothing, its name says it all";
 }
 
@@ -140,8 +141,8 @@ export function rolesOf(roles: FlowRole[], files: FlowFile[]): FlowFile[] | stri
   return less ? `${less.role} is missing.` : out;
 }
 /** What of a parcel's text and files is not as it should be; undefined: nothing. */
-export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files" | "along" | "points">): string | undefined {
-  const c = p.content, files = g.files ?? [], should = `[${p.name}] holds ${holds(p)}`;
+export function wrongIn(p: FlowParcel, g: Pick<Gift, "text" | "files" | "along" | "points">, called = byName): string | undefined {
+  const c = p.content, files = g.files ?? [], should = `[${p.name}] holds ${holds(p, called)}`;
   if (c.text && !g.text?.trim() && !g.along?.length && !(c.review && g.points?.length)) return `${should}: ${c.review ? "it says nothing" : "the text is empty"}.`;
   if (c.folder) return files.length === 1 && files[0].kind === "any" && !files[0].size ? undefined : `${should}; give the path of one folder.`;
   if (c.roles) { const x = rolesOf(c.roles, files); return typeof x === "string" ? `${should}; ${x}` : undefined; }
@@ -161,7 +162,7 @@ export function asked(s: FlowScheme, r: FlowRun, p: FlowParcel, call?: FlowCall)
 }
 /** The things of a series: each once, and of a returned one just those that were marked. */
 function wrongSeries(s: FlowScheme, r: FlowRun, p: FlowParcel, files: FlowFile[], call: FlowCall): string | undefined {
-  const keys = files.map(keyOf), twice = keys.find((k, i) => keys.indexOf(k) !== i), a = asked(s, r, p, call), names = (l: string[]) => l.join(", ");
+  const keys = files.map(keyOf), twice = keys.find((k, i) => keys.indexOf(k) !== i), a = asked(s, r, p, call), names = (l: string[]) => l.map((k) => (a ? thingAs(s, call, a.was, k) : k)).join(", ");
   if (twice) return `[${p.name}] is a series, a file for each thing: "${twice}" is there twice.`;
   if (!a) return undefined;
   const more = keys.filter((k) => !a.keys.includes(k)), less = a.keys.filter((k) => !keys.includes(k));
@@ -175,10 +176,10 @@ export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g
   if (call.state === "done") return `Call ${call.id} is closed: [${givenOf(r, call.gave ?? 0)?.parcel ?? "?"}] was taken already. End your turn.`;
   if (call.state !== "open") return `Call ${call.id} has not been made yet: wait for it.`;
   const outs = waysOut(s, call.square), p = outs.find((o) => o.parcel.name === g.parcel)?.parcel;
-  if (!p) return `This square does not give [${g.parcel}]. It gives one of: ${outs.map((o) => `[${o.parcel.name}] - ${holds(o.parcel)}`).join("; ")}.`;
-  const again = asked(s, r, p, call);
-  const c = p.content, picked = g.picked ?? [], should = `[${p.name}] holds ${holds(p)}`;
-  const wrong = wrongIn(again ? { ...p, content: { ...c, files: [0, 1000] } } : p, g) ?? (c.series ? wrongSeries(s, r, p, g.files ?? [], call) : undefined);
+  if (!p) return `This square does not give [${g.parcel}]. It gives one of: ${outs.map((o) => `[${o.parcel.name}] - ${holds(o.parcel, calledIn(s, r, call))}`).join("; ")}.`;
+  const again = asked(s, r, p, call), called = calledIn(s, r, call);
+  const c = p.content, picked = g.picked ?? [], should = `[${p.name}] holds ${holds(p, called)}`;
+  const wrong = wrongIn(again ? { ...p, content: { ...c, files: [0, 1000] } } : p, g, called) ?? (c.series ? wrongSeries(s, r, p, g.files ?? [], call) : undefined);
   if (wrong) return wrong;
   if (c.pick) {
     const from = pickFrom(s, r, call, p)?.files ?? [], twice = new Set(picked).size !== picked.length;
@@ -191,7 +192,32 @@ export function refusal(s: FlowScheme, r: FlowRun, call: FlowCall | undefined, g
 /** The very parcel a call picks from: the newest of those that lie before the participant at the call. */
 export function pickFrom(s: FlowScheme, r: FlowRun, call: FlowCall, p: FlowParcel): FlowGiven | undefined {
   const seen = before(r, call).filter((g) => g.parcel === p.content.of);
-  return p.content.of ? seen.reduce<FlowGiven | undefined>((a, b) => (!a || b.no > a.no ? b : a), undefined) ?? lastOf(r, p.content.of) : undefined;
+  return p.content.of ? seen.reduce<FlowGiven | undefined>((a, b) => (!a || b.no > a.no ? b : a), undefined) ?? (seesOnly(s, call) ? undefined : lastOf(r, p.content.of)) : undefined;
+}
+
+// ---- a square that sees only what it was handed ----
+
+/** sees: "only" - of the run it knows what came, what is in its shows, and what the user said to it. */
+export const seesOnly = (s: FlowScheme, call: FlowCall): boolean => squareOf(s, call.square)?.sees === "only";
+/** What such a call is handed, in its order. own: the last work of its own square, when it is called again; it finds that among the rest or not at all, but never without a word whose it is. */
+export function handed(r: FlowRun, call: FlowCall): { stuff: FlowGiven[]; own?: FlowGiven } {
+  const all = [...new Set([...call.came.map((c) => c.given), ...call.shows])].flatMap((n) => givenOf(r, n) ?? []), own = r.givens.filter((g) => g.from === call.square).at(-1);
+  return { stuff: all.filter((g) => g.from !== call.square), ...(own ? { own } : {}) };
+}
+/** The answers behind what a square gave that brings the words of several checkers together: the last one of every checker. */
+export const behindJoin = (s: FlowScheme, r: FlowRun, g: FlowGiven): FlowGiven[] | undefined => (squareOf(s, g.from)?.code?.join
+  ? [...new Map((callOf(r, g.call ?? 0)?.came ?? []).filter((x) => arrives(s, x)).flatMap((x) => givenOf(r, x.given) ?? []).map((x) => [x.from, x])).values()] : undefined);
+
+/** How it is told of a parcel: by a number of what it was handed. */
+function calledIn(s: FlowScheme, r: FlowRun, call: FlowCall): (parcel: string) => string {
+  if (!seesOnly(s, call)) return byName;
+  const { stuff, own } = handed(r, call);
+  return (parcel) => { const i = stuff.reduce((n, g, k) => (g.parcel === parcel && (n < 0 || g.no > stuff[n].no) ? k : n), -1); return i >= 0 ? `MATERIAL ${i + 1}` : own?.parcel === parcel ? "your work so far" : "the work"; };
+}
+/** A thing of a series that came back, by the name it was handed over with. */
+export function thingAs(s: FlowScheme, call: FlowCall, was: FlowGiven, key: string): string {
+  const f = seesOnly(s, call) ? was.files.find((x) => keyOf(x) === key) : undefined, as = f && call.apart?.files.find((x) => x.path === f.path)?.as;
+  return as ? as.replace(/^.*\//, "").replace(/\.[^.]*$/, "") : key;
 }
 
 /** All that lies before the participant at a call: what it is shown and what came. */

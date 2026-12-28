@@ -27,8 +27,9 @@ export interface FlowAi {
  *  team: it is done by several AIs that talk it over in the square's chat, who among them gives the parcel; says: so many messages of AIs a call may have there.
  *  gate: a check whose findings are facts (it does not build, a test fails): with one of them open the work goes back to its author, else on; Focus says which, not the program.
  *  blind: the first word of each of the team is seen by the others only when all have said theirs.
+ *  sees: "only" - its AIs are handed what came and what is in shows, and what the user says to this very square; of the rest of the run they are told nothing (main/flow/apart.ts).
  *  main: of the user's square, the parcel it is about: shown first and large; without it the window finds it itself (window/flow/flowOutcome.ts). */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; at: FlowAt }
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -98,6 +99,8 @@ export interface FlowCall {
   by?: string;
   /** Those of its team it goes on without: so the one who leads decided. */
   without?: string[];
+  /** Of a square that sees only what it was handed, until the call is over: the name of its folder apart; which files of the run lie there, and as what. */
+  apart?: { name: string; files: { path: string; as: string }[] };
   /** Of a "for each" square: its things. */
   subs?: FlowSub[];
 }
@@ -191,8 +194,8 @@ export interface FlowPlaces { kind: FlowSlot; most: number; least: number; block
 export interface FlowShot {
   name: string; file: string; scheme?: FlowScheme; faults: FlowFault[]; run?: FlowRun; copy?: number; copies: FlowCopy[]; others: MemberInfo[]; changed?: true;
   workers: Record<string, MemberInfo>;
-  /** The case of the run that is looked at; who of each run at work would hear a word at once: the ids of its AIs; heard: up to which word each of these has them. */
-  case?: FlowCase; hears: Record<number, string[]>; heard: Record<number, Record<string, number>>;
+  /** The case of the run that is looked at; who of each run at work would hear a word at once: the ids of its AIs; deaf: those of them who see only what they were handed, what is said to all does not reach them; heard: up to which word each of these has them. */
+  case?: FlowCase; hears: Record<number, string[]>; deaf: Record<number, string[]>; heard: Record<number, Record<string, number>>;
   /** How many work at once, over all the runs; of the sorts this scheme needs. */
   places: FlowPlaces[];
   /** Whose limits its AIs spend, by their seats: of those not called yet too. */

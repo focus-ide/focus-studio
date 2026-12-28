@@ -24,6 +24,7 @@ export function schemeWords(s: FlowScheme): string {
     })] : []),
     ...s.arrows.map((a) => arrowLine(s, a)),
     ...allSquares(s).flatMap((q) => (q.gate ? [`"Focus: ${q.what}" is a gate: while something it found is open the work goes back with [${q.gate.back}]; what its author disputes, or the user lets be, goes on with [${q.gate.on}].`] : q.code?.gives ? [`"Focus: ${q.what}" only says what it found, in [${q.code.gives}]; it sends nothing back.`] : [])),
+    ...allSquares(s).flatMap((q) => (q.sees ? [`"${doneBy(q)}: ${q.what}" sees only what it is handed: what came, what is in its shows and what the user says in its own chat. Words to the whole run do not reach it; when it asks you, do not tell it of the rest.`] : [])),
     ...allSquares(s).flatMap((q) => (q.team ? [`"${q.team.join(" + ")}: ${q.what}" is done together: they talk it over in a chat of their own, up to ${q.says} messages a call, ${q.who} gives the common result.${q.blind ? " First each says what it sees alone, then all of that is opened to all." : ""}`] : [])),
     ...s.squares.flatMap((q) => (q.each ? [`Inside "for each: ${q.what}", for every file or line of [${q.each.of}], ${q.each.atOnce} at once; one of them is [${q.each.item}]; all that comes out is [${q.each.all}]${q.each.scheme.ais.length ? `; each has AIs of its own: ${aiWords(q.each.scheme.ais)}` : ""}:`,
       ...q.each.scheme.arrows.map((a) => `  ${arrowLine(q.each!.scheme, a)}`)] : []))].join("\n");

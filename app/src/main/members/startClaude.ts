@@ -13,7 +13,7 @@ import { ownRoot } from "../flow/places";
 import { plain } from "../selftest/selftestTools";
 import { statusPort } from "../servers/toolAddress";
 import { tabTrusted } from "../tabs/tabFolders";
-import type { Member } from "../tabs/tabs";
+import { homeOf, type Member } from "../tabs/tabs";
 import { rulesFor } from "./agentRules";
 import { hookOf } from "./claudeHooks";
 import { ensureSessionIn } from "./claudeSessions";
@@ -58,9 +58,9 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
     // Focus's own help and samples are read without a question, the person's workflows written so too; a participant of a workflow
     // puts its files into the run's folder and does without a question what the person allowed it before the run.
     permissions: { allow: [...(m.worker?.allow ?? []).flatMap((x) => (x === "web" ? ["WebSearch", "WebFetch"] : [`Bash(${x})`, `Bash(${x}:*)`, `PowerShell(${x})`, `PowerShell(${x}:*)`])),
-      ...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...["Read", "Edit"].map((x) => `${x}(${ruleDir(m.worker?.dir ?? ownRoot())}/**)`)],
+      ...[guideDir(), builtinPluginsDir()].map((d) => `Read(${ruleDir(d)}/**)`), ...["Read", "Edit"].map((x) => `${x}(${ruleDir(m.worker?.home ?? m.worker?.dir ?? ownRoot())}/**)`)],
       // the run's copy of what the scheme brings along stays as the person agreed to it
-      ...(m.worker ? { deny: [`Edit(${ruleDir(path.join(m.worker.dir, "folder"))}/**)`] } : {}) },
+      ...(m.worker && !m.worker.home ? { deny: [`Edit(${ruleDir(path.join(m.worker.dir, "folder"))}/**)`] } : {}) },
     // Context and limits come from the status line JSON; Claude's own line stays empty.
     statusLine: { type: "command", command: `curl -s -m 5 -X POST --data-binary @- "http://127.0.0.1:${statusPort}/line?tab=${m.tab.id}&m=${m.id}"`, refreshInterval: 30 },
     // The voice buttons hold Claude's push-to-talk key (space) for the person.
@@ -76,9 +76,9 @@ function writeClaudeConfig(m: Member): { mcp: string; settings: string } {
 export function startClaude(m: Member, keep: boolean) {
   // Lazy require: native module, loaded only in main process.
   const pty = require("@lydell/node-pty") as typeof import("@lydell/node-pty");
-  const tab = m.tab, cfg = writeClaudeConfig(m), { resume, goesOn } = conversationOf(m, keep);
-  if (tabTrusted(tab.home)) { const why = trustForClaude(tab.home, m.sub); if (why) log(`claude [${tab.id}:${m.id}]: the folder's trust is not written: ${why}`); }
-  if (resume) ensureSessionIn(tab.home, resume, m.sub); // claude looks for a conversation by the folder it starts in
+  const tab = m.tab, home = homeOf(m), cfg = writeClaudeConfig(m), { resume, goesOn } = conversationOf(m, keep);
+  if (tabTrusted(tab.home)) { const why = trustForClaude(home, m.sub); if (why) log(`claude [${tab.id}:${m.id}]: the folder's trust is not written: ${why}`); }
+  if (resume) ensureSessionIn(home, resume, m.sub); // claude looks for a conversation by the folder it starts in
   const pick = startPick(m);
   const claudeArgs = [
     ...(resume ? ["--resume", resume] : []),
@@ -111,7 +111,7 @@ export function startClaude(m: Member, keep: boolean) {
 
   log(`claude [${tab.id}:${m.id}]: ${file} ${resume ? `resume ${resume}` : "new"}`);
   let p: IPty;
-  try { p = pty.spawn(file, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: tab.home, env }); }
+  try { p = pty.spawn(file, args, { name: "xterm-256color", cols: m.cols, rows: m.rows, cwd: home, env }); }
   catch (e) { cannotStart(m, claude ? String(e instanceof Error ? e.message : e) : tr("main.noClaude"), !claude); return; }
   m.pty = p;
   m.up = false;

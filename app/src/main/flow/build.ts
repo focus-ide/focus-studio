@@ -72,7 +72,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   cur = s;
   /** The blocks around the place that is being told, itself first: "each/<name>", the stages, "" - the outer one. */
   const around = (sc: FlowScheme, home?: string) => [...(sc === s ? [] : [`${EACH}/${sc.block}`]), ...stagesAround(s, home), ""];
-  const spots = new Map<FlowSquare, string[]>(), homes = new Map<FlowAi, string[]>(), casts: { q: FlowSquare; ais: FlowAi[] }[] = [];
+  const spots = new Map<FlowSquare, string[]>(), homes = new Map<FlowAi, string[]>(), memories = new Map<FlowAi, string>(), casts: { q: FlowSquare; ais: FlowAi[] }[] = [];
   const put = (q: FlowSquare, ais: FlowAi[] = []) => { if (stage) q.stage = stage; cur.squares.push(q); spots.set(q, around(cur, stage)); if (ais.length) casts.push({ q, ais }); };
   const done = (ok: boolean): Built => ({ ...(ok && !faults.some((f) => !f.warn) ? { scheme: s } : {}), faults: tidy(faults), handlers });
   const bad = (text: string) => { faults.push({ ...placeOf(), text }); };
@@ -189,11 +189,17 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   const later = (where: string) => () => { bad(`${where} is not in this version of Focus.`); return dummy; };
   const dummy: unknown = new Proxy(function () { /* stands for what is not there, so that the rest is read too */ }, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : dummy), apply: () => dummy });
 
+  /** sees: "only" - of a square, a stage or a "for each": all the AIs in it. */
+  const seesOf = (v: unknown, where: string): boolean => { if (v !== undefined && v !== "only") bad(`${where}: sees is "only" (it is handed what came and what is in shows, nothing else of the run) or nothing; got ${quote(v)}.`); return v === "only"; };
+  const shutStages = new Set<string>();
+  let shutEach = false;
+  const shut = () => shutEach || stagesAround(s, stage).some((x) => shutStages.has(x));
+
   const inner: FlowScheme[] = [], known = (id: string) => [s, ...inner].some((x) => x.squares.some((q) => q.id === id));
   const does = (who: string, ais: FlowAi[] = [], team?: { all: string[]; says: number }) => (w: unknown, o?: unknown) => {
     const called = team?.all.join(" + ") ?? who, where = "does", text = name(w, where), plain = `${called}/${text}`, twin = casts.find((x) => x.q.id === plain);
     // (two participants of one name in two blocks may do things of one name)
-    const id = twin && ais.length && !ais.some((a) => twin.ais.includes(a)) ? `${plain} @ ${around(cur, stage)[0]}` : plain, label = `"${called || "user"}: ${text}"`, v = options(o, who ? ["shows"] : ["shows", "main", "wait", "then"], where), shows = v.shows, main = v.main === undefined ? undefined : parcelName(v.main, "does, main");
+    const id = twin && ais.length && !ais.some((a) => twin.ais.includes(a)) ? `${plain} @ ${around(cur, stage)[0]}` : plain, label = `"${called || "user"}: ${text}"`, v = options(o, who ? ["shows", "sees"] : ["shows", "main", "wait", "then"], where), shows = v.shows, only = seesOf(v.sees, `${where}, ${label}`), main = v.main === undefined ? undefined : parcelName(v.main, "does, main");
     let wait: FlowSquare["wait"];
     if (v.wait !== undefined || v.then !== undefined) {
       const m = /^(\d+)\s*(m|h|d)$/.exec(String(v.wait ?? "")), then = parcelName(v.then, "does, then"), p = all.find((x) => x.name === then)?.content;
@@ -203,7 +209,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     }
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
     const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, "does, shows") ?? []),
-      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(main ? { main } : {}), ...(wait ? { wait } : {}), ...(team ? { team: team.all, says: team.says } : {}), at: placeOf() ?? { line: 1, col: 1 } };
+      ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(main ? { main } : {}), ...(wait ? { wait } : {}), ...(only || (ais.length && shut()) ? { sees: "only" as const } : {}), ...(team ? { team: team.all, says: team.says } : {}), at: placeOf() ?? { line: 1, col: 1 } };
     if (known(id)) bad(`does: ${label} is there already. Two squares of one participant need different words.`); else put(q, ais);
     const on = (kind: "call" | "give", key: "asks" | "checks") => (fn: unknown) => {
       if (typeof fn !== "function") return bad(`${kind === "call" ? "onCall" : "onGive"} takes a function; got ${quote(fn)}.`);
@@ -318,17 +324,18 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   };
   /** The same small scheme for each thing. */
   const each = (n: unknown, o: unknown, tell: unknown) => {
-    const where = "block.each", title = name(n, where), v = options(o, ["of", "item", "atOnce"], where), of = parcelName(v.of, `${where}, of`), once = Number(v.atOnce ?? 1);
+    const where = "block.each", title = name(n, where), v = options(o, ["of", "item", "atOnce", "sees"], where), of = parcelName(v.of, `${where}, of`), once = Number(v.atOnce ?? 1);
     if (cur !== s) { bad(`${where}: a "for each" inside another is not in this version of Focus.`); return dummy; }
     if (!Number.isInteger(once) || once < 1 || once > 12) bad(`${where}: atOnce is how many things go side by side, 1 to 12; got ${quote(v.atOnce)}.`);
     if (typeof tell !== "function") { bad(`${where}: the third word is a function that tells the inner scheme: (one) => { one.arrow(one.start, writes, one.item); ... }.`); return dummy; }
     const made = parcel(title, undefined, { text: true, files: [0, 1000], kind: "any", series: true }, where), sc: FlowScheme = { block: title, input: "", parcels: [], ais: [], squares: [], arrows: [] };
     const id = `${EACH}/${title}`, one = { start: new SquareRef("start", "start"), end: new SquareRef("end", "end") };
     cur = sc;
+    shutEach = seesOf(v.sees, where);
     inner.push(sc);
     const item = parcel(v.item ?? `${title}: one`, undefined, { text: true, files: [0, MANY], kind: "any" }, `${where}, item`);
     sc.input = item.name;
-    try { tell({ ...one, item, parcel: (x: unknown, c?: unknown) => parcel(x, c, {}, "one.parcel"), review: review("one"), arrow: arrowOf(sc, one.start, one.end, "one"), person: { does: does("") }, code: codeOf, join: joinDoes("one"), ai: aiIn(sc, undefined, "one") }); } finally { cur = s; }
+    try { tell({ ...one, item, parcel: (x: unknown, c?: unknown) => parcel(x, c, {}, "one.parcel"), review: review("one"), arrow: arrowOf(sc, one.start, one.end, "one"), person: { does: does("") }, code: codeOf, join: joinDoes("one"), ai: aiIn(sc, undefined, "one") }); } finally { cur = s; shutEach = false; }
     if (known(id)) bad(`${where}: "${title}" is there already.`);
     put({ id, who: EACH, what: title, shows: of ? [of] : [], each: { of: of ?? "", item: item.name, atOnce: once, all: made.name, scheme: sc }, at: placeOf() ?? { line: 1, col: 1 } });
     return Object.assign(new SquareRef(id, `"for each: ${title}"`), { all: made });
@@ -350,14 +357,14 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     const other = [...homes].find(([a, l]) => a.name === own && (l.includes(here[0]) || here.includes(l[0])));
     if ([CODE, EACH, "focus"].includes(own.toLowerCase())) bad(`${where}: "${own}" is what the squares without an AI are called: give this one another name.`);
     else if (other) bad(`${where}: there is an AI "${own}" already${other[1][0] === here[0] ? "" : `, ${homeWords(other[1][0])}`}: give this one another name. (Two of one name are two AIs when neither lives in the reach of the other, in two stages side by side.)`);
-    else { homes.set(ai, here); sc.ais.push(ai); }
+    else { homes.set(ai, here); sc.ais.push(ai); if (memory) memories.set(ai, memory); }
     return Object.assign(new AiRef(own, ai), { does: does(own, [ai]) });
   };
   const homeWords = (id: string) => (!id ? "in the outer block" : id.startsWith(`${EACH}/`) ? `inside of the "for each: ${id.slice(EACH.length + 1)}"` : `in the stage "${id}"`);
   /** What is told from here on belongs to this part of the work; with a function: what is told in it, then it goes on where it was. */
-  const stageIn = (parent?: string, deep = 1) => (n: unknown, inside?: unknown): unknown => {
-    const where = parent ? "stage.stage" : "block.stage", t = name(n, where), was = stage;
-    if (inside !== undefined && typeof inside !== "function") bad(`${where} takes a name, and, if you like, a function that tells what is in it: (stage) => { ... }. Without one the squares told after it belong to it, until the next stage.`);
+  const stageIn = (parent?: string, deep = 1) => (n: unknown, a?: unknown, b?: unknown): unknown => {
+    const where = parent ? "stage.stage" : "block.stage", t = name(n, where), was = stage, inside = typeof a === "object" && a !== null ? b : a, only = inside !== a && seesOf(options(a, ["sees"], where).sees, where);
+    if (inside !== undefined && typeof inside !== "function") bad(`${where} takes a name, options ({ sees: "only" }) if you like, and, if you like, a function that tells what is in it: (stage) => { ... }. Without one the squares told after it belong to it, until the next stage.`);
     if (cur !== s) bad(`${where}: the inner scheme of a "for each" has no stages.`);
     else if (deep > DEEP) bad(`${where}: stages lie at most ${DEEP} deep in one another: "${t}" in "${parent}" is one too many.`);
     else if (s.stages?.some((x) => x.name === t)) bad(`${where}: there is a stage "${t}" already.`);
@@ -365,6 +372,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
       if (!s.stages) for (const q of s.squares) faults.push({ ...q.at, text: `"${doneBy(q) || "user"}: ${q.what}" stands before the first block.stage(...): with stages every square is in one.` });
       (s.stages ??= []).push({ name: t, ...(parent ? { in: parent } : {}), at: placeOf() ?? { line: 1, col: 1 } });
       stage = t;
+      if (only) shutStages.add(t);
     }
     const x = Object.freeze(Object.assign(new StageRef(t), { ai: aiIn(s, t, `stage "${t}"`), stage: stageIn(t, deep + 1) }));
     if (typeof inside !== "function") return x;
@@ -426,6 +434,15 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     faults.push({ ...q.at, text: `"${ai.name}" lives ${homeWords(reach[0])}, "${q.what}" stands ${homeWords(here[0])}, out of its reach: a participant works in the block it is declared in and in all that lies inside of it. ` +
       `Declare it in the narrowest block that holds both, with ${way}, or let this square be done by one that lives here.` });
   }
+  // one that sees only what it was handed has no conversation from before either
+  for (const ai of homes.keys()) {
+    const own = casts.filter((x) => x.ais.includes(ai)).map((x) => x.q), only = own.find((q) => q.sees), other = own.find((q) => !q.sees), memory = memories.get(ai);
+    if (!only) continue;
+    const why = `"${only.what}" sees only what it is handed (sees: "only"), and a conversation that goes on holds what was before`;
+    if (memory && memory !== "call") faults.push({ ...ai.at, text: `"${ai.name}": memory: "${memory}" does not go here: ${why}. Each call of it is a new conversation: leave memory out or say memory: "call".` });
+    else if (!memory && other) faults.push({ ...ai.at, text: `"${ai.name}" does "${other.what}" too, which sees everything: ${why}. Say memory: "call", then every call of both is a new conversation, or let another participant do one of them.` });
+    else ai.memory = "call";
+  }
   if (s.stages && !faults.length) for (const q of s.squares) if (!q.stage) faults.push({ ...q.at, text: `"${doneBy(q) || "user"}: ${q.what}" stands in no stage: with stages every square is in one.` });
   // a parcel told outside and carried only inside belongs inside
   const carried = (sc: FlowScheme, p: FlowParcel) => sc.arrows.some((a) => a.parcel === p.name);
@@ -451,6 +468,8 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     // those who judge together say first what each sees alone
     if (q.team && s.arrows.some((a) => a.from === q.id && near.find((p) => p.name === a.parcel)?.content.review)) q.blind = true;
   }
+  for (const q of s.squares) if (q.sees) for (const p of near) if (p.content.folder && ([...q.shows, ...(q.showsAll ?? [])].includes(p.name) || withThen(s.arrows).some((a) => a.parcel === p.name && (a.to === q.id || a.from === q.id))))
+    out.push({ ...q.at, text: `${label(q)} sees only what it is handed, and [${p.name}] is a folder that is read where it lies: its place would tell the rest. Hand over files instead.` });
   for (const q of s.squares) if (q.code?.join) out.push(...wrongJoin(s, q, q.code.join, near));
   for (const q of s.squares) if (q.code?.tool?.pass) out.push(...wrongTool(s, q, q.code.tool, near));
   for (const q of s.squares) if (q.gate || q.code?.gives) out.push(...wrongCheck(s, q, near));
@@ -491,7 +510,7 @@ function whole(s: FlowScheme, around?: FlowScheme): FlowFault[] {
     const mine = placesOf(around ?? s, a), own = s.squares.filter((q) => mine.includes(q));
     if (!mine.length) out.push({ ...a.at, warn: true, text: `"${a.name}" has no square: it will not be started.` });
     // one that remembers nothing must have the task before it at each call
-    if (a.memory === "call") for (const q of own) if (!q.shows.includes(s.input) && !s.arrows.some((x) => x.from === "start" && x.to === q.id && !s.arrows.some((y) => y.to === q.id && y.back)))
+    if (a.memory === "call") for (const q of own) if (!q.sees && !q.shows.includes(s.input) && !s.arrows.some((x) => x.from === "start" && x.to === q.id && !s.arrows.some((y) => y.to === q.id && y.back)))
       out.push({ ...q.at, warn: true, text: `"${a.name}" remembers nothing of earlier calls, and ${label(q)} does not show the input [${s.input}]: shows: [...] is all it knows of the task.` });
     const painted = a.kind === "claude" && s.parcels.find((p) => p.content.kind === "image" && s.arrows.some((x) => x.parcel === p.name && own.some((q) => q.id === x.from && !q.team)));
     if (painted) out.push({ ...a.at, warn: true, text: `"${a.name}" is to give pictures, [${painted.name}]: Claude makes them by code only (SVG, a script). Painted ones are made by codex and gemini.` });

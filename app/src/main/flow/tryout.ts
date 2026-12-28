@@ -5,13 +5,13 @@ import * as path from "path";
 import type { FlowCall, FlowFault, FlowFile, FlowKind, FlowParcel, FlowRemark, FlowRun, FlowScheme } from "../../flowTypes";
 import { entered, gateWay, knows, wrongPoints } from "./case";
 import { coverOf, pointLine } from "./caseWords";
-import { asked, begin, castOf, type Gift, give, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
-import { CODE, doneBy } from "./graph";
+import { asked, begin, castOf, type Gift, give, handed, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
+import { aiAt, CODE, doneBy } from "./graph";
 import { joined } from "./join";
 import type { Scheme } from "./scheme";
 import { foundBy, standIn } from "./toolSquare";
 import { faultLine, label, least } from "./words";
-import { callWords } from "./workerWords";
+import { callWords, onlyWords, spokenOf } from "./workerWords";
 
 /** A step of a script: who answers (its square's words or its name), what it gives; points: remarks on the work - of a program what it found, at a gate they choose the way; expect "refused": the
  *  check is to turn it down; checked: of a program, the names of the checks that were done, none: it could not look. */
@@ -47,6 +47,13 @@ class Stage {
 }
 /** What a square that sums up others gives, or what is wrong with their answers. */
 const summed = (s: FlowScheme, r: FlowRun, c: FlowCall): { value?: Gift; fault?: FlowFault } => { try { return { value: joined(s, r, c) }; } catch (e) { return { fault: { text: e instanceof Error ? e.message : String(e) } }; } };
+/** The call of one that sees only what it is handed, as it will read it: files under numbers, no names of others. */
+function onlyCall(s: FlowScheme, r: FlowRun, c: FlowCall, whole: FlowScheme, o: { note: string; refs: string[]; all: string[]; me: string }): string {
+  const dir = "<a folder of its own>", q = squareOf(s, c.square)!, job = spokenOf(`${aiAt(whole, q, o.me, s === whole ? undefined : s)?.prompt ?? ""}\n${q.what}`);
+  let n = 0;
+  const there = (f: string) => `${dir}/${++n}${path.extname(f)}`;
+  return onlyWords(s, r, c, dir, { ...o, stuff: handed(r, c).stuff.map((g) => ({ g, text: g.text, files: g.files.map((f) => ({ ...f, path: there(f.path) })), named: job.has(g.parcel) })), refs: o.refs.map(there), said: [], news: [] }, whole);
+}
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
 /** The scheme's own code on stand-ins, along the way straight down. */
@@ -85,7 +92,7 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
       if (showCalls && q.who && !q.code && !shown.has(q.id)) {
         shown.add(q.id);
         const all = castOf(q), cover = above ? "" : coverOf(s, r, { s, r }, c, all[0], { anew: true, file: `<the folder of the run>/case-${c.id}.md` }); // of a team: the one who gives, and another one
-        for (const me of all.slice(0, 2)) lines.push(`--- the first call of ${who}, as ${all.length > 1 ? me : "it"} reads it:\n${cut(callWords(s, r, c, "<the folder of the call>", { note, refs, all, me, cover }, scheme.scheme!), all.length > 1 ? 4500 : 2500)}\n---`);
+        for (const me of all.slice(0, 2)) lines.push(`--- the first call of ${who}, as ${all.length > 1 ? me : "it"} reads it:\n${cut(q.sees ? onlyCall(s, r, c, scheme.scheme!, { note, refs, all, me }) : callWords(s, r, c, "<the folder of the call>", { note, refs, all, me, cover }, scheme.scheme!), all.length > 1 ? 4500 : 2500)}\n---`);
       }
       // on it goes: down, whatever the code would have chosen on made-up data
       const down = outs.filter((p) => !back(c, p.name)), to = least(r, c.square, (down.length ? down : outs).map((p) => p.name)), on = outs.find((p) => p.name === to)!;

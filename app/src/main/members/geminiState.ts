@@ -9,7 +9,7 @@ import { tr } from "../core/strings";
 import { afterClaudeGit } from "../git/gitFetch";
 import { holdWrite, toMain } from "../git/holdWrites";
 import { hookToServer } from "../servers/toolAddress";
-import type { Member } from "../tabs/tabs";
+import { homeOf, type Member } from "../tabs/tabs";
 import { GEMINI_SERVER } from "./geminiProgram";
 import { takeLineLimits } from "./limits";
 import { cut, doingOfCommand, doingOfFocusTool, setMemberState, showMember, toolRuns } from "./memberState";
@@ -133,8 +133,8 @@ export async function geminiHook(m: Member, e: string, body: string): Promise<st
   m.eventAt = Date.now();
   if (e !== "pre" && e !== "post") return "";
   const name = String(j?.toolCall?.name ?? ""), args = j?.toolCall?.args && typeof j.toolCall.args === "object" ? j.toolCall.args : {};
-  const from = Date.now(), turn = m.turns, p = m.pty, file = typeof args.Path === "string" ? path.resolve(m.tab.home, args.Path) : undefined;
-  const command = typeof args.CommandLine === "string" ? `${typeof args.Cwd === "string" ? args.Cwd : m.tab.home}\n${args.CommandLine}` : undefined;
+  const from = Date.now(), turn = m.turns, p = m.pty, file = typeof args.Path === "string" ? path.resolve(homeOf(m), args.Path) : undefined;
+  const command = typeof args.CommandLine === "string" ? `${typeof args.Cwd === "string" ? args.Cwd : homeOf(m)}\n${args.CommandLine}` : undefined;
   if (e === "pre") {
     const why = await holdWrite(m, name, file, mine ? "" : conv, command);
     if (why) return JSON.stringify({ decision: "deny", reason: why });
@@ -143,7 +143,7 @@ export async function geminiHook(m: Member, e: string, body: string): Promise<st
   if (mine) { toolRuns(m, String(j?.toolCall?.id ?? ""), e === "pre" ? { ...doingOfGemini(name, args), ...(m.tab.thin && toMain(m.tab, file, command) ? { main: true } : {}) } : undefined); showMember(m); }
   if (e === "post" && name === "run_command") afterClaudeGit(m.tab);
   if ((EDITS.test(name) || name === "read_file") && typeof args.Path === "string" && !(e === "post" && j?.error)) {
-    const call = { tool_name: name === "read_file" ? "Read" : name === "edit_file" ? "Edit" : "Write", tool_input: { file_path: args.Path }, cwd: m.tab.home };
+    const call = { tool_name: name === "read_file" ? "Read" : name === "edit_file" ? "Edit" : "Write", tool_input: { file_path: args.Path }, cwd: homeOf(m) };
     await hookToServer(m.tab, e, call, JSON.stringify(call), Date.now() - from);
   }
   return "";

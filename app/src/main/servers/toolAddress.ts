@@ -14,7 +14,7 @@ import { takeStatusLine } from "../members/claudeStatusLine";
 import { helperMoves } from "../members/codexSessions";
 import { geminiHook, takeGeminiLine } from "../members/geminiState";
 import { tellPlace } from "../tabs/tabPlace";
-import { aiOf, type Member, projectDirs, type Tab, tabs } from "../tabs/tabs";
+import { aiOf, homeOf, type Member, projectDirs, type Tab, tabs } from "../tabs/tabs";
 import { acquireServer, type Server, servers } from "./servers";
 
 export let statusPort = 0;
@@ -123,8 +123,8 @@ export function folderAccess(m: Member, j: any): string {
   const tool = String(j?.tool_name ?? ""), edit = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool);
   if (!edit && !/^(Read|Glob|Grep)$/.test(tool)) return "";
   const raw = String(j?.tool_input?.file_path ?? j?.tool_input?.notebook_path ?? j?.tool_input?.path ?? "");
-  const abs = path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, raw || ".");
-  if (inFolder(m.tab.home, abs)) return "";
+  const abs = path.resolve(typeof j?.cwd === "string" ? j.cwd : homeOf(m), raw || ".");
+  if (inFolder(homeOf(m), abs)) return "";
   const [project, repo] = projectDirs(m), copy = m.tab.thin; // (a participant works in the project of its run and has no other)
   const at = [project, edit && copy ? undefined : repo].find((d) => !!d && inFolder(d, abs));
   if (!at || !inFolder(realPath(at), realPath(abs))) return "";
