@@ -33,10 +33,23 @@ export function thingsOf(g: FlowGiven): FlowSub[] {
   return names(lines).map((key, i) => ({ key, text: lines[i], files: [] }));
 }
 
-/** Does a line name this thing? A name stands there as a whole word; a number only where a thing is meant by it: at the beginning, or after its sign. */
+/** Words of the window's language that tell what a number beside them is: things ("part 7"), what it counts ("7 times"), how much ("to 7"). A star: the beginning of a word. run.ts gives them (this file knows nothing of Electron). */
+type Words = Record<"thing" | "count" | "much", string>;
+let words: () => Words = () => ({ thing: "", count: "", much: "" });
+export const readWith = (fn: () => Words) => { words = fn; };
+const anyOf = (l: string) => (l ? l.split(" ").map((x) => (x.endsWith("*") ? `${x.slice(0, -1)}\\p{L}*` : x)).join("|") : "(?!)");
+/** Does a line name this thing? A name stands there as a whole word. A number is a name only where a thing is meant by it: at the beginning, after its sign or a word for a thing ("part 7"), before a colon, as a file,
+ *  or written with a zero in front (07) - and never where it counts or measures (07 %, 7.5, 7 times, 12:07). */
 export function speaksOf(line: string, key: string): boolean {
-  const k = key.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return /^\d+$/.test(key.trim()) ? new RegExp(`(?:^[\\s\\[("«*_#-]*|[№#]\\s*)0*${Number(key)}(?![\\p{L}\\p{N}%]|[.,]\\d)`, "iu").test(line) : new RegExp(`(?<![\\p{L}\\p{N}_])${k}(?![\\p{L}\\p{N}_])`, "iu").test(line);
+  const k = key.trim();
+  if (!/^\d+$/.test(k)) return new RegExp(`(?<![\\p{L}\\p{N}_])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "iu").test(line);
+  const w = words(), n = Number(k), free = "(?<![\\p{L}\\p{N}]|\\p{N}[.,:/-])", end = `(?![\\p{L}\\p{N}]|[.,:/-]\\d|\\s*(?:%|(?:${anyOf(w.count)})(?!\\p{L})))`;
+  return [
+    `(?:^[\\s\\[("«*_#-]*|[№#]\\s*|(?<!\\p{L})(?:${anyOf(w.thing)})\\s+(?:\\d+\\s*(?:[,;&+]|\\p{L}{1,3}(?=\\s))\\s*)*)0*${n}${end}`, // ("parts 3, 5 and 7")
+    `${free}0+${n}${end}`,
+    `${free}(?<!(?<!\\p{L})(?:${anyOf(w.much)})\\s+)0*${n}\\s*:(?!\\d)`,
+    `${free}0*${n}\\.(?:png|jpe?g|webp|gif|svg|glb|gltf|obj|fbx|mp4|wav|txt|md)(?!\\p{L})`,
+  ].some((x) => new RegExp(x, "iu").test(line));
 }
 /** The lines meant for one thing of several: those that name it or none. What stands under a line that is only a heading ("07:") belongs to that thing, until the next name or an empty line. */
 export function linesFor(text: string, key: string, others: string[]): string[] {

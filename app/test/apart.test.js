@@ -270,6 +270,32 @@ test("the folder apart: what it made there itself is never taken for what it was
   dissolve(e, kept(3));
 });
 
+test("the folder apart: a very large copy redrawn in place, as long as before, is kept too; one left as it was is not", () => {
+  const { bring, dissolve } = main("flow/apart"), c = { id: 9 }, kept = path.join(tmp, "kept-large"), at = path.join(tmp, "src-large");
+  fs.mkdirSync(at, { recursive: true });
+  const [left, redrawn] = ["left.tga", "redrawn.tga"].map((n) => {
+    const f = path.join(at, n);
+    fs.closeSync(fs.openSync(f, "w"));
+    fs.truncateSync(f, 64 * 1024 ** 2 + 1);
+    fs.utimesSync(f, new Date(2026, 0, 1), new Date(2026, 0, 1));
+    return bring(c, f);
+  });
+  const fd = fs.openSync(redrawn, "r+");
+  fs.writeSync(fd, "other");
+  fs.closeSync(fd);
+  assert.equal(dissolve(c, kept), true);
+  assert.deepEqual([fs.existsSync(path.join(kept, path.basename(left))), fs.existsSync(path.join(kept, path.basename(redrawn)))], [false, true]);
+  for (const d of [at, kept]) fs.rmSync(d, { recursive: true, force: true });
+});
+
+test("a number names a thing where one is meant by it, not where it counts or measures", () => {
+  main("flow/run"); // (it brings the words)
+  const { speaksOf, linesFor } = main("flow/each");
+  for (const x of ["Часть 07:", "Для 07: темнее", "in part 7 there is a gap", "Parts 3, 7 and 9 are dark", "parts 3 and 7 lighter", "поправь 7.png", "the edge of 07 is rough", "№ 7", "part-07 is dark"]) assert.equal(speaksOf(x, "07"), true, x);
+  for (const x of ["светлее на 07 %", "7 % светлее", "a radius of 7,5", "7 times larger", "larger 7 times", "готово в 12:07", "к 28.07.2026", "scale it to 7: it is too small", "17 штук", "only 7 more"]) assert.equal(speaksOf(x, "07"), false, x);
+  assert.deepEqual(linesFor("Часть 07:\nсекрет\n\nвсем светлее на 07 %", "03", ["07"]), ["всем светлее на 07 %"]);
+});
+
 test("of what was said to several things at once each hears its own lines and those that name none", () => {
   const { linesFor } = main("flow/each"), all = ["01", "03", "07", "10"], of = (text, key) => linesFor(text, key, all.filter((x) => x !== key));
   const said = "brighter everywhere\n07:\n the secret\n another\n\n03 is fine, 10% larger\n10: larger";

@@ -40,7 +40,7 @@ import { caseView } from "./caseView";
 import { caseText, coverOf, pointLine, pointShort, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
-import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf } from "./each";
+import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf, readWith } from "./each";
 import { beside, drop, dropMade, keep, keepAlong, kindOf, lookOver, wholeWords } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
@@ -93,6 +93,7 @@ export interface Live {
   timer?: NodeJS.Timeout; soon?: NodeJS.Timeout;
 }
 // a call belongs to the scheme itself or to one thing of a "for each"
+readWith(() => ({ thing: tr("flow.thingWords"), count: tr("flow.countWords"), much: tr("flow.muchWords") }));
 const at = (l: Live, c: FlowCall) => partOf(l.s, l.r, c);
 const squareOfCall = (l: Live, c: FlowCall): FlowSquare => squareOf(at(l, c).s, c.square)!;
 const whoOf = (l: Live, c: FlowCall) => squareOfCall(l, c).who;

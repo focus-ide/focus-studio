@@ -82,6 +82,8 @@ const copied = (from: string): Buffer | undefined => (/\.(png|jpe?g)$/i.test(fro
 const namesIn = (dir: string) => { try { return fs.readdirSync(dir); } catch { return []; } };
 /** A number nothing there begins with, neither what it was handed nor what it made itself. */
 const next = (c: FlowCall) => Math.max(0, ...[...c.apart!.files.map((x) => x.as), ...namesIn(apartDir(c))].map((n) => parseInt(n, 10) || 0)) + 1;
+/** A fresh copy can be worked on (what was given once is read-only in the run) and bears the time of what it was made of: a later one tells that it was. */
+function freed(from: string, to: string) { const { atime, mtime } = fs.statSync(from); fs.chmodSync(to, 0o666); fs.utimesSync(to, atime, mtime); }
 /** A copy of a file, or of a folder with all that lies in it, under this name; the one that is there stays. */
 function put(c: FlowCall, from: string, as: string): string {
   const had = its(c, from), to = path.join(apartDir(c), had?.as ?? as);
@@ -91,8 +93,8 @@ function put(c: FlowCall, from: string, as: string): string {
     const plain = fs.statSync(from).isDirectory() ? undefined : copied(from);
     if (plain) fs.writeFileSync(to, plain); else {
       fs.cpSync(from, to, { recursive: true });
-      if (!fs.statSync(to).isDirectory()) fs.chmodSync(to, 0o666); // (what was given once is read-only in the run)
-      else for (const f of filesIn(to)) { const b = copied(path.join(to, f)); fs.chmodSync(path.join(to, f), 0o666); if (b) fs.writeFileSync(path.join(to, f), b); }
+      if (!fs.statSync(to).isDirectory()) freed(from, to);
+      else for (const f of filesIn(to)) { const b = copied(path.join(to, f)); freed(path.join(from, f), path.join(to, f)); if (b) fs.writeFileSync(path.join(to, f), b); }
     }
     if (!had) c.apart!.files.push({ path: from, as });
   } catch (e) { log(`workflow: a file does not come into the folder of call ${c.id}: ${e}`); }
@@ -149,14 +151,17 @@ export function givenBack(c: FlowCall, list: string[], callDir: string, was: Flo
 const filesIn = (dir: string, at = ""): string[] => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) => { const f = at ? `${at}/${e.name}` : e.name; return e.isDirectory() ? filesIn(dir, f) : [f]; });
 /** Where an AI finds what it had kept beside its work the last time. */
 export const BEFORE = "before";
-/** So large a copy is not read through to learn whether it was changed: its size and time tell. */
+/** So large a copy is not read through to learn whether it was changed: its size and its time tell. */
 const READ = 64 * 1024 ** 2;
+/** So exactly do all disks keep a file's time (ms). */
+const CLOCK = 2000;
 /** Has it worked on the copy it was handed? */
 function changed(from: string, to: string): boolean {
   try {
     const a = fs.statSync(from), b = fs.statSync(to), plain = copied(from);
     if (a.isDirectory() || !b.isFile()) return false;
-    return b.size !== (plain?.length ?? a.size) || (b.size <= READ && !(plain ?? fs.readFileSync(from)).equals(fs.readFileSync(to)));
+    if (b.size !== (plain?.length ?? a.size)) return true;
+    return plain || b.size <= READ ? !(plain ?? fs.readFileSync(from)).equals(fs.readFileSync(to)) : Math.abs(b.mtimeMs - a.mtimeMs) > CLOCK;
   } catch { return false; }
 }
 /** What it made in its folder besides, by the names under which that is kept, and where it lies: all but its tries and what it was handed and left as it was. What it had from before counts with it, unless it made that anew.
