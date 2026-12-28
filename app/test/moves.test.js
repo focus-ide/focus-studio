@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { test } = require("node:test");
-const { main, tmp, withGit } = require("./setup");
+const { addTab, main, tmp, withGit } = require("./setup");
 
 withGit();
 process.env.GIT_CONFIG_COUNT = "3"; // the person's own settings must not decide what these tests see
@@ -245,6 +245,48 @@ test("an idle copy takes another commit: a file git ignores in the way is moved,
   assert.equal(read(copy, "x.log"), "theirs\n");
   assert.equal(read(path.join(d, ".git", W.KEPT), "out"), "mine\n");
   assert.equal(read(path.join(d, ".git", W.KEPT), "x.log"), "mine\n");
+});
+
+test("a tab that looks at the main folder without a branch holds a move up only while it writes; then it is told, a participant of a run too", async () => {
+  const d = repo("looks"), { takeMain } = main("git/mainMove"), { holdWrite } = main("git/holdWrites"), { commandAt } = main("git/commandsAt");
+  write(d, { "a.txt": "a\n" });
+  save(d);
+  git(d, "branch", "side"); git(d, "branch", "next");
+  const x = addTab("look1", [["m1", "claude", "Ann"]]), t = addTab("look2", [["m1", "claude", "John"], ["m2", "codex", "Bob"], ["m3", "claude", "Elder"]]), [m, gpt, elder] = t.members, typed = [];
+  for (const y of [x, t]) Object.assign(y, { repo: d, project: d, thin: false });
+  x.branch = "side";
+  for (const o of [...x.members, ...t.members]) o.pty = { write: (s) => typed.push([o.id, s]), kill() {} };
+  t.members = [m, gpt]; t.workers = [elder];
+  elder.worker = { dirs: () => [d], lost: () => "", moved() {} };
+  const take = (b) => takeMain(x, d, b, undefined, async () => { x.branch = b; }), on = () => git(d, "branch", "--show-current").trim();
+  m.state = elder.state = "busy";
+  m.running = new Map([["1", { k: "edit", what: "a.txt" }]]);
+  assert.match((await take("side")).message, /Claude John of the tab .* is working in it now\. Wait until that work ends, or press Stop there/);
+  m.running.clear();
+  gpt.busy = true;
+  assert.match((await take("side")).message, /GPT Bob/); // no hook holds its edits back
+  gpt.busy = false;
+  elder.running = new Map([["1", { k: "run", what: "make" }]]);
+  assert.match((await take("side")).message, /Claude Elder .* on a step of a workflow.*Do not press Stop/);
+  elder.worker.dirs = () => []; // it sees only what it was handed: nothing of its is there
+  const over = commandAt(d, "Lamp", "Workflow (build)");
+  assert.match((await take("side")).message, /Workflow \(build\) .*Do not press Stop/);
+  over();
+  Object.assign(elder.worker, { dirs: () => [d] });
+  elder.running.clear();
+  assert.equal(on(), "main");
+  // both think: the move goes on, and they are told where they are
+  Object.assign(elder.worker, { dirs: () => [], lost: () => "branch main is in no folder" });
+  assert.equal((await take("side")).message, undefined);
+  assert.equal(on(), "side");
+  assert.match(await holdWrite(m, "Edit", path.join(d, "a.txt")), /it is on 'side' now/);
+  assert.match(typed.filter(([id]) => id === "m3").map(([, s]) => s).join(""), /'side' was switched to .* out of reach now.*branch main is in no folder/);
+  assert.match(await holdWrite(elder, "Edit", path.join(d, "a.txt")), /out of reach now/);
+  // a tab whose own branch lies there is not disturbed while it thinks
+  Object.assign(t, { branch: "side" });
+  assert.match((await take("next")).message, /Claude John/);
+  for (const y of [x, t]) main("tabs/tabs").tabs.delete(y.id);
+  for (let i = 0; i < 100; i++) try { fs.renameSync(d, `${d}-over`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } // (what git does after a move is over)
 });
 
 test("each file moved out of the way of a move cut short is known", () => {
