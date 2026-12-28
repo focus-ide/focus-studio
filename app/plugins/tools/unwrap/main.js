@@ -14,7 +14,7 @@ import { apart, known, lookers, plain, squares, tangents } from "./scene.js";
 import { angle, mesh } from "./surface.js";
 
 const CHECKS = ["stretch", "edges", "overlap", "padding", "small", "textures"], KNOWN = ["no-open", "glb.packed", "no-mesh", "external", "format", "invalid", "empty", "sparse", "no-pack", "no-cut"];
-/** So many triangles at a time: that takes a minute and a half and a gigabyte, more is refused before the work begins. */
+/** So many triangles at a time: a million takes some three minutes and a gigabyte and a half, more is refused before the work begins. */
 const MOST = 1.1e6;
 const round = (v, k = 1) => Number(v.toFixed(k));
 
