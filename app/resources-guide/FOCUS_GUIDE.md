@@ -943,7 +943,7 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   Files may be pasted into both fields or dropped on the square: the AIs get them with the words, a video with its frames and its sound.
 - The decision may also be told to an AI in the chat; it passes it on. How the run goes on is seen on the scheme, not in the chat: there stand only its end with the pictures it made, a square
   for which time decided, and what went wrong with the run itself.
-- **Participants** do not write in the chat and are not among its AIs. A click on its sign opens its console. When one asks a permission, the card
+- **Participants** do not write in the chat and are not among its AIs. A click on its round sign shows its model and how it does, with the button "Console". When one asks a permission, the card
   comes to the chat as for the other AIs. When one cannot go on, the AI that leads the run is told and answers it.
 - **Result.** The scheme ends with the block "Result". Before the run is over it says what is to come. Then it shows the main thing large: a model is turned with the mouse, a clip or a sound is played, a text is read there;
   a row under it holds the other things, a click shows one large. At the side: how the work got here, stage by stage, with the choices and corrections of the user, and the last word of the checkers (a click shows
