@@ -82,13 +82,13 @@ block.code.does(what, { run })                  // a square without an AI: your 
 block.code.reviews(what, { gives, tool | command | run })   // a program that only says what it found; an AI judges it, see "The case"
 block.code.gate(what, { back, on, tool | command | run })   // for facts: a failing test sends the work straight back, see "The case"
 block.join(what, { some, none, reject?, pass?, shows? }): Square   // a square without an AI that brings the answers of several checkers together, see "Squares without an AI"
-block.stage(name, (stage) => { ... }?): Stage   // the squares told after it, or in its function, are this stage; it has stage.ai(...) and stage.stage(...), see "Stages"
+block.stage(name, { sees? }?, (stage) => { ... }?): Stage   // the squares told after it, or in its function, are this stage; it has stage.ai(...) and stage.stage(...), see "Stages"
 block.result({ main, also? })                    // what the scheme shows at its end when the work is done, see "The result"
 flow.folder                                     // where the scripts and samples of the scheme lie, see "The scheme's own folder"
 block.arrow(from, to, parcel, options?)
-block.each(name, { of, item?, atOnce? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
+block.each(name, { of, item?, atOnce?, sees? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
 
-participant.does(what, { shows? }): Square      // one thing it does; an AI may have several squares where it lives, it remembers all its calls
+participant.does(what, { shows?, sees? }): Square   // one thing it does; an AI may have several squares where it lives, it remembers all its calls; sees: "only": see "A step that sees only what it is handed"
 square.onCall(async (call) => note)             // your code before the call; squares of AIs only
 square.onGive(async (call, given) => complaint) // your code on what was given, by an AI or by the user
 
@@ -171,8 +171,34 @@ Settle an AI in the narrowest block in which it is needed; one that is needed in
   When the work comes back it is the same AI, in the same conversation. (With `memory: "call"` or `"item"` each call or thing is a new one, wherever it lives.)
 - It knows nothing of what was done elsewhere but what its calls bring: the parcels and `shows`.
 - A square out of its reach is an error, which names the block to declare it in.
+- What the user says to the whole run, the versions of the work and the remarks on it reach every AI, wherever it lives ("The case"). A square that is not to have them says `sees: "only"`.
 - In blocks side by side two AIs may have one name: they are two, each with its own prompt and conversation. Where one lives within the reach of the other they need different names.
 - The user sees each AI as an oval: in the head of the outer block, or under the head of its open stage, at the left side. It is dimmed once it has done its part.
+
+## A step that sees only what it is handed
+
+Every participant knows the case: the task, the user's words, the versions, the remarks. Some work needs one who does not: a description of a picture by somebody who has not read what it was drawn from, a judge who is not told what the work was meant to be,
+a chain in which each hands on only what it made itself. Such a square says `sees: "only"`; a stage or a "for each" says it for all the AIs in it.
+
+```ts
+const line = block.input("Line", { text: true }), drawn = block.parcel("Drawing", { files: 1, kind: "image" }), told = block.parcel("Description", { text: true }), again = block.parcel("Second drawing", { files: 1, kind: "image" });
+const anna = block.ai("codex", { name: "Anna", prompt: "Draw what the line says." }).does("draws the line");
+const vera = block.ai("claude", { name: "Vera", prompt: "Describe the picture in one sentence." }).does("describes the picture", { sees: "only" });
+const boris = block.ai("codex", { name: "Boris", prompt: "Draw what the description says." }).does("draws by the description", { sees: "only" });
+```
+
+- It gets: its `prompt` and `what`, the parcels that came, those in its `shows`, what `onCall` adds, what the user says in the chat of that very square, and the answer of the one who leads to its question. When the work comes back, its own last work too, and the words of whoever returned it.
+- It does not get: the task and the words to all, versions and remarks, who gave the material, in which round, the names of the workflow, its stages and other participants. A parcel that came is called by its name only when its own prompt or `what` names it, `[Description]`;
+  otherwise it is "MATERIAL 1". Of answers brought together by `join` it reads the words, without the names of the checkers. In a "for each" a thing that comes back is told what was said of it, not of the others.
+- It works in an empty folder of its own, not in that of the tab and not in the project. What it is handed lies there as copies under numbers, `1.png`, `2.md`; a `.gltf` or `.obj` with its files in a folder, `3/`. Files named by their paths in its prompt, in a note of `onCall` or by the user in its chat come along too.
+  What it gives is kept in the folder of the call as always; the folder of its own is deleted once the call is over.
+- Every call is a new conversation. `memory` is left out or `"call"`; a participant that also does squares which see everything has to say `memory: "call"`.
+- As a judge it gives remarks on what lies before it, each time all that it sees; it does not close those of others.
+- A parcel with `folder: true` can neither come to it nor be given by it: a folder is read where it lies.
+- Focus takes the words out of `.png` and `.jpg` that programs write into them. What stands inside of a `.blend`, a PDF, a DOCX (names, the author, paths) stays there: hand over a picture or a text when that matters.
+- Your own code decides what `onCall` and `onGive` say to it: what they take from `call.last(...)` it reads.
+- It is not a lock: Focus gives it nothing more and names no place where the rest lies, but the programs of the AIs can read the disk. The user's own general rules for these programs hold for it as well.
+- On the scheme it has a small lock. When it asks the one who leads, the question says that the step is closed: answer it without telling where the material comes from or what others were told.
 
 ## How a run goes
 

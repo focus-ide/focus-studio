@@ -84,11 +84,14 @@ interface Stage {
   /** An AI that lives here: it works in this stage and in those inside of it, nowhere else. */
   ai(kind: "claude" | "codex" | "gemini", options: AiOptions): Participant<AiSquare>;
   /** A stage inside of this one, told as block.stage is. Up to three deep. */
-  stage(name: string): Stage;
+  stage(name: string, options?: Sees): Stage;
   stage<T>(name: string, tell: (stage: Stage) => T): T extends void ? Stage : T;
+  stage<T>(name: string, options: Sees, tell: (stage: Stage) => T): T extends void ? Stage : T;
 }
 
-interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[] }): S }
+/** sees: "only": the AI, or every AI of the stage or the "for each", is handed what came, what is in its shows and what the user says in its own chat, and nothing else of the run; each call is a new conversation in a folder apart. */
+interface Sees { sees?: "only" }
+interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[] } & Sees): S }
 interface TeamOptions {
   /** Who hands over the common result; the first one without it. */
   gives?: Participant<AiSquare>;
@@ -106,7 +109,7 @@ interface AiOptions {
   model?: string;
   effort?: string;
   tier?: "fast" | "balanced" | "strong";
-  /** "call": each call is a new conversation. */
+  /** "call": each call is a new conversation; the only one that goes with sees: "only". */
   memory?: "run" | "call" | "item";
   /** So many of it work side by side in a "for each"; not for those of one.ai. */
   copies?: number;
@@ -151,9 +154,10 @@ interface Block {
   /** Without an AI: one answer of every square that leads to it, their words together under their names. */
   join(what: string, options: JoinOptions): Square;
   /** The squares told after it belong to this stage, until the next one: the scheme shows the stages, each opens while its work goes on. */
-  stage(name: string): Stage;
+  stage(name: string, options?: Sees): Stage;
   /** ... or those told in the function; what it returns comes out. */
   stage<T>(name: string, tell: (stage: Stage) => T): T extends void ? Stage : T;
+  stage<T>(name: string, options: Sees, tell: (stage: Stage) => T): T extends void ? Stage : T;
   input(name: string, content?: Content): Parcel;
   parcel(name: string, content?: Content): Parcel;
   /** Remarks on a work: whoever judges it gives them, each is followed until it is settled. */
@@ -166,7 +170,7 @@ interface Block {
   /** What the frame shows when the work is done: the main thing, large, and what stands beside it. Without it Focus finds them itself. */
   result(options: { main: Parcel; also?: Parcel[] }): void;
   /** A small scheme for every file, or every line, of a parcel. all: what came out of them, in order. */
-  each(name: string, options: { of: Parcel; item?: string; atOnce?: number }, tell: (one: One) => void): Square & { readonly all: Parcel };
+  each(name: string, options: { of: Parcel; item?: string; atOnce?: number } & Sees, tell: (one: One) => void): Square & { readonly all: Parcel };
 }
 interface Flow {
   block(name: string): Block;

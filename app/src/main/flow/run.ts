@@ -1479,7 +1479,7 @@ async function giveIt(id: string, by: string, call: number, g: Parameters<typeof
   const { home } = l.tab, painted = m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : [], apart = only(l, c) ? apartDir(c) : undefined, x = apart ? parcelOf(p.s, g.parcel) : undefined;
   // (what it gives out of its folder apart is kept in the folder of the call: its words name it there)
   const gift = !apart ? g : { ...g, text: g.text.split(apart).join(callDir(l, c)), files: givenBack(c, g.files, callDir(l, c), x && asked(p.s, p.r, x, c)?.was.files) };
-  const why = await take(l, c, gift, { only: [...(apart ? [apart, l.dir, ...c.apart!.files.map((f) => f.path)] : [home, ...dirsOf(l)]), ...painted].filter(Boolean), who: as(m), ...(apart ? { from: apart } : {}) });
+  const why = await take(l, c, gift, { only: [...(apart ? [apart, callDir(l, c), ...c.apart!.files.map((f) => f.path)] : [home, ...dirsOf(l)]), ...painted].filter(Boolean), who: as(m), ...(apart ? { from: apart } : {}) });
   return why ? (why.startsWith("Not taken") ? why : `Not taken. ${why}`) : `Taken: [${g.parcel}].${l.unsaved ? UNSAVED : ""} End your turn now, without a summary.`;
 }
 /** A parcel of the user's square as they know it: by its button. */
