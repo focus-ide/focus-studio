@@ -17,6 +17,7 @@ import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./
 import { aiDisc, CODE, DONE, type Hue, hueOf, signDisc, STAGE_HUE, YOU, youDisc } from "./flowDiscs.js";
 import { type Draft, Drafts } from "./flowDrafts.js";
 import { type Disc, type FlowPlan, lie, type Size, type Stroke } from "./flowLayout.js";
+import { lookAt, slide } from "./flowSlide.js";
 import { Made } from "./flowMade.js";
 import { Fold, MOVE_MS, type Moving, still } from "./flowMoves.js";
 import { givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, took } from "./flowParts.js";
@@ -506,6 +507,7 @@ export class FlowFrame {
       el.style.setProperty("--c", back ? (over(n.ids) ? BACK_USED : BACK) : hues.get(line.from)![0]);
       if (a.rounds) el.title = n.past ? t("flow.after", { no: a.rounds }) : t("flow.valve", { n: Math.min(used(a), a.rounds), no: a.rounds, to: this.valveTo(s, a.id) });
       el.classList.toggle("dim", !!r && !over(n.ids));
+      el.dataset.name = n.key;
       names.set(n.key, el);
     }
     for (const x of sc.heads) titles.set(x.stage.name, this.stageTitle(x, s, r, states.get(x.stage.name)!));
@@ -538,14 +540,20 @@ export class FlowFrame {
       const blocks = new Map<string, string[]>(), own = new Map([...quiet].map((id) => [id, parts.get(id)!.offsetWidth + 1]));
       for (const [id] of sc.rows.filter((row) => row.length === 1)) { const at = sc.heads.filter((x) => x.steps.includes(id)).at(-1)?.stage.name ?? ""; blocks.set(at, [...(blocks.get(at) ?? []), id]); }
       for (const row of [...blocks.values(), ...sc.rows.filter((x) => x.length > 1 && x.every((id) => quiet.has(id)))]) { const all = row.filter((id) => quiet.has(id)), wide = Math.min(CALM[1], Math.max(CALM[0], ...all.map((id) => own.get(id)!))); for (const id of all) calm.set(id, wide); }
+      const wide = new Map([...parts.keys()].map((id) => [id, widthOf(id, how, grown(id))]));
       for (const [id, el] of parts) {
-        const { kind, of } = sizes.get(id)!, share = grown(id), w = widthOf(id, how, share), low = kind === "low";
+        const { kind, of } = sizes.get(id)!, w = wide.get(id)!, low = kind === "low";
         el.style.width = low && of === 1 ? "max-content" : `${w}px`;
         el.style.maxWidth = low ? `${how.mid}px` : "";
         el.style.minHeight = "";
-        el.style.setProperty("--share", String(share));
+        el.style.setProperty("--share", String(grown(id)));
         el.classList.toggle("slim", !low && w < 350);
-        const made = this.mades.get(el), from = low ? 0 : wordsFrom(el);
+        el.classList.toggle("tight", !low && w < 430);
+      }
+      // (asked of all of them at once: a question after every change would lay out the whole drawing each time)
+      const begins = new Map([...parts].map(([id, el]) => [id, sizes.get(id)!.kind === "low" ? 0 : wordsFrom(el)]));
+      for (const [id, el] of parts) {
+        const { kind } = sizes.get(id)!, w = wide.get(id)!, low = kind === "low", made = this.mades.get(el), from = begins.get(id)!;
         made?.fit(low ? 220 : w, from);
         // the words by the room they have: three lines of them
         const line = el.querySelector<HTMLElement>(":scope > .flow-top .flow-saying");
@@ -768,6 +776,7 @@ export class FlowFrame {
    *  all else, in a part of its own: what goes along with the view gets a layer, and all that lies over it would get one too. */
   private groundOf({ stage: x, deep }: Head): { el: HTMLElement; side: HTMLElement } {
     const cls = deep ? " deep" : "", el = h("div", `flow-zone${cls}`), edge = h("div", "flow-zedge"), side = h("div", `flow-zside${cls}`), b = named(h("button", "flow-zfold"), t("flow.stageFold", { name: x.name }));
+    el.dataset.zone = x.name;
     b.innerHTML = sign("fold");
     b.setAttribute("aria-expanded", "true");
     edge.title = b.title;
@@ -834,6 +843,8 @@ export class FlowFrame {
   private settle() {
     if (!this.settling) this.settling = requestAnimationFrame(() => {
       this.settling = 0;
+      const more = this.slides - performance.now(); // (not while its parts are on their way)
+      if (more > 0) { this.settling = 1; window.setTimeout(() => { this.settling = 0; this.settle(); }, more); return; }
       if (this.stale || !this.canvas.isConnected) return;
       // a picture above has come or gone: what is looked at stays where it is, before all the step that waits for the user
       const was = this.standing(), yours = new Set(this.yours().map((x) => x.q.id)), keep = this.nearest(was, (id) => yours.has(id)) ?? this.nearest(was);
@@ -849,6 +860,8 @@ export class FlowFrame {
     return [...was].filter(([id, b]) => id !== "end" && of(id) && b.bottom > view.top + 40 && b.top < view.bottom).sort((a, b) => far(a[1]) - far(b[1]))[0]?.[0];
   }
   private settling = 0;
+  /** Until then the parts slide to their places. */
+  private slides = 0;
 
   /** The AIs at a call of a square. */
   private castAt(q: FlowSquare, c: FlowCall | undefined, thing?: Inside): Hand[] {
@@ -1142,13 +1155,18 @@ export class FlowFrame {
     const at = document.activeElement as HTMLElement | null, eye = this.eye, sel = at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : undefined;
     const lines = Array.from(this.canvas.querySelectorAll<HTMLElement>("textarea, .voice-ghost"), (x) => [x, x.scrollTop] as const).filter(([, y]) => y);
     const s = getSelection(), marked = s?.type === "Range" && s.anchorNode && s.focusNode && this.canvas.contains(s.anchorNode) && !sel ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] as const : undefined;
-    const view = this.scroll.getBoundingClientRect(), was = this.stale ? new Map<string, DOMRect>() : this.standing(), keep = by ?? this.nearest(was);
+    const look = this.stale ? undefined : lookAt(this.canvas), was = this.stale ? new Map<string, DOMRect>() : this.standing(), keep = by ?? this.nearest(was);
     this.draw();
     if (marked?.[0].isConnected && marked[2].isConnected) s!.setBaseAndExtent(...marked);
     this.look(eye);
-    const now = this.standing(), from = keep && was.get(keep), to = keep && now.get(keep);
-    if (from && to && Math.abs(to.top - from.top) > 1 && !this.scroll.classList.contains("fits-y")) this.scroll.scrollTop += to.top - from.top;
-    this.slide(was);
+    const now = this.standing(), ground = by?.startsWith(`${STAGE}/`) ? by.slice(STAGE.length + 1) : undefined, zone = ground && this.canvas.querySelector<HTMLElement>(`:scope > [data-zone="${CSS.escape(ground)}"]`);
+    // (of a stage its ground and its card are one and the same thing; one folded far below its beginning leaves its card in sight)
+    const from = (ground && look?.zones.get(ground)?.box) || (keep && was.get(keep)), to = zone ? zone.getBoundingClientRect() : keep && now.get(keep), view = this.scroll.getBoundingClientRect();
+    if (from && to && (ground || !this.scroll.classList.contains("fits-y"))) {
+      const off = to.top - (ground && !zone ? Math.max(from.top, Math.min(view.top + 12, from.bottom - to.height)) : from.top);
+      if (Math.abs(off) > 1) this.scroll.scrollTop += off;
+    }
+    if (look && slide(this.canvas, view, look)) this.slides = performance.now() + MOVE_MS + 40;
     // (the user's step that comes into view is held to while its pictures still load)
     if (this.sought && Date.now() < this.sought.until) this.sought.show(); else this.sought = undefined;
     for (const [x, y] of lines) x.scrollTop = y;
@@ -1156,20 +1174,6 @@ export class FlowFrame {
   }
   /** Where the parts are seen now. */
   private standing() { return new Map(Array.from(this.canvas.querySelectorAll<HTMLElement>(":scope > [data-part]"), (el) => [el.dataset.part!, el.getBoundingClientRect()] as const)); }
-  private slide(was: Map<string, DOMRect>) {
-    if (still.matches || !was.size) return;
-    let moved = false;
-    const view = this.scroll.getBoundingClientRect();
-    for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement>(":scope > [data-part]"))) {
-      const a = was.get(el.dataset.part!), b = el.getBoundingClientRect(), seen = (x: DOMRect) => x.bottom > view.top && x.top < view.bottom;
-      if (!a) { moved = true; if (seen(b)) el.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: getComputedStyle(el).opacity, transform: "none" }], { duration: MOVE_MS, easing: "ease-out" }); continue; }
-      const dx = a.left + a.width / 2 - b.left - b.width / 2, dy = a.top - b.top;
-      if (Math.abs(dx) + Math.abs(dy) < 3 || (!seen(a) && !seen(b))) continue;
-      moved = true;
-      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: MOVE_MS, easing: "cubic-bezier(.3,0,.2,1)" });
-    }
-    if (moved) for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement | SVGElement>(":scope > .flow-lines, :scope > :is(.flow-zone, .flow-zside), :scope > .flow-par"))) el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: getComputedStyle(el).opacity }], { duration: MOVE_MS + 120 });
-  }
 
   // ---- what a click opens ----
 

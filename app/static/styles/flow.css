@@ -72,6 +72,10 @@
 .flow-scroll { background: radial-gradient(62% 48% at 24% 22%, rgba(31, 92, 100, .42) 0, transparent 72%), radial-gradient(58% 54% at 88% 60%, rgba(84, 44, 98, .40) 0, transparent 72%), radial-gradient(72% 36% at 40% 106%, rgba(104, 60, 34, .36) 0, transparent 74%), rgba(11, 16, 24, .84); }
 .flow-pane .flow-canvas > *, .flow-pane .flow-inside > * { position: absolute; box-sizing: border-box; }
 .flow-pane .flow-canvas > .flow-empty { position: static; }
+/* what has just gone from the drawing (flowSlide.ts) */
+.flow-past { left: 0; top: 0; height: 0; transform-origin: 0 0; pointer-events: none; } .flow-pane .flow-past > * { position: absolute; box-sizing: border-box; }
+.flow-past > .opened { background: none; border-color: transparent; box-shadow: none; } .flow-past > .opened .flow-t { visibility: hidden; } /* (its ground and its name are the open stage's already) */
+.flow-ground:has(.flow-past) { overflow: clip; } /* (it does not make what can be scrolled larger) */
 .flow-lines { left: 0; top: 0; pointer-events: none; overflow: visible; }
 .flow-line { fill: none; }
 .flow-line path { stroke-linecap: butt; }
@@ -130,7 +134,7 @@ button.flow-disc { cursor: pointer; } button.flow-disc:hover { background: linea
 .flow-sq.slim { --d: 58px; border-radius: 24px; }
 /* nothing to show yet, not at work: as small as its words */
 .flow-sq.calm { --d: 50px; min-height: 64px; border-radius: 22px; }
-.flow-sq.fold { --d: 60px; } .flow-sq.fold.calm { --d: 50px; } .flow-sq.fold.now { --d: 82px; min-height: 116px; }
+.flow-sq.fold { --d: 60px; } .flow-sq.fold.calm { --d: 50px; } .flow-sq.fold.now { --d: 82px; min-height: 116px; } .flow-sq.fold.tight { --d: 48px; } .flow-sq.fold.now.tight { --d: 56px; } /* (room for the name) */
 .flow-top { position: relative; flex: 1 0 auto; display: flex; align-items: center; gap: 18px; min-width: 0; padding-right: 22px; }
 .flow-body { flex: 1; min-width: 0; padding: 14px 0 14px calc(var(--d) * (.58 + (var(--n) - 1) * .86) + 18px); display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .flow-slim .flow-body, .flow-sq.slim .flow-body { padding-left: calc(var(--d) * (.58 + (var(--n) - 1) * .86) + 13px); }
