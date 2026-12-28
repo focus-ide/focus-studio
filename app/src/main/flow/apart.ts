@@ -11,13 +11,28 @@ import { log } from "../core/log";
 import { TRIES } from "./tidy";
 
 const root = () => path.join(app.getPath("userData"), "apart");
-/** One that nobody came back to for so long (a run that was interrupted for good, a tab that was deleted) is deleted. */
-const OLD_MS = 30 * 24 * 3600_000;
+/** Which run each of them belongs to, by its folder: beside them, where nobody who works in one sees it. One whose run is no longer there (its tab was deleted) goes after so long. */
+const listed = () => path.join(root(), "runs.json"), OLD_MS = 30 * 24 * 3600_000;
+const runsOf = (): Record<string, string> => { try { return JSON.parse(fs.readFileSync(listed(), "utf8")); } catch { return {}; } };
 let swept = false;
 function sweepOld() {
   if (swept) return;
   swept = true;
-  try { for (const n of fs.readdirSync(root())) { const d = path.join(root(), n); if (Date.now() - fs.statSync(d).mtimeMs > OLD_MS) fs.rmSync(d, { recursive: true, force: true }); } } catch { /* none yet, or held: the next time */ }
+  const runs = runsOf();
+  try {
+    for (const n of fs.readdirSync(root())) {
+      const d = path.join(root(), n), st = fs.statSync(d);
+      if (st.isDirectory() && !(runs[n] && fs.existsSync(runs[n])) && Date.now() - st.mtimeMs > OLD_MS) fs.rmSync(d, { recursive: true, force: true });
+    }
+    const left = Object.entries(runs).filter(([n]) => fs.existsSync(path.join(root(), n)));
+    if (left.length < Object.keys(runs).length) fs.writeFileSync(listed(), JSON.stringify(Object.fromEntries(left)));
+  } catch { /* none yet, or held: the next time */ }
+}
+/** The folder of this call belongs to the run that lies there. */
+export function belongs(c: FlowCall, run: string) {
+  const dir = apartDir(c), runs = runsOf();
+  if (runs[path.basename(dir)] === run) return;
+  try { fs.writeFileSync(listed(), JSON.stringify({ ...runs, [path.basename(dir)]: run })); } catch (e) { log(`workflow: the folder of call ${c.id} is not listed: ${e}`); }
 }
 /** The folder of a call; it is made when it is not there. */
 export function apartDir(c: FlowCall): string {
@@ -64,16 +79,22 @@ function turnOf(part: Buffer): number {
 }
 const copied = (from: string): Buffer | undefined => (/\.(png|jpe?g)$/i.test(from) ? wordless(fs.readFileSync(from)) : undefined);
 
-const next = (c: FlowCall) => Math.max(0, ...c.apart!.files.map((x) => parseInt(x.as, 10) || 0)) + 1;
+const namesIn = (dir: string) => { try { return fs.readdirSync(dir); } catch { return []; } };
+/** A number nothing there begins with, neither what it was handed nor what it made itself. */
+const next = (c: FlowCall) => Math.max(0, ...[...c.apart!.files.map((x) => x.as), ...namesIn(apartDir(c))].map((n) => parseInt(n, 10) || 0)) + 1;
 /** A copy of a file, or of a folder with all that lies in it, under this name; the one that is there stays. */
 function put(c: FlowCall, from: string, as: string): string {
-  const to = path.join(apartDir(c), as);
-  if (!its(c, from)) c.apart!.files.push({ path: from, as });
-  if (fs.existsSync(to)) return to;
+  const had = its(c, from), to = path.join(apartDir(c), had?.as ?? as);
+  if (had && fs.existsSync(to)) return to;
   try {
     fs.mkdirSync(path.dirname(to), { recursive: true });
     const plain = fs.statSync(from).isDirectory() ? undefined : copied(from);
-    if (plain) fs.writeFileSync(to, plain); else { fs.cpSync(from, to, { recursive: true }); if (!fs.statSync(to).isDirectory()) fs.chmodSync(to, 0o666); } // (what was given once is read-only in the run)
+    if (plain) fs.writeFileSync(to, plain); else {
+      fs.cpSync(from, to, { recursive: true });
+      if (!fs.statSync(to).isDirectory()) fs.chmodSync(to, 0o666); // (what was given once is read-only in the run)
+      else for (const f of filesIn(to)) { const b = copied(path.join(to, f)); fs.chmodSync(path.join(to, f), 0o666); if (b) fs.writeFileSync(path.join(to, f), b); }
+    }
+    if (!had) c.apart!.files.push({ path: from, as });
   } catch (e) { log(`workflow: a file does not come into the folder of call ${c.id}: ${e}`); }
   return to;
 }
@@ -103,7 +124,7 @@ export function bringAll(c: FlowCall, files: FlowFile[]): FlowFile[] {
     for (const f of files) if (!nameThere(c, f.path)) put(c, f.path, `${no}/${f === whole ? `${no}${path.extname(f.path).toLowerCase()}` : inFolder(top, f.path) ? path.relative(top, f.path).replace(/\\/g, "/") : path.basename(f.path)}`);
   }
   return files.map((f) => {
-    const to = bring(c, f.path), beside = (x: string, end: string) => put(c, x, nameThere(c, x) ?? `${bare(to)}${end}`);
+    const to = bring(c, f.path), beside = (x: string, end: string) => { const had = nameThere(c, x), as = `${bare(to)}${end}`; return put(c, x, had ?? (fs.existsSync(path.join(apartDir(c), as)) ? `${next(c)}${end}` : as)); };
     return { ...f, name: path.basename(to), path: to, ...(f.frames ? { frames: { ...f.frames, path: beside(f.frames.path, "-frames") } } : {}), ...(f.sound ? { sound: { path: beside(f.sound.path, "-sound.wav") } } : {}) };
   });
 }
@@ -124,27 +145,50 @@ export function givenBack(c: FlowCall, list: string[], callDir: string, was: Flo
   });
 }
 
-/** What was made in a folder beside what it was handed and its tries, top names only. */
-const own = (dir: string, not: Set<string>) => { try { return fs.readdirSync(dir).filter((n) => n !== TRIES && n !== BEFORE && !not.has(n.toLowerCase())); } catch { return []; } };
-const handed = (c: FlowCall) => new Set((c.apart?.files ?? []).map((x) => x.as.split(/[\\/]/)[0].toLowerCase()));
-/** So many things it has made there so far. */
-export const madeThere = (c: FlowCall): number => (c.apart ? own(path.join(root(), c.apart.name), handed(c)).length : 0);
+/** The files of a folder and of all in it, by their ways from it. */
+const filesIn = (dir: string, at = ""): string[] => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) => { const f = at ? `${at}/${e.name}` : e.name; return e.isDirectory() ? filesIn(dir, f) : [f]; });
 /** Where an AI finds what it had kept beside its work the last time. */
 export const BEFORE = "before";
+/** So large a copy is not read through to learn whether it was changed: its size and time tell. */
+const READ = 64 * 1024 ** 2;
+/** Has it worked on the copy it was handed? */
+function changed(from: string, to: string): boolean {
+  try {
+    const a = fs.statSync(from), b = fs.statSync(to), plain = copied(from);
+    if (a.isDirectory() || !b.isFile()) return false;
+    return b.size !== (plain?.length ?? a.size) || (b.size <= READ && !(plain ?? fs.readFileSync(from)).equals(fs.readFileSync(to)));
+  } catch { return false; }
+}
+/** What it made in its folder besides, by the names under which that is kept, and where it lies: all but its tries and what it was handed and left as it was. What it had from before counts with it, unless it made that anew.
+ *  look: into the copies too, to see whether they were worked on. */
+function own(c: FlowCall, look = true): Map<string, string> {
+  const dir = path.join(root(), c.apart!.name), out = new Map<string, string>(), had = new Map(c.apart!.files.map((x) => [x.as.replace(/\\/g, "/").toLowerCase(), x.path])), tops = new Set([...had.keys()].map((x) => x.split("/")[0]));
+  for (const n of namesIn(dir)) {
+    if (n === TRIES || n === BEFORE) continue;
+    if (!tops.has(n.toLowerCase())) { out.set(n, path.join(dir, n)); continue; }
+    if (had.has(n.toLowerCase())) { if (look && changed(had.get(n.toLowerCase())!, path.join(dir, n))) out.set(n, path.join(dir, n)); continue; }
+    for (const f of filesIn(dir, n)) { const from = had.get(f.toLowerCase()); if (!from || (look && changed(from, path.join(dir, f)))) out.set(f, path.join(dir, f)); }
+  }
+  for (const n of namesIn(path.join(dir, BEFORE))) if (!out.has(n)) out.set(n, path.join(dir, BEFORE, n));
+  return out;
+}
+/** So many things it has made there so far. */
+export const madeThere = (c: FlowCall): number => (c.apart ? [...own(c, false).values()].filter((f) => !inFolder(path.join(root(), c.apart!.name, BEFORE), f)).length : 0);
 /** What the same AI kept beside its work in an earlier call comes along when the work comes back to it. given: names of files that were given then. */
 export function bringBefore(c: FlowCall, was: FlowCall, callDir: string, given: string[]): string | undefined {
-  const from = was.apart ? path.join(root(), was.apart.name) : callDir, to = path.join(apartDir(c), BEFORE), names = own(from, new Set([...handed(was), ...given.map((n) => n.toLowerCase())]));
+  const to = path.join(apartDir(c), BEFORE), not = new Set(given.map((n) => n.toLowerCase()));
   if (fs.existsSync(to)) return to;
-  if (!names.length) return undefined;
-  try { for (const n of names) fs.cpSync(path.join(from, n), path.join(to, n), { recursive: true }); } catch (e) { log(`workflow: what lay beside the work does not come into the folder of call ${c.id}: ${e}`); }
+  const all = [...(was.apart ? own(was) : new Map(namesIn(callDir).filter((n) => n !== TRIES).map((n) => [n, path.join(callDir, n)])))].filter(([n]) => !not.has(n.toLowerCase()));
+  if (!all.length) return undefined;
+  try { for (const [n, f] of all) fs.cpSync(f, path.join(to, n), { recursive: true }); } catch (e) { log(`workflow: what lay beside the work does not come into the folder of call ${c.id}: ${e}`); }
   return to;
 }
 /** The call is over: what it made besides goes into its folder in the run, tries and copies are deleted with the folder. false: a program still holds it. */
 export function dissolve(c: FlowCall, callDir: string): boolean {
   const dir = path.join(root(), c.apart!.name);
   try {
-    for (const n of own(dir, handed(c))) {
-      const from = path.join(dir, n), to = path.join(callDir, n);
+    for (const [n, from] of own(c)) {
+      const to = path.join(callDir, n);
       if (!fs.existsSync(to)) fs.cpSync(from, to, { recursive: true }); // (what was given lies there under its name already)
       fs.rmSync(from, { recursive: true, force: true });
     }

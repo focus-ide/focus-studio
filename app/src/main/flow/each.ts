@@ -33,11 +33,27 @@ export function thingsOf(g: FlowGiven): FlowSub[] {
   return names(lines).map((key, i) => ({ key, text: lines[i], files: [] }));
 }
 
+/** Does a line name this thing? A name stands there as a whole word; a number only where a thing is meant by it: at the beginning, or after its sign. */
+export function speaksOf(line: string, key: string): boolean {
+  const k = key.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return /^\d+$/.test(key.trim()) ? new RegExp(`(?:^[\\s\\[("«*_#-]*|[№#]\\s*)0*${Number(key)}(?![\\p{L}\\p{N}%]|[.,]\\d)`, "iu").test(line) : new RegExp(`(?<![\\p{L}\\p{N}_])${k}(?![\\p{L}\\p{N}_])`, "iu").test(line);
+}
+/** The lines meant for one thing of several: those that name it or none. What stands under a line that is only a heading ("07:") belongs to that thing, until the next name or an empty line. */
+export function linesFor(text: string, key: string, others: string[]): string[] {
+  let of: boolean | undefined, fresh = false;
+  return text.split(/\r?\n/).filter((line) => {
+    if (!line.trim()) { if (!fresh) of = undefined; return false; }
+    const mine = speaksOf(line, key), other = others.some((o) => speaksOf(line, o));
+    fresh = (mine || other) && /:\s*[*_]*\s*$/.test(line);
+    if (mine || other) { of = fresh ? mine : undefined; return mine; }
+    return of ?? true;
+  });
+}
 /** What was said to one thing of several that came back, for a scheme inside that sees only what it was handed: the remarks on it and the lines that name no other thing. */
 function wordsTo(s: FlowScheme, r: FlowRun, back: FlowGiven, key: string, others: string[]): string {
-  const all = behindJoin(s, r, back) ?? [back], has = (line: string, name: string) => line.toLowerCase().includes(name.toLowerCase());
-  const lines = all.flatMap((g) => [...[g.quote ?? "", g.text].flatMap((t, i, l) => (i && t.trim() === l[0].trim() ? [] : t.split(/\r?\n/))), ...(g.points ?? []).filter((m) => m.what && (!m.state || m.state === "open") && (!m.item || m.item.toLowerCase() === key.toLowerCase())).map((m) => `- ${m.what}${m.where ? `. Where: ${m.where}` : ""}`)]);
-  return lines.filter((l) => !others.some((o) => has(l, o))).join("\n").trim() || "it came back without words of its own";
+  const has = parcelOf(s, back.parcel)?.content, all = (has?.text || has?.review ? behindJoin(s, r, back) : undefined) ?? [back];
+  const lines = all.flatMap((g) => [...[g.quote ?? "", g.text].flatMap((t, i, l) => (i && t.trim() === l[0].trim() ? [] : linesFor(t, key, others))), ...(g.points ?? []).filter((m) => m.what && (!m.state || m.state === "open") && (!m.item || m.item.toLowerCase() === key.toLowerCase())).map((m) => `- ${m.what}${m.where ? `. Where: ${m.where}` : ""}`)]);
+  return lines.join("\n").trim() || "it came back without words of its own";
 }
 
 /** The call of a "for each" square opens: which things it is to do. When what came out before was returned with some of it marked, only

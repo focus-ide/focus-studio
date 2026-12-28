@@ -31,7 +31,7 @@ import { runTool, SHEET, toolNamed, unitWord } from "../tools/toolHost";
 import type { Report } from "../tools/toolReport";
 import type { AiPick, MemberKind } from "../../tabTypes";
 import { fullName, type Member, memberInfo, memberOf, newMember, presentIn, type Tab, tabs } from "../tabs/tabs";
-import { apartDir, bring, bringAll, bringBefore, dissolve, givenBack, madeThere, noPaths } from "./apart";
+import { apartDir, belongs, bring, bringAll, bringBefore, dissolve, givenBack, madeThere, noPaths } from "./apart";
 import { asked, begin, behindJoin, callOf, castOf, cut, give, givenOf, type Gift, goOn, handed as handedTo, made, parcelOf, pass, pickFrom, refusal, restsAt, roundOf, seesOnly, squareOf, stop, toAsk, wrongIn } from "./engine";
 import { tellTitle, titleOf as titleOf_ } from "../tabs/tabTitle";
 import { closedAt } from "../window/windowState";
@@ -707,6 +707,7 @@ const only = (l: Live, c: FlowCall) => seesOnly(at(l, c).s, c);
 function seated(l: Live, c: FlowCall, m: Member) {
   const w = m.worker!, apart = only(l, c) ? apartDir(c) : undefined;
   if (w.rules && !apart && !w.home) return;
+  if (apart) belongs(c, l.dir);
   w.home = apart;
   w.rules = workerRules(apart ? { ...w.ai, prompt: named(l, c, w.ai.prompt) } : w.ai, l.s, { name: w.as, block: m.home ?? "", mark: memberMark(m), home: apart ?? l.tab.home, program: codexHome(m.sub), ...(apart ? { only: true } : {}) });
 }
@@ -1004,7 +1005,8 @@ function handedWords(l: Live, c: FlowCall, m: Member, a: Ask): string {
 const renamed = (text: string, was: FlowFile[], now: FlowFile[]) => was.reduce((t, f, i) => t.split(f.name).join(now[i].name), text);
 /** The words of a parcel for it, without who gave them and who passed them on; remarks that came with them, without their numbers; of what was brought together from several what each of them said. */
 function textFor(l: Live, p: Part, c: FlowCall, g: FlowGiven): string {
-  const list = behindJoin(p.s, p.r, g) ?? [g], all = list.some((x) => x.points?.some((y) => !y.what)) ? pointsOf(l.s, l.r) : [];
+  // (what brings the votes together without any words hands on none)
+  const has = parcelOf(p.s, g.parcel)?.content, list = (has?.text || has?.review ? behindJoin(p.s, p.r, g) : undefined) ?? [g], all = list.some((x) => x.points?.some((y) => !y.what)) ? pointsOf(l.s, l.r) : [];
   return list.map((x) => {
     const quote = x.quote?.trim(), text = x.text.trim(), along = bringAll(c, x.along ?? []), points = (x.points ?? []).filter((y) => !y.state || y.state === "open").flatMap((y) => { const z = y.what ? y as FlowPoint : all.find((q) => q.id === y.id); return z ? [`- ${pointLine(z)}${y.why ? ` (${y.why})` : ""}`] : []; });
     const words = [...(quote && quote !== text ? [`"${quote}"`] : []), ...(text ? [text] : []), ...points].join("\n");

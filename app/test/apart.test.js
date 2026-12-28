@@ -247,6 +247,37 @@ test("a judge that sees only what it was handed: each time it names all it sees,
   run.stopRun("ap5", "m1");
 });
 
+test("the folder apart: what it made there itself is never taken for what it was handed, and is kept - beside, in what it had from before, in a copy it worked on", () => {
+  const { bring, bringAll, bringBefore, dissolve, madeThere } = main("flow/apart"), src = path.join(tmp, "src-own"), kept = (n) => path.join(tmp, `kept-${n}`), c = { id: 1 }, put = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  const one = bring(c, put(path.join(src, "a.png"), "first")), at = path.dirname(one);
+  put(path.join(at, "2.png"), "its own draft");
+  const two = bring(c, put(path.join(src, "b.png"), "second"));
+  assert.deepEqual([path.basename(one), path.basename(two), fs.readFileSync(two, "utf8"), madeThere(c)], ["1.png", "3.png", "second", 1]);
+  const [model] = bringAll(c, ["m.gltf", "m.bin"].map((n) => ({ name: n, path: put(path.join(src, "m", n), n), kind: "model", size: 1 })));
+  put(path.join(path.dirname(model.path), "notes.txt"), "beside the model");
+  put(one, "worked on");
+  put(path.join(at, "scene.txt"), "v1");
+  assert.equal(dissolve(c, kept(1)), true);
+  assert.deepEqual(["2.png", "1.png", "4/notes.txt", "scene.txt", "3.png", "4/m.bin"].map((f) => { try { return fs.readFileSync(path.join(kept(1), f), "utf8"); } catch { return undefined; } }), ["its own draft", "worked on", "beside the model", "v1", undefined, undefined]);
+  // the next call has it from before; what it does to it there is what the one after that finds
+  const d = { id: 2 }, before = bringBefore(d, { ...c, apart: undefined }, kept(1), ["2.png"]);
+  assert.deepEqual([fs.existsSync(path.join(before, "2.png")), fs.readFileSync(path.join(before, "scene.txt"), "utf8")], [false, "v1"]);
+  put(path.join(before, "scene.txt"), "v2");
+  const e = { id: 3 };
+  assert.equal(fs.readFileSync(path.join(bringBefore(e, d, kept(2), []), "scene.txt"), "utf8"), "v2");
+  dissolve(d, kept(2));
+  assert.equal(fs.readFileSync(path.join(kept(2), "scene.txt"), "utf8"), "v2");
+  dissolve(e, kept(3));
+});
+
+test("of what was said to several things at once each hears its own lines and those that name none", () => {
+  const { linesFor } = main("flow/each"), all = ["01", "03", "07", "10"], of = (text, key) => linesFor(text, key, all.filter((x) => x !== key));
+  const said = "brighter everywhere\n07:\n the secret\n another\n\n03 is fine, 10% larger\n10: larger";
+  assert.deepEqual([of(said, "03"), of(said, "07"), of(said, "10"), of(said, "01")], [["brighter everywhere", "03 is fine, 10% larger"], ["brighter everywhere", "07:", " the secret", " another"], ["brighter everywhere", "10: larger"], ["brighter everywhere"]]);
+  assert.deepEqual(linesFor("capital is dull\ncap: shorter", "cap", ["scarf"]), ["capital is dull", "cap: shorter"]);
+  assert.deepEqual(linesFor("the scarf is long", "cap", ["scarf"]), []);
+});
+
 test("a try shows the call as such a step will read it", async () => {
   const file = path.join(tmp, "Try.ts");
   fs.writeFileSync(file, `export default (flow) => { const block = flow.block("Secret plan"), task = block.input("Task", { text: true, files: [1, 1] }), a = block.parcel("A", { text: true }); const ann = block.ai("claude", { name: "Ann", prompt: "x" }).does("tells", { sees: "only" }); block.arrow(block.start, ann, task); block.arrow(ann, block.end, a); };`);
