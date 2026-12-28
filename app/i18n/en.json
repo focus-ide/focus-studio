@@ -1147,7 +1147,7 @@
   "flow.holdsNothing": "a mere sign, nothing in it",
   "flow.upTo": "up to {no}",
   "flow.noneYet": "Empty so far. It holds: {what}.",
-  "flow.decidedOn": "You looked at: {what}",
+  "flow.decidedOn": "Decided on: {what}",
   "flow.sign": "Nothing in it: a sign to go on.",
   "flow.reveal": "{file}: show in its folder",
   "flow.side": "Side by side",

@@ -171,12 +171,12 @@ export function holdsLine(p: FlowParcel): string {
     ...(c.pick ? [t("flow.holdsPick", { many: many(c.pick), of: c.of ?? "" })] : [])].join(", ") || t("flow.holdsNothing");
 }
 
-/** The work the user decided upon when they gave a parcel without files ("accepted"): what stood first in their step. */
+/** What a parcel without content of its own was decided on ("accepted", "it may go on"): the work that stood first in the step of whoever gave it, be it files or words; the user's words beside it change nothing. */
 function decidedOn(s: FlowScheme, p: FlowParcel, g: FlowGiven, givens: FlowGiven[], calls: FlowCall[]): FlowGiven | undefined {
-  const q = s.squares.find((x) => x.id === g.from);
-  if (!q || q.who || q.team || g.files.length || s.arrows.some((x) => x.from === g.from && x.parcel === p.name && x.back)) return undefined;
-  const shows = calls.find((c) => c.id === g.call)?.shows ?? [];
-  return shows.map((no) => givens.find((x) => x.no === no)).find((x) => !!x?.files.length);
+  const q = s.squares.find((x) => x.id === g.from), c = calls.find((x) => x.id === g.call), user = !!q && !q.who && !q.team;
+  if (!q || !c || g.files.length || g.along?.length || (g.text && (!user || s.arrows.some((x) => x.from === g.from && x.parcel === p.name && x.back)))) return undefined;
+  const had = [...c.shows, ...c.came.map((x) => x.given)].map((no) => givens.find((x) => x.no === no)).filter((x) => !!x && x !== g && !!(x.files.length || x.text));
+  return had.find((x) => x!.from !== "start") ?? had[0];
 }
 /** Everything given under one name in this run: the last round first, the earlier ones under it. calls: the run's, over: it is. */
 export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: FlowScheme, p: FlowParcel, givens: FlowGiven[], calls: FlowCall[] = [], over = true): HTMLElement {
@@ -190,8 +190,11 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
     if (g.along?.length) one.append(fileTiles(id, page, api, g.along));
     if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, givens)), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));
     const on = decidedOn(s, p, g, givens, calls);
-    if (on) one.append(h("div", "flow-by", t("flow.decidedOn", { what: [on.parcel, ...(on.round > 1 ? [t("flow.round", { no: on.round })] : [])].join(" · ") })), fileTiles(id, page, api, on.files, undefined, packOf(s, on, givens)),
-      ...[seeRow(id, page, api, on, givens)].filter((x) => !!x));
+    if (on) {
+      one.append(h("div", "flow-by", t("flow.decidedOn", { what: [on.parcel, ...(on.round > 1 ? [t("flow.round", { no: on.round })] : [])].join(" · ") })));
+      if (on.files.length) one.append(fileTiles(id, page, api, on.files, undefined, packOf(s, on, givens)), ...[seeRow(id, page, api, on, givens)].filter((x) => !!x));
+      else one.append(h("div", "flow-text", on.text));
+    }
     else if (!g.text && !g.files.length && !g.along?.length) one.append(h("div", "flow-none", t("flow.sign")));
     box.append(one);
   }
