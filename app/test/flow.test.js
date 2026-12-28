@@ -1675,6 +1675,7 @@ test("what cannot be written down is not gone on with: the next one is called on
     given_.then(() => { over = true; });
     await turn();
     run.flowLimits(); // it is looked at again
+    assert.deepEqual([run.flowShot(t.id).run.calls.at(-1).id, run.flowShot(t.id).run.calls.at(-1).state, run.flowShot(t.id).copies[0].waits.map((w) => w.call)], [102, "open", [102]]); // their question stands as it did
     assert.deepEqual([over, run.keepRuns(t.id)], [false, ["x"]]); // the user's words stay where they were written; an export would hold the old question
     assert.deepEqual([told.length, l.unsaved, l.r.calls.at(-1).state], [0, true, "waiting"]);
   } finally { safe.writeSafe = write; }
@@ -1682,7 +1683,18 @@ test("what cannot be written down is not gone on with: the next one is called on
   await turn();
   assert.deepEqual([told.length, l.unsaved, l.r.calls.at(-1).state, kept(l).run.givens.length], [1, undefined, "open", 3]);
   assert.equal(await given_, "");
+  assert.equal(run.flowShot(t.id).run.calls.at(-1).id, 103);
+  // words in a chat too
+  let there = false;
+  safe.writeSafe = full;
+  const word = run.sayByPerson(t.id, 1, l.r.calls.at(-1).square, 103, "shorter").then((why) => { there = true; return why; });
+  await turn();
+  assert.equal(there, false);
+  safe.writeSafe = write;
+  run.flowLimits();
+  assert.equal(await word, "");
   // the last of all: the run stays on view, no other scheme takes its place, and closing the tab asks until it is written
+  assert.match(await given(t.id, t.workers[0], 103, { parcel: "Note", text: "second" }), /^Not taken yet/); // it could not know of these words
   await given(t.id, t.workers[0], 103, { parcel: "Note", text: "second" });
   fs.writeFileSync(path.join(places.tabRoot(t.home), "Other.ts"), fs.readFileSync(path.join(places.tabRoot(t.home), "Notes.ts"), "utf8"));
   let asked = 0;
@@ -1875,9 +1887,17 @@ test("the time for an answer: anew after the computer slept; what is not taken t
     assert.deepEqual([c.state, c.term.no, chat().length], ["open", "not today", 1]);
     assert.match(chat()[0], /\[Late\] could not go on by itself: not today/);
     l.s.squares[0].checks = undefined;
-    assert.equal(await run.giveByPerson("late1", c.id, { parcel: "Late" }), "");
+    // Focus was closed: the time begins anew then too
+    c.term = { from: Date.now() - 29 * 60_000 };
+    run.flowClosed("late1", true);
+    Date.now = () => now() + 12 * 3600_000;
+    await reopened(t);
+    const [again] = run.flowNow("late1").lives, c2 = again.r.calls[0];
+    run.flowLimits();
+    assert.deepEqual([c2.state, c2.term.from > now() + 11 * 3600_000], ["open", true]);
+    assert.equal(await run.giveByPerson("late1", c2.id, { parcel: "Late" }), "");
+    assert.equal(again.r.state, "done");
   } finally { Date.now = now; }
-  assert.equal(l.r.state, "done");
 });
 
 test("a remark beside an empty decision is not the work: of a thing the model goes on, not a file with \"ok\"", () => {
@@ -1892,7 +1912,16 @@ test("a remark beside an empty decision is not the work: of a thing the model go
   next({ parcel: "Made", files: [model] });
   next({ parcel: "Ok", text: "ok" });
   const out = gathered(s, r, call, () => { throw new Error("no file of words"); }, 1);
-  assert.deepEqual([out.files.map((f) => f.name), out.parts[0].text], [["cap.glb"], "[Ok]: ok"]);
+  assert.deepEqual([out.files.map((f) => f.name), out.parts[0].text], [["cap.glb"], ""]);
+  assert.deepEqual([out.parts[0].note, out.text], ["[Ok]: ok", "Cap: [Ok]: ok"]);
+  // of a work of words alone the file holds the work, to the letter
+  const r2 = begin(s, 2, { text: "Cap", files: [] }, 1), call2 = toAsk(s, r2)[0], files = [];
+  openEach(s, r2, call2);
+  feed(s, r2, call2, 1);
+  inner.parcels.find((p) => p.name === "Made").content = { text: true };
+  for (const gift of [{ parcel: "Made", text: "{\"a\":1}" }, { parcel: "Ok", text: "ok" }]) { const c = toAsk(inner, call2.subs[0].run)[0]; c.state = "open"; give(inner, call2.subs[0].run, c, gift); }
+  gathered(s, r2, call2, (key, text) => { files.push(text); return model; }, 1);
+  assert.deepEqual(files, ["{\"a\":1}"]);
 });
 
 test("of a team that speaks blind first each has one word, and it says something; one at its limit before the call began is left out", async () => {

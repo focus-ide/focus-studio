@@ -125,7 +125,7 @@ export function folderAccess(m: Member, j: any): string {
   const raw = String(j?.tool_input?.file_path ?? j?.tool_input?.notebook_path ?? j?.tool_input?.path ?? "");
   const abs = path.resolve(typeof j?.cwd === "string" ? j.cwd : m.tab.home, raw || ".");
   if (inFolder(m.tab.home, abs)) return "";
-  const [project, repo] = projectDirs(m), copy = m.worker ? !!repo && projectKey(project) !== projectKey(repo) : m.tab.thin; // (a participant works in the project of its run)
+  const [project, repo] = projectDirs(m), copy = m.tab.thin; // (a participant works in the project of its run and has no other)
   const at = [project, edit && copy ? undefined : repo].find((d) => !!d && inFolder(d, abs));
   if (!at || !inFolder(realPath(at), realPath(abs))) return "";
   // folders and files with a dot (.git, .claude, .vscode...) stay the person's to allow, as in Claude's own folder

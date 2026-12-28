@@ -701,7 +701,7 @@ export class FlowFrame {
     if (!q.who && on.state === "open") {
       const key = `${r!.no}.${on.id}`;
       let y = this.you.get(key);
-      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on, this.drafts.get(key), (d) => this.drafts.set(key, d)); this.you.set(key, y); }
+      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on, this.drafts.get(key), (d) => this.drafts.set(key, d)); this.you.set(key, y); } else y.renew(on);
       y.onSize = () => this.fit();
       el.classList.add("wait");
       el.classList.toggle("timed", !!q.wait);

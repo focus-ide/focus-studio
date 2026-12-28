@@ -66,6 +66,8 @@ export interface Live {
   /** Words of the user whose files are still being copied: what is given waits for them. */
   coming: Set<Promise<unknown>>;
   unsaved?: true;
+  /** The run as it was before the user's answer: that is on view until the answer is on the disk. */
+  before?: FlowRun;
   /** What was given last is not gone on with yet: it is not written down, or what follows from it is not. */
   behind?: true;
   /** The conversations its participants had before Focus was closed: a run that goes on takes them up. */
@@ -143,7 +145,11 @@ export const flowHold = (id: string, ids: string[]) => { inHands.set(id, new Set
 let wokeAt = 0;
 onWake(() => {
   wokeAt = Date.now();
-  for (const f of flows.values()) for (const l of running(f)) for (const c of allCalls(l)) if (c.state === "open" && squareOfCall(l, c).wait) c.term = { ...c.term, from: wokeAt }; // (the user was away with it: they get their time anew)
+  for (const f of flows.values()) for (const l of running(f)) { // the user was away with it: they get their time anew
+    const all = allCalls(l).filter((c) => c.state === "open" && squareOfCall(l, c).wait);
+    for (const c of all) c.term = { ...c.term, from: wokeAt };
+    if (all.length) { save(l); show(l.tab.id); }
+  }
 });
 
 /** Over runs that stay on view, and how many of them with their AIs' consoles; that much later than the user's answer another copy that waits for them comes into view. */
@@ -169,6 +175,7 @@ function withCall(id: string, call: number): Live | undefined {
   const f = flows.get(id), all = running(f).filter((l) => callIn(l.s, l.r, call));
   return all.find((l) => l.r.no === f!.at) ?? all.find((l) => callIn(l.s, l.r, call)!.state !== "done") ?? all[0];
 }
+const seenOf = (l: Live): FlowRun => (l.unsaved && l.before) || l.r;
 export function flowShot(id: string): FlowShot | undefined {
   const t = tabs.get(id), f = flows.get(id);
   if (!t || !f) return undefined;
@@ -177,10 +184,10 @@ export function flowShot(id: string): FlowShot | undefined {
   return {
     name: f.name, file: shownFile(t.home, goes ? l.scheme.file : f.file), scheme, faults: l ? [] : f.draft.faults,
     accounts: Object.fromEntries((scheme ? seatsIn(scheme) : []).map(([seat, a]) => [seat, account(seat, a)])),
-    ...(l ? { run: l.r, copy: l.copy } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
+    ...(l ? { run: seenOf(l), copy: l.copy } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([seat, m]) => [seat, infoOf(m)])) : {}, places: placesNow(id),
     others: f.lives.filter((x) => x !== l).flatMap((x) => [...x.workers.values()].map(infoOf)),
-    copies: f.lives.map((x) => ({ ...copyOf(x.s, x.r, x.copy, x.title, [...x.workers.values()].map((m) => m.id)), ...(x.sleeps ? { wakes: true as const } : {}) })),
+    copies: f.lives.map((x) => ({ ...copyOf(x.s, seenOf(x), x.copy, x.title, [...x.workers.values()].map((m) => m.id)), ...(x.sleeps ? { wakes: true as const } : {}) })),
   };
 }
 /** front: the frame comes to the front (an AI opened the scheme or started a run). */
@@ -192,7 +199,7 @@ function save(l: Live) {
   const talks = { ...l.talks, ...Object.fromEntries([...l.workers].map(([seat, m]) => [seat, { session: m.session, sub: m.sub }])) };
   const home = l.tab.home, data = { v: 2, name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.sleeps && l.r.state === "cut" ? { ...l.r, state: "running" } : l.r, woke: l.woke, talks,
     asks: [...l.asks].map(([no, { note, refs, until, more, told }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)), until, more, told }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), ...(l.tidies ? { tidies: true } : {}), ...(l.tidied ? { tidied: l.tidied } : {}), place: { ...l.place, project: inFolder(home, l.place.project) ? path.relative(home, l.place.project) : l.place.project }, copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
-  try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = undefined; }
+  try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = l.before = undefined; }
   catch (e) { notKept(l, e); }
 }
 function notKept(l: Live, e: unknown) {
@@ -338,13 +345,13 @@ const headAt = (dir: string) => { const gd = gitDirAt(dir); return gd && commitA
 /** Where a run that begins now works: the folder the tab looks at, and what lies in it, a branch or, on none, a commit. */
 function placeNow(t: Tab): RunPlace {
   if (!t.repo) return { project: t.project || t.home };
-  const branch = t.branch || branchAt(t.project), commit = branch ? undefined : headAt(t.project);
+  const now = branchAt(t.project), branch = now === undefined ? undefined : t.branch || now, commit = branch ? undefined : headAt(t.project); // (undefined: git keeps it there in a way Focus does not read, so nothing can be compared later)
   return { project: t.project, repo: t.repo, name: projectName(t.repo), ...(branch ? { branch } : {}), ...(commit ? { commit } : {}) };
 }
 /** The folder of a project in which what the run began with lies now; the one it lay in first, when it has it still. */
 function whereNow(repo: string, p: RunPlace): string | undefined {
-  const all = worktreesAt(repo) ?? [{ dir: p.project, branch: branchAt(p.project) ?? p.branch ?? "" }], here = (w: { dir: string }) => projectKey(w.dir) === projectKey(p.project);
-  return [...all.filter(here), ...all].find((w) => (p.branch ? w.branch === p.branch : p.commit ? !w.branch && headAt(w.dir) === p.commit : here(w)) && fs.existsSync(w.dir))?.dir;
+  const all: { dir: string; branch?: string }[] = worktreesAt(repo) ?? [{ dir: p.project, branch: branchAt(p.project) }], here = (w: { dir: string }) => projectKey(w.dir) === projectKey(p.project);
+  return [...all.filter(here), ...all].find((w) => (p.branch ? w.branch === p.branch : p.commit ? w.branch === "" && headAt(w.dir) === p.commit : here(w)) && fs.existsSync(w.dir))?.dir;
 }
 /** The folder of the project a run works in: that of its branch, wherever this one lies now. Throws in the user's words when it is not there: nothing is done in another one instead. */
 function projectOf(l: Live): string {
@@ -360,8 +367,8 @@ function projectOf(l: Live): string {
 /** The other branch that lies in the folder of the run now. */
 const branchNow = (l: Live): string | undefined => { const now = l.place.repo && fs.existsSync(l.place.repo) ? branchAt(l.place.project) : undefined; return now && now !== l.place.branch ? now : undefined; };
 const lostOf = (l: Live): string => { try { projectOf(l); return ""; } catch (e) { return e instanceof Error ? e.message : String(e); } };
-/** ... and the main one: where its participants work, and give files from; none when it is not there (a step that needs it says so). */
-const dirsOf = (l: Live): string[] => { try { return [projectOf(l), l.place.repo ?? ""].filter(Boolean); } catch { return []; } };
+/** ... where its participants work, and give files from; none when it is not there (a step that needs it says so). Not the main folder beside a copy: another branch lies there. */
+const dirsOf = (l: Live): string[] => { try { return [projectOf(l)]; } catch { return []; } };
 const cwdOf = (l: Live, q: FlowSquare, dir: string) => (q.code!.in === "call" ? dir : q.code!.in === "tab" ? l.tab.home : projectOf(l));
 /** The copy of the scheme's own folder a run works with; one that has none, or began before there were copies: beside its file. */
 const frozen = (dir: string) => path.join(dir, "folder");
@@ -575,7 +582,7 @@ async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<
     const who = whoOf(live, c);
     if (who === EACH) { if (c.state === "open") things(live, c); continue; } // (Focus may have closed as the last of them was through)
     if (c.state !== "open") { if (c.state === "waiting") { live.asks.delete(c.id); if (!itself && c.trouble?.k !== "failed") c.trouble = undefined; } continue; }
-    if (!who) { if (squareOfCall(live, c).wait) c.askedAt = Date.now() - Math.max(0, closed - (c.askedAt ?? closed)); continue; } // (it waits for the user so long, not counting the time Focus was closed)
+    if (!who) { if (squareOfCall(live, c).wait) c.term = { ...c.term, from: Date.now() }; continue; } // (they get their time anew: Focus was closed)
     if (who === CODE) { c.state = "waiting"; c.trouble = undefined; live.asks.delete(c.id); continue; } // worked out anew
     const a: Ask = live.asks.get(c.id) ?? {};
     live.asks.set(c.id, a);
@@ -1042,7 +1049,7 @@ export function sayByWorker(id: string, by: string, call: number, text: string, 
 /** The user writes in a square's chat. no: of which run; call: one of the square (inside a "for each" it tells of which thing); "" when it was said, else why not. */
 export async function sayByPerson(id: string, no: number, square: string, call: number | undefined, text: string, put: FlowPut[] = []): Promise<string> {
   const l = running(flows.get(id)).find((x) => x.r.no === no);
-  return l ? bringing(l, () => sayIn(l, square, call, text, put)) : tr("flow.over");
+  return l ? await bringing(l, () => sayIn(l, square, call, text, put)) || await written(l) : tr("flow.over");
 }
 async function sayIn(l: Live, square: string, call: number | undefined, text: string, put: FlowPut[]): Promise<string> {
   const files = put.length ? await keepAlong(l.tab.home, put, path.join(l.dir, "chat")) : [], was = call !== undefined ? callIn(l.s, l.r, call) : undefined;
@@ -1217,6 +1224,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quot
     }
     if (no) { drop(kept.copied); return no; }
     const before = filesOf(l.s, l.r), now = [...(gift.files ?? []), ...(gift.along ?? [])];
+    if (!whoOf(l, c) && !(l.unsaved && l.before)) l.before = structuredClone(l.r);
     give(p.s, p.r, c, gift);
     seal(now, l.dir);
     void once(now, before, l.dir).catch((e) => log(`workflow [${l.tab.id}]: run ${l.r.no}: the same files are not kept as one: ${e}`));
@@ -1296,10 +1304,15 @@ export async function giveByPerson(id: string, call: number, g: FlowAnswer): Pro
   if (!l || !c) return tr("flow.over");
   if (whoOf(l, c) !== "" || c.state === "done") return tr("flow.answered");
   const why = await take(l, c, g);
-  while (!why && l.unsaved && flows.get(id)?.lives.includes(l)) await sleep(300); // (their words stay where they wrote them until they are on the disk)
-  if (!why && l.unsaved) return tr("flow.notKept", { title: l.title });
-  if (!why) setTimeout(() => follow(l), FOLLOW_MS).unref?.();
-  return why;
+  if (why) return why;
+  const lost = await written(l);
+  if (!lost) setTimeout(() => follow(l), FOLLOW_MS).unref?.();
+  return lost;
+}
+/** What the user gave or said stays where they wrote it until it is on the disk. "" when it is, else that it never came there. */
+async function written(l: Live): Promise<string> {
+  while (l.unsaved && flows.get(l.tab.id)?.lives.includes(l)) await sleep(300);
+  return l.unsaved ? tr("flow.notKept", { title: l.title }) : "";
 }
 /** The user has decided, nothing more waits for them in this run, but in another one: that one comes into view. One that has come to its end stays, its result is
  *  there to look at. */

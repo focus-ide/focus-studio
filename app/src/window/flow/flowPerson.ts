@@ -40,7 +40,7 @@ export class PersonSquare {
   onSize?: () => void;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi,
-    private readonly s: FlowScheme, private readonly r: FlowRun, private readonly q: FlowSquare, private readonly call: FlowCall, was: Draft = {}, private readonly keep: (d?: Draft) => void = () => undefined) {
+    private readonly s: FlowScheme, private readonly r: FlowRun, private readonly q: FlowSquare, private call: FlowCall, was: Draft = {}, private readonly keep: (d?: Draft) => void = () => undefined) {
     const ways = new Map<string, { button?: string; back: boolean }>();
     for (const a of s.arrows) if (a.from === q.id) {
       const has = ways.get(a.parcel);
@@ -101,9 +101,13 @@ export class PersonSquare {
   private waits({ ms }: NonNullable<FlowSquare["wait"]>, then: string): HTMLElement {
     const el = h("div", "flow-soon"), tell = () => { const { askedAt = Date.now(), term } = this.call, left = (term?.from ?? askedAt) + ms - Date.now(); el.textContent = term?.no !== undefined ? t("flow.waitNot", { parcel: then, why: term.no }) : t(left > 0 ? "flow.waitLeft" : "flow.waitOver", { time: took(left), parcel: then }); };
     tell();
+    this.tick = tell;
     this.clock = window.setInterval(tell, 20_000);
     return el;
   }
+  private tick?: () => void;
+  /** The same call as it is now: its time may have begun anew, or is over. */
+  renew(call: FlowCall) { this.call = call; this.tick?.(); }
   /** What is here and not given yet, for another time. */
   private store() {
     if (this.gone) return;
