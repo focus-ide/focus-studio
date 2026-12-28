@@ -7,6 +7,7 @@ import { log } from "../core/log";
 import { builtinPluginsDir, viewRoots } from "../core/paths";
 import { findBlender, inBlender, NO_BLENDER } from "./envBlender";
 import { inNode } from "./envNode";
+import { Line } from "./line";
 import { inPage } from "./envPage";
 import { type Raw, report, type Report } from "./toolReport";
 import { readTool, type Settings, settle, sorted, type Tool, toolsIn, word } from "./toolSpec";
@@ -68,18 +69,20 @@ export type Clock = (goes?: boolean) => void;
 
 let orders = 0;
 /** Two windows of tools at most at once. */
-const line: { on: number; waits: (() => void)[] } = { on: 0, waits: [] };
-async function taken<T>(what: () => Promise<T>): Promise<T> {
-  while (line.on >= 2) await new Promise<void>((ok) => line.waits.push(ok));
-  line.on++;
-  try { return await what(); } finally { line.on--; line.waits.shift()?.(); }
+const windows = new Line();
+let open = 0;
+async function taken<T>(stop: AbortSignal, what: () => Promise<T>): Promise<T> {
+  while (open >= 2) await windows.wait(stop);
+  open++;
+  try { if (stop.aborted) throw new Error("stopped"); return await what(); } finally { open--; windows.next(); }
 }
 /** One order to the code of a tool, in its place. begun: its turn has come. */
 export async function order(t: Tool, m: Partial<Order> & Pick<Order, "op" | "out">, env: "node" | "page" | "blender", stop: AbortSignal, begun: Clock = () => {}): Promise<unknown> {
   const views = viewRoots().map((r) => path.join(r, "compare")).find((d) => fs.existsSync(d)), slash = (p: string) => p.replace(/\\/g, "/");
   const whole: Order = { id: ++orders, dir: slash(t.dir), code: t.spec.code, lib: slash(path.join(own(), "_lib")), views: env === "page" ? pathToFileURL(path.dirname(views ?? own())).href : slash(path.dirname(views ?? own())), lang: "en", files: {}, settings: { checks: {}, set: {}, said: [] }, ...m, out: slash(m.out) };
+  if (stop.aborted) throw new Error("stopped");
   if (env === "node") { begun(); return inNode(whole, stop, begun); }
-  return env === "page" ? taken(() => { begun(); return inPage(whole, stop, begun); }) : inBlender(whole, stop, begun);
+  return env === "page" ? taken(stop, () => { begun(); return inPage(whole, stop, begun); }) : inBlender(whole, stop, begun);
 }
 
 /** Calls a tool. What was asked wrongly, and what went wrong in it, is thrown in words for the one who called. */

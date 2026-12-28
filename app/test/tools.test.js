@@ -144,6 +144,17 @@ test("a wrong call of a tool is told when the scheme is built, a stopped run end
   assert.ok(Date.now() - from < 2000 && !fs.existsSync(path.join(l.dir, "call-1", "report.json")));
 });
 
+test("one that is stopped while it waits for a place leaves the line, the next one is called", async () => {
+  const { Line } = main("tools/line"), line = new Line(), off = new AbortController(), on = new AbortController().signal, came = [];
+  const first = line.wait(off.signal).catch((e) => came.push(e.message)), second = line.wait(on).then(() => came.push("second"));
+  off.abort();
+  await first;
+  line.next();
+  await second;
+  await assert.rejects(line.wait(off.signal), /stopped/);
+  assert.deepEqual(came, ["stopped", "second"]);
+});
+
 test("a model for Blender comes to a tool as .glb: made once, the tool's time stands still while it waits; no Blender is told in the user's words", async () => {
   const blender = main("tools/envBlender"), { glbMaker } = main("tools/toGlb"), had = { ...blender }, clock = [], done = [];
   const maker = () => glbMaker({ id: 1, lib: path.join(SHIPPED, "_lib"), lang: "ru", out: "" }, new AbortController().signal, (goes = true) => clock.push(goes));

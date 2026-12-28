@@ -7,6 +7,7 @@ import * as path from "path";
 import { isWin } from "../core/env";
 import { log } from "../core/log";
 import { commonBinDirs, findExecutable, home, killAll } from "../core/processes";
+import { Line } from "./line";
 import type { Order } from "./toolHost";
 
 const MOST = 2, IDLE_MS = 3 * 60_000, UP_MS = 90_000;
@@ -95,21 +96,21 @@ class Blender {
   end() { clearTimeout(this.timer); const p = this.p; if (p?.pid) killAll(p.pid, () => undefined); this.p = undefined; this.left(this); }
 }
 
-const all = new Set<Blender>(), waiting: (() => void)[] = [];
+const all = new Set<Blender>(), waiting = new Line();
 let quits = false;
 export async function inBlender(m: Order, stop: AbortSignal, begun: () => void): Promise<unknown> {
   const exe = findBlender();
   if (!exe) throw new Error(NO_BLENDER);
   if (!quits) { quits = true; app.on("will-quit", endBlenders); }
   let b: Blender | undefined;
-  for (;;) {
-    if (stop.aborted) throw new Error("stopped");
+  for (let called = false; ; called = true) {
+    if (stop.aborted) { if (called) waiting.next(); throw new Error("stopped"); }
     b = [...all].find((x) => !x.busy);
     if (!b && all.size < MOST) all.add(b = new Blender(exe, m.lib, (x) => all.delete(x)));
     if (b) break;
-    await new Promise<void>((ok) => { waiting.push(ok); stop.addEventListener("abort", () => ok(), { once: true }); });
+    await waiting.wait(stop);
   }
   begun();
-  try { return await b.run(m, stop); } finally { waiting.shift()?.(); }
+  try { return await b.run(m, stop); } finally { waiting.next(); }
 }
 export function endBlenders() { for (const b of all) b.end(); }
