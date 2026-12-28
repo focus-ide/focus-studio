@@ -128,6 +128,10 @@ export interface Worker {
   dirs(): string[];
   /** Why these are not to be had now, though the run began in a project; "": they are there. */
   lost(): string;
+  /** Why a file of the project is not to be taken by the path it names: it lies where another branch is; "": nothing speaks against it. */
+  away(file: string): string;
+  /** The folder of the project its program began with. */
+  at?: string;
   /** The folder of the call it is at. */
   callDir(): string | undefined;
   rules: string; dir: string; model?: string; effort?: string; moved(): void; failed(why: string): void;

@@ -100,9 +100,9 @@ function togetherWords(whole: FlowScheme, s: FlowScheme, call: FlowCall, all: st
 }
 
 /** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
- *  for one that remembers nothing of the run; all, me: those who do it and the one who reads this; news: what was written in the chat before the call; cover: what holds for everybody (caseWords.ts). */
-export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "" }:
-  { cover?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
+ *  for one that remembers nothing of the run; all, me: those who do it and the one who reads this; news: what was written in the chat before the call; cover: what holds for everybody (caseWords.ts); place: where the project lies. */
+export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "" }:
+  { cover?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
   const q = squareOf(s, call.square)!, came = call.came.flatMap((c) => { const g = givenOf(r, c.given); return g ? [{ c, g }] : []; });
   const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? [])), old = new Set(call.old), stale = new Set(call.stale);
   const lost = past.filter((g) => !came.some((x) => x.g === g) && !before.includes(g));
@@ -121,7 +121,7 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
     ...(news.length ? [`Written in the chat of this square since you were here last:\n${sayLines(news)}`] : []),
     ...(all.length > 1 ? [togetherWords(whole, s, call, all, me)] : []),
     ...(all.length > 1 && me !== all[0] ? [`${all[0]} gives ${ways.length > 1 ? "ONE of these" : "this"}:`] : [`Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`]), ...ways,
-    `The folder for your files of this call: ${dir}`, "Tries, shots for yourself and caches go into tmp of this folder, it is gone once the parcel is taken; what you will need for changes later keep beside it, outside of tmp."].join("\n");
+    ...(place ? [place] : []), `The folder for your files of this call: ${dir}`, "Tries, shots for yourself and caches go into tmp of this folder, it is gone once the parcel is taken; what you will need for changes later keep beside it, outside of tmp."].join("\n");
 }
 
 /** What came to the chat while a call is open, and what the user said elsewhere that holds for it (words, since when). */

@@ -1235,6 +1235,7 @@
   "flow.wordsInFile": "This is the beginning, all of the words are in the file {file} beside it.",
   "flow.projectGone": "The project {project} is not in its place ({dir}), and the run began in it. Bring it back or open it in this tab, then repeat the step.",
   "flow.branchOther": "The run began in branch {branch} of project {project}, and its folder {dir} has {now} now, so nothing is run there. Go back to {branch} and repeat the step. If the work is to go on in {now}, tell the one who leads: they answer this step with the name of that branch, {now}.",
+  "flow.branchUnknown": "Git does not say which branch of the project {project} lies in {dir}, so nothing is run there. Put that right, then repeat the step.",
   "flow.branchGone": "The run began in branch {branch} of project {project}, and no folder has it now. Open this branch, then repeat the step.",
   "flow.stopped": "Workflow \"{name}\": run {no} is stopped",
   "template.menu": "Templates",

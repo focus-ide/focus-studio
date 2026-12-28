@@ -25,6 +25,8 @@ function found(ai: Member, word: string): string | undefined {
   const f = at(m[2]);
   return f && `${m[1] ?? ""}${f}`;
 }
+/** Without the "role=" before it. */
+const bare = (word: string) => (fs.existsSync(word) ? word : word.trim().replace(/^[a-z][a-z0-9]*=/, ""));
 /** Focus writes there for an AI that may write only into its own folders. Without a word of a participant pictures and reports go into tmp of its call, what a tool makes is work and lies in the folder
  *  of the call (what its own script saves in Blender right there), apart from its report. */
 function answerDir(m: Member, out: string, tool: string): { out: string; report?: string } | undefined {
@@ -78,6 +80,8 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   const lost_ = m.worker?.lost(); // (the numbers of another project, or of another branch, are not to be taken for its own)
   if (lost_) return `Not run. ${lost_}`;
   const list = (Array.isArray(msg.files) ? msg.files : []).map(String).filter((x: string) => x.trim()), files = list.map((x: string) => found(m, x)), lost = list.filter((_x: string, i: number) => !files[i]);
+  const away = m.worker ? list.flatMap((x: string, i: number) => m.worker!.away(bare(files[i] ?? x)) || []) : [];
+  if (away.length) return `Not run. ${away.join(" ")}`;
   if (lost.length) return `Not run: there is no such file: ${lost.join(", ")}. Give full paths, or paths from the tab's folder (${t.home}).`;
   const out = answerDir(m, String(msg.out ?? "").trim(), name);
   if (!out) return `Not run: out is a folder inside of ${roots(m).join(" or ")}.`;

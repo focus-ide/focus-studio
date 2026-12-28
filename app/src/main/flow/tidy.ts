@@ -17,8 +17,8 @@ export const TRIES = "tmp";
 interface Lying { at: string; size: number; mtime: number }
 interface Tmp { at: string; files: Lying[] }
 /** free: the folders for tries that nothing leads into; held: so many that something does; same: files that are equal to one that was given before (of), by hand they become names of it; unread: this file could not be read, so
- *  nothing is free. */
-export interface Tidy { free: Tmp[]; held: number; same: { at: string; of: string; size: number }[]; unread?: string }
+ *  nothing is free; stamp: the files of the run as they were then. */
+export interface Tidy { stamp: string; free: Tmp[]; held: number; same: { at: string; of: string; size: number }[]; unread?: string }
 
 /** What the runs of a tab speak of: files by their paths, folders whose every file counts, and all words as one text. */
 export interface Spoken { files: Set<string>; folders: string[]; words: string }
@@ -71,6 +71,10 @@ async function lying(dir: string): Promise<Lying[]> {
   return out;
 }
 
+const stampOf = (dir: string, there: Lying[]) => createHash("sha1").update(there.filter((f) => !/^run\.json/.test(path.relative(dir, f.at))).map((f) => `${f.at} ${f.size} ${f.mtime}`).sort().join("\n")).digest("hex");
+/** Another one than that of a plan: something was written since, and may lead into a tmp. */
+export const stampNow = async (dir: string): Promise<string> => stampOf(dir, await lying(dir));
+
 /** Into the tmp of which calls a file leads (0: of its own), by its path, for as long as it is the same one. */
 export type Known = Record<string, { size: number; mtime: number; tmp: number[] }>;
 const LEADS = /(?:(?<![\w.-])|(?<=\\[nrt]|%2f|%5c))tmp(?:["']?(?:[\\/]|%2f|%5c)|["'])|(?<!\w)(?:cd|pushd)\s+["']?tmp(?!\w)/i, INSIDE = /(?<!\.)tmp[\\/]/i, CALLS = /call-(\d+)/gi;
@@ -102,7 +106,7 @@ async function tmpOf(f: Lying, known: Known): Promise<number[] | undefined> {
 /** Which folders for tries of a run (dir) may go now: of calls whose parcel was taken. known: what was read in the files before. copies: with what is one more copy of a given file (at one's word only: in what an author works with a
  *  name of another file is not to be written to). */
 export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spoken, copies = false, known: Known = {}): Promise<Tidy> {
-  const plan: Tidy = { free: [], held: 0, same: [] }, there = await lying(dir), tmps = new Map<number, Tmp>();
+  const there = await lying(dir), plan: Tidy = { stamp: stampOf(dir, there), free: [], held: 0, same: [] }, tmps = new Map<number, Tmp>();
   for (const p of partsOf(s, r)) for (const c of p.r.calls) if (c.state === "done" && c.gave !== undefined) { const at = path.join(dir, `call-${c.id}`, TRIES), files = there.filter((f) => inFolder(at, f.at)); if (files.length) tmps.set(c.id, { at, files }); }
   const free = new Map([...tmps].filter(([, x]) => !meant(dir, x, told))), callOf = (f: string) => Number(/^call-(\d+)[\\/]/.exec(path.relative(dir, f))?.[1] ?? 0);
   // all that stays is looked into, what stays because of that too

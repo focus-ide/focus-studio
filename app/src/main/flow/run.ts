@@ -15,7 +15,8 @@ import { commonBinDirs, findExecutable, killAll, sleep } from "../core/processes
 import { newest, writeSafe } from "../core/safeFile";
 import { tr, uiLang } from "../core/strings";
 import { commandAt } from "../git/commandsAt";
-import { branchAt, commitAt, gitDirAt, worktreesAt } from "../git/gitFiles";
+import { worktrees } from "../git/branchCopies";
+import { commitAt, gitDirAt, worktreesAt } from "../git/gitFiles";
 import { moving } from "../git/repoLock";
 import { memberMark } from "../members/agentRules";
 import { autoStop, autoWhen, autoWindows, overSoft, pauseLines, worksInFact } from "../members/autopause";
@@ -45,14 +46,15 @@ import { byAnswer, foundBy, foundWords } from "./toolSquare";
 import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
 import { once, seal } from "./store";
-import { type Known, sweep, tabSpoken, wordsIn } from "./tidy";
+import { type Known, stampNow, sweep, tabSpoken, wordsIn } from "./tidy";
 import { planAside } from "./tidyAside";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, hear, left, readable, say, saysOf, silent, unhear, unheard, unseal, wakes } from "./talk";
 import { faultLine, SORT } from "./words";
 import { aloneWords, answerWords, callWords, chatWords, goOnWords, lateWords, limitWords, nudgeWords, sayLines, silentWords, workerRules } from "./workerWords";
 
-interface RunPlace { project: string; repo?: string; branch?: string; commit?: string; name?: string }
+/** at: the folder the paths of the run lead into the project by. */
+interface RunPlace { project: string; repo?: string; branch?: string; commit?: string; name?: string; at?: string }
 /** A run on view: under way, interrupted, or over. Several of one scheme may be, side by side: its copies. */
 export interface Live {
   tab: Tab; name: string; dir: string; scheme: Scheme; s: FlowScheme; r: FlowRun;
@@ -198,8 +200,8 @@ function show(id: string, front = false) { win?.webContents.send("flow", id, flo
 function save(l: Live) {
   const talks = { ...l.talks, ...Object.fromEntries([...l.workers].map(([seat, m]) => [seat, { session: m.session, sub: m.sub }])) };
   const home = l.tab.home, data = { v: 2, name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.sleeps && l.r.state === "cut" ? { ...l.r, state: "running" } : l.r, woke: l.woke, talks,
-    asks: [...l.asks].map(([no, { note, refs, until, more, told }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)), until, more, told }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), ...(l.tidies ? { tidies: true } : {}), ...(l.tidied ? { tidied: l.tidied } : {}), place: { ...l.place, project: inFolder(home, l.place.project) ? path.relative(home, l.place.project) : l.place.project }, copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
-  try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = l.before = undefined; }
+    asks: [...l.asks].map(([no, { note, refs, until, more, told }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)), until, more, told }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), ...(l.tidies ? { tidies: true } : {}), ...(l.tidied ? { tidied: l.tidied } : {}), place: { ...l.place, at: undefined, project: inFolder(home, l.place.project) ? path.relative(home, l.place.project) : l.place.project }, copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
+  try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? keptPath(l, v) : v), 1)); l.unsaved = l.before = undefined; }
   catch (e) { notKept(l, e); }
 }
 function notKept(l: Live, e: unknown) {
@@ -215,6 +217,9 @@ export function keepRuns(id: string): string[] {
 }
 /** Runs whose last word is not on the disk: they are held here, and nothing else of them is, until it is. */
 const unkept = (f?: Flow): Live[] => f?.lives.filter((l) => l.unsaved) ?? [];
+/** Before a path that leads from the project's folder, not from the tab's. */
+const IN_PROJECT = "{project}";
+function keptPath(l: Live, p: string): string { const { home } = l.tab, at = l.place.at ?? l.place.project; return l.place.repo && inFolder(at, p) && !inFolder(l.dir, p) ? path.join(IN_PROJECT, path.relative(at, p)) : path.relative(home, p); }
 /** A path as a run keeps it, from the tab's folder; it may have been written on a computer of another kind. */
 const fromHome = (t: Tab, p: string) => path.resolve(t.home, path.sep === "/" ? p.replace(/\\/g, "/") : p);
 /** A run as its folder keeps it. */
@@ -237,6 +242,8 @@ function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
     if (t.restored && worked && d.woke) r.why = tr("flow.cutCrash");
     const l: Live = { tab: t, name, dir: path.join(runsDir(t), String(no)), scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
       asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), ...(d.tidies ? { tidies: true as const } : {}), ...(d.tidied?.files > 0 ? { tidied: d.tidied } : {}), place: typeof d.place?.project === "string" ? { ...d.place, project: fromHome(t, d.place.project) } : placeNow(t), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no), ...(sleeps ? { sleeps: true } : {}) };
+    rebase(l, path.join(t.home, IN_PROJECT), l.place.project);
+    follows(l);
     out.push(l);
     if (worked && !sleeps) save(l); // the next start is not to take it for one that was at work
     if (!d.copy) break;
@@ -342,16 +349,20 @@ export const installed = (): MemberKind[] => (["claude", "codex", "gemini"] as c
 const notHere = (of: Takes) => (["claude", "codex", "gemini"] as const).filter((k) => of[k] && !program[k]()).map((k) => SORT[k]).join(", ");
 
 const headAt = (dir: string) => { const gd = gitDirAt(dir); return gd && commitAt(gd, "HEAD"); };
+/** The folders of a project with their branches; when git's files do not tell it (kept in a way Focus does not read), as git itself said before the last step. */
+const byGit = new Map<string, { dir: string; branch: string }[]>();
+const treesOf = (repo: string) => worktreesAt(repo) ?? byGit.get(projectKey(repo)) ?? [];
+async function askGit(repo?: string) { if (repo && !worktreesAt(repo)) byGit.set(projectKey(repo), fs.existsSync(repo) ? await worktrees(repo).catch(() => []) : []); }
 /** Where a run that begins now works: the folder the tab looks at, and what lies in it, a branch or, on none, a commit. */
 function placeNow(t: Tab): RunPlace {
   if (!t.repo) return { project: t.project || t.home };
-  const now = branchAt(t.project), branch = now === undefined ? undefined : t.branch || now, commit = branch ? undefined : headAt(t.project); // (undefined: git keeps it there in a way Focus does not read, so nothing can be compared later)
+  const now = treesOf(t.repo).find((w) => projectKey(w.dir) === projectKey(t.project))?.branch, branch = now === undefined ? undefined : t.branch || now, commit = now === undefined || branch ? undefined : headAt(t.project);
   return { project: t.project, repo: t.repo, name: projectName(t.repo), ...(branch ? { branch } : {}), ...(commit ? { commit } : {}) };
 }
 /** The folder of a project in which what the run began with lies now; the one it lay in first, when it has it still. */
 function whereNow(repo: string, p: RunPlace): string | undefined {
-  const all: { dir: string; branch?: string }[] = worktreesAt(repo) ?? [{ dir: p.project, branch: branchAt(p.project) }], here = (w: { dir: string }) => projectKey(w.dir) === projectKey(p.project);
-  return [...all.filter(here), ...all].find((w) => (p.branch ? w.branch === p.branch : p.commit ? w.branch === "" && headAt(w.dir) === p.commit : here(w)) && fs.existsSync(w.dir))?.dir;
+  const all = treesOf(repo);
+  return [...all.filter((w) => projectKey(w.dir) === projectKey(p.project)), ...all].find((w) => (p.branch ? w.branch === p.branch : !!p.commit && !w.branch && headAt(w.dir) === p.commit) && fs.existsSync(w.dir))?.dir;
 }
 /** The folder of the project a run works in: that of its branch, wherever this one lies now. Throws in the user's words when it is not there: nothing is done in another one instead. */
 function projectOf(l: Live): string {
@@ -359,14 +370,42 @@ function projectOf(l: Live): string {
   if (!p.repo) return p.project;
   const project = p.name ?? path.basename(p.repo), came = !fs.existsSync(p.repo), repo = came ? t.repo : p.repo; // (the tab came from another computer: the project of this name that is open in it now)
   if (!repo || (came && projectName(repo).toLowerCase() !== p.name?.toLowerCase())) throw new Error(tr("flow.projectGone", { project, dir: p.repo }));
-  const at = whereNow(repo, came && !p.branch && !p.commit ? { ...p, project: t.project } : p), now = at ? undefined : branchNow(l);
-  if (!at) throw new Error(now ? tr("flow.branchOther", { project, branch: p.branch ?? p.commit!.slice(0, 8), dir: p.project, now }) : p.branch || p.commit ? tr("flow.branchGone", { project, branch: p.branch ?? p.commit!.slice(0, 8) }) : tr("flow.projectGone", { project, dir: p.project }));
+  const at = whereNow(repo, p), now = at ? undefined : branchNow(l);
+  if (!at) throw new Error(now ? tr("flow.branchOther", { project, branch: p.branch ?? p.commit!.slice(0, 8), dir: p.project, now }) : (p.branch || p.commit) && treesOf(repo).length ? tr("flow.branchGone", { project, branch: p.branch ?? p.commit!.slice(0, 8) }) : tr(fs.existsSync(p.project) ? "flow.branchUnknown" : "flow.projectGone", { project, dir: p.project }));
   if (came) l.place = { ...p, repo, project: at };
   return at;
 }
 /** The other branch that lies in the folder of the run now. */
-const branchNow = (l: Live): string | undefined => { const now = l.place.repo && fs.existsSync(l.place.repo) ? branchAt(l.place.project) : undefined; return now && now !== l.place.branch ? now : undefined; };
+const branchNow = (l: Live): string | undefined => { const { repo, project } = l.place, now = repo && fs.existsSync(repo) ? treesOf(repo).find((w) => projectKey(w.dir) === projectKey(project))?.branch : undefined; return now && now !== l.place.branch ? now : undefined; };
 const lostOf = (l: Live): string => { try { projectOf(l); return ""; } catch (e) { return e instanceof Error ? e.message : String(e); } };
+/** Every path in the data of a run that lies in one folder leads into another one now. */
+function rebase(l: Live, from: string, to: string) { const walk = (v: any): void => { if (v && typeof v === "object") { if (typeof v.path === "string" && inFolder(from, v.path) && !inFolder(l.dir, v.path)) v.path = path.join(to, path.relative(from, v.path)); Object.values(v).forEach(walk); } }; walk(l.r); }
+/** A folder of the project that was given is read where it lies: when the branch has moved, its path follows. */
+function follows(l: Live) {
+  const now = dirsOf(l)[0], was = l.place.at ?? l.place.project;
+  if (!l.place.repo || !now || projectKey(now) === projectKey(was)) return;
+  rebase(l, was, now);
+  l.place.at = now;
+}
+/** Of the project, in words for an AI: where its branch lies now. "": the run has none. */
+const placeWords = (l: Live): string => { const { repo, branch, commit } = l.place, at = dirsOf(l)[0]; return !repo ? "" : at ? `The project of this run lies in ${at} now, ${branch ? `branch ${branch}` : `commit ${commit}`}. Work there and nowhere else in it: another folder of the project you remember may have another branch by now.` : `The project of this run is out of reach now, touch none of its files: ${lostOf(l)}`; };
+/** Why a file of the project is not to be taken by the path an AI names, in words for it: it lies in the folder of another branch, or only there. "": nothing speaks against it. */
+function awayOf(l: Live, word: string): string {
+  const { repo } = l.place, at = dirsOf(l)[0];
+  if (!repo || !at) return "";
+  const file = path.resolve(at, word), top = treesOf(repo).map((w) => w.dir).filter((d) => inFolder(d, file)).sort((a, b) => b.length - a.length)[0], rel = top && path.relative(top, file), other = !!top && projectKey(top) !== projectKey(at);
+  if (!rel || inFolder(l.dir, file)) return "";
+  if (other && fs.existsSync(path.join(at, rel))) return `${file} lies in the folder of another branch. The file of this run is ${path.join(at, rel)}.`;
+  const there = other ? file : path.join(repo, rel);
+  return fs.existsSync(path.join(at, rel)) || !fs.existsSync(there) ? "" : `This run's branch has no ${rel} in its folder (${at}): git leaves large and ignored files out of a copy, or the branch has none. There is one at ${there}, where another branch lies, so it is not taken by itself. ` +
+    "If it is the right one, the user gives it as an input: say so with workflow_give(call, cannot = which file is missing and where one lies).";
+}
+/** The program of a participant has the rights to the folder it began with. When the branch lies in another one by now, or nowhere, it is closed, and begins anew with what comes next, in the same conversation. */
+function resettle(l: Live, m: Member, now = dirsOf(l)[0] ?? "") {
+  const w = m.worker!;
+  if (m.pty && w.at !== undefined && projectKey(w.at) !== projectKey(now)) { log(`workflow [${l.tab.id}]: the project of run ${l.r.no} lies in another folder now, the program of ${m.name} begins anew`); stopMember(m); w.rested = true; }
+  if (!m.pty || w.at === undefined) w.at = now;
+}
 /** ... where its participants work, and give files from; none when it is not there (a step that needs it says so). Not the main folder beside a copy: another branch lies there. */
 const dirsOf = (l: Live): string[] => { try { return [projectOf(l)]; } catch { return []; } };
 const cwdOf = (l: Live, q: FlowSquare, dir: string) => (q.code!.in === "call" ? dir : q.code!.in === "tab" ? l.tab.home : projectOf(l));
@@ -435,6 +474,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
   if (kept_.length && !busy.length) return `Not started: what was given last in "${was!.name}", run ${kept_.map((l) => l.r.no).join(", ")}, is not written to the disk yet, Focus goes on trying. Another workflow starts here after that.`;
   if (busy.length) return `"${was!.name}" is at work in this tab, run ${busy.map((l) => l.r.no).join(", ")}: another workflow starts here when that is over. workflow_state shows where it is.`;
   let scheme: Scheme | undefined, dir = "", l: Live | undefined;
+  if (place.repo && t.repo === place.repo && !worktreesAt(place.repo)) { await askGit(place.repo); place = placeNow(t); }
   try {
     scheme = await openFlow(t, name, true, true); // the run stays with the very build that is looked at here
     let s = scheme.scheme;
@@ -566,6 +606,8 @@ async function wakeAll(t: Tab) {
 async function wake(t: Tab, f: Flow, l: Live, by = "", itself = false): Promise<Live | string> {
   const missing = notHere(sum(allCalls(l).filter((c) => c.state !== "done").map((c) => takes(l, c)))); // (of the others it is told when their turn comes)
   if (missing) return tr("flow.cutPrograms", { names: missing });
+  await askGit(l.place.repo);
+  follows(l);
   const gone = l.r.givens.flatMap((g) => g.files).filter((x) => { try { return fs.statSync(x.path).size !== x.size && x.size > 0; } catch { return true; } });
   if (gone.length) return tr("flow.cutFiles", { files: gone.map((x) => shownFile(t.home, x.path)).join(", ") });
   const other = otherFolder(l);
@@ -634,7 +676,7 @@ function workerOf(l: Live, c: FlowCall, name: string): Member {
   const m = newMember(t, { id: `w${workerSeq++}`, kind: ai.kind, name: shownAs(l, name), tint: [...l.workers.values()].filter((x) => x.kind === ai.kind).length, sub, ...(home ? { home } : {}), ...(talk?.session && ai.memory !== "call" ? { session: talk.session } : {}) });
   m.knows.set("", t.moves ?? 0);
   m.worker = {
-    as: name, ai, seat, model: ai.model ?? usual.model, effort: ai.effort ?? usual.effort, rules: "", dir: l.dir, dirs: () => dirsOf(l), lost: () => lostOf(l), callDir: () => { const c = openOf(l, m); return c && callDir(l, c); }, allow: ai.allow ?? [], ...(ai.bare ? { bare: true as const } : {}),
+    as: name, ai, seat, model: ai.model ?? usual.model, effort: ai.effort ?? usual.effort, rules: "", dir: l.dir, dirs: () => dirsOf(l), lost: () => lostOf(l), away: (file) => awayOf(l, file), callDir: () => { const c = openOf(l, m); return c && callDir(l, c); }, allow: ai.allow ?? [], ...(ai.bare ? { bare: true as const } : {}),
     moved: () => { clearTimeout(l.soon); l.soon = setTimeout(() => look(l), 300); },
     failed: (why) => { for (const c of allCalls(l)) if (isHis(l, c, m) && c.state !== "done" && (c.state === "open" || l.asks.has(c.id))) trouble(l, c, "failed", why, m); },
     talk: talkOf(l, m),
@@ -802,6 +844,11 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   const q = squareOfCall(l, c), r = at(l, c).r, t = l.tab, dir = callDir(l, c), gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
   fs.mkdirSync(dir, { recursive: true });
   c.queue = undefined;
+  await askGit(l.place.repo);
+  if (gone()) return;
+  follows(l);
+  const project = l.place.at ?? l.place.project, lost = q.code!.join ? "" : lostOf(l);
+  if (lost && filesOf(l.s, l.r).some((f) => !f.size && inFolder(project, f.path) && !inFolder(l.dir, f.path))) throw new Error(lost); // (a folder of the project was given, and it is not that one now)
   knows(l.s, l.r, at(l, c), c, CODE);
   let ran: Awaited<ReturnType<typeof runCommand>> | Report | undefined;
   if (!q.code!.join) { const other = otherFolder(l); if (other) throw new Error(other); }
@@ -868,6 +915,8 @@ const caseFile = (l: Live, c: FlowCall) => path.join(l.dir, `case-${c.id}.md`);
 async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
   const other = otherFolder(l);
   if (other) throw new Error(other);
+  await askGit(l.place.repo);
+  if (l.r.state !== "running" || l.asks.get(c.id) !== a) return;
   if (squareOfCall(l, c).asks) {
     const x = await l.scheme.code("call", at(l, c).r, c), v = x.value as { note?: unknown; refs?: unknown } | string | undefined;
     if (l.r.state !== "running" || l.asks.get(c.id) !== a) return;
@@ -882,6 +931,7 @@ async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
   Object.assign(c, { state: "open", askedAt: Date.now() });
   tells(c, [a.note, l.notes.get(c.id)], a.refs);
   for (const m of all) {
+    resettle(l, m);
     // a new conversation for this call, or for another thing than the one before
     const memory = m.worker!.ai.memory, thing = at(l, c).sub?.key, before = allCalls(l).filter((x) => x !== c && x.askedAt && isHis(l, x, m)).sort((x, y) => x.askedAt! - y.askedAt!).at(-1);
     if ((memory === "call" || (memory === "item" && before && at(l, before).sub?.key !== thing)) && (m.pty || m.session)) { stopMember(m); m.session = undefined; }
@@ -895,6 +945,7 @@ async function ask(l: Live, c: FlowCall, all: Member[], a: Ask) {
 function tells(c: FlowCall, words: (string | undefined)[], refs: string[] = []) { const all = [c.told?.note, ...words].filter(Boolean).join("\n"), files = [...c.told?.refs ?? [], ...refs.map((f) => ({ path: f }))]; if (all || files.length) c.told = { ...(all ? { note: all } : {}), ...(files.length ? { refs: files } : {}) }; }
 /** A call in words. One whose conversation is lost gets the task and its own last work along: it knows nothing of them. */
 function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
+  follows(l);
   if (!m.pty && m.session && conversationAt(m) === undefined) {
     log(`workflow [${l.tab.id}]: run ${l.r.no}: the conversation of ${inWords(m)} is not there, it begins a new one`);
     m.session = undefined;
@@ -906,7 +957,7 @@ function wordsOf(l: Live, c: FlowCall, m: Member, a: Ask): string {
   if (its) try { fs.writeFileSync(file, caseText(l.s, l.r, p, c)); } catch (e) { log(`workflow [${l.tab.id}]: the case is not written: ${e}`); its = cover(); }
   hear(p.r, c.square, as(m));
   knows(l.s, l.r, p, c, as(m));
-  return callWords(p.s, p.r, c, dir, { note: [a.note, l.notes.get(c.id)].filter(Boolean).join("\n"), refs: a.refs, past, all: allOf(l, c), me: as(m), news, cover: its }, l.s);
+  return callWords(p.s, p.r, c, dir, { note: [a.note, l.notes.get(c.id)].filter(Boolean).join("\n"), refs: a.refs, past, all: allOf(l, c), me: as(m), news, cover: its, place: placeWords(l) }, l.s);
 }
 
 // ---- the user's words, wherever they were said ----
@@ -1070,6 +1121,8 @@ function look(l: Live) {
   if (l.r.state !== "running") return;
   lookAtClock();
   if (!paused(l)) for (const id of [...l.unheard]) { const c = callIn(l.s, l.r, id); if (c?.trouble && c.trouble.k !== "limit" && c.state !== "done") tellStuck(l, c); else l.unheard.delete(id); }
+  const place = dirsOf(l)[0] ?? "";
+  for (const m of l.workers.values()) if (!m.pty || (free(m) && !inHands.get(l.tab.id)?.has(m.id))) resettle(l, m, place);
   for (const m of l.workers.values()) if (!openOf(l, m)) curb(m); // it goes on after its parcel
   for (const c of allCalls(l)) { // the user did not answer for as long as the scheme waits
     const w = c.state === "open" ? squareOfCall(l, c).wait : undefined;
@@ -1089,6 +1142,7 @@ function look(l: Live) {
         continue;
       }
       c.trouble = undefined;
+      resettle(l, m);
       memberSend(m, goOnWords(c, `Your usage limit renewed.${a.more ? ` The one who leads the workflow adds: ${a.more}\n` : ""}`, afresh(l, c, m, a)));
       a.nudged = a.until = a.more = undefined;
       startMember(m, true);
@@ -1258,13 +1312,14 @@ const wordsNow = (id: string): string | undefined => { const all = flows.get(id)
 async function tidyNow(l: Live, again: number) {
   if (!settledIn(l)) return;
   if (!wordsNow(l.tab.id)) { tidyUp(l, CALM.ms, again); return; }
-  const { id, home } = l.tab, all = () => (flows.get(id)?.lives ?? [l]).map((x) => x.r), more = () => [wordsIn(tabState(id).msgs)], a = await planAside({ home, dir: l.dir, s: l.s, r: l.r, live: all(), more: more(), known: l.known ?? {} });
+  const { id, home } = l.tab, all = () => (flows.get(id)?.lives ?? [l]).map((x) => x.r), more = () => [wordsIn(tabState(id).msgs), ...(flows.get(id)?.lives ?? []).map((x) => wordsIn([[...x.asks.values()], [...x.notes.values()]]))], a = await planAside({ home, dir: l.dir, s: l.s, r: l.r, live: all(), more: more(), known: l.known ?? {} });
   if (!a.plan) throw new Error(a.error);
   l.known = a.known;
   if (a.plan.unread) log(`workflow [${id}]: run ${l.r.no}: its folders are left as they are, a file cannot be read now: ${a.plan.unread}`);
   if (a.plan.free.length) { // what was said and given while that went on, in whichever run of the tab, counts too
-    const now = wordsNow(id), told = await tabSpoken(home, all(), more());
+    const now = wordsNow(id), told = await tabSpoken(home, all(), more()), same = await stampNow(l.dir) === a.plan.stamp;
     if (!settledIn(l)) return;
+    if (!same) { tidyUp(l, CALM.held, again); return; } // somebody writes: what they wrote is looked into the next time
     if (!now || wordsNow(id) !== now) { tidyUp(l, CALM.ms, again); return; }
     const { files, bytes, held } = sweep(a.plan, filesOf(l.s, l.r), l.dir, told);
     if (files) { l.tidied = { files: (l.tidied?.files ?? 0) + files, bytes: (l.tidied?.bytes ?? 0) + bytes }; save(l); log(`workflow [${id}]: run ${l.r.no}: ${files} files in tmp of calls that are over are deleted, ${(bytes / 1024 ** 2).toFixed(0)} MB`); }
@@ -1383,6 +1438,7 @@ const afresh = (l: Live, c: FlowCall, m: Member, a: Ask) => (!m.pty && conversat
 /** The word of the one who leads to a participant that stands; one that has no conversation any more gets the whole call with it. */
 function answered(l: Live, c: FlowCall, m: Member, a: Ask, text: string) {
   tells(c, [text]);
+  resettle(l, m);
   memberSend(m, answerWords(c, text, afresh(l, c, m, a)));
   m.worker!.rested = undefined;
   startMember(m, true);

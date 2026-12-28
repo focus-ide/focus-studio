@@ -442,6 +442,69 @@ test("a run works in the project and the branch it began in, wherever the tab lo
   await until(() => !commandIn([repo("one")]));
 });
 
+test("the branch of a run moves into another folder: its participant begins anew with the place told, the folder that was given follows, a file of another branch is not taken", async () => {
+  withScheme(); withGit();
+  const git = (dir, ...a) => new Promise((ok, no) => require("node:child_process").execFile("git", ["-C", dir, "-c", "user.name=x", "-c", "user.email=x@x", ...a], (e, out) => (e ? no(e) : ok(out))));
+  const t = addTab("t2q", [["m1", "claude", "John"]]), repo = path.join(tmp, "t2q-repos", "one"), side = path.join(tmp, "t2q-repos", "one-side"), files = main("git/gitFiles"), copies = main("git/branchCopies"), real = [files.worktreesAt, copies.worktrees];
+  fs.mkdirSync(path.join(repo, "art"), { recursive: true });
+  await git(repo, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo, "art", "a.txt"), "a");
+  await git(repo, "add", "."); await git(repo, "commit", "-q", "-m", "x"); await git(repo, "switch", "-q", "-c", "side");
+  fs.mkdirSync(places.tabRoot(t.home), { recursive: true });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Art.ts"), `export default (flow) => {
+  const block = flow.block("Art"), art = block.input("Art", { folder: true }), note = block.parcel("Note", { text: true }), more = block.parcel("More", { text: true });
+  const looks = block.ai("claude", { name: "Ann", prompt: "a" }).does("looks", { shows: [art] }), reads = block.person.does("reads");
+  block.arrow(block.start, looks, art); block.arrow(looks, reads, note); block.arrow(reads, looks, more, { button: "More" }); block.arrow(reads, block.end, block.parcel("Ok"), { button: "Accept" });
+};`);
+  Object.assign(t, { project: repo, repo, branch: "side" });
+  const l = await run.startRun(t, "Art", "m1", { text: "", files: [path.join(repo, "art")] }), given0 = () => run.flowNow("t2q").lives[0].r.givens[0].files[0].path;
+  assert.equal(typeof l, "object");
+  await turn();
+  assert.ok(told.at(-1)[1].includes(`The project of this run lies in ${repo} now, branch side.`));
+  await given("t2q", t.workers[0], 101, { parcel: "Note", text: "1" });
+  Object.assign(t.workers[0], { session: "s1", sentAt: Date.now(), up: true });
+  run.flowLimits();
+  assert.equal(!!t.workers[0].pty, true);
+  // the main folder gets another branch, that of the run a copy of its own; what git does not know of lies in the main one alone
+  await git(repo, "switch", "-q", "main"); await git(repo, "worktree", "add", "-q", side, "side");
+  fs.writeFileSync(path.join(repo, "art", "big.glb"), "x");
+  run.flowLimits();
+  assert.equal(t.workers[0].pty, undefined);
+  await run.giveByPerson("t2q", 102, { parcel: "More", text: "again" });
+  await turn();
+  assert.ok(told.at(-1)[1].includes(`lies in ${side} now, branch side.`) && told.at(-1)[1].includes(path.join(side, "art")) && !told.at(-1)[1].includes(path.join(repo, "art")));
+  const tool = (...list) => main("tools/toolCalls").toolCall("t2q", { action: "tool_run", agent: t.workers[0].id, name: "measure", files: list });
+  assert.match(await tool(path.join(repo, "art", "a.txt")), /^Not run\. .*lies in the folder of another branch\. The file of this run is .*one-side/);
+  for (const f of [path.join(repo, "art", "big.glb"), "model=art/big.glb"]) assert.match(await tool(f), /^Not run\. This run's branch has no art.big\.glb in its folder .*the user gives it as an input/);
+  // it is kept by its place in the project
+  run.keepRuns("t2q");
+  assert.equal(kept(l).run.givens[0].files[0].path.replace(/\\/g, "/"), "{project}/art");
+  run.flowClosed("t2q", true);
+  await git(repo, "worktree", "remove", side); await git(repo, "switch", "-q", "side");
+  await reopened(t);
+  assert.equal(given0(), path.join(repo, "art"));
+  run.stopRun("t2q");
+  // git's files do not tell the branch: git is asked; when it does not say, a command of the project stands and says so
+  processes.findExecutable = (name) => (name === "node" ? process.execPath : "claude.exe");
+  fs.writeFileSync(path.join(repo, "where.js"), "console.log(1)");
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Go.ts"), `export default (flow) => {
+  const block = flow.block("Go"), task = block.input("Task", { text: true }), at = block.parcel("At", { text: true });
+  const runs = block.code.does("runs", { command: ["node", "where.js"], timeout: 20, exit: (call, ran) => ({ parcel: at, text: ran.text }) }), reads = block.person.does("reads");
+  block.arrow(block.start, runs, task); block.arrow(runs, reads, at); block.arrow(reads, block.end, block.parcel("Ok"), { button: "Accept" });
+};`);
+  files.worktreesAt = () => undefined;
+  try {
+    const known = await run.startRun(t, "Go", "m1", { text: "x", files: [] }, undefined, { title: "one" });
+    for (let i = 0; i < 300 && known.r.givens.length < 2; i++) await new Promise((go) => setTimeout(go, 20));
+    assert.deepEqual([known.place.branch, known.r.givens.at(-1).text.trim()], ["side", "1"]);
+    copies.worktrees = async () => [];
+    t.branch = undefined;
+    const dark = await run.startRun(t, "Go", "m1", { text: "x", files: [] }, undefined, { title: "two" });
+    for (let i = 0; i < 300 && !dark.r.calls[0].trouble; i++) await new Promise((go) => setTimeout(go, 20));
+    assert.match(dark.r.calls[0].trouble.text, /^Git does not say which branch of the project one lies in/);
+  } finally { [files.worktreesAt, copies.worktrees] = real; processes.findExecutable = () => "claude.exe"; }
+});
+
 test("the input is looked over before anything is copied", async () => {
   const t = writing("t3");
   for (const n of ["a.txt", "b.txt"]) fs.writeFileSync(path.join(t.home, n), "same");
