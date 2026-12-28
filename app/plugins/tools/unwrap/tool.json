@@ -1,0 +1,27 @@
+{
+  "id": "unwrap", "v": 1, "env": "node", "makes": true, "code": "main.js", "timeout": 900,
+  "takes": [{ "role": "model", "ext": [".glb", ".gltf", ".fbx", ".blend"], "count": [1, 1] }],
+  "checks": {
+    "stretch": { "as": "fault", "set": {
+      "skew": { "value": 2, "min": 1.05, "max": 100 },
+      "least": { "value": 0.5, "unit": "%", "min": 0, "max": 100 }
+    } },
+    "overlap": { "as": "fault", "set": { "least": { "value": 4, "unit": "px²", "min": 0, "max": 1000000 } } },
+    "padding": { "as": "fault", "set": { "px": { "value": 4, "unit": "px", "min": 0, "max": 64 } } },
+    "textures": { "as": "look" }
+  },
+  "set": {
+    "mode": { "value": "new", "of": ["new", "pack"] },
+    "size": { "value": 1024, "unit": "px", "min": 64, "max": 8192 },
+    "atlas": { "value": "material", "of": ["material", "mesh", "one"] },
+    "channel": { "value": 0, "min": 0, "max": 7 },
+    "bend": { "value": 4, "min": 0.1, "max": 32 },
+    "meshes": { "value": [] },
+    "materials": { "value": [] },
+    "shots": { "value": true }
+  },
+  "presets": {
+    "lightmap": { "channel": 1, "atlas": "one", "bend": 2, "textures": false },
+    "mobile": { "size": 512, "padding": { "px": 2 } }
+  }
+}

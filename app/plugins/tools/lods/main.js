@@ -1,4 +1,4 @@
-import { readGLB, writeGLB } from "./glb.js";
+import { readGLB, writeGLB } from "../_lib/vertices.js";
 import { scene, reducer } from "./geometry.js";
 import { measure, sheet } from "./silhouette.js";
 

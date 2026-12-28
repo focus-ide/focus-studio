@@ -60,7 +60,7 @@ function primitive(doc, buffers, p, m, name) {
 function parts(doc, buffers) {
   const out = [], walk = (i, up) => {
     const node = doc.nodes[i], m = times(up, local(node));
-    if (node.mesh !== undefined) for (const p of doc.meshes[node.mesh].primitives) { const got = primitive(doc, buffers, p, m, node.name ?? doc.meshes[node.mesh].name ?? `mesh ${node.mesh}`); if (got) out.push(got); }
+    if (node.mesh !== undefined) for (const [k, p] of doc.meshes[node.mesh].primitives.entries()) { const got = primitive(doc, buffers, p, m, node.name ?? doc.meshes[node.mesh].name ?? `mesh ${node.mesh}`); if (got) out.push({ ...got, of: `${node.mesh}/${k}` }); }
     for (const c of node.children ?? []) walk(c, m);
   };
   const roots = doc.scenes?.[doc.scene ?? 0]?.nodes ?? doc.nodes?.map((_n, i) => i) ?? [];
