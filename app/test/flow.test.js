@@ -410,6 +410,13 @@ test("a run works in the project and the branch it began in, wherever the tab lo
   const go2 = async () => { await run.answerByAi("t2p", "m1", { call: open().id, parcel: "", text: "", files: [], picked: [] }); await until(() => open().trouble); return open().trouble.text; };
   await until(() => l.r.calls.length > 1);
   assert.equal(l.r.givens.at(-1).text.trim(), "one one-side");
+  // (a tab that came by an archive of one that is still open: its branch lies in the folder of that one)
+  const other = addTab("t2x", [["m1", "claude", "John"]]), home = other.home;
+  other.home = path.dirname(side);
+  assert.match(await go(), /and the tab “New tab” works with it now\. Two tabs do not write into one folder/);
+  other.home = home;
+  await run.answerByAi("t2p", "m1", { call: open().id, parcel: "", text: "", files: [], picked: [] });
+  await until(() => l.r.givens.at(-1).parcel === "At");
   Object.assign(t, { project: repo("two"), repo: repo("two"), branch: undefined }); // use_project
   assert.equal(await go(), "one one-side");
   await git(repo("one"), "worktree", "remove", side); await git(repo("one"), "switch", "-q", "side"); // the branch jumped into the main folder
@@ -437,7 +444,7 @@ test("a run works in the project and the branch it began in, wherever the tab lo
   fs.writeFileSync(path.join(repo("one"), "where.js"), "setTimeout(() => {}, 5000)");
   const l2 = await run.startRun(t, "Where", "m1", { text: "y", files: [] }), { commandIn } = main("git/commandsAt");
   await until(() => commandIn([repo("one")]));
-  assert.deepEqual([l2.place.branch, commandIn([repo("one")]).what, commandIn([repo("two")]), (await main("git/mainMove").takeMain(t, repo("one"), "main", undefined, async () => {})).message.slice(0, 85)], ["other", "Workflow (runs)", undefined, "The main folder's branch cannot be switched: Workflow (runs) of the tab “one” is work"]);
+  assert.deepEqual([l2.place.branch, commandIn([repo("one")]).what, commandIn([repo("two")]), (await main("git/mainMove").takeMain(t, repo("one"), "main", undefined, async () => {})).message.slice(0, 85)], ["other", "Workflow (runs)", undefined, "The main folder's branch cannot be switched: Workflow (runs) of the tab “Workflow: Wh"]);
   run.stopRun("t2p");
   await until(() => !commandIn([repo("one")]));
 });
