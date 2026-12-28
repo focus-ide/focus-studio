@@ -407,6 +407,7 @@ test("a run works in the project and the branch it began in, wherever the tab lo
   const l = await run.startRun(t, "Where", "m1", { text: "x", files: [] }), open = () => l.r.calls.at(-1), until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((go) => setTimeout(go, 30)); };
   assert.equal(typeof l, "object");
   const go = async () => { const n = l.r.calls.length; assert.equal(await run.giveByPerson("t2p", open().id, { parcel: "More", text: "" }), ""); await until(() => l.r.calls.length > n + 1 || open().trouble); return open().trouble?.text ?? l.r.givens.at(-1).text.trim(); };
+  const go2 = async () => { await run.answerByAi("t2p", "m1", { call: open().id, parcel: "", text: "", files: [], picked: [] }); await until(() => open().trouble); return open().trouble.text; };
   await until(() => l.r.calls.length > 1);
   assert.equal(l.r.givens.at(-1).text.trim(), "one one-side");
   Object.assign(t, { project: repo("two"), repo: repo("two"), branch: undefined }); // use_project
@@ -415,11 +416,30 @@ test("a run works in the project and the branch it began in, wherever the tab lo
   assert.equal(await go(), "one one");
   await git(repo("one"), "switch", "-q", "main");
   assert.match(await go(), /The run began in branch side of project one, and no folder has it now/);
+  Object.assign(l.place, { project: repo("one") });
+  assert.match(await go2(), /in branch side of project one, and its folder .* has main now, so nothing is run there\./);
   await git(repo("one"), "switch", "-q", "side");
   await run.answerByAi("t2p", "m1", { call: open().id, parcel: "", text: "", files: [], picked: [] }); // made again at the word of the one who leads
   await until(() => l.r.givens.at(-1).parcel === "At");
   assert.equal(l.r.givens.at(-1).text.trim(), "one one");
+  // the same folder has another branch: nothing is written there, until the user says that it goes on in it
+  Object.assign(t, { project: repo("one"), repo: repo("one"), branch: undefined });
+  await git(repo("one"), "switch", "-q", "-c", "other");
+  assert.match(await go(), /has other now, so nothing is run there/);
+  await run.answerByAi("t2p", "m1", { call: open().id, parcel: "", text: "go on", files: [], picked: [] });
+  await until(() => open().trouble);
+  assert.match(open().trouble.text, /has other now/);
+  await run.answerByAi("t2p", "m1", { call: open().id, parcel: "", text: "other", files: [], picked: [] });
+  await until(() => !open().trouble && l.r.givens.at(-1).parcel === "At");
+  assert.equal(l.place.branch, "other");
   run.stopRun("t2p");
+  // a run that begins on no named branch of the tab knows the one it began on; while its command works no branch is moved
+  fs.writeFileSync(path.join(repo("one"), "where.js"), "setTimeout(() => {}, 5000)");
+  const l2 = await run.startRun(t, "Where", "m1", { text: "y", files: [] }), { commandIn } = main("git/commandsAt");
+  await until(() => commandIn([repo("one")]));
+  assert.deepEqual([l2.place.branch, commandIn([repo("one")]).what, commandIn([repo("two")]), (await main("git/mainMove").takeMain(t, repo("one"), "main", undefined, async () => {})).message.slice(0, 85)], ["other", "Workflow (runs)", undefined, "The main folder's branch cannot be switched: Workflow (runs) of the tab “one” is work"]);
+  run.stopRun("t2p");
+  await until(() => !commandIn([repo("one")]));
 });
 
 test("the input is looked over before anything is copied", async () => {

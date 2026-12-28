@@ -75,6 +75,8 @@ export async function toolCall(id: string, msg: any): Promise<string> {
   if (typeof set === "string") return set;
   const no = barred(m, name);
   if (no) return `Not run: ${no}`;
+  const lost_ = m.worker?.lost(); // (the numbers of another project, or of another branch, are not to be taken for its own)
+  if (lost_) return `Not run. ${lost_}`;
   const list = (Array.isArray(msg.files) ? msg.files : []).map(String).filter((x: string) => x.trim()), files = list.map((x: string) => found(m, x)), lost = list.filter((_x: string, i: number) => !files[i]);
   if (lost.length) return `Not run: there is no such file: ${lost.join(", ")}. Give full paths, or paths from the tab's folder (${t.home}).`;
   const out = answerDir(m, String(msg.out ?? "").trim(), name);

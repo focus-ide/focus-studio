@@ -14,6 +14,7 @@ import { projectName } from "../projects/projects";
 import { setPlace, tellMoved } from "../tabs/tabPlace";
 import { titleOf } from "../tabs/tabTitle";
 import { atWork } from "./atWork";
+import { commandIn } from "./commandsAt";
 import { stepIfLong, wayStep } from "./branchWay";
 import { copyOfMain, fillCopy, findCopy, openCopy, keepLoose, leaveCopy, looseName, looseOf, ownCopy, placeBranch, takeCopy, unfillCopy, worktrees } from "./branchCopies";
 import { stuckMove, undoCutMoves } from "./cutMoves";
@@ -178,8 +179,9 @@ export async function takeMain(x: Tab, repo: string, branch: string, by: string 
 function heldUp(x: Tab, repo: string, by?: string): JumpError | undefined {
   const near = [...tabs.values()].filter((t) => t !== x && t.repo && t.thin && projectKey(t.repo) === projectKey(repo));
   const who = atWork(inMain(repo).filter((t) => t !== x), x, by, near);
-  return who && { message: tr(who.own ? "main.jumpAtWorkOwn" : who.here ? "main.jumpAtWorkHere" : who.asks ? "main.jumpAsks" : "main.jumpAtWork", { title: who.title, ai: who.ai }) };
+  return commandBusy([repo]) ?? (who && { message: tr(who.own ? "main.jumpAtWorkOwn" : who.here ? "main.jumpAtWorkHere" : who.asks ? "main.jumpAsks" : "main.jumpAtWork", { title: who.title, ai: who.ai }) });
 }
+const commandBusy = (dirs: string[]): JumpError | undefined => { const c = commandIn(dirs); return c && { message: tr("main.jumpAtWork", { title: c.title, ai: c.what }) }; };
 const ending = new Map<string, Promise<unknown>>(); // a project's last move: what still goes on after its answer
 const hurry = new Set<string>(); // the next one waits for that: what can be left undone is
 
@@ -196,6 +198,8 @@ async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place
   }
   if (tries.n && tries.from !== from) return no(tr("main.jumpUnsteady", { dir: from ?? tries.from! })); // its work is not where it was looked for
   tries.from = from;
+  const at_ = from && commandBusy([from]);
+  if (at_) return at_;
   const busyGit = await unfinished(from ? [repo, from] : [repo]);
   if (busyGit) return busyGit;
   // everything that only asks goes at the same time: each start of git costs, up to 0.2 s where an antivirus looks at it
@@ -230,7 +234,7 @@ async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place
     for (const g of got) if (g.status === "rejected") throw g.reason; else if (typeof g.value === "string") return no(g.value);
     wayStep(x.id, "");
     const [begun, foreign] = await together([unfinished(from ? [repo, from] : [repo]), copy?.clean ? G.isDirty(out) : false]);
-    const busy = heldUp(x, repo, by) ?? begun; // somebody may have begun while the move was being prepared
+    const busy = heldUp(x, repo, by) ?? (from && commandBusy([from])) ?? begun; // somebody may have begun while the move was being prepared
     if (busy) return busy;
     if (foreign) return undefined; // somebody works in the idle copy: the branch that leaves gets another
     const note: MoveNote = { repo, stamp, branch, locks: held.map((f) => path.join(f.gd, "index.lock")), copy: out || undefined, aside: [], copyAside: [] };

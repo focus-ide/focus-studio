@@ -5,6 +5,7 @@ import { win } from "../core/appState";
 import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
+import { commandIn } from "../git/commandsAt";
 import { dropCopyData, ownCopy, removeCopyWithRetry, worktrees } from "../git/branchCopies";
 import * as G from "../git/git";
 import { withRepoLock } from "../git/repoLock";
@@ -33,7 +34,7 @@ export async function tidyCopy(dir: string): Promise<LeftCopy | undefined> {
   try {
     const repo = (await worktrees(dir))[0]?.dir;
     if (!repo || projectKey(repo) === projectKey(dir) || !ownCopy(dir) || !(await G.isRepo(dir))) return undefined;
-    const used = () => [...tabs.values()].some((t) => inFolder(dir, t.project));
+    const used = () => !!commandIn([dir]) || [...tabs.values()].some((t) => inFolder(dir, t.project));
     const left = await withRepoLock(repo, () => dropIdle(repo, dir, used)); // no move gives the copy to a tab meanwhile
     if (!left) return undefined;
     const r = await dialog.showMessageBox(win!, {
