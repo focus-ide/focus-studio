@@ -20,9 +20,9 @@ async function printOf(dir: string): Promise<string> {
   const [head, st] = await Promise.all([["rev-parse", "HEAD"], ["status", "--porcelain", "-z", "--untracked-files=all"]].map((x) => G.git(dir, x)));
   return [head.code, head.out, st.code, ...st.out.split("\0").map((x) => { const s = fs.statSync(path.join(dir, x.slice(3)), { throwIfNoEntry: false }); return `${x} ${s?.size} ${s?.mtimeMs}`; })].join("\n");
 }
-/** A copy goes. When files lie in it that git was told to leave alone (a draft, a build) it goes to the Recycle Bin whole: nobody was asked about those. */
+/** A copy goes: to the Recycle Bin whole when anything lies in it that git has nowhere else, changed, new, or left alone by its word (a draft, a build); for good only when nothing does. */
 async function takeAway(repo: string, dir: string) {
-  const all = await G.git(dir, ["status", "--porcelain", "--ignored"]), bin = all.code !== 0 || /^!! /m.test(all.out);
+  const all = await G.git(dir, ["status", "--porcelain", "--ignored"]), bin = all.code !== 0 || !!all.out.trim();
   if (bin) { await shell.trashItem(dir); await G.git(repo, ["worktree", "prune"]); } else await removeCopyWithRetry(repo, dir);
   dropCopyData(dir);
   log(`thin copy ${bin ? "moved to the Recycle Bin" : "removed"}: ${dir}`);
@@ -47,11 +47,12 @@ export async function tidyCopy(dir: string): Promise<LeftCopy | undefined> {
     const used = () => !!commandIn([dir]) || [...tabs.values()].some((t) => inFolder(dir, t.project));
     const left = await withRepoLock(repo, () => dropIdle(repo, dir, used)); // no move gives the copy to a tab meanwhile
     if (!left) return undefined;
-    const r = await dialog.showMessageBox(win!, {
+    const was = await printOf(dir), r = await dialog.showMessageBox(win!, {
       type: "question", buttons: [tr("main.keepCopy"), tr("main.deleteCopy")], defaultId: 0, cancelId: 0,
       message: tr("main.branchHasWork", left), detail: tr("main.copyStays"),
     });
     if (r.response !== 1) return { branch: left.branch, dir };
+    if (await printOf(dir) !== was) return tidyCopy(dir); // (something was written into it while they thought)
     await withRepoLock(repo, async () => {
       if (used() || (await G.currentBranch(dir)) !== left.branch) return; // it is another's by now
       await takeAway(repo, dir);

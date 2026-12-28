@@ -62,3 +62,20 @@ test("a tab is closed: a copy whose work is all on the server goes; with files t
   }
   assert.deepEqual([binned, (await git(repo, "worktree", "list")).trim().split("\n").length], [[["drawn", true]], 1]);
 });
+
+test("a tab is closed: what is written into its copy while the user thinks is asked about anew, and a copy with work of its own goes to the Recycle Bin", async () => {
+  withGit();
+  const git = (dir, ...args) => new Promise((ok, no) => execFile("git", ["-C", dir, "-c", "user.name=x", "-c", "user.email=x@x", ...args], (e, out) => (e ? no(e) : ok(out)))), { homesRoot } = main("tabs/tabFolders"), repo = path.join(tmp, "repo3"), copy = path.join(homesRoot(), "t3", "side"), binned = [];
+  let asked = 0;
+  electron.shell.trashItem = async (d) => { binned.push(fs.readdirSync(d).filter((n) => n !== ".git").sort()); await fs.promises.rm(d, { recursive: true, force: true }); };
+  electron.dialog.showMessageBox = async () => { if (!asked++) fs.writeFileSync(path.join(copy, "new.txt"), "saved meanwhile"); return { response: 1 }; };
+  fs.mkdirSync(repo);
+  await git(repo, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo, "a.txt"), "a");
+  await git(repo, "add", ".");
+  await git(repo, "commit", "-q", "-m", "one");
+  await git(repo, "worktree", "add", "-q", "-b", "side", copy);
+  fs.writeFileSync(path.join(copy, "a.txt"), "changed");
+  assert.equal(await main("tabs/tidyCopy").tidyCopy(copy), undefined);
+  assert.deepEqual([asked, binned, fs.existsSync(copy)], [2, [["a.txt", "new.txt"]], false]);
+});
