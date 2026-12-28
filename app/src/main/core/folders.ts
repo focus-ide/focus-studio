@@ -20,3 +20,10 @@ export function realPath(p: string): string {
     d = up;
   }
 }
+
+/** A file with several names (hard links) takes its room once. Of one that has more than one name: which file it is. */
+export async function manyNamed(file: string, st: fs.Stats): Promise<string | undefined> {
+  if (st.nlink < 2) return undefined;
+  const { dev, ino } = await fs.promises.stat(file, { bigint: true });
+  return `${dev}:${ino}`;
+}

@@ -5,7 +5,7 @@ import * as path from "path";
 import { pathToFileURL } from "url";
 import { readTabState, type TabState, tabStateFile } from "../chat/chatState";
 import { win } from "../core/appState";
-import { inFolder, projectKey } from "../core/folders";
+import { inFolder, manyNamed, projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { writeSafe } from "../core/safeFile";
 import { tr } from "../core/strings";
@@ -68,9 +68,10 @@ const SIZE_TTL = 10 * 60_000;
 const folderSizes = new Map<string, { bytes: number; at: number }>();
 const folderSizing = new Map<string, Promise<number>>();
 /** skip(rel, name, path) leaves a folder out. */
+/** (A file with several names counts once.) */
 export async function dirBytes(dir: string, skip?: (rel: string, name: string, abs: string) => boolean): Promise<number> {
   let sum = 0;
-  const stack = [dir];
+  const stack = [dir], seen = new Set<string>();
   while (stack.length) {
     const d = stack.pop()!;
     let list: fs.Dirent[] = [];
@@ -78,7 +79,11 @@ export async function dirBytes(dir: string, skip?: (rel: string, name: string, a
     for (const e of list) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) { if (!skip?.(path.relative(dir, p).split(path.sep).join("/"), e.name, p)) stack.push(p); }
-      else if (e.isFile()) { try { sum += (await fs.promises.stat(p)).size; } catch { /* gone meanwhile */ } }
+      else if (e.isFile()) try {
+        const st = await fs.promises.stat(p), id = await manyNamed(p, st);
+        if (!id || !seen.has(id)) sum += st.size;
+        if (id) seen.add(id);
+      } catch { /* gone meanwhile */ }
     }
   }
   return sum;
@@ -148,10 +153,10 @@ async function moveEarlierTab(dir: string): Promise<{ dir?: string; error?: stri
     // another drive: copied whole first, the old folder goes only after the copy is complete
     try { await fs.promises.cp(from, to, { recursive: true, errorOnExist: true, force: false }); }
     catch (e2) {
-      try { fs.rmSync(to, { recursive: true, force: true }); } catch { /* partial copy stays */ }
+      try { await fs.promises.rm(to, { recursive: true, force: true }); } catch { /* partial copy stays */ }
       return { error: tr("earlier.moveFailed", { error: String(e2 instanceof Error ? e2.message : e2) }) };
     }
-    try { fs.rmSync(from, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); }
+    try { await fs.promises.rm(from, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 }); } // (rmSync leaves what is read-only)
     catch (e3) { log(`a tab's folder moves: the old folder stays: ${e3}`); }
   }
   // the chat's images and clips, the result's page: kept as full paths, they follow the folder

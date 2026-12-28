@@ -7,6 +7,7 @@ import { saveTabState, tabState, tabStateFile } from "../chat/chatState";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { dirBytes } from "./earlierTabs";
+import { eachOnce } from "./sameFiles";
 import { isCopy, walkTree } from "./tabArchive";
 import { homeDirs } from "./tabFolders";
 import { SCRATCH, sweepScratch } from "./tabScratch";
@@ -39,7 +40,7 @@ async function lookAt(t: Tab) {
   const all = await dirBytes(t.home, aside);
   if (st.grown && all < st.grown / 2) { st.grown = undefined; saveTabState(t.id); return; }
   if (all < next) return;
-  const parts = heavyParts((await walkTree(t.home, aside)).files), bytes = all - parts.reduce((s, p) => s + (p.remade ? p.bytes : 0), 0);
+  const parts = heavyParts(eachOnce((await walkTree(t.home, aside)).files)), bytes = all - parts.reduce((s, p) => s + (p.remade ? p.bytes : 0), 0);
   const who = t.members.find((m) => !m.gone && m.up && !st.paused?.[m.id]);
   if (bytes < next || !who || !tabs.has(t.id)) return;
   st.grown = bytes;
