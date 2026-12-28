@@ -38,23 +38,27 @@ const SOUGHT_MS = 1200;
 /** A scheme inside of a square is drawn smaller. */
 const INSIDE = 0.84;
 /** How the parts are laid out, by how wide the frame is, the first that fits: the least and the most of a card at work and of the others, and their share of
- *  the frame; the stages' names at the side; how wide what comes back swings out; the share of steps side by side. */
-const WAYS: { from: number; big: [number, number, number]; mid: [number, number, number]; side: boolean; far: number; row: number }[] = [
-  { from: 1180, big: [600, 700, 0.46], mid: [480, 560, 0.38], side: true, far: 0.3, row: 0.7 },
-  { from: 900, big: [540, 640, 0.52], mid: [430, 520, 0.43], side: true, far: 0.22, row: 0.69 },
-  { from: 760, big: [470, 560, 0.5], mid: [390, 470, 0.41], side: true, far: 0.1, row: 0.64 },
-  { from: 0, big: [470, 640, 0.66], mid: [400, 520, 0.54], side: false, far: 0.14, row: 0.76 },
-  { from: 0, big: [440, 440, 0], mid: [370, 370, 0], side: false, far: 0.06, row: 0 },
+ *  the frame; whether a line has room beside its name; how wide what comes back swings out; the share of steps side by side. */
+const WAYS: { from: number; big: [number, number, number]; mid: [number, number, number]; wide: boolean; far: number; row: number }[] = [
+  { from: 1180, big: [600, 700, 0.46], mid: [480, 560, 0.38], wide: true, far: 0.3, row: 0.7 },
+  { from: 900, big: [540, 640, 0.52], mid: [430, 520, 0.43], wide: true, far: 0.22, row: 0.69 },
+  { from: 760, big: [470, 560, 0.5], mid: [390, 470, 0.41], wide: true, far: 0.1, row: 0.64 },
+  { from: 0, big: [470, 640, 0.66], mid: [400, 520, 0.54], wide: false, far: 0.14, row: 0.76 },
+  { from: 0, big: [440, 440, 0], mid: [370, 370, 0], wide: false, far: 0.06, row: 0 },
 ];
-const WAY_INSIDE: (typeof WAYS)[number] = { from: 0, big: [430, 430, 0], mid: [360, 360, 0], side: false, far: 0.12, row: 0 };
+const WAY_INSIDE: (typeof WAYS)[number] = { from: 0, big: [430, 430, 0], mid: [360, 360, 0], wide: false, far: 0.12, row: 0 };
 /** The same in points. */
-interface How { big: number; mid: number; row: number; side: boolean; far: number }
+interface How { big: number; mid: number; row: number; wide: boolean; far: number }
 /** The glow of a ribbon: how broad its strokes are, how strong each is. */
 const GLOW = [[40, 0.016], [34, 0.02], [28, 0.026], [22.5, 0.035], [17.5, 0.05], [13, 0.075], [9.5, 0.12]], GLOW_BACK = [[13, 0.04], [9, 0.07], [6, 0.12]];
 /** Side by side: so many at most, how wide each is at least, what lies between them; in a scheme inside of a step. */
 const ABREAST = 4, SIDE_LEAST = 240, SIDE_APART = 74, INNER_WIDE = 560;
 /** For how high a card what was made is drawn. */
 const BIG_HIGH = 158, MID_HIGH = 112, LOW_HIGH = 44;
+/** A card that has nothing to show yet is as wide as its words, all of them alike, between these. */
+const CALM = [250, 400];
+/** So many letters said there are not worth a larger one. */
+const FEW = 36;
 /** What comes back: not yet, and when it has. */
 const BACK = "#ffd07a", BACK_USED = "#ff9d8a", LIGHT_MS = 1100;
 /** big: at work, or it waits for the user; mid; low: a program; end: the result. */
@@ -503,26 +507,33 @@ export class FlowFrame {
       names.set(n.key, el);
     }
     for (const x of sc.heads) titles.set(x.stage.name, this.stageTitle(x, s, r, states.get(x.stage.name)!));
-    const top = inner ? undefined : this.schemeTitle(s), lines = svg("svg", { class: "flow-lines" });
+    const zones = new Map(sc.heads.map((x) => [x.stage.name, this.groundOf(x)]));
+    const top = inner ? undefined : this.crewOf(s), lines = svg("svg", { class: "flow-lines" });
     // (the result is not taken out and put in again: a page in it would load anew)
-    const all = [lines, ...(top ? [top] : []), ...titles.values(), ...parts.values(), ...names.values(), ...(inner ? [] : this.sparks.values())], stays = inner ? undefined : this.result?.el;
+    const all = [...zones.values(), lines, ...(top ? [top] : []), ...titles.values(), ...parts.values(), ...names.values(), ...(inner ? [] : this.sparks.values())], stays = inner ? undefined : this.result?.el;
     for (const x of Array.from(canvas.childNodes)) if (x !== stays) x.remove();
     if (stays?.parentNode === canvas) { const at = all.indexOf(stays); stays.before(...all.slice(0, at)); stays.after(...all.slice(at + 1)); } else canvas.append(...all);
 
     // the small schemes inside first: their steps are as large as they need
     const least = new Map<string, number>(), inside = s.squares.flatMap((q) => (q.each && parts.has(q.id) ? [{ id: q.id, place: this.layInside(parts.get(q.id)!, q, r) }] : []));
     const waits = new Set(this.yours().filter((x) => x.r === r).map((x) => x.q.id)), grown = (id: string) => this.talks.get(parts.get(id)?.dataset.talk ?? "")?.share ?? 0;
+    /** How wide the cards with nothing to show are now: those of a row side by side, and all others. */
+    const calm = new Map<string, number>();
+    const quiet = new Set([...parts].filter(([id, el]) => sizes.get(id)!.kind === "mid" && !el.classList.contains("each") && !this.mades.has(el) && !Array.from(el.querySelectorAll<HTMLElement>(".flow-saying")).some((x) => this.said.get(x)!.trim().length > FEW)).map(([id]) => id));
+    for (const id of quiet) parts.get(id)!.classList.add("calm");
     const measure = (el: HTMLElement): Size => ({ w: el.offsetWidth, h: el.offsetHeight }), put = (el: HTMLElement, x: number, y: number) => { el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`; };
     const draws = this.lines(lines, sc, hues, names, !r ? undefined : (l) => over(l.ids));
     /** The way it is laid out now: how, and what of it does not change while a chat grows. */
     let now: { how: How; view: number; card: Map<string, Size>; names: Map<string, Size>; heads: Map<string, Size>; discs: Map<string, Disc | undefined>; rises: Map<string, number>; more: Map<number, number>; top?: Size } | undefined;
     const widthOf = (id: string, how: How, share: number) => {
-      const { kind, of } = sizes.get(id)!, own = of > 1 ? Math.min(how.mid, Math.max(SIDE_LEAST, (how.row - (of - 1) * SIDE_APART) / of)) : kind === "end" ? how.big * 1.16 : kind === "big" ? how.big : how.mid;
+      const { kind, of } = sizes.get(id)!, own = of > 1 ? Math.min(how.mid, Math.max(SIDE_LEAST, (how.row - (of - 1) * SIDE_APART) / of)) : kind === "end" ? (parts.get(id)!.classList.contains("done") ? how.big * 1.16 : how.mid) : kind === "big" ? how.big : quiet.has(id) ? Math.min(calm.get(id)!, how.mid) : how.mid;
       return Math.max(waits.has(id) ? how.big : 0, least.get(id) ?? 0, own + Math.max(0, how.big - own) * share);
     };
     /** Every part as large as it is to be, measured. */
     const size = (how: How, view: number) => {
-      const side = `${Math.max(130, Math.min(230, view * 0.2))}px`;
+      for (const id of quiet) { const { style } = parts.get(id)!; style.minHeight = ""; style.width = "max-content"; }
+      const alone = sc.rows.filter((row) => row.length === 1).flat(), own = new Map([...quiet].map((id) => [id, parts.get(id)!.offsetWidth + 1]));
+      for (const row of [alone, ...sc.rows.filter((x) => x.length > 1)]) { const all = row.filter((id) => quiet.has(id)), wide = Math.min(CALM[1], Math.max(CALM[0], ...all.map((id) => own.get(id)!))); for (const id of all) calm.set(id, wide); }
       for (const [id, el] of parts) {
         const { kind, of } = sizes.get(id)!, share = grown(id), w = widthOf(id, how, share), low = kind === "low";
         el.style.width = low && of === 1 ? "max-content" : `${w}px`;
@@ -536,8 +547,7 @@ export class FlowFrame {
         const line = el.querySelector<HTMLElement>(":scope > .flow-top .flow-saying");
         if (line) { const row = (w - from - (made ? made.width + 18 : 0) - 26) / (kind === "big" ? 9 : w < 350 ? 7.4 : 7.9); line.textContent = `«${quote(this.said.get(line)!, Math.max(20, Math.floor(row * 2.75 - Math.max(0, 34 - row) * 0.6) - (line.previousSibling?.textContent?.length ?? 0)))}»`; }
       }
-      for (const el of titles.values()) { el.classList.toggle("above", !how.side); el.style.maxWidth = how.side ? side : `${how.mid / 2 - 34}px`; }
-      if (top) { top.classList.toggle("above", !how.side); top.style.maxWidth = how.side ? side : ""; }
+      for (const el of titles.values()) el.style.maxWidth = `${how.mid}px`;
       // side by side they are of one height, but for those that hold more: a grown chat, what the user is asked, a scheme inside
       for (const row of sc.rows) if (row.length > 1) {
         const even = row.filter((id) => !grown(id) && !waits.has(id) && !least.has(id)).map((id) => parts.get(id)!), high = Math.max(0, ...even.map((el) => el.offsetHeight));
@@ -549,7 +559,7 @@ export class FlowFrame {
     };
     const plan = (): FlowPlan => {
       const { how, view, card, names: labels, heads, discs, rises, more, top: whole } = now!;
-      return lie(sc, { card: (id) => card.get(id)!, name: (key) => labels.get(key)!, head: (stage) => heads.get(stage)!, disc: (id) => discs.get(id), rise: (id) => rises.get(id)!, view: inner ? 0 : view, side: how.side, far: how.far, ...(whole ? { top: whole } : {}), ...(!inner && this.middle?.of === `${this.at} ${view} ${how.side} ${how.big}` ? { center: this.middle.x } : {}) }, more);
+      return lie(sc, { card: (id) => card.get(id)!, name: (key) => labels.get(key)!, head: (stage) => heads.get(stage)!, disc: (id) => discs.get(id), rise: (id) => rises.get(id)!, view: inner ? 0 : view, wide: how.wide, far: how.far, ...(whole ? { top: whole } : {}), ...(!inner && this.middle?.of === `${this.at} ${view} ${how.wide} ${how.big}` ? { center: this.middle.x } : {}) }, more);
     };
     return (view, all = true) => {
       let p: FlowPlan | undefined;
@@ -567,7 +577,7 @@ export class FlowFrame {
         // as large as the frame allows: where it is too narrow for that the steps are smaller, then the stages' names go above them
         for (const x of inner ? [WAY_INSIDE] : WAYS.filter((w) => view >= w.from)) {
           const of = ([lo, hi, share]: readonly [number, number, number]) => Math.min(hi, Math.max(lo, view * share));
-          size({ big: of(x.big), mid: of(x.mid), row: Math.min(1120, Math.max(560, view * x.row)), side: x.side, far: x.far }, view);
+          size({ big: of(x.big), mid: of(x.mid), row: Math.min(1120, Math.max(560, view * x.row)), wide: x.wide, far: x.far }, view);
           p = plan();
           if (p.w <= view + 1) break;
         }
@@ -575,9 +585,10 @@ export class FlowFrame {
       for (const [id, b] of p!.boxes) put(parts.get(id)!, b.x, b.y);
       for (const [key, at] of p!.names) { const { w, h: high } = now!.names.get(key)!; put(names.get(key)!, at.x - w / 2, at.y - high / 2); }
       for (const [stage, at] of p!.heads) put(titles.get(stage)!, at.x, at.y);
+      for (const [stage, b] of p!.zones) { const el = zones.get(stage)!; put(el, b.x, b.y); el.style.width = `${Math.round(b.w)}px`; el.style.height = `${Math.round(b.h)}px`; }
       if (top) put(top, p!.top.x, p!.top.y);
       draws(p!);
-      if (!inner) this.middle = { of: `${this.at} ${view} ${now!.how.side} ${now!.how.big}`, x: p!.center };
+      if (!inner) this.middle = { of: `${this.at} ${view} ${now!.how.wide} ${now!.how.big}`, x: p!.center };
       return { w: p!.w, h: p!.h };
     };
   }
@@ -725,23 +736,30 @@ export class FlowFrame {
   private turnStage(name: string) { this.folds.get(name)?.turn(); this.fit(`${STAGE}/${name}`); }
   /** The name of an open stage, with its number, how it stands and who lives there; a click folds it. */
   private stageTitle({ stage: x, deep }: Head, s: FlowScheme, r: FlowRun | undefined, { state, tells, why, past }: StageLook): HTMLElement {
-    const el = h("div", `flow-title ${state}${past ? " past" : ""}${deep ? " deep" : ""}`), text = h("div", "flow-tword"), b = named(h("button", "flow-turn"), t("flow.stageFold", { name: x.name })), crew = this.crew(s.ais.filter((a) => a.home === x.name).map(handOf));
-    b.innerHTML = sign("fold");
-    b.setAttribute("aria-expanded", "true");
-    const name = h("b", "", x.name);
-    name.append(b);
-    text.append(name, ...(r ? [h("small", "", tells)] : []), ...(crew ? [crew] : []));
+    const el = h("div", `flow-title ${state}${past ? " past" : ""}${deep ? " deep" : ""}`), text = h("div", "flow-tword"), crew = this.crew(s.ais.filter((a) => a.home === x.name).map(handOf));
+    text.append(h("b", "", x.name), ...(r ? [h("small", "", tells)] : []), ...(crew ? [crew] : []));
     el.append(h("i", "flow-no", x.no), text);
     el.title = [tells, ...(why ? [why] : [])].join("\n");
     el.dataset.part = x.id;
     el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
     return el;
   }
-  /** The scheme's own name, and those who live there. */
-  private schemeTitle(s: FlowScheme): HTMLElement {
-    const el = h("div", "flow-title whole"), text = h("div", "flow-tword"), crew = this.crew(s.ais.filter((a) => !a.home).map(handOf));
-    text.append(h("b", "", s.block), ...(crew ? [crew] : []));
-    el.append(text);
+  /** The ground an open stage stands on: a click on its upper edge folds it, or on the button at its right, which goes along with the view. */
+  private groundOf({ stage: x, deep }: Head): HTMLElement {
+    const el = h("div", `flow-zone${deep ? " deep" : ""}`), edge = h("div", "flow-zedge"), b = named(h("button", "flow-zfold"), t("flow.stageFold", { name: x.name }));
+    b.innerHTML = sign("fold");
+    b.setAttribute("aria-expanded", "true");
+    edge.title = b.title;
+    for (const y of [edge, b]) y.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
+    el.append(edge, b);
+    return el;
+  }
+  /** Those who live in the scheme itself, over its first step (its name is said at the top of the frame). */
+  private crewOf(s: FlowScheme): HTMLElement | undefined {
+    const crew = this.crew(s.ais.filter((a) => !a.home).map(handOf));
+    if (!crew) return undefined;
+    const el = h("div", "flow-title whole");
+    el.append(crew);
     return el;
   }
   /** A folded stage, one calm card: who works there, how it stands, what came out of it. */
@@ -1115,7 +1133,7 @@ export class FlowFrame {
       moved = true;
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: MOVE_MS, easing: "cubic-bezier(.3,0,.2,1)" });
     }
-    if (moved) for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement | SVGElement>(":scope > .flow-lines, :scope > .flow-par"))) el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: getComputedStyle(el).opacity }], { duration: MOVE_MS + 120 });
+    if (moved) for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement | SVGElement>(":scope > .flow-lines, :scope > .flow-zone, :scope > .flow-par"))) el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: getComputedStyle(el).opacity }], { duration: MOVE_MS + 120 });
   }
 
   // ---- what a click opens ----

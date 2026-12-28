@@ -1,7 +1,7 @@
 // Where the parts of a drawing stand in the Workflow frame, in pixels: rows of steps from top to bottom, the ribbons between them, what comes back in
 // smooth arcs at the left, the wider the farther it goes, what passes other rows at the right. The names stand beside their ribbons, on their own arcs,
-// never on a card or on a line of others: rows move apart until there is room. The stages' names stand at the left, or, in a narrow frame, above their
-// steps. Plain numbers: how large everything is comes from the frame, which measures it.
+// never on a card or on a line of others: rows move apart until there is room. An open stage
+// lies on a ground of its own that holds all of its steps, its name in the corner of it. Plain numbers: how large everything is comes from the frame, which measures it.
 import { type Line, type Scene, sideOf, type Tag, type Trunk } from "./flowScene.js";
 
 export interface Spot { x: number; y: number }
@@ -9,27 +9,25 @@ export interface Size { w: number; h: number }
 export interface Box extends Spot, Size {}
 /** The disc of a card: how far it stands out at its left, its radius, how deep its middle lies under the card's upper edge. */
 export interface Disc { out: number; r: number; y: number }
-/** How it is to be laid out, and how large its parts are now. side: the names of the stages stand at the left; far: how wide an arc is, by its height; view:
+/** How it is to be laid out, and how large its parts are now. wide: there is room for a line to go on beside its name; far: how wide an arc is, by its height; view:
  *  how wide the frame is; top: the name of the scheme itself; center: where the middle was, it stays there when it can; rise: so far something stands out over the card. */
 export interface Manner {
   card(id: string): Size; disc(id: string): Disc | undefined; rise(id: string): number; name(key: string): Size; head(stage: string): Size;
-  side: boolean; far: number; view: number; top?: Size; center?: number;
+  wide: boolean; far: number; view: number; top?: Size; center?: number;
 }
 /** A line as it is drawn: d: its way (from where it meets others that share it: so their dots lie on one another), run: the same as one goes it, from, to: its
  *  ends, tip: where its head stands and where to it points (degrees). */
 export interface Stroke { line: Line; d: string; run?: string; from: Spot; to: Spot; tip?: Spot & { turn: number } }
-/** names, heads: the middles of the names, the upper left corners of the stages' names; center: the line down the middle. */
-export interface FlowPlan { w: number; h: number; center: number; boxes: Map<string, Box>; strokes: Stroke[]; names: Map<string, Spot>; heads: Map<string, Spot>; top: Spot }
+/** names, heads: the middles of the names, the upper left corners of the stages' names; zones: the ground of each open stage; center: the line down the middle. */
+export interface FlowPlan { w: number; h: number; center: number; boxes: Map<string, Box>; strokes: Stroke[]; names: Map<string, Spot>; heads: Map<string, Spot>; zones: Map<string, Box>; top: Spot }
 
-const PAD = 18, TOP = 14, APART = 40, GAP = 66, STAGE = 30, PILE = 5, BESIDE = 13, LAST = 40;
-/** The middle of the steps, by the frame's width, when the stages' names stand at the left. */
-const MIDDLE = 0.55;
+const PAD = 18, TOP = 14, APART = 40, GAP = 66, NEAR = 36, STAGE = 18, HEAD = 18, PILE = 5, BESIDE = 13, LAST = 40;
+/** The ground of a stage: what lies around its steps at the left, at the right (the fold's button), over its name and under them; what one that holds another has more, at its right for a button of its own. */
+const ZONE = { left: 22, right: 50, over: 9, under: 16, more: 11, aside: 40 };
 /** An arc: how wide the least and the widest is, up to which height it grows wider, the radius of its bends, the softest first, so far one stands from another. */
 const ARC = { least: 46, most: 230, tall: 460, bends: [110, 80, 54], apart: 30 };
 /** The bend of a branch that leaves a shared way; so far a line goes straight on beside its name before it turns, in a wide frame. */
 const BRANCH = 34, CLEAR = 64;
-/** The stages' names end so far under the upper edge of the first step: what comes back into it passes under them. */
-const HANG = 30;
 
 type Piece = [Spot, Spot, Spot, Spot];
 const at = ([a, b, c, d]: Piece, t: number): Spot => { const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return { x: a.x * k[0] + b.x * k[1] + c.x * k[2] + d.x * k[3], y: a.y * k[0] + b.y * k[1] + c.y * k[2] + d.y * k[3] }; };
@@ -90,17 +88,18 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
   });
   /** So far those lie apart that go under a row or over it: with their names on them, where many share a way. */
   const lane = trunks.length ? 36 : 16;
-  let y = TOP + (m.side ? 0 : (m.top?.h ?? 0) + (m.top ? 14 : 0)), titled = m.side && m.top ? TOP + m.top.h + 16 : 0;
+  let y = TOP + (m.top ? m.top.h + 14 : 0);
   const headAt = new Map<string, Spot>(), low: number[] = [];
   rows.forEach((ids, i) => {
-    const own = of.get(i) ?? [], sizes = own.map((x) => m.head(x.stage.name)), high = sizes.reduce((h, x) => h + x.h + 4, 0);
+    const own = of.get(i) ?? [], sizes = own.map((x) => m.head(x.stage.name)), high = sizes.reduce((h, x) => h + x.h + HEAD, 0);
     if (i) {
-      const between = tags.filter((t) => t.lines.some((k) => { const l = lines.find((x) => x.key === k)!; return l.go === "down" && item(l.to).row === i; })).map((t) => pile(t).h + (t.lines.length > 1 ? 48 : 34));
-      y += Math.max(GAP, ...between) + (own.length ? STAGE : 0) + ((under.get(i - 1) ?? 0) + (over.get(i) ?? 0)) * lane + Math.max(0, ...ids.map(m.rise)) * 0.6 + (more.get(i) ?? 0);
-      if (own.length && !m.side) y += high + 6;
-      if (own.length && m.side) y = Math.max(y, titled + high - HANG);
+      const between = tags.filter((t) => t.lines.some((k) => { const l = lines.find((x) => x.key === k)!; return l.go === "down" && item(l.to).row === i; })).map((t) => pile(t).h + (t.lines.length > 1 ? 44 : 19));
+      // small cards stand closer together than large ones
+      const high_ = (k: number) => Math.max(...rows[k].map((id) => m.card(id).h));
+      y += Math.max(Math.min(GAP, NEAR + (high_(i - 1) + high_(i)) * 0.1), ...between) + (own.length ? STAGE : 0) + ((under.get(i - 1) ?? 0) + (over.get(i) ?? 0)) * lane + Math.max(0, ...ids.map(m.rise)) * 0.6 + (more.get(i) ?? 0);
+      if (own.length) y += high;
     }
-    if (own.length) { let at = m.side ? Math.max(y + HANG - high, titled) : y - high - 12; for (const [k, x] of own.entries()) { headAt.set(x.stage.name, { x: 0, y: at }); at += sizes[k].h + 4; } if (m.side) titled = at + 12; }
+    if (own.length) { let at = y - high; for (const [k, x] of own.entries()) { headAt.set(x.stage.name, { x: 0, y: at }); at += sizes[k].h + HEAD; } }
     const size = ids.map(m.card), whole = size.reduce((w, x, k) => w + x.w + (k ? APART + (disc(ids[k])?.out ?? 0) : 0), 0);
     let x = -whole / 2;
     ids.forEach((id, k) => { x += k ? APART + (disc(id)?.out ?? 0) : 0; boxes.set(id, { x, y, ...size[k] }); x += size[k].w; });
@@ -114,7 +113,6 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
   const middle = (x: number, y: number, s: Size): Box => ({ x: x - s.w / 2, y: y - s.h / 2, ...s });
   const names = new Map<string, Spot>();
   const settle = (t: Tag, b: Box) => { let top = b.y; for (const n of t.names) { const s = m.name(n.key); names.set(n.key, { x: b.x + b.w / 2, y: top + s.h / 2 }); taken.push({ x: b.x + (b.w - s.w) / 2, y: top, ...s }); top += s.h + PILE; } };
-  if (!m.side) for (const x of heads) { const s = m.head(x.stage.name), p = headAt.get(x.stage.name)!; p.x = Math.min(...rows[x.row].map(left)); taken.push({ ...p, ...s }); }
 
   // ---- down: ribbons ----
   for (const l of lines) if (l.go === "down") {
@@ -217,7 +215,7 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     const apart = (w: { ends: End[] }) => { const both = all.flatMap((a) => a.ends).flatMap((e) => w.ends.filter((o) => e.id && o.id === e.id && o.to === e.to && (o.p.y - e.p.y) * e.to > 0).map((o) => Math.abs(o.p.y - e.p.y))); return both.length ? Math.max(16, Math.min(40, ...both)) : ARC.apart; };
     let x = begin + side * (t || all[0].ends.some(within) ? ARC.least : Math.min(ARC.most, ARC.least + Math.min(ARC.tall, tall) * m.far));
     /** Outside of the names that lie beside it from high to low. */
-    const clearOf = (high: number, low: number) => names_.filter((n) => n.side === side && n.b.y < low && n.b.y + n.b.h > high).map((n) => (side < 0 ? n.b.x : n.b.x + n.b.w) + side * (t || !m.side ? BRANCH : CLEAR));
+    const clearOf = (high: number, low: number) => names_.filter((n) => n.side === side && n.b.y < low && n.b.y + n.b.h > high).map((n) => (side < 0 ? n.b.x : n.b.x + n.b.w) + side * (t || !m.wide ? BRANCH : CLEAR));
     for (const at of clearOf(span[0], span[1])) x = outward(x, at);
     // those that will go round this one at the same card need their room too: this one goes out as far, and they stay side by side
     if (!t) for (const e of all[0].ends) for (const o of asides) for (const q of o.ends) if (e.id && o.l !== all[0].l && o.side === side && !trunkOf(o.l) && !ways.some((w) => w.l === o.l) && q.id === e.id && q.to === e.to && (e.p.y - q.p.y) * e.to > 0)
@@ -248,17 +246,28 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     settle(t, good ?? spots.find((b) => !cards.some((c) => touch(b, c, 3)) && !taken.some((x) => touch(b, x, 2))) ?? spots[0]);
   }
 
-  // ---- the stages' names, and everything into its place ----
-  const every = [...cards, ...taken], dots = ways.flatMap((w) => w.points);
-  let x0 = Math.min(...every.map((b) => b.x), ...dots.map((p) => p.x - 4)), x1 = Math.max(...every.map((b) => b.x + b.w), ...dots.map((p) => p.x + 4)), title = 0;
-  const titles = m.side ? [...heads.map((x) => ({ ...headAt.get(x.stage.name)!, ...m.head(x.stage.name) })), ...(m.top ? [{ x: 0, y: TOP, ...m.top }] : [])] : [];
-  if (titles.length) {
-    title = Math.min(...titles.map((t) => Math.min(...every.filter((b) => b.y < t.y + t.h + 6 && b.y + b.h > t.y - 6).map((b) => b.x), ...dots.filter((p) => p.y > t.y - 8 && p.y < t.y + t.h + 8).map((p) => p.x)) - 22 - t.w));
-    x0 = Math.min(x0, title);
+  // ---- the ground of the stages: all as wide, one that lies in another a little less ----
+  const zones = new Map<string, Box>(), inmost = Math.max(0, ...heads.map((x) => x.deep));
+  const grounds = heads.map((x) => {
+    const own = new Set(x.steps), mine = ways.filter((w) => own.has(w.l.from) && own.has(w.l.to)), head = headAt.get(x.stage.name)!, last = x.steps.at(-1)!;
+    const said = tags.filter((t) => t.lines.every((key) => mine.some((w) => w.l.key === key))).flatMap((t) => t.names.map((n) => { const s = m.name(n.key), p = names.get(n.key)!; return { x: p.x - s.w / 2, y: p.y - s.h / 2, ...s }; }));
+    const all = [...cards.filter((c) => own.has(c.id)), ...said], dots = mine.flatMap((w) => w.points), inner = Math.max(...heads.filter((y) => y.steps.includes(last) && y.deep >= x.deep).map((y) => y.deep)) - x.deep;
+    return { x, y0: head.y - ZONE.over, y1: Math.max(...all.map((b) => b.y + b.h), ...dots.map((p) => p.y)) + ZONE.under + inner * ZONE.more, x0: Math.min(...all.map((b) => b.x), ...dots.map((p) => p.x)), x1: Math.max(...all.map((b) => b.x + b.w), ...dots.map((p) => p.x)) };
+  });
+  const g0 = Math.min(...grounds.map((g) => g.x0)) - ZONE.left, g1 = Math.max(...grounds.map((g) => g.x1)) + ZONE.right;
+  for (const { x, y0, y1 } of grounds) {
+    const more = (inmost - x.deep) * ZONE.more, aside = (inmost - x.deep) * ZONE.aside, spot = headAt.get(x.stage.name)!, s = m.head(x.stage.name);
+    zones.set(x.stage.name, { x: g0 - more, y: y0, w: g1 - g0 + more + aside, h: y1 - y0 });
+    // (what comes back from below may pass there)
+    spot.x = g0 - more + ZONE.left;
+    for (let k = 0; k < 40 && [...ways.flatMap((w) => w.points).filter((p) => inside(p, { ...spot, ...s }, 6)), ...taken.filter((b) => touch(b, { ...spot, ...s }, 4))].length; k++) spot.x += 12;
   }
-  const need = x1 - x0 + 2 * PAD, w = Math.max(need, m.view), dx = need >= m.view ? PAD - x0 : Math.min(w - PAD - x1, Math.max(PAD - x0, m.center ?? w * (titles.length ? MIDDLE : 0.5)));
-  title = titles.length ? Math.min(title + dx, PAD + 4) : 0;
-  for (const p of headAt.values()) p.x = m.side ? title : p.x + dx;
+
+  // ---- everything into its place ----
+  const every = [...cards, ...taken, ...zones.values()], dots = ways.flatMap((w) => w.points);
+  let x0 = Math.min(...every.map((b) => b.x), ...dots.map((p) => p.x - 4)), x1 = Math.max(...every.map((b) => b.x + b.w), ...dots.map((p) => p.x + 4));
+  const need = x1 - x0 + 2 * PAD, w = Math.max(need, m.view), dx = need >= m.view ? PAD - x0 : Math.min(w - PAD - x1, Math.max(PAD - x0, m.center ?? w / 2));
+  for (const p of [...headAt.values(), ...zones.values()]) p.x += dx;
   for (const p of names.values()) p.x += dx;
   for (const b of boxes.values()) b.x += dx;
   const strokes = ways.map(({ l, side, way }): Stroke => {
@@ -266,5 +275,5 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
     const shared = trunkOf(l)?.end;
     return { line: l, d: draw(shared ? way.map(([p, q, r, t]): Piece => [t, r, q, p]).reverse() : way, dx), ...(shared ? { run: draw(way, dx) } : {}), from: { x: a.x + dx, y: a.y }, to: { x: b.x + dx, y: b.y }, ...(side ? { tip: { x: b.x + dx, y: b.y, turn: (Math.atan2(b.y - c.y, b.x - c.x) * 180) / Math.PI } } : {}) };
   });
-  return { tight, plan: { w, h: Math.max(y + LAST, titled), center: dx, boxes, strokes, names, heads: headAt, top: { x: m.side ? title : Math.min(...rows[0].map(left)), y: TOP } } };
+  return { tight, plan: { w, h: y + LAST, center: dx, boxes, strokes, names, heads: headAt, zones, top: { x: Math.min(...rows[0].map(left)), y: TOP } } };
 }
