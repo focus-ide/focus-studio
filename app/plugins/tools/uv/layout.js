@@ -96,14 +96,19 @@ export function raster(ax, ay, bx, by, cx, cy, W, H, hit) {
   const own = (dx, dy) => dy < 0 || (dy === 0 && dx > 0), ab = own(abx, aby), bc = own(bcx, bcy), ca = own(cax, cay);
   const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx)));
   const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const px = x + 0.5, py = y + 0.5;
-    const e = abx * (py - ay) - aby * (px - ax);
-    if (e < 0 || (e === 0 && !ab)) continue;
-    const f = bcx * (py - by) - bcy * (px - bx);
-    if (f < 0 || (f === 0 && !bc)) continue;
-    const g = cax * (py - cy) - cay * (px - cx);
-    if (g > 0 || (g === 0 && ca)) hit(x, y);
+  for (let y = y0; y <= y1; y++) {
+    const py = y + 0.5, a = abx * (py - ay), b = bcx * (py - by), c = cax * (py - cy);
+    // where on this line the triangle can be at all, a point wider on both sides: a long thin one is not looked for in all of its box
+    let from = x0, to = x1;
+    for (const [at, down, x] of [[a, aby, ax], [b, bcy, bx], [c, cay, cx]]) if (down < 0) from = Math.max(from, Math.floor(x + at / down - 1.5)); else if (down > 0) to = Math.min(to, Math.ceil(x + at / down + 0.5));
+    for (let x = from; x <= to; x++) {
+      const px = x + 0.5, e = a - aby * (px - ax);
+      if (e < 0 || (e === 0 && !ab)) continue;
+      const f = b - bcy * (px - bx);
+      if (f < 0 || (f === 0 && !bc)) continue;
+      const g = c - cay * (px - cx);
+      if (g > 0 || (g === 0 && ca)) hit(x, y);
+    }
   }
 }
 
