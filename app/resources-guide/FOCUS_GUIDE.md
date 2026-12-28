@@ -119,7 +119,7 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   Subscriptions do not go along: on the other computer the AIs work under the login that is there.
 - **Temporary files** live in `.tmp` of the tab's folder: the AIs put there what may go at any moment (check shots, tries,
   intermediate builds). Focus deletes from it what nobody touched for a week (a folder moved into it gets its week from then; a
-  git repository in it is left alone). When the rest of the folder grows over 5 GB, and each time it doubles, a line in the
+  git repository in it is left alone). When the rest of the folder, the workflow runs aside, grows over 5 GB, and each time it doubles, a line in the
   chat asks one of the AIs to move there what is temporary.
 - **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
@@ -945,7 +945,9 @@ they need; it opens or writes the scheme, starts the run and says when it is ove
   a row under it holds the other things, a click shows one large. At the side: how the work got here, stage by stage, with the choices and corrections of the user, and the last word of the checkers (a click shows
   it whole). Under it: "Open large" (over the page), "Beside: …" (next to the chosen picture, in the Result frame), "Textures" of a model, "Show in its folder".
 - **Stop** in the frame's head ends the run at once; what is made stays in the tab's folder, `workflow/runs/<number>/`. The files that were given there are read-only: every version stays as it was; to work on one, save it under another name or take a copy
-  (and take the read-only mark off the copy). The same file in many versions takes its room on the disk once; the tabs' list and the export count it so, while Explorer adds it up for each folder. When Focus
+  (and take the read-only mark off the copy). The same file in many versions takes its room on the disk once; the tabs' list and the export count it so, while Explorer adds it up for each folder.
+  Every version that was given stays, sketches and shots of all rounds too. What the AIs leave beside them and a program can make again (tries, renders, caches) goes by itself: when the same step has done its next call, the last
+  of it at the end of the run; scripts, the newest working files, painted pictures and what is spoken of in a text or a chat stay. Runs begun with a Focus that did not do so are left as they are. When Focus
   is closed and opened again, its runs stand as they stood: what waited for the user waits on, the participants that were at work take their work up again by themselves, a few seconds after the start. When a closed tab is opened again, a run that waited for the user waits on; one whose participants were at work is interrupted:
   its results are there and "Go on" in the frame's head (or the user's word to the AI) goes on with it. The same button stands at a run that could not go on by itself; the reason is written above the scheme:
   a program is missing, its files were changed, Focus ended abnormally within two minutes after its participants had gone on. The time Focus is closed or the computer sleeps is not counted.

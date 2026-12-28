@@ -7,6 +7,7 @@ import { saveTabState, tabState, tabStateFile } from "../chat/chatState";
 import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { dirBytes } from "./earlierTabs";
+import { RUNS } from "../flow/runsAlong";
 import { eachOnce } from "./sameFiles";
 import { isCopy, walkTree } from "./tabArchive";
 import { homeDirs } from "./tabFolders";
@@ -25,9 +26,9 @@ async function sweepAll() {
   }
 }
 
-/** Not the work of the tab's AIs, or no matter how big: Focus's and git's files, packages, the projects' branch copies. */
+/** Not the work of the tab's AIs, or no matter how big: Focus's and git's files, packages, the projects' branch copies, the runs of the workflows (these Focus keeps in order itself). */
 const aside = (rel: string, name: string, abs: string) =>
-  name === "node_modules" || name === ".git" || rel === ".duo" || rel === SCRATCH || (!rel.includes("/") && isCopy(abs));
+  name === "node_modules" || name === ".git" || rel === ".duo" || rel === SCRATCH || rel === RUNS || (!rel.includes("/") && isCopy(abs));
 const size = (n: number) => (n < GB ? tr("earlier.sizeMB", { n: Math.round(n / 1024 ** 2) }) : tr("earlier.sizeGB", { n: (n / GB).toFixed(1) }));
 
 const looked = new Map<string, number>();

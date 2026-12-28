@@ -38,6 +38,7 @@ import { byAnswer, foundBy, foundWords } from "./toolSquare";
 import { findFlow, folderOf, freeze, isDir, melt, mended, putTypes, shownFile, tabRoot } from "./places";
 import { openScheme, type Scheme } from "./scheme";
 import { once, seal } from "./store";
+import { doTidy, planTidy, tabSpoken } from "./tidy";
 import { type Asks, earlier, lacks, MOST, mostOf, type Needs, needsOf, SORTS, sum, type Takes, takesOf, together } from "./slots";
 import { against, hear, left, readable, say, saysOf, silent, unhear, unheard, unseal, wakes } from "./talk";
 import { faultLine, SORT } from "./words";
@@ -60,6 +61,8 @@ export interface Live {
   behind?: true;
   /** The conversations its participants had before Focus was closed: a run that goes on takes them up. */
   talks?: Record<string, { session?: string; sub?: string }>;
+  /** It began with a Focus that keeps its folders in order (tidy.ts); those of before are left as they are. */
+  tidies?: true;
   /** Programs that run for its squares of code. */
   procs: Set<ChildProcess>;
   /** Ends the precise tools that work for them. */
@@ -120,6 +123,8 @@ const LOST_MS = 150_000;
 const GAVE_MS = 30_000;
 /** So long an AI has nothing to do before its program is closed: the next call opens it again, in the same conversation. */
 const REST_MS = 5 * 60_000;
+/** So long programs that were closed may still hold their files. */
+const LET_GO_MS = 5_000;
 /** The AIs whose consoles are open before the user, or to whom they write, by tabs: these are not closed. */
 const inHands = new Map<string, Set<string>>();
 export const flowHold = (id: string, ids: string[]) => { inHands.set(id, new Set(ids)); };
@@ -172,7 +177,7 @@ function show(id: string, front = false) { win?.webContents.send("flow", id, flo
 function save(l: Live) {
   const talks = { ...l.talks, ...Object.fromEntries([...l.workers].map(([seat, m]) => [seat, { session: m.session, sub: m.sub }])) };
   const home = l.tab.home, data = { v: 2, name: l.name, by: l.by, source: l.scheme.source, scheme: l.s, run: l.sleeps && l.r.state === "cut" ? { ...l.r, state: "running" } : l.r, woke: l.woke, talks,
-    asks: [...l.asks].map(([no, { note, refs, until, more, told }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)), until, more, told }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
+    asks: [...l.asks].map(([no, { note, refs, until, more, told }]) => [no, { note, refs: refs?.map((f) => path.relative(home, f)), until, more, told }]), notes: [...l.notes], ...(l.folder ? { folder: l.folder } : {}), ...(l.tidies ? { tidies: true } : {}), copy: l.copy, title: l.title, ...(l.closed ? { closed: true } : {}) };
   try { writeSafe(path.join(l.dir, "run.json"), JSON.stringify(data, (k, v) => (k === "path" && typeof v === "string" ? path.relative(home, v) : v), 1)); l.unsaved = undefined; }
   catch (e) { notKept(l, e); }
 }
@@ -207,7 +212,7 @@ function pastRunsOnView(t: Tab, name: string, scheme: Scheme): Live[] {
     const sleeps = onlyWaits(d.scheme, r) || (!!t.restored && !d.woke && worked);
     if (t.restored && worked && d.woke) r.why = tr("flow.cutCrash");
     const l: Live = { tab: t, name, dir: path.join(runsDir(t), String(no)), scheme: { ...scheme, source: String(d.source), code: async () => ({}), end: () => undefined }, s: d.scheme, r, by: String(d.by ?? ""), ...idle(),
-      asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no), ...(sleeps ? { sleeps: true } : {}) };
+      asks: new Map((d.asks ?? []).map(([n, a]: [number, Ask]) => [n, { ...a, refs: a.refs?.map((f) => fromHome(t, f)) }])), notes: new Map(d.notes ?? []), talks: d.talks ?? {}, ...(d.folder ? { folder: d.folder } : {}), ...(d.tidies ? { tidies: true as const } : {}), copy: d.copy ?? 1, title: d.title ?? titleOf("", r.givens[0]?.text ?? "", r.givens[0]?.files.map((f) => f.name) ?? [], no), ...(sleeps ? { sleeps: true } : {}) };
     out.push(l);
     if (worked && !sleeps) save(l); // the next start is not to take it for one that was at work
     if (!d.copy) break;
@@ -402,7 +407,7 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     // one that is over and was about the same gives its place; so do the oldest when there are too many
     const title = titleOf(o.title ?? "", input.text, files.map((x) => x.name), no), past = f.lives.filter(ended).sort((a, b) => (a.r.endAt ?? 0) - (b.r.endAt ?? 0)), again = past.find((x) => x.title.toLowerCase() === title.toLowerCase());
     for (const x of again ? [again] : past.slice(0, Math.max(0, past.length + 1 - MOST_OVER))) takeOff(f, x);
-    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}), copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
+    const live: Live = { tab: t, name, dir, scheme, s, r: { ...begin(s, no, { text: input.text.trim(), files: kept.files }), ...(most ? { most } : {}) }, by, ...idle(), ...(folder ? { folder } : {}), tidies: true, copy: again?.copy ?? freeNumber(f.lives.map((x) => x.copy)), title };
     const seen = looked(f);
     seal(kept.files, dir);
     f.lives = [...f.lives, l = live].sort((a, b) => a.copy - b.copy);
@@ -1123,6 +1128,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quot
   save(l);
   log(`workflow [${l.tab.id}]: run ${l.r.no}, call ${c.id} gave a parcel${l.unsaved ? ", it is not written yet" : ""}`);
   o.taken?.();
+  void tidyUp(l);
   if (l.unsaved) { l.behind = true; show(l.tab.id); return ""; } // look() goes on once it is
   const outer = p.call;
   if (outer && p.r.state === "done") { through(l, outer); return ""; }
@@ -1130,6 +1136,20 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quot
   step(l);
   return "";
 }
+
+/** What nobody was given and a program can make again goes from its folders, one look after another in a tab. wait: until programs that have just been closed let go of their files. */
+function tidyUp(l: Live, wait = 0): Promise<unknown> {
+  if (!l.tidies) return Promise.resolve();
+  const { id, home } = l.tab, now = (tidying.get(id) ?? Promise.resolve()).then(async () => {
+    if (wait) await new Promise((go) => setTimeout(go, wait).unref?.());
+    if (l.unsaved) return;
+    const told = await tabSpoken(home, (flows.get(id)?.lives ?? [l]).map((x) => x.r), [JSON.stringify(tabState(id).msgs)]), { files, free } = await doTidy(await planTidy(l.dir, l.s, l.r, told), filesOf(l.s, l.r), l.dir);
+    if (files) log(`workflow [${id}]: run ${l.r.no}: ${files} files that can be made again, or were there twice, are gone: ${(free / 1024 ** 2).toFixed(0)} MB`);
+  }).catch((e) => log(`workflow [${id}]: run ${l.r.no}: its folders are left as they are: ${e}`));
+  tidying.set(id, now);
+  return now;
+}
+const tidying = new Map<string, Promise<unknown>>();
 
 const UNSAVED = " It is not written to the disk yet, Focus goes on trying: do not give it again.";
 /** workflow_give of a participant. */
@@ -1274,6 +1294,7 @@ function over(l: Live, end: boolean) {
   for (const m of l.workers.values()) { m.inbox = []; if (end) stopMember(m); m.gone = true; } // (nothing starts it again)
   log(`workflow [${l.tab.id}]: run ${l.r.no} is ${l.r.state}`);
   save(l);
+  if (l.r.state === "done") void tidyUp(l, LET_GO_MS);
   if (end) for (const x of (flows.get(l.tab.id)?.lives ?? []).filter(ended).sort((a, b) => (b.r.endAt ?? 0) - (a.r.endAt ?? 0)).slice(WITH_CONSOLES)) if (x.workers.size) forget(x);
   show(l.tab.id);
 }

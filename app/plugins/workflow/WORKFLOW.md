@@ -128,6 +128,9 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
   that begin with that name (or have a role such as "textures") are shown as one thing, by its `.glb`; an `.fbx` or `.obj` without a `.glb` is shown with the textures beside it.
 - What was given once stays as it was given: Focus marks it read-only, whoever saves into it is told so and saves anew into the folder of the call. A file that has not changed is given again by the path it has: it gets a
   place in the folder of the new call too, but takes its room on the disk once. A program of a square writes its results as new files, never over what it was handed.
+- Focus keeps the folders of a run in order. All that was given stays for good, every round of it. Of the rest: `tmp` in a call's folder is emptied when the call is over; renders, caches (`.npz`, `.npy`, `.blend1`), exported models and
+  old working files go once the same square has done its next call for the same thing, or the run has come to its end; scripts, notes, the newest working file of each sort, painted pictures, what a given file calls for (a `.mtl`,
+  the textures of an `.obj`) and what is named in a text or a chat stay. So what somebody will need later is given, not left lying in the folder.
 - The user's square shows first and large what is decided there, a model to be turned right in it, under it the beginning of the parcel's text and the last words of the checkers; the other
   parcels are folded rows. Focus finds the main one itself (the work that came, a model before the pictures of it). Another one: `person.does("…", { shows: [model, shots], main: shots })`. A square with a
   choice shows what is chosen from. A click opens any file large over the page; "Side by side" and "By rounds" open the Result frame. The first lines of the text say what to look at.

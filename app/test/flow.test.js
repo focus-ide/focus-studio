@@ -249,6 +249,47 @@ test("what was given stays as it was given; the same file, given again by its pa
   run.stopRun("t2k");
 });
 
+test("the folders of a run in order: what a program can make again goes, what was given, spoken of or painted stays, and all that a given file calls for", async () => {
+  const t = writing("t2t"), file = path.join(places.tabRoot(t.home), "Notes.ts"), { planTidy, doTidy, tabSpoken, tidyRun, carryBack } = main("flow/tidy"), { filesOf } = main("flow/each");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('block.parcel("Note", { text: true })', 'block.parcel("Note", { text: true, files: [1, 3] })'));
+  const l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), dir = l.dir, lay = (n, rel, text = `${n} ${rel}`) => { const f = path.join(dir, `call-${n}`, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  l.tidies = undefined; // (by hand here)
+  const here = (n) => fs.readdirSync(path.join(dir, `call-${n}`), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(path.join(dir, `call-${n}`), path.join(e.parentPath, e.name)).replace(/\\/g, "/")).sort();
+  const png = (w, more = "") => { const b = Buffer.alloc(64); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(w, 16); b.writeUInt32BE(w, 20); return Buffer.concat([b, Buffer.from(more)]); }, tidy = async (to) => doTidy(await planTidy(dir, l.s, l.r, await tabSpoken(t.home, [l.r])), filesOf(l.s, l.r), dir, to);
+  await turn();
+  // the first call: a model with what it calls for, and all that lies about when one works
+  const hat = [lay(101, "hat.obj", "mtllib hat.mtl"), lay(101, "tmp/best.txt")];
+  lay(101, "hat.mtl", "map_Kd paint.png"); lay(101, "paint.png", png(900, "the paint")); lay(101, "build.py"); lay(101, "old.blend"); lay(101, "work.blend");
+  fs.utimesSync(path.join(dir, "call-101", "old.blend"), 1000, 1000);
+  for (const f of ["bake.npz", "trial.glb", "odd.xyz", "tmp/try.png"]) lay(101, f);
+  lay(101, "wire.png", png(900, "a shot")); lay(101, "seen.png", png(900, "one more")); lay(101, "skin.png", png(1024, "a surface")); lay(101, "ig_1.png", png(900, "c2pa"));
+  assert.match(await given("t2t", t.workers[0], 101, { parcel: "Note", text: "look at seen.png", files: hat }), /^Taken/);
+  await turn();
+  await tidy();
+  const all = ["build.py", "hat.mtl", "hat.obj", "ig_1.png", "odd.xyz", "paint.png", "seen.png", "skin.png", "tmp/best.txt", "work.blend"], more = ["bake.npz", "old.blend", "trial.glb", "wire.png"];
+  assert.deepEqual(here(101), [...all, ...more].sort()); // its tries are gone, but for the one that was given
+  await run.giveByPerson("t2t", 102, { parcel: "More", text: "again" });
+  await turn();
+  await tidy();
+  assert.deepEqual(here(101), [...all, ...more].sort()); // the second call is under way
+  assert.match(await given("t2t", t.workers[0], 103, { parcel: "Note", text: "2", files: [lay(103, "hat2.obj")] }), /^Taken/);
+  lay(103, "bake.npz");
+  await turn();
+  // carried away instead of deleted, and brought back; the dry look touches nothing
+  run.keepRuns("t2t");
+  const to = path.join(tmp, "t2t-away"), dry = await tidyRun(dir, { dry: true });
+  assert.deepEqual([dry.plan.gone.map((f) => path.basename(f.at)).sort(), here(101).length], [more, all.length + more.length]);
+  await tidyRun(dir, { to });
+  assert.deepEqual([here(101), here(103)], [all, ["bake.npz", "hat2.obj"]]);
+  assert.deepEqual(await carryBack(to), { back: more.length, stays: [] });
+  assert.deepEqual(here(101), [...all, ...more].sort());
+  // and at the end by itself
+  l.tidies = true;
+  await run.giveByPerson("t2t", 104, { parcel: "Ok" });
+  await until(() => here(101).length === all.length);
+  assert.deepEqual(here(101), all);
+});
+
 test("the input is looked over before anything is copied", async () => {
   const t = writing("t3");
   for (const n of ["a.txt", "b.txt"]) fs.writeFileSync(path.join(t.home, n), "same");
