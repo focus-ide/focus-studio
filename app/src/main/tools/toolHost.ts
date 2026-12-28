@@ -16,7 +16,7 @@ import { readTool, type Settings, settle, sorted, type Tool, toolsIn, word } fro
 export interface Order { id: number; op: "run" | "samples" | "make"; dir: string; code: string; lib: string; views: string; out: string; lang: string; files: Record<string, string[]>; settings: Settings; name?: string }
 /** files: full paths, "role=path" for one whose role its end does not tell. sheets: files with the settings of the project, by the tools' names; the later one is stronger; set: what the caller says, the
  *  strongest of all. out: a folder for the answer. */
-export interface Wanted { tool: string; files: string[]; set?: Record<string, unknown>; sheets?: string[]; out: string; lang: string; stop?: AbortSignal }
+export interface Wanted { tool: string; files: string[]; set?: Record<string, unknown>; sheets?: string[]; out: string; lang: string; stop?: AbortSignal; waits?: (why?: { free?: number }) => void }
 
 /** The file with the settings of a project: { "mesh": { … }, "lods": { … } }, in the project's folder; one in a scheme's own folder goes over it. */
 export const SHEET = "focus-tools.json";
@@ -64,15 +64,15 @@ function sheet(file: string, id: string): Record<string, unknown> | undefined {
   try { return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))[id]; } catch (e) { throw new Error(`${file} cannot be read: ${e instanceof Error ? e.message : e}`); }
 }
 
-/** The time a tool may take: it begins with its turn, and stands still while the tool waits for others. */
-export type Clock = (goes?: boolean) => void;
+/** The time a tool may take: it begins with its turn, and stands still while the tool waits for others (why: free - so little memory is left). */
+export type Clock = (goes?: boolean, why?: { free?: number }) => void;
 
 let orders = 0;
 /** Two windows of tools at most at once. */
 const windows = new Line();
 let open = 0;
-async function taken<T>(stop: AbortSignal, what: () => Promise<T>): Promise<T> {
-  while (open >= 2) await windows.wait(stop);
+async function taken<T>(stop: AbortSignal, begun: Clock, what: () => Promise<T>): Promise<T> {
+  while (open >= 2) { begun(false, {}); await windows.wait(stop); }
   open++;
   try { if (stop.aborted) throw new Error("stopped"); return await what(); } finally { open--; windows.next(); }
 }
@@ -82,7 +82,7 @@ export async function order(t: Tool, m: Partial<Order> & Pick<Order, "op" | "out
   const whole: Order = { id: ++orders, dir: slash(t.dir), code: t.spec.code, lib: slash(path.join(own(), "_lib")), views: env === "page" ? pathToFileURL(path.dirname(views ?? own())).href : slash(path.dirname(views ?? own())), lang: "en", files: {}, settings: { checks: {}, set: {}, said: [] }, ...m, out: slash(m.out) };
   if (stop.aborted) throw new Error("stopped");
   if (env === "node") { begun(); return inNode(whole, stop, begun); }
-  return env === "page" ? taken(stop, () => { begun(); return inPage(whole, stop, begun); }) : inBlender(whole, stop, begun);
+  return env === "page" ? taken(stop, begun, () => { begun(); return inPage(whole, stop, begun); }) : inBlender(whole, stop, begun);
 }
 
 /** Calls a tool. What was asked wrongly, and what went wrong in it, is thrown in words for the one who called. */
@@ -97,8 +97,10 @@ export async function runTool(w: Wanted): Promise<Report> {
   fs.mkdirSync(w.out, { recursive: true });
   const from = Date.now(), off = new AbortController(), seconds = t.spec.timeout ?? LIMIT;
   let late = false, timer: NodeJS.Timeout | undefined, left = seconds * 1000, since = 0, over = false;
-  const clock: Clock = (goes = true) => {
-    if (over || goes === !!timer) return;
+  const clock: Clock = (goes = true, why) => {
+    if (over) return;
+    if (goes || why) w.waits?.(goes ? undefined : why);
+    if (goes === !!timer) return;
     if (goes) { since = Date.now(); timer = setTimeout(() => { late = true; off.abort(); }, left); } else { clearTimeout(timer); timer = undefined; left -= Date.now() - since; }
   };
   const end = () => off.abort();

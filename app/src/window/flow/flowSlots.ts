@@ -1,14 +1,14 @@
 // How many AIs work at once in the tab: small signs in the head of the Workflow frame, "at work / at most" of each sort; a click opens the numbers to be
 // changed. How few there can be main tells, with who needs them (main/flow/slots.ts).
-import type { FlowPlaces, FlowSlot } from "../../flowTypes.js";
+import type { FlowPlaces, FlowSlot, FlowWait } from "../../flowTypes.js";
 import { h, named } from "../helpers.js";
-import { t } from "../i18n.js";
+import { lang, t } from "../i18n.js";
 import { familyName, llmIcon } from "../llmIcons.js";
 
 const MOST = 12;
 const COG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M7.500 9.500l3 2.500-3 2.500M12.500 15h4"/></svg>';
-/** Why a square or a copy does not go on: all of the sort it needs are at work. */
-export const waitsFor = (k: FlowSlot) => (k === "program" ? t("flow.waitsProgram") : t("flow.waitsAi", { who: familyName(k) }));
+/** Why a square or a copy does not go on: all of the sort it needs are at work, or too little memory is left beside them (free: bytes). */
+export const waitsFor = (k: FlowWait, free?: number) => (k === "memory" ? (free === undefined ? t("flow.waitsMemory") : t("flow.waitsMemoryFree", { free: (free / 1024 ** 3).toLocaleString(lang(), { maximumFractionDigits: 1 }) })) : k === "program" ? t("flow.waitsProgram") : t("flow.waitsAi", { who: familyName(k) }));
 const markOf = (k: FlowSlot) => { if (k !== "program") return llmIcon(k); const el = h("span", "flow-cog"); el.innerHTML = COG; return el; };
 const called = (k: FlowSlot) => (k === "program" ? t("flow.programs") : familyName(k));
 

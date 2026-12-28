@@ -1,14 +1,15 @@
 // Blender for the tools, and for the scripts of the AIs: started when it is needed first, kept while there is work, closed when none has come for a while. Two at most
-// work side by side, the others wait in the order they came.
+// work side by side, one when little memory is left; the others wait in the order they came.
 import { type ChildProcess, spawn } from "child_process";
 import { app } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import { isWin } from "../core/env";
 import { log } from "../core/log";
+import { freeMemory, LEAST_FREE } from "../core/memory";
 import { commonBinDirs, findExecutable, home, killAll } from "../core/processes";
 import { Line } from "./line";
-import type { Order } from "./toolHost";
+import type { Clock, Order } from "./toolHost";
 
 const MOST = 2, IDLE_MS = 3 * 60_000, UP_MS = 90_000;
 /** After so many jobs a fresh one: what the scripts left in its memory goes. */
@@ -98,7 +99,7 @@ class Blender {
 
 const all = new Set<Blender>(), waiting = new Line();
 let quits = false;
-export async function inBlender(m: Order, stop: AbortSignal, begun: () => void): Promise<unknown> {
+export async function inBlender(m: Order, stop: AbortSignal, begun: Clock): Promise<unknown> {
   const exe = findBlender();
   if (!exe) throw new Error(NO_BLENDER);
   if (!quits) { quits = true; app.on("will-quit", endBlenders); }
@@ -106,8 +107,10 @@ export async function inBlender(m: Order, stop: AbortSignal, begun: () => void):
   for (let called = false; ; called = true) {
     if (stop.aborted) { if (called) waiting.next(); throw new Error("stopped"); }
     b = [...all].find((x) => !x.busy);
-    if (!b && all.size < MOST) all.add(b = new Blender(exe, m.lib, (x) => all.delete(x)));
+    const free = b || !all.size || all.size >= MOST ? undefined : freeMemory(), tight = free !== undefined && free < LEAST_FREE; // (the first one always comes up)
+    if (!b && all.size < MOST && !tight) all.add(b = new Blender(exe, m.lib, (x) => all.delete(x)));
     if (b) break;
+    begun(false, tight ? { free } : {});
     await waiting.wait(stop);
   }
   begun();

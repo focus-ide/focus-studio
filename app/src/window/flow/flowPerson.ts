@@ -99,7 +99,7 @@ export class PersonSquare {
 
   /** How long it still waits for the user, and what goes on by itself then. */
   private waits({ ms }: NonNullable<FlowSquare["wait"]>, then: string): HTMLElement {
-    const el = h("div", "flow-dim"), tell = () => { const left = (this.call.askedAt ?? Date.now()) + ms - Date.now(); el.textContent = t(left > 0 ? "flow.waitLeft" : "flow.waitOver", { time: took(left), parcel: then }); };
+    const el = h("div", "flow-soon"), tell = () => { const left = (this.call.askedAt ?? Date.now()) + ms - Date.now(); el.textContent = t(left > 0 ? "flow.waitLeft" : "flow.waitOver", { time: took(left), parcel: then }); };
     tell();
     this.clock = window.setInterval(tell, 20_000);
     return el;

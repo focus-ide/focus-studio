@@ -159,6 +159,7 @@ export class TabPage {
   /** The AIs' list, consoles, questions and chat work together. */
   private wireAis() {
     this.flow.onConsole = (mid) => this.consoles.toggle(mid);
+    this.flow.question = (mid) => (this.asks.waiting(mid) ? this.asks.question(mid) ?? "" : undefined);
     this.flow.onChange = (fresh) => {
       this.drawState();
       this.members.setFlow(this.flow.accounts);
@@ -185,7 +186,7 @@ export class TabPage {
       if (!this.closed && !this.asks.waiting(mid) && TRUST_ASK.test(this.consoles.screen(mid).join(" ").replace(/\s+/g, " "))) this.consoles.open(mid, false);
     }, 1500);
     this.asks.onDraw = () => { this.chat.drawTyping(); this.members.redraw(); };
-    this.asks.onWait = (_who, fresh) => { this.drawState(); if (fresh) this.needsPerson(fresh.mid, fresh.text); };
+    this.asks.onWait = (_who, fresh) => { this.drawState(); this.flow.tellAsks(); if (fresh) this.needsPerson(fresh.mid, fresh.text); };
     this.asks.onWords = (mid, text) => this.chat.insert(`${this.nameOf(mid)}, ${text}`); // back to the person, to send
     this.chat.onChange = saveSoon;
     this.chat.onAsked = (m) => { this.drawState(); this.members.redraw(); if (m) this.needsPerson(m.from, m.text); };
@@ -284,7 +285,7 @@ export class TabPage {
     if (this.started) this.consoles.sync(this.everyone(), true);
   }
   setMember(mid: string, st: MemberState) {
-    if (/^w\d/.test(mid)) { this.flow.setState(mid, st); this.asks.scan(mid); return; } // of the workflow
+    if (/^w\d/.test(mid)) { this.flow.setState(mid, st); this.asks.scan(mid); this.flow.tellAsks(); return; } // of the workflow
     const was = this.members.state(mid)?.state; // none: the first word about it, nothing finished just now
     if (st.state === "done" && was !== undefined && was !== "done" && current !== this) this.done = true;
     if (st.state === "busy") this.done = false;

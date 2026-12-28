@@ -534,6 +534,8 @@ const builds = block.code.does("builds the page", {
 - **How many AIs work at once**, over all the runs of the tab, is counted by program: 3 ChatGPT, 3 Claude, 3 Gemini and 2 programs of the scheme's own squares when nobody said another number; `workflow_places(chatgpt, claude, gemini, programs)`
   changes it, without numbers it tells how it stands. A square takes a place for each of its AIs while they work, all of them or none, and gives them back with its parcel; what waits for the user takes none. Who finds no place waits, and whoever
   asked first goes first.
+  - With less than 2 GB of memory free on the computer a call that would only work beside others waits too, and begins by itself; what goes alone always goes, with all the AIs it needs.
+  - A participant near the usage limit of its account is told to bring its call to an end, then stopped, then switched off, at the same percents as the AIs of the chat; it goes on with the call when the limit renews.
   - `workflow_open` says what one run needs at its peak. An AI lives in its block and in all that lies inside of it, so those of the blocks around count together with a block's own: a ChatGPT in the outer block and two in a stage are 3.
   - "Let three of them work in parallel": the peak of one run times 3, for every program. Is that a lot for the user's computer or their limits (each AI is a program of its own, and each spends a subscription), tell them the numbers and ask before
     you set them.

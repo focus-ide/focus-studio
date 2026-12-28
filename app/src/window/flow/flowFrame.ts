@@ -17,7 +17,7 @@ import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./
 import { across, CLEAR, type Door, down, type FlowLine, type FlowPlan, type HeadLine, OPEN_WIDE, wire } from "./flowLayout.js";
 import { Drafts } from "./flowDrafts.js";
 import { along, ease, Fold, type Moving } from "./flowMoves.js";
-import { focusMark, givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, thingPicture } from "./flowParts.js";
+import { focusMark, givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, thingPicture, took } from "./flowParts.js";
 import { panByHand } from "../pan.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
@@ -116,6 +116,11 @@ export class FlowFrame {
 
   /** The console of a participant comes out. */
   onConsole?: (mid: string) => void;
+  /** The words with which a participant waits for the user in its console, "" - they are not known; undefined: it does not wait. */
+  question?: (mid: string) => string | undefined;
+  /** Those that wait so: since when, and where it is told. */
+  private readonly asking = new Map<string, { since: number; el?: HTMLElement }>();
+  private clock = 0;
   /** The run or its AIs changed; fresh: a square of the user began to wait. */
   onChange?: (fresh?: { name: string; what: string }) => void;
 
@@ -699,27 +704,50 @@ export class FlowFrame {
       if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on, this.drafts.get(key), (d) => this.drafts.set(key, d)); this.you.set(key, y); }
       y.onSize = () => this.fit();
       el.classList.add("wait");
+      el.classList.toggle("timed", !!q.wait);
       row.append(h("span", "flow-now", t("flow.waitsYou")));
       this.slots.push({ el, root: y.root });
       return el;
     }
-    const line = h("div", "flow-doing"), talk = el.querySelector(".flow-talk");
+    const line = h("div", "flow-doing"), shows: HTMLElement[] = [], talk = el.querySelector(".flow-talk");
     if (on.trouble) { el.classList.add("stuck"); line.textContent = on.trouble.k === "limit" ? t("flow.limitTill", { time: on.trouble.text }) : t("flow.standsWhy", { why: on.trouble.text }); line.title = on.trouble.text; }
-    else if (q.code) { el.classList.add("busy"); line.textContent = t("flow.computes"); }
+    else if (on.place?.kind === "memory" || on.queue?.free !== undefined) line.append(h("span", "flow-soon", waitsFor("memory", on.place?.free ?? on.queue?.free)), ` ${t("flow.beginsItself")}`);
+    else if (q.code && on.state !== "waiting") { el.classList.add("busy"); line.textContent = on.queue ? waitsFor("program") : t("flow.computes"); }
     else if (on.state === "waiting") line.textContent = on.place ? waitsFor(on.place.kind) : t("flow.queued");
     else {
-      el.classList.add("busy");
+      el.classList.add(cast.some((n) => this.asking.has(this.shot!.workers[n.seat]?.id ?? "")) ? "asks" : "busy");
       for (const n of cast) {
         const w = this.shot!.workers[n.seat];
         if (!w) continue;
         const one = q.team ? h("span", "") : line;
         if (q.team) line.append(one);
+        const asks = this.asking.get(w.id);
+        if (asks) {
+          const b = h("button", "flow-show", t("flow.showConsole"));
+          b.addEventListener("click", (e) => { e.stopPropagation(); this.onConsole?.(w.id); });
+          one.append(asks.el = h("span", "flow-soon"));
+          shows.push(b);
+          continue;
+        }
         this.doings.set(w.id, { el: one, ...(q.team ? { name: this.called(n) } : {}) });
       }
     }
-    if (talk) talk.before(line); else el.append(line);
+    if (talk) talk.before(line, ...shows); else el.append(line, ...shows);
     this.tellDoings();
+    this.tellAsked();
     return el;
+  }
+  /** Who of them waits for the user in its console: its square says so, for how long and with what, and brings the console out. */
+  tellAsks() {
+    const now = this.workers.map((m) => m.id).filter((mid) => this.question?.(mid) !== undefined), was = [...this.asking.keys()];
+    for (const mid of was) if (!now.includes(mid)) this.asking.delete(mid);
+    for (const mid of now) if (!was.includes(mid)) this.asking.set(mid, { since: Date.now() });
+    clearInterval(this.clock);
+    if (now.length) this.clock = window.setInterval(() => this.tellAsked(), 20_000);
+    if (now.length !== was.length || now.some((mid) => !was.includes(mid))) this.fit(); else this.tellAsked();
+  }
+  private tellAsked() {
+    for (const [mid, { since, el }] of this.asking) if (el) el.textContent = [t("flow.asksYou", { time: took(Date.now() - since) }), this.question?.(mid)].filter(Boolean).join(": ");
   }
   /** What the AIs at work do now, in a few words. */
   private tellDoings() {
@@ -851,5 +879,5 @@ export class FlowFrame {
     this.openCard(at, title, [h("div", "flow-by", [familyName(ai.kind), model || t("flow.ownModel"), effort].filter(Boolean).join(" · ")), ...(x.home ? [h("div", "flow-by", t("flow.livesIn", { block: x.home }))] : []), h("div", "flow-text prompt", ai.prompt), con], cls);
   }
 
-  dispose() { for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
+  dispose() { clearInterval(this.clock); for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
 }

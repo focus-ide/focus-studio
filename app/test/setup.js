@@ -60,6 +60,9 @@ process.stdout.write = (chunk, ...rest) => (String(chunk).startsWith("[focus] ")
 /** A module of the main process: main("chat/chatState"). */
 const main = (name) => require(path.join(out, "main", name));
 
+/** The tests do not depend on how much memory this computer has left. */
+main("core/memory").freeMemory = () => 8 * 1024 ** 3;
+
 /** An open tab with AIs: [["m1", "claude", "John"], ...]. */
 function addTab(id, members) {
   const { newMember, tabs } = main("tabs/tabs");

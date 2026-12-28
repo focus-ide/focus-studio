@@ -9,6 +9,7 @@ import { saveTabState, tabState } from "../chat/chatState";
 import { win } from "../core/appState";
 import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
+import { freeMemory, LEAST_FREE } from "../core/memory";
 import { lookAtClock, onWake } from "../core/asleep";
 import { commonBinDirs, findExecutable, killAll } from "../core/processes";
 import { newest, writeSafe } from "../core/safeFile";
@@ -371,6 +372,15 @@ function lacking(l: Live, c: FlowCall, since?: number): FlowSlot | undefined {
   const before = all.filter((x) => x.c !== c && x.c.place && castNow(x.l, x.c).every(free) && earlier({ since: x.c.place.since, no: x.l.r.no, id: x.c.id }, me));
   return lacks(mine, (k) => mostOf(k, set, needs), sum(all.filter((x) => works(x.l, x.c)).map((x) => takes(x.l, x.c))), before.map((x) => takes(x.l, x.c)));
 }
+/** Somebody is at work in a run, of any tab, who gives memory back when done. (One that waits for the user, or stands, may take long.) */
+const someWork = () => [...flows.values()].some((f) => callsNow(f).some(({ l, c }) => c.state === "open" && !c.trouble && works(l, c) && whoOf(l, c) !== EACH && !castNow(l, c).some(asksPerson)));
+/** Why a call is not made now: no place of a sort, or too little memory for one more beside those at work (beside). What goes alone goes, all that begins together with it too; so does one whose programs are open already. */
+function hinders(l: Live, c: FlowCall, since: number | undefined, beside: boolean): Pick<NonNullable<FlowCall["place"]>, "kind" | "free"> | undefined {
+  const kind = lacking(l, c, since), cast = castNow(l, c);
+  if (kind) return { kind };
+  const free = beside && !(cast.length && cast.every((m) => m.pty)) ? freeMemory() : LEAST_FREE;
+  return free < LEAST_FREE ? { kind: "memory", free } : undefined;
+}
 /** The places of the sorts the open scheme and the runs need. */
 export function placesNow(id: string): FlowPlaces[] {
   const f = flows.get(id);
@@ -673,13 +683,13 @@ function step(l: Live) {
   if (l.r.state !== "running") return;
   if (l.unsaved) save(l); // what is not written down cannot be gone on with: no new call before that
   if (l.unsaved) return;
-  const next = todo(l);
+  const next = todo(l), beside = someWork();
   for (const c of allCalls(l)) if (!next.includes(c)) c.place = undefined;
   for (const c of next) {
     const who = whoOf(l, c), since = c.place?.since;
     c.place = undefined;
     /** There are places for it; else it asks for them from now on, or as it did. */
-    const placed = () => { const kind = lacking(l, c, since); if (kind) c.place = { kind, since: since ?? Date.now() }; return !kind; };
+    const placed = () => { const no = hinders(l, c, since, beside); if (no) c.place = { ...no, since: since ?? Date.now() }; return !no; };
     if (!who) { Object.assign(c, { state: "open", askedAt: Date.now() }); tell(l, "flow.yourTurn", { square: squareName(l, c) }, { quiet: true }); continue; }
     if (l.asks.has(c.id) || c.trouble?.k === "failed") continue;
     const failed = (a: Ask) => (e: unknown) => {
@@ -758,6 +768,7 @@ function things(l: Live, c: FlowCall): boolean {
 async function compute(l: Live, c: FlowCall, a: Ask) {
   const q = squareOfCall(l, c), r = at(l, c).r, t = l.tab, dir = callDir(l, c), cwd = q.code!.argv ? cwdOf(l, q, dir) : "", gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
   fs.mkdirSync(dir, { recursive: true });
+  c.queue = undefined;
   knows(l.s, l.r, at(l, c), c, CODE);
   let ran: Awaited<ReturnType<typeof runCommand>> | Report | undefined;
   if (!q.code!.join) { const other = otherFolder(l); if (other) throw new Error(other); }
@@ -772,7 +783,7 @@ async function compute(l: Live, c: FlowCall, a: Ask) {
   if (q.code!.tool) {
     const x = q.code!.tool, own = ownFolder(l), of = (words: string[]) => handed({ ...x, files: words }, own, last);
     // the numbers of the project, then those that go with the scheme, then what the square says
-    ran = await runTool({ tool: x.name, files: of(x.files), set: x.set, sheets: [path.join(projectOf(l), SHEET), path.join(own, SHEET)], out: dir, lang: uiLang(), stop: l.off.signal });
+    ran = await runTool({ tool: x.name, files: of(x.files), set: x.set, sheets: [path.join(projectOf(l), SHEET), path.join(own, SHEET)], out: dir, lang: uiLang(), stop: l.off.signal, waits: (why) => { if (!gone()) { c.queue = why; show(t.id); } } });
     if (gone()) return;
     if (x.pass) {
       const given = of(x.files.filter((w) => !w.includes("{folder}"))).map((f) => f.replace(/^[a-z][a-z0-9]*=/, "")), { along, ...g } = byAnswer(x, ran, (n) => parcelOf(at(l, c).s, n)?.content ?? {}, dir, given);
@@ -1067,7 +1078,7 @@ function look(l: Live) {
   if (next.some((c) => c.trouble?.k !== "failed" && c.trouble?.k !== "most" && !l.asks.has(c.id) && ready(l, c))) step(l);
   rest(l);
 }
-/** Whoever has nothing to do has its program closed: once the work has left the block it lives in, it had nothing for long, or another call asks for a place of its sort. Its conversation stays, the next
+/** Whoever has nothing to do has its program closed: once the work has left the block it lives in, it had nothing for long, or another call asks for a place of its sort, or for memory. Its conversation stays, the next
  *  call goes on with it. Not under the user's hands. */
 function rest(l: Live) {
   let some = false;
@@ -1077,7 +1088,7 @@ function rest(l: Live) {
     if (!m.pty || m.inbox.length || inHands.get(l.tab.id)?.has(m.id) || (!m.session && w.ai.memory !== "call")) continue;
     const his = allCalls(l).filter((c) => isHis(l, c, m)), since = Math.max(m.started, wokeAt, ...his.map((c) => c.doneAt ?? c.trouble?.at ?? c.at)), idle = Date.now() - since;
     if (his.some((c) => c.state !== "done" && !c.trouble) || (!free(m) && idle < (w.rests() && his.every((c) => c.state === "done") ? GAVE_MS : LOST_MS))) continue; // (the turn in which it gave ends first)
-    if (idle < REST_MS && !wanted.has(m.kind) && (his.some((c) => c.state !== "done") || !w.rests())) continue;
+    if (idle < REST_MS && !wanted.has(m.kind) && !wanted.has("memory") && (his.some((c) => c.state !== "done") || !w.rests())) continue;
     w.rested = some = true;
     stopMember(m);
     log(`workflow [${l.tab.id}]: run ${l.r.no}: ${inWords(m)} has nothing to do, its program is closed`);
@@ -1125,8 +1136,8 @@ function hurry(l: Live, c: FlowCall) {
 /** A waiting call may be made: its participant is free, its limit does not hold it, there is a place for it (or that is not said yet). */
 function ready(l: Live, c: FlowCall): boolean {
   if (!castNow(l, c).every((m) => free(m) && (c.trouble?.k !== "limit" || !heldTill(m)))) return false;
-  const kind = lacking(l, c, c.place?.since);
-  return !kind || c.place?.kind !== kind;
+  const no = hinders(l, c, c.place?.since, someWork());
+  return !no || c.place?.kind !== no.kind || (no.free !== undefined && Math.abs(no.free - (c.place.free ?? 0)) > 100 * 1024 ** 2);
 }
 /** New numbers of the accounts' limits came, or the person moved the lines. */
 export function flowLimits() { for (const f of flows.values()) for (const l of running(f)) look(l); }

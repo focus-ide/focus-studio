@@ -26,7 +26,7 @@ export function glbMaker(m: Order, stop: AbortSignal, clock: Clock): { of(p: str
     fs.mkdirSync(out);
     clock(false);
     try {
-      await inBlender({ ...m, op: "run", dir: `${m.lib}/glb`, code: "main.py", out: out.replace(/\\/g, "/"), files: { model: [p] }, settings: { checks: {}, set: {}, said: [] } }, stop, () => clock(true));
+      await inBlender({ ...m, op: "run", dir: `${m.lib}/glb`, code: "main.py", out: out.replace(/\\/g, "/"), files: { model: [p] }, settings: { checks: {}, set: {}, said: [] } }, stop, (goes, why) => clock(goes, why));
       const glb = path.join(out, "model.glb");
       if (fs.existsSync(glb)) return { path: glb.replace(/\\/g, "/") };
       return { error: say("glb.bad", { file, why: "-" }) };

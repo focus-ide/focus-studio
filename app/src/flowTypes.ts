@@ -86,7 +86,9 @@ export interface FlowCall {
   /** Up to which of the user's words each of its participants took them into account. */
   basis?: Record<string, number>;
   askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number; /** Of a team: with whom. */ who?: string };
-  place?: { kind: FlowSlot; since: number };
+  place?: { kind: FlowWait; since: number; free?: number };
+  /** A tool of it waits until others are done; free: because so little memory is left. */
+  queue?: { free?: number };
   /** Which copy of its participant does it. */
   by?: string;
   /** Those of its team it goes on without: so the one who leads decided. */
@@ -149,10 +151,12 @@ export interface FlowPoint extends Omit<FlowRemark, "id" | "what" | "state" | "w
 
 /** A run as its tab above the scheme shows it. copy: the number its AIs have after their names; title: what it is about, in a few words; doing: the stage or the
  *  square it is at; wakes: it was at work when Focus closed and is about to go on by itself; stands: something in it does not go on; place: nothing in it is at work, it waits for a place of this sort; waits: the calls that wait for the user; workers: the AIs it started, by their ids. */
-export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; wakes?: true; stands?: true; place?: FlowSlot; waits: { call: number; what: string }[]; workers: string[] }
+export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; wakes?: true; stands?: true; place?: FlowWait; waits: { call: number; what: string }[]; workers: string[] }
 
 /** What of there are only so many at work at once in a tab: the AIs of each program, and the programs the scheme's own squares run. */
 export type FlowSlot = MemberKind | "program";
+/** What a call waits for: a place of a sort, or memory, too little of which is left while others are at work (free: bytes). */
+export type FlowWait = FlowSlot | "memory";
 /** The places of one sort. most: so many there are; least: fewer cannot be, for so many live at the same time in that block ("": the outer one), names: they; busy: taken; waits: so many calls ask for one. */
 export interface FlowPlaces { kind: FlowSlot; most: number; least: number; block: string; names: string[]; busy: number; waits: number }
 

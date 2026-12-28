@@ -1685,6 +1685,32 @@ test("a team and words that come at a bad moment: a second try of one parcel, an
   delete global.checking;
 });
 
+test("little memory is left: what goes alone goes, one more beside it waits and says why, and begins by itself", async () => {
+  let free = 1.2 * 1024 ** 3;
+  await instead("core/memory", "freeMemory", () => () => free, async () => {
+    const t = writing("mem"), start = (title) => run.startRun(t, "Notes", "m1", { text: title, files: [] }, undefined, { title }), one = await start("One"), two = await start("Two");
+    await turn();
+    assert.deepEqual([one.r.calls[0].state, two.r.calls[0].state, two.r.calls[0].place.kind, two.r.calls[0].place.free], ["open", "waiting", "memory", free]);
+    assert.match(await main("flow/flowCalls").flowCall("mem", { action: "workflow_state", agent: "m1", run: 2 }), /waits for memory: 1\.2 GB are free, 2 are needed/);
+    assert.equal(run.flowShot("mem").copies[1].place, "memory");
+    run.flowLimits();
+    assert.equal(two.r.calls[0].state, "waiting");
+    assert.match(await given("mem", t.workers.find((m) => m.name === "Ann-1"), 101, { parcel: "Note", text: "1" }), /^Taken/); // nobody is at work any more: it is the only way on
+    await turn();
+    run.flowLimits();
+    await turn();
+    assert.deepEqual([two.r.calls[0].state, two.r.calls[0].place], ["open", undefined]);
+    // memory enough: side by side as ever
+    const three = await start("Three");
+    assert.equal(three.r.calls[0].place.kind, "memory");
+    free = 3 * 1024 ** 3;
+    run.flowLimits();
+    await turn();
+    assert.equal(three.r.calls[0].state, "open");
+    for (const no of [1, 2, 3]) run.stopRun("mem", undefined, no);
+  });
+});
+
 test("a participant at its limit goes through the three steps of the chat's AIs: told to finish, stopped, switched off", async () => {
   const { limits } = main("members/limits"), { aiKey } = main("members/subscriptions"), t = writing("lim"), l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), typed = [];
   await turn();
