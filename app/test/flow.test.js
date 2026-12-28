@@ -320,7 +320,8 @@ test("a tab goes to another computer with its unfinished runs: their participant
   await turn();
   run.keepRuns(t.id);
   put(path.join(t.home, ".duo", "state.json"), JSON.stringify({ msgs: [{ n: 1, from: "user", text: "hello", at: 1 }], members: [{ id: "m1", kind: "claude", name: "John" }], flow: "Trio" }));
-  assert.deepEqual((await exportInfo(t.home, here)).runs, { n: 2, all: 3, goes: 2 });
+  const { names, all, goes: along } = (await exportInfo(t.home, here)).runs;
+  assert.deepEqual([names, all, along], [["Two", "Three"], 3, 2]);
   const zip = path.join(tmp, "moves1.zip"), pack = (withMemory) => exportTab({ dir: t.home, out: zip, title: "Moves", withMemory, homes: here, focusVersion: "0.0.0" });
   const talks = (dir, no) => JSON.parse(fs.readFileSync(path.join(dir, "workflow", "runs", String(no), "run.json"), "utf8")).talks;
   await pack(false); // (so are the archives in which the participants have no conversations)
