@@ -14,6 +14,7 @@ import { claudeHome, codexHome, subDir, subs } from "../members/subscriptions";
 import * as TabArchive from "./tabArchive";
 import { folderNameFor, tabOfFolder, isEarlierTab } from "./earlierTabs";
 import { tabDataDir, homesRoot } from "./tabFolders";
+import { copiesWithWork } from "./tidyCopy";
 import { titleFromText } from "./tabTitle";
 
 const agentHomes = (): TabArchive.AgentHomes => ({ claudeProjects: path.join(claudeHome(), "projects"), codexHome: codexHome(),
@@ -49,11 +50,11 @@ function flushState(dir: string) {
 }
 
 /** What an export takes (shown in its dialog before the place is asked). */
-async function earlierTabExportInfo(dir: string): Promise<Partial<TabArchive.ExportInfo> & { error?: string }> {
+async function earlierTabExportInfo(dir: string): Promise<Partial<TabArchive.ExportInfo> & { copies?: { branch: string; what: string }[]; error?: string }> {
   const d = path.resolve(dir);
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
   flushState(d);
-  try { return await TabArchive.exportInfo(d, agentHomes()); } catch (e) { return { error: transferError(e) }; }
+  try { return { ...await TabArchive.exportInfo(d, agentHomes()), copies: await copiesWithWork(d).catch(() => []) }; } catch (e) { return { error: transferError(e) }; }
 }
 
 /** Export: the place is asked (Downloads, "<title>.zip"), then the tab's folder goes into it; an open one too (it is only

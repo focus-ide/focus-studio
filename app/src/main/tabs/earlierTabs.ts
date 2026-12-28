@@ -13,10 +13,12 @@ import { unfinishedRuns } from "../flow/runsAlong";
 import { dropCopyData } from "../git/branchCopies";
 import * as G from "../git/git";
 import { defaultParent } from "../projects/newProject";
+import { copiesIn } from "./copiesIn";
 import { tabDataDir, movedFolders, homeDirs, homesRoot, isTabFolder, saveMovedFolders } from "./tabFolders";
 import { setTabTitle, titleFromText } from "./tabTitle";
 import { tabs } from "./tabs";
 import { teamMoved } from "./teams";
+import { copiesToKeep, copiesWithWork, type LeftCopy } from "./tidyCopy";
 
 /** A tab's folder as the window lists it. at: when it was last worked on (its state's last save); cover: its picture
  *  (.duo/cover.jpg) as a file URL; size: the folder's bytes when known (earlierTabSize computes it); moved: it lives
@@ -54,13 +56,6 @@ export function homeEmpty(dir: string, st: TabState): boolean {
   if (st.msgs.some((m) => m.from !== "focus") || st.title || st.alarms?.length) return false;
   try { return !fs.readdirSync(dir).some((n) => !/^\.(duo|git|gitignore)$/.test(n)) && !fs.readdirSync(tabDataDir(dir)).some((n) => /^board/.test(n)); }
   catch { return false; } // unreadable: not known to be empty
-}
-/** Branch copies inside a tab's folder: git's linked worktrees (a .git file). */
-export function copiesIn(dir: string): string[] {
-  try {
-    return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name))
-      .filter((d) => { try { return fs.statSync(path.join(d, ".git")).isFile(); } catch { return false; } });
-  } catch { return []; }
 }
 
 /** Folder sizes of the tabs, computed in the background and kept a while (a folder may hold node_modules). */
@@ -173,12 +168,16 @@ async function moveEarlierTab(dir: string): Promise<{ dir?: string; error?: stri
   return { dir: to };
 }
 
-/** Delete: the folder goes to the Recycle Bin (the window asked first and closed the tab). Never while a tab works in it. */
+/** Why a tab is not deleted: copies of branches the person keeps lie in its folder. */
+const keptWords = (l: LeftCopy[]) => tr("earlier.copyKept", { list: l.map((x) => `${x.branch}: ${x.dir}`).join("\n") });
+/** Delete: the folder goes to the Recycle Bin (the window asked first and closed the tab). Never while a tab works in it, nor with a branch's copy in it that the person keeps. */
 async function deleteEarlierTab(dir: string): Promise<{ error?: string }> {
   const d = path.resolve(dir);
   if (tabInDir(d)) return { error: tr("earlier.isOpen") };
   if (!fs.existsSync(d)) return {}; // an empty one went as its tab closed
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
+  const kept = await copiesToKeep(d);
+  if (kept.length) return { error: keptWords(kept) };
   // the programs of a tab closed a moment ago may still let go of its files
   const bin = async (left: number): Promise<void> => { try { await shell.trashItem(d); } catch (e) { if (!left) throw e; await new Promise((r) => setTimeout(r, 1000)); return bin(left - 1); } };
   try { await bin(3); }
@@ -195,6 +194,7 @@ export function registerEarlierTabsIpc() {
   ipcMain.handle("earlier-tabs", () => earlierTabs());
   ipcMain.handle("earlier-tab-size", (_e, dir: string) => earlierTabSize(String(dir)).catch(() => -1));
   ipcMain.handle("earlier-tab-runs", (_e, dir: string) => (isEarlierTab(String(dir)) ? unfinishedRuns(String(dir)) : []));
+  ipcMain.handle("earlier-tab-copies", (_e, dir: string) => (isEarlierTab(String(dir)) ? copiesWithWork(String(dir)).catch(() => []) : []));
   ipcMain.handle("earlier-tab-rename", (_e, dir: string, title: string) => renameEarlierTab(String(dir), String(title ?? "")));
   ipcMain.handle("earlier-tab-reveal", async (_e, dir: string) => { if (isEarlierTab(String(dir))) await shell.openPath(String(dir)); });
   ipcMain.handle("earlier-tab-move", (_e, dir: string) => moveEarlierTab(String(dir)));

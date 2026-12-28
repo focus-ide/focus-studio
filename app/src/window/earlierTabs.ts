@@ -10,7 +10,10 @@ import type { AiMemory, HeavyPart, PartChoice, RunsAlong, RunsChoice } from "../
 /** at: last worked on (ms); cover: file URL of .duo/cover.jpg; size: folder bytes when already known; open: has a tab. */
 export interface EarlierTab { dir: string; title: string; at: number; cover?: string; size?: number; open: boolean; moved: boolean }
 
-interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[]; memory?: number; runs?: RunsAlong }
+interface ExportInfo { bytes?: number; files?: number; tmp?: number; parts?: HeavyPart[]; ais?: AiMemory[]; memory?: number; runs?: RunsAlong; copies?: CopyWork[] }
+/** A copy of a branch in the tab's folder with work that is not pushed: what it is, in words. */
+interface CopyWork { branch: string; what: string }
+const copyWords = (l: CopyWork[]) => l.map((c) => `${c.branch} (${c.what})`).join(", ");
 
 export interface EarlierTabsApi {
   earlierTabs(): Promise<EarlierTab[]>;
@@ -18,6 +21,7 @@ export interface EarlierTabsApi {
   earlierTabSize(dir: string): Promise<number>;
   /** Its workflow runs that are not over. */
   earlierTabRuns(dir: string): Promise<string[]>;
+  earlierTabCopies(dir: string): Promise<CopyWork[]>;
   earlierTabRename(dir: string, title: string): Promise<string | undefined>;
   earlierTabReveal(dir: string): Promise<void>;
   /** Asks for the place itself; {} = cancelled. */
@@ -39,8 +43,8 @@ export interface EarlierTabsApi {
 export interface EarlierTabHost {
   /** Its tab (gone to, when open). */
   open(p: EarlierTab): void;
-  /** Its open tab closes, its programs end. */
-  close(p: EarlierTab): Promise<void>;
+  /** Its open tab closes, its programs end; the copies of branches in its folder that the user keeps. */
+  close(p: EarlierTab): Promise<{ branch: string; dir: string }[]>;
   /** Those at work in its open tab, for a question ("" = nobody). */
   busy(p: EarlierTab): string;
   /** Renamed, moved or deleted: show the list again. */
@@ -153,11 +157,12 @@ export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y:
   })(), t("earlier.moveTip"));
   item(t("transfer.export"), () => void exportTab(api, p), t("transfer.exportTip"));
   item(t("earlier.delete"), () => void (async () => {
-    const size = p.size ?? (await api.earlierTabSize(p.dir)), runs = await api.earlierTabRuns(p.dir), busy = p.open ? host.busy(p) : "";
+    const size = p.size ?? (await api.earlierTabSize(p.dir)), runs = await api.earlierTabRuns(p.dir), copies = await api.earlierTabCopies(p.dir), busy = p.open ? host.busy(p) : "";
     const text = [t(p.open ? "earlier.deleteOpenText" : "earlier.deleteText", { size: fmtBytes(size), dir: p.dir }),
-      runs.length ? t("earlier.deleteRuns", { n: runs.length, names: runs.join(", ") }) : "", busy ? t("earlier.deleteBusy", { who: busy }) : ""];
+      runs.length ? t("earlier.deleteRuns", { n: runs.length, names: runs.join(", ") }) : "", copies.length ? t("earlier.deleteCopies", { list: copyWords(copies) }) : "", busy ? t("earlier.deleteBusy", { who: busy }) : ""];
     if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), text.filter(Boolean).join("\n")))) return;
-    if (p.open) await host.close(p);
+    const kept = p.open ? await host.close(p) : [];
+    if (kept.length) { await showError(t("earlier.copyKept", { list: kept.map((c) => `${c.branch}: ${c.dir}`).join("\n") })); return host.changed(); }
     const r = await api.earlierTabDelete(p.dir);
     if (r.error) await showError(r.error);
     host.changed();
@@ -248,6 +253,7 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
     box.append(h("h2", "", t("transfer.exportQ", { title: p.title })), what);
     if (runs) box.append(flows);
     if (parts.length) box.append(h("p", "dlg-note", t("transfer.exportHeavy")), heavy);
+    if (info.copies?.length) box.append(h("p", "dlg-err", t("transfer.exportCopies", { list: copyWords(info.copies) })));
     if (info.tmp) box.append(h("p", "dlg-note", t("transfer.exportTmp", { size: fmtBytes(info.tmp) })));
     box.append(long);
     const row = h("label", "upd-auto");

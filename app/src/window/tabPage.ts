@@ -582,6 +582,7 @@ export class TabPage {
     saveSoon();
   }
 
+  /** The copies of branches in its folder that the user keeps. */
   async close() {
     clearTimeout(this.closeTimer);
     this.closed = true;
@@ -600,7 +601,7 @@ export class TabPage {
     this.root.remove();
     tabStrip.remove(this.tabEl);
     removeTab(this);
-    await api.closeTab(this.info.id);
+    return api.closeTab(this.info.id);
   }
 
   /** Card badges on this tab's map, e.g. "changed x2, proposed x1" (self-test). */
