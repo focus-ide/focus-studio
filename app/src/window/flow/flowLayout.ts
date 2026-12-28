@@ -37,8 +37,11 @@ const along = (way: Piece[]): Spot[] => way.flatMap((p) => { const n = Math.max(
 const round = (n: number) => Math.round(n * 10) / 10;
 const draw = (way: Piece[], dx: number): string => way.map(([a, b, c, d], i) => `${i ? "" : `M${round(a.x + dx)},${round(a.y)}`}C${round(b.x + dx)},${round(b.y)} ${round(c.x + dx)},${round(c.y)} ${round(d.x + dx)},${round(d.y)}`).join("");
 const straight = (a: Spot, b: Spot): Piece => [a, { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 }, { x: a.x + ((b.x - a.x) * 2) / 3, y: a.y + ((b.y - a.y) * 2) / 3 }, b];
-/** From one point down to another, as a wire hangs. */
-const wire = (a: Spot, b: Spot): Piece => [a, { x: a.x, y: (a.y + b.y) / 2 }, { x: b.x, y: (a.y + b.y) / 2 }, b];
+/** From one point down to another, as a wire hangs. The farther aside it goes for its height, the longer it keeps straight on out of a card and into the next. */
+const wire = (a: Spot, b: Spot): Piece => {
+  const high = b.y - a.y, wide = Math.abs(b.x - a.x) / Math.max(1, Math.abs(high)), arm = high * (0.5 + 0.24 * Math.min(1, Math.max(0, wide - 0.9) / 1.6));
+  return [a, { x: a.x, y: a.y + arm }, { x: b.x, y: b.y - arm }, b];
+};
 /** How far a bend reaches aside and along: of a circle both are the same. */
 type Bend = { x: number; y: number };
 /** Where an arc meets a card ("": it goes round it to its edge), which way it turns from there, up or down, and how it bends. */
@@ -93,7 +96,7 @@ function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, mor
   rows.forEach((ids, i) => {
     const own = of.get(i) ?? [], sizes = own.map((x) => m.head(x.stage.name)), high = sizes.reduce((h, x) => h + x.h + HEAD, 0);
     if (i) {
-      const between = tags.filter((t) => t.lines.some((k) => { const l = lines.find((x) => x.key === k)!; return l.go === "down" && item(l.to).row === i; })).map((t) => pile(t).h + (t.lines.length > 1 ? 44 : 19));
+      const between = tags.filter((t) => t.lines.some((k) => { const l = lines.find((x) => x.key === k)!; return l.go === "down" && item(l.to).row === i; })).map((t) => pile(t).h + (t.lines.length > 1 ? 52 : 19));
       // small cards stand closer together than large ones
       const high_ = (k: number) => Math.max(...rows[k].map((id) => m.card(id).h));
       y += Math.max(Math.min(GAP, NEAR + (high_(i - 1) + high_(i)) * 0.1), ...between) + (own.length ? STAGE : 0) + ((under.get(i - 1) ?? 0) + (over.get(i) ?? 0)) * lane + Math.max(0, ...ids.map(m.rise)) * 0.6 + (more.get(i) ?? 0);
