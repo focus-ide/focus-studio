@@ -36,7 +36,8 @@ export interface FlowEach { of: string; item: string; atOnce: number; all: strin
  *  that work on it. */
 export interface FlowSub { key: string; text: string; files: FlowFile[]; run?: FlowRun; by?: Record<string, string> }
 /** What came out of one thing. */
-export interface FlowPart { key: string; text: string; files: FlowFile[] }
+/** note: what was said beside the work as it was let go ("Ok": with some words); it is no part of the work. */
+export interface FlowPart { key: string; text: string; files: FlowFile[]; note?: string }
 /** A square without an AI (who: "code"): the scheme's own code works out what it gives; with argv Focus runs that program first, the user
  *  has agreed to it. in: where it runs; timeout: seconds. join: no code, it brings the answers of several checkers together. tool: one of Focus's precise tools. */
 export interface FlowCode { gives?: string; argv?: string[]; in?: "project" | "tab" | "call"; timeout?: number; join?: FlowJoin; tool?: FlowTool }

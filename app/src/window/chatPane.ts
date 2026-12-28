@@ -703,7 +703,7 @@ export class ChatPane {
 
   private async send() {
     if (this.voice.on && !(await this.voice.finish())) return; // what is being said goes with it
-    await this.attached.ready(); // clips still being prepared: the message goes once they are
+    if (!(await this.attached.ready())) return; // clips still being prepared: the message goes once they are
     const text = this.input.value.trim();
     const files = this.attached.files, images = files.filter((x) => !x.media).map((x) => x.path), media = files.flatMap((x) => (x.media ? [x.media] : []));
     if (!text && !files.length) return;

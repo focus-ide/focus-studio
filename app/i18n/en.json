@@ -840,6 +840,7 @@
   "chat.tooBig": "{name}: larger than 100 MB - not attached",
   "chat.tooLongAudio": "{name}: audio longer than 5 minutes ({len}) - not attached",
   "chat.tooLongVideo": "{name}: video longer than 2 minutes ({len}) - not attached",
+  "chat.badImage": "{name}: the picture could not be saved, so it is not attached. Paste it once more, or send without it. {why}",
   "chat.badMedia": "{name}: this file cannot be read as audio or video - not attached",
   "board.title": "Board",
   "result.title": "Result",

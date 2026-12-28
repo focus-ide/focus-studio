@@ -2,7 +2,7 @@
 // until the text is sent. Pictures are taken as they are, audio and video are prepared for the AIs (clips.ts).
 import type { ChatMedia } from "../bridge.js";
 import { grabFrames, IMAGE_FILE, MAX_AUDIO_SEC, MAX_BYTES, MAX_VIDEO_SEC, MEDIA_FILE, mmss, probe, toWav } from "./clips.js";
-import { h, named } from "./helpers.js";
+import { h, named, words } from "./helpers.js";
 import { t } from "./i18n.js";
 import { pastedLink } from "./pictureMenu.js";
 import { fileUrl } from "./pictureView.js";
@@ -50,10 +50,16 @@ export class Attached {
   }
 
   get files(): AttachedFile[] { return this.items.map(({ path, media }) => ({ path, ...(media ? { media } : {}) })); }
-  /** Waits for what is still being saved or prepared. */
-  async ready() {
+  /** Why a picture could not be saved: said again when the message is about to go without it, which is then not done. */
+  private failed = "";
+  /** Waits for what is still being saved or prepared. false: some of it is not here. */
+  async ready(): Promise<boolean> {
     if (this.preparing.size) this.say(t("chat.preparing"));
     while (this.preparing.size) await Promise.allSettled([...this.preparing]);
+    const why = this.failed;
+    this.failed = "";
+    if (why) this.say(why);
+    return !why;
   }
   /** What a draft had. A picture that is not there any more goes. */
   restore(files: AttachedFile[]) {
@@ -74,7 +80,7 @@ export class Attached {
   private waited<T>(job: Promise<T>): Promise<T> { this.preparing.add(job); void job.catch(() => undefined).then(() => this.preparing.delete(job)); return job; }
   private async addAll(files: File[]) {
     for (const f of files) {
-      if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) await this.addImage(f);
+      if (f.type.startsWith("image/") || IMAGE_FILE.test(f.name)) await this.addImage(f).catch((e) => { this.failed = t("chat.badImage", { name: f.name, why: words(e) }); this.say(this.failed); });
       else if (/^(audio|video)\//.test(f.type) || MEDIA_FILE.test(f.name)) {
         void this.waited(this.addClip(f).catch(() => this.say(t("chat.badMedia", { name: f.name }))));
       } else {

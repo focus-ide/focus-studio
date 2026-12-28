@@ -61,7 +61,7 @@ export class FlowField {
   /** What it holds, once what is being said is written down and the clips are ready; none: nothing came of what was said. */
   async take(): Promise<{ text: string; files: FlowPut[] } | undefined> {
     if (this.voice.on && !(await this.voice.finish())) return undefined;
-    await this.attached.ready();
+    if (!(await this.attached.ready())) return undefined;
     return { text: this.input.value.trim(), files: this.attached.files.map(({ path, media }) => ({ path, ...(media ? { sec: media.sec, frames: media.frames, sound: media.audio } : {}) })) };
   }
   clear() {
