@@ -75,7 +75,7 @@ class Row {
   /** Its form is open: it is not taken from under the hands. gone: the remark is not there any more; else it was let be, by the decision that is just being said maybe. */
   inHand(gone: boolean): boolean { return !this.ask.hidden && (gone || !this.busy); }
   private open(on: boolean) {
-    if (this.over) { this.deeds.drafts.set(this.key); this.shut(); this.again(); this.deeds.onSize(); return; }
+    if (this.over) { this.forget(); this.shut(); this.again(); this.deeds.onSize(); return; }
     this.before = on ? standOf(this.p) : undefined;
     this.ask.hidden = !on;
     this.go.hidden = on;
@@ -83,6 +83,8 @@ class Row {
     this.deeds.onSize();
     if (on) { this.why.value = this.deeds.drafts.get(this.key)?.text ?? ""; this.why.focus({ preventScroll: true }); }
   }
+  /** The reason was said, or there is nothing to say it of. */
+  private forget() { this.deeds.drafts.set(this.key); this.deeds.begun(); }
   private get key() { return reasonOf(this.run, this.id); }
   private say(text: string) { this.news = undefined; this.note.textContent = text; this.note.hidden = !text; }
   /** It stands otherwise than the user had it before them: what changed, and nothing is decided yet. */
@@ -112,7 +114,7 @@ class Row {
     this.busy = false;
     this.why.readOnly = this.over;
     this.el.classList.remove("busy");
-    if (got.now) this.changed(was, got.now); else if (got.why) this.say(got.why); else { this.deeds.drafts.set(this.key); this.shut(); this.again(); }
+    if (got.now) this.changed(was, got.now); else if (got.why) this.say(got.why); else { this.forget(); this.shut(); this.again(); }
     this.deeds.onSize();
   }
   /** The form is not there any more: it was said, here or at the other place where this remark stands. */

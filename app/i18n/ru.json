@@ -1249,6 +1249,7 @@
   "flow.casePast": "Как всё было",
   "flow.caseWords": "Ваши последние слова",
   "flow.caseTask": "задача",
+  "flow.caseTerm": "Срок вышел",
   "flow.caseAll": "всем",
   "flow.caseSame": "версия {no}, файлы те же",
   "flow.caseLet": "оставили как есть",

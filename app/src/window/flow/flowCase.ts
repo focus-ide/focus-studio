@@ -120,7 +120,7 @@ export class CaseBox {
   }
 
   private frameOf(e: FlowEvent, what: string): { el: HTMLElement; card: HTMLElement } {
-    const { nodes, cls } = e.term ? { nodes: [h("span", "flow-evterm", t("flow.byTerm"))], cls: "term" } : this.deeds.who(e.who, e.square), el = h("div", `flow-ev ${e.kind} ${cls}`), card = h("div", "flow-evcard"), head = h("div", "flow-evby");
+    const { nodes, cls } = e.term ? { nodes: [h("span", "flow-evterm", t("flow.caseTerm"))], cls: "term" } : this.deeds.who(e.who, e.square), el = h("div", `flow-ev ${e.kind} ${cls}`), card = h("div", "flow-evcard"), head = h("div", "flow-evby");
     head.append(...nodes, ...(what ? [h("span", "flow-evwhat", what)] : []), h("time", "", clock(e.at)), ...this.way(e));
     card.append(head);
     el.append(h("i", "flow-evdot"), card);

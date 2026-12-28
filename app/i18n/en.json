@@ -1249,6 +1249,7 @@
   "flow.casePast": "All that happened",
   "flow.caseWords": "Your last words",
   "flow.caseTask": "the task",
+  "flow.caseTerm": "The time is over",
   "flow.caseAll": "to all",
   "flow.caseSame": "version {no}, the same files",
   "flow.caseLet": "left as is",
