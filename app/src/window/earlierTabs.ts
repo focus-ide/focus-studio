@@ -16,6 +16,8 @@ export interface EarlierTabsApi {
   earlierTabs(): Promise<EarlierTab[]>;
   /** The folder's bytes (computed in the background, kept a while); -1 = unreadable. */
   earlierTabSize(dir: string): Promise<number>;
+  /** Its workflow runs that are not over. */
+  earlierTabRuns(dir: string): Promise<string[]>;
   earlierTabRename(dir: string, title: string): Promise<string | undefined>;
   earlierTabReveal(dir: string): Promise<void>;
   /** Asks for the place itself; {} = cancelled. */
@@ -37,6 +39,10 @@ export interface EarlierTabsApi {
 export interface EarlierTabHost {
   /** Its tab (gone to, when open). */
   open(p: EarlierTab): void;
+  /** Its open tab closes, its programs end. */
+  close(p: EarlierTab): Promise<void>;
+  /** Those at work in its open tab, for a question ("" = nobody). */
+  busy(p: EarlierTab): string;
   /** Renamed, moved or deleted: show the list again. */
   changed(): void;
 }
@@ -91,7 +97,7 @@ export function showEarlierTabs(api: EarlierTabsApi, host: EarlierTabHost) {
   const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", key);
   back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
-  const here: EarlierTabHost = { open: (p) => { close(); host.open(p); }, changed: () => void draw() };
+  const here: EarlierTabHost = { ...host, open: (p) => { close(); host.open(p); }, changed: () => void draw() };
   const draw = async () => {
     const all = await api.earlierTabs().catch(() => [] as EarlierTab[]);
     const list = h("div", "dlg-list"), bar = h("div", "dlg-actions"), imp = h("button", "dlg-secondary", t("transfer.import"));
@@ -130,7 +136,6 @@ export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y:
     b.addEventListener("click", (e) => { e.stopPropagation(); closeMenu(); fn(); });
     menu.appendChild(b);
   };
-  const refuseOpen = () => { void showError(t("earlier.isOpenUi", { title: p.title })); };
   for (const [label, fn] of own ?? []) item(label, fn);
   if (!own) item(p.open ? t("earlier.toTab") : t("earlier.open"), () => host.open(p));
   item(t("earlier.rename"), () => void (async () => {
@@ -141,17 +146,18 @@ export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y:
     host.changed();
   })());
   item(t("earlier.reveal"), () => void api.earlierTabReveal(p.dir));
-  item(t("earlier.move"), () => void (async () => {
-    if (p.open) return refuseOpen();
+  if (!p.open) item(t("earlier.move"), () => void (async () => {
     const r = await api.earlierTabMove(p.dir);
     if (r.error) await showError(r.error);
     if (r.dir) host.changed();
   })(), t("earlier.moveTip"));
   item(t("transfer.export"), () => void exportTab(api, p), t("transfer.exportTip"));
   item(t("earlier.delete"), () => void (async () => {
-    if (p.open) return refuseOpen();
-    const size = p.size ?? (await api.earlierTabSize(p.dir));
-    if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), t("earlier.deleteText", { size: fmtBytes(size), dir: p.dir })))) return;
+    const size = p.size ?? (await api.earlierTabSize(p.dir)), runs = await api.earlierTabRuns(p.dir), busy = p.open ? host.busy(p) : "";
+    const text = [t(p.open ? "earlier.deleteOpenText" : "earlier.deleteText", { size: fmtBytes(size), dir: p.dir }),
+      runs.length ? t("earlier.deleteRuns", { n: runs.length, names: runs.join(", ") }) : "", busy ? t("earlier.deleteBusy", { who: busy }) : ""];
+    if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), text.filter(Boolean).join("\n")))) return;
+    if (p.open) await host.close(p);
     const r = await api.earlierTabDelete(p.dir);
     if (r.error) await showError(r.error);
     host.changed();

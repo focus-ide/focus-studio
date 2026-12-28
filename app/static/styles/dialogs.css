@@ -4,7 +4,7 @@
 .dlg { width: 560px; max-height: 76vh; overflow: auto; background: var(--tex-panel), var(--pop-bg); border: 1px solid var(--pop-border); border-radius: var(--pop-radius); box-shadow: var(--pop-shadow); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; color: var(--text); }
 .dlg h2 { margin: 0; font-size: 16px; color: var(--text-strong); font-weight: var(--title-weight); }
 .dlg-head { display: flex; align-items: center; gap: 12px; }
-.dlg-note { margin: 0; color: var(--text-dim); }
+.dlg-note { margin: 0; color: var(--text-dim); white-space: pre-line; }
 .dlg-err { margin: 0; color: var(--err-text); white-space: pre-wrap; }
 .dlg-list { display: flex; flex-direction: column; gap: 2px; }
 .dlg-row { display: flex; align-items: stretch; gap: 4px; }

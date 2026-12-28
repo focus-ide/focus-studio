@@ -8,7 +8,7 @@ import { newest, writeSafe } from "../core/safeFile";
 import { aiOfSeat } from "./graph";
 
 /** A run as run.ts keeps it, as far as it matters here. */
-interface Kept { run: FlowRun; scheme: FlowScheme; talks?: Record<string, { session?: string; sub?: string }>; folder?: Record<string, string> }
+interface Kept { title?: string; name?: string; run: FlowRun; scheme: FlowScheme; talks?: Record<string, { session?: string; sub?: string }>; folder?: Record<string, string> }
 
 function unfinished(dir: string): { at: string; d: Kept }[] {
   const root = path.join(dir, "workflow", "runs");
@@ -22,6 +22,9 @@ function unfinished(dir: string): { at: string; d: Kept }[] {
     } catch { return []; } // not a run's folder
   });
 }
+
+/** The names of the tab's runs that are not over. */
+export const unfinishedRuns = (dir: string) => unfinished(dir).map(({ d }) => d.title || d.name || String(d.run.no));
 
 /** How many runs of the tab are not over, and the conversations of their participants. (One with memory of a call alone has none to go on with.) */
 export function runsOf(dir: string): { n: number; talks: { kind: MemberKind; id: string; sub?: string }[] } {

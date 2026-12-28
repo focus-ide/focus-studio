@@ -545,9 +545,11 @@ export class TabPage {
   /** × or middle click: a red wave runs over the tab for 5 s, then it closes; a click on the tab meanwhile keeps it. With
    *  an AI at work it asks first. */
   private closeTimer = 0;
+  private atWork = () => this.everyone().filter((m) => !m.gone && (this.members.busy(m.id) || (this.flow.running && this.flow.state(m.id)?.state === "busy")));
+  busyNames = () => this.atWork().map(fullName).join(", ");
   async askClose() {
     if (this.closeTimer) { this.cancelClose(); return; }
-    const busy = this.everyone().filter((m) => !m.gone && (this.members.busy(m.id) || (this.flow.running && this.flow.state(m.id)?.state === "busy")));
+    const busy = this.atWork();
     if (busy.length && !(await confirmYesNo(whoLine(t("tab.closeBusyQ", { who: busy.map(fullName).join(", ") }), busy), ""))) return;
     if (this.closed || this.closeTimer) return;
     this.tabEl.classList.add("closing");

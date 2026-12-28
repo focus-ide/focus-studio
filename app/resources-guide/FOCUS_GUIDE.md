@@ -105,8 +105,8 @@ Every tab has its own folder in Focus's work folder and stays there after the ta
 last worked on (or "open") and the folder's size. A tab left without a message or a file is not listed.
 - A click opens it again with its chat, AIs, board, result page and layout.
 - Right click (or `⋯`): **Open**; **Rename…**; **Open folder**; **Move…** (the folder moves to the picked place; the chat's
-  images, the result page and Claude's conversations are found there); **Delete…** (asks, naming it and its size; the
-  folder goes to the Recycle Bin); **Export…**. Move and Delete are refused while the tab is open.
+  images, the result page and Claude's conversations are found there); **Delete…** (asks, naming it, its size,
+  its unfinished workflow runs and who is at work; an open tab closes, the folder goes to the Recycle Bin); **Export…**. An open tab has no Move.
 - **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
   folder with its chat, board, result and summary; `node_modules`, `.tmp`, temporary shots and version views stay out; above 2
   GB it warns), the biggest folders with their sizes when there are any over 100 MB (an unticked one stays out; those that

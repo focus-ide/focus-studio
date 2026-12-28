@@ -12,13 +12,15 @@ import { subLine, subWord } from "./subs.js";
 import { activate, openTab, pages } from "./tabs.js";
 
 /** An earlier tab by its folder: gone to when open, else opened again (its chat, board, frames and AIs come back). */
+const pageOf = (home: string) => [...pages.values()].find((p) => samePath(p.info.home, home));
 function openHome(home: string) {
-  const open = [...pages.values()].find((p) => samePath(p.info.home, home));
+  const open = pageOf(home);
   if (open) activate(open); else void openTab({ home });
 }
 
 /** The actions of a tab's folder from its own menu, the "+" menu and the list of all earlier tabs. */
-export const tabHost: EarlierTabHost = { open: (p) => openHome(p.dir), changed: () => { /* the list is read anew the next time it opens */ } };
+export const tabHost: EarlierTabHost = { open: (p) => openHome(p.dir), close: async (p) => pageOf(p.dir)?.close(), busy: (p) => pageOf(p.dir)?.busyNames() ?? "",
+  changed: () => { /* the list is read anew the next time it opens */ } };
 
 const TIP: Record<MemberKind, string> = { claude: "menu.claudeTip", codex: "menu.codexTip", gemini: "menu.geminiTip" };
 /** What a new tab can start with. teams: the AIs that worked together, one of each kind or subscription; ais: one AI. */

@@ -9,6 +9,7 @@ import { inFolder, projectKey } from "../core/folders";
 import { log } from "../core/log";
 import { writeSafe } from "../core/safeFile";
 import { tr } from "../core/strings";
+import { unfinishedRuns } from "../flow/runsAlong";
 import { dropCopyData } from "../git/branchCopies";
 import * as G from "../git/git";
 import { defaultParent } from "../projects/newProject";
@@ -167,12 +168,15 @@ async function moveEarlierTab(dir: string): Promise<{ dir?: string; error?: stri
   return { dir: to };
 }
 
-/** Delete: the folder goes to the Recycle Bin (the window asked first). Never while its tab is open. */
+/** Delete: the folder goes to the Recycle Bin (the window asked first and closed the tab). Never while a tab works in it. */
 async function deleteEarlierTab(dir: string): Promise<{ error?: string }> {
   const d = path.resolve(dir);
   if (tabInDir(d)) return { error: tr("earlier.isOpen") };
+  if (!fs.existsSync(d)) return {}; // an empty one went as its tab closed
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
-  try { await shell.trashItem(d); }
+  // the programs of a tab closed a moment ago may still let go of its files
+  const bin = async (left: number): Promise<void> => { try { await shell.trashItem(d); } catch (e) { if (!left) throw e; await new Promise((r) => setTimeout(r, 1000)); return bin(left - 1); } };
+  try { await bin(3); }
   catch (e) { return { error: tr("earlier.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
   saveMovedFolders(movedFolders().filter((p) => projectKey(p) !== projectKey(d)));
   folderSizes.delete(projectKey(d));
@@ -185,6 +189,7 @@ export function registerEarlierTabsIpc() {
   // earlier tabs: the list, folder sizes, rename, the folder, move, delete
   ipcMain.handle("earlier-tabs", () => earlierTabs());
   ipcMain.handle("earlier-tab-size", (_e, dir: string) => earlierTabSize(String(dir)).catch(() => -1));
+  ipcMain.handle("earlier-tab-runs", (_e, dir: string) => (isEarlierTab(String(dir)) ? unfinishedRuns(String(dir)) : []));
   ipcMain.handle("earlier-tab-rename", (_e, dir: string, title: string) => renameEarlierTab(String(dir), String(title ?? "")));
   ipcMain.handle("earlier-tab-reveal", async (_e, dir: string) => { if (isEarlierTab(String(dir))) await shell.openPath(String(dir)); });
   ipcMain.handle("earlier-tab-move", (_e, dir: string) => moveEarlierTab(String(dir)));
