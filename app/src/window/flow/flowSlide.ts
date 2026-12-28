@@ -66,7 +66,7 @@ export function slide(canvas: HTMLElement, view: DOMRect, was: Look): boolean {
   for (const el of Array.from(canvas.querySelectorAll(":scope > .flow-lines, :scope > .flow-zside"))) later(el);
 
   // what is not there any more, over the new drawing for so long
-  const past = h("div", "flow-past");
+  const past = h("div", "flow-gone");
   past.inert = true;
   past.style.width = `${was.origin.width / was.fit}px`; // (a name is as wide in it as it was)
   past.style.transform = `translate(${(was.origin.left - now.origin.left) / now.fit}px, ${(was.origin.top - now.origin.top) / now.fit}px) scale(${k || 1})`;

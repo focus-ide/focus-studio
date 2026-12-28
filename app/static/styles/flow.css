@@ -73,9 +73,9 @@
 .flow-pane .flow-canvas > *, .flow-pane .flow-inside > * { position: absolute; box-sizing: border-box; }
 .flow-pane .flow-canvas > .flow-empty { position: static; }
 /* what has just gone from the drawing (flowSlide.ts) */
-.flow-past { left: 0; top: 0; height: 0; transform-origin: 0 0; pointer-events: none; } .flow-pane .flow-past > * { position: absolute; box-sizing: border-box; }
-.flow-past > .opened { background: none; border-color: transparent; box-shadow: none; } .flow-past > .opened .flow-t { visibility: hidden; } /* (its ground and its name are the open stage's already) */
-.flow-ground:has(.flow-past) { overflow: clip; } /* (it does not make what can be scrolled larger) */
+.flow-gone { left: 0; top: 0; height: 0; transform-origin: 0 0; pointer-events: none; } .flow-pane .flow-gone > * { position: absolute; box-sizing: border-box; }
+.flow-gone > .opened { background: none; border-color: transparent; box-shadow: none; } .flow-gone > .opened .flow-t { visibility: hidden; } /* (its ground and its name are the open stage's already) */
+.flow-ground:has(.flow-gone) { overflow: clip; } /* (it does not make what can be scrolled larger) */
 .flow-lines { left: 0; top: 0; pointer-events: none; overflow: visible; }
 .flow-line { fill: none; }
 .flow-line path { stroke-linecap: butt; }
