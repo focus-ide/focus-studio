@@ -1,104 +1,98 @@
 // Models made by code: what the tool has to cut, what it has to say it cannot, and what must not be lost on the way.
 import fs from "node:fs";
+import { Job } from "../_lib/job.js";
 import { glb, box } from "../_lib/glb.js";
-import { png } from "../_lib/png.js";
 import { readGLB } from "../_lib/vertices.js";
-import { gather } from "../uv/layout.js";
 import { readModel } from "../uv/gltf.js";
+import { gather, shape } from "../uv/layout.js";
+import * as made from "./models.js";
+import { run } from "./main.js";
 import { whole } from "./open.js";
-import { figures } from "./figures.js";
 import { flatten } from "./surface.js";
 
-/** A bumpy ball of n rows, slivers at its poles. */
-export function ball(n, bumps = 0.2, at = [0, 0, 0]) {
-  const positions = [], normals = [], uvs = [], indices = [];
-  for (let j = 0; j <= n; j++) for (let i = 0; i <= n * 2; i++) {
-    const a = (i / n) * Math.PI, b = (j / n) * Math.PI, d = [Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)], r = 1 + bumps * Math.sin(3 * a) * Math.sin(b) ** 2;
-    positions.push(...d.map((v, k) => v * r + at[k])); normals.push(...d); uvs.push(i / n / 2, j / n);
-    const k = j * (n * 2 + 1) + i;
-    if (i < n * 2 && j < n) indices.push(k, k + 1, k + n * 2 + 1, k + 1, k + n * 2 + 2, k + n * 2 + 1);
-  }
-  return { name: "ball", positions, normals, uvs, indices };
-}
+const { ball, pictured, rich } = made, here = new URL(".", import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/, "").replace(/\/$/, "");
 
-/** A .glb taken apart, changed and put together again; put(data, type): numbers of its own. */
-function altered(bytes, change) {
-  const v = new DataView(bytes.buffer, bytes.byteOffset), n = v.getUint32(12, true), doc = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + n))), bin = [bytes.subarray(28 + n)];
-  let size = bin[0].length;
-  const view = (b) => { const pad = (4 - (b.length % 4)) % 4, at = size; bin.push(b, new Uint8Array(pad)); size += b.length + pad; return doc.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: b.length }) - 1; };
-  const raw = (data) => view(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-  change(doc, raw, (data, type, more) => doc.accessors.push({ bufferView: raw(data), componentType: data instanceof Float32Array ? 5126 : data instanceof Uint8Array ? 5121 : 5123, count: data.length / { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type], type, ...more }) - 1);
-  doc.buffers[0].byteLength = size;
-  const words = Buffer.from(JSON.stringify(doc)), text = Buffer.concat([words, Buffer.alloc((4 - (words.length % 4)) % 4, 32)]), head = Buffer.alloc(20), mid = Buffer.alloc(8);
-  [0x46546c67, 2, 28 + text.length + size, text.length, 0x4e4f534a].forEach((x, i) => head.writeUInt32LE(x, i * 4));
-  mid.writeUInt32LE(size, 0); mid.writeUInt32LE(0x004e4942, 4);
-  return Buffer.concat([head, text, mid, ...bin]);
-}
-/** With a skin, a morph target of which only some numbers are written, colours, tangents, a second UV set and a movement. */
-function rich() {
-  const m = ball(12), n = m.positions.length / 3, joints = [], weights = [];
-  for (let i = 0; i < n; i++) { const w = (m.positions[i * 3 + 1] + 1.3) / 2.6; joints.push(0, 1, 0, 0); weights.push(1 - w, w, 0, 0); }
-  return altered(glb([{ ...m, joints, weights }], [{ name: "base", at: [0, -1, 0] }, { name: "tip", at: [0, 0, 0], parent: 0 }]), (doc, raw, put) => {
-    const p = doc.meshes[0].primitives[0], some = Uint16Array.from({ length: 20 }, (_v, i) => i * 7);
-    p.attributes.COLOR_0 = put(Uint8Array.from({ length: n * 4 }, (_v, i) => (i * 37) % 256), "VEC4", { normalized: true });
-    p.attributes.TANGENT = put(Float32Array.from({ length: n * 4 }, (_v, i) => (i % 4 === 0 || i % 4 === 3 ? 1 : 0)), "VEC4");
-    p.attributes.TEXCOORD_1 = put(Float32Array.from({ length: n * 2 }, (_v, i) => i / n / 2), "VEC2");
-    doc.accessors.push({ componentType: 5126, count: n, type: "VEC3", min: [0, 0, 0], max: [1, 1, 1], sparse: { count: 20, indices: { bufferView: raw(some), componentType: 5123 }, values: { bufferView: raw(Float32Array.from({ length: 60 }, (_v, i) => i / 60)) } } });
-    p.targets = [{ POSITION: doc.accessors.length - 1 }];
-    doc.meshes[0].weights = [0.5]; doc.meshes[0].extras = { targetNames: ["wide"] };
-    doc.animations = [{ name: "nod", channels: [{ sampler: 0, target: { node: 1, path: "rotation" } }], samplers: [{ input: put(Float32Array.of(0, 1), "SCALAR", { min: [0], max: [1] }), output: put(Float32Array.of(0, 0, 0, 1, 0.3, 0, 0, 0.95), "VEC4") }] }];
-  });
-}
-/** With a picture on it; name: the texture transform it is shown through, if any. */
-const pictured = (bytes, move) => altered(bytes, (doc, raw) => {
-  doc.images = [{ name: "paint", mimeType: "image/png", bufferView: raw(new Uint8Array(png(16, 16, (x, y) => [x * 16, y * 16, 90]))) }];
-  doc.textures = [{ source: 0 }];
-  doc.materials[0].pbrMetallicRoughness.baseColorTexture = { index: 0, ...(move ? { extensions: { KHR_texture_transform: move } } : {}) };
-  if (move) doc.extensionsUsed = ["KHR_texture_transform"];
-});
-/** Two halves over each other exactly in the layout, small and far from the rest of the square. */
-function halves() {
-  const a = box([1, 1, 1], [-1, 0, 0]), b = box([1, 1, 1], [1, 0, 0]), small = (m) => ({ ...m, uvs: m.uvs.map((v, i) => { const side = Math.floor(i / 8), k = i % 2; return 0.05 + (k ? Math.floor(side / 3) : side % 3) * 0.11 + v * 0.1; }) });
-  return glb([{ name: "left", ...small(a) }, { name: "right", ...small(b) }]);
-}
-const good = { verdict: "clean" }, need = (ok, what) => { if (!ok) throw new Error(what); };
+const clean = { verdict: "clean" }, nothing = { verdict: "partly", unchecked: ["stretch", "overlap", "padding", "small", "textures"] }, need = (ok, what) => { if (!ok) throw new Error(what); };
 
-/** The tool's own steps on a model that has everything: nothing but the layout may change. */
-async function kept(k) {
-  const { run } = await import("./main.js"), { Job } = await import("../_lib/job.js"), made = {}, file = await k.file("rich.glb", rich()), io = { read: async (p) => new Uint8Array(await fs.promises.readFile(p)), text: (p) => fs.promises.readFile(p, "utf8"), toGlb: async (p) => p, write: async (n, b) => { made[n] = b; return n; } };
-  const job = new Job({ files: { model: [file] }, dir: new URL(".", import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/, ""), out: k.dir, lang: "en", settings: { checks: Object.fromEntries(Object.entries({ stretch: { mean: 1.1, skew: 2, least: 0.5 }, overlap: { least: 4 }, padding: { px: 4 }, textures: {} }).map(([id, set]) => [id, { on: true, set }])), set: { mode: "new", size: 512, atlas: "material", channel: 0, sharp: 60, stack: "none", meshes: [], materials: [], shots: false } } }, io);
+/** The tool's own steps on a file with these settings: { was: the model, now: what it became, facts, uv(mesh, channel): the corners of its triangles, area(mesh, channel): of its triangles in the layout }. */
+async function worked(file, set) {
+  const tool = JSON.parse(await fs.promises.readFile(`${here}/tool.json`, "utf8")), given = { ...tool.presets[set?.preset], ...set }, values = (o, own) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, own?.[k] ?? v.value]));
+  const io = { read: async (p) => new Uint8Array(await fs.promises.readFile(p)), text: (p) => fs.promises.readFile(p, "utf8"), toGlb: async (p) => p, write: async (n, b) => { wrote[n] = b; return n; } }, wrote = {};
+  const job = new Job({ files: { model: [file] }, dir: here, out: "", lang: "en", settings: { checks: Object.fromEntries(Object.entries(tool.checks).map(([id, c]) => [id, { on: given[id] !== false, set: values(c.set, given[id]) }])), set: values(tool.set, given) } }, io);
   await run(job);
-  const [a, b] = [readGLB((await whole(io, file)).bytes), readGLB(made["unwrapped.glb"])], [p, q] = [a.parts[0], b.parts[0]];
+  const was = readGLB((await whole(io, file)).bytes, true), bytes = wrote["unwrapped.glb"], now = readGLB(bytes, true), model = await readModel({ read: async () => bytes }, "a.glb"), of = (name, channel) => gather(model.parts.filter((p) => p.name === name), (p) => p.uvs[channel]);
+  return { was, now, facts: job.got.facts, uv: (name, channel = 0) => [...of(name, channel).U], area: (name, channel = 0) => { const F = shape(of(name, channel), 1, 1); return F.dens.reduce((s, d, t) => s + d * d * F.area[t] * F.side[t], 0); } };
+}
+/** A sample whose result is looked into as well, not only at what the tool says of it. look(what worked() gives). */
+const looked = (name, bytes, set, expect, look) => ({ name, set, expect, make: async (k) => { const file = await k.file("model.glb", bytes()); await look(await worked(file, set)); return [file]; } });
+
+/** Every number of every corner that is no layout is as it was, and so is all around it. */
+function kept({ was, now, facts }) {
+  const [p, q] = [was.parts[0], now.parts[0]];
   need(p.indices.length === q.indices.length, "triangles were lost");
   const same = (s, t, n) => { for (let i = 0; i < p.indices.length; i++) for (let c = 0; c < s.n; c++) need(s.get(p.indices[i], c) === t.get(q.indices[i], c), `${n} changed`); };
   for (const [n, s] of Object.entries(p.attrs)) if (!["TEXCOORD_0", "TANGENT"].includes(n)) same(s, q.attrs[n], n);
-  need(!q.attrs.TANGENT && job.got.facts.some((f) => f.key === "tangents"), "tangents of the old layout stay");
+  need(!q.attrs.TANGENT && facts.some((f) => f.key === "tangents"), "tangents of the old layout stay");
   same(p.targets[0].POSITION, q.targets[0].POSITION, "the morph target");
-  for (const n of ["nodes", "skins", "animations", "materials"]) need(a.doc[n].length === b.doc[n].length && a.doc[n].every((x, i) => x.name === b.doc[n][i].name), `${n} changed`);
-  need(b.doc.meshes[0].extras.targetNames[0] === "wide" && b.doc.meshes[0].weights[0] === 0.5, "names of the morphs were lost");
-  // a quarter of a tube is laid flat without any stretch
+  need(!q.targets[0].TEXCOORD_0, "what a morph added to the old layout stays");
+  for (const n of ["nodes", "skins", "animations", "materials"]) need(was.doc[n].length === now.doc[n].length && was.doc[n].every((x, i) => x.name === now.doc[n][i].name), `${n} changed`);
+  need(now.doc.meshes[0].extras.targetNames[0] === "wide" && now.doc.meshes[0].weights[0] === 0.5, "names of the morphs were lost");
+}
+/** A quarter of a tube is laid flat without any stretch. */
+function unrolled() {
   const P = [], T = [], U = [];
   for (let i = 0; i <= 8; i++) { const w = (i / 16) * Math.PI; P.push(Math.cos(w), Math.sin(w), 0, Math.cos(w), Math.sin(w), 2); U.push(i * i, 0, i * i, 1); if (i < 8) T.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3); }
   const flat = Float64Array.from(U);
   flatten({ P: Float64Array.from(P), tris: Uint32Array.from(T), uv: flat }, 40);
   const wide = Math.hypot(flat[32] - flat[0], flat[33] - flat[1]);
   need(Math.abs(wide - 16 * Math.sin(Math.PI / 32)) < 0.02, `a tube's quarter came out ${wide} wide`);
-  return [file];
 }
-/** The tool's answer after a repack is measured by "uv": here only that the two halves still share one place. */
-export async function shared(bytes) { const m = await readModel({ read: async () => bytes }, "a.glb"); return figures(gather(m.parts, (p) => p.uvs[0]), 1024).over.length; }
+/** Not one triangle lies mirrored: v goes down in a picture, so the area of a face seen from outside is less than nothing. */
+async function unmirrored({ now }) {
+  for (const p of now.parts) for (let k = 0; k < p.indices.length; k += 3) { const [a, b, c] = [0, 1, 2].map((i) => [0, 1].map((d) => p.attrs.TEXCOORD_0.value(p.indices[k + i], d))); need((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 1e-9, "a piece lies mirrored"); }
+}
+const sizeOf = (uv) => [0, 1].map((d) => { const l = uv.filter((_v, i) => i % 2 === d); return Math.max(...l) - Math.min(...l); });
+const apart = (a, b) => { const lo = (l, d) => Math.min(...l.filter((_v, i) => i % 2 === d)), hi = (l, d) => Math.max(...l.filter((_v, i) => i % 2 === d)); return [0, 1].some((d) => hi(a, d) <= lo(b, d) || hi(b, d) <= lo(a, d)); };
+const alike = (a, b, slack = 0.02) => Math.abs(a / b - 1) < slack;
 
 export default [
-  { name: "a crate is cut into its sides, nothing over anything", make: async (k) => [await k.file("crate.glb", glb([{ name: "crate", ...box([1, 0.6, 0.4]) }]))], expect: good },
-  { name: "a bumpy ball with slivers at its poles comes out even", make: async (k) => [await k.file("ball.glb", glb([ball(24)]))], expect: good },
-  { name: "bones, morphs, colours, the second set and the movement stay", make: kept, expect: good },
-  { name: "so little stretch cannot be had of a ball in three tries", make: async (k) => [await k.file("ball.glb", glb([ball(8, 0)]))], set: { stretch: { skew: 1.05, least: 0 } }, expect: { verdict: "fault", finds: { stretch: true } } },
-  { name: "a picture of the old layout is named", make: async (k) => [await k.file("painted.glb", pictured(glb([ball(12)]), { scale: [2, 2] }))], expect: { verdict: "look", finds: { textures: 1 } } },
-  { name: "a second set leaves the first and its picture alone", make: async (k) => [await k.file("painted.glb", pictured(glb([ball(12)])))], set: { channel: 1 }, expect: good },
-  { name: "islands are put closer, halves over each other stay so", make: async (k) => [await k.file("halves.glb", halves())], set: { mode: "pack", atlas: "one" }, expect: good },
-  { name: "nothing to put closer: there is no layout yet", make: async (k) => [await k.file("bare.glb", glb([{ name: "bare", ...box([1, 1, 1]), uvs: undefined }]))], set: { mode: "pack" }, expect: { verdict: "partly", unchecked: ["stretch", "overlap", "padding", "textures"] } },
-  { name: "a repeated texture is not put closer", make: async (k) => { const b = box([1, 1, 1]); return [await k.file("tiled.glb", glb([{ name: "wall", ...b, uvs: b.uvs.map((v) => v * 4) }]))]; }, set: { mode: "pack" }, expect: { verdict: "partly", unchecked: ["stretch", "overlap", "padding", "textures"] } },
-  { name: "a .gltf with its numbers beside it", make: async (k) => { const b = glb([{ name: "crate", ...box([1, 1, 1]) }]), n = b.readUInt32LE(12), doc = JSON.parse(b.subarray(20, 20 + n)); doc.buffers[0].uri = "crate.bin"; await k.file("crate.bin", b.subarray(28 + n)); return [await k.file("crate.gltf", Buffer.from(JSON.stringify(doc)))]; }, expect: good },
-  { name: "not a model at all", make: async (k) => [await k.file("words.glb", Buffer.from("no model"))], expect: { verdict: "partly", unchecked: ["stretch", "overlap", "padding", "textures"] } },
+  { name: "a crate is cut into its sides, nothing over anything", make: async (k) => [await k.file("crate.glb", glb([{ name: "crate", ...box([1, 0.6, 0.4]) }]))], expect: clean },
+  { name: "a bumpy ball with slivers at its poles comes out even", make: async (k) => [await k.file("ball.glb", glb([ball(24)]))], expect: clean },
+  looked("bones, morphs, colours, the second set and the movement stay", rich, undefined, clean, (r) => { kept(r); unrolled(); }),
+  { name: "less stretch is asked for: the ball falls into more pieces", make: async (k) => [await k.file("ball.glb", glb([ball(24, 0)]))], set: { stretch: { skew: 1.05, least: 0 } }, expect: clean },
+  // size and place
+  looked("a bead of one centimetre is cut like a ball of a metre", () => glb([ball(24, 0.2, 0.01)]), undefined, clean, async ({ facts }) => need(facts.find((f) => f.key === "layout").vars.n < 9, "the bead fell to pieces")),
+  looked("from half a metre to half a millimetre all by one measure", made.plates, { size: 512 }, { verdict: "look", finds: { small: true } }, ({ uv }) => { for (const [i, s] of [0.58, 0.22, 0.102, 0.049, 0.021, 0.009, 0.0045, 0.002, 0.001, 0.00045].entries()) for (const w of sizeOf(uv(`Plate${i}`))) need(alike(w / s, sizeOf(uv("Plate0"))[0] / 0.58), `Plate${i} is ${w} wide`); }),
+  looked("a plate 524 km away is as large as the one that is here", made.far, undefined, clean, ({ area }) => need(area("Here") < 0 && alike(area("Here"), area("There")), "the far one came out otherwise")),
+  { name: "pieces that have no room are refused, not squeezed", make: async (k) => [await k.file("shield.glb", made.shield())], set: { size: 64, padding: { px: 8 } }, expect: nothing },
+  // pictures and materials
+  { name: "a picture of the old layout is named", make: async (k) => [await k.file("painted.glb", pictured(glb([ball(12)]), { extensions: { KHR_texture_transform: { scale: [2, 2] } } }))], expect: { verdict: "look", finds: { textures: 1 } } },
+  { name: "a second set leaves the first and its picture alone", make: async (k) => [await k.file("painted.glb", pictured(glb([ball(12)])))], set: { channel: 1 }, expect: clean },
+  looked("two meshes with one material share one square, whatever atlas says", made.pair, { atlas: "mesh" }, clean, ({ facts, uv }) => { need(facts.some((f) => f.key === "together") && facts.filter((f) => f.key === "layout").length === 1, "they got a square each"); need(apart(uv("A").slice(0, 12), uv("B").slice(0, 12)), "A and B lie over each other"); }),
+  looked("a mesh that was not asked for keeps its look, though the material is one", made.scaled, { meshes: ["Edit"] }, { verdict: "look", finds: { textures: 1 } }, ({ now, facts }) => { const [edit, locked] = now.doc.meshes.map((m) => now.doc.materials[m.primitives[0].material].pbrMetallicRoughness.baseColorTexture.extensions); need(!edit?.KHR_texture_transform && locked.KHR_texture_transform.scale[0] === 0.45, "the material of the other one changed"); need(facts.some((f) => f.key === "copied") && facts.some((f) => f.key === "others"), "it was not said"); }),
+  looked("tangents of a normal map on the other set stay, those of its morph too", made.sleeve, undefined, clean, ({ now }) => need(now.parts[0].attrs.TANGENT && now.parts[0].targets[0].TANGENT, "tangents were lost")),
+  // places of one mesh
+  looked("for baked light every place of a mesh has its own", made.banner, { preset: "lightmap" }, clean, ({ now, uv, was }) => { need(apart(uv("Small", 1), uv("Banner", 1)), "two places share one piece"); need(alike(sizeOf(uv("Banner", 1)).reduce((a, b) => Math.max(a, b) / Math.min(a, b)), 9), "Banner is drawn out"); need(now.doc.meshes.length === was.doc.meshes.length + 1 && now.doc.meshes[0].primitives[0].attributes.POSITION === now.doc.meshes.at(-1).primitives[0].attributes.POSITION, "the numbers of the two are not shared"); }),
+  { name: "a place that draws the texture out is named", make: async (k) => [await k.file("banner.glb", made.banner())], expect: { verdict: "fault", finds: { stretch: 1 } } },
+  { name: "baked light and pieces over each other do not go together", make: async (k) => [await k.file("banner.glb", made.banner())], set: { preset: "lightmap", stack: "halves" }, expect: { wrong: "take one of the two" } },
+  // what lies over what
+  looked("copies lie over each other however they are turned, one square further", made.shield, { stack: "copies" }, clean, ({ facts, uv }) => { need(facts.find((f) => f.key === "copies")?.value === 17, "sixteen rivets are not one, or the trims are not two"); need(Math.min(...uv("rivet 9").filter((_v, i) => i % 2 === 0)) >= 1, "a copy stands in the square itself"); }),
+  looked("a sheet folded at a right angle is no copy of the flat one", made.hinges, { stack: "copies" }, clean, ({ facts }) => need(!facts.some((f) => f.key === "copies") && facts.find((f) => f.key === "layout").vars.n === 3, "the folded one took the place of the flat one")),
+  looked("a helmet is folded in half, along which axis is said", made.helmet, { stack: "halves" }, clean, ({ facts, uv }) => { need(facts.find((f) => f.key === "folded")?.vars.axis === "X", "it was not folded along X"); need(Math.max(...uv("helmet").filter((_v, i) => i % 2 === 0)) > 1, "the halves lie in one square"); }),
+  ...["crate", "collar", "helmet", "shield", "braid"].map((n) => looked(`nothing is mirrored: ${n}`, made[n], undefined, clean, unmirrored)),
+  // where it is cut
+  looked("no piece goes over an edge of more than 30 degrees at which the normals part", made.crate, undefined, clean, ({ now }) => { const p = now.parts[0], N = p.attrs.NORMAL, U = p.attrs.TEXCOORD_0, at = new Map(); for (const v of p.indices) { const key = [0, 1].map((d) => U.value(v, d).toFixed(6)).join(), n = [0, 1, 2].map((c) => N.value(v, c)), was = at.get(key); need(!was || n.reduce((s, x, c) => s + x * was[c], 0) > 0.85, "a side and its chamfer hang together"); at.set(key, n); } }),
+  looked("a crate with smooth normals is cut at its edges all the same", () => { const b = box([1, 1, 1]); return glb([{ name: "crate", positions: b.positions, normals: b.positions.map((v) => v * 2 / Math.sqrt(3)), indices: b.indices }]); }, undefined, clean, ({ facts }) => need(facts.find((f) => f.key === "layout").vars.n === 6, "its sides hang together")),
+  // islands put closer
+  { name: "islands are put closer, halves over each other stay so", make: async (k) => [await k.file("halves.glb", made.halves())], set: { mode: "pack", atlas: "one" }, expect: clean },
+  looked("islands almost over each other are two, and both stay in the square", made.shifted, { mode: "pack" }, clean, ({ uv }) => { need(apart(uv("Front"), uv("Lining")), "Front and Lining lie over each other"); for (const n of ["Front", "Lining", "Rest"]) need(uv(n).every((v) => v >= 0 && v <= 1), `${n} stands outside`); }),
+  looked("an island less than a point is named and keeps its shape", made.tabs, { mode: "pack", size: 512 }, { verdict: "look", finds: { small: 1 } }, ({ uv }) => { const [w, h] = sizeOf(uv("Pin")); need(w > 0 && alike(w, h, 0.1), `Pin became ${w} x ${h}`); }),
+  { name: "an island that was drawn out stays so and is named", make: async (k) => [await k.file("drawn.glb", glb([made.plate("wide", [0, 0, 1, 1], [0.1, 0.1, 0.8, 0.1])]))], set: { mode: "pack" }, expect: { verdict: "fault", finds: { stretch: 1 } } },
+  { name: "nothing to put closer: there is no layout yet", make: async (k) => [await k.file("bare.glb", glb([{ name: "bare", ...box([1, 1, 1]), uvs: undefined }]))], set: { mode: "pack" }, expect: nothing },
+  { name: "a repeated texture is not put closer", make: async (k) => { const b = box([1, 1, 1]); return [await k.file("tiled.glb", glb([{ name: "wall", ...b, uvs: b.uvs.map((v) => v * 4) }]))]; }, set: { mode: "pack" }, expect: nothing },
+  // files
+  looked("strips and fans are cut like any triangles, a line is left and named", made.strips, { atlas: "one", channel: 1 }, clean, ({ now, facts }) => need(now.parts.filter((p) => p.attrs?.TEXCOORD_1 && p.indices.length === 6).length === 2 && facts.find((f) => f.key === "lines")?.value === 1, "one was passed over")),
+  { name: "a .gltf with its numbers beside it", make: async (k) => { const b = glb([{ name: "crate", ...box([1, 1, 1]) }]), n = b.readUInt32LE(12), doc = JSON.parse(b.subarray(20, 20 + n)); doc.buffers[0].uri = "crate.bin"; await k.file("crate.bin", b.subarray(28 + n)); return [await k.file("crate.gltf", Buffer.from(JSON.stringify(doc)))]; }, expect: clean },
+  { name: "not a model at all", make: async (k) => [await k.file("words.glb", Buffer.from("no model"))], expect: nothing },
   { name: "a mesh that is not there is not passed over", make: async (k) => [await k.file("crate.glb", glb([{ name: "crate", ...box([1, 1, 1]) }]))], set: { meshes: ["lid"] }, expect: { wrong: "there is no \"lid\"" } },
 ];

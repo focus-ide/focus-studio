@@ -11,17 +11,17 @@ const SPREAD = 0.45;
 
 /** m: the body, L: its layout (charts.js), it comes back changed. */
 export function join(m, L, how) {
-  const cuts = laid(m, L, how.sharp).filter((e) => !e.whole && !e.sharp).map((e) => ({ ...e, worth: e.long * (0.15 + how.seen(...spot(m, e))) })), of = pieces(L), refused = new Set(), age = new Uint32Array(L.n);
+  const cuts = laid(m, L, how.sharp).filter((e) => !e.whole && !e.sharp).map((e) => ({ ...e, worth: e.long * (0.15 + how.seen(...spot(m, e))) })), of = pieces(L), refused = new Set(), age = new Uint32Array(L.n), { N } = mesh(m);
+  const area = of.map((faces) => faces.reduce((s, f) => s + Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) / 2, 0)), name = (c) => `${c.a};${age[c.a]};${c.b};${age[c.b]};${c.key}`, worth = (c) => c.worth / Math.sqrt(Math.min(area[c.a], area[c.b])); // (a crumb goes to a neighbour before that one is as large as it can be)
   let work = L.piece.length * TRIES + 20000;
   for (;;) {
-    let best;
-    for (const c of chains(cuts, L)) if (!refused.has(`${c.a};${age[c.a]};${c.b};${age[c.b]};${c.key}`) && (!best || c.worth > best.worth)) best = c;
+    const best = chains(cuts, L).filter((c) => !refused.has(name(c))).reduce((a, b) => (a && worth(a) >= worth(b) ? a : b), undefined);
     if (!best) break;
-    const { a, b } = best, size = of[a].length + of[b].length;
-    work -= size;
+    const { a, b } = best;
+    work -= of[a].length + of[b].length;
     if (work < 0) break;
-    if (!together(m, L, how, of, best)) { refused.add(`${a};${age[a]};${b};${age[b]};${best.key}`); continue; }
-    age[a]++; age[b]++;
+    if (!together(m, L, how, of, best)) { refused.add(name(best)); continue; }
+    age[a]++; age[b]++; area[a] += area[b];
   }
   counted(L);
 }
@@ -44,14 +44,14 @@ export function trim(m, L, sharp) {
     }
     any = false;
     for (const [f, edges] of by) {
-      if (held[f] > 1) continue; // (it holds its piece together)
+      if (held[f] > 1 || m.bound?.[f] >= 0) continue; // (it holds its piece together, or belongs to another triangle)
       const to = new Map();
       for (const e of edges) to.set(L.piece[e.g], (to.get(L.piece[e.g]) ?? 0) + e.long);
       const [piece, long] = [...to].reduce((a, b) => (b[1] > a[1] ? b : a)), there = edges.filter((e) => L.piece[e.g] === piece);
       if (long <= own[f] * 1.001 || moved.has(f) || there.some((e) => moved.has(e.g))) continue;
       const vert = new Map(there.flatMap((e) => e.corners.map(([k, q]) => [k, L.vert[q]])));
       if (there.some((e) => e.corners.some(([k, q]) => vert.get(k) !== L.vert[q]))) continue; // (the other piece is cut there itself)
-      const at = (v) => [L.uv[v * 2], L.uv[v * 2 + 1]], { move } = onto([...vert].map(([k, v]) => [...at(L.vert[k]), ...at(v)]));
+      const at = (v) => [L.uv[v * 2], L.uv[v * 2 + 1]], move = onto([...vert].map(([k, v]) => [...at(L.vert[k]), ...at(v)]));
       for (let k = f * 3; k < f * 3 + 3; k++) if (vert.has(k)) L.vert[k] = vert.get(k); else { const [x, y] = move(...at(L.vert[k])); L.vert[k] = L.uv.length / 2; L.uv.push(x, y); }
       changed.add(L.piece[f]).add(piece);
       L.piece[f] = piece;
@@ -94,7 +94,7 @@ function together(m, L, how, of, { a, b, edges }) {
   const one = new Map(), root = (v) => { while (one.has(v)) v = one.get(v); return v; }, links = edges.flatMap((e) => ends(e, L, a));
   for (const [p, q] of links) if (root(p) !== root(q)) one.set(root(q), root(p));
   // the second piece is moved to where it meets the first
-  const { move } = onto(links.map(([p, q]) => [L.uv[q * 2], L.uv[q * 2 + 1], L.uv[p * 2], L.uv[p * 2 + 1]])), vert = Uint32Array.from(L.vert), uv = new Map(), faces = [...of[a], ...of[b]];
+  const move = onto(links.map(([p, q]) => [L.uv[q * 2], L.uv[q * 2 + 1], L.uv[p * 2], L.uv[p * 2 + 1]])), vert = Uint32Array.from(L.vert), uv = new Map(), faces = [...of[a], ...of[b]];
   for (const [n, list] of [of[a], of[b]].entries()) for (const f of list) for (let k = f * 3; k < f * 3 + 3; k++) {
     const v = L.vert[k], r = root(v);
     vert[k] = r;
@@ -103,10 +103,10 @@ function together(m, L, how, of, { a, b, edges }) {
   const p = taken(m, vert, faces, (v) => uv.get(v));
   const area = [...of[a], ...of[b]].reduce((s, f) => s + Math.hypot(...[0, 1, 2].map((c) => mesh(m).N[f * 3 + c])) / 2, 0), sprawls = (slack) => { const { long, short } = box(p.uv); return area < SPREAD * long * short / slack || long > how.side * slack; };
   if (sprawls(1.15)) return false;
-  const lies = (slack) => { const { mean, worst } = strain(p); return mean - 1 <= (how.mean - 1) * slack && worst <= 0.02 * slack; };
+  const lies = (slack) => { const { mean, bad } = strain(p); return mean - 1 <= (how.mean - 1) * slack && bad <= 0.02 * slack; };
   flatten(p, 2);
   if (!lies(2.5)) return false; // (far from it: more turns would not help)
-  flatten(p, 6);
+  if (!lies(1)) flatten(p, 6);
   if (!lies(1) || sprawls(1) || folds(p, how.fine, 512) || folds(p, how.fine)) return false;
   for (const f of faces) { L.piece[f] = a; for (let k = f * 3; k < f * 3 + 3; k++) L.vert[k] = vert[k]; }
   p.corners.forEach((v, k) => { L.uv[v * 2] = p.uv[k * 2]; L.uv[v * 2 + 1] = p.uv[k * 2 + 1]; });
