@@ -164,6 +164,8 @@ export function fileTiles(id: string, page: HTMLElement, api: FlowPartsApi, file
   return box;
 }
 
+/** A stretch of time in words. */
+export const took = (ms: number) => { const m = Math.round(ms / 60_000); return m < 1 ? t("flow.lessMinute") : m < 60 ? t("time.min", { n: m }) : t("flow.hours", { h: Math.floor(m / 60), m: m % 60 }); };
 /** What a parcel is to hold, before anything is given. */
 export function holdsLine(p: FlowParcel): string {
   const c = p.content, many = ([lo, hi]: [number, number]) => (lo === hi ? `${lo}` : lo === 0 ? t("flow.upTo", { no: hi }) : `${lo}–${hi}`);
@@ -174,7 +176,7 @@ export function holdsLine(p: FlowParcel): string {
 /** What a parcel without content of its own was decided on ("accepted", "it may go on"): the work that stood first in the step of whoever gave it, be it files or words; the user's words beside it change nothing. */
 function decidedOn(s: FlowScheme, p: FlowParcel, g: FlowGiven, givens: FlowGiven[], calls: FlowCall[]): FlowGiven | undefined {
   const q = s.squares.find((x) => x.id === g.from), c = calls.find((x) => x.id === g.call), user = !!q && !q.who && !q.team;
-  if (!q || !c || g.files.length || g.along?.length || (g.text && (!user || s.arrows.some((x) => x.from === g.from && x.parcel === p.name && x.back)))) return undefined;
+  if (!q || !c || g.files.length || (g.along?.length && !user) || (g.text && (!user || s.arrows.some((x) => x.from === g.from && x.parcel === p.name && x.back)))) return undefined;
   const had = [...c.shows, ...c.came.map((x) => x.given)].map((no) => givens.find((x) => x.no === no)).filter((x) => !!x && x !== g && !!(x.files.length || x.text));
   return had.find((x) => x!.from !== "start") ?? had[0];
 }
@@ -192,7 +194,8 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
     const on = decidedOn(s, p, g, givens, calls);
     if (on) {
       one.append(h("div", "flow-by", t("flow.decidedOn", { what: [on.parcel, ...(on.round > 1 ? [t("flow.round", { no: on.round })] : [])].join(" · ") })));
-      if (on.files.length) one.append(fileTiles(id, page, api, on.files, undefined, packOf(s, on, givens)), ...[seeRow(id, page, api, on, givens)].filter((x) => !!x));
+      if (s.parcels.find((x) => x.name === on.parcel)?.content.hidden && !over) one.append(h("div", "flow-none", t("flow.hidden")));
+      else if (on.files.length) one.append(fileTiles(id, page, api, on.files, undefined, packOf(s, on, givens)), ...[seeRow(id, page, api, on, givens)].filter((x) => !!x));
       else one.append(h("div", "flow-text", on.text));
     }
     else if (!g.text && !g.files.length && !g.along?.length) one.append(h("div", "flow-none", t("flow.sign")));

@@ -31,7 +31,7 @@ import { caseText, coverOf, pointShort, wordLines } from "./caseWords";
 import { filled, handed, runCommand, told, usesFolder } from "./command";
 import { copyOf, freeNumber, nameIn, onlyWaits, titleOf, waitsOf } from "./copies";
 import { callIn, feed, filesOf, gathered, openEach, type Part, partOf, partsOf } from "./each";
-import { drop, keep, keepAlong, kindOf, lookOver } from "./files";
+import { drop, keep, keepAlong, kindOf, lookOver, wholeWords } from "./files";
 import { aiAt, allAis, allSquares, CODE, EACH, seatOf, seatsIn } from "./graph";
 import { joined } from "./join";
 import { byAnswer, foundBy, foundWords } from "./toolSquare";
@@ -847,6 +847,8 @@ async function bringing<T>(l: Live, job: () => Promise<T>): Promise<T> {
   try { return await p; } finally { l.coming.delete(p); }
 }
 const flat = (t: string) => t.replace(/\s+/g, " ").trim();
+/** Words that come to a run, whole: of long ones the beginning and a file with all of them. */
+const inFull = (l: Live, text: string) => wholeWords(text, path.join(l.dir, "chat"), (file) => tr("flow.wordsInFile", { file }));
 /** workflow_tell: words to runs that are not over, of the user or of the one who leads; without numbers to those at work. quote: the user's own, word for word; allow: the remarks they let be with them - the
  *  one who leads says that they mean this, the user sees it beside their words; item: of one thing alone. */
 export async function tellRuns(id: string, by: string, a: { runs: number[]; text: string; quote: string; files: string[]; item: string; allow: number[] }): Promise<string> {
@@ -867,9 +869,11 @@ export async function tellRuns(id: string, by: string, a: { runs: number[]; text
   const told_: Live[] = [], lines = await Promise.all(to.map((l) => bringing(l, async () => {
     const files = a.files.length ? await keepAlong(l.tab.home, a.files.map((x) => ({ path: x })), path.join(l.dir, "chat")) : [], name = `Run ${l.r.no} ("${l.title}")`;
     if (typeof files === "string") return `${name}: NOT told. ${files}`;
+    const [text, quote] = [await inFull(l, a.text), await inFull(l, said ? a.quote : "")];
+    files.push(...text.files, ...quote.files);
     if (ended(l)) return `${name}: it is over by now.`;
     const on = let_.map((x) => ({ id: x.id, state: "allowed" as const, version: lookedAt(l.s, l.r, x.id, said!.at) }));
-    const no = noted(l.s, l.r, { by: fullName(m), text: a.text.slice(0, 8000), ...(said ? { quote: a.quote.slice(0, 8000) } : {}), ...(files.length ? { files } : {}), ...(a.item ? { item: a.item } : {}), ...(on.length ? { on } : {}) });
+    const no = noted(l.s, l.r, { by: fullName(m), text: text.text, ...(said ? { quote: quote.text } : {}), ...(files.length ? { files } : {}), ...(a.item ? { item: a.item } : {}), ...(on.length ? { on } : {}) });
     const now = l.r.state !== "running" ? [] : [...new Set(allCalls(l).filter((c) => c.state === "open" && l.asks.has(c.id)).flatMap((c) => castNow(l, c).filter((x) => toType(l, c, x).length)).map((x) => x.name))];
     spread(l);
     told_.push(l);
@@ -915,12 +919,14 @@ function said(l: Live, c: FlowCall | undefined) {
   numbered(l.s, l.r);
   spread(l);
 }
+const MOST_SAID = 4000;
 /** workflow_say of a participant: its words, or with none of them the chat as it stands. */
 export function sayByWorker(id: string, by: string, call: number, text: string, agrees: boolean): string {
   const [l, m] = ofWorker(id, by), c = l && callIn(l.s, l.r, call);
   if (!l || !m) return "The run is over. End your turn.";
   if (!c || !isHis(l, c, m)) return `Call ${call} is not yours.`;
   if (c.state !== "open") return `Call ${call} is over: nothing more is said in it. End your turn.`;
+  if (text.length > MOST_SAID) return `Not said: a message holds ${MOST_SAID} characters, yours has ${text.length}. Say what matters in it and put the rest into a file in the folder of the call, naming its path.`;
   const { s, r } = at(l, c), q = squareOf(s, c.square)!, all = allOf(l, c), news = unheard(r, q.id, as(m)), alone = all.length < 2, yet = silent(r, q, c, all);
   if (!text && !agrees) {
     hear(r, q.id, as(m));
@@ -933,7 +939,7 @@ export function sayByWorker(id: string, by: string, call: number, text: string, 
   const yes = agrees && !alone && as(m) !== all[0], unknown = yes && !yet.length ? early(l, c, m) : "";
   if (unknown) return unknown;
   hear(r, q.id, as(m));
-  const mine = say(r, q.id, as(m), text.slice(0, 4000), c.id, yes, [], q.blind && !alone ? all : []);
+  const mine = say(r, q.id, as(m), text, c.id, yes, [], q.blind && !alone ? all : []);
   if (mine.agrees) mine.upTo = sinceOf(l, c);
   const no = against(r, c, all, sinceOf(l, c)), rest = left(r, q, c), quiet = silent(r, q, c, all);
   said(l, c);
@@ -950,10 +956,10 @@ export async function sayByPerson(id: string, no: number, square: string, call: 
 async function sayIn(l: Live, square: string, call: number | undefined, text: string, put: FlowPut[]): Promise<string> {
   const files = put.length ? await keepAlong(l.tab.home, put, path.join(l.dir, "chat")) : [], was = call !== undefined ? callIn(l.s, l.r, call) : undefined;
   if (typeof files === "string") return files;
-  const p = was ? at(l, was) : { s: l.s, r: l.r }, q = squareOf(p.s, square);
+  const words = await inFull(l, text.trim()), p = was ? at(l, was) : { s: l.s, r: l.r }, q = squareOf(p.s, square);
   if (!q || !castOf(q).length || p.r.state !== "running" || l.r.state !== "running") return tr("flow.over");
   const c = p.r.calls.find((x) => x.square === square && x.state === "open");
-  say(p.r, square, "", text.trim().slice(0, 8000), c?.id, false, files);
+  say(p.r, square, "", words.text, c?.id, false, [...files, ...words.files]);
   const back = c?.trouble?.k === "cannot" || c?.trouble?.k === "silent"; // it stood: the user's word sets it going
   if (back) { c!.trouble = undefined; l.unheard.delete(c!.id); }
   said(l, c);
@@ -1242,7 +1248,7 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   const p = at(l, c), pick = pickFrom(p.s, p.r, c, parcelOf(p.s, a.parcel) ?? { name: "", content: {}, at: { line: 0, col: 0 } });
   const { text, files, pick: picks } = parcelOf(p.s, a.parcel)?.content ?? {}, beside = !!text && !files && !picks; // (a parcel of words alone: files go along with them)
   const what = a.picked.length && pick ? `: ${a.picked.join(", ")}` : "";
-  const { message: _, without: _w, call: _c, ...its } = a, own = { ...its, by: fullName(memberOf(id, by)!), quote: said.text.trim().slice(0, 8000) };
+  const { message: _, without: _w, call: _c, ...its } = a, own = { ...its, by: fullName(memberOf(id, by)!), quote: said.text.trim() };
   const why = await take(l, c, beside ? { ...own, files: [], along: a.files.map((x) => ({ path: x })) } : own, { taken: () => postToChat(id, "focus", tr("flow.byWords", { name: calledIn(l), msg: said.n, parcel: a.parcel }) + what, { quiet: true, knows: by }) });
   if (why) return `Not taken. ${why}`;
   return `Taken as the user's answer: [${a.parcel}]${what}.${l.unsaved ? UNSAVED : ""}`;

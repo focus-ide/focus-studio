@@ -290,6 +290,25 @@ test("the folders of a run in order: what a program can make again goes, what wa
   assert.deepEqual(here(101), all);
 });
 
+test("nothing the user writes is lost: long words go whole, words and files go along with a parcel that holds none", async () => {
+  const t = writing("t2w"), l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), long = `${"many words ".repeat(900)}and the last one`, pic = path.join(t.home, "mark.png");
+  await turn();
+  assert.equal(await run.sayByPerson("t2w", 1, l.s.squares[0].id, 101, long), "");
+  const said = l.r.chats[l.s.squares[0].id].says.at(-1);
+  assert.deepEqual([fs.readFileSync(said.files[0].path, "utf8") === long, said.text.length < 8100], [true, true]);
+  assert.match(said.text, /^many words[^]*all of the words are in the file words\.md/);
+  assert.match(run.sayByWorker("t2w", t.workers[0].id, 101, "x".repeat(4001), false), /^Not said: a message holds 4000 characters, yours has 4001/);
+  tabState("t2w").msgs.push({ n: 1, from: "user", text: long, at: Date.now() });
+  await run.tellRuns("t2w", "m1", { runs: [], text: "", quote: long.trim(), files: [], item: "", allow: [] });
+  assert.equal(fs.readFileSync(l.r.notes.at(-1).files[0].path, "utf8"), long);
+  assert.match(await given("t2w", t.workers[0], 101, { parcel: "Note", text: "1" }), /^(Taken|Not taken yet)/);
+  if (l.r.calls.length < 2) assert.match(await given("t2w", t.workers[0], 101, { parcel: "Note", text: "1" }), /^Taken/);
+  fs.writeFileSync(pic, "a mark");
+  assert.equal(await run.giveByPerson("t2w", 102, { parcel: "Ok", text: "but mind this", along: [{ path: pic }] }), "");
+  const ok = l.r.givens.at(-1);
+  assert.deepEqual([ok.parcel, ok.text, ok.along.map((f) => f.name), l.r.state], ["Ok", "but mind this", ["mark.png"], "done"]);
+});
+
 test("the input is looked over before anything is copied", async () => {
   const t = writing("t3");
   for (const n of ["a.txt", "b.txt"]) fs.writeFileSync(path.join(t.home, n), "same");

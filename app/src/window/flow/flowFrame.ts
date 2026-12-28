@@ -8,13 +8,14 @@ import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
 import { familyName } from "../llmIcons.js";
 import { doingText, familyClass } from "../members.js";
-import type { Desk, Remark } from "../remarks.js";
+import { type Desk, withLine } from "../remarks.js";
 import { aiMark } from "../subs.js";
 import { thingsIn } from "../things.js";
 import type { FlowApi } from "./flowApi.js";
 import { CopyTabs } from "./flowCopies.js";
 import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./flowHomes.js";
 import { across, CLEAR, type Door, down, type FlowLine, type FlowPlan, type HeadLine, OPEN_WIDE, wire } from "./flowLayout.js";
+import { Drafts } from "./flowDrafts.js";
 import { along, ease, Fold, type Moving } from "./flowMoves.js";
 import { focusMark, givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, thingPicture } from "./flowParts.js";
 import { panByHand } from "../pan.js";
@@ -77,8 +78,8 @@ export class FlowFrame {
    *  that is turned there goes on. */
   private readonly you = new Map<string, PersonSquare>();
   private readonly aside = h("div", "flow-aside");
-  /** Remarks for a square that is not on the view, by its call: they come into its field with it. */
-  private readonly notes = new Map<string, Remark[]>();
+  /** What the user wrote and has not sent, by the step; remarks for a square that is not on the view too: they come into its field with it. */
+  private readonly drafts: Drafts;
   private slots: { el: HTMLElement; root: HTMLElement }[] = [];
   /** Where what an AI does is told; of a team with its name, and only while it works. */
   private readonly doings = new Map<string, { el: HTMLElement; name?: string }>();
@@ -118,7 +119,8 @@ export class FlowFrame {
   /** The run or its AIs changed; fresh: a square of the user began to wait. */
   onChange?: (fresh?: { name: string; what: string }) => void;
 
-  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi) {
+  constructor(private readonly id: string, home: string, private readonly page: HTMLElement, private readonly api: FlowApi) {
+    this.drafts = new Drafts(home);
     this.stopBtn.addEventListener("click", () => {
       const no = this.shot?.run?.no;
       if (no) void confirmYesNo(t("flow.stopQ"), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id, no); });
@@ -197,9 +199,13 @@ export class FlowFrame {
       // what it is about: the parcels before it, in every round
       const givens = mine ? [...(mine.r.above ?? []), ...mine.r.givens] : [], nos = mine ? [...mine.c.shows, ...mine.c.came.map((x) => x.given)] : [];
       const names = new Set([...givens.filter((g) => nos.includes(g.no)).map((g) => g.parcel), ...(mine ? [mainAt(mine.s, mine.r, mine.q, mine.c)?.parcel ?? ""] : [])]);
-      const you = this.you.get(key), notes = this.notes.get(key) ?? [];
+      const you = this.you.get(key), was = this.drafts.get(key) ?? {}, notes = was.remarks ?? [];
       return [{ key, name: all.length > 1 ? `${c.title}: ${w.what}` : w.what, paths: new Set(givens.filter((g) => names.has(g.parcel)).flatMap((g) => g.files.map((f) => f.path))),
-        next: (you ? you.marks : notes.reduce((n, r) => n + r.marks, 0)) + 1, count: you ? you.remarked : notes.length, put: (r) => { if (you) return you.remark(r); this.notes.set(key, [...notes, r]); return true; } }];
+        next: (you ? you.marks : notes.reduce((n, r) => n + r.marks, 0)) + 1, count: you ? you.remarked : notes.length, put: (r) => {
+          if (you) return you.remark(r);
+          this.drafts.set(key, { ...was, text: withLine(was.text ?? "", r.line), files: [...was.files ?? [], { path: r.path }], remarks: [...notes, r] });
+          return true;
+        } }];
     }));
   }
   private yours(): { q: FlowSquare; c: FlowCall; s: FlowScheme; r: FlowRun; sub?: FlowSub }[] {
@@ -229,7 +235,6 @@ export class FlowFrame {
     for (const k of [...this.seen]) if (!this.asked.has(k)) this.seen.delete(k);
     if (this.shown) for (const x of open) this.seen.add(key(x.c));
     for (const [k, x] of [...this.you]) if (!this.asked.has(k)) { x.dispose(); this.you.delete(k); }
-    for (const k of [...this.notes.keys()]) if (!this.asked.has(k)) this.notes.delete(k);
     for (const [k, x] of [...this.talks]) if (gone(k)) { x.dispose(); this.talks.delete(k); this.casts.delete(k); this.moving.delete(x); if (this.grown === k) this.grown = undefined; }
     const back = moved ? this.left.get(this.at) : undefined;
     if (back?.grown && this.talks.has(back.grown)) this.grown = back.grown;
@@ -691,7 +696,7 @@ export class FlowFrame {
     if (!q.who && on.state === "open") {
       const key = `${r!.no}.${on.id}`;
       let y = this.you.get(key);
-      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on); this.you.set(key, y); for (const x of this.notes.get(key) ?? []) y.remark(x); this.notes.delete(key); }
+      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on, this.drafts.get(key), (d) => this.drafts.set(key, d)); this.you.set(key, y); }
       y.onSize = () => this.fit();
       el.classList.add("wait");
       row.append(h("span", "flow-now", t("flow.waitsYou")));
@@ -734,6 +739,7 @@ export class FlowFrame {
     if (!live && !says.length && !held) return;
     if (!x) {
       const box = x = new TalkBox(this.id, this.page, this.api, {
+        draft: this.drafts.get(key), keep: (d) => this.drafts.set(key, d),
         send: (text, files) => this.api.flowSay(this.id, no, q.id, this.calls.get(key), text, files),
         moves: () => { this.moving.add(box); this.move(); }, less: () => this.grow(undefined), room: () => this.scroll.clientHeight - this.covered,
       });

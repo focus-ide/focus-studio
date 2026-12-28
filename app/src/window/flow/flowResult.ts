@@ -11,14 +11,13 @@ import { bare } from "../pictureSeries.js";
 import { fileUrl } from "../pictureView.js";
 import { aiMark } from "../subs.js";
 import { handAt } from "./flowHomes.js";
-import { fileTile, type FlowPack, type FlowPartsApi, openSkins, openThing, packOf, see, type Seen, sign, thingPicture } from "./flowParts.js";
+import { fileTile, type FlowPack, type FlowPartsApi, openSkins, openThing, packOf, see, type Seen, sign, thingPicture, took } from "./flowParts.js";
 import { expected, type Item, type Outcome, outcomeOf, runTitle, type Step } from "./flowOutcome.js";
 
 /** A page with a model or a sound goes when nobody has seen it for so long. */
 const GONE_MS = 1500;
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l5 5L20 6"/></svg>';
 
-const took = (ms: number) => { const m = Math.round(ms / 60_000); return m < 1 ? t("flow.lessMinute") : m < 60 ? t("time.min", { n: m }) : t("flow.hours", { h: Math.floor(m / 60), m: m % 60 }); };
 const wayText = (x: Step) => [x.rounds > 1 ? t("flow.roundsN", { n: x.rounds }) : "", x.picked ? t("flow.pickedOf", { nos: x.picked.nos.map((n) => `№${n}`).join(", "), all: x.picked.of }) : "",
   x.returned ? `${t("flow.sentBack", { n: x.returned })}${x.said ? `: «${x.said.length > 90 ? `${x.said.slice(0, 90).trimEnd()}…` : x.said}»` : ""}` : "", x.over ? t("flow.afterAll") : ""].filter(Boolean).join(", ") || t("flow.once");
 

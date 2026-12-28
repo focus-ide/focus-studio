@@ -9,6 +9,7 @@ import { t } from "../i18n.js";
 import { clock } from "../members.js";
 import { aiMark } from "../subs.js";
 import type { FlowApi } from "./flowApi.js";
+import type { Draft } from "./flowDrafts.js";
 import { FlowField } from "./flowField.js";
 import { along, ease, MOVE_MS, type Moving } from "./flowMoves.js";
 import { fileTiles, sign } from "./flowParts.js";
@@ -30,6 +31,9 @@ export interface TalkLook {
 export interface TalkDeeds {
   /** "" when it was said, else why not. */
   send(text: string, files: FlowPut[]): Promise<string>;
+  /** What lies in its field and is not sent yet, for another time; as it was left the last time. */
+  keep(d: Draft): void;
+  draft?: Draft;
   /** Its height begins to change. */
   moves(): void;
   /** It is to be small again. */
@@ -64,6 +68,8 @@ export class TalkBox implements Moving {
     const inner = h("div", "flow-tellin"), f = this.field = new FlowField(api, page, ROWS, FIELD_MOST, (text) => this.say(text), () => void this.send());
     f.onSize = () => this.go(!this.way); // its buttons are not to be cut off while somebody writes or speaks
     f.input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); deeds.less(); } });
+    if (deeds.draft) f.restore(deeds.draft);
+    f.onChange = () => deeds.keep(f.draft);
     const l = this.full;
     l.addEventListener("scroll", () => { if (this.grown && !this.way) { this.top = l.scrollTop; this.end = l.scrollHeight - l.scrollTop - l.clientHeight < 6; } });
     l.append(this.all);

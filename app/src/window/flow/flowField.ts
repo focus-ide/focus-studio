@@ -6,6 +6,7 @@ import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
 import { VoiceInput } from "../voiceInput.js";
 import type { FlowApi } from "./flowApi.js";
+import type { Draft } from "./flowDrafts.js";
 import { sign } from "./flowParts.js";
 
 export class FlowField {
@@ -14,8 +15,9 @@ export class FlowField {
   readonly input = h("textarea", "chat-input") as HTMLTextAreaElement;
   readonly attached: Attached;
   private readonly voice: VoiceInput;
-  /** Its height changed. */
+  /** Its height changed; what it holds did. */
   onSize?: () => void;
+  onChange?: () => void;
 
   /** most: its greatest height; say: a word by the field, "" takes it away; send: with Send and Enter, without it the microphone and the
    *  paperclip stand inside of the field. */
@@ -23,10 +25,10 @@ export class FlowField {
     const f = this.input, box = h("div", `chat-compose ${send ? "flow-compose" : "flow-in"}`), bar = h("div", "chat-compose-bar"), go = h("div", "chat-go");
     f.rows = rows;
     this.attached = new Attached(api, f, say);
-    this.attached.onSize = () => this.onSize?.();
+    this.attached.onSize = () => { this.onSize?.(); this.onChange?.(); };
     this.voice = new VoiceInput(api, box, f, say, page);
     this.voice.onWords = () => this.fit(this.voice.ghost.full);
-    f.addEventListener("input", () => { say(""); this.fit(); });
+    f.addEventListener("input", () => { say(""); this.fit(); this.onChange?.(); });
     if (send) {
       const b = named(h("button", "chat-send"), t("flow.send"));
       b.innerHTML = sign("up");
@@ -53,6 +55,9 @@ export class FlowField {
     if (f.style.height !== was) this.onSize?.();
   }
 
+  /** What it holds as a draft, and such a one put back. */
+  get draft(): Pick<Draft, "text" | "files"> { return { text: this.input.value, files: this.attached.files }; }
+  restore({ text, files }: Pick<Draft, "text" | "files">) { if (text) this.input.value = text; if (files?.length) this.attached.restore(files); }
   /** What it holds, once what is being said is written down and the clips are ready; none: nothing came of what was said. */
   async take(): Promise<{ text: string; files: FlowPut[] } | undefined> {
     if (this.voice.on && !(await this.voice.finish())) return undefined;
@@ -64,6 +69,7 @@ export class FlowField {
     this.attached.clear();
     this.say("");
     this.fit();
+    this.onChange?.();
   }
   /** The person has left it: what is being said is written down, the keyboard stays where it is. */
   leave() { if (this.voice.on) void this.voice.finish(true); }

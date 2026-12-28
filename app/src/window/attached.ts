@@ -56,6 +56,15 @@ export class Attached {
     this.say(t("chat.preparing"));
     await Promise.allSettled([...this.preparing]);
   }
+  /** What a draft had. A picture that is not there any more goes. */
+  restore(files: AttachedFile[]) {
+    for (const { path, media } of files) {
+      const name = path.replace(/^.*[\\/]/, "");
+      if (!media && !IMAGE_FILE.test(name)) { this.showFile(path, name); continue; }
+      if (!media) { this.show(path); this.root.lastElementChild?.querySelector("img")?.addEventListener("error", () => this.items.find((x) => x.path === path)?.el.querySelector<HTMLElement>(".chat-thumb-x")?.click()); continue; }
+      if (!this.has(path)) this.clipDone(this.clipWaits(""), { path, media }, name);
+    }
+  }
   clear() {
     this.items = [];
     this.root.replaceChildren();
@@ -98,11 +107,7 @@ export class Attached {
     const name = f.name || "clip", own = this.onDisk(f);
     if (own && this.has(own)) return;
     if (f.size > MAX_BYTES) { this.say(t("chat.tooBig", { name })); return; }
-    const el = h("div", "chat-thumb chat-thumb-clip");
-    const label = h("span", "chat-clip-label", `${name} …`);
-    el.append(label);
-    this.root.appendChild(el);
-    this.shown();
+    const el = this.clipWaits(`${name} …`);
     const drop = (msg?: string) => { el.remove(); this.shown(); if (msg) this.say(msg); };
     const url = URL.createObjectURL(f);
     try {
@@ -133,20 +138,34 @@ export class Attached {
       for (const b of frames) shots.push(await this.api.saveImage(new Uint8Array(await b.arrayBuffer()), "jpg"));
       if (!this.root.contains(el)) return; // removed while it was being prepared
       const media: ChatMedia = { kind: isVideo ? "video" : "audio", file, sec, ...(audio ? { audio } : {}), ...(shots.length ? { frames: shots } : {}) };
-      label.textContent = `${isVideo ? "▶" : "♪"} ${mmss(sec)}`;
-      label.title = name;
-      if (shots[0]) {
-        const img = document.createElement("img");
-        img.src = fileUrl(shots[0]);
-        el.prepend(img);
-      }
-      this.keep({ path: file, el, media }, t("chat.removeClip"));
+      this.clipDone(el, { path: file, media }, name);
     } catch (e) {
       drop();
       throw e;
     } finally {
       URL.revokeObjectURL(url);
     }
+  }
+
+  /** A clip's thumbnail while it is prepared, and when it is ready. */
+  private clipWaits(text: string): HTMLElement {
+    const el = h("div", "chat-thumb chat-thumb-clip");
+    el.append(h("span", "chat-clip-label", text));
+    this.root.appendChild(el);
+    this.shown();
+    return el;
+  }
+  private clipDone(el: HTMLElement, { path, media }: Required<AttachedFile>, name: string) {
+    const label = el.querySelector<HTMLElement>(".chat-clip-label")!, shot = media.frames?.[0];
+    label.textContent = `${media.kind === "video" ? "▶" : "♪"} ${mmss(media.sec)}`;
+    label.title = name;
+    if (shot) {
+      const img = document.createElement("img");
+      img.src = fileUrl(shot);
+      el.prepend(img);
+    }
+    this.keep({ path, el, media }, t("chat.removeClip"));
+    this.onSize?.();
   }
 
   /** A pasted or dropped image: saved by Focus, shown above the input with ×, sent with the next message. */

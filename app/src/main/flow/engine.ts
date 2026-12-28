@@ -197,10 +197,12 @@ export function pickFrom(s: FlowScheme, r: FlowRun, call: FlowCall, p: FlowParce
 /** All that lies before the participant at a call: what it is shown and what came. */
 export const before = (r: FlowRun, call: FlowCall): FlowGiven[] => [...new Set([...call.shows, ...call.came.map((c) => c.given)])].flatMap((n) => givenOf(r, n) ?? []);
 
+/** A square of the user: what they write there goes along whatever they give. */
+const usersOwn = (s: FlowScheme, id: string) => { const q = squareOf(s, id); return !!q && !q.who && !q.team; };
 /** The parcel a gift that refusal() let through makes. */
 export function made(s: FlowScheme, r: FlowRun, call: FlowCall, g: Gift): Omit<FlowGiven, "no" | "round" | "at"> {
   const p = parcelOf(s, g.parcel)!, from = pickFrom(s, r, call, p), again = asked(s, r, p, call), { of, by, quote, basis, points, checked, ord } = g;
-  const along = { ...(p.content.text && g.along?.length ? { along: g.along } : {}), ...(of !== undefined ? { of } : {}), ...(by ? { by } : {}), ...(quote ? { quote } : {}), ...(basis !== undefined ? { basis } : {}), ...(points?.length ? { points } : {}), ...(checked ? { checked } : {}), ...(ord !== undefined ? { ord } : {}) };
+  const along = { ...((p.content.text || usersOwn(s, call.square)) && g.along?.length ? { along: g.along } : {}), ...(of !== undefined ? { of } : {}), ...(by ? { by } : {}), ...(quote ? { quote } : {}), ...(basis !== undefined ? { basis } : {}), ...(points?.length ? { points } : {}), ...(checked ? { checked } : {}), ...(ord !== undefined ? { ord } : {}) };
   if (again) { // the new ones take their places among those that stand
     const files = again.was.files.map((f) => (g.files ?? []).find((x) => keyOf(x) === keyOf(f)) ?? f);
     return { parcel: p.name, from: call.square, call: call.id, text: g.text?.trim() ?? "", files, fresh: files.flatMap((f, i) => (again.keys.includes(keyOf(f)) ? [i + 1] : [])), ...along };

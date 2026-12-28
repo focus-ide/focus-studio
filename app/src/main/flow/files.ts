@@ -54,6 +54,19 @@ export async function keep(list: FlowFile[], dir: string, { rests = dir, given =
   return { files, copied };
 }
 export const drop = (list: string[]) => { for (const f of list) try { fs.unlinkSync(f); } catch { /* it stays */ } }; // (rmSync leaves what is read-only)
+/** Of words longer than this a message holds the beginning, all of them lie in a file beside it. */
+export const MOST_WORDS = 8000;
+/** Words of a message, whole: long ones go into a file in a folder of the run. more: what stands after the beginning, with the name of the file. */
+export async function wholeWords(text: string, dir: string, more: (file: string) => string): Promise<{ text: string; files: FlowFile[] }> {
+  if (text.length <= MOST_WORDS) return { text, files: [] };
+  let file = "";
+  for (let n = 1; !file || fs.existsSync(file); n++) file = path.join(dir, `words${n === 1 ? "" : `-${n}`}.md`);
+  await fs.promises.mkdir(dir, { recursive: true });
+  await fs.promises.writeFile(file, text, { flag: "wx" });
+  const kept = await keep([{ name: path.basename(file), path: file, kind: kindOf(file), size: Buffer.byteLength(text) }], dir);
+  if (typeof kept === "string") throw new Error(kept);
+  return { text: `${text.slice(0, MOST_WORDS - 400).replace(/\s+\S*$/, "")}…\n\n${more(path.basename(file))}`, files: kept.files };
+}
 /** What the user put beside their words, into a folder of the run: a clip with its frames and its sound. A string: why it did not work. */
 export async function keepAlong(home: string, list: FlowPut[], dir: string): Promise<FlowFile[] | string> {
   const seen = await lookOver(home, list.map((f) => f.path), dir), kept = typeof seen === "string" ? seen : await keep(seen, dir, { rests: path.join(tabRoot(home), "runs") }); // (what a run was given stays in its folder: a link to it is enough)

@@ -117,7 +117,7 @@ export class TabPage {
     this.alarms = new Alarms(id, api, this.members);
     this.members.root.append(this.alarms.bell);
     this.consoles = new Consoles(id, this.root, api, font);
-    this.flow = new FlowFrame(id, this.root, api);
+    this.flow = new FlowFrame(id, info.home, this.root, api);
     const all = () => this.everyone();
     this.asks = new Asks(id, api, {
       get list() { return all(); }, here: () => all().filter((m) => !m.gone), get: (mid) => all().find((m) => m.id === mid),

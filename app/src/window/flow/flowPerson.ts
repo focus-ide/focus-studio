@@ -12,10 +12,11 @@ import { type Remark, withLine } from "../remarks.js";
 import { aiMark } from "../subs.js";
 import { extOf, type Thing, thingsIn } from "../things.js";
 import type { FlowApi } from "./flowApi.js";
+import type { AddedFile, Draft } from "./flowDrafts.js";
 import { FlowField } from "./flowField.js";
 import { handAt } from "./flowHomes.js";
 import { lastWords, mainAt } from "./flowOutcome.js";
-import { filesBox, fileTile, fileTiles, openSkins, openThing, packOf, seeRow, sign, thingPicture } from "./flowParts.js";
+import { filesBox, fileTile, fileTiles, openSkins, openThing, packOf, seeRow, sign, thingPicture, took } from "./flowParts.js";
 
 /** The rows the user has opened, by the square and the parcel: they are open the next time too. */
 const ROWS = "flow.rows", MOST_ROWS = 200;
@@ -24,18 +25,22 @@ const MINI = 4, WORD = 56;
 
 export class PersonSquare {
   readonly root = h("div", "flow-you");
-  private readonly picked = new Set<number>();
-  private readonly added: string[] = [];
+  /** The numbers that are chosen, by the parcel they are chosen from: two buttons may choose from different ones. */
+  private readonly picks = new Map<string, Set<number>>();
+  private readonly added: AddedFile[] = [];
   private readonly field?: FlowField;
   private readonly note = h("div", "flow-why");
   private busy = false;
+  /** It was given: nothing of it is kept as a draft any more. */
+  private gone = false;
+  private clock = 0;
   /** The model that is turned here. */
   private box?: ModelBox;
   /** Its height changed: the scheme is laid out anew. */
   onSize?: () => void;
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi,
-    private readonly s: FlowScheme, private readonly r: FlowRun, private readonly q: FlowSquare, private readonly call: FlowCall) {
+    private readonly s: FlowScheme, private readonly r: FlowRun, private readonly q: FlowSquare, private readonly call: FlowCall, was: Draft = {}, private readonly keep: (d?: Draft) => void = () => undefined) {
     const ways = new Map<string, { button?: string; back: boolean }>();
     for (const a of s.arrows) if (a.from === q.id) {
       const has = ways.get(a.parcel);
@@ -47,22 +52,31 @@ export class PersonSquare {
 
     const over = call.came.find((c) => c.over);
     if (over) this.root.append(h("div", "flow-over", t("flow.overYou", { no: over.over! })));
-    const pick = outs.find((o) => o.content.pick), from = pick && (seen.filter((g) => g.parcel === pick.content.of).reduce<FlowGiven | undefined>((a, b) => (!a || b.no > a.no ? b : a), undefined) ?? r.givens.filter((g) => g.parcel === pick.content.of).at(-1));
-    const main = pick ? undefined : mainAt(s, r, q, call), last = main ? this.lastWords(main, seen) : undefined;
+    const picks = outs.filter((o) => o.content.pick), froms = new Map<FlowGiven, number>(); // (what is chosen from, and so many at most)
+    for (const { content: { of, pick } } of picks) {
+      const from = seen.filter((g) => g.parcel === of).reduce<FlowGiven | undefined>((a, b) => (!a || b.no > a.no ? b : a), undefined) ?? r.givens.filter((g) => g.parcel === of).at(-1);
+      if (from) froms.set(from, Math.max(pick![1], froms.get(from) ?? 0));
+    }
+    for (const [of, l] of Object.entries(was.picked ?? {})) this.picks.set(of, new Set(l));
+    const main = picks.length ? undefined : mainAt(s, r, q, call), last = main ? this.lastWords(main, seen) : undefined;
     if (main) this.root.append(...this.first(main), ...(last ? [last.el] : []), ...this.rows([...seen.filter((g) => g !== main && !last?.said.includes(g))], main));
-    else for (const g of [...(from && !seen.includes(from) ? [from] : []), ...seen]) {
+    else for (const g of [...[...froms.keys()].filter((x) => !seen.includes(x)), ...seen]) {
       const box = h("div", "flow-came");
-      if (seen.length > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
+      if (seen.length > 1 || froms.size > 1 || g.text) box.append(h("div", "flow-by", [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · ")));
       if (g.text) box.append(h("div", "flow-text", g.text));
       if (g.along?.length) box.append(fileTiles(id, page, api, g.along));
-      if (g.files.length) box.append(g === from ? this.choice(g, pick!.content.pick![1], packOf(s, g, r.givens)) : fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, r.givens)), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x));
+      if (g.files.length) box.append(froms.has(g) ? this.choice(g, froms.get(g)!, packOf(s, g, r.givens)) : fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, r.givens)), ...[seeRow(id, page, api, g, r.givens)].filter((x) => !!x));
       this.root.append(box);
     }
 
     const text = outs.filter((o) => o.content.text), files = outs.filter((o) => o.content.files);
     if (text.length) {
       const one = text[0], f = this.field = new FlowField(api, page, 2, 220, (x) => this.say(x));
+      f.restore(was);
+      if (was.text) requestAnimationFrame(() => f.fit());
+      this.remarks.push(...was.remarks ?? []);
       f.onSize = () => this.onSize?.();
+      f.onChange = () => this.store();
       f.input.placeholder = text.length === 1 && outs.length > 1 && one.button ? t("flow.textFor", { parcel: one.name, button: one.button }) : one.name;
       this.root.append(...f.parts);
       // files dropped on the square go beside the words, unless one of its parcels holds files
@@ -71,7 +85,7 @@ export class PersonSquare {
         this.root.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); void f.attached.add(Array.from(e.dataTransfer?.files ?? [])); });
       }
     }
-    if (files.length) this.root.append(this.attach(files[0].name));
+    if (files.length) this.root.append(this.attach(files[0].name, was.added));
     const row = h("div", "flow-gives");
     for (const o of outs) {
       const b = h("button", `flow-give ${o.back ? "back" : ""}`.trim(), o.button ?? o.name) as HTMLButtonElement;
@@ -79,7 +93,22 @@ export class PersonSquare {
       row.append(b);
     }
     this.note.hidden = true;
+    if (q.wait) this.root.append(this.waits(q.wait, ways.get(q.wait.then)?.button ?? q.wait.then));
     this.root.append(this.note, row);
+  }
+
+  /** How long it still waits for the user, and what goes on by itself then. */
+  private waits({ ms }: NonNullable<FlowSquare["wait"]>, then: string): HTMLElement {
+    const el = h("div", "flow-dim"), tell = () => { const left = (this.call.askedAt ?? Date.now()) + ms - Date.now(); el.textContent = t(left > 0 ? "flow.waitLeft" : "flow.waitOver", { time: took(left), parcel: then }); };
+    tell();
+    this.clock = window.setInterval(tell, 20_000);
+    return el;
+  }
+  /** What is here and not given yet, for another time. */
+  private store() {
+    if (this.gone) return;
+    const has = new Set(this.field?.attached.files.map((x) => x.path));
+    this.keep({ ...this.field?.draft, remarks: this.remarks.filter((r) => has.has(r.path)), picked: Object.fromEntries([...this.picks].map(([of, l]) => [of, [...l]])), added: this.added });
   }
 
   /** What is decided upon: a model with what belongs to it, pictures, any other files, or the words themselves. */
@@ -178,16 +207,19 @@ export class PersonSquare {
 
   /** The files one or several of which are chosen: a click on a picture's mark takes it (with one to choose, instead of the other), and so does the
    *  button beside it when it is looked at large. */
-  private choice({ files, fresh, round }: FlowGiven, most: number, pack: PicPack): HTMLElement {
+  private choice({ parcel, files, fresh, round }: FlowGiven, most: number, pack: PicPack): HTMLElement {
+    const picked = new Set([...this.picks.get(parcel) ?? []].filter((n) => n <= files.length));
+    this.picks.set(parcel, picked);
     const toggle = (no: number): string => {
       this.say("");
-      const on = this.picked.has(no);
-      if (!on && this.picked.size >= most) { if (most > 1) { const why = t("flow.pickMost", { no: most }); this.say(why); return why; } this.picked.clear(); }
-      if (on) this.picked.delete(no); else this.picked.add(no);
+      const on = picked.has(no);
+      if (!on && picked.size >= most) { if (most > 1) { const why = t("flow.pickMost", { no: most }); this.say(why); return why; } picked.clear(); }
+      if (on) picked.delete(no); else picked.add(no);
       draw();
+      this.store();
       return "";
     };
-    const all: PicPack = { ...pack, choose: { round, on: (n) => this.picked.has(n), toggle } }, series = !!pack.series;
+    const all: PicPack = { ...pack, choose: { round, on: (n) => picked.has(n), toggle } }, series = !!pack.series;
     const box = filesBox(files, "choice"), cells = files.map((f, i) => {
       const cell = h("div", "flow-pick"), mark = named(h("button", "flow-mark"), t("flow.choose", { no: i + 1 }));
       mark.innerHTML = sign("pick");
@@ -197,29 +229,31 @@ export class PersonSquare {
       cell.append(fileTile(this.id, this.page, this.api, f, all), ...(over ? [h("i", `${now ? "new" : ""}${pic ? "" : " edge"}`.trim(), over)] : []), mark);
       return cell;
     });
-    const draw = () => cells.forEach((c, i) => { const on = this.picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });
-    if (files.length === 1) this.picked.add(1);
+    const draw = () => cells.forEach((c, i) => { const on = picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });
+    if (files.length === 1) picked.add(1);
     draw();
     box.append(...cells);
     return box;
   }
 
-  private attach(parcel: string): HTMLElement {
+  private attach(parcel: string, was: AddedFile[] = []): HTMLElement {
     const box = h("div", "flow-attach"), list = h("div", "flow-files"), pick = document.createElement("input"), b = h("button", "flow-add", `+ ${parcel}`);
     pick.type = "file";
     pick.multiple = true;
     pick.hidden = true;
+    const put = (f: AddedFile) => {
+      if (this.added.some((x) => x.path === f.path)) return;
+      this.added.push(f);
+      const cell = h("div", "flow-pick"), x = named(h("button", "flow-x", "×"), t("flow.fileOff"));
+      x.addEventListener("click", () => { this.added.splice(this.added.indexOf(f), 1); cell.remove(); this.store(); this.onSize?.(); });
+      cell.append(fileTile(this.id, this.page, this.api, { name: f.name, path: f.path, kind: f.image ? "image" : "any" }), x);
+      list.append(cell);
+    };
+    was.forEach(put);
     const add = async (files: File[]) => {
-      for (const f of files) {
-        const file = this.api.pathForFile(f) || await this.api.saveImage(new Uint8Array(await f.arrayBuffer()), /\/(\w+)/.exec(f.type)?.[1] ?? "png");
-        if (this.added.includes(file)) continue;
-        this.added.push(file);
-        const cell = h("div", "flow-pick"), x = named(h("button", "flow-x", "×"), t("flow.fileOff"));
-        x.addEventListener("click", () => { this.added.splice(this.added.indexOf(file), 1); cell.remove(); this.onSize?.(); });
-        cell.append(fileTile(this.id, this.page, this.api, { name: f.name, path: file, kind: f.type.startsWith("image/") ? "image" : "any" }), x);
-        list.append(cell);
-      }
+      for (const f of files) put({ name: f.name, path: this.api.pathForFile(f) || await this.api.saveImage(new Uint8Array(await f.arrayBuffer()), /\/(\w+)/.exec(f.type)?.[1] ?? "png"), image: f.type.startsWith("image/") });
       this.say("");
+      this.store();
       this.onSize?.();
     };
     b.addEventListener("click", () => pick.click());
@@ -241,6 +275,7 @@ export class PersonSquare {
     f.input.scrollTop = f.input.scrollHeight;
     this.say("");
     f.fit();
+    this.store();
     return true;
   }
   /** So many of them are still there; so many marks they have had. */
@@ -264,16 +299,17 @@ export class PersonSquare {
   }
   /** "" when it was given, or when nothing came of what was just said; else why not. */
   private async tryGive(parcel: string, c: FlowScheme["parcels"][number]["content"]): Promise<string> {
-    if (c.pick && this.picked.size < c.pick[0]) return t(c.pick[0] === 1 ? "flow.pickOne" : "flow.pickSome", { no: c.pick[0] });
+    const picked = [...this.picks.get(c.of ?? "") ?? []].sort((a, b) => a - b);
+    if (c.pick && picked.length < c.pick[0]) return `${this.picks.size > 1 ? `${c.of}: ` : ""}${t(c.pick[0] === 1 ? "flow.pickOne" : "flow.pickSome", { no: c.pick[0] })}`;
     const has = await this.field?.take();
-    if (c.text && !has) return this.note.textContent!; // the microphone's own word stays
-    // files beside the words: of a parcel that holds files too they are among those
-    const beside = has?.files ?? [], along = c.files ? [] : beside, files = c.files ? [...new Set([...this.added, ...beside.map((f) => f.path)])] : [];
+    if (this.field && !has) return this.note.textContent!; // the microphone's own word stays
+    // all that lies here goes, whatever the button: words and files stand beside a parcel that holds none; of a parcel that holds files these are among them
+    const added = this.added.map((f) => f.path), beside = has?.files ?? [], along = c.files ? [] : [...beside, ...added.filter((x) => !beside.some((f) => f.path === x)).map((path) => ({ path }))], files = c.files ? [...new Set([...added, ...beside.map((f) => f.path)])] : [];
     if (c.text && !has!.text && !along.length) { this.field!.input.focus(); return t("flow.textFirst", { parcel }); }
     if (c.files && files.length < c.files[0]) return t("flow.filesFirst", { parcel, no: c.files[0] });
-    return this.api.flowGive(this.id, this.call.id, {
-      parcel, ...(c.text ? { text: has!.text, along } : {}), ...(c.files ? { files } : {}), ...(c.pick ? { picked: [...this.picked].sort((a, b) => a - b) } : {}),
-    });
+    const why = await this.api.flowGive(this.id, this.call.id, { parcel, ...(has ? { text: has.text } : {}), ...(along.length ? { along } : {}), ...(c.files ? { files } : {}), ...(c.pick ? { picked } : {}) });
+    if (!why) { this.gone = true; this.keep(); }
+    return why;
   }
-  dispose() { this.field?.dispose(); this.box?.dispose(); }
+  dispose() { clearInterval(this.clock); this.field?.dispose(); this.box?.dispose(); }
 }
