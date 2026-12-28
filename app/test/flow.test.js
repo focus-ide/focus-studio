@@ -272,17 +272,17 @@ test("the folders of a run in order: what a program can make again goes, what wa
   await turn();
   await tidy();
   assert.deepEqual(here(101), [...all, ...more].sort()); // the second call is under way
-  assert.match(await given("t2t", t.workers[0], 103, { parcel: "Note", text: "2", files: [lay(103, "hat2.obj")] }), /^Taken/);
-  lay(103, "bake.npz");
+  assert.match(await given("t2t", t.workers[0], 103, { parcel: "Note", text: "2", files: [(lay(103, "bake.npz"), ["a", "b", "c", "d"].forEach((x, i) => fs.utimesSync(lay(103, `${x}/lods.glb`, x.repeat(70_000)), 1000 + i, 1000 + i)), lay(103, "hat2.obj"))] }), /^Taken/);
   await turn();
   // carried away instead of deleted, and brought back; the dry look touches nothing
   run.keepRuns("t2t");
   const to = path.join(tmp, "t2t-away"), dry = await tidyRun(dir, { dry: true });
-  assert.deepEqual([dry.plan.gone.map((f) => path.basename(f.at)).sort(), here(101).length], [more, all.length + more.length]);
+  const old = ["a/lods.glb", "b/lods.glb"], stay = ["bake.npz", "c/lods.glb", "d/lods.glb", "hat2.obj"]; // of many tries of one thing in the last folder the two newest stay
+  assert.deepEqual([dry.plan.gone.map((f) => path.relative(dir, f.at).replace(/\\/g, "/")).sort(), here(101).length], [[...more.map((f) => `call-101/${f}`), ...old.map((f) => `call-103/${f}`)], all.length + more.length]);
   await tidyRun(dir, { to });
-  assert.deepEqual([here(101), here(103)], [all, ["bake.npz", "hat2.obj"]]);
-  assert.deepEqual(await carryBack(to), { back: more.length, stays: [] });
-  assert.deepEqual(here(101), [...all, ...more].sort());
+  assert.deepEqual([here(101), here(103)], [all, stay]);
+  assert.deepEqual(await carryBack(to), { back: more.length + old.length, stays: [] });
+  assert.deepEqual([here(101), here(103)], [[...all, ...more].sort(), [...old, ...stay].sort()]);
   // and at the end by itself
   l.tidies = true;
   await run.giveByPerson("t2t", 104, { parcel: "Ok" });

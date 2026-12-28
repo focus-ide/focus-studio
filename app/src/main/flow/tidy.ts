@@ -103,8 +103,10 @@ async function lying(dir: string): Promise<Lying[]> {
   return out;
 }
 
+/** What weighs less is not counted among the many tries of one thing; so many of these stay. */
+const HEAVY = 64 * 1024, NEWEST = 2;
 /** What may go of a run's folder now (dir), and which given files are the same. A call's folder tmp may go as soon as it is over; the rest once the same square has done a later call for the same thing, for its
- *  last folder is where one goes on from, or once the run has come to its end. copies: what nobody was given and stays, but is equal to a given file, becomes a name of that one too (then it is not to be
+ *  last folder is where one goes on from (of many tries of one thing there, the same name in several folders, the two newest stay), or once the run has come to its end. copies: what nobody was given and stays, but is equal to a given file, becomes a name of that one too (then it is not to be
  *  written to either: not while its author is at work). */
 export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spoken, copies = false): Promise<Tidy> {
   const plan: Tidy = { gone: [], same: [], stays: {} }, end = r.state === "done";
@@ -122,7 +124,7 @@ export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spo
     if (!list?.length) continue;
     const q = squareOf(p.s, c.square), next = end || all.some((x) => x.key === key && x.c.id > c.id && x.c.state === "done"), tries = path.join(inCall(c), TRIES), its = list.filter((f) => given(f.at));
     const paints = !!q && castOf(q).length > 0 && its.some((f) => kindOf(f.at) === "image") && !its.some((f) => kindOf(f.at) === "model"), made = q?.who === CODE || list.some((f) => SCRIPT.test(f.at) || kindOf(f.at) === "model");
-    const may: (Lying & { kind: Kind })[] = [];
+    const may: (Lying & { kind: Kind })[] = [], many = new Map<string, (Lying & { kind: Kind })[]>();
     for (const f of list) {
       if (its.includes(f)) continue;
       const image = kindOf(f.at) === "image" && !SOURCE.test(f.at), trial = inFolder(tries, f.at), rel = path.relative(dir, f.at).split(path.sep).join("/").toLowerCase();
@@ -130,14 +132,19 @@ export async function planTidy(dir: string, s: FlowScheme, r: FlowRun, told: Spo
       if (says(told.words, rel) || up.some((d) => says(told.words, d))) { keep("spoken of", f); continue; }
       if (image && (paints || await painted(f.at))) { keep("painted", f); continue; }
       if (trial) { may.push({ ...f, kind: "tries" }); continue; }
-      if (!next) { keep("the last folder of a square", f); continue; }
       if (!end && !(f.mtime <= (c.doneAt ?? 0))) { keep("changed after its call", f); continue; }
+      if (!next) { // the same thing under one name in several folders: tries of it, the newest stay
+        const kind = f.size < HEAVY ? undefined : CACHE.test(f.at) ? "caches" : EXPORT.test(f.at) ? "exports" : SOURCE.test(f.at) ? "sources" : image && made && !await surface(f.at) ? "renders" : undefined;
+        if (kind) { const k = path.basename(f.at).toLowerCase(); many.set(k, [...(many.get(k) ?? []), { ...f, kind }]); } else keep("the last folder of a square", f);
+        continue;
+      }
       if (TEXT.test(f.at) && f.size <= TEXT_MOST) { keep("texts and scripts", f); continue; }
       if (newestOf.has(f)) { keep("the newest working files", f); continue; }
       if (image && made && await surface(f.at)) { keep("a picture that may be a surface", f); continue; }
       const kind: Kind | undefined = CACHE.test(f.at) ? "caches" : EXPORT.test(f.at) ? "exports" : SOURCE.test(f.at) ? "sources" : image && made ? "renders" : undefined;
       if (kind) may.push({ ...f, kind }); else keep("of an unknown sort", f);
     }
+    for (const l of many.values()) for (const [i, f] of l.sort((a, b) => b.mtime - a.mtime).entries()) if (i < NEWEST) keep("the last folder of a square", f); else may.push({ ...f, kind: "tries" });
     // what a file that stays calls for stays with it, and what that one calls for
     const speakers = list.filter((f) => !ALONE.test(f.at) && !may.some((x) => x.at === f.at) && (its.includes(f) || f.size <= TEXT_MOST && /\.(mtl|gltf)$/i.test(f.at)));
     for (let g = speakers.shift(); g && may.length; g = speakers.shift()) {
