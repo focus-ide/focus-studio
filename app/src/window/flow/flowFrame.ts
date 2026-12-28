@@ -205,6 +205,10 @@ export class FlowFrame {
     if (!came) return;
     if (!this.shot) void this.api.flowGet(this.id, true).then((s) => { if (s && !this.shot) this.set(s); }).catch(() => undefined);
     if (this.stale || !this.canvas.childElementCount) this.draw();
+    // a step that began to wait for them while they looked at something else
+    const fresh = this.yours().map(({ c }) => `${this.at}.${c.id}`).filter((k) => !this.seen.has(k));
+    for (const k of fresh) this.seen.add(k);
+    if (fresh.length) this.showYours();
   }
 
   /** The AIs of the run, as the tab's consoles and questions know them. */
@@ -324,12 +328,7 @@ export class FlowFrame {
       if (this.shown && !matchMedia("(prefers-reduced-motion: reduce)").matches) this.canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
     }
     if ((fresh || (moved && unseen)) && this.shown) {
-      const show = () => { // one that is higher than the view, from its beginning
-        const el = this.canvas.querySelector<HTMLElement>(".flow-sq.wait");
-        this.sought ??= { until: Date.now() + SOUGHT_MS, show };
-        if (el) this.bring(el, el.getBoundingClientRect().height > this.scroll.clientHeight - this.covered ? "start" : "center");
-      };
-      if (this.moving.size) this.settled = show; else show();
+      if (this.moving.size) this.settled = this.showYours; else this.showYours();
     }
     if (ended && this.shown) { // what it came to
       const show = () => { if (this.result) this.bring(this.result.el, "start"); };
@@ -337,6 +336,13 @@ export class FlowFrame {
     }
     this.onChange?.(called && !first ? { name: [shot!.scheme?.block ?? shot!.name, ...(shot!.copies.length > 1 ? [called.c.title] : [])].join(": "), what: called.what } : undefined);
   }
+
+  /** The step that waits for the user comes into view: one that is higher than the view, from its beginning. */
+  private readonly showYours = () => {
+    const el = this.canvas.querySelector<HTMLElement>(".flow-sq.wait");
+    this.sought ??= { until: Date.now() + SOUGHT_MS, show: this.showYours };
+    if (el) this.bring(el, el.getBoundingClientRect().height > this.scroll.clientHeight - this.covered ? "start" : "center");
+  };
 
   // ---- the case of the run, the word to all ----
 
@@ -816,9 +822,19 @@ export class FlowFrame {
     if (Math.abs(this.scroll.scrollLeft - left) >= 1) this.scroll.scrollLeft = left; // (a smooth way there is not broken off for nothing)
     if (Math.abs(this.scroll.scrollTop - top) >= 1) this.scroll.scrollTop = top;
   }
+  /** Where a part will stand once it has slid to its place. */
+  private atRest(el: HTMLElement): DOMRect {
+    const all: Animation[] = [];
+    for (let x: Element | null = el; x && x !== this.scroll; x = x.parentElement) all.push(...x.getAnimations());
+    const was = all.map((a) => a.currentTime);
+    for (const a of all) a.currentTime = a.effect?.getComputedTiming().endTime ?? a.currentTime;
+    const b = el.getBoundingClientRect();
+    all.forEach((a, i) => { a.currentTime = was[i]; });
+    return b;
+  }
   /** This part comes into view, smoothly. Only the hand takes the scheme off the edges of the view: here it stays as far as it fills it. */
   private bring(el: HTMLElement, block: "start" | "center") {
-    const { x, y } = this.home ?? { x: 0, y: 0 }, s = this.scroll, a = el.getBoundingClientRect(), b = s.getBoundingClientRect(), vh = s.clientHeight - this.covered;
+    const { x, y } = this.home ?? { x: 0, y: 0 }, s = this.scroll, a = this.atRest(el), b = s.getBoundingClientRect(), vh = s.clientHeight - this.covered;
     const lx = a.left - b.left, side = lx < 0 || a.width > s.clientWidth ? lx : Math.max(0, lx + a.width - s.clientWidth), most = (whole: number, view: number, from: number, to: number) => Math.max(from, Math.min(to, from + whole - view));
     const top = s.scrollTop + a.top - b.top - (block === "center" ? Math.max(0, (vh - a.height) / 2) : ABOVE), left = s.scrollLeft + side;
     s.scrollTo({ top: most(this.high, vh, y, top), left: s.classList.contains("fits-x") ? x : most(s.scrollWidth - s.clientWidth, s.clientWidth, x, left), behavior: "smooth" });
