@@ -215,6 +215,40 @@ function writing(id, ai = "") {
   return t;
 }
 
+test("what was given stays as it was given; the same file, given again by its path or as a copy, takes its room once", async () => {
+  const t = writing("t2k", ""), file = path.join(places.tabRoot(t.home), "Notes.ts"), body = (c) => c.repeat(9000), ino = (f) => fs.statSync(f, { bigint: true }).ino;
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('block.parcel("Note", { text: true })', 'block.parcel("Note", { text: true, files: [1, 3] })'));
+  const l = await run.startRun(t, "Notes", "m1", { text: "x", files: [] }), at = (n, f) => path.join(l.dir, `call-${n}`, f), ann = () => t.workers[0];
+  await turn();
+  fs.writeFileSync(at(101, "model.txt"), body("m")); fs.writeFileSync(at(101, "paint.txt"), body("p"));
+  assert.match(await given("t2k", ann(), 101, { parcel: "Note", text: "1", files: [at(101, "model.txt"), at(101, "paint.txt")] }), /^Taken/);
+  assert.throws(() => fs.writeFileSync(at(101, "paint.txt"), "spoilt"), { code: "EPERM" });
+  await run.giveByPerson("t2k", 102, { parcel: "More", text: "another paint" });
+  await turn();
+  // the model by the path it has, a copy of the first paint, a new one
+  fs.copyFileSync(at(101, "paint.txt"), at(103, "paint.txt")); fs.writeFileSync(at(103, "new.txt"), body("n"));
+  assert.match(await given("t2k", ann(), 103, { parcel: "Note", text: "2", files: [at(101, "model.txt"), at(103, "paint.txt"), at(103, "new.txt")] }), /^Taken/);
+  assert.deepEqual(l.r.givens.at(-1).files.map((f) => f.path), ["model.txt", "paint.txt", "new.txt"].map((f) => at(103, f))); // each has a place of its own, what lies beside it is found
+  await until(() => ino(at(103, "paint.txt")) === ino(at(101, "paint.txt")));
+  assert.deepEqual([ino(at(103, "model.txt")) === ino(at(101, "model.txt")), ino(at(103, "paint.txt")) === ino(at(101, "paint.txt")), fs.statSync(at(103, "new.txt")).nlink], [true, true, 1]);
+  assert.deepEqual([fs.readFileSync(at(101, "paint.txt"), "utf8"), fs.readFileSync(at(103, "paint.txt"), "utf8")], [body("p"), body("p")]);
+  // the folder weighs what it takes
+  const { dirBytes } = main("tabs/earlierTabs"), small = fs.readdirSync(l.dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !/^(model|paint|new)\.txt$/.test(e.name)).reduce((n, e) => n + fs.statSync(path.join(e.parentPath, e.name)).size, 0);
+  assert.equal(await dirBytes(l.dir), 3 * 9000 + small);
+  // and so it comes out of an archive: once in it, one file with two names again, not to be written to
+  const { exportTab, importTab, peekTab } = main("tabs/tabArchive"), zip = path.join(tmp, "t2k.zip"), homes = { claudeProjects: path.join(tmp, "none"), codexHome: path.join(tmp, "none") };
+  for (const n of [101, 103]) for (const f of ["model.txt", "paint.txt"]) assert.equal(fs.existsSync(at(n, f)), true);
+  main("flow/run").keepRuns("t2k");
+  fs.mkdirSync(path.join(t.home, ".duo"), { recursive: true });
+  if (!fs.existsSync(path.join(t.home, ".duo", "state.json"))) fs.writeFileSync(path.join(t.home, ".duo", "state.json"), JSON.stringify({ msgs: [] }));
+  await exportTab({ dir: t.home, out: zip, title: "Two", withMemory: false, homes, focusVersion: "0" });
+  const back = await importTab({ zip, root: path.join(tmp, "t2k-new"), homes }), there = (n, f) => path.join(back.dir, "workflow", "runs", "1", `call-${n}`, f);
+  assert.deepEqual([fs.readFileSync(there(103, "model.txt"), "utf8") === body("m"), (await peekTab(zip)).files > 0], [true, true]);
+  assert.throws(() => fs.writeFileSync(there(103, "paint.txt"), "spoilt"), { code: "EPERM" });
+  assert.throws(() => fs.writeFileSync(there(101, "model.txt"), "spoilt"), { code: "EPERM" });
+  run.stopRun("t2k");
+});
+
 test("the input is looked over before anything is copied", async () => {
   const t = writing("t3");
   for (const n of ["a.txt", "b.txt"]) fs.writeFileSync(path.join(t.home, n), "same");

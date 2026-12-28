@@ -5,7 +5,7 @@
 // The archive: <folder>/... = the tab's folder without its .tmp, Focus's temporary shots, version views, node_modules, the
 // projects' branch copies and the heavy folders the person left out; its .duo/state.json keeps the paths inside the folder as "<duo>/..." (the new place fills them
 // in); __focus/manifest.json = format, title, folder, when, the AIs' sessions and their last work; __focus/claude/<id>.jsonl
-// (+ <id>/) = a Claude's conversation; __focus/codex/rollout-*.jsonl = a Codex's.
+// (+ <id>/) = a Claude's conversation; __focus/codex/rollout-*.jsonl = a Codex's. Files of the tab that are the same are in it once, the manifest names the others.
 import * as crypto from "crypto";
 import { once } from "events";
 import * as fs from "fs";
@@ -17,14 +17,16 @@ import { pathToFileURL } from "url";
 import * as yauzl from "yauzl";
 import * as yazl from "yazl";
 import { boardUsed, BOARD_DIR, BOARD_OLD, BOARD_SCENE } from "../board/boardStore";
+import { manyNamed } from "../core/folders";
 import { newest } from "../core/safeFile";
 import { RUNS, runsOf, settleRuns, unfinishedRuns } from "../flow/runsAlong";
 import type { AiMemory, HeavyPart, MemberKind, PartChoice, RunsAlong, RunsChoice } from "../../tabTypes";
+import { alike, eachOnce, repeated, type SameFile, sameFiles } from "./sameFiles";
 import { SCRATCH, SCRATCH_SEEN } from "./tabScratch";
 import { goesAlong, heavyParts } from "./tabWeight";
 
-/** The archive's format; an archive of a newer one is refused (a newer Focus made it). */
-const FORMAT = 1;
+/** The newest format that is read; an archive of a newer one is refused (a newer Focus made it). 2: it names files that are the same as others (same). */
+const FORMAT = 2;
 const MANIFEST = "__focus/manifest.json";
 /** The root of the tab's own paths in an exported state.json. It is written in archives already made, as are the other
  *  marks below: they stay as they are. */
@@ -44,6 +46,8 @@ export interface ArchiveManifest {
   claude?: AgentMemory; codex?: AgentMemory;
   /** The unfinished workflow runs that stayed where the archive was made: what they are about. */
   runsLeft?: string[];
+  /** Files that are not in the archive: each is the same as another one of the tab. */
+  same?: SameFile[];
   /** Files (besides state.json) whose paths into the tab's folder were written as "<duo>…" (the board's links, if any). */
   rebased?: string[];
 }
@@ -167,12 +171,12 @@ function textIn(text: string, dir: string): string {
 
 // ---------- export ----------
 
-interface Item { rel: string; abs: string; size: number; mtime: Date; mode: number }
+/** id: which file it is, of one that has several names. */
+interface Item { rel: string; abs: string; size: number; mtime: Date; mode: number; id?: string }
 
 /** The files and folders of a tree (rel with "/"), links not followed; skip(rel, name, path) leaves a folder out. */
 export async function walkTree(root: string, skip: (rel: string, name: string, abs: string) => boolean) {
   const files: Item[] = [], dirs: { rel: string; mtime: Date }[] = [];
-  let bytes = 0;
   const walk = async (abs: string, rel: string) => {
     let list: fs.Dirent[] = [];
     try { list = await fs.promises.readdir(abs, { withFileTypes: true }); } catch { return; }
@@ -186,13 +190,13 @@ export async function walkTree(root: string, skip: (rel: string, name: string, a
         dirs.push({ rel: r, mtime: st.mtime });
         await walk(a, r);
       } else if (e.isFile()) {
-        files.push({ rel: r, abs: a, size: st.size, mtime: st.mtime, mode: st.mode });
-        bytes += st.size;
+        const id = await manyNamed(a, st).catch(() => undefined);
+        files.push({ rel: r, abs: a, size: st.size, mtime: st.mtime, mode: st.mode, ...(id ? { id } : {}) });
       }
     }
   };
   await walk(root, "");
-  return { files, dirs, bytes };
+  return { files, dirs, bytes: sizeOf(files) };
 }
 
 /** A project branch's copy (git's linked worktree: its .git is a file): it belongs to a repository of this computer. */
@@ -214,7 +218,7 @@ async function tabTree(dir: string, choice: PartChoice[] = [], runs: RunsChoice 
      (!f.rel.startsWith(pics) || used.has(f.rel.slice(pics.length))));
   return { files, dirs: t.dirs.filter((d) => goes(d.rel)), bytes: sizeOf(files) };
 }
-const sizeOf = (list: { size: number }[]) => list.reduce((s, f) => s + f.size, 0);
+const sizeOf = (list: { size: number; id?: string }[]) => eachOnce(list).reduce((s, f) => s + f.size, 0);
 
 /** The conversations' files as they go into the archive, each once: Claude's subagents' talks and big tool results lie beside its own, in a folder named by the id. */
 async function memoryFiles(homes: AgentHomes, list: { kind: Kind; id: string; sub?: string }[], dir: string) {
@@ -253,11 +257,12 @@ export async function exportInfo(dir: string, homes: AgentHomes): Promise<Export
   const ais = aisOf(st).map(({ kind, name, id, sub }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!findSession(homes, { kind, id, sub }, dir) }));
   const own = await memoryFiles(homes, sessionsOf(st), dir), others = (await memoryFiles(homes, talksIn(dir), dir)).filter((x) => !own.some((y) => y.memory.file === x.memory.file));
   const weigh = (all: typeof own) => sizeOf(all.flatMap((x) => x.files));
-  const runs = inRuns.length ? { names: unfinishedRuns(dir), bytes: sizeOf(inRuns), files: inRuns.length,
+  const again = await repeated(inRuns); // (the archive takes them once)
+  const runs = inRuns.length ? { names: unfinishedRuns(dir), bytes: sizeOf(inRuns.filter((f) => !again.has(f))), files: inRuns.length,
     all: runsOf(dir).talks.length, goes: talksIn(dir).filter((x) => findSession(homes, x, dir)).length, memory: weigh(others) } : undefined;
   const page = (st.result as { target?: unknown } | undefined)?.target, rel = typeof page === "string" && path.isAbsolute(page) ? path.relative(dir, page) : "";
   const keep = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : undefined;
-  return { bytes: sizeOf(list), files: list.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(list, keep), ais, memory: weigh(own), runs };
+  return { bytes: sizeOf(list), files: list.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(eachOnce(list), keep), ais, memory: weigh(own), runs };
 }
 
 export interface ExportOptions {
@@ -278,7 +283,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   const stateBuf = Buffer.from(JSON.stringify(rebaseOut(withoutSubs(state), dir)));
   const runs = o.runs ?? "all", list = await tabTree(dir, o.parts, runs), left = runs === "none" ? unfinishedRuns(dir) : [];
   const manifest: ArchiveManifest = {
-    format: FORMAT, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir, ...(left.length ? { runsLeft: left } : {}),
+    format: 1, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir, ...(left.length ? { runsLeft: left } : {}),
   };
   const talks = o.withMemory ? await memoryFiles(o.homes, [...sessionsOf(state), ...(runs === "none" ? [] : talksIn(dir))], dir) : [], memory = talks.flatMap((x) => x.files);
   if (talks.length) manifest.memory = talks.map((x) => x.memory);
@@ -292,8 +297,11 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
     } catch { /* read with the rest */ }
   }
   if (rebased.size) manifest.rebased = [...rebased.keys()];
-  const total = list.bytes + sizeOf(memory);
+  const pairs = alike(list.files.filter((f) => f.rel !== ".duo/state.json" && !rebased.has(f.rel)));
+  const total = list.files.reduce((n, f) => n + f.size, 0) + sizeOf(memory) + pairs.reduce((n, l) => n + sizeOf(l), 0);
   let done = 0, skipped = 0, files = 0;
+  const same = await sameFiles(pairs, (n) => { done += n; o.onProgress?.(done, total); }), twice = new Set(same.map((x) => x.to));
+  if (same.length) Object.assign(manifest, { format: 2, same });
   const part = `${o.out}.part`;
   const zip = new yazl.ZipFile();
   const ws = fs.createWriteStream(part);
@@ -323,6 +331,7 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
     for (const d of list.dirs) add(() => zip.addEmptyDirectory(`${folder}/${d.rel}/`, { mtime: d.mtime }));
     for (const f of list.files) {
       const name = `${folder}/${f.rel}`;
+      if (twice.has(f.rel)) { files++; done += f.size; continue; }
       const buf = f.rel === ".duo/state.json" ? stateBuf : rebased.get(f.rel);
       if (buf) { if (add(() => zip.addBuffer(buf, name, { mtime: f.mtime }))) files++; done += f.size; continue; }
       const compress = !STORED.test(f.rel) && !f.rel.startsWith(".git/objects/"); // git's objects are compressed already
@@ -392,7 +401,7 @@ async function readHead(zf: yauzl.ZipFile): Promise<{ manifest: ArchiveManifest;
   const me = entries.find((e) => e.fileName === MANIFEST);
   if (!me) throw new TransferError("notTab");
   let m: ArchiveManifest;
-  try { m = JSON.parse((await readBuffer(zf, me, 1 << 20)).toString("utf8")); } catch { throw new TransferError("notTab"); }
+  try { m = JSON.parse((await readBuffer(zf, me, 1 << 26)).toString("utf8")); } catch { throw new TransferError("notTab"); }
   if (!m || typeof m.format !== "number" || m.format < 1) throw new TransferError("notTab");
   if (m.format > FORMAT) throw new TransferError("newer", { version: m.focusVersion || "?" });
   if (typeof m.folder !== "string" || unsafeName(m.folder) || m.folder.includes("/")) throw new TransferError("unsafe");
@@ -406,6 +415,18 @@ async function readHead(zf: yauzl.ZipFile): Promise<{ manifest: ArchiveManifest;
 const memoryOf = (m: ArchiveManifest): (AgentMemory & { kind: Kind })[] => (Array.isArray(m.memory) ? m.memory.filter((x) => x && typeof x === "object")
   : [...(m.claude ? [{ ...m.claude, kind: "claude" as const }] : []), ...(m.codex ? [{ ...m.codex, kind: "codex" as const }] : [])]);
 
+const GIT_ANY = /(^|\/)\.git(\/|$)/i;
+/** The files that are the same as others in the archive, with what they weigh here; anything but a plain pair of files of the tab is refused with the archive. */
+function sameIn(m: ArchiveManifest, entries: yauzl.Entry[]): (SameFile & { size: number })[] {
+  if (!Array.isArray(m.same)) return [];
+  const sizes = new Map(entries.filter((e) => !e.fileName.endsWith("/")).map((e) => [e.fileName, e.uncompressedSize]));
+  return m.same.map((x) => {
+    const size = sizes.get(`${m.folder}/${x?.from}`);
+    if (typeof x?.to !== "string" || unsafeName(x.to) || GIT_ANY.test(x.to) || x.to === ".duo/state.json" || size === undefined) throw new TransferError("unsafe");
+    return { from: x.from, to: x.to, at: Number(x.at) || 0, size: x.link ? 0 : size, ...(x.link ? { link: true as const } : {}) };
+  });
+}
+
 /** What the archive holds, read without unpacking: title, bytes unpacked, files, whether memory is in it. */
 export async function peekTab(file: string): Promise<{ title: string; folder: string; bytes: number; files: number; memory: boolean; exportedAt: string }> {
   const zf = await openZip(file);
@@ -413,7 +434,7 @@ export async function peekTab(file: string): Promise<{ title: string; folder: st
     const { manifest: m, entries } = await readHead(zf);
     return {
       title: m.title, folder: m.folder, exportedAt: String(m.exportedAt ?? ""), memory: memoryOf(m).length > 0,
-      bytes: entries.reduce((s, e) => s + e.uncompressedSize, 0), files: entries.filter((e) => !e.fileName.endsWith("/")).length,
+      bytes: entries.reduce((s, e) => s + e.uncompressedSize, 0) + sizeOf(sameIn(m, entries)), files: entries.filter((e) => !e.fileName.endsWith("/")).length,
     };
   } finally { zf.close(); }
 }
@@ -472,7 +493,7 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
   try {
     const { manifest: m, entries } = await readHead(zf);
     const prefix = `${m.folder}/`;
-    const total = entries.reduce((s, e) => s + e.uncompressedSize, 0);
+    const same = sameIn(m, entries), total = entries.reduce((s, e) => s + e.uncompressedSize, 0) + sizeOf(same);
     fs.mkdirSync(o.root, { recursive: true });
     try {
       const fsInfo = await fs.promises.statfs(o.root);
@@ -510,6 +531,17 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
       }
       try { const t = e.getLastModDate(); fs.utimesSync(target, t, t); } catch { /* the time is not essential */ }
     }
+    for (const x of same) {
+      const source = inside(staging, x.from), target = inside(staging, x.to);
+      if (!fitsHere(x.to) || !fs.existsSync(source)) { left++; continue; }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const at = x.at / 1000;
+      if (!x.link || !await fs.promises.link(source, target).then(() => true, () => false)) { await fs.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL); try { fs.utimesSync(target, at, at); } catch { /* the time is not essential */ } }
+      done += x.size;
+      o.onProgress?.(done, total);
+    }
+    // (none of them is to be written to, or they would no longer be the same: after all are there, for one source may have many)
+    for (const x of same) if (x.link) try { fs.chmodSync(inside(staging, x.to), 0o444); } catch { /* a disk without such marks */ }
     const stateFile = path.join(staging, ".duo", "state.json");
     if (!fs.existsSync(stateFile)) throw new TransferError("notTab");
     if (left) notes.push({ code: "namesLeft", vars: { n: left } });

@@ -5,14 +5,16 @@ import * as path from "path";
 import type { FlowRun, FlowScheme } from "../../flowTypes";
 import type { MemberKind } from "../../tabTypes";
 import { newest, writeSafe } from "../core/safeFile";
+import { filesOf } from "./each";
 import { aiOfSeat } from "./graph";
+import { seal } from "./store";
 
 /** A run as run.ts keeps it, as far as it matters here. */
 interface Kept { title?: string; name?: string; run: FlowRun; scheme: FlowScheme; talks?: Record<string, { session?: string; sub?: string }>; folder?: Record<string, string> }
 
 /** The folder of the runs, from the tab's. */
 export const RUNS = "workflow/runs";
-function unfinished(dir: string): { at: string; d: Kept }[] {
+function kept(dir: string): { at: string; d: Kept }[] {
   const root = path.join(dir, RUNS);
   let all: string[] = [];
   try { all = fs.readdirSync(root).filter((n) => /^\d+$/.test(n)); } catch { /* the tab has none */ }
@@ -20,10 +22,11 @@ function unfinished(dir: string): { at: string; d: Kept }[] {
     const at = path.join(root, n);
     try {
       const d = JSON.parse(fs.readFileSync(newest(path.join(at, "run.json")), "utf8")) as Kept;
-      return d.run.state === "done" || d.run.state === "stopped" ? [] : [{ at, d }];
+      return Array.isArray(d.run?.calls) ? [{ at, d }] : [];
     } catch { return []; } // not a run's folder
   });
 }
+const unfinished = (dir: string) => kept(dir).filter(({ d }) => d.run.state !== "done" && d.run.state !== "stopped");
 
 /** The names of the tab's runs that are not over. */
 export const unfinishedRuns = (dir: string) => unfinished(dir).map(({ d }) => d.title || d.name || String(d.run.no));
@@ -40,6 +43,8 @@ export function runsOf(dir: string): { n: number; talks: { kind: MemberKind; id:
 /** The tab has come to a new place. own: the conversations that are there for it: a participant without one begins anew. The subscriptions are those of the other
  *  computer. Nobody is to write into the copy of the scheme's folder: an archive does not keep that. */
 export function settleRuns(dir: string, own: Set<string>) {
+  // what a run was given is not to be written to here either
+  for (const { at, d } of kept(dir)) try { seal(filesOf(d.scheme, d.run).map((f) => ({ ...f, path: path.resolve(dir, path.sep === "/" ? f.path.replace(/\\/g, "/") : f.path) })), at); } catch { /* one that is not understood stays as it came */ }
   for (const { at, d } of unfinished(dir)) try {
     d.talks = Object.fromEntries(Object.entries(d.talks ?? {}).flatMap(([seat, { session }]) => (session && own.has(session) ? [[seat, { session }]] : [])));
     writeSafe(path.join(at, "run.json"), JSON.stringify(d, null, 1));

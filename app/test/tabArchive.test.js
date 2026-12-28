@@ -89,6 +89,24 @@ test("workflow runs go by themselves: whole or not at all, and then it is said",
   assert.deepEqual([list(none.dir, 1), go.left, none.memory, none.notes], [undefined, ["Red"], false, [{ code: "runsStayed", vars: { names: "Red" } }]]);
 });
 
+test("the same files go into the archive once and come out each in its place; names of one file that nobody writes to are names again", async () => {
+  const from = path.join(tmp, "same", "2030-01-04-1200"), out = path.join(tmp, "same.zip"), old = new Date(2020, 0, 4), body = (c) => c.repeat(40000), at = (rel) => path.join(from, rel);
+  const lay = (rel, text) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), text); fs.utimesSync(at(rel), old, old); };
+  for (const [rel, text] of [["a/one.bin", body("x")], ["b/two.bin", body("x")], ["c/other.bin", body("y")], ["d/small.txt", "x"], ["e/small.txt", "x"], ["g/kept.bin", body("z")], [".duo/state.json", JSON.stringify({ msgs: [], members: [] })]]) lay(rel, text);
+  fs.mkdirSync(at("h"));
+  fs.linkSync(at("g/kept.bin"), at("h/kept.bin"));
+  fs.chmodSync(at("g/kept.bin"), 0o444);
+  assert.equal((await exportInfo(from, homes)).bytes, 4 * 40000 + 2 + fs.statSync(at(".duo/state.json")).size); // (that two of them are equal is seen when they are packed)
+  await exportTab({ dir: from, out, title: "Same", withMemory: false, homes, focusVersion: "0.0.0" });
+  assert.equal((await peekTab(out)).files, 7); // one, other, small twice, kept, the state and the manifest
+  const back = await importTab({ zip: out, root: path.join(tmp, "new-same"), homes }), there = (rel) => path.join(back.dir, rel), read = (rel) => fs.readFileSync(there(rel), "utf8");
+  assert.deepEqual([read("a/one.bin") === body("x"), read("b/two.bin") === body("x"), read("c/other.bin") === body("y"), read("e/small.txt"), read("h/kept.bin") === body("z")], [true, true, true, "x", true]);
+  fs.writeFileSync(there("b/two.bin"), "mine"); // what may be written to is a file by itself
+  assert.equal(read("a/one.bin"), body("x"));
+  assert.equal(fs.statSync(there("g/kept.bin")).nlink, 2);
+  assert.throws(() => fs.writeFileSync(there("g/kept.bin"), "spoilt"), { code: "EPERM" });
+});
+
 test("what is no tab is refused", async () => {
   const empty = path.join(tmp, "empty");
   fs.mkdirSync(empty);
