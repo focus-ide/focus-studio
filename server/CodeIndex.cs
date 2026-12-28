@@ -31,8 +31,9 @@ public sealed class CodeGraph
 
 /// <summary>
 /// Roslyn index of the project folder. The project is loaded once (MSBuildWorkspace, fallback AdhocWorkspace) and kept
-/// in memory; then only changed .cs files are re-read (Solution.WithDocumentText) and re-walked. A full reload happens
-/// only when a .csproj, or the list of projects in a .sln/.slnx, actually changes. The old workspace is let go before the new
+/// in memory; then only changed .cs files are re-read (Solution.WithDocumentText) and re-walked. A .csproj that only names
+/// other files than before (Unity, at every new or deleted .cs) is applied to the open workspace. A full reload happens only when
+/// something else in a .csproj, or the list of projects in a .sln/.slnx, actually changes. The old workspace is let go before the new
 /// one is read, two of a large project would not fit into memory; the graph goes on answering meanwhile.
 /// Changes come from a FileSystemWatcher and from the Claude Code edit hook.
 /// </summary>
@@ -53,13 +54,14 @@ public sealed class CodeIndex : IDisposable
     // Loaded state: only under _gate.
     private Loaded? _cur;
     private Task? _reload;
-    private readonly HashSet<string> _projectsChanged = new(StringComparer.OrdinalIgnoreCase); // project files a reload waits for
+    private readonly HashSet<string> _projectsChanged = new(StringComparer.OrdinalIgnoreCase); // project files to be looked at
     private Timer? _quiet;                                                                      // until they are written no more
 
     private readonly ConcurrentDictionary<string, byte> _pending = new(StringComparer.OrdinalIgnoreCase);
     private FileSystemWatcher? _watcher;
     private Timer? _debounce;
     private DateTime _loadStartUtc;
+    private double _loadSec; // how long the last full load took
     private volatile string _status = "not started";
     private volatile int _percent;
 
@@ -76,7 +78,8 @@ public sealed class CodeIndex : IDisposable
         public required Solution? Sol;
         public required GraphStore Store;
         public required Dictionary<string, ProjectId> WalkProject;  // rel path -> project whose compilation walks it
-        public required Dictionary<string, string> ProjectStamps;   // abs path of .sln/.csproj -> what the load went by (StampOf)
+        public required Dictionary<string, ProjectStamp> ProjectStamps; // abs path of .sln/.csproj -> what the load went by (StampOf)
+        public readonly HashSet<string> Edited = new(StringComparer.OrdinalIgnoreCase); // files walked since the projects last named theirs
         public required string Source;
         public required List<string> Warnings;
         public List<(Compilation Comp, SyntaxTree Tree)>? LinkItems; // phase 2 work (first start without cache)
@@ -92,6 +95,17 @@ public sealed class CodeIndex : IDisposable
     }
 
     public string Status => $"{_percent}% ({_status})";
+
+    /// <summary>For an answer that lacks what only the workspace knows (SolutionAsync was null).</summary>
+    public string OpeningNote
+    {
+        get
+        {
+            static string Time(double sec) => sec < 90 ? $"{sec:0} s" : $"{sec / 60:0} min";
+            return $"the project is being read for {Time((DateTime.UtcNow - _loadStartUtc).TotalSeconds)}" +
+                (_loadSec > 0 ? $" (the last time it took {Time(_loadSec)})" : "") + "; the rest of this answer is from the code graph, which is there";
+        }
+    }
 
     private DateTime _nextStart; // a failed first load is tried again no sooner
 
@@ -363,6 +377,7 @@ public sealed class CodeIndex : IDisposable
         var store = new GraphStore();
         foreach (var r in results) if (r != null) store.Merge(r);
 
+        _loadSec = sw.Elapsed.TotalSeconds;
         SetProgress(100, linksInBackground ? "ready, links 0%" : "ready");
         _log.LogWarning("Code index: {Source}: {Files} files, {Symbols} symbols, {Edges} edges, {What} in {Sec:0.0} s",
             source, items.Count, store.Symbols.Count, store.EdgeCount, linksInBackground ? "declarations" : "loaded", sw.Elapsed.TotalSeconds);
@@ -585,8 +600,9 @@ public sealed class CodeIndex : IDisposable
         finally { _gate.Release(); }
     }
 
-    /// <summary>Apply new texts (null = file deleted) to the solution and re-walk only those files. Caller holds _gate.</summary>
-    private async Task<int> ApplyLockedAsync(IReadOnlyList<(string Abs, SourceText? Text)> changes)
+    /// <summary>Apply new texts (null = file deleted) to the solution and re-walk only those files; with evenSame also when the text is the
+    /// one indexed (what is around it changed). Caller holds _gate.</summary>
+    private async Task<int> ApplyLockedAsync(IReadOnlyList<(string Abs, SourceText? Text)> changes, bool evenSame = false)
     {
         var cur = _cur!;
         var sw = Stopwatch.StartNew();
@@ -606,20 +622,22 @@ public sealed class CodeIndex : IDisposable
             }
             else if (!ids.IsEmpty)
             {
-                if (cur.Store.HashOf(rel) is { } h && h.AsSpan().SequenceEqual(Hash(text))) continue; // already indexed
+                if (!evenSame && cur.Store.HashOf(rel) is { } h && h.AsSpan().SequenceEqual(Hash(text))) continue; // already indexed
                 foreach (var id in ids) sol = sol.WithDocumentText(id, text, PreservationMode.PreserveIdentity);
                 var walkId = cur.WalkProject.TryGetValue(rel, out var wp) ? ids.FirstOrDefault(i => i.ProjectId == wp) ?? ids[0] : ids[0];
                 dirty.Add((rel, walkId));
+                cur.Edited.Add(abs);
             }
             else
             {
-                var pid = PickProject(sol, abs);
+                var pid = NamedBy(cur, sol, abs).FirstOrDefault() ?? PickProject(sol, abs);
                 if (pid == null) { _log.LogWarning("Code index: {File} is not in any project, skipped", rel); continue; }
                 var id = DocumentId.CreateNewId(pid, abs);
                 sol = sol.AddDocument(DocumentInfo.Create(id, Path.GetFileName(abs),
                     loader: TextLoader.From(TextAndVersion.Create(text, VersionStamp.Create(), abs)), filePath: abs));
                 cur.WalkProject[rel] = pid;
                 dirty.Add((rel, id));
+                cur.Edited.Add(abs);
             }
         }
         if (dirty.Count == 0) return 0;
@@ -674,7 +692,7 @@ public sealed class CodeIndex : IDisposable
         return dirty.Count;
     }
 
-    /// <summary>Whether a project file is another one than the load went by. One that no loaded project comes from counts only
+    /// <summary>Whether a project file is another one than the workspace goes by. One that no loaded project comes from counts only
     /// at the root, where projects are looked for.</summary>
     private bool ProjectChangedLocked(string path)
     {
@@ -682,14 +700,78 @@ public sealed class CodeIndex : IDisposable
         if (!_cur!.ProjectStamps.TryGetValue(path, out var old))
         {
             if (!string.Equals(Path.GetDirectoryName(path), Path.TrimEndingDirectorySeparator(Path.GetFullPath(_opts.Project)), StringComparison.OrdinalIgnoreCase)) return false;
-            old = "";
+            old = ProjectStamp.None;
         }
-        return StampOf(path) != old;
+        return !StampOf(path).Same(old);
+    }
+
+    /// <summary>The projects whose .csproj names this file.</summary>
+    private static IEnumerable<ProjectId> NamedBy(Loaded cur, Solution sol, string abs) =>
+        sol.Projects.Where(p => ListOf(cur, p)?.Contains(abs) == true).Select(p => p.Id);
+
+    private static HashSet<string>? ListOf(Loaded cur, Project? p) =>
+        p?.FilePath is { } f && cur.ProjectStamps.TryGetValue(Path.GetFullPath(f), out var s) ? s.Compile : null;
+
+    /// <summary>Above this a reload: the files are walked here one by one with _gate held, a load walks them on many cores while
+    /// the graph answers. So many are a switch of branches, and that seldom leaves the rest of the projects as it was.</summary>
+    private const int MaxFilesInPlace = 500;
+
+    /// <summary>Project files that only name other files than before: put these into the projects that name them now, out of those
+    /// that do not (a new file was in a guessed one, see PickProject), and walk them. False: a reload is needed.
+    /// Caller holds _gate.</summary>
+    private async Task<bool> ApplyListsLockedAsync(List<string> projectFiles)
+    {
+        var cur = _cur!;
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in projectFiles.Select(Path.GetFullPath))
+        {
+            var now = StampOf(path);
+            if (!cur.ProjectStamps.TryGetValue(path, out var old) || old.Rest != now.Rest || old.Compile == null || now.Compile == null) return false;
+            if (!cur.Sol!.Projects.Any(p => p.FilePath != null && string.Equals(Path.GetFullPath(p.FilePath), path, StringComparison.OrdinalIgnoreCase))) return false; // taken as a DLL
+            files.UnionWith(old.Compile.Except(now.Compile, StringComparer.OrdinalIgnoreCase));
+            files.UnionWith(now.Compile.Except(old.Compile, StringComparer.OrdinalIgnoreCase));
+            cur.ProjectStamps[path] = now;
+        }
+        if (files.Count + cur.Edited.Count > MaxFilesInPlace) return false;
+
+        var sol = cur.Sol!;
+        var walk = new List<(string Abs, SourceText? Text)>();
+        var came = false;
+        foreach (var f in files)
+        {
+            var rel = GraphBuilder.Rel(_opts.Project, f);
+            var named = File.Exists(f) ? NamedBy(cur, sol, f).ToList() : new();
+            foreach (var id in sol.GetDocumentIdsWithFilePath(f))
+                if (!named.Remove(id.ProjectId) && ListOf(cur, sol.GetProject(id.ProjectId)) != null) sol = sol.RemoveDocument(id);
+            foreach (var pid in named) // those that did not have it
+                sol = sol.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(pid, f), Path.GetFileName(f),
+                    loader: new FileTextLoader(f, Encoding.UTF8), filePath: f));
+
+            var ids = sol.GetDocumentIdsWithFilePath(f);
+            if (cur.WalkProject.TryGetValue(rel, out var by) && ids.Any(i => i.ProjectId == by)) continue; // walked in a project that still has it
+            if (ids.IsEmpty) cur.WalkProject.Remove(rel); else cur.WalkProject[rel] = ids[0].ProjectId;
+            if (IsSkipped(f)) continue;
+            var (exists, text) = ids.IsEmpty ? (false, null) : ReadText(f);
+            if (exists && text == null) return false;
+            walk.Add((f, text));
+            came |= text != null;
+        }
+        cur.Sol = sol;
+        if (came) // files edited meanwhile may use the new ones, and did not find them in the guessed project
+        {
+            foreach (var f in cur.Edited.Except(walk.Select(w => w.Abs), StringComparer.OrdinalIgnoreCase))
+                if (ReadText(f) is var (exists, text) && (text != null || !exists)) walk.Add((f, text));
+        }
+        var n = await ApplyLockedAsync(walk, evenSame: true);
+        if (came) cur.Edited.Clear();
+        _log.LogWarning("Code index: {Projects} name(s) other files, no reload: {Files} of them, {N} walked",
+            string.Join(", ", projectFiles.Take(5).Select(p => Path.GetFileName(p))), files.Count, n);
+        return true;
     }
 
     private const int QuietMs = 4000;
 
-    /// <summary>A project file changed: read everything anew once they are quiet (Unity writes them one after another).
+    /// <summary>A project file changed: look at them all once they are quiet (Unity writes them one after another).
     /// Until then edits go into the workspace that is there. Caller holds _gate.</summary>
     private void AskReloadLocked(string why)
     {
@@ -704,9 +786,13 @@ public sealed class CodeIndex : IDisposable
         try
         {
             if (_cur?.Sol == null) return; // one is on: what changes meanwhile is looked at after it
-            var why = _projectsChanged.FirstOrDefault(ProjectChangedLocked); // (one caught half written, or changed back, is none)
+            var changed = _projectsChanged.Where(ProjectChangedLocked).ToList(); // (one caught half written, or changed back, is none)
             _projectsChanged.Clear();
-            if (why != null) BeginReloadLocked(GraphBuilder.Rel(_opts.Project, why));
+            if (changed.Count == 0) return;
+            var done = false;
+            try { done = await ApplyListsLockedAsync(changed); }
+            catch (Exception ex) { _log.LogWarning("Code index: the files of a project not applied: {Msg}", ex.Message); }
+            if (!done) BeginReloadLocked(GraphBuilder.Rel(_opts.Project, changed[0]));
         }
         finally { _gate.Release(); }
     }
@@ -846,9 +932,9 @@ public sealed class CodeIndex : IDisposable
 
     /// <summary>The project files at the root and those a root solution lists, with their stamps. Taken before they are read: one
     /// that is written meanwhile differs afterwards.</summary>
-    private Dictionary<string, string> StampProjects()
+    private Dictionary<string, ProjectStamp> StampProjects()
     {
-        var stamps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var stamps = new Dictionary<string, ProjectStamp>(StringComparer.OrdinalIgnoreCase);
         var solutions = new[] { "*.sln", "*.slnx" }.SelectMany(x => Directory.EnumerateFiles(_opts.Project, x)).ToList();
         foreach (var f in solutions.Concat(Directory.EnumerateFiles(_opts.Project, "*.csproj")))
             stamps[Path.GetFullPath(f)] = StampOf(f);
@@ -861,23 +947,22 @@ public sealed class CodeIndex : IDisposable
     }
 
     /// <summary>... and those that were loaded besides (referenced by the others).</summary>
-    private static void StampProjects(Dictionary<string, string> stamps, Solution sol)
+    private static void StampProjects(Dictionary<string, ProjectStamp> stamps, Solution sol)
     {
         foreach (var f in sol.Projects.Select(p => p.FilePath).Append(sol.FilePath).OfType<string>())
             if (!stamps.ContainsKey(Path.GetFullPath(f))) stamps[Path.GetFullPath(f)] = StampOf(f);
     }
 
     /// <summary>What of a project file the index goes by: of a .sln/.slnx the list of its projects in any order (Unity and IDEs write it
-    /// anew with the same ones), of a .csproj all of it. "": not there, or not to be read now.</summary>
-    private static string StampOf(string path)
+    /// anew with the same ones), of a .csproj see CsprojLoader.Stamp.</summary>
+    private static ProjectStamp StampOf(string path)
     {
         try
         {
-            return Convert.ToHexString(SHA256.HashData(path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-                ? File.ReadAllBytes(path)
-                : Encoding.UTF8.GetBytes("projects\n" + string.Join('\n', CsprojLoader.ListedIn(path).Order(StringComparer.OrdinalIgnoreCase)))));
+            return path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? CsprojLoader.Stamp(path)
+                : new ProjectStamp("projects\n" + string.Join('\n', CsprojLoader.ListedIn(path).Order(StringComparer.OrdinalIgnoreCase)), null);
         }
-        catch { return ""; }
+        catch { return ProjectStamp.None; }
     }
 
     private static int CountProjectsInSolution(string sln)
