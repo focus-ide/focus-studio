@@ -27,7 +27,7 @@ import { Places, waitsFor } from "./flowSlots.js";
 import { reasonOf } from "./flowRemarks.js";
 import { cameOut, doorOf, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
-import { hearLine, TellStrip } from "./flowTell.js";
+import { hearLine, shutIn, TellStrip } from "./flowTell.js";
 
 /** The scheme is not drawn smaller than that: it is scrolled then. */
 const LEAST = 0.68;
@@ -302,9 +302,9 @@ export class FlowFrame {
 
   /** What the strip and the case show, as things are now. */
   private drawCase() {
-    const f = this.shot, r = f?.run, c = f?.case, on = r?.state === "running", who = (no: number) => (f?.hears[no] ?? []).flatMap((mid) => this.workers.find((m) => m.id === mid) ?? []);
+    const f = this.shot, r = f?.run, c = f?.case, on = r?.state === "running", who = (no: number) => (f?.hears[no] ?? []).flatMap((mid) => (f?.deaf[no]?.includes(mid) ? [] : this.workers.find((m) => m.id === mid) ?? []));
     const runs = (f?.copies ?? []).filter((x) => x.state === "running" || x.wakes), all = (f?.copies ?? []).map((x) => x.no), title = f?.copies.find((x) => x.no === r?.no)?.title ?? f?.name ?? "";
-    this.strip.set(r && c ? { no: r.no, open: c.points.filter((p) => p.state !== "allowed").length, writes: on, here: who(r.no), runs: runs.map((x) => ({ no: x.no, title: x.title, who: who(x.no), heard: f?.heard[x.no] ?? {} })), all } : undefined);
+    this.strip.set(r && c ? { no: r.no, open: c.points.filter((p) => p.state !== "allowed").length, writes: on, here: who(r.no), runs: runs.map((x) => ({ no: x.no, title: x.title, who: who(x.no), heard: f?.heard[x.no] ?? {} })), all, shut: shutIn(f!.scheme), deaf: Object.values(f!.deaf).some((x) => x.length) } : undefined);
     if (!r || !c || !f?.scheme) this.showCase(false); else if (!this.kase.root.hidden) this.kase.set({ no: r.no, title, s: f.scheme, r, c, still: !on, all });
   }
   private showCase(on: boolean) {
@@ -786,6 +786,7 @@ export class FlowFrame {
     // at the right end, one over the other: which round it is, how much was said
     const side = h("span", "flow-side");
     if (c && c.n > 1) side.append(h("span", "flow-n", t("flow.round", { no: c.n })));
+    if (q.sees) { const lock = named(h("i", "flow-lock"), t("flow.seesOnly")); lock.innerHTML = sign("lock"); side.append(lock); }
     row.append(side);
     el.append(row);
     if (q.team) el.append(h("div", "flow-what together", q.what));

@@ -194,6 +194,7 @@ b.flow-what { font-weight: 600; }
 .flow-me { --h: 27px; flex: none; min-width: var(--h); height: var(--h); box-sizing: border-box; padding: calc(var(--h) / 2 - .5cap) 5px; display: block; text-align: center; text-box: trim-both cap alphabetic; border-radius: 14px; background: #3d7be8; color: #fff; font: 600 11px var(--font-ui); }
 .flow-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; white-space: nowrap; line-height: 1.2; }
 .flow-side:empty { display: none; }
+.flow-lock { display: inline-flex; color: var(--text-dim); } .flow-lock svg { width: 14px; height: 14px; }
 .flow-n { flex: none; color: var(--text-dim); font-size: 12.5px; }
 .flow-now { flex: none; color: var(--cl-wait, var(--warn)); font-size: 13px; }
 .flow-doing { padding-left: 35px; color: var(--text-dim); font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

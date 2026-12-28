@@ -1,7 +1,7 @@
 // The strip under the tabs of the runs, for the run that is looked at: "The case", and "Tell them all" - a field that opens under it, with who hears it now, to this run or to all that
 // go on beside each other. What is written there belongs to its run and waits for the user when they look at another one, or when the tab is opened again (flowDrafts.ts).
 import type { MemberInfo } from "../../tabTypes.js";
-import type { FlowTold } from "../../flowTypes.js";
+import type { FlowScheme, FlowTold } from "../../flowTypes.js";
 import { h, named, words } from "../helpers.js";
 import { t } from "../i18n.js";
 import { aiMark } from "../subs.js";
@@ -21,8 +21,10 @@ export function hearLine(all: Who[], none: string): HTMLElement {
   el.append(h("span", "", t(all.length > 1 ? "flow.hearMany" : "flow.hearOne")), ...all.map((m) => { const x = h("span", "flow-hearer"); x.append(aiMark(m), h("b", "", m.name)); return x; }));
   return el;
 }
-/** runs: those that go on, heard: up to which word their AIs have them; all: the numbers of all that are on view. */
-export interface TellLook { no: number; open: number; writes: boolean; here: Who[]; runs: { no: number; title: string; who: Who[]; heard: Record<string, number> }[]; all: number[] }
+/** What the steps do that see only what they are handed: the word to all does not reach them. */
+export const shutIn = (s?: FlowScheme): string[] => (s?.squares ?? []).flatMap((q) => [...(q.sees ? [q.what] : []), ...shutIn(q.each?.scheme)]);
+/** shut: these steps never hear it, deaf: some of them are at work now. runs: those that go on, heard: up to which word their AIs have them; all: the numbers of all that are on view. */
+export interface TellLook { no: number; open: number; writes: boolean; here: Who[]; runs: { no: number; title: string; who: Who[]; heard: Record<string, number> }[]; all: number[]; shut: string[]; deaf: boolean }
 
 /** What is written to a run and not sent yet. left: only these have not got it, the others have. waits: who was at work as it was sent and has not heard it yet. */
 interface Desk { no: number; field: FlowField; note: HTMLElement; toAll: boolean; busy: boolean; left?: number[]; waits: Map<number, { word: number; who: Who[] }>; heard: Set<string> }
@@ -96,7 +98,10 @@ export class TellStrip {
     const { runs, here, no, writes } = this.look!, near = writes && (runs.length > 1 || (runs.length === 1 && runs[0].no !== no)), all = near && d.toAll, hears = d.left ? runs.filter((r) => d.left!.includes(r.no)).flatMap((r) => r.who) : all ? runs.flatMap((r) => r.who) : here;
     this.to.hidden = !near;
     if (near) this.to.replaceChildren(...[false, true].map((x) => { const b = h("button", x === all ? "on" : "", t(x ? "flow.tellAll" : "flow.tellHere", { no: runs.length })); b.setAttribute("aria-pressed", String(x === all)); b.addEventListener("click", () => { d.toAll = x; d.left = undefined; d.note.hidden = true; this.fill(d); d.field.input.focus(); }); return b; }));
-    this.who.replaceChildren(hearLine(writes ? hears : [], t(writes ? "flow.hearNone" : "flow.hearDone")));
+    const { shut, deaf } = this.look!, none = h("div", "flow-hears flow-deaf");
+    none.innerHTML = sign("lock");
+    none.append(h("span", "", t(shut.length > 1 ? "flow.hearNotMany" : "flow.hearNot", { steps: shut.map((x) => t("flow.quoted", { text: x })).join(", ") })));
+    this.who.replaceChildren(hearLine(writes ? hears : [], t(!writes ? "flow.hearDone" : deaf ? "flow.hearShut" : "flow.hearNone")), ...(writes && shut.length ? [none] : []));
     if (this.card.children[2] !== d.field.parts[0]) this.card.replaceChildren(this.to, this.who, ...d.field.parts, d.note);
   }
   /** What stands in the strip: for a while what became of the words, else what is written and not sent yet, else the hint. */

@@ -29,6 +29,7 @@
 .flow-hearer { display: inline-flex; align-items: center; gap: 5px; color: var(--text-strong); }
 .flow-hearer b { font-weight: 600; }
 .flow-hearer .llm { width: 16px; height: 16px; margin: 0; }
+.flow-deaf { flex-wrap: nowrap; align-items: flex-start; gap: 6px; margin-top: 4px; } .flow-deaf svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
 
 /* ---- open remarks ---- */
 .flow-openat:empty { display: none; }
