@@ -1160,10 +1160,10 @@ export class FlowFrame {
     if (marked?.[0].isConnected && marked[2].isConnected) s!.setBaseAndExtent(...marked);
     this.look(eye);
     const now = this.standing(), ground = by?.startsWith(`${STAGE}/`) ? by.slice(STAGE.length + 1) : undefined, zone = ground && this.canvas.querySelector<HTMLElement>(`:scope > [data-zone="${CSS.escape(ground)}"]`);
-    // (of a stage its ground and its card are one and the same thing; one folded far below its beginning leaves its card in sight)
+    // (of a stage its ground and its card are one and the same thing; what became small while its beginning was far above stays in sight)
     const from = (ground && look?.zones.get(ground)?.box) || (keep && was.get(keep)), to = zone ? zone.getBoundingClientRect() : keep && now.get(keep), view = this.scroll.getBoundingClientRect();
     if (from && to && (ground || !this.scroll.classList.contains("fits-y"))) {
-      const off = to.top - (ground && !zone ? Math.max(from.top, Math.min(view.top + 12, from.bottom - to.height)) : from.top);
+      const off = to.top - Math.max(from.top, Math.min(view.top + 12, from.bottom - to.height));
       if (Math.abs(off) > 1) this.scroll.scrollTop += off;
     }
     if (look && slide(this.canvas, view, look)) this.slides = performance.now() + MOVE_MS + 40;
