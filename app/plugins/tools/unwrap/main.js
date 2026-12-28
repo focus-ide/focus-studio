@@ -8,7 +8,9 @@ import { cut } from "./charts.js";
 import { figures } from "./figures.js";
 import { islands } from "./move.js";
 import { whole } from "./open.js";
+import { eyes } from "./eyes.js";
 import { pack } from "./pack.js";
+import { mesh } from "./surface.js";
 
 const CHECKS = ["stretch", "overlap", "padding", "textures"], KNOWN = ["no-open", "glb.packed", "no-mesh", "external", "format", "invalid", "empty", "sparse"];
 const round = (v, k = 1) => Number(v.toFixed(k));
@@ -36,21 +38,20 @@ function grouped(job, doc, parts) {
 }
 
 /** A new layout of one group: for each of its primitives { used, ids, uvs }. */
-function anew(job, x, group, shapes) {
-  const { size, bend } = job.set, px = job.of("padding").px, parts = group.list.map((g) => shapes[g.i]), limit = job.of("stretch");
-  const area = parts.reduce((s, p) => s + surface(p), 0), fine = Math.sqrt(area / 0.6) / size;
-  if (!(area > 0)) return undefined;
+function anew(job, x, group, shapes, seen) {
+  const { size, sharp, stack } = job.set, px = job.of("padding").px, parts = group.list.map((g) => shapes[g.i]), limit = job.of("stretch"), how = { sharp: Math.cos((sharp * Math.PI) / 180), stack, seen, size };
+  if (!parts.some((p) => mesh(p).area > 0)) return undefined;
   let best;
-  // stretched more than it may be: again, in smaller pieces
-  for (let k = 0, cost = bend; k < 3; k++, cost /= 3) {
-    const got = cut(x, parts, cost, fine), r = pack(x, got, size, px), made = got.map((g, n) => ({ used: g.used, ids: g.ids, uvs: r[n].uvs }));
-    const f = figures(trianglesOf(group, made, shapes), size, { skew: limit.skew, px }), bad = f.stretched.filter((g) => g.share >= limit.least).reduce((s, g) => s + g.share, 0);
+  // stretched more than it may be: again, in smaller pieces, at last with nothing joined
+  for (const mean of [limit.mean, 1 + (limit.mean - 1) / 3, 1]) {
+    const got = cut(x, parts, { ...how, mean }), laid = pack(x, got, size, px), made = got.map((g, n) => ({ used: g.corners, ids: g.ids, uvs: laid[n].uvs }));
+    const f = figures(trianglesOf(group, made, shapes), size, { skew: limit.skew, px }), bad = f.stretched.filter((g) => g.share >= limit.least).reduce((s, g) => s + g.share, 0) + f.over.length * 100;
     if (!best || bad < best.bad) best = { made, bad };
     if (!bad) break;
   }
   return best.made;
 }
-const surface = ({ pos, index }) => { let s = 0; for (let k = 0; k < index.length; k += 3) { const [a, b, c] = [0, 1, 2].map((q) => index[k + q] * 3), e = [0, 1, 2].map((d) => pos[b + d] - pos[a + d]), g = [0, 1, 2].map((d) => pos[c + d] - pos[a + d]); s += Math.hypot(e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]) / 2; } return s; };
+/** The triangles of a group as they lie in its new layout. */
 const trianglesOf = (group, made, shapes) => gather(group.list.map((g, n) => ({ name: g.name, pos: Float64Array.from({ length: made[n].used.length * 3 }, (_v, k) => shapes[g.i].pos[made[n].used[(k / 3) | 0] * 3 + (k % 3)]), index: made[n].ids, uv: made[n].uvs })), (p) => p.uv);
 
 /** The islands of a group put closer. A string: why not. */
@@ -116,18 +117,22 @@ export async function run(job) {
   } catch (e) { return refuse(job, KNOWN.includes(e.message) ? e.message : e.missing !== undefined || !e.stack?.includes("vertices.js") ? e.message : "invalid"); }
   const { doc, parts } = source, groups = grouped(job, doc, parts), by = new Map();
   for (const p of model.parts) if (!by.has(p.of)) by.set(p.of, p); // (a mesh that stands in several places has one layout)
-  const shapes = doc.meshes.flatMap((m, i) => m.primitives.map((_p, k) => by.get(`${i}/${k}`) ?? { pos: Float64Array.from(parts[0].positions), index: new Uint32Array(0) })).map((s, i) => (parts[i].other || s.index.length ? s : { pos: Float64Array.from(parts[i].positions), index: parts[i].indices }));
+  const shapes = doc.meshes.flatMap((m, i) => m.primitives.map((_p, k) => `${i}/${k}`)).map((of, i) => {
+    if (parts[i].other) return undefined;
+    const at = by.get(of) ?? { pos: Float64Array.from(parts[i].positions), index: parts[i].indices }, N = parts[i].attrs.NORMAL; // (what stands nowhere in the scene is taken as it is written)
+    return { ...at, ...(N ? { normals: Float32Array.from({ length: at.pos.length }, (_v, k) => N.value((k / 3) | 0, k % 3)) } : {}) };
+  });
   if (!groups.length) return refuse(job, "nothing");
   const x = await createXAtlas({ wasmBinary: await job.io.read(`${job.dir}/vendor/xatlas.wasm`), print() {}, printErr() {} });
   const W = JSON.parse(await job.io.text(`${job.dir}/texts.json`)), words = W[job.lang] ?? W.en;
-  const change = [], was = new Map(), done = [];
+  const change = [], was = new Map(), done = [], seen = eyes(shapes.filter(Boolean));
   let faces = 0, laid = 0;
   for (const group of groups) {
     const n = group.list.reduce((s, g) => s + shapes[g.i].index.length / 3, 0);
     faces += n;
     let made;
     if (mode === "pack") { const r = closer(job, x, group, shapes); if (typeof r === "string") { job.fact("left", undefined, undefined, { name: group.name || job.set.atlas, why: words[r] }); group.why = r; } else { made = r.made; was.set(group, r.was); } }
-    else { made = anew(job, x, group, shapes); if (!made) group.why = "empty"; }
+    else { made = anew(job, x, group, shapes, seen); if (!made) group.why = "empty"; }
     if (!made) continue;
     laid += n; done.push(group);
     group.list.forEach((g, k) => { change[g.i] = made[k]; });

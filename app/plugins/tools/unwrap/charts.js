@@ -1,103 +1,148 @@
-// Where a surface is cut, and its pieces laid flat.
-import { cover, join, shape, stray } from "../uv/layout.js";
-import { calm, flatten, weld } from "./surface.js";
+// Where a surface is cut: xatlas proposes pieces, those that fit together are joined again (join.js), each lies flat by its real shape (surface.js).
+import { twins } from "./twins.js";
+import { calm, creases, flatten, folds, mesh, strain } from "./surface.js";
+import { join, trim } from "./join.js";
 
-/** Parts of a mesh that hang together, each by itself: { pos, index, corners: the corner of the mesh behind each of its own, faces: the triangle behind each of its own }. */
-function bodies({ pos, index }) {
-  const { id, n } = weld(pos), up = Int32Array.from({ length: n }, (_v, i) => i), find = (a) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+/** A layout in the making. Of a body { pos, index } it holds vert: the corner of the layout under each corner of each triangle, uv: where the corners of the layout lie, piece: which piece a triangle belongs to (-1: it has no area
+ *  and lies nowhere), n: so many pieces. Corners of the body that are one place in one piece are one corner here, however many normals meet there. */
+const layoutOf = (faces) => ({ vert: new Uint32Array(faces * 3), uv: [], piece: new Int32Array(faces).fill(-1), n: 0 });
+
+/** Parts of a mesh that hang together, each by itself, with faces: which triangles of the mesh they are. */
+export function bodies(m) {
+  const { index } = m, { id, n } = mesh(m), up = Int32Array.from({ length: n }, (_v, i) => i), find = (a) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; }, by = new Map();
   for (let k = 0; k < index.length; k += 3) { const a = find(id[index[k]]); up[find(id[index[k + 1]])] = a; up[find(id[index[k + 2]])] = a; }
-  const by = new Map();
   for (let f = 0; f < index.length / 3; f++) { const key = find(id[index[f * 3]]), l = by.get(key); if (l) l.push(f); else by.set(key, [f]); }
-  return [...by.values()].map((faces) => only({ pos, index }, faces));
+  return [...by.values()].map((faces) => some(m, faces));
 }
 /** Some triangles of a mesh as a mesh of their own. */
-function only({ pos, index }, faces) {
-  const own = new Map(), ids = Uint32Array.from(faces.flatMap((f) => [0, 1, 2].map((k) => { const v = index[f * 3 + k]; if (!own.has(v)) own.set(v, own.size); return own.get(v); }))), corners = [...own.keys()];
-  return { pos: Float64Array.from(corners.flatMap((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]])), index: ids, corners, faces };
+export function some({ pos, index, normals }, faces) {
+  const own = new Map(), ids = new Uint32Array(faces.length * 3);
+  faces.forEach((f, i) => { for (let k = 0; k < 3; k++) { const v = index[f * 3 + k]; let o = own.get(v); if (o === undefined) own.set(v, o = own.size); ids[i * 3 + k] = o; } });
+  const of = (all) => { const out = new all.constructor(own.size * 3); for (const [v, o] of own) for (let c = 0; c < 3; c++) out[o * 3 + c] = all[v * 3 + c]; return out; };
+  return { pos: of(pos), index: ids, faces, ...(normals ? { normals: of(normals) } : {}) };
 }
 
-/** xatlas over many meshes at once. Of each mesh: used - its corner behind each new one, ids - its triangles in new corners, uvs, group - the piece of each triangle (-1: it has no area and lies nowhere), by - the triangles of each
- *  piece, one - the first of the new corners that are one place of one piece: a corner with several normals comes several times. */
-function pieces(x, meshes, cost) {
+/** What xatlas makes of many bodies at once. sharp: over an edge sharper than that (its cosine) no piece goes. */
+function proposed(x, list, sharp, cost) {
   const a = x.createAtlas();
   try {
-    for (const m of meshes) if (a.addMesh({ positions: Float32Array.from(m.pos), indices: m.index })) throw new Error("no-cut");
-    a.computeCharts({ maxCost: cost, maxIterations: 2 });
+    const smooth = list.map((m) => creases(m, sharp));
+    for (const m of smooth) if (a.addMesh({ positions: Float32Array.from(m.pos), normals: m.normals, indices: m.index })) throw new Error("no-cut");
+    // the time a piece takes grows faster than the piece: on a dense surface they are kept small, join() makes them large
+    const faces = list.reduce((s, m) => s + m.index.length / 3, 0), area = list.reduce((s, m) => s + mesh(m).area, 0);
+    a.computeCharts({ maxCost: cost, maxIterations: 1, normalSeamWeight: 1001, maxChartArea: faces > DENSE ? (area * PIECE) / faces : 0 });
     a.packCharts();
-    return meshes.map((_m, i) => {
-      const got = a.getMesh(i), used = Uint32Array.from(got.vertices, (v) => v.xref), ids = Uint32Array.from(got.indices), uvs = Float64Array.from(got.vertices.flatMap((v) => v.uv)), by = new Map(), names = new Map(), group = new Int32Array(ids.length / 3);
-      for (let f = 0; f < group.length; f++) { const c = got.vertices[ids[f * 3]].chartIndex; if (c < 0) { group[f] = -1; continue; } if (!names.has(c)) { names.set(c, names.size); by.set(names.get(c), []); } group[f] = names.get(c); by.get(group[f]).push(f); }
-      const met = new Map(), one = used.map((_u, v) => { const p = got.vertices[v], key = `${p.chartIndex};${p.uv[0]};${p.uv[1]}`; if (!met.has(key)) met.set(key, v); return met.get(key); });
-      return { used, ids, uvs, group, by, one };
+    return list.map((m, i) => {
+      const got = a.getMesh(i), L = layoutOf(m.index.length / 3), corner = new Map(), names = new Map();
+      for (let f = 0; f < L.piece.length; f++) {
+        const c = got.vertices[got.indices[f * 3]].chartIndex;
+        if (c < 0) continue;
+        if (!names.has(c)) names.set(c, L.n++);
+        L.piece[f] = names.get(c);
+        for (let k = 0; k < 3; k++) {
+          const v = got.vertices[got.indices[f * 3 + k]], key = `${c};${v.uv[0]};${v.uv[1]}`;
+          if (!corner.has(key)) { corner.set(key, L.uv.length / 2); L.uv.push(...v.uv); }
+          L.vert[f * 3 + k] = corner.get(key);
+        }
+      }
+      return L;
     });
   } finally { a.destroy(); }
 }
-/** Slivers of a grown shape break up what is cut as it is, thin faces of a built one what was calmed: of each mesh the one with the shorter cuts is taken. */
-function shorter(x, meshes, cost) {
-  const soft = pieces(x, meshes.map((m) => ({ ...m, pos: calm(m.pos, m.index) })), cost), plain = pieces(x, meshes, cost);
-  return meshes.map((m, i) => (border(m, soft[i]) <= border(m, plain[i]) ? soft[i] : plain[i]));
+/** From so many triangles on a model is dense, and a piece of it holds about so many to begin with. */
+const DENSE = 20000, PIECE = 1500;
+/** Slivers of a grown shape break up what is cut as it is, thin faces of a built one what was calmed: of each body the layout with the shorter cuts is taken. */
+function shorter(x, list, sharp, cost) {
+  const soft = proposed(x, list.map((m) => ({ pos: calm(m), index: m.index, normals: m.normals })), sharp, cost);
+  if (list.some((m) => m.index.length / 3 > 2 * DENSE)) return soft; // (nobody builds so many triangles by hand)
+  const plain = proposed(x, list, sharp, cost);
+  return list.map((m, i) => (border(m, soft[i]) <= border(m, plain[i]) ? soft[i] : plain[i]));
 }
-/** How long the cuts are: the edges that only one triangle has. */
-function border(m, { used, ids, one }) {
-  const met = new Map(), n = used.length, at = (v) => used[v] * 3;
-  for (let k = 0; k < ids.length; k++) { const a = one[ids[k]], b = one[ids[k % 3 === 2 ? k - 2 : k + 1]], key = Math.min(a, b) * n + Math.max(a, b); met.set(key, (met.get(key) ?? 0) + 1); }
+/** How long the cuts are: the edges of the layout that only one triangle has. */
+function border(m, L) {
+  const met = new Map(), n = L.uv.length / 2;
+  for (let k = 0; k < L.vert.length; k++) if (L.piece[(k / 3) | 0] >= 0) { const e = k % 3 === 2 ? k - 2 : k + 1, a = L.vert[k], b = L.vert[e], key = Math.min(a, b) * n + Math.max(a, b); met.set(key, met.has(key) ? -1 : k); }
   let long = 0;
-  for (const [key, times] of met) if (times === 1) { const a = at(Math.floor(key / n)), b = at(key % n); long += Math.hypot(m.pos[a] - m.pos[b], m.pos[a + 1] - m.pos[b + 1], m.pos[a + 2] - m.pos[b + 2]); }
+  for (const k of met.values()) if (k >= 0) { const a = m.index[k] * 3, b = m.index[k % 3 === 2 ? k - 2 : k + 1] * 3; long += Math.hypot(m.pos[a] - m.pos[b], m.pos[a + 1] - m.pos[b + 1], m.pos[a + 2] - m.pos[b + 2]); }
   return long;
 }
 
-/** Each piece of a mesh by its real shape. Comes back: the pieces that fold over themselves. */
-function lay(m, got, fine) {
-  const folded = [], places = Float64Array.from({ length: got.used.length * 3 }, (_v, k) => m.pos[got.used[(k / 3) | 0] * 3 + (k % 3)]), tris = got.ids.map((v) => got.one[v]);
-  for (const [c, faces] of got.by) {
-    const p = only({ pos: places, index: tris }, faces);
-    const flat = flatten(p.pos, p.index, Float64Array.from(p.corners.flatMap((v) => [got.uvs[v * 2], got.uvs[v * 2 + 1]])));
-    p.corners.forEach((v, k) => { got.uvs[v * 2] = flat[k * 2]; got.uvs[v * 2 + 1] = flat[k * 2 + 1]; });
-    if (folds(p, flat, fine)) folded.push(c);
-  }
-  got.one.forEach((o, v) => { got.uvs[v * 2] = got.uvs[o * 2]; got.uvs[v * 2 + 1] = got.uvs[o * 2 + 1]; });
-  return folded;
+/** The triangles of each piece. */
+export function pieces(L) {
+  const out = Array.from({ length: L.n }, () => []);
+  L.piece.forEach((p, f) => { if (p >= 0) out[p].push(f); });
+  return out;
 }
-/** Does a piece laid flat cover itself? fine: the size of a point of the texture on the surface. */
-function folds(p, uv, fine) {
-  const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], n = p.index.length / 3;
-  for (let k = 0; k < uv.length; k++) { lo[k % 2] = Math.min(lo[k % 2], uv[k]); hi[k % 2] = Math.max(hi[k % 2], uv[k]); }
-  const [w, h] = [0, 1].map((d) => Math.max(1, Math.min(2048, Math.ceil((hi[d] - lo[d]) / fine))));
-  const P = Float64Array.from({ length: n * 9 }, (_v, k) => p.pos[p.index[(k / 3) | 0] * 3 + (k % 3)]), U = Float64Array.from({ length: n * 6 }, (_v, k) => (uv[p.index[k >> 1] * 2 + (k % 2)] - lo[k % 2]) / (hi[k % 2] - lo[k % 2] || 1)), S = { P, U, n };
-  let cells = 0;
-  for (const v of stray(cover(S, join(S, true), shape(S, w, h).side, new Set(), w, h), 100)) cells += v;
-  return cells >= 4;
+/** A piece by itself: P: places of its corners, tris: its triangles in them, uv: where they lie, corners: which corners of the layout they are. vert: the corner of the layout under each corner of each triangle, at(v): where it lies. */
+export function taken(m, vert, faces, at) {
+  const own = new Map(), tris = new Uint32Array(faces.length * 3), P = [], uv = [];
+  faces.forEach((f, i) => { for (let k = 0; k < 3; k++) {
+    const v = vert[f * 3 + k];
+    let o = own.get(v);
+    if (o === undefined) { own.set(v, o = own.size); const c = m.index[f * 3 + k] * 3; P.push(m.pos[c], m.pos[c + 1], m.pos[c + 2]); uv.push(...at(v)); }
+    tris[i * 3 + k] = o;
+  } });
+  return { P: Float64Array.from(P), tris, uv: Float64Array.from(uv), corners: [...own.keys()] };
 }
 
-/** x: xatlas; parts: [{ pos, index }] in metres; cost: how much a piece may bend before a new one begins; fine: the size of a point of the texture on the surface. For each part: used - its corner behind each new
- *  one, ids - its triangles in new corners, uvs - the new corners laid flat, in metres; group - the piece of each triangle; bare: triangles without an area, which lie nowhere. */
-export function cut(x, parts, cost, fine) {
-  const all = parts.map(bodies), best = shorter(x, all.flat(), cost);
-  let next = 0, at = 0;
-  return all.map((own) => {
-    const used = [], uvs = [], ids = new Uint32Array(own.reduce((s, m) => s + m.index.length, 0)), group = new Uint32Array(ids.length / 3), bare = [];
-    const put = (m, got) => {
-      const first = used.length;
-      for (const v of got.used) used.push(m.corners[v]);
-      for (const v of got.uvs) uvs.push(v);
-      for (let f = 0; f < got.group.length; f++) { const to = m.faces[f]; for (let k = 0; k < 3; k++) ids[to * 3 + k] = first + got.ids[f * 3 + k]; group[to] = got.group[f] < 0 ? 0 : next + 1 + got.group[f]; if (got.group[f] < 0) bare.push(to); }
-      next += got.by.size;
-    };
-    for (const m of own) smooth(x, m, best[at++], cost, fine, put, 0);
-    return { used: Uint32Array.from(used), uvs: Float32Array.from(uvs), ids, group, bare };
-  });
-}
-/** Lays a mesh flat; a piece that folds over itself is cut again, smaller. */
-function smooth(x, m, got, cost, fine, put, deep) {
-  const folded = lay(m, got, fine);
-  if (!folded.length || deep >= 5) { put(m, got); return; }
-  const again = folded.flatMap((c) => got.by.get(c)), bad = new Set(again), rest = got.ids.length / 3 - again.length;
-  const piece = (faces) => { const p = only(m, faces); return { ...p, corners: p.corners.map((v) => m.corners[v]), faces: faces.map((f) => m.faces[f]) }; };
-  if (rest) {
-    const keep = [...got.group.keys()].filter((f) => !bad.has(f)), p = only({ pos: new Float64Array(got.used.length * 3), index: got.ids }, keep), by = new Map(), group = new Int32Array(keep.length), names = new Map();
-    keep.forEach((f, k) => { const c = got.group[f]; if (c < 0) { group[k] = -1; return; } if (!names.has(c)) { names.set(c, names.size); by.set(names.get(c), []); } group[k] = names.get(c); by.get(group[k]).push(k); });
-    put({ ...m, faces: keep.map((f) => m.faces[f]) }, { used: p.corners.map((v) => got.used[v]), uvs: p.corners.flatMap((v) => [got.uvs[v * 2], got.uvs[v * 2 + 1]]), ids: p.index, group, by });
+/** Every piece of a body is laid flat; one that folds over itself is cut again, smaller. */
+function lay(x, m, L, how, cost, deep = 0) {
+  for (const faces of pieces(L)) {
+    const p = taken(m, L.vert, faces, (v) => [L.uv[v * 2], L.uv[v * 2 + 1]]);
+    flatten(p, 12);
+    if (deep >= 5 || !folds(p, how.fine)) { p.corners.forEach((v, k) => { L.uv[v * 2] = p.uv[k * 2]; L.uv[v * 2 + 1] = p.uv[k * 2 + 1]; }); continue; }
+    const part = some(m, faces), [again] = shorter(x, [part], how.sharp, cost / 2), first = L.uv.length / 2, old = L.piece[faces[0]];
+    lay(x, part, again, how, cost / 2, deep + 1);
+    for (const v of again.uv) L.uv.push(v);
+    faces.forEach((f, i) => { const q = again.piece[i]; L.piece[f] = q < 0 ? -1 : q === 0 ? old : L.n + q - 1; for (let k = 0; k < 3; k++) L.vert[f * 3 + k] = first + again.vert[i * 3 + k]; });
+    L.n += Math.max(0, again.n - 1);
   }
-  const less = cost / 2;
-  for (const c of folded) { const p = piece(got.by.get(c)); smooth(x, p, shorter(x, [p], less)[0], less, fine, put, deep + 1); }
 }
+
+/** The cuts that are left are straightened, if the pieces lie as well after it. */
+function straight(m, L, how) {
+  const was = { vert: Uint32Array.from(L.vert), uv: [...L.uv], piece: Int32Array.from(L.piece), n: L.n };
+  if (!trim(m, L, how.sharp)) return;
+  for (const faces of pieces(L)) {
+    const p = taken(m, L.vert, faces, (v) => [L.uv[v * 2], L.uv[v * 2 + 1]]);
+    flatten(p, 12);
+    if (folds(p, how.fine) || strain(p).mean > how.mean * 1.02) { Object.assign(L, was); return; }
+    p.corners.forEach((v, k) => { L.uv[v * 2] = p.uv[k * 2]; L.uv[v * 2 + 1] = p.uv[k * 2 + 1]; });
+  }
+}
+
+/** x: xatlas; parts: [{ pos, index, normals? }] in metres; how: { sharp: the cosine of the angle from which on an edge is always cut, mean: how much a piece may be stretched on the average, size: the side of the texture in points,
+ *  seen(at, up): how well the surface is seen at a place, 0..1, stack: "none", or what may lie over each other: "copies", "halves" }. For each part { corners: its corner behind each corner
+ *  of the new layout, ids: its triangles in the new corners, uvs: these laid flat, in metres, group: the piece of each triangle, 0: none, like: for a corner that shares the place of another one [part, corner] }. */
+export function cut(x, parts, o) {
+  const list = parts.flatMap((p, part) => bodies(p).map((m) => Object.assign(m, { part }))), { lead, as } = twins(list, o.stack), first = shorter(x, lead, o.sharp, COST);
+  // side: about as large the square will be on the surface; fine: a point of the texture there, were it full
+  const area = lead.reduce((s, m) => s + mesh(m).area, 0), how = { ...o, side: Math.sqrt(area / 0.6), fine: Math.sqrt(area) / o.size };
+  const out = parts.map((p) => ({ ids: new Uint32Array(p.index.length), group: new Uint32Array(p.index.length / 3), corners: [], uvs: [], like: new Map(), met: new Map() }));
+  let next = 0;
+  lead.forEach((m, n) => {
+    const L = first[n], home = new Map();
+    trim(m, L, how.sharp);
+    lay(x, m, L, how, COST);
+    join(m, L, how);
+    straight(m, L, how);
+    as[n].forEach(({ body, face, of, corners }, i) => {
+      const { part, faces } = list[body], to = out[part], f = faces[face], none = L.piece[of] < 0, own = i < L.piece.length; // (its own triangles come first, copies after them)
+      if (own && !none) to.group[f] = next + L.piece[of] + 1;
+      for (let k = 0; k < 3; k++) { // (a corner of the part comes once for every place it has in the layout)
+        const v = parts[part].index[f * 3 + k], w = L.vert[of * 3 + corners[k]], key = none ? `${v}` : `${v};${n};${w}`;
+        let c = to.met.get(key);
+        if (c === undefined) { to.met.set(key, c = to.corners.length); to.corners.push(v); to.uvs.push(...(none ? [0, 0] : [L.uv[w * 2], L.uv[w * 2 + 1]])); }
+        to.ids[f * 3 + k] = c;
+        if (none) continue;
+        if (own) { if (!home.has(w)) home.set(w, [part, c]); continue; }
+        const at = home.get(w);
+        if (at[0] !== part || at[1] !== c) to.like.set(c, at);
+      }
+    });
+    next += L.n;
+  });
+  return out.map(({ ids, group, corners, uvs, like }) => ({ ids, group, corners: Uint32Array.from(corners), uvs: Float32Array.from(uvs), like }));
+}
+/** How much a piece of xatlas may bend: small ones to begin with, what fits together is joined after. */
+const COST = 0.7;

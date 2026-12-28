@@ -66,7 +66,7 @@ const good = { verdict: "clean" }, need = (ok, what) => { if (!ok) throw new Err
 /** The tool's own steps on a model that has everything: nothing but the layout may change. */
 async function kept(k) {
   const { run } = await import("./main.js"), { Job } = await import("../_lib/job.js"), made = {}, file = await k.file("rich.glb", rich()), io = { read: async (p) => new Uint8Array(await fs.promises.readFile(p)), text: (p) => fs.promises.readFile(p, "utf8"), toGlb: async (p) => p, write: async (n, b) => { made[n] = b; return n; } };
-  const job = new Job({ files: { model: [file] }, dir: new URL(".", import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/, ""), out: k.dir, lang: "en", settings: { checks: Object.fromEntries(Object.entries({ stretch: { skew: 2, least: 0.5 }, overlap: { least: 4 }, padding: { px: 4 }, textures: {} }).map(([id, set]) => [id, { on: true, set }])), set: { mode: "new", size: 512, atlas: "material", channel: 0, bend: 4, meshes: [], materials: [], shots: false } } }, io);
+  const job = new Job({ files: { model: [file] }, dir: new URL(".", import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/, ""), out: k.dir, lang: "en", settings: { checks: Object.fromEntries(Object.entries({ stretch: { mean: 1.1, skew: 2, least: 0.5 }, overlap: { least: 4 }, padding: { px: 4 }, textures: {} }).map(([id, set]) => [id, { on: true, set }])), set: { mode: "new", size: 512, atlas: "material", channel: 0, sharp: 60, stack: "none", meshes: [], materials: [], shots: false } } }, io);
   await run(job);
   const [a, b] = [readGLB((await whole(io, file)).bytes), readGLB(made["unwrapped.glb"])], [p, q] = [a.parts[0], b.parts[0]];
   need(p.indices.length === q.indices.length, "triangles were lost");
@@ -79,7 +79,9 @@ async function kept(k) {
   // a quarter of a tube is laid flat without any stretch
   const P = [], T = [], U = [];
   for (let i = 0; i <= 8; i++) { const w = (i / 16) * Math.PI; P.push(Math.cos(w), Math.sin(w), 0, Math.cos(w), Math.sin(w), 2); U.push(i * i, 0, i * i, 1); if (i < 8) T.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3); }
-  const flat = flatten(Float64Array.from(P), T, Float64Array.from(U), 40), wide = Math.hypot(flat[32] - flat[0], flat[33] - flat[1]);
+  const flat = Float64Array.from(U);
+  flatten({ P: Float64Array.from(P), tris: Uint32Array.from(T), uv: flat }, 40);
+  const wide = Math.hypot(flat[32] - flat[0], flat[33] - flat[1]);
   need(Math.abs(wide - 16 * Math.sin(Math.PI / 32)) < 0.02, `a tube's quarter came out ${wide} wide`);
   return [file];
 }
@@ -90,7 +92,7 @@ export default [
   { name: "a crate is cut into its sides, nothing over anything", make: async (k) => [await k.file("crate.glb", glb([{ name: "crate", ...box([1, 0.6, 0.4]) }]))], expect: good },
   { name: "a bumpy ball with slivers at its poles comes out even", make: async (k) => [await k.file("ball.glb", glb([ball(24)]))], expect: good },
   { name: "bones, morphs, colours, the second set and the movement stay", make: kept, expect: good },
-  { name: "so little stretch cannot be had of a ball in three tries", make: async (k) => [await k.file("ball.glb", glb([ball(8, 0)]))], set: { stretch: { skew: 1.05, least: 0 }, bend: 32 }, expect: { verdict: "fault", finds: { stretch: true } } },
+  { name: "so little stretch cannot be had of a ball in three tries", make: async (k) => [await k.file("ball.glb", glb([ball(8, 0)]))], set: { stretch: { skew: 1.05, least: 0 } }, expect: { verdict: "fault", finds: { stretch: true } } },
   { name: "a picture of the old layout is named", make: async (k) => [await k.file("painted.glb", pictured(glb([ball(12)]), { scale: [2, 2] }))], expect: { verdict: "look", finds: { textures: 1 } } },
   { name: "a second set leaves the first and its picture alone", make: async (k) => [await k.file("painted.glb", pictured(glb([ball(12)])))], set: { channel: 1 }, expect: good },
   { name: "islands are put closer, halves over each other stay so", make: async (k) => [await k.file("halves.glb", halves())], set: { mode: "pack", atlas: "one" }, expect: good },
