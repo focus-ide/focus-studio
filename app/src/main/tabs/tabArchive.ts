@@ -106,11 +106,26 @@ function sessionsOf(st: Record<string, unknown>): { kind: Kind; id: string; sub?
   return aisOf(st).filter((x): x is { kind: Kind; name: string; id: string } => !!x.id && x.kind !== "gemini");
 }
 /** ... and those of the participants of its unfinished workflow runs whom the work may still come to. */
-const talksIn = (dir: string) => runsOf(dir).talks.filter((x) => !x.done).filter((x): x is { kind: Kind; id: string; sub?: string } => !!validId(x.id) && x.kind !== "gemini");
-function findSession(homes: AgentHomes, s: { kind: Kind; id: string; sub?: string }, dir: string): string | undefined {
-  const own = s.sub ? homes.subs?.[s.sub] : undefined;
-  if (s.sub && !own) return undefined; // its subscription is deleted, its conversations with it
-  return s.kind === "claude" ? findClaudeSession(own ? path.join(own, "projects") : homes.claudeProjects, s.id, dir) : findCodexRollout(own ?? homes.codexHome, s.id);
+const stillTalk = (runs: ReturnType<typeof runsOf>) => runs.talks.filter((x) => !x.done).filter((x): x is { kind: Kind; id: string; sub?: string } => !!validId(x.id) && x.kind !== "gemini");
+/** Finds the conversations' files. Where the AIs keep them is read through once, at the first that is not in the folder's own place: a tab may have dozens of participants. */
+function sessionFinder(homes: AgentHomes, dir: string): (s: { kind: Kind; id: string; sub?: string }) => Promise<string | undefined> {
+  const lists = new Map<string, Promise<string[]>>(), all = (root: string, deep: number) => {
+    if (!lists.has(root)) lists.set(root, namesUnder(root, deep));
+    return lists.get(root)!;
+  };
+  return async (s) => {
+    const own = s.sub ? homes.subs?.[s.sub] : undefined;
+    if (s.sub && !own) return undefined; // its subscription is deleted, its conversations with it
+    if (s.kind === "codex") return (await all(path.join(own ?? homes.codexHome, "sessions"), 3)).find((f) => f.endsWith(`${s.id}.jsonl`));
+    const root = own ? path.join(own, "projects") : homes.claudeProjects, name = `${s.id}.jsonl`, here = path.join(claudeProjectDir(root, dir), name);
+    return fs.existsSync(here) ? here : (await all(root, 1)).find((f) => path.basename(f) === name);
+  };
+}
+/** The .jsonl files so many folders deep under this one. */
+async function namesUnder(root: string, deep: number): Promise<string[]> {
+  let list: fs.Dirent[] = [];
+  try { list = await fs.promises.readdir(root, { withFileTypes: true }); } catch { return []; }
+  return (await Promise.all(list.map(async (e) => (e.isDirectory() ? (deep ? namesUnder(path.join(root, e.name), deep - 1) : []) : e.name.endsWith(".jsonl") ? [path.join(root, e.name)] : [])))).flat();
 }
 
 // ---------- the folder's own paths ----------
@@ -174,30 +189,46 @@ function textIn(text: string, dir: string): string {
 /** id: which file it is, of one that has several names. */
 interface Item { rel: string; abs: string; size: number; mtime: Date; mode: number; id?: string }
 
-/** The files and folders of a tree (rel with "/"), links not followed; skip(rel, name, path) leaves a folder out. */
-export async function walkTree(root: string, skip: (rel: string, name: string, abs: string) => boolean) {
-  const files: Item[] = [], dirs: { rel: string; mtime: Date }[] = [];
-  const walk = async (abs: string, rel: string) => {
-    let list: fs.Dirent[] = [];
-    try { list = await fs.promises.readdir(abs, { withFileTypes: true }); } catch { return; }
-    for (const e of list) {
-      const r = rel ? `${rel}/${e.name}` : e.name, a = path.join(abs, e.name);
-      if (e.isSymbolicLink()) continue; // a link (a junction) points outside the tab's own files
-      let st: fs.Stats;
-      try { st = await fs.promises.stat(a); } catch { continue; } // gone meanwhile
-      if (e.isDirectory()) {
-        if (skip(r, e.name, a)) continue;
-        dirs.push({ rel: r, mtime: st.mtime });
-        await walk(a, r);
-      } else if (e.isFile()) {
-        const id = await manyNamed(a, st).catch(() => undefined);
-        files.push({ rel: r, abs: a, size: st.size, mtime: st.mtime, mode: st.mode, ...(id ? { id } : {}) });
-      }
-    }
+/** So many questions to the disk at once. */
+const AT_ONCE = 32;
+function gate(free: number) {
+  const wait: (() => void)[] = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (free) free--; else await new Promise<void>((go) => wait.push(go));
+    try { return await fn(); } finally { const next = wait.shift(); if (next) next(); else free++; }
   };
-  await walk(root, "");
+}
+/** stop: the walk ends with this signal's error; seen: a file more, of so many bytes. */
+export interface WalkOptions { stop?: AbortSignal; seen?: (bytes: number) => void }
+/** The files and folders of a tree (rel with "/"), links not followed; skip(rel, name, path) leaves a folder out. */
+export async function walkTree(root: string, skip: (rel: string, name: string, abs: string) => boolean, o: WalkOptions = {}) {
+  type Dir = { rel: string; mtime: Date };
+  const ask = gate(AT_ONCE);
+  const walk = async (abs: string, rel: string): Promise<{ files: Item[]; dirs: Dir[] }> => {
+    o.stop?.throwIfAborted();
+    let list: fs.Dirent[] = [];
+    try { list = await ask(() => fs.promises.readdir(abs, { withFileTypes: true })); } catch { /* gone meanwhile */ }
+    const all = await Promise.all(list.map(async (e): Promise<{ files: Item[]; dirs: Dir[] }> => {
+      const r = rel ? `${rel}/${e.name}` : e.name, a = path.join(abs, e.name), dir = e.isDirectory();
+      if (e.isSymbolicLink() || (!dir && !e.isFile())) return NOTHING; // a link (a junction) points outside the tab's own files
+      o.stop?.throwIfAborted();
+      let st: fs.Stats;
+      try { st = await ask(() => fs.promises.stat(a)); } catch { return NOTHING; } // gone meanwhile
+      if (dir) {
+        if (skip(r, e.name, a)) return NOTHING;
+        const in_ = await walk(a, r);
+        return { files: in_.files, dirs: [{ rel: r, mtime: st.mtime }, ...in_.dirs] };
+      }
+      const id = await manyNamed(a, st).catch(() => undefined);
+      o.seen?.(st.size);
+      return { files: [{ rel: r, abs: a, size: st.size, mtime: st.mtime, mode: st.mode, ...(id ? { id } : {}) }], dirs: [] };
+    }));
+    return { files: all.flatMap((x) => x.files), dirs: all.flatMap((x) => x.dirs) };
+  };
+  const { files, dirs } = await walk(root, "");
   return { files, dirs, bytes: sizeOf(files) };
 }
+const NOTHING = { files: [], dirs: [] };
 
 /** A project branch's copy (git's linked worktree: its .git is a file): it belongs to a repository of this computer. */
 export const isCopy = (abs: string) => { try { return fs.statSync(path.join(abs, ".git")).isFile(); } catch { return false; } };
@@ -209,9 +240,9 @@ const isRuns = (rel: string) => rel === RUNS || rel.startsWith(`${RUNS}/`);
 
 /** The tab's files for an export: without the heavy folders left out, without the workflow runs if they are to stay; of the board's pictures (.duo/board/) only those its
  *  scene uses, and not the old-format copy of the scene kept when the board moved to picture files. */
-async function tabTree(dir: string, choice: PartChoice[] = [], runs: RunsChoice = "all") {
+async function tabTree(dir: string, choice: PartChoice[] = [], runs: RunsChoice = "all", o: WalkOptions = {}) {
   const part = goesAlong(choice), goes = (rel: string) => (isRuns(rel) ? runs === "all" : part(rel));
-  const t = await walkTree(dir, leftOut), pics = `.duo/${BOARD_DIR}/`;
+  const t = await walkTree(dir, leftOut, o), pics = `.duo/${BOARD_DIR}/`;
   let used = new Set<string>();
   try { used = boardUsed(fs.readFileSync(path.join(dir, ".duo", BOARD_SCENE), "utf8")); } catch { /* no board */ }
   const files = t.files.filter((f) => goes(f.rel) && f.rel !== `.duo/${BOARD_OLD}` && f.rel !== `.duo/${SCRATCH_SEEN}` && !/^\.duo\/state\.json\../.test(f.rel) && // (its spare copies)
@@ -221,10 +252,10 @@ async function tabTree(dir: string, choice: PartChoice[] = [], runs: RunsChoice 
 const sizeOf = (list: { size: number; id?: string }[]) => eachOnce(list).reduce((s, f) => s + f.size, 0);
 
 /** The conversations' files as they go into the archive, each once: Claude's subagents' talks and big tool results lie beside its own, in a folder named by the id. */
-async function memoryFiles(homes: AgentHomes, list: { kind: Kind; id: string; sub?: string }[], dir: string) {
+async function memoryFiles(find: ReturnType<typeof sessionFinder>, list: { kind: Kind; id: string; sub?: string }[]) {
   const out: { memory: AgentMemory & { kind: Kind }; files: Item[] }[] = [];
   for (const s of list) {
-    const file = findSession(homes, s, dir);
+    const file = await find(s);
     if (!file) continue;
     const st = fs.statSync(file), rel = s.kind === "claude" ? `__focus/claude/${s.id}.jsonl` : `__focus/codex/${path.basename(file)}`;
     if (out.some((x) => x.memory.file === rel)) continue;
@@ -249,20 +280,35 @@ const withoutSubs = (st: Record<string, unknown>) => {
 /** What an export of the tab takes: its files' bytes and count with every heavy folder but without its workflow runs, these folders, the bytes of .tmp that stay
  *  here, each of its AIs: whether its conversation can go along, the bytes of these (memory), and its workflow runs. */
 export interface ExportInfo { bytes: number; files: number; tmp: number; parts: HeavyPart[]; ais: AiMemory[]; memory: number; runs?: RunsAlong }
-export async function exportInfo(dir: string, homes: AgentHomes): Promise<ExportInfo> {
+/** What is told while it is counted: how much has been seen, what the tab has at all (its AIs, its workflow runs that are not over; none: it has no runs), and every part of the answer once it is known. */
+export type ExportSoFar = Partial<ExportInfo> & { seen?: { files: number; bytes: number }; has?: { ais: { kind: MemberKind; name: string }[]; runs?: string[] } };
+export async function exportInfo(dir: string, homes: AgentHomes, o: { stop?: AbortSignal; tell?: (x: ExportSoFar) => void } = {}): Promise<ExportInfo> {
   dir = path.resolve(dir);
-  const tree = await tabTree(dir), [list, inRuns] = [tree.files.filter((f) => !isRuns(f.rel)), tree.files.filter((f) => isRuns(f.rel))];
   let st: Record<string, unknown> = {};
   try { st = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
-  const ais = aisOf(st).map(({ kind, name, id, sub }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!findSession(homes, { kind, id, sub }, dir) }));
-  const own = await memoryFiles(homes, sessionsOf(st), dir), others = (await memoryFiles(homes, talksIn(dir), dir)).filter((x) => !own.some((y) => y.memory.file === x.memory.file));
-  const weigh = (all: typeof own) => sizeOf(all.flatMap((x) => x.files));
-  const again = await repeated(inRuns); // (the archive takes them once)
-  const runs = inRuns.length ? { names: unfinishedRuns(dir), bytes: sizeOf(inRuns.filter((f) => !again.has(f))), files: inRuns.length,
-    all: runsOf(dir).talks.filter((x) => !x.done).length, done: runsOf(dir).talks.filter((x) => x.done).length, goes: talksIn(dir).filter((x) => findSession(homes, x, dir)).length, memory: weigh(others) } : undefined;
-  const page = (st.result as { target?: unknown } | undefined)?.target, rel = typeof page === "string" && path.isAbsolute(page) ? path.relative(dir, page) : "";
-  const keep = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : undefined;
-  return { bytes: sizeOf(list), files: list.length, tmp: (await walkTree(path.join(dir, SCRATCH), () => false)).bytes, parts: heavyParts(eachOnce(list), keep), ais, memory: weigh(own), runs };
+  const tell = o.tell ?? (() => undefined), mine = runsOf(dir), all = aisOf(st), find = sessionFinder(homes, dir);
+  tell({ has: { ais: all.map(({ kind, name }) => ({ kind, name })), ...(fs.existsSync(path.join(dir, RUNS)) ? { runs: mine.names } : {}) } });
+  const seen = { files: 0, bytes: 0 };
+  const talks = async () => {
+    const ais = await Promise.all(all.map(async ({ kind, name, id, sub }) => ({ kind, name, memory: !!id && kind !== "gemini" && !!await find({ kind, id, sub }) })));
+    const own = await memoryFiles(find, sessionsOf(st)), others = (await memoryFiles(find, stillTalk(mine))).filter((x) => !own.some((y) => y.memory.file === x.memory.file));
+    const weigh = (list: typeof own) => sizeOf(list.flatMap((x) => x.files)), goes = (await Promise.all(stillTalk(mine).map(find))).filter(Boolean).length;
+    tell({ ais, memory: weigh(own) });
+    return { ais, memory: weigh(own), goes, others: weigh(others) };
+  };
+  const files = async () => {
+    const tree = await tabTree(dir, [], "all", { stop: o.stop, seen: (n) => { seen.files++; seen.bytes += n; tell({ seen }); } });
+    const [list, inRuns] = [tree.files.filter((f) => !isRuns(f.rel)), tree.files.filter((f) => isRuns(f.rel))];
+    const page = (st.result as { target?: unknown } | undefined)?.target, rel = typeof page === "string" && path.isAbsolute(page) ? path.relative(dir, page) : "";
+    const keep = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : undefined;
+    const known = { bytes: sizeOf(list), files: list.length, parts: heavyParts(eachOnce(list), keep) };
+    tell(known);
+    const again = await repeated(inRuns, o.stop); // (the archive takes them once)
+    return { known, inRuns: inRuns.length, runs: sizeOf(inRuns.filter((f) => !again.has(f))) };
+  };
+  const [talk, f, tmp] = await Promise.all([talks(), files(), walkTree(path.join(dir, SCRATCH), () => false, { stop: o.stop }).then((t) => t.bytes)]);
+  const runs = f.inRuns ? { names: mine.names, bytes: f.runs, files: f.inRuns, all: mine.talks.filter((x) => !x.done).length, done: mine.talks.filter((x) => x.done).length, goes: talk.goes, memory: talk.others } : undefined;
+  return { ...f.known, tmp, ais: talk.ais, memory: talk.memory, runs };
 }
 
 export interface ExportOptions {
@@ -271,9 +317,14 @@ export interface ExportOptions {
   parts?: PartChoice[];
   /** The workflow runs; by itself all of them. */
   runs?: RunsChoice;
-  onProgress?: (done: number, total: number) => void;
+  /** done of total: how far it is (the effort, not the bytes). The files are listed (nothing of the whole yet), those of one size are compared, then all is packed. */
+  onProgress?: (done: number, total: number, step: "list" | "compare" | "pack") => void;
+  /** The export ends with this signal's error and leaves nothing behind. */
+  stop?: AbortSignal;
 }
 
+/** One more file takes as long as so many bytes of a file; to compare is that much quicker than to pack. */
+const PER_FILE = 64 * 1024, LOOK = 0.25;
 /** The tab's folder (and with memory, the agents' conversations) into the .zip at out: written beside it first, the
  *  finished file takes its name only at the end. left: the unfinished workflow runs that stay here. */
 export async function exportTab(o: ExportOptions): Promise<{ bytes: number; files: number; skipped: number; ais: AiMemory[]; left: string[] }> {
@@ -281,11 +332,11 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   let state: Record<string, unknown>;
   try { state = JSON.parse(fs.readFileSync(newest(path.join(dir, ".duo", "state.json")), "utf8")); } catch { throw new TransferError("notTabFolder"); }
   const stateBuf = Buffer.from(JSON.stringify(rebaseOut(withoutSubs(state), dir)));
-  const runs = o.runs ?? "all", list = await tabTree(dir, o.parts, runs), left = runs === "none" ? unfinishedRuns(dir) : [];
+  const runs = o.runs ?? "all", list = await tabTree(dir, o.parts, runs, { stop: o.stop, seen: () => o.onProgress?.(0, 1, "list") }), left = runs === "none" ? unfinishedRuns(dir) : [];
   const manifest: ArchiveManifest = {
     format: 1, app: "Focus", focusVersion: o.focusVersion, title: o.title, folder, exportedAt: new Date().toISOString(), sourceDir: dir, ...(left.length ? { runsLeft: left } : {}),
   };
-  const talks = o.withMemory ? await memoryFiles(o.homes, [...sessionsOf(state), ...(runs === "none" ? [] : talksIn(dir))], dir) : [], memory = talks.flatMap((x) => x.files);
+  const talks = o.withMemory ? await memoryFiles(sessionFinder(o.homes, dir), [...sessionsOf(state), ...(runs === "none" ? [] : stillTalk(runsOf(dir)))]) : [], memory = talks.flatMap((x) => x.files);
   if (talks.length) manifest.memory = talks.map((x) => x.memory);
   // the board goes byte for byte, unless it names files of the tab by their full path (those follow the new place)
   const rebased = new Map<string, Buffer>();
@@ -298,9 +349,13 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
   }
   if (rebased.size) manifest.rebased = [...rebased.keys()];
   const pairs = alike(list.files.filter((f) => f.rel !== ".duo/state.json" && !rebased.has(f.rel)));
-  const total = list.files.reduce((n, f) => n + f.size, 0) + sizeOf(memory) + pairs.reduce((n, l) => n + sizeOf(l), 0);
-  let done = 0, skipped = 0, files = 0;
-  const same = await sameFiles(pairs, (n) => { done += n; o.onProgress?.(done, total); }), twice = new Set(same.map((x) => x.to));
+  const effort = (all: Item[]) => all.reduce((n, f) => n + f.size + PER_FILE, 0), looks = LOOK * pairs.reduce((n, l) => n + sizeOf(l), 0);
+  let total = looks + effort(list.files) + effort(memory), done = 0, skipped = 0, files = 0;
+  const same = await sameFiles(pairs, (n) => { done += LOOK * n; o.onProgress?.(done, total, "compare"); }, o.stop), twice = new Set(same.map((x) => x.to));
+  o.stop?.throwIfAborted();
+  total -= effort(list.files.filter((f) => twice.has(f.rel)));
+  done = looks;
+  const packed = (n: number) => { done += n; o.onProgress?.(done, total, "pack"); };
   if (same.length) Object.assign(manifest, { format: 2, same });
   const part = `${o.out}.part`;
   const long = new LongZip(), zip = long.zip;
@@ -314,13 +369,18 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
     zip.outputStream.on("error", reject);
   });
   zip.outputStream.pipe(ws);
+  let reading: Readable | undefined;
+  const stopped = () => { reading?.destroy(); fail(o.stop!.reason); };
+  o.stop?.addEventListener("abort", stopped);
   /** A file's bytes, counted for the progress; a file gone meanwhile goes in empty. */
   const source = (abs: string): Readable => {
     let src: Readable;
+    packed(PER_FILE);
     try { src = fs.createReadStream("", { fd: fs.openSync(abs, "r") }); }
     catch { skipped++; return new Readable({ read() { this.push(null); } }); }
-    const count = new Transform({ transform(chunk: Buffer, _e, cb) { done += chunk.length; o.onProgress?.(done, total); cb(null, chunk); } });
+    const count = new Transform({ transform(chunk: Buffer, _e, cb) { packed(chunk.length); cb(null, chunk); } });
     src.on("error", (e) => { count.destroy(e); fail(e); });
+    reading = src;
     return src.pipe(count);
   };
   /** false: a name the zip refuses (left out). */
@@ -330,9 +390,9 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
     for (const d of list.dirs) add(() => long.folder(`${folder}/${d.rel}/`, { mtime: d.mtime }));
     for (const f of list.files) {
       const name = `${folder}/${f.rel}`;
-      if (twice.has(f.rel)) { files++; done += f.size; continue; }
+      if (twice.has(f.rel)) { files++; continue; }
       const buf = f.rel === ".duo/state.json" ? stateBuf : rebased.get(f.rel);
-      if (buf) { if (add(() => zip.addBuffer(buf, name, { mtime: f.mtime }))) files++; done += f.size; continue; }
+      if (buf) { if (add(() => zip.addBuffer(buf, name, { mtime: f.mtime }))) files++; done += f.size + PER_FILE; continue; }
       const compress = !STORED.test(f.rel) && !f.rel.startsWith(".git/objects/"); // git's objects are compressed already
       if (add(() => long.file(name, { mtime: f.mtime, mode: f.mode, compress }, () => source(f.abs)))) files++;
     }
@@ -341,10 +401,12 @@ export async function exportTab(o: ExportOptions): Promise<{ bytes: number; file
     await finished;
     fs.renameSync(part, o.out);
   } catch (e) {
-    ws.destroy();
-    try { fs.rmSync(part, { force: true }); } catch { /* stays */ }
+    finished.catch(() => undefined);
+    reading?.destroy();
+    if (!ws.closed) await new Promise<void>((gone) => { ws.on("close", () => gone()); ws.destroy(); }); // (one that is open cannot be deleted)
+    try { fs.rmSync(part, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* stays */ }
     throw e;
-  }
+  } finally { o.stop?.removeEventListener("abort", stopped); }
   let bytes = 0;
   try { bytes = fs.statSync(o.out).size; } catch { /* just written */ }
   const ais = aisOf(state).map(({ kind, name, id }) => ({ kind, name, memory: !!manifest.memory?.some((m) => m.kind === kind && m.session === id) }));
@@ -474,12 +536,13 @@ async function renameRetry(from: string, to: string) {
 }
 
 /** Writes a stream to a new file (never over an existing one). */
-async function writeNew(src: Readable, file: string, mode?: number) {
+async function writeNew(src: Readable, file: string, mode?: number, stop?: AbortSignal) {
   const fd = fs.openSync(file, "wx", mode);
-  await pipeline(src, fs.createWriteStream("", { fd }));
+  await pipeline(src, fs.createWriteStream("", { fd }), { signal: stop });
 }
 
-export interface ImportOptions { zip: string; root: string; homes: AgentHomes; onProgress?: (done: number, total: number) => void }
+/** stop: the import ends with this signal's error and leaves nothing behind (once all is unpacked it is not stopped any more). */
+export interface ImportOptions { zip: string; root: string; homes: AgentHomes; onProgress?: (done: number, total: number) => void; stop?: AbortSignal }
 
 /** The archive unpacked as a new tab's folder in the tabs' root (its folder name; taken -> " 2", " 3"...), its paths moved to the
  *  new place; with memory, each agent's conversation where that agent finds it for the new folder, with its last work's
@@ -501,13 +564,14 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     } catch (e) { if (e instanceof TransferError) throw e; /* unknown: try anyway */ }
     let done = 0;
     const counted = (s: Readable) => s.pipe(new Transform({
-      transform(chunk: Buffer, _e, cb) { done += chunk.length; o.onProgress?.(done, total); cb(null, chunk); },
+      transform(chunk: Buffer, _e, cb) { done += chunk.length; o.onProgress?.(done, total); cb(staging && o.stop?.aborted ? o.stop.reason : null, chunk); },
     }));
     // unpacked beside the tabs' folders under a hidden name first: a failed import leaves nothing, the list never shows half a tab
     staging = path.join(o.root, `.import-${crypto.randomBytes(4).toString("hex")}`);
     fs.mkdirSync(staging);
     let left = 0;
     for (const e of entries) {
+      o.stop?.throwIfAborted();
       if (!e.fileName.startsWith(prefix) || e.fileName === prefix) continue;
       const rel = e.fileName.slice(prefix.length);
       if (!fitsHere(rel)) { left++; continue; }
@@ -526,11 +590,12 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
         done += buf.length;
       } else {
         const unixMode = (e.externalFileAttributes >>> 16) & 0o777;
-        await writeNew(counted(await zf.openReadStreamPromise(e)), target, process.platform !== "win32" && unixMode ? unixMode | 0o600 : undefined);
+        await writeNew(counted(await zf.openReadStreamPromise(e)), target, process.platform !== "win32" && unixMode ? unixMode | 0o600 : undefined, o.stop);
       }
       try { const t = e.getLastModDate(); fs.utimesSync(target, t, t); } catch { /* the time is not essential */ }
     }
     for (const x of same) {
+      o.stop?.throwIfAborted();
       const source = inside(staging, x.from), target = inside(staging, x.to);
       if (!fitsHere(x.to) || !fs.existsSync(source)) { left++; continue; }
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -580,7 +645,7 @@ export async function importTab(o: ImportOptions): Promise<{ dir: string; title:
     return { dir, title: m.title || path.basename(dir), notes };
   } catch (e) {
     if (staging) try { fs.rmSync(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }); } catch { /* stays hidden */ }
-    throw zipError(e);
+    throw o.stop?.aborted ? o.stop.reason : zipError(e);
   } finally { zf.close(); }
 }
 

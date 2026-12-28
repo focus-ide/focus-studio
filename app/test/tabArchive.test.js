@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { main, tmp } = require("./setup");
-const { exportInfo, exportTab, importTab, peekTab } = main("tabs/tabArchive");
+const { exportInfo, exportTab, importTab, peekTab, TransferError } = main("tabs/tabArchive");
 const { heavyParts } = main("tabs/tabWeight");
 
 const homes = { claudeProjects: path.join(tmp, "claude"), codexHome: path.join(tmp, "codex") };
@@ -120,6 +120,26 @@ test("a tab of many thousands of folders goes into the archive whole", async () 
   assert.equal(there.filter((e) => e.isFile()).length, 1201);
   assert.equal(there.filter((e) => e.isDirectory()).length, 70 * 90 + 70 + 2);
   assert.equal(fs.readFileSync(path.join(back.dir, "deep", "9", "1199.txt"), "utf8"), "1199");
+});
+
+test("the count tells its parts as they are known; an export or import that is stopped leaves nothing behind", async () => {
+  const from = path.join(tmp, "stop", "2030-01-06-1200"), out = path.join(tmp, "stop.zip"), fresh = path.join(tmp, "new-stop");
+  fs.mkdirSync(path.join(from, ".duo"), { recursive: true });
+  fs.writeFileSync(path.join(from, ".duo", "state.json"), JSON.stringify({ msgs: [], members: [{ id: "m1", kind: "claude", name: "Ann" }] }));
+  for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(from, `f${i}.bin`), Buffer.alloc(200_000, i));
+  const told = [], info = await exportInfo(from, homes, { tell: (x) => told.push(structuredClone(x)) });
+  assert.deepEqual([told[0], told.filter((x) => x.seen).at(-1).seen.files, info.files], [{ has: { ais: [{ kind: "claude", name: "Ann" }] } }, 41, 41]);
+  assert.deepEqual(told.filter((x) => x.bytes !== undefined).map((x) => x.bytes), [info.bytes]);
+
+  /** Stopped at the first word of its progress in this step. */
+  const stopped = (step) => { const it = new AbortController(); return { stop: it.signal, onProgress: (_d, _t, now) => { if (now === step) it.abort(new TransferError("stopped")); } }; };
+  const at = path.dirname(out), tab = { dir: from, out, title: "Stop", withMemory: false, homes, focusVersion: "0.0.0" };
+  await assert.rejects(exportTab({ ...tab, ...stopped("pack") }), { code: "stopped" });
+  assert.deepEqual(fs.readdirSync(at).filter((n) => n.startsWith("stop.zip")), []);
+  await assert.rejects(exportInfo(from, homes, { stop: AbortSignal.abort(new TransferError("stopped")) }), { code: "stopped" });
+  await exportTab(tab);
+  await assert.rejects(importTab({ zip: out, root: fresh, homes, ...stopped() }), { code: "stopped" });
+  assert.deepEqual(fs.readdirSync(fresh), []);
 });
 
 test("what is no tab is refused", async () => {

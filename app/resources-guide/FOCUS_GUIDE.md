@@ -107,10 +107,10 @@ last worked on (or "open") and the folder's size. A tab left without a message o
 - Right click (or `⋯`): **Open**; **Rename…**; **Open folder**; **Move…** (the folder moves to the picked place; the chat's
   images, the result page and Claude's conversations are found there); **Delete…** (asks, naming it, its size,
   its unfinished workflow runs and who is at work; an open tab closes, the folder goes to the Recycle Bin); **Export…**. An open tab has no Move.
-- **Export…** puts the tab into one `.zip` to go on with it on another computer. A small dialog shows what goes (the
+- **Export…** puts the tab into one `.zip` to go on with it on another computer. Its window is there at once and fills while the files are counted ("Cancel" ends the count; "Save…" can be pressed when all is counted). It shows what goes (the
   folder with its chat, board, result and summary; `node_modules`, `.tmp`, temporary shots and version views stay out), how much it is before it
   is packed, the AIs' memory counted in (above 2 GB it warns), and, when the tab has workflow runs, "Workflow runs" with the names of those that are not over. Unticked, only the scheme and the chat
-  go: the dialog names the runs that stay here, the card after the export and the one after the import in the other place say it again. Then come the biggest other folders with their sizes when there are any over 100 MB (an unticked one stays out; those that
+  go: the window names the runs that stay here, the end of the export and that of the import in the other place say it again. Then come the biggest other folders with their sizes when there are any over 100 MB (an unticked one stays out; those that
   programs make anew, such as Unity's `Library` or a build's `obj`, are unticked at first; what a git repository in the tab has already
   recorded of a folder goes with its `.git`) and the checkbox for the AIs' memory with its size (on by default): their
   conversations go in too - the file then holds the whole conversation, keep it private. Under it a line for each AI says whether its memory goes along. Claude's and
@@ -118,11 +118,14 @@ last worked on (or "open") and the folder's size. A tab left without a message o
   The same holds for the participants whom workflow runs that are not over may still call from where they stand (a line says how many these are and how many of them keep their memory); one without it gets its task anew. The conversations
   of those who have done their part, a sketcher once the sketch is chosen and nothing leads back, stay here. Of finished and stopped runs only the files go.
   Subscriptions do not go along: on the other computer the AIs work under the login that is there.
+  Then the place is asked, and the archive is written: the window says what is done now (listing the files, comparing those that look the same - they go in once -, packing), how much of it, about how long it still takes, and where to; "Stop" ends it and
+  leaves no file. An open tab has this window on its own page: that tab cannot be used until the window is closed, its AIs go on working (what they do meanwhile may not get into the archive), all other tabs are free. The tab's label in the
+  bar fills and shows the percents, then a check mark (or "!") until the tab is looked at. Closing the tab meanwhile asks first. For a closed tab a pill at the right of the tab bar shows the percents; a click on it: the progress, "Stop", then the result.
 - **Temporary files** live in `.tmp` of the tab's folder: the AIs put there what may go at any moment (check shots, tries,
   intermediate builds). Focus deletes from it what nobody touched for a week (a folder moved into it gets its week from then; a
   git repository in it is left alone). When the rest of the folder, the workflow runs aside, grows over 5 GB, and each time it doubles, a line in the
   chat asks one of the AIs to move there what is temporary.
-- **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it. With memory,
+- **Import…** unpacks such a `.zip` as a new folder (an existing one is never written over) and opens it; meanwhile the same pill in the tab bar shows its percents and stops it. With memory,
   each AI's conversation goes where it finds it for the new folder; one that is already on this computer is kept as it
   is, and when another tab here works in it, the AI of the new tab starts from the chat's summary. A workflow run
   that waited for the user waits there just so and takes the answer at once; one whose participants were at work stands there as interrupted, "Go on" in the frame's head goes on with it. The programs of its participants and those its scheme starts have to be on that computer:

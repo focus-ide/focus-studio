@@ -22,6 +22,7 @@ import { runReposSelftest } from "./main/selftest/selftestRepos";
 import { startStatusServer } from "./main/servers/toolAddress";
 import { cleanup } from "./main/tabs/closeTab";
 import { startTmpSweep } from "./main/tabs/tabFolders";
+import { stopTransfers, transfersGo } from "./main/tabs/tabTransfer";
 import { startUpkeep } from "./main/tabs/tabUpkeep";
 import { syncGuideSkill } from "./main/window/guide";
 import { createWindow } from "./main/window/mainWindow";
@@ -59,8 +60,14 @@ async function main() {
   await runReposSelftest(win);
 }
 
-let waited = false;
+let waited = false, stopped = false;
 app.on("before-quit", (e) => {
+  if (transfersGo() && !stopped) { // half an archive is not to be left behind
+    e.preventDefault();
+    stopped = true;
+    void stopTransfers().then(() => app.quit());
+    return;
+  }
   if (repoWork > 0 && !waited) { // a branch is on the move: its work is in the stash until the end
     e.preventDefault();
     waited = true;

@@ -99,12 +99,37 @@ body.tab-dragging, body.tab-dragging .tab { cursor: grabbing; }
 .earlier-item .earlier-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .views-menu.earlier-menu .head { padding: 3px 8px 4px; font-size: .85em; color: var(--text-dim); border-bottom: 1px solid var(--divider); margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .views-menu.earlier-menu button { padding-left: 8px; }
-/* a tab's export or import: a card in the window's corner with its progress, then the result */
-#transfers { position: fixed; right: 14px; bottom: 14px; z-index: 80; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.transfer-card { pointer-events: auto; width: 340px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--pop-bg); border: 1px solid var(--pop-border); border-radius: 8px; box-shadow: var(--pop-shadow); color: var(--text); }
-.transfer-card.err .transfer-text { color: var(--err-text); white-space: pre-wrap; }
+/* a tab that goes into an archive: its card fills with the tab's colour, the percents (then a sign of the end) stand in the cross's place; the cross comes under the mouse */
+.tab .moved-fill, .tab .moved { display: none; pointer-events: none; }
+.tab[data-moved] .moved-fill { display: block; position: absolute; inset: 4px var(--card-r) 0 var(--card-l); z-index: -1; transform-origin: 0 100%; transform: skewX(-14deg); border-radius: 5px 5px 0 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tab-accent, var(--accent)) 26%, transparent), color-mix(in srgb, var(--tab-accent, var(--accent)) 52%, transparent)); clip-path: inset(0 calc(100% - 100% * var(--moved, 0)) 0 0); transition: clip-path 250ms linear; }
+.tab[data-moved] .moved { display: grid; position: absolute; top: 4px; right: 8px; bottom: 2px; min-width: 28px; place-items: center; font: 600 11.5px var(--font-ui); font-variant-numeric: tabular-nums; color: var(--tab-on-text); }
+.tab[data-moved] .moved::before { content: attr(data-moved); }
+.tab.moved-err .moved { color: var(--err-text); } .tab.moved-err .moved-fill { background: color-mix(in srgb, var(--err-text) 22%, transparent); }
+.tab[data-moved]:not(:hover) .close { visibility: hidden; }
+.tab[data-moved]:hover .moved { display: none; }
+#tabs > .tab.tiny[data-moved]:not(.on) { padding-right: 38px; }
+.more-menu small { flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text-mute); }
+/* exports of closed tabs, imports, folders that programs hold: a pill in the bar, what it stands for under it */
+#transfers { all: unset; cursor: pointer; flex: none; align-self: center; box-sizing: border-box; margin: 0 2px 0 10px; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;
+  color: var(--accent-text); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+#transfers[hidden] { display: none; }
+#transfers:hover { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+#transfers.done { color: var(--cl-done); background: color-mix(in srgb, var(--cl-done) 18%, transparent); }
+#transfers.bad { color: var(--err-text); background: color-mix(in srgb, var(--err-text) 16%, transparent); }
+#transfers small { margin-left: 5px; opacity: .75; } #transfers small:empty { display: none; }
+.views-menu.transfer-menu { width: 340px; box-sizing: border-box; padding: 4px 12px; color: var(--text); font: var(--font-size) var(--font-ui); }
+.transfer-row { display: flex; flex-direction: column; gap: 7px; padding: 9px 0; }
+.transfer-row + .transfer-row { border-top: 1px solid var(--divider); }
+.transfer-row.err .transfer-text { color: var(--err-text); white-space: pre-wrap; }
 .transfer-text { overflow-wrap: anywhere; }
 .transfer-note { font-size: 12px; color: var(--text-dim); }
-.transfer-bar { height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; }
+.transfer-bar { flex: none; height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; }
 .transfer-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 200ms ease; }
-.transfer-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.transfer-bar.wait i { width: 30%; border-radius: 2px; transition: none; animation: transfer-run 1.3s ease-in-out infinite; }
+.transfer-bar.idle i { visibility: hidden; }
+@keyframes transfer-run { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .transfer-bar.wait i { width: 100%; opacity: .4; animation: none; } }
+.transfer-acts { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.transfer-acts .transfer-note { flex: 1; }
+.transfer-menu .transfer-acts button { width: auto; }

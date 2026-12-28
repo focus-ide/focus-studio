@@ -14,6 +14,7 @@ import { ChatPane } from "./chatPane.js";
 import { Consoles } from "./consoles.js";
 import { BoardFrame } from "./boardFrame.js";
 import { earlierTabMenu, type EarlierTab } from "./earlierTabs.js";
+import type { ExportPage } from "./exportWindow.js";
 import { ResultFrame } from "./resultFrame.js";
 import { confirmYesNo, showError } from "./confirmDialogs.js";
 import { FilesPanel } from "./filesPanel.js";
@@ -39,6 +40,8 @@ import { font, player, saveSoon } from "./windowState.js";
 /** Where a closed tab's unsent message is kept. */
 export const draftKey = (home: string) => `draft.${home.toLowerCase()}`;
 /** The programs' question whether to trust a folder, not any talk with the word in it. */
+/** The signs of an export's end on the tab's card. */
+const MOVED = { ok: "✓", err: "!" };
 const TRUST_ASK = /\b(do you|one you|I) trust\b|\btrust (the|this) (files|contents|folder|directory|project)\b/i;
 
 export class TabPage {
@@ -63,6 +66,22 @@ export class TabPage {
   private ready = { console: false, ws: false, sent: false };
   /** The AIs' state icon on the tab label: working / waiting for you / finished. */
   readonly stateEl = h("span", "cl");
+  /** How far its export is: the card fills, the percents stand where the cross is (which comes under the mouse). */
+  private readonly movedEl = h("span", "moved");
+  /** Its page for its export (exportWindow.ts). */
+  readonly exporting: ExportPage = {
+    root: this.root,
+    hold: (on) => { this.frames.root.inert = on; this.coverVideo(); if (!on && current === this) this.chat.focus(); },
+    mark: (what) => {
+      const seen = typeof what === "string" && current === this && document.hasFocus();
+      const said = what === undefined || seen ? "" : typeof what === "number" ? `${what}%` : MOVED[what];
+      if (said) this.tabEl.dataset.moved = this.movedEl.dataset.moved = said; else delete this.tabEl.dataset.moved;
+      this.tabEl.style.setProperty("--moved", String(typeof what === "number" ? what / 100 : 1));
+      this.tabEl.classList.toggle("moved-err", what === "err" && !seen);
+      if (typeof what !== "number") tabStrip.refresh(); // (the list of the tabs without room tells of its end)
+    },
+    busy: () => this.atWork().length > 0,
+  };
   /** An AI finished while the tab was not looked at. */
   private done = false;
   private called = ""; // the AI that has called the person here, until they come
@@ -238,7 +257,7 @@ export class TabPage {
     x.innerHTML = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.8 1.8l6.4 6.4M8.2 1.8 1.8 8.2"/></svg>';
     // marks: .mark = this tab's kind (worktree / review / starting), .new = new changes; drawn by CSS from the tab's classes
     const light = ["say", "say line"].map((c) => { const s = h("span", c); s.append(h("i")); return s; }); // drawn by CSS while an AI has something to say
-    this.tabEl.append(...light, this.stateEl, h("span", "mark"), this.tkEl, this.nameEl, h("span", "new"), this.topicEl, x);
+    this.tabEl.append(...light, this.stateEl, h("span", "mark"), this.tkEl, this.nameEl, h("span", "new"), this.topicEl, x, h("i", "moved-fill"), this.movedEl);
     tabStrip.add(this.tabEl);
     this.tabEl.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
@@ -522,7 +541,7 @@ export class TabPage {
     this.seen();
     if (!on) this.alarms.close();
     if (on) {
-      requestAnimationFrame(() => { this.consoles.refit(true); this.chat.focus(); });
+      requestAnimationFrame(() => { this.consoles.refit(true); if (this.exporting.window) this.exporting.window.focus(); else this.chat.focus(); });
       api.setTitle(`${this.title} — ${this.info.project}`);
       api.tabShown(this.info.id);
     }
@@ -531,15 +550,16 @@ export class TabPage {
   /** The tab came to the front: what was finished in it is seen, the video lies over its frame. */
   looked() {
     this.done = false;
+    if (this.exporting.window && !this.exporting.window.writing) this.exporting.mark();
     this.came();
     this.drawState();
     player.show(this.frames.has("youtube") ? this.video : null);
     this.coverVideo();
   }
-  /** The console that is out covers the video too (the video's window lies over the page). */
+  /** The console that is out covers the video too (the video's window lies over the page), the export's window all of it. */
   private coverVideo() {
     if (current !== this) return;
-    player.cover(this.consoles.box());
+    player.cover(this.exporting.window ? this.root.getBoundingClientRect() : this.consoles.box());
     player.moved();
   }
 
@@ -550,6 +570,7 @@ export class TabPage {
   busyNames = () => this.atWork().map(fullName).join(", ");
   async askClose() {
     if (this.closeTimer) { this.cancelClose(); return; }
+    if (this.exporting.window?.writing && !(await confirmYesNo(t("transfer.closeQ"), t("transfer.closeText")))) return;
     const busy = this.atWork();
     if (busy.length && !(await confirmYesNo(whoLine(t("tab.closeBusyQ", { who: busy.map(fullName).join(", ") }), busy), ""))) return;
     if (this.closed || this.closeTimer) return;
@@ -588,6 +609,7 @@ export class TabPage {
     clearTimeout(this.closeTimer);
     this.closed = true;
     if (this.chat.value.trim()) cachePut(draftKey(this.info.home), this.chat.value, 0); // the tab opened again has it
+    this.exporting.window?.close();
     this.alarms.close();
     this.requests.dispose();
     this.files.stop();

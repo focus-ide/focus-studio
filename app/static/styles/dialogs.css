@@ -34,11 +34,25 @@
 .export-part { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .export-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .export-part small { flex: 1; min-width: 0; font-size: 12px; color: var(--text-mute); white-space: nowrap; }
-.export-size { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.export-size { margin-left: auto; min-width: 52px; text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.export-size.wait::before { content: ""; display: inline-block; width: 44px; height: 8px; border-radius: 4px; background: var(--divider); animation: export-wait 1.2s ease-in-out infinite; }
+@keyframes export-wait { 50% { opacity: .35; } }
+.export-always { flex: none; width: 13px; height: 13px; position: relative; } .export-always::before { content: ""; position: absolute; left: 2px; top: 2.5px; width: 8px; height: 4px; border-left: 2px solid var(--text-mute); border-bottom: 2px solid var(--text-mute); transform: rotate(-45deg); }
+/* the export's window: how much, a thin line of the work under it, what goes; the lower edge stays, the middle scrolls when there is no room */
+.dlg-back.focus-confirm .export-dlg { position: absolute; width: 500px; max-width: calc(100% - 24px); box-sizing: border-box; overflow: hidden; outline: none; }
+.dlg.export-dlg:not([style*="bottom"]) { visibility: hidden; }
+.export-state { display: flex; align-items: baseline; gap: 12px; color: var(--text-dim); }
+.export-amount { margin-left: auto; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-strong); white-space: nowrap; }
+.export-state.ok > span { color: var(--cl-done); } .export-state.err > span { color: var(--err-text); }
+.export-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+.export-notes { display: flex; flex-direction: column; gap: 6px; }
+.export-file { overflow-wrap: anywhere; user-select: text; } .export-left { min-height: 1.4em; }
+.export-body .come { animation: export-come 220ms ease-out; }
+@keyframes export-come { from { opacity: 0; } }
+.export-dlg button:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .export-runs { margin: -2px 0 0 24px; font-size: 13px; line-height: 1.45; color: var(--text-mute); }
 .export-runs .stays { color: var(--warn); }
 .one-of { display: grid; } .one-of[hidden] { display: none; } .one-of > span { grid-area: 1 / 1; visibility: hidden; } .one-of > .on { visibility: visible; }
-.dlg .upd-auto > .export-size { margin-left: auto; }
 .export-ais { display: grid; grid-template-columns: 20px auto 1fr; gap: 7px 9px; align-items: center; padding: 2px 0 4px 24px; font-size: 13px; color: var(--text-mute); }
 .export-ais:empty { display: none; }
 .export-ais .llm { width: 18px; height: 18px; margin: 0; }

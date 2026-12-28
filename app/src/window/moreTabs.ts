@@ -8,7 +8,7 @@ import type { TabStrip } from "./tabStrip.js";
 
 const WIDTH = 230;
 /** Something new in it: changes on its map, an AI that waits for the person or is done. */
-const hasNews = (el: HTMLElement) => el.classList.contains("fresh") || el.dataset.cl === "wait" || el.dataset.cl === "done";
+const hasNews = (el: HTMLElement) => el.classList.contains("fresh") || el.dataset.cl === "wait" || el.dataset.cl === "done" || (!!el.dataset.moved && !el.dataset.moved.endsWith("%"));
 
 export function moreTabs(btn: HTMLElement, strip: TabStrip, pageOf: (el: HTMLElement) => TabPage | undefined, go: (p: TabPage) => void) {
   const words = btn.querySelector("span")!;
@@ -27,6 +27,7 @@ export function moreTabs(btn: HTMLElement, strip: TabStrip, pageOf: (el: HTMLEle
   btn.addEventListener("click", () => {
     if (was || !packed.length) return;
     const r = btn.getBoundingClientRect();
+    const look: (() => void)[] = [];
     popup(r.right - WIDTH, r.bottom + 3, (close) => {
       const box = h("div", "mem-menu-rows");
       for (const el of packed) {
@@ -34,11 +35,14 @@ export function moreTabs(btn: HTMLElement, strip: TabStrip, pageOf: (el: HTMLEle
         if (!p) continue;
         const row = h("button", hasNews(el) ? "fresh" : ""), bar = h("i", "more-bar");
         bar.style.background = el.style.getPropertyValue("--tab-accent");
-        row.append(bar, h("span", "", p.title), h("i", "more-dot"));
+        const moved = h("small", "", el.dataset.moved); // how far its export is
+        row.append(bar, h("span", "", p.title), moved, h("i", "more-dot"));
+        look.push(() => { moved.textContent = el.dataset.moved ?? ""; });
         row.title = el.title;
         row.addEventListener("click", () => { close(); if (!p.closed) go(p); });
         box.append(row);
       }
+      const tick = setInterval(() => { if (box.isConnected) look.forEach((fn) => fn()); else clearInterval(tick); }, 500);
       return box;
     }, "more-menu");
   });

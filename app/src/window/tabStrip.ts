@@ -19,7 +19,7 @@ const HOLD_MS = 500; // after a close everyone stays put this long, then glides
 const SLOT_STICK = 4; // a new slot must be this much nearer than the current one: no flicker at the boundary
 
 /** Classes that do not change a tab's natural width (the cache key ignores them). */
-const WIDTHLESS = new Set(["on", "closing", "dragging", "narrow", "tiny", "packed"]);
+const WIDTHLESS = new Set(["on", "closing", "dragging", "narrow", "tiny", "packed", "moved-err"]);
 
 interface Slot { right: boolean; i: number; c: number }
 
