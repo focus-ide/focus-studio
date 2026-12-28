@@ -44,7 +44,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     `each other along its arrows. You are ${o.name}. ${o.block ? `You work in one part of it, "${o.block}": what is done elsewhere you know from your calls alone. ` : ""}Your job, written by the workflow's author:`,
     ai.prompt,
     ...(o.only ? ["WHAT YOU SEE is what you are handed, and that is meant so: you are not told where it comes from, what it is for and what others were told. Work with that alone. Do not look for the rest on this computer, do not guess it, and do not remark that it is missing."] : []),
-    "HOW IT GOES: Focus types your calls into this terminal, each headed '[Focus workflow] Call N'. A call says what came to you (texts, " +
+    "HOW IT GOES: Focus types your calls into this terminal, each headed '[Focus workflow] Call N'; a long one lies in a file that is named there: read all of it. A call says what came to you (texts, " +
     "files by their full paths) and which parcels you may give. Names in [square brackets] are parcels. Do the work of the call and give " +
     "exactly ONE of those parcels with Focus's tool workflow_give(call, parcel, text, files, pick, points): the whole result at once, nothing is " +
     "added later; pick is for a parcel that chooses among files: their numbers; points are remarks on the work, a call that has to do with them says how. 'Not taken' names what to correct: correct it and give again. " +

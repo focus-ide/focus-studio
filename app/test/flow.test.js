@@ -1545,12 +1545,25 @@ test("a run works with the scheme's folder as it was at its beginning; programs 
   assert.ok(main("flow/command").told(`So: ${said}`, said).length < 13_000);
 });
 
+test("a long call goes to a participant as a file, whole: a terminal would lose pieces of it", () => {
+  const { short } = main("members/terminalInput"), dir = fs.mkdtempSync(path.join(tmp, "told-")), m = { id: "w1", kind: "codex", tab: { id: "t", home: dir }, worker: { dir } };
+  assert.equal(short(m, "[Focus workflow] Call 3"), "[Focus workflow] Call 3");
+  const text = `[Focus workflow] Call 4, "plan"\n${"| Строка таблицы | с текстом |\n".repeat(500)}конец`, typed = short(m, text), file = path.join(dir, "told", "told-w1-1.md"); // i18n-ignore: a text of the user
+  assert.ok(typed.length < 1000 && typed.startsWith('[Focus workflow] Call 4, "plan"\n') && typed.includes(file));
+  assert.equal(fs.readFileSync(file, "utf8"), `\ufeff${text}`);
+  assert.ok(short(m, text).includes("told-w1-2.md"));
+  // one that sees only what it was handed has a folder of its own, what lies in tmp there is nobody's work
+  const home = path.join(dir, "apart"), alone = short({ ...m, worker: { dir, home } }, text);
+  assert.ok(alone.includes(path.join(home, "tmp", "told-w1-1.md")));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 /** The drawing of a scheme laid out with parts of plain sizes, so many side by side at most. on: points along each line, by its key. */
-async function drawn(body, abreast = 2) {
+async function drawn(body, abreast = 2, high = () => 116) {
   const { lie } = await import("../out/window/flow/flowLayout.js"), { sceneOf } = await import("../out/window/flow/flowScene.js"), b = scheme(body);
   assert.deepEqual(errors(b), []);
   const sc = sceneOf(b.scheme, () => true, (ids) => ids.length <= abreast, new Set()), names = new Map(sc.tags.flatMap((t) => t.names.map((n) => [n.key, { w: 40 + 7 * n.parcel.length, h: 29 }])));
-  const plan = lie(sc, { card: (id) => ({ w: sc.items.get(id).of > 1 ? 280 : 460, h: 116 }), disc: () => ({ out: 34, r: 37, y: 58 }), rise: () => 0, name: (key) => names.get(key), head: () => ({ w: 150, h: 50 }), side: true, far: 0.22, view: 1000 });
+  const plan = lie(sc, { card: (id) => ({ w: sc.items.get(id).of > 1 ? 280 : 460, h: high(id) }), disc: (id) => ({ out: 34, r: Math.min(37, high(id) / 2 - 6), y: high(id) / 2 }), rise: () => 0, name: (key) => names.get(key), head: () => ({ w: 150, h: 50 }), side: true, far: 0.22, view: 1000 });
   const on = new Map(plan.strokes.map((x) => {
     const n = (x.run ?? x.d).match(/-?[\d.]+/g).map(Number), out = [];
     for (let i = 0; i + 7 < n.length; i += 6) for (let k = 0; k <= 40; k++) { const t = k / 40, u = 1 - t, at = (o) => u ** 3 * n[i + o] + 3 * u * u * t * n[i + 2 + o] + 3 * u * t * t * n[i + 4 + o] + t ** 3 * n[i + 6 + o]; out.push({ x: at(0), y: at(1) }); }
@@ -1588,6 +1601,18 @@ test("the drawing: no name covers a step or another name, no line goes through a
       assert.ok(mid.y > from.y && mid.y < from.y + from.h + 40 * abreast, `${t.key} is not beside the step that gives`);
     }
   }
+});
+
+test("the drawing: a name stands on the ground of a stage or outside, never across its edge; a line that finds no free way stays near", async () => {
+  const { plan, names } = await drawn(STAGED);
+  assert.ok(plan.zones.size > 0);
+  for (const [stage, z] of plan.zones) for (const n of names) for (const y of [z.y, z.y + z.h]) assert.ok(y <= n.y || y >= n.y + n.h, `${n.key} lies across the edge of ${stage}`);
+  // three go back from a low card: between the names of two of them there is no way without touching one
+  const three = await drawn(`  const make = block.ai("codex", { name: "Maker", prompt: "m" }).does("makes"), look = block.person.does("Look"), made = block.parcel("Made"), wrong = block.parcel("Wrong"), check = block.code.does("checks", { run: () => ({ parcel: wrong, text: "x" }) });
+  block.arrow(block.start, look, block.input("Task")); block.arrow(look, make, block.parcel("Mend")); block.arrow(make, check, made);
+  block.arrow(check, make, wrong, { rounds: 3, then: look }); block.arrow(check, look, block.parcel("Measured")); block.arrow(look, block.end, block.parcel("Accepted"));`, 2, (id) => (/checks/.test(id) ? 54 : 116));
+  const least = Math.min(...[...three.on.values()].flat().map((p) => p.x)), card = Math.min(...three.cards.map((c) => c.x));
+  assert.ok(card - least < 330, `a line goes ${Math.round(card - least)} aside`);
 });
 
 test("the drawing: two lines into one step turn about one middle; where many meet they share one way and one head", async () => {
