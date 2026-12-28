@@ -18,7 +18,7 @@ import { tabDataDir, movedFolders, homeDirs, homesRoot, isTabFolder, saveMovedFo
 import { setTabTitle, titleFromText } from "./tabTitle";
 import { tabs } from "./tabs";
 import { teamMoved } from "./teams";
-import { copiesToKeep, copiesWithWork, type LeftCopy } from "./tidyCopy";
+import { copiesToKeep, copiesWithWork, forgetCopies, type LeftCopy, projectsOf, sameCopies } from "./tidyCopy";
 
 /** A tab's folder as the window lists it. at: when it was last worked on (its state's last save); cover: its picture
  *  (.duo/cover.jpg) as a file URL; size: the folder's bytes when known (earlierTabSize computes it); moved: it lives
@@ -178,13 +178,17 @@ async function deleteEarlierTab(dir: string): Promise<{ error?: string }> {
   if (!isEarlierTab(d)) return { error: tr("earlier.gone") };
   const kept = await copiesToKeep(d);
   if (kept.length) return { error: keptWords(kept) };
+  const copies = copiesIn(d), repos = await projectsOf(d);
+  if (!await sameCopies(d)) return deleteEarlierTab(d); // (something was written into one while the person thought)
+  if (tabInDir(d)) return { error: tr("earlier.isOpen") };
   // the programs of a tab closed a moment ago may still let go of its files
   const bin = async (left: number): Promise<void> => { try { await shell.trashItem(d); } catch (e) { if (!left) throw e; await new Promise((r) => setTimeout(r, 1000)); return bin(left - 1); } };
   try { await bin(3); }
   catch (e) { return { error: tr("earlier.deleteFailed", { error: String(e instanceof Error ? e.message : e) }) }; }
   saveMovedFolders(movedFolders().filter((p) => projectKey(p) !== projectKey(d)));
   folderSizes.delete(projectKey(d));
-  dropCopyData(d);
+  for (const x of [...copies, d]) dropCopyData(x);
+  await forgetCopies(repos);
   log(`a tab deleted (to the Recycle Bin): ${d}`);
   return {};
 }

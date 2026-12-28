@@ -50,8 +50,9 @@ function keepChat(id: string, title: string) {
 }
 
 /** Closing a tab: its AIs stop, its chat is written, its folder stays (it can be opened again). Branch copies in it go when
- *  they hold nothing uncommitted or unpushed; otherwise the person is asked. Those they keep that lie in its folder are returned. */
-export async function closeTab(id: string, atQuit = false): Promise<LeftCopy[]> {
+ *  they hold nothing uncommitted or unpushed; otherwise the person is asked. Those they keep that lie in its folder are returned.
+ *  whole: its folder is about to be deleted, what lies in it is seen to there. */
+export async function closeTab(id: string, atQuit = false, whole = false): Promise<LeftCopy[]> {
   const tab = tabs.get(id), left: LeftCopy[] = [];
   if (!tab) return left;
   flowClosed(id, atQuit);
@@ -67,8 +68,8 @@ export async function closeTab(id: string, atQuit = false): Promise<LeftCopy[]> 
   treeCache.delete(id);
   if (!tab.starting) releaseServer(tab.project, true); // one still starting lets its server go itself
   if (atQuit) return left;
-  const copies = new Map(copiesIn(tab.home).map((d) => [projectKey(d), d]));
-  if (tab.thin) copies.set(projectKey(tab.project), tab.project);
+  const copies = new Map((whole ? [] : copiesIn(tab.home)).map((d) => [projectKey(d), d]));
+  if (tab.thin && !(whole && inFolder(tab.home, tab.project))) copies.set(projectKey(tab.project), tab.project);
   await waitGone(pids, 5000);
   await sleep(800); // let the server release file handles
   for (const d of copies.values()) if (![...tabs.values()].some((t) => inFolder(d, t.project))) { const kept = await tidyCopy(d); if (kept && inFolder(tab.home, d)) left.push(kept); }

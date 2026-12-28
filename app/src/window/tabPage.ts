@@ -583,8 +583,8 @@ export class TabPage {
     saveSoon();
   }
 
-  /** The copies of branches in its folder that the user keeps. */
-  async close() {
+  /** The copies of branches in its folder that the user keeps. whole: its folder is about to be deleted. */
+  async close(whole = false) {
     clearTimeout(this.closeTimer);
     this.closed = true;
     if (this.chat.value.trim()) cachePut(draftKey(this.info.home), this.chat.value, 0); // the tab opened again has it
@@ -602,7 +602,7 @@ export class TabPage {
     this.root.remove();
     tabStrip.remove(this.tabEl);
     removeTab(this);
-    return api.closeTab(this.info.id);
+    return api.closeTab(this.info.id, whole);
   }
 
   /** Card badges on this tab's map, e.g. "changed x2, proposed x1" (self-test). */

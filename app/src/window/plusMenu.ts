@@ -19,7 +19,7 @@ function openHome(home: string) {
 }
 
 /** The actions of a tab's folder from its own menu, the "+" menu and the list of all earlier tabs. */
-export const tabHost: EarlierTabHost = { open: (p) => openHome(p.dir), close: async (p) => (await pageOf(p.dir)?.close()) ?? [], busy: (p) => pageOf(p.dir)?.busyNames() ?? "",
+export const tabHost: EarlierTabHost = { open: (p) => openHome(p.dir), close: async (p) => { await pageOf(p.dir)?.close(true); }, busy: (p) => pageOf(p.dir)?.busyNames() ?? "",
   changed: () => { /* the list is read anew the next time it opens */ } };
 
 const TIP: Record<MemberKind, string> = { claude: "menu.claudeTip", codex: "menu.codexTip", gemini: "menu.geminiTip" };

@@ -129,7 +129,7 @@ export function registerTabIpc() {
       return { error: String(e instanceof Error ? e.message : e) };
     }
   });
-  ipcMain.handle("close-tab", (_e, id: string) => closeTab(id));
+  ipcMain.handle("close-tab", (_e, id: string, whole?: boolean) => closeTab(id, false, whole === true));
   // Right click on a tab -> the skin of this tab alone; the next new tab takes it too.
   ipcMain.handle("tab-set-skin", (_e, tabId: string, skin: string | null) => {
     const t = tabs.get(tabId);

@@ -92,8 +92,8 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   templateList(): Promise<{ ready: TemplateName[]; own: TemplateName[] }>;
   templateFolder(): void;
   createTab(opts: CreateOpts): Promise<(TabInfo & { error?: string }) | { error: string } | undefined>;
-  /** The copies of branches in its folder that the user keeps. */
-  closeTab(id: string): Promise<{ branch: string; dir: string }[]>;
+  /** The copies of branches in its folder that the user keeps. whole: the folder is about to be deleted, it is asked about them then. */
+  closeTab(id: string, whole?: boolean): Promise<{ branch: string; dir: string }[]>;
   tabShown(id: string): void;
   onPanelsRefresh(cb: (ids: string[]) => void): void;
   onTabReady(cb: (info: TabInfo) => void): void;

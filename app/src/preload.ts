@@ -85,7 +85,7 @@ contextBridge.exposeInMainWorld("focusApi", {
   projectsRemove: (id: string) => ipcRenderer.invoke("projects-remove", id),
   startChoices: () => ipcRenderer.invoke("start-choices"),
   createTab: (opts: unknown) => ipcRenderer.invoke("create-tab", opts),
-  closeTab: (id: string) => ipcRenderer.invoke("close-tab", id),
+  closeTab: (id: string, whole?: boolean) => ipcRenderer.invoke("close-tab", id, whole),
   readFile: (id: string, file: string, rev?: string) => ipcRenderer.invoke("read-file", id, file, rev),
   readBytes: (id: string, file: string, rev?: string, fetch?: boolean) => ipcRenderer.invoke("read-bytes", id, file, rev, fetch),
   codeQuery: (id: string, what: string, args: unknown) => ipcRenderer.invoke("code-query", id, what, args),

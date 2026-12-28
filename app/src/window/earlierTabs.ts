@@ -44,7 +44,7 @@ export interface EarlierTabHost {
   /** Its tab (gone to, when open). */
   open(p: EarlierTab): void;
   /** Its open tab closes, its programs end; the copies of branches in its folder that the user keeps. */
-  close(p: EarlierTab): Promise<{ branch: string; dir: string }[]>;
+  close(p: EarlierTab): Promise<void>;
   /** Those at work in its open tab, for a question ("" = nobody). */
   busy(p: EarlierTab): string;
   /** Renamed, moved or deleted: show the list again. */
@@ -161,8 +161,7 @@ export function earlierTabMenu(api: EarlierTabsApi, p: EarlierTab, x: number, y:
     const text = [t(p.open ? "earlier.deleteOpenText" : "earlier.deleteText", { size: fmtBytes(size), dir: p.dir }),
       runs.length ? t("earlier.deleteRuns", { n: runs.length, names: runs.join(", ") }) : "", copies.length ? t("earlier.deleteCopies", { list: copyWords(copies) }) : "", busy ? t("earlier.deleteBusy", { who: busy }) : ""];
     if (!(await confirmYesNo(t("earlier.deleteQ", { title: p.title }), text.filter(Boolean).join("\n")))) return;
-    const kept = p.open ? await host.close(p) : [];
-    if (kept.length) { await showError(t("earlier.copyKept", { list: kept.map((c) => `${c.branch}: ${c.dir}`).join("\n") })); return host.changed(); }
+    if (p.open) await host.close(p);
     const r = await api.earlierTabDelete(p.dir);
     if (r.error) await showError(r.error);
     host.changed();
