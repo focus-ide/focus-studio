@@ -32,13 +32,14 @@ export class CopyTabs {
     this.root.addEventListener("wheel", (e) => { if (!e.deltaX && this.root.scrollWidth > this.root.clientWidth) { this.root.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
   }
 
-  /** at: the one that is looked at; asks: an AI of this copy waits for the user's word, for a permission. */
-  set(copies: FlowCopy[], at: number, asks: (c: FlowCopy) => boolean) {
+  /** stages: what may be written under a name, so that a tab is as wide from the beginning; at: the one that is looked at; asks: an AI of this copy waits for the user's word, for a permission. */
+  set(copies: FlowCopy[], stages: string[], at: number, asks: (c: FlowCopy) => boolean) {
     this.root.hidden = !copies.length;
     for (const [no, x] of [...this.tabs]) if (no && !copies.some((c) => c.no === no)) { x.el.remove(); this.tabs.delete(no); }
     const base = this.tab(0);
     base.name.textContent = t("flow.base");
     base.note.textContent = t("flow.baseNote");
+    const long = [...stages, t("flow.copyWaits")].reduce((a, b) => (b.length > a.length ? b : a), "");
     let before: HTMLElement = base.el;
     for (const c of copies) {
       const x = this.tab(c.no), look = this.lookOf(c, asks(c)), over = c.state === "done" || c.state === "stopped";
@@ -47,6 +48,7 @@ export class CopyTabs {
       const note = look === "wait" ? t("flow.copyWaits") : look === "queued" ? waitsFor(c.place!) : c.state === "cut" ? t(c.wakes ? "flow.copyWakes" : "flow.copyCut") : c.state === "stopped" ? t("flow.copyStopped") : look === "done" ? t("flow.copyDone") : look === "stuck" ? t("flow.copyStands") : c.doing;
       x.name.textContent = c.title;
       x.note.textContent = note;
+      if (over) delete x.note.dataset.long; else x.note.dataset.long = long;
       x.el.title = [c.title, ...(c.waits.length ? c.waits.map((w) => w.what) : c.doing && c.state === "running" ? [c.doing] : [])].join("\n");
       if (x.look !== look) { x.look = look; x.sign.className = `flow-csign ${look}`; x.sign.innerHTML = look === "wait" ? SIGNS.wait : ""; }
       this.draw(x, c, look);
@@ -65,10 +67,16 @@ export class CopyTabs {
     x.made = made;
     x.pic.className = `flow-cpic${thing?.model ? " model" : ""}`;
     if (!thing) x.pic.innerHTML = SIGNS[look === "wait" ? "work" : look];
-    else x.pic.replaceChildren(thing.model ? picture(`cut|${thing.main.path}|${thing.skins.length}`, () => modelShot(this.id, this.api, seenOf(thing), true).then((s) => s?.src), () => undefined)
+    else this.show(x, thing.model ? picture(`cut|${thing.main.path}|${thing.skins.length}`, () => modelShot(this.id, this.api, seenOf(thing), true).then((s) => s?.src), () => undefined)
       : picture(thing.main.path, () => this.api.chatThumb(thing.main.path).catch(() => thing.main.path).then(fileUrl), () => undefined));
     x.el.querySelector(".flow-cring")?.remove();
     if (look === "work" && thing) { const ring = h("span", "flow-cring"); ring.innerHTML = SIGNS.work; x.el.append(ring); }
+  }
+  /** (the picture before it stays until the new one has come) */
+  private show(x: Tab, img: HTMLImageElement) {
+    if (!img.classList.contains("comes") || !x.pic.querySelector("img")) { x.pic.replaceChildren(img); return; }
+    const made = x.made;
+    img.addEventListener("load", () => { if (x.made === made) x.pic.replaceChildren(img); }, { once: true });
   }
   private lookOf(c: FlowCopy, asks: boolean): Look {
     if (c.state === "running") return c.waits.length || asks ? "wait" : c.stands ? "stuck" : c.place ? "queued" : "work";

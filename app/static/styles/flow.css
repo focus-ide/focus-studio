@@ -32,10 +32,11 @@
 .flow-copies { flex: none; display: flex; gap: 10px; padding: 11px 14px 9px; overflow-x: auto; scrollbar-width: none; background: rgba(11, 16, 24, .84); }
 .flow-copies[hidden] { display: none; }
 .flow-copies::-webkit-scrollbar { display: none; }
-.flow-copy { position: relative; box-sizing: border-box; flex: 0 1 auto; min-width: 128px; max-width: 290px; height: 54px; display: flex; align-items: center; gap: 11px; padding: 5px 20px 5px 6px; border-radius: 27px; background: rgba(255, 255, 255, .062); color: #c3cedb; cursor: pointer; outline-offset: -3px; transition: background .15s; }
+.flow-copy { position: relative; box-sizing: border-box; flex: 0 1 auto; min-width: 128px; max-width: 290px; height: 54px; display: flex; align-items: center; gap: 11px; padding: 5px 17px 5px 6px; border-radius: 27px; background: rgba(255, 255, 255, .062); color: #c3cedb; cursor: pointer; outline-offset: -3px; transition: background .15s; }
 .flow-copy:hover { background: rgba(255, 255, 255, .12); }
 .flow-copy.on { background: linear-gradient(140deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .09)); color: #fff; box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .38), 0 8px 22px rgba(0, 0, 0, .42); }
-.flow-copy.wait, .flow-copy.over { padding-right: 38px; }
+.flow-copy.over { padding-right: 34px; }
+.flow-copy small[data-long]::after { content: attr(data-long); display: block; height: 0; visibility: hidden; }
 .flow-cpic { flex: none; width: 42px; height: 42px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: #0d1420; color: #9fb0c2; }
 .flow-cpic svg { width: 21px; height: 21px; } .flow-cpic img { width: 100%; height: 100%; object-fit: cover; display: block; } .flow-cpic.model img { width: 88%; height: 88%; object-fit: contain; }
 .flow-cword { min-width: 0; }
@@ -44,7 +45,8 @@
 .flow-copy.on small { color: #c1cfdd; } .flow-copy.queued:not(.on) { opacity: .6; }
 .flow-csign, .flow-cshut { position: absolute; right: 13px; top: 50%; width: 17px; height: 17px; margin-top: -8.5px; }
 .flow-csign:is(.work, .queued, .done, .off, .stuck) { display: none; }
-.flow-csign.wait { display: grid; place-items: center; width: 19px; height: 19px; margin-top: -9.5px; border-radius: 50%; background: var(--cl-wait, #f2c14e); color: #161b22; font: 800 13px/1 "Segoe UI", sans-serif; animation: flow-call 1.8s ease-in-out infinite; }
+/* (at its picture: it comes and goes, and nothing in the row moves) */
+.flow-csign.wait { display: grid; place-items: center; right: auto; left: 34px; top: 32px; width: 19px; height: 19px; margin-top: 0; border-radius: 50%; box-shadow: 0 0 0 2.5px #151d29; background: var(--cl-wait, #f2c14e); color: #161b22; font: 800 13px/1 "Segoe UI", sans-serif; animation: flow-call 1.8s ease-in-out infinite; }
 .flow-cring { position: absolute; left: 3px; top: 3px; width: 48px; height: 48px; color: #6fd6f5; pointer-events: none; } .flow-cring svg { width: 100%; height: 100%; stroke-width: 1.4; animation: flow-spin 1.6s linear infinite; }
 .flow-cshut { all: unset; box-sizing: border-box; position: absolute; right: 11px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 10px; color: #c3cedb; font-size: 16px; line-height: 19px; text-align: center; cursor: pointer; opacity: 0; }
 .flow-cshut:hover { background: rgba(255, 255, 255, .18); color: #fff; }
@@ -156,8 +158,12 @@ button.flow-disc { cursor: pointer; } button.flow-disc:hover { background: linea
 .flow-sq.stuck .flow-doing { color: color-mix(in srgb, var(--warn) 85%, #fff); }
 .flow-sq.busy, .flow-sq.grown { box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .4), inset 0 0 0 1px color-mix(in srgb, var(--a) 42%, transparent), 0 0 74px color-mix(in srgb, var(--a) 27%, transparent), 0 20px 46px rgba(0, 0, 0, .42); }
 /* (a light of its own breathes over the card: only its strength changes) */
-.flow-sq.busy::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(70% 130% at 12% 50%, color-mix(in srgb, var(--a) 30%, transparent), transparent 72%); animation: flow-breathe 3.2s ease-in-out infinite; }
-.flow-sq.busy .flow-doing:not(:empty)::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--a); animation: flow-beat 1.4s ease-in-out infinite; }
+.flow-sq.busy::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(70% 130% at 12% 50%, color-mix(in srgb, var(--a) 30%, transparent), transparent 72%); animation: flow-breathe 3.2s ease-in-out var(--beat, 0s) infinite; }
+.flow-sq.busy .flow-doing:not(:empty)::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--a); animation: flow-beat 1.4s ease-in-out var(--beat, 0s) infinite; }
+/* at work it is as large as before, so it is the light that tells: its ground in the colour of who works, a ring around their disc */
+.flow-sq.busy:not(.low, .fold) { --ground: linear-gradient(140deg, color-mix(in srgb, var(--a) 34%, transparent), color-mix(in srgb, var(--a) 11%, transparent) 70%), rgba(20, 28, 40, .72); }
+.flow-sq.busy:not(.low, .fold) .flow-disc { box-shadow: 0 0 0 3px color-mix(in srgb, var(--a) 45%, transparent), 0 0 26px color-mix(in srgb, var(--a) 50%, transparent), inset 0 1.5px 0 rgba(255, 255, 255, .42); }
+.flow-sq.busy:not(.low, .fold):has(.flow-doing:not(:empty)) .flow-q { -webkit-line-clamp: 2; } .flow-sq.busy:not(.low, .fold) .flow-doing { -webkit-line-clamp: 1; }
 @keyframes flow-beat { 50% { opacity: .2; } }
 @keyframes flow-breathe { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 .flow-sq.stuck { box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .3), inset 0 0 0 1.5px color-mix(in srgb, var(--warn) 60%, transparent), 0 18px 42px rgba(0, 0, 0, .38); }

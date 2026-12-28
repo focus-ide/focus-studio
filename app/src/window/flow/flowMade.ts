@@ -19,13 +19,17 @@ const TALL = [0, 1.2, 1, 0.88];
 
 /** The picture of a thing; seen: how broad it is, by its height. Pictures that were seen once, by the file: put anew with their card, they are there at once. */
 const known = new Map<string, { src: string; a: number }>();
+/** The same thing as it was the round before, by its name in its run: seen until the new one has come. */
+const kin = new Map<string, { src: string; a: number }>();
+const kinOf = (key: string) => key.replace(/([\\/])call-\d+(?=[\\/])/, "$1");
 export function picture(key: string, get: () => Promise<string | undefined>, seen: (a: number) => void): HTMLImageElement {
   const img = document.createElement("img"), has = known.get(key);
   Object.assign(img, { alt: "", draggable: false, decoding: "sync" });
   if (has) { img.src = has.src; seen(has.a); return img; }
-  img.classList.add("comes");
-  img.addEventListener("load", () => { const a = img.naturalWidth / Math.max(1, img.naturalHeight); known.set(key, { src: img.src, a }); img.classList.remove("comes"); seen(a); });
-  void get().then((src) => { if (src) img.src = src; else img.replaceWith(Object.assign(h("i", "flow-nopic"), { innerHTML: sign("model") })); });
+  const same = kinOf(key), last = kin.get(same), next = last ? new Image() : img;
+  if (last) { img.src = last.src; seen(last.a); } else img.classList.add("comes");
+  next.addEventListener("load", () => { const a = next.naturalWidth / Math.max(1, next.naturalHeight), x = { src: next.src, a }; known.set(key, x); kin.set(same, x); img.src = next.src; img.classList.remove("comes"); if (!last || Math.abs(a - last.a) > 0.02) seen(a); }, { once: true });
+  void get().then((src) => { if (src) next.src = src; else img.replaceWith(Object.assign(h("i", "flow-nopic"), { innerHTML: sign("model") })); });
   return img;
 }
 

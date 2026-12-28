@@ -11,14 +11,20 @@ function when(far: number): number {
   return 3 * (1 - a) ** 2 * a * 0.3 + 3 * (1 - a) * a * a * 0.2 + a ** 3;
 }
 
+/** The marks a line is drawn with, by its name: its way, the turn of its tip. */
+interface Drawn { el: SVGElement; d: string; tip: string }
+const lines = (canvas: HTMLElement) => new Map(Array.from(canvas.querySelectorAll<SVGElement>(":scope > .flow-lines [data-line]"), (el) => [el.dataset.line!, { el, d: el.querySelector(":scope > path:not(.tip)")?.getAttribute("d") ?? "", tip: el.querySelector(":scope > .tip")?.getAttribute("transform") ?? "" }] as const));
+/** A tip's place as CSS says it, moved as the drawing was. */
+const tipAt = (tip: string, at: (x: number, y: number) => [number, number]) => { const n = tip.match(/-?[\d.]+/g)?.map(Number); if (n?.length !== 3) return ""; const [x, y] = at(n[0], n[1]); return `translate(${x}px, ${y}px) rotate(${n[2]}deg)`; };
+
 interface Seen { el: HTMLElement; box: DOMRect }
 /** A drawing as it is seen: its parts, the grounds of its stages and the names on its lines, by what they are; words: where the name on a stage's card stands. */
-export interface Look { origin: DOMRect; fit: number; parts: Map<string, Seen>; zones: Map<string, Seen>; names: Map<string, Seen>; words: Map<string, DOMRect>; lines?: SVGElement }
+export interface Look { origin: DOMRect; fit: number; parts: Map<string, Seen>; zones: Map<string, Seen>; names: Map<string, Seen>; words: Map<string, DOMRect>; lines?: SVGElement; ways: Map<string, Drawn> }
 const all = (canvas: HTMLElement, key: "part" | "zone" | "name") => new Map(Array.from(canvas.querySelectorAll<HTMLElement>(`:scope > [data-${key}]`), (el) => [el.dataset[key]!, { el, box: el.getBoundingClientRect() }] as const));
 export function lookAt(canvas: HTMLElement): Look {
   const parts = all(canvas, "part"), words = new Map<string, DOMRect>();
   for (const [id, { el }] of parts) { const w = el.classList.contains("fold") ? el.querySelector(".flow-t") : null; if (w) words.set(id, w.getBoundingClientRect()); }
-  return { origin: canvas.getBoundingClientRect(), fit: canvas.offsetWidth ? canvas.getBoundingClientRect().width / canvas.offsetWidth : 1, parts, words, zones: all(canvas, "zone"), names: all(canvas, "name"), lines: canvas.querySelector<SVGElement>(":scope > .flow-lines") ?? undefined };
+  return { origin: canvas.getBoundingClientRect(), fit: canvas.offsetWidth ? canvas.getBoundingClientRect().width / canvas.offsetWidth : 1, parts, words, zones: all(canvas, "zone"), names: all(canvas, "name"), lines: canvas.querySelector<SVGElement>(":scope > .flow-lines") ?? undefined, ways: lines(canvas) };
 }
 
 /** view: what is seen of it; was: before it was drawn anew. Tells whether anything moves. */
@@ -51,7 +57,15 @@ export function slide(canvas: HTMLElement, view: DOMRect, was: Look): boolean {
       for (const x of Array.from(el.querySelectorAll(":scope small, :scope .flow-crew"))) x.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], { duration: MOVE_MS });
     }
     else if (a && gone.some((z) => `stage/${z.name}` === id)) { moved = true; el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: getComputedStyle(el).opacity }], { duration: MOVE_MS }); }
-    else if (a) glide(el, a.box, box);
+    else if (a) {
+      glide(el, a.box, box);
+      // the light of the work comes and goes
+      const busy = el.classList.contains("busy");
+      if (busy !== a.el.classList.contains("busy") && a.el !== el) {
+        el.animate([{ boxShadow: `inset 0 1.5px 0 rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(255, 255, 255, .07), 0 0 74px ${busy ? "transparent" : "color-mix(in srgb, var(--a) 27%, transparent)"}, 0 18px 42px rgba(0, 0, 0, .38)` }, {}], { duration: 420, easing: "ease-out" });
+        if (busy) el.animate([{ opacity: 0 }, {}], { duration: 420, easing: "ease-out", pseudoElement: "::before" });
+      }
+    }
     else { moved = true; appear(el, box); }
   }
   for (const [key, { el, box }] of now.names) { const a = was.names.get(key); if (a) glide(el, a.box, box); else appear(el, box); }
@@ -62,8 +76,22 @@ export function slide(canvas: HTMLElement, view: DOMRect, was: Look): boolean {
     el.animate([own(now.origin, now.fit, from), own(now.origin, now.fit, box)], { duration: MOVE_MS, easing: EASE });
   }
   if (!moved) return false;
-  const later = (el: Element) => el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: MOVE_MS + 80 });
-  for (const el of Array.from(canvas.querySelectorAll(":scope > .flow-lines, :scope > .flow-zside"))) later(el);
+  const later = (el: Element) => el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, {}], { duration: MOVE_MS + 80 });
+  for (const el of Array.from(canvas.querySelectorAll<HTMLElement>(":scope > .flow-zside"))) if (!was.zones.has(el.dataset.side!)) later(el);
+  // a line that was there goes along with what it joins, and only a new one comes into sight
+  const at = (x: number, y: number): [number, number] => [(was.origin.left - now.origin.left + x * was.fit) / now.fit, (was.origin.top - now.origin.top + y * was.fit) / now.fit];
+  const brought = (d: string) => d.replace(/(-?[\d.]+),(-?[\d.]+)/g, (_all, x: string, y: string) => at(+x, +y).map((n) => Math.round(n * 10) / 10).join(",")), form = (d: string) => d.replace(/[^A-Z]/g, "");
+  const stayed = new Set<SVGElement>();
+  for (const [key, { el, d, tip }] of now.ways) {
+    const old = was.ways.get(key);
+    if (!old || old.el === el || !d || form(old.d) !== form(d)) { if (old?.el !== el) later(el); continue; }
+    stayed.add(old.el);
+    const from = brought(old.d);
+    if (from === d) continue;
+    for (const way of Array.from(el.querySelectorAll(":scope > path:not(.tip)"))) way.animate([{ d: `path("${from}")` }, { d: `path("${d}")` }], { duration: MOVE_MS, easing: EASE });
+    const a = tipAt(old.tip, at), b = tipAt(tip, (x, y) => [x, y]);
+    if (a && b) for (const x of Array.from(el.querySelectorAll(":scope > .tip"))) x.animate([{ transform: a }, { transform: b }], { duration: MOVE_MS, easing: EASE });
+  }
 
   // what is not there any more, over the new drawing for so long
   const past = h("div", "flow-gone");
@@ -71,7 +99,8 @@ export function slide(canvas: HTMLElement, view: DOMRect, was: Look): boolean {
   past.style.width = `${was.origin.width / was.fit}px`; // (a name is as wide in it as it was)
   past.style.transform = `translate(${(was.origin.left - now.origin.left) / now.fit}px, ${(was.origin.top - now.origin.top) / now.fit}px) scale(${k || 1})`;
   const leave = (el: Element, ms: number, delay = 0) => { past.append(el); el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity: 0 }], { duration: ms, delay, easing: "ease-in", fill: "both" }); };
-  if (was.lines) leave(was.lines, 120);
+  for (const el of stayed) el.remove();
+  if (was.lines && !was.lines.isConnected && was.lines.querySelector("[data-line]")) leave(was.lines, 120);
   for (const { name, box, card } of gone) {
     const el = was.zones.get(name)!.el;
     past.append(el);

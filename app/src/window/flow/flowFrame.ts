@@ -58,11 +58,13 @@ const ABREAST = 4, SIDE_LEAST = 240, SIDE_APART = 74, INNER_WIDE = 560;
 const BIG_HIGH = 158, MID_HIGH = 112, FOLD_HIGH = 84, LOW_HIGH = 44;
 /** A card that has nothing to show yet is as wide as its words, all of them alike, between these. */
 const CALM = [250, 400];
+/** So high is a step of a run from its beginning on: three lines of its words, who and which round. */
+const STEP_HIGH = 140;
 /** So many letters said there are not worth a larger one. */
 const FEW = 36;
 /** What comes back: not yet, and when it has. */
 const BACK = "#ffd07a", BACK_USED = "#ff9d8a", LIGHT_MS = 1100;
-/** big: at work, or it waits for the user; mid; low: a program; end: the result. */
+/** big: it waits for the user; mid; low: a program; end: the result. (At work a step is no larger than before and after: the scheme stands still while the work goes through it.) */
 type Kind = "big" | "mid" | "low" | "end";
 interface Manners { kind: Kind; of: number }
 interface StageLook { state: StageState; tells: string; why?: string; gave?: FlowGiven; past: boolean }
@@ -421,7 +423,7 @@ export class FlowFrame {
     this.places.set(f?.places ?? []);
     this.stopBtn.hidden = r?.state !== "running" && r?.state !== "cut";
     this.goOnBtn.hidden = r?.state !== "cut" || wakes;
-    this.copies.set(f?.copies ?? [], this.at, (c) => c.state === "running" && c.workers.some(asks));
+    this.copies.set(f?.copies ?? [], f?.scheme?.stages?.map((x) => x.name) ?? [], this.at, (c) => c.state === "running" && c.workers.some(asks));
     this.root.classList.toggle("running", r?.state === "running");
     this.drawCase();
   }
@@ -524,8 +526,13 @@ export class FlowFrame {
     /** How wide the cards with nothing to show are now. Alike are those of one block, one under another, and those side by side: as wide as the longest
      *  words among them need. (Where one of a row has more to show, the row is as wide as the frame allows.) */
     const calm = new Map<string, number>();
-    const quiet = new Set([...parts].filter(([id, el]) => sizes.get(id)!.kind === "mid" && !["each", "now"].some((x) => el.classList.contains(x)) && !this.mades.has(el) && !Array.from(el.querySelectorAll<HTMLElement>(".flow-saying")).some((x) => this.said.get(x)!.trim().length > FEW)).map(([id]) => id));
+    /** A step of a run that goes on keeps the room it had: what is said there and shown gets longer and shorter with every round, the scheme does not. */
+    const goes = !inner && !!r && r.state !== "done" && r.state !== "stopped", begun = new Set(goes ? r.calls.map((c) => c.square) : []);
+    const quiet = new Set([...parts].filter(([id, el]) => sizes.get(id)!.kind === "mid" && !(begun.has(id) && s.squares.some((q) => q.id === id && (q.who || q.team))) && !["each", "now"].some((x) => el.classList.contains(x)) && !this.mades.has(el) && !Array.from(el.querySelectorAll<HTMLElement>(".flow-saying")).some((x) => this.said.get(x)!.trim().length > FEW)).map(([id]) => id));
     for (const id of quiet) parts.get(id)!.classList.add("calm");
+    // (a folded stage only while something goes on in it)
+    const keeps = (id: string) => goes && !waits.has(id) && !grown(id) && !least.has(id) && id !== "end" && (!parts.get(id)!.classList.contains("fold") || parts.get(id)!.classList.contains("now"));
+    const roomOf = (id: string, how: How) => `${this.at} ${Math.round(how.mid)} ${sizes.get(id)!.kind} ${id}`;
     const measure = (el: HTMLElement): Size => ({ w: el.offsetWidth, h: el.offsetHeight }), put = (el: HTMLElement, x: number, y: number) => { el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`; };
     const draws = this.lines(lines, sc, hues, names, !r ? undefined : (l) => over(l.ids));
     /** The way it is laid out now: how, and what of it does not change while a chat grows. */
@@ -546,6 +553,7 @@ export class FlowFrame {
         el.style.width = low && of === 1 ? "max-content" : `${w}px`;
         el.style.maxWidth = low ? `${how.mid}px` : "";
         el.style.minHeight = "";
+        el.style.minWidth = "";
         el.style.setProperty("--share", String(grown(id)));
         el.classList.toggle("slim", !low && w < 350);
         el.classList.toggle("tight", !low && w < 430);
@@ -560,6 +568,15 @@ export class FlowFrame {
         if (line) { const row = (w - from - (made ? made.width + 18 : 0) - 26) / (kind === "big" ? 9 : w < 350 ? 7.4 : 7.9); line.textContent = `«${quote(this.said.get(line)!, Math.max(20, Math.floor(row * 2.75 - Math.max(0, 34 - row) * 0.6) - (line.previousSibling?.textContent?.length ?? 0)))}»`; }
       }
       for (const el of titles.values()) el.style.maxWidth = `${how.mid}px`;
+      if (goes) {
+        const own_ = new Map([...parts].filter(([id]) => keeps(id)).map(([id, el]) => [id, measure(el)]));
+        for (const [id, x] of own_) {
+          const key = roomOf(id, how), was = this.rooms.get(key), low = sizes.get(id)!.kind === "low", room = { w: Math.max(x.w, was?.w ?? 0), h: Math.max(x.h, was?.h ?? 0, !low && begun.has(id) ? STEP_HIGH : 0) };
+          this.rooms.set(key, room);
+          if (room.h > x.h) parts.get(id)!.style.minHeight = `${room.h}px`;
+          if (low && room.w > x.w) parts.get(id)!.style.minWidth = `${room.w}px`;
+        }
+      }
       // side by side they are of one height, but for those that hold more: a grown chat, what the user is asked, a scheme inside
       for (const row of sc.rows) if (row.length > 1) {
         const even = row.filter((id) => !grown(id) && !waits.has(id) && !least.has(id)).map((id) => parts.get(id)!), high = Math.max(0, ...even.map((el) => el.offsetHeight));
@@ -606,6 +623,8 @@ export class FlowFrame {
   }
   /** Where the line down the middle stands, for a run in a frame of this width: it does not go aside when something grows. */
   private middle?: { of: string; x: number };
+  /** The most room each step of a run took so far, by how wide the frame is. */
+  private readonly rooms = new Map<string, Size>();
   /** What the steps made last, by their cards. */
   private readonly mades = new WeakMap<HTMLElement, Made>();
 
@@ -664,7 +683,7 @@ export class FlowFrame {
     // of a run those that nothing went along are pale together: one pale line over the other would be a bright one
     if (went) for (const t of sc.trunks) { const own = t.lines.filter((l) => !lit(l)); if (own.length > 1) { const g = svg("g", { class: `flow-pale ${own[0].go}` }); for (const l of own) pale.set(l, g); box.append(g); } }
     for (const l of all) {
-      if (l === first) for (const x of shared) { const g = svg("g", { class: "flow-line on", stroke: x.hue }); g.append(...x.ways); box.append(g); }
+      if (l === first) for (const x of shared) { const g = svg("g", { class: "flow-line on", stroke: x.hue, "data-line": `glow ${[...x.keys].join(" ")}` }); g.append(...x.ways); box.append(g); }
       const on = lit(l), back = l.go === "back", g = svg("g", { class: `flow-line ${l.go}${on ? " on" : went ? " off" : ""}${l.over ? " over" : ""}${l.faint ? " faint" : ""}` });
       let grad: SVGElement | undefined;
       if (back) g.setAttribute("stroke", on ? BACK_USED : BACK);
@@ -689,6 +708,8 @@ export class FlowFrame {
         tips.push(...ends);
       } else { const x = halo(); g.append(x, ...ways, ...tips); ways.push(x); }
       box.append(light);
+      light.dataset.line = l.key;
+      if (group) g.dataset.line = `${l.key} pale`;
       made.set(l.key, { g: light, ways, grad, tips, d: "" });
     }
     // under the mouse a name lights up a little, and with it the ribbons it is the name of
@@ -776,7 +797,7 @@ export class FlowFrame {
    *  all else, in a part of its own: what goes along with the view gets a layer, and all that lies over it would get one too. */
   private groundOf({ stage: x, deep }: Head): { el: HTMLElement; side: HTMLElement } {
     const cls = deep ? " deep" : "", el = h("div", `flow-zone${cls}`), edge = h("div", "flow-zedge"), side = h("div", `flow-zside${cls}`), b = named(h("button", "flow-zfold"), t("flow.stageFold", { name: x.name }));
-    el.dataset.zone = x.name;
+    el.dataset.zone = side.dataset.side = x.name;
     b.innerHTML = sign("fold");
     b.setAttribute("aria-expanded", "true");
     edge.title = b.title;
@@ -860,6 +881,8 @@ export class FlowFrame {
     return [...was].filter(([id, b]) => id !== "end" && of(id) && b.bottom > view.top + 40 && b.top < view.bottom).sort((a, b) => far(a[1]) - far(b[1]))[0]?.[0];
   }
   private settling = 0;
+  /** Which run is drawn now. */
+  private drawnAt?: number;
   /** Until then the parts slide to their places. */
   private slides = 0;
 
@@ -985,7 +1008,7 @@ export class FlowFrame {
   /** thing: the one of a "for each" it is drawn for. */
   private step(s: FlowScheme, q: FlowSquare, r: FlowRun | undefined, thing?: Inside): { el: HTMLElement; hue: Hue; kind: Kind } {
     const calls = r?.calls.filter((c) => c.square === q.id) ?? [], c = calls.at(-1), on = this.shot?.run?.state === "running" && r?.state === "running" && c && c.state !== "done" ? c : undefined, waits = !q.who && on?.state === "open";
-    const cast = this.castAt(q, c, thing), looks = cast.map((n) => this.who(n)), low = !!q.code && !on?.trouble, kind: Kind = low ? "low" : waits || (on && !q.each) ? "big" : "mid", hue = q.each ? STAGE_HUE : q.code ? CODE : looks.length ? hueOf(looks[0].info) : YOU;
+    const cast = this.castAt(q, c, thing), looks = cast.map((n) => this.who(n)), low = !!q.code && !on?.trouble, kind: Kind = low ? "low" : waits ? "big" : "mid", hue = q.each ? STAGE_HUE : q.code ? CODE : looks.length ? hueOf(looks[0].info) : YOU;
     const el = h("div", `flow-sq ${kind} ${q.each ? "each" : q.code ? "code" : q.team ? "team" : cast.length ? looks[0].cls : "you"}`), discs = h("div", "flow-discs"), body = h("div", "flow-body"), meta = h("div", "flow-meta-line");
     el.dataset.square = q.id;
     el.style.setProperty("--a", hue[0]);
@@ -1156,6 +1179,10 @@ export class FlowFrame {
     const lines = Array.from(this.canvas.querySelectorAll<HTMLElement>("textarea, .voice-ghost"), (x) => [x, x.scrollTop] as const).filter(([, y]) => y);
     const s = getSelection(), marked = s?.type === "Range" && s.anchorNode && s.focusNode && this.canvas.contains(s.anchorNode) && !sel ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] as const : undefined;
     const look = this.stale ? undefined : lookAt(this.canvas), was = this.stale ? new Map<string, DOMRect>() : this.standing(), keep = by ?? this.nearest(was);
+    const other = this.drawnAt !== this.at;
+    this.drawnAt = this.at;
+    // (what breathes and beats goes on where it was, also in a card made anew)
+    this.scroll.style.setProperty("--beat", `${-(performance.now() % 22400)}ms`);
     this.draw();
     if (marked?.[0].isConnected && marked[2].isConnected) s!.setBaseAndExtent(...marked);
     this.look(eye);
@@ -1166,7 +1193,8 @@ export class FlowFrame {
       const off = to.top - Math.max(from.top, Math.min(view.top + 12, from.bottom - to.height));
       if (Math.abs(off) > 1) this.scroll.scrollTop += off;
     }
-    if (look && slide(this.canvas, view, look)) this.slides = performance.now() + MOVE_MS + 40;
+    // another run is another picture: it comes into sight, nothing of the one before it goes over
+    if (look && other) { if (!still.matches) this.canvas.animate([{ opacity: 0 }, {}], { duration: 240, easing: "ease-out" }); } else if (look && slide(this.canvas, view, look)) this.slides = performance.now() + MOVE_MS + 40;
     // (the user's step that comes into view is held to while its pictures still load)
     if (this.sought && Date.now() < this.sought.until) this.sought.show(); else this.sought = undefined;
     for (const [x, y] of lines) x.scrollTop = y;
