@@ -37,12 +37,13 @@ async function firsts<T extends Weighed>(groups: T[][], sum: (f: T) => Promise<s
     } catch { /* gone, or held: it is one by itself */ }
   }
 }
-/** Which files repeat an earlier one of the list, seen quickly: of one size, and the same at the beginning, in the middle and at the end. For a size that is told, not for what is packed. */
+const LOOKS = 64;
+/** Which files repeat an earlier one of the list, seen quickly: of one size, and the same at many places from the beginning to the end. For a size that is told, not for what is packed. */
 export async function repeated<T extends Weighed>(files: T[]): Promise<Set<T>> {
   const out = new Set<T>(), at = Buffer.alloc(4096);
   await firsts(alike(files), async (f) => {
     const h = createHash("sha1"), file = await fs.promises.open(f.abs);
-    try { for (const from of [0, Math.floor(f.size / 2), f.size - at.length]) { const { bytesRead } = await file.read(at, 0, at.length, from); h.update(at.subarray(0, bytesRead)); } } finally { await file.close(); }
+    try { for (let i = 0; i <= LOOKS; i++) { const from = Math.floor(((f.size - at.length) * i) / LOOKS); const { bytesRead } = await file.read(at, 0, at.length, from); h.update(at.subarray(0, bytesRead)); } } finally { await file.close(); }
     return h.digest("hex");
   }, (f) => out.add(f));
   return out;
