@@ -39,14 +39,14 @@ function transferError(e: unknown): string {
   }
   return tr("transfer.failed", { error: String(e instanceof Error ? e.message : e) });
 }
-/** An open tab's chat, picks and runs go to its folder now (its next save would come only after a pause). */
-function flushState(dir: string) {
-  const t = tabOfFolder(dir);
-  if (t) keepRuns(t.id);
-  if (!t || !tabStates.has(t.id)) return;
+/** An open tab's chat, picks and runs go to its folder now (its next save would come only after a pause). What comes back: the runs that cannot be written. */
+function flushState(dir: string): string[] {
+  const t = tabOfFolder(dir), left = t ? keepRuns(t.id) : [];
+  if (!t || !tabStates.has(t.id)) return left;
   clearTimeout(saveTimers.get(t.id));
   saveTimers.delete(t.id);
   writeTabState(t.id);
+  return left;
 }
 
 /** What an export takes (shown in its dialog before the place is asked). */
@@ -72,7 +72,10 @@ async function exportToZip(dir: string, withMemory: boolean, parts: PartChoice[]
   if (r.canceled || !r.filePath) return {};
   const out = /\.zip$/i.test(r.filePath) ? r.filePath : `${r.filePath}.zip`;
   if (projectKey(out).startsWith(projectKey(d) + path.sep)) return { error: tr("transfer.exportInside") };
-  flushState(d);
+  for (let left = flushState(d); left.length && runs !== "none"; left = flushState(d)) { // (else an old question would go along in the place of the answer)
+    const again = await dialog.showMessageBox(win!, { type: "warning", buttons: [tr("main.tryAgain"), tr("common.cancel")], defaultId: 0, cancelId: 1, noLink: true, message: tr("flow.notKept", { title: left.join(", ") }), detail: tr("flow.notKeptWhy") });
+    if (again.response) return {};
+  }
   try {
     const x = await TabArchive.exportTab({ dir: d, out, title, withMemory, parts, runs, homes: agentHomes(), focusVersion: app.getVersion(), onProgress: transferProgress(job) });
     transferFiles.add(out);

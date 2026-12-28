@@ -1667,16 +1667,36 @@ test("what cannot be written down is not gone on with: the next one is called on
   await turn();
   await given(t.id, t.workers[0], 101, { parcel: "Note", text: "first" });
   told.length = 0;
-  safe.writeSafe = (f, text) => { if (f.endsWith("run.json")) throw new Error("the disk is full"); return write(f, text); };
+  let given_, over = false;
+  const full = (f, text) => { if (f.endsWith("run.json")) throw new Error("the disk is full"); return write(f, text); };
+  safe.writeSafe = full;
   try {
-    assert.equal(await run.giveByPerson(t.id, 102, { parcel: "More", text: "longer" }), "");
+    given_ = run.giveByPerson(t.id, 102, { parcel: "More", text: "longer" });
+    given_.then(() => { over = true; });
     await turn();
     run.flowLimits(); // it is looked at again
+    assert.deepEqual([over, run.keepRuns(t.id)], [false, ["x"]]); // the user's words stay where they were written; an export would hold the old question
     assert.deepEqual([told.length, l.unsaved, l.r.calls.at(-1).state], [0, true, "waiting"]);
   } finally { safe.writeSafe = write; }
   run.flowLimits();
   await turn();
   assert.deepEqual([told.length, l.unsaved, l.r.calls.at(-1).state, kept(l).run.givens.length], [1, undefined, "open", 3]);
+  assert.equal(await given_, "");
+  // the last of all: the run stays on view, no other scheme takes its place, and closing the tab asks until it is written
+  await given(t.id, t.workers[0], 103, { parcel: "Note", text: "second" });
+  fs.writeFileSync(path.join(places.tabRoot(t.home), "Other.ts"), fs.readFileSync(path.join(places.tabRoot(t.home), "Notes.ts"), "utf8"));
+  let asked = 0;
+  safe.writeSafe = full;
+  try {
+    given_ = run.giveByPerson(t.id, 104, { parcel: "Ok" });
+    await turn();
+    run.flowClose(t.id, 1);
+    assert.match(run.closeRuns(t.id, [1]), /^Still on view: run 1, "x": what was given last is not written to the disk yet/);
+    assert.match(await run.startRun(t, "Other", "m1", { text: "y", files: [] }), /^Not started: what was given last in "Notes", run 1, is not written/);
+    assert.deepEqual([l.r.state, run.flowNow(t.id).lives.length, kept(l).run.state], ["done", 1, "running"]);
+    run.flowClosed(t.id, false, (title) => { assert.equal(title, "x"); if (++asked === 2) safe.writeSafe = write; return true; });
+  } finally { safe.writeSafe = write; }
+  assert.deepEqual([asked, kept(l).run.state, kept(l).run.givens.at(-1).parcel, await given_], [2, "done", "Ok", ""]);
 });
 
 test("a gate and those who judge blind, in a run: a fact goes back to its author, a word closes it only when it is the user's and to that very remark; one who cannot work is left out", async () => {

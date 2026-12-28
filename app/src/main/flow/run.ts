@@ -196,12 +196,15 @@ function notKept(l: Live, e: unknown) {
   log(`workflow [${l.tab.id}]: the run is not saved: ${e}`);
   if (!l.unsaved) { l.unsaved = true; tell(l, "flow.notSaved", { why: e instanceof Error ? e.message : String(e) }, { quiet: true, chat: true }); }
 }
-/** What is known of the runs at work goes into their folders now, and which one is looked at: the tab is about to be put into an archive. */
-export function keepRuns(id: string) {
+/** What is known of the runs at work goes into their folders now, and which one is looked at: the tab is about to be put into an archive. What comes back: the titles of those that cannot be written. */
+export function keepRuns(id: string): string[] {
   const f = flows.get(id);
-  for (const l of new Set([...atWork(f), ...(f?.lives.filter((x) => x.unsaved) ?? [])])) save(l);
+  for (const l of new Set([...atWork(f), ...unkept(f)])) save(l);
   if (f) tabState(id).flowAt = f.at;
+  return unkept(f).map((l) => l.title);
 }
+/** Runs whose last word is not on the disk: they are held here, and nothing else of them is, until it is. */
+const unkept = (f?: Flow): Live[] => f?.lives.filter((l) => l.unsaved) ?? [];
 /** A path as a run keeps it, from the tab's folder; it may have been written on a computer of another kind. */
 const fromHome = (t: Tab, p: string) => path.resolve(t.home, path.sep === "/" ? p.replace(/\\/g, "/") : p);
 /** A run as its folder keeps it. */
@@ -264,7 +267,7 @@ export async function openFlow(t: Tab, name: string, front = true, stay = false)
   if (!stay) draft.end();
   if (tabs.get(id) !== t || all.last !== no) return draft;
   const now = flows.get(id);
-  if (!now || now.name === name || !atWork(now).length) adopt(t, name, draft, front);
+  if (!now || now.name === name || ![...atWork(now), ...unkept(now)].length) adopt(t, name, draft, front);
   return draft;
 }
 /** A scheme becomes the one that is open in the tab. */
@@ -418,7 +421,8 @@ export function setPlaces(id: string, want: Takes): FlowSlot[] {
 /** The work begins. most: so many calls of the AIs at most; title: what it is about. A string: why it does not. */
 export const startRun = (t: Tab, name: string, by: string, input: { text: string; files: string[] }, most?: number, o: { title?: string } = {}): Promise<Live | string> => { const place = placeNow(t); return inTurn(t.id, () => start(t, name, by, input, most, o, place)); };
 async function start(t: Tab, name: string, by: string, input: { text: string; files: string[] }, most: number | undefined, o: { title?: string }, place: RunPlace): Promise<Live | string> {
-  const was = flows.get(t.id), busy = was && was.name !== name ? atWork(was) : [];
+  const was = flows.get(t.id), busy = was && was.name !== name ? atWork(was) : [], kept_ = was && was.name !== name ? unkept(was) : [];
+  if (kept_.length && !busy.length) return `Not started: what was given last in "${was!.name}", run ${kept_.map((l) => l.r.no).join(", ")}, is not written to the disk yet, Focus goes on trying. Another workflow starts here after that.`;
   if (busy.length) return `"${was!.name}" is at work in this tab, run ${busy.map((l) => l.r.no).join(", ")}: another workflow starts here when that is over. workflow_state shows where it is.`;
   let scheme: Scheme | undefined, dir = "", l: Live | undefined;
   try {
@@ -468,10 +472,13 @@ async function start(t: Tab, name: string, by: string, input: { text: string; fi
     if (!l) { scheme?.end(); if (dir) { melt(frozen(dir)); fs.rmSync(dir, { recursive: true, force: true }); } }
   }
 }
-/** It goes off the view, its files stay. */
+/** It goes off the view, its files stay. One whose last word cannot be written stays on it. */
 function takeOff(f: Flow, l: Live) {
+  if (l.behind) settled(l); else if (l.unsaved) save(l);
+  if (l.unsaved || l.behind) return;
   l.closed = true;
-  if (l.behind) over(l, true); else save(l);
+  save(l);
+  if (l.unsaved) { l.closed = undefined; return; }
   forget(l);
   f.lives = f.lives.filter((x) => x !== l);
   if (f.at === l.r.no) f.at = 0;
@@ -490,6 +497,7 @@ export function flowClose(id: string, no: number) {
   if (!f || !l || !ended(l)) return;
   const here = f.at === no;
   takeOff(f, l);
+  if (f.lives.includes(l)) return show(id);
   if (here) f.at = running(f)[0]?.r.no ?? 0;
   show(id);
 }
@@ -1283,6 +1291,8 @@ export async function giveByPerson(id: string, call: number, g: FlowAnswer): Pro
   if (!l || !c) return tr("flow.over");
   if (whoOf(l, c) !== "" || c.state === "done") return tr("flow.answered");
   const why = await take(l, c, g);
+  while (!why && l.unsaved && flows.get(id)?.lives.includes(l)) await sleep(300); // (their words stay where they wrote them until they are on the disk)
+  if (!why && l.unsaved) return tr("flow.notKept", { title: l.title });
   if (!why) setTimeout(() => follow(l), FOLLOW_MS).unref?.();
   return why;
 }
@@ -1397,6 +1407,7 @@ function over(l: Live, end: boolean) {
   for (const m of l.workers.values()) { m.inbox = []; if (end) stopMember(m); m.gone = true; } // (nothing starts it again)
   log(`workflow [${l.tab.id}]: run ${l.r.no} is ${l.r.state}`);
   save(l);
+  if (l.unsaved) l.timer = setInterval(() => { save(l); if (!l.unsaved) clearInterval(l.timer); }, LOOK_MS);
   if (l.r.state === "done") tidyUp(l);
   if (end) for (const x of (flows.get(l.tab.id)?.lives ?? []).filter(ended).sort((a, b) => (b.r.endAt ?? 0) - (a.r.endAt ?? 0)).slice(WITH_CONSOLES)) if (x.workers.size) forget(x);
   show(l.tab.id);
@@ -1420,16 +1431,18 @@ export function closeRuns(id: string, runs: number[]): string {
   const all = [...new Set(runs)].map((no) => ({ no, l: f.lives.find((x) => x.r.no === no) })), gone = all.flatMap(({ l }) => (l && ended(l) ? [l] : []));
   const on = all.flatMap(({ l }) => (l && !ended(l) ? [l] : [])), none = all.flatMap(({ no, l }) => (l ? [] : [no]));
   for (const l of gone) flowClose(id, l.r.no);
-  return [gone.length ? `Off the view: ${gone.map(said).join("; ")}. Their files stay in workflow/runs.` : "", on.length ? `Not over yet, so left as they are: ${on.map(said).join("; ")}. workflow_stop(run) ends one first, if the user wants that.` : "",
+  const stays = gone.filter((l) => f.lives.includes(l)), off = gone.filter((l) => !stays.includes(l));
+  return [off.length ? `Off the view: ${off.map(said).join("; ")}. Their files stay in workflow/runs.` : "", stays.length ? `Still on view: ${stays.map(said).join("; ")}: what was given last is not written to the disk yet, Focus goes on trying.` : "", on.length ? `Not over yet, so left as they are: ${on.map(said).join("; ")}. workflow_stop(run) ends one first, if the user wants that.` : "",
     none.length ? `Not on view: ${none.join(", ")}.` : ""].filter(Boolean).join(" ");
 }
-/** The tab closes, its AIs are stopped there. atQuit: Focus closes with it, what was at work goes on by itself once Focus is open again. */
-export function flowClosed(id: string, atQuit = false) {
+/** The tab closes, its AIs are stopped there. atQuit: Focus closes with it, what was at work goes on by itself once Focus is open again. again: asks the user, when the last word of a run cannot be written, whether to try once more. */
+export function flowClosed(id: string, atQuit = false, again: (title: string) => boolean = () => false) {
   const f = flows.get(id);
   if (!f) return;
   const work = atWork(f);
   for (const l of f.lives) if (l.unsaved && !work.includes(l)) { if (l.behind) over(l, false); else save(l); } // (what came to its end and could not be written yet)
   for (const l of work) { cut(l.r); l.sleeps = atQuit || undefined; l.woke = undefined; over(l, false); }
+  for (const l of f.lives) { while (l.unsaved && again(l.title)) save(l); clearInterval(l.timer); }
   if (tabState(id).flowAt !== f.at) { tabState(id).flowAt = f.at; saveTabState(id); }
   closeWatch(f);
   flows.delete(id);

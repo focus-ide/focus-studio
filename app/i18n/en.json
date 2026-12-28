@@ -1192,6 +1192,8 @@
   "flow.notReady": "The program of {who} does not come up: its console shows why.",
   "flow.notFree": "{who} does not end the former turn, a stop did not help.",
   "flow.codeFailed": "Workflow \"{name}\": {square} - the task went out without what the scheme's code adds to it. {why}",
+  "flow.notKept": "What was given last in the run “{title}” could not be written to the disk.",
+  "flow.notKeptWhy": "There may be no room on the disk. Free some and try again: without this the export would hold the run as it was before the answer.",
   "flow.notSaved": "Workflow \"{name}\": the record of the run is not saved. {why}",
   "flow.earlier": "from an earlier round",
   "flow.joinMissing": "No answer from: {who}. To sum up the remarks one answer of everyone who checks is needed.",

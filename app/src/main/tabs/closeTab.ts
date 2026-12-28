@@ -39,15 +39,9 @@ function forgetTab(id: string) {
 
 /** The chat's last messages are on the disk before the tab goes. When they cannot be written (a full disk) the person hears so
  *  and may make room; it is their word to lose them. */
-function keepChat(id: string, title: string) {
-  while (!keptNow(id)) {
-    const r = dialog.showMessageBoxSync({
-      type: "warning", buttons: [tr("main.tryAgain"), tr("main.closeUnsaved")], defaultId: 0, cancelId: 0, noLink: true,
-      message: tr("main.chatNotSaved", { title }), detail: tr("main.chatNotSavedWhy"),
-    });
-    if (r === 1) return;
-  }
-}
+function keepChat(id: string, title: string) { while (!keptNow(id) && tryAgain(tr("main.chatNotSaved", { title }))) { /* once more */ } }
+/** false: it is their word to lose it. */
+const tryAgain = (message: string) => dialog.showMessageBoxSync({ type: "warning", buttons: [tr("main.tryAgain"), tr("main.closeUnsaved")], defaultId: 0, cancelId: 0, noLink: true, message, detail: tr("main.chatNotSavedWhy") }) !== 1;
 
 /** Closing a tab: its AIs stop, its chat is written, its folder stays (it can be opened again). Branch copies in it go when
  *  they hold nothing uncommitted or unpushed; otherwise the person is asked. Those they keep that lie in its folder are returned.
@@ -55,7 +49,7 @@ function keepChat(id: string, title: string) {
 export async function closeTab(id: string, atQuit = false, whole = false): Promise<LeftCopy[]> {
   const tab = tabs.get(id), left: LeftCopy[] = [];
   if (!tab) return left;
-  flowClosed(id, atQuit);
+  flowClosed(id, atQuit, (title) => tryAgain(tr("flow.notKept", { title })));
   const pids = [...tab.members, ...(tab.workers ?? [])].flatMap(stopMember), talked = tab.members.some((m) => m.session && (m.kind !== "claude" || sessionExists(m.session, m.sub)));
   const empty = !atQuit && !talked && !!tabStates.get(id) && homeEmpty(tab.home, tabState(id));
   savedTabs.set(id, { key: id, home: tab.home, title: titleOf(tab), skin: tab.skin });
