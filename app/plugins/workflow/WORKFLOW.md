@@ -152,7 +152,7 @@ The file has one `export default (flow) => { ... }`: no `import`, not `async`. I
   bare "Good" comes: what is it about? An AI's square needs it for what it should have at hand again, such as the task and its own last work.
   What is older than the work it stands beside is marked as from an earlier round. `block.all(reply)` in `shows` puts everything given under that name there, not the last alone;
   what is chosen there is chosen from the newest.
-- The user may be away: `block.person.does("Accepts", { shows: [patch], wait: "12h", then: later })`: without an answer for so long the bare parcel [later] goes on by itself. Their square shows how much time is left and what goes then.
+- The user may be away: `block.person.does("Accepts", { shows: [patch], wait: "12h", then: later })`: without an answer for so long the bare parcel [later] goes on by itself. Their square shows how much time is left and what goes then. Once they have begun to answer (words, a file, a choice that is not sent yet) the time stands still. What the time decided is told as that, not as their word.
 - What the user has written, marked on a picture or attached at their square goes along with any button they press, a bare parcel too: its `text` and the files beside it reach the next participants as the user's words.
 
 ## Where an AI lives
@@ -533,7 +533,7 @@ const builds = block.code.does("builds the page", {
 - **How many AIs work at once**, over all the runs of the tab, is counted by program: 3 ChatGPT, 3 Claude, 3 Gemini and 2 programs of the scheme's own squares when nobody said another number; `workflow_places(chatgpt, claude, gemini, programs)`
   changes it, without numbers it tells how it stands. A square takes a place for each of its AIs while they work, all of them or none, and gives them back with its parcel; what waits for the user takes none. Who finds no place waits, and whoever
   asked first goes first.
-  - With less than 2 GB of memory free on the computer a call that would only work beside others waits too, and begins by itself; what goes alone always goes, with all the AIs it needs.
+  - With less than 2 GB of memory free on the computer a call that becomes due while others are at work waits too, and begins by itself. What becomes due while nobody is at work always goes: all such calls together, each with all the AIs it needs.
   - A participant near the usage limit of its account is told to bring its call to an end, then stopped, then switched off, at the same percents as the AIs of the chat; it goes on with the call when the limit renews.
   - `workflow_open` says what one run needs at its peak. An AI lives in its block and in all that lies inside of it, so those of the blocks around count together with a block's own: a ChatGPT in the outer block and two in a stage are 3.
   - "Let three of them work in parallel": the peak of one run times 3, for every program. Is that a lot for the user's computer or their limits (each AI is a program of its own, and each spends a subscription), tell them the numbers and ask before

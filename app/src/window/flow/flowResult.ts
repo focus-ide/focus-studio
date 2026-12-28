@@ -19,7 +19,7 @@ const GONE_MS = 1500;
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l5 5L20 6"/></svg>';
 
 const wayText = (x: Step) => [x.rounds > 1 ? t("flow.roundsN", { n: x.rounds }) : "", x.picked ? t("flow.pickedOf", { nos: x.picked.nos.map((n) => `№${n}`).join(", "), all: x.picked.of }) : "",
-  x.returned ? `${t("flow.sentBack", { n: x.returned })}${x.said ? `: «${x.said.length > 90 ? `${x.said.slice(0, 90).trimEnd()}…` : x.said}»` : ""}` : "", x.over ? t("flow.afterAll") : ""].filter(Boolean).join(", ") || t("flow.once");
+  x.returned ? `${t("flow.sentBack", { n: x.returned })}${x.said ? `: «${x.said.length > 90 ? `${x.said.slice(0, 90).trimEnd()}…` : x.said}»` : ""}` : "", x.over ? t("flow.afterAll") : "", x.term ? t("flow.byTerm") : ""].filter(Boolean).join(", ") || t("flow.once");
 
 export class ResultBox {
   readonly el = h("section", "flow-result");

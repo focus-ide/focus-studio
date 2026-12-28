@@ -1646,6 +1646,18 @@ test("the result: the work that was accepted, what else was made as it was last,
   assert.equal(main(MADE), "Model");
   assert.equal(main(MADE.replace('"looks", { shows: [model] }', '"looks", { shows: [model], main: shots }')), "Shots");
   assert.equal(lastWords(s, r, o.items[0].given).length, 2);
+  // a mere sign of one who checks: about the work that came to them, or that the word which came speaks of, not about what they are shown beside it, nor what is hidden
+  const { judgedAt, sameAgain } = await import("../out/window/flow/flowOutcome.js");
+  const KEY = `const task = block.input("Task", { text: true }), key = block.parcel("Key", { text: true, hidden: true }), poster = block.parcel("Poster", { files: 1 }), fine = block.parcel("Fine", { text: true }), no = block.parcel("No", { text: true }), ok = block.parcel("Ok");
+  const ann = block.ai("codex", { name: "Ann", prompt: "x" }), bob = block.ai("claude", { name: "Bob", prompt: "x" }), cid = block.ai("claude", { name: "Cid", prompt: "x" });
+  const plans = cid.does("plans"), draws = ann.does("draws"), first = bob.does("looks", { shows: [key] }), then = cid.does("weighs", { shows: [key] });
+  block.arrow(block.start, plans, task); block.arrow(plans, draws, key); block.arrow(draws, first, poster); block.arrow(first, then, fine); block.arrow(first, draws, no, { rounds: 3, then: then }); block.arrow(then, draws, no, { rounds: 3, then: block.end }); block.arrow(then, block.end, ok);`;
+  const x = scheme(KEY).scheme, y = begin(x, 1, { text: "t", files: [] }, 1), put = (no) => [{ name: `${no}.png`, kind: "image", size: 5, print: "same", path: path.join(tmp, "k", `${no}.png`) }];
+  const go = (parcel, files = [], text = "w") => { const c = toAsk(x, y)[0]; c.state = "open"; give(x, y, c, { parcel, files, text }, 1); return judgedAt(x, y, c)?.parcel; };
+  go("Key"); go("Poster", put(1));
+  assert.equal(go("No"), "Poster"); go("Poster", put(2));
+  assert.deepEqual([go("Fine"), go("Ok", [], "")], ["Poster", "Poster"]);
+  assert.deepEqual(y.givens.filter((g) => g.parcel === "Poster").map((g) => sameAgain(y, g)), [false, true]);
   assert.match(errors(scheme(MADE.replace('"looks", { shows: [model] }', '"looks", { main: "Shots" }')))[0].text, /does, main: a parcel is needed/);
   assert.match(errors(scheme(`${MADE} block.result({ main: "Model" });`))[0].text, /block\.result, main: a parcel is needed/);
 });
@@ -1959,8 +1971,32 @@ test("the time for an answer: anew after the computer slept; what is not taken t
     const [again] = run.flowNow("late1").lives, c2 = again.r.calls[0];
     run.flowLimits();
     assert.deepEqual([c2.state, c2.term.from > now() + 11 * 3600_000], ["open", true]);
-    assert.equal(await run.giveByPerson("late1", c2.id, { parcel: "Late" }), "");
-    assert.equal(again.r.state, "done");
+    // the user has begun to answer: the time stands, over a restart too; what they had is taken back: it begins anew, and decides at last
+    const wait = (c, min) => { c.term.from -= min * 60_000; }; // (a leap of the clock would be a computer that slept)
+    run.answerBegun("late1", c2.id, true);
+    wait(c2, 40);
+    run.flowLimits();
+    await turn();
+    assert.deepEqual([c2.state, c2.term.held], ["open", true]);
+    run.flowClosed("late1", true);
+    await reopened(t);
+    const [last] = run.flowNow("late1").lives, c3 = last.r.calls[0];
+    wait(c3, 40);
+    run.flowLimits();
+    await turn();
+    assert.deepEqual([c3.state, c3.term.held], ["open", true]);
+    run.answerBegun("late1", c3.id, false);
+    wait(c3, 29);
+    run.flowLimits();
+    await turn();
+    assert.deepEqual([c3.state, c3.term.held], ["open", undefined]);
+    wait(c3, 2);
+    run.flowLimits();
+    for (let i = 0; i < 50 && last.r.state !== "done"; i++) await turn();
+    assert.deepEqual([last.r.state, last.r.givens.at(-1).parcel, last.r.givens.at(-1).term], ["done", "Late", true]);
+    assert.match(chat().at(-1), /the time is over, \[Late\] is chosen/);
+    const { outcomeOf } = await import("../out/window/flow/flowOutcome.js");
+    assert.equal(outcomeOf(last.s, last.r).steps[0].term, true);
   } finally { Date.now = now; }
 });
 

@@ -9,6 +9,8 @@ export interface FlowApi extends FlowPartsApi, AttachApi, VoiceApi {
   flowGet(id: string, seen: boolean): Promise<FlowShot | undefined>;
   /** The user's answer at their square: "" when it was taken, else why not. */
   flowGive(id: string, call: number, a: FlowAnswer): Promise<string>;
+  /** Something of their answer lies at the square of a call and is not sent yet, or nothing does any more. */
+  flowBegun(id: string, call: number, begun: boolean): void;
   /** no: the run they were asked about. */
   flowStop(id: string, no: number): void;
   /** Which run is looked at, 0: the scheme; a run that is over goes off the view. */

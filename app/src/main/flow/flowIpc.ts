@@ -4,7 +4,7 @@ import type { FlowAnswer, FlowFate, FlowLet, FlowPut, FlowSlot } from "../../flo
 import { inFolder } from "../core/folders";
 import { tabs } from "../tabs/tabs";
 import { prepareOwn } from "./places";
-import { cutCalls, flowClose, flowHold, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, sayByPerson, setPlaces, stopRun, tellByPerson } from "./run";
+import { answerBegun, cutCalls, flowClose, flowHold, flowPast, flowSeen, flowShot, flowShow, giveByPerson, letByPerson, resumeRun, sayByPerson, setPlaces, stopRun, tellByPerson } from "./run";
 
 /** Files put beside the user's words, as the window tells of them. */
 const puts = (v: unknown): FlowPut[] => (Array.isArray(v) ? v as FlowPut[] : []).map((f) => ({ path: String(f?.path ?? ""), ...(Number(f?.sec) > 0 ? { sec: Number(f.sec) } : {}),
@@ -16,6 +16,7 @@ export function registerFlowIpc() {
   ipcMain.handle("flow-give", (_e, id: string, call: number, a: FlowAnswer) => giveByPerson(String(id), Number(call), {
     parcel: String(a?.parcel ?? ""), text: String(a?.text ?? ""), files: (a?.files ?? []).map(String), picked: (a?.picked ?? []).map(Number), along: puts(a?.along),
   }));
+  ipcMain.on("flow-begun", (_e, id: string, call: number, begun: boolean) => answerBegun(String(id), Number(call), !!begun));
   ipcMain.handle("flow-say", (_e, id: string, no: number, square: string, call: number | undefined, text: string, files: unknown) =>
     sayByPerson(String(id), Number(no), String(square), call === undefined ? undefined : Number(call), String(text ?? ""), puts(files)));
   // to all who work in these runs; a remark is let be, or taken up again

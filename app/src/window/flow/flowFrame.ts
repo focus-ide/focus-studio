@@ -16,7 +16,7 @@ import { CaseBox, programNodes } from "./flowCase.js";
 import { CopyTabs } from "./flowCopies.js";
 import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./flowHomes.js";
 import { across, CLEAR, type Door, down, type FlowLine, type FlowPlan, type HeadLine, OPEN_WIDE, wire } from "./flowLayout.js";
-import { Drafts } from "./flowDrafts.js";
+import { type Draft, Drafts } from "./flowDrafts.js";
 import { along, ease, Fold, type Moving } from "./flowMoves.js";
 import { focusMark, givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, thingPicture, took } from "./flowParts.js";
 import { panByHand } from "../pan.js";
@@ -30,6 +30,8 @@ import { hearLine, TellStrip } from "./flowTell.js";
 
 /** The scheme is not drawn smaller than that: it is scrolled then. */
 const LEAST = 0.68;
+/** So long a step that comes into view is held to while everything is still drawn anew. */
+const SOUGHT_MS = 1200;
 /** A scheme inside of a square is drawn smaller. */
 const INSIDE = 0.84;
 /** Around what is inside of a stage; the least width of one; its head; where those who live in it stand under that, and the way from them. */
@@ -108,6 +110,8 @@ export class FlowFrame {
   /** The stage whose head keeps its place in the view while the heights change, or comes into it (bring); what is done when they have changed. */
   private still?: { of: string; at: number; bring: boolean; from?: number };
   private settled?: () => void;
+  /** The user's step that is coming into view: what is drawn anew meanwhile, its pictures as they load, does not stop it half way. */
+  private sought?: { until: number; show: () => void };
   private frame = 0;
   /** Places the parts of the drawing by their heights as they are now. */
   private place: () => void = () => undefined;
@@ -132,8 +136,8 @@ export class FlowFrame {
   constructor(private readonly id: string, home: string, private readonly page: HTMLElement, private readonly api: FlowApi) {
     this.drafts = new Drafts(home);
     this.stopBtn.addEventListener("click", () => {
-      const no = this.shot?.run?.no;
-      if (no) void confirmYesNo(t("flow.stopQ"), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id, no); });
+      const no = this.shot?.run?.no, name = this.shot?.copies.find((c) => c.no === no)?.title ?? this.shot?.name ?? "";
+      if (no) void confirmYesNo(t("flow.stopQ", { name }), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id, no); });
     });
     this.goOnBtn.addEventListener("click", () => void this.goOn());
     const nameBox = h("span", "flow-namebox");
@@ -145,6 +149,7 @@ export class FlowFrame {
     this.kase = new CaseBox(id, page, api, { let: this.letBe, drafts: this.drafts, who: (names, square) => this.named(names, square), goTo: (square) => this.goTo(square), close: () => this.showCase(false) });
     this.root.append(this.head, this.copies.root, this.strip.root, this.faults, this.scroll, this.strip.card, this.kase.root, this.aside);
     panByHand(this.scroll);
+    for (const e of ["wheel", "pointerdown", "keydown"]) this.scroll.addEventListener(e, () => { this.sought = undefined; }, { passive: true, capture: true });
     this.scroll.addEventListener("scroll", () => { this.last = this.eye; }, { passive: true });
     new ResizeObserver(() => { this.root.style.setProperty("--under", `${this.strip.root.offsetTop + this.strip.root.offsetHeight}px`); }).observe(this.strip.root);
     new ResizeObserver(() => { if (!this.shown) return; if (Math.abs(this.scroll.clientWidth - this.wide) > 1) this.draw(); else if (!this.stale) this.place(); }).observe(this.scroll);
@@ -220,10 +225,16 @@ export class FlowFrame {
       return [{ key, name: all.length > 1 ? `${c.title}: ${w.what}` : w.what, paths: new Set(givens.filter((g) => names.has(g.parcel)).flatMap((g) => g.files.map((f) => f.path))),
         next: (you ? you.marks : notes.reduce((n, r) => n + r.marks, 0)) + 1, count: you ? you.remarked : notes.length, put: (r) => {
           if (you) return you.remark(r);
-          this.drafts.set(key, { ...was, text: withLine(was.text ?? "", r.line), files: [...was.files ?? [], { path: r.path }], remarks: [...notes, r] });
+          this.keepAnswer(key, w.call, { ...was, text: withLine(was.text ?? "", r.line), files: [...was.files ?? [], { path: r.path }], remarks: [...notes, r] });
           return true;
         } }];
     }));
+  }
+  /** What the user has written at a step and not sent: its time stands from the first of it on. */
+  private keepAnswer(key: string, call: number, d?: Draft) {
+    const was = this.drafts.has(key);
+    this.drafts.set(key, d);
+    if (this.drafts.has(key) !== was) this.api.flowBegun(this.id, call, !was);
   }
   private yours(): { q: FlowSquare; c: FlowCall; s: FlowScheme; r: FlowRun; sub?: FlowSub }[] {
     const s = this.shot?.scheme, r = this.shot?.run;
@@ -258,6 +269,7 @@ export class FlowFrame {
     this.drawHead();
     this.fit();
     this.keepHeld();
+    if (moved) for (const x of open) this.you.get(key(x.c))?.rest();
     if (moved) {
       this.look(back?.eye);
       if (this.shown && !matchMedia("(prefers-reduced-motion: reduce)").matches) this.canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
@@ -265,6 +277,7 @@ export class FlowFrame {
     if ((fresh || (moved && unseen)) && this.shown) {
       const show = () => { // one that is higher than the view, from its beginning
         const el = this.canvas.querySelector<HTMLElement>(".flow-sq.wait");
+        this.sought ??= { until: Date.now() + SOUGHT_MS, show };
         if (el) this.bring(el, el.getBoundingClientRect().height > this.scroll.clientHeight - this.covered ? "start" : "center");
       };
       if (this.moving.size) this.settled = show; else show();
@@ -707,13 +720,26 @@ export class FlowFrame {
     el.append(...all.map((x) => this.oval(x)));
     return el;
   }
-  /** While a run goes on: whose program is open now, who has done its part, who was not called yet. */
+  /** The seats of a run that were called, and those whose call waits for a place or for memory. */
+  private get calledNow(): { asked: Set<string>; waits: Set<string> } {
+    const asked = new Set<string>(), waits = new Set<string>(), s = this.shot?.scheme, r = this.shot?.run;
+    const walk = (s_: FlowScheme, calls: FlowCall[], q?: FlowSquare, x?: FlowSub) => { for (const c of calls) {
+      const own = s_.squares.find((y) => y.id === c.square);
+      if (own?.each) { for (const sub of c.subs ?? []) walk(own.each.scheme, sub.run?.calls ?? [], own, sub); continue; }
+      if (own) for (const hand of this.castAt(own, c, q && x && { id: q.id, s: s_, key: x.key, by: x.by })) { if (c.askedAt) asked.add(hand?.seat); else if (c.state === "waiting" && c.place) waits.add(hand?.seat); }
+    } };
+    if (s && r) walk(s, r.calls);
+    return { asked, waits };
+  }
+  /** While a run goes on: whose program is open now, who has done its part, who waits to begin, who was not called yet. */
   private tellOvals() {
+    const { asked, waits } = this.calledNow;
     for (const { el, hand } of this.ovals) {
       const w = this.shot?.run?.state === "running" ? this.shot.workers[hand.seat] : undefined, on = !!w && !!this.states.get(w.id)?.running;
       el.classList.toggle("alive", on);
-      el.classList.toggle("past", !!w && !on);
-      el.title = !w ? "" : t(on ? "flow.aiAlive" : "flow.aiPast");
+      const past = !!w && !on && asked.has(hand.seat);
+      el.classList.toggle("past", past && !waits.has(hand.seat));
+      el.title = on ? t("flow.aiAlive") : this.shot?.run?.state === "running" && waits.has(hand.seat) ? t("flow.aiWaits") : past ? t("flow.aiPast") : "";
     }
   }
 
@@ -761,7 +787,8 @@ export class FlowFrame {
     if (!q.who && on.state === "open") {
       const key = `${r!.no}.${on.id}`;
       let y = this.you.get(key);
-      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on, this.drafts.get(key), (d) => this.drafts.set(key, d)); this.you.set(key, y); } else y.renew(on);
+      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on, this.drafts.get(key), (d) => this.keepAnswer(key, on.id, d)); this.you.set(key, y); } else y.renew(on);
+      if (q.wait && !!on.term?.held !== this.drafts.has(key)) this.api.flowBegun(this.id, on.id, this.drafts.has(key)); // (it came by an archive, or was begun before Focus was closed)
       y.onSize = () => this.fit();
       y.points(this.at, this.pointsOf(on.id), { let: this.letBe, drafts: this.drafts, by: (who) => this.named([who]).nodes });
       el.classList.add("wait");
@@ -771,10 +798,10 @@ export class FlowFrame {
       return el;
     }
     const line = h("div", "flow-doing"), shows: HTMLElement[] = [], talk = el.querySelector(".flow-talk");
-    if (on.trouble) { el.classList.add("stuck"); line.textContent = on.trouble.k === "limit" ? t("flow.limitTill", { time: on.trouble.text }) : t("flow.standsWhy", { why: on.trouble.text }); line.title = on.trouble.text; }
+    if (on.trouble) { el.classList.add("stuck"); line.textContent = on.trouble.k === "limit" ? t("flow.limitTill", { time: on.trouble.text }) : t("flow.standsWhy", { why: on.trouble.text }); line.title = on.trouble.text; if (on.trouble.k !== "limit") shows.push(h("div", "flow-mends", this.shot!.leads ? t("flow.mends", { who: this.shot!.leads }) : t("flow.mendsNone"))); }
     else if (on.place?.kind === "memory" || on.queue?.free !== undefined) line.append(h("span", "flow-soon", waitsFor("memory", on.place?.free ?? on.queue?.free)), ` ${t("flow.beginsItself")}`);
     else if (q.code && on.state !== "waiting") { el.classList.add("busy"); line.textContent = on.queue ? waitsFor("program") : t("flow.computes"); }
-    else if (on.state === "waiting") line.textContent = on.place ? waitsFor(on.place.kind) : t("flow.queued");
+    else if (on.state === "waiting") { const late = cast.filter((n) => { const st = this.states.get(this.shot!.workers[n.seat]?.id ?? ""); return !!st?.running && st.state === "busy"; }).map((n) => this.called(n)); line.textContent = on.place ? waitsFor(on.place.kind) : late.length ? t("flow.lastTurn", { who: late.join(", ") }) : t("flow.queued"); }
     else {
       el.classList.add(cast.some((n) => this.asking.has(this.shot!.workers[n.seat]?.id ?? "")) ? "asks" : "busy");
       for (const n of cast) {
@@ -901,6 +928,7 @@ export class FlowFrame {
     this.draw();
     if (marked?.[0].isConnected && marked[2].isConnected) s!.setBaseAndExtent(...marked);
     this.look(eye);
+    if (this.sought && Date.now() < this.sought.until) this.sought.show(); else this.sought = undefined;
     for (const [x, y] of lines) x.scrollTop = y;
     if (at?.isConnected && at !== document.activeElement && this.canvas.contains(at)) { at.focus({ preventScroll: true }); if (sel) (at as HTMLTextAreaElement).setSelectionRange(...sel); }
   }

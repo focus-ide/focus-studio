@@ -7,8 +7,8 @@ import { cameOut, type Stage, stagesOf } from "./flowStages.js";
 /** One thing to look at: a file, a model with all that belongs to it (file: the one it is shown by), or the words of a parcel. stale: newer work was made since and did not come as far. */
 export interface Item { parcel: string; label: string; given: FlowGiven; file?: FlowFile; thing?: Thing<FlowFile>; stale?: true }
 /** A part of the way: a stage, or a square of the user when there are none. rounds: how often its work was done; picked: which of how many the
- *  user chose; returned: how often they sent the work back, said: with what words the last time; over: the checks were out of rounds. */
-export interface Step { name: string; rounds: number; picked?: { nos: number[]; of: number }; returned: number; said?: string; over?: true }
+ *  user chose; returned: how often they sent the work back, said: with what words the last time; over: the checks were out of rounds; term: the user did not answer in time and it went on by itself. */
+export interface Step { name: string; rounds: number; picked?: { nos: number[]; of: number }; returned: number; said?: string; over?: true; term?: true }
 export interface Outcome { items: Item[]; steps: Step[]; words: { q: FlowSquare; given: FlowGiven }[]; calls: number; ms: number }
 
 /** What a run is about, for its result: the beginning of the task's words. */
@@ -44,6 +44,12 @@ function workAt(s: FlowScheme, r: FlowRun, c: FlowCall, seen = new Set<number>()
   const works = before.sort((a, b) => b.no - a.no).flatMap((x) => workOf(s, r, x, seen) ?? []), of = (kind: string) => works.find((x) => x.files.some((f) => f.kind === kind));
   return of("model") ?? of("video") ?? works.find((x) => x.files.length) ?? works[0];
 }
+/** What one who checks has decided upon: the work that came to them, or that the word which came speaks of; what they are only shown beside it after that. What is hidden does not stand before another. */
+export function judgedAt(s: FlowScheme, r: Pick<FlowRun, "givens" | "calls" | "above">, c: FlowCall): FlowGiven | undefined {
+  const of = (nos: number[]) => nos.flatMap((no) => r.givens.find((x) => x.no === no) ?? r.above?.find((x) => x.no === no) ?? []).flatMap((x) => workOf(s, r as FlowRun, x) ?? []);
+  const all = [...of(c.came.map((x) => x.given)), ...of(c.shows)];
+  return all.find((x) => !content(s, x.parcel)?.hidden) ?? all[0];
+}
 /** What a square of the user is to decide upon: the parcel it names, else the work that came to it, or that the word which came speaks of. */
 export function mainAt(s: FlowScheme, r: FlowRun, q: FlowSquare, c: FlowCall): FlowGiven | undefined {
   const all = [...c.came.map((x) => x.given), ...c.shows], mains = q.main ? [...(r.above ?? []), ...r.givens].filter((g) => g.parcel === q.main) : [], named = mains.filter((g) => all.includes(g.no)).at(-1) ?? mains.at(-1);
@@ -57,6 +63,12 @@ export function lastWords(s: FlowScheme, r: FlowRun, but?: FlowGiven): Outcome["
     .sort((a, b) => b.given.no - a.given.no).filter((x, i, l) => l.findIndex((y) => y.q.who === x.q.who) === i);
 }
 
+/** The very files of the round before: they were given again as they are. */
+export function sameAgain(r: Pick<FlowRun, "givens">, g: FlowGiven): boolean {
+  const was = r.givens.filter((x) => x.parcel === g.parcel && x.from === g.from && x.no < g.no).at(-1), prints = (x: FlowGiven) => x.files.map((f) => f.print ?? "").sort();
+  return !!was && !!g.files.length && was.files.length === g.files.length && [...was.files, ...g.files].every((f) => f.print) && prints(was).join() === prints(g).join();
+}
+
 const RANK = ["model", "video", "image", "audio", "any", "code"];
 const byKind = (l: Thing<FlowFile>[]) => [...l].sort((a, b) => RANK.indexOf(a.main.kind) - RANK.indexOf(b.main.kind));
 /** A parcel's things, a model with its formats and pictures is one; the words of one without files. picked: which numbers they had where they were chosen from. */
@@ -64,7 +76,7 @@ function thingsOf(r: FlowRun, g: FlowGiven): Item[] {
   const from = g.of === undefined ? undefined : r.givens.find((x) => x.no === g.of), nos = new Map(from?.files.map((f, i) => [f.path, i + 1]) ?? []);
   if (!g.files.length) return g.text ? [{ parcel: g.parcel, label: g.parcel, given: g }] : [];
   const all = thingsIn(g.files);
-  return byKind(all).map((thing) => ({ parcel: g.parcel, given: g, file: thing.main, thing, label: nos.has(thing.main.path) ? `${g.parcel} №${nos.get(thing.main.path)}` : all.length === 1 ? g.parcel : (thing.files.length === 1 && thing.main.role) || thing.name }));
+  return byKind(all).map((thing) => ({ parcel: g.parcel, given: g, file: thing.main, thing, label: nos.has(thing.main.path) ? `${g.parcel} №${nos.get(thing.main.path)}` : all.length === 1 ? g.parcel : (thing.files.length === 1 && thing.main.role) || (/^[\d\s._-]+$/.test(thing.name) ? `${g.parcel} ${thing.name}` : thing.name) }));
 }
 
 /** Which parcels make up the result besides the main one, when the scheme does not say: what was made last under each name. Not among them: the
@@ -94,7 +106,7 @@ function step(s: FlowScheme, r: FlowRun, name: string, squares: FlowSquare[], st
   const own = r.givens.filter((g) => users.has(g.from)), sent = own.filter((g) => s.arrows.some((a) => a.from === g.from && a.parcel === g.parcel && a.back && !a.context));
   const chosen = own.filter((g) => content(s, g.parcel)?.pick && !content(s, g.parcel)?.revise).at(-1), picked = chosen && nosOf(r, chosen);
   const said = sent.map((g) => g.text.trim()).filter(Boolean).at(-1);
-  return { name, rounds: Math.max(...calls.filter((c) => !users.has(c.square) || !stage).map((c) => c.n), 1), ...(picked ? { picked } : {}), returned: sent.length, ...(said ? { said } : {}), ...(stage && cameOut(stage, s, r)?.over ? { over: true as const } : {}) };
+  return { name, rounds: Math.max(...calls.filter((c) => !users.has(c.square) || !stage).map((c) => c.n), 1), ...(picked ? { picked } : {}), returned: sent.length, ...(said ? { said } : {}), ...(stage && cameOut(stage, s, r)?.over ? { over: true as const } : {}), ...(own.at(-1)?.term ? { term: true as const } : {}) };
 }
 
 const aiCalls = (s: FlowScheme, l: FlowCall[]): number => l.reduce((n, c) => {

@@ -204,6 +204,7 @@ b.flow-what { font-weight: 600; }
 .flow-sq.team .flow-show { margin-left: 0; }
 .flow-show:hover { filter: brightness(1.08); }
 .flow-show:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flow-mends { padding-left: 35px; color: var(--text-dim); font-size: 12.5px; line-height: 1.35; } .flow-sq.team .flow-mends { padding-left: 0; }
 .flow-sq.stuck .flow-doing { color: color-mix(in srgb, var(--warn) 85%, var(--text-strong)); }
 .flow-sq.busy, .flow-sq.wait { border-width: 2px; box-shadow: 0 0 22px color-mix(in srgb, var(--m-line) 55%, transparent); }
 .flow-sq.busy { border-color: color-mix(in srgb, var(--m-line) 78%, var(--text-strong)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--m-line) 26%, transparent), 0 0 30px color-mix(in srgb, var(--m-line) 78%, transparent); }

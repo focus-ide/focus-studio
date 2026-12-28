@@ -15,12 +15,14 @@ import type { FlowApi } from "./flowApi.js";
 import type { AddedFile, Draft } from "./flowDrafts.js";
 import { FlowField } from "./flowField.js";
 import { handAt } from "./flowHomes.js";
-import { lastWords, mainAt } from "./flowOutcome.js";
+import { lastWords, mainAt, sameAgain } from "./flowOutcome.js";
 import { RemarkList, type RemarkDeeds } from "./flowRemarks.js";
 import { filesBox, fileTile, fileTiles, openSkins, openThing, packOf, seeRow, sign, thingPicture, took } from "./flowParts.js";
 
 /** The rows the user has opened, by the square and the parcel: they are open the next time too. */
 const ROWS = "flow.rows", MOST_ROWS = 200;
+/** So long the buttons of a step that has just come into view take no click: it may be the second one of a hand that answered another. */
+const CALM_MS = 700;
 /** Small pictures in a folded row; the letters of a checker's word that are seen. */
 const MINI = 4, WORD = 56;
 
@@ -32,6 +34,9 @@ export class PersonSquare {
   private readonly field?: FlowField;
   private readonly note = h("div", "flow-why");
   private busy = false;
+  private calm = 0;
+  /** Of these parcels the only file is chosen by itself: that is no answer yet. */
+  private readonly only = new Set<string>();
   /** It was given: nothing of it is kept as a draft any more. */
   private gone = false;
   private clock = 0;
@@ -45,6 +50,7 @@ export class PersonSquare {
 
   constructor(private readonly id: string, private readonly page: HTMLElement, private readonly api: FlowApi,
     private readonly s: FlowScheme, private readonly r: FlowRun, private readonly q: FlowSquare, private call: FlowCall, was: Draft = {}, private readonly keep: (d?: Draft) => void = () => undefined) {
+    this.rest();
     const ways = new Map<string, { button?: string; back: boolean }>();
     for (const a of s.arrows) if (a.from === q.id) {
       const has = ways.get(a.parcel);
@@ -82,7 +88,7 @@ export class PersonSquare {
       this.remarks.push(...was.remarks ?? []);
       f.onSize = () => this.onSize?.();
       f.onChange = () => this.store();
-      f.input.placeholder = text.length === 1 && outs.length > 1 && one.button ? t("flow.textFor", { parcel: one.name, button: one.button }) : one.name;
+      f.input.placeholder = text.length === 1 && outs.length > 1 && one.button ? t("flow.textAny", { parcel: one.name }) : one.name;
       this.root.append(...f.parts);
       // files dropped on the square go beside the words, unless one of its parcels holds files
       if (!files.length) {
@@ -104,7 +110,7 @@ export class PersonSquare {
 
   /** How long it still waits for the user, and what goes on by itself then. */
   private waits({ ms }: NonNullable<FlowSquare["wait"]>, then: string): HTMLElement {
-    const el = h("div", "flow-soon"), tell = () => { const { askedAt = Date.now(), term } = this.call, left = (term?.from ?? askedAt) + ms - Date.now(); el.textContent = term?.no !== undefined ? t("flow.waitNot", { parcel: then, why: term.no }) : t(left > 0 ? "flow.waitLeft" : "flow.waitOver", { time: took(left), parcel: then }); };
+    const el = h("div", "flow-soon"), tell = () => { const { askedAt = Date.now(), term } = this.call, left = (term?.from ?? askedAt) + ms - Date.now(); el.textContent = term?.no !== undefined ? t("flow.waitNot", { parcel: then, why: term.no }) : term?.held ? t("flow.waitHeld") : t(left >= 60_000 ? "flow.waitLeft" : left > 0 ? "flow.waitSoon" : "flow.waitOver", { time: took(left), parcel: then }); };
     tell();
     this.tick = tell;
     this.clock = window.setInterval(tell, 20_000);
@@ -113,11 +119,13 @@ export class PersonSquare {
   private tick?: () => void;
   /** The same call as it is now: its time may have begun anew, or is over. */
   renew(call: FlowCall) { this.call = call; this.tick?.(); }
+  /** It has come into view this moment. */
+  rest() { this.calm = Date.now() + CALM_MS; }
   /** What is here and not given yet, for another time. */
   private store() {
     if (this.gone) return;
     const has = new Set(this.field?.attached.files.map((x) => x.path));
-    this.keep({ ...this.field?.draft, remarks: this.remarks.filter((r) => has.has(r.path)), picked: Object.fromEntries([...this.picks].map(([of, l]) => [of, [...l]])), added: this.added });
+    this.keep({ ...this.field?.draft, remarks: this.remarks.filter((r) => has.has(r.path)), picked: Object.fromEntries([...this.picks].filter(([of, l]) => !(this.only.has(of) && l.size)).map(([of, l]) => [of, [...l]])), added: this.added });
   }
 
   /** The remarks as they are now; run: the number of the whole run. */
@@ -126,7 +134,7 @@ export class PersonSquare {
     this.open.set(all, false);
   }
   /** What is decided upon: a model with what belongs to it, pictures, any other files, or the words themselves. */
-  private first(g: FlowGiven): HTMLElement[] { return [...(this.call.stale?.includes(g.no) ? [h("div", "flow-over", t("flow.stale", { parcel: g.parcel }))] : []), ...this.work(g)]; }
+  private first(g: FlowGiven): HTMLElement[] { return [...(this.call.stale?.includes(g.no) ? [h("div", "flow-over", t("flow.stale", { parcel: g.parcel }))] : sameAgain(this.r, g) ? [h("div", "flow-over", t(g.files.length > 1 ? "flow.sameFiles" : "flow.sameFile"))] : []), ...this.work(g)]; }
   private work(g: FlowGiven): HTMLElement[] {
     const { id, page, api, s, r } = this, things = thingsIn(g.files), models = things.filter((x) => x.model), rest = things.filter((x) => !x.model), pack = packOf(s, g, r.givens);
     const by = [g.parcel, ...(g.round > 1 ? [t("flow.round", { no: g.round })] : []), ...(this.call.old?.includes(g.no) ? [t("flow.earlier")] : [])].join(" · "), see = seeRow(id, page, api, g, r.givens);
@@ -244,7 +252,7 @@ export class PersonSquare {
       return cell;
     });
     const draw = () => cells.forEach((c, i) => { const on = picked.has(i + 1); c.classList.toggle("on", on); c.querySelector(".flow-mark")!.setAttribute("aria-pressed", String(on)); });
-    if (files.length === 1) picked.add(1);
+    if (files.length === 1) { picked.add(1); this.only.add(parcel); }
     draw();
     box.append(...cells);
     return box;
@@ -304,7 +312,7 @@ export class PersonSquare {
   }
 
   private async give(parcel: string, c: FlowScheme["parcels"][number]["content"]) {
-    if (this.busy) return;
+    if (this.busy || Date.now() < this.calm) return;
     this.busy = true;
     this.root.classList.add("busy");
     this.say(await this.tryGive(parcel, c).catch(words));

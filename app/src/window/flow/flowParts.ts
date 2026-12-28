@@ -9,6 +9,7 @@ import { modelShot, type Seen, seenOf, type ShotApi } from "../modelShots.js";
 import { type PicPack, roundOf, viewPictures } from "../pictureDrum.js";
 import { fileUrl } from "../pictureView.js";
 import { extOf, sameThing, skinsIn, type Thing, thingsIn, turned } from "../things.js";
+import { judgedAt } from "./flowOutcome.js";
 
 export type { Seen } from "../modelShots.js";
 export interface FlowPartsApi extends ShotApi {
@@ -179,6 +180,8 @@ export function holdsLine(p: FlowParcel): string {
 export function decidedOn(s: FlowScheme, p: FlowParcel, g: FlowGiven, givens: FlowGiven[], calls: FlowCall[]): FlowGiven | undefined {
   const q = s.squares.find((x) => x.id === g.from), c = calls.find((x) => x.id === g.call), user = !!q && !q.who && !q.team;
   if (!q || !c || g.files.length || (g.along?.length && !user) || (g.text && (!user || s.arrows.some((x) => x.from === g.from && x.parcel === p.name && x.back)))) return undefined;
+  const judged = user ? undefined : judgedAt(s, { givens, calls }, c); // (the user's square shows the work itself, what comes to it may be the word of one who checked)
+  if (judged) return judged;
   const had = [...c.shows, ...c.came.map((x) => x.given)].map((no) => givens.find((x) => x.no === no)).filter((x) => !!x && x !== g && !!(x.files.length || x.text));
   return had.find((x) => x!.from !== "start") ?? had[0];
 }
@@ -188,7 +191,7 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
   if (!all.length) box.append(h("div", "flow-none", t("flow.noneYet", { what: holdsLine(p) })));
   for (const g of all) {
     const q = s.squares.find((x) => x.id === g.from), one = h("div", "flow-given");
-    one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.team?.join(" + ") || (q.code ? "Focus" : q.each ? q.what : q.who) || t("chat.you")] : []), clock(g.at)].join(" · ")));
+    one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.team?.join(" + ") || (q.code ? "Focus" : q.each ? q.what : q.who) || t(g.term ? "flow.byTerm" : "chat.you")] : []), clock(g.at)].join(" · ")));
     if (p.content.hidden && !over) { one.append(h("div", "flow-none", t("flow.hidden"))); box.append(one); continue; }
     if (g.text) one.append(h("div", "flow-text", g.text));
     if (g.along?.length) one.append(fileTiles(id, page, api, g.along));

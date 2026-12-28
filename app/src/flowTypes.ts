@@ -71,10 +71,10 @@ export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?
 /** A parcel that was given. from: the square, "start" for the input; no: its number in the run; round: which one of this name from there; fresh: of a series that
  *  was given again, which files are new (from 1); parts: of a "for each", thing by thing; along: what was put beside the words (by the user, or by checkers whose answers
  *  are summed up), it is not what the parcel holds; of: the number of the very parcel it chooses from, when nothing was chosen too, or of the version of the work it speaks of.
- *  by: of a square of the user, the AI that gave it in their place; quote: the user's own words it had for that; word: the number the user's words have in the run; basis: up to which
+ *  term: of a square of the user, it went on by itself when the time for their answer was over; by: the AI that gave it in their place; quote: the user's own words it had for that; word: the number the user's words have in the run; basis: up to which
  *  of these numbers its giver knew them; points: what is said in it of the work; checked: what a program has really looked at, missed: some of what it had to look at it could not. */
 export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[]; of?: number;
-  by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; missed?: true; ord?: number }
+  term?: true; by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; missed?: true; ord?: number }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
@@ -86,8 +86,8 @@ export interface FlowCall {
   id: number; square: string; n: number; came: FlowCame[]; shows: number[]; old?: number[]; stale?: number[]; state: "waiting" | "open" | "done"; at: number;
   /** Up to which of the user's words each of its participants took them into account. */
   basis?: Record<string, number>;
-  /** Of the user's square with a time for the answer. from: it is counted from here (the computer slept); no: what was to go on by itself was not taken, for this reason, so it waits for the user alone. */
-  term?: { from?: number; no?: string };
+  /** Of the user's square with a time for the answer. from: it is counted from here (the computer slept, or they took back what they had begun to answer); held: they have begun to answer, it stands meanwhile; no: what was to go on by itself was not taken, for this reason, so it waits for the user alone. */
+  term?: { from?: number; no?: string; held?: true };
   /** What an AI was told in it beside the parcels, by the scheme's code and by the one who leads. */
   told?: { note?: string; refs?: { path: string }[] };
   askedAt?: number; doneAt?: number; gave?: number; trouble?: { k: "cannot" | "silent" | "limit" | "failed" | "most"; text: string; at: number; /** Of a team: with whom. */ who?: string };
@@ -197,6 +197,8 @@ export interface FlowShot {
   places: FlowPlaces[];
   /** Whose limits its AIs spend, by their seats: of those not called yet too. */
   accounts: Record<string, AiPick>;
+  /** Who leads the run that is looked at and is told when something in it stands; none: there is no AI in the chat. */
+  leads?: string;
 }
 /** The user's answer at their square. files: paths; picked: numbers from 1; along: files beside the text of a parcel that holds none. */
 export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }

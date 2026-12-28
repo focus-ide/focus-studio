@@ -103,7 +103,7 @@ async function prepareTab(tab: Tab, want: Partial<Place>, o: CreateOpts) {
   void tellCutMoves(tab).catch((e) => log(`moves: ${e}`));
   if (want.branch && want.thin === false && tab.thin) // it was in the main folder when Focus closed
     postToChat(tab.id, "focus", tr("main.switchedOut", { branch: want.branch, path: tab.project }), { quiet: true });
-  if (lost) postToChat(tab.id, "focus", tr("main.placeLost", { why: lost, place: placeWord(tab) }), { quiet: true });
+  if (lost) postToChat(tab.id, "focus", tr("main.placeLost", { why: lost.replace(/\.$/, ""), place: placeWord(tab) }), { quiet: true });
   if (o.template !== undefined) postToChat(tab.id, "focus", templateLine(tabState(tab.id)), { quiet: true });
   if (o.message) postToChat(tab.id, "focus", o.message);
   for (const m of presentIn(tab)) if (m.want) startMember(m);

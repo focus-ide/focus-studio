@@ -18,6 +18,7 @@ export class Drafts {
     this.all = new Map(Object.entries((cacheGet(this.key) as Record<string, Draft> | undefined) ?? {}));
   }
   get(step: string): Draft | undefined { return this.all.get(step); }
+  has(step: string): boolean { return this.all.has(step); }
   /** An empty one goes. */
   set(step: string, d: Draft = {}) {
     const has = !!d.text?.trim() || !!d.files?.length || !!d.added?.length || Object.values(d.picked ?? {}).some((l) => l.length);

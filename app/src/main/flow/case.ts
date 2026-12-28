@@ -152,7 +152,7 @@ function told(s: FlowScheme, r: FlowRun, out: Map<number, FlowPoint>, p: Part, g
   for (const m of g.points ?? []) {
     const x = out.get(m.id!), on = lay(x && x.thing === thing ? x.work : main.parcel), version = x && x.thing !== thing ? x.version : versionAt(on), kind = kindOf(p, g.from, x?.work ?? on.parcel, !!x && !x.thing);
     const step = { kind, who, from: g.from, at: g.at, version, look: on.at, ...(m.why ? { why: m.why } : {}), ...(m.word ? { word: m.word } : {}) };
-    if (g.by && kind === "user" && !g.quote) continue; // (in the user's place an AI decides nothing of a remark)
+    if ((g.term || (g.by && !g.quote)) && kind === "user") continue; // (in the user's place neither an AI nor the time that is over decides anything of a remark)
     if (!x) {
       const { id, what, state: _, why: _w, word: _n, ...rest } = m;
       out.set(id!, { ...rest, id: id!, what: what ?? "", thing, work: on.parcel, from: g.from, by: who, state: "open", version, steps: [{ ...step, state: "open", ...measure(m) }], seen: kind === "program" ? [{ version, at: g.at, ...measure(m) }] : [] });

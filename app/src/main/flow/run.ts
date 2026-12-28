@@ -187,7 +187,7 @@ export function flowShot(id: string): FlowShot | undefined {
   return {
     name: f.name, file: shownFile(t.home, goes ? l.scheme.file : f.file), scheme, faults: l ? [] : f.draft.faults,
     accounts: Object.fromEntries((scheme ? seatsIn(scheme) : []).map(([seat, a]) => [seat, account(seat, a)])),
-    ...(l ? { run: seenOf(l), copy: l.copy, case: caseView(l.s, seenOf(l), !!f.past) } : {}), hears: Object.fromEntries(running(f).map((x) => [x.r.no, hearsNow(x).map((m) => m.id)])), heard: Object.fromEntries(running(f).map((x) => [x.r.no, heardBy(x)])), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
+    ...(l ? { run: seenOf(l), copy: l.copy, case: caseView(l.s, seenOf(l), !!f.past) } : {}), hears: Object.fromEntries(running(f).map((x) => [x.r.no, hearsNow(x).map((m) => m.id)])), heard: Object.fromEntries(running(f).map((x) => [x.r.no, heardBy(x)])), ...(l && leader(l) ? { leads: leader(l)!.name } : {}), ...(goes && l.scheme.source !== f.draft.source ? { changed: true as const } : {}),
     workers: l ? Object.fromEntries([...l.workers].map(([seat, m]) => [seat, infoOf(m)])) : {}, places: placesNow(id),
     others: f.lives.filter((x) => x !== l).flatMap((x) => [...x.workers.values()].map(infoOf)),
     copies: f.lives.map((x) => ({ ...copyOf(x.s, seenOf(x), x.copy, x.title, [...x.workers.values()].map((m) => m.id)), ...(x.sleeps ? { wakes: true as const } : {}) })),
@@ -374,6 +374,9 @@ function projectOf(l: Live): string {
   const project = p.name ?? path.basename(p.repo), came = !fs.existsSync(p.repo), repo = came ? t.repo : p.repo; // (the tab came from another computer: the project of this name that is open in it now)
   if (!repo || (came && projectName(repo).toLowerCase() !== p.name?.toLowerCase())) throw new Error(tr("flow.projectGone", { project, dir: p.repo }));
   const at = whereNow(repo, p), now = at ? undefined : branchNow(l);
+  // (a tab that came by an archive of one that is still here: two tabs do not write into one folder)
+  const other = at && [...tabs.values()].find((x) => x !== t && inFolder(x.home, at));
+  if (other) throw new Error(tr("flow.branchElsewhere", { project, branch: p.branch ?? p.commit!.slice(0, 8), title: titleOf_(other) }));
   if (!at) throw new Error(now ? tr("flow.branchOther", { project, branch: p.branch ?? p.commit!.slice(0, 8), dir: p.project, now }) : (p.branch || p.commit) && treesOf(repo).length ? tr("flow.branchGone", { project, branch: p.branch ?? p.commit!.slice(0, 8) }) : tr(fs.existsSync(p.project) ? "flow.branchUnknown" : "flow.projectGone", { project, dir: p.project }));
   if (came) l.place = { ...p, repo, project: at };
   return at;
@@ -1178,9 +1181,9 @@ function look(l: Live) {
   for (const m of l.workers.values()) if (!openOf(l, m)) curb(m); // it goes on after its parcel
   for (const c of allCalls(l)) { // the user did not answer for as long as the scheme waits
     const w = c.state === "open" ? squareOfCall(l, c).wait : undefined;
-    if (!w || c.term?.no !== undefined || l.taking.has(c.id) || Date.now() - (c.term?.from ?? c.askedAt ?? 0) <= w.ms) continue;
-    const square = squareName(l, c), not = (why: string) => { if (c.state !== "open" || l.r.state !== "running") return; c.term = { ...c.term, no: why }; tell(l, "flow.waitedNot", { square, parcel: w.then, why }, { quiet: true, chat: true }); save(l); show(l.tab.id); };
-    void take(l, c, { parcel: w.then }, { taken: () => tell(l, "flow.waited", { square, parcel: w.then }, { quiet: true, chat: true }) }).then((why) => { if (why) not(why); }, (e) => not(e instanceof Error ? e.message : String(e)));
+    if (!w || c.term?.no !== undefined || c.term?.held || l.taking.has(c.id) || Date.now() - (c.term?.from ?? c.askedAt ?? 0) <= w.ms) continue;
+    const square = squareName(l, c), parcel = onButton(at(l, c).s, c.square, w.then), not = (why: string) => { if (c.state !== "open" || l.r.state !== "running") return; c.term = { ...c.term, no: why }; tell(l, "flow.waitedNot", { square, parcel, why }, { quiet: true, chat: true }); save(l); show(l.tab.id); };
+    void take(l, c, { parcel: w.then, term: true }, { taken: () => tell(l, "flow.waited", { square, parcel }, { quiet: true, chat: true }) }).then((why) => { if (why) not(why); }, (e) => not(e instanceof Error ? e.message : String(e)));
   }
   const next = todo(l);
   for (const c of next) hurry(l, c);
@@ -1293,7 +1296,7 @@ const MORE_CALLS = 5;
 const CHECKED = "What was given in this call is being checked right now: wait for that answer.";
 /** Something is given in a call. "" when it was taken, else why not. taken: before anything follows from it; only: the folders its files
  *  may come from; along: files of the run that go beside the words as they lie; who: the AI that gives it - it must know all that the user said; program: one of the scheme's own. */
-async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quote" | "points" | "checked" | "missed"> & { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[]; along?: FlowFile[]; who?: string; program?: true } = {}): Promise<string> {
+async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "term" | "by" | "quote" | "points" | "checked" | "missed"> & { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }, o: { taken?: () => void; only?: string[]; along?: FlowFile[]; who?: string; program?: true } = {}): Promise<string> {
   if (c && l.taking.has(c.id)) return CHECKED;
   const p = c ? at(l, c) : { s: l.s, r: l.r }, no0 = l.r.state !== "running" ? "The run is over: nothing more is taken." : undefined;
   const folder = !!parcelOf(p.s, g.parcel)?.content.folder; // it is read where it lies
@@ -1308,7 +1311,7 @@ async function take(l: Live, c: FlowCall | undefined, g: Pick<Gift, "by" | "quot
     if (bad) return bad;
     const kept = await keep(files as FlowFile[], callDir(l, c), { given: filesOf(l.s, l.r) });
     if (typeof kept === "string") return kept;
-    gift = { parcel: g.parcel, text: g.text, files: kept.files, picked: g.picked, along, by: g.by, quote: g.quote, points: g.points, checked: g.checked, missed: g.missed };
+    gift = { parcel: g.parcel, text: g.text, files: kept.files, picked: g.picked, along, term: g.term, by: g.by, quote: g.quote, points: g.points, checked: g.checked, missed: g.missed };
     const over = () => (l.r.state !== "running" ? "The run is over: nothing more is taken." : wrong(gift)); // (it may have been stopped meanwhile)
     let no = over();
     if (!no && squareOf(p.s, c.square)!.checks) {
@@ -1405,6 +1408,17 @@ export async function giveByWorker(id: string, by: string, call: number, g: { pa
   const why = await take(l, c, g, { only: [home, ...dirsOf(l), ...(m.kind === "codex" ? [path.join(codexHome(m.sub), "generated_images")] : [])].filter(Boolean), who: as(m) });
   return why ? (why.startsWith("Not taken") ? why : `Not taken. ${why}`) : `Taken: [${g.parcel}].${l.unsaved ? UNSAVED : ""} End your turn now, without a summary.`;
 }
+/** A parcel of the user's square as they know it: by its button. */
+const onButton = (s: FlowScheme, square: string, parcel: string) => s.arrows.find((a) => a.from === square && a.parcel === parcel && a.button)?.button ?? parcel;
+/** The user has begun to answer at their square, or took all of it back: the time for the answer stands meanwhile, and begins anew then. */
+export function answerBegun(id: string, call: number, begun: boolean) {
+  const l = withCall(id, call), c = l && callIn(l.s, l.r, call);
+  if (!l || !c || c.state !== "open" || !squareOfCall(l, c).wait || !!c.term?.held === begun) return;
+  const { held: _was, ...term } = c.term ?? {};
+  c.term = begun ? { ...term, held: true } : { ...term, from: Date.now() };
+  save(l);
+  show(id);
+}
 /** The user's answer at their square, by a button of the frame. */
 export async function giveByPerson(id: string, call: number, g: FlowAnswer): Promise<string> {
   const l = withCall(id, call), c = l && callIn(l.s, l.r, call);
@@ -1480,7 +1494,7 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
   const { text, files, pick: picks } = parcelOf(p.s, a.parcel)?.content ?? {}, beside = !!text && !files && !picks; // (a parcel of words alone: files go along with them)
   const what = a.picked.length && pick ? `: ${a.picked.join(", ")}` : "";
   const { message: _, without: _w, call: _c, ...its } = a, own = { ...its, by: fullName(memberOf(id, by)!), quote: said.text.trim() };
-  const why = await take(l, c, beside ? { ...own, files: [], along: a.files.map((x) => ({ path: x })) } : own, { taken: () => postToChat(id, "focus", tr("flow.byWords", { name: calledIn(l), msg: said.n, parcel: a.parcel }) + what, { quiet: true, knows: by }) });
+  const why = await take(l, c, beside ? { ...own, files: [], along: a.files.map((x) => ({ path: x })) } : own, { taken: () => postToChat(id, "focus", tr("flow.byWords", { name: calledIn(l), msg: said.n, parcel: onButton(at(l, c).s, c.square, a.parcel) }) + what, { quiet: true, knows: by }) });
   if (why) return `Not taken. ${why}`;
   return `Taken as the user's answer: [${a.parcel}]${what}.${l.unsaved ? UNSAVED : ""}`;
 }
