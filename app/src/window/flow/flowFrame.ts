@@ -854,9 +854,9 @@ export class FlowFrame {
       if (this.sought && Date.now() < this.sought.until) this.sought.show();
     });
   }
-  /** The part that is looked at: the one nearest to the upper edge of the view. */
+  /** The part that is looked at: the one that lies at the upper edge of the view, else the nearest to it. */
   private nearest(was: Map<string, DOMRect>, of: (id: string) => boolean = () => true): string | undefined {
-    const view = this.scroll.getBoundingClientRect(), far = (b: DOMRect) => Math.abs(b.top - view.top - 60);
+    const view = this.scroll.getBoundingClientRect(), line = view.top + 60, far = (b: DOMRect) => Math.max(0, b.top - line, line - b.bottom);
     return [...was].filter(([id, b]) => id !== "end" && of(id) && b.bottom > view.top + 40 && b.top < view.bottom).sort((a, b) => far(a[1]) - far(b[1]))[0]?.[0];
   }
   private settling = 0;
