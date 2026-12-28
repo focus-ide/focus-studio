@@ -225,6 +225,12 @@ const BIG = 2 * 1024 * 1024 * 1024;
 /** The export's question: what goes in - which of the heavy folders (what programs make anew is left out unless ticked), with
  *  or without the AIs' memory (a line for each of them). undefined = cancelled. */
 interface ExportChoice { memory: boolean; parts: PartChoice[]; runs: RunsChoice }
+/** One of several texts in one place, as high as the highest of them: what stands under it does not move when another one is said. */
+function oneOf(tag: "p" | "span", cls: string, texts: string[]): { el: HTMLElement; say(i: number, more?: string): void } {
+  const el = h(tag, `${cls} one-of`.trim()), all = texts.map((x) => h("span", "", x));
+  el.append(...all);
+  return { el, say: (i, more = "") => all.forEach((x, k) => { x.className = k === i ? `on ${more}`.trim() : ""; x.setAttribute("aria-hidden", String(k !== i)); }) };
+}
 function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | undefined> {
   return new Promise((resolve) => {
     const back = h("div", "dlg-back focus-confirm");
@@ -243,13 +249,15 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
       return line;
     };
     let take: RunsChoice = "all";
-    const flows = h("div", "export-parts"), about = h("p", "export-runs");
-    if (runs) flows.append(ticked(true, t("transfer.runs"), runs.bytes, (on) => { take = on ? "all" : "none"; }), about);
+    const flows = h("div", "export-parts"), about = oneOf("p", "export-runs", names ? [t("transfer.runsOpen", { names }), t("transfer.runsStay", { names })] : []);
+    about.el.hidden = !names;
+    if (runs) flows.append(ticked(true, t("transfer.runs"), runs.bytes, (on) => { take = on ? "all" : "none"; }), about.el);
     const count = () => {
       const left = parts.filter((x) => !x.on), along = take === "all" ? runs : undefined, files = left.reduce((n, x) => n - x.files, info.files ?? 0) + (along?.files ?? 0);
       const bytes = left.reduce((n, x) => n - x.bytes, info.bytes ?? 0) + (along?.bytes ?? 0) + (mem.checked ? memory() : 0);
       what.textContent = t("transfer.exportWhat", { size: fmtBytes(bytes), n: files });
-      long.hidden = bytes <= BIG;
+      what.style.minHeight = `${Math.max(parseFloat(what.style.minHeight) || 0, what.offsetHeight)}px`;
+      long.style.visibility = bytes > BIG ? "" : "hidden";
     };
     for (const x of parts) heavy.append(ticked(x.on, x.path, x.bytes, (on) => { x.on = on; }, x.remade ? t("transfer.exportRemade") : ""));
     box.append(h("h2", "", t("transfer.exportQ", { title: p.title })), what);
@@ -257,7 +265,7 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
     if (parts.length) box.append(h("p", "dlg-note", t("transfer.exportHeavy")), heavy);
     if (info.copies?.length) box.append(h("p", "dlg-err", t("transfer.exportCopies", { list: copyWords(info.copies) })));
     if (info.tmp) box.append(h("p", "dlg-note", t("transfer.exportTmp", { size: fmtBytes(info.tmp) })));
-    box.append(long);
+    if ((info.bytes ?? 0) + (runs?.bytes ?? 0) + (info.memory ?? 0) + (runs?.memory ?? 0) > BIG) box.append(long);
     const row = h("label", "upd-auto");
     const mem = h("input") as HTMLInputElement;
     mem.type = "checkbox";
@@ -267,25 +275,22 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
     mem.checked = has;
     mem.disabled = !has;
     row.append(mem, h("span", "", t("transfer.exportMemory")), heft);
-    const lines = h("div", "export-ais"), flow = h("p", "dlg-note");
+    const lines = h("div", "export-ais"), n = { n: runs?.names.length ?? 0, all: runs?.all ?? 0, goes: runs?.goes ?? 0 };
+    const flow = oneOf("p", "dlg-note", runs ? [t("transfer.runsNone", n), t(runs.goes < runs.all ? "transfer.runsSome" : runs.done ? "transfer.runsGoOn" : "transfer.runsGo", n)] : []);
+    const note = oneOf("p", "dlg-note", has ? [t("transfer.exportMemoryNote"), t("transfer.exportMemoryOff")] : [t("transfer.exportNoMemory")]);
+    const each = ais.map((a) => ({ a, ...oneOf("span", "", a.memory ? [t("transfer.aiGoes"), t("transfer.aiWithout")] : [t(a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone")]) }));
+    lines.append(...each.flatMap(({ a, el }) => [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), el]));
     const draw = () => {
-      lines.replaceChildren(...ais.flatMap((a) => {
-        const goes = a.memory && mem.checked;
-        return [llmIcon(a.kind), h("b", "", a.name || familyName(a.kind)), h("span", goes ? "" : "stays",
-          t(goes ? "transfer.aiGoes" : a.memory ? "transfer.aiWithout" : a.kind === "gemini" ? "transfer.aiCannot" : "transfer.aiNone"))];
-      }));
+      for (const { a, say } of each) say(a.memory && !mem.checked ? 1 : 0, a.memory && mem.checked ? "" : "stays");
       heft.textContent = has ? fmtBytes(memory()) : "";
-      flow.hidden = !runs?.all || take === "none";
-      if (runs) flow.textContent = t(!mem.checked || !runs.goes ? "transfer.runsNone" : runs.goes < runs.all ? "transfer.runsSome" : runs.done ? "transfer.runsGoOn" : "transfer.runsGo", { n: runs.names.length, all: runs.all, goes: runs.goes });
-      const stay = take === "none" && !!names;
-      about.hidden = !names;
-      about.classList.toggle("stays", stay);
-      about.textContent = t(stay ? "transfer.runsStay" : "transfer.runsOpen", { names });
+      flow.say(!runs?.all || take === "none" ? -1 : mem.checked && runs.goes ? 1 : 0);
+      note.say(has && !mem.checked ? 1 : 0);
+      about.say(take === "none" ? 1 : 0, take === "none" ? "stays" : "");
       count();
     };
     draw();
     mem.addEventListener("change", draw);
-    box.append(row, lines, ...(runs ? [flow] : []), h("p", "dlg-note", t(has ? "transfer.exportMemoryNote" : "transfer.exportNoMemory")));
+    box.append(row, lines, ...(runs?.all ? [flow.el] : []), note.el);
     const bar = h("div", "confirm-bar");
     const ok = h("button", "dlg-primary", t("transfer.exportSave"));
     const no = h("button", "dlg-secondary", t("common.cancel"));
@@ -293,6 +298,7 @@ function askExport(p: EarlierTab, info: ExportInfo): Promise<ExportChoice | unde
     box.appendChild(bar);
     back.appendChild(box);
     document.body.appendChild(back);
+    count(); // (its height is known only now)
     requestAnimationFrame(() => back.classList.add("in"));
     const done = (v?: ExportChoice) => {
       document.removeEventListener("keydown", key, true);

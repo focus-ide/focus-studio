@@ -36,7 +36,8 @@
 .export-part small { flex: 1; min-width: 0; font-size: 12px; color: var(--text-mute); white-space: nowrap; }
 .export-size { color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .export-runs { margin: -2px 0 0 24px; font-size: 13px; line-height: 1.45; color: var(--text-mute); }
-.export-runs.stays { color: var(--warn); }
+.export-runs .stays { color: var(--warn); }
+.one-of { display: grid; } .one-of[hidden] { display: none; } .one-of > span { grid-area: 1 / 1; visibility: hidden; } .one-of > .on { visibility: visible; }
 .dlg .upd-auto > .export-size { margin-left: auto; }
 .export-ais { display: grid; grid-template-columns: 20px auto 1fr; gap: 7px 9px; align-items: center; padding: 2px 0 4px 24px; font-size: 13px; color: var(--text-mute); }
 .export-ais:empty { display: none; }
