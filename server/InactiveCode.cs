@@ -105,7 +105,7 @@ public static class InactiveCode
         catch { return; } // a hint only: never fail the lookup itself
         if (found is not var (hits, partly))
         {
-            answer["inactiveCode"] = "code under inactive #if blocks was not checked: the workspace is still loading";
+            answer["inactiveCode"] = "code under inactive #if blocks was not checked: " + index.OpeningNote;
             return;
         }
         const string Partly = "only a part of the files was checked for it in the time given: ask again to go on";

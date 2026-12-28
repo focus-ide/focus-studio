@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -241,8 +241,10 @@ public static class GhostCode
 
     private sealed record Site(string Path, int Start, int Length, ISymbol Caller, SyntaxTree Tree);
 
-    // The last callers list (pages of one method follow each other): solution + method id -> sorted call sites.
-    private static readonly ConcurrentDictionary<string, (Solution Sol, List<Site> Sites)> LastCallers = new();
+    // The last callers list (pages of one method follow each other): method id and sorted call sites, by the solution, which
+    // it does not keep in memory when the index has let it go.
+    private static readonly ConditionalWeakTable<Solution, Callers> LastCallers = new();
+    private sealed record Callers(string Key, List<Site> Sites);
 
     private static async Task<JsonObject> CallersAsync(CodeIndex index, ServerOptions opts, Query q)
     {
@@ -252,12 +254,12 @@ public static class GhostCode
         if (m == null) return None("not a method");
         var key = m.GetDocumentationCommentId() ?? m.ToDisplayString();
         List<Site> sites;
-        if (LastCallers.TryGetValue(key, out var hit) && ReferenceEquals(hit.Sol, spot.Sol)) sites = hit.Sites;
+        if (LastCallers.TryGetValue(spot.Sol, out var hit) && hit.Key == key) sites = hit.Sites;
         else
         {
             sites = await SitesAsync(spot.Sol, m);
             LastCallers.Clear();
-            LastCallers[key] = (spot.Sol, sites);
+            LastCallers.AddOrUpdate(spot.Sol, new Callers(key, sites));
         }
         var items = new JsonArray();
         foreach (var s in sites.Skip(q.Skip).Take(q.Take)) items.Add(Snippet(s, opts.Project));
