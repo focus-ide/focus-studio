@@ -1,8 +1,13 @@
-// The tabs above the scheme: first the scheme itself, then its runs on view, a copy each. All of one colour; how a copy stands is told by a small sign in its
-// corner and by its second line. What stays between two drawings stays the same element, so that a sign turns and blinks on evenly.
+// The row above the scheme: first the scheme itself, then its runs on view, a copy each, with the picture of what it is making. All of one colour; how a
+// copy stands is told by a small sign and by its second line. What stays between two drawings stays the same element, so that a sign turns and blinks on evenly.
 import type { FlowCopy } from "../../flowTypes.js";
 import { h, named } from "../helpers.js";
 import { t } from "../i18n.js";
+import { modelShot, seenOf } from "../modelShots.js";
+import { fileUrl } from "../pictureView.js";
+import { thingsIn } from "../things.js";
+import { picture } from "./flowMade.js";
+import type { FlowPartsApi } from "./flowParts.js";
 import { waitsFor } from "./flowSlots.js";
 
 type Look = "wait" | "work" | "stuck" | "done" | "off" | "queued"; // (queued: all in it waits for a free AI)
@@ -11,7 +16,8 @@ const SIGNS: Record<Look, string> = {
   wait: "!", work: pic('<circle cx="12" cy="12" r="9" opacity=".28"/><path d="M12 3a9 9 0 0 1 9 9"/>'), done: pic('<path d="M4 13l5 5L20 6"/>'),
   queued: pic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>'), stuck: pic('<path d="M12 4v10M12 19.500v.1"/>'), off: pic('<path d="M8.500 5v14M15.500 5v14"/>'),
 };
-interface Tab { el: HTMLElement; name: HTMLElement; note: HTMLElement; sign: HTMLElement; shut?: HTMLElement; look?: Look }
+const SCHEME = pic('<circle cx="6" cy="5.500" r="2.500"/><circle cx="18" cy="12" r="2.500"/><circle cx="6" cy="18.500" r="2.500"/><path d="M8.500 5.500h3a4 4 0 0 1 4 4M8.500 18.500h3a4 4 0 0 0 4-4"/>');
+interface Tab { el: HTMLElement; name: HTMLElement; note: HTMLElement; sign: HTMLElement; pic: HTMLElement; made?: string; shut?: HTMLElement; look?: Look }
 
 export class CopyTabs {
   readonly root = h("div", "flow-copies");
@@ -19,7 +25,7 @@ export class CopyTabs {
   private at?: number;
 
   /** pick: this run is to be looked at (0: the scheme); shut: one that is over goes off the view. */
-  constructor(private readonly pick: (no: number) => void, private readonly shut: (no: number) => void) {
+  constructor(private readonly id: string, private readonly api: FlowPartsApi, private readonly pick: (no: number) => void, private readonly shut: (no: number) => void) {
     this.root.setAttribute("role", "tablist");
     this.root.hidden = true;
     // a wheel turns the row when there are more than fit
@@ -39,16 +45,30 @@ export class CopyTabs {
       if (before.nextElementSibling !== x.el) before.after(x.el);
       before = x.el;
       const note = look === "wait" ? t("flow.copyWaits") : look === "queued" ? waitsFor(c.place!) : c.state === "cut" ? t(c.wakes ? "flow.copyWakes" : "flow.copyCut") : c.state === "stopped" ? t("flow.copyStopped") : look === "done" ? t("flow.copyDone") : look === "stuck" ? t("flow.copyStands") : c.doing;
-      x.name.replaceChildren(h("i", "", String(c.copy)), c.title);
+      x.name.textContent = c.title;
       x.note.textContent = note;
       x.el.title = [c.title, ...(c.waits.length ? c.waits.map((w) => w.what) : c.doing && c.state === "running" ? [c.doing] : [])].join("\n");
-      if (x.look !== look) { x.look = look; x.sign.className = `flow-csign ${look}`; x.sign.innerHTML = SIGNS[look]; }
+      if (x.look !== look) { x.look = look; x.sign.className = `flow-csign ${look}`; x.sign.innerHTML = look === "wait" ? SIGNS.wait : ""; }
+      this.draw(x, c, look);
+      for (const k of ["wait", "queued"] as const) x.el.classList.toggle(k, look === k);
       x.el.classList.toggle("over", over);
       named(x.shut!, t("flow.copyShut", { name: c.title }));
       x.shut!.hidden = !over;
     }
     for (const [no, x] of this.tabs) { x.el.classList.toggle("on", no === at); x.el.setAttribute("aria-selected", String(no === at)); }
     if (this.at !== at) { this.at = at; this.tabs.get(at)?.el.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  }
+  /** The picture of what it makes, the newest model or picture; none yet: how it stands. */
+  private draw(x: Tab, c: FlowCopy, look: Look) {
+    const things = thingsIn(c.made ?? []), thing = things.find((y) => y.model) ?? things.find((y) => y.main.kind === "image"), made = `${thing?.main.path ?? look}|${look === "work"}`;
+    if (x.made === made) return;
+    x.made = made;
+    x.pic.className = `flow-cpic${thing?.model ? " model" : ""}`;
+    if (!thing) x.pic.innerHTML = SIGNS[look === "wait" ? "work" : look];
+    else x.pic.replaceChildren(thing.model ? picture(`cut|${thing.main.path}|${thing.skins.length}`, () => modelShot(this.id, this.api, seenOf(thing), true).then((s) => s?.src), () => undefined)
+      : picture(thing.main.path, () => this.api.chatThumb(thing.main.path).catch(() => thing.main.path).then(fileUrl), () => undefined));
+    x.el.querySelector(".flow-cring")?.remove();
+    if (look === "work" && thing) { const ring = h("span", "flow-cring"); ring.innerHTML = SIGNS.work; x.el.append(ring); }
   }
   private lookOf(c: FlowCopy, asks: boolean): Look {
     if (c.state === "running") return c.waits.length || asks ? "wait" : c.stands ? "stuck" : c.place ? "queued" : "work";
@@ -57,10 +77,12 @@ export class CopyTabs {
   private tab(no: number): Tab {
     const has = this.tabs.get(no);
     if (has) return has;
-    const el = h("div", `flow-copy${no ? "" : " base"}`), name = h("b", ""), note = h("small", ""), sign = h("span", "flow-csign"), x: Tab = { el, name, note, sign };
+    const el = h("div", `flow-copy${no ? "" : " base"}`), name = h("b", ""), note = h("small", ""), sign = h("span", "flow-csign"), pic = h("span", "flow-cpic"), word = h("span", "flow-cword"), x: Tab = { el, name, note, sign, pic };
     el.setAttribute("role", "tab");
     el.tabIndex = 0;
-    el.append(name, note);
+    word.append(name, note);
+    if (!no) pic.innerHTML = SCHEME;
+    el.append(pic, word);
     if (no) {
       x.shut = h("button", "flow-cshut", "×");
       x.shut.addEventListener("click", (e) => { e.stopPropagation(); this.shut(no); });

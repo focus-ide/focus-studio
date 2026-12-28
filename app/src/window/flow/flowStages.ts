@@ -3,7 +3,7 @@
 // the left side; a stage that lies in another one is drawn inside of it in the same way. The course goes along the arrows of the whole scheme. Plain data, nothing is drawn here.
 import type { FlowArrow, FlowCall, FlowGiven, FlowRun, FlowScheme, FlowSquare } from "../../flowTypes.js";
 import { stagesAround } from "./flowHomes.js";
-import type { Door, FlowPlan, Way } from "./flowLayout.js";
+import type { Way } from "./flowRows.js";
 
 /** Who "stands" in a square that is a stage. */
 export const STAGE = "stage";
@@ -13,19 +13,6 @@ export interface Drawn extends FlowScheme { arrows: Way[]; whole?: FlowScheme; o
 /** no: "2.1", the first one in the second; squares: all that lie in it, those of the stages inside too; level: these stages. */
 export interface Stage { id: string; no: string; name: string; squares: FlowSquare[]; scheme: Drawn; level?: Level }
 
-/** The arrows of the whole scheme that one of a drawing stands for ("<id>!": a valve's other way). */
-export const arrowsOf = (d: Drawn, key: string): string[] => d.of?.get(key) ?? (key.endsWith("!") ? (d.of?.get(key.slice(0, -1)) ?? [key.slice(0, -1)]).map((id) => `${id}!`) : [key]);
-/** Where the lines of a drawing go through the edges of one of its stages: there where those inside of it do. plan: how that was laid out, x, y: where
- *  it begins, from the upper left corner of the stage. */
-export function doorOf(d: Drawn, inside: Drawn, plan: Pick<FlowPlan, "left" | "bottom">, x: number, y: number, rest: Pick<Door, "head" | "room" | "k">): Door {
-  const at = (of: Map<string, number[]>, by: number) => {
-    const all = new Map<string, number[]>();
-    for (const [key, l] of of) for (const id of arrowsOf(inside, key)) all.set(id, [...(all.get(id) ?? []), ...l.map((v) => v + by)]);
-    return (key: string) => [...new Set(arrowsOf(d, key).flatMap((id) => all.get(id) ?? []))];
-  };
-  const goes = new Set([...(inside.of?.values() ?? [])].flat());
-  return { left: at(plan.left, y), bottom: at(plan.bottom, x), stops: (key) => !arrowsOf(d, key).some((id) => goes.has(id)), ...rest };
-}
 /** One arrow for all that carry the same parcel the same way; what is only brought along where something else goes anyway is left out. pasts: the ways
  *  past full valves are one arrow of their own, else they are left out like that. */
 function merged(ways: Way[], pasts: boolean): { arrows: Way[]; of: Map<string, string[]> } {

@@ -1,5 +1,6 @@
 // The window's calls about the tab's workflow: the Workflow frame, the user's answer at their square, "Stop".
 import { ipcMain, shell } from "electron";
+import * as fs from "fs";
 import type { FlowAnswer, FlowFate, FlowLet, FlowPut, FlowSlot } from "../../flowTypes";
 import { inFolder } from "../core/folders";
 import { tabs } from "../tabs/tabs";
@@ -9,6 +10,14 @@ import { answerBegun, cutCalls, flowClose, flowHold, flowPast, flowSeen, flowSho
 /** Files put beside the user's words, as the window tells of them. */
 const puts = (v: unknown): FlowPut[] => (Array.isArray(v) ? v as FlowPut[] : []).map((f) => ({ path: String(f?.path ?? ""), ...(Number(f?.sec) > 0 ? { sec: Number(f.sec) } : {}),
   ...(f?.frames?.length ? { frames: f.frames.map(String) } : {}), ...(f?.sound ? { sound: String(f.sound) } : {}) }));
+
+/** What a text begins with: a few lines of it. */
+async function firstLines(file: string): Promise<string[]> {
+  try {
+    const f = await fs.promises.open(file);
+    try { const { buffer, bytesRead } = await f.read(Buffer.alloc(3000), 0, 3000, 0), text = buffer.toString("utf8", 0, bytesRead); return text.includes("\0") ? [] : text.split(/\r?\n/).filter((l) => l.trim()).slice(0, 9); } finally { await f.close(); }
+  } catch { return []; }
+}
 
 export function registerFlowIpc() {
   prepareOwn();
@@ -23,6 +32,8 @@ export function registerFlowIpc() {
   ipcMain.handle("flow-tell", (_e, id: string, runs: unknown, text: string, files: unknown) => tellByPerson(String(id), (Array.isArray(runs) ? runs : []).map(Number), String(text ?? ""), puts(files)));
   ipcMain.handle("flow-let", (_e, id: string, a: FlowLet) => letByPerson(String(id), { run: Number(a?.run), point: Number(a?.point), state: String(a?.state) as FlowFate, version: Number(a?.version), value: a?.value === undefined ? undefined : Number(a.value), count: a?.count === undefined ? undefined : Number(a.count), allow: a?.allow === true, why: String(a?.why ?? "") }));
   ipcMain.on("flow-past", (_e, id: string, on: boolean) => flowPast(String(id), on === true));
+  // the first lines of a text of the tab, for its small picture in a step
+  ipcMain.handle("flow-lines", (_e, id: string, file: string) => { const t = tabs.get(String(id)); return t && inFolder(t.home, String(file)) ? firstLines(String(file)) : []; });
   ipcMain.on("flow-reveal", (_e, id: string, file: string) => { const t = tabs.get(String(id)); if (t && inFolder(t.home, String(file))) shell.showItemInFolder(String(file)); });
   ipcMain.on("flow-show", (_e, id: string, no: number) => flowShow(String(id), Number(no)));
   ipcMain.on("flow-close", (_e, id: string, no: number) => flowClose(String(id), Number(no)));

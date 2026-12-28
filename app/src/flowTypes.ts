@@ -177,9 +177,9 @@ export interface FlowLetAnswer { why?: string; now?: Pick<FlowCasePoint, "state"
 /** What became of words said to a run: their number there, or why they are not in it. */
 export interface FlowTold { no: number; word?: number; why?: string }
 
-/** A run as its tab above the scheme shows it. copy: the number its AIs have after their names; title: what it is about, in a few words; doing: the stage or the
+/** A run as its tab above the scheme shows it. copy: the number its AIs have after their names; title: what it is about, in a few words; made: the files of its newest model or picture; doing: the stage or the
  *  square it is at; wakes: it was at work when Focus closed and is about to go on by itself; stands: something in it does not go on; place: nothing in it is at work, it waits for a place of this sort; waits: the calls that wait for the user; workers: the AIs it started, by their ids. */
-export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; wakes?: true; stands?: true; place?: FlowWait; waits: { call: number; what: string }[]; workers: string[] }
+export interface FlowCopy { no: number; copy: number; title: string; state: FlowRun["state"]; doing: string; wakes?: true; stands?: true; place?: FlowWait; waits: { call: number; what: string }[]; workers: string[]; made?: FlowFile[] }
 
 /** What of there are only so many at work at once in a tab: the AIs of each program, and the programs the scheme's own squares run. */
 export type FlowSlot = MemberKind | "program";

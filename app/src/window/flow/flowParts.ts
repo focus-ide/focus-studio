@@ -14,6 +14,8 @@ import { judgedAt } from "./flowOutcome.js";
 export type { Seen } from "../modelShots.js";
 export interface FlowPartsApi extends ShotApi {
   chatThumb(file: string): Promise<string>;
+  /** The first lines of a text of the tab, none of anything else. */
+  flowLines(id: string, file: string): Promise<string[]>;
   /** A file of the tab shown in its folder. */
   flowReveal(id: string, file: string): void;
   /** Files side by side in the Result frame: "" or why not. */
@@ -31,6 +33,9 @@ const ICONS = {
   pick: '<path d="M4.5 12.5l5 5L19.5 7"/>',
   chat: '<path d="M4 4.5h11.500a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500v-3H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/><path d="M20 9.500a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2v2.500l-3-2.500h-5"/>',
   clip: '<path d="M20 11.3 12.2 19a5 5 0 0 1-7.1-7.1l8.4-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.5"/>',
+  program: '<path d="M5 7l5 5-5 5M13 17h6"/>',
+  join: '<path d="M6 4v4.500c0 2 1.500 3 3 3.500l3 1.500 3-1.500c1.500-.5 3-1.500 3-3.500V4M12 13.500V20"/>',
+  each: '<path d="M12 3.500l8 4-8 4-8-4zM4 12l8 4 8-4M4 16.500l8 4 8-4"/>',
   fold: '<path d="M6 9.5l6 6 6-6"/>',
   up: '<path d="M12 19V5.500M6 11.200l6-6 6 6"/>',
   lock: '<rect x="5.500" y="10.500" width="13" height="9.500" rx="2"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/>',
@@ -45,7 +50,6 @@ export function focusMark(): HTMLImageElement {
   Object.assign(img, { className: "llm", src: "icon.png", alt: "Focus", title: "Focus", draggable: false, decoding: "sync" });
   return img;
 }
-const signOf = ({ content: c }: FlowParcel): keyof typeof ICONS => (c.pick ? "pick" : c.files ? (c.kind === "image" ? "image" : "file") : c.text ? "text" : "flag");
 
 /** The parcels' colours by what they hold: the input, files, words, a mere sign or a choice (styles/flow.css .pk-*). Several of one sort
  *  take the shades of it in turn. */
@@ -56,11 +60,13 @@ export function parcelColors(s: FlowScheme): Map<string, string> {
     return [p.name, sort === "in" ? "pk-in" : `pk-${sort}${(n - 1) % 3}`];
   }));
 }
-/** A parcel's name; a click tells what is in it. */
-export function parcelChip(p: FlowParcel, color: string, open: (at: HTMLElement) => void): HTMLButtonElement {
-  const b = h("button", `flow-par ${color}`) as HTMLButtonElement;
-  b.innerHTML = sign(signOf(p));
-  b.append(h("span", "", p.name));
+/** More rounds than that are told by a number. */
+const DOTS = 6;
+/** A parcel's name with the colour of the one who gives it; a click tells what is in it. rounds: so many of how many have gone. */
+export function parcelChip(p: FlowParcel, open: (at: HTMLElement) => void, rounds?: { gone: number; of: number }): HTMLButtonElement {
+  const b = h("button", "flow-par") as HTMLButtonElement;
+  b.append(h("i", ""), h("span", "", p.name));
+  if (rounds) { const d = h("span", "flow-dots"); d.append(...(rounds.of > DOTS ? [`${rounds.gone}/${rounds.of}`] : Array.from({ length: rounds.of }, (_, i) => h("i", i < rounds.gone ? "gone" : "")))); b.append(d); }
   b.addEventListener("click", (e) => { e.stopPropagation(); open(b); });
   return b;
 }

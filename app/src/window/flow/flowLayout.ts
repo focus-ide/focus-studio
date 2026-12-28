@@ -1,501 +1,267 @@
-// Where a scheme's parts stand in the Workflow frame, in pixels. Everything goes down, row after row; squares that work at the same time
-// stand in one row, side by side. An arrow to the next row runs straight, one to several squares of it forks above them; one past other
-// rows takes a lane at their right and comes into its square from above (the square is made that wide), one that leads back takes a lane
-// at the left, the shorter the closer. A lane reaches a square in the middle of a row over the row or under it. Two steps: across() gives
-// the widths, the frame measures how high the parts are at them, down() gives the rest. What is inside of a stage is laid out first: it says
-// where its lines meet the edges of the stage (its doors), and the lines outside go on from there. Plain numbers, nothing is drawn here.
-import type { FlowArrow, FlowScheme } from "../../flowTypes.js";
-
-/** past: what comes by it went past a full valve of a stage. */
-export type Way = FlowArrow & { past?: true };
-type Laid = Omit<FlowScheme, "arrows"> & { arrows: Way[] };
+// Where the parts of a drawing stand in the Workflow frame, in pixels: rows of steps from top to bottom, the ribbons between them, what comes back in
+// smooth arcs at the left, the wider the farther it goes, what passes other rows at the right. The names stand beside their ribbons, on their own arcs,
+// never on a card or on a line of others: rows move apart until there is room. The stages' names stand at the left, or, in a narrow frame, above their
+// steps. Plain numbers: how large everything is comes from the frame, which measures it.
+import { type Line, type Scene, sideOf, type Tag, type Trunk } from "./flowScene.js";
 
 export interface Spot { x: number; y: number }
-export interface Box extends Spot { w: number; h: number }
-/** A line: the arrows it stands for; tip: where its head points (down, or right into a square's side), fade: how much of it is seen; joint: it branches
- *  off there. */
-export interface FlowLine { ids: string[]; parcel: string; d: string; tip?: Spot & { right?: true; fade?: number }; joint?: Spot; dash?: true }
-/** Where lines pass a stage's head: x at its upper edge, at its lower one, from its left side. */
-export interface HeadLine { ids: string[]; parcel: string; dash?: true; x: number; to: number }
-/** A stage from outside. Of an arrow (its id, "<id>!": a valve's other way): at which heights it goes through the left side, where through the lower
- *  edge, from the upper left corner; stops: it ends at the edge, inside nothing of it is drawn. head: its height when it is folded; room: how much of it is
- *  open now; k: the same, 0 to 1. */
-export interface Door { left(key: string): number[]; bottom(key: string): number[]; stops(key: string): boolean; head: number; room: number; k: number }
-/** A place in a row, the row's left edge is 0; port: where the line from above comes into it and the one down goes out. */
-interface Cell { id: string; row: number; col: number; last: boolean; x: number; w: number; port: number }
-/** A line at the left: up from its square to those above it, or down from a valve. from: the row. */
-interface Left {
-  key: string; parcel: string; ids: string[]; from: number; src: Cell; to: Cell[]; lane: number; x: number; lo: number; hi: number; valve?: string; then?: string;
-  /** Straight through the left side of the stage it is drawn in: it needs no lane, but for its valve. */
-  flat?: true;
+export interface Size { w: number; h: number }
+export interface Box extends Spot, Size {}
+/** The disc of a card: how far it stands out at its left, its radius, how deep its middle lies under the card's upper edge. */
+export interface Disc { out: number; r: number; y: number }
+/** How it is to be laid out, and how large its parts are now. side: the names of the stages stand at the left; far: how wide an arc is, by its height; view:
+ *  how wide the frame is; top: the name of the scheme itself; center: where the middle was, it stays there when it can; rise: so far something stands out over the card. */
+export interface Manner {
+  card(id: string): Size; disc(id: string): Disc | undefined; rise(id: string): number; name(key: string): Size; head(stage: string): Size;
+  side: boolean; far: number; view: number; top?: Size; center?: number;
 }
-/** below: it leaves its square under the row; over: it comes into its square over the row. */
-interface Right { a: Way; from: number; to: number; src: Cell; dst: Cell; joint: boolean; below: boolean; over: boolean; x: number }
-/** What goes from one row to the next along one line: names: one under another on it; to: where it ends, several: it forks. */
-interface Rope { src: Cell; names: Way[]; all: Way[]; at: Cell; to: { cell: Cell; ids: string[] }[] }
-export interface Across {
-  rows: string[][]; cells: Map<string, Cell>; width: number; left: number; center: number; block: { x: number; w: number };
-  widths: Map<string, number>; mids: Map<number, Rope[]>; rights: Right[]; lefts: Left[];
-  /** Straight down beside the line in the middle: the ways past the valves of a stage into the next one. */
-  sides: { a: Way; from: number; x: number }[];
-  broad?: boolean; door: (c: Cell) => Door | undefined;
-}
-export interface FlowPlan {
-  w: number; h: number; block: Box; boxes: Map<string, Box>; lines: FlowLine[];
-  /** The middles of the parcels' names, by the first arrow of the line ("<id>!": the valve's other way), and of the valves. */
-  labels: Map<string, Spot>; valves: Map<string, Spot>;
-  /** What passes the head of a stage, by its id, and that of the block itself ("head"). */
-  heads: Map<string, HeadLine[]>;
-  /** Inside of a stage: where its lines go through its left side and its lower edge, by their arrows; the left one of all that lies above a height. */
-  left: Map<string, number[]>; bottom: Map<string, number[]>; near: (h: number, from?: number) => number;
-}
+/** A line as it is drawn: d: its way (from where it meets others that share it: so their dots lie on one another), run: the same as one goes it, from, to: its
+ *  ends, tip: where its head stands and where to it points (degrees). */
+export interface Stroke { line: Line; d: string; run?: string; from: Spot; to: Spot; tip?: Spot & { turn: number } }
+/** names, heads: the middles of the names, the upper left corners of the stages' names; center: the line down the middle. */
+export interface FlowPlan { w: number; h: number; center: number; boxes: Map<string, Box>; strokes: Stroke[]; names: Map<string, Spot>; heads: Map<string, Spot>; top: Spot }
 
-const PAD = 14, INNER = 20, WIDTH = 300, WIDER = 430, PILL = 340;
-/** A square that is open for the user. */
-export const OPEN_WIDE = WIDTH + 130;
-/** BY: from the side of a name to a line that is not its own. */
-const LANE = 64, BY = 9, TOP = 12, JOINT = 13, TIP = 11, GAP = 78, VALVE = 25, ROUND = 14;
-/** Side by side, so many at most: how wide at least a square is among two, three, four (the first one holds the line in the middle), one with its
- *  chat grown; the way between them, the widest row there is, and how far from its port the lanes come into a square, one beside another. */
-const ABREAST = 4, CELL = [0, WIDTH, 236, 204], NARROW = 170, FIRST = 212, CHAT = 340, APART = 16, ROW = 1100, ASIDE = 34, BESIDE = 10;
+const PAD = 18, TOP = 14, APART = 40, GAP = 66, STAGE = 30, PILE = 5, BESIDE = 13, LAST = 40;
+/** The middle of the steps, by the frame's width, when the stages' names stand at the left. */
+const MIDDLE = 0.55;
+/** An arc: how wide the least and the widest is, up to which height it grows wider, the radius of its bends, the softest first, so far one stands from another. */
+const ARC = { least: 46, most: 230, tall: 460, bends: [110, 80, 54], apart: 30 };
+/** The bend of a branch that leaves a shared way; so far a line goes straight on beside its name before it turns, in a wide frame. */
+const BRANCH = 34, CLEAR = 64;
+/** The stages' names end so far under the upper edge of the first step: what comes back into it passes under them. */
+const HANG = 30;
 
-/** How else a scheme may be laid out. broad: the end is as wide as the block; edge: inside of a stage, it begins and ends at the edges of that; frame: every square is so wide, the line
- *  down goes through it there; doors: the squares that are stages; grown: how far the chat of a square is grown, 0 to 1; aside: so much further right, those who live in the block stand at its left. */
-export interface Manner { broad?: boolean; edge?: boolean; frame?: { w: number; c: number }; doors?: (id: string) => Door | undefined; grown?: (id: string) => number; aside?: number }
-/** Beyond the left side of every stage: a line that goes through it is cut there. */
-const FAR = -4000;
-/** Those who stand at the left side of a stage: when they reach no farther down than that, what lies inside begins under them, so far below. */
-const SHADE = 44;
-export const CLEAR = 8;
-
-/** The squares from top to bottom: each after all that lead down to it, else as they are written. */
-export function flowOrder(s: Laid): string[] {
-  const left = s.squares.map((q) => q.id), out: string[] = [];
-  const into = new Map(left.map((id) => [id, new Set(s.arrows.flatMap((a) => (a.back ? [] : [...(a.to === id ? [a.from] : []), ...(a.then === id ? [a.from] : [])])).filter((f) => f !== "start" && f !== id))]));
-  while (left.length) {
-    const i = Math.max(0, left.findIndex((id) => [...into.get(id)!].every((f) => out.includes(f))));
-    out.push(...left.splice(i, 1));
-  }
-  return out;
-}
-
-/** The rows from above: the squares that begin at the same time - what wakes them comes from one square, or from squares side by side - stand in one,
- *  as long as the lines between two rows need not cross. room: whether these fit into a row. */
-function rowsOf(s: Laid, room: (ids: string[]) => boolean): string[][] {
-  const order = flowOrder(s), alone = new Set<string>(), ways = s.arrows.flatMap((a) => (a.back ? [] : [{ a, from: a.from, to: a.to }, ...(a.then ? [{ a, from: a.from, to: a.then }] : [])]));
-  const into = new Map(order.map((id) => [id, ways.filter((x) => x.to === id && x.from !== id)]));
-  for (;;) {
-    const left = [...order], rows: string[][] = [["start"]], at = new Map([["start", { row: 0, col: 0 }]]);
-    const together = (p: string, q: string) => into.get(p)!.some((x) => !x.a.context && into.get(q)!.some((y) => !y.a.context && (x.from === y.from || (at.get(x.from)?.row === at.get(y.from)?.row && at.has(x.from)))));
-    while (left.length) {
-      const first = left.shift()!, row = [first];
-      if (!alone.has(first)) for (const id of [...left]) if (!alone.has(id) && into.get(id)!.every((x) => at.has(x.from)) && together(first, id) && room([...row, id])) { row.push(id); left.splice(left.indexOf(id), 1); }
-      // under the ones that lead to them
-      const under = (id: string) => Math.min(...into.get(id)!.filter((x) => at.get(x.from)?.row === rows.length - 1).map((x) => at.get(x.from)!.col), 99);
-      row.sort((a, b) => under(a) - under(b) || order.indexOf(a) - order.indexOf(b));
-      row.forEach((id, col) => at.set(id, { row: rows.length, col }));
-      rows.push(row);
-    }
-    rows.push(["end"]);
-    at.set("end", { row: rows.length - 1, col: 0 });
-    // what would have to cross, or has a valve on a short way, stands in a row of its own
-    const odd = s.arrows.flatMap((a) => {
-      const f = at.get(a.from)!, to = at.get(a.to)!, many = (row: number) => rows[row].length > 1;
-      if (a.from !== a.to && f.row === to.row) return [a.from];
-      if (to.row !== f.row + 1 || !(many(f.row) || many(to.row))) return [];
-      if (a.rounds) return [a.from, a.to];
-      return many(f.row) && many(to.row) && (f.col !== to.col || rows[f.row].length !== rows[to.row].length) ? [a.to] : [];
-    }).filter((id) => !alone.has(id) && rows[at.get(id)!.row].length > 1);
-    if (!odd.length) return rows;
-    for (const id of odd) alone.add(id);
-  }
-}
-
-/** labelW: how wide a name is, by its key; wide: how wide a square has to be at least (one that is open for the user, one with a scheme inside). */
-export function across(s: Laid, avail: number, labelW: (key: string) => number, wide: (id: string) => number, { broad, edge, frame, doors, grown, aside = 0 }: Manner = {}): Across {
-  const door = (c: Cell) => doors?.(c.id);
-  const base = frame?.w ?? WIDTH, mid = frame?.c ?? WIDTH / 2, half = (key: string) => labelW(key) / 2;
-  /** How wide at least the squares of a row are. A grown chat takes what the others can spare; still: as if none were. */
-  const least = (ids: string[], still = false) => {
-    const share = ids.map((id) => (still ? 0 : grown?.(id) ?? 0)), most = Math.max(...share);
-    return ids.map((id, col) => {
-      const w = Math.max(wide(id), ids.length < 4 ? CELL[ids.length] : col ? NARROW : FIRST), spare = w - Math.min(w, Math.max(col ? NARROW : FIRST, wide(id) === OPEN_WIDE ? WIDTH : wide(id)));
-      return share[col] ? w + Math.max(0, CHAT - w) * share[col] : w - spare * most;
-    });
+type Piece = [Spot, Spot, Spot, Spot];
+const at = ([a, b, c, d]: Piece, t: number): Spot => { const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return { x: a.x * k[0] + b.x * k[1] + c.x * k[2] + d.x * k[3], y: a.y * k[0] + b.y * k[1] + c.y * k[2] + d.y * k[3] }; };
+const STEPS = 14;
+/** Points along a way, close enough to tell what it touches. */
+const along = (way: Piece[]): Spot[] => way.flatMap((p) => { const n = Math.max(3, Math.min(60, Math.ceil(Math.hypot(p[3].x - p[0].x, p[3].y - p[0].y) / STEPS))); return Array.from({ length: n + 1 }, (_, i) => at(p, i / n)); });
+const round = (n: number) => Math.round(n * 10) / 10;
+const draw = (way: Piece[], dx: number): string => way.map(([a, b, c, d], i) => `${i ? "" : `M${round(a.x + dx)},${round(a.y)}`}C${round(b.x + dx)},${round(b.y)} ${round(c.x + dx)},${round(c.y)} ${round(d.x + dx)},${round(d.y)}`).join("");
+const straight = (a: Spot, b: Spot): Piece => [a, { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 }, { x: a.x + ((b.x - a.x) * 2) / 3, y: a.y + ((b.y - a.y) * 2) / 3 }, b];
+/** From one point down to another, as a wire hangs. */
+const wire = (a: Spot, b: Spot): Piece => [a, { x: a.x, y: (a.y + b.y) / 2 }, { x: b.x, y: (a.y + b.y) / 2 }, b];
+/** How far a bend reaches aside and along: of a circle both are the same. */
+type Bend = { x: number; y: number };
+/** Where an arc meets a card ("": it goes round it to its edge), which way it turns from there, up or down, and how it bends. */
+type End = { id: string; p: Spot; to: number; bend: Bend };
+/** Of a quarter of a circle: so far its curve is pulled, of the radius. */
+const ROUND = 0.5523;
+/** Straight aside, round the corner to x, on to the other end and back round the corner. one, two: the bends at both ends. */
+function arc(a: Spot, b: Spot, x: number, one: Bend, two: Bend): Piece[] {
+  const s = Math.sign(b.y - a.y);
+  const corner = (p: Spot, r: Bend, to: number): [Spot, Piece[]] => {
+    const side = Math.sign(x - p.x) || 1, from = { x: x - side * r.x, y: p.y }, end = { x, y: p.y + to * r.y };
+    return [end, [...(Math.abs(from.x - p.x) > 1 ? [straight(p, from)] : []), [from, { x: from.x + side * r.x * ROUND, y: p.y }, { x, y: end.y - to * r.y * ROUND }, end]]];
   };
-  const sum = (ids: string[], still = false) => least(ids, still).reduce((w, x) => w + x + APART, -APART);
-  const rows = frame ? [["start"], ...flowOrder(s).map((id) => [id]), ["end"]] : rowsOf(s, (ids) => ids.length <= ABREAST && sum(ids, true) <= ROW), end = rows.length - 1, cells = new Map<string, Cell>();
-  for (const [row, ids] of rows.entries()) {
-    let x = 0;
-    const own = ids.length > 1 ? least(ids) : [Math.max(base, wide(ids[0]))];
-    for (const [col, id] of ids.entries()) {
-      const w = own[col];
-      cells.set(id, { id, row, col, last: col === ids.length - 1, x, w, port: col ? x + w / 2 : mid });
-      x += w + APART;
-    }
-  }
-  const cell = (id: string) => cells.get(id)!, short = new Map<number, Way[]>(), mids = new Map<number, Rope[]>(), rights: Right[] = [], lefts: Left[] = [], sides: Across["sides"] = [];
-  for (const a of s.arrows) {
-    const src = cell(a.from), dst = cell(a.to), from = src.row, to = dst.row, one = { from, src, lane: 0, x: 0, lo: 0, hi: 0 };
-    if (to === from + 1 && frame && a.past && from > 0 && (to < end || edge)) sides.push({ a, from, x: 0 });
-    else if (to === from + 1) short.set(from, [...(short.get(from) ?? []), a]);
-    else if (to > from && !a.rounds) rights.push({ a, from, to, src, dst, joint: false, below: false, over: false, x: 0 });
-    else {
-      const flat = !!edge && (to === 0 || from === end), has = a.rounds ? undefined : lefts.find((l) => !l.valve && !l.then && l.src === src && l.parcel === a.parcel && !!l.flat === flat && (l.to[0].row <= from) === (to <= from));
-      if (has) { has.ids.push(a.id); has.to.push(dst); } else lefts.push({ ...one, key: a.id, parcel: a.parcel, ids: [a.id], to: [dst], ...(a.rounds ? { valve: a.id } : {}), ...(flat ? { flat: true as const } : {}) });
-    }
-    if (a.rounds && a.then) lefts.push({ ...one, key: `${a.id}!`, parcel: a.parcel, ids: [`${a.id}!`], to: [cell(a.then)], then: a.id, ...(edge && cell(a.then).row === 0 ? { flat: true as const } : {}) });
-  }
-  for (const r of rights) {
-    r.joint = !!short.get(r.from)?.some((a) => a.from === r.a.from && a.parcel === r.a.parcel);
-    r.below = r.joint || !r.src.last || !!door(r.src) || (!!edge && r.from === 0);
-    r.over = !r.dst.last || !!door(r.dst) || (!!edge && r.to === end && !r.a.past);
-  }
-  for (const [i, list] of short) {
-    const next = rows[i + 1], of = (id: string) => list.filter((a) => a.to === id), what = (id: string) => of(id).map((a) => a.parcel).sort().join("\n"), src = cell(rows[i][0]);
-    // the same goes to all of them: one line that forks, its names once
-    if (rows[i].length === 1 && next.length > 1 && next.every((id) => what(id) === what(next[0]))) mids.set(i, [{ src, names: of(next[0]), all: list, at: src, to: next.map((id) => ({ cell: cell(id), ids: of(id).map((a) => a.id) })) }]);
-    else mids.set(i, [...new Map(list.map((a) => [`${a.from} ${a.to}`, list.filter((b) => b.from === a.from && b.to === a.to)])).values()].map((l) => {
-      const from = cell(l[0].from), to = cell(l[0].to);
-      return { src: from, names: l, all: l, at: rows[i].length > 1 ? from : to, to: [{ cell: next.length > 1 ? to : from, ids: l.map((a) => a.id) }] };
-    }));
-  }
-
-  // the lanes at the left: what they take of the height, in rows; a valve's other way stands outside of the valve. To a square that is not the first
-  // of its row they go over the row, and from it under the row
-  for (const l of lefts) {
-    if (l.flat) { [l.lo, l.hi] = [l.from - 0.4, l.from + 0.4]; continue; }
-    const parent = l.then ? lefts.find((x) => x.valve === l.then) : undefined, goal = farOf(l), far = goal.row, low = l.src.col ? 0.65 : 0.4;
-    const at = !l.then ? l.from : parent?.flat ? l.from : parent ? l.from + low - 1 : l.from + 0.5; // where it begins: its square's side, or the valve near it
-    const enter = l.to.some((c) => c.row === far && c.col) ? 0.3 : undefined;
-    [l.lo, l.hi] = far <= at ? [far + (enter === undefined ? 0.6 : -enter), l.then ? at : l.from + low] : [l.then ? at : l.from + (l.src.col ? 0.65 : 0.6), far + (enter === undefined ? 0.4 : -enter)];
-    if (far === l.from) [l.lo, l.hi] = [far + 0.4, far + 0.6];
-  }
-  const len = (l: Left): number => { const p = l.then ? lefts.find((x) => x.valve === l.then) : undefined; return Math.max(l.hi - l.lo, p ? len(p) + 0.01 : 0); };
-  const done: Left[] = [], own = (l: Left) => lefts.find((x) => x.valve === l.then && x.flat);
-  // (the valve of one that goes through the left side stands on the lane of its other way)
-  for (const l of lefts) if (l.flat && l.valve) { const other = lefts.find((x) => x.then === l.valve && !x.flat); if (other) [l.lo, l.hi] = [Math.min(l.lo, other.lo), Math.max(l.hi, other.hi)]; }
-  for (const l of [...lefts].sort((a, b) => len(a) - len(b))) {
-    if (l.flat && !l.valve) { l.lane = -1; continue; }
-    if (l.then && own(l)) continue;
-    const p = l.then ? done.find((x) => x.valve === l.then) : undefined;
-    for (l.lane = p ? p.lane + 1 : 0; done.some((x) => x.lane === l.lane && x.lo < l.hi && l.lo < x.hi); l.lane++);
-    done.push(l);
-  }
-  for (const l of lefts) if (l.then && !l.flat) l.lane = own(l)?.lane ?? l.lane;
-  const lanes = lefts.length ? Math.max(...lefts.map((l) => l.lane)) + 1 : 0;
-  const first = Math.max(VALVE + 16, ...lefts.filter((l) => l.lane === 0).map((l) => half(l.key) + 12));
-  const last = Math.max(16, ...lefts.filter((l) => l.lane === lanes - 1).map((l) => half(l.key)));
-  // so far from one lane to the next that a name on the one does not touch the other
-  const broadest = (lane: number) => Math.max(0, ...lefts.filter((l) => l.lane === lane).map((l) => half(l.key))), asideOf = [0];
-  for (let i = 1; i < lanes; i++) asideOf.push(asideOf[i - 1] + Math.max(LANE, broadest(i - 1) + BY, broadest(i) + BY));
-  // there is place for the names beside the line from the start
-  const left = PAD + aside + Math.max(INNER + (lanes ? first + asideOf[lanes - 1] + last : 0), edge ? 0 : 250 - mid);
-  for (const l of lefts) l.x = left - first - (asideOf[l.lane] ?? l.lane * LANE);
-
-  // how far each row goes to the right: what leads straight to or from a square side by side with others lies within the one above or below it
-  const right = rows.map((ids, i) => (i === 0 || i === end ? mid + PILL / 2 : ids.length > 1 ? sum(ids) : cell(ids[0]).w)), ports = rows.map(() => mid);
-  for (const [i, ropes] of mids) for (const { at, to } of ropes) if (to.length === 1) for (const k of [i, i + 1]) {
-    ports[k] = Math.max(ports[k], at.port);
-    if (rows[k].length === 1 && at.col) right[k] = Math.max(right[k], k && k < end ? sum(rows[at.row]) : at.port + 28);
-  }
-  for (const [i, ids] of rows.entries()) if (ids.length > 1) ports[i] = Math.max(ports[i], cell(ids.at(-1)!).port);
-  // the lanes at the right, from the upper target to the lower
-  for (const to of rows.keys()) {
-    let x = 0;
-    for (const r of rights.filter((q) => q.to === to).sort((a, b) => b.from - a.from)) {
-      const past = right.slice(Math.max(1, r.from + (r.below ? 1 : 0)), to);
-      r.x = Math.max(x, mid + 40, ports[to] + 40, ...past) + half(r.a.id) + 12;
-      x = r.x + half(r.a.id);
-      if (!r.over) right[to] = Math.max(right[to], r.x + 28);
-    }
-  }
-  const most = Math.max(edge ? 0 : mid + 240, ...right, ...rights.map((r) => r.x + half(r.a.id)));
-  const need = left + most + INNER + PAD, more = frame ? 0 : Math.min(WIDER - WIDTH, Math.max(0, avail - need)), width = need + more;
-  for (const r of rights) r.x += left + more;
-  const widths = new Map<string, number>(), pill = (i: number) => rights.some((r) => r.to === i) || ports[i] > mid;
-  for (const [i, ids] of rows.entries()) {
-    if (i === 0 || i === end) { widths.set(ids[0], right[i] - (mid - PILL / 2) + (pill(i) ? more / 2 : 0)); cell(ids[0]).port = mid + more / 2; continue; }
-    for (const [k, id] of ids.entries()) {
-      const c = cell(id), part = more / ids.length;
-      if (c.last) c.w = right[i] - c.x;
-      c.x += k * part;
-      c.w += part;
-      c.port += k ? (k + 0.5) * part : more / 2;
-      widths.set(id, c.w);
-    }
-  }
-  if (broad) widths.set("end", width - 2 * PAD);
-  const center = left + mid + more / 2;
-  for (const x of sides) { // where it comes out of its stage; of a square at the right of the names in the middle, or at the left when the stages end before that
-    const out = doors?.(x.a.from)?.bottom(x.a.id);
-    if (out?.length) { x.x = left + Math.max(...out); continue; }
-    const off = Math.max(0, ...(mids.get(x.from) ?? []).flatMap((o) => o.names).map((a) => half(a.id))) + 34 + half(x.a.id);
-    x.x = mid + off + half(x.a.id) < base - 12 ? center + off : center - off;
-  }
-  return { rows, cells, width, left, center, block: { x: PAD, w: width - 2 * PAD }, widths, mids, rights, lefts, sides, broad, door };
-}
-/** Of the squares a line at the left leads to the one that is farthest. */
-const farOf = (l: Left): Cell => l.to.reduce((a, b) => (Math.abs(b.row - l.from) > Math.abs(a.row - l.from) ? b : a));
-
-/** A way through these points, its corners round. */
-function way(...p: Spot[]): string {
-  let d = `M${p[0].x},${p[0].y}`;
-  for (let i = 1; i < p.length; i++) {
-    const b = p[i], c = p[i + 1];
-    if (!c) { d += `L${b.x},${b.y}`; break; }
-    const a = p[i - 1], one = Math.hypot(b.x - a.x, b.y - a.y), two = Math.hypot(c.x - b.x, c.y - b.y), r = Math.min(ROUND, one / 2, two / 2);
-    if (r < 1) { d += `L${b.x},${b.y}`; continue; }
-    d += `L${b.x - ((b.x - a.x) / one) * r},${b.y - ((b.y - a.y) / one) * r}Q${b.x},${b.y} ${b.x + ((c.x - b.x) / two) * r},${b.y + ((c.y - b.y) / two) * r}`;
-  }
-  return d;
+  const back = (l: Piece[]): Piece[] => l.map(([p, q, r, t]): Piece => [t, r, q, p]).reverse();
+  const [up, first] = corner(a, one, s), [low, last] = corner(b, two, -s);
+  return [...first, ...(Math.abs(low.y - up.y) > 1 ? [straight(up, low)] : []), ...back(last)];
 }
 
-/** From one point down to another, as a wire hangs: straight down at both ends. */
-export const wire = (a: Spot, b: Spot) => (Math.abs(a.x - b.x) < 1 ? `M${a.x},${a.y}L${b.x},${b.y}` : `M${a.x},${a.y}C${a.x},${(a.y + b.y) / 2} ${b.x},${(a.y + b.y) / 2} ${b.x},${b.y}`);
-
-/** heights: of the squares, "start" and "end" at the widths across() gave, "head" - the block's header, "crew" - those who live there, in a column under it; label: a name's size. edge: inside of a stage; shade:
- *  so far down reaches what stands at its left side. */
-export function down(s: Laid, p: Across, heights: (id: string) => number, label: (key: string) => { w: number; h: number }, edge?: { shade: number } | false): FlowPlan {
-  // where a name finds no place of its own the squares move apart, a little at a time
-  const more = new Map<number, number>();
+/** more: what was added to the ways between the rows for the names; given again while only heights change, it is not worked out anew. */
+export function lie(sc: Scene, m: Manner, more = new Map<number, number>()): FlowPlan {
   for (let k = 0; ; k++) {
-    const { plan, tight } = downOnce(p, heights, label, edge || undefined, new Map(more));
+    const { plan, tight } = once(sc, m, more);
     if (!tight.size) return plan;
-    if (k === 10) { // more room did not help there: it is taken back
-      for (const i of tight) more.delete(i);
-      return downOnce(p, heights, label, edge || undefined, new Map(more)).plan;
+    if (k === 7) { // more room did not help there: it is taken back
+      for (const row of tight) more.delete(row);
+      return once(sc, m, more).plan;
     }
-    for (const i of tight) more.set(i, (more.get(i) ?? 0) + 22);
+    for (const row of tight) more.set(row, (more.get(row) ?? 0) + 20);
   }
 }
-/** more: what is added to the way between two squares, by the upper one; tight: where that is not enough for a name. */
-function downOnce(p: Across, heights: (id: string) => number, label: (key: string) => { w: number; h: number }, edge: { shade: number } | undefined, more: Map<number, number>): { plan: FlowPlan; tight: Set<number> } {
-  const { rows, center } = p, end = rows.length - 1, xOf = (c: Cell) => p.left + c.port, tall = new Map([...p.cells.keys()].map((id) => [id, heights(id)])), H = (i: number) => Math.max(...rows[i].map((id) => tall.get(id)!));
-  const pile = (o: Rope) => o.names.reduce((h, a) => h + label(a.id).h + 7 + (a.rounds ? 2 * VALVE + 10 : 0), 0);
-  const stack = (i: number) => Math.max(0, ...(p.mids.get(i) ?? []).map(pile), ...p.sides.filter((x) => x.from === i).map((x) => label(x.a.id).h + 7));
-  // between two rows: what branches off to a lane goes across right under the upper one, what comes from a lane into the middle of a row right above
-  // the lower one, over that a line forks
-  // A stage has its doors: what leads back goes through its left side, everything else through the middle of its upper and its lower edge.
-  const { door } = p, share = (c: Cell) => door(c)?.k ?? 0, lefts = p.lefts.filter((l) => !l.flat);
-  const sideOut = (l: Left) => !l.src.col && (!door(l.src) || l.ids.some((id) => door(l.src)!.left(id).length)), stops = (c: Cell, ids: string[]) => !!door(c) && ids.every((id) => door(c)!.stops(id));
-  const sideIn = (l: Left, c: Cell) => !c.col && (!door(c) || stops(c, l.ids) || l.ids.some((id) => door(c)!.left(id).length));
-  const outs = (i: number): (Left | Right)[] => [...p.rights.filter((r) => r.from === i && r.below), ...lefts.filter((l) => l.from === i && !l.then && !sideOut(l))];
-  const ins = (i: number): { l: Left | Right; cell: Cell }[] => [...p.rights.filter((r) => r.to === i && r.over).map((r) => ({ l: r, cell: r.dst })), ...lefts.flatMap((l) => l.to.filter((c) => c.row === i && !sideIn(l, c)).map((cell) => ({ l, cell })))];
-  const isEdge = (c: Cell) => !!edge && (c.row === 0 || c.row === end);
-  /** Where a lane meets a square in the middle of a row, over or under it: the lanes of the left side at the left of its port. */
-  const outX = (l: Left | Right) => { const out = "a" in l && l.a.past ? door(l.src)?.bottom(l.a.id) : undefined; if (out?.length) return p.left + l.src.x + Math.max(...out); if (door(l.src) || isEdge(l.src)) return xOf(l.src); const same = outs(l.from).filter((o) => o.src === l.src && ("a" in o) === ("a" in l) && !("a" in o && o.joint)); return xOf(l.src) + ("a" in l ? 1 : -1) * (ASIDE + BESIDE * same.indexOf(l)); };
-  const inX = (l: Left | Right, c: Cell) => { if (isEdge(c)) return xOf(c); const same = ins(c.row).filter((x) => x.cell === c && ("a" in x.l) === ("a" in l)); return xOf(c) + ("a" in l ? 1 : -1) * (ASIDE + BESIDE * same.findIndex((x) => x.l === l)); };
-  const forks = (i: number) => (p.mids.get(i) ?? []).some((o) => o.to.length > 1 || o.to[0].cell.port !== o.at.port);
-  const low = (i: number) => { const n = (i < end ? ins(i + 1).length : 0) + (forks(i) ? 1 : 0); return n ? n * JOINT + 18 : 0; };
-  const head = heights("head"), crew = edge ? 0 : heights("crew"), tight = new Set<number>();
+/** more: what is added to the way above a row; tight: the rows where a name found no place. */
+function once({ rows, items, heads, lines, tags, trunks }: Scene, m: Manner, more: Map<number, number>): { plan: FlowPlan; tight: Set<number> } {
+  const boxes = new Map<string, Box>(), tight = new Set<number>(), box = (id: string) => boxes.get(id)!, item = (id: string) => items.get(id)!, disc = (id: string) => m.disc(id);
+  const of = new Map<number, typeof heads>();
+  for (const x of heads) of.set(x.row, [...(of.get(x.row) ?? []), x]);
+  /** Of a card: its left edge with the disc that stands out there. */
+  const left = (id: string) => box(id).x - (disc(id)?.out ?? 0), right = (id: string) => box(id).x + box(id).w;
+  const pile = (t: Tag): Size => t.names.reduce((s, n, i) => { const { w, h } = m.name(n.key); return { w: Math.max(s.w, w), h: s.h + h + (i ? PILE : 0) }; }, { w: 0, h: 0 });
 
-  // the lines at a square's left side, from above: those that go up from it, the inner lanes first; then those that go down, the outer
-  // first - so they do not cross
-  const ports = (i: number) => p.lefts.flatMap((l) => [
-    ...(l.from === i && !l.then && sideOut(l) ? [{ l, end: false, way: l.flat ? 0 : farOf(l).row < i ? -1 : 1 }] : []),
-    ...(l.to.some((c) => c.row === i && sideIn(l, c)) ? [{ l, end: true, way: l.flat ? 0 : l.from <= i ? -1 : 1 }] : []),
-  ]).sort((a, b) => a.way - b.way || (a.way < 0 ? a.l.lane - b.l.lane : b.l.lane - a.l.lane));
-  const own = new Map(more);
-  const place = () => {
-    const y: number[] = [edge ? 0 : TOP], boxes = new Map<string, Box>();
-    let blockY = 0, blockEnd = 0;
-    for (let i = 0; i <= end; i++) {
-      const at = y[i] + H(i), extra = more.get(i) ?? 0;
-      // (one that stands at the left side is passed by a few points down, more of them by going aside: near)
-      if (edge && i === 0) y[1] = Math.max(stack(0) + outs(0).length * JOINT + low(0) + 26, edge.shade <= SHADE ? edge.shade + CLEAR : 0) + extra;
-      else if (edge && i === end - 1) y[end] = blockEnd = Math.max(edge.shade + 12, at + Math.max(30, 14 + stack(i) + 14 + outs(i).length * JOINT + low(i))) + extra;
-      else if (i === 0) { blockY = at + 16 + stack(0) + 8; y[1] = blockY + head + 14 + outs(0).length * JOINT + low(0) + 24 + extra; }
-      else if (i === end - 1) { blockEnd = Math.max(blockY + head + crew + 12, at + Math.max(28, 18 + stack(i) + 10 + outs(i).length * JOINT)) + extra; y[end] = blockEnd + 40; }
-      else if (i < end) y[i + 1] = at + Math.max(GAP, 16 + outs(i).length * JOINT + stack(i) + low(i) + 24) + extra;
-      const pill = i === 0 || i === end;
-      for (const id of rows[i]) boxes.set(id, { x: p.broad && i === end ? p.block.x : pill ? center - PILL / 2 : p.left + p.cells.get(id)!.x, y: y[i], w: p.widths.get(id)!, h: tall.get(id)! });
-    }
-    /** At which heights a lane at the left meets a square: at the side of the first one of a row, else in the way over or under it. A stage has doors there: they
-     *  come into view as it opens, until then the line goes along with its lower edge. */
-    const port = (l: Left, c: Cell, isEnd: boolean, ids = l.ids): number[] => {
-      if (isEnd ? !sideIn(l, c) : !sideOut(l)) return [isEnd ? y[c.row] - 24 - ins(c.row).findIndex((x) => x.l === l && x.cell === c) * JOINT : y[c.row] + H(c.row) + 14 + outs(c.row).indexOf(l) * JOINT];
-      const all = ports(c.row), k = all.findIndex((x) => x.l === l && x.end === isEnd), b = boxes.get(c.id)!, d = door(c), at = b.y + ((d?.head ?? b.h) * (k + 1)) / (all.length + 1);
-      return d && !(isEnd && stops(c, ids)) ? [...new Set(ids.flatMap((id) => d.left(id)).map((x) => Math.min(b.y + x, at + d.room)))] : [at];
-    };
-    return { boxes, blockY, blockEnd, port };
-  };
-  let at = place();
-  // a valve and a name need their height between two squares
-  for (const l of lefts) if (!l.then) {
-    const goal = farOf(l), far = goal.row, room = Math.abs(at.port(l, l.src, false)[0] - at.port(l, goal, true)[0]);
-    const need = label(l.key).h + 34 + (l.valve ? 2 * VALVE + 14 : 0), gap = Math.max(1, Math.min(l.from, far));
-    if (room < need && far !== l.from) { more.set(gap, Math.max(more.get(gap) ?? 0, (own.get(gap) ?? 0) + need - room)); at = place(); }
-  }
-
-  const { boxes, port } = at, lines: FlowLine[] = [], heads = new Map<string, HeadLine[]>(), through = { left: new Map<string, number[]>(), bottom: new Map<string, number[]>() }, labels = new Map<string, Spot>(), valves = new Map<string, Spot>(), taken: (Box & { of?: string })[] = [];
-  const top = (i: number) => boxes.get(rows[i][0])!.y, bottom = (i: number) => top(i) + H(i), box = (c: Cell) => boxes.get(c.id)!;
-  /** Where a line down leaves a square, and where one from above ends: an open stage is met at its very edge, without a head to the line. */
-  const leave = (c: Cell) => (isEdge(c) ? 0 : box(c).y + box(c).h + 2 * (1 - share(c))), mix = (a: number, b: number, k: number) => a + (b - a) * k;
-  const enter = (c: Cell, x: number, l: Pick<FlowLine, "ids" | "parcel" | "dash">): { y: number; tip?: FlowLine["tip"] } => {
-    const y = box(c).y, out = stops(c, l.ids), k = out ? 0 : share(c);
-    if (isEdge(c)) { for (const id of l.ids) through.bottom.set(id, [x]); return { y }; }
-    if (door(c) && !out) heads.set(c.id, [...(heads.get(c.id) ?? []), { ids: l.ids, parcel: l.parcel, ...(l.dash ? { dash: l.dash } : {}), x: x - box(c).x, to: xOf(c) - box(c).x }]);
-    return { y: mix(y - 3 - TIP + 2, y, k), ...(k < 1 ? { tip: { x, y: y - 3, ...(k ? { fade: 1 - k } : {}) } } : {}) };
-  };
-  /** A line from above the block, where that is drawn, goes under its head: it is drawn there apart, softly. */
-  const over = (points: Spot[], l: Pick<FlowLine, "ids" | "parcel" | "dash">): string => {
-    const y0 = at.blockY, y1 = y0 + head + 1, i = !p.broad ? -1 : points.findIndex((q, k) => k > 0 && points[k - 1].x === q.x && points[k - 1].y < y0 && q.y > y1);
-    if (i < 0) return way(...points);
-    const x = points[i].x, to = x - p.block.x - 1;
-    heads.set("head", [...(heads.get("head") ?? []), { ids: l.ids, parcel: l.parcel, ...(l.dash ? { dash: l.dash } : {}), x: to, to }]);
-    return way(...points.slice(0, i), { x, y: y0 }) + way({ x, y: y1 }, ...points.slice(i));
-  };
-  /** Where the lines fork that go down to this row. */
-  const fork = (i: number) => top(i) - 30 - ins(i).length * JOINT;
-  /** Lies on something: another name, a valve, a line that is not its own (lines: these count too). */
-  const hits = (b: Box, key: string, lines: boolean) => taken.some((t) => t.of !== key && (lines || !t.of) && t.x < b.x + b.w && b.x < t.x + t.w && t.y < b.y + b.h && b.y < t.y + t.h);
-  const take = (x: number, y: number, w: number, h: number) => taken.push({ x: x - w / 2, y: y - h / 2, w, h });
-  /** A piece of a line, straight across or straight down: only its own name may stand on it. */
-  const line = (of: string, a: Spot, b: Spot) => taken.push({ of, x: Math.min(a.x, b.x) - 4, y: Math.min(a.y, b.y) - 4, w: Math.abs(a.x - b.x) + 8, h: Math.abs(a.y - b.y) + 8 });
-  /** A name on a lane: as near to the wanted height as nothing lies; gap: the square after which there is to be more room, if there is none. */
-  const name = (key: string, x: number, want: number, lo: number, hi: number, gap: number) => {
-    const { w, h } = label(key), a = lo + h / 2 + 8, b = Math.max(a, hi - h / 2 - 8), from = Math.min(b, Math.max(a, want));
-    const free = (lines: boolean) => {
-      for (let k = 0; k < 160; k++) {
-        const y = from + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 6;
-        if (y >= a && y <= b && !hits({ x: x - w / 2 - 2, y: y - h / 2 - 3, w: w + 4, h: h + 6 }, key, lines)) return y;
-      }
-      return undefined;
-    };
-    let y = free(true);
-    if (y === undefined) { tight.add(Math.max(1, Math.min(gap, end - 1))); y = free(false) ?? from; }
-    labels.set(key, { x, y });
-    take(x, y, w, h);
-  };
-
-  // straight down: the names one under another on the line
-  for (const [i, ropes] of p.mids) for (const o of ropes) {
-    const x = xOf(o.at), y0 = leave(o.src), out = [...new Set(o.all.flatMap((a) => door(o.src)?.bottom(a.id) ?? []))].map((q) => q + box(o.src).x).filter((q) => Math.abs(q - x) > 6);
-    const from = bottom(i) + (i ? outs(i).length * JOINT : 0), y1 = top(i + 1) - 3, by = fork(i + 1);
-    const to = i === 0 && !edge ? at.blockY : i === end - 1 ? at.blockEnd - low(i) : y1 - TIP - low(i) - (i ? 0 : outs(0).length * JOINT);
-    let y = from + (to - from - pile(o)) / 2 + 3;
-    for (const a of o.names) {
-      const { w, h } = label(a.id);
-      labels.set(a.id, { x, y: y + h / 2 });
-      take(x, y + h / 2, w, h);
-      y += h + 7;
-      if (a.rounds) { valves.set(a.id, { x, y: y + VALVE }); y += 2 * VALVE + 10; }
-    }
-    const parcel = o.names.length === 1 ? o.names[0].parcel : "", dash = o.all.every((a) => a.past) ? { dash: true as const } : {}, straight = o.to.length === 1 && o.to[0].cell.port === o.at.port;
-    const ids = o.all.map((a) => a.id), one = { ids, parcel, ...dash }, under = (c: Cell) => (rows[i + 1].length > 1 ? c : p.cells.get(rows[i + 1][0])!);
-    for (const q of out) lines.push({ ...one, d: wire({ x: q, y: y0 }, { x, y: y0 + 30 }) });
-    if (straight) {
-      const { y: to, tip } = enter(under(o.to[0].cell), x, one);
-      lines.push({ ...one, d: over([{ x, y: y0 }, { x, y: to }], one), ...(tip ? { tip } : {}) });
-      continue;
-    }
-    if (o.to.length > 1) lines.push({ ...one, d: over([{ x, y: y0 }, { x, y: by }], one) });
-    for (const { cell, ids } of o.to) {
-      const tx = xOf(cell), l = { ids, parcel, ...dash }, { y: to, tip } = enter(under(cell), tx, l);
-      lines.push({ ...l, d: Math.abs(tx - x) < 1 ? way({ x, y: by }, { x, y: to }) : over([{ x, y: o.to.length > 1 ? by : y0 }, ...(o.to.length > 1 ? [] : [{ x, y: by }]), { x: tx, y: by }, { x: tx, y: to }], l), ...(tip ? { tip } : {}), ...(o.to.length > 1 && Math.abs(tx - x) < 1 ? { joint: { x, y: by } } : {}) });
-    }
-  }
-  for (const { a, from, x } of p.sides) {
-    const src = p.cells.get(a.from)!, dst = p.cells.get(a.to)!, one = { ids: [a.id], parcel: a.parcel, dash: true as const }, y0 = leave(src), { y: y1, tip } = enter(dst, x, one), at = { x, y: (bottom(from) + top(from + 1) - 3 - TIP) / 2 }, { w, h } = label(a.id);
-    labels.set(a.id, at);
-    take(at.x, at.y, w, h);
-    line(a.id, { x, y: y0 }, { x, y: y1 });
-    // (what went past several valves comes together)
-    for (const q of door(src)?.bottom(a.id) ?? []) if (Math.abs(q + box(src).x - x) > 1) lines.push({ ...one, d: wire({ x: q + box(src).x, y: y0 }, { x, y: at.y - h / 2 }) });
-    lines.push({ ...one, d: way({ x, y: y0 }, { x, y: y1 }), ...(tip ? { tip } : {}) });
-  }
-  // past other squares, at the right: of several from one square the outermost leaves it highest, so that they do not cross
-  const aside = (r: Right) => { const all = p.rights.filter((x) => x.src === r.src && !x.joint && x.src.last).sort((a, b) => b.x - a.x); return (all.indexOf(r) + 1) / (all.length + 1); };
-  for (const r of p.rights) {
-    const b = box(r.src), k = outs(r.from).indexOf(r), side = k < 0, one = { ids: [r.a.id], parcel: r.a.parcel, ...(r.a.past ? { dash: true as const } : {}) }, out = r.joint ? xOf(r.src) : side ? 0 : outX(r);
-    const y0 = side ? b.y + b.h * aside(r) : r.from === 0 ? fork(1) - 2 - (forks(0) ? JOINT : 0) - k * JOINT : bottom(r.from) + 12 + k * JOINT;
-    // it branches off from what goes down there already
-    const trunk = r.joint || (out === xOf(r.src) && (p.mids.get(r.from) ?? []).some((o) => o.src === r.src));
-    const start: Spot[] = side ? [{ x: b.x + b.w + 3, y: y0 }] : trunk ? [{ x: out, y: y0 }] : [{ x: out, y: leave(r.src) }, { x: out, y: y0 }];
-    // into the last square of a row from above, to another one over the row
-    const high = r.over ? top(r.to) - (isEdge(r.dst) ? 12 : 24) - ins(r.to).findIndex((x) => x.l === r) * JOINT : undefined, x1 = high === undefined ? r.x : inX(r, r.dst), { y: y1, tip } = enter(r.dst, x1, one);
-    lines.push({ ...one, d: over([...start, { x: r.x, y: y0 }, ...(high === undefined ? [] : [{ x: r.x, y: high }, { x: x1, y: high }]), { x: x1, y: y1 }], one), ...(tip ? { tip } : {}), ...(trunk ? { joint: { x: out, y: y0 } } : {}) });
-    if (high !== undefined && isEdge(r.dst) && p.mids.get(r.to - 1)?.length) lines.push({ ...one, d: way({ x: x1, y: high }, { x: x1, y: high }), joint: { x: x1, y: high } });
-    line(r.a.id, { x: start[0].x, y: y0 }, { x: r.x, y: y0 });
-    line(r.a.id, { x: r.x, y: y0 }, { x: r.x, y: high ?? y1 });
-    if (high !== undefined) line(r.a.id, { x: x1, y: high }, { x: r.x, y: high });
-  }
-  for (const r of p.rights) {
-    const side = !outs(r.from).includes(r), lo = side ? box(r.src).y + box(r.src).h * aside(r) : r.from === 0 ? top(1) - 20 : bottom(r.from) + 20, hi = top(r.to) - (r.over ? 14 + ins(r.to).length * JOINT : 14);
-    name(r.a.id, r.x, (lo + hi) / 2, lo, hi, r.from);
-  }
-  // back, at the left: first every line, so that no name covers one. What goes through the left side of the stage it is drawn in: straight there, under
-  // the ones that stand at that side
-  const sideOf = (c: Cell) => box(c).x, flats: { l: Left; ids: string[]; c: Cell; y: number; in: boolean }[] = [];
-  for (const l of p.lefts) if (l.flat && !l.then) {
-    if (l.from === end) l.to.forEach((c, i) => { for (const y of port(l, c, true, [l.ids[i]])) flats.push({ l, ids: [l.ids[i]], c, y, in: true }); });
-    else for (const y of port(l, l.src, false)) flats.push({ l, ids: l.ids, c: l.src, y, in: false });
-  }
-  flats.sort((a, b) => a.y - b.y);
-  const hidden = flats.filter((f) => edge && f.y < edge.shade + 6), round = new Map<typeof flats[number], Spot>();
-  {
-    let y = (edge?.shade ?? 0) + 10;
-    for (const [i, f] of hidden.entries()) {
-      while (flats.some((g) => !hidden.includes(g) && Math.abs(g.y - y) < 10)) y += 12;
-      round.set(f, { x: f.l.valve ? f.l.x - VALVE - 14 : p.left - 30 - 10 * (hidden.length - 1 - i), y });
-      y += 12;
-    }
-  }
-  for (const f of flats) { const by = round.get(f); line(f.l.key, { x: FAR, y: by?.y ?? f.y }, { x: by?.x ?? sideOf(f.c), y: by?.y ?? f.y }); if (by) { line(f.l.key, by, { x: by.x, y: f.y }); line(f.l.key, { x: by.x, y: f.y }, { x: sideOf(f.c), y: f.y }); } }
-  const ends = lefts.map((l) => {
-    const tos = l.to.flatMap((c, i) => port(l, c, true, l.to.length === l.ids.length ? [l.ids[i]] : l.ids).map((y) => ({ c, i: c.row, y }))), far = tos.reduce((a, b) => (Math.abs(b.y - top(l.from)) > Math.abs(a.y - top(l.from)) ? b : a));
-    const from = l.then ? [0] : port(l, l.src, false).sort((a, b) => (far.y < top(l.from) ? b - a : a - b)); // (several ways out of a stage: the others join on the way)
-    return { l, tos, far, y0: from[0], more: from.slice(1) };
+  // ---- the rows ----
+  /** An arc leaves a card at its side; one that stands behind others in its row is left under the row, and met over it. */
+  const outer = (id: string, side: -1 | 1) => { const x = item(id); return x.of === 1 || x.col === (side < 0 ? 0 : x.of - 1); };
+  const under = new Map<number, number>(), over = new Map<number, number>(), add = (to: Map<number, number>, row: number) => { const n = to.get(row) ?? 0; to.set(row, n + 1); return n; };
+  const round_ = lines.filter((l) => l.go !== "down").map((l) => {
+    const side = sideOf(items, l), from = outer(l.from, side) ? undefined : add(under, item(l.from).row), to = outer(l.to, side) ? undefined : add(over, item(l.to).row);
+    return { l, side, from, to };
   });
-  const leaves = (i: number) => !!edge && i === end; // straight down to the edge
-  for (const e of ends) for (const { x, y } of [...(e.l.then ? [] : [e.y0, ...e.more].map((y) => ({ x: sideOut(e.l) ? sideOf(e.l.src) : outX(e.l), y }))), ...e.tos.filter((x) => !leaves(x.i)).map(({ c, y }) => ({ x: sideIn(e.l, c) ? sideOf(c) : inX(e.l, c), y }))]) line(e.l.key, { x: e.l.x, y }, { x, y });
-  for (const f of flats) if (f.l.valve) { valves.set(f.l.valve, { x: f.l.x, y: f.y }); take(f.l.x, f.y, 2 * VALVE + 4, 2 * VALVE + 4); }
-  for (const e of ends) if (e.l.valve) {
-    const to = e.far.y < e.y0 ? -1 : 1, at = (y: number) => ({ x: e.l.x - VALVE, y: y - VALVE, w: 2 * VALVE, h: 2 * VALVE });
-    let y = e.y0 + to * (VALVE + 14);
-    for (let k = 1; k < 8 && hits(at(y), e.l.key, true) && Math.abs(e.far.y - y) > 2 * VALVE + 24; k++) y += to * 8; // off the lines that go to other squares
-    valves.set(e.l.valve, { x: e.l.x, y });
-    take(e.l.x, y, 2 * VALVE + 4, 2 * VALVE + 4);
+  /** So far those lie apart that go under a row or over it: with their names on them, where many share a way. */
+  const lane = trunks.length ? 36 : 16;
+  let y = TOP + (m.side ? 0 : (m.top?.h ?? 0) + (m.top ? 14 : 0)), titled = m.side && m.top ? TOP + m.top.h + 16 : 0;
+  const headAt = new Map<string, Spot>(), low: number[] = [];
+  rows.forEach((ids, i) => {
+    const own = of.get(i) ?? [], sizes = own.map((x) => m.head(x.stage.name)), high = sizes.reduce((h, x) => h + x.h + 4, 0);
+    if (i) {
+      const between = tags.filter((t) => t.lines.some((k) => { const l = lines.find((x) => x.key === k)!; return l.go === "down" && item(l.to).row === i; })).map((t) => pile(t).h + (t.lines.length > 1 ? 48 : 34));
+      y += Math.max(GAP, ...between) + (own.length ? STAGE : 0) + ((under.get(i - 1) ?? 0) + (over.get(i) ?? 0)) * lane + Math.max(0, ...ids.map(m.rise)) * 0.6 + (more.get(i) ?? 0);
+      if (own.length && !m.side) y += high + 6;
+      if (own.length && m.side) y = Math.max(y, titled + high - HANG);
+    }
+    if (own.length) { let at = m.side ? Math.max(y + HANG - high, titled) : y - high - 12; for (const [k, x] of own.entries()) { headAt.set(x.stage.name, { x: 0, y: at }); at += sizes[k].h + 4; } if (m.side) titled = at + 12; }
+    const size = ids.map(m.card), whole = size.reduce((w, x, k) => w + x.w + (k ? APART + (disc(ids[k])?.out ?? 0) : 0), 0);
+    let x = -whole / 2;
+    ids.forEach((id, k) => { x += k ? APART + (disc(id)?.out ?? 0) : 0; boxes.set(id, { x, y, ...size[k] }); x += size[k].w; });
+    y += Math.max(...size.map((x) => x.h));
+    low.push(y);
+  });
+
+  const cards = [...boxes].map(([id, b]) => ({ id, x: left(id), y: b.y - m.rise(id), w: right(id) - left(id), h: b.h + m.rise(id) })), taken: Box[] = [], ways: { l: Line; side: number; x: number; way: Piece[]; points: Spot[]; high: number; low: number; ends: End[] }[] = [];
+  const touch = (a: Box, b: Box, by: number) => a.x - by < b.x + b.w && b.x < a.x + a.w + by && a.y - by < b.y + b.h && b.y < a.y + a.h + by;
+  const inside = (p: Spot, b: Box, by: number) => p.x > b.x - by && p.x < b.x + b.w + by && p.y > b.y - by && p.y < b.y + b.h + by;
+  const middle = (x: number, y: number, s: Size): Box => ({ x: x - s.w / 2, y: y - s.h / 2, ...s });
+  const names = new Map<string, Spot>();
+  const settle = (t: Tag, b: Box) => { let top = b.y; for (const n of t.names) { const s = m.name(n.key); names.set(n.key, { x: b.x + b.w / 2, y: top + s.h / 2 }); taken.push({ x: b.x + (b.w - s.w) / 2, y: top, ...s }); top += s.h + PILE; } };
+  if (!m.side) for (const x of heads) { const s = m.head(x.stage.name), p = headAt.get(x.stage.name)!; p.x = Math.min(...rows[x.row].map(left)); taken.push({ ...p, ...s }); }
+
+  // ---- down: ribbons ----
+  for (const l of lines) if (l.go === "down") {
+    const a = box(l.from), b = box(l.to), i = item(l.to).row, twins = lines.filter((x) => x.go === "down" && x.from === l.from && x.to === l.to), k = twins.indexOf(l);
+    // one under another they do not hang straight: it would look like a rod
+    const swing = item(l.from).of === 1 && item(l.to).of === 1 ? (i % 2 ? 1 : -1) * Math.min(24, a.w * 0.06) : 0;
+    const p = wire({ x: a.x + a.w / 2 + swing + k * 46, y: a.y + a.h }, { x: b.x + b.w / 2 - swing + k * 46, y: b.y });
+    ways.push({ l, side: 0, x: 0, way: [p], points: along([p]), high: p[0].y, low: p[3].y, ends: [] });
   }
-  /** Where a valve's other way begins: at its left; when the line itself goes on there, under it or over it. */
-  const other = (l: Left, to: number): Spot => { const v = valves.get(l.then!)!, stays = p.lefts.some((x) => x.valve === l.then && x.flat); return stays ? { x: v.x, y: v.y + (to < v.y ? -1 : 1) * VALVE } : { x: v.x - VALVE, y: v.y }; };
-  for (const { l, far, y0 } of ends) {
-    const from = l.then ? other(l, far.y) : undefined;
-    if (from) line(l.key, from, { x: l.x, y: from.y });
-    line(l.key, { x: l.x, y: from?.y ?? y0 }, { x: l.x, y: far.y });
+  const wayOf = (key: string) => ways.find((w) => w.l.key === key)!;
+  const free = (b: Box, own?: string[]) => !cards.some((c) => touch(b, c, 7)) && !taken.some((t) => touch(b, t, 5)) && !ways.some((w) => !own?.includes(w.l.key) && w.points.some((p) => inside(p, b, 5)));
+  for (const t of tags) {
+    const mine = t.lines.map(wayOf);
+    if (mine.some((w) => !w)) continue;
+    const s = pile(t), n = mine.length, spots: Box[] = [];
+    if (n > 1) { // between them, there where they stand apart
+      const ends = mine.map((w) => w.way[0]), mid = (k: 0 | 3) => ends.reduce((x, e) => x + e[k].x, 0) / n, fork = mine.every((w) => w.l.from === mine[0].l.from), y0 = ends[0][0].y, y1 = ends[0][3].y;
+      for (const k of [0, 6, 12, 18, 24]) spots.push(fork ? middle(mid(3), y1 - s.h / 2 - 10 - k, s) : middle(mid(0), y0 + s.h / 2 + 10 + k, s));
+    }
+    for (const w of mine) for (const k of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) for (const side of n > 1 || item(w.l.from).of > 1 || item(w.l.to).of > 1 ? [Math.sign(w.way[0][0].x + w.way[0][3].x) || 1, -(Math.sign(w.way[0][0].x + w.way[0][3].x) || 1)] : [1, -1]) {
+      const p = at(w.way[0], k), near = w.points.filter((q) => Math.abs(q.y - p.y) < s.h / 2 + 4).map((q) => q.x), x = side > 0 ? Math.max(p.x, ...near) + BESIDE + s.w / 2 : Math.min(p.x, ...near) - BESIDE - s.w / 2;
+      spots.push(middle(x, p.y, s));
+    }
+    const good = spots.find((b) => free(b));
+    if (!good) tight.add(item(mine[0].l.to).row);
+    settle(t, good ?? spots.find((b) => !cards.some((c) => touch(b, c, 3))) ?? spots[0]);
   }
-  for (const { l, tos, far, y0, more: joins } of ends) {
-    const x = l.x, from = l.then ? other(l, far.y) : undefined, start = from ? from.y : y0, one = { ids: l.ids, parcel: l.parcel, ...(l.then ? { dash: true as const } : {}) };
-    /** From the lane into a square, and the head there. */
-    const into = (c: Cell, y: number): { by: Spot[]; tip?: FlowLine["tip"] } => {
-      if (leaves(c.row)) { for (const id of l.ids) through.bottom.set(id, [x]); return { by: [] }; }
-      const b = box(c), k = stops(c, l.ids) ? 0 : share(c);
-      if (sideIn(l, c)) return { by: [{ x, y }, { x: mix(b.x - 3 - TIP + 2, b.x, k), y }], ...(k < 1 ? { tip: { x: b.x - 3, y, right: true, ...(k ? { fade: 1 - k } : {}) } } : {}) };
-      const at = inX(l, c), { y: to, tip } = enter(c, at, one);
-      return { by: [{ x, y }, { x: at, y }, { x: at, y: to }], ...(tip ? { tip } : {}) };
+
+  // ---- aside: what comes back, and what goes past other rows ----
+  const far = (l: Line) => Math.abs(item(l.from).row - item(l.to).row), trunkOf = (l: Line) => trunks.find((t) => t.lines.includes(l)), farthest = (t: Trunk) => t.lines.reduce((a, b) => (far(b) > far(a) ? b : a));
+  /** What meets a card at its side; t: a way that many share. */
+  interface Port { l: Line; end: boolean; t?: Trunk }
+  const ports = new Map<string, Port[]>();
+  // along a card's side from above: what goes up from it, the near one first, then what comes into it from below, the farthest first: so they do not cross
+  const rank = ({ l, end }: Port, id: string) => { const there = item(end ? l.from : l.to).row - item(id).row; return there < 0 || (there === 0 && !end) ? -1000 + Math.abs(there) : 1000 - there; };
+  for (const { l, side, from, to } of round_) for (const end of [false, true]) {
+    if ((end ? to : from) !== undefined) continue;
+    const t = trunkOf(l), hub = t?.end === end, key = `${end ? l.to : l.from} ${side}`;
+    if (!hub || farthest(t!) === l) ports.set(key, [...(ports.get(key) ?? []), { l, end, ...(hub ? { t } : {}) }]);
+  }
+  for (const [key, list] of ports) { const id = key.slice(0, key.lastIndexOf(" ")); list.sort((a, b) => rank(a, id) - rank(b, id)); }
+  /** Where a line meets the side of a card: at the disc, or at the edge above and below it. */
+  const port = (l: Line, id: string, side: -1 | 1, end: boolean): Spot => {
+    const t = trunkOf(l), list = ports.get(`${id} ${side}`)!, k = list.findIndex((x) => x.end === end && (x.l === l || (!!t && x.t === t))), b = box(id), d = side < 0 ? disc(id) : undefined, mid = d?.y ?? Math.min(b.h / 2, 60), high = Math.min(b.h, mid * 2);
+    const step = list.filter((x) => !x.end).length > 1 ? Math.min(38, (high - 16) / (list.length - 1)) : Math.min(30, (high - 20) / list.length), dy = (k - (list.length - 1) / 2) * step, space = end ? 7 : 1;
+    const out = d && Math.abs(dy) < d.r ? Math.max(0, Math.sqrt(d.r ** 2 - dy ** 2) - d.r + d.out) : 0;
+    return { x: side < 0 ? b.x - out - space : b.x + b.w + space, y: b.y + mid + dy };
+  };
+  /** A line at the side with both its ends, and what leads there under or over a row where its card stands behind others. */
+  const asides = round_.map(({ l, side, from, to }) => {
+    const a = box(l.from), b = box(l.to), ra = item(l.from).row, rb = item(l.to).row;
+    const edge = (row: number) => (side < 0 ? Math.min(...rows[row].map(left)) : Math.max(...rows[row].map(right)));
+    // (behind others in its row: under it to the row's edge, and over it from there)
+    const y0 = from === undefined ? 0 : low[ra] + 18 + from * lane, y1 = to === undefined ? 0 : box(rows[rb][0]).y - 20 - to * lane, ax = side < 0 ? a.x + 44 : a.x + a.w - 44, bx = side < 0 ? b.x + 44 : b.x + b.w - 44;
+    const p0 = from === undefined ? port(l, l.from, side, false) : { x: edge(ra), y: y0 }, p1 = to === undefined ? port(l, l.to, side, true) : { x: edge(rb), y: y1 };
+    /** From a card's edge at x round the corner to y, so wide as there is room. */
+    const round = (x: number, edge: number, y: number): [Spot, Piece[]] => { const r = Math.min(BRANCH, Math.abs(y - edge)), to = Math.sign(y - edge), out = { x: x + side * r, y }, c = { x, y: y - to * r }; return [out, [...(Math.abs(c.y - edge) > 1 ? [straight({ x, y: edge }, c)] : []), [c, { x, y: c.y + to * r * ROUND }, { x: out.x - side * r * ROUND, y }, out]]]; };
+    const [out, under_] = round(ax, a.y + a.h, y0), [into, over_] = round(bx, b.y - 6, y1);
+    const lead: Piece[] = from === undefined ? [] : [...under_, straight(out, p0)];
+    const tail: Piece[] = to === undefined ? [] : [straight(p1, into), ...over_.map(([p, q, r, t]): Piece => [t, r, q, p]).reverse()];
+    const down = Math.sign(p1.y - p0.y), none = { x: 0, y: 0 }, ends: End[] = [{ id: from === undefined ? l.from : "", p: p0, to: down, bend: none }, { id: to === undefined ? l.to : "", p: p1, to: -down, bend: none }];
+    return { l, side, lead, tail, ends };
+  });
+  type Aside = (typeof asides)[number];
+  const names_: { t: Tag; b: Box; side: number }[] = [];
+  // the name lies on its line close to the step that gives: there each line is still alone
+  for (const { l, side, ends: [{ p }] } of asides) {
+    const tag = tags.find((x) => x.lines.includes(l.key));
+    if (!tag || names.has(tag.names[0].key)) continue;
+    const s = pile(tag), b = { x: side < 0 ? p.x - 12 - s.w : p.x + 12, y: p.y - s.h / 2, ...s };
+    if (taken.some((x) => touch(b, x, 1))) continue;
+    settle(tag, b);
+    names_.push({ t: tag, b, side });
+  }
+  /** A line alone, or all that share a way: they turn aside at the same place. */
+  const together: { all: Aside[]; t?: Trunk }[] = [...trunks.map((t) => ({ t, all: asides.filter((x) => t.lines.includes(x.l)) })), ...asides.filter((x) => !trunkOf(x.l)).map((x) => ({ all: [x] }))];
+  for (const { all, t } of together.sort((a, b) => Math.max(...a.all.map((x) => far(x.l))) - Math.max(...b.all.map((x) => far(x.l))))) {
+    const { side } = all[0], every = all.flatMap((x) => x.ends.map((e) => e.p)), span = [Math.min(...every.map((p) => p.y)), Math.max(...every.map((p) => p.y))], tall = span[1] - span[0];
+    const begin = side < 0 ? Math.min(...every.map((p) => p.x)) : Math.max(...every.map((p) => p.x)), outward = (a: number, b: number) => (side < 0 ? Math.min(a, b) : Math.max(a, b));
+    /** A shorter one that meets the same card and turns the same way: this one goes close round it, about the very same middle, so the two stay side by side all along. */
+    const within = (e: End) => ways.filter((w) => w.side === side).flatMap((w) => w.ends.map((o) => ({ ...o, x: w.x }))).filter((o) => e.id && o.id === e.id && o.to === e.to && (o.p.y - e.p.y) * e.to > 0).sort((o, q) => (o.x - q.x) * side).at(-1);
+    const about = (e: End, x: number): Bend | undefined => { const o = within(e), wide = o ? Math.abs(x - o.x) : 0, high = o ? Math.abs(e.p.y - o.p.y) : 0; return o && wide < high + 14 ? { x: o.bend.x + wide, y: o.bend.y + high } : undefined; };
+    const least = Math.min(...all.map((x) => Math.abs(x.ends[1].p.y - x.ends[0].p.y))), at = t?.end ? 1 : 0;
+    const turn = (x: number, radius: number) => {
+      if (t) { // the hub's bend is one for all, the branches' are small
+        const hub = all[0].ends[at], branch = Math.min(BRANCH, least / 2), wide = Math.abs(x - hub.p.x), r = Math.min(wide, radius, least - branch), o = about(hub, x), bend = o && o.y <= least - branch ? { x: Math.min(wide, o.x), y: o.y } : { x: r, y: r };
+        for (const { ends } of all) { const e = ends[1 - at], room = Math.abs(ends[1].p.y - ends[0].p.y) - bend.y, c = Math.min(branch, Math.abs(x - e.p.x)), o = about(e, x); ends[at].bend = bend; e.bend = o && o.y <= room ? o : { x: c, y: c }; }
+        return;
+      }
+      const { ends } = all[0], held = ends.map((e) => about(e, x)), other = held.find(Boolean), first = other && radius === ARC.bends[0] ? Math.min(other.x, other.y) : radius;
+      const own = names_.find((n) => n.t.lines.includes(all[0].l.key))?.b, clear = own ? Math.abs(x - (side < 0 ? own.x : own.x + own.w)) + 8 : Infinity; // (it comes out of its name at the end, not at a corner)
+      for (const [i, e] of ends.entries()) { const wide = Math.abs(x - e.p.x), r = Math.min(wide, first, i ? Math.max(tall / 2, Math.min(first, tall - clear)) : Math.min(tall / 2, clear)); e.bend = held[i] ? { x: Math.min(wide, held[i]!.x), y: held[i]!.y } : { x: r, y: r }; }
+      const sum = ends[0].bend.y + ends[1].bend.y;
+      if (sum > tall) for (const e of ends) e.bend = { x: e.bend.x, y: (e.bend.y * tall) / sum };
     };
-    const main = into(far.c, far.y), side = sideOf(l.src) - 3 * (1 - share(l.src)), begin: Spot[] = from ? [from] : sideOut(l) ? [{ x: side, y: start }] : [{ x: outX(l), y: leave(l.src) }, { x: outX(l), y: start }];
-    lines.push({ ...one, d: way(...begin, ...(from?.x === x ? [] : [{ x, y: start }]), ...(leaves(far.i) ? [{ x, y: far.y }] : main.by)), ...(main.tip ? { tip: main.tip } : {}) });
-    for (const o of tos) if (o !== far) { const { by, tip } = into(o.c, o.y); lines.push({ ids: l.ids, parcel: l.parcel, d: way(...(by.length ? by : [{ x, y: o.y }])), ...(tip ? { tip } : {}), joint: { x, y: o.y } }); }
-    for (const y of joins) lines.push({ ...one, d: way({ x: side, y }, { x, y }), joint: { x, y } });
-    const valve = l.valve ? valves.get(l.valve) : undefined, lo = Math.min(valve && far.y > y0 ? valve.y + VALVE : start, far.y), hi = Math.max(valve && far.y < y0 ? valve.y - VALVE : start, far.y);
-    name(l.key, x, valve && far.y < y0 && hi - lo < 260 ? hi : (lo + hi) / 2, lo, hi, Math.min(l.from, ...l.to.map((c) => c.row)));
+    /** So far from another one as their ends lie apart, where both meet one card: the bends round one middle are of a circle then. */
+    const apart = (w: { ends: End[] }) => { const both = all.flatMap((a) => a.ends).flatMap((e) => w.ends.filter((o) => e.id && o.id === e.id && o.to === e.to && (o.p.y - e.p.y) * e.to > 0).map((o) => Math.abs(o.p.y - e.p.y))); return both.length ? Math.max(16, Math.min(40, ...both)) : ARC.apart; };
+    let x = begin + side * (t || all[0].ends.some(within) ? ARC.least : Math.min(ARC.most, ARC.least + Math.min(ARC.tall, tall) * m.far));
+    /** Outside of the names that lie beside it from high to low. */
+    const clearOf = (high: number, low: number) => names_.filter((n) => n.side === side && n.b.y < low && n.b.y + n.b.h > high).map((n) => (side < 0 ? n.b.x : n.b.x + n.b.w) + side * (t || !m.side ? BRANCH : CLEAR));
+    for (const at of clearOf(span[0], span[1])) x = outward(x, at);
+    // those that will go round this one at the same card need their room too: this one goes out as far, and they stay side by side
+    if (!t) for (const e of all[0].ends) for (const o of asides) for (const q of o.ends) if (e.id && o.l !== all[0].l && o.side === side && !trunkOf(o.l) && !ways.some((w) => w.l === o.l) && q.id === e.id && q.to === e.to && (e.p.y - q.p.y) * e.to > 0)
+      for (const at of clearOf(Math.min(o.ends[0].p.y, o.ends[1].p.y), Math.max(o.ends[0].p.y, o.ends[1].p.y))) { const to = at - side * Math.abs(e.p.y - q.p.y); if ((to - x) * side > 0 && (to - x) * side < 90) x = to; }
+    // (outside of the shorter ones it passes: they do not cross then)
+    for (const w of ways) if (w.side === side && Math.min(span[1], w.low) - Math.max(span[0], w.high) > 8) x = outward(x, w.x + side * apart(w));
+    let made: Piece[][] = [];
+    find: for (let k = 0; k < 60; k++, x += side * 8) for (const bend of ARC.bends) {
+      turn(x, bend);
+      made = all.map(({ ends: [a, b] }) => arc(a.p, b.p, x, a.bend, b.bend));
+      if (all.every(({ l }, i) => {
+        const own = names_.find((n) => n.t.lines.includes(l.key))?.t.names.map((n) => names.get(n.key)!) ?? [], points = along(made[i]);
+        return !cards.some((c) => c.id !== l.from && c.id !== l.to && points.some((p) => inside(p, c, 12))) && !taken.some((b) => !own.some((n) => inside(n, b, 0)) && points.some((p) => inside(p, b, 6)));
+      })) break find;
+    }
+    for (const [i, { l, lead, tail, ends }] of all.entries()) {
+      const way = [...lead, ...made[i], ...tail], points = along(way);
+      ways.push({ l, side, x, way, points, high: Math.min(ends[0].p.y, ends[1].p.y), low: Math.max(ends[0].p.y, ends[1].p.y), ends });
+    }
   }
-  for (const f of flats) {
-    const b = box(f.c), k = share(f.c), by = round.get(f), bend: Spot[] = by ? [{ x: FAR, y: by.y }, by, { x: by.x, y: f.y }] : [{ x: FAR, y: f.y }], one = { ids: f.ids, parcel: f.l.parcel };
-    for (const id of f.ids) through.left.set(id, [...(through.left.get(id) ?? []), by?.y ?? f.y]);
-    if (f.in) lines.push({ ...one, d: way(...bend, { x: mix(b.x - 3 - TIP + 2, b.x, k), y: f.y }), ...(k < 1 ? { tip: { x: b.x - 3, y: f.y, right: true, ...(k ? { fade: 1 - k } : {}) } } : {}) });
-    else lines.push({ ...one, d: way({ x: b.x - 3 * (1 - k), y: f.y }, ...bend.reverse()) });
+  for (const t of tags) {
+    const w = wayOf(t.lines[0]);
+    if (!w.side || names.has(t.names[0].key)) continue;
+    const s = pile(t), main = w.points, n = main.length, spots = Array.from({ length: 33 }, (_, i) => 0.5 + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.022).map((k) => main[Math.round(k * (n - 1))]).map((p) => middle(p.x, p.y, s));
+    // on its line; where that would lie on another one, close beside it, towards the steps first
+    const aside = (to: number) => spots.map((b) => ({ ...b, x: b.x + to * (s.w / 2 + BESIDE) })), good = [...spots, ...aside(-w.side), ...aside(w.side)].find((b) => free(b, t.lines)) ?? undefined;
+    if (!good) tight.add(Math.max(item(w.l.from).row, item(w.l.to).row));
+    settle(t, good ?? spots.find((b) => !cards.some((c) => touch(b, c, 3)) && !taken.some((x) => touch(b, x, 2))) ?? spots[0]);
   }
-  // a valve in the stage, its other way through the left side
-  for (const l of p.lefts) if (l.flat && l.then) {
-    const v = valves.get(l.then);
-    if (!v) continue;
-    through.left.set(l.ids[0], [v.y]);
-    lines.push({ ids: l.ids, parcel: l.parcel, d: way({ x: v.x - VALVE, y: v.y }, { x: FAR, y: v.y }), dash: true });
+
+  // ---- the stages' names, and everything into its place ----
+  const every = [...cards, ...taken], dots = ways.flatMap((w) => w.points);
+  let x0 = Math.min(...every.map((b) => b.x), ...dots.map((p) => p.x - 4)), x1 = Math.max(...every.map((b) => b.x + b.w), ...dots.map((p) => p.x + 4)), title = 0;
+  const titles = m.side ? [...heads.map((x) => ({ ...headAt.get(x.stage.name)!, ...m.head(x.stage.name) })), ...(m.top ? [{ x: 0, y: TOP, ...m.top }] : [])] : [];
+  if (titles.length) {
+    title = Math.min(...titles.map((t) => Math.min(...every.filter((b) => b.y < t.y + t.h + 6 && b.y + b.h > t.y - 6).map((b) => b.x), ...dots.filter((p) => p.y > t.y - 8 && p.y < t.y + t.h + 8).map((p) => p.x)) - 22 - t.w));
+    x0 = Math.min(x0, title);
   }
-  const near = (h: number, from = -Infinity) => Math.min(Infinity, ...[...[...p.cells.values()].filter((c) => !isEdge(c)).map((c) => box(c)), ...taken.filter((q) => q.x > FAR / 2)].filter((q) => q.w && q.y < h && q.y + q.h > from).map((q) => q.x));
-  const last = box(p.cells.get("end")!);
-  return { tight, plan: { w: p.width, h: last.y + last.h + (edge ? 0 : 56), block: { x: p.block.x, y: at.blockY, w: p.block.w, h: at.blockEnd - at.blockY }, boxes, lines, labels, valves, heads, ...through, near } };
+  const need = x1 - x0 + 2 * PAD, w = Math.max(need, m.view), dx = need >= m.view ? PAD - x0 : Math.min(w - PAD - x1, Math.max(PAD - x0, m.center ?? w * (titles.length ? MIDDLE : 0.5)));
+  title = titles.length ? Math.min(title + dx, PAD + 4) : 0;
+  for (const p of headAt.values()) p.x = m.side ? title : p.x + dx;
+  for (const p of names.values()) p.x += dx;
+  for (const b of boxes.values()) b.x += dx;
+  const strokes = ways.map(({ l, side, way }): Stroke => {
+    const a = way[0][0], [, , c, b] = way.at(-1)!;
+    const shared = trunkOf(l)?.end;
+    return { line: l, d: draw(shared ? way.map(([p, q, r, t]): Piece => [t, r, q, p]).reverse() : way, dx), ...(shared ? { run: draw(way, dx) } : {}), from: { x: a.x + dx, y: a.y }, to: { x: b.x + dx, y: b.y }, ...(side ? { tip: { x: b.x + dx, y: b.y, turn: (Math.atan2(b.y - c.y, b.x - c.x) * 180) / Math.PI } } : {}) };
+  });
+  return { tight, plan: { w, h: Math.max(y + LAST, titled), center: dx, boxes, strokes, names, heads: headAt, top: { x: m.side ? title : Math.min(...rows[0].map(left)), y: TOP } } };
 }

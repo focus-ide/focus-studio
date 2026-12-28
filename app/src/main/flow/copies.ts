@@ -38,6 +38,7 @@ export function onlyWaits(s: FlowScheme, r: FlowRun): boolean {
 /** How a run stands, in the few words of its tab. */
 export function copyOf(s: FlowScheme, r: FlowRun, copy: number, title: string, workers: string[]): FlowCopy {
   const on = r.calls.filter((c) => c.state !== "done"), waits = waitsOf(s, r), at = on.find((c) => c.state === "open") ?? on[0], q = at && squareOf(s, at.square);
+  const made = r.givens.filter((g) => g.from !== "start" && g.files.some((f) => f.kind === "model" || f.kind === "image")), last = made.filter((g) => g.files.some((f) => f.kind === "model")).at(-1) ?? made.at(-1);
   const now = r.state === "running" ? open(s, r).filter(({ s: s_, c }) => !squareOf(s_, c.square)?.each) : [], place = now.every(({ c }) => c.state === "waiting") ? now.find(({ c }) => c.place)?.c.place!.kind : undefined;
-  return { no: r.no, copy, title, state: r.state, doing: q?.stage ?? q?.what ?? "", waits, workers, ...(now.some(({ c }) => c.trouble) ? { stands: true as const } : {}), ...(place ? { place } : {}) };
+  return { no: r.no, copy, title, state: r.state, ...(last ? { made: last.files } : {}), doing: q?.stage ?? q?.what ?? "", waits, workers, ...(now.some(({ c }) => c.trouble) ? { stands: true as const } : {}), ...(place ? { place } : {}) };
 }

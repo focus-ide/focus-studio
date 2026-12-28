@@ -13,18 +13,19 @@ const MOST = 600;
 const SORT = 1;
 
 /** The place of its picture, without the ending; "": there is no such file. */
-async function placeOf(file: string, skins: string[]): Promise<string> {
-  const sum = createHash("sha1").update(`${SORT}\n`);
+async function placeOf(file: string, skins: string[], cut: boolean): Promise<string> {
+  const sum = createHash("sha1").update(`${SORT}${cut ? "cut 2" : ""}\n`);
   try { for (const f of [file, ...skins]) { const st = await fs.promises.stat(f); sum.update(`${path.resolve(f).toLowerCase()}|${st.size}|${st.mtimeMs}\n`); } } catch { return ""; }
   return path.join(dir(), sum.digest("hex"));
 }
-export async function modelThumb(file: string, skins: string[]): Promise<{ path: string; facts: ModelFacts } | undefined> {
-  const at = await placeOf(file, skins);
+/** cut: the model alone, cut out along its edge. */
+export async function modelThumb(file: string, skins: string[], cut = false): Promise<{ path: string; facts: ModelFacts } | undefined> {
+  const at = await placeOf(file, skins, cut);
   try { return at ? { path: `${at}.webp`, facts: JSON.parse(await fs.promises.readFile(`${at}.json`, "utf8")) as ModelFacts } : undefined; } catch { return undefined; }
 }
 /** Its address, "": it was not kept. */
-export async function keepModelThumb(file: string, skins: string[], bytes: Uint8Array, facts: unknown): Promise<string> {
-  const at = await placeOf(file, skins);
+export async function keepModelThumb(file: string, skins: string[], bytes: Uint8Array, facts: unknown, cut = false): Promise<string> {
+  const at = await placeOf(file, skins, cut);
   if (!at || !(bytes instanceof Uint8Array) || !bytes.length || bytes.length > 4_000_000) return "";
   try {
     await fs.promises.mkdir(dir(), { recursive: true });

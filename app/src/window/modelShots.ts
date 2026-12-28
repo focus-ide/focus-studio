@@ -10,9 +10,9 @@ export interface Seen { path: string; label: string; skins?: string[] }
 export interface ShotApi {
   /** The address of a page that shows one of these files at a time, models, a clip, a sound, a text; "": they cannot be shown so. */
   resultLook(id: string, list: Seen[]): Promise<string>;
-  modelThumb(file: string, skins: string[]): Promise<{ path: string; facts: { tris: number } } | undefined>;
+  modelThumb(file: string, skins: string[], cut?: boolean): Promise<{ path: string; facts: { tris: number } } | undefined>;
   /** The picture's place, "": it was not kept. */
-  modelThumbKeep(file: string, skins: string[], bytes: Uint8Array, facts: { tris: number }): Promise<string>;
+  modelThumbKeep(file: string, skins: string[], bytes: Uint8Array, facts: { tris: number }, cut?: boolean): Promise<string>;
 }
 export interface Shot { src: string; tris: number }
 /** What the page that shows a file says (views/compare/view.js): it is seen; a click asks for it large; the settings are others; a key for the window around
@@ -39,19 +39,19 @@ export function lookPage(url: string, how: Record<string, unknown>, hear: (x: To
 }
 
 const keyOf = (m: Seen) => [m.path, ...(m.skins ?? [])].join("|");
-interface Job { id: string; api: ShotApi; m: Seen; done(x: Shot | undefined): void }
+interface Job { id: string; api: ShotApi; m: Seen; cut: boolean; done(x: Shot | undefined): void }
 const shots = new Map<string, Promise<Shot | undefined>>(), jobs = new Map<string, Job>();
 let at = 0, busy = false;
 /** A live page of the same model may give it first; a page that says nothing for so long is let go. */
 const FIRST_MS = 900, MOST_MS = 60_000;
 
-/** undefined: there is none, the file cannot be shown. */
-export function modelShot(id: string, api: ShotApi, m: Seen): Promise<Shot | undefined> {
-  const key = keyOf(m);
+/** undefined: there is none, the file cannot be shown. cut: the model alone, turned so that it is seen best, cut out along its edge. */
+export function modelShot(id: string, api: ShotApi, m: Seen, cut = false): Promise<Shot | undefined> {
+  const key = (cut ? "cut|" : "") + keyOf(m);
   let x = shots.get(key);
   if (!x) {
-    x = api.modelThumb(m.path, m.skins ?? []).catch(() => undefined).then((has) => (has ? { src: fileUrl(has.path), tris: has.facts.tris } : new Promise<Shot | undefined>((done) => {
-      jobs.set(key, { id, api, m, done });
+    x = api.modelThumb(m.path, m.skins ?? [], cut).catch(() => undefined).then((has) => (has ? { src: fileUrl(has.path), tris: has.facts.tris } : new Promise<Shot | undefined>((done) => {
+      jobs.set(key, { id, api, m, cut, done });
       if (!busy) { clearTimeout(at); at = window.setTimeout(() => void next(), FIRST_MS); }
     })));
     shots.set(key, x);
@@ -61,8 +61,8 @@ export function modelShot(id: string, api: ShotApi, m: Seen): Promise<Shot | und
 /** A page that is about to show it is asked for its picture too. */
 export const shotWanted = (m: Seen) => !shots.has(keyOf(m)) || jobs.has(keyOf(m));
 /** The picture came from a page; without one there is none. */
-export async function gaveShot(api: ShotApi, m: Seen, { shot, tris = 0 }: Told) {
-  const key = keyOf(m), job = jobs.get(key), kept = shot && await api.modelThumbKeep(m.path, m.skins ?? [], new Uint8Array(shot), { tris }).catch(() => "");
+export async function gaveShot(api: ShotApi, m: Seen, { shot, tris = 0 }: Told, cut = false) {
+  const key = (cut ? "cut|" : "") + keyOf(m), job = jobs.get(key), kept = shot && await api.modelThumbKeep(m.path, m.skins ?? [], new Uint8Array(shot), { tris }, cut).catch(() => "");
   const x = shot && { src: kept ? fileUrl(kept) : URL.createObjectURL(new Blob([shot], { type: "image/webp" })), tris };
   jobs.delete(key);
   if (job) job.done(x || undefined); else if (x) shots.set(key, Promise.resolve(x));
@@ -74,12 +74,12 @@ async function next() {
   const url = await job.api.resultLook(job.id, [job.m]).catch(() => "");
   if (jobs.has(key)) {
     const told = !url ? {} : await new Promise<Told>((ok) => {
-      const hidden = h("div", "model-unseen"), p = lookPage(url, { as: "shot" }, (x) => { if (x.shot || x.failed) end(x); }), late = window.setTimeout(() => end({}), MOST_MS);
+      const hidden = h("div", "model-unseen"), p = lookPage(url, { as: job.cut ? "cut" : "shot" }, (x) => { if (x.shot || x.failed) end(x); }), late = window.setTimeout(() => end({}), MOST_MS);
       const end = (x: Told) => { clearTimeout(late); p.close(); hidden.remove(); ok(x); };
       hidden.append(p.el);
       document.body.append(hidden);
     });
-    if (jobs.has(key)) await gaveShot(job.api, job.m, told);
+    if (jobs.has(key)) await gaveShot(job.api, job.m, told, job.cut);
   }
   busy = false;
   void next();

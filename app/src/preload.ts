@@ -226,8 +226,9 @@ contextBridge.exposeInMainWorld("focusApi", {
   flowClose: (id: string, no: number) => ipcRenderer.send("flow-close", id, no), // a run that is over goes off the view
   flowPlaces: (id: string, kind: string, n: number) => ipcRenderer.send("flow-places", id, kind, n), // so many of a sort at work at once
   resultLook: (id: string, list: unknown) => ipcRenderer.invoke("result-look", id, list), // the address of a page that shows one of these files at a time, "" - it cannot
-  modelThumb: (file: string, skins: string[]) => ipcRenderer.invoke("model-thumb", file, skins), // the picture of a model, taken once by the window
-  modelThumbKeep: (file: string, skins: string[], bytes: Uint8Array, facts: unknown) => ipcRenderer.invoke("model-thumb-keep", file, skins, bytes, facts),
+  modelThumb: (file: string, skins: string[], cut?: boolean) => ipcRenderer.invoke("model-thumb", file, skins, cut), // the picture of a model, taken once by the window
+  modelThumbKeep: (file: string, skins: string[], bytes: Uint8Array, facts: unknown, cut?: boolean) => ipcRenderer.invoke("model-thumb-keep", file, skins, bytes, facts, cut),
+  flowLines: (id: string, file: string) => ipcRenderer.invoke("flow-lines", id, file), // the first lines of a text
   flowReveal: (id: string, file: string) => ipcRenderer.send("flow-reveal", id, file),
   onFlow: (cb: (id: string, shot: unknown, front: boolean) => void) => ipcRenderer.on("flow", (_e, id, shot, front) => cb(id, shot, front)),
   onResult: (cb: (id: string, info: unknown) => void) => ipcRenderer.on("result", (_e, id, i) => cb(id, i)),

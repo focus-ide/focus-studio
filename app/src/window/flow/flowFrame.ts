@@ -10,22 +10,24 @@ import { familyName } from "../llmIcons.js";
 import { doingText, familyClass } from "../members.js";
 import { type Desk, withLine } from "../remarks.js";
 import { aiMark } from "../subs.js";
-import { thingsIn } from "../things.js";
 import type { FlowApi } from "./flowApi.js";
 import { CaseBox, programNodes } from "./flowCase.js";
 import { CopyTabs } from "./flowCopies.js";
 import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./flowHomes.js";
-import { across, CLEAR, type Door, down, type FlowLine, type FlowPlan, type HeadLine, OPEN_WIDE, wire } from "./flowLayout.js";
+import { aiDisc, CODE, DONE, type Hue, hueOf, signDisc, STAGE_HUE, YOU, youDisc } from "./flowDiscs.js";
 import { type Draft, Drafts } from "./flowDrafts.js";
-import { along, ease, Fold, type Moving } from "./flowMoves.js";
-import { focusMark, givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, thingPicture, took } from "./flowParts.js";
+import { type Disc, type FlowPlan, lie, type Size, type Stroke } from "./flowLayout.js";
+import { Made } from "./flowMade.js";
+import { Fold, MOVE_MS, type Moving, still } from "./flowMoves.js";
+import { givensView, holdsLine, openThing, packOf, parcelChip, parcelColors, sign, took } from "./flowParts.js";
 import { panByHand } from "../pan.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
 import { mainAt } from "./flowOutcome.js";
+import { type Head, type Line, type Scene, sceneOf } from "./flowScene.js";
 import { Places, waitsFor } from "./flowSlots.js";
 import { reasonOf } from "./flowRemarks.js";
-import { cameOut, doorOf, type Drawn, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
+import { cameOut, type Level, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
 import { TalkBox } from "./flowTalk.js";
 import { hearLine, shutIn, TellStrip } from "./flowTell.js";
 
@@ -35,10 +37,43 @@ const LEAST = 0.68;
 const SOUGHT_MS = 1200;
 /** A scheme inside of a square is drawn smaller. */
 const INSIDE = 0.84;
-/** Around what is inside of a stage; the least width of one; its head; where those who live in it stand under that, and the way from them. */
-const AROUND = 14, STAGE_LEAST = 470, HEAD = 58, CREW = { x: 15, y: 15 }, ASIDE = 14;
-/** More than two lines of what a square does. */
-const PILE = 50;
+/** How the parts are laid out, by how wide the frame is, the first that fits: the least and the most of a card at work and of the others, and their share of
+ *  the frame; the stages' names at the side; how wide what comes back swings out; the share of steps side by side. */
+const WAYS: { from: number; big: [number, number, number]; mid: [number, number, number]; side: boolean; far: number; row: number }[] = [
+  { from: 1180, big: [600, 700, 0.46], mid: [480, 560, 0.38], side: true, far: 0.3, row: 0.7 },
+  { from: 900, big: [540, 640, 0.52], mid: [430, 520, 0.43], side: true, far: 0.22, row: 0.69 },
+  { from: 760, big: [470, 560, 0.5], mid: [390, 470, 0.41], side: true, far: 0.1, row: 0.64 },
+  { from: 0, big: [470, 640, 0.66], mid: [400, 520, 0.54], side: false, far: 0.14, row: 0.76 },
+  { from: 0, big: [440, 440, 0], mid: [370, 370, 0], side: false, far: 0.06, row: 0 },
+];
+const WAY_INSIDE: (typeof WAYS)[number] = { from: 0, big: [430, 430, 0], mid: [360, 360, 0], side: false, far: 0.12, row: 0 };
+/** The same in points. */
+interface How { big: number; mid: number; row: number; side: boolean; far: number }
+/** The glow of a ribbon: how broad its strokes are, how strong each is. */
+const GLOW = [[40, 0.016], [34, 0.02], [28, 0.026], [22.5, 0.035], [17.5, 0.05], [13, 0.075], [9.5, 0.12]], GLOW_BACK = [[13, 0.04], [9, 0.07], [6, 0.12]];
+/** Side by side: so many at most, how wide each is at least, what lies between them; in a scheme inside of a step. */
+const ABREAST = 4, SIDE_LEAST = 240, SIDE_APART = 74, INNER_WIDE = 560;
+/** For how high a card what was made is drawn. */
+const BIG_HIGH = 158, MID_HIGH = 112, LOW_HIGH = 44;
+/** What comes back: not yet, and when it has. */
+const BACK = "#ffd07a", BACK_USED = "#ff9d8a", LIGHT_MS = 1100;
+/** big: at work, or it waits for the user; mid; low: a program; end: the result. */
+type Kind = "big" | "mid" | "low" | "end";
+interface Manners { kind: Kind; of: number }
+interface StageLook { state: StageState; tells: string; why?: string; gave?: FlowGiven; past: boolean }
+/** What comes into view from its beginning leaves so much of what is over it. */
+const ABOVE = 34;
+let hueNo = 0;
+/** Where the words of a card begin: after its discs. */
+const wordsFrom = (el: HTMLElement) => { const b = el.querySelector<HTMLElement>(":scope > .flow-top > .flow-body"); return b ? parseFloat(getComputedStyle(b).paddingLeft) : 0; };
+const tick = () => { const el = h("i", "flow-tick"); el.innerHTML = sign("pick"); return el; };
+/** The beginning of what was said, without its marks, up to so many letters; whole sentences when they fit. */
+function quote(text: string, most: number): string {
+  const plain = text.replace(/```[\s\S]*?```/g, " ").replace(/^\s*(?:#+|[-*•]|\d+[.)])\s+/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+  if (plain.length <= most) return plain.replace(/[.\s]+$/, "");
+  const cut = plain.slice(0, most), end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+  return end > most * 0.45 ? cut.slice(0, end + 1).replace(/\.$/, "") : `${cut.replace(/[\s,.:;–—-]+\S*$/, "")}…`;
+}
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag: string, at: Record<string, string | number>) => {
   const e = document.createElementNS(NS, tag);
@@ -51,8 +86,6 @@ function moveTo(to: HTMLElement & { moveBefore?(x: Node, before: Node | null): v
   if (el.isConnected && to.isConnected && to.moveBefore) to.moveBefore(el, null); else to.append(el);
 }
 
-/** A scheme that has its places: how much it takes, where its middle line is. */
-interface Placed { w: number; h: number; c: number; plan: FlowPlan }
 interface Eye { x: number; y: number }
 
 export class FlowFrame {
@@ -88,8 +121,12 @@ export class FlowFrame {
   private slots: { el: HTMLElement; root: HTMLElement }[] = [];
   /** Where what an AI does is told; of a team with its name, and only while it works. */
   private readonly doings = new Map<string, { el: HTMLElement; name?: string }>();
-  /** The AIs' ovals, each in the head of the block it lives in. */
-  private ovals: { el: HTMLElement; hand: Hand }[] = [];
+  /** The small discs of those who live in the scheme and in its stages. */
+  private discs: { el: HTMLElement; hand: Hand }[] = [];
+  /** Arrows by which something has just gone. */
+  private readonly lights = new Set<string>();
+  /** The lights that run there, by their lines: they go on when the scheme is drawn anew. */
+  private readonly sparks = new Map<string, HTMLElement>();
   /** The chats of the squares, kept from one drawing to the next; the one that is grown; those whose height is on its way. */
   private readonly talks = new Map<string, TalkBox>();
   private grown?: string;
@@ -102,20 +139,19 @@ export class FlowFrame {
   /** The stages of each run, folded or open, by their names; how each was left when another one came into view: where it was scrolled to, the chat that was grown. */
   private readonly foldsOf = new Map<number, Map<string, Fold>>();
   private readonly left = new Map<number, { eye: Eye; grown?: string }>();
-  private readonly copies = new CopyTabs((no) => { if (no !== this.at) this.api.flowShow(this.id, no); }, (no) => this.api.flowClose(this.id, no));
+  private readonly copies: CopyTabs;
   private readonly places = new Places((kind, n) => this.api.flowPlaces(this.id, kind, n));
   /** Under the tabs: the case of the run that is looked at and the word to all who work in it. */
   private readonly strip: TellStrip;
   private readonly kase: CaseBox;
   private readonly moving = new Set<Moving>();
-  /** The stage whose head keeps its place in the view while the heights change, or comes into it (bring); what is done when they have changed. */
-  private still?: { of: string; at: number; bring: boolean; from?: number };
+  /** What is done when the heights have changed. */
   private settled?: () => void;
   /** The user's step that is coming into view: what is drawn anew meanwhile, its pictures as they load, does not stop it half way. */
   private sought?: { until: number; show: () => void };
   private frame = 0;
-  /** Places the parts of the drawing by their heights as they are now. */
-  private place: () => void = () => undefined;
+  /** Places the parts of the drawing by their heights as they are now. all: false: only a chat grows. */
+  private place: (all?: boolean) => void = () => undefined;
   private card?: { el: HTMLElement; close(): void };
   /** The end of the scheme with what the run came to; it stays from one drawing to the next. */
   private result?: ResultBox;
@@ -136,6 +172,7 @@ export class FlowFrame {
 
   constructor(private readonly id: string, home: string, private readonly page: HTMLElement, private readonly api: FlowApi) {
     this.drafts = new Drafts(home);
+    this.copies = new CopyTabs(id, api, (no) => { if (no !== this.at) api.flowShow(id, no); }, (no) => api.flowClose(id, no));
     this.stopBtn.addEventListener("click", () => {
       const no = this.shot?.run?.no, name = this.shot?.copies.find((c) => c.no === no)?.title ?? this.shot?.name ?? "";
       if (no) void confirmYesNo(t("flow.stopQ", { name }), t("flow.stopText")).then((yes) => { if (yes) api.flowStop(id, no); });
@@ -194,7 +231,7 @@ export class FlowFrame {
     }
     this.drawHead();
     this.tellDoings();
-    this.tellOvals();
+    this.tellDiscs();
     this.onChange?.();
   }
   /** The stages around a square open, whatever the user made of them before. */
@@ -258,6 +295,9 @@ export class FlowFrame {
     const from = this.at, other = shot?.name !== this.shot?.name, moved = !first && (other || (shot?.run?.no ?? 0) !== from);
     if (moved) { this.closeCard(); this.left.set(from, { eye: this.eye, grown: this.grown }); this.grown = undefined; }
     if (other) { this.foldsOf.clear(); this.left.clear(); }
+    if (moved) this.sparks.clear();
+    this.lights.clear();
+    if (!first && !moved && shot?.run && this.shot?.run) { const had = this.travelled(this.shot.scheme!, this.shot.run, true); for (const x of this.travelled(shot.scheme!, shot.run, true)) if (!had.has(x)) this.lights.add(x.slice(0, x.lastIndexOf(" "))); }
     this.shot = shot;
     const runs = new Set([0, ...(shot?.copies ?? []).map((c) => c.no)]), gone = (key: string) => !runs.has(Number(key.split("|")[0]));
     for (const map of [this.foldsOf, this.left]) for (const no of [...map.keys()]) if (!runs.has(no)) map.delete(no);
@@ -373,6 +413,8 @@ export class FlowFrame {
     this.drawCase();
   }
 
+  /** So many steps stand side by side at most, for a drawing of these parts in a frame of this width. */
+  private abreast = { of: "", most: ABREAST, found: false };
   private draw() {
     this.stale = !this.shown || !this.root.isConnected; // nobody sees it, nothing can be measured
     if (this.stale) return;
@@ -382,9 +424,6 @@ export class FlowFrame {
     if (f?.run?.state === "cut" && f.run.why) bad.push(t("flow.cutWhy", { why: f.run.why }));
     this.faults.replaceChildren(...bad.map((x) => h("div", "", x)));
     this.faults.hidden = !bad.length;
-    this.doings.clear();
-    this.ovals = [];
-    this.slots = [];
     for (const { root } of this.you.values()) if (root.isConnected) moveTo(this.aside, root);
     if (!s) {
       for (const el of [this.canvas, this.ground]) el.removeAttribute("style");
@@ -393,16 +432,28 @@ export class FlowFrame {
       this.canvas.replaceChildren(h("div", "flow-empty", t(f ? "flow.notBuilt" : "flow.empty")));
       return;
     }
-    const level = stagesOf(s), place = this.lay(this.canvas, level?.outer ?? s, f!.run, this.wide, { stages: level?.stages });
+    // fewer side by side where the lines around them would not fit into the frame any more; what was found holds while the drawing is of the same parts
+    const of = `${this.at} ${this.wide} ${s.squares.length} ${s.arrows.length} ${[...this.folds].filter(([, x]) => x.open).map(([name]) => name).join("\n")}`;
+    if (this.abreast.of !== of) this.abreast = { of, most: ABREAST, found: false };
+    let place: (view: number, all?: boolean) => Size;
+    for (;;) {
+      this.doings.clear();
+      this.discs = [];
+      this.slots = [];
+      place = this.lay(this.canvas, s, f!.run);
+      if (this.abreast.found || this.abreast.most <= 2 || place(this.wide).w <= this.wide + 1) break;
+      this.abreast.most--;
+    }
+    this.abreast.found = true;
     for (const { el, root } of this.slots) moveTo(el, root);
     this.aside.replaceChildren();
-    this.place = () => {
-      const { w, h: height } = place(), width = Math.max(w, this.wide);
+    this.place = (all) => {
+      const { w, h: height } = place(this.wide, all), width = Math.max(w, this.wide);
       const fit = w > this.wide ? Math.max(LEAST, this.wide / w) : 1; // a narrow frame: smaller, down to where it is still read
       const { clientWidth: vw, clientHeight: vh } = this.scroll, gw = 2 * Math.ceil((w * fit) / 2), gh = Math.ceil(height * fit), eye = this.eye, across = w * fit < vw + 1, down = gh <= vh, is = (cls: string) => this.scroll.classList.contains(cls);
       // what is seen whole now and was not before stands in the middle again
       if (across && !is("fits-x")) eye.x = 0;
-      if (down && !is("fits-y") && !this.still) eye.y = 0;
+      if (down && !is("fits-y")) eye.y = 0;
       this.ground.style.cssText = `width:${gw + vw}px;height:${Math.max(gh, Math.round(vh / 2)) + vh}px`; // (a low one rests at the upper edge all the same)
       this.canvas.style.cssText = `width:${width}px;height:${height}px;position:absolute;left:${(gw + vw - width * fit) / 2}px;top:${Math.round(vh / 2)}px${fit < 1 ? `;transform:scale(${fit})` : ""}`;
       this.scroll.classList.toggle("fits-x", across);
@@ -417,123 +468,117 @@ export class FlowFrame {
     for (const x of this.talks.values()) x.keepEnd();
   }
 
-  /** Puts a scheme and its run into an element as wide as wide at least. Answers with what places its parts, by the heights they have at that
-   *  moment, and tells how much the whole takes and where its middle line is. sub: the one of a thing of a "for each", drawn inside of its square;
-   *  stages: those of the squares that are stages; edge: it is drawn inside of one of them, shade: under those who stand at its left side so far down. */
-  private lay(canvas: HTMLElement, s: Drawn, r: FlowRun | undefined, wide: number, { sub, thing, stages, edge }: { sub?: FlowSub | null; thing?: Inside; stages?: Stage[]; edge?: boolean } = {}): (avail?: number, shade?: number) => Placed {
-    const inner = sub !== undefined || !!edge, whole = s.whole ?? s, colors = parcelColors(whole), parcel = (name: string) => s.parcels.find((p) => p.name === name)!;
-    const chip = (name: string) => parcelChip(parcel(name), colors.get(name)!, (at) => this.openParcel(whole, r, name, at));
-
-    // the parts, put in first so that they can be measured
-    const lit = this.travelled(whole, r), over = (key: string) => !!r && !(s.of?.get(key) ?? [key]).some((x) => lit.has(x)), names = new Map<string, HTMLElement>(), parts = new Map<string, HTMLElement>();
-    const block = h("div", "flow-block"), head = h("div", "flow-bhead"), veil = svg("svg", { class: "flow-veil" }), crew = inner ? undefined : this.crew(whole.ais.filter((a) => !a.home).map(handOf));
-    const title = h("div", "flow-btitle");
-    if (inner) block.hidden = head.hidden = true; else {
-      title.append(h("h3", "", s.block));
-      head.append(title);
+  /** Puts a scheme and its run into an element. Answers with what places its parts in a frame of this width, by the heights they have at that moment, and
+   *  tells how much the whole takes. sub: the one of a thing of a "for each", drawn inside of its step. */
+  private lay(canvas: HTMLElement, s: FlowScheme, r: FlowRun | undefined, { sub, thing }: { sub?: FlowSub | null; thing?: Inside } = {}): (view: number, all?: boolean) => Size {
+    const inner = sub !== undefined, went = this.travelled(s, r), over = (ids: string[]) => ids.some((id) => went.has(id));
+    const states = inner ? new Map<string, never>() : this.turnStages(s, r);
+    // so many side by side as the frame holds
+    const sc = sceneOf(s, (stage) => !!this.folds.get(stage)?.open, (ids) => ids.length <= this.abreast.most && ids.length * SIDE_LEAST + (ids.length - 1) * SIDE_APART <= (inner ? INNER_WIDE : Math.max(620, this.wide * 0.84)), went);
+    const parts = new Map<string, HTMLElement>(), names = new Map<string, HTMLElement>(), titles = new Map<string, HTMLElement>(), hues = new Map<string, Hue>(), sizes = new Map<string, Manners>();
+    for (const x of sc.items.values()) {
+      let el: HTMLElement, hue: Hue, kind: Kind = "mid";
+      if (x.id === "start") { el = this.begin(s, r, sub); hue = YOU; kind = inner ? "low" : "mid"; }
+      else if (x.id === "end") { el = inner ? this.endIn(r) : this.finish(s, r); hue = DONE; kind = inner ? "low" : "end"; }
+      else if (x.stage) { el = this.foldedStage(x.stage, s, r, states.get(x.stage.name)!); hue = STAGE_HUE; }
+      else { const y = this.step(s, x.q!, r, thing); ({ el, hue, kind } = y); }
+      el.dataset.part = x.id;
+      parts.set(x.id, el);
+      hues.set(x.id, hue);
+      sizes.set(x.id, { kind, of: x.of });
     }
-    for (const a of s.arrows) {
-      const pasts = a.past ? s.of?.get(a.id) ?? [] : [], full = pasts.length === 1 ? whole.arrows.find((x) => `${x.id}!` === pasts[0])?.rounds : undefined;
-      names.set(a.id, s.quiet?.has(a.id) ? h("i", "flow-quiet") : a.past ? h("span", "flow-par flow-then", full ? t("flow.after", { no: full }) : t("flow.afterAll")) : chip(a.parcel));
-      if (a.then) names.set(`${a.id}!`, h("span", "flow-par flow-then", t("flow.after", { no: a.rounds! })));
+    const used = (a: FlowScheme["arrows"][number]) => (r?.state === "running" ? r.counts[a.id] ?? 0 : r?.calls.reduce((n, c) => n + c.came.filter((y) => y.arrow === a.id).length, 0) ?? 0);
+    for (const g of sc.tags) for (const n of g.names) {
+      const line = sc.lines.find((l) => l.key === g.lines[0])!, a = n.a, back = line.go === "back";
+      const el = parcelChip(s.parcels.find((p) => p.name === n.parcel)!, (at) => this.openParcel(s, r, n.parcel, at), back && a.rounds && !n.past ? { gone: Math.min(used(a), a.rounds), of: a.rounds } : undefined);
+      el.style.setProperty("--c", back ? (over(n.ids) ? BACK_USED : BACK) : hues.get(line.from)![0]);
+      if (a.rounds) el.title = n.past ? t("flow.after", { no: a.rounds }) : t("flow.valve", { no: a.rounds, to: this.valveTo(s, a.id) });
+      el.classList.toggle("dim", !!r && !over(n.ids));
+      names.set(n.key, el);
     }
-    for (const el of names.values()) el.classList.add("on-line");
-    for (const id of inner ? ["start", "end"] as const : ["start"] as const) parts.set(id, edge ? h("i", "flow-edge") : this.pill(id, whole, r, sub));
-    if (!inner) {
-      this.result ??= new ResultBox(this.id, this.page, this.api, (name, at) => { const f = this.shot; if (f?.scheme) this.openParcel(f.scheme, f.run, name, at); });
-      this.result.set(whole, r, this.shot?.copies.find((c) => c.no === r?.no)?.title);
-      parts.set("end", this.result.el);
-    }
-    const open = stages?.map((x, i) => ({ x, ...this.stage(x, whole, r, stages[i + 1]) })) ?? [];
-    for (const o of open) parts.set(o.x.id, o.el);
-    for (const q of s.squares) if (q.who !== STAGE) parts.set(q.id, this.square(whole, q, r, thing));
-    const lines = svg("svg", { class: "flow-lines" });
+    for (const x of sc.heads) titles.set(x.stage.name, this.stageTitle(x, s, r, states.get(x.stage.name)!));
+    const top = inner ? undefined : this.schemeTitle(s), lines = svg("svg", { class: "flow-lines" });
     // (the result is not taken out and put in again: a page in it would load anew)
-    const all = [block, ...(inner ? [] : [veil]), head, lines, ...(crew ? [crew] : []), ...parts.values(), ...names.values()], stays = inner ? undefined : this.result?.el;
+    const all = [lines, ...(top ? [top] : []), ...titles.values(), ...parts.values(), ...names.values(), ...(inner ? [] : this.sparks.values())], stays = inner ? undefined : this.result?.el;
     for (const x of Array.from(canvas.childNodes)) if (x !== stays) x.remove();
     if (stays?.parentNode === canvas) { const at = all.indexOf(stays); stays.before(...all.slice(0, at)); stays.after(...all.slice(at + 1)); } else canvas.append(...all);
 
-    // what is inside of a stage is laid out as wide as there is room
-    const insides = open.map((o) => ({ ...o, place: this.lay(o.inside, o.x.level?.outer ?? o.x.scheme, r, 0, { edge: true, stages: o.x.level?.stages }) }));
-    // the small schemes inside first: their squares are as large as they need
-    const least = new Map<string, number>(), inside = s.squares.flatMap((q) => (q.each ? [{ id: q.id, place: this.layInside(parts.get(q.id)!, q, r) }] : []));
-    for (const x of this.yours()) if (x.r === r) least.set(x.q.id, OPEN_WIDE);
-    let sizes: Map<string, { w: number; h: number }> | undefined; // the names' own do not change, and some of them are taken away
-    const size = (key: string) => sizes!.get(key)!, grown = (id: string) => this.talks.get(parts.get(id)?.dataset.talk ?? "")?.share ?? 0;
-    return (avail = wide, shade = 0) => {
-      sizes ??= new Map([...names].map(([key, e]) => [key, s.quiet?.has(key) ? { w: 0, h: 0 } : { w: e.offsetWidth, h: e.offsetHeight }]));
-      for (const x of inside) least.set(x.id, x.place());
-      // (a border is as wide as the points of the screen allow)
-      const border = insides.length ? parseFloat(getComputedStyle(insides[0].el).borderTopWidth) || 0 : 0;
-      // the line down goes through all the stages at one place
-      const through = (within: number) => {
-        const laid = insides.map((o) => {
-          const down = o.crew ? CREW.y + o.crew.offsetHeight : 0, at = o.place(within, down);
-          // what lies beside those who live there goes aside, just so far
-          return { o, ...at, need: Math.max(AROUND, o.crew ? border + CREW.x + o.crew.offsetWidth + ASIDE - at.plan.near(down + CLEAR) : 0) };
-        }), c = Math.max(0, ...laid.map((l) => l.c + l.need));
-        return { laid, c, w: Math.max(STAGE_LEAST, c + Math.max(0, ...laid.map((l) => l.w - l.c)) + AROUND) };
-      };
-      const lives = crew ? CREW.y + crew.offsetHeight : 0, high = (id: string) => (id === "head" ? head.offsetHeight : id === "crew" ? lives : parts.get(id)!.offsetHeight);
-      const lie = (aside: number) => {
-        const room = avail - 2 * AROUND - 70 - aside;
-        let all = through(room);
-        const excess = insides.length ? all.w - room - 2 * AROUND : 0;
-        if (excess > 0) all = through(Math.max(0, room - excess)); // the squares inside give up what they have beyond their least
-        const { laid } = all, frame = laid.length ? { c: all.c, w: all.w } : undefined;
-        const doors = new Map<string, Door>();
-        for (const { o, w, h: height, c: own, plan } of laid) {
-          const aside = frame!.c - own, room = Math.round(height * o.fold.k);
-          o.el.style.width = `${frame!.w}px`;
-          o.inside.style.cssText = `width:${w}px;height:${height}px;left:${aside - border}px;top:0`;
-          o.veil.style.left = o.veil.style.top = `${-border}px`;
-          o.room.style.height = `${room}px`;
-          o.room.style.visibility = o.fold.k ? "" : "hidden";
-          doors.set(o.x.id, doorOf(s, o.x.level?.outer ?? o.x.scheme, plan, aside, border + HEAD, { head: HEAD + 2 * border, room, k: o.fold.k }));
-        }
-        const x = across(s, avail, (key) => size(key).w, (id) => least.get(id) ?? 0, { broad: !inner, edge, frame, doors: (id) => doors.get(id), grown, aside });
-        for (const [id, el] of parts) { el.style.width = `${x.widths.get(id)}px`; el.classList.remove("under"); }
-        // no room for the longest word beside the name, or a narrow pile of words there: what it does gets a line of its own
-        for (const el of [...parts.values()].filter((el) => { const what = el.querySelector<HTMLElement>(".flow-row > .flow-what"); return !!what && (what.scrollWidth > what.clientWidth + 1 || what.offsetHeight > PILE); })) el.classList.add("under");
-        // side by side they are of one height, but for those that hold more: a grown chat, what the user is asked, a scheme inside
-        for (const row of x.rows) if (row.length > 1) {
-          const even = row.filter((id) => !grown(id) && !least.has(id)).map((id) => parts.get(id)!);
-          for (const el of even) el.style.minHeight = "";
-          const high = Math.max(...even.map((el) => el.offsetHeight));
-          for (const el of even) el.style.minHeight = `${high}px`;
-        }
-        head.style.width = `${x.block.w - 2}px`;
-        title.style.maxWidth = `${x.center - x.block.x - 34}px`;
-        return { x, laid, frame, plan: down(s, x, high, size, edge && { shade }) };
-      };
-      let aside = 0, lies = lie(aside);
-      // what lies beside those who live there goes aside, just so far
-      for (let k = 0; crew && k < 4; k++) {
-        const { x, plan } = lies, under = plan.block.y + head.offsetHeight, lack = x.block.x + CREW.x + crew.offsetWidth + ASIDE - plan.near(under + lives + CLEAR, under);
-        if (lack < 1) break;
-        lies = lie(aside += lack);
+    // the small schemes inside first: their steps are as large as they need
+    const least = new Map<string, number>(), inside = s.squares.flatMap((q) => (q.each && parts.has(q.id) ? [{ id: q.id, place: this.layInside(parts.get(q.id)!, q, r) }] : []));
+    const waits = new Set(this.yours().filter((x) => x.r === r).map((x) => x.q.id)), grown = (id: string) => this.talks.get(parts.get(id)?.dataset.talk ?? "")?.share ?? 0;
+    const measure = (el: HTMLElement): Size => ({ w: el.offsetWidth, h: el.offsetHeight }), put = (el: HTMLElement, x: number, y: number) => { el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`; };
+    const draws = this.lines(lines, sc, hues, names, !r ? undefined : (l) => over(l.ids));
+    /** The way it is laid out now: how, and what of it does not change while a chat grows. */
+    let now: { how: How; view: number; card: Map<string, Size>; names: Map<string, Size>; heads: Map<string, Size>; discs: Map<string, Disc | undefined>; rises: Map<string, number>; more: Map<number, number>; top?: Size } | undefined;
+    const widthOf = (id: string, how: How, share: number) => {
+      const { kind, of } = sizes.get(id)!, own = of > 1 ? Math.min(how.mid, Math.max(SIDE_LEAST, (how.row - (of - 1) * SIDE_APART) / of)) : kind === "end" ? how.big * 1.16 : kind === "big" ? how.big : how.mid;
+      return Math.max(waits.has(id) ? how.big : 0, least.get(id) ?? 0, own + Math.max(0, how.big - own) * share);
+    };
+    /** Every part as large as it is to be, measured. */
+    const size = (how: How, view: number) => {
+      const side = `${Math.max(130, Math.min(230, view * 0.2))}px`;
+      for (const [id, el] of parts) {
+        const { kind, of } = sizes.get(id)!, share = grown(id), w = widthOf(id, how, share), low = kind === "low";
+        el.style.width = low && of === 1 ? "max-content" : `${w}px`;
+        el.style.maxWidth = low ? `${how.mid}px` : "";
+        el.style.minHeight = "";
+        el.style.setProperty("--share", String(share));
+        el.classList.toggle("slim", !low && w < 350);
+        const made = this.mades.get(el), from = low ? 0 : wordsFrom(el);
+        made?.fit(low ? 220 : w, from);
+        // the words by the room they have: three lines of them
+        const line = el.querySelector<HTMLElement>(":scope > .flow-top .flow-saying");
+        if (line) { const row = (w - from - (made ? made.width + 18 : 0) - 26) / (kind === "big" ? 9 : w < 350 ? 7.4 : 7.9); line.textContent = `«${quote(this.said.get(line)!, Math.max(20, Math.floor(row * 2.75 - Math.max(0, 34 - row) * 0.6) - (line.previousSibling?.textContent?.length ?? 0)))}»`; }
       }
-      const { x, laid, frame, plan } = lies, width = edge ? x.width : Math.max(x.width, wide), dx = edge ? 0 : Math.max(0, (wide - x.width) / 2);
-      const put = (el: HTMLElement, left: number, top: number) => { el.style.left = `${left + dx}px`; el.style.top = `${top}px`; };
-      for (const [id, b] of plan.boxes) put(parts.get(id)!, b.x, b.y);
-      put(block, plan.block.x, plan.block.y);
-      block.style.width = `${plan.block.w}px`;
-      block.style.height = `${plan.block.h}px`;
-      put(head, plan.block.x + 1, plan.block.y + 1);
-      if (crew) put(crew, plan.block.x + CREW.x, plan.block.y + head.offsetHeight + CREW.y);
-      const cls = (l: Pick<FlowLine, "ids" | "parcel" | "dash">) => `flow-line ${l.dash ? "then" : colors.get(l.parcel) ?? "pk-many"}${l.ids.every(over) ? " dim" : ""}`;
-      if (!inner) { put(veil as unknown as HTMLElement, plan.block.x + 1, plan.block.y + 1); this.drawVeil(veil, plan.heads.get("head") ?? [], x.block.w - 2, head.offsetHeight, 1, cls); }
-      for (const { o } of laid) this.drawVeil(o.veil, plan.heads.get(o.x.id) ?? [], frame!.w, HEAD + border, o.fold.k, cls);
-      for (const [key, at] of plan.labels) if (!s.quiet?.has(key)) { const { w, h: hh } = size(key); put(names.get(key)!, at.x - w / 2, at.y - hh / 2); }
-      // one name for the arrows that share a line
-      for (const [key, el] of names) {
-        const others = plan.lines.find((l) => l.ids[0] === key)?.ids.filter((id) => id !== key && !plan.labels.has(id)) ?? [];
-        if (plan.labels.has(key) && !s.quiet?.has(key)) el.classList.toggle("dim", [key, ...others].every(over)); else el.remove();
+      for (const el of titles.values()) { el.classList.toggle("above", !how.side); el.style.maxWidth = how.side ? side : `${how.mid / 2 - 34}px`; }
+      if (top) { top.classList.toggle("above", !how.side); top.style.maxWidth = how.side ? side : ""; }
+      // side by side they are of one height, but for those that hold more: a grown chat, what the user is asked, a scheme inside
+      for (const row of sc.rows) if (row.length > 1) {
+        const even = row.filter((id) => !grown(id) && !waits.has(id) && !least.has(id)).map((id) => parts.get(id)!), high = Math.max(0, ...even.map((el) => el.offsetHeight));
+        for (const el of even) el.style.minHeight = `${high}px`;
       }
-      this.drawLines(s, r, plan, lines, dx, width, colors, over, cls);
-      return { w: x.width, h: plan.h, c: x.center + dx, plan };
+      const sized = (all: Map<string, HTMLElement>) => new Map([...all].map(([key, el]) => [key, measure(el)]));
+      const discs = new Map([...parts].map(([id, el]): [string, Disc | undefined] => { const d = el.querySelector<HTMLElement>(":scope > .flow-top > .flow-discs"), one = d?.firstElementChild as HTMLElement | null; return [id, d && one ? { out: -d.offsetLeft, r: one.offsetWidth / 2, y: d.parentElement!.offsetTop + one.offsetTop + one.offsetHeight / 2 } : undefined]; }));
+      now = { how, view, card: sized(parts), names: now?.names ?? sized(names), heads: sized(titles), discs, rises: new Map([...parts].map(([id, el]) => [id, this.mades.get(el)?.rise(el.querySelector<HTMLElement>(":scope > .flow-top")?.offsetHeight ?? 0) ?? 0])), more: new Map(), ...(top ? { top: measure(top) } : {}) };
+    };
+    const plan = (): FlowPlan => {
+      const { how, view, card, names: labels, heads, discs, rises, more, top: whole } = now!;
+      return lie(sc, { card: (id) => card.get(id)!, name: (key) => labels.get(key)!, head: (stage) => heads.get(stage)!, disc: (id) => discs.get(id), rise: (id) => rises.get(id)!, view: inner ? 0 : view, side: how.side, far: how.far, ...(whole ? { top: whole } : {}), ...(!inner && this.middle?.of === `${this.at} ${view} ${how.side} ${how.big}` ? { center: this.middle.x } : {}) }, more);
+    };
+    return (view, all = true) => {
+      let p: FlowPlan | undefined;
+      if (!all && now?.view === view) { // a chat grows: only its own card is of another size
+        for (const [id, el] of parts) {
+          const share = grown(id), was = el.style.getPropertyValue("--share");
+          if (String(share) === was && !share) continue;
+          el.style.setProperty("--share", String(share));
+          el.style.width = `${widthOf(id, now.how, share)}px`;
+          now.card.set(id, measure(el));
+        }
+        p = plan();
+      } else {
+        for (const x of inside) least.set(x.id, x.place());
+        // as large as the frame allows: where it is too narrow for that the steps are smaller, then the stages' names go above them
+        for (const x of inner ? [WAY_INSIDE] : WAYS.filter((w) => view >= w.from)) {
+          const of = ([lo, hi, share]: readonly [number, number, number]) => Math.min(hi, Math.max(lo, view * share));
+          size({ big: of(x.big), mid: of(x.mid), row: Math.min(1120, Math.max(560, view * x.row)), side: x.side, far: x.far }, view);
+          p = plan();
+          if (p.w <= view + 1) break;
+        }
+      }
+      for (const [id, b] of p!.boxes) put(parts.get(id)!, b.x, b.y);
+      for (const [key, at] of p!.names) { const { w, h: high } = now!.names.get(key)!; put(names.get(key)!, at.x - w / 2, at.y - high / 2); }
+      for (const [stage, at] of p!.heads) put(titles.get(stage)!, at.x, at.y);
+      if (top) put(top, p!.top.x, p!.top.y);
+      draws(p!);
+      if (!inner) this.middle = { of: `${this.at} ${view} ${now!.how.side} ${now!.how.big}`, x: p!.center };
+      return { w: p!.w, h: p!.h };
     };
   }
+  /** Where the line down the middle stands, for a run in a frame of this width: it does not go aside when something grows. */
+  private middle?: { of: string; x: number };
+  /** What the steps made last, by their cards. */
+  private readonly mades = new WeakMap<HTMLElement, Made>();
 
   /** Which thing of a "for each" is looked at, by its call: the one that was clicked. */
   private readonly looked = new Map<number, string>();
@@ -551,119 +596,177 @@ export class FlowFrame {
       row.append(b);
     }
     const note = h("span", "flow-n", subs.length ? t("flow.through", { no: subs.filter((x) => x.run?.state === "done").length, all: subs.length }) : [t("flow.eachOf", { of: each.of }), ...(each.atOnce > 1 ? [t("flow.eachAtOnce", { no: each.atOnce })] : [])].join(", "));
-    el.querySelector(".flow-row")!.append(note);
+    el.querySelector(".flow-body")!.append(note);
+    note.classList.add("flow-q", "plain");
     room.append(inside);
     // those that every thing has for itself: of the one that is looked at
     const thing: Inside = { id: q.id, s: each.scheme, key: at?.key ?? "", by: at?.by }, crew = this.crew(each.scheme.ais.flatMap((a) => handAt(this.shot!.scheme!, q, a.name, thing) ?? []));
     el.append(...(crew ? [crew] : []), ...(subs.length ? [row] : []), room);
-    const place = this.lay(inside, each.scheme, at?.run, 0, { sub: at ?? null, thing });
+    const place = this.lay(inside, each.scheme, at?.run, { sub: at ?? null, thing });
     return () => {
-      const { w, h: height } = place();
+      const { w, h: height } = place(0);
       inside.style.cssText = `width:${w}px;height:${height}px;transform:scale(${INSIDE})`;
       room.style.cssText = `width:${Math.ceil(w * INSIDE)}px;height:${Math.ceil(height * INSIDE)}px`;
       return Math.ceil(w * INSIDE) + 34;
     };
   }
 
-  /** The arrows by which something went in this run ("<id>!": past a full valve). */
-  private travelled(s: FlowScheme, r: FlowRun | undefined): Set<string> {
+  /** The arrows by which something went in this run ("<id>!": past a full valve). each: every time anew, with the number of what went. */
+  private travelled(s: FlowScheme, r: FlowRun | undefined, each = false): Set<string> {
     const out = new Set<string>();
     if (!r) return out;
-    for (const c of [...r.calls.flatMap((x) => x.came), ...Object.values(r.boxes).flat()]) out.add(c.over ? `${c.arrow}!` : c.arrow);
+    for (const c of [...r.calls.flatMap((x) => x.came), ...Object.values(r.boxes).flat()]) out.add(`${c.arrow}${c.over ? "!" : ""}${each ? ` ${c.given}` : ""}`);
     const last = r.givens.at(-1);
     if (r.state === "done" && last) for (const a of s.arrows) if (a.from === last.from && a.parcel === last.parcel) { if (a.to === "end") out.add(a.id); else if (a.then === "end") out.add(`${a.id}!`); }
     return out;
   }
 
-  private drawLines(s: FlowScheme, r: FlowRun | undefined, plan: FlowPlan, box: SVGElement, dx: number, width: number, colors: Map<string, string>, dim: (key: string) => boolean, cls: (l: FlowLine) => string) {
-    box.setAttribute("width", String(width));
-    box.setAttribute("height", String(plan.h));
-    const all = svg("g", { transform: `translate(${dx} 0)` });
-    // the lines of what has not come yet lie under the others
-    for (const l of [...plan.lines].sort((a, b) => Number(b.ids.every(dim)) - Number(a.ids.every(dim)))) {
-      const g = svg("g", { class: cls(l) });
-      g.append(svg("path", { d: l.d, class: "way" }));
-      if (l.tip) g.append(svg("path", { d: l.tip.right ? `M${l.tip.x},${l.tip.y}l-11,-6.5v13z` : `M${l.tip.x},${l.tip.y}l-6.5,-11h13z`, class: "tip", ...(l.tip.fade !== undefined ? { opacity: l.tip.fade } : {}) }));
-      if (l.joint) g.append(svg("circle", { cx: l.joint.x, cy: l.joint.y, r: 4.5, class: "tip" }));
-      all.append(g);
+  /** The ribbons: from the colour of the one who gives to the colour of the one who takes, glowing where something has gone, and what comes back. went:
+   *  whether something has gone there; without a run there is no such difference. All of them are made here once; the answer draws them where they lie now. */
+  private lines(box: SVGElement, sc: Scene, hues: Map<string, Hue>, names: Map<string, HTMLElement>, went?: (l: Line) => boolean): (plan: FlowPlan) => void {
+    const defs = svg("defs", {}), lit = (l: Line) => went?.(l) ?? false, made = new Map<string, { g: SVGElement; ways: SVGElement[]; grad?: SVGElement; tip?: SVGElement; d: string }>();
+    box.append(defs);
+    // what has not been gone lies under the others
+    for (const l of [...sc.lines].sort((a, b) => Number(lit(a)) - Number(lit(b)))) {
+      const on = lit(l), back = l.go === "back", g = svg("g", { class: `flow-line ${l.go}${on ? " on" : went ? " off" : ""}${l.over ? " over" : ""}${l.faint ? " faint" : ""}` });
+      let grad: SVGElement | undefined;
+      if (back) g.setAttribute("stroke", on ? BACK_USED : BACK);
+      else {
+        const id = `flow-hue-${++hueNo}`;
+        grad = svg("linearGradient", { id, gradientUnits: "userSpaceOnUse" });
+        grad.append(svg("stop", { "stop-color": hues.get(l.from)![0] }), svg("stop", { offset: 1, "stop-color": hues.get(l.to)![0] }));
+        defs.append(grad);
+        g.setAttribute("stroke", `url(#${id})`);
+      }
+      // (a glow of a few broad pale strokes: a blur would be worked out anew at every step of a chat that grows)
+      const ways = [svg("path", { class: "halo" }), ...(on ? (back ? GLOW_BACK : GLOW) : []).map(([w, o]) => svg("path", { "stroke-width": w, opacity: o })), svg("path", { class: "way" })];
+      const tip = l.go === "down" ? undefined : svg("path", { d: "M-8,-7L1,0L-8,7", class: "tip", stroke: back ? (on ? BACK_USED : BACK) : hues.get(l.to)![0] });
+      g.append(...ways, ...(tip ? [tip] : []));
+      box.append(g);
+      made.set(l.key, { g, ways, grad, tip, d: "" });
     }
-    for (const [id, at] of plan.valves) {
-      const a = s.arrows.find((x) => x.id === id)!, n = Math.min(r?.counts[id] ?? 0, a.rounds!), R = 20, C = 2 * Math.PI * R;
-      const g = svg("g", { class: `flow-valve ${colors.get(a.parcel)}${dim(id) && dim(`${id}!`) ? " dim" : ""}`, transform: `translate(${at.x} ${at.y})` });
-      const tip = svg("title", {});
-      tip.textContent = t("flow.valve", { n, no: a.rounds!, to: this.valveTo(s, a.id) });
-      const text = svg("text", { "text-anchor": "middle", y: 4.5 });
-      text.textContent = `${n}/${a.rounds}`;
-      g.append(tip, svg("circle", { r: 24, class: "ground" }), svg("circle", { r: R, class: "ring" }),
-        ...(n ? [svg("circle", { r: R, class: "count", "stroke-dasharray": `${(C * n) / a.rounds!} ${C}`, transform: "rotate(-90)" })] : []), text);
-      all.append(g);
+    // under the mouse a name lights up a little, and with it the ribbons it is the name of
+    for (const tag of sc.tags) for (const n of tag.names) {
+      const el = names.get(n.key)!, light = (yes: boolean) => () => { for (const key of tag.lines) made.get(key)?.g.classList.toggle("near", yes); };
+      for (const e of ["pointerenter", "focus"]) el.addEventListener(e, light(true));
+      for (const e of ["pointerleave", "blur"]) el.addEventListener(e, light(false));
     }
-    box.replaceChildren(all);
+    return (plan) => {
+      box.setAttribute("width", String(plan.w));
+      box.setAttribute("height", String(plan.h));
+      for (const { line: l, d, run, from, to, tip } of plan.strokes) {
+        const x = made.get(l.key)!;
+        if (x.d === d) continue;
+        x.d = d;
+        const spark = box.parentElement === this.canvas && this.sparks.get(l.key);
+        if (spark) spark.style.offsetPath = `path("${run ?? d}")`;
+        for (const w of x.ways) w.setAttribute("d", d);
+        if (x.grad) for (const [k, v] of [["x1", from.x], ["y1", from.y], ["x2", to.x], ["y2", to.y]] as const) x.grad.setAttribute(k, String(v));
+        if (tip) x.tip?.setAttribute("transform", `translate(${tip.x} ${tip.y}) rotate(${tip.turn})`);
+      }
+      const fresh = this.lights.size && box.parentElement === this.canvas ? plan.strokes.filter((x) => lit(x.line) && x.line.ids.some((id) => this.lights.has(id))) : [];
+      if (fresh.length) this.shine(fresh, hues);
+    };
   }
-
-  /** The lines that go through the head of a block, as if they went under it: softly. k: how much of the block is open. */
-  private drawVeil(box: SVGElement, all: HeadLine[], w: number, height: number, k: number, cls: (l: HeadLine) => string) {
-    box.setAttribute("width", String(w));
-    box.setAttribute("height", String(height));
-    box.style.opacity = String(k);
-    // (beyond both edges: they are cut off there, and stay as strong as the line that goes on)
-    box.replaceChildren(...all.map((l) => {
-      const g = svg("g", { class: cls(l) });
-      g.append(svg("path", { d: `M${l.x},-14L${l.x},0${wire({ x: l.x, y: 0 }, { x: l.to, y: height }).replace(/^M[^LC]*/, "")}L${l.to},${height + 14}`, class: "way" }));
-      return g;
-    }));
-  }
-
-  private valveTo(s: Drawn, id: string) { const all = s.whole ?? s, then = all.arrows.find((a) => a.id === id)?.then; return all.squares.find((q) => q.id === then)?.what ?? t("flow.end"); }
-
-  /** A stage: its head tells who works there and how it stands, under it opens, while the work is there, who lives in it and what is inside. A click turns it
-   *  over. next: the one under it. */
-  private stage(x: Stage, s: FlowScheme, r: FlowRun | undefined, next?: Stage): { el: HTMLElement; room: HTMLElement; inside: HTMLElement; veil: SVGElement; crew?: HTMLElement; fold: Fold } {
-    const mine = this.yours(), { state, why } = stateOf(x, s, r, (c) => mine.some((y) => y.c === c || (!!y.sub && !!c.subs?.includes(y.sub))) || this.asksAt(s, c));
-    let fold = this.folds.get(x.name);
-    if (!fold) { fold = new Fold((f) => { this.moving.add(f); this.move(); }); this.folds.set(x.name, fold); }
-    const f = fold, was = f.open;
-    // the user is in one of its chats, or has left something in its field
-    const ids = x.squares.flatMap((q) => [q.id, ...(q.each?.scheme.squares.map((y) => y.id) ?? [])]), here = (key: string) => ids.some((id) => key.endsWith(`|${id}`));
-    const written = (!!this.grown && here(this.grown)) || [...this.talks].some(([key, y]) => y.written && here(key));
-    f.see(state, written || ["work", "you", "stuck", "off"].includes(state)); // where the run stopped stays in sight
-    if (f.open && !was) this.still = { of: x.id, at: performance.now(), bring: true };
-    else if (!f.open && was && !this.still) { // what the user looks at stays where it is: this stage, or the one under it when its head is out of the view
-      const seen = this.canvas.querySelector(`.flow-stage[data-stage="${CSS.escape(x.id)}"]`);
-      this.still = { of: !next || (seen && seen.getBoundingClientRect().top >= this.scroll.getBoundingClientRect().top) ? x.id : next.id, at: performance.now(), bring: false };
+  /** Something has just been handed over: a light runs along its ribbon. */
+  private shine(all: Stroke[], hues: Map<string, Hue>) {
+    this.lights.clear();
+    if (still.matches) return;
+    for (const x of all) {
+      const spark = h("i", "flow-spark");
+      spark.style.cssText = `opacity:0;offset-path:path("${x.run ?? x.d}");--c:${x.line.go === "back" ? BACK_USED : hues.get(x.line.from)![0]}`;
+      this.sparks.get(x.line.key)?.remove();
+      this.sparks.set(x.line.key, spark);
+      this.canvas.append(spark);
+      void spark.animate([{ offsetDistance: "0%", opacity: 0 }, { offsetDistance: "12%", opacity: 1 }, { offsetDistance: "88%", opacity: 1 }, { offsetDistance: "100%", opacity: 0 }], { duration: LIGHT_MS, delay: MOVE_MS, easing: "cubic-bezier(.35, 0, .65, 1)", iterations: 2 }).finished.catch(() => undefined).then(() => { spark.remove(); if (this.sparks.get(x.line.key) === spark) this.sparks.delete(x.line.key); });
     }
-    const out = r && (state === "done" || state === "old") ? cameOut(x, s, r) : undefined;
-    const el = h("div", `flow-stage ${state}${out?.over ? " past" : ""}`), head = h("div", "flow-shead"), turn = h("button", "flow-turn"), room = h("div", "flow-sroom"), inside = h("div", "flow-inside"), veil = svg("svg", { class: "flow-veil" }), faces = h("span", "flow-faces");
-    el.dataset.stage = x.id;
-    const rounds = Math.max(1, ...(r?.calls ?? []).filter((c) => x.squares.some((q) => q.id === c.square)).map((c) => c.n));
-    const crew = this.crew(s.ais.filter((a) => a.home === x.name).map(handOf)), all = x.squares.flatMap((q) => (q.each ? q.each.scheme.squares.flatMap((y) => this.castAt(y, undefined, { id: q.id, s: q.each!.scheme, key: "" })) : this.castAt(q, undefined)));
-    faces.append(...[...new Map(all.map((n) => [n.ai, n])).values()].map((n) => { const m = aiMark(this.who(n).info); m.title = this.called(n); return m; }));
-    if (x.squares.some((q) => q.who === "")) faces.append(h("i", "flow-me", t("flow.you")));
-    if (x.squares.some((q) => q.code)) faces.append(focusMark());
-    const TELLS: Record<StageState, string> = { none: t("flow.squares", { n: x.squares.length }), later: t("flow.stageLater"), work: t("flow.runs"), you: t("flow.waitsYou"), stuck: t("flow.stands"), off: t(r?.state === "cut" ? "flow.isCut" : "flow.isStopped"), old: t("flow.stageOld"),
-      done: out?.over ? t("flow.stagePast", { no: out.over }) : [t("flow.isDone"), ...(rounds > 1 ? [t("flow.rounds", { n: rounds })] : [])].join(" · ") };
-    const tells = h("span", "flow-sstate", why ? `${TELLS[state]}: ${why}` : TELLS[state]), gave = out && this.gaveOut(out.given, s, r!);
-    if (why) tells.title = why;
-    turn.innerHTML = sign("fold");
-    head.append(h("i", "flow-sno", x.no), h("b", "", x.name), faces, tells, ...(gave ? [gave] : []), turn);
-    const told = () => { el.classList.toggle("open", f.open); named(turn, t(f.open ? "flow.stageFold" : "flow.stageOpen", { name: x.name })).setAttribute("aria-expanded", String(f.open)); };
-    told();
-    head.addEventListener("click", (e) => { e.stopPropagation(); this.still = { of: x.id, at: performance.now(), bring: false }; f.turn(); told(); });
-    room.append(inside, ...(crew ? [crew] : []));
-    el.append(veil, head, room);
-    return { el, room, inside, veil, crew, fold: f };
   }
-  /** What went on from a stage, in its head: a picture, any other file by its name, else the first line of the words. A click opens that. */
-  private gaveOut(g: FlowGiven, s: FlowScheme, r: FlowRun): HTMLElement | undefined {
-    const all = thingsIn(g.files), x = all.find((y) => y.model) ?? all.find((y) => y.main.kind === "image") ?? all[0], f = x?.main, line = g.text.split("\n").find((y) => y.trim())?.trim(), pic = x && thingPicture(this.id, this.api, x);
-    if ((!f && !line) || (s.parcels.find((p) => p.name === g.parcel)?.content.hidden && !this.over)) return undefined;
-    const el = h("button", `flow-sout ${pic ? "pic" : ""} ${x?.model ? "model" : ""}`.trim());
-    if (pic) el.append(pic);
-    else { if (f) el.innerHTML = sign("file"); el.append(h("span", "", f ? f.name : line)); }
-    el.title = f ? t("flow.see", { file: f.name }) : `${g.parcel}: ${line}`;
-    el.addEventListener("click", (e) => { e.stopPropagation(); if (x) openThing(this.id, this.page, this.api, x, packOf(s, g, r.givens)); else this.openParcel(s, r, g.parcel, el); });
+  private valveTo(s: FlowScheme, id: string) { const then = s.arrows.find((a) => a.id === id)?.then; return s.squares.find((q) => q.id === then)?.what ?? t("flow.end"); }
+
+  // ---- the stages ----
+
+  /** How each stage stands, and whether it is open: by itself while the work is there, or as the user turned it. */
+  private turnStages(s: FlowScheme, r: FlowRun | undefined): Map<string, StageLook> {
+    const out = new Map<string, StageLook>(), mine = this.yours();
+    const see = (level?: Level) => {
+      for (const x of level?.stages ?? []) {
+        const { state, why } = stateOf(x, s, r, (c) => mine.some((y) => y.c === c || (!!y.sub && !!c.subs?.includes(y.sub))) || this.asksAt(s, c));
+        let fold = this.folds.get(x.name);
+        if (!fold) this.folds.set(x.name, fold = new Fold());
+        // the user is in one of its chats, or has left something in its field
+        const ids = x.squares.flatMap((q) => [q.id, ...(q.each?.scheme.squares.map((y) => y.id) ?? [])]), here = (key: string) => ids.some((id) => key.endsWith(`|${id}`));
+        const written = (!!this.grown && here(this.grown)) || [...this.talks].some(([key, y]) => y.written && here(key));
+        fold.see(state, written || ["work", "you", "stuck", "off"].includes(state)); // where the run stopped stays in sight
+        const gone = r && (state === "done" || state === "old") ? cameOut(x, s, r) : undefined, rounds = Math.max(1, ...(r?.calls ?? []).filter((c) => x.squares.some((q) => q.id === c.square)).map((c) => c.n));
+        const TELLS: Record<StageState, string> = { none: t("flow.squares", { n: x.squares.length }), later: t("flow.stageLater"), work: t("flow.runs"), you: t("flow.waitsYou"), stuck: t("flow.stands"), off: t(r?.state === "cut" ? "flow.isCut" : "flow.isStopped"), old: t("flow.stageOld"),
+          done: gone?.over ? t("flow.stagePast", { no: gone.over }) : t("flow.isDone") };
+        const tells = [TELLS[state], ...(rounds > 1 && state !== "none" && state !== "later" ? [t(state === "work" ? "flow.round" : "flow.rounds", { no: rounds, n: rounds })] : [])].join(" · ");
+        out.set(x.name, { state, tells, why, gave: gone?.given, past: !!gone?.over });
+        see(x.level);
+      }
+    };
+    see(stagesOf(s));
+    return out;
+  }
+  private turnStage(name: string) { this.folds.get(name)?.turn(); this.fit(`${STAGE}/${name}`); }
+  /** The name of an open stage, with its number, how it stands and who lives there; a click folds it. */
+  private stageTitle({ stage: x, deep }: Head, s: FlowScheme, r: FlowRun | undefined, { state, tells, why, past }: StageLook): HTMLElement {
+    const el = h("div", `flow-title ${state}${past ? " past" : ""}${deep ? " deep" : ""}`), text = h("div", "flow-tword"), b = named(h("button", "flow-turn"), t("flow.stageFold", { name: x.name })), crew = this.crew(s.ais.filter((a) => a.home === x.name).map(handOf));
+    b.innerHTML = sign("fold");
+    b.setAttribute("aria-expanded", "true");
+    const name = h("b", "", x.name);
+    name.append(b);
+    text.append(name, ...(r ? [h("small", "", tells)] : []), ...(crew ? [crew] : []));
+    el.append(h("i", "flow-no", x.no), text);
+    el.title = [tells, ...(why ? [why] : [])].join("\n");
+    el.dataset.part = x.id;
+    el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
     return el;
   }
+  /** The scheme's own name, and those who live there. */
+  private schemeTitle(s: FlowScheme): HTMLElement {
+    const el = h("div", "flow-title whole"), text = h("div", "flow-tword"), crew = this.crew(s.ais.filter((a) => !a.home).map(handOf));
+    text.append(h("b", "", s.block), ...(crew ? [crew] : []));
+    el.append(text);
+    return el;
+  }
+  /** A folded stage, one calm card: who works there, how it stands, what came out of it. */
+  private foldedStage(x: Stage, s: FlowScheme, r: FlowRun | undefined, { state, tells, why, gave, past }: StageLook): HTMLElement {
+    const el = h("div", `flow-sq fold mid ${state}${past ? " past" : ""}`), discs = h("div", "flow-discs"), all = x.squares.flatMap((q) => (q.each ? q.each.scheme.squares.flatMap((y) => this.castAt(y, undefined, { id: q.id, s: q.each!.scheme, key: "" })) : this.castAt(q, undefined)));
+    const faces = [...new Map(all.map((n) => { const w = this.who(n); return [`${w.info.kind} ${w.info.sub ?? ""}`, { ...w, info: { ...w.info, tint: 0 }, names: all.filter((y) => { const o = this.who(y); return o.info.kind === w.info.kind && o.info.sub === w.info.sub; }).map((y) => this.called(y)) }]; })).values()];
+    discs.append(...faces.slice(0, 3).map((w) => aiDisc(w.info, [...new Set(w.names)].join(", "))), ...(x.squares.some((q) => q.who === "") ? [youDisc()] : []));
+    if (!discs.childElementCount) discs.append(signDisc("program", CODE));
+    if (state === "done" && !past) discs.append(tick());
+    const body = h("div", "flow-body"), title = h("div", "flow-t"), turn = named(h("button", "flow-turn"), t("flow.stageOpen", { name: x.name }));
+    title.append(h("i", "flow-no", x.no), x.name);
+    turn.innerHTML = sign("fold");
+    turn.setAttribute("aria-expanded", "false");
+    body.append(title, h("div", "flow-q plain", why ? `${tells}. ${why}` : tells));
+    // (a mere sign that it is done shows nothing: then the newest thing that was made there)
+    const ids = new Set(x.squares.map((q) => q.id)), shows = (g: FlowGiven) => g.files.length > 0 && !(s.parcels.find((p) => p.name === g.parcel)?.content.hidden && r!.state === "running"), made = r?.givens.filter((g) => ids.has(g.from) && shows(g)) ?? [];
+    this.dress(el, discs, body, gave && shows(gave) ? gave : made.filter((g) => g.files.some((f) => f.kind === "model")).at(-1) ?? made.at(-1), s, r, MID_HIGH);
+    el.append(turn);
+    el.classList.toggle("dim", state === "later");
+    el.addEventListener("click", (e) => { e.stopPropagation(); this.turnStage(x.name); });
+    return el;
+  }
+  /** Puts a card together: the discs over its left edge, the words, at the right what was made. */
+  private dress(el: HTMLElement, discs: HTMLElement, body: HTMLElement, made: FlowGiven | undefined, s: FlowScheme, r: FlowRun | undefined, high: number) {
+    const top = h("div", "flow-top");
+    discs.style.setProperty("--n", String(discs.querySelectorAll(".flow-disc").length));
+    top.style.setProperty("--n", discs.style.getPropertyValue("--n"));
+    top.append(body);
+    if (made?.files.length) {
+      const pack = packOf(s, made, r?.givens ?? [made]), x = new Made(this.id, this.api, made.files, high, (thing) => openThing(this.id, this.page, this.api, thing, pack), () => this.settle());
+      if (!x.empty) { this.mades.set(el, x); top.append(x.el); }
+    }
+    top.prepend(discs);
+    el.append(top);
+  }
+  /** A picture has come and takes another place than thought: placed anew, once for all that come together. */
+  private settle() { if (!this.settling) this.settling = requestAnimationFrame(() => { this.settling = 0; if (!this.stale && this.canvas.isConnected) this.place(); }); }
+  private settling = 0;
+
   /** The AIs at a call of a square. */
   private castAt(q: FlowSquare, c: FlowCall | undefined, thing?: Inside): Hand[] {
     const names = q.team?.map((n, i) => (i ? thing?.by?.[n] : c?.by) ?? n) ?? (q.who && !q.each && !q.code ? [c?.by ?? q.who] : []);
@@ -693,18 +796,9 @@ export class FlowFrame {
   private bring(el: HTMLElement, block: "start" | "center") {
     const { x, y } = this.home ?? { x: 0, y: 0 }, s = this.scroll, a = el.getBoundingClientRect(), b = s.getBoundingClientRect(), vh = s.clientHeight - this.covered;
     const lx = a.left - b.left, side = lx < 0 || a.width > s.clientWidth ? lx : Math.max(0, lx + a.width - s.clientWidth), most = (whole: number, view: number, from: number, to: number) => Math.max(from, Math.min(to, from + whole - view));
-    const top = s.scrollTop + a.top - b.top - (block === "center" ? Math.max(0, (vh - a.height) / 2) : 0), left = s.scrollLeft + side;
+    const top = s.scrollTop + a.top - b.top - (block === "center" ? Math.max(0, (vh - a.height) / 2) : ABOVE), left = s.scrollLeft + side;
     s.scrollTo({ top: most(this.high, vh, y, top), left: s.classList.contains("fits-x") ? x : most(s.scrollWidth - s.clientWidth, s.clientWidth, x, left), behavior: "smooth" });
   }
-  /** Scrolls so that the stage that opens or folds stays where it was, or comes to the upper part of the view. */
-  private hold(at: number) {
-    const s = this.still, el = s && this.canvas.querySelector<HTMLElement>(`.flow-stage[data-stage="${CSS.escape(s.of)}"]`);
-    if (!s || !el) return;
-    const view = this.scroll.getBoundingClientRect(), y = el.getBoundingClientRect().top - view.top, from = s.from ??= y;
-    const to = s.bring ? Math.max(14, Math.min(from, view.height * 0.3)) : from;
-    this.scroll.scrollTop += y - (from + (to - from) * ease(along(s.at, at)));
-  }
-
   /** A participant's look: of its own shade in the run, before it by its place among those of its kind. */
   private who(x: Hand): { info: Pick<MemberInfo, "kind" | "tint" | "sub">; cls: string; name: string } {
     const info = this.shot!.workers[x.seat] ?? { kind: x.ai.kind, tint: allAis(this.shot!.scheme!).filter((a) => a.kind === x.ai.kind).indexOf(x.ai) };
@@ -715,19 +809,12 @@ export class FlowFrame {
     const { workers, copy } = this.shot!;
     return copy === undefined ? name : workers[seat]?.name ?? (name === ai.name ? `${name}-${copy}` : `${ai.name}-${copy}.${name.slice(ai.name.length + 1)}`);
   }
-  private oval(x: Hand): HTMLElement {
-    const { info, cls } = this.who(x), b = h("button", `flow-ai ${cls}`);
-    b.append(aiMark(info), h("span", "", this.called(x)));
-    b.addEventListener("click", (e) => { e.stopPropagation(); this.openAi(x, b); });
-    this.ovals.push({ el: b, hand: x });
-    this.tellOvals();
-    return b;
-  }
-  /** Those who live in a stage, or in the scheme of a thing: a row under its head. */
+  /** The AIs who live in a stage, in the scheme, or in that of a thing: small discs. */
   private crew(all: Hand[]): HTMLElement | undefined {
     if (!all.length) return undefined;
     const el = h("div", "flow-crew");
-    el.append(...all.map((x) => this.oval(x)));
+    el.append(...all.map((x) => { const w = this.who(x), d = aiDisc(w.info, w.name, (at) => this.openAi(x, at), "small"); this.discs.push({ el: d, hand: x }); return d; }));
+    this.tellDiscs();
     return el;
   }
   /** The seats of a run that were called, and those whose call waits for a place or for memory. */
@@ -742,98 +829,124 @@ export class FlowFrame {
     return { asked, waits };
   }
   /** While a run goes on: whose program is open now, who has done its part, who waits to begin, who was not called yet. */
-  private tellOvals() {
-    const { asked, waits } = this.calledNow;
-    for (const { el, hand } of this.ovals) {
-      const w = this.shot?.run?.state === "running" ? this.shot.workers[hand.seat] : undefined, on = !!w && !!this.states.get(w.id)?.running;
+  private tellDiscs() {
+    const { asked, waits } = this.calledNow, runs = this.shot?.run?.state === "running";
+    for (const { el, hand } of this.discs) {
+      const w = runs ? this.shot!.workers[hand.seat] : undefined, on = !!w && !!this.states.get(w.id)?.running, past = !!w && !on && asked.has(hand.seat), soon = runs && waits.has(hand.seat), name = this.called(hand);
       el.classList.toggle("alive", on);
-      const past = !!w && !on && asked.has(hand.seat);
-      el.classList.toggle("past", past && !waits.has(hand.seat));
-      el.title = on ? t("flow.aiAlive") : this.shot?.run?.state === "running" && waits.has(hand.seat) ? t("flow.aiWaits") : past ? t("flow.aiPast") : "";
+      el.classList.toggle("past", past && !soon);
+      el.title = on || soon || past ? `${name}\n${t(on ? "flow.aiAlive" : soon ? "flow.aiWaits" : "flow.aiPast")}` : name;
     }
   }
 
-  /** The start with the task, the end with what came out. */
-  private pill(id: "start" | "end", s: FlowScheme, r: FlowRun | undefined, sub?: FlowSub | null): HTMLElement {
-    const el = h("div", `flow-pill ${id}`);
-    const g = id === "start" ? r?.givens[0] : r?.state === "done" ? r.givens.at(-1) : undefined;
-    el.append(h("b", "", sub !== undefined && id === "start" ? sub?.key ?? s.input : t(id === "start" ? "flow.start" : "flow.end")));
-    const say = (text: string) => { const c = h("button", "flow-chip", text); c.addEventListener("click", (e) => { e.stopPropagation(); this.openParcel(s, r, g!.parcel, c); }); el.append(c); };
-    if (g?.text) say(t(id === "start" ? "flow.task" : "flow.words"));
-    if (g?.files.length) say(t("flow.files", { n: g.files.length }));
-    if (id === "end" && g && !g.text && !g.files.length) say(g.parcel);
-    if (id === "start" && !g) el.append(h("span", "flow-dim", holdsLine(s.parcels.find((p) => p.name === s.input)!)));
-    el.classList.toggle("dim", id === "end" && !!r && !g);
+  /** The start: the task with its pictures. */
+  private begin(s: FlowScheme, r: FlowRun | undefined, sub?: FlowSub | null): HTMLElement {
+    const g = r?.givens[0], el = h("div", "flow-sq begin"), discs = h("div", "flow-discs"), body = h("div", "flow-body"), says = g?.text.trim() ? this.saying(g.text) : undefined;
+    if (sub !== undefined) {
+      el.classList.add("low");
+      discs.append(signDisc("each", YOU));
+      body.append(h("div", "flow-t", sub?.key ?? s.input));
+      el.append(discs, body);
+    } else {
+      el.classList.add("mid");
+      discs.append(signDisc("text", YOU));
+      const line = h("div", `flow-q ${says ? "" : "plain"}`.trim(), says ? "" : g ? t("flow.files", { n: g.files.length }) : holdsLine(s.parcels.find((p) => p.name === s.input)!));
+      if (says) line.append(says);
+      body.append(h("div", "flow-t", t("flow.start")), line);
+      this.dress(el, discs, body, g, s, r, MID_HIGH);
+    }
+    if (g) { el.classList.add("click"); el.addEventListener("click", (e) => { e.stopPropagation(); this.openParcel(s, r, g.parcel, el); }); }
     return el;
   }
+  /** The end of the scheme inside of a step: what came out. */
+  private endIn(r: FlowRun | undefined): HTMLElement {
+    const g = r?.state === "done" ? r.givens.at(-1) : undefined, el = h("div", `flow-sq low${r && !g ? " dim" : ""}`), discs = h("div", "flow-discs"), body = h("div", "flow-body");
+    discs.append(signDisc("pick", DONE));
+    body.append(h("div", "flow-t", g ? g.parcel : t("flow.end")));
+    el.append(discs, body);
+    if (g) { const s = this.shot!.scheme!.squares.find((q) => q.each?.scheme.parcels.some((p) => p.name === g.parcel))?.each?.scheme; el.classList.add("click"); el.addEventListener("click", (e) => { e.stopPropagation(); if (s) this.openParcel(s, r, g.parcel, el); }); }
+    return el;
+  }
+  private finish(s: FlowScheme, r: FlowRun | undefined): HTMLElement {
+    this.result ??= new ResultBox(this.id, this.page, this.api, (name, at) => { const f = this.shot; if (f?.scheme) this.openParcel(f.scheme, f.run, name, at); });
+    this.result.set(s, r, this.shot?.copies.find((c) => c.no === r?.no)?.title);
+    return this.result.el;
+  }
 
+  /** What was said, in quotes: so much of it as the card has room for (tell). */
+  private readonly said = new WeakMap<HTMLElement, string>();
+  private saying(text: string): HTMLElement { const el = h("span", "flow-saying"); this.said.set(el, text); return el; }
   /** thing: the one of a "for each" it is drawn for. */
-  private square(s: FlowScheme, q: FlowSquare, r: FlowRun | undefined, thing?: Inside): HTMLElement {
-    const calls = r?.calls.filter((c) => c.square === q.id) ?? [], c = calls.at(-1), on = this.shot?.run?.state === "running" && r?.state === "running" && c && c.state !== "done" ? c : undefined; // (what is inside a "for each" stands with the run around it)
-    const cast = this.castAt(q, c, thing), el = h("div", `flow-sq ${q.each ? "each" : q.code ? "code" : q.team ? "team" : cast.length ? this.who(cast[0]).cls : "you"}`), row = h("div", "flow-row");
+  private step(s: FlowScheme, q: FlowSquare, r: FlowRun | undefined, thing?: Inside): { el: HTMLElement; hue: Hue; kind: Kind } {
+    const calls = r?.calls.filter((c) => c.square === q.id) ?? [], c = calls.at(-1), on = this.shot?.run?.state === "running" && r?.state === "running" && c && c.state !== "done" ? c : undefined, waits = !q.who && on?.state === "open";
+    const cast = this.castAt(q, c, thing), looks = cast.map((n) => this.who(n)), low = !!q.code && !on?.trouble, kind: Kind = low ? "low" : waits || (on && !q.each) ? "big" : "mid", hue = q.each ? STAGE_HUE : q.code ? CODE : looks.length ? hueOf(looks[0].info) : YOU;
+    const el = h("div", `flow-sq ${kind} ${q.each ? "each" : q.code ? "code" : q.team ? "team" : cast.length ? looks[0].cls : "you"}`), discs = h("div", "flow-discs"), body = h("div", "flow-body"), meta = h("div", "flow-meta-line");
     el.dataset.square = q.id;
-    if (q.each) row.append(h("b", "flow-what", q.what));
-    else if (q.code) row.append(focusMark(), h("b", "", "Focus"), h("span", "flow-what", q.what));
-    else if (q.team) {
-      // everyone of the team in their colour, and the colours of all of them behind
-      const under = h("div", "flow-under");
-      under.append(...cast.map((n) => h("i", this.who(n).cls)));
-      el.append(under);
-      row.append(...cast.map((n) => { const m = h("span", `flow-one ${this.who(n).cls}`); m.append(aiMark(this.who(n).info), h("b", "", this.called(n))); return m; }), h("i", "flow-gap"));
-    }
-    else if (q.who) row.append(aiMark(this.who(cast[0]).info), h("b", "", this.called(cast[0])), h("span", "flow-what", q.what));
-    else row.append(h("i", "flow-me", t("flow.you")), h("b", "flow-what", q.what));
-    // at the right end, one over the other: which round it is, how much was said
-    const side = h("span", "flow-side");
-    if (c && c.n > 1) side.append(h("span", "flow-n", t("flow.round", { no: c.n })));
-    if (q.sees) { const lock = named(h("i", "flow-lock"), t("flow.seesOnly")); lock.innerHTML = sign("lock"); side.append(lock); }
-    row.append(side);
-    el.append(row);
-    if (q.team) el.append(h("div", "flow-what together", q.what));
-    if (cast.length && r) this.talk(el, row, q, r, on, cast, thing);
-    if (q.code?.argv) { const cmd = h("code", "flow-cmd", this.command(q.code.argv.join(" "))); cmd.title = cmd.textContent!; el.append(cmd); }
-    if (q.code?.tool) { const x = q.code.tool, tool = h("code", "flow-cmd", x.name); tool.title = [x.name, ...(x.set ? [JSON.stringify(x.set)] : [])].join(" "); el.append(tool); }
+    el.style.setProperty("--a", hue[0]);
+    el.style.setProperty("--b", hue[1]);
+    discs.append(...(q.each ? [signDisc("each", STAGE_HUE)] : q.code ? [signDisc(q.code.join ? "join" : "program", CODE, "Focus")] : cast.length ? cast.map((n, i) => aiDisc(looks[i].info, looks[i].name, (at) => this.openAi(n, at))) : [youDisc()]));
+    if (c?.state === "done" && !on) discs.append(tick());
+    body.append(h("div", "flow-t", q.what));
     el.classList.toggle("dim", !!r && !c);
-    if (!on || (q.each && !on.trouble)) return el;
-    if (!q.who && on.state === "open") {
-      const key = `${r!.no}.${on.id}`;
+    if (q.code?.argv) el.title = this.command(q.code.argv.join(" "));
+    if (q.code?.tool) el.title = [q.code.tool.name, ...(q.code.tool.set ? [JSON.stringify(q.code.tool.set)] : [])].join(" ");
+    // the last words said there, of a chat or in what was given
+    const says = r?.chats?.[q.id]?.says ?? [], mine = r?.givens.filter((g) => g.from === q.id) ?? [], hidden = (g: FlowGiven) => !!s.parcels.find((p) => p.name === g.parcel)?.content.hidden && !this.over;
+    const about = !q.who && c ? mainAt(s, r!, q, c) : undefined, say = says.filter((x) => x.from && x.text.trim()).at(-1), gave = mine.filter((g) => g.text.trim() && !hidden(g)).at(-1);
+    const words_ = !low && !waits ? say?.text ?? gave?.text : undefined;
+    if (words_?.trim()) { const line = h("div", "flow-q"); line.append(this.saying(words_)); if (say && cast.length > 1) line.prepend(h("b", "", `${this.who(this.hand(q, say.from, thing)).name}: `)); body.append(line); }
+    else if (!q.who && mine.length && !waits) body.append(h("div", "flow-q plain", mine.at(-1)!.parcel));
+    else if (!q.who && !q.each && r && !c) body.append(h("div", "flow-q plain", t("flow.youLater")));
+    // (what the user decided upon stands at their step when they gave no files themselves)
+    const made = mine.filter((g) => g.files.length && !hidden(g)).at(-1) ?? (about?.files.length ? about : undefined);
+    if (low) { const x = made && new Made(this.id, this.api, made.files.filter((f) => f.kind === "image").slice(0, 3), LOW_HIGH, (thing_) => openThing(this.id, this.page, this.api, thing_, packOf(s, made, r!.givens)), () => this.settle()); el.append(discs, body); if (x && !x.empty) { this.mades.set(el, x); el.append(x.el); } }
+    else this.dress(el, discs, body, waits ? undefined : made, s, r, kind === "big" ? BIG_HIGH : MID_HIGH);
+    // who, which round it is, how much was said
+    if (cast.length) meta.append(h("span", "flow-names", looks.map((x) => x.name).join(", ")));
+    if (q.sees) { const lock = named(h("i", "flow-lock"), t("flow.seesOnly")); lock.innerHTML = sign("lock"); meta.append(lock); }
+    if (c && c.n > 1) meta.append(h("span", "", t("flow.round", { no: c.n })));
+    if (waits) meta.append(h("span", "flow-now", t("flow.waitsYou")));
+    const line = h("div", "flow-doing"), shows: HTMLElement[] = [];
+    if (on && !waits && (!q.each || on.trouble || on.place)) {
+      if (on.trouble) { el.classList.add("stuck"); line.textContent = on.trouble.k === "limit" ? t("flow.limitTill", { time: on.trouble.text }) : t("flow.standsWhy", { why: on.trouble.text }); line.title = on.trouble.text; if (on.trouble.k !== "limit") shows.push(h("div", "flow-mends", this.shot!.leads ? t("flow.mends", { who: this.shot!.leads }) : t("flow.mendsNone"))); }
+      else if (on.place?.kind === "memory" || on.queue?.free !== undefined) line.append(h("span", "flow-soon", waitsFor("memory", on.place?.free ?? on.queue?.free)), ` ${t("flow.beginsItself")}`);
+      else if (q.code && on.state !== "waiting") { el.classList.add("busy"); if (on.queue) line.textContent = waitsFor("program"); }
+      else if (on.state === "waiting") { const late = cast.filter((n) => { const st = this.states.get(this.shot!.workers[n.seat]?.id ?? ""); return !!st?.running && st.state === "busy"; }).map((n) => this.called(n)); line.textContent = on.place ? waitsFor(on.place.kind) : late.length ? t("flow.lastTurn", { who: late.join(", ") }) : t("flow.queued"); }
+      else {
+        el.classList.add(cast.some((n) => this.asking.has(this.shot!.workers[n.seat]?.id ?? "")) ? "asks" : "busy");
+        for (const n of cast) {
+          const w = this.shot!.workers[n.seat];
+          if (!w) continue;
+          const one = q.team ? h("span", "") : line, asks = this.asking.get(w.id);
+          if (q.team) line.append(one);
+          if (asks) {
+            const b = h("button", "flow-show", t("flow.showConsole"));
+            b.addEventListener("click", (e) => { e.stopPropagation(); this.onConsole?.(w.id); });
+            one.append(asks.el = h("span", "flow-soon"));
+            shows.push(b);
+            continue;
+          }
+          this.doings.set(w.id, { el: one, ...(q.team ? { name: this.called(n) } : {}) });
+        }
+      }
+      if (!q.code || on.trouble || line.childNodes.length) body.append(line, ...shows);
+    }
+    if (!low) body.append(meta);
+    if (cast.length && r) this.talk(el, meta, q, r, on, cast, thing);
+    if (!meta.childElementCount) meta.remove();
+    if (waits) {
+      const key = `${r!.no}.${on!.id}`;
       let y = this.you.get(key);
-      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on, this.drafts.get(key), (d) => this.keepAnswer(key, on.id, d)); this.you.set(key, y); } else y.renew(on);
+      if (!y) { y = new PersonSquare(this.id, this.page, this.api, s, r!, q, on!, this.drafts.get(key), (d) => this.keepAnswer(key, on!.id, d)); this.you.set(key, y); } else y.renew(on!);
+      y.points(this.at, this.pointsOf(on!.id), { let: this.letBe, drafts: this.drafts, begun: this.timeStands, by: (who) => this.named([who]).nodes });
       y.onSize = () => this.fit();
-      y.points(this.at, this.pointsOf(on.id), { let: this.letBe, drafts: this.drafts, begun: this.timeStands, by: (who) => this.named([who]).nodes });
       el.classList.add("wait");
       el.classList.toggle("timed", !!q.wait);
-      row.append(h("span", "flow-now", t("flow.waitsYou")));
       this.slots.push({ el, root: y.root });
-      return el;
     }
-    const line = h("div", "flow-doing"), shows: HTMLElement[] = [], talk = el.querySelector(".flow-talk");
-    if (on.trouble) { el.classList.add("stuck"); line.textContent = on.trouble.k === "limit" ? t("flow.limitTill", { time: on.trouble.text }) : t("flow.standsWhy", { why: on.trouble.text }); line.title = on.trouble.text; if (on.trouble.k !== "limit") shows.push(h("div", "flow-mends", this.shot!.leads ? t("flow.mends", { who: this.shot!.leads }) : t("flow.mendsNone"))); }
-    else if (on.place?.kind === "memory" || on.queue?.free !== undefined) line.append(h("span", "flow-soon", waitsFor("memory", on.place?.free ?? on.queue?.free)), ` ${t("flow.beginsItself")}`);
-    else if (q.code && on.state !== "waiting") { el.classList.add("busy"); line.textContent = on.queue ? waitsFor("program") : t("flow.computes"); }
-    else if (on.state === "waiting") { const late = cast.filter((n) => { const st = this.states.get(this.shot!.workers[n.seat]?.id ?? ""); return !!st?.running && st.state === "busy"; }).map((n) => this.called(n)); line.textContent = on.place ? waitsFor(on.place.kind) : late.length ? t("flow.lastTurn", { who: late.join(", ") }) : t("flow.queued"); }
-    else {
-      el.classList.add(cast.some((n) => this.asking.has(this.shot!.workers[n.seat]?.id ?? "")) ? "asks" : "busy");
-      for (const n of cast) {
-        const w = this.shot!.workers[n.seat];
-        if (!w) continue;
-        const one = q.team ? h("span", "") : line;
-        if (q.team) line.append(one);
-        const asks = this.asking.get(w.id);
-        if (asks) {
-          const b = h("button", "flow-show", t("flow.showConsole"));
-          b.addEventListener("click", (e) => { e.stopPropagation(); this.onConsole?.(w.id); });
-          one.append(asks.el = h("span", "flow-soon"));
-          shows.push(b);
-          continue;
-        }
-        this.doings.set(w.id, { el: one, ...(q.team ? { name: this.called(n) } : {}) });
-      }
-    }
-    if (talk) talk.before(line, ...shows); else el.append(line, ...shows);
     this.tellDoings();
     this.tellAsked();
-    return el;
+    return { el, hue, kind };
   }
   /** Who of them waits for the user in its console: its square says so, for how long and with what, and brings the console out. */
   tellAsks() {
@@ -860,7 +973,7 @@ export class FlowFrame {
   // ---- the chats of the squares ----
 
   /** The chat of a square of AIs: a few lines while it is at work; a click on the square lets it grow, a click past it makes it small. */
-  private talk(el: HTMLElement, row: HTMLElement, q: FlowSquare, r: FlowRun, on: FlowCall | undefined, cast: Hand[], thing?: Inside) {
+  private talk(el: HTMLElement, meta: HTMLElement, q: FlowSquare, r: FlowRun, on: FlowCall | undefined, cast: Hand[], thing?: Inside) {
     const says = r.chats?.[q.id]?.says ?? [], no = this.at, live = this.shot!.run!.state === "running" && r.state === "running", key = `${this.shot!.run!.no}|${r.first ?? 0}|${q.id}`;
     let x = this.talks.get(key);
     const held = this.grown === key && !!x?.written; // what is being written does not go from under the hands, even when the work there is over
@@ -876,13 +989,13 @@ export class FlowFrame {
     this.casts.set(key, cast.flatMap((n) => this.shot!.workers[n.seat]?.id ?? []));
     this.calls.set(key, r.calls.filter((c) => c.square === q.id).at(-1)?.id ?? (r.first ? r.calls.at(-1)?.id : undefined));
     const next = !on || on.state !== "open", hears = next ? [] : cast.flatMap((n) => { const w = this.shot!.workers[n.seat]; return w && this.shot!.hears[no]?.includes(w.id) ? [w] : []; });
-    x.set({ says, who: (n) => this.who(this.hand(q, n, thing)), works: !!on && on.state === "open", writes: live || held,
+    x.set({ says, who: (n) => this.who(this.hand(q, n, thing)), writes: live || held,
       hears: hears.length && cast.length === 1 ? h("div", "") : hearLine(hears, t(!live ? "flow.hearDone" : on ? "flow.hearStands" : r.calls.some((c) => c.square === q.id) ? "flow.hearOver" : "flow.hearLater")),
       hint: t(next ? "flow.sayNext" : cast.length > 1 ? "flow.sayThem" : "flow.sayIt", { who: this.called(cast[0]) }) });
     const mark = h("i", "flow-chatmark");
     mark.innerHTML = sign("chat");
     mark.append(says.length ? String(says.length) : "");
-    row.querySelector(".flow-side")!.append(mark);
+    meta.append(mark);
     el.dataset.talk = key;
     el.append(x.root);
     el.classList.toggle("grown", this.grown === key);
@@ -895,7 +1008,6 @@ export class FlowFrame {
   }
   private grow(key: string | undefined) {
     if (this.grown === key) return;
-    this.still = undefined;
     const was = this.grown;
     this.grown = key;
     for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement>(".flow-sq[data-talk]"))) el.classList.toggle("grown", el.dataset.talk === key);
@@ -917,30 +1029,51 @@ export class FlowFrame {
       this.frame = 0;
       const more = [...this.moving].filter((x) => x.step(at) || (this.moving.delete(x), false));
       if (!this.stale && this.canvas.isConnected) {
-        this.place();
-        this.hold(at);
+        this.place(false);
         const el = this.grown && this.canvas.querySelector<HTMLElement>(".flow-sq.grown");
         if (el) { const a = el.getBoundingClientRect(), b = this.scroll.getBoundingClientRect(), low = a.bottom + 14 + this.covered - b.bottom; if (low > 0) this.scroll.scrollTop += Math.min(low, Math.max(0, a.top - b.top - 14)); }
       }
       if (more.length) { this.frame = requestAnimationFrame(step); return; }
       const then = this.settled;
-      this.still = this.settled = undefined;
+      this.settled = undefined;
       then?.();
     };
     this.frame = requestAnimationFrame(step);
   }
 
-  /** The user's square became higher or lower, or there is something new: everything is drawn anew, the keyboard stays in its field. */
-  private fit() {
+  /** Something is new, or a step became higher or lower: everything is drawn anew, the keyboard stays in its field, what is looked at keeps its place, and
+   *  the parts that stand elsewhere now slide there. by: the part whose place is kept. */
+  private fit(by?: string) {
     const at = document.activeElement as HTMLElement | null, eye = this.eye, sel = at instanceof HTMLTextAreaElement ? [at.selectionStart, at.selectionEnd] as const : undefined;
     const lines = Array.from(this.canvas.querySelectorAll<HTMLElement>("textarea, .voice-ghost"), (x) => [x, x.scrollTop] as const).filter(([, y]) => y);
     const s = getSelection(), marked = s?.type === "Range" && s.anchorNode && s.focusNode && this.canvas.contains(s.anchorNode) && !sel ? [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset] as const : undefined;
+    const view = this.scroll.getBoundingClientRect(), was = this.stale ? new Map<string, DOMRect>() : this.standing(), keep = by ?? [...was].filter(([id, b]) => id !== "end" && b.bottom > view.top + 40 && b.top < view.bottom).sort((a, b) => Math.abs(a[1].top - view.top - 60) - Math.abs(b[1].top - view.top - 60))[0]?.[0];
     this.draw();
     if (marked?.[0].isConnected && marked[2].isConnected) s!.setBaseAndExtent(...marked);
     this.look(eye);
+    const now = this.standing(), from = keep && was.get(keep), to = keep && now.get(keep);
+    if (from && to && Math.abs(to.top - from.top) > 1 && !this.scroll.classList.contains("fits-y")) this.scroll.scrollTop += to.top - from.top;
+    this.slide(was);
+    // (the user's step that comes into view is held to while its pictures still load)
     if (this.sought && Date.now() < this.sought.until) this.sought.show(); else this.sought = undefined;
     for (const [x, y] of lines) x.scrollTop = y;
     if (at?.isConnected && at !== document.activeElement && this.canvas.contains(at)) { at.focus({ preventScroll: true }); if (sel) (at as HTMLTextAreaElement).setSelectionRange(...sel); }
+  }
+  /** Where the parts are seen now. */
+  private standing() { return new Map(Array.from(this.canvas.querySelectorAll<HTMLElement>(":scope > [data-part]"), (el) => [el.dataset.part!, el.getBoundingClientRect()] as const)); }
+  private slide(was: Map<string, DOMRect>) {
+    if (still.matches || !was.size) return;
+    let moved = false;
+    const view = this.scroll.getBoundingClientRect();
+    for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement>(":scope > [data-part]"))) {
+      const a = was.get(el.dataset.part!), b = el.getBoundingClientRect(), seen = (x: DOMRect) => x.bottom > view.top && x.top < view.bottom;
+      if (!a) { moved = true; if (seen(b)) el.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: getComputedStyle(el).opacity, transform: "none" }], { duration: MOVE_MS, easing: "ease-out" }); continue; }
+      const dx = a.left + a.width / 2 - b.left - b.width / 2, dy = a.top - b.top;
+      if (Math.abs(dx) + Math.abs(dy) < 3 || (!seen(a) && !seen(b))) continue;
+      moved = true;
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: MOVE_MS, easing: "cubic-bezier(.3,0,.2,1)" });
+    }
+    if (moved) for (const el of Array.from(this.canvas.querySelectorAll<HTMLElement | SVGElement>(":scope > .flow-lines, :scope > .flow-par"))) el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: getComputedStyle(el).opacity }], { duration: MOVE_MS + 120 });
   }
 
   // ---- what a click opens ----

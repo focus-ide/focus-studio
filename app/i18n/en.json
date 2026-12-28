@@ -1127,6 +1127,7 @@
   "flow.afterAll": "out of rounds",
   "flow.byTerm": "the time decided, there was no answer",
   "flow.you": "You",
+  "flow.youLater": "you will be called when it comes to you",
   "flow.sayThem": "Write to them…",
   "flow.sayIt": "Write to {who}…",
   "flow.sayNext": "Write for the next time…",

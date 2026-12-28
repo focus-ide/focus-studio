@@ -308,8 +308,8 @@ export function registerResultIpc() {
   });
   ipcMain.handle("result-look", (_e, id: string, list: WindowAsk[]) => (tabs.has(String(id)) && Array.isArray(list)
     ? lookAt(String(id), list.map(asked)).catch(() => "") : ""));
-  ipcMain.handle("model-thumb", (_e, file: string, skins: string[]) => modelThumb(String(file ?? ""), (Array.isArray(skins) ? skins : []).map(String)));
-  ipcMain.handle("model-thumb-keep", (_e, file: string, skins: string[], bytes: Uint8Array, facts: unknown) => keepModelThumb(String(file ?? ""), (Array.isArray(skins) ? skins : []).map(String), bytes, facts));
+  ipcMain.handle("model-thumb", (_e, file: string, skins: string[], cut?: boolean) => modelThumb(String(file ?? ""), (Array.isArray(skins) ? skins : []).map(String), !!cut));
+  ipcMain.handle("model-thumb-keep", (_e, file: string, skins: string[], bytes: Uint8Array, facts: unknown, cut?: boolean) => keepModelThumb(String(file ?? ""), (Array.isArray(skins) ? skins : []).map(String), bytes, facts, !!cut));
   ipcMain.on("result-device", (_e, id: string, device: string) => {
     const d = deviceOf(device);
     if (!d || !tabs.has(String(id))) return;

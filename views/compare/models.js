@@ -10,6 +10,8 @@ import { forget, onPicture, read } from "./modelRead.js";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** The picture of a model: its size in points; how much of it the model may take. */
 const SHOT = [960, 640], FILL = 0.86;
+/** Cut out: from so far above, and the turns to choose from (radians). */
+const CUT_PITCH = 0.26, CUT_YAWS = [-0.95, -0.75, -0.55, -0.38, 0.38, 0.55, 0.75, 0.95];
 /** Where the light stands is shown by a mark: its way from the middle to the edge is this share of the smaller side, the edge is so far around the model (radians). */
 const REACH = 0.43, AROUND = 2.75;
 const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></svg>';
@@ -39,7 +41,7 @@ function room(renderer) {
 export async function show(box, file, { t, say, host, all }) {
   const wait = host ? undefined : say(t.reading), as = host?.as ?? "", hosted = !!host;
   let m = await read(file, t);
-  if (hosted) await Promise.race([m.ready, new Promise((ok) => setTimeout(ok, as === "shot" ? 20000 : 5000))]);
+  if (hosted) await Promise.race([m.ready, new Promise((ok) => setTimeout(ok, as === "shot" || as === "cut" ? 20000 : 5000))]);
   wait?.remove();
 
   const canvas = document.createElement("canvas");
@@ -149,8 +151,48 @@ export async function show(box, file, { t, say, host, all }) {
     dirty = true;
     return new Promise((ok) => canvas.toBlob((b) => (b ? b.arrayBuffer().then(ok) : ok(undefined)), "image/webp", 0.9));
   };
-  if (as === "shot") {
-    host.tell({ shot: await shoot(), tris: m.tris });
+  /** The model alone: of several turns the one whose outline fills its box best and is seen well from the side, cut out along its edge. */
+  const cut = () => {
+    const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000), c = m.box.getCenter(new T.Vector3()), r = m.box.getSize(new T.Vector3()).length() / 2;
+    renderer.toneMappingExposure = 1.05;
+    const at = (yaw, px) => {
+      cam.position.set(Math.sin(yaw) * Math.cos(CUT_PITCH), Math.sin(CUT_PITCH), Math.cos(yaw) * Math.cos(CUT_PITCH)).multiplyScalar(r * 6).add(c);
+      cam.lookAt(c);
+      Object.assign(cam, { left: -r, right: r, top: r, bottom: -r, near: r / 50, far: r * 20 });
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      sun.position.set(-0.5, 0.75, 1).applyQuaternion(cam.quaternion).multiplyScalar(r * 4).add(c);
+      sun.target.position.copy(c);
+      sun.intensity = 2.6;
+      scene.environmentIntensity = 0.75;
+      scene.environmentRotation.set(0, yaw - YAW, 0);
+      renderer.setPixelRatio(1);
+      renderer.setSize(px, px, false);
+      renderer.render(scene, cam);
+      const k = document.createElement("canvas"), g = k.getContext("2d", { willReadFrequently: true });
+      k.width = k.height = px;
+      g.drawImage(canvas, 0, 0);
+      const d = g.getImageData(0, 0, px, px).data;
+      let x0 = px, x1 = 0, y0 = px, y1 = 0, n = 0;
+      for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) if (d[(y * px + x) * 4 + 3] > 40) { n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      return { k, x0, y0, w: Math.max(1, x1 - x0 + 1), h: Math.max(1, y1 - y0 + 1), n };
+    };
+    let best;
+    for (const yaw of CUT_YAWS) {
+      const o = at(yaw, 96), a = o.w / o.h, v = (o.n / (96 * 96)) * 0.6 + (o.n / (o.w * o.h)) * 0.5 + Math.min(a, 1 / a) * 0.5 - Math.abs(Math.abs(yaw) - 0.6) * 0.16;
+      if (!best || v > best.v + 0.004) best = { v, yaw };
+    }
+    const o = at(best.yaw, 720), out = document.createElement("canvas");
+    // its shadow is a part of the picture
+    const side = Math.round(o.h * 0.05), g = out.getContext("2d");
+    out.width = o.w + 2 * side;
+    out.height = Math.round(o.h * 1.09);
+    Object.assign(g, { shadowColor: "rgba(0,0,0,.6)", shadowBlur: o.h * 0.055, shadowOffsetY: o.h * 0.045 });
+    g.drawImage(o.k, o.x0, o.y0, o.w, o.h, side, 0, o.w, o.h);
+    return new Promise((ok) => out.toBlob((b) => (b ? b.arrayBuffer().then(ok) : ok(undefined)), "image/webp", 0.92));
+  };
+  if (as === "shot" || as === "cut") {
+    host.tell({ shot: await (as === "cut" ? cut() : shoot()), tris: m.tris });
     renderer.dispose();
     renderer.forceContextLoss();
     return;

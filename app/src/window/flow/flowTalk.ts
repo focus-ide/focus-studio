@@ -14,17 +14,15 @@ import { FlowField } from "./flowField.js";
 import { along, ease, MOVE_MS, type Moving } from "./flowMoves.js";
 import { fileTiles, sign } from "./flowParts.js";
 
-/** A line's height, and so many of them while it is small; the messages grown: so high at most, and so much of the frame is left for the rest of
+/** The messages: so high at most, and so much of the frame is left for the rest of
  *  the square. */
-const LINE = 23, FEW = 3, CHAT_MOST = 440, CHAT_LEAST = 160, REST = 130;
+const CHAT_MOST = 440, CHAT_LEAST = 160, REST = 130;
 /** The field: so many rows, and so high at most. */
 const ROWS = 3, FIELD_MOST = 170;
 
 export interface TalkLook {
   says: FlowSay[];
   who(name: string): { info: Pick<MemberInfo, "kind" | "tint" | "sub">; cls: string; name: string };
-  /** The square is at work: its last lines are seen while it is small. */
-  works: boolean;
   /** The user may write; hint: what stands in the empty field. */
   writes: boolean; hint: string;
   /** Who hears at once what is written now; empty when the field itself names the only one. */
@@ -49,7 +47,6 @@ type Sizes = [number, number, number];
 export class TalkBox implements Moving {
   readonly root = h("div", "flow-talk");
   private readonly list = h("div", "flow-says");
-  private readonly few = h("div", "flow-few");
   private readonly full = h("div", "flow-full");
   private readonly all = h("div", "flow-all");
   private readonly tell = h("div", "flow-tell");
@@ -76,7 +73,7 @@ export class TalkBox implements Moving {
     const l = this.full;
     l.addEventListener("scroll", () => { if (this.grown && !this.way) { this.top = l.scrollTop; this.end = l.scrollHeight - l.scrollTop - l.clientHeight < 6; } });
     l.append(this.all);
-    this.list.append(l, this.few);
+    this.list.append(l);
     this.note.hidden = true;
     inner.append(this.note, this.hears, ...f.parts);
     this.tell.append(inner);
@@ -111,23 +108,12 @@ export class TalkBox implements Moving {
       const more = this.drawn.every((x, i) => keys[i] === x) ? this.drawn.length : 0; // those that are there already stay
       if (!more) this.all.replaceChildren();
       this.all.append(...look.says.slice(more).map((s) => this.message(s)));
-      this.few.replaceChildren(...look.says.slice(-FEW).map((s) => this.line(s)));
       this.drawn = keys;
     }
     this.hears.replaceChildren(look.hears);
     this.field.input.placeholder = look.hint;
     if (!look.writes) this.field.leave();
     if (first) { this.now = this.aim(); this.apply(); } else this.go();
-  }
-  /** In a line. */
-  private line(s: FlowSay): HTMLElement {
-    const el = h("div", `flow-say ${s.from ? this.look!.who(s.from).cls : "from-user"}`), text = h("span", "flow-words", s.text || s.files?.map((f) => f.name).join(", ") || "");
-    if (s.from) el.append(aiMark(this.look!.who(s.from).info), h("b", "", this.look!.who(s.from).name)); else el.append(h("i", "flow-me", t("flow.you")));
-    if (s.agrees) { const ok = h("i", "flow-agrees"); ok.innerHTML = sign("pick"); ok.title = t("flow.agrees"); el.append(ok); }
-    if (!s.text && s.agrees) text.textContent = t("flow.agrees");
-    if (s.files) { const n = h("i", "flow-with"); n.innerHTML = sign("clip"); n.append(String(s.files.length)); n.title = s.files.map((f) => f.name).join("\n"); el.append(n); }
-    el.append(text);
-    return el;
   }
   /** Whole, as in the chat of the tab. */
   private message(s: FlowSay): HTMLElement {
@@ -159,8 +145,7 @@ export class TalkBox implements Moving {
   get share() { return this.now[2]; }
   /** What it is to have. */
   private aim(): Sizes {
-    const n = this.look?.says.length ?? 0;
-    if (!this.grown) return [this.look?.works ? Math.min(FEW, n) * LINE : 0, 0, 0];
+    if (!this.grown) return [0, 0, 0];
     const tell = this.look?.writes ? this.tell.firstElementChild!.scrollHeight : 0;
     return [Math.min(this.all.offsetHeight, CHAT_MOST, Math.max(CHAT_LEAST, this.deeds.room() - tell - REST)), tell, 1];
   }
