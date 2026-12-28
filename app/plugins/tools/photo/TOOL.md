@@ -1,6 +1,6 @@
 # photo: consistent studio shots of a 3D model
 
-**When.** You need repeatable, identically framed renders of a 3D asset for visual review, before/after comparison, or downstream inspection tools (`mesh`, `lods`, `fit`, `sketch`). Do not use it to judge artistic taste or replace geometric mesh validation.
+**When.** You need repeatable, identically framed renders of a 3D asset for visual review, before/after comparison, or downstream inspection tools (`mesh`, `lods`, `fit`, `sketch`). Do not use it to judge artistic taste or replace geometric mesh validation. Pictures for a person to choose by or to accept: `show`.
 
 **What to give.** One 3D model (`.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`, read in millimetres) and optionally external PBR texture files (`textures=...`) when the model carries no embedded textures; the answer names those that were not put on. `.blend` and `.fbx` are read through the Blender that Focus keeps running: of a `.blend` you see what a render of its open scene would show. Without Blender a `.blend` is not checked, an `.fbx` is shown without its textures.
 
