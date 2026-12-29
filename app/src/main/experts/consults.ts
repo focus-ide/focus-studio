@@ -68,7 +68,7 @@ function changed(b: Book) { keep(b); win?.webContents.send("consults", b.tab.id,
 function ends(b: Book, s: Kept, a: Ask, state: "done" | "stopped" | "failed", why?: string) {
   Object.assign(a, { state, endAt: Date.now(), ...(why ? { why } : {}) });
   for (const x of a.seats) if (x.state === "thinks") x.state = a.says.some((y) => a.seats[y.seat] === x) ? "said" : "waits";
-  const id = b.tab.id, line = postToChat(id, "focus", why === undefined ? tr("main.expertAnswered", { expert: s.expert.name, name: s.by.name }) : tr("main.expertSilent", { expert: s.expert.name, name: s.by.name, why }), { quiet: true, consult: a.no });
+  const id = b.tab.id, line = postToChat(id, "focus", why === undefined ? tr("main.expertAnswered", { expert: s.expert.name, name: s.by.name }) : tr("main.expertSilent", { expert: s.expert.name, name: s.by.name }), { quiet: true, consult: a.no });
   if (typeof line !== "string") for (const m of presentIn(b.tab)) markRead(id, m.id, [line.n]);
 }
 /** Ends a question that is open, with the programs that think about it. */

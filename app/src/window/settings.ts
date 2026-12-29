@@ -1,15 +1,15 @@
-// Settings window: tabs on the left; General, Working with AI and Shortcuts here, the AIs' subscriptions in subsPage.ts, their
+// Settings window: tabs on the left; General, Working with AI and Shortcuts here, the experts in expertsPage.ts, the AIs' subscriptions in subsPage.ts, their
 // limits in limitsPage.ts, voice input in voicePage.ts, the projects in projectsPage.ts, the git accounts in accountForms.ts.
 
+import type { FocusApi } from "../bridge.js";
 import { accountsPage, type AccountInput, type AccountView } from "./accountForms.js";
-import type { FilesApi } from "./filesPanel.js";
 import type { GrabKey, MemberKind } from "../tabTypes.js";
 import { lang, t } from "./i18n.js";
 import { h } from "./helpers.js";
+import { expertsPage } from "./expertsPage.js";
 import { limitsPage, type LimitsApi } from "./limitsPage.js";
-import { projectsPage, type ProjectsApi } from "./projectsPage.js";
-import { subsPage, type SubsApi } from "./subsPage.js";
-import type { VoiceApi } from "./voiceModels.js";
+import { projectsPage } from "./projectsPage.js";
+import { subsPage } from "./subsPage.js";
 import { voicePage } from "./voicePage.js";
 
 export interface SettingsApi extends LimitsApi {
@@ -60,7 +60,7 @@ export function updateText(s: UpdateStatus): string {
 }
 
 /** page: the one shown first, General when not said. */
-export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & VoiceApi & Pick<FilesApi, "openExternal">, page: "general" | "ai" | "subs" | "limits" | "voice" | "keys" | "projects" | "accounts" = "general") {
+export function openSettings(api: FocusApi, page: "general" | "ai" | "experts" | "subs" | "limits" | "voice" | "keys" | "projects" | "accounts" = "general") {
   const back = h("div", "dlg-back focus-confirm settings-back");
   const win = h("div", "settings");
   const nav = h("nav", "settings-nav");
@@ -84,6 +84,7 @@ export function openSettings(api: SettingsApi & ProjectsApi & SubsApi & VoiceApi
   const pages: Record<typeof page, [string, () => void]> = {
     general: [t("set.general"), () => void generalPage(api, body)],
     ai: [t("set.ai"), () => void aiPage(api, body)],
+    experts: [t("exp.title"), () => void expertsPage(api, body)],
     subs: [t("subs.title"), () => void subsPage(api, body)],
     limits: [t("lim.title"), () => void limitsPage(api, body)],
     voice: [t("voice.title"), () => voicePage(api, body)],

@@ -122,6 +122,8 @@ export class ChatPane {
   onAsked?: (fresh?: ChatMsg) => void;
   /** A click on a reference to board items: the board has to be on the page. */
   onBoard?: () => void;
+  /** A line about an expert's answer: the consultation (its number) is to be shown. */
+  onConsult?: (no: number) => void;
   /** The input was dragged to another height; none: the usual one again. */
   onHeight?: (px?: number) => void;
   /** A command for an AI's console. */
@@ -502,6 +504,7 @@ export class ChatPane {
       line.append(whoLine(m.text, this.members.list));
       line.title = hhmm(m.at);
       if (m.alarm) this.alarmLine(line, m.alarm);
+      if (m.consult) this.consultLine(line, m.consult);
       if (m.help) line.append(firstSteps(this.api, m.help));
       if (old) old.el.replaceWith(line); else this.list.insertBefore(line, before ?? this.typing);
       this.msgs.set(m.n, { m, el: line });
@@ -593,6 +596,13 @@ export class ChatPane {
     this.msgs.set(m.n, { m, el });
     for (const img of Array.from(el.querySelectorAll<HTMLImageElement>(".chat-imgs img"))) this.pics.observe(img);
     return el;
+  }
+
+  /** Focus's line that an expert has answered: the way to the whole consultation. */
+  private consultLine(line: HTMLElement, no: number) {
+    const open = h("button", "chat-takeoff", t("cons.open"));
+    open.addEventListener("click", () => this.onConsult?.(no));
+    line.append(" ", open);
   }
 
   /** Focus's line of an alarm: the clock before it, after an AI's own that is still to ring - the person's way to take it off. */

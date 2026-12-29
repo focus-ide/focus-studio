@@ -65,7 +65,7 @@ test("the rounds: alone, then in answer to the others until all agree, two round
   assert.deepEqual(council.next(a, 2), { k: "reply", round: 2, seats: [0, 1, 2] });
   assert.deepEqual(council.next(a, 2, true), { k: "answer", round: 2, seats: [0] });
   all("reply", 2, [0, 1]);
-  assert.deepEqual(council.next(a, 2), { k: "reply", round: 3, seats: [0, 1, 2] });
+  assert.deepEqual(council.next(a, 2), { k: "reply", round: 3, seats: [0, 1] }); // the third heard them both, they have its objection to answer
   a.seats[2].state = "out"; // the one who did not agree is gone
   assert.deepEqual(council.next(a, 2), { k: "answer", round: 3, seats: [0] });
   assert.deepEqual(council.unseen(a, 0).map((s) => s.seat), [1, 2]);
@@ -112,7 +112,7 @@ test("all three answer: the one who asked gets it, nobody else; the programs may
   assert.equal(consults.waitsForAdvice(t.members[0]), true);
   assert.match(await read("ex1", 1), /still thinking/);
   await over("ex1", 1);
-  assert.deepEqual([...said("ex1", 1)].sort(), ["answer4:0", "first1:0", "first1:1", "first1:2", "reply2:0+", "reply2:1", "reply2:2+", "reply3:0+", "reply3:1", "reply3:2+"]);
+  assert.deepEqual([...said("ex1", 1)].sort(), ["answer4:0", "first1:0", "first1:1", "first1:2", "reply2:0+", "reply2:1", "reply2:2+", "reply3:0+", "reply3:2+"]);
   assert.deepEqual(typed, [["m1", "[Focus experts] Council answered your question #1: read it with expert_answer(1)."]]);
   assert.match(await read("ex1", 1, "m2"), /^You have no question #1/);
   assert.match(await read("ex1", 1), /^Council, the answer to your question #1[^\n]*written by Opus 9[\s\S]*answer of claude$/);
@@ -124,7 +124,7 @@ test("all three answer: the one who asked gets it, nobody else; the programs may
   // nobody sees the others before it has spoken; then their words come by Focus
   for (const kind of ["claude", "codex", "gemini"]) assert.doesNotMatch(of(kind, "first")[0].text, /first of/);
   assert.match(of("claude", "reply")[0].text, /=== GPT-9 Big ===\nfirst of codex\n[\s\S]*=== Gem Big ===\nfirst of gemini/);
-  assert.match(of("claude", "answer")[0].text, /reply of codex/);
+  assert.match(of("claude", "reply").at(-1).text, /reply of codex/); // the objection is answered before the answer is written
   assert.ok(of("claude", "first")[0].text.includes(file) && of("claude", "first")[0].text.includes("Which way?"));
   for (const kind of ["claude", "codex", "gemini"]) assert.equal(of(kind, "reply")[0].old, of(kind, "first")[0].talk);
   const claude = of("claude", "first")[0], after = (c, k) => c.args[c.args.indexOf(k) + 1], codex = of("codex", "reply")[0], gemini = of("gemini", "first")[0];
@@ -189,7 +189,7 @@ test("the first one drops out: the next one writes the answer; with fewer than n
   await over("ex3", 2);
   assert.equal(asked("ex3", 2).state, "failed");
   assert.deepEqual(typed.map((x) => x[0]), ["m1"]);
-  assert.match(typed[0][1], /#2 to Council came to nothing: 1 of 3 can take part, at least 2 are needed \(Opus 9: You've hit your limit; Gem Big: You've hit your limit\)\. Decide on your own/);
+  assert.match(typed[0][1], /#2 to Council came to nothing: 1 of 3 available, at least 2 needed \(Opus 9: You've hit your limit; Gem Big: You've hit your limit\)\. Decide on your own/);
   const gone = EXE.gemini, gone2 = EXE.codex;
   EXE.gemini = EXE.codex = undefined;
   assert.match(await ask("ex3"), /^Not asked: 1 of 3/);

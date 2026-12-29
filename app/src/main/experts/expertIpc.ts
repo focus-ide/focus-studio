@@ -1,6 +1,6 @@
 // What the window asks of the experts: the page in the settings, the consultations of a tab (expertTypes.ts, ExpertsApi).
 import { ipcMain } from "electron";
-import type { ExpertDraft } from "../../expertTypes";
+import type { ExpertDraft, ExpertInfo } from "../../expertTypes";
 import { win } from "../core/appState";
 import { log } from "../core/log";
 import { uiLang } from "../core/strings";
@@ -11,7 +11,10 @@ import { consultsOf, stopConsult } from "./consults";
 import { expertList } from "./seats";
 import { programOf } from "./turn";
 
-const show = () => void expertList().then((l) => win?.webContents.send("experts", l)).catch((e) => log(`experts: ${e}`));
+/** The page does not wait longer for the lists of models: they come after it. */
+const SOON_MS = 150;
+const tell = (l: ExpertInfo[]) => win?.webContents.send("experts", l);
+const show = () => void expertList().then(tell).catch((e) => log(`experts: ${e}`));
 
 /** Which programs are there, as the window was told last: one that was installed or removed changes who can be asked. */
 let programs = "";
@@ -23,7 +26,10 @@ function lookAtPrograms() {
 
 export function registerExpertsIpc() {
   setInterval(lookAtPrograms, 60_000).unref();
-  ipcMain.handle("experts-get", () => expertList());
+  ipcMain.handle("experts-get", () => {
+    const all = expertList();
+    return Promise.race([all, new Promise<void>((r) => setTimeout(r, SOON_MS)).then(() => { all.then(tell, () => undefined); return expertList(true); })]);
+  });
   ipcMain.handle("expert-switch", (_e, id: string, on: boolean) => { switchExpert(String(id), on === true); show(); });
   ipcMain.handle("expert-save", (_e, x: ExpertDraft) => { const why = saveExpert(x); if (!why) show(); return why; });
   ipcMain.handle("expert-delete", async (_e, id: string) => { const why = await deleteExpert(String(id)); show(); return why; });

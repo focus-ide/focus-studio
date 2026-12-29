@@ -52,7 +52,11 @@
    new on its screen for a while (.still) - it stands and is dim. */
 .mem-act { flex: none; display: flex; color: var(--text-strong); }
 .mem-act svg { width: 20px; height: 20px; overflow: visible; will-change: transform; }
-.mem-cell.free .mem-act { opacity: .85; }
+.mem-act[hidden] { display: none; }
+.mem-cell.free .mem-act:not(.mem-advice) { opacity: .85; }
+/* it waits for an expert's advice: a click shows the consultation */
+.mem-advice { margin: 0 -2px; padding: 2px; border-radius: 6px; }
+.mem-advice:hover { background: color-mix(in srgb, var(--m-line) 40%, transparent); }
 /* its helpers at work: people and a number, up to two digits. The place is kept when there are none. */
 .mem-team { flex: none; width: 28px; margin-left: -3px; display: flex; align-items: center; gap: 3px; color: var(--text-strong); opacity: 0; transition: opacity .25s; }
 .mem-cell.team .mem-team { opacity: 1; }
@@ -63,6 +67,8 @@
 .mem-cell.paused:not(.busy) .mem-act, .mem-cell.off .mem-act { color: var(--text-mute); }
 .mem-act .a, .mem-act .b { transform-box: view-box; }
 .i-think .a { animation: ia-lit 1.8s ease-in-out infinite; }
+.i-advice .a { animation: ia-lit 1.8s ease-in-out infinite; }
+.i-advice .b { animation-delay: .3s; } .i-advice .c { animation-delay: .6s; }
 .i-git .a { animation: ia-glow 2.4s ease-in-out infinite; }
 .i-think .b { animation-delay: .3s; } .i-think .c { animation-delay: .6s; }
 .i-git .b { animation-delay: .5s; } .i-git .c { animation-delay: 1s; }

@@ -51,4 +51,5 @@ export function wireTabEvents() {
   api.onMembersPaused((id, p) => pages.get(id)?.members.setPaused(p));
   api.onAutoHolds((id, a) => pages.get(id)?.members.setHolds(a));
   api.onAlarms((id, list) => pages.get(id)?.alarms.set(list));
+  api.onConsults((id, list) => pages.get(id)?.consults.set(list));
 }

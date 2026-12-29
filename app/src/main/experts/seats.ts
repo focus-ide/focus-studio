@@ -28,6 +28,13 @@ function effortOf(list: string[] | undefined, want: string | undefined): string 
   if (!want || !list?.length || list.includes(want)) return want;
   return EFFORTS.slice(0, Math.max(0, EFFORTS.indexOf(want))).reverse().find((e) => list.includes(e));
 }
+/** What the lists said last, by the AI and the model as a card names it. */
+const known = new Map<string, Seat>();
+/** ... and what can be shown before they say anything: the programs are asked for their models anew now and then, which takes seconds. */
+function seatSoon(m: ExpertMember): Seat {
+  const missing = noProgram(m.kind), was = known.get(`${m.kind} ${m.model} ${m.effort}`);
+  return was && !missing ? was : { kind: m.kind, name: m.model === STRONGEST || !m.model ? KIND_NAME[m.kind] : m.model, ...(m.effort ? { effort: m.effort } : {}), ...(missing ? { missing } : {}) };
+}
 /** sub: the subscription it would work under. A model that is not offered is not replaced by another one: then this one does not come. */
 async function seatOf(m: ExpertMember, sub?: string): Promise<Seat> {
   const missing = noProgram(m.kind), seat = (name: string, model?: CodexModel, why?: string, id = model?.slug): Seat => ({ kind: m.kind, name, ...(id ? { model: id } : {}), ...(why ? { missing: why } : {}), ...(m.effort ? { effort: effortOf(model?.efforts, m.effort) } : {}) });
@@ -48,11 +55,12 @@ export function tooFew(c: Card, seats: Seat[]): string | undefined {
   return here >= c.least ? undefined : seats.length === 1 ? seats[0].missing : tr("expertWhy.tooFew", { here, all: seats.length, least: c.least, why: seats.flatMap((s) => (s.missing ? [`${s.name}: ${s.missing}`] : [])).join("; ") });
 }
 
-/** All of them, for the settings. */
-export const expertList = (): Promise<ExpertInfo[]> => Promise.all(expertIds().map(async (id): Promise<ExpertInfo> => {
+/** All of them, for the settings. soon: without waiting for the lists of models. */
+export const expertList = (soon = false): Promise<ExpertInfo[]> => Promise.all(expertIds().map(async (id): Promise<ExpertInfo> => {
   const own = isBuiltin(id) ? { builtin: true as const } : {};
   try {
-    const c = card(id), seats = await seatsOf(c), why = tooFew(c, seats);
+    const c = card(id), seats = soon ? c.members.map(seatSoon) : await seatsOf(c), why = tooFew(c, seats);
+    if (!soon) c.members.forEach((m, i) => known.set(`${m.kind} ${m.model} ${m.effort}`, seats[i]));
     return { id, ...own, ...cardTexts(c), words: c.words, members: c.members, microskills: c.microskills, on: isOn(id), ...(why ? { why } : {}),
       seats: seats.map(({ model: _model, ...s }) => s), skills: c.microskills.map((x) => ({ id: x, name: calledSo(x, uiLang()).name })) };
   } catch (e) { return { id, ...own, name: id, about: "", words: "", members: [], microskills: [], on: isOn(id), why: e instanceof Error ? e.message : String(e), seats: [], skills: [] }; }

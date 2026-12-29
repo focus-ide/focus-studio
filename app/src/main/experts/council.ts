@@ -1,5 +1,5 @@
-// How a consultation goes. Round 1: each thinks alone and sees nobody. Then each is given the words of the others and says where it agrees and where not; while they do not all agree there is one more round
-// of that, no third. Then the first of the team writes the one answer. An expert of one AI answers at once. Whoever drops out is gone on without. Plain rules over plain data: consults.ts starts the programs.
+// How a consultation goes. Round 1: each thinks alone and sees nobody. Then each is given the words of the others and says where it agrees and where not; those who have an objection
+// to answer then speak once more, no third time. Then the first of the team writes the one answer. An expert of one AI answers at once. Whoever drops out is gone on without. Plain rules over plain data: consults.ts starts the programs.
 import type { ConsultAsk, ConsultSay } from "../../expertTypes";
 
 /** So many times they answer each other at most. */
@@ -19,8 +19,9 @@ export function next(a: Talk, least: number, hurry = false): Next {
   const first = here.filter((i) => !said(i, 1));
   if (first.length) return { k: "first", round: 1, seats: first };
   for (let round = 2; round <= 1 + REPLIES && here.length > 1 && !hurry; round++) {
-    if (round > 2 && here.every((i) => said(i, round - 1)?.agrees)) break;
-    const wait = here.filter((i) => !said(i, round));
+    // once more only those who have an objection of somebody else to answer: the one who alone does not agree has heard them all
+    const hears = round === 2 ? here : here.filter((i) => here.some((j) => j !== i && !said(j, round - 1)?.agrees));
+    const wait = hears.filter((i) => !said(i, round));
     if (wait.length) return { k: "reply", round, seats: wait };
   }
   return { k: "answer", round: Math.max(...a.says.map((s) => s.round)) + 1, seats: here.slice(0, 1) };
