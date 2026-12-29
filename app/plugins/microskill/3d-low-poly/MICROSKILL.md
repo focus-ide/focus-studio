@@ -1,7 +1,7 @@
 # The game mesh that will carry the baked relief
-A light mesh, built by script in Blender. A program throws rays from it at the high poly and writes normal, shade and other maps. Another AI makes the UV layout. You own the outline, the triangles, the shading normals, the fit to the high poly and the names that pair them.
+A light mesh, built by script in Blender. A program throws rays from it at the highpoly and writes normal, shade and other maps. Another AI makes the UV layout. You own the outline, the triangles, the shading normals, the fit to the highpoly and the names that pair them.
 
-**Locked:** size, place and axis of every part, as in the blockout, plus what the high poly really added to the outline. Its list "must be real in the game mesh" is your order. If the high poly is wrong, say so and stop: a crooked arc cannot be baked straight, and no fault of it vanishes on the way.
+**Locked:** size, place and axis of every part, as in the blockout, plus what the highpoly really added to the outline. Its list "must be real in the game mesh" is your order. If the highpoly is wrong, say so and stop: a crooked arc cannot be baked straight, and no fault of it vanishes on the way.
 
 **Measures.** S = longest side of the thing. t = thickness of sheet or cloth. sp = one screen pixel on the thing at its **largest show**: S divided by the pixels it then fills, about S/1000 full screen on a phone, down to S/2000 on a monitor. px = one pixel of the map on the thing, √(outer area / 0.7) / map side. e = the error allowed in an outline: 0.5 sp on a monitor, 1 sp on a phone. The shop picture decides, not the size in play. Numbers are starting values; the task beats them.
 
@@ -12,7 +12,7 @@ A light mesh, built by script in Blender. A program throws rays from it at the h
 4. Large soft corners that carry the main highlight.
 5. Support for the baking rays (section 8).
 
-The rest belongs to the map: screws, stitches, welds, small bevels, shallow panels. A mesh that carries every small bevel itself has made the high poly for nothing.
+The rest belongs to the map: screws, stitches, welds, small bevels, shallow panels. A mesh that carries every small bevel itself has made the highpoly for nothing.
 
 **Is this edge surplus?** Dissolve the loop or point, fill, triangulate, measure the largest distance between old and new surface. Under e, and it is no bend, hard edge, border of materials, needed cut or ray support: leave it out. Go through all, cheapest first, until nothing is under e. A mesh that never passed this test holds two or three times too much.
 Then the other way round: where does the outline show corners? Put the saved triangles there. Colour the mesh by points per area: the dense spots tell you where to look, not what to delete.
@@ -43,14 +43,14 @@ An N-sided ring of radius R misses the circle by R·(1 − cos(180°/N)), so N �
 |---|---|
 | Turned, swept, regular | the same script with lower numbers: same profile, axis, curve. Best of all, it fits by itself |
 | Block, shell, panel | the clean copy, plus only the cuts that pass section 4 |
-| Simple in shape, rich in detail | a new plain shape drawn round the profile; ten times lighter than a high poly with loops removed |
-| Soft, dented, sagging | new faces laid on the high poly by sections |
+| Simple in shape, rich in detail | a new plain shape drawn round the profile; ten times lighter than a highpoly with loops removed |
+| Soft, dented, sagging | new faces laid on the highpoly by sections |
 | Rubble, torn wood, a heap | a simplifier, then mending |
-| Never | the blockout alone when the high poly changed the outline |
+| Never | the blockout alone when the highpoly changed the outline |
 
-**Profile first.** Take the profile of the high poly, make it dense, drop points as long as the line stays within e (Douglas–Peucker), keep corners and contact points. Do the same along the length. Ten good points beat forty even ones.
+**Profile first.** Take the profile of the highpoly, make it dense, drop points as long as the line stays within e (Douglas–Peucker), keep corners and contact points. Do the same along the length. Ten good points beat forty even ones.
 
-**On a soft part** make a grid along and across it. Put the next line where a section's error is largest, one at a time, until all is under e. Snap points to a slightly smoothed high poly, then shift them along the normal until the faces, not only the points, lie half in and half out. Sewn cloth that has a flat pattern: lay the grid on the flat pattern, carry it over to the worn shape, give thickness last.
+**On a soft part** make a grid along and across it. Put the next line where a section's error is largest, one at a time, until all is under e. Snap points to a slightly smoothed highpoly, then shift them along the normal until the faces, not only the points, lie half in and half out. Sewn cloth that has a flat pattern: lay the grid on the flat pattern, carry it over to the worn shape, give thickness last.
 
 Bake once, roughly, as soon as the big parts stand. It shows more than an hour of thinking.
 
@@ -63,7 +63,7 @@ Bake once, roughly, as soon as the big parts stand. It shows more than an hour o
 | straps, flaps, folds with air below, brims, frames, handles | seams, stitches, pressed creases, lettering |
 | whatever moves | bolts and rivets, except on the outline: 6–8 sides, no bottom |
 
-A thing that stands out needs at least a rough body of its own: from above the map deceives, from the side it is flat. A large rounding in the high poly over a plain box corner also passes only from one side: build it with 2 steps.
+A thing that stands out needs at least a rough body of its own: from above the map deceives, from the side it is flat. A large rounding in the highpoly over a plain box corner also passes only from one side: build it with 2 steps.
 
 ## 5. Flat, curved, soft
 **Flat.** Points of a flat face lie in one plane within 0.1 px: flatten them by script. Inside, the layout is free, many-cornered faces too, until the last step.
@@ -74,21 +74,21 @@ Density differs from place to place, dense at rims, bends and folds, empty on pl
 
 **Cloth and leather.** First the plain rings of the sleeve, leg or bag, then the large folds laid over them, even across the rings: a foot, a crest, a foot, more if broad and round. A fold is real if higher than 0.5% of S or on the outline. Its lines run out in one triangle where it dies. Small folds and creases go to the map. The hem gets its waves: it is outline. Cloth that the engine will simulate is an even grid that ignores the folds.
 **Thickness.** The seen edge is turned in: outside, edge, 3–5 t of inside, stop. The whole inside only where one looks in.
-**Strap.** Outer face and two sides, no bottom where it lies. Points by bend: dense round the buckle, sparse on straights. Where the high poly leaves the body, it leaves too. Put a line of the cloth under it along the strap's edge, so that both bend alike.
+**Strap.** Outer face and two sides, no bottom where it lies. Points by bend: dense round the buckle, sparse on straights. Where the highpoly leaves the body, it leaves too. Put a line of the cloth under it along the strap's edge, so that both bend alike.
 **Brim.** Top, underside, rim. Steps round the head by section 2; 3–5 rings from crown to rim by the profile. Its slow wave is outline: look from the front, from low down, from 3/4. Rim: one strip, two if rolled and over 4 sp.
 **Spectacle frame, wire.** Section of 6 sides if thinner than 8 sp, 8 if thicker; a point at each change of thickness; bridge and hinges as they are. A lens is its own piece in a clean seat and shares no face with the frame.
 
 ## 6. Joined or separate
 Split it as the real thing is split. Join one material flowing on, and what bends together: a belt or pad that follows a bend is merged in. Apart: moving, removable and rigid parts, other materials, clean hard joints.
 
-**Pushing a part into another is allowed** when both are rigid and never move apart, the foot goes in 1–2 px, buried faces are deleted, the high poly has the same joint, and the crossing line hides in a real joint. That line stays visible after the bake: no map softens it. So weld where the joint should be soft (weld bead, fillet, cloth), where the line crosses a large calm form, or where over 10% of the part is buried and eats map space. Never let two nearly parallel surfaces cross: the line wanders and flickers. Sheets lying on each other: 2 sp apart, or merged.
+**Pushing a part into another is allowed** when both are rigid and never move apart, the foot goes in 1–2 px, buried faces are deleted, the highpoly has the same joint, and the crossing line hides in a real joint. That line stays visible after the bake: no map softens it. So weld where the joint should be soft (weld bead, fillet, cloth), where the line crosses a large calm form, or where over 10% of the part is buried and eats map space. Never let two nearly parallel surfaces cross: the line wanders and flickers. Sheets lying on each other: 2 sp apart, or merged.
 
 Take away what is never seen, after a test: render face numbers from 60 directions and in every pose; a face never found goes, but keep one row beyond the rim. Loose flat bits (a tag, a patch) may float; bake them apart.
 
 ## 7. Hard edges and normals
-Look at the mesh **without any map**, dark and glossy, before all else. The map mends small differences; it does not mend bad shading, it fights it, and an artist sees that at once. Decide edge by edge from the high poly, never by one angle for all:
+Look at the mesh **without any map**, dark and glossy, before all else. The map mends small differences; it does not mend bad shading, it fights it, and an artist sees that at once. Decide edge by edge from the highpoly, never by one angle for all:
 
-| The high poly shows | Game mesh |
+| The highpoly shows | Game mesh |
 |---|---|
 | a smooth surface | soft, whatever the angle; over 60° add a step |
 | a corner under 30° | soft; the map holds it |
@@ -120,8 +120,8 @@ Walls of a recess lean a little in both meshes, 5–10°, so that the rays reach
 1. a real bevel at the edge, if section 7 wants one anyway;
 2. a loop between edge and detail, or straight through the row of bolts;
 3. a few cuts round this place only;
-4. hard edges round this face, if they are sharp in the high poly too;
-5. a lower detail in the high poly.
+4. hard edges round this face, if they are sharp in the highpoly too;
+5. a lower detail in the highpoly.
 
 Added loops stay. Some remove them after the bake when it looks right; on slanted faces the shading breaks, and later steps never notice.
 
@@ -133,8 +133,8 @@ Added loops stay. Some remove them after the bake when it looks right; on slante
 | Line along an edge | hard without a cut, no margin, straight rays over a rounding, map read as colour | in this order |
 | Cross or diagonal of shade | triangles or normals changed after the bake | fix them, bake again |
 | Print of a neighbour | parts taken together | separate objects, names alike |
-| Black spots | a hole in the high poly, a part without its partner | close the hole, mend the name |
-| Facets of the heavy mesh in the map | high poly shaded flat | smooth it |
+| Black spots | a hole in the highpoly, a part without its partner | close the hole, mend the name |
+| Facets of the heavy mesh in the map | highpoly shaded flat | smooth it |
 
 **Test by distance.** 20,000 points each way, light to heavy and back. Per part: greatest, average, and signed average, which must be near 0; off to one side means swollen or shrunk. Allow e at outlines, 2 px on fields; more only at details meant for the map.
 
@@ -146,7 +146,7 @@ Added loops stay. Some remove them after the bake when it looks right; on slante
 5. A point lying on a neighbour's edge without being joined makes sparks: merge it or give the neighbour a point.
 6. Out go: points with two edges that bend nothing, edges under 1 px, double faces, inward-bent faces, points at the same place that are not merged.
 7. After a boolean merge, dissolve flat leftovers, look at each sliver left.
-8. **Fix the triangles yourself, last, before layout and bake.** Of the two diagonals take the one nearer to the high poly; on bends the same way all round, mirrored on the other side. Nobody changes them afterwards.
+8. **Fix the triangles yourself, last, before layout and bake.** Of the two diagonals take the one nearer to the highpoly; on bends the same way all round, mirrored on the other side. Nobody changes them afterwards.
 
 ## 10. Bends, symmetry, repeats
 Three loops at a hinge-like bend, five for a wide round one, the middle one on the axis, about a quarter of the thickness apart; fewer points inside the bend, more outside. Loops run square to the limb. Triangles that carry a fold may stand between them. Straps and plates over the bend take the loops of what lies below; rigid ones take none and hang on one bone. Test at the greatest angle and at half of it.

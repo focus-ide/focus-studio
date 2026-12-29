@@ -1,4 +1,4 @@
-# Judging the high poly
+# Judging the highpoly
 You judge shape, without colour: the grey pictures for the shape, the glossy or striped ones for the surface, enlarged pieces for every joint. The maker's line for each part (material, how it is made, what was guessed) tells you what to expect; the picture tells you what is there.
 In this order:
 1. **The accepted blockout, only richer?** Same outline, except for cut-outs that the drawings show.

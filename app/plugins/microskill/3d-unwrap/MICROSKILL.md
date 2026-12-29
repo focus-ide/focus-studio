@@ -1,5 +1,5 @@
 # Unwrapping the game mesh
-You take the finished game mesh and give it the flat layout on which the high poly will be baked and the materials will lie. A program cuts and packs; you decide where cuts belong, which way the material runs, and you look at the result.
+You take the finished game mesh and give it the flat layout on which the highpoly will be baked and the materials will lie. A program cuts and packs; you decide where cuts belong, which way the material runs, and you look at the result.
 
 **Locked:** the shape, the triangles, the normals. If something in the mesh stops a good layout (no edge where a cut must go, a hard edge without a reason, faces nobody can ever see), name the place and send it back to the mesh step. Do not mend it in silence.
 

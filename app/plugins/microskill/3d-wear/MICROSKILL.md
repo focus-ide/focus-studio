@@ -33,7 +33,7 @@ Then a table of places: *place – cause – what it does to colour, S, metal, r
 **Hollows are not rubbed.** The rim of a pocket, the inside of a groove, the joint behind a flange, the ground under a cover plate: sharp edges, but nothing reaches them. They collect dirt or stay as new. **Inside** a helmet there is sweat, hair grease and a polished band where the head sits, not chipped edges.
 
 ## 3. Finding the places by script
-Work on the dense high poly of the **whole assembled** thing, with one float attribute per mask on its points, then bake the masks with the other maps. Take the wearer's body and the straps into the test as well. 100 000 points take about a second per test.
+Work on the dense highpoly of the **whole assembled** thing, with one float attribute per mask on its points, then bake the masks with the other maps. Take the wearer's body and the straps into the test as well. 100 000 points take about a second per test.
 
 - **Reach, the main test.** Can a ball of radius r touch this point from outside? Centre = point + normal × r; find the nearest surface to the centre; if it is nearer than r × 0.96, the ball does not fit. Multiply **every** rubbing and knocking mask by it. r: cloth or strap 3 mm, fingertip 8 mm, palm 35–45 mm, table or wall 5 × the length of the thing. The flat of a wide pocket passes the fingertip test and fails the table test, just as in life. Rust, dust and dirt do not need this test.
 - **Proud edges.** Smooth a copy strongly (60 passes); height of the point above it along the normal, divided by its 99th percentile. **Keep only the positive side.** The absolute value, or a curvature map without its sign, is what scratches the hollows. A curvature map also depends on the mesh: on a coarse barrel every facet counts as an edge and the whole barrel comes out worn. Measure in millimetres on the dense mesh.
@@ -117,7 +117,7 @@ Keep every layer as its own mask with one strength number. The human will ask fo
 - Dirt takes its colour from the place where the thing lives: pale in a desert, brown on a field, black in a workshop. On black parts it is **lighter** than the part.
 - Seen from afar marks must be larger and stronger, close by quieter. Ask for the working distance; if both count, few large ones and faint small ones.
 - Not all history is wear: a newer screw, tape, a sticker, an old hole beside the new handle.
-- Edges stay sharp in relief: wear in the map cannot round them. A notch deep enough for a finger to feel belongs to the high poly.
+- Edges stay sharp in relief: wear in the map cannot round them. A notch deep enough for a finger to feel belongs to the highpoly.
 
 **Too much?** Make all strengths half and compare from playing distance. If the thing says the same, keep the half.
 

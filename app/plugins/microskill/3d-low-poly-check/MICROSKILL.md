@@ -37,7 +37,7 @@ A step fails badly: stop and send it back.
 ## Whose fault is it
 | You see | Goes back to |
 |---|---|
-| crooked, wavy or soft already in the heavy mesh | high poly |
+| crooked, wavy or soft already in the heavy mesh | highpoly |
 | outline, slivers, hard edges, leaning bolts, wavy rims | game mesh |
 | stairs along a straight edge, blur in one piece | UV layout |
 | spots, a neighbour's print, all raised turned to sunk | bake: names, reach of the rays, green channel |

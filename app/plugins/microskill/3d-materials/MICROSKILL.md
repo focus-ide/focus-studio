@@ -57,7 +57,7 @@ A large lamp or window widens the highlight: subtract its own width as seen in s
 
 **Grain below the size of a pixel.** One cell or thread needs 4 px, better 6. For px = 0.4 mm a grain of 1 mm cannot be drawn. Choose in this order: (1) a tiling detail map in the engine, if it is allowed; (2) enlarge the grain, up to twice, the same for all parts; (3) leave the relief out and give its effect to S. For (3): if the slopes of the lost relief spread by σ (standard deviation of rise over run), the new roughness is ⁴√(r⁴ + 2σ²). A grain drawn too fine comes out as sparkle near and as felt from afar.
 
-**Adding grain to the baked relief.** Never lay one normal map over another by overlay or by averaging: both go flat. In the low-poly material: baked map (Non-Color) → Normal Map node → *Normal* input of a Bump node; grain as height in **metres** → *Height*; Strength 1, **Distance 1** (the default in 5.2 is 0.001 and the grain vanishes); Bump → shader. Then bake NORMAL, tangent space, from the low poly itself, not from the high poly, into a new image, margin type Extend. The slope that comes out is the true one, so depth is a number you can check. Mask the grain off at bolts, letters, stitches and sharp edges.
+**Adding grain to the baked relief.** Never lay one normal map over another by overlay or by averaging: both go flat. In the low-poly material: baked map (Non-Color) → Normal Map node → *Normal* input of a Bump node; grain as height in **metres** → *Height*; Strength 1, **Distance 1** (the default in 5.2 is 0.001 and the grain vanishes); Bump → shader. Then bake NORMAL, tangent space, from the low poly itself, not from the highpoly, into a new image, margin type Extend. The slope that comes out is the true one, so depth is a number you can check. Mask the grain off at bolts, letters, stitches and sharp edges.
 
 **Baking the rest.** Do not bake the diffuse colour: metals come out black. Feed colour, S and metal one after another into an Emission shader and bake EMIT, 1–4 samples, no colour management on data images (Non-Color). POSITION bakes add the samples up in 5.2: use exactly 1 sample. Join S into the alpha with numpy, mark the image as channel-packed alpha. PNG, never a lossy format. Read the saved file back and compare three known pixels.
 
@@ -105,7 +105,7 @@ Mix each colour from threads of two or three tints; a flat fill never looks wove
 - **Cotton shirt cloth:** thread 0.15–0.3 mm, below the pixel: no weave, only S 0.15 and a trace of direction in the colour.
 - **Canvas:** threads 0.6–1 mm apart, depth 0.1–0.2, over and under in a plain weave: each thread a sine arch, neighbours half a step apart, the higher one wins. Every thread its own value ±5% and width ±10%, a thick place every 30–100 mm. S 0.15 ± 0.04; waxed 0.35 and darker.
 - **Wool cloth:** diagonal lines of a twill 1–2 mm apart under a haze of fibre. S 0.1.
-- **Knit:** columns of V loops 2–6 mm wide, depth 0.5–1.5: loops over 6 px belong to the high poly.
+- **Knit:** columns of V loops 2–6 mm wide, depth 0.5–1.5: loops over 6 px belong to the highpoly.
 
 *Mistake for all:* a perfect grid, running straight through seams and folds. Turn the coordinates for each panel.
 

@@ -1,4 +1,4 @@
-# Making the high poly on a locked blockout
+# Making the highpoly on a locked blockout
 The model in full detail, with as many polygons as it takes, built by script in Blender. A program bakes the normal map and the other maps from it. Never draw relief into a map by hand.
 
 **Locked:** the size and place of every part, its axis, openings, places of contact. A part may differ by no more than the number you were given. The drawings give the look of a detail, the blockout its place and size. If the blockout is wrong, or a cut-out that changes the outline is missing, say so and stop: do not mend it in silence.
