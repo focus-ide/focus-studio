@@ -1012,7 +1012,11 @@ answer. They change nothing.
 - **The user's own** lie in `%APPDATA%\Focus\plugins\expert\` (macOS: `~/Library/Application Support/Focus/plugins/expert/`), a folder for each: `expert.json` (`{"id": "<the folder's name>", "v": 1, "microskills": ["advise"], "members":
   [{"kind": "claude", "model": "strongest", "effort": "xhigh"}]}`; `kind`: claude, codex or gemini; up to five members), `EXPERT.md` (its instructions) and `texts.json` (`{"en": {"name": "…", "about": "…"}}`;
   by `about` the AIs choose whom to ask). One that comes with Focus can be switched off, not changed.
-- What was asked and said is kept in `.duo/experts` of the tab's folder, the last 50 questions. The participants of a workflow cannot ask experts.
+- **AIs outside of Focus** (one in a terminal, in another program) can ask them by a command, once the user has turned that on: Settings → Experts, "Access for external AIs"; it is off by default. "Copy the help for the AI" there gives the text for such an AI.
+  The command is `%APPDATA%\Focus\experts\focus-experts.cmd` (macOS: `~/Library/Application Support/Focus/experts/focus-experts`), it works while Focus is open: `list`, `ask council --as "<name>" --question-file q.md [--file …] [--dir …] [--minutes 5] [--wait]`,
+  `answer <number> [--wait]`, `stop <number>`, `release <expert>`; `--help` tells the rest. The experts are given only the folders named with `--dir` and those of the files named with `--file`. Each `--as` has a memory of its own and gets only its own answers.
+  Such a question belongs to no tab: while it goes on a sign stands at the top right of the window, a click opens the consultation with "Stop"; the latest ones are listed in the settings under the switch. One goes on at a time. They are kept in `experts/outside` of Focus's data folder.
+- What was asked and said in a tab is kept in `.duo/experts` of the tab's folder, the last 50 questions. The participants of a workflow cannot ask experts.
 
 ## Precise tools
 

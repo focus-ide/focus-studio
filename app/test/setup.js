@@ -34,7 +34,7 @@ let git = false, scheme = false, programs = false;
 const withGit = () => { git = true; };
 /** The tests of a scheme's sandbox and of its programs start the real process of a scheme (flow/schemeWorker.js), that of a precise tool, and node. */
 const withScheme = () => { scheme = true; };
-/** The tests of the experts start stand-ins of the AIs' programs that lie in their temporary folder, and end them as Focus does. */
+/** The tests of the experts start stand-ins of the AIs' programs that lie in their temporary folder, and end them as Focus does; the command for AIs outside runs in node. */
 const withPrograms = () => { programs = true; };
 const start = (file, args, ...rest) => {
   if (programs && file === "taskkill") return real(file, args, ...rest);
@@ -46,7 +46,7 @@ const start = (file, args, ...rest) => {
 };
 const refuse = () => { throw new Error("no programs in the tests"); };
 const fork = (file, ...rest) => (scheme && (path.basename(file) === "schemeWorker.js" || /plugins[\\/]tools[\\/]_lib[\\/]node\.js$/.test(file)) ? realFork(file, ...rest) : refuse());
-const spawn = (file, ...rest) => ((scheme && file === process.execPath) || (programs && (file.startsWith(tmp) || String(rest[0]?.[3]).startsWith(`""${tmp}`))) ? realSpawn(file, ...rest) : start(file, ...rest));
+const spawn = (file, ...rest) => (((scheme || programs) && file === process.execPath) || (programs && (file.startsWith(tmp) || String(rest[0]?.[3]).startsWith(`""${tmp}`))) ? realSpawn(file, ...rest) : start(file, ...rest));
 const stands = {
   electron,
   child_process: { execFile: start, exec: start, spawn, fork, execFileSync: refuse, execSync: refuse, spawnSync: refuse },

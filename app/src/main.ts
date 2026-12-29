@@ -11,6 +11,7 @@ import { ownTemp } from "./main/core/temp";
 import { undoCutMoves } from "./main/git/cutMoves";
 import { checkStaleLocks } from "./main/git/indexLock";
 import { repoWork, repoWorkOver } from "./main/git/repoLock";
+import { startOutside } from "./main/experts/outside";
 import { registerIpc } from "./main/ipc";
 import { autoCheckAll } from "./main/members/autopause";
 import { loadLimits } from "./main/members/limits";
@@ -44,6 +45,7 @@ async function main() {
   A.init({ tr, log });
   A.startCredentialServer();
   await startStatusServer();
+  startOutside();
   claudeVersionNow(); // known by the time the first Claude starts
   refreshIconCache();
   loadLimits();

@@ -41,6 +41,8 @@ interface Settings {
   voiceModel?: string;
   /** The experts that are switched off, by their ids. */
   expertsOff?: string[];
+  /** AIs outside of Focus may ask the experts (off unless turned on). */
+  outsideExperts?: boolean;
   /** Focus's own crashes sent to its developers on their own (on unless turned off). */
   crashReports?: boolean;
 }

@@ -228,3 +228,16 @@ textarea.xp-in { min-height: 130px; line-height: 1.45; resize: vertical; }
 .xp-foot { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 14px 118px; }
 .xp-foot .dlg-err:empty { display: none; }
 .xp-foot .confirm-bar { justify-content: flex-start; }
+/* ... and the access for AIs outside of Focus (outsideExperts.ts), its latest questions a line each */
+.xp-outside { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--divider); }
+.xp-outside h3 { margin: 0; font-size: 12px; font-weight: 500; color: var(--text-mute); } .xp-outside h3 ~ h3 { margin-top: 6px; }
+.xp-outside .xp-top { padding: 10px 12px; }
+.xp-asks { display: flex; flex-direction: column; max-height: 262px; overflow: auto; border: 1px solid var(--card-border); border-radius: 9px; background: var(--card-fill); }
+.xp-outside [hidden] { display: none; }
+.xp-ask { all: unset; box-sizing: border-box; cursor: pointer; flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 12px; font-size: 12.5px; color: var(--text-dim); }
+.xp-ask + .xp-ask { border-top: 1px solid var(--card-border); }
+.xp-ask:hover { background: var(--hover); } .xp-ask:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.xp-ask-ais { flex: none; display: flex; gap: 4px; } .xp-ask-ais .llm { width: 14px; height: 14px; margin: 0; } .xp-ask-ais .missing { filter: grayscale(1); opacity: .45; }
+.xp-ask b { flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-strong); }
+.xp-ask-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-ask small { flex: none; font-size: 11.5px; color: var(--text-mute); font-variant-numeric: tabular-nums; } .xp-ask small.xp-why { color: var(--warn); }

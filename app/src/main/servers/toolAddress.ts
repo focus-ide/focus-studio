@@ -6,6 +6,7 @@ import { inFolder, projectKey, realPath } from "../core/folders";
 import { log } from "../core/log";
 import { chatCall } from "../chat/chatCalls";
 import { expertCall } from "../experts/expertCalls";
+import { outsideRequest } from "../experts/outside";
 import { expertHook } from "../experts/turn";
 import { flowCall } from "../flow/flowCalls";
 import { templateCall } from "../tabs/templates";
@@ -24,7 +25,7 @@ export let statusPort = 0;
 /**
  * An AI is started once, with this address in its settings: whatever folder the tab's tools look at now, its calls find
  * the server of that folder. /mcp - the 'focus' tools (the tab in the X-Focus-Tab header); /hook?tab=&m=&e= - the hooks of
- * Claude and Gemini (JSON in, the answer back); /chat?tab= - the chat's and the workflow's calls, from the tab's server; /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty); /expert - the hook of a Gemini that advises.
+ * Claude and Gemini (JSON in, the answer back); /chat?tab= - the chat's and the workflow's calls, from the tab's server; /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty); /expert - the hook of a Gemini that advises; /experts - an AI outside of Focus that asks them (its own key).
  */
 /** A call by a program of this computer to this very address. A web page always names its origin, and one that made its own
  *  name point here (DNS rebinding) comes with that name as the host. */
@@ -37,6 +38,7 @@ export function startStatusServer(): Promise<void> {
       if (!ownCall(req, statusPort)) { res.writeHead(403).end(); return; }
       const u = new URL(req.url ?? "/", "http://x");
       if (u.pathname === "/mcp") { void proxyMcp(req, res).catch((e) => { log(`mcp proxy: ${e}`); if (!res.headersSent) res.writeHead(502).end(); else res.destroy(); }); return; }
+      if (u.pathname === "/experts") { outsideRequest(req, res); return; }
       const m = aiOf(u.searchParams.get("tab") ?? "", u.searchParams.get("m") ?? "");
       const chunks: Buffer[] = [];
       req.on("data", (c: Buffer) => chunks.push(c));

@@ -20,42 +20,59 @@ export function expertWords(): string {
     `release_expert(expert) once the subject is closed. expert_help(name) tells more. There are: ${all.map((x) => `${x.id} - ${x.about}`).join("; ")}.`;
 }
 
-/** Which can be asked now, or all about one. Always as it is at this moment: what an AI's rules say may be old. */
-async function help(id: string): Promise<string> {
+/** Which can be asked now, or all about one. Always as it is at this moment: what an AI's rules say may be old. by: with what one asks. */
+export async function help(id: string, by = "ask_expert"): Promise<string> {
   const all = (await expertList()).filter((x) => x.on), team = (x: (typeof all)[number]) => x.seats.map((s) => `${s.name}${s.effort ? `, ${s.effort}` : ""}${s.missing ? ` (cannot come: ${s.missing})` : ""}`).join("; ");
   const one = all.find((x) => x.id === id), can = all.filter((x) => !x.why), not = all.filter((x) => x.why);
   if (one) {
     return [`${one.id}: ${one.name}. ${one.about}`, ...(one.why ? [`Cannot be asked now: ${one.why}`] : []), `Who thinks: ${team(one) || "nobody"}.`,
       ...(one.skills.length ? [`Microskills: ${one.skills.map((s) => s.name).join(", ")}.`] : []), "Its instructions:", one.words].join("\n");
   }
-  return [...(id ? [`There is no expert "${id}", or it is switched off.`] : []), can.length ? "Experts you can ask with ask_expert:" : "There is no expert you could ask now.", ...can.map((x) => `- ${x.id}: ${x.name}. ${x.about} (${team(x)})`),
+  return [...(id ? [`There is no expert "${id}", or it is switched off.`] : []), can.length ? `Experts you can ask with ${by}:` : "There is no expert you could ask now.", ...can.map((x) => `- ${x.id}: ${x.name}. ${x.about} (${team(x)})`),
     ...(not.length ? ["Not now:", ...not.map((x) => `- ${x.id}: ${x.name}: ${x.why}`)] : [])].join("\n");
 }
 
-async function ask(m: Member, id: string, question: string, list: string[], minutes?: number): Promise<string> {
+/** The files of a question by their full paths, or why it is not put. roots: where the work lies; hint: what to do with a file that is not found; near: where to put one whose folder is too wide. */
+export function questionFiles(question: string, list: string[], minutes: number | undefined, roots: string[], hint: string, near: string): string[] | string {
   if (!question) return "Not asked: question is empty. They do not see the chat: put the whole question in.";
   if (question.length > QUESTION_MOST) return `Not asked: the question has ${question.length} characters, ${QUESTION_MOST} at most. Put what is long into a file and name it in files.`;
   if (minutes !== undefined && !(minutes >= MINUTES.least && minutes <= MINUTES.most)) return `Not asked: minutes is a number from ${MINUTES.least} to ${MINUTES.most}; leave it out for the usual time.`;
   if (list.length > FILES_MOST) return `Not asked: ${FILES_MOST} files at most. A folder may be named too.`;
-  const roots = [homeOf(m), ...projectDirs(m)], files = list.map((f) => roots.map((r) => path.resolve(r, f)).find((p) => fs.existsSync(p))), lost = list.filter((_f, i) => !files[i]);
-  if (lost.length) return `Not asked: there is no such file: ${lost.join(", ")}. Give full paths, or paths from the tab's folder (${homeOf(m)}).`;
+  const files = list.map((f) => (path.isAbsolute(f) ? [path.resolve(f)] : roots.map((r) => path.resolve(r, f))).find((p) => fs.existsSync(p))), lost = list.filter((_f, i) => !files[i]);
+  if (lost.length) return `Not asked: there is no such file: ${lost.join(", ")}. ${hint}`;
   // they may read the folder a file lies in: one that holds everything is not opened for the sake of a file
-  const wide = (files as string[]).filter((f) => { const d = fs.statSync(f).isDirectory() ? f : path.dirname(f); return !roots.some((r) => inFolder(r, f)) && (path.dirname(d) === d || inFolder(d, home) || projectKey(d) === projectKey(home)); });
-  if (wide.length) return `Not asked: ${wide.join(", ")} would open the whole disk or the user's whole folder to them. Copy it into the tab's folder and name it there.`;
-  let r: Awaited<ReturnType<typeof askExpert>>;
-  try { r = isOn(id) ? await askExpert(m, id, question, files as string[], minutes) : ""; } catch (e) { r = said(e); }
-  if (typeof r === "string") return `Not asked${r ? `: ${r}` : `: "${id}" is switched off`}\n\n${await help("")}`;
+  const wide = (files as string[]).filter((f) => { const d = fs.statSync(f).isDirectory() ? f : path.dirname(f); return !roots.some((r) => inFolder(r, f)) && isWide(d); });
+  if (wide.length) return `Not asked: ${wide.join(", ")} would open the whole disk or the user's whole folder to them. ${near}`;
+  return files as string[];
+}
+/** A folder that holds everything: a disk, the user's own folder or what it lies in. */
+export const isWide = (d: string) => path.dirname(d) === d || inFolder(d, home) || projectKey(d) === projectKey(home);
+type Begun = Exclude<Awaited<ReturnType<typeof askExpert>>, string>;
+/** What the one who asked hears at once. */
+export function begun(r: Begun, minutes?: number): string {
   const here = r.seats.filter((s) => !s.missing).map((s) => s.name), out = r.seats.filter((s) => s.missing).map((s) => `${s.name} (${s.missing})`);
-  return `Asked as #${r.no}: ${r.name} ${out.length ? `has begun, but NOT IN FULL: ${here.length} of ${r.seats.length} think - ${here.join(", ")}. Missing: ${out.join("; ")}. Weigh the answer accordingly; if the matter can wait and is worth all of them, ask once more later` : `- ${here.join(", ")}`}.${r.waits ? " Another question goes first, this one waits for its turn." : ""} It takes minutes, up to ${minutes ?? MINUTES.most}. ` +
-    "End your turn now, or do meanwhile what does not hang on the answer; do not wait and do not look again and again: a line in your terminal wakes you.";
+  return `Asked as #${r.no}: ${r.name} ${out.length ? `has begun, but NOT IN FULL: ${here.length} of ${r.seats.length} think - ${here.join(", ")}. Missing: ${out.join("; ")}. Weigh the answer accordingly; if the matter can wait and is worth all of them, ask once more later` : `- ${here.join(", ")}`}.${r.waits ? " Another question goes first, this one waits for its turn." : ""} It takes minutes, up to ${minutes ?? MINUTES.most}.`;
+}
+async function ask(m: Member, id: string, question: string, list: string[], minutes?: number): Promise<string> {
+  const files = questionFiles(question, list, minutes, [homeOf(m), ...projectDirs(m)], `Give full paths, or paths from the tab's folder (${homeOf(m)}).`, "Copy it into the tab's folder and name it there.");
+  if (typeof files === "string") return files;
+  let r: Awaited<ReturnType<typeof askExpert>>;
+  try { r = isOn(id) ? await askExpert(m, id, question, files, minutes) : ""; } catch (e) { r = said(e); }
+  if (typeof r === "string") return `Not asked${r ? `: ${r}` : `: "${id}" is switched off`}\n\n${await help("")}`;
+  return `${begun(r, minutes)} End your turn now, or do meanwhile what does not hang on the answer; do not wait and do not look again and again: a line in your terminal wakes you.`;
 }
 
 function answer(m: Member, no: number): string {
   const x = ownAsk(m, no);
   if (!x) return `You have no question #${Number.isFinite(no) ? no : "?"}: an answer is given only to the one who asked, in the conversation it was asked in.`;
-  const a = x.ask, text = a.says.find((s) => s.k === "answer"), out = a.seats.flatMap((s) => (s.state === "out" ? [`${s.name} (${s.why ?? "?"})`] : []));
+  const a = x.ask;
   if (a.state === "queued" || a.state === "thinking") return `#${no}: ${x.expert} ${a.state === "queued" ? "has not begun yet, another question goes first" : "is still thinking"}. End your turn: a line in your terminal wakes you.`;
   x.heard();
+  return ended(x);
+}
+/** How a question that is over ended: the answer, or why there is none. */
+export function ended(x: NonNullable<ReturnType<typeof ownAsk>>): string {
+  const a = x.ask, no = a.no, text = a.says.find((s) => s.k === "answer"), out = a.seats.flatMap((s) => (s.state === "out" ? [`${s.name} (${s.why ?? "?"})`] : []));
   if (a.state !== "done" || !text) return `#${no}: there is no answer, ${a.state === "stopped" ? "it was stopped" : "it came to nothing"}: ${a.why}. Decide on your own and go on.`;
   const by = a.seats[text.seat].name, team = a.seats.length > 1;
   return [`${x.expert}, the answer to your question #${no}${team ? ` (${a.seats.filter((s) => s.state !== "out").map((s) => s.name).join(", ")}; written by ${by})` : ""}. It is advice: weigh it, the user's word goes before it.`,

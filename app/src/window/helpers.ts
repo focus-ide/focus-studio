@@ -18,6 +18,9 @@ export function named<T extends HTMLElement>(el: T, text: string): T {
 /** The same folder, whatever its letters' case and the slash at its end. */
 export const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, "").toLowerCase() === b.replace(/[\\/]+$/, "").toLowerCase();
 
+/** The first words of a text, without the signs of Markdown. */
+export const brief = (text: string) => text.replace(/^\s*(#+|>|[-*]|\d+[.)])\s+/gm, "").replace(/[*`|]+/g, "").replace(/\s+/g, " ").trim().slice(0, 160);
+
 /** An error in words. */
 export const words = (e: unknown) => String(e instanceof Error ? e.message : e);
 

@@ -8,6 +8,7 @@ import { microskillList } from "../flow/microskills";
 import { claudeVersionNow } from "../members/programs";
 import { deleteExpert, saveExpert, switchExpert } from "./cards";
 import { consultsOf, stopConsult } from "./consults";
+import { commandPath, isOpen, outsideGuide, switchOutside } from "./outside";
 import { expertList } from "./seats";
 import { programOf } from "./turn";
 
@@ -35,5 +36,8 @@ export function registerExpertsIpc() {
   ipcMain.handle("expert-delete", async (_e, id: string) => { const why = await deleteExpert(String(id)); show(); return why; });
   ipcMain.handle("microskills-get", () => microskillList(uiLang()));
   ipcMain.handle("consults-get", (_e, tab: string) => consultsOf(String(tab)));
+  ipcMain.handle("outside-get", () => ({ on: isOpen(), command: commandPath() }));
+  ipcMain.handle("outside-switch", (_e, on: boolean) => switchOutside(on === true));
+  ipcMain.handle("outside-guide", () => outsideGuide());
   ipcMain.handle("consult-stop", (_e, tab: string, no: number) => stopConsult(String(tab), Number(no)));
 }

@@ -289,12 +289,12 @@ export function release(m: Member | Outsider, id: string): boolean {
   pump();
   return true;
 }
-/** The user's "Stop". */
-export function stopConsult(id: string, no: number) {
+/** The user's "Stop"; with other words that of the one who asked. */
+export function stopConsult(id: string, no: number, why = tr("expertWhy.byUser")) {
   const b = books.get(id), x = b && asksIn(b).find((y) => y.ask.no === no && isOpen(y.ask));
   if (!b || !x) return;
-  cut(b, x.set, x.ask, tr("expertWhy.byUser"));
-  log(`experts [${id}] #${no}: stopped by the user`);
+  cut(b, x.set, x.ask, why);
+  log(`experts [${id}] #${no}: ${why}`);
   tell(b);
   changed(b);
   pump();

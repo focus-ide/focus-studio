@@ -1,4 +1,4 @@
-// Settings -> Experts: those that come with Focus and the person's own, a row each, opened by a click; one of the person's own as a form.
+// Settings -> Experts: those that come with Focus and the person's own, a row each, opened by a click; one of the person's own as a form; under them the access for AIs outside of Focus (outsideExperts.ts).
 import type { FocusApi } from "../bridge.js";
 import type { ExpertDraft, ExpertInfo, ExpertMember } from "../expertTypes.js";
 import type { MemberKind } from "../tabTypes.js";
@@ -7,6 +7,7 @@ import { h, named, words } from "./helpers.js";
 import { t } from "./i18n.js";
 import { llmIcon } from "./llmIcons.js";
 import { askModels, menuRows, modelMenu, popup, STRONGEST } from "./members.js";
+import { outsidePart } from "./outsideExperts.js";
 import { claudeModelName, modelIn, niceSlug, type CodexModel } from "./models.js";
 import { aiItems, startChoices } from "./pickAi.js";
 
@@ -21,14 +22,16 @@ let hear: ((list: ExpertInfo[]) => void) | undefined, listening = false;
 
 export async function expertsPage(api: PageApi, body: HTMLElement, open = new Set<string>()) {
   if (!listening) { listening = true; api.onExperts((l) => hear?.(l)); }
+  let part: HTMLElement | undefined;
   const draw = (list: ExpertInfo[]) => {
     if (!body.isConnected) return;
     const own = list.filter((x) => !x.builtin), add = h("button", "dlg-secondary small sub-add", t("exp.new"));
     const rows = (l: ExpertInfo[]) => { const box = h("div", "acc-list"); box.append(...l.map((x) => row(api, x, open, edit))); return box; };
     add.addEventListener("click", () => edit());
     const at = body.scrollTop;
+    part ??= outsidePart(api, onOff);
     body.replaceChildren(h("h2", "", t("exp.title")), h("p", "dlg-note", t("exp.note")), h("h3", "", t("exp.builtin")), rows(list.filter((x) => x.builtin)),
-      h("h3", "", t("exp.custom")), own.length ? rows(own) : h("p", "dlg-note", t("exp.none")), add);
+      h("h3", "", t("exp.custom")), own.length ? rows(own) : h("p", "dlg-note", t("exp.none")), add, part);
     body.scrollTop = at;
   };
   const edit = (x?: ExpertInfo) => {
@@ -56,6 +59,21 @@ function cross(name: string, remove: () => void): HTMLElement {
   return b;
 }
 
+/** A switch; name: what it is of, for a screen reader. */
+function onOff(is: boolean, name: string, set: (on: boolean) => Promise<unknown>): HTMLElement {
+  const sw = h("button", `xp-sw${is ? " on" : ""}`);
+  sw.setAttribute("role", "switch");
+  sw.setAttribute("aria-checked", String(is));
+  sw.setAttribute("aria-label", name);
+  sw.addEventListener("click", () => {
+    const on = !sw.classList.contains("on");
+    sw.classList.toggle("on", on);
+    sw.setAttribute("aria-checked", String(on));
+    void set(on).catch((e) => showError(words(e)));
+  });
+  return sw;
+}
+
 /** An expert in the list: its AIs' marks, the name, what it is for, the switch; under them, when it is open, what it is made of. */
 function row(api: PageApi, x: ExpertInfo, open: Set<string>, edit: (x: ExpertInfo) => void): HTMLElement {
   const el = h("div", `xp${x.on ? "" : " off"}`), top = h("div", "xp-top"), head = h("button", "xp-open"), ais = h("span", "xp-ais"), txt = h("span", "xp-txt");
@@ -72,18 +90,7 @@ function row(api: PageApi, x: ExpertInfo, open: Set<string>, edit: (x: ExpertInf
       if (why) void showError(why); else el.remove(); // the list comes anew by itself
     }));
   }
-  const sw = h("button", `xp-sw${x.on ? " on" : ""}`);
-  sw.setAttribute("role", "switch");
-  sw.setAttribute("aria-checked", String(x.on));
-  sw.setAttribute("aria-label", t("exp.switch", { name: x.name }));
-  sw.addEventListener("click", () => {
-    const on = !sw.classList.contains("on");
-    sw.classList.toggle("on", on);
-    sw.setAttribute("aria-checked", String(on));
-    el.classList.toggle("off", !on);
-    void api.expertSwitch(x.id, on).catch((e) => showError(words(e)));
-  });
-  top.append(sw);
+  top.append(onOff(x.on, t("exp.switch", { name: x.name }), (on) => { el.classList.toggle("off", !on); return api.expertSwitch(x.id, on); }));
   el.append(top);
   const more = inside(x), show = () => { const on = open.has(x.id); more.hidden = !on; head.setAttribute("aria-expanded", String(on)); };
   head.addEventListener("click", () => { if (!open.delete(x.id)) open.add(x.id); show(); });

@@ -82,6 +82,10 @@
   color: var(--cl-wait); background: color-mix(in srgb, var(--cl-wait) 22%, transparent); }
 #claude-sum .cs-wait:hover { background: color-mix(in srgb, var(--cl-wait) 34%, transparent); }
 #claude-sum .cs-wait::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--cl-wait); }
+/* the expert an AI outside of Focus asks now (click - the consultation) */
+#claude-sum .cs-out { all: unset; cursor: pointer; display: flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 10px; color: var(--text); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+#claude-sum .cs-out:hover { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+#claude-sum .cs-out:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #claude-sum:empty { display: none; }
 #claude-sum:not(:empty) ~ #update, #claude-sum:not(:empty) ~ #settings { margin-left: 0; }
 .dlg-msg { margin: 0; color: var(--text); line-height: 1.45; }

@@ -1,17 +1,15 @@
-// What the AIs of a tab asked the experts: who waits for an answer now, and the window of one consultation over the tab's page - the
+// What the AIs of a tab, or those outside of Focus (stateSummary.ts), asked the experts: who waits for an answer now, and the window of one consultation over the tab's page - the
 // question, what each of the team said round by round, the answer; at its side the other questions of the same AI.
 import type { Consult, ConsultAsk, ConsultSay } from "../expertTypes.js";
 import { mmss } from "./clips.js";
 import { api } from "./boot.js";
 import { markdown } from "./explain/markdown.js";
-import { h } from "./helpers.js";
+import { brief, h } from "./helpers.js";
 import { t } from "./i18n.js";
 import { llmIcon, whoEl, whoLine } from "./llmIcons.js";
 import { fullName, type Members } from "./members.js";
 
-const goes = (a: ConsultAsk) => a.state === "queued" || a.state === "thinking";
-/** The first words of a text, without the signs of Markdown. */
-const brief = (text: string) => text.replace(/^\s*(#+|>|[-*]|\d+[.)])\s+/gm, "").replace(/[*`|]+/g, "").replace(/\s+/g, " ").trim().slice(0, 160);
+export const goes = (a: ConsultAsk) => a.state === "queued" || a.state === "thinking";
 
 export class Consults {
   private list: Consult[] = [];
@@ -19,7 +17,7 @@ export class Consults {
   /** Someone began to wait for advice, or no longer does. */
   onChange?: () => void;
 
-  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly members: Members) {
+  constructor(private readonly id: string, private readonly page: HTMLElement, private readonly members?: Members) {
     void api.consultsGet(id).then((l) => { if (!this.list.length) this.set(l); }).catch(() => undefined);
   }
 
@@ -27,6 +25,7 @@ export class Consults {
   /** The consultation an AI waits for now. */
   waits(mid: string): Consult | undefined { return this.of(mid).find((c) => c.asks.some(goes)); }
   has(mid: string): boolean { return this.of(mid).some((c) => c.asks.length); }
+  all(): { c: Consult; a: ConsultAsk }[] { return this.list.flatMap((c) => c.asks.map((a) => ({ c, a }))); }
   of(mid: string): Consult[] { return this.list.filter((c) => c.by.id === mid); }
   find(no: number): { c: Consult; a: ConsultAsk } | undefined {
     for (const c of this.list) { const a = c.asks.find((x) => x.no === no); if (a) return { c, a }; }
@@ -46,7 +45,7 @@ export class Consults {
 }
 
 class ConsultView {
-  private readonly back = h("div", "dlg-back focus-confirm in-page");
+  private readonly back = h("div", "dlg-back focus-confirm");
   private readonly title = h("h2");
   private readonly seats = h("div", "cons-seats");
   private readonly nav = h("nav", "cons-nav");
@@ -60,7 +59,7 @@ class ConsultView {
   private drawn = "";
   private readonly clock = window.setInterval(() => this.tick(), 1000);
 
-  constructor(private readonly id: string, page: HTMLElement, private readonly all: Consults, private readonly members: Members, private no: number, private readonly gone: () => void) {
+  constructor(private readonly id: string, page: HTMLElement, private readonly all: Consults, private readonly members: Members | undefined, private no: number, private readonly gone: () => void) {
     const box = h("div", "dlg cons-dlg"), head = h("header", "cons-head"), main = h("div", "cons-main"), foot = h("footer", "cons-foot"), x = h("button", "settings-close", "×");
     x.setAttribute("aria-label", t("common.close"));
     x.addEventListener("click", () => this.close());
@@ -72,6 +71,7 @@ class ConsultView {
     box.tabIndex = -1;
     box.setAttribute("role", "dialog");
     this.back.append(box);
+    this.back.classList.toggle("in-page", page !== document.body);
     this.back.addEventListener("mousedown", (e) => { if (e.target === this.back) this.close(); });
     document.addEventListener("keydown", this.key, true);
     page.append(this.back);
@@ -90,7 +90,8 @@ class ConsultView {
   }
   private readonly key = (e: KeyboardEvent) => {
     if (!this.back.isConnected) { this.close(); return; } // its tab is closed
-    if (e.key !== "Escape" || getComputedStyle(this.back).visibility === "hidden" || document.querySelector("body > .dlg-back, body > .mem-menu")) return;
+    const top = Array.from(document.querySelectorAll("body > .dlg-back, body > .mem-menu")).at(-1); // (one of an AI outside lies there itself, over the settings)
+    if (e.key !== "Escape" || getComputedStyle(this.back).visibility === "hidden" || (top && top !== this.back)) return;
     e.preventDefault();
     e.stopPropagation();
     this.close();
@@ -111,7 +112,7 @@ class ConsultView {
     const { c, a } = now, sets = this.all.of(c.by.id).filter((x) => x.asks.length), key = JSON.stringify([a, sets.map((x) => [x.expert, x.asks.map((y) => [y.no, y.state])])]);
     if (key === this.drawn) return;
     this.drawn = key;
-    const by = this.members.get(c.by.id);
+    const by = this.members?.get(c.by.id);
     this.title.replaceChildren(whoLine(t("cons.title", { who: by ? fullName(by) : c.by.name, expert: c.expert.name }), by ? [by] : []));
     this.seats.replaceChildren(...a.seats.map((s) => {
       const el = whoEl(s, `cons-seat ${s.state}`), word = s.state === "thinks" ? t("cons.thinks") : s.state === "out" ? (s.why ? t("cons.out", { why: s.why }) : t("cons.outNo")) : s.state === "waits" && goes(a) ? t("cons.waits") : "";

@@ -37,4 +37,9 @@ export interface ExpertsApi {
   consultsGet(tab: string): Promise<Consult[]>;
   onConsults(cb: (tab: string, list: Consult[]) => void): void;
   consultStop(tab: string, no: number): Promise<void>;
+  /** The access for AIs outside of Focus; command: what they start. Their consultations come as those of a tab do, under OUTSIDE. */
+  outsideGet(): Promise<{ on: boolean; command: string }>;
+  outsideSwitch(on: boolean): Promise<void>;
+  /** The words the user gives to such an AI. */
+  outsideGuide(): Promise<string>;
 }

@@ -221,6 +221,9 @@ contextBridge.exposeInMainWorld("focusApi", {
   consultsGet: (tab: string) => ipcRenderer.invoke("consults-get", tab),
   onConsults: (cb: (tab: string, list: unknown) => void) => ipcRenderer.on("consults", (_e, tab, list) => cb(tab, list)),
   consultStop: (tab: string, no: number) => ipcRenderer.invoke("consult-stop", tab, no),
+  outsideGet: () => ipcRenderer.invoke("outside-get"),
+  outsideSwitch: (on: boolean) => ipcRenderer.invoke("outside-switch", on),
+  outsideGuide: () => ipcRenderer.invoke("outside-guide"),
   // the tab's workflow: what its frame shows (FlowShot), the user's answer at their square ("" or why it was not taken)
   flowGet: (id: string, seen: boolean) => ipcRenderer.invoke("flow-get", id, seen),
   flowGive: (id: string, call: number, a: unknown) => ipcRenderer.invoke("flow-give", id, call, a),
