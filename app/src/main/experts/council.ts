@@ -1,21 +1,21 @@
 // How a consultation goes. Round 1: each thinks alone and sees nobody. Then each is given the words of the others and says where it agrees and where not; those who have an objection
-// to answer then speak once more, no third time. Then the first of the team writes the one answer. An expert of one AI answers at once. Whoever drops out is gone on without. Plain rules over plain data: consults.ts starts the programs.
+// to answer then speak once more, no third time. Then the first of the team writes the one answer. One who is alone from the beginning answers at once. Whoever drops out is gone on without. Plain rules over plain data: consults.ts starts the programs.
 import type { ConsultAsk, ConsultSay } from "../../expertTypes";
 
 /** So many times they answer each other at most. */
 const REPLIES = 2;
-/** What comes next: who speaks now, side by side; or that it is over - with the answer, or because too few are left. */
-export type Next = { k: ConsultSay["k"]; round: number; seats: number[] } | { over: "done" | "few" };
+/** What comes next: who speaks now, side by side; or that it is over - with the answer, or because nobody is left. */
+export type Next = { k: ConsultSay["k"]; round: number; seats: number[] } | { over: "done" | "nobody" };
 type Talk = Pick<ConsultAsk, "seats" | "says">;
 
 /** Those who have not dropped out. */
 export const present = (a: Talk): number[] => a.seats.flatMap((s, i) => (s.state === "out" ? [] : [i]));
-/** least: so many have to be there. hurry: there is no time for one more round, the answer is written out of what was said. */
-export function next(a: Talk, least: number, hurry = false): Next {
+/** One is enough to go on. hurry: there is no time for one more round, the answer is written out of what was said. */
+export function next(a: Talk, hurry = false): Next {
   const here = present(a), said = (seat: number, round: number) => a.says.find((s) => s.seat === seat && s.round === round);
   if (a.says.some((s) => s.k === "answer")) return { over: "done" };
-  if (here.length < Math.max(1, least)) return { over: "few" };
-  if (a.seats.length === 1) return { k: "answer", round: 1, seats: here };
+  if (!here.length) return { over: "nobody" };
+  if (here.length === 1 && !a.says.length) return { k: "answer", round: 1, seats: here };
   const first = here.filter((i) => !said(i, 1));
   if (first.length) return { k: "first", round: 1, seats: first };
   for (let round = 2; round <= 1 + REPLIES && here.length > 1 && !hurry; round++) {

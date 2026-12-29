@@ -18,9 +18,9 @@ import { lastPick, subGone } from "../members/subscriptions";
 import { memberSend } from "../members/terminalInput";
 import { fullName, homeOf, type Member, memberOf, presentIn, projectDirs, type Tab, tabs } from "../tabs/tabs";
 import { type Card, card, cardTexts, isOn } from "./cards";
-import { next, present, readReply } from "./council";
+import { next, readReply } from "./council";
 import { roleWords, turnWords } from "./expertWords";
-import { type Seat, seatsOf, tooFew } from "./seats";
+import { nobody, type Seat, seatsOf } from "./seats";
 import { think, type Thinking } from "./turn";
 
 /** One turn may take so long, the whole consultation so long; the last part of it is kept for the answer. */
@@ -160,6 +160,8 @@ function pump() {
 /** The subscription of an adviser: that of the one who asked if they are of one kind, else the one a new tab would take. */
 function pickOf(kind: MemberKind, m: Member | undefined): AiPick { const own: AiPick | undefined = m?.kind === kind ? { kind, sub: m.sub } : undefined; return own && !subGone(own) ? own : lastPick(kind); }
 const limitOf = (ai: AiPick) => { const over = overSoft(ai); if (!over.length) return undefined; const top = over.reduce((a, b) => (b.resets > a.resets ? b : a)); return tr("expertWhy.limit", { pct: Math.round(top.pct), time: autoWhen(top.resets, uiLang()) }); };
+/** Who can come now: its program, its model, and that the limits of its subscription are not at the line where the AIs of a tab are paused. */
+const seatsNow = async (c: Card, m: Member | undefined): Promise<Seat[]> => (await seatsOf(c, (k) => pickOf(k, m).sub)).map((s) => { const full = s.missing ? undefined : limitOf(pickOf(s.kind, m)); return full ? { ...s, missing: full } : s; });
 const talkKey = (i: number, s: Seat) => `${i}:${s.kind}:${s.model ?? ""}`;
 /** Where the work of the one who asked lies, and the folders of the files it named elsewhere. */
 function dirsOf(m: Member | undefined, t: Tab, files: string[]): string[] {
@@ -177,12 +179,12 @@ async function consult(b: Book, set: Kept, ask: Ask) {
   changed(b);
   let why: string | undefined;
   try {
-    const c = card(set.expert.id), seats = await seatsOf(c, (k) => pickOf(k, asker()).sub);
+    const c = card(set.expert.id), seats = await seatsNow(c, asker());
     if (r.over) return;
     ask.seats = seats.map((s) => ({ kind: s.kind, name: s.name, state: s.missing ? "out" : "waits", ...(s.missing ? { why: s.missing } : {}) }));
     for (;;) {
-      const left = from + TIMES.all - Date.now(), talkTill = left - TIMES.answer, n = next(ask, c.least, talkTill < TIMES.answer / 5);
-      if ("over" in n) { if (n.over === "few") why = seats.length === 1 ? ask.seats[0].why : tr("expertWhy.tooFew", { here: present(ask).length, all: seats.length, least: c.least, why: ask.seats.flatMap((s) => (s.why ? [`${s.name}: ${s.why}`] : [])).join("; ") }); break; }
+      const left = from + TIMES.all - Date.now(), talkTill = left - TIMES.answer, n = next(ask, talkTill < TIMES.answer / 5);
+      if ("over" in n) { if (n.over === "nobody") why = nobody(ask.seats.map((s) => ({ kind: s.kind, name: s.name, missing: s.why ?? "?" }))); break; }
       if (left <= 0) { why = tr("expertWhy.timeout", { min: Math.round(TIMES.all / 60_000) }); break; }
       await Promise.all(n.seats.map((i) => turn(b, set, r, c, seats, i, n.k, n.round, Math.min(TIMES.turn, n.k === "answer" ? left : talkTill), asker)));
       if (r.over) return;
@@ -206,7 +208,7 @@ async function turn(b: Book, set: Kept, r: Run, c: Card, seats: Seat[], i: numbe
   changed(b);
   const names = a.seats.map((x) => x.name), dirs = dirsOf(asker(), b.tab, a.files), before = set.asks.filter((x) => x.no < a.no);
   for (;;) {
-    const talk = set.talks[key]?.id, t = think({ kind: s.kind, sub: ai.sub, model: s.model, effort: s.effort, talk, rules: roleWords(c, names, i), text: turnWords(a, i, k, { dirs, names, anew: !talk, before }), dirs, ms: Math.max(1000, till - Date.now()) });
+    const talk = set.talks[key]?.id, t = think({ kind: s.kind, sub: ai.sub, model: s.model, effort: s.effort, talk, rules: roleWords(c, names, i, a.seats.map((x) => x.state !== "out")), text: turnWords(a, i, k, { dirs, names, anew: !talk, before }), dirs, ms: Math.max(1000, till - Date.now()) });
     r.turns.add(t);
     const said = await t.done;
     r.turns.delete(t);
@@ -231,8 +233,8 @@ export async function askExpert(m: Member, id: string, question: string, files: 
   const b = bookOf(m.tab), c = card(id), { name } = cardTexts(c);
   if (!isOn(id)) return tr("expertWhy.off");
   if (asksIn(b).filter((x) => x.ask.state === "queued").length >= WAIT_MOST) return tr("expertWhy.queue", { n: WAIT_MOST });
-  const seats = await seatsOf(c, (k) => pickOf(k, m).sub), few = tooFew(c, seats.map((s) => (s.missing ? s : { ...s, missing: limitOf(pickOf(s.kind, m)) })));
-  if (few) return few;
+  const seats = await seatsNow(c, m), none = nobody(seats);
+  if (none) return none;
   if (m.gone || books.get(m.tab.id) !== b) return tr("expertWhy.askerGone");
   let set = setOf(b, m, id);
   if (!set) b.sets.push((set = { by: { id: m.id, name: fullName(m) }, ...(m.session ? { session: m.session } : {}), expert: { id, name }, asks: [], talks: {} }));

@@ -25,8 +25,7 @@ async function help(id: string): Promise<string> {
   const all = (await expertList()).filter((x) => x.on), team = (x: (typeof all)[number]) => x.seats.map((s) => `${s.name}${s.effort ? `, ${s.effort}` : ""}${s.missing ? ` (cannot come: ${s.missing})` : ""}`).join("; ");
   const one = all.find((x) => x.id === id), can = all.filter((x) => !x.why), not = all.filter((x) => x.why);
   if (one) {
-    const c = one.why ? undefined : card(id);
-    return [`${one.id}: ${one.name}. ${one.about}`, ...(one.why ? [`Cannot be asked now: ${one.why}`] : []), `Who thinks: ${team(one) || "nobody"}${c && c.members.length > 1 ? `; at least ${c.least} have to be there to the end` : ""}.`,
+    return [`${one.id}: ${one.name}. ${one.about}`, ...(one.why ? [`Cannot be asked now: ${one.why}`] : []), `Who thinks: ${team(one) || "nobody"}.`,
       ...(one.skills.length ? [`Microskills: ${one.skills.map((s) => s.name).join(", ")}.`] : []), "Its instructions:", one.words].join("\n");
   }
   return [...(id ? [`There is no expert "${id}", or it is switched off.`] : []), can.length ? "Experts you can ask with ask_expert:" : "There is no expert you could ask now.", ...can.map((x) => `- ${x.id}: ${x.name}. ${x.about} (${team(x)})`),
@@ -46,7 +45,7 @@ async function ask(m: Member, id: string, question: string, list: string[]): Pro
   try { r = isOn(id) ? await askExpert(m, id, question, files as string[]) : ""; } catch (e) { r = said(e); }
   if (typeof r === "string") return `Not asked${r ? `: ${r}` : `: "${id}" is switched off`}\n\n${await help("")}`;
   const here = r.seats.filter((s) => !s.missing).map((s) => s.name), out = r.seats.filter((s) => s.missing).map((s) => `${s.name} (${s.missing})`);
-  return `Asked as #${r.no}: ${r.name} - ${here.join(", ")}${out.length ? `; without ${out.join(", ")}` : ""}.${r.waits ? " Another question goes first, this one waits for its turn." : ""} It takes minutes, up to 25. ` +
+  return `Asked as #${r.no}: ${r.name} ${out.length ? `has begun, but NOT IN FULL: ${here.length} of ${r.seats.length} think - ${here.join(", ")}. Missing: ${out.join("; ")}. Weigh the answer accordingly; if the matter can wait and is worth all of them, ask once more later` : `- ${here.join(", ")}`}.${r.waits ? " Another question goes first, this one waits for its turn." : ""} It takes minutes, up to 25. ` +
     "End your turn now, or do meanwhile what does not hang on the answer; do not wait and do not look again and again: a line in your terminal wakes you.";
 }
 

@@ -12,8 +12,7 @@ import { isId, microskill } from "../flow/microskills";
 import { isDir, ownPlugins } from "../flow/places";
 import { toBin } from "../tabs/toBin";
 
-/** least: so many of its members have to be there to the end, else there is no advice. */
-interface Spec { id: string; v: number; least: number; members: ExpertMember[]; microskills: string[] }
+interface Spec { id: string; v: number; members: ExpertMember[]; microskills: string[] }
 export interface Card extends Spec { dir: string; builtin: boolean; words: string; texts: Record<string, { name?: string; about?: string }> }
 
 /** In place of a model's name: the best one its program offers now. */
@@ -28,10 +27,9 @@ const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isWord = (v: unknown, of: RegExp) => v === undefined || (typeof v === "string" && of.test(v));
 
 /** What is wrong with a team, in words; "": nothing. */
-function wrong(members: ExpertMember[], least: number, microskills: string[]): string {
+function wrong(members: ExpertMember[], microskills: string[]): string {
   if (!Array.isArray(members) || !members.length || members.length > TEAM) return tr("expertWhy.team", { most: TEAM });
   for (const m of members) if (!KINDS.includes(m?.kind) || !isWord(m.model, /^\w[\w.\-[\]]*$/) || !isWord(m.effort, /^\w+$/)) return tr("expertWhy.member", { member: JSON.stringify(m) });
-  if (!Number.isInteger(least) || least < 1 || least > members.length) return tr("expertWhy.least", { all: members.length });
   if (!Array.isArray(microskills)) return tr("expertWhy.member", { member: "microskills" });
   for (const id of microskills) try { microskill(String(id)); } catch (e) { return said(e); }
   return "";
@@ -42,7 +40,7 @@ export function card(id: string): Card {
   if (!isId(id) || !dir) throw new Error(tr("expertWhy.none", { id }));
   try {
     const read = (f: string) => fs.readFileSync(path.join(dir, f), "utf8").replace(/^\uFEFF/, ""), json = (f: string) => (fs.existsSync(path.join(dir, f)) ? JSON.parse(read(f)) : {});
-    const spec: Spec = { id, v: 1, least: 1, members: [], microskills: [], ...json("expert.json") }, words = read("EXPERT.md").trim(), bad = wrong(spec.members, spec.least, spec.microskills);
+    const spec: Spec = { id, v: 1, members: [], microskills: [], ...json("expert.json") }, words = read("EXPERT.md").trim(), bad = wrong(spec.members, spec.microskills);
     if (spec.id !== id) throw new Error(`expert.json: id "${spec.id}", folder "${id}"`);
     if (bad) throw new Error(bad);
     if (!words) throw new Error("EXPERT.md: 0");
@@ -78,14 +76,13 @@ export function saveExpert(x: ExpertDraft): string {
   const microskills = Array.isArray(x.microskills) ? x.microskills.map(String) : [], id = x.id || idFor(name), dir = path.join(ownRoot(), id);
   let was: Partial<Spec> = {};
   try { was = JSON.parse(fs.readFileSync(path.join(dir, "expert.json"), "utf8")); } catch { /* a new one, or one that is mended */ }
-  // (the form does not ask for it: of a team two have to be there, or as many as its file says)
-  const least = Math.min(members.length, members.length > 1 && was.members && was.members.length > 1 ? was.least ?? 2 : 2), bad = wrong(members, least, microskills);
+  const bad = wrong(members, microskills);
   if (bad) return bad;
   try {
     fs.mkdirSync(dir, { recursive: true });
     writeSafe(path.join(dir, "EXPERT.md"), `${words}\n`);
     writeSafe(path.join(dir, "texts.json"), JSON.stringify({ [uiLang()]: { name, about } }, null, 2));
-    writeSafe(path.join(dir, "expert.json"), JSON.stringify({ id, v: (was.v ?? 0) + 1, least, members, microskills }, null, 2));
+    writeSafe(path.join(dir, "expert.json"), JSON.stringify({ id, v: (was.v ?? 0) + 1, members, microskills }, null, 2));
     return "";
   } catch (e) { return said(e); }
 }
