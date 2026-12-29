@@ -1,11 +1,11 @@
 # Judging the layout of the game mesh
-You get: the layout with its pieces coloured; the thing with a checker, with stripes, and with each piece in one flat colour at the real map size; the numbers; the table of parts (material, direction of the pattern, real joints). `clean` from the program is where you begin, not your answer.
+You get: `layout-N.png` with its pieces coloured; the thing from eight sides in `checker.png`, `stripes.png` and `pieces.png` (one flat colour a piece at the real map size); `cuts.png`, a column for each of the most visible cuts; the numbers; the table of parts (material, direction of the pattern, real joints). A layout without them: `uv` with `preset: "cuts"` makes them. `sight` and `turned` in the answer say where to look, not what is wrong; `clean` is where you begin, not your answer.
 
 Look in this order. For each fault write: place, what the picture shows, cause, cure.
 
 1. **Stripes from the front.** Follow the lines over every visible cut. A herringbone, stripes lying across a belt, plank or sleeve, a sideways step? On cloth, wood, leather, brushed metal, stitches: a fault. On felt, paint, castings: only a remark. Is the pattern right for how the part is made: along a strap, straight through a plate, down a sleeve, round a turned part?
 2. **Cuts in sight.** Does one run down the front, over a calm field, down the middle of a bevel, or jump from row to row so that the border looks like a key? Could it lie under a ribbon, in a groove, on a real seam, behind? A cut on a real joint is no fault, even in front.
-3. **Flat colours close by.** Steps along the borders. Even fine teeth: a remark. Long steps, or different ones on the two sides, on a straight visible edge: a fault; the piece lies askew or its neighbour does.
+3. **Flat colours close by.** The lowest row of `cuts.png`. Steps along the borders. Even fine teeth: a remark. Long steps, or different ones on the two sides, on a straight visible edge: a fault; the piece lies askew or its neighbour does.
 4. **Checker.** Squares alike in size on neighbouring parts? Oblong, leaning, kinked on a flat face? A slow bend on a curved place is normal.
 5. **The layout.** Straight things straight and along the sides; pieces of one part together; no crowd of crumbs; no lone strip for each bevel; no endless thin strip that makes all the others small; about 60% taken or more, or a reason.
 6. **Copies.** What is mirrored or stacked? Lettering, one-sided wear, a copy in shadow, a centre line in full view: a fault. One copy in the square, the others exactly one square away.

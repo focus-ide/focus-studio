@@ -89,7 +89,7 @@ The border of a piece runs through pixels. On the axis the edge is clean. Askew 
 3. Still curved: move the cut under something, or to a hard edge, groove or real seam, where a dark line belongs anyway.
 4. More pixels only make the steps smaller.
 
-**To see it:** give each piece its own flat colour, draw this picture at the real map size without smoothing, put it on the thing with the nearest-pixel filter, look close. Every step stands out at once, long before any bake.
+**To see it:** `pieces.png` and the lowest row of `cuts.png` from the tool: each piece in its own flat colour, at the real map size, without smoothing. Every step stands out at once, long before any bake.
 
 ## 8. Density
 - Begin with the piece seen most, fit the others to it. Across a visible cut the two sides differ by no more than 1.15 times.
@@ -123,7 +123,7 @@ Smaller copies of the map melt neighbours together; each halving halves the gap.
 **One set or several?** One while it reaches the wanted D. Another one for glass and other see-through parts, for a part that is swapped or used elsewhere, or when one set falls short. Each set is one more thing to draw.
 
 ## 13. The round
-1. Run `unwrap` as it is. Look at the layout, then at the thing with checker and with stripes, from all sides, and at the longest visible cuts close by.
+1. Run `unwrap` with what the table already says: `front`, `grain` for each patterned part, `none` for felt, paint and castings. Look at `layout-N.png`, then at `stripes.png` and `checker.png` from all sides, then at `cuts.png`. The answer names cuts in sight (`sight`) and cuts where the pattern turns (`turned`), the longest first.
 2. Write a list: place, fault, cause, cure. The front first, then the large pieces.
 3. **A knob, if the fault is everywhere:**
 
@@ -135,12 +135,15 @@ Smaller copies of the map melt neighbours together; each halving halves the gap.
 | cloth or wood lying on its side | `turn: "up"` |
 | bolts eat space | `stack: "copies"` |
 | dark lines when small | `padding.px`, or `size` as shown |
+| a cut down the front of a part | `calm: ["Part"]` |
+| herringbone, pattern askew | `grain: ["Part=up"]`, `along` or `round`; on a cone with `stretch.mean` 1.2 |
+| the thing looks another way | `front` |
 
-4. **By hand, if the fault is one place:** a cut on the front, a wandering cut, a herringbone, a belt in thirds. Build the coordinates by section 4, keep all pieces inside the square and apart, then `mode: "pack"`: it moves and scales, it does not turn or cut. Direction and straightness must be right before.
-5. Look again with the same cameras, compare number by number, keep the better file. Two rounds of knobs without a gain: go to cuts by hand. Two rounds by hand without a gain on one place: the mesh is at fault, say so.
+4. **By marks, if the fault is one place or you know the real seam:** in Blender mark seams (cut) and the edge attribute `keep` (never cut), write `marks.json` with the script in the tool's help, run again. The rest is still cut for you. Coordinates by hand (section 4) only where marks do not do: keep all pieces inside the square and apart, then `mode: "pack"`, which moves and scales but does not turn or cut.
+5. Look again with the same cameras (`at` with the `where.point` of the old fault shows that very place again), compare number by number, keep the better file. Two rounds of knobs without a gain: go to marks. Two rounds of marks without a gain on one place: the mesh is at fault, say so.
 6. Stop when no fault can be seen from the distances of use. Do not polish the underside.
 
-`clean` from the program means: no overlap, no big stretch, gaps kept. A hat can be `clean` with a herringbone down its front.
+`clean` means: no overlap, no big stretch, gaps kept, no long cut in sight, no pattern turned at a visible cut. `look` is not a fault: on plain paint leave it. Knobs are a trade: compare the numbers and the pictures, on a soft sleeve `grain` made it worse.
 
 **In Blender:** triangles fixed, edit mode, all faces selected; `uv.unwrap(method="ANGLE_BASED" | "CONFORMAL" | "MINIMUM_STRETCH", no_flip=True)`; pinned points stay; `uv.average_islands_scale()`; `uv.align_rotation(method="GEOMETRY", axis="Z")`; `uv.pack_islands(rotate=False, margin_method="FRACTION", margin=gap / side)`. Compare normals before and after.
 
@@ -148,7 +151,7 @@ Smaller copies of the map melt neighbours together; each halving halves the gap.
 The maps belong to these coordinates, triangles, normals and hard edges. Changing any of them means baking anew. Free are: moving a copy by a whole square, adding a further set. Lower levels of detail keep the borders of the pieces where they are; long straight borders survive that best.
 
 ## 15. Look at your own work
-Pictures: the layout with pieces coloured; checker; stripes; the flat colours of section 7; the five longest visible cuts close.
+Pictures: `layout-N.png`, `checker.png`, `stripes.png`, `pieces.png` (the flat colours of section 7), `cuts.png` (the longest visible cuts close).
 Numbers: pieces; share taken; D, lowest and highest; average and worst stretch; length of all cuts, of those on the front, of those where the pattern turns by more than 15°, of visible ones lying askew; smallest gap; hard edges without a cut (0); mirrored pieces (each named).
 
 | What scripts do | How it shows |
