@@ -29,12 +29,15 @@ const electron = {
 /** Programs the code wanted to start: each a list of the program and its arguments; none of them starts. */
 const started = [];
 const { execFile: real, fork: realFork, spawn: realSpawn } = require("node:child_process");
-let git = false, scheme = false;
+let git = false, scheme = false, programs = false;
 /** The tests of moves work with real git, in their temporary folder. */
 const withGit = () => { git = true; };
 /** The tests of a scheme's sandbox and of its programs start the real process of a scheme (flow/schemeWorker.js), that of a precise tool, and node. */
 const withScheme = () => { scheme = true; };
+/** The tests of the experts start stand-ins of the AIs' programs that lie in their temporary folder, and end them as Focus does. */
+const withPrograms = () => { programs = true; };
 const start = (file, args, ...rest) => {
+  if (programs && file === "taskkill") return real(file, args, ...rest);
   if (git && path.basename(file, ".exe") === "git") return real(file, args, ...rest);
   started.push([file, ...(Array.isArray(args) ? args : [])]);
   const done = [args, ...rest].find((x) => typeof x === "function");
@@ -43,7 +46,7 @@ const start = (file, args, ...rest) => {
 };
 const refuse = () => { throw new Error("no programs in the tests"); };
 const fork = (file, ...rest) => (scheme && (path.basename(file) === "schemeWorker.js" || /plugins[\\/]tools[\\/]_lib[\\/]node\.js$/.test(file)) ? realFork(file, ...rest) : refuse());
-const spawn = (file, ...rest) => (scheme && file === process.execPath ? realSpawn(file, ...rest) : start(file, ...rest));
+const spawn = (file, ...rest) => ((scheme && file === process.execPath) || (programs && (file.startsWith(tmp) || String(rest[0]?.[3]).startsWith(`""${tmp}`))) ? realSpawn(file, ...rest) : start(file, ...rest));
 const stands = {
   electron,
   child_process: { execFile: start, exec: start, spawn, fork, execFileSync: refuse, execSync: refuse, spawnSync: refuse },
@@ -74,4 +77,4 @@ function addTab(id, members) {
   return tab;
 }
 
-module.exports = { addTab, main, out, started, tmp, withGit, withScheme };
+module.exports = { addTab, main, out, started, tmp, withGit, withPrograms, withScheme };

@@ -1,0 +1,250 @@
+// The experts: their cards, how a consultation goes, and the whole way from a question to its answer - with stand-ins of the three programs that speak in the same lines as the real ones.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { addTab, main, tmp, withPrograms } = require("./setup");
+withPrograms();
+
+// ---- the stand-ins ----
+const bin = path.join(tmp, "bin"), plan = path.join(tmp, "plan.json"), calls = path.join(tmp, "calls.jsonl"), win = process.platform === "win32";
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, "stub.js"), `
+const fs = require("fs"), { spawn } = require("child_process"), [kind, ...args] = process.argv.slice(2), after = (k) => args[args.indexOf(k) + 1], has = (k) => args.includes(k);
+const say = (o) => process.stdout.write(JSON.stringify(o) + "\\n"), file = (k) => (has(k) ? fs.readFileSync(after(k), "utf8") : undefined);
+let input = "";
+process.stdin.setEncoding("utf8").on("data", (d) => { input += d; }).on("end", () => {
+  const how = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, "utf8"))[kind] ?? {}, text = kind === "gemini" ? JSON.parse(input).message.content : input;
+  const old = kind === "claude" ? has("--resume") && after("--resume") : kind === "gemini" ? has("--conversation") && after("--conversation") : has("resume") && args.at(-2), talk = old || kind + "-" + process.pid;
+  const part = text.includes("Think it over alone first") ? "first" : text.includes("The others have thought it over") ? "reply" : "answer";
+  const kid = how.hang === part ? spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }).pid : 0;
+  const dir = has("--add-dir") && kind === "gemini" ? after("--add-dir") + "/.agents/plugins/focus-expert/hooks.json" : "";
+  fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ kind, args, text, part, old, talk, cwd: process.cwd(), pids: [process.pid, kid].filter(Boolean), settings: file("--settings"), mcp: file("--mcp-config"), rules: file("--append-system-prompt-file"), hooks: dir && fs.readFileSync(dir, "utf8") }) + "\\n");
+  if (kid) return void setInterval(() => {}, 1000);
+  if (how.lost && old) { process.stderr.write("No conversation found with session ID: " + old + "\\n"); process.exit(1); }
+  const words = part === "reply" && how.agree !== false ? "AGREE\\nand a word of " + kind : part + " of " + kind, bad = how.fail === part && "You've hit your limit";
+  setTimeout(() => {
+    if (kind === "claude") { say({ type: "system", subtype: "init", session_id: talk }); say({ type: "assistant", message: {} }); say({ type: "result", subtype: "success", is_error: !!bad, result: bad || words, session_id: talk }); }
+    if (kind === "codex") { say({ type: "thread.started", thread_id: talk }); say({ type: "turn.started" }); say({ type: "error", message: "Reconnecting... 1/5" }); say({ type: "item.completed", item: { id: "1", type: "agent_message", text: "a word on the way" } });
+      if (bad) say({ type: "turn.failed", error: { message: bad } }); else { say({ type: "item.completed", item: { id: "2", type: "agent_message", text: words } }); say({ type: "turn.completed", usage: {} }); } }
+    if (kind === "gemini") { say({ event: "init", conversation_id: talk, init: {} }); say({ event: "result", result: bad ? { conversation_id: talk, status: "ERROR", response: "", error: bad } : { conversation_id: talk, status: "SUCCESS", response: words + "\\n" } }); }
+  }, how.ms ?? 0);
+});`);
+const exe = (kind) => {
+  const f = path.join(bin, win ? `${kind}.cmd` : kind);
+  fs.writeFileSync(f, win ? `@"${process.execPath}" "%~dp0stub.js" ${kind} %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, "stub.js")}" ${kind} "$@"\n`, { mode: 0o755 });
+  return f;
+};
+const EXE = { claude: exe("claude"), codex: exe("codex"), gemini: exe("gemini") };
+main("core/processes").findExecutable = (name) => (name === "claude" ? EXE.claude : undefined);
+Object.assign(main("members/codexProgram"), { codexIsHere: () => !!EXE.codex, findCodex: () => EXE.codex, codexModels: async () => [{ slug: "gpt-9-big", name: "GPT-9 Big", efforts: ["low", "high", "xhigh"], input: [] }, { slug: "gpt-9-small", name: "GPT-9 Small", efforts: ["low"], input: [] }] });
+Object.assign(main("members/geminiProgram"), { findGemini: () => EXE.gemini, geminiModels: async () => [{ slug: "gem-big", name: "Gem Big", efforts: ["low", "high"], input: [] }] });
+main("members/claudeModels").claudeModels = async () => [{ slug: "opus", name: "Opus 9", runs: "claude-opus-9", efforts: ["high", "xhigh", "auto"], input: [] }];
+main("members/programs").claudeVersionNow = () => "2.1.358";
+const typed = [];
+main("members/terminalInput").memberSend = (m, text) => { typed.push([m.id, text]); };
+const binned = [];
+main("tabs/toBin").toBin = async (dir) => { binned.push(dir); fs.rmSync(dir, { recursive: true }); };
+
+const cards = main("experts/cards"), council = main("experts/council"), consults = main("experts/consults"), { expertCall } = main("experts/expertCalls"), { expertList } = main("experts/seats"), turn = main("experts/turn"), { tabs } = main("tabs/tabs"), { tabState } = main("chat/chatState");
+const until = async (ok, what) => { for (let i = 0; i < 1000 && !ok(); i++) await new Promise((go) => setTimeout(go, 20)); assert.ok(ok(), what); };
+const does = (p) => { fs.writeFileSync(plan, JSON.stringify(p)); fs.writeFileSync(calls, ""); typed.length = 0; };
+const called = () => fs.readFileSync(calls, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const lives = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const open = (id) => { const t = addTab(id, [["m1", "claude", "John"], ["m2", "codex", "Ann"]]); for (const m of t.members) Object.assign(m, { pty: { pid: 0 }, up: true, session: `${id}-${m.id}` }); return t; };
+const ask = (id, question = "Which way?", more = {}) => expertCall(id, { action: "expert_ask", agent: "m1", name: "council", question, ...more });
+const read = (id, number, agent = "m1") => expertCall(id, { action: "expert_answer", agent, number });
+const asked = (id, no) => consults.consultsOf(id).flatMap((c) => c.asks).find((a) => a.no === no);
+const over = (id, no) => until(() => !["queued", "thinking"].includes(asked(id, no).state), `#${no} is over`);
+const said = (id, no) => asked(id, no).says.map((s) => `${s.k}${s.round}:${s.seat}${s.agrees ? "+" : ""}`);
+
+test("the rounds: alone, then in answer to the others until all agree, two rounds at most, then the first who is there writes", () => {
+  const a = { seats: [0, 1, 2].map(() => ({ state: "waits" })), says: [] }, all = (k, round, agree = []) => a.says.push(...a.seats.flatMap((s, seat) => (s.state === "out" ? [] : [{ k, round, seat, text: "", ...(agree.includes(seat) ? { agrees: true } : {}) }])));
+  assert.deepEqual(council.next(a, 2), { k: "first", round: 1, seats: [0, 1, 2] });
+  all("first", 1);
+  assert.deepEqual(council.next(a, 2), { k: "reply", round: 2, seats: [0, 1, 2] });
+  assert.deepEqual(council.next(a, 2, true), { k: "answer", round: 2, seats: [0] });
+  all("reply", 2, [0, 1]);
+  assert.deepEqual(council.next(a, 2), { k: "reply", round: 3, seats: [0, 1, 2] });
+  a.seats[2].state = "out"; // the one who did not agree is gone
+  assert.deepEqual(council.next(a, 2), { k: "answer", round: 3, seats: [0] });
+  assert.deepEqual(council.unseen(a, 0).map((s) => s.seat), [1, 2]);
+  a.seats[0].state = "out";
+  assert.deepEqual(council.next(a, 2), { over: "few" });
+  assert.deepEqual(council.next(a, 1), { k: "answer", round: 3, seats: [1] });
+  assert.deepEqual(council.next({ seats: [{ state: "waits" }], says: [] }, 1), { k: "answer", round: 1, seats: [0] });
+  assert.deepEqual(council.readReply("**AGREE**\n\nOne more thing"), { text: "One more thing", agrees: true });
+  assert.deepEqual(council.readReply("AGREE with most of it, but"), { text: "AGREE with most of it, but" });
+});
+
+test("the cards: the council comes with Focus and nobody stands in for it; the user's own are made, changed, deleted; one that is off is not told of", async () => {
+  const own = path.join(main("flow/places").ownPlugins(), "expert"), draft = { name: "Мой юрист", about: "Contracts", words: "Read the small print.", members: [{ kind: "codex", model: "strongest", effort: "max" }], microskills: ["advise"] };
+  assert.equal(cards.saveExpert(draft), "");
+  assert.equal(cards.saveExpert({ ...draft, name: "Law & Order" }), "");
+  assert.deepEqual(cards.expertIds(), ["council", "expert", "law-order"]);
+  assert.match(cards.saveExpert({ ...draft, name: " " }), /name/);
+  assert.match(cards.saveExpert({ ...draft, members: [] }), /team/);
+  assert.match(cards.saveExpert({ ...draft, microskills: ["no-such"] }), /no-such/);
+  assert.match(cards.saveExpert({ ...draft, id: "council" }), /comes with Focus/);
+  assert.equal(cards.saveExpert({ ...draft, id: "law-order", name: "Law", members: [...draft.members, { kind: "claude", model: "gone-1" }] }), "");
+  const law = (await expertList()).find((x) => x.id === "law-order");
+  assert.deepEqual([law.name, law.on, law.builtin, law.seats[0], law.seats[1].missing, /1 of 2/.test(law.why)], ["Law", true, undefined, { kind: "codex", name: "GPT-9 Big", effort: "xhigh" }, "the model gone-1 is not offered now", true]);
+  fs.mkdirSync(path.join(own, "council"), { recursive: true });
+  fs.writeFileSync(path.join(own, "council", "EXPERT.md"), "I am the council now");
+  assert.doesNotMatch(cards.card("council").words, /I am/);
+  fs.rmSync(path.join(own, "council"), { recursive: true });
+  open("cards");
+  cards.switchExpert("council", false);
+  assert.match(await ask("cards"), /^Not asked: "council" is switched off[\s\S]*- expert: Мой юрист\. Contracts/);
+  assert.doesNotMatch(main("experts/expertCalls").expertWords(), /council/);
+  cards.switchExpert("council", true);
+  assert.match(main("experts/expertCalls").expertWords(), /There are: council - Council\. Three different/);
+  for (const id of ["expert", "law-order"]) assert.equal(await cards.deleteExpert(id), "");
+  assert.match(await cards.deleteExpert("council"), /comes with Focus/);
+  assert.equal(binned.length, 2);
+});
+
+test("all three answer: the one who asked gets it, nobody else; the programs may read and nothing more", async () => {
+  const t = open("ex1"), file = path.join(t.home, "plan.md");
+  fs.writeFileSync(file, "x");
+  does({ codex: { agree: false } });
+  assert.match(await ask("ex1", "Which way?", { files: ["plan.md"] }), /^Asked as #1: Council - Opus 9, GPT-9 Big, Gem Big\. It takes minutes/);
+  assert.equal(consults.waitsForAdvice(t.members[0]), true);
+  assert.match(await read("ex1", 1), /still thinking/);
+  await over("ex1", 1);
+  assert.deepEqual([...said("ex1", 1)].sort(), ["answer4:0", "first1:0", "first1:1", "first1:2", "reply2:0+", "reply2:1", "reply2:2+", "reply3:0+", "reply3:1", "reply3:2+"]);
+  assert.deepEqual(typed, [["m1", "[Focus experts] Council answered your question #1: read it with expert_answer(1)."]]);
+  assert.match(await read("ex1", 1, "m2"), /^You have no question #1/);
+  assert.match(await read("ex1", 1), /^Council, the answer to your question #1[^\n]*written by Opus 9[\s\S]*answer of claude$/);
+  const line = tabState("ex1").msgs.at(-1);
+  assert.deepEqual([line.from, line.text, line.quiet, line.consult], ["focus", "Council answered Claude John", true, 1]);
+  assert.equal(tabState("ex1").read.m2, line.n);
+  const all = called(), of = (kind, part) => all.filter((c) => c.kind === kind && c.part === part);
+  assert.ok(all.every((c) => c.cwd === fs.realpathSync(turn.room())));
+  // nobody sees the others before it has spoken; then their words come by Focus
+  for (const kind of ["claude", "codex", "gemini"]) assert.doesNotMatch(of(kind, "first")[0].text, /first of/);
+  assert.match(of("claude", "reply")[0].text, /=== GPT-9 Big ===\nfirst of codex\n[\s\S]*=== Gem Big ===\nfirst of gemini/);
+  assert.match(of("claude", "answer")[0].text, /reply of codex/);
+  assert.ok(of("claude", "first")[0].text.includes(file) && of("claude", "first")[0].text.includes("Which way?"));
+  for (const kind of ["claude", "codex", "gemini"]) assert.equal(of(kind, "reply")[0].old, of(kind, "first")[0].talk);
+  const claude = of("claude", "first")[0], after = (c, k) => c.args[c.args.indexOf(k) + 1], codex = of("codex", "reply")[0], gemini = of("gemini", "first")[0];
+  assert.deepEqual([after(claude, "--tools"), after(claude, "--permission-mode"), after(claude, "--permission-prompts"), after(claude, "--disallowedTools"), after(claude, "--model"), after(claude, "--effort")], ["Read,Glob,Grep,WebSearch,WebFetch", "dontAsk", "none", "mcp__*", "opus", "xhigh"]);
+  for (const k of ["--restricted", "--strict-mcp-config", "--disable-slash-commands"]) assert.ok(claude.args.includes(k));
+  assert.deepEqual([JSON.parse(claude.mcp), JSON.parse(claude.settings).disableAllHooks], [{ mcpServers: {} }, true]);
+  assert.match(claude.rules, /one of a council[\s\S]*=== advise ===/);
+  assert.deepEqual(codex.args.slice(0, 7), ["exec", "--sandbox", "read-only", "-C", turn.room(), "resume", "--json"]);
+  for (const k of ["--ignore-user-config", "--ignore-rules", "approval_policy=never", "sandbox_mode=read-only", "features.apps=false", "features.hooks=false", "features.multi_agent=false"]) assert.ok(codex.args.includes(k), k);
+  const set = JSON.parse(gemini.settings);
+  assert.deepEqual([set.permissions.ask, set.permissions.deny.includes("write_file(*)"), set.permissions.deny.includes("command(*)"), set.permissions.deny.includes("mcp(*)"), set.permissions.allow], [[], true, true, true, ["read_url(*)", `read_file(${t.home})`]]);
+  assert.match(gemini.hooks, /\/expert/);
+  for (const [name, ok] of [["read_file", true], ["search_web", true], ["run_command", false], ["write_file", false], ["ask_question", false], ["invoke_subagent", false], ["call_mcp_tool", false], ["read_resource", false], ["", false]])
+    assert.equal(turn.expertHook(JSON.stringify({ toolCall: { name } })) === "{}", ok, name);
+});
+
+test("the same experts go on with their conversations at the next question; one that is lost is told all of it; let go, they begin anew", async () => {
+  const first = asked("ex1", 1), t = tabs.get("ex1");
+  does({ gemini: { lost: true } });
+  await ask("ex1", "And then?");
+  await over("ex1", 2);
+  assert.equal(asked("ex1", 2).state, "done", asked("ex1", 2).why);
+  const all = called();
+  assert.ok(all.filter((c) => c.kind === "claude").every((c) => c.old) && all.filter((c) => c.kind === "codex").every((c) => c.old));
+  const told = all.find((c) => c.kind === "gemini" && !c.old);
+  assert.match(told.text, /question #1, asked earlier ===\nWhich way\?[\s\S]*answer of claude[\s\S]*QUESTION #2\n\nAnd then\?/);
+  assert.equal(first.no, 1);
+  assert.match(await expertCall("ex1", { action: "expert_release", agent: "m1", name: "council" }), /let go/);
+  does({});
+  await ask("ex1", "Anew");
+  await over("ex1", 3);
+  assert.ok(called().filter((c) => c.part === "first").every((c) => !c.old && !/asked earlier/.test(c.text)));
+  assert.equal(consults.consultsOf("ex1").length, 2);
+  // the one who asked begins a new conversation: that one knows nothing of the question, its experts are let go
+  t.members[0].session = "another";
+  consults.sweep();
+  assert.ok(consults.consultsOf("ex1").every((c) => c.gone));
+  assert.match(await read("ex1", 3), /^You have no question #3/);
+});
+
+test("one that does not answer in time is gone on without, and named", async () => {
+  open("ex2");
+  does({ codex: { hang: "first" } });
+  const { TIMES } = consults, was = TIMES.turn;
+  TIMES.turn = 2500;
+  await ask("ex2");
+  await over("ex2", 1);
+  TIMES.turn = was;
+  assert.deepEqual([asked("ex2", 1).state, asked("ex2", 1).seats[1].state, asked("ex2", 1).seats[1].why], ["done", "out", "no answer within 1 min"]);
+  assert.match(await read("ex2", 1), /Without: GPT-9 Big \(no answer within 1 min\)/);
+  assert.ok(called().flatMap((c) => c.pids).every((p) => !lives(p)), "its program and what it started are gone");
+});
+
+test("the first one drops out: the next one writes the answer; with fewer than needed there is none, and the one who asked hears why", async () => {
+  open("ex3");
+  does({ claude: { fail: "answer" } });
+  await ask("ex3");
+  await over("ex3", 1);
+  assert.match(await read("ex3", 1), /written by GPT-9 Big[\s\S]*Without: Opus 9 \(You've hit your limit\)[\s\S]*answer of codex$/);
+  does({ claude: { fail: "first" }, gemini: { fail: "first" } });
+  await ask("ex3");
+  await over("ex3", 2);
+  assert.equal(asked("ex3", 2).state, "failed");
+  assert.deepEqual(typed.map((x) => x[0]), ["m1"]);
+  assert.match(typed[0][1], /#2 to Council came to nothing: 1 of 3 can take part, at least 2 are needed \(Opus 9: You've hit your limit; Gem Big: You've hit your limit\)\. Decide on your own/);
+  const gone = EXE.gemini, gone2 = EXE.codex;
+  EXE.gemini = EXE.codex = undefined;
+  assert.match(await ask("ex3"), /^Not asked: 1 of 3/);
+  EXE.gemini = gone; EXE.codex = gone2;
+});
+
+test("stopped by the user in the middle of a round: every program is gone, one word to the one who asked; the next question of the tab waited and goes on", async () => {
+  open("ex4");
+  does({ claude: { hang: "reply" }, codex: { hang: "reply" }, gemini: { hang: "reply" } });
+  await ask("ex4");
+  assert.match(await ask("ex4", "The next one"), /this one waits for its turn/);
+  await until(() => called().filter((c) => c.part === "reply").length === 3, "all three are at their answers");
+  const pids = called().flatMap((c) => c.pids);
+  assert.equal(pids.filter(lives).length, 6);
+  fs.writeFileSync(plan, "{}");
+  consults.stopConsult("ex4", 1);
+  await until(() => !pids.some(lives), "all are gone");
+  assert.deepEqual([asked("ex4", 1).state, asked("ex4", 1).why], ["stopped", "stopped by the user"]);
+  await over("ex4", 2);
+  assert.equal(asked("ex4", 2).state, "done");
+  consults.sweep();
+  assert.equal(typed.filter((x) => /#1/.test(x[1])).length, 1);
+  assert.match(await read("ex4", 1), /it was stopped: stopped by the user/);
+});
+
+test("Focus is closed in the middle: the programs go, the next start says it was interrupted and does not begin again; an answer nobody heard is told then", async () => {
+  const t = open("ex5"), again = () => { consults.consultsClosed("ex5", true); consults.wakeConsults(t); consults.sweep(); };
+  does({ claude: { hang: "first" } });
+  await ask("ex5");
+  await until(() => called().length === 3, "all three have begun");
+  const pids = called().flatMap((c) => c.pids);
+  does({});
+  again();
+  await until(() => !pids.some(lives), "all are gone");
+  assert.deepEqual([asked("ex5", 1).state, typed.length, called().length], ["failed", 1, 0]);
+  assert.match(typed[0][1], /#1 to Council came to nothing: interrupted/);
+  // answered while the one who asked was away
+  t.members[0].up = false;
+  await ask("ex5");
+  await over("ex5", 2);
+  assert.equal(typed.length, 1);
+  again();
+  assert.equal(typed.length, 1);
+  t.members[0].up = true;
+  consults.sweep();
+  assert.match(typed[1][1], /answered your question #2/);
+  consults.sweep();
+  again();
+  assert.equal(typed.length, 2, "once and no more");
+  assert.match(await read("ex5", 2), /answer of claude$/);
+});
+
+test("the rules of a Gemini with the experts in them are not cut", () => {
+  const t = addTab("ex6", [["m1", "gemini", "Eve"], ["m2", "claude", "John"], ["m3", "codex", "Ann"]]);
+  const rules = main("members/agentRules").rulesFor(t.members[0], true);
+  assert.match(rules, /EXPERTS: /);
+  assert.ok(Buffer.byteLength(rules) < 24_000);
+});
