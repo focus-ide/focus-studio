@@ -38,16 +38,26 @@ export class FlowExperts {
 
   /** What is drawn is a run, not the scheme alone. */
   private run = false;
+  /** Why each of its team does not take part; no: in this question. */
+  private outOf(x: FlowExpert, no?: number): (string | undefined)[] {
+    const asked = no === undefined ? undefined : this.talks?.find(no)?.a;
+    if (!asked || asked.seats.length !== x.seats.length) return x.seats.map((s) => s.missing);
+    this.outs.set(no!, asked.seats.filter((s) => s.state === "out").length);
+    return asked.seats.map((s) => (s.state === "out" ? s.why ?? "?" : undefined));
+  }
+  /** How many had dropped out of the questions that are drawn; fell: more have since, the drawing has to be made anew. */
+  private outs = new Map<number, number>();
+  fell(): boolean { return [...this.outs].some(([no, n]) => (this.talks?.find(no)?.a.seats.filter((s) => s.state === "out").length ?? n) !== n); }
   /** Who of its team does not take part: in this question, or if it were asked now. */
   without(x: FlowExpert, no?: number): HTMLElement[] {
-    const asked = no === undefined ? undefined : this.talks?.find(no)?.a, out = asked ? asked.seats.flatMap((s) => (s.state === "out" ? [{ name: s.name, why: s.why }] : [])) : x.seats.flatMap((s) => (s.missing ? [{ name: s.name, why: s.missing }] : []));
+    const out = this.outOf(x, no).flatMap((why, i) => (why === undefined ? [] : [{ name: x.seats[i]?.name ?? "?", why }]));
     if (!out.length) return [];
     const el = h("div", "flow-xwithout", t("flow.xWithout", { who: out.map((s) => s.name).join(", ") }));
-    el.title = out.map((s) => `${s.name}: ${s.why ?? "?"}`).join("\n");
+    el.title = out.map((s) => `${s.name}: ${s.why}`).join("\n");
     return [el];
   }
   /** Everything is drawn anew. */
-  begin(run: boolean) { this.lines = []; this.run = run; }
+  begin(run: boolean) { this.lines = []; this.outs.clear(); this.run = run; }
   tick() { this.lines = this.lines.filter((x) => x.el.isConnected); for (const { el, no, brief } of this.lines) { const text = this.told(no, brief); if (text !== el.textContent) el.textContent = text; } }
   private told(no: number, brief: boolean): string { const a = this.talks?.find(no)?.a; return !a || a.state !== "thinking" ? t("flow.xWait") : `${brief ? "" : `${t("flow.xThink")} · `}${took(Date.now() - (a.startedAt ?? a.at))}`; }
   /** How it stands with a question that is open; a click shows the consultation. */
@@ -60,7 +70,7 @@ export class FlowExperts {
     return el;
   }
   private opens(el: HTMLElement, no: number) { el.addEventListener("click", (e) => { e.stopPropagation(); this.talks?.open(no); }); }
-  discs(x: FlowExpert): HTMLElement[] { return x.seats.slice(0, 5).map((s) => { const d = aiDisc({ kind: s.kind, tint: 0 }, s.name); d.classList.toggle("out", !!s.missing); return d; }); }
+  discs(x: FlowExpert, no?: number): HTMLElement[] { const out = this.outOf(x, no); return x.seats.slice(0, 5).map((s, i) => { const d = aiDisc({ kind: s.kind, tint: 0 }, s.name); d.classList.toggle("out", out[i] !== undefined); return d; }); }
 
   /** Why it cannot be asked, and what the user can do about it. */
   mends(expert: string, x: FlowExpert): HTMLElement[] {
@@ -124,7 +134,7 @@ export class FlowExperts {
     const cards = [...links].map(([expert, own]) => {
       const x = all[expert] ?? { id: expert, name: expert, about: "", seats: [], state: "none" as const }, bad = x.state !== "ok", el = h("div", `flow-xp${bad ? " bad" : ""}`), top = h("div", "flow-xtop"), name = h("div", "flow-xname"), hers = asked.filter((y) => y.expert === expert), open = running ? hers.filter((y) => y.state === "asked") : [];
       name.append(h("b", "", x.name), h("small", "", this.kicker(x)), ...this.instead(expert, x));
-      if (!bad) { const d = h("div", "flow-xdiscs"); d.append(...this.discs(x)); top.append(d); }
+      if (!bad) { const d = h("div", "flow-xdiscs"); d.append(...this.discs(x, open.at(-1)?.no)); top.append(d); }
       top.append(name);
       el.append(top, ...(bad ? this.mends(expert, x) : [...open.map((y) => this.going(y.no)), ...this.without(x, open.at(-1)?.no)]));
       if (!bad && !open.length && hers.length) el.append(h("div", "flow-xwhy", t("flow.xAsks", { n: hers.length })));
