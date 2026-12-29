@@ -1,0 +1,4 @@
+{
+  "en": { "name": "Code review", "about": "Is an edit safe to merge: lost behaviour, older versions, stored data; only faults that can be shown" },
+  "ru": { "name": "Ревью кода", "about": "Безопасно ли принять правку: потерянное поведение, старые версии, сохранённые данные; только ошибки, которые можно показать" }
+}
