@@ -459,7 +459,7 @@ test("a run works in the project and the branch it began in, wherever the tab lo
   fs.writeFileSync(path.join(repo("one"), "where.js"), "setTimeout(() => {}, 5000)");
   const l2 = await run.startRun(t, "Where", "m1", { text: "y", files: [] }), { commandIn } = main("git/commandsAt");
   await until(() => commandIn([repo("one")]));
-  assert.deepEqual([l2.place.branch, commandIn([repo("one")]).what, commandIn([repo("two")]), (await main("git/mainMove").takeMain(t, repo("one"), "main", undefined, async () => {})).message.slice(0, 85)], ["other", "Workflow (runs)", undefined, "The main folder's branch cannot be switched: Workflow (runs) of the tab “Where: x” is"]);
+  assert.deepEqual([l2.place.branch, commandIn([repo("one")]).what, commandIn([repo("two")]), (({ what, cmd, title }) => ({ what, cmd, title }))((await main("git/mainMove").takeMain(t, repo("one"), "main", undefined, async () => {})).now.wait)], ["other", "Workflow (runs)", undefined, { what: "step", cmd: "Workflow (runs)", title: "Where: x" }]);
   run.stopRun("t2p");
   await until(() => !commandIn([repo("one")]));
 });
@@ -1587,6 +1587,20 @@ const row = (n) => `  const w = block.ai("claude", { name: "Author", prompt: "w"
   let last = w, p = block.parcel("Made");
   for (let i = 1; i <= ${n}; i++) { const c = block.ai("codex", { name: "Checker " + i, prompt: "c" }).does("checks " + i); block.arrow(last, c, p); block.arrow(c, w, block.parcel("Faults " + i), { rounds: 2, then: u }); last = c; p = block.parcel("Fine " + i); }
   block.arrow(last, u, p); block.arrow(u, block.end, block.parcel("Accepted"));`;
+
+test("ways back: all that comes back to one step is one road, roads beside each other or end to end have different numbers, whatever is folded", async () => {
+  const { roadsOf } = await import("../out/window/flow/flowScene.js");
+  const b = scheme(`  const steps = [1, 2, 3, 4, 5].map((i) => block.ai("codex", { name: "One " + i, prompt: "p" }).does("step " + i)), u = block.person.does("Decide");
+  block.arrow(block.start, steps[0], block.input("Task"));
+  steps.slice(1).forEach((x, i) => block.arrow(steps[i], x, block.parcel("On " + i)));
+  block.arrow(steps[4], u, block.parcel("Last"));
+  const back = (from, to, name) => block.arrow(from, to, block.parcel(name), from === u ? {} : { rounds: 2, then: u });
+  back(steps[1], steps[0], "To one"); back(steps[2], steps[1], "To two"); back(steps[4], steps[3], "To four"); back(u, steps[1], "To two again"); back(u, steps[0], "To one again");
+  block.arrow(u, block.end, block.parcel("Accepted"));`);
+  assert.deepEqual(errors(b), []);
+  const roads = roadsOf(b.scheme), of = (name) => roads.get(b.scheme.arrows.find((a) => a.parcel === name).id);
+  assert.deepEqual(["To one", "To one again", "To two", "To two again", "To four", "Last"].map(of), [0, 0, 1, 1, 2, undefined]);
+});
 
 test("the drawing: no name covers a step or another name, no line goes through a step, what goes aside has its name on its own line, beside the step that gives", async () => {
   for (const [body, abreast] of [[EIGHT, 2], [EIGHT, 3], [EIGHT, 4], [row(7), 2], [row(2), 2], [STAGED, 2]]) {
