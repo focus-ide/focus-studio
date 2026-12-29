@@ -5,6 +5,7 @@ import type { MemberKind } from "../../tabTypes";
 import { tabState } from "../chat/chatState";
 import { guideDir } from "../core/paths";
 import { versionsOn } from "../core/settings";
+import { expertWords } from "../experts/expertCalls";
 import { placeLine } from "../tabs/tabPlace";
 import { fullName, type Member, othersOf } from "../tabs/tabs";
 import { templateWords } from "../tabs/templates";
@@ -170,6 +171,7 @@ export function rulesFor(m: Member, goesOn: boolean): string {
     "MICROSKILLS: Focus brings along short instructions in a craft: some for the one who leads a work of that kind (its stages, whom to seat, which microskill to give to whom), the others for those who make and check. When you get a task, look " +
     "first whether there is one for leading such work: microskill_help() lists them, a line each. If so, read it (microskill_help(name)) before you write the scheme. The others you hand to the participants, each what its work needs: " +
     ".does(\"...\", { microskills: [\"name\"] }) - Focus puts the whole text into their calls and the user sees them on the scheme; you need not read them, the line about each says what it is for.",
+    ...[expertWords()].filter(Boolean),
     "TEMPLATES: a template is what a tab begins with: which frames stand where, a workflow, the AIs and the words to them; the user picks one with \"+\" -> \"Templates\". " +
     "template_save(name, about, words) keeps this tab as one, at the user's word only." + templateWords(tabState(m.tab.id)),
     "OTHER TABS: open_chat opens a new tab whose chat starts with your message, send_to_tab writes into another tab's chat - only " +

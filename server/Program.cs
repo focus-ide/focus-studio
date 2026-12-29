@@ -36,6 +36,7 @@ builder.Services
     .WithTools<FlowTools>()
     .WithTools<TemplateTools>()
     .WithTools<ToolTools>()
+    .WithTools<ExpertTools>()
     // A participant of a workflow has two tools of its own, the AIs of the chat have the rest.
     // A tab whose branch folder was switched to another branch outside Focus: every tool answer ends with the warning
     // (open_branch, use_project and jump_here are the ways out, their answers say what happens).

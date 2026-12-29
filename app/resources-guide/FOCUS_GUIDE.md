@@ -993,6 +993,26 @@ Short instructions in a craft that come with Focus: how one kind of work is done
 - **The user's own** lie in `%APPDATA%\Focus\plugins\microskill\` (macOS: `~/Library/Application Support/Focus/plugins/microskill/`), a folder for each with `MICROSKILL.md` in it; those of one scheme in `microskills/` of the scheme's folder. One of the same name goes
   before that of Focus. A template takes along those its workflow uses. How they are written: "Microskills" in `WORKFLOW.md`.
 
+## Experts
+
+Strong AIs that give advice. An AI of the chat asks an expert at a fork that matters (a plan before it is built, a choice that is dear to undo, a problem that does not give in), or when the user tells it to; the expert's AIs read, think and give one
+answer. They change nothing.
+
+- **The Council** comes with Focus: the strongest Claude, ChatGPT and Gemini. Each thinks alone first and does not see the others; then Focus gives each the words of the others and they answer them, one round, or two while they do not all agree; the first
+  one writes the answer: the decision, why, what breaks, the first step, where they did not agree, what nobody checked. An expert may also be a single AI: it answers at once.
+- **What they may do**: read the tab's folder, the project it works in and the files named in the question, and the web. They have no terminal, no tools of Focus, none of the user's MCP servers and nothing to write with; nobody is ever asked for a permission,
+  what is not allowed is refused at once. Their programs run out of sight and end after each turn.
+- **It costs** several turns of several strong AIs from the user's usual limits, and minutes: a turn takes 10 at most, the whole 25. One consultation goes on in a tab at a time, two in the whole Focus, the others wait.
+- **When one cannot come** (its program is not installed or signed in, its limit is past the line of the autopause, its model is not offered, no answer in time) it goes on without it, and the answer names who was missing and why. For the Council two have to be
+  there to the end, else there is no answer and the AI that asked is told to decide by itself.
+- **The answer** goes only to the AI that asked: a line in its terminal wakes it. In the chat the user sees a line that it was answered, stopped or came to nothing.
+- **They remember** what the same AI asked them before, until it lets them go, begins a new conversation or leaves, or the tab is closed. Every AI that asks has a set of its own.
+- **After a restart of Focus** a consultation that was at work is over and does not begin again by itself; an answer that was ready is still handed over.
+- **The user's own** lie in `%APPDATA%\Focus\plugins\expert\` (macOS: `~/Library/Application Support/Focus/plugins/expert/`), a folder for each: `expert.json` (`{"id": "<the folder's name>", "v": 1, "least": 2, "microskills": ["advise"], "members":
+  [{"kind": "claude", "model": "strongest", "effort": "xhigh"}]}`; `kind`: claude, codex or gemini; `least`: how many have to be there to the end; up to five members), `EXPERT.md` (its instructions) and `texts.json` (`{"en": {"name": "…", "about": "…"}}`;
+  by `about` the AIs choose whom to ask). One that comes with Focus can be switched off, not changed.
+- What was asked and said is kept in `.duo/experts` of the tab's folder, the last 50 questions. The participants of a workflow cannot ask experts.
+
 ## Precise tools
 
 Tools that come with Focus and measure what neither an AI nor the user sees surely, or make what has to come out the same every time. An AI calls them by name (`tool_help`, `tool_run`), a workflow in a square
@@ -1121,6 +1141,11 @@ Precise tools (see "Precise tools"), for the AIs of the chat and the participant
 
 Microskills (see "Microskills"), for the AIs of the chat:
 - `microskill_help(name?)` — which there are, a line each, those for the one who leads first; with a name: its text.
+
+Experts (see "Experts"), for the AIs of the chat:
+- `expert_help(name?)` — who can be asked now, who cannot and why; with a name: who thinks in it, its instructions.
+- `ask_expert(expert, question, files?)` — ask one; answers at once with the number of the question, a line in the terminal wakes the caller when it is over.
+- `expert_answer(number)` — the answer, for the one who asked only. `release_expert(expert)` — let it go: it forgets, a question it is at is stopped.
 
 Other tabs:
 - `add_ai(kinds, request)` — AIs join this tab: `kinds` — one entry for each (`claude`, `codex`, `gemini`), `request` — the user's

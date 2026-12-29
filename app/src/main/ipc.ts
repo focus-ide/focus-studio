@@ -9,6 +9,7 @@ import { registerChatPauseIpc } from "./chat/chatReading";
 import { registerSettingsIpc } from "./core/settings";
 import { registerLanguageIpc } from "./core/strings";
 import { registerUpdateIpc } from "./core/updates";
+import { registerExpertsIpc } from "./experts/expertIpc";
 import { registerFlowIpc } from "./flow/flowIpc";
 import { registerFetchIpc } from "./git/gitFetch";
 import { registerGitPanelIpc } from "./git/gitPanel";
@@ -63,6 +64,7 @@ export function registerIpc(project: string | undefined) {
   registerTeamsIpc();
   registerTemplateIpc();
   registerFlowIpc();
+  registerExpertsIpc();
   registerVersionsIpc();
 
   registerMemberIpc();

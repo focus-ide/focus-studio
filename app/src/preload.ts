@@ -211,6 +211,16 @@ contextBridge.exposeInMainWorld("focusApi", {
   grabKeyGet: () => ipcRenderer.invoke("grab-key-get"),
   grabKeySet: (k: string) => ipcRenderer.invoke("grab-key-set", k),
   onGrabKey: (cb: (held: boolean) => void) => ipcRenderer.on("grab-key", (_e, held) => cb(held === true)),
+  // the experts: the page in the settings, the consultations of a tab (expertTypes.ts)
+  expertsGet: () => ipcRenderer.invoke("experts-get"),
+  onExperts: (cb: (list: unknown) => void) => ipcRenderer.on("experts", (_e, list) => cb(list)),
+  expertSwitch: (id: string, on: boolean) => ipcRenderer.invoke("expert-switch", id, on),
+  expertSave: (x: unknown) => ipcRenderer.invoke("expert-save", x),
+  expertDelete: (id: string) => ipcRenderer.invoke("expert-delete", id),
+  microskillsGet: () => ipcRenderer.invoke("microskills-get"),
+  consultsGet: (tab: string) => ipcRenderer.invoke("consults-get", tab),
+  onConsults: (cb: (tab: string, list: unknown) => void) => ipcRenderer.on("consults", (_e, tab, list) => cb(tab, list)),
+  consultStop: (tab: string, no: number) => ipcRenderer.invoke("consult-stop", tab, no),
   // the tab's workflow: what its frame shows (FlowShot), the user's answer at their square ("" or why it was not taken)
   flowGet: (id: string, seen: boolean) => ipcRenderer.invoke("flow-get", id, seen),
   flowGive: (id: string, call: number, a: unknown) => ipcRenderer.invoke("flow-give", id, call, a),
