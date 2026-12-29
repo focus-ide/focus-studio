@@ -132,6 +132,8 @@ const orm = (metal) => () => { const g = grain(N, 9); return png(N, N, (x, y) =>
 const seam = () => { const g = grain(N, 4); return png(N, N, (x, y) => [clamp(40 + (x / N) * 180 + g(x, y) * 20), 90, 90]); };
 const seamless = () => { const g = grain(N, 4); return png(N, N, (x, y) => [clamp(120 + 40 * Math.sin((x / N) * Math.PI * 6) + 30 * Math.cos((y / N) * Math.PI * 4) + g(x, y) * 30), 90, 90]); };
 const normalModel = (pic) => model(sheetOf(), [{ normal: 0 }], [pic]);
+/** Two halves of a board in one mesh, cut apart in the layout; across: the second one lies on its side there. */
+const halves = (across) => { const l = quad([-1, 0, 0, 1], 0, [0.05, 0.05, 0.45, 0.45]), r = quad([0, 0, 1, 1], 0, [0.55, 0.05, 0.95, 0.45]); return [{ name: "board", positions: [...l.positions, ...r.positions], uvs: [...l.uvs, ...(across ? [0.95, 0.45, 0.95, 0.05, 0.55, 0.05, 0.55, 0.45] : r.uvs)], indices: [...l.indices, ...r.indices.map((i) => i + 4)] }]; };
 const one = (name, make, expect, set) => ({ name, make, ...(set ? { set } : {}), expect });
 const CLAMP = 33071;
 /** A strip repeated along u only: its texture meets itself left to right (or not), its top and bottom differ. */
@@ -169,6 +171,10 @@ export default [
   one("a plank touching the edge of a repeating texture", textured([{ ...quad([-1, -0.25, 1, 0.25], 0, [0, 0.4, 0.8, 0.6]), name: "plank" }]), { verdict: "fault", finds: { padding: 1 } }),
   one("a tube laid round the whole width, its seam across the repeat", textured(tube()), { verdict: "clean" }),
   one("the same eight points, shown at 64", textured(apart(8)), { verdict: "fault", finds: { padding: 1 } }, { size: 64 }),
+  one("a cut in sight, nobody asked", textured(halves()), { verdict: "clean" }),
+  one("a cut in sight", textured(halves()), { verdict: "look", finds: { sight: 1 } }, { preset: "cuts" }),
+  one("the same cut on a thing that looks the other way", textured(halves()), { verdict: "clean" }, { preset: "cuts", front: "-z" }),
+  one("a cut at which the pattern turns by a right angle", textured(halves(true)), { verdict: "look", finds: { sight: 1, turned: 1 } }, { preset: "cuts" }),
   one("metal flat in its channel", model(cube(cells()), [{ base: 0, orm: 1 }], [clean(), orm(false)()]), { verdict: "look", finds: { channels: 1 } }),
   one("roughness and metal both drawn", model(cube(cells()), [{ base: 0, orm: 1 }], [clean(), orm(true)()]), { verdict: "clean" }),
   one("a blending material whose alpha is all opaque", textured(cube(cells()), clean, { alpha: "BLEND" }), { verdict: "look", finds: { channels: 1 } }),

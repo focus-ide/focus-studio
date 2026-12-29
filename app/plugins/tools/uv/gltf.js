@@ -47,6 +47,16 @@ function times(a, b) {
   return o;
 }
 
+/** Normals as they stand in the world: by the matrix that keeps them square to a surface that is drawn out. */
+function turned(raw, m) {
+  const c = [m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8], m[2] * m[9] - m[1] * m[10], m[0] * m[10] - m[2] * m[8], m[1] * m[8] - m[0] * m[9], m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4]], out = new Float32Array(raw.length), side = m[0] * c[0] + m[1] * c[1] + m[2] * c[2] < 0 ? -1 : 1;
+  for (let k = 0; k < raw.length; k += 3) {
+    const v = [0, 1, 2].map((r) => side * (c[r] * raw[k] + c[3 + r] * raw[k + 1] + c[6 + r] * raw[k + 2])), l = Math.hypot(...v) || 1;
+    for (let r = 0; r < 3; r++) out[k + r] = v[r] / l;
+  }
+  return out;
+}
+
 function primitive(doc, buffers, p, m, name) {
   if ((p.mode ?? 4) !== 4 || p.attributes.POSITION === undefined) return null;
   const raw = accessor(doc, buffers, p.attributes.POSITION), pos = new Float64Array(raw.length);
@@ -54,7 +64,7 @@ function primitive(doc, buffers, p, m, name) {
   const uvs = {};
   for (const key of Object.keys(p.attributes)) if (key.startsWith("TEXCOORD_")) uvs[+key.slice(9)] = accessor(doc, buffers, p.attributes[key]);
   const index = p.indices === undefined ? Float64Array.from({ length: raw.length / 3 }, (_v, k) => k) : accessor(doc, buffers, p.indices);
-  return { name, pos, uvs, index: Uint32Array.from(index), material: p.material ?? -1 };
+  return { name, pos, uvs, index: Uint32Array.from(index), material: p.material ?? -1, ...(p.attributes.NORMAL === undefined ? {} : { normals: turned(accessor(doc, buffers, p.attributes.NORMAL), m) }) };
 }
 
 function parts(doc, buffers) {

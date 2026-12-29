@@ -67,6 +67,38 @@ export function ball(n, bumps = 0.2, size = 1) {
   return { name: "ball", positions, normals, uvs, indices };
 }
 
+/** A smooth thing that a line of points (r, y) makes when it goes round the axis in n steps, wide: so many times wider from front to back; a point with r = 0 is one place. closed: the line ends where it began. */
+function lathe(name, line, n, wide = 1, closed = false) {
+  const at = [], tris = [], rows = line.map(([r, y]) => { const first = at.length; for (let i = 0; i < (r ? n : 1); i++) { const a = (i / n) * 2 * Math.PI; at.push([r * Math.sin(a), y, r * wide * Math.cos(a)]); } return (i) => first + (r ? i % n : 0); });
+  rows.forEach((up, k) => {
+    const low = rows[k + 1] ?? (closed ? rows[0] : undefined);
+    if (low) for (let i = 0; i < n; i++) { const [a, b, c, d] = [up(i), low(i), low(i + 1), up(i + 1)]; if (b !== c) tris.push([a, b, c]); if (a !== d) tris.push([a, c, d]); }
+  });
+  return smooth(name, at, tris);
+}
+/** A hat of one piece of felt with a round crown and a brim. */
+export const hat = () => glb([lathe("hat", [[0, 0.125], [0.03, 0.122], [0.055, 0.112], [0.07, 0.092], [0.078, 0.06], [0.082, 0.03], [0.085, 0.006], [0.09, 0.002], [0.115, 0.001], [0.145, 0.003], [0.17, 0.008], [0.171, 0.006], [0.17, 0.004], [0.145, 0], [0.115, -0.002], [0.085, -0.002]], 32, 1.18)]);
+/** The edges of the hat's crown that run down its front, as both their ends. */
+export const forehead = [[0.03, 0.122], [0.055, 0.112], [0.07, 0.092], [0.078, 0.06], [0.082, 0.03], [0.085, 0.006]].flatMap(([r, y], i, l) => (i ? [0, l[i - 1][1], l[i - 1][0] * 1.18, 0, y, r * 1.18] : []));
+/** A ring as thick as a finger, that stands upright. */
+export const hoop = () => altered(glb([lathe("hoop", Array.from({ length: 8 }, (_v, i) => { const a = (-i / 8) * 2 * Math.PI; return [0.1 + 0.02 * Math.cos(a), 0.02 * Math.sin(a)]; }), 40, 1, true)]), (doc) => { doc.nodes[0].rotation = [Math.SQRT1_2, 0, 0, Math.SQRT1_2]; });
+/** An open pipe, a little narrower above by lean, laid as the flat piece it is, which is cut in front. */
+export function pipe(lean = 0, n = 24) {
+  const m = { name: "pipe", positions: [], normals: [], uvs: [], indices: [] }, sector = 2 * Math.PI * lean, far = lean ? 0.1 / lean : 0;
+  for (let j = 0; j <= 4; j++) for (let i = 0; i <= n; i++) {
+    const a = (i / n) * 2 * Math.PI, s = j / 8, r = 0.1 - s * lean, b = (i / n - 0.5) * sector, y = s * Math.sqrt(1 - lean * lean);
+    m.positions.push(r * Math.sin(i % n ? a : 0), y, r * Math.cos(i % n ? a : 0)); m.normals.push(Math.sin(i % n ? a : 0), 0, Math.cos(i % n ? a : 0));
+    m.uvs.push(...(lean ? [0.5 + (far - s) * Math.sin(b) * 0.7, 0.05 + (far - s) * Math.cos(b) * 0.7 - (far - 0.5) * Math.cos(sector / 2) * 0.7] : [0.05 + (i / n) * 0.2 * Math.PI * 1.3, 0.9 - s * 1.3]));
+    const k = j * (n + 1) + i;
+    if (i < n && j < 4) m.indices.push(k, k + 1, k + n + 2, k, k + n + 2, k + n + 1);
+  }
+  return glb([m]);
+}
+/** The upright edges of the pipe where it was cut (front) or across from there, as both their ends. */
+export const upright = (z) => Array.from({ length: 4 }, (_v, j) => [0, j / 8, z * 0.1, 0, (j + 1) / 8, z * 0.1]).flat();
+/** Two halves of a board, the grain of the second across that of the first. */
+export const board = () => glb([(() => { const [a, b] = [plate("a", [0, 0, 0.5, 0.5], [0.05, 0.05, 0.4, 0.4]), plate("b", [0.5, 0, 0.5, 0.5], [0.55, 0.05, 0.4, 0.4])]; return { name: "board", positions: [...a.positions, ...b.positions], normals: [...a.normals, ...b.normals], uvs: [...a.uvs, 0.95, 0.05, 0.95, 0.45, 0.55, 0.45, 0.55, 0.05], indices: [...a.indices, ...b.indices.map((i) => i + 4)] }; })()]);
+
 /** With a skin, a morph target of which only some numbers are written, colours, tangents, a second UV set and a movement. */
 export function rich() {
   const m = ball(12), n = m.positions.length / 3, joints = [], weights = [];

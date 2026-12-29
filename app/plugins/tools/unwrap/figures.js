@@ -3,7 +3,7 @@
 import { blobs, cover, gaps, groups, join, shape, stray, touching, unpair, wrapped } from "../uv/layout.js";
 import { bodies } from "./charts.js";
 import { box } from "./plane.js";
-import { before, MANY, mesh, next, sharpness, weld } from "./surface.js";
+import { before, CUT, MANY, mesh, next, sharpness, weld } from "./surface.js";
 
 /** A triangle of less than this, in points of the texture by points, is nothing: its corners are written as one. */
 const NOTHING = 1e-7;
@@ -52,7 +52,7 @@ export function figures(S, size, { skew = 2, px = 4, aside = false, together = f
   // a face with an area on the surface and none in the texture gets no paint, however small it is (one that is nothing but the rounding of its numbers aside)
   const gone = F.area.map((_a, t) => (real(t) && F.dens[t] ** 2 * F.area[t] < NOTHING ? 1 : 0)), marked = (when) => F.skew.map((k, t) => (F.area[t] > 0 && !gone[t] && when(t, k) ? 1 : 0)), sum = (g, f) => g.tris.reduce((s, t) => s + f(t), 0);
   return {
-    F, C, side, scale, aside: skip.size,
+    F, C, side, scale, island, aside: skip.size,
     taken: (taken / side / side) * 100, islands: list.size, seams: seams(S), stretch: even / all, area: all,
     // weight: the share of the surface, each place as often as it is over the limit: a small place that is drawn out sixty times is no small thing
     stretched: groups(S, marked((_t, k) => k > skew), F.area).map((g) => ({ ...g, weight: (sum(g, (t) => F.area[t] * Math.min(F.skew[t] / skew, MANY)) / all) * 100 })),
@@ -61,6 +61,18 @@ export function figures(S, size, { skew = 2, px = 4, aside = false, together = f
     over: blobs(stray(C, together ? SAME : 101), side, side).filter((b) => b.cells.length >= least), same: together ? [...C.pairs].filter(([key, n]) => { const [a, b] = unpair(key); return n >= (SAME / 100) * Math.max(C.area[a], C.area[b]); }).length : 0,
     close: gaps(C, px * scale, [true, true], touching(C), wrapped(flat, island)).map((g) => ({ ...g, gap: g.gap / scale })).sort((a, b) => a.gap - b.gap),
   };
+}
+
+/** What was said of edges (m.mark, surface.js) and did not come so: { cut, keep }: each { n, long, point, uv } or undefined. m as in uncut(). */
+export function unheard(m) {
+  const out = {};
+  for (const b of bodies(m)) for (const e of mesh(b).edges) {
+    const corner = (k) => m.index[b.faces[(k / 3) | 0] * 3 + (k % 3)], one = (k, q) => Math.abs(m.uv[corner(k) * 2] - m.uv[corner(q) * 2]) + Math.abs(m.uv[corner(k) * 2 + 1] - m.uv[corner(q) * 2 + 1]) < 1e-6, whole = one(e.k, e.q) && one(next(e.k), before(e.q));
+    if (!e.mark || (e.mark === CUT) !== whole) continue;
+    const l = out[e.mark === CUT ? "cut" : "keep"] ??= { n: 0, long: 0, point: [0, 1, 2].map((c) => m.pos[corner(e.k) * 3 + c]), uv: [m.uv[corner(e.k) * 2], m.uv[corner(e.k) * 2 + 1]] };
+    l.n++; l.long += e.long * b.grow;
+  }
+  return out;
 }
 
 /** Edges of a mesh as it stands that have to be cut (surface.js, sharpness) and run through a piece: { n, long, point, uv }; undefined: there is none. m: { pos, index, normals?, uv }. A triangle less than a point wide aside: there is no

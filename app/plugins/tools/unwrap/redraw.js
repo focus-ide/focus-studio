@@ -3,7 +3,7 @@ import { taken } from "./charts.js";
 import { counted, runs } from "./join.js";
 import { box, onto, SLACK } from "./plane.js";
 import { queue } from "./queue.js";
-import { flatten, folds, laid, mesh, next, spot, strain } from "./surface.js";
+import { flatten, folds, KEEP, laid, mesh, next, runs as pattern, spot, strain } from "./surface.js";
 
 /** What a full right angle in a cut costs, in edges like the one that comes after it, and what an edge costs that nobody sees, beside one that all see: 1.5. */
 const TURN = 2, HIDDEN = 0.5;
@@ -11,6 +11,8 @@ const TURN = 2, HIDDEN = 0.5;
 const GAIN = 0.98;
 /** So many triangles are laid flat in tries for each triangle of a body at most (as in join.js: a count, no time). */
 const TRIES = 8;
+/** As in join.js: on so much of a piece its pattern may run askew. */
+const ASKEW = 0.05;
 
 /** m: the body, L: its layout (charts.js), it comes back changed. */
 export function redraw(m, L, how) {
@@ -54,7 +56,7 @@ function lies(p, how) {
   if (strain(p).mean - 1 > (how.mean - 1) * 2.5) return false; // (far from it: more turns would not help)
   flatten(p, 9);
   const { mean, bad } = strain(p);
-  return mean - 1 <= (how.mean - 1) * SLACK && bad <= 0.02 * SLACK && box(p.uv).long <= how.side && !folds(p, how.fine);
+  return mean - 1 <= (how.mean - 1) * SLACK && bad <= 0.02 * SLACK && box(p.uv).long <= how.side && !(pattern(p)?.off > ASKEW) && !folds(p, how.fine);
 }
 
 /** The edges of a better way for a cut; undefined: there is none, or it branches. */
@@ -65,7 +67,7 @@ function shorter(m, L, how, { a, b, edges: run }, inside, id) {
   const held = new Uint8Array(L.vert.length), shut = new Uint8Array(mesh(m).n);
   for (const e of inside) held[e.k] = held[e.q2] = 1;
   L.piece.forEach((p, f) => { if (p === a || p === b) for (let k = f * 3; k < f * 3 + 3; k++) if (!held[k]) shut[id[m.index[k]]] = shut[id[m.index[next(k)]]] = 1; });
-  const now = cheapest(m, how, run, new Uint8Array(shut.length), ends, id), way = cheapest(m, how, inside, shut, ends, id, now && now.cost * GAIN);
+  const now = cheapest(m, how, run, new Uint8Array(shut.length), ends, id), way = cheapest(m, how, inside.filter((e) => e.mark !== KEEP), shut, ends, id, now && now.cost * GAIN);
   return now && way ? new Set(way.edges) : undefined;
 }
 const tally = (list) => { const out = new Map(); for (const v of list) out.set(v, (out.get(v) ?? 0) + 1); return out; };

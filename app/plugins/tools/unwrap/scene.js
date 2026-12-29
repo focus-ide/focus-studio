@@ -1,4 +1,5 @@
 // The model as a document: which meshes share a square, places of one mesh, the pictures and materials that hang on a layout.
+import { WAYS } from "./grain.js";
 
 const nameOf = (list, i, what) => list?.[i]?.name ?? `${what} ${i}`;
 /** The materials of a primitive: its own and those it may be shown with instead. */
@@ -15,14 +16,22 @@ function slots(m) {
 const imageOf = (doc, i) => { const t = doc.textures?.[i]; return t?.source ?? Object.values(t?.extensions ?? {}).find((x) => Number.isInteger(x?.source))?.source; };
 
 /** The names a mesh goes by: its own (that of the mesh it was made from) and those of the nodes it stands at. */
-const namesOf = (doc, mesh, own = mesh) => [nameOf(doc.meshes, own, "mesh"), ...(doc.nodes ?? []).filter((n) => n.mesh === mesh && n.name).map((n) => n.name)];
+export const namesOf = (doc, mesh, own = mesh) => [nameOf(doc.meshes, own, "mesh"), ...(doc.nodes ?? []).filter((n) => n.mesh === mesh && n.name).map((n) => n.name)];
 /** Is this primitive one of those that were asked for by the names of meshes and materials? */
 const wanted = (doc, { meshes, materials }, names, p) => (!meshes.length || names.some((n) => meshes.includes(n))) && (!materials.length || (p.material !== undefined && materials.includes(nameOf(doc.materials, p.material, "material"))));
 
 /** A name that is not in the model is a mistake of who asked. */
-export function known(doc, { meshes, materials }) {
-  for (const [what, list, have] of [["meshes", meshes, doc.meshes.flatMap((_m, i) => namesOf(doc, i))], ["materials", materials, (doc.materials ?? []).map((_m, i) => nameOf(doc.materials, i, "material"))]])
-    for (const n of list) if (!have.includes(n)) throw Object.assign(new Error(`${what}: there is no "${n}"; there are ${[...new Set(have)].slice(0, 20).map((x) => `"${x}"`).join(", ") || "none"}`), { asked: true });
+export function known(doc, { meshes, materials, calm, grain }) {
+  const its = doc.meshes.flatMap((_m, i) => namesOf(doc, i)), paint = (doc.materials ?? []).map((_m, i) => nameOf(doc.materials, i, "material")), wrong = (words) => Object.assign(new Error(words), { asked: true });
+  for (const g of grain) if (!WAYS.includes(wayOf(g)[1])) throw wrong(`grain: "${g}" is "<mesh or material>=<way>", or a way alone for all; the ways are ${WAYS.join(", ")}`);
+  for (const [what, list, have] of [["meshes", meshes, its], ["materials", materials, paint], ["calm", calm, [...its, ...paint, "*"]], ["grain", grain.map((g) => wayOf(g)[0]), [...its, ...paint, "*"]]])
+    for (const n of list) if (!have.includes(n)) throw wrong(`${what}: there is no "${n}"; there are ${[...new Set(have)].filter((x) => x !== "*").slice(0, 20).map((x) => `"${x}"`).join(", ") || "none"}`);
+}
+const wayOf = (g) => { const at = String(g).lastIndexOf("="); return at < 0 ? ["*", String(g).trim()] : [g.slice(0, at).trim(), g.slice(at + 1).trim()]; };
+/** What was said of a primitive by the name of its mesh, of a node that shows it or of its material ("*": of all): { calm, grain }; of several ways the last one said. own: the mesh this one was made from. */
+export function wishes(doc, { calm, grain }, mesh, p, own = mesh) {
+  const names = ["*", ...namesOf(doc, mesh, own), ...(p.material === undefined ? [] : [nameOf(doc.materials, p.material, "material")])], way = grain.map(wayOf).findLast(([n]) => names.includes(n))?.[1];
+  return { ...(calm.some((n) => names.includes(n)) ? { calm: true } : {}), ...(way ? { grain: way } : {}) };
 }
 
 /** Every place at which a mesh that was asked for stands gets a mesh of its own, with the same numbers. Comes back: for each mesh the one it was made from. */

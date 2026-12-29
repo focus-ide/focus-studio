@@ -37,7 +37,7 @@ export function weld(pos) {
 }
 
 /** What hangs together in a body { pos, index, normals? }: id, n, first: its places (weld); N: the normal of each triangle, as long as twice its area; edges: every edge with exactly two triangles that lie the same way round, as { k, q }: the
- *  corner it begins at in the one and the corner of the same place in the other, which runs it the other way, bend: the cosine between the two, long: its length, split: its normals part there (a model without normals says nothing of it). area: of all of it. */
+ *  corner it begins at in the one and the corner of the same place in the other, which runs it the other way, bend: the cosine between the two, long: its length, split: its normals part there (a model without normals says nothing of it). mark: what somebody said of the edge (m.mark, by the corner it begins at): CUT, KEEP or 0. area: of all of it. */
 export function mesh(m) {
   if (m.mesh) return m.mesh;
   const { id, n, first, long: size } = weld(m.pos), F = m.index.length / 3, N = facing(m.pos, m.index), by = new Map(), edges = [], at = (k, c) => m.pos[m.index[k] * 3 + c];
@@ -55,12 +55,14 @@ export function mesh(m) {
     const [k, o] = l, a = id[m.index[k]];
     if (l.length !== 2 || id[m.index[o]] === a) continue;
     const [f, g] = [(k / 3) | 0, (o / 3) | 0], u = [0, 1, 2].map((c) => N[f * 3 + c]), v = [0, 1, 2].map((c) => N[g * 3 + c]), both = Math.hypot(...u) * Math.hypot(...v);
-    edges.push({ k, q: next(o), bend: both > 0 ? dot(u, v) / both : 1, long: Math.hypot(...[0, 1, 2].map((c) => at(k, c) - at(next(k), c))), split: !!m.normals && !(same(k, next(o)) && same(next(k), o)) });
+    edges.push({ k, q: next(o), bend: both > 0 ? dot(u, v) / both : 1, long: Math.hypot(...[0, 1, 2].map((c) => at(k, c) - at(next(k), c))), split: !!m.normals && !(same(k, next(o)) && same(next(k), o)), mark: m.mark ? m.mark[k] || m.mark[o] : 0 });
   }
   let area = 0;
   for (let f = 0; f < F; f++) area += Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) / 2;
   return m.mesh = { id, n, first, N, edges, area };
 }
+/** What can be said of an edge: it is to be cut, it is not to be. */
+export const CUT = 1, KEEP = 2;
 /** The normal of each triangle, as long as twice its area. */
 function facing(pos, index) {
   const N = new Float64Array(index.length);
@@ -73,24 +75,24 @@ function facing(pos, index) {
 /** The cosine two faces have to be under to be bent by more than so many degrees; a hair more, or a column of twelve sides is cut by how its numbers were rounded. */
 export const angle = (degrees) => Math.cos((degrees * Math.PI) / 180) - 1e-4;
 /** Is an edge always cut? { sharp, hard }: cosines: where the surface turns by more than sharp, and where it turns by more than hard and its normals part as well: baked detail needs a cut there. Where normals part at hundreds of
- *  small faces that then would all stand alone, that is a round thing shaded flat, and says nothing. */
+ *  small faces that then would all stand alone, that is a round thing shaded flat, and says nothing. What somebody said of an edge goes before all that. */
 export function sharpness(m, { sharp, hard }) {
-  const { edges } = mesh(m), cuts = (e) => e.bend < sharp || (e.split && e.bend < hard), F = m.index.length / 3, { find, one } = union(F), size = new Uint32Array(F);
+  const { edges } = mesh(m), said = (by) => (e) => (e.mark ? e.mark === CUT : by(e)), cuts = (e) => e.bend < sharp || (e.split && e.bend < hard), F = m.index.length / 3, { find, one } = union(F), size = new Uint32Array(F);
   for (const e of edges) if (!cuts(e)) one((e.k / 3) | 0, (e.q / 3) | 0);
   for (let f = 0; f < F; f++) size[find(f)]++;
   let alone = 0;
   for (let f = 0; f < F; f++) if (size[find(f)] <= 2) alone++;
-  return alone > F / 2 && alone > FACETS ? (e) => e.bend < sharp : cuts;
+  return said(alone > F / 2 && alone > FACETS ? (e) => e.bend < sharp : cuts);
 }
 /** (A few dozen such faces are a built thing with its bevels.) */
 const FACETS = 128;
 
-/** The edges of a body as they lie in a layout L (charts.js): k, k2: the two corners on one side, q, q2: on the other, f, g: the triangles, long, sharp: it is to stay cut, whole: it is not cut. */
+/** The edges of a body as they lie in a layout L (charts.js): k, k2: the two corners on one side, q, q2: on the other, f, g: the triangles, long, sharp: it is to stay cut, mark: as in mesh(), whole: it is not cut. */
 export function laid(m, L, isSharp) {
   return mesh(m).edges.flatMap((e) => {
     const { k, q } = e, k2 = next(k), q2 = before(q), f = (k / 3) | 0, g = (q / 3) | 0;
     if (L.piece[f] < 0 || L.piece[g] < 0) return [];
-    return [{ k, k2, q, q2, f, g, long: e.long, sharp: isSharp(e), whole: L.vert[k] === L.vert[q] && L.vert[k2] === L.vert[q2] }];
+    return [{ k, k2, q, q2, f, g, long: e.long, sharp: isSharp(e), mark: e.mark, whole: L.vert[k] === L.vert[q] && L.vert[k2] === L.vert[q2] }];
   });
 }
 /** Where the middle of an edge is, and which way the surface looks there: [at, up]. */
@@ -133,7 +135,7 @@ export function folds({ tris, uv }, fine, most = 2048) {
 
 /** Solves for both coordinates of a piece at once (x, y, x, y, …): each corner stands by its neighbours as the triangles want it (conjugate gradients; the piece as a whole may drift, that is no matter). Between corners A[i] and
  *  B[i] there is a spring of the strength W[i], sum: of all of them at a corner. */
-function settle({ A, B, W, sum }, want, uv, rounds) {
+export function settle({ A, B, W, sum }, want, uv, rounds) {
   const n = uv.length, r = new Float64Array(n), p = new Float64Array(n), q = new Float64Array(n);
   const pull = (v) => {
     for (let i = 0; i < n; i += 2) { const s = sum[i >> 1]; q[i] = s * v[i]; q[i + 1] = s * v[i + 1]; }
@@ -157,14 +159,18 @@ function settle({ A, B, W, sum }, want, uv, rounds) {
 /** So near is near enough, squared. */
 const NEAR = 1e-9;
 
-/** What flatten() needs of a piece { P, tris, uv }: side: each edge of each triangle as it lies when that is flat by itself, hold: how strongly it is held, springs: the same put together. uv comes to the size of P, its right side up. */
-function made({ P, tris, uv }) {
-  const n = uv.length / 2, F = tris.length / 3, side = new Float64Array(F * 6), hold = new Float64Array(F * 3), sum = new Float64Array(n), up = [0, 0, 0], pairs = pairing(n, F * 3), A = new Uint32Array(F * 3), B = new Uint32Array(F * 3), W = new Float64Array(F * 3);
+/** What flatten() needs of a piece { P, tris, uv, way? }: side: each edge of each triangle as it lies when that is flat by itself, hold: how strongly it is held, springs: the same put together, turn: how the direction of the pattern lies to that (none: NaN), area: of each triangle. uv comes to the size of P, its right side up. */
+function made({ P, tris, uv, way }) {
+  const n = uv.length / 2, F = tris.length / 3, side = new Float64Array(F * 6), hold = new Float64Array(F * 3), sum = new Float64Array(n), up = [0, 0, 0], pairs = pairing(n, F * 3), A = new Uint32Array(F * 3), B = new Uint32Array(F * 3), W = new Float64Array(F * 3), turn = way && new Float64Array(F).fill(NaN), size = way && new Float64Array(F);
   let area = 0, laid = 0, spread = 0, springs = 0;
   for (let f = 0; f < F; f++) {
     const at = [tris[f * 3], tris[f * 3 + 1], tris[f * 3 + 2]], o = at[0] * 3, j = at[1] * 3, l = at[2] * 3, ex = P[j] - P[o], ey = P[j + 1] - P[o + 1], ez = P[j + 2] - P[o + 2], gx = P[l] - P[o], gy = P[l + 1] - P[o + 1], gz = P[l + 2] - P[o + 2];
     const nx = ey * gz - ez * gy, ny = ez * gx - ex * gz, nz = ex * gy - ey * gx, long = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1e-12, x = (ex * gx + ey * gy + ez * gz) / long, y = Math.sqrt(nx * nx + ny * ny + nz * nz) / long, X = [0, long, x], Y = [0, 0, y];
     const own = ((uv[at[1] * 2] - uv[at[0] * 2]) * (uv[at[2] * 2 + 1] - uv[at[0] * 2 + 1]) - (uv[at[1] * 2 + 1] - uv[at[0] * 2 + 1]) * (uv[at[2] * 2] - uv[at[0] * 2])) / 2;
+    if (way && (way[f * 3] || way[f * 3 + 1] || way[f * 3 + 2])) { // (the way along the first edge, and square to that)
+      const n = long * y || 1e-12, x3 = [(ny * ez - nz * ey) / long / n, (nz * ex - nx * ez) / long / n, (nx * ey - ny * ex) / long / n];
+      turn[f] = Math.atan2(way[f * 3] * x3[0] + way[f * 3 + 1] * x3[1] + way[f * 3 + 2] * x3[2], (way[f * 3] * ex + way[f * 3 + 1] * ey + way[f * 3 + 2] * ez) / long); size[f] = (long * y) / 2;
+    }
     area += (long * y) / 2; laid += own; spread += Math.abs(own); up[0] += nx; up[1] += ny; up[2] += nz;
     for (let c = 0; c < 3; c++) {
       const d = c === 2 ? 0 : c + 1, q = c === 0 ? 2 : c - 1, ux = X[c] - X[q], uy = Y[c] - Y[q], vx = X[d] - X[q], vy = Y[d] - Y[q];
@@ -184,7 +190,7 @@ function made({ P, tris, uv }) {
     const [x, y] = plane(up);
     for (let i = 0; i < n; i++) { const at = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]; uv[i * 2] = dot(at, x); uv[i * 2 + 1] = dot(at, y); }
   }
-  return { side, hold, springs: { A: A.subarray(0, springs), B: B.subarray(0, springs), W: W.subarray(0, springs), sum } };
+  return { side, hold, turn, size, springs: { A: A.subarray(0, springs), B: B.subarray(0, springs), W: W.subarray(0, springs), sum } };
 }
 /** Gives every pair of corners a number, the same pair the same one again, in the order they are first met. n: so many corners, most: so many pairs at most. */
 function pairing(n, most) {
@@ -201,24 +207,64 @@ function pairing(n, most) {
   };
 }
 
+/** The pattern may lean so far (in radians: 6 degrees) from the way it is to run over a piece: at a cut between two that lean apart it turns by twice as much at most. */
+const LEAN = (6 * Math.PI) / 180, DRAWN = 1.4, BACK = 0.1;
+const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 /** Lays a piece flat so that each triangle keeps its shape and size as well as it can (as rigid as possible: in turn each triangle picks how it lies, then the corners settle). Its uv is a first layout and comes back changed; a second
- *  call goes on from there. */
+ *  call goes on from there. With way (the direction of the pattern on each triangle) a triangle picks among those in which that runs one way over the whole piece: then a cone comes out as a straight band, a little drawn out. */
 export function flatten(piece, rounds) {
-  const { tris, uv } = piece, { side, hold, springs } = piece.made ??= made(piece);
+  const { tris, uv } = piece, { side, hold, springs, turn, size } = piece.made ??= made(piece), F = tris.length / 3, how = new Float64Array(F);
   for (let t = 0; t < rounds; t++) {
     const want = new Float64Array(uv.length);
-    for (let k = 0; k < tris.length; k += 3) {
+    let x0 = 0, y0 = 0;
+    for (let f = 0; f < F; f++) {
+      const k = f * 3;
       let a = 0, b = 0;
       for (let i = k; i < k + 3; i++) {
         const p = tris[i] * 2, q = tris[i === k + 2 ? k : i + 1] * 2, x = side[i * 2], y = side[i * 2 + 1], u = uv[p] - uv[q], v = uv[p + 1] - uv[q + 1];
         a += hold[i] * (u * x + v * y); b += hold[i] * (v * x - u * y);
       }
-      const l = Math.sqrt(a * a + b * b) || 1, cos = a / l, sin = b / l;
+      how[f] = Math.atan2(b, a);
+      if (turn && turn[f] === turn[f]) { x0 += size[f] * Math.cos(how[f] + turn[f]); y0 += size[f] * Math.sin(how[f] + turn[f]); }
+    }
+    const main = Math.atan2(y0, x0);
+    for (let f = 0; f < F; f++) {
+      const k = f * 3, off = turn && turn[f] === turn[f] ? wrap(how[f] + turn[f] - main) : 0, at = how[f] - off + Math.max(-LEAN, Math.min(LEAN, off)), cos = Math.cos(at), sin = Math.sin(at);
+      // (square to its direction a pattern gives way: it is taken as it is by now, a little nearer to its own size each time)
+      let grow = 1, gx = 0, gy = 0;
+      if (off || (turn && turn[f] === turn[f])) {
+        gx = Math.cos(at + turn[f]); gy = Math.sin(at + turn[f]);
+        let is = 0, was = 0;
+        for (let i = k; i < k + 3; i++) { const p = tris[i] * 2, q = tris[i === k + 2 ? k : i + 1] * 2, x = side[i * 2], y = side[i * 2 + 1], w = (sin * x + cos * y) * gx - (cos * x - sin * y) * gy; is += hold[i] * w * ((uv[p + 1] - uv[q + 1]) * gx - (uv[p] - uv[q]) * gy); was += hold[i] * w * w; }
+        grow = was > 0 ? Math.min(DRAWN, Math.max(1 / DRAWN, is / was)) * (1 - BACK) + BACK : 1;
+      }
       for (let i = k; i < k + 3; i++) {
-        const p = tris[i] * 2, q = tris[i === k + 2 ? k : i + 1] * 2, x = side[i * 2], y = side[i * 2 + 1], u = hold[i] * (cos * x - sin * y), v = hold[i] * (sin * x + cos * y);
+        const p = tris[i] * 2, q = tris[i === k + 2 ? k : i + 1] * 2, x = side[i * 2], y = side[i * 2 + 1];
+        let u = cos * x - sin * y, v = sin * x + cos * y;
+        if (grow !== 1) { const w = (v * gx - u * gy) * (grow - 1); u -= w * gy; v += w * gx; }
+        u *= hold[i]; v *= hold[i];
         want[p] += u; want[q] -= u; want[p + 1] += v; want[q + 1] -= v;
       }
     }
     settle(springs, want, uv, 40);
   }
+}
+/** Which way the pattern runs over a flat piece: { turn: its angle in the layout, off: the share of the surface on which it leans from that by more than twice what it may }; undefined: no direction was asked of any of its triangles. */
+export function runs(piece) {
+  if (!piece.way) return undefined;
+  const { P, tris, uv, way } = piece, all = [];
+  let x = 0, y = 0, sum = 0, off = 0;
+  for (let k = 0; k < tris.length; k += 3) {
+    const [i, j, l] = [tris[k], tris[k + 1], tris[k + 2]], e = [0, 1, 2].map((c) => P[j * 3 + c] - P[i * 3 + c]), g = [0, 1, 2].map((c) => P[l * 3 + c] - P[i * 3 + c]), w = [way[k], way[k + 1], way[k + 2]];
+    if (!w.some(Boolean)) continue;
+    // the direction as so much of the one edge and so much of the other
+    const ee = dot(e, e), eg = dot(e, g), gg = dot(g, g), we = dot(w, e), wg = dot(w, g), det = ee * gg - eg * eg;
+    if (!(det > 0)) continue;
+    const s = (we * gg - wg * eg) / det, t = (wg * ee - we * eg) / det, u = s * (uv[j * 2] - uv[i * 2]) + t * (uv[l * 2] - uv[i * 2]), v = s * (uv[j * 2 + 1] - uv[i * 2 + 1]) + t * (uv[l * 2 + 1] - uv[i * 2 + 1]), long = Math.hypot(u, v), area = Math.sqrt(det) / 2;
+    if (!(long > 0)) continue;
+    x += (u / long) * area; y += (v / long) * area; sum += area; all.push([Math.atan2(v, u), area]);
+  }
+  const turn = Math.atan2(y, x);
+  for (const [a, area] of all) if (Math.abs(wrap(a - turn)) > LEAN * 2) off += area;
+  return sum ? { turn, off: off / sum } : undefined;
 }

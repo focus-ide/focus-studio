@@ -20,6 +20,11 @@
     "padding": { "as": "fault", "set": {
       "px": { "value": 4, "unit": "px", "min": 0, "max": 256 }
     } },
+    "sight": { "on": false, "as": "look", "set": { "least": { "value": 5, "unit": "%", "min": 0, "max": 1000 } } },
+    "turned": { "on": false, "as": "look", "set": {
+      "angle": { "value": 15, "unit": "°", "min": 1, "max": 90 },
+      "least": { "value": 5, "unit": "%", "min": 0, "max": 1000 }
+    } },
     "channels": { "as": "look", "set": {
       "flat": { "value": 2, "min": 0, "max": 64 }
     } },
@@ -45,9 +50,13 @@
     "size": { "value": 0, "unit": "px", "min": 0, "max": 16384 },
     "normal": { "value": "up" },
     "tiled": { "value": "auto" },
-    "shots": { "value": true }
+    "front": { "value": "+z", "of": ["+z", "-z", "+x", "-x"] },
+    "shots": { "value": true },
+    "close": { "value": 5, "min": 0, "max": 8 },
+    "at": { "value": [] }
   },
   "presets": {
+    "cuts": { "sight": true, "turned": true },
     "unreal": { "normal": "down" },
     "trim": { "overlap": false, "density": false },
     "mobile": { "size": 512, "padding": { "px": 2 } }

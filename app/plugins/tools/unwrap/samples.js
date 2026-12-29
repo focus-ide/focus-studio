@@ -14,17 +14,27 @@ const { ball, pictured, rich } = made, here = new URL(".", import.meta.url).path
 
 const clean = { verdict: "clean" }, nothing = { verdict: "partly", unchecked: ["stretch", "edges", "overlap", "padding", "small", "textures"] }, need = (ok, what) => { if (!ok) throw new Error(what); };
 
+/** The checks of what the eye judges and the pictures are left out where a sample is about something else. */
+const quiet = { sight: false, turned: false, shots: false };
+
 /** The tool's own steps on a file with these settings: { was: the model, now: what it became, facts, uv(mesh, channel): the corners of its triangles, area(mesh, channel): of its triangles in the layout }. */
-async function worked(file, set) {
-  const tool = JSON.parse(await fs.promises.readFile(`${here}/tool.json`, "utf8")), given = { ...tool.presets[set?.preset], ...set }, values = (o, own) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, own?.[k] ?? v.value]));
+async function worked(file, set, marks) {
+  const tool = JSON.parse(await fs.promises.readFile(`${here}/tool.json`, "utf8")), given = { ...quiet, ...tool.presets[set?.preset], ...set }, values = (o, own) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, own?.[k] ?? v.value]));
   const io = { read: async (p) => new Uint8Array(await fs.promises.readFile(p)), text: (p) => fs.promises.readFile(p, "utf8"), toGlb: async (p) => p, write: async (n, b) => { wrote[n] = b; return n; } }, wrote = {};
-  const job = new Job({ files: { model: [file] }, dir: here, out: "", lang: "en", settings: { checks: Object.fromEntries(Object.entries(tool.checks).map(([id, c]) => [id, { on: given[id] !== false, set: values(c.set, given[id]) }])), set: values(tool.set, given) } }, io);
+  const job = new Job({ files: { model: [file], marks: marks ? [marks] : [] }, dir: here, out: "", lang: "en", settings: { checks: Object.fromEntries(Object.entries(tool.checks).map(([id, c]) => [id, { on: given[id] !== false, set: values(c.set, given[id]) }])), set: values(tool.set, given) } }, io);
   await run(job);
   const was = readGLB((await whole(io, file)).bytes, true), bytes = wrote["unwrapped.glb"], now = readGLB(bytes, true), model = await readModel({ read: async () => bytes }, "a.glb"), of = (name, channel) => gather(model.parts.filter((p) => p.name === name), (p) => p.uvs[channel]);
-  return { was, now, facts: job.got.facts, uv: (name, channel = 0) => [...of(name, channel).U], area: (name, channel = 0) => { const F = shape(of(name, channel), 1, 1); return F.dens.reduce((s, d, t) => s + d * d * F.area[t] * F.side[t], 0); } };
+  return { was, now, facts: job.got.facts, uv: (name, channel = 0) => [...of(name, channel).U], images: job.got.images, found: job.got.found, area: (name, channel = 0) => { const F = shape(of(name, channel), 1, 1); return F.dens.reduce((s, d, t) => s + d * d * F.area[t] * F.side[t], 0); } };
 }
 /** A sample whose result is looked into as well, not only at what the tool says of it. look(what worked() gives). */
-const looked = (name, bytes, set, expect, look) => ({ name, set, expect, make: async (k) => { const file = await k.file("model.glb", bytes()); await look(await worked(file, set)); return [file]; } });
+const looked = (name, bytes, set, expect, look, marks) => ({ name, set, expect, make: async (k) => { const files = [await k.file("model.glb", bytes()), ...(marks ? [await k.file("marks.json", JSON.stringify(marks))] : [])]; await look?.(await worked(files[0], set, files[1])); return files; } });
+const fact = (r, key) => r.facts.find((f) => f.key === key);
+/** Where the one mesh of a model is cut: the places that lie at more than one place of the texture. */
+function cutAt({ now }) {
+  const at = new Map(), { POSITION: P, TEXCOORD_0: U } = now.parts[0].attrs;
+  for (let v = 0; v < P.a.count; v++) { const p = [0, 1, 2].map((c) => P.value(v, c)), key = p.map((x) => x.toFixed(5)).join(), uv = [0, 1].map((d) => U.value(v, d).toFixed(5)).join(), l = at.get(key); if (l) l.uv.add(uv); else at.set(key, { p, uv: new Set([uv]) }); }
+  return [...at.values()].filter((l) => l.uv.size > 1).map((l) => l.p);
+}
 
 /** Every number of every corner that is no layout is as it was, and so is all around it. */
 function kept({ was, now, facts }) {
@@ -55,7 +65,7 @@ const sizeOf = (uv) => [0, 1].map((d) => { const l = uv.filter((_v, i) => i % 2 
 const apart = (a, b) => { const lo = (l, d) => Math.min(...l.filter((_v, i) => i % 2 === d)), hi = (l, d) => Math.max(...l.filter((_v, i) => i % 2 === d)); return [0, 1].some((d) => hi(a, d) <= lo(b, d) || hi(b, d) <= lo(a, d)); };
 const alike = (a, b, slack = 0.02) => Math.abs(a / b - 1) < slack;
 
-export default [
+const built = [
   { name: "a crate is cut into its sides, nothing over anything", make: async (k) => [await k.file("crate.glb", glb([{ name: "crate", ...box([1, 0.6, 0.4]) }]))], expect: clean },
   { name: "a bumpy ball with slivers at its poles comes out even", make: async (k) => [await k.file("ball.glb", glb([ball(24)]))], expect: clean },
   looked("bones, morphs, colours, the second set and the movement stay", rich, undefined, clean, (r) => { kept(r); unrolled(); }),
@@ -107,3 +117,40 @@ export default [
   { name: "not a model at all", make: async (k) => [await k.file("words.glb", Buffer.from("no model"))], expect: nothing },
   { name: "a mesh that is not there is not passed over", make: async (k) => [await k.file("crate.glb", glb([{ name: "crate", ...box([1, 1, 1]) }]))], set: { meshes: ["lid"] }, expect: { wrong: "there is no \"lid\"" } },
 ];
+
+const LOOK = (finds) => ({ verdict: "look", finds });
+/** Every edge of the first mesh, as both its ends. */
+function every(bytes) {
+  const { indices: T, attrs: { POSITION: P } } = readGLB(new Uint8Array(bytes)).parts[0];
+  return Array.from(T, (v, k) => [v, T[k % 3 === 2 ? k - 2 : k + 1]].flatMap((i) => [0, 1, 2].map((c) => P.value(i, c)))).flat();
+}
+/** What the eye judges, and what can be said of cuts and patterns beforehand. */
+const seen = [
+  { name: "a cut down the front is named", make: async (k) => [await k.file("pipe.glb", made.pipe())], set: { mode: "pack" }, expect: LOOK({ sight: 1 }) },
+  { name: "the same cut on a thing that looks the other way is not", make: async (k) => [await k.file("pipe.glb", made.pipe())], set: { mode: "pack", front: "-z" }, expect: clean },
+  { name: "a cut at a real edge is no fault", make: async (k) => [await k.file("crate.glb", glb([{ name: "crate", ...box([1, 0.6, 0.4]) }]))], expect: clean },
+  { name: "a cone laid flat meets in a herringbone at its cut", make: async (k) => [await k.file("cone.glb", made.pipe(0.1))], set: { mode: "pack", front: "-z" }, expect: LOOK({ turned: 1 }) },
+  { name: "on felt a herringbone is none", make: async (k) => [await k.file("cone.glb", made.pipe(0.1))], set: { mode: "pack", front: "-z", grain: ["pipe=none"] }, expect: clean },
+  looked("half a board that lies across the other half is told from one that lies askew", made.board, { mode: "pack", sight: false, turned: true }, { ...LOOK({ turned: 1 }) }, (r) => need(fact(r, "turns").vars.across === 0.5 && r.found[0].say === "turned.across", "it was not told")),
+  looked("the thing is shown in squares, in stripes, in colours, and its cuts close by", made.pipe, { mode: "pack", sight: true, turned: true, shots: true, at: [0, 0.25, -0.1] }, LOOK({ sight: 1 }), (r) => need(["checker.png", "stripes.png", "pieces.png", "cuts.png"].every((n) => r.images.includes(n)) && r.found[0].shot === "cuts.png" && r.found[0].vars.no.includes("2"), "a picture is missing, or the cut has the number of the place that was asked for")),
+  // what is said beforehand
+  looked("left to itself the hat is cut down its front", made.hat, { sight: true, turned: false }, { verdict: "look", loose: true }, (r) => need(fact(r, "ahead").value > 0.3, `only ${fact(r, "ahead").value} m are in sight`)), // (else what follows says nothing)
+  looked("a hat that is to be calm is not cut in front", made.hat, { calm: ["hat"], sight: true }, { loose: true }, (r) => need(!cutAt(r).some(([x, y, z]) => Math.abs(x) < 0.03 && y > 0.01 && y < 0.1 && z > 0), "the forehead is cut")),
+  looked("nor is one that looks the other way", made.hat, { calm: ["*"], front: "-z", sight: true }, { loose: true }, (r) => need(!cutAt(r).some(([x, y, z]) => Math.abs(x) < 0.03 && y > 0.01 && y < 0.1 && z < 0), "the forehead is cut")),
+  ...["along", "round"].map((way) => looked(`the pattern runs ${way} a hoop`, made.hoop, { grain: [`hoop=${way}`], turned: true }, { loose: true }, (r) => need(fact(r, "turns").vars.long < 0.3, `it turns over ${fact(r, "turns").vars.long} m`))), // (left to itself: 0.9)
+  looked("the pattern of a hat goes up all round", made.hat, { grain: ["up"], stretch: { mean: 1.2 } }, { loose: true }, ({ now }) => {
+    const { indices: T, attrs: { POSITION: P, TEXCOORD_0: U } } = now.parts[0];
+    let all = 0, off = 0;
+    for (let k = 0; k < T.length; k++) { const [a, b] = [T[k], T[k % 3 === 2 ? k - 2 : k + 1]], p = [0, 1, 2].map((c) => P.value(b, c) - P.value(a, c)), low = Math.min(P.value(a, 1), P.value(b, 1)), high = Math.max(P.value(a, 1), P.value(b, 1)); if (low < 0.005 || high > 0.1 || high - low < 0.01 || Math.abs(P.value(a, 0) * P.value(b, 2) - P.value(b, 0) * P.value(a, 2)) > 1e-6) continue; const [u, v] = [0, 1].map((d) => U.value(b, d) - U.value(a, d)); all += Math.hypot(...p); if (Math.abs(u) > Math.abs(v) * 0.25) off += Math.hypot(...p); }
+    need(all > 1 && off < all * 0.05, `it leans on ${off} of ${all} m`);
+  }),
+  { name: "a way that is none", make: async (k) => [await k.file("pipe.glb", made.pipe())], set: { grain: ["pipe=down"] }, expect: { wrong: "the ways are up, along, round, none" } },
+  // marks
+  looked("an edge that is marked is cut, though it lies in front, and is not named for it", made.pipe, { sight: true }, clean, (r) => need(cutAt(r).length === 5 && cutAt(r).every(([, , z]) => z > 0), "it is cut elsewhere"), { pipe: { cut: made.upright(1) } }),
+  looked("one that is not to be cut stays whole", made.hat, quiet, clean, (r) => { need(fact(r, "marked").vars.keep === 5, "the marks were not found"); need(!cutAt(r).some(([x, y, z]) => Math.abs(x) < 1e-6 && y > 0.01 && y < 0.11 && z > 0), "the forehead is cut"); }, { hat: { keep: made.forehead } }),
+  looked("a pipe that may be cut nowhere is cut all the same, and that is said", made.pipe, quiet, { verdict: "fault", finds: { edges: 1 } }, undefined, { pipe: { keep: every(made.pipe()) } }),
+  looked("marks in Blender's axes are refused", made.pipe, undefined, { wrong: "metres with Y up" }, undefined, { pipe: { cut: [0.3, 0.1, 0, 0.3, 0.1, 0.125] } }),
+  looked("marks for a mesh that is not there", made.pipe, undefined, { wrong: "there is no \"tube\"" }, undefined, { tube: { cut: [] } }),
+];
+
+export default [...built.map((s) => ({ ...s, set: { ...quiet, ...s.set } })), ...seen];

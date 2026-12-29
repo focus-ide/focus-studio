@@ -4,8 +4,11 @@ import { readModel, uvsFor, Unreadable } from "./gltf.js";
 import { gather, join, shape, middle, groups, inside, cover, stray, blobs, gaps, touching, wrapped } from "./layout.js";
 import { flatChannels, looksNormal, curl, lengths, hiddenEdge, wrapJump, blowup } from "./maps.js";
 import { layoutPicture, crop, tiles } from "./draw.js";
+import { look } from "./look.js";
 
-const LAYOUT = ["stretch", "density", "overlap", "padding"];
+const LAYOUT = ["stretch", "density", "overlap", "padding", "sight", "turned"];
+/** An edge of the thing bent by more than this, or by more than that with its normals parted, is a real one: the eye expects a break there (as in "unwrap"). */
+const SHARP = Math.cos(Math.PI / 3), HARD = Math.cos(Math.PI / 6);
 const MAPS = ["channels", "green", "space", "edge", "tiling", "upscale"];
 const REPEAT = 10497, MIRROR = 33648;
 
@@ -91,7 +94,7 @@ async function layout(job, model, textures, W) {
     sets.get(key).parts.push(part);
   }
   let any = false, k = 0, done = 0, all = 0;
-  const bare = [];
+  const bare = [], shown = [];
   for (const { slot, parts } of sets.values()) {
     for (const p of parts) { all += p.index.length / 3; if (!uvsFor(p, slot)) bare.push(p.name); }
     const S = gather(parts, (p) => uvsFor(p, slot));
@@ -107,12 +110,23 @@ async function layout(job, model, textures, W) {
     stretchAndDensity(job, S, F, set, mark, place);
     overlapAndPadding(job, S, F, set, mark, place);
     if (set.shot) await job.image(set.shot, await job.io.png(layoutPicture(S, img, mark, sw / sh, W)));
+    const met = new Map();
+    shown.push({ name: set.label, S, island: join(S, true), number: (i) => met.get(i) ?? met.set(i, met.size).get(i), w: sw, h: sh, dense: middle(F.dens, F.area) * z, area: F.area.reduce((s, v) => s + v, 0), parts: parts.flatMap((p) => (uvsFor(p, slot) ? [{ ...p, uv: uvsFor(p, slot) }] : [])) });
   }
+  await look(job, model.parts, shown, { front: job.set.front, sharp: SHARP, hard: HARD, close: job.set.close, at: job.set.at, png: (w, h, at) => job.io.png(drawn(w, h, at)) }, W);
   if (!any) for (const id of LAYOUT) job.unchecked(id, "no-uv");
   else if (bare.length) {  // parts without a layout are not looked at: say how much of the model was
     for (const id of LAYOUT) job.seen(id, done, all);
     job.fact("bare", undefined, undefined, { names: [...new Set(bare)].slice(0, 8).join(", ") });
   }
+}
+
+/** A picture given point by point as a canvas. */
+function drawn(w, h, at) {
+  const c = new OffscreenCanvas(w, h), g = c.getContext("2d"), d = g.createImageData(w, h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, s, b] = at(x, y); d.data[i++] = r; d.data[i++] = s; d.data[i++] = b; d.data[i++] = 255; }
+  g.putImageData(d, 0, 0);
+  return c;
 }
 
 /** For each picture of the model: does the model repeat it across u, across v (its UVs leave 0..1 there and its sampler repeats). */

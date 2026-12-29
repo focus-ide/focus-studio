@@ -1,6 +1,6 @@
 // Belts, trims and tubes: where a surface is a net of four-cornered faces, much longer than wide or closed to a ring, it is laid as a straight strip, a ring opened by one cut.
 import { SLACK } from "./plane.js";
-import { before, mesh, next, spot, strain } from "./surface.js";
+import { before, KEEP, mesh, next, runs, spot, strain } from "./surface.js";
 
 const mod = (i, n) => ((i % n) + n) % n;
 /** An open net is laid straight when it is so many times longer than wide: a wide one lies better by its own shape. */
@@ -16,11 +16,20 @@ export function strips(m, how) {
   for (let q = 0; q < quads.length; q++) {
     if (seen[q]) continue;
     const net = netOf(q, quads, quad, opposite, seen), strip = net && straight(m, net, quads, how);
-    if (!strip) continue;
+    if (!strip || strip.some((s) => torn(m, s, opposite) || askew(m, s))) continue;
     for (const s of strip) { out.push(s); for (const f of s.faces) gone[f] = 1; }
   }
   return { strips: out, rest: [...gone.keys()].filter((f) => !gone[f]) };
 }
+
+/** Does a strip part from its neighbours at an edge that is not to be cut? */
+function torn(m, { faces }, opposite) {
+  if (!m.mark) return false;
+  const own = new Set(faces);
+  return faces.some((f) => [0, 1, 2].some((c) => m.mark[f * 3 + c] === KEEP && opposite[f * 3 + c] >= 0 && !own.has((opposite[f * 3 + c] / 3) | 0)));
+}
+/** Does the pattern run otherwise than over a straight strip, where a way was asked of it? */
+const askew = (m, s) => !!m.way && runs({ P: placesOf(m, s), tris: s.corners, uv: s.uv, way: Float64Array.from(s.corners, (_v, i) => m.way[s.faces[(i / 3) | 0] * 3 + (i % 3)]) })?.off > 0.05;
 
 /** Pairs of triangles that are one face of four corners. quads: for each its four sides one after another, as the corners they begin at; quad: which one a triangle belongs to, -1: none; opposite: across the edge that begins at a
  *  corner the corner at which the neighbour's edge begins, -1: nothing, or a sharp edge. */
@@ -69,7 +78,7 @@ const divisor = (a, b) => (b ? divisor(b, a % b) : a);
 
 /** A net as straight strips, one, or several where it is longer than the square; undefined: it would be drawn out too much, or is no strip. */
 function straight(m, { cells, ring }, quads, how) {
-  const long = (k) => { const a = m.index[k] * 3, b = m.index[next(k)] * 3; return Math.hypot(m.pos[a] - m.pos[b], m.pos[a + 1] - m.pos[b + 1], m.pos[a + 2] - m.pos[b + 2]); }, side = ([q, turn], d) => quads[q][(d + turn) % 4], mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
+  const long = (k) => { const a = m.index[k] * 3, b = m.index[next(k)] * 3; return Math.hypot(m.pos[a] - m.pos[b], m.pos[a + 1] - m.pos[b + 1], m.pos[a + 2] - m.pos[b + 2]); }, side = ([q, turn], d) => quads[q][(d + turn) % 4], kept = (k) => m.mark?.[k] === KEEP, mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
   // a column is as wide as its faces are on the average, a row as high; sides 1 and 3 of a face run along the strip, 0 and 2 across it
   let table = cells, wide = columns(table), high = table.map((row) => mean(row.map((c) => (long(side(c, 0)) + long(side(c, 2))) / 2)));
   function columns(t) { return t[0].map((_c, i) => mean(t.map((row) => (long(side(row[i], 1)) + long(side(row[i], 3))) / 2))); }
@@ -77,13 +86,14 @@ function straight(m, { cells, ring }, quads, how) {
   if (!ring && all(high) > all(wide)) { table = table[0].map((_c, i) => table.map((row) => [row[i][0], (row[i][1] + 3) % 4]).reverse()); [wide, high] = [[...high].reverse(), wide]; }
   if (!ring && all(wide) < LONG * all(high)) return undefined;
   if (ring) { // it is opened where that is seen least
-    const cost = (i) => all(table.map((row) => { const k = side(row[i], 2); return long(k) * (0.15 + how.seen(...spot(m, { k, k2: next(k), f: (k / 3) | 0, g: (k / 3) | 0 }))); })), from = wide.map((_w, i) => cost(i)).reduce((best, c, i, l) => (c < l[best] * 0.999 ? i : best), 0);
+    const cost = (i) => all(table.map((row) => { const k = side(row[i], 2); return kept(k) ? Infinity : long(k) * (0.15 + how.seen(...spot(m, { k, k2: next(k), f: (k / 3) | 0, g: (k / 3) | 0 }))); })), from = wide.map((_w, i) => cost(i)).reduce((best, c, i, l) => (c < l[best] * 0.999 ? i : best), 0);
+    if (cost(from) === Infinity) return undefined;
     table = table.map((row) => [...row.slice(from), ...row.slice(0, from)]); wide = [...wide.slice(from), ...wide.slice(0, from)];
   }
   const parts = Math.ceil(all(wide) / (how.side * 0.95)), out = [];
   for (let part = 0, i = 0, run = 0; part < parts && i < wide.length; part++) {
     const first = i;
-    while (i < wide.length && (i === first || part === parts - 1 || run + wide[i] / 2 < (all(wide) * (part + 1)) / parts)) run += wide[i++];
+    while (i < wide.length && (i === first || part === parts - 1 || table.some((row) => kept(side(row[i], 2))) || run + wide[i] / 2 < (all(wide) * (part + 1)) / parts)) run += wide[i++];
     out.push(piece(m, table.map((row) => row.slice(first, i)), wide.slice(first, i), high, quads, side));
   }
   // straight lines are not worth one place that is drawn out: not a triangle may be, and by its own shape it would lie better there

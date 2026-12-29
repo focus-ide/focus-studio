@@ -1,7 +1,8 @@
 // Where a surface is cut: it is taken apart into patches (grow.js), those that lie flat together are joined again (join.js), each lies by its real shape (surface.js) and the right way up (stand.js).
 import { twins } from "./twins.js";
-import { before, extent, flatten, folds, laid, mesh, next, plane, sharpness, strain, union } from "./surface.js";
-import { crumbs, join, trim } from "./join.js";
+import { before, extent, flatten, folds, KEEP, laid, mesh, next, plane, sharpness, strain, union } from "./surface.js";
+import { bind, crumbs, join, trim } from "./join.js";
+import { field } from "./grain.js";
 import { stand } from "./stand.js";
 import { redraw } from "./redraw.js";
 import { strips } from "./strips.js";
@@ -11,7 +12,7 @@ import { patches } from "./grow.js";
  *  and lies nowhere), n: so many pieces. Corners of the body that are one place in one piece are one corner here, however many normals meet there. */
 const layoutOf = (faces) => ({ vert: new Uint32Array(faces * 3), uv: [], piece: new Int32Array(faces).fill(-1), n: 0 });
 
-/** Parts of a mesh that hang together, each by itself: { pos, index, normals?, faces: which triangles of the mesh they are, mid, grow }. A body lies around zero and is one long, so that a bead and a tower are cut alike and
+/** Parts of a mesh that hang together, each by itself: { pos, index, normals?, mark?: what was said of the edges (surface.js), by the corners they begin at, faces: which triangles of the mesh they are, mid, grow }. A body lies around zero and is one long, so that a bead and a tower are cut alike and
  *  no number is lost far from the middle of the world: grow is its real length, mid its real place. */
 export function bodies(m) {
   const { index } = m, { id, n } = mesh(m), { find, one } = union(n), by = new Map();
@@ -23,17 +24,18 @@ export function bodies(m) {
   });
 }
 /** Some triangles of a mesh as a mesh of their own. */
-export function some({ pos, index, normals, mid, grow, bound }, faces) {
+export function some({ pos, index, normals, mark, way, calm, mid, grow, bound }, faces) {
   const own = new Map(), ids = new Uint32Array(faces.length * 3);
   faces.forEach((f, i) => { for (let k = 0; k < 3; k++) { const v = index[f * 3 + k]; let o = own.get(v); if (o === undefined) own.set(v, o = own.size); ids[i * 3 + k] = o; } });
   const of = (all) => { const out = new all.constructor(own.size * 3); for (const [v, o] of own) for (let c = 0; c < 3; c++) out[o * 3 + c] = all[v * 3 + c]; return out; };
-  const at = bound && new Map(faces.map((f, i) => [f, i]));
-  return { pos: of(pos), index: ids, faces, mid, grow, ...(normals ? { normals: of(normals) } : {}), ...(bound ? { bound: Int32Array.from(faces, (f) => at.get(bound[f]) ?? -1) } : {}) };
+  const at = bound && new Map(faces.map((f, i) => [f, i])), three = (all) => { const out = new all.constructor(faces.length * 3); faces.forEach((f, i) => { for (let k = 0; k < 3; k++) out[i * 3 + k] = all[f * 3 + k]; }); return out; };
+  return { pos: of(pos), index: ids, faces, mid, grow, ...(normals ? { normals: of(normals) } : {}), ...(mark ? { mark: three(mark) } : {}), ...(way ? { way: three(way) } : {}), ...(calm ? { calm } : {}), ...(bound ? { bound: Int32Array.from(faces, (f) => at.get(bound[f]) ?? -1) } : {}) };
 }
 
 /** A body in patches (grow.js), each as it is seen from straight above. */
 function patched(m, isSharp, cone) {
-  const patch = patches(m, isSharp, cone), L = layoutOf(patch.length), { N, edges } = mesh(m), of = new Map(), way = [], faces = union(patch.length), corners = union(m.index.length);
+  // (where a pattern has a way on the one side and none on the other, as at the edge of a lid, a cut is likely)
+  const held = m.way && ((f) => m.way[f * 3] !== 0 || m.way[f * 3 + 1] !== 0 || m.way[f * 3 + 2] !== 0), patch = patches(m, held ? (e) => isSharp(e) || held((e.k / 3) | 0) !== held((e.q / 3) | 0) : isSharp, cone), L = layoutOf(patch.length), { N, edges } = mesh(m), of = new Map(), way = [], faces = union(patch.length), corners = union(m.index.length);
   // one place in a patch is one corner, unless a sharp edge runs into the patch there; what hangs together by no edge are pieces of their own
   for (const e of edges) { const f = (e.k / 3) | 0, g = (e.q / 3) | 0; if (isSharp(e) || patch[f] < 0 || patch[f] !== patch[g]) continue; faces.one(f, g); corners.one(e.k, e.q); corners.one(next(e.k), before(e.q)); }
   patch.forEach((p, f) => { if (p < 0) return; const r = faces.find(f); if (!of.has(r)) { of.set(r, L.n++); way.push([0, 0, 0]); } L.piece[f] = of.get(r); for (let c = 0; c < 3; c++) way[L.piece[f]][c] += N[f * 3 + c]; });
@@ -53,7 +55,7 @@ export function pieces(L) {
   L.piece.forEach((p, f) => { if (p >= 0) out[p].push(f); });
   return out;
 }
-/** A piece by itself: P: places of its corners, tris: its triangles in them, uv: where they lie, corners: which corners of the layout they are. vert: the corner of the layout under each corner of each triangle, at(v): where it lies. */
+/** A piece by itself: P: places of its corners, tris: its triangles in them, uv: where they lie, corners: which corners of the layout they are, way: the direction of the pattern on them (grain.js), if one was asked for. vert: the corner of the layout under each corner of each triangle, at(v): where it lies. */
 export function taken(m, vert, faces, at) {
   const own = new Map(), tris = new Uint32Array(faces.length * 3), P = [], uv = [], corners = [];
   for (let i = 0; i < tris.length; i++) {
@@ -62,7 +64,7 @@ export function taken(m, vert, faces, at) {
     if (o === undefined) { own.set(v, o = corners.length); corners.push(v); const c = m.index[k] * 3, [x, y] = at(v); P.push(m.pos[c], m.pos[c + 1], m.pos[c + 2]); uv.push(x, y); }
     tris[i] = o;
   }
-  return { P: Float64Array.from(P), tris, uv: Float64Array.from(uv), corners };
+  return { P: Float64Array.from(P), tris, uv: Float64Array.from(uv), corners, ...(m.way ? { way: Float64Array.from(tris, (_v, i) => m.way[faces[(i / 3) | 0] * 3 + (i % 3)]) } : {}) };
 }
 /** Hands over the pieces of a layout one after another: change(piece, its triangles) lays one otherwise and says true, that is written down. At the first false it is over. */
 export function each(m, L, change) {
@@ -97,18 +99,18 @@ function straight(m, L, how) {
 
 /** The layout of one body: belts and tubes as straight strips, the rest cut into pieces that lie flat, each piece turned the right way up. */
 function layout(m, o) {
-  const how = { ...o, side: o.side / m.grow, fine: o.fine / m.grow, sharp: sharpness(m, o), seen: near((at, up) => o.seen(at.map((v, c) => v * m.grow + m.mid[c]), up)) }, { strips: list, rest } = strips(m, how), L = layoutOf(m.index.length / 3);
+  const how = { ...o, side: o.side / m.grow, fine: o.fine / m.grow, sharp: sharpness(m, o), seen: near((at, up) => o.seen(at.map((v, c) => v * m.grow + m.mid[c]), up, m.calm)) }, { strips: list, rest } = strips(m, how), L = layoutOf(m.index.length / 3);
   const add = (faces, corners, uv, piece) => { const first = L.uv.length / 2; for (const v of uv) L.uv.push(v); faces.forEach((f, i) => { L.piece[f] = piece(i); for (let k = 0; k < 3; k++) L.vert[f * 3 + k] = first + corners[i * 3 + k]; }); };
   for (const s of list) { add(s.faces, s.corners, s.uv, () => L.n); L.n++; }
   if (rest.length) { const part = pieced(list.length ? some(m, rest) : m, how), n = L.n; add(rest, part.vert, part.uv, (i) => (part.piece[i] < 0 ? -1 : n + part.piece[i])); L.n += part.n; }
-  each(m, L, upright(L));
+  each(m, L, upright(m, L));
   return L;
 }
-/** Turns a piece the right way up and notes whether it has one: a floor may as well be turned by a quarter. */
-function upright(L) {
+/** Turns a piece the right way up and notes whether it has one: a floor may as well be turned by a quarter, and so may all that has no direction; what was given one may not. */
+function upright({ grain }, L) {
   L.floor = new Set();
   let n = 0;
-  return (p) => { if (stand(p)) L.floor.add(n); n++; return true; };
+  return (p) => { if (stand(p) ? !grain || grain === "none" : grain === "none") L.floor.add(n); n++; return true; };
 }
 /** seen() asked once for all places of a body that are near each other and look about one way: that changes slowly, and a ray costs. */
 function near(seen) {
@@ -118,10 +120,11 @@ function near(seen) {
 /** A body cut, joined, laid flat, straightened. Stretched more than it may be it is made again of smaller pieces, at last of small patches with nothing joined. */
 function pieced(m, how) {
   let best;
-  for (const [mean, cone] of [[how.mean, CONE], [1 + (how.mean - 1) / 3, CONE], [1, CONE / 2]]) {
+  for (const [mean, cone] of [[how.mean, CONE], [1 + (how.mean - 1) / 3, CONE], ...(m.way ? [] : [[1, CONE / 2]])]) { // (over crumbs no pattern runs)
     const L = patched(m, how.sharp, cone);
     trim(m, L, how.sharp);
     lay(m, L, how, cone);
+    bind(m, L, how);
     if (mean > 1) { join(m, L, { ...how, mean }); crumbs(m, L, { ...how, mean }); straight(m, L, { ...how, mean }); redraw(m, L, { ...how, mean }); }
     const bad = stretched(m, L, how);
     if (!best || bad < best.bad) best = { L, bad };
@@ -138,18 +141,18 @@ function stretched(m, L, { skew, area }) {
 /** The same cuts on the same triangles in another place, drawn out otherwise maybe: undefined: they do not do there, or an edge is sharp there that is not cut. */
 function again(m, L, o) {
   const it = { ...L, uv: [...L.uv] }, fine = o.fine / m.grow;
-  if (laid(m, L, sharpness(m, o)).some((e) => e.sharp && e.whole)) return undefined;
+  if (laid(m, L, sharpness(m, o)).some((e) => (e.sharp ? e.whole : e.mark === KEEP && !e.whole))) return undefined;
   if (!each(m, it, (p) => { flatten(p, 30); return !folds(p, fine); }) || stretched(m, it, o) > o.least) return undefined;
-  each(m, it, upright(it));
+  each(m, it, upright(m, it));
   return it;
 }
 
-/** parts: [{ pos, index, normals?, as?: the part before it that has the same triangles in another place }] in metres; o: { sharp, hard: cosines, which edges are always cut (surface.js, sharpness), mean: how much a piece may
+/** parts: [{ pos, index, normals?, mark?: what was said of its edges (marks.js), grain?: which way its pattern runs (grain.js), calm?: no cut is to be in sight in front on it, as?: the part before it that has the same triangles in another place }] in metres; o: { sharp, hard: cosines, which edges are always cut (surface.js, sharpness), mean: how much a piece may
  *  be stretched on the average, skew, least: and at one place, on such a share of the surface, size: the side of the texture in points, seen(at, up): how well the surface is seen at a place, 0..1, stack: "none", or what may lie
  *  over each other: "copies", "halves" }. Comes back { made: for each part { corners: its corner behind each corner of the new layout, ids: its triangles in the new corners, uvs: these laid flat, in metres, v down as in a
  *  picture, group: the piece of each triangle, 0: none, like: for a corner that lies over another one [part, corner], loose: the pieces that are floors }, copies: so many bodies that lie over another one, folded: [the axis (0, 1, 2) for each that was folded] }. */
 export function cut(parts, o) {
-  const all = parts.map((p) => bodies(p)), after = new Map(), list = [];
+  const all = parts.map((p) => bodies(p).map((m) => Object.assign(m, p.calm ? { calm: true } : {}, p.grain ? { grain: p.grain, way: field(m, p.grain) } : {}))), after = new Map(), list = [];
   all.forEach((l, part) => {
     const first = all[parts[part].as];
     l.forEach((m, k) => {
@@ -209,7 +212,7 @@ function unlike(list, lead, as, layouts, how) {
     const { vert } = layouts.get(lead[k]);
     uses.forEach((u, i) => { u.at.forEach((c, n) => { lies.get(u.body)[u.face * 3 + n] = `${k};${vert[c]};${i < vert.length / 3}`; }); if (u.whole?.some(([p, q]) => vert[p] !== vert[q])) out.add(u.body); });
   });
-  for (const [m, at] of lies) { const isSharp = sharpness(m, how); if (mesh(m).edges.some((e) => isSharp(e) && at[e.k] === at[e.q] && at[next(e.k)] === at[before(e.q)])) out.add(m); }
+  for (const [m, at] of lies) { const isSharp = sharpness(m, how); if (mesh(m).edges.some((e) => { const whole = at[e.k] === at[e.q] && at[next(e.k)] === at[before(e.q)]; return isSharp(e) ? whole : e.mark === KEEP && !whole; })) out.add(m); }
   return [...out].filter((m) => !lead.includes(m)); // (one that is laid by itself is as good as it can be)
 }
 /** So far a patch may turn, in degrees, to be seen from straight above without folding and laid flat with little stretch. Larger ones are harder to join, smaller ones are many. */

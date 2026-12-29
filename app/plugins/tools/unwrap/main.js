@@ -3,17 +3,20 @@ import { readGLB, rewriteGLB } from "../_lib/vertices.js";
 import { png } from "../_lib/png.js";
 import { readModel } from "../uv/gltf.js";
 import { gather, middle } from "../uv/layout.js";
+import { look, way } from "../uv/look.js";
+import { colour } from "../uv/views.js";
 import createXAtlas from "./vendor/index.mjs";
 import { cut } from "./charts.js";
 import { eyes } from "./eyes.js";
-import { figures, uncut } from "./figures.js";
+import { figures, uncut, unheard } from "./figures.js";
+import { marks } from "./marks.js";
 import { islands } from "./move.js";
 import { whole } from "./open.js";
 import { pack } from "./pack.js";
-import { apart, known, lookers, plain, squares, tangents } from "./scene.js";
+import { apart, known, lookers, plain, squares, tangents, wishes } from "./scene.js";
 import { angle, mesh } from "./surface.js";
 
-const CHECKS = ["stretch", "edges", "overlap", "padding", "small", "textures"], KNOWN = ["no-open", "glb.packed", "no-mesh", "external", "format", "invalid", "empty", "sparse", "no-pack", "no-cut"];
+const CHECKS = ["stretch", "edges", "overlap", "padding", "small", "sight", "turned", "textures"], KNOWN = ["no-open", "glb.packed", "no-mesh", "external", "format", "invalid", "empty", "sparse", "no-pack", "no-cut"];
 /** So many triangles at a time: a million takes some three minutes and a gigabyte and a half, more is refused before the work begins. */
 const MOST = 1.1e6;
 const round = (v, k = 1) => Number(v.toFixed(k));
@@ -56,17 +59,22 @@ function closer(x, group, shapes, { size, px, apart }, channel) {
   return { made: made.map((m) => ({ used: Uint32Array.from(m.used), ids: Uint32Array.from(m.ids), uvs: Float32Array.from(m.uvs) })), was: figures(S, size, { px }).taken };
 }
 
-const HUES = 11;
-/** The layout as a picture: each piece in a colour of its own, what lies over another in red. */
-function picture(f) {
-  const n = Math.min(1024, f.side), k = f.side / n, colour = (s) => { const h = ((s * 5) % HUES) / HUES * 6, c = (o) => Math.round(70 + 130 * Math.max(0, Math.min(1, Math.abs(((h + o) % 6) - 3) - 1))); return [c(0), c(4), c(2)]; };
-  const order = new Map();
-  return png(n, n, (x, y) => { const i = Math.floor(y * k) * f.side + Math.floor(x * k), o = f.C.owner[i]; if (o < 0) return [27, 31, 39]; if (f.bad[i]) return [255, 48, 48]; const isl = o >> 1; if (!order.has(isl)) order.set(isl, order.size); return colour(order.get(isl)); });
+/** The layout as a picture: each piece in a colour of its own, what lies over another in red. number: which colour. */
+function picture(f, number) {
+  const n = Math.min(1024, f.side), k = f.side / n;
+  return png(n, n, (x, y) => { const i = Math.floor(y * k) * f.side + Math.floor(x * k), o = f.C.owner[i]; return o < 0 ? [27, 31, 39] : f.bad[i] ? [255, 48, 48] : colour(number(o >> 1)); });
+}
+/** A number for each piece, as they come in the picture. */
+function numbers({ C, island }) {
+  const met = new Map(), number = (i) => { let n = met.get(i); if (n === undefined) met.set(i, n = met.size); return n; };
+  for (const o of C.owner) if (o >= 0) number(o >> 1);
+  for (const i of island) number(i);
+  return number;
 }
 
 /** What each square came to, read back from the file that was written: every place at which one of its meshes stands is looked at, and nothing is taken on trust from how it was made. */
-async function report(job, bytes, groups) {
-  const { channel, size, mode } = job.set, how = asked(job), { px, skew, least } = how, source = readGLB(bytes, true), model = await readModel({ read: async () => bytes }, "made.glb"), number = new Map(), anew = mode === "new";
+async function report(job, bytes, groups, words, shapes) {
+  const { channel, size, mode } = job.set, how = asked(job), { px, skew, least } = how, source = readGLB(bytes, true), model = await readModel({ read: async () => bytes }, "made.glb"), number = new Map(), anew = mode === "new", shown = [], wish = (p) => { const { mark, calm, grain } = shapes[number.get(p.of)]; return { mark, calm, plain: grain === "none" }; }, normals = (p) => { const N = source.parts[number.get(p.of)].attrs.NORMAL; return N ? { normals: Float32Array.from({ length: p.pos.length }, (_v, k) => N.value((k / 3) | 0, k % 3)) } : {}; };
   source.doc.meshes.flatMap((m, i) => m.primitives.map((_p, k) => `${i}/${k}`)).forEach((of, i) => number.set(of, i));
   for (const [n, group] of groups.entries()) {
     const on = new Set(group.list.map((g) => g.i)), places = model.parts.filter((p) => on.has(number.get(p.of))), met = new Set(), parts = places.filter((p) => !met.has(p.of) && met.add(p.of)), S = gather(parts, (p) => p.uvs[channel]);
@@ -74,7 +82,9 @@ async function report(job, bytes, groups) {
     const f = figures(S, size, { skew, px, aside: group.copies > 0 || group.folded?.length > 0, together: !anew && !how.apart }), shot = job.set.shots ? `layout-${n + 1}.png` : undefined, name = group.name || job.set.atlas, vars = { name };
     f.bad = new Uint8Array(f.side * f.side);
     for (const b of f.over) for (const c of b.cells) f.bad[c] = 1;
-    if (shot) await job.image(shot, picture(f));
+    const which = numbers(f);
+    if (shot) await job.image(shot, picture(f, which));
+    shown.push({ name, S, island: f.island, number: which, w: size, h: size, dense: middle(f.F.dens, f.F.area), area: f.area, parts: places.map((p) => ({ ...p, uv: p.uvs[channel], ...wish(p) })) });
     const place = (t) => `${name}: ${S.whose(t)}`, near = (g) => ({ where: { point: g.at, uv: g.uv }, place: place(g.tris[0]), shot }), covered = job.of("overlap").least, share = (g) => Number(g.share.toPrecision(2));
     job.fact("layout", undefined, undefined, { name, n: f.islands, taken: round(f.taken), dense: round(middle(f.F.dens, f.F.area)) });
     job.fact("even", round(f.stretch, 3), undefined, vars);
@@ -91,11 +101,16 @@ async function report(job, bytes, groups) {
     for (const o of f.beyond) job.find("padding", { say: "padding.outside", measured: round(-o.off), limit: px, unit: "px", place: place(o.t), shot });
     small(job, f, S, name, shot);
     drawn(job, places, channel, skew);
+    if (anew && job.on("edges")) for (const p of parts) {
+      const { mark } = shapes[number.get(p.of)], wrong = mark ? unheard({ pos: p.pos, index: p.index, uv: p.uvs[channel], mark }) : {};
+      for (const [sort, got] of Object.entries(wrong)) job.find("edges", { say: `edges.${sort}`, vars: { count: got.n, long: Number(got.long.toPrecision(3)) }, where: { point: got.point, uv: got.uv }, place: `${name}: ${p.name}`, key: `${name}: ${p.name} ${sort}`, shot });
+    }
     if (anew && job.on("edges")) places.forEach((p, i) => {
-      const N = source.parts[number.get(p.of)].attrs.NORMAL, got = uncut({ pos: p.pos, index: p.index, uv: p.uvs[channel], ...(N ? { normals: Float32Array.from({ length: p.pos.length }, (_v, k) => N.value((k / 3) | 0, k % 3)) } : {}) }, how, size);
+      const got = uncut({ pos: p.pos, index: p.index, uv: p.uvs[channel], ...normals(p) }, how, size);
       if (got) job.find("edges", { say: parts.includes(p) ? "edges.say" : "edges.place", vars: { count: got.n, long: Number(got.long.toPrecision(3)), name: p.name }, where: { point: got.point, uv: got.uv }, place: `${name}: ${p.name}`, key: `${name}: ${p.name} ${i}`, shot });
     });
   }
+  await look(job, model.parts, shown, { ...how, dressed: true, front: job.set.front, close: job.set.close, at: job.set.at, png }, words);
 }
 /** Pieces the texture has no point for at this size: one word for each mesh. */
 function small(job, f, S, name, shot) {
@@ -136,15 +151,16 @@ export async function run(job) {
     source = readGLB(got.bytes, true);
     model = await readModel({ read: async () => got.bytes }, "whole.glb");
   } catch (e) { if (e.asked) throw e; return refuse(job, KNOWN.includes(e.message) ? e.message : e.missing !== undefined || !e.stack?.includes("vertices.js") ? e.message : "invalid"); }
+  if (job.files.marks?.length && mode === "pack") throw new Error("marks say where to cut anew; mode \"pack\" keeps the cuts that are there");
   const { doc, parts } = source, groups = squares(doc, job.set, from).filter((g) => (g.list = g.list.filter(({ i }) => parts[i].indices?.length)).length);
   if (!groups.length) return refuse(job, "nothing");
   if (groups.flatMap((g) => g.list).reduce((s, g) => s + parts[g.i].indices.length / 3, 0) > MOST) return refuse(job, "too-many");
   const W = JSON.parse(await job.io.text(`${job.dir}/texts.json`)), words = W[job.lang] ?? W.en, bar = barred(job, doc, groups, words);
   if (bar) return refuse(job, bar);
-  const shapes = shapesOf(source, model), number = new Map(), change = [], done = new Set();
+  const said = job.files.marks?.[0] && marks(await job.io.text(job.files.marks[0]), source, from), shapes = shapesOf(source, model, said, (mesh, p) => wishes(doc, job.set, mesh, p, from[mesh])), number = new Map(), change = [], done = new Set();
   groups.flatMap((g) => g.list).forEach((g) => { const key = `${from[g.mesh]}/${doc.meshes[g.mesh].primitives.indexOf(g.p)}`; if (number.has(key)) g.as = number.get(key); else number.set(key, g.i); });
   const x = await createXAtlas({ wasmBinary: await job.io.read(`${job.dir}/vendor/xatlas.wasm`), print() {}, printErr() {} });
-  how.seen = eyes(shapes.filter(Boolean));
+  how.seen = eyes(shapes.filter(Boolean), way(job.set.front));
   let faces = 0, laid = 0;
   for (const group of groups) {
     const n = group.list.reduce((s, g) => s + shapes[g.i].index.length / 3, 0), got = tried(() => (mode === "pack" ? closer(x, group, shapes, how, channel) : anew(x, group, shapes, how)));
@@ -157,7 +173,7 @@ export async function run(job) {
   const good = groups.filter((g) => g.done);
   if (!good.length) return refuse(job, groups[0].why);
   for (const id of CHECKS) job.seen(id, laid, faces);
-  told(job, good, { missing, brought, full, parts, own: from.filter((m, i) => m !== i).length });
+  told(job, good, { missing, brought, full, parts, own: from.filter((m, i) => m !== i).length, said });
   let gone = false, copied;
   const rewritten = doc.meshes.flatMap((m) => m.primitives).map((p, i) => {
     const c = change[i], add = {};
@@ -175,22 +191,24 @@ export async function run(job) {
     for (const { material, picture: file } of lookers(doc, good.flatMap((g) => g.list), channel)) by.set(material, (by.get(material) ?? new Set()).add(file));
     for (const [material, files] of by) job.find("textures", { vars: { name: material, files: [...files].join(", ") }, where: { material }, key: material });
   }
-  await report(job, out, good);
+  await report(job, out, good, words, shapes);
 }
 
-/** For each primitive of the model where its triangles stand: { pos, uvs, index, normals? }; one that stands in several places by the first of them, one that stands nowhere as it is written. */
-function shapesOf({ doc, parts }, model) {
+/** For each primitive of the model where its triangles stand: { pos, uvs, index, normals?, mark?, calm?, grain?: what somebody said of it (marks.js; wish(mesh, primitive)) }; one that stands in several places by the first of them, one that stands nowhere as it is written. */
+function shapesOf({ doc, parts }, model, said, wish) {
   const by = new Map();
   for (const p of model.parts) if (!by.has(p.of)) by.set(p.of, p);
-  return doc.meshes.flatMap((m, i) => m.primitives.map((_p, k) => `${i}/${k}`)).map((of, i) => {
+  return doc.meshes.flatMap((m, i) => m.primitives.map((p, k) => [`${i}/${k}`, i, p])).map(([of, mesh, p], i) => {
     if (parts[i].other) return undefined;
     const at = by.get(of) ?? { pos: Float64Array.from(parts[i].positions), index: parts[i].indices }, N = parts[i].attrs.NORMAL;
-    return { ...at, ...(N ? { normals: Float32Array.from({ length: at.pos.length }, (_v, k) => N.value((k / 3) | 0, k % 3)) } : {}) };
+    return { ...at, ...wish(mesh, p), ...(said?.of[i] ? { mark: said.of[i] } : {}), ...(N ? { normals: Float32Array.from({ length: at.pos.length }, (_v, k) => N.value((k / 3) | 0, k % 3)) } : {}) };
   });
 }
 
 /** What was done otherwise than somebody might think. */
-function told(job, groups, { missing, brought, full, parts, own }) {
+function told(job, groups, { missing, brought, full, parts, own, said }) {
+  if (said) job.fact("marked", undefined, undefined, { cut: said.cut, keep: said.keep });
+  if (said?.lost) job.fact("lost", said.lost);
   for (const { name, why, others, along } of groups) {
     if (why.length) job.fact("together", undefined, undefined, { name, why: why.join(", ") });
     if (along.length) job.fact("along", undefined, undefined, { name: name || job.set.atlas, others: along.slice(0, 8).join(", ") });

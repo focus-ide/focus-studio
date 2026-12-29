@@ -1,16 +1,19 @@
 // Which way a piece lies in the square: its long straight edges along the sides, the top of the thing up.
 import { box } from "./plane.js";
-import { next } from "./surface.js";
+import { next, runs } from "./surface.js";
 
 const QUARTER = Math.PI / 2;
 /** Edges this near to one direction (2 degrees) are along it, and that much of the border has to be for the piece to be a straight one. */
 const NEAR = (2 * Math.PI) / 180, STRAIGHT = 0.4;
 /** A floor so many times longer than wide lies along the texture, as a belt does. */
 const LONG = 4;
+/** Where the pattern was given a way it is laid along the border only if that is so near to it (8 degrees). */
+const LITTLE = (8 * Math.PI) / 180;
 
-/** Turns a piece { P, tris, uv } where it lies; v goes up here. It is never mirrored. true: it is a floor, up means little there. */
+/** Turns a piece { P, tris, uv, way? } where it lies; v goes up here: the way of the pattern, or the top of the thing. It is never mirrored. true: it is a floor, up means little there. */
 export function stand(p) {
-  const { uv } = p, up = upward(p), along = straight(p), { turn: tight, long, short, across } = box(uv), base = along ?? (up.sure ? up.turn - QUARTER : tight);
+  const { uv } = p, asked = runs(p)?.turn, up = asked === undefined ? upward(p) : { turn: asked, sure: true, floor: false }, border = straight(p), { turn: tight, long, short, across } = box(uv);
+  const along = border !== undefined && asked !== undefined && Math.abs(asked - border - QUARTER * Math.round((asked - border) / QUARTER)) > LITTLE ? undefined : border, base = along ?? (up.sure ? up.turn - QUARTER : tight);
   if (up.floor && long > LONG * short) up.turn = across;
   // of the four turns that keep the edges straight the one that brings the top nearest to up
   const turn = QUARTER - (base + QUARTER * Math.round((up.turn - base) / QUARTER)), c = Math.cos(turn), s = Math.sin(turn);
