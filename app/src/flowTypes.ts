@@ -28,8 +28,10 @@ export interface FlowAi {
  *  gate: a check whose findings are facts (it does not build, a test fails): with one of them open the work goes back to its author, else on; Focus says which, not the program.
  *  blind: the first word of each of the team is seen by the others only when all have said theirs.
  *  sees: "only" - its AIs are handed what came and what is in shows, and what the user says to this very square; of the rest of the run they are told nothing (main/flow/apart.ts).
- *  main: of the user's square, the parcel it is about: shown first and large; without it the window finds it itself (window/flow/flowOutcome.ts). */
-export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; /** What its AIs are handed with every call, by name (microskills.ts). */ microskills?: string[]; at: FlowAt }
+ *  main: of the user's square, the parcel it is about: shown first and large; without it the window finds it itself (window/flow/flowOutcome.ts).
+ *  expert: it is done by this expert (who: "expert"): it is handed what came and what is in shows, thinks it over and gives one parcel of words.
+ *  advice: whom its AIs may ask on the way; must: without the answer to a question put in this very call nothing is taken. */
+export interface FlowSquare { id: string; who: string; what: string; shows: string[]; stage?: string; main?: string; team?: string[]; says?: number; asks?: true; checks?: true; code?: FlowCode; each?: FlowEach; showsAll?: string[]; wait?: { ms: number; then: string }; gate?: { back: string; on: string }; blind?: true; sees?: "only"; /** What its AIs are handed with every call, by name (microskills.ts). */ microskills?: string[]; expert?: string; advice?: { expert: string; must?: true }[]; at: FlowAt }
 /** A square that does its own small scheme for each thing (who: "each"): of - the parcel whose files, or lines of text, are the things; item - what
  *  the inner scheme calls one of them, its input; atOnce: so many side by side; all: the parcel with what came out of every one, in order. */
 export interface FlowEach { of: string; item: string; atOnce: number; all: string; scheme: FlowScheme }
@@ -75,7 +77,17 @@ export interface FlowPut { path: string; sec?: number; frames?: string[]; sound?
  *  term: of a square of the user, it went on by itself when the time for their answer was over; by: the AI that gave it in their place; quote: the user's own words it had for that; word: the number the user's words have in the run; basis: up to which
  *  of these numbers its giver knew them; points: what is said in it of the work; checked: what a program has really looked at, missed: some of what it had to look at it could not, and why. */
 export interface FlowGiven { no: number; parcel: string; from: string; call?: number; text: string; files: FlowFile[]; round: number; at: number; fresh?: number[]; parts?: FlowPart[]; along?: FlowFile[]; of?: number;
-  term?: true; by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; missed?: true | string; ord?: number }
+  term?: true; by?: string; quote?: string; word?: number; basis?: number; points?: FlowRemark[]; checked?: FlowChecked[]; missed?: true | string; ord?: number;
+  /** Its square had to ask these experts, and there was no answer to be had: why. */
+  unadvised?: { expert: string; why: string }[] }
+/** A question put to an expert in a call. no: its number among the tab's consultations, 0: it was not even taken; expert: as the scheme names it; by: the seat of the AI that asked, none - the step is the expert's own.
+ *  asked: no answer yet; answered: it is there, the one who asked has not read it; heard: it has; none: there is none, why. */
+export interface FlowAsked { no: number; expert: string; by?: string; at: number; state: "asked" | "answered" | "heard" | "none"; why?: string }
+/** An expert of a scheme as it is on this computer now. id: who it is - another one than the scheme names when the user put that in its place (instead: the name the scheme's own has); state: there is none by this name, the user has switched it off,
+ *  it cannot come (why); carried: the scheme has its card with it, the user may take it over. */
+export interface FlowExpert { id: string; name: string; about: string; seats: { kind: MemberKind; name: string }[]; state: "ok" | "none" | "off" | "out"; why?: string; carried?: true; instead?: string }
+/** The card a scheme brought along, for the user to read before they take it over. skills: its microskills, whole; kept: the user has one of this name, that one stays. */
+export interface FlowCarried { id: string; name: string; about: string; words: string; members: { kind: MemberKind; model?: string; effort?: string }[]; skills: { id: string; text: string; kept?: true }[] }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */
 export interface FlowCame { given: number; arrow: string; over?: number }
 
@@ -97,6 +109,8 @@ export interface FlowCall {
   queue?: { free?: number };
   /** Which copy of its participant does it. */
   by?: string;
+  /** What its AIs, or the step of an expert itself, asked the experts. */
+  advice?: FlowAsked[];
   /** Those of its team it goes on without: so the one who leads decided. */
   without?: string[];
   /** Of a square that sees only what it was handed, until the call is over: the name of its folder apart; which files of the run lie there, and as what. */
@@ -126,6 +140,8 @@ export interface FlowRun {
   chats?: Record<string, FlowChat>;
   /** What was said to the whole run, or of one thing of it, outside of the parcels and the chats. */
   notes?: FlowNote[];
+  /** The experts the user put in the place of those the scheme names, as the run began. */
+  swaps?: Record<string, string>;
   /** What was taken and said in it is counted, so that its order is known whatever the clock says: up to here. */
   ord?: number;
 }
@@ -204,6 +220,8 @@ export interface FlowShot {
   leads?: string;
   /** The microskills the scheme names: what each is called and what it is for. */
   microskills: Record<string, { name: string; about: string }>;
+  /** The experts the scheme names, by those names. */
+  experts: Record<string, FlowExpert>;
 }
 /** The user's answer at their square. files: paths; picked: numbers from 1; along: files beside the text of a parcel that holds none. */
 export interface FlowAnswer { parcel: string; text?: string; files?: string[]; picked?: number[]; along?: FlowPut[] }

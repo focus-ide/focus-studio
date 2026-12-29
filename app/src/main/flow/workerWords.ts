@@ -50,7 +50,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     "exactly ONE of those parcels with Focus's tool workflow_give(call, parcel, text, files, pick, points): the whole result at once, nothing is " +
     "added later; pick is for a parcel that chooses among files: their numbers; points are remarks on the work, a call that has to do with them says how. 'Not taken' names what to correct: correct it and give again. " +
     "'Taken', or 'the call is over': end your turn, no summary, no further work; the next call comes by itself.",
-    ...(ai.kind === "gemini" ? ["Among your tools workflow_give is called mcp_focus_focus_workflow_give and workflow_say mcp_focus_focus_workflow_say, tool_help and tool_run likewise: call them by those names directly."] : []),
+    ...(ai.kind === "gemini" ? ["Among your tools workflow_give is called mcp_focus_focus_workflow_give and workflow_say mcp_focus_focus_workflow_say, tool_help and tool_run" + (mine.some((q) => q.advice) ? ", ask_expert, expert_answer, expert_help and release_expert" : "") + " likewise: call them by those names directly."] : []),
     "THE CHAT: every square has one, the user sees it on the scheme and may write there to you. workflow_say(call, text) puts your words into it: a line or two in the language of your job, " +
     "only what matters (what you decided and why, what you doubt), not a report of every step; without a text it shows you the whole chat. What is written to you there is typed in here by itself. " +
     "The user's words in it weigh as much as the task: follow them in this call and, when they speak of the next time, from then on. " +
@@ -58,7 +58,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
       ? "Some calls you do together with others: the call names them, you talk it over in that chat. Such a call is ONE task that all of you solve as a whole: nobody takes a part of it, each looks at every point " +
         "and at the whole. If your job above names what you know best, that is what you bring into the talk, not your share of the work. In the other calls you are alone there with the user." : "You are alone there with the user."),
     ...(mine.some((q) => q.microskills) ? [`MICROSKILLS: a call may bring short instructions on how such work is done well. If you have lost the thread of the conversation (your program shortens a long one), read ${COPY} in ${o.only ? "your folder" : "the folder of the call"} again before you go on and before you give.`] : []),
-    "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given (or, in a call done together, before you have spoken): only workflow_give passes " +
+    "NOBODY READS THIS TERMINAL. Do not ask questions here and do not end your turn before the parcel is given (or, in a call done together, before you have spoken" + (mine.some((q) => q.advice) ? "; or an expert you have asked is still thinking" : "") + "): only workflow_give passes " +
     "your work on.",
     ...(o.only ? [ONLY_ASK, "MEMORY: each call is a new conversation. When a work comes back to you, the call holds what you had given and what was said to it.",
       `FILES: you work in ${o.home}, a folder of this call alone. What you were handed lies there under numbers, as copies. Save what you make there too, under names of your own, and give it by its path; Focus keeps what was given. What has not changed you give by the path it has. ` +
@@ -87,7 +87,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
 
 const files = (list: FlowFile[], fresh?: number[]) => list.map((f, i) => `  ${i + 1}. ${f.role ? `${f.role}: ` : ""}${f.path}${f.size ? "" : " (a folder: read in it what you need, change nothing)"}${fresh?.includes(i + 1) ? " (new)" : ""}`).join("\n");
 const from = (s: FlowScheme, g: FlowGiven) => (g.from === "start" ? "the task" : `from ${doneBy(squareOf(s, g.from) ?? { who: "" }) || "the user"}, round ${g.round}`);
-const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${textOf(g) ? `:\n${textOf(g)}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
+const parcel = (s: FlowScheme, g: FlowGiven) => `[${g.parcel}], ${from(s, g)}${g.unadvised ? ` (it had to be made with the advice of ${g.unadvised.map((x) => `${x.expert}, but there was none: ${x.why}`).join("; ")})` : ""}${textOf(g) ? `:\n${textOf(g)}` : ""}${g.files.length ? `\n  files${g.fresh ? ", only the new ones have changed" : ""}:\n${files(g.files, g.fresh)}` : ""}`;
 const arrowOf = (s: FlowScheme, c: FlowCame): FlowArrow | undefined => s.arrows.find((a) => a.id === c.arrow);
 
 const KIND: Record<MemberKind, string> = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
@@ -110,14 +110,32 @@ function togetherWords(whole: FlowScheme, s: FlowScheme, call: FlowCall, all: st
     : `You do this together with ${others}. ${first}${who(all[0])} hands over the common result, not you, and writes its files: look at all of them and say in the chat what is to be changed, do not write into them yourself. ${how} When you have looked at all of what is going to be given yourself and stand behind it, say so, and why, with workflow_say(call=${call.id}, text, agree=true).`;
 }
 
-/** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
- *  for one that remembers nothing of the run; skills: the microskills of the square, whole; all, me: those who do it and the one who reads this; news: what was written in the chat before the call; cover: what holds for everybody (caseWords.ts); place: where the project lies. */
-export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "", skills = "" }:
-  { cover?: string; skills?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
-  const q = squareOf(s, call.square)!, came = call.came.flatMap((c) => { const g = givenOf(r, c.given); return g ? [{ c, g }] : []; });
-  const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? [])), old = new Set(call.old), stale = new Set(call.stale);
-  const lost = past.filter((g) => !came.some((x) => x.g === g) && !before.includes(g));
+/** What lies before a call: the parcels that came, those that are shown, told in lines, and which round it is. */
+function laidBefore(s: FlowScheme, r: FlowRun, call: FlowCall) {
+  const came = call.came.flatMap((c) => { const g = givenOf(r, c.given); return g ? [{ c, g }] : []; }), old = new Set(call.old), stale = new Set(call.stale);
+  const before = call.shows.flatMap((n) => (came.some((x) => x.g.no === n) ? [] : givenOf(r, n) ?? []));
   const again = came.flatMap(({ c }) => { const a = arrowOf(s, c); return a?.rounds && !c.over ? [`This is round ${(r.counts[a.id] ?? 0) + 1} of ${a.rounds}.`] : []; });
+  const lies = before.length ? ["Also before you:", ...before.map((g) => `${parcel(s, g)}${stale.has(g.no) ? `\n  (NOT of the newest work: that did not get as far as [${g.parcel}]. Nobody may take this for it; say so with what you give.)` : old.has(g.no) ? "\n  (from an earlier round, the work has changed since)" : ""}`)] : [];
+  return { came, before, again, lies };
+}
+/** The step of an expert as a question to it. Of several ways out it names one in the first line of its answer (../experts/council.ts, readWay). */
+export function questionWords(s: FlowScheme, r: FlowRun, call: FlowCall, { cover = "", place = "" } = {}): string {
+  const q = squareOf(s, call.square)!, { came, again, lies } = laidBefore(s, r, call), outs = waysOut(s, q.id).map((o) => o.parcel), many = outs.length > 1;
+  const ways = outs.map((p) => {
+    const all = s.arrows.filter((a) => a.from === q.id && a.parcel === p.name), valve = all.find((a) => a.rounds), n = valve && (r.counts[valve.id] ?? 0) + 1;
+    return `- [${p.name}]: goes to ${all.map((a) => label(s, a.to)).join(" and ")}${p.content.review ? `, it is what you hold against [${p.content.review}]` : ""}.${all.some((a) => a.back) ? ` It returns the work: say exactly what is to be changed and why.${n ? ` This would be return ${n} of ${valve!.rounds}.` : ""}` : ""}`;
+  });
+  return [`This is a step of a workflow, "${s.block}": AIs and the user hand work to one another, and this step is yours: ${q.what}. What you answer goes on by itself, the one who gets it reads nothing else of yours.${again.length ? ` ${again.join(" ")}` : ""}`,
+    ...(cover ? [cover] : []), "WHAT CAME TO YOU:", ...came.map((x) => parcel(s, x.g)), ...lies, ...(place ? [place] : []),
+    ...(many ? ["YOUR ANSWER DECIDES where the work goes, ONE of these ways:", ...ways] : ["Your answer goes on as this:", ...ways])].join("\n");
+}
+
+/** A call as its participant reads it. dir: the folder for its files; note, refs: what the scheme's own code and the one who leads add; past:
+ *  for one that remembers nothing of the run; skills: the microskills of the square, whole; all, me: those who do it and the one who reads this; news: what was written in the chat before the call; cover: what holds for everybody (caseWords.ts); place: where the project lies; advice: of the experts it may ask (advice.ts). */
+export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string, { note = "", refs = [], past = [], all = [], me = "", news = [], cover = "", place = "", skills = "", advice = "" }:
+  { cover?: string; advice?: string; skills?: string; place?: string; note?: string; refs?: string[]; past?: FlowGiven[]; all?: string[]; me?: string; news?: FlowSay[] } = {}, whole = s): string {
+  const q = squareOf(s, call.square)!, { came, before, again, lies } = laidBefore(s, r, call);
+  const lost = past.filter((g) => !came.some((x) => x.g === g) && !before.includes(g));
   const ways = waysOut(s, q.id).map(({ parcel: p }) => {
     const valve = s.arrows.find((a) => a.from === q.id && a.parcel === p.name && a.rounds), n = valve && (r.counts[valve.id] ?? 0) + 1;
     const again = asked(s, r, p, call), of = pickFrom(s, r, call, p), more = !!of && laid(r, call).some((g) => g.parcel === of.parcel && g !== of);
@@ -127,10 +145,11 @@ export function callWords(s: FlowScheme, r: FlowRun, call: FlowCall, dir: string
     ...(skills ? [skills] : []), ...(cover ? [cover] : []), ...(skills || cover ? ["THE CALL:"] : []),
     ...(lost.length ? ["Your earlier conversation of this run is lost. What it was about, the task and the last thing you gave:", ...lost.map((g) => parcel(s, g)), "What came now:"] : []),
     ...came.map((x) => parcel(s, x.g)),
-    ...(before.length ? ["Also before you:", ...before.map((g) => `${parcel(s, g)}${stale.has(g.no) ? `\n  (NOT of the newest work: that did not get as far as [${g.parcel}]. Nobody may take this for it; say so with what you give.)` : old.has(g.no) ? "\n  (from an earlier round, the work has changed since)" : ""}`)] : []),
+    ...lies,
     ...(note ? [note] : []), ...(refs.length ? [`Look at these too:\n${refs.map((f) => `  ${f}`).join("\n")}`] : []),
     ...(news.length ? [`Written in the chat of this square since you were here last:\n${sayLines(news)}`] : []),
     ...(all.length > 1 ? [togetherWords(whole, s, call, all, me)] : []),
+    ...(advice ? [advice] : []),
     ...(all.length > 1 && me !== all[0] ? [`${all[0]} gives ${ways.length > 1 ? "ONE of these" : "this"}:`] : [`Give ${ways.length > 1 ? "ONE of these" : "this"} with workflow_give(call=${call.id}, parcel=...):`]), ...ways,
     ...(place ? [place] : []), `The folder for your files of this call: ${dir}`, "Tries, shots for yourself and caches go into tmp of this folder, it is gone once the parcel is taken; what you will need for changes later keep beside it, outside of tmp."].join("\n");
 }

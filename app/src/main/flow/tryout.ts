@@ -6,6 +6,7 @@ import type { FlowCall, FlowFault, FlowFile, FlowKind, FlowParcel, FlowRemark, F
 import { entered, gateWay, knows, wrongPoints } from "./case";
 import { coverOf, pointLine } from "./caseWords";
 import { asked, begin, castOf, type Gift, give, handed, made, parcelOf, refusal, roundOf, squareOf, toAsk, waysOut } from "./engine";
+import { adviceWords } from "./advice";
 import { aiAt, CODE, doneBy } from "./graph";
 import { joined } from "./join";
 import { microskillBrief } from "./microskills";
@@ -13,7 +14,7 @@ import { folderOf } from "./places";
 import type { Scheme } from "./scheme";
 import { foundBy, standIn } from "./toolSquare";
 import { faultLine, label, least } from "./words";
-import { callWords, onlyWords, spokenOf } from "./workerWords";
+import { callWords, onlyWords, questionWords, spokenOf } from "./workerWords";
 
 /** A step of a script: who answers (its square's words or its name), what it gives; points: remarks on the work - of a program what it found, at a gate they choose the way; expect "refused": the
  *  check is to turn it down; checked: of a program, the names of the checks that were done, none: it could not look. */
@@ -59,7 +60,7 @@ function onlyCall(s: FlowScheme, r: FlowRun, c: FlowCall, whole: FlowScheme, o: 
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
 /** The scheme's own code on stand-ins, along the way straight down. */
-export async function tryCode(scheme: Scheme, file: string, home: string, kindOf: (f: string) => FlowKind, showCalls: boolean): Promise<string> {
+export async function tryCode(scheme: Scheme, file: string, home: string, kindOf: (f: string) => FlowKind, showCalls: boolean, called = (id: string): { id: string; name: string; about: string } => ({ id, name: id, about: "" })): Promise<string> {
   const lines: string[] = [], shown = new Set<string>(), stage = new Stage(path.join(home, "workflow", "runs", "try"), kindOf);
   /** Down one scheme; the small one of a "for each" with one thing. */
   const walk = async (s: FlowScheme, above?: FlowRun) => {
@@ -91,11 +92,15 @@ export async function tryCode(scheme: Scheme, file: string, home: string, kindOf
           if (no) gift = undefined;
         }
       }
-      if (showCalls && q.who && !q.code && !shown.has(q.id)) {
+      if (showCalls && q.expert && !shown.has(q.id)) {
+        shown.add(q.id);
+        lines.push(`--- the first question to ${called(q.expert).id}, ${who}:\n${cut(questionWords(s, r, c), 2500)}\n---`);
+      }
+      if (showCalls && q.who && !q.code && !q.expert && !shown.has(q.id)) {
         shown.add(q.id);
         const skills = q.microskills ? microskillBrief(q.microskills, folderOf(scheme.file)) : "";
         const all = castOf(q), cover = above ? "" : coverOf(s, r, { s, r }, c, all[0], { anew: true, file: `<the folder of the run>/case-${c.id}.md` }); // of a team: the one who gives, and another one
-        for (const me of all.slice(0, 2)) lines.push(`--- the first call of ${who}, as ${all.length > 1 ? me : "it"} reads it:\n${cut(q.sees ? onlyCall(s, r, c, scheme.scheme!, { note, refs, all, me, skills }) : callWords(s, r, c, "<the folder of the call>", { note, refs, all, me, cover, skills }, scheme.scheme!), skills.length + (all.length > 1 ? 4500 : 2500))}\n---`);
+        for (const me of all.slice(0, 2)) lines.push(`--- the first call of ${who}, as ${all.length > 1 ? me : "it"} reads it:\n${cut(q.sees ? onlyCall(s, r, c, scheme.scheme!, { note, refs, all, me, skills }) : callWords(s, r, c, "<the folder of the call>", { note, refs, all, me, cover, skills, advice: adviceWords(q, c, called) }, scheme.scheme!), skills.length + (all.length > 1 ? 4500 : 2500))}\n---`);
       }
       // on it goes: down, whatever the code would have chosen on made-up data
       const down = outs.filter((p) => !back(c, p.name)), to = least(r, c.square, (down.length ? down : outs).map((p) => p.name)), on = outs.find((p) => p.name === to)!;

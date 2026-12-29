@@ -5,8 +5,10 @@ import type { FlowAi, FlowArrow, FlowFault, FlowScheme, FlowSquare } from "../..
 export const CODE = "code";
 /** ... and in one that does a scheme of its own for each thing. */
 export const EACH = "each";
+/** ... and in one that an expert does (../experts). */
+export const EXPERT = "expert";
 /** Who does a square, as it is told to the AIs and the user: without an AI it is Focus itself; "": the user. */
-export const doneBy = (q: Pick<FlowSquare, "who" | "team">) => q.team?.join(" + ") ?? (q.who === CODE ? "Focus" : q.who);
+export const doneBy = (q: Pick<FlowSquare, "who" | "team" | "expert">) => q.team?.join(" + ") ?? (q.who === CODE ? "Focus" : q.expert ? `expert ${q.expert}` : q.who);
 
 /** Every square there is, those inside of a "for each" too. */
 export const allSquares = (s: FlowScheme): FlowSquare[] => s.squares.flatMap((q) => [q, ...(q.each ? allSquares(q.each.scheme) : [])]);
@@ -48,6 +50,8 @@ export function aiOfSeat(s: FlowScheme, seat: string): FlowAi | undefined {
   const all = new Map(seatsIn(s)), one = seat.replace(/ # .*$/s, "");
   return all.get(seat) ?? all.get(one) ?? all.get(one.replace(/ \d+(?= @ |$)/, ""));
 }
+/** The experts a scheme names, at steps of their own and beside others. */
+export const expertsIn = (s: FlowScheme): string[] => [...new Set(allSquares(s).flatMap((q) => [...(q.expert ? [q.expert] : []), ...(q.advice ?? []).map((x) => x.expert)]))];
 /** The AIs of a scheme wherever they live. */
 export const allAis = (s: FlowScheme): FlowAi[] => [...s.ais, ...s.squares.flatMap((q) => (q.each ? allAis(q.each.scheme) : []))];
 
