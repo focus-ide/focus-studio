@@ -12,6 +12,7 @@ Names decide what belongs together: `Shell` of the light model takes `Shell` and
 - `green: "down"` for Unreal and DirectX (the .glb keeps it up, as its format wants). `bits: "16"` for slow curves in gloss.
 - `edge`: how wide the edges and hollows of the curvature map are, in per cent of the thing.
 - `pairs: "all"`: everything together, for a light model that is one skin over many heavy parts, or where parts melt into each other. `"names"`: by names only.
+- `rays`: `mixed`: beside a hard edge the rays go by the averaged direction, so that a rounded edge shows no line, farther in they run straight, so that bolts stand upright. `averaged` or `straight`: one sort alone. On a mesh that is soft all over they lean anyway: there only an edge beside the detail helps.
 - `reach`: how far outside the rays begin; it is found out from both models, set it only when a far detail is missed or a neighbour is met.
 - `atlas: "material"`: a set of maps for each material of the light model.
 - `maps`: leave out what you do not need, each costs time.
@@ -22,8 +23,8 @@ Names decide what belongs together: `Shell` of the light model takes `Shell` and
 - `edges`: hard edges that run through a piece of the layout: cut there (`unwrap` with `hard`), or make them soft.
 - `apart`: the outline differs by so much; a map does not mend it: move or add points in the light mesh.
 - `relief`: look at the red places. Along rounded corners of a light model with sharp ones a thin red line is natural.
-Slanted bolts, wavy rims, lines across a bevel: the light mesh has too few points there or its edges are too soft; add an edge near them and bake again.
+Wavy rims, lines across a bevel, bolts that still lean: the light mesh has too few points there or is soft where it should be hard; add an edge near them and bake again.
 
 **Not done.** Pieces that lie over each other on the map must stand one square further, as `unwrap` puts them; which of two in one place wins is chance. No height, thickness or light from outside. A see-through heavy material is taken as solid.
 
-**Time.** On the processor alone: half a minute at 1024, one or two minutes at 2048, more with many pieces.
+**Time.** At 2048 half a minute to a minute with a graphics card, about twice that without; more with many pieces.

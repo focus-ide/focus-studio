@@ -10,7 +10,7 @@ def fresh():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def heavy_box(name="Box", at=(0, 0, 0), relief=1, size=(0.4, 0.3, 0.2)):
+def heavy_box(name="Box", at=(0, 0, 0), relief=1, size=(0.4, 0.3, 0.2), knob=(0, 0)):
     """Dense, its edges round; on top a round knob, in front a pit."""
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0))
     o = bpy.context.object
@@ -30,7 +30,7 @@ def heavy_box(name="Box", at=(0, 0, 0), relief=1, size=(0.4, 0.3, 0.2)):
     p = np.where(long > 1e-9, core + d / np.maximum(long, 1e-9) * r, p)
     soft = lambda x, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((b - x) / (b - a), 0, 1))
     top, front = p[:, 2] > half[2] - 1e-6, p[:, 1] < -half[1] + 1e-6
-    p[top, 2] += relief * 0.008 * soft(np.hypot(p[top, 0], p[top, 1]), 0.035, 0.055)
+    p[top, 2] += relief * 0.008 * soft(np.hypot(p[top, 0] - knob[0], p[top, 1] - knob[1]), 0.035, 0.055)
     p[front, 1] += relief * 0.008 * soft(np.hypot(p[front, 0], p[front, 2]), 0.03, 0.05)
     o.data.vertices.foreach_set("co", p.ravel())
     o.data.shade_smooth()
@@ -89,6 +89,13 @@ def pair(high="glb", **low):
             return [a, blend(kit, "heavy.blend")]
         return [a, glb(kit, "heavy.glb", [o])]
     return make
+
+
+def corner(kit):
+    """A high knob beside the corner: there averaged rays lean most."""
+    a = glb(kit, "light.glb", [light_box()])
+    fresh()
+    return [a, glb(kit, "heavy.glb", [heavy_box(relief=2.5, knob=(0.12, 0.075))])]
 
 
 def neighbours(named):
@@ -153,6 +160,7 @@ SAMPLES = [
     sample("a knob and a pit on a plain box", pair()),
     sample("the heavy one as .blend with a modifier, green down, sixteen bits", pair("blend"), green="down", bits="16"),
     sample("one smooth skin over the corners, cut nowhere else", pair(smooth=True)),
+    sample("a high knob beside the corner stands upright", corner, relief={"angle": 20, "least": 2}, apart=False),
     sample("no layout", pair(uv="none"), "fault", {"uv": 1}),
     sample("hard edges inside a piece of the layout", pair(uv="cube"), "fault", {"edges": 1}),
     sample("two boxes close to each other, by their names", neighbours(True)),
@@ -160,5 +168,5 @@ SAMPLES = [
     sample("... and as one mesh", one_mesh),
     sample("a side is missing", half_there, "fault", {"missed": 1, "relief": 1}),
     sample("quite another shape", other_shape, "look", {"apart": 1}, missed=False, relief=False, turned=False),
-    sample("a name written wrong", misnamed, "look", {"pairs": 1}),
+    sample("a name written wrong", misnamed, "look", {"pairs": 2}),
 ]

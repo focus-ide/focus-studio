@@ -6,16 +6,7 @@ import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
-
-def paint(name, build):
-    m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    n, links = m.node_tree.nodes, m.node_tree.links
-    n.clear()
-    out, glow = n.new("ShaderNodeOutputMaterial"), n.new("ShaderNodeEmission")
-    links.new(glow.outputs[0], out.inputs[0])
-    build(m, n, links, glow.inputs[0])
-    return m
+from plain import many_rays, paint
 
 
 class Baker:
@@ -34,6 +25,11 @@ class Baker:
             m.node_tree.nodes.active = m.node_tree.nodes.new("ShaderNodeTexImage")
         for g in groups:
             g.o = g.low.mesh([self.blank[k] for k in (g.low.names if len(self.kinds) > 1 else [None])])
+        self.near = self.rims() if job.set.rays == "mixed" else None
+        self.straight = job.set.rays == "straight" or self.near is not None
+        if self.straight:
+            for g in groups:
+                g.open = g.low.shell(g.shell)
 
     def reach(self, g):
         """How far the heavy parts stand out of this piece and lie behind it: so far out the rays begin, so far in they go."""
@@ -55,7 +51,31 @@ class Baker:
             g.shell = max(out * 1.15, self.size * 0.0005)
             g.ray = g.shell + max(deep * 1.5, self.size * 0.002)
 
-    def shoot(self, kind, side, samples, onto, own):
+    def rims(self):
+        """Where the averaged rays have to stay, 1, and where the straight ones are right, 0. Beside a hard edge that the heavy model has rounded, straight rays of both sides see different things, and a line of light
+        shows; farther in the averaged ones lean, and with them every bolt. The strip is as wide as the rounding. None: no hard edge, there the rays are averaged ones anyway."""
+        side, any_hard = self.job.set.size, False
+        out = {k: np.zeros((side, side), np.float32) for k in self.kinds}
+        for g in self.groups:
+            x = g.low
+            a, b, corners, broken, _ = x.borders(math.cos(math.radians(20)))
+            at = np.flatnonzero(broken)
+            if not len(at):
+                continue
+            any_hard = True
+            trees = [BVHTree.FromPolygons(h.points().tolist(), [p.vertices[:] for p in h.o.data.polygons]) for h in g.highs] if sum(len(h.o.data.polygons) for h in g.highs) < 3e6 else []
+            mid = (x.v[a[at]] + x.v[b[at]]) / 2
+            some = mid[np.linspace(0, len(mid) - 1, min(200, len(mid))).astype(int)]
+            off = [min((d for d in (t.find_nearest(p)[3] for t in trees) if d is not None), default=0) for p in some] or [self.size * 0.004]
+            strip = max(float(np.percentile(off, 90)) * 3.2, self.size * 0.0015)      # a right angle rounded by r stands off by 0.41 r
+            uv, edge = x.uv.reshape(-1, 2) * side, np.linalg.norm(x.v[a[at]] - x.v[b[at]], axis=1)
+            for (i, i2, j, j2), long in zip(corners[at], edge):
+                for p, q, c in ((uv[i], uv[i2], i), (uv[j], uv[j2], j)):
+                    wide = strip * float(np.linalg.norm(q - p)) / max(long, 1e-9)
+                    draw(out[self.kinds[0] if len(self.kinds) < 2 else x.names[x.m[c // 3]]], p, q, wide)
+        return out if any_hard else None
+
+    def shoot(self, kind, side, samples, onto, own, straight=False):
         """own: only the parts of the piece can be met. onto: a picture for each material."""
         for k, image in onto.items():
             self.blank[k].node_tree.nodes.active.image = image
@@ -70,7 +90,7 @@ class Baker:
             g.o.select_set(True)
             bpy.context.view_layer.objects.active = g.o
             bpy.ops.object.bake(type=kind, width=side, height=side, margin=0, use_clear=False, target="IMAGE_TEXTURES", use_selected_to_active=own, use_cage=own,
-                                cage_extrusion=g.shell if own else 0, max_ray_distance=g.ray if own else 0, normal_space="TANGENT", normal_r="POS_X", normal_g="POS_Y", normal_b="POS_Z")
+                                cage_extrusion=0 if straight or not own else g.shell, cage_object=g.open.name if straight else "", max_ray_distance=g.ray if own else 0, normal_space="TANGENT", normal_r="POS_X", normal_g="POS_Y", normal_b="POS_Z")
 
     def pictures(self, side):
         out = {}
@@ -81,8 +101,31 @@ class Baker:
         return out
 
     def taken(self, kind, side, samples, own=True):
+        """By both sorts of rays, if it needs them, laid over each other."""
+        if not own or not self.straight:
+            return self.once(kind, side, samples, own)
+        a = self.once(kind, side, samples, own, True)
+        if self.near is None:
+            return a
+        for k, b in self.once(kind, side, samples, own).items():
+            w = np.repeat(np.repeat(self.near[k], side // len(self.near[k]), 0), side // len(self.near[k]), 1)[..., None]
+            if kind == "EMIT" and samples == 1:
+                w = np.round(w)                 # parts: one colour or the other
+            hit = a[k][..., 3:] > 0.5, b[..., 3:] > 0.5
+            w = np.where(hit[0] & hit[1], w, hit[1])
+            a[k] = a[k] * (1 - w) + b * w
+        return a
+
+    def once(self, kind, side, samples, own=True, straight=False):
         onto = self.pictures(side)
-        self.shoot(kind, side, samples, onto, own)
+        many_rays(samples > 1)
+        try:
+            self.shoot(kind, side, samples, onto, own, straight)
+        except RuntimeError:
+            if samples == 1:
+                raise
+            many_rays(False)                # a card that is full or too old
+            self.shoot(kind, side, samples, onto, own, straight)
         out = {}
         for k, im in onto.items():
             a = np.empty(side * side * 4, np.float32)
@@ -99,16 +142,16 @@ class Baker:
     def maps(self):
         s, side = self.job.set, self.job.set.size
         pad, out, plain = s.padding, {}, paint("plain", lambda m, n, l, c: None)
-        self.side = side * self.over
+        fine = side * self.over
+        self.side = side
         self.dress(lambda h: plain)
-        self.ground = {k: a[..., 3] > 0.5 for k, a in self.taken("EMIT", self.side, 1, own=False).items()}
-        relief = self.taken("NORMAL", self.side, 1)
-        self.met = {k: a[..., 3] > 0.5 for k, a in relief.items()}
+        self.ground = {k: a[..., 3] > 0.5 for k, a in self.taken("EMIT", side, 1, own=False).items()}
+        relief = self.taken("NORMAL", fine, 1)
+        met = {k: a[..., 3] > 0.5 for k, a in relief.items()}
+        self.met = {k: gather(m[..., None].astype(np.float32), self.over)[..., 0] > 0 for k, m in met.items()}
         if "normal" in s.maps:
             for k, a in relief.items():
-                v = (a[..., :3] * 2 - 1) * self.met[k][..., None]
-                v, w = gather(v, self.over), gather(self.met[k][..., None].astype(np.float32), self.over)[..., 0]
-                v = spread(v, w > 0, pad)
+                v = spread(gather((a[..., :3] * 2 - 1) * met[k][..., None], self.over), self.met[k], pad)
                 long = np.linalg.norm(v, axis=2, keepdims=True)
                 out[k, "normal"] = np.where(long > 1e-6, v / np.maximum(long, 1e-6), [0, 0, 1]) * 0.5 + 0.5
         del relief
@@ -132,6 +175,8 @@ class Baker:
                 out[k, "parts"] = spread(a[..., :3], a[..., 3] > 0.5, pad, 0, mix=False)
         for g in self.groups:
             bpy.data.objects.remove(g.o)
+            if self.straight:
+                bpy.data.objects.remove(g.open)
         return out
 
     def shades(self, m, n, links, colour):
@@ -185,6 +230,21 @@ class Baker:
         return None
 
 
+def draw(a, p, q, wide):
+    """A line on the map: 1 up to its width, then falling to 0."""
+    side, far = len(a), wide * 1.6 + 1
+    x0, y0 = np.maximum(np.floor(np.minimum(p, q) - far), 0).astype(int)
+    x1, y1 = np.minimum(np.ceil(np.maximum(p, q) + far) + 1, side).astype(int)
+    if x1 <= x0 or y1 <= y0:
+        return
+    y, x = np.mgrid[y0:y1, x0:x1] + 0.5
+    d = q - p
+    t = np.clip(((x - p[0]) * d[0] + (y - p[1]) * d[1]) / max(float(d @ d), 1e-9), 0, 1)
+    off = np.hypot(x - p[0] - t * d[0], y - p[1] - t * d[1])
+    s = np.clip((far - off) / max(far - wide, 1e-6), 0, 1)
+    a[y0:y1, x0:x1] = np.maximum(a[y0:y1, x0:x1], s * s * (3 - 2 * s))
+
+
 def gather(a, k):
     if k == 1:
         return a
@@ -193,18 +253,23 @@ def gather(a, k):
 
 
 def spread(a, ok, steps, ground=0.0, mix=True):
-    """Beyond the border of a piece its last colour goes on, or the smaller pictures of the graphics card bring the ground in at the seams."""
-    a, ok = np.where(ok[..., None], a, 0).astype(np.float32), ok.copy()
+    """Beyond the border of a piece its last colour goes on, or the smaller pictures of the graphics card bring the ground in at the seams. Only the border is worked at, step by step."""
+    h, w = ok.shape
+    a, ok = np.where(ok[..., None], a, ground).astype(np.float32), ok.copy()
+    flat, known = a.reshape(h * w, -1), ok.reshape(-1)
     for _ in range(steps):
-        if ok.all():
+        near = np.zeros_like(ok)
+        near[1:] |= ok[:-1]; near[:-1] |= ok[1:]; near[:, 1:] |= ok[:, :-1]; near[:, :-1] |= ok[:, 1:]
+        at = np.flatnonzero(near & ~ok)
+        if not len(at):
             break
-        total, n = np.zeros_like(a), np.zeros(ok.shape, np.float32)
+        y, x = np.divmod(at, w)
+        total, n = np.zeros((len(at), flat.shape[1]), np.float32), np.zeros(len(at), np.float32)
         for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-            there = np.roll(ok, (dy, dx), (0, 1))
-            new = there & ~ok & ((n == 0) | mix)
-            total[new] += np.roll(a, (dy, dx), (0, 1))[new]
-            n[new] += 1
-        got = n > 0
-        a[got] = total[got] / n[got][:, None]
-        ok |= got
-    return np.where(ok[..., None], a, ground)
+            to = (np.clip(y + dy, 0, h - 1)) * w + np.clip(x + dx, 0, w - 1)
+            there = known[to] & ((n == 0) | mix)
+            total[there] += flat[to[there]]
+            n[there] += 1
+        flat[at] = total / n[:, None]
+        known[at] = True
+    return a

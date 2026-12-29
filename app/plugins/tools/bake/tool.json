@@ -25,6 +25,7 @@
     "maps": { "value": ["normal", "ao", "curvature", "parts"], "of": ["normal", "ao", "curvature", "parts"] },
     "atlas": { "value": "one", "of": ["one", "material"] },
     "pairs": { "value": "auto", "of": ["auto", "names", "all"] },
+    "rays": { "value": "mixed", "of": ["mixed", "averaged", "straight"] },
     "reach": { "value": 0, "unit": "%", "min": 0, "max": 50 },
     "green": { "value": "up", "of": ["up", "down"] },
     "bits": { "value": "8", "of": ["8", "16"] },

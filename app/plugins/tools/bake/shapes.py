@@ -65,7 +65,7 @@ class Low:
         return BVHTree.FromPolygons(self.v.tolist(), self.t.tolist(), all_triangles=True)
 
     def borders(self, straight):
-        """Every edge with two faces: its ends, does the light break there, is the layout cut there."""
+        """Every edge with two faces: its ends, the corners of both sides there (of each its two), does the light break there, is the layout cut there."""
         a, b = self.t.ravel(), self.t[:, [1, 2, 0]].ravel()
         corner = np.arange(len(a))
         after = corner - corner % 3 + (corner + 1) % 3
@@ -79,7 +79,16 @@ class Low:
         i1, i2 = np.where(turn, j, after[j]), np.where(turn, after[j], j)
         broken = ((n[i] * n[i1]).sum(1) < straight) | ((n[after[i]] * n[i2]).sum(1) < straight)
         cut = (np.abs(uv[i] - uv[i1]).max(1) > 1e-5) | (np.abs(uv[after[i]] - uv[i2]).max(1) > 1e-5)
-        return zip(a[i], b[i], broken, cut)
+        return a[i], b[i], np.stack([i, after[i], i1, i2], 1), broken, cut
+
+    def shell(self, far):
+        """The same faces, each corner pushed out along its own direction: over a hard edge the shell stands open, so the rays of a flat face run straight."""
+        me = bpy.data.meshes.new("shell")
+        me.from_pydata((self.v[self.t] + self.n * far).reshape(-1, 3).tolist(), [], np.arange(len(self.t) * 3).reshape(-1, 3).tolist())
+        o = bpy.data.objects.new("shell", me)
+        bpy.context.scene.collection.objects.link(o)
+        o.hide_render = True
+        return o
 
     def mesh(self, slots):
         """In Blender, with one material for each picture that is painted."""

@@ -1,26 +1,11 @@
-"""Pictures and the .glb: the light model comes back byte for byte as it was, with the new map hung on."""
+"""The light model comes back byte for byte as it was, with the new map hung on."""
 import json
 import os
 import struct
-import zlib
 
 import bpy
-import numpy as np
 
 from glb.main import bring, save
-
-
-def png(a, bits=8):
-    """0..1, the first line is the lowest one. In eight bits a smooth slope would come out in steps that gloss shows: a grain finer than a step hides them, always the same."""
-    a = np.clip(a[::-1], 0, 1)
-    top = (1 << bits) - 1
-    grain = np.random.default_rng(7).random(a.shape, np.float32) if bits == 8 and a.shape[2] == 3 else 0.5
-    flat = np.abs(a * top - np.round(a * top)) < 1e-3
-    a = np.where(flat, np.round(a * top), np.floor(a * top + grain)).clip(0, top).astype(">u2" if bits == 16 else np.uint8)
-    h, w, c = a.shape
-    lines = np.hstack([np.zeros((h, 1), np.uint8), a.reshape(h, -1).view(np.uint8).reshape(h, -1)])
-    part = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, bits, {1: 0, 3: 2}[c], 0, 0, 0)) + part(b"IDAT", zlib.compress(lines.tobytes(), 6)) + part(b"IEND", b"")
 
 
 def light_glb(job):

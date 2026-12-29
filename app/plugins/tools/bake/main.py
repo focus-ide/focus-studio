@@ -6,11 +6,11 @@ import os
 
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
 
 from compare import compare
-from files import light_glb, png, with_normals
+from files import light_glb, with_normals
 from glb.main import bring
+from plain import png
 from rays import Baker
 from shapes import Low, heavy
 
@@ -48,7 +48,7 @@ def run(job):
         if "parts" in s.maps:
             job.file("parts.json", json.dumps(baker.colours, ensure_ascii=False, indent=1))
         job.fact("size", s.size, "px")
-        job.fact("way", vars={"n": len(groups)}, value=len(groups))
+        job.fact("way", len(groups))
         if not taken:
             return rest(job, ("turned", "relief"), "noNormal")
         with_normals(glb, job.file(f"{name}.glb"), taken)
@@ -69,13 +69,14 @@ def hard_edges(job, lows):
         return
     limit, bad, total, worst = job.of("edges"), 0.0, 0.0, None
     for x in lows:
-        for a, b, broken, cut in x.borders(math.cos(math.radians(limit.angle))):
-            long = float(np.linalg.norm(x.v[a] - x.v[b]))
-            total += long
-            if broken and not cut:
-                bad += long
-                if worst is None or long > worst[0]:
-                    worst = long, x, (x.v[a] + x.v[b]) / 2
+        a, b, _, broken, cut = x.borders(math.cos(math.radians(limit.angle)))
+        long = np.linalg.norm(x.v[a] - x.v[b], axis=1)
+        total += float(long.sum())
+        long = long * (broken & ~cut)
+        bad += float(long.sum())
+        if long.any() and (worst is None or long.max() > worst[0]):
+            i = long.argmax()
+            worst = long[i], x, (x.v[a[i]] + x.v[b[i]]) / 2
     share = 100 * bad / total if total else 0
     if worst and share >= limit.least:
         job.find("edges", measured=share, limit=limit.least, unit="%", place=worst[1].name, vars={"mm": bad * 1000}, where=here(worst[2]))
@@ -105,20 +106,26 @@ def pair(job, lows, highs):
     named = [BASE(x.name) in of for x in lows]
     if way == "names" or any(named):
         lost = [n for n in of if n not in {BASE(x.name) for x in lows}]
-        alone = [x.name for x, ok in zip(lows, named) if not ok]
+        alone = [x for x, ok in zip(lows, named) if not ok]
         if lost or alone:
-            job.find("pairs", n=len(lost) + len(alone), vars={"lost": ", ".join(lost[:8]) or "-", "alone": ", ".join(alone[:8]) or "-"})
-        return [Group(x, of.get(BASE(x.name)) or highs) for x in lows]
+            job.find("pairs", n=len(lost) + len(alone), vars={"lost": ", ".join(lost[:8]) or "-", "alone": ", ".join(x.name for x in alone[:8]) or "-"})
+        left = nearest(alone, [h for n in lost for h in of[n]])      # a name written wrong: what is left over on both sides belongs together
+        return [Group(x, of[BASE(x.name)] if ok else left[alone.index(x)] or highs) for x, ok in zip(lows, named)]
     # no names to go by: each heavy part belongs to the piece of the light model it lies nearest to
     pieces = [p for x in lows for p in x.pieces()]
     if len(pieces) < 2 or len(highs) < 2 or len(pieces) > 400:
         return [Group(x, highs) for x in lows]
+    return [Group(p, m or highs) for p, m in zip(pieces, nearest(pieces, highs))]
+
+
+def nearest(pieces, highs):
+    """For each piece the heavy parts that lie nearer to it than to any other."""
     trees, mine = [p.tree() for p in pieces], [[] for _ in pieces]
-    for h in highs:
+    for h in highs if pieces else []:
         pts = h.some(300)
-        far = [np.median([(t.find_nearest(p)[3] if t.find_nearest(p)[3] is not None else 1e9) for p in pts]) for t in trees]
+        far = [np.median([1e9 if d is None else d for d in (t.find_nearest(p)[3] for p in pts)]) for t in trees]
         mine[int(np.argmin(far))].append(h)
-    return [Group(p, m or highs) for p, m in zip(pieces, mine)]
+    return mine
 
 
 def fits(job, groups, size):

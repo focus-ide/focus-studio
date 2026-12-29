@@ -1,0 +1,30 @@
+{
+  "id": "layers", "v": 1, "env": "blender", "shows": true, "code": "main.py", "timeout": 600,
+  "takes": [
+    { "role": "model", "ext": [".glb", ".gltf", ".fbx", ".blend"], "count": [1, 1] },
+    { "role": "baked", "ext": [".png", ".json"], "count": [0, 8] },
+    { "role": "before", "ext": [".glb", ".gltf", ".fbx", ".blend"], "count": [0, 1] }
+  ],
+  "checks": {
+    "flat": { "as": "look", "set": { "spread": { "value": 0.02, "min": 0, "max": 1 } } },
+    "alike": { "as": "look", "set": { "apart": { "value": 0.04, "min": 0, "max": 1 } } },
+    "haze": { "as": "look", "set": { "least": { "value": 5, "unit": "%", "min": 0, "max": 100 } } },
+    "extreme": { "as": "look", "set": {
+      "dark": { "value": 20, "min": 0, "max": 255 },
+      "bright": { "value": 245, "min": 0, "max": 255 },
+      "least": { "value": 10, "unit": "%", "min": 0, "max": 100 }
+    } },
+    "hollow": { "as": "fault", "set": { "least": { "value": 10, "unit": "%", "min": 0, "max": 100 } } },
+    "rim": { "as": "look", "set": { "most": { "value": 75, "unit": "%", "min": 0, "max": 100 } } },
+    "much": { "as": "look", "set": { "most": { "value": 50, "unit": "%", "min": 0, "max": 100 } } }
+  },
+  "set": {
+    "size": { "value": 480, "unit": "px", "min": 128, "max": 1200 },
+    "views": { "value": ["quarter", "quarter back", "left", "right"], "of": ["front", "left", "back", "right", "top", "bottom", "quarter", "quarter back"] },
+    "close": { "value": 3, "min": 0, "max": 6 },
+    "lamps": { "value": true }
+  },
+  "presets": {
+    "numbers": { "lamps": false, "close": 0 }
+  }
+}
