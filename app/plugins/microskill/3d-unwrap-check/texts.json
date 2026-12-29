@@ -1,0 +1,10 @@
+{
+  "en": {
+    "name": "Layout judge",
+    "about": "pattern, visible cuts, stairs along the edges"
+  },
+  "ru": {
+    "name": "Судья развёртки",
+    "about": "рисунок, разрезы на виду, ступеньки по краям"
+  }
+}
