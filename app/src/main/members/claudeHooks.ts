@@ -8,7 +8,7 @@ import { holdWrite, toMain } from "../git/holdWrites";
 import { folderAccess, hookToServer, statusPort } from "../servers/toolAddress";
 import { homeOf, type Member } from "../tabs/tabs";
 import { stopTurn } from "./autopause";
-import { doingOfTool, setMemberState, showMember, since, toolRuns } from "./memberState";
+import { doingOfTool, helperOver, helperRuns, setMemberState, showMember, since, toolRuns } from "./memberState";
 import { claudeVersionNow } from "./programs";
 import { flush, flushLater } from "./terminalInput";
 
@@ -19,7 +19,7 @@ import { flush, flushLater } from "./terminalInput";
 function cutQueued(m: Member) {
   const p = m.pty;
   m.queued = false;
-  m.running = undefined;
+  m.running = m.helperRuns = undefined;
   m.doing = { k: "think" };
   m.turns = (m.turns ?? 0) + 1;
   setMemberState(m, "busy");
@@ -35,7 +35,7 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
   try { j = JSON.parse(body); } catch { /* no input: the event alone */ }
   // whose event it is: a subagent's input carries agent_id (the main thread's never does)
   const agent = typeof j?.agent_id === "string" ? j.agent_id : "";
-  if (e === "substop") { m.knows.delete(agent); if (m.subagents?.delete(agent) && !m.subagents.size) m.subEnd = Date.now(); showMember(m); return ""; }
+  if (e === "substop") { m.knows.delete(agent); helperOver(m, agent); if (m.subagents?.delete(agent) && !m.subagents.size) m.subEnd = Date.now(); showMember(m); return ""; }
   // a start or a call begun: it works; the end of its last call may come after its SubagentStop and does not bring it back
   if (agent && (e === "substart" || e === "pre" || m.subagents?.has(agent))) { (m.subagents ??= new Map()).set(agent, Date.now()); showMember(m); }
   if (e === "substart") { m.knows.set(agent, m.knows.get("") ?? 0); return ""; } // what the one that began it knew
@@ -53,9 +53,10 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
     if (agent && /^mcp__focus__/.test(tool)) { if (e === "pre") (m.subCalls ??= new Set()).add(String(j.tool_use_id)); else m.subCalls?.delete(String(j.tool_use_id)); }
     // Subagents' tool calls go on after the main turn's Stop while Claude only waits for its background agents: they
     // must not make it look busy (it is free for the next message). An answered question goes on.
-    if (agent) { if (m.state === "wait") setMemberState(m, "busy"); }
+    const does = e === "pre" ? { ...doingOfTool(tool, input), ...(toMain(m.tab, file, command) ? { main: true } : {}) } : undefined;
+    if (agent) { helperRuns(m, agent, String(j?.tool_use_id ?? ""), does); if (m.state === "wait") setMemberState(m, "busy"); }
     else {
-      toolRuns(m, String(j?.tool_use_id ?? ""), e === "pre" ? { ...doingOfTool(tool, input), ...(m.tab.thin && toMain(m.tab, file, command) ? { main: true } : {}) } : undefined);
+      toolRuns(m, String(j?.tool_use_id ?? ""), does);
       setMemberState(m, "busy");
       if (e !== "pre" && !m.running?.size) m.queued = false; // it reads them between its steps
     }
@@ -78,6 +79,7 @@ export async function claudeHook(m: Member, e: string, body: string): Promise<st
   else if (e === "failed" || e === "cut") { // the turn ended by an API error (a used up limit too), or was interrupted
     m.stopAt = Date.now();
     m.running = undefined;
+    if (e === "cut") m.helperRuns = undefined; // the end of those is not told
     setMemberState(m, "done");
     if (e === "failed" && j?.error === "rate_limit") m.limitAt = Date.now();
     if (e === "failed") log(`claude [${m.tab.id}:${m.id}]: the turn failed (${String(j?.error ?? "?").slice(0, 60)})`);

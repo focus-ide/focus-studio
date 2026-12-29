@@ -20,9 +20,9 @@ export interface Place {
   reviewBase?: string;
 }
 
-/** A tool call under way. writes: a command that may change files whatever its first word is; main: it goes to the project's main
- *  folder from a tab that works in a branch's copy. */
-export type Running = MemberDoing & { writes?: boolean; main?: boolean };
+/** A tool call under way. writes: a command that may change files whatever its first word is; reads: one that changes none, whatever
+ *  that is; main: it names the project's main folder; cmd: the command, its beginning; at: when it began. */
+export type Running = MemberDoing & { writes?: boolean; main?: boolean; reads?: boolean; cmd?: string; at?: number };
 
 export interface Tab extends Place {
   id: string;
@@ -71,6 +71,7 @@ export interface Member extends MemberInfo {
   state: MemberState["state"];
   doing?: MemberDoing;
   running?: Map<string, Running>; // its tool calls under way (several can run side by side): call id -> what it does
+  helperRuns?: Map<string, Running>; // those of its helpers: "<helper> <call id>"
   turns?: number;      // how many times a turn of its began or ended
   toolAt?: number;     // when a tool call of it ended last
   knows: Map<string, number>; // the tab's moves it has heard of (Tab.moves): it itself ("") and each of its helpers

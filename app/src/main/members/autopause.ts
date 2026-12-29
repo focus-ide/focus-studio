@@ -73,7 +73,7 @@ export function stopTurn(m: Member, sure = false) {
   if (m.kind !== "claude" || !subagentsRun(m)) return;
   for (const ms of [600, 1100]) setTimeout(() => { if (m.pty === p) p.write("\x18\x0b"); }, ms);
   // a stopped helper may say nothing of its end; one that lives on counts again with its next step
-  setTimeout(() => { if (m.pty === p) { m.subagents = undefined; showMember(m); } }, 4000);
+  setTimeout(() => { if (m.pty === p) { m.subagents = m.helperRuns = undefined; showMember(m); } }, 4000);
 }
 
 /** The helpers of ChatGPT and Gemini have no stop from outside: Esc reaches only the conversation on the screen. They end with

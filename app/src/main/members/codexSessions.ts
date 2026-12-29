@@ -118,7 +118,7 @@ function noteCall(m: Member, p: any) {
   if (/_call$/.test(String(p.type))) {
     const d: Running | undefined = p.name === "wait" ? { k: "think", what: /"cell_id"\s*:\s*"?([^",}\s]+)/.exec(input)?.[1] }
       : MOVES.test(input) ? { k: "git" } : doingOfCodex(p);
-    if (d) all.set(id, m.tab.thin && p.name !== "wait" && toMain(m.tab, undefined, input) ? { ...d, main: true } : d);
+    if (d) all.set(id, { ...d, ...(p.name !== "wait" && toMain(m.tab, undefined, input) ? { main: true } : {}), at: Date.now() });
     return;
   }
   const was = all.get(id), cell = /^Script running with cell ID (\S+)/.exec(typeof p.output === "string" ? p.output : String(p.output?.[0]?.text ?? ""))?.[1];
@@ -207,7 +207,7 @@ export function readRollout(m: Member) {
     if (j?.type === "response_item") { noteCall(m, p); const d = doingOfCodex(p); if (d) { m.doing = d; changed = true; } continue; }
     if (j?.type !== "event_msg") continue;
     m.eventAt = Date.now();
-    if (p.type === "task_started") { m.busy = true; m.running = undefined; m.doing = { k: "think" }; changed = true; }
+    if (p.type === "task_started") { m.busy = true; m.turnAt = Date.now(); m.running = undefined; m.doing = { k: "think" }; changed = true; }
     else if (p.type === "task_complete" || p.type === "turn_aborted") { m.busy = false; ended = changed = true; words = p.last_agent_message; }
     else if (p.type === "token_count") {
       const used = p.info?.last_token_usage?.total_tokens, all = p.info?.model_context_window;

@@ -12,7 +12,7 @@ import { hookToServer } from "../servers/toolAddress";
 import { homeOf, type Member } from "../tabs/tabs";
 import { GEMINI_SERVER } from "./geminiProgram";
 import { takeLineLimits } from "./limits";
-import { cut, doingOfCommand, doingOfFocusTool, setMemberState, showMember, toolRuns } from "./memberState";
+import { cut, doingOfCommand, doingOfFocusTool, helperRuns, setMemberState, showMember, toolRuns } from "./memberState";
 import { flush, flushLater } from "./terminalInput";
 
 /** Its state as the window shows it: waiting for the person, in a turn, done with one. */
@@ -140,7 +140,8 @@ export async function geminiHook(m: Member, e: string, body: string): Promise<st
     if (why) return JSON.stringify({ decision: "deny", reason: why });
     if (mine && (m.turns !== turn || m.pty !== p)) return ""; // interrupted while it waited
   } else if (mine) m.toolAt = Date.now();
-  if (mine) { toolRuns(m, String(j?.toolCall?.id ?? ""), e === "pre" ? { ...doingOfGemini(name, args), ...(m.tab.thin && toMain(m.tab, file, command) ? { main: true } : {}) } : undefined); showMember(m); }
+  const id = String(j?.toolCall?.id ?? ""), does = e === "pre" ? { ...doingOfGemini(name, args), ...(toMain(m.tab, file, command) ? { main: true } : {}) } : undefined;
+  if (mine) { toolRuns(m, id, does); showMember(m); } else helperRuns(m, conv, id, does);
   if (e === "post" && name === "run_command") afterClaudeGit(m.tab);
   if ((EDITS.test(name) || name === "read_file") && typeof args.Path === "string" && !(e === "post" && j?.error)) {
     const call = { tool_name: name === "read_file" ? "Read" : name === "edit_file" ? "Edit" : "Write", tool_input: { file_path: args.Path }, cwd: homeOf(m) };
@@ -163,7 +164,7 @@ export function takeGeminiLine(m: Member, body: string) {
   const had = m.team ?? 0;
   m.team = (Array.isArray(j?.subagents) ? j.subagents : []).filter((x: any) => !/^(idle|done|complete|finish|stop|fail|error|cancel)/i.test(String(x?.status ?? "done"))).length;
   showMember(m);
-  if (had && !m.team) flushLater(m, 500); // a picked model waits for them
+  if (had && !m.team) { m.helperRuns = undefined; flushLater(m, 500); } // a picked model waits for them
   takeQuota(m, j?.quota);
 }
 
