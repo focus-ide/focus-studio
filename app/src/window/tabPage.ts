@@ -12,6 +12,7 @@ import { api, cfg, setWindowSkin, tabStrip } from "./boot.js";
 import { cacheGet, cachePut } from "./cache.js";
 import { ChatPane } from "./chatPane.js";
 import { Consoles } from "./consoles.js";
+import { Consults } from "./consults.js";
 import { BoardFrame } from "./boardFrame.js";
 import { earlierTabMenu, type EarlierTab } from "./earlierTabs.js";
 import type { ExportPage } from "./exportWindow.js";
@@ -89,6 +90,8 @@ export class TabPage {
   private loaded = { files: () => {}, map: () => {} };
   readonly members: Members;
   readonly alarms: Alarms;
+  /** What its AIs asked the experts. */
+  readonly consults: Consults;
   readonly consoles: Consoles;
   private readonly asks: Asks;
   readonly chat: ChatPane;
@@ -135,6 +138,7 @@ export class TabPage {
     this.members = new Members(id, api);
     this.alarms = new Alarms(id, api, this.members);
     this.members.root.append(this.alarms.bell);
+    this.consults = new Consults(id, this.root, this.members);
     this.consoles = new Consoles(id, this.root, api, font);
     this.flow = new FlowFrame(id, info.home, this.root, api);
     const all = () => this.everyone();
@@ -195,6 +199,11 @@ export class TabPage {
     this.members.onConsole = (mid) => this.consoles.toggle(mid);
     this.members.onChange = () => { this.chat.drawTyping(); this.drawState(); };
     this.members.setLimits(limits);
+    this.members.advice = (mid) => this.consults.waits(mid)?.expert.name;
+    this.members.advised = (mid) => this.consults.has(mid);
+    this.members.onAdvice = (mid) => this.consults.openOf(mid);
+    this.consults.onChange = () => { this.members.redraw(); this.drawState(); };
+    this.chat.onConsult = (no) => this.consults.open(no);
     this.alarms.onChange = () => this.chat.alarmsChanged();
     this.alarms.onClosed = () => { if (current === this) this.chat.focus(); };
     this.consoles.onChange = (mid) => { this.frames.setConsole(!!mid, this.consoles.width); this.members.setOpen(mid); this.flow.setConsole(mid); if (!mid && current === this) this.chat.focus(); };
@@ -329,7 +338,7 @@ export class TabPage {
    *  something was finished while the tab was not looked at. */
   state(): "" | "busy" | "wait" | "done" {
     if (this.called || this.waiting().length || this.flow.waits.length) return "wait";
-    if (this.flow.busy || this.members.here().some((m) => this.members.busy(m.id))) return "busy";
+    if (this.flow.busy || this.members.here().some((m) => this.members.busy(m.id) || this.consults.waits(m.id))) return "busy";
     return this.done ? "done" : "";
   }
   private waiting(): string[] {
@@ -343,7 +352,7 @@ export class TabPage {
     this.stateEl.title = state === "wait"
       ? [...(this.called ? [t("chat.callsYou", { who: this.members.name(this.called) })] : []),
         ...this.flow.waits.map((square) => t("flow.waitsAt", { square })), ...this.waiting().map((mid) => t("chat.waitsYou", { who: this.nameOf(mid) }))].join("\n")
-      : state ? t("cl." + state) : "";
+      : state ? [t("cl." + state), ...(state === "busy" ? this.members.here().flatMap((m) => { const c = this.consults.waits(m.id); return c ? [t("cl.advice", { who: fullName(m), expert: c.expert.name })] : []; }) : [])].join("\n") : "";
     stateSummary();
   }
   /** An AI cannot go on without the person: the video pauses; with the window not in focus a system notification. */
@@ -566,7 +575,7 @@ export class TabPage {
   /** × or middle click: a red wave runs over the tab for 5 s, then it closes; a click on the tab meanwhile keeps it. With
    *  an AI at work it asks first. */
   private closeTimer = 0;
-  private atWork = () => this.everyone().filter((m) => !m.gone && (this.members.busy(m.id) || (this.flow.running && this.flow.state(m.id)?.state === "busy")));
+  private atWork = () => this.everyone().filter((m) => !m.gone && (this.members.busy(m.id) || !!this.consults.waits(m.id) || (this.flow.running && this.flow.state(m.id)?.state === "busy")));
   busyNames = () => this.atWork().map(fullName).join(", ");
   async askClose() {
     if (this.closeTimer) { this.cancelClose(); return; }

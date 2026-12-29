@@ -3,6 +3,7 @@ import type { AllLimits, SubInfo } from "../tabTypes.js";
 import { api } from "./boot.js";
 import { showError } from "./confirmDialogs.js";
 import { showEmpty } from "./emptyScreen.js";
+import { experts } from "./expertsApi.js";
 import { holdMarks } from "./marking.js";
 import { setSubs } from "./subs.js";
 import { activate, current, earlyReady, pages } from "./tabs.js";
@@ -51,4 +52,5 @@ export function wireTabEvents() {
   api.onMembersPaused((id, p) => pages.get(id)?.members.setPaused(p));
   api.onAutoHolds((id, a) => pages.get(id)?.members.setHolds(a));
   api.onAlarms((id, list) => pages.get(id)?.alarms.set(list));
+  experts.onConsults((id, list) => pages.get(id)?.consults.set(list));
 }
