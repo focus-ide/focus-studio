@@ -18,8 +18,8 @@ import { lastPick, subGone } from "../members/subscriptions";
 import { memberSend } from "../members/terminalInput";
 import { fullName, homeOf, type Member, memberOf, presentIn, projectDirs, type Tab, tabs } from "../tabs/tabs";
 import { type Card, card, cardTexts, isOn } from "./cards";
-import { next, present, readReply } from "./council";
-import { roleWords, turnWords } from "./expertWords";
+import { next, present, readReply, readWay } from "./council";
+import { roleWords, turnWords, wayAgain } from "./expertWords";
 import { type Seat, seatsOf, tooFew } from "./seats";
 import { think, type Thinking } from "./turn";
 
@@ -29,10 +29,14 @@ export const TIMES = { turn: 10 * 60_000, all: 25 * 60_000, answer: 5 * 60_000 }
 const MOST = 2, WAIT_MOST = 5, KEEP = 50;
 const TICK_MS = 3000;
 
-/** told: the one who asked knows how it ended. */
-type Ask = ConsultAsk & { told?: true };
-/** The experts of one who asked: session - its conversation then, talks - theirs, by their seats. */
-interface Kept { by: { id: string; name: string }; session?: string; expert: { id: string; name: string }; asks: Ask[]; talks: Record<string, { id: string; sub?: string }>; gone?: true }
+/** told: the one who asked knows how it ended; ways: the answer chooses one of them. */
+type Ask = ConsultAsk & { told?: true; ways?: string[] };
+/** What the experts take from the one who asked: its subscription, where its work lies. */
+interface Like { kind?: MemberKind; sub?: string; dirs: string[] }
+/** In a run of the tab's workflow: of a participant, or a step an expert does itself (no mid: which of the tab's AIs it is now). */
+interface InFlow { run: number; mid?: string }
+/** The experts of one who asked: session - its conversation then, talks - theirs, by their seats; flow, like: of a workflow, there the run says how long they are kept (flow/run.ts) and looks itself how a question ended. */
+interface Kept { by: { id: string; name: string }; session?: string; flow?: InFlow; like?: Like; expert: { id: string; name: string }; asks: Ask[]; talks: Record<string, { id: string; sub?: string }>; gone?: true }
 interface Book { tab: Tab; last: number; sets: Kept[] }
 interface Run { ask: Ask; turns: Set<Thinking>; over?: true }
 
@@ -60,7 +64,7 @@ function keep(b: Book) {
   try { fs.mkdirSync(path.dirname(fileOf(b.tab)), { recursive: true }); writeSafe(fileOf(b.tab), JSON.stringify({ last: b.last, sets: b.sets })); } catch (e) { log(`experts [${b.tab.id}]: not kept: ${e}`); }
 }
 /** For the window: without what is Focus's own. */
-const viewOf = (b: Book): Consult[] => b.sets.map(({ by, expert, asks, gone }) => ({ by, expert, asks: asks.map(({ told: _told, ...a }) => a), ...(gone ? { gone } : {}) }));
+const viewOf = (b: Book): Consult[] => b.sets.map(({ by, expert, asks, gone }) => ({ by, expert, asks: asks.map(({ told: _told, ways: _ways, ...a }) => a), ...(gone ? { gone } : {}) }));
 export const consultsOf = (id: string): Consult[] => { const t = tabs.get(id); return t ? viewOf(bookOf(t)) : []; };
 function changed(b: Book) { keep(b); win?.webContents.send("consults", b.tab.id, viewOf(b)); }
 
@@ -68,7 +72,7 @@ function changed(b: Book) { keep(b); win?.webContents.send("consults", b.tab.id,
 function ends(b: Book, s: Kept, a: Ask, state: "done" | "stopped" | "failed", why?: string) {
   Object.assign(a, { state, endAt: Date.now(), ...(why ? { why } : {}) });
   for (const x of a.seats) if (x.state === "thinks") x.state = a.says.some((y) => a.seats[y.seat] === x) ? "said" : "waits";
-  const id = b.tab.id, line = postToChat(id, "focus", why === undefined ? tr("main.expertAnswered", { expert: s.expert.name, name: s.by.name }) : tr("main.expertSilent", { expert: s.expert.name, name: s.by.name }), { quiet: true, consult: a.no });
+  const id = b.tab.id, key = s.flow && !s.flow.mid ? (why === undefined ? "main.expertStep" : "main.expertStepNone") : why === undefined ? "main.expertAnswered" : "main.expertSilent", line = postToChat(id, "focus", tr(key, { expert: s.expert.name, name: s.by.name }), { quiet: true, consult: a.no });
   if (typeof line !== "string") for (const m of presentIn(b.tab)) markRead(id, m.id, [line.n]);
 }
 /** Ends a question that is open, with the programs that think about it. */
@@ -82,6 +86,7 @@ function cut(b: Book, s: Kept, a: Ask, why: string) {
 
 /** The conversation that asked is there no more: the AI left, or began a new one, which knows nothing of the question. */
 function strange(b: Book, s: Kept): boolean {
+  if (s.flow) return false;
   const m = memberOf(b.tab.id, s.by.id);
   if (m && !s.session && m.session) s.session = m.session; // (it was not known yet when it asked)
   return !m || (!!s.session && s.session !== m.session);
@@ -101,7 +106,7 @@ const lineOf = (s: Kept, a: Ask) => (a.state === "done" ? `[Focus experts] ${s.e
 function tell(b: Book): boolean {
   let news = false;
   for (const { set, ask } of asksIn(b)) {
-    if (isOpen(ask) || ask.told) continue;
+    if (isOpen(ask) || ask.told || set.flow) continue;
     const m = memberOf(b.tab.id, set.by.id), line = typed.get(ask);
     if (!m || strange(b, set)) { ask.told = news = true; continue; }
     if (line && !m.inbox.includes(line)) { ask.told = news = true; continue; } // its Enter is in
@@ -121,7 +126,9 @@ function toldBy(b: Book, m: Member, a: Ask) {
 }
 
 /** An AI of the tab waits for advice: cut off now, it would get none. */
-export const waitsForAdvice = (m: Member) => { const b = books.get(m.tab.id); return !!b && b.sets.some((s) => s.by.id === m.id && s.asks.some(isOpen)); };
+export const waitsForAdvice = (m: Member) => { const b = books.get(m.tab.id); return !!b && b.sets.some((s) => (s.flow ? s.flow.mid : s.by.id) === m.id && s.asks.some(isOpen)); };
+/** Steps of a workflow that experts are at now. */
+export const stepsNow = (id: string) => (books.get(id)?.sets ?? []).flatMap((s) => (s.flow && !s.flow.mid && s.asks.some(isOpen) ? [{ kind: s.asks.find(isOpen)!.seats[0].kind, name: s.expert.name }] : []));
 
 /** A look at all open tabs: who has gone, who is to be told, what may begin. */
 export function sweep() {
@@ -143,7 +150,10 @@ export function consultsClosed(id: string, atQuit: boolean) {
   const b = books.get(id), r = runs.get(id);
   if (!b) return;
   if (atQuit) { if (r) { r.over = true; runs.delete(id); for (const t of r.turns) t.stop(); } }
-  else if (b.sets.some((s) => !s.gone)) { for (const s of b.sets) if (!s.gone) letGo(b, s, tr("expertWhy.tabClosed"), false); keep(b); }
+  else if (b.sets.some((s) => !s.gone)) { // (a run may go on when the tab is open again: its experts remember as long as its participants do)
+    for (const s of b.sets) if (s.flow) { for (const a of s.asks) if (isOpen(a)) cut(b, s, a, tr("expertWhy.tabClosed")); } else if (!s.gone) letGo(b, s, tr("expertWhy.tabClosed"), false);
+    keep(b);
+  }
   books.delete(id);
   if (!atQuit) pump();
 }
@@ -158,19 +168,21 @@ function pump() {
   }
 }
 /** The subscription of an adviser: that of the one who asked if they are of one kind, else the one a new tab would take. */
-function pickOf(kind: MemberKind, m: Member | undefined): AiPick { const own: AiPick | undefined = m?.kind === kind ? { kind, sub: m.sub } : undefined; return own && !subGone(own) ? own : lastPick(kind); }
+function pickOf(kind: MemberKind, m: Pick<Like, "kind" | "sub">): AiPick { const own: AiPick | undefined = m.kind === kind ? { kind, sub: m.sub } : undefined; return own && !subGone(own) ? own : lastPick(kind); }
 const limitOf = (ai: AiPick) => { const over = overSoft(ai); if (!over.length) return undefined; const top = over.reduce((a, b) => (b.resets > a.resets ? b : a)); return tr("expertWhy.limit", { pct: Math.round(top.pct), time: autoWhen(top.resets, uiLang()) }); };
 const talkKey = (i: number, s: Seat) => `${i}:${s.kind}:${s.model ?? ""}`;
 /** Where the work of the one who asked lies, and the folders of the files it named elsewhere. */
-function dirsOf(m: Member | undefined, t: Tab, files: string[]): string[] {
-  const dirs = (m ? [homeOf(m), ...projectDirs(m)] : [t.home]).filter((d) => fs.existsSync(d));
+function dirsOf(own: string[], files: string[]): string[] {
+  const dirs = own.filter((d) => fs.existsSync(d));
   for (const f of files) { const d = isDir(f) ? f : path.dirname(f); if (fs.existsSync(d) && !dirs.some((x) => inFolder(x, d))) dirs.push(d); }
   return dirs.filter((d, i) => !dirs.some((x, j) => j !== i && inFolder(x, d) && (j < i || !inFolder(d, x)))); // (one within another is there already)
 }
+const like = (m: Member): Like => ({ kind: m.kind, sub: m.sub, dirs: [homeOf(m), ...projectDirs(m)] });
+const likeOf = (b: Book, s: Kept): Like => { const m = s.like ? undefined : memberOf(b.tab.id, s.by.id); return s.like ?? (m ? like(m) : { dirs: [b.tab.home] }); };
 const isDir = (f: string) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
 
 async function consult(b: Book, set: Kept, ask: Ask) {
-  const r: Run = { ask, turns: new Set() }, asker = () => memberOf(b.tab.id, set.by.id), from = Date.now(), name = `experts [${b.tab.id}] #${ask.no}`;
+  const r: Run = { ask, turns: new Set() }, asker = () => likeOf(b, set), from = Date.now(), name = `experts [${b.tab.id}] #${ask.no}`;
   runs.set(b.tab.id, r);
   Object.assign(ask, { state: "thinking", startedAt: from });
   log(`${name}: ${set.expert.id} begins, asked by ${set.by.id}`);
@@ -197,16 +209,17 @@ async function consult(b: Book, set: Kept, ask: Ask) {
   pump();
 }
 /** One of them speaks, or drops out. */
-async function turn(b: Book, set: Kept, r: Run, c: Card, seats: Seat[], i: number, k: "first" | "reply" | "answer", round: number, ms: number, asker: () => Member | undefined) {
+async function turn(b: Book, set: Kept, r: Run, c: Card, seats: Seat[], i: number, k: "first" | "reply" | "answer", round: number, ms: number, asker: () => Like) {
   const s = seats[i], a = r.ask, shown = a.seats[i], ai = pickOf(s.kind, asker()), key = talkKey(i, s), out = (why: string) => { Object.assign(shown, { state: "out", why }); delete set.talks[key]; changed(b); };
   const full = limitOf(ai), till = Date.now() + ms;
   if (full) { out(full); return; }
   if (set.talks[key] && set.talks[key].sub !== ai.sub) delete set.talks[key]; // (another login does not have it)
   shown.state = "thinks";
   changed(b);
-  const names = a.seats.map((x) => x.name), dirs = dirsOf(asker(), b.tab, a.files), before = set.asks.filter((x) => x.no < a.no);
+  const names = a.seats.map((x) => x.name), dirs = dirsOf(asker().dirs, a.files), before = set.asks.filter((x) => x.no < a.no);
+  let again = 0; // its answer did not say which way the work goes
   for (;;) {
-    const talk = set.talks[key]?.id, t = think({ kind: s.kind, sub: ai.sub, model: s.model, effort: s.effort, talk, rules: roleWords(c, names, i), text: turnWords(a, i, k, { dirs, names, anew: !talk, before }), dirs, ms: Math.max(1000, till - Date.now()) });
+    const talk = set.talks[key]?.id, t = think({ kind: s.kind, sub: ai.sub, model: s.model, effort: s.effort, talk, rules: roleWords(c, names, i), text: again && talk ? wayAgain(a.ways!) : turnWords(a, i, k, { dirs, names, anew: !talk, before, ways: a.ways }), dirs, ms: Math.max(1000, till - Date.now()) });
     r.turns.add(t);
     const said = await t.done;
     r.turns.delete(t);
@@ -217,6 +230,7 @@ async function turn(b: Book, set: Kept, r: Run, c: Card, seats: Seat[], i: numbe
       return;
     }
     if (said.talk) set.talks[key] = { id: said.talk, ...(ai.sub ? { sub: ai.sub } : {}) };
+    if (k === "answer" && a.ways && !readWay(said.text, a.ways)) { if (again++) { out(tr("expertWhy.noWay")); return; } continue; }
     a.says.push({ seat: i, k, round, at: Date.now(), ...(k === "reply" ? readReply(said.text) : { text: said.text }) });
     shown.state = "said";
     changed(b);
@@ -227,18 +241,40 @@ async function turn(b: Book, set: Kept, r: Run, c: Card, seats: Seat[], i: numbe
 // ---- what the AIs and the user do ----
 
 /** A question is put. The number, or why it was not taken. */
-export async function askExpert(m: Member, id: string, question: string, files: string[]): Promise<{ no: number; name: string; seats: Seat[]; waits: boolean } | string> {
-  const b = bookOf(m.tab), c = card(id), { name } = cardTexts(c);
+export async function askExpert(m: Member, id: string, question: string, files: string[]): Promise<Put | string> {
+  const b = bookOf(m.tab);
+  if (asksIn(b).filter((x) => x.ask.state === "queued" && !x.set.flow).length >= WAIT_MOST) return tr("expertWhy.queue", { n: WAIT_MOST });
+  return put(b, id, question, files, like(m), (name) => {
+    if (m.gone) return undefined;
+    let set = setOf(b, m, id);
+    if (!set) b.sets.push((set = { by: { id: m.id, name: fullName(m) }, ...(m.session ? { session: m.session } : {}), expert: { id, name }, asks: [], talks: {} }));
+    return set;
+  });
+}
+/** One of a workflow asks. key: stays the same as long as it is to be remembered; here: false when nobody waits for it any more; ways: the answer has to choose one of them. */
+export interface FlowAsker extends InFlow { key: string; name: string; like: Like; here(): boolean; ways?: string[] }
+/** The questions of a workflow all come to their turn, however many wait. */
+export function askInFlow(t: Tab, who: FlowAsker, id: string, question: string, files: string[]): Promise<Put | string> {
+  const b = bookOf(t);
+  return put(b, id, question, files, who.like, (name) => {
+    if (!who.here()) return undefined;
+    let set = b.sets.find((s) => !s.gone && s.flow?.run === who.run && s.by.id === who.key && s.expert.id === id);
+    if (!set) b.sets.push((set = { by: { id: who.key, name: who.name }, expert: { id, name }, asks: [], talks: {} }));
+    return Object.assign(set, { flow: { run: who.run, ...(who.mid ? { mid: who.mid } : {}) }, like: who.like });
+  }, who.ways);
+}
+interface Put { no: number; name: string; seats: Seat[]; waits: boolean }
+/** set: the experts of the one who asks; undefined: it is there no more. */
+async function put(b: Book, id: string, question: string, files: string[], from: Like, setFor: (name: string) => Kept | undefined, ways?: string[]): Promise<Put | string> {
+  const c = card(id), { name } = cardTexts(c);
   if (!isOn(id)) return tr("expertWhy.off");
-  if (asksIn(b).filter((x) => x.ask.state === "queued").length >= WAIT_MOST) return tr("expertWhy.queue", { n: WAIT_MOST });
-  const seats = await seatsOf(c, (k) => pickOf(k, m).sub), few = tooFew(c, seats.map((s) => (s.missing ? s : { ...s, missing: limitOf(pickOf(s.kind, m)) })));
+  const seats = await seatsOf(c, (k) => pickOf(k, from).sub), few = tooFew(c, seats.map((s) => (s.missing ? s : { ...s, missing: limitOf(pickOf(s.kind, from)) })));
   if (few) return few;
-  if (m.gone || books.get(m.tab.id) !== b) return tr("expertWhy.askerGone");
-  let set = setOf(b, m, id);
-  if (!set) b.sets.push((set = { by: { id: m.id, name: fullName(m) }, ...(m.session ? { session: m.session } : {}), expert: { id, name }, asks: [], talks: {} }));
+  const set = books.get(b.tab.id) === b ? setFor(name) : undefined;
+  if (!set) return tr("expertWhy.askerGone");
   const no = ++b.last;
-  set.asks.push({ no, question, files, at: Date.now(), state: "queued", says: [], seats: seats.map((s) => ({ kind: s.kind, name: s.name, state: s.missing ? "out" : "waits", ...(s.missing ? { why: s.missing } : {}) })) });
-  wakeConsults(m.tab);
+  set.asks.push({ no, ...(ways ? { ways } : {}), question, files, at: Date.now(), state: "queued", says: [], seats: seats.map((s) => ({ kind: s.kind, name: s.name, state: s.missing ? "out" : "waits", ...(s.missing ? { why: s.missing } : {}) })) });
+  wakeConsults(b.tab);
   pump();
   const waits = set.asks.find((a) => a.no === no)?.state === "queued";
   if (waits) changed(b);
@@ -248,6 +284,28 @@ export async function askExpert(m: Member, id: string, question: string, files: 
 export function ownAsk(m: Member, no: number): { ask: ConsultAsk; expert: string; heard(): void } | undefined {
   const b = bookOf(m.tab), x = asksIn(b).find((y) => y.ask.no === no && y.set.by.id === m.id && !strange(b, y.set));
   return x && { ask: x.ask, expert: x.set.expert.name, heard: () => toldBy(b, m, x.ask) };
+}
+/** A question of a workflow, for the run that waits for its answer. heard: it knows how it ended. */
+export function flowAsk(t: Tab, no: number): { ask: ConsultAsk; expert: string; ways?: string[]; over: boolean; heard(): void } | undefined {
+  const b = bookOf(t), x = asksIn(b).find((y) => y.ask.no === no && !!y.set.flow);
+  return x && { ask: x.ask, expert: x.set.expert.name, ways: x.ask.ways, over: !isOpen(x.ask), heard: () => { if (!x.ask.told) { x.ask.told = true; keep(b); } } };
+}
+/** Nobody waits for this answer any more. */
+export function dropFlowAsk(t: Tab, no: number, why: string) {
+  const b = bookOf(t), x = asksIn(b).find((y) => y.ask.no === no && !!y.set.flow);
+  if (!x || (x.ask.told && !isOpen(x.ask))) return;
+  if (isOpen(x.ask)) cut(b, x.set, x.ask, why);
+  x.ask.told = true;
+  changed(b);
+  pump();
+}
+/** The experts of a run forget: all of them, or those of one who asked, or one of these. */
+export function releaseFlow(id: string, run: number, why: string, key?: string, expert?: string) {
+  const b = books.get(id), all = b?.sets.filter((s) => !s.gone && s.flow?.run === run && (key === undefined || s.by.id === key) && (expert === undefined || s.expert.id === expert)) ?? [];
+  if (!b || !all.length) return;
+  for (const s of all) letGo(b, s, why, true);
+  changed(b);
+  pump();
 }
 /** Its experts forget what it asked. false: it has none by this id. */
 export function release(m: Member, id: string): boolean {

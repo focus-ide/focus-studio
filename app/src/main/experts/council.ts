@@ -31,6 +31,11 @@ export function unseen(a: Talk, seat: number): ConsultSay[] {
   const own = Math.max(0, ...a.says.filter((s) => s.seat === seat).map((s) => s.round));
   return own ? a.says.filter((s) => s.seat !== seat && s.round >= own).sort((x, y) => x.round - y.round || x.seat - y.seat) : [];
 }
+/** Of several ways the answer has to choose one: its first line holds nothing but that one's name in [brackets]. undefined: it does not say which. */
+export function readWay(text: string, ways: string[]): { way: string; text: string } | undefined {
+  const [first, ...rest] = text.trim().split(/\r?\n/), said = /^[\s*_`#>"']*\[([^\[\]]+)\][\s*_`"'.:]*$/.exec(first)?.[1].trim().toLowerCase(), way = ways.find((w) => w.toLowerCase() === said);
+  return way === undefined ? undefined : { way, text: rest.join("\n").trim() };
+}
 /** "AGREE" alone in the first line: it goes along with the others, what follows is all it adds. */
 export function readReply(text: string): { text: string; agrees?: true } {
   const [first, ...rest] = text.trim().split(/\r?\n/);

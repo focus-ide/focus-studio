@@ -13,7 +13,7 @@ import { writeSafe } from "../core/safeFile";
 import { loadSettings } from "../core/settings";
 import { tr, uiLang } from "../core/strings";
 import { copyFlow, filesIn, findFlow, folderOf, isDir, own as ownFlows, putTypes, strangers, tabRoot } from "../flow/places";
-import { flowSkillsAway } from "../flow/run";
+import { flowAway } from "../flow/run";
 import { isSubId } from "../members/subscriptions";
 import { tellTitle } from "./tabTitle";
 import { memberOf, presentIn, TAB_GONE, type Tab, tabs } from "./tabs";
@@ -112,7 +112,7 @@ function save(t: Tab, name: string, about: string, words: string): string {
       for (const f of fs.readdirSync(dir)) if (!before.has(f)) fs.cpSync(path.join(dir, f), path.join(next, f), { recursive: true });
     }
     writeSafe(path.join(next, FILE), `${JSON.stringify(data, null, 2)}\n`);
-    if (flow) copyFlow(flow.file, next, flowSkillsAway(t.id)); // (with the microskills it was tried with: elsewhere there may be others, or none)
+    if (flow) copyFlow(flow.file, next, flowAway(t.id)); // (with the microskills and the experts it was tried with: elsewhere there may be others, or none)
     if (fs.existsSync(dir)) fs.renameSync(dir, old);
     try { fs.renameSync(next, dir); } catch (e) { if (fs.existsSync(old)) fs.renameSync(old, dir); throw e; }
   } catch (e) { return `Not saved${was ? ", the template stands as it was" : ""}: ${e instanceof Error ? e.message : e}`; }

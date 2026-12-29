@@ -273,6 +273,8 @@ public sealed class TabContext(IHttpContextAccessor http)
 
     /// <summary>The call is of a participant of the tab's workflow (header X-Focus-Worker, set by Focus on the way): the chat is not its.</summary>
     public bool Worker => http.HttpContext?.Request.Headers.ContainsKey("X-Focus-Worker") == true;
+    /// <summary>... and somewhere in its scheme it may ask experts.</summary>
+    public bool WorkerAsks => http.HttpContext?.Request.Headers["X-Focus-Worker"].ToString() == "experts";
 
     public string Agent
     {
