@@ -47,8 +47,9 @@ export function outsidePart(api: ExpertsApi, onOff: (on: boolean, name: string, 
 function row({ c, a }: { c: Consult; a: ConsultAsk }): HTMLElement {
   const b = h("button", "xp-ask"), ais = h("span", "xp-ask-ais"), d = new Date(a.at);
   for (const s of a.seats) { const i = llmIcon(s.kind); i.classList.toggle("missing", s.state === "out"); ais.append(i); }
-  const state = a.state === "done" ? mmss(Math.floor(((a.endAt ?? a.at) - (a.startedAt ?? a.at)) / 1000)) : a.state === "queued" ? t("cons.queued") : a.state === "thinking" ? t("exp.askGoes") : t(`cons.${a.state}`);
-  b.append(ais, h("b", "", c.by.name), h("span", "xp-ask-text", brief(a.question)), h("small", a.state === "failed" ? "xp-why" : "", state), h("small", "", `${d.toLocaleDateString(lang(), { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`));
+  const loose = a.state === "done" && !a.says.some((s) => s.k === "answer"); // (nobody could write the one answer)
+  const state = loose ? t("cons.loose") : a.state === "done" ? mmss(Math.floor(((a.endAt ?? a.at) - (a.startedAt ?? a.at)) / 1000)) : a.state === "queued" ? t("cons.queued") : a.state === "thinking" ? t("exp.askGoes") : t(`cons.${a.state}`);
+  b.append(ais, h("b", "", c.by.name), h("span", "xp-ask-text", brief(a.question)), h("small", a.state === "failed" || loose ? "xp-why" : "", state), h("small", "", `${d.toLocaleDateString(lang(), { day: "numeric", month: "short" })} ${d.toTimeString().slice(0, 5)}`));
   b.title = t("cons.title", { who: c.by.name, expert: c.expert.name });
   b.addEventListener("click", () => window.dispatchEvent(new CustomEvent("focus-outside-open", { detail: a.no })));
   return b;

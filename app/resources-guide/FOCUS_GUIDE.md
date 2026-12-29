@@ -1006,6 +1006,7 @@ answer. They change nothing.
   Each is told how long it has; one who is late is not waited for, and the answer names it. One consultation goes on in a tab at a time, two in the whole Focus, the others wait.
 - **When one cannot come** (its program is not installed or signed in, its limit is past the line of the autopause, its model is not offered, no answer in time) it goes on without it: one who can think
   is enough. The AI that asks hears at once that the expert has begun but not in full, who is missing and why, and the answer names them too. When nobody can come it hears that at once instead.
+- **When all drop out before the one answer is written** but some have said what they think, the one who asked gets those thoughts as they are, under the plain words that there is no common answer, with who dropped out and why.
 - **The answer** goes only to the AI that asked: a line in its terminal wakes it. In the chat the user sees a line that it was answered, stopped or came to nothing.
 - **They remember** what the same AI asked them before, until it lets them go, begins a new conversation or leaves, or the tab is closed. Every AI that asks has a set of its own.
 - **After a restart of Focus** a consultation that was at work is over and does not begin again by itself; an answer that was ready is still handed over.

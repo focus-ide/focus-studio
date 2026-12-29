@@ -11,6 +11,9 @@ import { fullName, type Members } from "./members.js";
 
 export const goes = (a: ConsultAsk) => a.state === "queued" || a.state === "thinking";
 
+/** Nobody could write the one answer: there is only what each thought. */
+export const loose = (a: ConsultAsk) => a.state === "done" && !a.says.some((s) => s.k === "answer");
+
 export class Consults {
   private list: Consult[] = [];
   private view?: ConsultView;
@@ -103,7 +106,7 @@ class ConsultView {
   private show(no: number) {
     this.no = no;
     this.drawn = "";
-    this.folded = this.all.find(no)?.a.state === "done";
+    this.folded = !!this.all.find(no)?.a.says.some((s) => s.k === "answer");
     this.text.scrollTop = 0;
     this.draw();
   }
@@ -172,9 +175,9 @@ class ConsultView {
     const a = this.all.find(this.no)?.a;
     if (!a) return;
     const time = mmss(Math.max(0, Math.floor(((a.endAt ?? Date.now()) - (a.startedAt ?? a.at)) / 1000)));
-    const text = a.state === "queued" ? t("cons.queued") : a.state === "thinking" ? t("cons.going", { time }) : a.state === "done" ? t("cons.done", { time }) : a.state === "stopped" && a.why ? a.why[0].toUpperCase() + a.why.slice(1) : t(`cons.${a.state}`) + (a.why ? `: ${a.why}` : "");
+    const text = a.state === "queued" ? t("cons.queued") : a.state === "thinking" ? t("cons.going", { time }) : a.state === "done" ? (loose(a) ? `${t("cons.loose")}${a.why ? `: ${a.why}` : ""}` : t("cons.done", { time })) : a.state === "stopped" && a.why ? a.why[0].toUpperCase() + a.why.slice(1) : t(`cons.${a.state}`) + (a.why ? `: ${a.why}` : "");
     if (this.state.textContent !== text) this.state.textContent = text;
-    this.state.classList.toggle("bad", a.state === "failed");
+    this.state.classList.toggle("bad", a.state === "failed" || loose(a));
   }
 }
 

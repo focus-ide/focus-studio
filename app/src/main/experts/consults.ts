@@ -19,7 +19,7 @@ import { lastPick, subGone } from "../members/subscriptions";
 import { memberSend } from "../members/terminalInput";
 import { fullName, homeOf, type Member, memberOf, presentIn, projectDirs, type Tab, tabs } from "../tabs/tabs";
 import { type Card, card, cardTexts, isOn } from "./cards";
-import { next, present, readReply, readWay } from "./council";
+import { next, onlyThoughts, present, readReply, readWay } from "./council";
 import { roleWords, turnWords, wayAgain } from "./expertWords";
 import { nobody, type Seat, seatsOf, seatsSoon } from "./seats";
 import { think, type Thinking } from "./turn";
@@ -87,12 +87,12 @@ const viewOf = (b: Book): Consult[] => b.sets.map(({ by, expert, asks, gone, flo
 export const consultsOf = (id: string): Consult[] => { const t = tabs.get(id), o = id === OUTSIDE ? outside() : t && ofTab(t); return o ? viewOf(bookOf(o)) : []; };
 function changed(b: Book) { keep(b); win?.webContents.send("consults", b.host.id, viewOf(b)); }
 
-/** A question is over: a quiet line in the chat for the user, by whom and for whom, without a word of the answer. The AIs do not get it: the one who asked is told in its terminal. */
+/** A question is over (done with a why: there is no one answer, only what each thought): a quiet line in the chat for the user, by whom and for whom, without a word of the answer. The AIs do not get it: the one who asked is told in its terminal. */
 function ends(b: Book, s: Kept, a: Ask, state: "done" | "stopped" | "failed", why?: string) {
   Object.assign(a, { state, endAt: Date.now(), ...(why ? { why } : {}) });
   for (const x of a.seats) if (x.state === "thinks") x.state = a.says.some((y) => a.seats[y.seat] === x) ? "said" : "waits";
   if (!b.host.tab) { a.told = true; return; } // (it asks for the answer itself)
-  const id = b.host.id, key = s.flow && !s.flow.mid ? (why === undefined ? "main.expertStep" : "main.expertStepNone") : why === undefined ? "main.expertAnswered" : "main.expertSilent", line = postToChat(id, "focus", tr(key, { expert: s.expert.name, name: s.by.name }), { quiet: true, consult: a.no });
+  const id = b.host.id, key = (s.flow && !s.flow.mid ? ["main.expertStep", "main.expertStepThoughts", "main.expertStepNone"] : ["main.expertAnswered", "main.expertThoughts", "main.expertSilent"])[why === undefined ? 0 : state === "done" ? 1 : 2], line = postToChat(id, "focus", tr(key, { expert: s.expert.name, name: s.by.name }), { quiet: true, consult: a.no });
   if (typeof line !== "string") for (const m of presentIn(b.host.tab)) markRead(id, m.id, [line.n]);
 }
 /** Ends a question that is open, with the programs that think about it. */
@@ -120,7 +120,8 @@ function letGo(b: Book, s: Kept, why: string, quiet: boolean) {
 const setOf = (b: Book, m: Member | Outsider, expert: string) => b.sets.find((s) => !s.gone && s.by.id === m.id && s.expert.id === expert && !strange(b, s));
 
 /** The one line that wakes the one who asked, in its terminal: the others of the tab do not see it. */
-const lineOf = (s: Kept, a: Ask) => (a.state === "done" ? `[Focus experts] ${s.expert.name} answered your question #${a.no}: read it with expert_answer(${a.no}).`
+const lineOf = (s: Kept, a: Ask) => (onlyThoughts(a) ? `[Focus experts] ${s.expert.name} came to no common answer to your question #${a.no}, but what each thought is there: read it with expert_answer(${a.no}).`
+  : a.state === "done" ? `[Focus experts] ${s.expert.name} answered your question #${a.no}: read it with expert_answer(${a.no}).`
   : a.state === "stopped" ? `[Focus experts] Your question #${a.no} to ${s.expert.name} was stopped, there is no answer: ${a.why}. Do not ask it again by yourself: decide on your own and go on.`
   : `[Focus experts] Your question #${a.no} to ${s.expert.name} came to nothing: ${a.why}. Decide on your own and go on.`);
 function tell(b: Book): boolean {
@@ -237,7 +238,7 @@ async function consult(b: Book, set: Kept, ask: Ask) {
   } catch (e) { why = e instanceof Error ? e.message : String(e); }
   if (r.over) return;
   runs.delete(b.host.id);
-  ends(b, set, ask, why === undefined ? "done" : "failed", why);
+  ends(b, set, ask, why === undefined || ask.says.some((s) => s.text) ? "done" : "failed", why);
   log(`${name}: ${ask.state}${why ? `, ${why}` : ""}, ${Math.round((Date.now() - from) / 1000)} s`);
   tell(b);
   changed(b);

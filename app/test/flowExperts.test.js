@@ -17,6 +17,7 @@ process.stdin.setEncoding("utf8").on("data", (d) => { input += d; }).on("end", (
   const how = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, "utf8")), old = kind === "claude" ? has("--resume") && args[args.indexOf("--resume") + 1] : has("resume") && args.at(-2), talk = old || kind + "-" + process.pid;
   const part = input.includes("Think it over alone first") ? "first" : input.includes("The others have thought it over") ? "reply" : "answer";
   fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ kind, part, old, text: input, pid: process.pid }) + "\\n");
+  if (how.failAt === part) how.fail = how.words;
   if (how.hang) return void setInterval(() => {}, 1000);
   const said = part === "reply" ? "AGREE" : part === "first" ? "a thought of " + kind : (how.answers ?? []).shift() ?? "do it so";
   if (part === "answer") fs.writeFileSync(${JSON.stringify(plan)}, JSON.stringify(how));
@@ -114,6 +115,34 @@ test("an answer that does not say where the work goes is asked for once more; th
   does({ answers: ["[Fine]"] });
   assert.match(await run.answerByAi("fx2", "m1", { call: 202, parcel: "", text: "", files: [], picked: [] }), /made again/);
   await until(() => l.r.state === "done", "made again");
+});
+
+test("nobody is left to write the answer: a step with one way gives on what each thought and says that there is no common answer, one that chooses a way stands; a participant reads them", async () => {
+  let t = open("fx11", "Shed", `  const ann = block.ai("claude", { name: "Ann", prompt: "plan" }).does("plans"), checks = council.does("checks the plan");
+  block.arrow(block.start, ann, task); block.arrow(ann, checks, plan); block.arrow(checks, block.end, block.parcel("Said", { text: true }));`);
+  const late = { failAt: "answer", words: "Overloaded" };
+  does(late);
+  let l = await begin(t, "Shed");
+  await give(t, who(t, "Ann-1"), 101);
+  await until(() => l.r.state === "done", "it goes on");
+  assert.match(l.r.givens.at(-1).text, /^NO COMMON ANSWER: [^\n]*Overloaded[^\n]*\n\n## Opus 9\n\na thought of claude\n\n## GPT-9 Big\n\na thought of codex/);
+  t = open("fx12", "Shed", STEP);
+  does(late);
+  l = await begin(t, "Shed");
+  await give(t, who(t, "Ann-1"), 101);
+  await until(() => l.r.calls[1].trouble, "it stands");
+  assert.match(l.r.calls[1].trouble.text, /Overloaded/);
+  t = open("fx13", "Shed", MUST);
+  does(late);
+  told.length = 0;
+  l = await begin(t, "Shed");
+  await until(() => told.length, "she is called");
+  const ann = who(t, "Ann-1");
+  await ask(t, ann);
+  turnEnds(ann);
+  await until(() => /came to no common answer to your question #1/.test(last("Ann-1")), "she is woken");
+  assert.match(await read(t, ann, 1), /NO COMMON ANSWER[\s\S]*a thought of codex/);
+  assert.match(await give(t, ann, 101), /^Taken/);
 });
 
 test("one place for its program: a participant that waits for a council of the same program gives its place to the next one, is not nudged and is woken by the answer", async () => {

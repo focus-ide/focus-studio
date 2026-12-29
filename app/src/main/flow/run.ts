@@ -26,7 +26,7 @@ import { conversationAt, pickFor, startMember, stopMember } from "../members/mem
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { codexHome } from "../members/subscriptions";
 import { askInFlow, dropFlowAsk, flowAsk, limitTill, releaseFlow } from "../experts/consults";
-import { readWay } from "../experts/council";
+import { onlyThoughts, readWay, thoughts } from "../experts/council";
 import { projectName } from "../projects/projects";
 import { flush, memberSend, typeIn } from "../members/terminalInput";
 import { runTool, SHEET, toolNamed, unitWord } from "../tools/toolHost";
@@ -1028,15 +1028,15 @@ function hearAdvice(l: Live, c: FlowCall) {
   for (const x of c.advice ?? []) if (x.state === "asked" && !l.taking.has(c.id)) {
     const had = flowAsk(l.tab, x.no), text = had?.ask.says.find((s) => s.k === "answer")?.text ?? "", name = expertOf(l)(x.expert).name;
     if (had && !had.over) continue;
-    const done = had?.ask.state === "done", why = done ? "" : had?.ask.why ?? tr("expertWhy.restart");
+    const apart = !!had && onlyThoughts(had.ask), done = had?.ask.state === "done" && !(apart && had.ways), why = done ? "" : had?.ask.why ?? tr("expertWhy.restart");
     Object.assign(x, done ? { state: x.by ? "answered" : "heard" } : { state: "none", why });
     had?.heard();
-    if (x.by) { wakeAsker(l, c, l.workers.get(x.by), `[Focus workflow] About call ${c.id}: ${done ? `${name} answered your question #${x.no}: read it with expert_answer(${x.no}), then go on with the call.` : `your question #${x.no} to ${name} came to nothing: ${why}. Do not ask it again by yourself: decide on your own, say in the text of your parcel that there was no advice, and go on with the call.`}`); continue; }
+    if (x.by) { wakeAsker(l, c, l.workers.get(x.by), `[Focus workflow] About call ${c.id}: ${done ? `${name} ${apart ? `came to no common answer to your question #${x.no}, but what each thought is there` : `answered your question #${x.no}`}: read it with expert_answer(${x.no}), then go on with the call.` : `your question #${x.no} to ${name} came to nothing: ${why}. Do not ask it again by yourself: decide on your own, say in the text of your parcel that there was no advice, and go on with the call.`}`); continue; }
     const stands = (why_: string) => { if (l.r.state !== "running" || c.state === "done") return; l.asks.delete(c.id); c.state = "waiting"; trouble(l, c, "failed", tr("flow.expertNone", { name, why: why_ })); };
     if (!done && had?.ask.state !== "stopped" && expertTill(l, c)) { l.asks.delete(c.id); c.state = "waiting"; expertHeld(l, c); continue; } // (their limits came to an end over it)
-    if (!done) { stands(why); continue; }
-    const out = had!.ask.seats.flatMap((s) => (s.state === "out" ? [`${s.name} (${s.why ?? "?"})`] : [])).join("; "), p = at(l, c), way = had!.ways ? readWay(text, had!.ways) : { way: p.s.arrows.find((y) => y.from === c.square)!.parcel, text };
-    void take(l, c, { parcel: way?.way ?? "", text: [way?.text ?? text, ...(out ? [tr("flow.expertWithout", { who: out })] : [])].filter(Boolean).join("\n\n") }, { by: EXPERT }).then((no) => { if (no) stands(no); }, (e) => stands(e instanceof Error ? e.message : String(e)));
+    if (!done) { stands(why); continue; } // (thoughts alone choose no way: with several the step stands too)
+    const out = had!.ask.seats.flatMap((s) => (s.state === "out" ? [`${s.name} (${s.why ?? "?"})`] : [])).join("; "), p = at(l, c), words = apart ? `${tr("flow.expertApart", { why: had!.ask.why ?? "?" })}\n\n${thoughts(had!.ask)}` : text, way = had!.ways ? readWay(text, had!.ways) : { way: p.s.arrows.find((y) => y.from === c.square)!.parcel, text: words };
+    void take(l, c, { parcel: way?.way ?? "", text: [way?.text ?? text, ...(out && !apart ? [tr("flow.expertWithout", { who: out })] : [])].filter(Boolean).join("\n\n") }, { by: EXPERT }).then((no) => { if (no) stands(no); }, (e) => stands(e instanceof Error ? e.message : String(e)));
   }
 }
 function wakeAsker(l: Live, c: FlowCall, m: Member | undefined, line: string) {

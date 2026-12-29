@@ -7,6 +7,7 @@ import { answerForWorker, askByWorker, expertsFor, releaseByWorker } from "../fl
 import { aiOf, homeOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
 import { card, isOn } from "./cards";
 import { askExpert, MINUTES, ownAsk, release } from "./consults";
+import { onlyThoughts, thoughts } from "./council";
 import { expertList, expertsHere } from "./seats";
 
 const QUESTION_MOST = 30_000, FILES_MOST = 30;
@@ -72,9 +73,11 @@ function answer(m: Member, no: number): string {
   x.heard();
   return ended(x);
 }
-/** How a question that is over ended: the answer, or why there is none. */
+/** How a question that is over ended: the answer, or what each thought when nobody could write one, or why there is none. */
 export function ended(x: NonNullable<ReturnType<typeof ownAsk>>): string {
   const a = x.ask, no = a.no, text = a.says.find((s) => s.k === "answer"), out = a.seats.flatMap((s) => (s.state === "out" ? [`${s.name} (${s.why ?? "?"})`] : []));
+  if (onlyThoughts(a)) return [`${x.expert}, your question #${no}: there is NO COMMON ANSWER: ${a.why}. What follows is what each of them thought, as it was said; nobody has weighed it against the others or put it together. That is yours to do, and the user's word goes before it.`,
+    ...(out.length ? [`Dropped out: ${out.join("; ")}.`] : []), "", thoughts(a)].join("\n");
   if (a.state !== "done" || !text) return `#${no}: there is no answer, ${a.state === "stopped" ? "it was stopped" : "it came to nothing"}: ${a.why}. Decide on your own and go on.`;
   const by = a.seats[text.seat].name, team = a.seats.length > 1;
   return [`${x.expert}, the answer to your question #${no}${team ? ` (${a.seats.filter((s) => s.state !== "out").map((s) => s.name).join(", ")}; written by ${by})` : ""}. It is advice: weigh it, the user's word goes before it.`,

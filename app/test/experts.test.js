@@ -268,6 +268,19 @@ test("Focus is closed in the middle: the programs go, the next start says it was
   assert.match(await read("ex5", 2), /answer of claude$/);
 });
 
+test("all drop out before the one answer is written: the thoughts are handed over as they are, and plainly said that there is no common answer", async () => {
+  open("apart1");
+  does({ claude: { fail: "reply" }, codex: { fail: "answer" }, gemini: { fail: "reply" } });
+  await ask("apart1");
+  await over("apart1", 1);
+  assert.deepEqual([asked("apart1", 1).state, asked("apart1", 1).seats.map((s) => s.state)], ["done", ["out", "out", "out"]]);
+  assert.match(typed[0][1], /came to no common answer to your question #1, but what each thought is there: read it with expert_answer\(1\)/);
+  assert.equal(tabState("apart1").msgs.at(-1).text, "Council gave Claude John no common answer, only what each thought");
+  const text = await read("apart1", 1);
+  assert.match(text, /NO COMMON ANSWER: [^\n]*Opus 9: You've hit your limit[\s\S]*Dropped out: Opus 9[^\n]*GPT-9 Big[^\n]*Gem Big/);
+  assert.match(text, /## Opus 9\n\nfirst of claude[\s\S]*## GPT-9 Big\n\nfirst of codex[\s\S]*## Gem Big\n\nfirst of gemini/);
+});
+
 // ---- the term ----
 /** A minute of a term lasts so long here; what each stand-in does is said by does(). */
 const minuteIs = (ms, t) => { const was = consults.TIMES.minute; consults.TIMES.minute = ms; t.after(() => { consults.TIMES.minute = was; }); };
