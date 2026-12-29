@@ -25,7 +25,7 @@ import { findGemini } from "../members/geminiProgram";
 import { conversationAt, pickFor, startMember, stopMember } from "../members/memberLifecycle";
 import { asksPerson, helpersOf, isBusy } from "../members/memberState";
 import { codexHome } from "../members/subscriptions";
-import { askInFlow, dropFlowAsk, flowAsk, releaseFlow } from "../experts/consults";
+import { askInFlow, dropFlowAsk, flowAsk, limitTill, releaseFlow } from "../experts/consults";
 import { readWay } from "../experts/council";
 import { projectName } from "../projects/projects";
 import { flush, memberSend, typeIn } from "../members/terminalInput";
@@ -852,6 +852,7 @@ function step(l: Live) {
       continue;
     }
     if (who === EXPERT) {
+      if (expertHeld(l, c)) continue;
       const a: Ask = {};
       l.asks.set(c.id, a);
       Object.assign(c, { state: "open", askedAt: Date.now(), trouble: undefined });
@@ -986,6 +987,17 @@ const expertOf = (l: Live) => (expert: string) => expertNow(expert, l.r.swaps ??
 const dirsFor = (l: Live) => [l.tab.home, ...dirsOf(l)];
 /** Whose question it is, for as long as those experts remember: a seat, or a step of theirs, of one thing its own. */
 const askerKey = (l: Live, seat: string) => `run ${l.r.no}: ${seat}`;
+/** Till when nobody of the expert of a step can think, all of them being at their limits. */
+const expertTill = (l: Live, c: FlowCall) => { try { return limitTill(swapped(squareOfCall(l, c).expert!, l.r.swaps)); } catch { return undefined; } };
+/** The step waits then as a participant at its limit does, and begins by itself (ready). */
+function expertHeld(l: Live, c: FlowCall): boolean {
+  const till = expertTill(l, c), time = till && autoWhen(till, uiLang());
+  if (!time) return false;
+  if (c.trouble?.k === "limit") { c.trouble.text = time; return true; }
+  tell(l, "flow.limit", { who: expertOf(l)(squareOfCall(l, c).expert!).name, time }, { quiet: true });
+  trouble(l, c, "limit", time);
+  return true;
+}
 /** A step an expert does itself: what came is its question, its answer the parcel (hearAdvice). */
 async function consult(l: Live, c: FlowCall, a: Ask) {
   const other = otherFolder(l), gone = () => l.r.state !== "running" || l.asks.get(c.id) !== a;
@@ -1000,7 +1012,13 @@ async function consult(l: Live, c: FlowCall, a: Ask) {
   const r = await askInFlow(l.tab, { key: askerKey(l, `${p.call?.square ?? ""} ${q.id}${thing}`), name: squareOf(p.s, c.square)!.what + (p.sub ? ` (${p.sub.key})` : ""), run: l.r.no, like: { dirs: dirsFor(l) }, here: () => !gone(), ...(outs.length > 1 ? { ways: outs } : {}) },
     swapped(q.expert!, l.r.swaps), questionWords(p.s, p.r, c, { cover, place: placeWords(l) }), files);
   if (gone()) { if (typeof r !== "string") dropFlowAsk(l.tab, r.no, tr("expertWhy.runOver")); return; }
-  if (typeof r === "string") throw new Error(tr("flow.expertNone", { name: expertOf(l)(q.expert!).name, why: r }));
+  if (typeof r === "string") {
+    if (!expertTill(l, c)) throw new Error(tr("flow.expertNone", { name: expertOf(l)(q.expert!).name, why: r }));
+    l.asks.delete(c.id);
+    c.state = "waiting";
+    expertHeld(l, c);
+    return;
+  }
   (c.advice ??= []).push({ no: r.no, expert: q.expert!, at: Date.now(), state: "asked" });
   save(l);
   show(l.tab.id);
@@ -1015,9 +1033,10 @@ function hearAdvice(l: Live, c: FlowCall) {
     had?.heard();
     if (x.by) { wakeAsker(l, c, l.workers.get(x.by), `[Focus workflow] About call ${c.id}: ${done ? `${name} answered your question #${x.no}: read it with expert_answer(${x.no}), then go on with the call.` : `your question #${x.no} to ${name} came to nothing: ${why}. Do not ask it again by yourself: decide on your own, say in the text of your parcel that there was no advice, and go on with the call.`}`); continue; }
     const stands = (why_: string) => { if (l.r.state !== "running" || c.state === "done") return; l.asks.delete(c.id); c.state = "waiting"; trouble(l, c, "failed", tr("flow.expertNone", { name, why: why_ })); };
+    if (!done && had?.ask.state !== "stopped" && expertTill(l, c)) { l.asks.delete(c.id); c.state = "waiting"; expertHeld(l, c); continue; } // (their limits came to an end over it)
     if (!done) { stands(why); continue; }
-    const p = at(l, c), way = had!.ways ? readWay(text, had!.ways) : { way: p.s.arrows.find((y) => y.from === c.square)!.parcel, text };
-    void take(l, c, { parcel: way?.way ?? "", text: way?.text ?? text }, { by: EXPERT }).then((no) => { if (no) stands(no); }, (e) => stands(e instanceof Error ? e.message : String(e)));
+    const out = had!.ask.seats.flatMap((s) => (s.state === "out" ? [`${s.name} (${s.why ?? "?"})`] : [])).join("; "), p = at(l, c), way = had!.ways ? readWay(text, had!.ways) : { way: p.s.arrows.find((y) => y.from === c.square)!.parcel, text };
+    void take(l, c, { parcel: way?.way ?? "", text: [way?.text ?? text, ...(out ? [tr("flow.expertWithout", { who: out })] : [])].filter(Boolean).join("\n\n") }, { by: EXPERT }).then((no) => { if (no) stands(no); }, (e) => stands(e instanceof Error ? e.message : String(e)));
   }
 }
 function wakeAsker(l: Live, c: FlowCall, m: Member | undefined, line: string) {
@@ -1533,6 +1552,7 @@ function hurry(l: Live, c: FlowCall) {
 }
 /** A waiting call may be made: its participant is free, its limit does not hold it, there is a place for it (or that is not said yet). */
 function ready(l: Live, c: FlowCall): boolean {
+  if (whoOf(l, c) === EXPERT) return !expertTill(l, c);
   if (!castNow(l, c).every((m) => free(m) && (c.trouble?.k !== "limit" || !heldTill(m)))) return false;
   const no = hinders(l, c, c.place?.since, someWork());
   return !no || c.place?.kind !== no.kind || (no.free !== undefined && Math.abs(no.free - (c.place.free ?? 0)) > 100 * 1024 ** 2);
@@ -1714,6 +1734,7 @@ export async function answerByAi(id: string, by: string, a: { call: number; mess
     const text = moves && !byItself ? `Go on in branch ${word}. ${placeWords(l)}` : word, ask = l.asks.get(c.id), till = m && heldTill(m);
     if (!text && !byItself) return "text is empty: say what the participant needs to go on.";
     if (byItself) {
+      if (c.trouble?.k === "limit") return `All of that expert are at their limits until ${c.trouble.text}: call ${c.id} begins by itself then. Sooner only with another expert in its place: the user chooses it with "Replace" in the frame, for the next run.`;
       if (c.trouble?.k !== "failed") return `Call ${c.id} is ${who === EXPERT ? "with the expert" : "being worked out"}: nothing is to be said to it.`;
       c.trouble = undefined;
       step(l);

@@ -38,6 +38,14 @@ export class FlowExperts {
 
   /** What is drawn is a run, not the scheme alone. */
   private run = false;
+  /** Who of its team does not take part: in this question, or if it were asked now. */
+  without(x: FlowExpert, no?: number): HTMLElement[] {
+    const asked = no === undefined ? undefined : this.talks?.find(no)?.a, out = asked ? asked.seats.flatMap((s) => (s.state === "out" ? [{ name: s.name, why: s.why }] : [])) : x.seats.flatMap((s) => (s.missing ? [{ name: s.name, why: s.missing }] : []));
+    if (!out.length) return [];
+    const el = h("div", "flow-xwithout", t("flow.xWithout", { who: out.map((s) => s.name).join(", ") }));
+    el.title = out.map((s) => `${s.name}: ${s.why ?? "?"}`).join("\n");
+    return [el];
+  }
   /** Everything is drawn anew. */
   begin(run: boolean) { this.lines = []; this.run = run; }
   tick() { this.lines = this.lines.filter((x) => x.el.isConnected); for (const { el, no, brief } of this.lines) { const text = this.told(no, brief); if (text !== el.textContent) el.textContent = text; } }
@@ -52,7 +60,7 @@ export class FlowExperts {
     return el;
   }
   private opens(el: HTMLElement, no: number) { el.addEventListener("click", (e) => { e.stopPropagation(); this.talks?.open(no); }); }
-  discs(x: FlowExpert): HTMLElement[] { return x.seats.slice(0, 5).map((s) => aiDisc({ kind: s.kind, tint: 0 }, s.name)); }
+  discs(x: FlowExpert): HTMLElement[] { return x.seats.slice(0, 5).map((s) => { const d = aiDisc({ kind: s.kind, tint: 0 }, s.name); d.classList.toggle("out", !!s.missing); return d; }); }
 
   /** Why it cannot be asked, and what the user can do about it. */
   mends(expert: string, x: FlowExpert): HTMLElement[] {
@@ -118,7 +126,7 @@ export class FlowExperts {
       name.append(h("b", "", x.name), h("small", "", this.kicker(x)), ...this.instead(expert, x));
       if (!bad) { const d = h("div", "flow-xdiscs"); d.append(...this.discs(x)); top.append(d); }
       top.append(name);
-      el.append(top, ...(bad ? this.mends(expert, x) : open.map((y) => this.going(y.no))));
+      el.append(top, ...(bad ? this.mends(expert, x) : [...open.map((y) => this.going(y.no)), ...this.without(x, open.at(-1)?.no)]));
       if (!bad && !open.length && hers.length) el.append(h("div", "flow-xwhy", t("flow.xAsks", { n: hers.length })));
       el.classList.toggle("on", open.length > 0);
       el.title = x.about;

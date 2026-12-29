@@ -84,8 +84,8 @@ export interface FlowGiven { no: number; parcel: string; from: string; call?: nu
  *  asked: no answer yet; answered: it is there, the one who asked has not read it; heard: it has; none: there is none, why. */
 export interface FlowAsked { no: number; expert: string; by?: string; at: number; state: "asked" | "answered" | "heard" | "none"; why?: string }
 /** An expert of a scheme as it is on this computer now. id: who it is - another one than the scheme names when the user put that in its place (instead: the name the scheme's own has); state: there is none by this name, the user has switched it off,
- *  it cannot come (why); carried: the scheme has its card with it, the user may take it over. */
-export interface FlowExpert { id: string; name: string; about: string; seats: { kind: MemberKind; name: string }[]; state: "ok" | "none" | "off" | "out"; why?: string; carried?: true; instead?: string }
+ *  it can never come here (out, why: none of its programs is on this computer, or its card is broken); missing: why one of its team cannot think now - the others go on without it; carried: the scheme has its card with it, the user may take it over. */
+export interface FlowExpert { id: string; name: string; about: string; seats: { kind: MemberKind; name: string; missing?: string }[]; state: "ok" | "none" | "off" | "out"; why?: string; carried?: true; instead?: string }
 /** The card a scheme brought along, for the user to read before they take it over. skills: its microskills, whole; kept: the user has one of this name, that one stays. */
 export interface FlowCarried { id: string; name: string; about: string; words: string; members: { kind: MemberKind; model?: string; effort?: string }[]; skills: { id: string; text: string; kept?: true }[] }
 /** What came to a square: the parcel, by which arrow; over: the valve's count, when it came past a full valve. */

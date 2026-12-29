@@ -1068,6 +1068,7 @@ export class FlowFrame {
       kick.append(h("small", "", this.experts.kicker(expert)));
       meta.append(kick, ...this.experts.instead(q.expert!, expert));
       if (lacks) body.append(...this.experts.mends(q.expert!, expert));
+      else if (c?.state !== "done") body.append(...this.experts.without(expert, on?.state === "open" ? no : undefined));
       if (no) { el.classList.add("click"); el.addEventListener("click", (e) => { e.stopPropagation(); this.experts.talks?.open(no); }); }
     }
     for (const x of mine.at(-1)?.unadvised ?? []) { const y = h("div", "flow-q plain part", `${t("flow.xNoAdvice")} (${this.shot!.experts[x.expert]?.name ?? x.expert}): ${x.why}`); y.title = y.textContent!; body.append(y); }

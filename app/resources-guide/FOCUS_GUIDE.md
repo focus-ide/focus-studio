@@ -1003,19 +1003,19 @@ answer. They change nothing.
 - **What they may do**: read the tab's folder, the project it works in and the files named in the question, and the web. They have no terminal, no tools of Focus, none of the user's MCP servers and nothing to write with; nobody is ever asked for a permission,
   what is not allowed is refused at once. Their programs run out of sight and end after each turn.
 - **It costs** several turns of several strong AIs from the user's usual limits, and minutes: a turn takes 10 at most, the whole 25. One consultation goes on in a tab at a time, two in the whole Focus, the others wait.
-- **When one cannot come** (its program is not installed or signed in, its limit is past the line of the autopause, its model is not offered, no answer in time) it goes on without it, and the answer names who was missing and why. For the Council two have to be
-  there to the end, else there is no answer and the AI that asked is told to decide by itself.
+- **When one cannot come** (its program is not installed or signed in, its limit is past the line of the autopause, its model is not offered, no answer in time) it goes on without it: one who can think
+  is enough. The AI that asks hears at once that the expert has begun but not in full, who is missing and why, and the answer names them too. When nobody can come it hears that at once instead.
 - **The answer** goes only to the AI that asked: a line in its terminal wakes it. In the chat the user sees a line that it was answered, stopped or came to nothing.
 - **They remember** what the same AI asked them before, until it lets them go, begins a new conversation or leaves, or the tab is closed. Every AI that asks has a set of its own.
 - **After a restart of Focus** a consultation that was at work is over and does not begin again by itself; an answer that was ready is still handed over.
-- **The user's own** lie in `%APPDATA%\Focus\plugins\expert\` (macOS: `~/Library/Application Support/Focus/plugins/expert/`), a folder for each: `expert.json` (`{"id": "<the folder's name>", "v": 1, "least": 2, "microskills": ["advise"], "members":
-  [{"kind": "claude", "model": "strongest", "effort": "xhigh"}]}`; `kind`: claude, codex or gemini; `least`: how many have to be there to the end; up to five members), `EXPERT.md` (its instructions) and `texts.json` (`{"en": {"name": "…", "about": "…"}}`;
+- **The user's own** lie in `%APPDATA%\Focus\plugins\expert\` (macOS: `~/Library/Application Support/Focus/plugins/expert/`), a folder for each: `expert.json` (`{"id": "<the folder's name>", "v": 1, "microskills": ["advise"], "members":
+  [{"kind": "claude", "model": "strongest", "effort": "xhigh"}]}`; `kind`: claude, codex or gemini; up to five members), `EXPERT.md` (its instructions) and `texts.json` (`{"en": {"name": "…", "about": "…"}}`;
   by `about` the AIs choose whom to ask). One that comes with Focus can be switched off, not changed.
 - What was asked and said is kept in `.duo/experts` of the tab's folder, the last 50 questions.
 - **In a workflow** an expert does a step of its own (golden, with the discs of its AIs: it is handed what came and gives one parcel of words, or decides which way the work goes), or stands at the side of participants that ask it: a solid line - in every call it
   has to ask and to read the answer before its parcel is taken, a dotted one - it may. While they are at it the card says for how long, a click on it shows the consultation, where it can be stopped. A participant that waits for an answer holds no place among those
   at work. No answer at all: the participant goes on without it and its parcel says "Without advice"; a step stands until the producer has it asked again. A run that is stopped stops its consultations.
-- **An expert a scheme needs and that is not here** (none by this name, switched off, its programs or models are missing) is red in the scheme with the reason, and no run begins. "Add" shows the card that came with the scheme - its instructions are somebody else's
+- **An expert a scheme needs and that is not here** (none by this name, switched off, none of its programs on this computer) is red in the scheme with the reason, and no run begins. "Add" shows the card that came with the scheme - its instructions are somebody else's
   words, so they are read first - and makes it the user's own; "Switch on"; "Replace…" puts another expert in its place for this scheme, the scheme's file is not changed. A template and an exported tab take along the user's own experts their workflows name.
 
 ## Precise tools

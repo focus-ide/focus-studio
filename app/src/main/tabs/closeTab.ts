@@ -12,7 +12,7 @@ import { log } from "../core/log";
 import { killTree, sleep } from "../core/processes";
 import { tr } from "../core/strings";
 import { dropCopyData, waitGone } from "../git/branchCopies";
-import { consultsClosed } from "../experts/consults";
+import { consultsClosed, OUTSIDE } from "../experts/consults";
 import { flowClosed } from "../flow/run";
 import * as Versions from "../git/versions";
 import { lastParts, treeCache } from "../git/gitPause";
@@ -81,5 +81,6 @@ export async function closeTab(id: string, atQuit = false, whole = false): Promi
 export function cleanup() {
   setQuitting();
   for (const id of [...tabs.keys()]) void closeTab(id, true);
+  consultsClosed(OUTSIDE, true);
   for (const s of servers.values()) killTree(s.proc.pid);
 }

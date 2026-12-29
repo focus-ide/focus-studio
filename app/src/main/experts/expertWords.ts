@@ -4,9 +4,9 @@ import { microskill, microskillWords } from "../flow/microskills";
 import type { Card } from "./cards";
 import { unseen } from "./council";
 
-/** What holds for the whole conversation of one of them. seat: which of the names is its own. */
-export function roleWords(c: Card, names: string[], seat: number): string {
-  const team = names.filter((_n, i) => i !== seat);
+/** What holds for the whole conversation of one of them. seat: which of the names is its own; here: who takes part. */
+export function roleWords(c: Card, names: string[], seat: number, here: boolean[]): string {
+  const team = names.filter((_n, i) => i !== seat && here[i]);
   return [
     `You advise. An AI that works for a user has come to a fork and asks for advice. You are ${names[seat]}${team.length ? `, one of a team; over the same question think: ${team.join(", ")}` : ""}. ` +
     "You read and think, the work is done by others: you cannot change files, run what changes something or ask anybody anything, and whatever is not allowed is refused at once. What you lack to know, name in your answer. " +
@@ -40,6 +40,6 @@ export function turnWords(a: ConsultAsk, seat: number, k: ConsultSay["k"], o: { 
       `The work lies in: ${o.dirs.join(", ")}. You may read there, by full paths; a project's own rules are in its CLAUDE.md or AGENTS.md. The web is open to you.`] : []),
     ...(o.anew ? [...heard, ...own].sort((x, y) => x.round - y.round).map((s) => (s.seat === seat ? block("what you said yourself", s.text || "You agreed.") : say(s))) : []),
     ...unseen(a, seat).map(say),
-    k === "first" ? ALONE : k === "reply" ? REPLY : a.seats.length > 1 ? ANSWER : SOLO, k === "answer" && o.ways ? wayWords(o.ways) : "",
+    k === "first" ? ALONE : k === "reply" ? REPLY : a.says.some((s) => s.seat !== seat) ? ANSWER : SOLO, k === "answer" && o.ways ? wayWords(o.ways) : "",
   ].filter(Boolean).join("\n\n");
 }

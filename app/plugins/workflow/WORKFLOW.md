@@ -246,9 +246,10 @@ block.arrow(checks, codes, sound);
 - **When which**: the work itself has to be looked at by somebody else - a step. The one who works meets a choice that is dear to undo - `mustAsk`; may meet one - `asks`. **It is dear**: each question is several strong AIs, up to three turns of each, up to 25
   minutes and the user's limits, and one consultation goes on in a tab at a time, the others wait. One expert in a scheme is usually enough; not inside of a "for each" over many things; tell the user before the start that there is one.
 - With `sees: "only"` there are no experts beside a participant, nor a step of one in such a part: an expert reads the tab's folder and would tell of the rest.
-- **There was no answer** (its AIs are at their limits, the user stopped it, Focus was closed meanwhile): a participant is told why and gives without it, the parcel says so to everybody who gets it. A step stands: `workflow_answer(call)` has it asked once
-  more, at the user's word - it costs the same again.
-- **An expert that is not here**: the scheme is drawn, its place is red, and no run begins; `workflow_open` and `workflow_try` say why. The user adds the card that came with the scheme, switches the expert on or puts another one in its place, all at that place
+- **Not in full**: one of its AIs is enough. Who is at a limit or not on this computer is left out, the answer and a step's parcel name them. Limits never keep a run from beginning.
+- **There was no answer** (all its AIs are at their limits, the user stopped it, Focus was closed meanwhile): a participant is told why and gives without it, the parcel says so to everybody who gets it. A step whose AIs are all at their limits waits
+  for the first of them to renew and begins by itself. Otherwise a step stands: `workflow_answer(call)` has it asked once more, at the user's word - it costs the same again.
+- **An expert that is not here** (none by this name, switched off, none of its programs on this computer): the scheme is drawn, its place is red, and no run begins; `workflow_open` and `workflow_try` say why. The user adds the card that came with the scheme, switches the expert on or puts another one in its place, all at that place
   in the frame; the file stays as it is, the choice lies in `experts.json` of the scheme's folder. You tell them, you cannot do it for them.
 - One of the user's own goes along in a template and in an archive of the tab, with its microskills, into `experts/<id>/` of the scheme's folder. Elsewhere it counts nowhere until the user there has read and added it.
 

@@ -7,7 +7,8 @@ import { inFolder } from "../core/folders";
 import { log } from "../core/log";
 import { writeSafe } from "../core/safeFile";
 import { type Card, card, CARRIED, carriedCard, cardTexts, expertIds, goesAlong, isOn, known } from "../experts/cards";
-import { seatsNow, seatsOf, tooFew } from "../experts/seats";
+import { teamNow } from "../experts/consults";
+import { noneHere } from "../experts/seats";
 import { expertsIn } from "./graph";
 import { microskill } from "./microskills";
 import { filesIn, folderOf, isDir, ofTab, readyRoot, tabRoot } from "./places";
@@ -35,19 +36,18 @@ export function expertNow(expert: string, swaps: Swaps, folder: string): FlowExp
   const id = swapped(expert, swaps), here = expertIds().includes(id), came = here ? undefined : cameWith(folder, id), own = id === expert ? {} : { instead: nameOf(expert, folder) };
   if (!here) return { id, ...(came ? { ...cardTexts(came), carried: true as const } : { name: id, about: "" }), ...own, seats: came?.members.map((m) => ({ kind: m.kind, name: m.kind })) ?? [], state: "none" };
   try {
-    const c = card(id), seats = seatsNow(c), why = tooFew(c, seats);
-    return { id, ...cardTexts(c), ...own, seats: seats.map(({ kind, name }) => ({ kind, name })), state: !isOn(id) ? "off" : why ? "out" : "ok", ...(why ? { why } : {}) };
+    const c = card(id), why = noneHere(c); // (who of them is at a limit now is shown, but keeps no run from beginning: one of them is enough, and limits renew)
+    return { id, ...cardTexts(c), ...own, seats: teamNow(c).map(({ kind, name, missing }) => ({ kind, name, ...(missing ? { missing } : {}) })), state: !isOn(id) ? "off" : why ? "out" : "ok", ...(why ? { why } : {}) };
   } catch (e) { return { id, name: id, about: "", ...own, seats: [], state: "out", why: said(e) }; }
 }
 const nameOf = (id: string, folder: string) => { try { return cardTexts(expertIds().includes(id) ? card(id) : cameWith(folder, id) ?? { id, texts: {} }).name; } catch { return id; } };
 export const expertsNow = (s: FlowScheme, swaps: Swaps, folder: string): Record<string, FlowExpert> => Object.fromEntries(expertsIn(s).map((x) => [x, expertNow(x, swaps, folder)]));
 
-/** Which of them cannot be asked, in words for the AI that leads; none: a run may begin. Their programs are asked for the models. */
-export async function lacking(s: FlowScheme, swaps: Swaps, folder: string): Promise<string[]> {
+/** Which of them cannot be asked, in words for the AI that leads; none: a run may begin. */
+export function lacking(s: FlowScheme, swaps: Swaps, folder: string): string[] {
   const out: string[] = [];
   for (const [expert, x] of Object.entries(expertsNow(s, swaps, folder))) {
-    let { state, why } = x;
-    if (state === "ok" || state === "out") try { const c = card(x.id); why = tooFew(c, await seatsOf(c)); state = why ? "out" : "ok"; } catch (e) { state = "out"; why = said(e); }
+    const { state, why } = x;
     if (state === "ok") continue;
     const name = `the expert "${x.id}"${x.id === expert ? "" : ` (the user put it in the place of "${expert}")`}`;
     out.push(state === "none" ? `${name}: there is none here.${x.carried ? " The scheme has its card with it: the user reads it and adds it with the button \"Add\" at it in the Workflow frame." : ""}` : state === "off" ? `${name} is switched off: the user switches it on, at it in the Workflow frame or in Settings, Experts.` : `${name} cannot come: ${why}.`);

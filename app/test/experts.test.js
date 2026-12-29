@@ -41,7 +41,7 @@ Object.assign(main("members/codexProgram"), { codexIsHere: () => !!EXE.codex, fi
 Object.assign(main("members/geminiProgram"), { findGemini: () => EXE.gemini, geminiModels: async () => [{ slug: "gem-big", name: "Gem Big", efforts: ["low", "high"], input: [] }] });
 main("members/claudeModels").claudeModels = async () => [{ slug: "opus", name: "Opus 9", runs: "claude-opus-9", efforts: ["high", "xhigh", "auto"], input: [] }];
 main("members/programs").claudeVersionNow = () => "2.1.358";
-const typed = [];
+const autopause = main("members/autopause"), typed = [];
 main("members/terminalInput").memberSend = (m, text) => { typed.push([m.id, text]); };
 const binned = [];
 main("tabs/toBin").toBin = async (dir) => { binned.push(dir); fs.rmSync(dir, { recursive: true }); };
@@ -60,19 +60,21 @@ const said = (id, no) => asked(id, no).says.map((s) => `${s.k}${s.round}:${s.sea
 
 test("the rounds: alone, then in answer to the others until all agree, two rounds at most, then the first who is there writes", () => {
   const a = { seats: [0, 1, 2].map(() => ({ state: "waits" })), says: [] }, all = (k, round, agree = []) => a.says.push(...a.seats.flatMap((s, seat) => (s.state === "out" ? [] : [{ k, round, seat, text: "", ...(agree.includes(seat) ? { agrees: true } : {}) }])));
-  assert.deepEqual(council.next(a, 2), { k: "first", round: 1, seats: [0, 1, 2] });
+  assert.deepEqual(council.next(a), { k: "first", round: 1, seats: [0, 1, 2] });
   all("first", 1);
-  assert.deepEqual(council.next(a, 2), { k: "reply", round: 2, seats: [0, 1, 2] });
-  assert.deepEqual(council.next(a, 2, true), { k: "answer", round: 2, seats: [0] });
+  assert.deepEqual(council.next(a), { k: "reply", round: 2, seats: [0, 1, 2] });
+  assert.deepEqual(council.next(a, true), { k: "answer", round: 2, seats: [0] });
   all("reply", 2, [0, 1]);
-  assert.deepEqual(council.next(a, 2), { k: "reply", round: 3, seats: [0, 1] }); // the third heard them both, they have its objection to answer
+  assert.deepEqual(council.next(a), { k: "reply", round: 3, seats: [0, 1] }); // the third heard them both, they have its objection to answer
   a.seats[2].state = "out"; // the one who did not agree is gone
-  assert.deepEqual(council.next(a, 2), { k: "answer", round: 3, seats: [0] });
+  assert.deepEqual(council.next(a), { k: "answer", round: 3, seats: [0] });
   assert.deepEqual(council.unseen(a, 0).map((s) => s.seat), [1, 2]);
   a.seats[0].state = "out";
-  assert.deepEqual(council.next(a, 2), { over: "few" });
-  assert.deepEqual(council.next(a, 1), { k: "answer", round: 3, seats: [1] });
-  assert.deepEqual(council.next({ seats: [{ state: "waits" }], says: [] }, 1), { k: "answer", round: 1, seats: [0] });
+  assert.deepEqual(council.next(a), { k: "answer", round: 3, seats: [1] }); // one is enough
+  a.seats[1].state = "out";
+  assert.deepEqual(council.next(a), { over: "nobody" });
+  assert.deepEqual(council.next({ seats: [{ state: "out" }, { state: "waits" }, { state: "out" }], says: [] }), { k: "answer", round: 1, seats: [1] }); // alone from the beginning
+  assert.deepEqual(council.next({ seats: [{ state: "waits" }], says: [] }), { k: "answer", round: 1, seats: [0] });
   assert.deepEqual(council.readReply("**AGREE**\n\nOne more thing"), { text: "One more thing", agrees: true });
   assert.deepEqual(council.readReply("AGREE with most of it, but"), { text: "AGREE with most of it, but" });
 });
@@ -88,7 +90,7 @@ test("the cards: the council comes with Focus and nobody stands in for it; the u
   assert.match(cards.saveExpert({ ...draft, id: "council" }), /comes with Focus/);
   assert.equal(cards.saveExpert({ ...draft, id: "law-order", name: "Law", members: [...draft.members, { kind: "claude", model: "gone-1" }] }), "");
   const law = (await expertList()).find((x) => x.id === "law-order");
-  assert.deepEqual([law.name, law.on, law.builtin, law.seats[0], law.seats[1].missing, /1 of 2/.test(law.why)], ["Law", true, undefined, { kind: "codex", name: "GPT-9 Big", effort: "xhigh" }, "the model gone-1 is not offered now", true]);
+  assert.deepEqual([law.name, law.on, law.builtin, law.seats[0], law.seats[1].missing, law.why], ["Law", true, undefined, { kind: "codex", name: "GPT-9 Big", effort: "xhigh" }, "the model gone-1 is not offered now", undefined]);
   fs.mkdirSync(path.join(own, "council"), { recursive: true });
   fs.writeFileSync(path.join(own, "council", "EXPERT.md"), "I am the council now");
   assert.doesNotMatch(cards.card("council").words, /I am/);
@@ -178,7 +180,7 @@ test("one that does not answer in time is gone on without, and named", async () 
   assert.ok(called().flatMap((c) => c.pids).every((p) => !lives(p)), "its program and what it started are gone");
 });
 
-test("the first one drops out: the next one writes the answer; with fewer than needed there is none, and the one who asked hears why", async () => {
+test("the first one drops out: the next one writes the answer; one who is left is enough; the one who asked is told who is missing, and at once when nobody can come", async () => {
   open("ex3");
   does({ claude: { fail: "answer" } });
   await ask("ex3");
@@ -187,13 +189,25 @@ test("the first one drops out: the next one writes the answer; with fewer than n
   does({ claude: { fail: "first" }, gemini: { fail: "first" } });
   await ask("ex3");
   await over("ex3", 2);
-  assert.equal(asked("ex3", 2).state, "failed");
-  assert.deepEqual(typed.map((x) => x[0]), ["m1"]);
-  assert.match(typed[0][1], /#2 to Council came to nothing: 1 of 3 available, at least 2 needed \(Opus 9: You've hit your limit; Gem Big: You've hit your limit\)\. Decide on your own/);
-  const gone = EXE.gemini, gone2 = EXE.codex;
-  EXE.gemini = EXE.codex = undefined;
-  assert.match(await ask("ex3"), /^Not asked: 1 of 3/);
-  EXE.gemini = gone; EXE.codex = gone2;
+  assert.match(await read("ex3", 2), /written by GPT-9 Big[\s\S]*Without: Opus 9 \(You've hit your limit\); Gem Big \(You've hit your limit\)/);
+  does({ claude: { fail: "first" }, codex: { fail: "first" }, gemini: { fail: "first" } });
+  await ask("ex3");
+  await over("ex3", 3);
+  assert.equal(asked("ex3", 3).state, "failed");
+  assert.match(typed[0][1], /#3 to Council came to nothing: nobody can answer now \(Opus 9: You've hit your limit; [^)]*\)\. Decide on your own/);
+  // the limits of two of them are at their line: the third thinks alone and answers at once
+  const real = autopause.overSoft, full = new Set(["claude", "gemini"]);
+  autopause.overSoft = (ai) => (full.has(ai.kind) ? [{ pct: 97, resets: Date.now() + 3600_000 }] : []);
+  does({});
+  const told = await ask("ex3");
+  assert.match(told, /^Asked as #4: Council has begun, but NOT IN FULL: 1 of 3 think - GPT-9 Big\. Missing: Opus 9 \([^)]*97%[^)]*\); Gem Big \([^)]*97%/);
+  await over("ex3", 4);
+  assert.deepEqual(said("ex3", 4), ["answer1:1"]);
+  assert.deepEqual(called().map((c) => [c.kind, c.part]), [["codex", "answer"]]);
+  assert.doesNotMatch(called()[0].text + called()[0].args.join(" "), /one of a team|answer of the team/);
+  full.add("codex");
+  assert.match(await ask("ex3"), /^Not asked: nobody can answer now \(Opus 9: [^;]*97%/);
+  autopause.overSoft = real;
 });
 
 test("stopped by the user in the middle of a round: every program is gone, one word to the one who asked; the next question of the tab waited and goes on", async () => {

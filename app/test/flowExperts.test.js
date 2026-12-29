@@ -33,6 +33,10 @@ Object.assign(main("members/geminiProgram"), { findGemini: () => undefined, gemi
 main("members/claudeModels").claudeModels = async () => [{ slug: "opus", name: "Opus 9", runs: "claude-opus-9", efforts: ["xhigh"], input: [] }];
 main("members/programs").claudeVersionNow = () => "2.1.358";
 
+const autopause = main("members/autopause"), renews = Math.round(Date.now() / 1000) + 3600;
+let full = []; // whose limits are used up
+autopause.overSoft = (ai) => (full.includes(ai.kind) ? [{ kind: "five", pct: 97, resets: renews }] : []);
+
 // ---- the participants: a turn begins with what is typed to them and ends when the test says so ----
 const members = main("members/memberLifecycle"), told = [];
 members.startMember = (m) => { m.pty = { pid: 0, write() {}, kill() {} }; m.up = true; m.session ??= `s-${m.id}`; };
@@ -65,7 +69,7 @@ const STEP = `  const ann = block.ai("claude", { name: "Ann", prompt: "plan" }).
   const no = block.review("What to mend", { of: plan }), yes = block.parcel("Fine");
   block.arrow(block.start, ann, task); block.arrow(ann, checks, plan); block.arrow(checks, ann, no, { rounds: 3, then: block.end }); block.arrow(checks, block.end, yes);`;
 
-afterEach(async () => { for (const id of [...tabs.keys()]) { run.flowClosed(id); consults.consultsClosed(id, false); } tabs.clear(); told.length = 0; });
+afterEach(async () => { for (const id of [...tabs.keys()]) { run.flowClosed(id); consults.consultsClosed(id, false); } tabs.clear(); told.length = 0; full = []; });
 
 test("what cannot be written so is told: an expert makes no files, a step that sees only what it is handed asks nobody", () => {
   const faults = (body) => build(`export default (flow) => {\n const council = flow.expert("council"), block = flow.block("B"), task = block.input("Task"), shot = block.parcel("Shot", { files: 1 });\n${body}\n};`).faults.filter((f) => !f.warn).map((f) => f.text).join("\n");
@@ -85,7 +89,7 @@ test("a step of an expert: it is told what came, chooses the way by its first li
   const first = called(), at = l.r.calls[1];
   assert.match(first[0].text, /this step is yours: checks the plan[\s\S]*\[Plan\], from Ann, round 1:\na shed without a door[\s\S]*- \[What to mend\]: goes to "Ann: plans", it is what you hold against \[Plan\]\. It returns the work[\s\S]*- \[Fine\]: goes to end/);
   assert.match(first.at(-1).text, /THE FIRST LINE of your message holds one of these and nothing else[^\n]*\[What to mend\] or \[Fine\]/);
-  assert.deepEqual([at.advice.map((x) => [x.no, x.expert, x.state]), l.r.givens.at(-1).parcel, l.r.givens.at(-1).text], [[[1, "council", "heard"]], "What to mend", "No door."]);
+  assert.deepEqual([at.advice.map((x) => [x.no, x.expert, x.state]), l.r.givens.at(-1).parcel, l.r.givens.at(-1).text], [[[1, "council", "heard"]], "What to mend", "No door.\n\nThey thought without: Gemini (its program is not on this computer)."]);
   await until(() => /No door/.test(last("Ann-1")), "she is told");
   await give(t, who(t, "Ann-1"), 103, "Plan", "with a door");
   await until(() => l.r.state === "done", "the run is over");
@@ -182,12 +186,34 @@ test("an expert without an answer holds nobody up: stopped by the user, or it ca
   turnEnds(ann);
   await run.giveByPerson("fx5", 102, { parcel: "Again", text: "larger" });
   await until(() => /larger/.test(last("Ann-1")), "she is called again");
-  const gone = EXE.codex;
-  EXE.codex = undefined;
-  assert.match(await ask(t, ann), /^Not asked: 1 of 3 available[\s\S]*you may give without its advice/);
-  EXE.codex = gone;
+  full = ["claude", "codex"];
+  assert.match(await ask(t, ann), /^Not asked: nobody can answer now[\s\S]*you may give without its advice/);
+  full = [];
   assert.match(await give(t, ann, 103), /^Taken/);
-  assert.match(l.r.givens.at(-1).unadvised[0].why, /1 of 3/);
+  assert.match(l.r.givens.at(-1).unadvised[0].why, /nobody can answer now/);
+});
+
+test("limits keep no run from beginning: a step goes on with whoever can think and its parcel names the others; with nobody it waits for a limit to renew and begins by itself", async () => {
+  const t = open("fx10", "Shed", STEP);
+  does({ answers: ["[What to mend]\nNo door.", "[Fine]\nGood."] });
+  full = ["codex"];
+  const l = await begin(t, "Shed"), ann = who(t, "Ann-1");
+  assert.deepEqual(run.flowShot("fx10").experts.council.seats.map((s) => !!s.missing), [false, true, true]);
+  assert.equal(run.flowShot("fx10").experts.council.state, "ok");
+  await give(t, ann, 101);
+  turnEnds(ann);
+  await until(() => l.r.calls.at(-1).id === 103 && l.r.calls.at(-1).state === "open", "one is enough");
+  assert.match(l.r.givens.at(-1).text, /^No door\.\n\nThey thought without: [^\n]*limit is at 97%/);
+  full = ["claude", "codex"];
+  await give(t, ann, 103);
+  turnEnds(ann);
+  await until(() => l.r.calls.at(-1).trouble?.k === "limit", "it waits");
+  assert.equal(l.r.calls.at(-1).state, "waiting");
+  const before = called().length;
+  assert.match(await run.answerByAi("fx10", "m1", { call: 104, parcel: "", text: "", files: [], picked: [] }), /at their limits until/);
+  full = ["codex"];
+  await until(() => l.r.state === "done", "it goes on by itself");
+  assert.ok(called().length > before);
 });
 
 test("the run is stopped: its consultation is over, every program of it is gone, nobody is typed anything", async () => {

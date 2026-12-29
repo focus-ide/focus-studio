@@ -49,19 +49,20 @@ async function seatOf(m: ExpertMember, sub?: string): Promise<Seat> {
   return seat(wants, undefined, list.length ? tr("expertWhy.noModel", { model: wants }) : tr("expertWhy.noModels"));
 }
 export const seatsOf = (c: Card, subs: (kind: MemberKind) => string | undefined = () => undefined) => Promise.all(c.members.map((m) => seatOf(m, subs(m.kind))));
-/** Why such a team cannot come together; undefined: it can. */
-export function tooFew(c: Card, seats: Seat[]): string | undefined {
-  const here = seats.filter((s) => !s.missing).length;
-  return here >= c.least ? undefined : seats.length === 1 ? seats[0].missing : tr("expertWhy.tooFew", { here, all: seats.length, least: c.least, why: seats.flatMap((s) => (s.missing ? [`${s.name}: ${s.missing}`] : [])).join("; ") });
+/** Why nobody of a team can answer; undefined: somebody can, and one is enough. */
+export function nobody(seats: Seat[]): string | undefined {
+  return seats.some((s) => !s.missing) ? undefined : seats.length === 1 ? seats[0].missing : tr("expertWhy.nobody", { why: seats.flatMap((s) => (s.missing ? [`${s.name}: ${s.missing}`] : [])).join("; ") });
 }
 
 /** The team as it is known now, without waiting for anything. */
-export const seatsNow = (c: Card): Seat[] => c.members.map(seatSoon);
+export const seatsSoon = (c: Card): Seat[] => c.members.map(seatSoon);
+/** Why none of a team could ever come here: not one of its programs is on this computer. Models and limits come and go, they do not count. */
+export const noneHere = (c: Card): string | undefined => nobody(seatsSoon(c).map((s) => ({ ...s, missing: noProgram(s.kind) })));
 /** All of them, for the settings. soon: without waiting for the lists of models. */
 export const expertList = (soon = false): Promise<ExpertInfo[]> => Promise.all(expertIds().map(async (id): Promise<ExpertInfo> => {
   const own = isBuiltin(id) ? { builtin: true as const } : {};
   try {
-    const c = card(id), seats = soon ? seatsNow(c) : await seatsOf(c), why = tooFew(c, seats);
+    const c = card(id), seats = soon ? seatsSoon(c) : await seatsOf(c), why = nobody(seats);
     if (!soon) c.members.forEach((m, i) => known.set(`${m.kind} ${m.model} ${m.effort}`, seats[i]));
     return { id, ...own, ...cardTexts(c), words: c.words, members: c.members, microskills: c.microskills, on: isOn(id), ...(why ? { why } : {}),
       seats: seats.map(({ model: _model, ...s }) => s), skills: c.microskills.map((x) => ({ id: x, name: calledSo(x, uiLang()).name })) };
@@ -69,5 +70,5 @@ export const expertList = (soon = false): Promise<ExpertInfo[]> => Promise.all(e
 }));
 /** Those that can be asked, by a look at the computer alone (the rules an AI starts with do not wait for lists of models). */
 export const expertsHere = (): { id: string; about: string }[] => expertIds().filter(isOn).flatMap((id) => {
-  try { const c = card(id), { name, about } = cardTexts(c); return c.members.filter((m) => !noProgram(m.kind)).length >= c.least ? [{ id, about: `${name}. ${about}` }] : []; } catch { return []; }
+  try { const c = card(id), { name, about } = cardTexts(c); return c.members.some((m) => !noProgram(m.kind)) ? [{ id, about: `${name}. ${about}` }] : []; } catch { return []; }
 });
