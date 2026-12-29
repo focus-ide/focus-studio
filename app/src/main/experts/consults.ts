@@ -64,7 +64,7 @@ function keep(b: Book) {
   try { fs.mkdirSync(path.dirname(fileOf(b.tab)), { recursive: true }); writeSafe(fileOf(b.tab), JSON.stringify({ last: b.last, sets: b.sets })); } catch (e) { log(`experts [${b.tab.id}]: not kept: ${e}`); }
 }
 /** For the window: without what is Focus's own. */
-const viewOf = (b: Book): Consult[] => b.sets.map(({ by, expert, asks, gone }) => ({ by, expert, asks: asks.map(({ told: _told, ways: _ways, ...a }) => a), ...(gone ? { gone } : {}) }));
+const viewOf = (b: Book): Consult[] => b.sets.map(({ by, expert, asks, gone, flow }) => ({ by: { ...by, ...(flow && !flow.mid ? { step: true as const } : {}) }, expert, asks: asks.map(({ told: _told, ways: _ways, ...a }) => a), ...(gone ? { gone } : {}) }));
 export const consultsOf = (id: string): Consult[] => { const t = tabs.get(id); return t ? viewOf(bookOf(t)) : []; };
 function changed(b: Book) { keep(b); win?.webContents.send("consults", b.tab.id, viewOf(b)); }
 

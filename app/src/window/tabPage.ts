@@ -202,7 +202,8 @@ export class TabPage {
     this.members.advice = (mid) => this.consults.waits(mid)?.expert.name;
     this.members.advised = (mid) => this.consults.has(mid);
     this.members.onAdvice = (mid) => this.consults.openOf(mid);
-    this.consults.onChange = () => { this.members.redraw(); this.drawState(); };
+    this.consults.onChange = () => { this.members.redraw(); this.flow.consultsChanged(); this.drawState(); };
+    this.flow.experts.talks = this.consults;
     this.chat.onConsult = (no) => this.consults.open(no);
     this.alarms.onChange = () => this.chat.alarmsChanged();
     this.alarms.onClosed = () => { if (current === this) this.chat.focus(); };
@@ -338,7 +339,7 @@ export class TabPage {
    *  something was finished while the tab was not looked at. */
   state(): "" | "busy" | "wait" | "done" {
     if (this.called || this.waiting().length || this.flow.waits.length) return "wait";
-    if (this.flow.busy || this.members.here().some((m) => this.members.busy(m.id) || this.consults.waits(m.id))) return "busy";
+    if (this.flow.busy || this.members.here().some((m) => this.members.busy(m.id)) || this.consults.going) return "busy";
     return this.done ? "done" : "";
   }
   private waiting(): string[] {

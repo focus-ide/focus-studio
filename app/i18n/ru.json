@@ -531,6 +531,7 @@
   "member.adviceTip": "Щелчок по знаку открывает консультацию",
   "member.consults": "Консультации",
   "cons.title": "{who} спрашивает эксперта «{expert}»",
+  "cons.titleStep": "«{expert}»: {who}",
   "cons.question": "Вопрос",
   "cons.first": "Первые мысли",
   "cons.reply": "Обсуждение",

@@ -42,6 +42,7 @@ const ICONS = {
   case: '<path d="M4 7.500A1.500 1.500 0 0 1 5.500 6H9l2 2.500h7.500A1.500 1.500 0 0 1 20 10v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18z"/><path d="M8 12.500h8M8 15.700h5"/>',
   micro: '<path d="M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5c-3.500-.5-6.500 0-8.500 1.500zM12 6.500v13"/>',
   go: '<path d="M5 12h13M12.500 6.500L18 12l-5.500 5.500"/>',
+  expert: '<path d="M9.500 18.500h5M10.500 21h3M12 3a6 6 0 0 0-3.600 10.800c.7.600 1.100 1.300 1.100 2.200h5c0-.900.400-1.600 1.100-2.200A6 6 0 0 0 12 3z"/>',
   flag: '<path d="M5.5 21V4.5M5.5 4.5h12l-2.5 4 2.5 4h-12"/>',
 };
 export const sign = (k: keyof typeof ICONS) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
@@ -199,8 +200,9 @@ export function givensView(id: string, page: HTMLElement, api: FlowPartsApi, s: 
   if (!all.length) box.append(h("div", "flow-none", t("flow.noneYet", { what: holdsLine(p) })));
   for (const g of all) {
     const q = s.squares.find((x) => x.id === g.from), one = h("div", "flow-given");
-    one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.team?.join(" + ") || (q.code ? "Focus" : q.each ? q.what : q.who) || t(g.term ? "flow.byTerm" : "chat.you")] : []), clock(g.at)].join(" · ")));
+    one.append(h("div", "flow-by", [...(all.length > 1 ? [t("flow.round", { no: g.round })] : []), ...(q ? [q.team?.join(" + ") || (q.code ? "Focus" : q.each ? q.what : q.expert ? t("flow.expert") : q.who) || t(g.term ? "flow.byTerm" : "chat.you")] : []), clock(g.at)].join(" · ")));
     if (p.content.hidden && !over) { one.append(h("div", "flow-none", t("flow.hidden"))); box.append(one); continue; }
+    for (const x of g.unadvised ?? []) one.append(h("div", "flow-by flow-xnone", `${t("flow.xNoAdvice")}: ${x.why}`));
     if (g.text) one.append(h("div", "flow-text", g.text));
     if (g.along?.length) one.append(fileTiles(id, page, api, g.along));
     if (g.files.length) one.append(fileTiles(id, page, api, g.files, g.fresh, packOf(s, g, givens)), ...[seeRow(id, page, api, g, givens)].filter((x) => !!x));

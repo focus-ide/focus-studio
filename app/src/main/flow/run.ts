@@ -132,8 +132,8 @@ function todo(l: Live): FlowCall[] {
 }
 /** What was done about a call: note, refs - what the scheme's code added to it; nudged - its participant was told that its turn ended
  *  with nothing given; restarted - whose programs were started again; anew - who began a new conversation, for its program did not come up with the one it had; until - its program itself said that the limit is used up, no look
- *  before then; more - words that wait for that; told - up to which of the user's words each of them was typed. */
-interface Ask { told?: Record<string, number>; note?: string; refs?: string[]; nudged?: true; restarted?: string[]; anew?: string[]; until?: number; more?: string }
+ *  before then; more - words that wait for that; away - it waits for an expert and holds no place; told - up to which of the user's words each of them was typed. */
+interface Ask { told?: Record<string, number>; note?: string; refs?: string[]; nudged?: true; restarted?: string[]; anew?: string[]; until?: number; more?: string; away?: true }
 /** lives: its runs on view, in the order of their copies; at: the one that is looked at, by its number, 0: the scheme itself. */
 interface Flow { name: string; file: string; draft: Scheme; good?: FlowScheme; lives: Live[]; at: number; watch?: fs.FSWatcher; again?: NodeJS.Timeout; past?: boolean }
 
@@ -1023,7 +1023,7 @@ function hearAdvice(l: Live, c: FlowCall) {
 function wakeAsker(l: Live, c: FlowCall, m: Member | undefined, line: string) {
   const a = l.asks.get(c.id);
   if (!m || !a) return;
-  a.nudged = undefined;
+  a.nudged = a.away = undefined;
   if (c.trouble?.k === "limit") a.more = [a.more, line].filter(Boolean).join("\n");
   else {
     write(l, c, m, !m.pty && conversationAt(m) === undefined ? goOnWords(c, line, wordsOf(l, c, m, a)) : line);
@@ -1438,7 +1438,7 @@ function look(l: Live) {
     const [hard] = all.filter((m) => curb(m, c));
     if (hard) { held(l, c, hard, heldTill(hard, 1)!); continue; }
     if (c.trouble) continue; // the one who leads was told
-    if (waitsAdvice(l, c)) { a.nudged = undefined; continue; }
+    if (waitsAdvice(l, c)) { a.nudged = undefined; if (!a.away) { a.away = true; show(l.tab.id); } continue; } // (its place is free from now on)
     if (all.filter((m) => !atIt(l, c, m, a)).length) continue;
     // their turns with this call have ended: each was typed in after the call was made, began and is over
     if (all.some((m) => !free(m) || ((m.turns ?? 0) - (m.sentTurns ?? 0) < 2 && Date.now() - m.sentAt! < LOST_MS))) continue;

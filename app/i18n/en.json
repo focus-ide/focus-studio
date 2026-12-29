@@ -531,6 +531,7 @@
   "member.adviceTip": "A click on the sign opens the consultation",
   "member.consults": "Consultations",
   "cons.title": "{who} asks the expert “{expert}”",
+  "cons.titleStep": "“{expert}”: {who}",
   "cons.question": "Question",
   "cons.first": "First thoughts",
   "cons.reply": "Discussion",

@@ -10,6 +10,7 @@ import { viewPictures } from "../pictureDrum.js";
 import { bare } from "../pictureSeries.js";
 import { fileUrl } from "../pictureView.js";
 import { aiMark } from "../subs.js";
+import { expertMark } from "./flowDiscs.js";
 import { handAt } from "./flowHomes.js";
 import { fileTile, type FlowPack, type FlowPartsApi, openSkins, openThing, packOf, see, type Seen, sign, thingPicture, took } from "./flowParts.js";
 import { expected, type Item, type Outcome, outcomeOf, runTitle, type Step, wordsOf } from "./flowOutcome.js";
@@ -76,10 +77,10 @@ export class ResultBox {
     if (o.items.length) look.append(this.old, this.stage, ...(this.strip.length ? [row] : []), this.tools); else look.append(h("div", "flow-none", t("flow.resultNone")));
     if (o.steps.length) side.append(h("h4", "", t("flow.way")), ...o.steps.map((x) => { const e = h("div", "flow-step"); e.append(h("b", "", x.name), h("small", "", wayText(x))); return e; }));
     if (o.words.length) side.append(h("h4", "", t("flow.lastWords")), ...o.words.slice(0, 4).map(({ q, given }) => {
-      const b = h("button", "flow-last"), ai = handAt(s, q, q.who)?.ai, mark = aiMark({ kind: ai?.kind ?? "claude" });
-      mark.title = q.who;
+      const b = h("button", "flow-last"), ai = handAt(s, q, q.who)?.ai, mark = q.expert ? expertMark() : aiMark({ kind: ai?.kind ?? "claude" }), name = q.expert ? t("flow.expert") : q.who;
+      mark.title = name;
       b.append(mark, h("span", "", wordsOf(given).slice(0, 400)));
-      b.title = `${q.who}: ${q.what}`;
+      b.title = `${name}: ${q.what}`;
       b.addEventListener("click", (e) => { e.stopPropagation(); this.open(given.parcel, b); });
       return b;
     }));

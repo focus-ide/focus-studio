@@ -13,8 +13,9 @@ import { aiMark } from "../subs.js";
 import type { FlowApi } from "./flowApi.js";
 import { CaseBox, programNodes } from "./flowCase.js";
 import { CopyTabs } from "./flowCopies.js";
+import { EXPERT, FlowExperts, GOLD, RED } from "./flowExperts.js";
 import { allAis, type Hand, handAt, handOf, type Inside, stagesAround } from "./flowHomes.js";
-import { aiDisc, CODE, DONE, type Hue, hueOf, signDisc, STAGE_HUE, YOU, youDisc } from "./flowDiscs.js";
+import { aiDisc, CODE, DONE, expertMark, type Hue, hueOf, signDisc, STAGE_HUE, YOU, youDisc } from "./flowDiscs.js";
 import { type Draft, Drafts } from "./flowDrafts.js";
 import { type Disc, type FlowPlan, lie, type Size, type Stroke } from "./flowLayout.js";
 import { lookAt, slide } from "./flowSlide.js";
@@ -151,6 +152,8 @@ export class FlowFrame {
   private readonly left = new Map<number, { eye: Eye; grown?: string }>();
   private readonly copies: CopyTabs;
   private readonly places = new Places((kind, n) => this.api.flowPlaces(this.id, kind, n));
+  /** The experts of the scheme: their steps and the cards of those that others ask. */
+  readonly experts: FlowExperts;
   /** Under the tabs: the case of the run that is looked at and the word to all who work in it. */
   private readonly strip: TellStrip;
   private readonly kase: CaseBox;
@@ -182,6 +185,7 @@ export class FlowFrame {
 
   constructor(private readonly id: string, home: string, private readonly page: HTMLElement, private readonly api: FlowApi) {
     this.drafts = new Drafts(home);
+    this.experts = new FlowExperts(id, api);
     this.copies = new CopyTabs(id, api, (no) => { if (no !== this.at) api.flowShow(id, no); }, (no) => api.flowClose(id, no));
     this.stopBtn.addEventListener("click", () => {
       const no = this.shot?.run?.no, name = this.shot?.copies.find((c) => c.no === no)?.title ?? this.shot?.name ?? "";
@@ -252,6 +256,8 @@ export class FlowFrame {
   }
   /** The stages around a square open, whatever the user made of them before. */
   private unfold(square?: string) { const s = this.shot!.scheme!; for (const name of stagesAround(s, s.squares.find((q) => q.id === square)?.stage)) { const f = this.folds.get(name) ?? new Fold(); this.folds.set(name, f); f.need(); } }
+  /** What is told of a consultation is another by now. */
+  consultsChanged() { this.experts.tick(); }
   /** The user has this console open, or none. */
   setConsole(mid?: string) { this.console = mid; this.keepHeld(); }
   /** Main hears whose console is open and to whom the user writes: these are not closed. */
@@ -315,6 +321,7 @@ export class FlowFrame {
     this.lights.clear();
     if (!first && !moved && shot?.run && this.shot?.run) { const had = this.travelled(this.shot.scheme!, this.shot.run, true); for (const x of this.travelled(shot.scheme!, shot.run, true)) if (!had.has(x)) this.lights.add(x.slice(0, x.lastIndexOf(" "))); }
     this.shot = shot;
+    if (shot?.run && ["done", "stopped"].includes(shot.run.state)) for (const x of Object.values(shot.experts)) x.state = "ok"; // (nothing of it is asked for any more)
     const runs = new Set([0, ...(shot?.copies ?? []).map((c) => c.no)]), gone = (key: string) => !runs.has(Number(key.split("|")[0]));
     for (const map of [this.foldsOf, this.left]) for (const no of [...map.keys()]) if (!runs.has(no)) map.delete(no);
     const here = new Set(this.workers.map((m) => m.id));
@@ -378,6 +385,7 @@ export class FlowFrame {
   private named(names: string[], square?: string): { nodes: Node[]; cls: string } {
     const s = this.shot!.scheme!, all = names.flatMap((n) => n.split(" + ")).filter(Boolean);
     if (!all.length) return { nodes: [h("i", "flow-me", t("flow.you"))], cls: "you" };
+    if (all[0].startsWith(`${EXPERT} `)) { const one = h("span", "flow-one"); one.append(expertMark(), h("b", "", this.shot!.experts[all[0].slice(EXPERT.length + 1)]?.name ?? t("flow.expert"))); return { nodes: [one], cls: "code" }; }
     if (all[0] === "code" || all[0] === "Focus") return { nodes: programNodes(), cls: "code" };
     const q = s.squares.find((x) => x.id === square), hands = all.map((n) => { const ai = allAis(s).find((a) => a.name === n); return (q && handAt(s, q, n)) ?? (ai && handOf(ai)); });
     return { nodes: hands.flatMap((x, i) => { const one = h("span", `flow-one ${x ? this.who(x).cls : ""}`.trim()); one.append(...(x ? [aiMark(this.who(x).info)] : []), h("b", "", all[i])); return [one]; }), cls: hands[0] ? this.who(hands[0]).cls : "" };
@@ -440,6 +448,7 @@ export class FlowFrame {
     this.wide = this.scroll.clientWidth;
     const bad = (f?.faults ?? []).filter((x) => !x.warn).map((x) => (x.line ? `${t("flow.line", { no: x.line })}: ` : "") + x.text); // (a warning is for the AI that writes the file: it is told of it)
     if (f?.run?.state === "cut" && f.run.why) bad.push(t("flow.cutWhy", { why: f.run.why }));
+    if (!f?.run) for (const x of Object.values(f?.experts ?? {})) if (x.state !== "ok") bad.push(`${this.experts.kicker(x)}: ${x.name}. ${t("flow.xNoRun")}`);
     this.faults.replaceChildren(...bad.map((x) => h("div", "", x)));
     this.faults.hidden = !bad.length;
     for (const { root } of this.you.values()) if (root.isConnected) moveTo(this.aside, root);
@@ -453,15 +462,17 @@ export class FlowFrame {
     // fewer side by side where the lines around them would not fit into the frame any more; what was found holds while the drawing is of the same parts
     const of = `${this.at} ${this.wide} ${s.squares.length} ${s.arrows.length} ${[...this.folds].filter(([, x]) => x.open).map(([name]) => name).join("\n")}`;
     if (this.abreast.of !== of) this.abreast = { of, most: ABREAST, found: false };
-    let place: (view: number, all?: boolean) => Size;
+    let place: (view: number, all?: boolean) => Size & { own?: number };
     for (;;) {
       this.doings.clear();
+      this.experts.begin(!!f!.run);
       this.grew.disconnect();
       this.other = [];
       this.discs = [];
       this.slots = [];
       place = this.lay(this.canvas, s, f!.run);
-      if (this.abreast.found || this.abreast.most <= 2 || place(this.wide).w <= this.wide + 1) break;
+      const { w, own = w } = this.abreast.found ? { w: 0 } : place(this.wide);
+      if (this.abreast.found || this.abreast.most <= 2 || own <= this.wide + 1) break;
       this.abreast.most--;
     }
     this.abreast.found = true;
@@ -490,7 +501,7 @@ export class FlowFrame {
 
   /** Puts a scheme and its run into an element. Answers with what places its parts in a frame of this width, by the heights they have at that moment, and
    *  tells how much the whole takes. sub: the one of a thing of a "for each", drawn inside of its step. */
-  private lay(canvas: HTMLElement, s: FlowScheme, r: FlowRun | undefined, { sub, thing }: { sub?: FlowSub | null; thing?: Inside } = {}): (view: number, all?: boolean) => Size {
+  private lay(canvas: HTMLElement, s: FlowScheme, r: FlowRun | undefined, { sub, thing }: { sub?: FlowSub | null; thing?: Inside } = {}): (view: number, all?: boolean) => Size & { own?: number } {
     const inner = sub !== undefined, went = this.travelled(s, r), over = (ids: string[]) => ids.some((id) => went.has(id));
     const states = inner ? new Map<string, never>() : this.turnStages(s, r);
     // so many side by side as the frame holds
@@ -521,7 +532,8 @@ export class FlowFrame {
     const zones = new Map(sc.heads.map((x) => [x.stage.name, this.groundOf(x)])), grounds = [...zones.values()];
     const top = inner ? undefined : this.crewOf(s), lines = svg("svg", { class: "flow-lines" });
     // (the result is not taken out and put in again: a page in it would load anew)
-    const all = [...grounds.map((x) => x.el), lines, ...(top ? [top] : []), ...titles.values(), ...parts.values(), ...names.values(), ...grounds.map((x) => x.side), ...(inner ? [] : this.sparks.values())], stays = inner ? undefined : this.result?.el;
+    const sides = inner ? undefined : this.experts.sides(s, r, sc, this.shot!.experts);
+    const all = [...grounds.map((x) => x.el), ...(sides ? [sides.svg] : []), lines, ...(top ? [top] : []), ...titles.values(), ...parts.values(), ...(sides?.els ?? []), ...names.values(), ...grounds.map((x) => x.side), ...(inner ? [] : this.sparks.values())], stays = inner ? undefined : this.result?.el;
     for (const x of Array.from(canvas.childNodes)) if (x !== stays) x.remove();
     if (stays?.parentNode === canvas) { const at = all.indexOf(stays); stays.before(...all.slice(0, at)); stays.after(...all.slice(at + 1)); } else canvas.append(...all);
 
@@ -630,7 +642,8 @@ export class FlowFrame {
       if (top) put(top, p!.top.x, p!.top.y);
       draws(p!);
       if (!inner) this.middle = { of: `${this.at} ${view} ${now!.how.wide} ${now!.how.big}`, x: p!.center };
-      return { w: p!.w, h: p!.h };
+      if (!sides) return { w: p!.w, h: p!.h };
+      return { ...sides.place(p!, view, [...p!.names].map(([key, at]) => { const { w, h: high } = now!.names.get(key)!; return { x: at.x - w / 2, y: at.y - high / 2, w, h: high }; }), lines), own: p!.w };
     };
   }
   /** Where the line down the middle stands, for a run in a frame of this width: it does not go aside when something grows. */
@@ -782,7 +795,7 @@ export class FlowFrame {
         // the user is in one of its chats, or has left something in its field
         const ids = x.squares.flatMap((q) => [q.id, ...(q.each?.scheme.squares.map((y) => y.id) ?? [])]), here = (key: string) => ids.some((id) => key.endsWith(`|${id}`));
         const written = (!!this.grown && here(this.grown)) || [...this.talks].some(([key, y]) => y.written && here(key));
-        fold.see(written || state === "you", ["done", "old", "off", "none", "later"].includes(state));
+        fold.see(written || state === "you" || x.squares.some((q) => [q.expert, ...(q.advice ?? []).map((y) => y.expert)].some((y) => y && this.shot!.experts[y]?.state !== "ok")), ["done", "old", "off", "none", "later"].includes(state));
         const gone = r && (state === "done" || state === "old") ? cameOut(x, s, r) : undefined, rounds = Math.max(1, ...(r?.calls ?? []).filter((c) => x.squares.some((q) => q.id === c.square)).map((c) => c.n));
         const TELLS: Record<StageState, string> = { none: t("flow.squares", { n: x.squares.length }), later: t("flow.stageLater"), work: t("flow.runs"), you: t("flow.waitsYou"), stuck: t("flow.stands"), off: t(r?.state === "cut" ? "flow.isCut" : "flow.isStopped"), old: t("flow.stageOld"),
           done: gone?.over ? t("flow.stagePast", { no: gone.over }) : t("flow.isDone") };
@@ -832,6 +845,7 @@ export class FlowFrame {
     const el = h("div", `flow-sq fold mid ${state}${past ? " past" : ""}`), discs = h("div", "flow-discs"), all = x.squares.flatMap((q) => (q.each ? q.each.scheme.squares.flatMap((y) => this.castAt(y, undefined, { id: q.id, s: q.each!.scheme, key: "" })) : this.castAt(q, undefined)));
     const faces = [...new Map(all.map((n) => { const w = this.who(n); return [`${w.info.kind} ${w.info.sub ?? ""}`, { ...w, info: { ...w.info, tint: 0 }, names: all.filter((y) => { const o = this.who(y); return o.info.kind === w.info.kind && o.info.sub === w.info.sub; }).map((y) => this.called(y)) }]; })).values()];
     discs.append(...faces.slice(0, 3).map((w) => aiDisc(w.info, [...new Set(w.names)].join(", "))), ...(x.squares.some((q) => q.who === "") ? [youDisc()] : []));
+    if (!discs.childElementCount && x.squares.some((q) => q.expert)) discs.append(signDisc("expert", GOLD, t("flow.expert")));
     if (!discs.childElementCount) discs.append(signDisc("program", CODE));
     if (state === "done" && !past) discs.append(tick());
     const body = h("div", "flow-body"), title = h("div", "flow-t"), turn = named(h("button", "flow-turn"), t("flow.stageOpen", { name: x.name }));
@@ -842,7 +856,7 @@ export class FlowFrame {
     const on = ["work", "you", "stuck"].includes(state) ? r!.calls.filter((c) => c.state !== "done" && x.squares.some((q) => q.id === c.square)) : [], what = [...new Set(on.map((c) => x.squares.find((q) => q.id === c.square)!.what))].join(", ");
     body.append(title, h("div", "flow-q plain", why ? `${tells}. ${why}` : what ? `${tells}: ${what}` : tells));
     if (on.length) {
-      const q = x.squares.find((y) => y.id === on[0].square)!, who = this.castAt(q, on[0]), [a, b] = state === "you" || (!who.length && !q.code) ? YOU : who.length ? hueOf(this.who(who[0]).info) : CODE, line = h("div", "flow-does");
+      const q = x.squares.find((y) => y.id === on[0].square)!, who = this.castAt(q, on[0]), [a, b] = state === "you" || (!who.length && !q.code && !q.expert) ? YOU : q.expert ? GOLD : who.length ? hueOf(this.who(who[0]).info) : CODE, line = h("div", "flow-does");
       el.classList.add("now", ...(state === "work" ? ["busy"] : state === "you" ? ["asks"] : []));
       el.style.setProperty("--a", a);
       el.style.setProperty("--b", b);
@@ -904,7 +918,7 @@ export class FlowFrame {
 
   /** The AIs at a call of a square. */
   private castAt(q: FlowSquare, c: FlowCall | undefined, thing?: Inside): Hand[] {
-    const names = q.team?.map((n, i) => (i ? thing?.by?.[n] : c?.by) ?? n) ?? (q.who && !q.each && !q.code ? [c?.by ?? q.who] : []);
+    const names = q.team?.map((n, i) => (i ? thing?.by?.[n] : c?.by) ?? n) ?? (q.who && !q.each && !q.code && !q.expert ? [c?.by ?? q.who] : []);
     return names.map((n) => this.hand(q, n, thing));
   }
   private hand(q: FlowSquare, name: string, thing?: Inside): Hand { return handAt(this.shot!.scheme!, q, name, thing)!; }
@@ -1024,12 +1038,12 @@ export class FlowFrame {
   /** thing: the one of a "for each" it is drawn for. */
   private step(s: FlowScheme, q: FlowSquare, r: FlowRun | undefined, thing?: Inside): { el: HTMLElement; hue: Hue; kind: Kind } {
     const calls = r?.calls.filter((c) => c.square === q.id) ?? [], c = calls.at(-1), on = this.shot?.run?.state === "running" && r?.state === "running" && c && c.state !== "done" ? c : undefined, waits = !q.who && on?.state === "open";
-    const cast = this.castAt(q, c, thing), looks = cast.map((n) => this.who(n)), low = !!q.code && !on?.trouble, kind: Kind = low ? "low" : waits ? "big" : "mid", hue = q.each ? STAGE_HUE : q.code ? CODE : looks.length ? hueOf(looks[0].info) : YOU;
-    const el = h("div", `flow-sq ${kind} ${q.each ? "each" : q.code ? "code" : q.team ? "team" : cast.length ? looks[0].cls : "you"}`), discs = h("div", "flow-discs"), body = h("div", "flow-body"), meta = h("div", "flow-meta-line");
+    const cast = this.castAt(q, c, thing), looks = cast.map((n) => this.who(n)), low = !!q.code && !on?.trouble, kind: Kind = low ? "low" : waits ? "big" : "mid", expert = q.expert ? this.shot!.experts[q.expert] : undefined, lacks = !!expert && expert.state !== "ok", hue = q.each ? STAGE_HUE : q.code ? CODE : expert ? (lacks ? RED : GOLD) : looks.length ? hueOf(looks[0].info) : YOU;
+    const el = h("div", `flow-sq ${kind} ${q.each ? "each" : q.code ? "code" : expert ? `expert${lacks ? " lacks" : ""}` : q.team ? "team" : cast.length ? looks[0].cls : "you"}`), discs = h("div", "flow-discs"), body = h("div", "flow-body"), meta = h("div", "flow-meta-line");
     el.dataset.square = q.id;
     el.style.setProperty("--a", hue[0]);
     el.style.setProperty("--b", hue[1]);
-    discs.append(...(q.each ? [signDisc("each", STAGE_HUE)] : q.code ? [signDisc(q.code.join ? "join" : "program", CODE, "Focus")] : cast.length ? cast.map((n, i) => aiDisc(looks[i].info, looks[i].name, (at) => this.openAi(n, at))) : [youDisc()]));
+    discs.append(...(q.each ? [signDisc("each", STAGE_HUE)] : q.code ? [signDisc(q.code.join ? "join" : "program", CODE, "Focus")] : expert ? (lacks || !expert.seats.length ? [signDisc("expert", hue)] : this.experts.discs(expert)) : cast.length ? cast.map((n, i) => aiDisc(looks[i].info, looks[i].name, (at) => this.openAi(n, at))) : [youDisc()]));
     if (c?.state === "done" && !on) discs.append(tick());
     body.append(h("div", "flow-t", q.what));
     el.classList.toggle("dim", !!r && !c);
@@ -1048,6 +1062,15 @@ export class FlowFrame {
     const made = mine.filter((g) => g.files.length && !hidden(g)).at(-1) ?? (about?.files.length ? about : undefined);
     if (low) { const x = made && new Made(this.id, this.api, made.files.filter((f) => f.kind === "image").slice(0, 3), LOW_HIGH, (thing_) => openThing(this.id, this.page, this.api, thing_, packOf(s, made, r!.givens)), () => this.settle()); el.append(discs, body); if (x && !x.empty) { this.mades.set(el, x); el.append(x.el); } }
     else this.dress(el, discs, body, waits ? undefined : made, s, r, kind === "big" ? BIG_HIGH : MID_HIGH);
+    if (expert) {
+      const no = [...calls].reverse().flatMap((x) => [...(x.advice ?? [])].reverse()).find((x) => x.no)?.no;
+      const kick = h("span", "flow-xkick", `${expert.name} · `);
+      kick.append(h("small", "", this.experts.kicker(expert)));
+      meta.append(kick, ...this.experts.instead(q.expert!, expert));
+      if (lacks) body.append(...this.experts.mends(q.expert!, expert));
+      if (no) { el.classList.add("click"); el.addEventListener("click", (e) => { e.stopPropagation(); this.experts.talks?.open(no); }); }
+    }
+    for (const x of mine.at(-1)?.unadvised ?? []) { const y = h("div", "flow-q plain part", `${t("flow.xNoAdvice")} (${this.shot!.experts[x.expert]?.name ?? x.expert}): ${x.why}`); y.title = y.textContent!; body.append(y); }
     // who, which round it is, how much was said
     if (cast.length) meta.append(h("span", "flow-names", looks.map((x) => x.name).join(", ")));
     if (q.sees) { const lock = named(h("i", "flow-lock"), t("flow.seesOnly")); lock.innerHTML = sign("lock"); meta.append(lock); }
@@ -1057,6 +1080,11 @@ export class FlowFrame {
     if (on && !waits && (!q.each || on.trouble || on.place)) {
       if (on.trouble) { el.classList.add("stuck"); line.textContent = on.trouble.k === "limit" ? t("flow.limitTill", { time: on.trouble.text }) : t("flow.standsWhy", { why: on.trouble.text }); line.title = on.trouble.text; if (on.trouble.k !== "limit") shows.push(h("div", "flow-mends", this.shot!.leads ? t("flow.mends", { who: this.shot!.leads }) : t("flow.mendsNone"))); }
       else if (on.place?.kind === "memory" || on.queue?.free !== undefined) line.append(h("span", "flow-soon", waitsFor("memory", on.place?.free ?? on.queue?.free)), ` ${t("flow.beginsItself")}`);
+      else if (expert && on.state !== "waiting") { el.classList.add("busy"); const open = on.advice?.find((x) => x.state === "asked"); if (open) line.append(this.experts.going(open.no)); }
+      else if (on.advice?.some((x) => x.by && x.state === "asked") && !cast.some((n) => { const st = this.states.get(this.shot!.workers[n.seat]?.id ?? ""); return !!st?.running && st.state !== "wait" && st.state === "busy"; })) {
+        el.classList.add("advised");
+        for (const x of on.advice) if (x.by && x.state === "asked") line.append(this.experts.going(x.no, t("flow.xWaits", { name: this.shot!.experts[x.expert]?.name ?? x.expert })));
+      }
       else if (q.code && on.state !== "waiting") { el.classList.add("busy"); if (on.queue) line.textContent = waitsFor("program"); }
       else if (on.state === "waiting") { const late = cast.filter((n) => { const st = this.states.get(this.shot!.workers[n.seat]?.id ?? ""); return !!st?.running && st.state === "busy"; }).map((n) => this.called(n)); line.textContent = on.place ? waitsFor(on.place.kind) : late.length ? t("flow.lastTurn", { who: late.join(", ") }) : t("flow.queued"); }
       else {
@@ -1286,5 +1314,5 @@ export class FlowFrame {
     this.openCard(at, title, [h("div", "flow-by", [familyName(ai.kind), model || t("flow.ownModel"), effort].filter(Boolean).join(" · ")), ...(x.home ? [h("div", "flow-by", t("flow.livesIn", { block: x.home }))] : []), h("div", "flow-text prompt", ai.prompt), con], cls);
   }
 
-  dispose() { clearInterval(this.clock); for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); this.strip.dispose(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
+  dispose() { clearInterval(this.clock); this.experts.dispose(); for (const x of [...this.you.values(), ...this.talks.values()]) x.dispose(); this.closeCard(); this.places.close(); this.strip.dispose(); cancelAnimationFrame(this.frame); document.removeEventListener("pointerdown", this.outside, true); }
 }
