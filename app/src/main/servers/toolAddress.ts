@@ -24,7 +24,7 @@ export let statusPort = 0;
 /**
  * An AI is started once, with this address in its settings: whatever folder the tab's tools look at now, its calls find
  * the server of that folder. /mcp - the 'focus' tools (the tab in the X-Focus-Tab header); /hook?tab=&m=&e= - the hooks of
- * Claude and Gemini (JSON in, the answer back); /chat?tab= - the chat's and the workflow's calls, from the tab's server; /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty); /expert - the hook of a Gemini that advises.
+ * Claude and Gemini (JSON in, the answer back); /chat?tab= - the chat's and the workflow's calls, from the tab's server; /line?tab=&m= - their status line (its JSON; the empty answer leaves their own empty); /expert?t= - the hook of a Gemini that advises.
  */
 /** A call by a program of this computer to this very address. A web page always names its origin, and one that made its own
  *  name point here (DNS rebinding) comes with that name as the host. */
@@ -49,7 +49,7 @@ export function startStatusServer(): Promise<void> {
             .then((text) => res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(text));
           return;
         }
-        if (u.pathname === "/expert") { res.writeHead(200, { "Content-Type": "application/json" }).end(expertHook(body)); return; } // (an adviser is no AI of a tab)
+        if (u.pathname === "/expert") { res.writeHead(200, { "Content-Type": "application/json" }).end(expertHook(body, u.searchParams.get("t") ?? "")); return; } // (an adviser is no AI of a tab)
         if (!m || (u.pathname !== "/line" && u.pathname !== "/hook")) { res.writeHead(204).end(); return; }
         if (u.pathname === "/line") { res.writeHead(204).end(); (m.kind === "gemini" ? takeGeminiLine : takeStatusLine)(m, body); return; }
         (m.kind === "gemini" ? geminiHook : claudeHook)(m, u.searchParams.get("e") ?? "", body).then((answer) => {
