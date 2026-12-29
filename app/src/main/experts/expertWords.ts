@@ -24,17 +24,19 @@ const ANSWER = "Now write the one answer of the team to the one who asked: they 
   "a part of its own on where you did not agree - who holds what and why, as they said it and not smoothed over, or that all of you agree; what nobody has checked.";
 const SOLO = "Write your answer to the one who asked: the decision; why; what breaks and how that will show; the first step; what you have not checked.";
 
-/** What one of them is told for a turn. dirs: where the work lies; anew: its conversation begins with this (its first one was lost, or there was none), so it is told all it has to know; before: what the same AI asked earlier. */
-export function turnWords(a: ConsultAsk, seat: number, k: ConsultSay["k"], o: { dirs: string[]; names: string[]; anew: boolean; before: ConsultAsk[] }): string {
+const span = (ms: number) => (ms >= 120_000 ? `${Math.floor(ms / 60_000)} minutes` : `${Math.max(1, Math.floor(ms / 10_000)) * 10} seconds`);
+/** What one of them is told for a turn. dirs: where the work lies; anew: its conversation begins with this (its first one was lost, or there was none), so it is told all it has to know; before: what the same AI asked earlier; ms: so long it may take. */
+export function turnWords(a: ConsultAsk, seat: number, k: ConsultSay["k"], o: { dirs: string[]; names: string[]; anew: boolean; before: ConsultAsk[]; ms: number }): string {
   const own = a.says.filter((s) => s.seat === seat), heard = o.anew ? a.says.filter((s) => s.seat !== seat && s.round < (own.at(-1)?.round ?? 0)) : [];
   const told = o.anew ? o.before.flatMap((x) => { const said = x.says.find((s) => s.k === "answer"); return said ? [block(`question #${x.no}, asked earlier`, x.question), block(`the answer to #${x.no}`, said.text)] : []; }).slice(-6) : [];
   const say = (s: ConsultSay) => block(`${o.names[s.seat]}${s.agrees ? ", agrees" : ""}`, s.text || "Nothing to add.");
   return [
     ...(told.length ? ["The same AI has asked before:", ...told] : []),
     ...(!own.length || o.anew ? [`QUESTION #${a.no}`, a.question, a.files.length ? `Look at these files:\n${a.files.map((f) => `- ${f}`).join("\n")}` : "",
-      `The work lies in: ${o.dirs.join(", ")}. You may read there, by full paths; a project's own rules are in its CLAUDE.md or AGENTS.md. The web is open to you.`] : []),
+      o.dirs.length ? `The work lies in: ${o.dirs.join(", ")}. You may read there, by full paths; a project's own rules are in its CLAUDE.md or AGENTS.md. The web is open to you.` : "No folder is open to you, the question is all there is. The web is open to you."] : []),
     ...(o.anew ? [...heard, ...own].sort((x, y) => x.round - y.round).map((s) => (s.seat === seat ? block("what you said yourself", s.text || "You agreed.") : say(s))) : []),
     ...unseen(a, seat).map(say),
     k === "first" ? ALONE : k === "reply" ? REPLY : a.says.some((s) => s.seat !== seat) ? ANSWER : SOLO,
+    `You have ${span(o.ms)} for this turn, reading and thinking included. Say what you have by then: nobody waits for one who is late, it drops out and its words are lost.`,
   ].filter(Boolean).join("\n\n");
 }

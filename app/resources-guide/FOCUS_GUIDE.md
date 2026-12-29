@@ -1002,7 +1002,8 @@ answer. They change nothing.
   one writes the answer: the decision, why, what breaks, the first step, where they did not agree, what nobody checked. An expert may also be a single AI: it answers at once.
 - **What they may do**: read the tab's folder, the project it works in and the files named in the question, and the web. They have no terminal, no tools of Focus, none of the user's MCP servers and nothing to write with; nobody is ever asked for a permission,
   what is not allowed is refused at once. Their programs run out of sight and end after each turn.
-- **It costs** several turns of several strong AIs from the user's usual limits, and minutes: a turn takes 10 at most, the whole 25. One consultation goes on in a tab at a time, two in the whole Focus, the others wait.
+- **It costs** several turns of several strong AIs from the user's usual limits, and minutes: a turn takes 10 at most, the whole 25. The one who asks may set a shorter term, from 2 minutes; every turn gets its part of it. Up to 5 minutes there is no discussion: the first thoughts, then the answer.
+  Each is told how long it has; one who is late is not waited for, and the answer names it. One consultation goes on in a tab at a time, two in the whole Focus, the others wait.
 - **When one cannot come** (its program is not installed or signed in, its limit is past the line of the autopause, its model is not offered, no answer in time) it goes on without it: one who can think
   is enough. The AI that asks hears at once that the expert has begun but not in full, who is missing and why, and the answer names them too. When nobody can come it hears that at once instead.
 - **The answer** goes only to the AI that asked: a line in its terminal wakes it. In the chat the user sees a line that it was answered, stopped or came to nothing.
@@ -1144,7 +1145,7 @@ Microskills (see "Microskills"), for the AIs of the chat:
 
 Experts (see "Experts"), for the AIs of the chat:
 - `expert_help(name?)` — who can be asked now, who cannot and why; with a name: who thinks in it, its instructions.
-- `ask_expert(expert, question, files?)` — ask one; answers at once with the number of the question, a line in the terminal wakes the caller when it is over.
+- `ask_expert(expert, question, files?, minutes?)` — ask one, minutes: the term, 2 to 25; answers at once with the number of the question, a line in the terminal wakes the caller when it is over.
 - `expert_answer(number)` — the answer, for the one who asked only. `release_expert(expert)` — let it go: it forgets, a question it is at is stopped.
 
 Other tabs:

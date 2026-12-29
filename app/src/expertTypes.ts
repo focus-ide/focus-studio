@@ -15,9 +15,9 @@ export interface ExpertInfo extends ExpertDraft {
 
 /** One thing said in a consultation. seat: who of the team; k: its own first thought, an answer to the others, or the one answer that goes to the one who asked. */
 export interface ConsultSay { seat: number; k: "first" | "reply" | "answer"; round: number; text: string; at: number; agrees?: true }
-/** One question. queued: another one of the tab goes first. why: of one that failed or was stopped. */
+/** One question. minutes: in so many the answer is needed, when the one who asked said so. queued: another one of the tab goes first. why: of one that failed or was stopped. */
 export interface ConsultAsk {
-  no: number; question: string; files: string[]; at: number; startedAt?: number; endAt?: number;
+  no: number; question: string; files: string[]; minutes?: number; at: number; startedAt?: number; endAt?: number;
   state: "queued" | "thinking" | "done" | "stopped" | "failed"; why?: string; says: ConsultSay[];
   seats: { kind: MemberKind; name: string; state: "waits" | "thinks" | "said" | "out"; why?: string }[];
 }

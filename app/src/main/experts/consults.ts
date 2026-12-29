@@ -19,13 +19,22 @@ import { lastPick, subGone } from "../members/subscriptions";
 import { memberSend } from "../members/terminalInput";
 import { fullName, homeOf, type Member, memberOf, presentIn, projectDirs, type Tab, tabs } from "../tabs/tabs";
 import { type Card, card, cardTexts, isOn } from "./cards";
-import { next, readReply } from "./council";
+import { next, present, readReply } from "./council";
 import { roleWords, turnWords } from "./expertWords";
 import { nobody, type Seat, seatsOf } from "./seats";
 import { think, type Thinking } from "./turn";
 
 /** One turn may take so long, the whole consultation so long; the last part of it is kept for the answer. */
-export const TIMES = { turn: 10 * 60_000, all: 25 * 60_000, answer: 5 * 60_000 };
+export const TIMES = { turn: 10 * 60_000, all: 25 * 60_000, answer: 5 * 60_000, minute: 60_000 };
+/** The one who asks may say in how many minutes it needs the answer. In so few there is no time to answer each other: the first thoughts, then the answer. */
+export const MINUTES = { least: 2, most: 25 }, SHORT = 5;
+function timesOf({ minutes }: ConsultAsk): { turn: number; all: number; answer: number; talk: boolean } {
+  if (!minutes) return { ...TIMES, talk: true };
+  const all = minutes * TIMES.minute, talk = minutes > SHORT, answer = all * (talk ? 0.3 : 0.5);
+  return { all, answer, talk, turn: Math.min(TIMES.turn, talk ? all * 0.4 : all - answer) };
+}
+/** Of the time that is left the one who writes the answer gets this part: when it is not done by then, the next one still can. */
+const WRITES = 0.6;
 /** So many consultations at the same time in the whole Focus (of a tab one), so many questions of a tab may wait, so many of a tab are kept. */
 const MOST = 2, WAIT_MOST = 5, KEEP = 50;
 const TICK_MS = 3000;
@@ -194,15 +203,17 @@ async function consult(b: Book, set: Kept, ask: Ask) {
   log(`${name}: ${set.expert.id} begins, asked by ${set.by.id}`);
   changed(b);
   let why: string | undefined;
+  const time = timesOf(ask);
   try {
     const c = card(set.expert.id), seats = await seatsNow(c, asker());
     if (r.over) return;
     ask.seats = seats.map((s) => ({ kind: s.kind, name: s.name, state: s.missing ? "out" : "waits", ...(s.missing ? { why: s.missing } : {}) }));
     for (;;) {
-      const left = from + TIMES.all - Date.now(), talkTill = left - TIMES.answer, n = next(ask, talkTill < TIMES.answer / 5);
+      const left = from + time.all - Date.now(), talkTill = left - time.answer, n = next(ask, !time.talk || talkTill < time.turn / 3); // (a round there is hardly time for would only make them drop out)
       if ("over" in n) { if (n.over === "nobody") why = nobody(ask.seats.map((s) => ({ kind: s.kind, name: s.name, missing: s.why ?? "?" }))); break; }
-      if (left <= 0) { why = tr("expertWhy.timeout", { min: Math.round(TIMES.all / 60_000) }); break; }
-      await Promise.all(n.seats.map((i) => turn(b, set, r, c, seats, i, n.k, n.round, Math.min(TIMES.turn, n.k === "answer" ? left : talkTill), asker)));
+      if (left <= 0) { why = tr("expertWhy.timeout", { min: Math.round(time.all / 60_000) }); break; }
+      const ms = n.k !== "answer" ? Math.min(time.turn, talkTill) : Math.min(TIMES.turn, present(ask).length > 1 ? left * WRITES : left);
+      await Promise.all(n.seats.map((i) => turn(b, set, r, c, seats, i, n.k, n.round, ms, asker)));
       if (r.over) return;
     }
   } catch (e) { why = e instanceof Error ? e.message : String(e); }
@@ -224,7 +235,7 @@ async function turn(b: Book, set: Kept, r: Run, c: Card, seats: Seat[], i: numbe
   changed(b);
   const names = a.seats.map((x) => x.name), dirs = dirsOf(asker(), b.host, a), before = set.asks.filter((x) => x.no < a.no);
   for (;;) {
-    const talk = set.talks[key]?.id, t = think({ kind: s.kind, sub: ai.sub, model: s.model, effort: s.effort, talk, rules: roleWords(c, names, i, a.seats.map((x) => x.state !== "out")), text: turnWords(a, i, k, { dirs, names, anew: !talk, before }), dirs, ms: Math.max(1000, till - Date.now()) });
+    const talk = set.talks[key]?.id, ms = Math.max(1000, till - Date.now()), t = think({ kind: s.kind, sub: ai.sub, model: s.model, effort: s.effort, talk, rules: roleWords(c, names, i, a.seats.map((x) => x.state !== "out")), text: turnWords(a, i, k, { dirs, names, anew: !talk, before, ms }), dirs, ms });
     r.turns.add(t);
     const said = await t.done;
     r.turns.delete(t);
@@ -245,7 +256,7 @@ async function turn(b: Book, set: Kept, r: Run, c: Card, seats: Seat[], i: numbe
 // ---- what the AIs and the user do ----
 
 /** A question is put. The number, or why it was not taken. */
-export async function askExpert(m: Member | Outsider, id: string, question: string, files: string[]): Promise<{ no: number; name: string; seats: Seat[]; waits: boolean } | string> {
+export async function askExpert(m: Member | Outsider, id: string, question: string, files: string[], minutes?: number): Promise<{ no: number; name: string; seats: Seat[]; waits: boolean } | string> {
   const own = "host" in m ? undefined : m, b = bookOf(hostOf(m)), c = card(id), { name } = cardTexts(c);
   if (!isOn(id)) return tr("expertWhy.off");
   if (asksIn(b).filter((x) => x.ask.state === "queued").length >= WAIT_MOST) return tr("expertWhy.queue", { n: WAIT_MOST });
@@ -255,7 +266,7 @@ export async function askExpert(m: Member | Outsider, id: string, question: stri
   let set = setOf(b, m, id);
   if (!set) b.sets.push((set = { by: { id: m.id, name: "host" in m ? m.name : fullName(m) }, ...(own?.session ? { session: own.session } : {}), expert: { id, name }, asks: [], talks: {} }));
   const no = ++b.last;
-  set.asks.push({ no, question, files, at: Date.now(), state: "queued", says: [], ...("host" in m ? { dirs: m.dirs } : {}), seats: seats.map((s) => ({ kind: s.kind, name: s.name, state: s.missing ? "out" : "waits", ...(s.missing ? { why: s.missing } : {}) })) });
+  set.asks.push({ no, question, files, ...(minutes ? { minutes } : {}), at: Date.now(), state: "queued", says: [], ...("host" in m ? { dirs: m.dirs } : {}), seats: seats.map((s) => ({ kind: s.kind, name: s.name, state: s.missing ? "out" : "waits", ...(s.missing ? { why: s.missing } : {}) })) });
   startClock();
   pump();
   const waits = set.asks.find((a) => a.no === no)?.state === "queued";
