@@ -91,7 +91,13 @@ interface Stage {
 
 /** sees: "only": the AI, or every AI of the stage or the "for each", is handed what came, what is in its shows and what the user says in its own chat, and nothing else of the run; each call is a new conversation in a folder apart. */
 interface Sees { sees?: "only" }
-interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[]; /** By name (microskill_help): short instructions in a craft that Focus hands to it, whole, with every call; of a team to each. */ microskills?: string[] } & Sees): S }
+interface Participant<S extends Square> { does(what: string, options?: { shows?: (Parcel | AllOf)[]; /** By name (microskill_help): short instructions in a craft that Focus hands to it, whole, with every call; of a team to each. */ microskills?: string[];
+  /** Experts it may ask for advice on the way. Not together with sees: "only". */ asks?: Expert[]; /** ... and those it has to ask in every call: nothing is taken before the answer is there. */ mustAsk?: Expert[] } & Sees): S }
+/** One strong AI or several that think over a question and give one answer. They read, they change nothing. */
+interface Expert {
+  /** A step of its own: it is handed what came and what is in shows, and gives one parcel of words. With several arrows out it says which way the work goes. */
+  does(what: string, options?: { shows?: (Parcel | AllOf)[] }): Square;
+}
 interface TeamOptions {
   /** Who hands over the common result; the first one without it. */
   gives?: Participant<AiSquare>;
@@ -174,6 +180,8 @@ interface Block {
 }
 interface Flow {
   block(name: string): Block;
+  /** An expert by its id (expert_help tells them), "council" comes with Focus. */
+  expert(id: string): Expert;
   /** The scheme's own folder, of its name, beside its file: what it brings along. In a run it is the copy that run took. In a command: {folder}. */
   readonly folder: string;
 }

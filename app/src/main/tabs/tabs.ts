@@ -140,6 +140,8 @@ export interface Worker {
   /** What it may do without a question, by the person's word: "web", or a command by its beginning ("npm test"). bare: without the
    *  person's own MCP servers (Claude). */
   allow: string[]; bare?: true;
+  /** Somewhere in the scheme it may ask experts: it has their tools. */
+  asks?: true;
   /** Its limit: until when the window runs of which it was told; since when it is being stopped. */
   warned?: number; stopped?: number;
   /** The chat of the square it is at: something there is to be typed into it; the user wrote, it goes in at once; what that is. */

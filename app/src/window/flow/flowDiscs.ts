@@ -27,5 +27,7 @@ export function aiDisc(info: Pick<MemberInfo, "kind" | "tint" | "sub">, name: st
   return el;
 }
 export const youDisc = (cls = "") => { const el = dressed(h("i", `flow-disc you ${cls}`.trim()), YOU, t("flow.you")); el.append(h("b", "", t("flow.you"))); return el; };
+/** The small mark of an expert, where one AI has the mark of its family. */
+export const expertMark = () => { const el = h("i", "flow-xmark"); el.innerHTML = sign("expert"); return el; };
 /** A step without an AI, by a sign. */
 export const signDisc = (icon: Parameters<typeof sign>[0], hue: Hue, tip = "", cls = "") => { const el = dressed(h("i", `flow-disc ${cls}`.trim()), hue, tip); el.innerHTML = sign(icon); return el; };

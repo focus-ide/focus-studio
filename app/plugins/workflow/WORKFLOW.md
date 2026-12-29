@@ -84,11 +84,12 @@ block.code.gate(what, { back, on, tool | command | run })   // for facts: a fail
 block.join(what, { some, none, reject?, pass?, shows? }): Square   // a square without an AI that brings the answers of several checkers together, see "Squares without an AI"
 block.stage(name, { sees? }?, (stage) => { ... }?): Stage   // the squares told after it, or in its function, are this stage; it has stage.ai(...) and stage.stage(...), see "Stages"
 block.result({ main, also? })                    // what the scheme shows at its end when the work is done, see "The result"
+flow.expert(id): Expert                         // strong AIs that give advice; expert.does(what, { shows? }): Square - a step of their own; or named in asks, mustAsk of a participant, see "Experts"
 flow.folder                                     // where the scripts and samples of the scheme lie, see "The scheme's own folder"
 block.arrow(from, to, parcel, options?)
 block.each(name, { of, item?, atOnce?, sees? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
 
-participant.does(what, { shows?, sees?, microskills? }): Square   // one thing it does; microskills: ["3d-concept"]: see "Microskills"; an AI may have several squares where it lives, it remembers all its calls; sees: "only": see "A step that sees only what it is handed"
+participant.does(what, { shows?, sees?, microskills?, asks?, mustAsk? }): Square   // one thing it does; microskills: ["3d-concept"]: see "Microskills"; asks, mustAsk: experts it may or has to ask, see "Experts"; an AI may have several squares where it lives, it remembers all its calls; sees: "only": see "A step that sees only what it is handed"
 square.onCall(async (call) => note)             // your code before the call; squares of AIs only
 square.onGive(async (call, given) => complaint) // your code on what was given, by an AI or by the user
 
@@ -223,6 +224,34 @@ const paints = block.ai("codex", { name: "Ann", prompt: "You draw what [Task] as
   the point of it in its first lines.
 - A run works with their texts as they were when it began, when it goes on too. A template takes along those its scheme names.
 - `workflow_try(show_calls: true)` shows which of them each call brings, of which version.
+
+## Experts
+
+An expert is one strong AI or several that think over a question and give one answer: they read, they change nothing (`expert_help()` tells whom there is; the Council, `council`, comes with Focus). A scheme uses one in two ways, and both name it by its id:
+
+```ts
+const council = flow.expert("council");
+const thinks = anna.does("thinks out the solution", { mustAsk: [council] });   // beside a participant: it asks when it needs to
+const codes = lev.does("writes the code", { asks: [council] });
+const checks = council.does("checks the solution", { shows: [task] });         // a step of its own
+block.arrow(thinks, checks, solution);
+block.arrow(checks, thinks, wrong, { rounds: 3, then: decides });
+block.arrow(checks, codes, sound);
+```
+
+- **A step** is for a check that always has to be there: a plan before it is built. The expert is handed what came, what is in `shows` and THE CASE, thinks it over and gives one parcel, words alone: `{ text: true }`, `block.review(...)` or a parcel that is
+  its name alone (what the expert said lies in it all the same). With several arrows out it chooses one, the first line of its answer says which. It remembers the rounds of the run. An answer that names no way is asked for once more.
+- **Beside a participant**: `asks` - it may ask on the way, `mustAsk` - in **every** call it has to put a question and read the answer, before that its parcel is not taken; an answer to an earlier call does not count. The call tells it so: write into its
+  prompt only what is worth asking about. It puts the question, ends its turn and is woken by the answer; it holds no place meanwhile. In a team the one who gives asks. The experts remember what it does: with `memory: "call"` its call, else the run.
+- **When which**: the work itself has to be looked at by somebody else - a step. The one who works meets a choice that is dear to undo - `mustAsk`; may meet one - `asks`. **It is dear**: each question is several strong AIs, up to three turns of each, up to 25
+  minutes and the user's limits, and one consultation goes on in a tab at a time, the others wait. One expert in a scheme is usually enough; not inside of a "for each" over many things; tell the user before the start that there is one.
+- With `sees: "only"` there are no experts beside a participant, nor a step of one in such a part: an expert reads the tab's folder and would tell of the rest.
+- **Not in full**: one of its AIs is enough. Who is at a limit or not on this computer is left out, the answer and a step's parcel name them. Limits never keep a run from beginning.
+- **There was no answer** (all its AIs are at their limits, the user stopped it, Focus was closed meanwhile): a participant is told why and gives without it, the parcel says so to everybody who gets it. A step whose AIs are all at their limits waits
+  for the first of them to renew and begins by itself. Otherwise a step stands: `workflow_answer(call)` has it asked once more, at the user's word - it costs the same again.
+- **An expert that is not here** (none by this name, switched off, none of its programs on this computer): the scheme is drawn, its place is red, and no run begins; `workflow_open` and `workflow_try` say why. The user adds the card that came with the scheme, switches the expert on or puts another one in its place, all at that place
+  in the frame; the file stays as it is, the choice lies in `experts.json` of the scheme's folder. You tell them, you cannot do it for them.
+- One of the user's own goes along in a template and in an archive of the tab, with its microskills, into `experts/<id>/` of the scheme's folder. Elsewhere it counts nowhere until the user there has read and added it.
 
 ## How a run goes
 

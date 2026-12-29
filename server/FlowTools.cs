@@ -184,8 +184,8 @@ public sealed class FlowTools(TabContext ctx)
         [Description("true, in a call done together: you agree with what is going to be given.")] bool agree = false) =>
         Ask(Say, new JsonObject { ["call"] = call, ["text"] = text, ["agree"] = agree });
 
-    /// <summary>A participant of a run sees and may call those two tools; the AIs of the chat all the others; the precise tools are for everybody.</summary>
-    public static bool Allowed(string? tool, bool worker) => tool is ToolTools.Help or ToolTools.Run || worker == (tool is Give or Say);
+    /// <summary>A participant of a run sees and may call those two tools; the AIs of the chat all the others; the precise tools are for everybody. asks: a participant that may ask experts has their tools too.</summary>
+    public static bool Allowed(string? tool, bool worker, bool asks) => tool is ToolTools.Help or ToolTools.Run || (worker && asks && ExpertTools.Has(tool)) || worker == (tool is Give or Say);
     public static readonly CallToolResult Refused = new() { IsError = true, Content = [new TextContentBlock { Text =
-        "This tool is not for you here: a participant of a workflow has workflow_give, workflow_say, tool_help and tool_run alone, and the first two are for the participants of a run only." }] };
+        "This tool is not for you here: a participant of a workflow has workflow_give, workflow_say, tool_help and tool_run alone, with the tools of the experts when its scheme lets it ask them, and the first two are for the participants of a run only." }] };
 }

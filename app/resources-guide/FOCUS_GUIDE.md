@@ -1011,7 +1011,12 @@ answer. They change nothing.
 - **The user's own** lie in `%APPDATA%\Focus\plugins\expert\` (macOS: `~/Library/Application Support/Focus/plugins/expert/`), a folder for each: `expert.json` (`{"id": "<the folder's name>", "v": 1, "microskills": ["advise"], "members":
   [{"kind": "claude", "model": "strongest", "effort": "xhigh"}]}`; `kind`: claude, codex or gemini; up to five members), `EXPERT.md` (its instructions) and `texts.json` (`{"en": {"name": "…", "about": "…"}}`;
   by `about` the AIs choose whom to ask). One that comes with Focus can be switched off, not changed.
-- What was asked and said is kept in `.duo/experts` of the tab's folder, the last 50 questions. The participants of a workflow cannot ask experts.
+- What was asked and said is kept in `.duo/experts` of the tab's folder, the last 50 questions.
+- **In a workflow** an expert does a step of its own (golden, with the discs of its AIs: it is handed what came and gives one parcel of words, or decides which way the work goes), or stands at the side of participants that ask it: a solid line - in every call it
+  has to ask and to read the answer before its parcel is taken, a dotted one - it may. While they are at it the card says for how long, a click on it shows the consultation, where it can be stopped. A participant that waits for an answer holds no place among those
+  at work. No answer at all: the participant goes on without it and its parcel says "Without advice"; a step stands until the producer has it asked again. A run that is stopped stops its consultations.
+- **An expert a scheme needs and that is not here** (none by this name, switched off, none of its programs on this computer) is red in the scheme with the reason, and no run begins. "Add" shows the card that came with the scheme - its instructions are somebody else's
+  words, so they are read first - and makes it the user's own; "Switch on"; "Replace…" puts another expert in its place for this scheme, the scheme's file is not changed. A template and an exported tab take along the user's own experts their workflows name.
 
 ## Precise tools
 
@@ -1142,7 +1147,7 @@ Precise tools (see "Precise tools"), for the AIs of the chat and the participant
 Microskills (see "Microskills"), for the AIs of the chat:
 - `microskill_help(name?)` — which there are, a line each, those for the one who leads first; with a name: its text.
 
-Experts (see "Experts"), for the AIs of the chat:
+Experts (see "Experts"), for the AIs of the chat, and for a participant of a workflow at a step that names experts (those alone):
 - `expert_help(name?)` — who can be asked now, who cannot and why; with a name: who thinks in it, its instructions.
 - `ask_expert(expert, question, files?)` — ask one; answers at once with the number of the question, a line in the terminal wakes the caller when it is over.
 - `expert_answer(number)` — the answer, for the one who asked only. `release_expert(expert)` — let it go: it forgets, a question it is at is stopped.

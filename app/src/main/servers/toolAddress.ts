@@ -103,9 +103,9 @@ async function proxyMcp(req: http.IncomingMessage, res: http.ServerResponse) {
   if (moves) { tab.byHelper ??= new Set(); if (helper) tab.byHelper.add(agent); else tab.byHelper.delete(agent); }
   delete req.headers["x-focus-worker"];
   // x-focus-home: the tab's own folder - canvas_draw takes the window's picture only from there; x-focus-chat: where the server asks for
-  // the chat; x-focus-worker: a participant of the tab's workflow, which has a few tools and no part in the chat
+  // the chat; x-focus-worker: a participant of the tab's workflow, which has a few tools ("experts": theirs too) and no part in the chat
   const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${s.port}`, "x-focus-home": encodeURIComponent(tab.home),
-    "x-focus-chat": `http://127.0.0.1:${statusPort}/chat?tab=${encodeURIComponent(tab.id)}`, ...(helper ? { "x-focus-helper": "1" } : {}), ...(m?.worker ? { "x-focus-worker": "1" } : {}) };
+    "x-focus-chat": `http://127.0.0.1:${statusPort}/chat?tab=${encodeURIComponent(tab.id)}`, ...(helper ? { "x-focus-helper": "1" } : {}), ...(m?.worker ? { "x-focus-worker": m.worker.asks ? "experts" : "1" } : {}) };
   if (body.length) { delete headers["transfer-encoding"]; headers["content-length"] = body.length; }
   const out = http.request({ host: "127.0.0.1", port: s.port, method: req.method, path: req.url, headers }, (r) => {
     res.writeHead(r.statusCode ?? 502, r.headers);

@@ -4,9 +4,10 @@ import * as path from "path";
 import { withNews } from "../chat/chatDelivery";
 import { memberOf, TAB_GONE, type Tab, tabs } from "../tabs/tabs";
 import { kindOf } from "./files";
-import { findFlow, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
+import { findFlow, folderOf, type Found, helpFile, ofTab, own, ownRoot, ready, readyRoot, shownFile, tabRoot } from "./places";
 import { tryCode, trySteps } from "./tryout";
 import { copyOf } from "./copies";
+import { expertNow, lacking, lackWords, swapsOf } from "./flowExperts";
 import { allAis } from "./graph";
 import type { FlowRemark } from "../../flowTypes";
 import { caseLines } from "./caseWords";
@@ -49,7 +50,7 @@ async function open(t: Tab, wanted: string): Promise<string> {
   const b = await openFlow(t, at.name);
   const shown = !busy.length ? "The user sees it in the Workflow frame." : on!.name === at.name ? `Run ${busy.join(", ")}: goes on with the scheme it was started with; this one counts from the next start.`
     : `The Workflow frame stays with run ${busy.join(", ")} of "${on!.name}".`;
-  return [`${at.file}\n${PLACE[at.from](t, at.name)}\n${shown}`, buildWords(b, shownFile(t.home, at.file)), ...(b.scheme && flowNow(t.id)?.name === at.name ? [placesWords(placesNow(t.id))] : []), `Help: ${helpFile()}. AIs installed: ${installed().join(", ") || "none"}.`].join("\n");
+  return [`${at.file}\n${PLACE[at.from](t, at.name)}\n${shown}`, buildWords(b, shownFile(t.home, at.file)), ...await expertsOf(t, b), ...(b.scheme && flowNow(t.id)?.name === at.name ? [placesWords(placesNow(t.id))] : []), `Help: ${helpFile()}. AIs installed: ${installed().join(", ") || "none"}.`].join("\n");
 }
 
 /** workflow_places: how many work at once from now on; what cannot be, and why, for the user to hear. */
@@ -60,6 +61,14 @@ function placesCall(id: string, msg: any): string {
   return [...few.map((k) => { const p = now.find((x) => x.kind === k); return `NOT set: ${SORT[k]} ${want[k]}. ${p && p.least > 1 ? `The least is ${p.least}: ${leastWords(p)}. An AI lives in the block it is declared in and in all that lies inside of it, so those of the blocks around count together with a block's own. ` +
     "Say this to the user in plain words, with the least number. Fewer go only with a changed scheme: an AI that one block alone needs is declared in that block, not around it." : "At least one has to be able to work."}`; }),
     ...Object.entries(want).filter(([k]) => !few.includes(k as typeof few[number])).map(([k, n]) => `Set: ${SORT[k as keyof typeof SORT]} ${Number(n) > MOST ? `${MOST}, more cannot be` : n}.`), placesWords(now)].join("\n");
+}
+
+/** Of the experts a built scheme needs: whom a run could not begin without, and who stands in for whom. */
+async function expertsOf(t: Tab, b: Awaited<ReturnType<typeof openFlow>>): Promise<string[]> {
+  if (!b.scheme) return [];
+  const swaps = swapsOf(t.home, b.file), in_ = Object.entries(swaps).map(([x, by]) => `By the user's choice "${by}" stands in the place of the expert "${x}" (the file is not changed).`);
+  const no = lackWords(await lacking(b.scheme, swaps, folderOf(b.file)));
+  return [...in_, ...(no ? [`A RUN CANNOT BEGIN NOW. ${no}`] : [])];
 }
 
 const lead = "While it goes on do not do its squares' work yourself, and do not poll: you are woken when it ends, is stopped or a square " +
@@ -98,9 +107,9 @@ export async function flowCall(id: string, msg: any): Promise<string> {
             const steps = msg.steps.map((x: any) => ({ at: str(x?.at), parcel: str(x?.parcel), text: typeof x?.text === "string" ? x.text : undefined, files: strs(x?.files), pick: nums(x?.pick), points: remarks(x?.points), ...(Array.isArray(x?.checked) ? { checked: strs(x.checked) } : {}), expect: str(x?.expect) }));
             return await trySteps(b, file, t.home, kindOf, { text: str(msg.text), files: strs(msg.files) }, steps);
           }
-          const code = await tryCode(b, file, t.home, kindOf, msg.show_calls === true);
+          const code = await tryCode(b, file, t.home, kindOf, msg.show_calls === true, (x) => expertNow(x, swapsOf(t.home, b.file), folderOf(b.file)));
           const past = pastRuns(t, name);
-          return [words, ...(flowNow(id)?.name === name ? [placesWords(placesNow(id))] : []), "A try without any AI (no limits are spent):", trial(b.scheme), ...(code ? [code] : []), ...(past ? [past] : [])].join("\n\n");
+          return [words, ...await expertsOf(t, b), ...(flowNow(id)?.name === name ? [placesWords(placesNow(id))] : []), "A try without any AI (no limits are spent):", trial(b.scheme), ...(code ? [code] : []), ...(past ? [past] : [])].join("\n\n");
         } finally { b.end(); }
       }
       case "workflow_start": {

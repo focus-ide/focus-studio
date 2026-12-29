@@ -1,0 +1,47 @@
+/* Experts in the Workflow frame (src/window/flow/flowExperts.ts): the step of one, the card of one that others ask with its lines, one that is not here. */
+.flow-xlines { left: 0; top: 0; overflow: visible; pointer-events: none; }
+.flow-xlines > path { fill: none; stroke-linecap: round; stroke-width: 3.4; stroke-opacity: .85; pointer-events: stroke; }
+.flow-xlines > path.may { stroke-width: 2.3; stroke-opacity: .6; stroke-dasharray: 1 7; }
+.flow-xlines > path.on { stroke-opacity: 1; stroke-width: 4; } .flow-xlines > path.may.on { stroke-width: 3; }
+
+/* the card at the side */
+.flow-xp { --d: 32px; --ground: linear-gradient(150deg, rgba(240, 210, 122, .2), rgba(240, 210, 122, .06) 75%), rgba(24, 23, 20, .9); display: flex; flex-direction: column; gap: 9px; padding: 13px 15px; border-radius: 16px; background: var(--ground); color: #e6dcc0; box-shadow: inset 0 0 0 1.5px rgba(240, 210, 122, .5), 0 14px 32px rgba(0, 0, 0, .4); }
+.flow-xp.on { box-shadow: inset 0 0 0 1.5px #f0d27a, 0 0 0 4px rgba(240, 210, 122, .15), 0 0 46px rgba(240, 210, 122, .2), 0 14px 32px rgba(0, 0, 0, .4); }
+.flow-xp.click { cursor: pointer; } .flow-xp.click:hover { --ground: linear-gradient(150deg, rgba(240, 210, 122, .28), rgba(240, 210, 122, .1) 75%), rgba(24, 23, 20, .9); }
+.flow-xtop { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.flow-xdiscs { flex: none; display: flex; } .flow-xdiscs .flow-disc { box-shadow: 0 3px 8px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .4); } .flow-xdiscs .flow-disc + .flow-disc { margin-left: -9px; }
+.flow-xname { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.flow-xname b { max-width: 100%; color: #fbf6e6; font-size: 17px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.flow-xname small { color: #f0d27a; font-size: 11.5px; letter-spacing: .03em; text-transform: uppercase; }
+.flow-xwithout { color: #b9a878; font-size: 12px; line-height: 1.35; } .flow-disc.out { filter: grayscale(1); opacity: .45; }
+.flow-xwhy { color: #cfc7b2; font-size: 13px; line-height: 1.38; overflow-wrap: anywhere; }
+.flow-xp.slim { --d: 26px; padding: 11px 12px; } .flow-xp.slim .flow-xname b { font-size: 15px; } .flow-xp.slim .flow-xtop { gap: 8px; }
+/* how it stands with a question */
+.flow-xgo { all: unset; align-self: flex-start; max-width: 100%; color: #f3e3b0; font: 500 13px/1.35 var(--font-ui); cursor: pointer; }
+.flow-xgo > i { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; vertical-align: 1px; background: #f0d27a; box-shadow: 0 0 8px #f0d27a; animation: flow-beat 1.4s ease-in-out var(--beat, 0s) infinite; }
+.flow-xgo:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.flow-xinstead { all: unset; max-width: 100%; color: #b7ab88; font: 12px/1.35 var(--font-ui); cursor: pointer; } .flow-xinstead:hover { color: #f3e3b0; text-decoration: underline; }
+:is(.flow-xgo, .flow-xinstead, .flow-xdo button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+/* the step of an expert */
+.flow-sq.expert { --ground: linear-gradient(140deg, rgba(240, 210, 122, .26), rgba(240, 210, 122, .08) 66%), rgba(26, 25, 24, .74); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .22), inset 0 0 0 1.5px rgba(240, 210, 122, .42), 0 18px 42px rgba(0, 0, 0, .38); }
+.flow-sq.expert.click:hover { --ground: linear-gradient(140deg, rgba(240, 210, 122, .34), rgba(240, 210, 122, .12) 66%), rgba(26, 25, 24, .74); }
+.flow-xkick { color: #f0d27a; } .flow-meta-line > .flow-xkick { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flow-sq.advised { box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .22), inset 0 0 0 1.5px rgba(240, 210, 122, .5), 0 0 46px rgba(240, 210, 122, .15), 0 18px 42px rgba(0, 0, 0, .38); }
+
+/* one that is not here: the scheme cries out at this very place */
+.flow-xp.bad, .flow-sq.expert.lacks { --ground: linear-gradient(150deg, rgba(255, 110, 110, .26), rgba(255, 110, 110, .08) 78%), rgba(34, 18, 22, .92); color: #f0cfcf; outline: 2px dashed #ff7b7b; outline-offset: -2px; box-shadow: 0 0 0 5px rgba(255, 123, 123, .13), 0 14px 32px rgba(0, 0, 0, .4); }
+.flow-xp.bad .flow-xname small, .flow-sq.lacks .flow-xkick { color: #ff9d9d; } .flow-xp.bad .flow-xwhy, .flow-sq.lacks .flow-xwhy { color: #ecc9c9; }
+.flow-xdo { display: flex; flex-wrap: wrap; gap: 8px; }
+.flow-xdo button { all: unset; padding: 6px 13px; border-radius: 9px; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); color: #f6e3e3; font: 500 13px/1.3 var(--font-ui); cursor: pointer; } .flow-xdo button:hover { background: rgba(255, 255, 255, .18); }
+.flow-xdo button.main { background: #c9434a; box-shadow: inset 0 0 0 1px #e0666c; color: #fff; } .flow-xdo button.main:hover { background: #d9535a; }
+.flow-xnone { color: var(--warn); }
+
+/* the mark of an expert among those of the AIs */
+.flow-xmark { flex: none; display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: linear-gradient(145deg, #f0d27a, #a47a1e); color: #1f1a0c; } .flow-xmark svg { width: 12px; height: 12px; stroke-width: 2.2; }
+
+/* the card that came with a scheme, before it is taken over */
+.flow-xread { max-height: min(46vh, 420px); overflow: auto; padding: 10px 13px; border: 1px solid var(--field-border); border-radius: 8px; background: var(--field-bg); font-size: 13px; line-height: 1.45; user-select: text; }
+.flow-xread > div { white-space: pre-wrap; overflow-wrap: anywhere; } .flow-xread h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--text-mute); }
+.flow-xteam { display: flex; flex-wrap: wrap; gap: 4px 14px; } .flow-xteam span { display: inline-flex; align-items: center; } .flow-xteam .llm { width: 15px; height: 15px; margin-right: 5px; }
+.flow-xkick small { font-size: 11.5px; letter-spacing: .03em; text-transform: uppercase; }

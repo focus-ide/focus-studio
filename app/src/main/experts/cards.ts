@@ -8,8 +8,9 @@ import { builtinPluginsDir } from "../core/paths";
 import { writeSafe } from "../core/safeFile";
 import { loadSettings, saveSettings } from "../core/settings";
 import { tr, uiLang } from "../core/strings";
-import { isId, microskill } from "../flow/microskills";
-import { isDir, ownPlugins } from "../flow/places";
+import { inFolder } from "../core/folders";
+import { INSIDE, isId, microskill, ownMicroskills } from "../flow/microskills";
+import { filesIn, isDir, ownPlugins } from "../flow/places";
 import { toBin } from "../tabs/toBin";
 
 interface Spec { id: string; v: number; members: ExpertMember[]; microskills: string[] }
@@ -26,27 +27,60 @@ export const isBuiltin = (id: string) => idsIn(readyRoot()).includes(id);
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isWord = (v: unknown, of: RegExp) => v === undefined || (typeof v === "string" && of.test(v));
 
-/** What is wrong with a team, in words; "": nothing. */
-function wrong(members: ExpertMember[], microskills: string[]): string {
+/** What is wrong with a team, in words; "": nothing. folder: where its microskills are looked for first. */
+function wrong(members: ExpertMember[], microskills: string[], folder?: string): string {
   if (!Array.isArray(members) || !members.length || members.length > TEAM) return tr("expertWhy.team", { most: TEAM });
   for (const m of members) if (!KINDS.includes(m?.kind) || !isWord(m.model, /^\w[\w.\-[\]]*$/) || !isWord(m.effort, /^\w+$/)) return tr("expertWhy.member", { member: JSON.stringify(m) });
   if (!Array.isArray(microskills)) return tr("expertWhy.member", { member: "microskills" });
-  for (const id of microskills) try { microskill(String(id)); } catch (e) { return said(e); }
+  for (const id of microskills) try { microskill(String(id), folder); } catch (e) { return said(e); }
   return "";
 }
 /** One by its id. What is wrong with it, or that there is none, is thrown in words. */
 export function card(id: string): Card {
   const dir = [readyRoot(), ownRoot()].map((r) => path.join(r, id)).find(isDir);
   if (!isId(id) || !dir) throw new Error(tr("expertWhy.none", { id }));
+  return cardAt(id, dir);
+}
+/** One that lies in this folder, wherever that is. with: its microskills lie there too (in microskills/). */
+function cardAt(id: string, dir: string, with_ = false): Card {
   try {
     const read = (f: string) => fs.readFileSync(path.join(dir, f), "utf8").replace(/^\uFEFF/, ""), json = (f: string) => (fs.existsSync(path.join(dir, f)) ? JSON.parse(read(f)) : {});
-    const spec: Spec = { id, v: 1, members: [], microskills: [], ...json("expert.json") }, words = read("EXPERT.md").trim(), bad = wrong(spec.members, spec.microskills);
+    const spec: Spec = { id, v: 1, members: [], microskills: [], ...json("expert.json") }, words = read("EXPERT.md").trim(), bad = wrong(spec.members, spec.microskills, with_ ? dir : undefined);
     if (spec.id !== id) throw new Error(`expert.json: id "${spec.id}", folder "${id}"`);
     if (bad) throw new Error(bad);
     if (!words) throw new Error("EXPERT.md: 0");
     return { ...spec, dir, builtin: isBuiltin(id), words, texts: json("texts.json") };
   } catch (e) { throw new Error(tr("expertWhy.broken", { why: said(e) })); }
 }
+
+// ---- a card that came with a scheme: it lies in the scheme's folder and counts nowhere until the user has read it and takes it over ----
+
+/** experts/<id> of a scheme's folder; its microskills lie within it. */
+export const CARRIED = "experts";
+export const carriedCard = (folder: string, id: string): Card | undefined => { const dir = path.join(folder, CARRIED, id); return isId(id) && isDir(dir) ? cardAt(id, dir, true) : undefined; };
+/** It becomes one of the user's own. What they have by the same names stays as it is. "" or why not. */
+export function takeOver(folder: string, id: string): string {
+  if (expertIds().includes(id)) return tr("expertWhy.taken", { id });
+  const to = path.join(ownRoot(), id), made: string[] = [];
+  try {
+    const c = carriedCard(folder, id);
+    if (!c) return tr("expertWhy.none", { id });
+    const copy = (from: string, dir: string, files: string[]) => { made.push(dir); for (const f of files) { const at = path.join(dir, f); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, fs.readFileSync(path.join(from, f))); } };
+    for (const x of c.microskills) if (!known(x)) { const from = path.join(c.dir, INSIDE, x); copy(from, path.join(ownMicroskills(), x), filesIn(from)); }
+    copy(c.dir, to, ["EXPERT.md", "texts.json", "expert.json"].filter((f) => fs.existsSync(path.join(c.dir, f))));
+    if (!isOn(id)) switchExpert(id, true);
+    return "";
+  } catch (e) { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); return said(e); }
+}
+/** The user, or Focus, has a microskill of this name. */
+export const known = (id: string) => { try { microskill(id); return true; } catch { return false; } };
+/** What of an expert goes along with a scheme: of one of the user's own its folder and those of its microskills that are theirs, by their places in the scheme's folder. Every Focus has the others. */
+export function goesAlong(id: string): Record<string, string> {
+  if (isBuiltin(id) || !expertIds().includes(id)) return {};
+  const c = card(id), at = `${CARRIED}/${id}`;
+  return { [at]: c.dir, ...Object.fromEntries(c.microskills.flatMap((x) => { const { dir } = microskill(x); return inFolder(ownMicroskills(), dir) ? [[`${at}/${INSIDE}/${x}`, dir]] : []; })) };
+}
+
 /** Its name and the line about it: in the interface's language, else in English, else in the one there is. */
 export function cardTexts(c: Pick<Card, "id" | "texts">): { name: string; about: string } {
   const of = (k: "name" | "about") => [c.texts[uiLang()], c.texts.en, ...Object.values(c.texts)].find((t) => t?.[k])?.[k];
