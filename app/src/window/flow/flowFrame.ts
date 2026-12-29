@@ -26,7 +26,7 @@ import { panByHand } from "../pan.js";
 import { PersonSquare } from "./flowPerson.js";
 import { ResultBox } from "./flowResult.js";
 import { mainAt } from "./flowOutcome.js";
-import { type Head, type Line, type Scene, sceneOf } from "./flowScene.js";
+import { type Head, type Line, roadsOf, type Scene, sceneOf } from "./flowScene.js";
 import { Places, waitsFor } from "./flowSlots.js";
 import { reasonOf } from "./flowRemarks.js";
 import { cameOut, type Level, openCalls, STAGE, type Stage, stagesOf, type StageState, stateOf } from "./flowStages.js";
@@ -65,8 +65,8 @@ const STEP_HIGH = 118;
 const MICROS_GAP = 8;
 /** So many letters said there are not worth a larger one. */
 const FEW = 36;
-/** What comes back: not yet, and when it has. */
-const BACK = "#ffd07a", BACK_USED = "#ff9d8a", LIGHT_MS = 1100;
+/** What comes back: warm, a tint for each road that runs beside another. (Where something has come back it is a whole line, not dots.) */
+const BACK = ["#ffd07a", "#ff9a6b", "#f58fb8", "#d5e27c", "#f4e3c1"], LIGHT_MS = 1100;
 /** big: it waits for the user; mid; low: a program; end: the result. (At work a step is no larger than before and after: the scheme stands still while the work goes through it.) */
 type Kind = "big" | "mid" | "low" | "end";
 interface Manners { kind: Kind; of: number }
@@ -518,11 +518,12 @@ export class FlowFrame {
       hues.set(x.id, hue);
       sizes.set(x.id, { kind, of: x.of });
     }
+    const roads = roadsOf(s), tint = (l: Line) => BACK[(roads.get(l.ids[0].replace(/!$/, "")) ?? 0) % BACK.length];
     const used = (a: FlowScheme["arrows"][number]) => (r?.state === "running" ? r.counts[a.id] ?? 0 : r?.calls.reduce((n, c) => n + c.came.filter((y) => y.arrow === a.id).length, 0) ?? 0);
     for (const g of sc.tags) for (const n of g.names) {
       const line = sc.lines.find((l) => l.key === g.lines[0])!, a = n.a, back = line.go === "back";
       const el = parcelChip(s.parcels.find((p) => p.name === n.parcel)!, (at) => this.openParcel(s, r, n.parcel, at), back && a.rounds && !n.past ? { gone: Math.min(used(a), a.rounds), of: a.rounds } : undefined);
-      el.style.setProperty("--c", back ? (over(n.ids) ? BACK_USED : BACK) : hues.get(line.from)![0]);
+      el.style.setProperty("--c", back ? tint(line) : hues.get(line.from)![0]);
       if (a.rounds) el.title = n.past ? t("flow.after", { no: a.rounds }) : t("flow.valve", { n: Math.min(used(a), a.rounds), no: a.rounds, to: this.valveTo(s, a.id) });
       el.classList.toggle("dim", !!r && !over(n.ids));
       el.dataset.name = n.key;
@@ -556,7 +557,7 @@ export class FlowFrame {
     const keeps = (id: string) => goes && !waits.has(id) && !grown(id) && !least.has(id) && id !== "end" && (!parts.get(id)!.classList.contains("fold") || parts.get(id)!.classList.contains("now"));
     const roomOf = (id: string, how: How) => `${this.at} ${Math.round(how.mid)} ${sizes.get(id)!.kind} ${id}`;
     const measure = (el: HTMLElement): Size => ({ w: el.offsetWidth, h: el.offsetHeight }), put = (el: HTMLElement, x: number, y: number) => { el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`; };
-    const draws = this.lines(lines, sc, hues, names, !r ? undefined : (l) => over(l.ids));
+    const draws = this.lines(lines, sc, hues, tint, names, !r ? undefined : (l) => over(l.ids));
     /** The way it is laid out now: how, and what of it does not change while a chat grows. */
     let now: { how: How; view: number; card: Map<string, Size>; names: Map<string, Size>; heads: Map<string, Size>; discs: Map<string, Disc | undefined>; rises: Map<string, number>; more: Map<number, number>; top?: Size } | undefined;
     const widthOf = (id: string, how: How, share: number) => {
@@ -696,13 +697,13 @@ export class FlowFrame {
 
   /** The ribbons: from the colour of the one who gives to the colour of the one who takes, glowing where something has gone, and what comes back. went:
    *  whether something has gone there; without a run there is no such difference. All of them are made here once; the answer draws them where they lie now. */
-  private lines(box: SVGElement, sc: Scene, hues: Map<string, Hue>, names: Map<string, HTMLElement>, went?: (l: Line) => boolean): (plan: FlowPlan) => void {
+  private lines(box: SVGElement, sc: Scene, hues: Map<string, Hue>, tint: (l: Line) => string, names: Map<string, HTMLElement>, went?: (l: Line) => boolean): (plan: FlowPlan) => void {
     const defs = svg("defs", {}), lit = (l: Line) => went?.(l) ?? false, made = new Map<string, { g: SVGElement; ways: SVGElement[]; grad?: SVGElement; tips: SVGElement[]; d: string }>();
     box.append(defs);
     // (a glow of a few broad pale strokes: a blur would be worked out anew at every step of a chat that grows)
     const glowing = (back: boolean) => (back ? GLOW_BACK : GLOW).map(([w, o]) => svg("path", { "stroke-width": w, opacity: o }));
     // lines that share a trunk glow together: one glow over the other would grow with every line
-    const shared = sc.trunks.flatMap((t) => { const all = t.lines.filter(lit), back = t.lines[0].go === "back"; return all.length > 1 ? [{ keys: new Set(all.map((l) => l.key)), ways: glowing(back), hue: back ? BACK_USED : hues.get(t.hub)![0], d: "" }] : []; });
+    const shared = sc.trunks.flatMap((t) => { const all = t.lines.filter(lit), back = t.lines[0].go === "back"; return all.length > 1 ? [{ keys: new Set(all.map((l) => l.key)), ways: glowing(back), hue: back ? tint(t.lines[0]) : hues.get(t.hub)![0], d: "" }] : []; });
     // what has not been gone lies under the others
     const all = [...sc.lines].sort((a, b) => Number(lit(a)) - Number(lit(b))), first = all.find(lit), pale = new Map<Line, SVGElement>();
     // of a run those that nothing went along are pale together: one pale line over the other would be a bright one
@@ -711,7 +712,7 @@ export class FlowFrame {
       if (l === first) for (const x of shared) { const g = svg("g", { class: "flow-line on", stroke: x.hue, "data-line": `glow ${[...x.keys].join(" ")}` }); g.append(...x.ways); box.append(g); }
       const on = lit(l), back = l.go === "back", g = svg("g", { class: `flow-line ${l.go}${on ? " on" : went ? " off" : ""}${l.over ? " over" : ""}${l.faint ? " faint" : ""}` });
       let grad: SVGElement | undefined;
-      if (back) g.setAttribute("stroke", on ? BACK_USED : BACK);
+      if (back) g.setAttribute("stroke", tint(l));
       else {
         const id = `flow-hue-${++hueNo}`;
         grad = svg("linearGradient", { id, gradientUnits: "userSpaceOnUse" });
@@ -719,7 +720,7 @@ export class FlowFrame {
         defs.append(grad);
         g.setAttribute("stroke", `url(#${id})`);
       }
-      const halo = () => svg("path", { class: "halo" }), way = () => svg("path", { class: "way" }), tip = () => (l.go === "down" ? [] : [svg("path", { d: "M-8,-7L1,0L-8,7", class: "tip", stroke: back ? (on ? BACK_USED : BACK) : hues.get(l.to)![0] })]);
+      const halo = () => svg("path", { class: "halo" }), way = () => svg("path", { class: "way" }), tip = () => (l.go === "down" ? [] : [svg("path", { d: "M-8,-7L1,0L-8,7", class: "tip", stroke: back ? tint(l) : hues.get(l.to)![0] })]);
       const ways = [...(on && !shared.some((x) => x.keys.has(l.key)) ? glowing(back) : []), way()], tips = tip(), group = pale.get(l);
       let light = g;
       if (group) { // (it lights up over the others that are pale together with it)
@@ -761,19 +762,19 @@ export class FlowFrame {
       }
       for (const x of shared) { const d = plan.strokes.filter((y) => x.keys.has(y.line.key)).map((y) => y.d).join(""); if (d !== x.d) { x.d = d; for (const w of x.ways) w.setAttribute("d", d); } }
       const fresh = this.lights.size && box.parentElement === this.canvas ? plan.strokes.filter((x) => lit(x.line) && x.line.ids.some((id) => this.lights.has(id))) : [];
-      if (fresh.length) this.shine(fresh, hues);
+      if (fresh.length) this.shine(fresh, hues, tint);
     };
   }
   /** The name that is under the mouse. */
   private lit?: { of: string; el: HTMLElement; off(): void };
 
   /** Something has just been handed over: a light runs along its ribbon. */
-  private shine(all: Stroke[], hues: Map<string, Hue>) {
+  private shine(all: Stroke[], hues: Map<string, Hue>, tint: (l: Line) => string) {
     this.lights.clear();
     if (still.matches) return;
     for (const x of all) {
       const spark = h("i", "flow-spark");
-      spark.style.cssText = `opacity:0;offset-path:path("${x.run ?? x.d}");--c:${x.line.go === "back" ? BACK_USED : hues.get(x.line.from)![0]}`;
+      spark.style.cssText = `opacity:0;offset-path:path("${x.run ?? x.d}");--c:${x.line.go === "back" ? tint(x.line) : hues.get(x.line.from)![0]}`;
       this.sparks.get(x.line.key)?.remove();
       this.sparks.set(x.line.key, spark);
       this.canvas.append(spark);

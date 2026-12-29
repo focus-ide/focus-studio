@@ -28,6 +28,30 @@ export function sideOf(items: Map<string, Item>, l: Line): -1 | 1 {
   return !pick || (pick.col && pick.col < pick.of - 1) ? (l.go === "past" ? 1 : -1) : pick.col ? 1 : -1;
 }
 
+const roads = new WeakMap<FlowScheme, Map<string, number>>();
+/** What comes back to one step is one road: which number it has among those it runs beside or meets end to end, by its arrows. Looked at in the whole scheme
+ *  with every stage open, so that a road keeps its number whatever is folded. */
+export function roadsOf(s: FlowScheme): Map<string, number> {
+  const known = roads.get(s);
+  if (known) return known;
+  const { items, lines } = sceneOf(s, () => true, () => true, new Set()), all = new Map<string, { top: number; end: number; no: number; ids: string[] }>(), out = new Map<string, number>();
+  for (const l of lines) if (l.go === "back") {
+    const top = items.get(l.to)!.row, x = all.get(l.to) ?? { top, end: top, no: 0, ids: [] };
+    x.end = Math.max(x.end, items.get(l.from)!.row);
+    x.ids.push(...l.ids);
+    all.set(l.to, x);
+  }
+  const laid: { top: number; end: number; no: number }[] = [];
+  for (const x of [...all.values()].sort((a, b) => a.top - b.top || b.end - a.end)) {
+    const beside = new Set(laid.filter((y) => y.end >= x.top && y.top <= x.end).map((y) => y.no));
+    while (beside.has(x.no)) x.no++;
+    laid.push(x);
+    for (const id of x.ids) out.set(id, x.no);
+  }
+  roads.set(s, out);
+  return out;
+}
+
 /** open: whether a stage is, by its name; room: whether these fit into a row; went: by which arrows something has gone ("<id>!": past a full valve). */
 export function sceneOf(s: FlowScheme, open: (stage: string) => boolean, room: (ids: string[]) => boolean, went: Set<string>): Scene {
   const items = new Map<string, Item>(), heads: Head[] = [], rows: string[][] = [["start"]], level = stagesOf(s);
