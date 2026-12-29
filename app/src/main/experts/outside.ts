@@ -71,7 +71,7 @@ ${c} release council --as "<your name>"
 ${isWin ? "\nIn PowerShell put & before the command.\n" : ""}
 - Ask at a fork that matters, not for every trifle: it is several strong AIs, minutes, and the user's limits.
 - They see nothing of your work. Write the whole question into a UTF-8 file: what is to be decided, what the user has already decided, what you lean to and why.
-- --dir: a folder they may read, --file: what they are to look at. Without --dir they see only the folders of the files named; without both, the question alone.
+- --dir: a folder they may read, --file: what they are to look at. Without --dir only the folders of the files named are open to them; without both they have the question alone. What matters elsewhere has to be named. (ChatGPT is not held within these folders: it cannot write, but it could read other files of this computer. The others cannot.)
 - --as: always the same name for yourself. The user sees it, the experts remember what was asked under it, and only it gets the answers.
 - --minutes: the term, 2 to 25, 25 without it. Up to 5 there is no discussion: the first thoughts, then the answer.
 - With --wait the command ends with the answer. Without it you get a number at once; if a command of yours may not run that long, ask without --wait and come back with answer <number>. The consultation goes on in either case.
@@ -96,7 +96,7 @@ async function ask(m: Outsider, id: string, msg: any): Promise<Reply> {
   let r: Awaited<ReturnType<typeof askExpert>>;
   try { r = isOn(id) ? await askExpert(m, id, question, files, minutes) : ""; } catch (e) { r = e instanceof Error ? e.message : String(e); }
   if (typeof r === "string") return no(`Not asked${r ? `: ${r}` : `: "${id}" is switched off`}\n\n${await help("", undefined, `${COMMAND} ask`)}`);
-  return { ...yes(`${begun(r, minutes)} The answer: answer ${r.no} --as "${m.name}" --wait`), no: r.no };
+  return { ...yes(`${begun(r, minutes, "--file or --dir")} The answer: answer ${r.no} --as "${m.name}" --wait`), no: r.no };
 }
 function answer(m: Outsider, n: number): Reply {
   const x = ownAsk(m, n);

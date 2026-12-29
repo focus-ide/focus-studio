@@ -291,7 +291,7 @@ test("a short term: no discussion, each is told how long it has; a Gemini that t
   does({ gemini: { hang: "first" } });
   assert.match(await ask("term1", "Quick", { minutes: 1 }), /^Not asked: minutes is a number from 2 to 25/);
   assert.match(await ask("term1", "Quick", { minutes: "soon" }), /^Not asked: minutes/);
-  assert.match(await ask("term1", "Quick", { minutes: 4 }), /^Asked as #1[^\n]*up to 4\. End your turn/);
+  assert.match(await ask("term1", "Quick", { minutes: 4 }), /^Asked as #1[^\n]*up to 4\. They read in: [^\n]*The rest they do not see\. If something that matters lies elsewhere[^\n]* End your turn/);
   await over("term1", 1);
   assert.deepEqual([asked("term1", 1).state, asked("term1", 1).minutes, said("term1", 1).sort()], ["done", 4, ["answer2:0", "first1:0", "first1:1"]]);
   assert.match(await read("term1", 1), /written by Opus 9[^\n]*\n?[\s\S]*Without: Gem Big \(no answer within 1 min\)/);
@@ -344,6 +344,7 @@ test("from outside: off until the user turns it on; then a question in a file, u
   const r = await cli(["ask", "council", "--as", "Работник", "--question-file", q, "--dir", work, "--file", plan2, "--minutes", "3", "--wait"]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.err, /^Asked as #1: Council/);
+  assert.ok(r.err.includes(`They read in: ${work}, ${path.dirname(plan2)}.`), r.err);
   assert.match(r.out, /^Council, the answer to your question #1[\s\S]*answer of claude$/);
   const claude = called().find((c) => c.kind === "claude" && c.part === "first");
   assert.match(claude.text, /Куда идти\?/);

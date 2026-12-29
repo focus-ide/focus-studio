@@ -30,7 +30,7 @@ public sealed class ExpertTools(TabContext ctx)
     public Task<string> AskExpert(
         [Description("The expert's id (expert_help).")] string expert,
         [Description("The whole question: they see neither the chat nor your work. What is to be decided, what the user has already decided, what you lean to and why.")] string question,
-        [Description("Files and folders to look at: full paths, or relative to the tab's folder.")] string[]? files = null,
+        [Description("Files and folders to look at: full paths, or relative to the tab's folder. The experts see your tab's folder, its project and the folders of what is named here, nothing else: name what matters elsewhere.")] string[]? files = null,
         [Description("In how many minutes you need the answer, 2 to 25. Up to 5 they do not discuss: the first thoughts, then the answer. Whoever is late is left out. Without it 25 at most.")] double? minutes = null)
     {
         var list = new JsonArray();

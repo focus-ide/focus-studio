@@ -58,7 +58,7 @@ const write = (t, name, body) => { const dir = places.tabRoot(t.home); fs.mkdirS
 const open = (id, name, body) => { const t = addTab(id, [["m1", "claude", "John"]]); write(t, name, body); return t; };
 const begin = async (t, name) => { const l = await run.startRun(t, name, "m1", { text: "build a shed", files: [] }); assert.equal(typeof l, "object", String(l)); return l; };
 const who = (t, name) => t.workers.find((m) => m.name === name), turnEnds = (m) => { m.mine = false; run.flowLimits(); };
-const ask = (t, m, question = "Which way?", name = "council") => expertCall(t.id, { action: "expert_ask", agent: m.id, name, question });
+const ask = (t, m, question = "Which way?", name = "council", minutes = undefined) => expertCall(t.id, { action: "expert_ask", agent: m.id, name, question, minutes });
 const read = (t, m, number) => expertCall(t.id, { action: "expert_answer", agent: m.id, number });
 const give = (t, m, call, parcel = "Plan", text = "so") => run.giveByWorker(t.id, m.id, call, { parcel, text, files: [], picked: [], cannot: "" });
 const last = (name) => told.filter((x) => x[0] === name).at(-1)?.[1] ?? "";
@@ -173,11 +173,14 @@ test("has to ask: nothing is taken before the question, before the answer and be
   const l = await begin(t, "Shed");
   await until(() => told.length, "she is called");
   const ann = who(t, "Ann-1");
-  assert.match(last("Ann-1"), /You HAVE TO ask council \(Council\. Three different[\s\S]*ask_expert\(expert, question, files\)/);
+  assert.match(last("Ann-1"), /You HAVE TO ask council \(Council\. Three different[\s\S]*ask_expert\(expert, question, files, minutes\)/);
   assert.match(await expertCall("fx4", { action: "expert_help", agent: ann.id }), /- council: Council/);
   assert.match(await give(t, ann, 101), /^Not taken yet\. In this call you have to hear council first: ask_expert/);
   assert.match(await ask(t, ann, "?", "git-guru"), /you may ask "council", not "git-guru"/);
-  assert.match(await ask(t, ann), /^Asked as #1/);
+  assert.match(await ask(t, ann, "?", "council", 40), /minutes is a number from 2 to 25/);
+  const put = await ask(t, ann, "Which way?", "council", 6);
+  assert.ok(/^Asked as #1[^\n]*up to 6\. They read in: /.test(put) && put.includes(t.home), put);
+  assert.equal(consults.consultsOf("fx4")[0].asks[0].minutes, 6);
   assert.match(await give(t, ann, 101), /question #1 is not answered yet/); // asked and given in one turn
   turnEnds(ann);
   await until(() => /answered your question #1/.test(last("Ann-1")), "she is woken");

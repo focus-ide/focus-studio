@@ -1000,7 +1000,8 @@ answer. They change nothing.
 
 - **The Council** comes with Focus: the strongest Claude, ChatGPT and Gemini. Each thinks alone first and does not see the others; then Focus gives each the words of the others and they answer them, one round, or two while they do not all agree; the first
   one writes the answer: the decision, why, what breaks, the first step, where they did not agree, what nobody checked. An expert may also be a single AI: it answers at once.
-- **What they may do**: read the tab's folder, the project it works in and the files named in the question, and the web. They have no terminal, no tools of Focus, none of the user's MCP servers and nothing to write with; nobody is ever asked for a permission,
+- **What they may do**: read the tab's folder, the project it works in and the folders of the files named in the question, and the web. `ask_expert` answers with these folders: what matters elsewhere has to be named in `files`. Claude and Gemini are held within them; ChatGPT is told of them
+  but not held there, only writing is closed to it: it could read other files of the computer. They have no terminal, no tools of Focus, none of the user's MCP servers and nothing to write with; nobody is ever asked for a permission,
   what is not allowed is refused at once. Their programs run out of sight and end after each turn.
 - **It costs** several turns of several strong AIs from the user's usual limits, and minutes: a turn takes 10 at most, the whole 25. The one who asks may set a shorter term, from 2 minutes; every turn gets its part of it. Up to 5 minutes there is no discussion: the first thoughts, then the answer.
   Each is told how long it has; one who is late is not waited for, and the answer names it. One consultation goes on in a tab at a time, two in the whole Focus, the others wait.
@@ -1015,7 +1016,7 @@ answer. They change nothing.
   by `about` the AIs choose whom to ask). One that comes with Focus can be switched off, not changed.
 - **AIs outside of Focus** (one in a terminal, in another program) can ask them by a command, once the user has turned that on: Settings → Experts, "Access for external AIs"; it is off by default. "Copy the help for the AI" there gives the text for such an AI.
   The command is `%APPDATA%\Focus\experts\focus-experts.cmd` (macOS: `~/Library/Application Support/Focus/experts/focus-experts`), it works while Focus is open: `list`, `ask council --as "<name>" --question-file q.md [--file …] [--dir …] [--minutes 5] [--wait]`,
-  `answer <number> [--wait]`, `stop <number>`, `release <expert>`; `--help` tells the rest. The experts are given only the folders named with `--dir` and those of the files named with `--file`. Each `--as` has a memory of its own and gets only its own answers.
+  `answer <number> [--wait]`, `stop <number>`, `release <expert>`; `--help` tells the rest. The experts are given only the folders named with `--dir` and those of the files named with `--file` (ChatGPT is not held within them, see above). Each `--as` has a memory of its own and gets only its own answers.
   Such a question belongs to no tab: while it goes on a sign stands at the top right of the window, a click opens the consultation with "Stop"; the latest ones are listed in the settings under the switch. One goes on at a time. They are kept in `experts/outside` of Focus's data folder.
 - What was asked and said in a tab is kept in `.duo/experts` of the tab's folder, the last 50 questions.
 - **In a workflow** an expert does a step of its own (golden, with the discs of its AIs: it is handed what came and gives one parcel of words, or decides which way the work goes), or stands at the side of participants that ask it: a solid line - in every call it

@@ -17,7 +17,7 @@ export const unadvised = (q: FlowSquare, c: FlowCall): Pick<FlowGiven, "unadvise
 };
 
 type Named = Pick<FlowExpert, "id" | "name" | "about">;
-const HOW = "ask_expert(expert, question, files): they see neither this call nor your work, so put in the whole question, the full paths, what the user has decided, what you lean to and why. Then end your turn - here that is right, though nothing is given yet: " +
+const HOW = "ask_expert(expert, question, files, minutes): they see neither this call nor your work, so put in the whole question, the full paths, what the user has decided, what you lean to and why; files: what matters outside of the tab's folder and the project, they do not see the rest; minutes, 2 to 25, when you need it soon. Then end your turn - here that is right, though nothing is given yet: " +
   "a line in this terminal wakes you, expert_answer(number) gives the answer. It is advice: weigh it, the call and the user's word go before it.";
 /** What a call tells its AIs of the experts; "": they have none. */
 export function adviceWords(q: FlowSquare, c: FlowCall, who: (expert: string) => Named): string {

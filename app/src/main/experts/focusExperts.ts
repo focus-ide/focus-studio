@@ -12,7 +12,8 @@ focus-experts release <expert> --as "<your name>"
 
 --as             who asks: the user sees it. The experts remember what was asked under one name; answers are given only to the name that asked.
 --question-file  the whole question, UTF-8. Without it the question is read from the standard input.
---dir            a folder the experts may read. Without any they see only the folders of the files named.
+--dir            a folder the experts may read. Without any only the folders of the files named are open to them.
+                 (ChatGPT cannot write, but it is not held within these folders.)
 --file           what they are to look at.
 --minutes        the term. Up to 5: no discussion, first thoughts and the answer.
 --wait           wait and print the answer. If you are cut off meanwhile the consultation goes on: "answer <number> --wait" gets it later.

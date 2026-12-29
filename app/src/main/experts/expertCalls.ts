@@ -6,7 +6,7 @@ import { home } from "../core/processes";
 import { answerForWorker, askByWorker, expertsFor, releaseByWorker } from "../flow/run";
 import { aiOf, homeOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
 import { card, isOn } from "./cards";
-import { askExpert, MINUTES, ownAsk, release } from "./consults";
+import { askExpert, MINUTES, ownAsk, type Put, release } from "./consults";
 import { onlyThoughts, thoughts } from "./council";
 import { expertList, expertsHere } from "./seats";
 
@@ -18,7 +18,7 @@ export function expertWords(): string {
   const all = expertsHere();
   return !all.length ? "" : "EXPERTS: strong AIs that give advice: they read, think alone, talk it over among themselves and give you one answer; they change nothing. Ask at a fork that matters - a plan before it is built, a choice that is dear to undo, " +
     "a problem that does not give in - or when the user says so; not for every trifle: it is several strong AIs, minutes, and the user's limits. ask_expert(expert, question, files, minutes): they see neither the chat nor your work, so put in the whole question, the full paths, " +
-    "what the user has already decided, what you lean to and why; minutes, 2 to 25, when you need it soon (up to 5: no discussion). Then end your turn: a line in your terminal wakes you, expert_answer(number) gives the answer. The advice is yours to weigh, the user's word goes before it. They remember your earlier questions; " +
+    "what the user has already decided, what you lean to and why; files: what matters outside of your tab's folder and project, they do not see the rest; minutes, 2 to 25, when you need it soon (up to 5: no discussion). Then end your turn: a line in your terminal wakes you, expert_answer(number) gives the answer. The advice is yours to weigh, the user's word goes before it. They remember your earlier questions; " +
     `release_expert(expert) once the subject is closed. expert_help(name) tells more. There are: ${all.map((x) => `${x.id} - ${x.about}`).join("; ")}.`;
 }
 
@@ -49,11 +49,11 @@ export function questionFiles(question: string, list: string[], minutes: number 
 }
 /** A folder that holds everything: a disk, the user's own folder or what it lies in. */
 export const isWide = (d: string) => path.dirname(d) === d || inFolder(d, home) || projectKey(d) === projectKey(home);
-type Begun = Exclude<Awaited<ReturnType<typeof askExpert>>, string>;
-/** What the one who asked hears at once. */
-export function begun(r: Begun, minutes?: number): string {
+/** What the one who asked hears at once; files: how it names more. */
+export function begun(r: Put, minutes?: number, files = "files"): string {
   const here = r.seats.filter((s) => !s.missing).map((s) => s.name), out = r.seats.filter((s) => s.missing).map((s) => `${s.name} (${s.missing})`);
-  return `Asked as #${r.no}: ${r.name} ${out.length ? `has begun, but NOT IN FULL: ${here.length} of ${r.seats.length} think - ${here.join(", ")}. Missing: ${out.join("; ")}. Weigh the answer accordingly; if the matter can wait and is worth all of them, ask once more later` : `- ${here.join(", ")}`}.${r.waits ? " Another question goes first, this one waits for its turn." : ""} It takes minutes, up to ${minutes ?? MINUTES.most}.`;
+  return `Asked as #${r.no}: ${r.name} ${out.length ? `has begun, but NOT IN FULL: ${here.length} of ${r.seats.length} think - ${here.join(", ")}. Missing: ${out.join("; ")}. Weigh the answer accordingly; if the matter can wait and is worth all of them, ask once more later` : `- ${here.join(", ")}`}.${r.waits ? " Another question goes first, this one waits for its turn." : ""} It takes minutes, up to ${minutes ?? MINUTES.most}. ` +
+    `${r.dirs.length ? `They read in: ${r.dirs.join(", ")}. The rest they do not see` : "No folder is open to them: they see the question alone"}. If something that matters lies elsewhere, ask once more and name it in ${files}.`;
 }
 async function ask(m: Member, id: string, question: string, list: string[], minutes?: number): Promise<string> {
   const files = questionFiles(question, list, minutes, [homeOf(m), ...projectDirs(m)], `Give full paths, or paths from the tab's folder (${homeOf(m)}).`, "Copy it into the tab's folder and name it there.");

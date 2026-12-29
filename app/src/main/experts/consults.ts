@@ -299,7 +299,8 @@ export function askInFlow(t: Tab, who: FlowAsker, id: string, question: string, 
     return Object.assign(set, { flow: { run: who.run, ...(who.mid ? { mid: who.mid } : {}) }, like: who.like });
   }, { ...(minutes ? { minutes } : {}), ...(who.ways ? { ways: who.ways } : {}) });
 }
-export interface Put { no: number; name: string; seats: Seat[]; waits: boolean }
+/** dirs: where they may read for it. */
+export interface Put { no: number; name: string; seats: Seat[]; waits: boolean; dirs: string[] }
 /** set: the experts of the one who asks; undefined: it is there no more. */
 async function put(b: Book, id: string, question: string, files: string[], from: Like, setFor: (name: string) => Kept | undefined, more: Pick<Ask, "ways" | "dirs" | "minutes">): Promise<Put | string> {
   const c = card(id), { name } = cardTexts(c);
@@ -314,7 +315,7 @@ async function put(b: Book, id: string, question: string, files: string[], from:
   pump();
   const waits = set.asks.find((a) => a.no === no)?.state === "queued";
   if (waits) changed(b);
-  return { no, name, seats, waits };
+  return { no, name, seats, waits, dirs: dirsOf(from.dirs, files) };
 }
 /** A question of this very AI, of the conversation it is in now; nobody else's. */
 export function ownAsk(m: Member | Outsider, no: number): { ask: ConsultAsk; expert: string; heard(): void } | undefined {
