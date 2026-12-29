@@ -35,6 +35,8 @@ export function microskill(id: string, folder?: string): Microskill {
     return { dir, spec, texts: json("texts.json"), text };
   } catch (e) { throw new Error(`the microskill "${id}" cannot be read (${dir}): ${e instanceof Error ? e.message : e}`); }
 }
+/** Every one that can be handed to somebody, by the names people see: those of the user and of Focus. */
+export const microskillList = (lang: string): { id: string; name: string; about: string }[] => idsNow().flatMap((id) => { try { microskill(id); return [{ id, ...calledSo(id, lang) }]; } catch { return []; } });
 /** The texts of all that a scheme names, by their names. */
 export const textsOf = (s: FlowScheme, folder: string): Record<string, string> => Object.fromEntries(microskillsOf(s).map((id) => [id, microskill(id, folder).text]));
 /** Its name and the line about it; the English ones where another language has none. */

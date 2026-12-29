@@ -39,6 +39,8 @@ interface Settings {
   trialUpdates?: string;
   /** Voice input: the model that is used, of those downloaded (voiceModels.ts). */
   voiceModel?: string;
+  /** The experts that are switched off, by their ids. */
+  expertsOff?: string[];
   /** Focus's own crashes sent to its developers on their own (on unless turned off). */
   crashReports?: boolean;
 }
