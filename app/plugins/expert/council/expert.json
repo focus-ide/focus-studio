@@ -1,0 +1,6 @@
+{ "id": "council", "v": 1, "least": 2, "microskills": ["advise"],
+  "members": [
+    { "kind": "claude", "model": "strongest", "effort": "xhigh" },
+    { "kind": "codex", "model": "strongest", "effort": "xhigh" },
+    { "kind": "gemini", "model": "strongest", "effort": "high" }
+  ] }
