@@ -189,7 +189,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   };
   /** Whom the AIs of a square may ask for advice, and whom they have to. */
   const adviceOf = (may: unknown, must: unknown, where: string): FlowSquare["advice"] => {
-    const read = (v: unknown, key: string) => (v === undefined ? [] : [v].flat()).flatMap((x) => { if (x instanceof ExpertRef) return [x.expert]; bad(`${where}: ${key} is a list of experts, the values that flow.expert(...) returned: { ${key}: [leads] }; got ${what(x)}.`); return []; });
+    const read = (v: unknown, key: string) => (v === undefined ? [] : [v].flat()).flatMap((x) => { if (x instanceof ExpertRef) return [x.expert]; bad(`${where}: ${key} is a list of experts, the values that flow.expert(...) returned: { ${key}: [review] }; got ${what(x)}.`); return []; });
     const has = new Set(read(must, "mustAsk"));
     return [...new Set([...has, ...read(may, "asks")])].map((expert) => ({ expert, ...(has.has(expert) ? { must: true as const } : {}) }));
   };
@@ -216,7 +216,7 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
     }
     if (shows !== undefined && !Array.isArray(shows)) bad(`does: shows is a list of parcels; got ${quote(shows)}.`);
     const advice = who ? adviceOf(v.asks, v.mustAsk, `does, ${label}`)! : [];
-    if (advice.length && (only || shut())) bad(`does, ${label}: it sees only what it is handed (sees: "only"), and an expert reads the tab's folder: through its answer the rest would come in. Take asks and mustAsk away, or sees. To have such a work checked put an expert's own step after it: leads.does("checks it").`);
+    if (advice.length && (only || shut())) bad(`does, ${label}: it sees only what it is handed (sees: "only"), and an expert reads the tab's folder: through its answer the rest would come in. Take asks and mustAsk away, or sees. To have such a work checked put an expert's own step after it: review.does("checks it").`);
     if (skills.some((x) => typeof x !== "string" || !x)) bad(`does: microskills is a list of names, ["3d-concept"]; got ${quote(v.microskills)}.`); // (whether there are such ones is looked at where they lie, scheme.ts)
     const q: FlowSquare = { id, who, what: text, shows: (Array.isArray(shows) ? shows : []).filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, "does, shows") ?? []),
       ...(Array.isArray(shows) && shows.some((p) => p instanceof AllRef) ? { showsAll: shows.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(main ? { main } : {}), ...(wait ? { wait } : {}), ...(only || (ais.length && shut()) ? { sees: "only" as const } : {}), ...(team ? { team: team.all, says: team.says } : {}), ...(skills.length ? { microskills: [...new Set(skills.map(String))] } : {}), ...(advice.length ? { advice } : {}), at: placeOf() ?? { line: 1, col: 1 } };

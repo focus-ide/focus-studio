@@ -64,10 +64,10 @@ export function outsideGuide(): string {
   return `The user runs Focus, which has experts: strong AIs that give advice. They read, think alone, talk it over and give one answer; they change nothing. You may ask them by a command while Focus is open.
 
 ${c} list
-${c} ask tech-leads --as "<your name>" --question-file q.md [--file <file or folder>]... [--dir <folder>]... [--minutes 5] [--wait]
+${c} ask tech-review --as "<your name>" --question-file q.md [--file <file or folder>]... [--dir <folder>]... [--minutes 5] [--wait]
 ${c} answer <number> --as "<your name>" [--wait]
 ${c} stop <number> --as "<your name>"
-${c} release tech-leads --as "<your name>"
+${c} release tech-review --as "<your name>"
 ${isWin ? "\nIn PowerShell put & before the command.\n" : ""}
 - Ask at a fork that matters, not for every trifle: it is several strong AIs, minutes, and the user's limits.
 - They see nothing of your work. Write the whole question into a UTF-8 file: what is to be decided, what the user has already decided, what you lean to and why.

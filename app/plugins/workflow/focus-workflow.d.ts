@@ -180,7 +180,7 @@ interface Block {
 }
 interface Flow {
   block(name: string): Block;
-  /** An expert by its id (expert_help tells them), "tech-leads" come with Focus. */
+  /** An expert by its id (expert_help tells them), "tech-review" comes with Focus. */
   expert(id: string): Expert;
   /** The scheme's own folder, of its name, beside its file: what it brings along. In a run it is the copy that run took. In a command: {folder}. */
   readonly folder: string;

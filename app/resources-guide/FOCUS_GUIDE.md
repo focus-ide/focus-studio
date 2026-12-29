@@ -1007,7 +1007,7 @@ Short instructions in a craft that come with Focus: how one kind of work is done
 Strong AIs that give advice. An AI of the chat asks an expert at a fork that matters (a plan before it is built, a choice that is dear to undo, a problem that does not give in), or when the user tells it to; the expert's AIs read, think and give one
 answer. They change nothing.
 
-- **The Tech Leads** (`tech-leads`) come with Focus, for technical decisions: the strongest Claude, ChatGPT and Gemini. Each thinks alone first and does not see the others; then Focus gives each the words of the others and they answer them, one round, or two while they do not all agree; the first
+- **The Tech Review** (`tech-review`) comes with Focus, for technical decisions: the strongest Claude, ChatGPT and Gemini. Each thinks alone first and does not see the others; then Focus gives each the words of the others and they answer them, one round, or two while they do not all agree; the first
   one writes the answer: the decision, why, what breaks, the first step, where they did not agree, what nobody checked. An expert may also be a single AI: it answers at once.
 - **What they may do**: read the tab's folder, the project it works in and the folders of the files named in the question, and the web. `ask_expert` answers with these folders: what matters elsewhere has to be named in `files`. Claude and Gemini are held within them; ChatGPT is told of them
   but not held there, only writing is closed to it: it could read other files of the computer. They have no terminal, no tools of Focus, none of the user's MCP servers and nothing to write with; nobody is ever asked for a permission,
@@ -1024,7 +1024,7 @@ answer. They change nothing.
   [{"kind": "claude", "model": "strongest", "effort": "xhigh"}]}`; `kind`: claude, codex or gemini; up to five members), `EXPERT.md` (its instructions) and `texts.json` (`{"en": {"name": "…", "about": "…"}}`;
   by `about` the AIs choose whom to ask). One that comes with Focus can be switched off, not changed.
 - **AIs outside of Focus** (one in a terminal, in another program) can ask them by a command, once the user has turned that on: Settings → Experts, "Access for external AIs"; it is off by default. "Copy the help for the AI" there gives the text for such an AI.
-  The command is `%APPDATA%\Focus\experts\focus-experts.cmd` (macOS: `~/Library/Application Support/Focus/experts/focus-experts`), it works while Focus is open: `list`, `ask tech-leads --as "<name>" --question-file q.md [--file …] [--dir …] [--minutes 5] [--wait]`,
+  The command is `%APPDATA%\Focus\experts\focus-experts.cmd` (macOS: `~/Library/Application Support/Focus/experts/focus-experts`), it works while Focus is open: `list`, `ask tech-review --as "<name>" --question-file q.md [--file …] [--dir …] [--minutes 5] [--wait]`,
   `answer <number> [--wait]`, `stop <number>`, `release <expert>`; `--help` tells the rest. The experts are given only the folders named with `--dir` and those of the files named with `--file` (ChatGPT is not held within them, see above). Each `--as` has a memory of its own and gets only its own answers.
   Such a question belongs to no tab: while it goes on a sign stands at the top right of the window, a click opens the consultation with "Stop"; the latest ones are listed in the settings under the switch. One goes on at a time. They are kept in `experts/outside` of Focus's data folder.
 - What was asked and said in a tab is kept in `.duo/experts` of the tab's folder, the last 50 questions.

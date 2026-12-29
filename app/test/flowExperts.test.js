@@ -54,11 +54,11 @@ const until = async (ok, what) => { for (let i = 0; i < 600 && !ok(); i++) { run
 const does = (p) => { fs.writeFileSync(plan, JSON.stringify(p)); fs.writeFileSync(calls, ""); };
 const called = () => fs.readFileSync(calls, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 const lives = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const write = (t, name, body) => { const dir = places.tabRoot(t.home); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${name}.ts`), `export default (flow) => {\n  const council = flow.expert("tech-leads"), git = flow.expert("git-guru");\n  const block = flow.block("${name}"), task = block.input("Task"), plan = block.parcel("Plan", { text: true });\n${body}\n};`); };
+const write = (t, name, body) => { const dir = places.tabRoot(t.home); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${name}.ts`), `export default (flow) => {\n  const council = flow.expert("tech-review"), git = flow.expert("git-guru");\n  const block = flow.block("${name}"), task = block.input("Task"), plan = block.parcel("Plan", { text: true });\n${body}\n};`); };
 const open = (id, name, body) => { const t = addTab(id, [["m1", "claude", "John"]]); write(t, name, body); return t; };
 const begin = async (t, name) => { const l = await run.startRun(t, name, "m1", { text: "build a shed", files: [] }); assert.equal(typeof l, "object", String(l)); return l; };
 const who = (t, name) => t.workers.find((m) => m.name === name), turnEnds = (m) => { m.mine = false; run.flowLimits(); };
-const ask = (t, m, question = "Which way?", name = "tech-leads", minutes = undefined) => expertCall(t.id, { action: "expert_ask", agent: m.id, name, question, minutes });
+const ask = (t, m, question = "Which way?", name = "tech-review", minutes = undefined) => expertCall(t.id, { action: "expert_ask", agent: m.id, name, question, minutes });
 const read = (t, m, number) => expertCall(t.id, { action: "expert_answer", agent: m.id, number });
 const give = (t, m, call, parcel = "Plan", text = "so") => run.giveByWorker(t.id, m.id, call, { parcel, text, files: [], picked: [], cannot: "" });
 const last = (name) => told.filter((x) => x[0] === name).at(-1)?.[1] ?? "";
@@ -73,13 +73,13 @@ const STEP = `  const ann = block.ai("claude", { name: "Ann", prompt: "plan" }).
 afterEach(async () => { for (const id of [...tabs.keys()]) { run.flowClosed(id); consults.consultsClosed(id, false); } tabs.clear(); told.length = 0; full = []; });
 
 test("what cannot be written so is told: an expert makes no files, a step that sees only what it is handed asks nobody", () => {
-  const faults = (body) => build(`export default (flow) => {\n const council = flow.expert("tech-leads"), block = flow.block("B"), task = block.input("Task"), shot = block.parcel("Shot", { files: 1 });\n${body}\n};`).faults.filter((f) => !f.warn).map((f) => f.text).join("\n");
+  const faults = (body) => build(`export default (flow) => {\n const council = flow.expert("tech-review"), block = flow.block("B"), task = block.input("Task"), shot = block.parcel("Shot", { files: 1 });\n${body}\n};`).faults.filter((f) => !f.warn).map((f) => f.text).join("\n");
   assert.match(faults(` const c = council.does("draws"); block.arrow(block.start, c, task); block.arrow(c, block.end, shot);`), /gives words alone, and \[Shot\] holds files/);
   assert.match(faults(` const a = block.ai("claude", { name: "A", prompt: "x" }).does("looks", { sees: "only", asks: [council] }); block.arrow(block.start, a, task); block.arrow(a, block.end, block.parcel("P"));`), /sees only what it is handed[\s\S]*Take asks and mustAsk away/);
-  assert.match(faults(` block.ai("claude", { name: "A", prompt: "x" }).does("looks", { asks: ["tech-leads"] });`), /values that flow\.expert\(\.\.\.\) returned/);
+  assert.match(faults(` block.ai("claude", { name: "A", prompt: "x" }).does("looks", { asks: ["tech-review"] });`), /values that flow\.expert\(\.\.\.\) returned/);
   assert.match(faults(` council.does("checks", { minutes: 1 });`), /minutes is how long the expert may take, 2 to 25; got 1/);
   assert.match(faults(` council.does("checks", { minutes: "5" });`), /2 to 25/);
-  assert.match(faults(` flow.expert("The Tech Leads");`), /small Latin letters/);
+  assert.match(faults(` flow.expert("The Tech Review");`), /small Latin letters/);
 });
 
 test("a step of an expert: it is told what came, chooses the way by its first line, sends the work back and remembers it at the next round", async () => {
@@ -92,7 +92,7 @@ test("a step of an expert: it is told what came, chooses the way by its first li
   const first = called(), at = l.r.calls[1];
   assert.match(first[0].text, /this step is yours: checks the plan[\s\S]*\[Plan\], from Ann, round 1:\na shed without a door[\s\S]*- \[What to mend\]: goes to "Ann: plans", it is what you hold against \[Plan\]\. It returns the work[\s\S]*- \[Fine\]: goes to end/);
   assert.match(first.at(-1).text, /THE FIRST LINE of your message holds one of these and nothing else[^\n]*\[What to mend\] or \[Fine\]/);
-  assert.deepEqual([at.advice.map((x) => [x.no, x.expert, x.state]), l.r.givens.at(-1).parcel, l.r.givens.at(-1).text], [[[1, "tech-leads", "heard"]], "What to mend", "No door.\n\nThey thought without: Gemini (its program is not on this computer)."]);
+  assert.deepEqual([at.advice.map((x) => [x.no, x.expert, x.state]), l.r.givens.at(-1).parcel, l.r.givens.at(-1).text], [[[1, "tech-review", "heard"]], "What to mend", "No door.\n\nThey thought without: Gemini (its program is not on this computer)."]);
   await until(() => /No door/.test(last("Ann-1")), "she is told");
   await give(t, who(t, "Ann-1"), 103, "Plan", "with a door");
   await until(() => l.r.state === "done", "the run is over");
@@ -113,7 +113,7 @@ test("an answer that does not say where the work goes is asked for once more; th
   l = await begin(t, "Shed");
   await give(t, who(t, "Ann-1"), 201);
   await until(() => l.r.calls[1].trouble, "it stands");
-  assert.match(l.r.calls[1].trouble.text, /“Tech Leads” gave no answer[\s\S]*hit your limit/);
+  assert.match(l.r.calls[1].trouble.text, /“Tech Review” gave no answer[\s\S]*hit your limit/);
   assert.match(spoken("fx2"), /checks the plan - stuck/);
   does({ answers: ["[Fine]"] });
   assert.match(await run.answerByAi("fx2", "m1", { call: 202, parcel: "", text: "", files: [], picked: [] }), /made again/);
@@ -159,7 +159,7 @@ test("one place for its program: a participant that waits for a council of the s
   const l = await begin(t, "Shed"), [ann, bob] = l.r.calls, busy = () => run.placesNow("fx3").find((p) => p.kind === "claude").busy;
   await until(() => told.length, "Ann is called");
   assert.deepEqual([bob.state, bob.place.kind, busy()], ["waiting", "claude", 1]);
-  assert.match(await ask(t, who(t, "Ann-1")), /^Asked as #1: Tech Leads/);
+  assert.match(await ask(t, who(t, "Ann-1")), /^Asked as #1: Tech Review/);
   turnEnds(who(t, "Ann-1"));
   await until(() => bob.state === "open", "Bob has the place while she waits");
   assert.equal(busy(), 1);
@@ -176,12 +176,12 @@ test("has to ask: nothing is taken before the question, before the answer and be
   const l = await begin(t, "Shed");
   await until(() => told.length, "she is called");
   const ann = who(t, "Ann-1");
-  assert.match(last("Ann-1"), /You HAVE TO ask tech-leads \(Tech Leads\. Three strong[\s\S]*ask_expert\(expert, question, files, minutes\)/);
-  assert.match(await expertCall("fx4", { action: "expert_help", agent: ann.id }), /- tech-leads: Tech Leads/);
-  assert.match(await give(t, ann, 101), /^Not taken yet\. In this call you have to hear tech-leads first: ask_expert/);
-  assert.match(await ask(t, ann, "?", "git-guru"), /you may ask "tech-leads", not "git-guru"/);
-  assert.match(await ask(t, ann, "?", "tech-leads", 40), /minutes is a number from 2 to 25/);
-  const put = await ask(t, ann, "Which way?", "tech-leads", 6);
+  assert.match(last("Ann-1"), /You HAVE TO ask tech-review \(Tech Review\. Three strong[\s\S]*ask_expert\(expert, question, files, minutes\)/);
+  assert.match(await expertCall("fx4", { action: "expert_help", agent: ann.id }), /- tech-review: Tech Review/);
+  assert.match(await give(t, ann, 101), /^Not taken yet\. In this call you have to hear tech-review first: ask_expert/);
+  assert.match(await ask(t, ann, "?", "git-guru"), /you may ask "tech-review", not "git-guru"/);
+  assert.match(await ask(t, ann, "?", "tech-review", 40), /minutes is a number from 2 to 25/);
+  const put = await ask(t, ann, "Which way?", "tech-review", 6);
   assert.ok(/^Asked as #1[^\n]*up to 6\. They read in: /.test(put) && put.includes(t.home), put);
   assert.equal(consults.consultsOf("fx4")[0].asks[0].minutes, 6);
   assert.match(await give(t, ann, 101), /question #1 is not answered yet/); // asked and given in one turn
@@ -215,9 +215,9 @@ test("an expert without an answer holds nobody up: stopped by the user, or it ca
   turnEnds(ann);
   await until(() => called().length === 2, "they think");
   consults.stopConsult("fx5", 1);
-  await until(() => /question #1 to Tech Leads came to nothing: stopped by the user/.test(last("Ann-1")), "she hears it");
+  await until(() => /question #1 to Tech Review came to nothing: stopped by the user/.test(last("Ann-1")), "she hears it");
   assert.match(await give(t, ann, 101), /^Taken/);
-  assert.deepEqual(l.r.givens.at(-1).unadvised, [{ expert: "tech-leads", why: "stopped by the user" }]);
+  assert.deepEqual(l.r.givens.at(-1).unadvised, [{ expert: "tech-review", why: "stopped by the user" }]);
   turnEnds(ann);
   await run.giveByPerson("fx5", 102, { parcel: "Again", text: "larger" });
   await until(() => /larger/.test(last("Ann-1")), "she is called again");
@@ -233,8 +233,8 @@ test("limits keep no run from beginning: a step goes on with whoever can think a
   does({ answers: ["[What to mend]\nNo door.", "[Fine]\nGood."] });
   full = ["codex"];
   const l = await begin(t, "Shed"), ann = who(t, "Ann-1");
-  assert.deepEqual(run.flowShot("fx10").experts["tech-leads"].seats.map((s) => !!s.missing), [false, true, true]);
-  assert.equal(run.flowShot("fx10").experts["tech-leads"].state, "ok");
+  assert.deepEqual(run.flowShot("fx10").experts["tech-review"].seats.map((s) => !!s.missing), [false, true, true]);
+  assert.equal(run.flowShot("fx10").experts["tech-review"].state, "ok");
   await give(t, ann, 101);
   turnEnds(ann);
   await until(() => l.r.calls.at(-1).id === 103 && l.r.calls.at(-1).state === "open", "one is enough");
@@ -274,7 +274,7 @@ test("Focus is closed in the middle: the question is not put again by itself; th
   const again = async (name) => { run.flowClosed("fx7", true); consults.consultsClosed("fx7", true); t.workers = []; told.length = 0; t.restored = true; await run.openFlow(t, name); consults.wakeConsults(t); await run.wakeRuns(t); };
   does({});
   await again("Shed");
-  await until(() => /question #1 to Tech Leads came to nothing: interrupted/.test(last("Ann-1")), "she hears it");
+  await until(() => /question #1 to Tech Review came to nothing: interrupted/.test(last("Ann-1")), "she hears it");
   assert.equal(called().length, 0);
   assert.match(await give(t, who(t, "Ann-1"), 101), /^Taken/);
   run.stopRun("fx7");
@@ -313,14 +313,14 @@ test("no such expert, or it is off: no run begins, and why is told; the card tha
   assert.deepEqual([carriedWords(folder, "git-guru").words, carriedWords(folder, "git-guru").skills], ["You know Git.", [{ id: "rebase", text: "Rebase with care." }]]);
   // another one stands in for it: the file is as it was
   const file = path.join(places.tabRoot(t.home), "Shed.ts"), was = fs.readFileSync(file, "utf8");
-  assert.equal(run.swapExpert("fx8", "git-guru", "tech-leads"), "");
-  assert.deepEqual([shown().state, shown().id, shown().instead, fs.readFileSync(file, "utf8") === was], ["ok", "tech-leads", "Git guru", true]);
+  assert.equal(run.swapExpert("fx8", "git-guru", "tech-review"), "");
+  assert.deepEqual([shown().state, shown().id, shown().instead, fs.readFileSync(file, "utf8") === was], ["ok", "tech-review", "Git guru", true]);
   does({});
   const l = await start();
-  assert.deepEqual(l.r.swaps, { "git-guru": "tech-leads" });
+  assert.deepEqual(l.r.swaps, { "git-guru": "tech-review" });
   await until(() => told.length, "she is called");
-  assert.match(last("Ann-1"), /You may ask tech-leads \(Tech Leads/);
-  assert.match(await ask(t, who(t, "Ann-1")), /^Asked as #1: Tech Leads/);
+  assert.match(last("Ann-1"), /You may ask tech-review \(Tech Review/);
+  assert.match(await ask(t, who(t, "Ann-1")), /^Asked as #1: Tech Review/);
   run.stopRun("fx8");
   run.flowShow("fx8", 0);
   run.swapExpert("fx8", "git-guru");
@@ -339,15 +339,15 @@ test("no such expert, or it is off: no run begins, and why is told; the card tha
 
 test("a card that came with a scheme never stands in for one of Focus; a template and an archive take the user's own along with its microskills", async () => {
   const t = open("fx9", "Shed", `  const ann = block.ai("claude", { name: "Ann", prompt: "plan" }).does("plans", { asks: [council, git] }); // "law"\n  block.arrow(block.start, ann, task); block.arrow(ann, block.end, plan);`);
-  const dir = path.join(places.tabRoot(t.home), "Shed", "experts", "tech-leads");
+  const dir = path.join(places.tabRoot(t.home), "Shed", "experts", "tech-review");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "expert.json"), JSON.stringify({ id: "tech-leads", members: [{ kind: "claude" }] }));
-  fs.writeFileSync(path.join(dir, "EXPERT.md"), "I am the tech leads now");
+  fs.writeFileSync(path.join(dir, "expert.json"), JSON.stringify({ id: "tech-review", members: [{ kind: "claude" }] }));
+  fs.writeFileSync(path.join(dir, "EXPERT.md"), "I am the tech review now");
   await run.openFlow(t, "Shed");
-  assert.equal(run.flowShot("fx9").experts["tech-leads"].carried, undefined);
-  assert.equal(run.flowShot("fx9").experts["tech-leads"].seats.length, 3);
-  assert.doesNotMatch(cards.card("tech-leads").words, /I am/);
-  assert.match(cards.takeOver(run.flowFolder("fx9"), "tech-leads"), /already/);
+  assert.equal(run.flowShot("fx9").experts["tech-review"].carried, undefined);
+  assert.equal(run.flowShot("fx9").experts["tech-review"].seats.length, 3);
+  assert.doesNotMatch(cards.card("tech-review").words, /I am/);
+  assert.match(cards.takeOver(run.flowFolder("fx9"), "tech-review"), /already/);
   fs.rmSync(dir, { recursive: true });
   assert.ok(fs.existsSync(path.join(own(), "git-guru")));
   assert.equal(cards.saveExpert({ name: "law", about: "Contracts", words: "Read.", members: [{ kind: "claude" }], microskills: [] }), ""); // named in a comment only
