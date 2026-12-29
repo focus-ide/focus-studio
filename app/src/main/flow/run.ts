@@ -1010,7 +1010,7 @@ async function consult(l: Live, c: FlowCall, a: Ask) {
   knows(l.s, l.r, p, c, EXPERT);
   const files = [...new Set([...c.came.map((x) => x.given), ...c.shows].flatMap((n) => givenOf(p.r, n)?.files.map((f) => f.path) ?? []))], thing = p.sub ? ` # ${p.sub.key}` : "";
   const r = await askInFlow(l.tab, { key: askerKey(l, `${p.call?.square ?? ""} ${q.id}${thing}`), name: squareOf(p.s, c.square)!.what + (p.sub ? ` (${p.sub.key})` : ""), run: l.r.no, like: { dirs: dirsFor(l) }, here: () => !gone(), ...(outs.length > 1 ? { ways: outs } : {}) },
-    swapped(q.expert!, l.r.swaps), questionWords(p.s, p.r, c, { cover, place: placeWords(l) }), files);
+    swapped(q.expert!, l.r.swaps), questionWords(p.s, p.r, c, { cover, place: placeWords(l) }), files, q.minutes);
   if (gone()) { if (typeof r !== "string") dropFlowAsk(l.tab, r.no, tr("expertWhy.runOver")); return; }
   if (typeof r === "string") {
     if (!expertTill(l, c)) throw new Error(tr("flow.expertNone", { name: expertOf(l)(q.expert!).name, why: r }));

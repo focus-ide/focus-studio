@@ -84,7 +84,7 @@ block.code.gate(what, { back, on, tool | command | run })   // for facts: a fail
 block.join(what, { some, none, reject?, pass?, shows? }): Square   // a square without an AI that brings the answers of several checkers together, see "Squares without an AI"
 block.stage(name, { sees? }?, (stage) => { ... }?): Stage   // the squares told after it, or in its function, are this stage; it has stage.ai(...) and stage.stage(...), see "Stages"
 block.result({ main, also? })                    // what the scheme shows at its end when the work is done, see "The result"
-flow.expert(id): Expert                         // strong AIs that give advice; expert.does(what, { shows? }): Square - a step of their own; or named in asks, mustAsk of a participant, see "Experts"
+flow.expert(id): Expert                         // strong AIs that give advice; expert.does(what, { shows?, minutes? }): Square - a step of their own; or named in asks, mustAsk of a participant, see "Experts"
 flow.folder                                     // where the scripts and samples of the scheme lie, see "The scheme's own folder"
 block.arrow(from, to, parcel, options?)
 block.each(name, { of, item?, atOnce?, sees? }, (one) => { ... })   // the same small scheme for every thing of a parcel, see "For each"
@@ -246,6 +246,7 @@ block.arrow(checks, codes, sound);
 - **When which**: the work itself has to be looked at by somebody else - a step. The one who works meets a choice that is dear to undo - `mustAsk`; may meet one - `asks`. **It is dear**: each question is several strong AIs, up to three turns of each, up to 25
   minutes and the user's limits, and one consultation goes on in a tab at a time, the others wait. One expert in a scheme is usually enough; not inside of a "for each" over many things; tell the user before the start that there is one.
 - With `sees: "only"` there are no experts beside a participant, nor a step of one in such a part: an expert reads the tab's folder and would tell of the rest.
+- **The term**: `council.does("checks the solution", { minutes: 10 })`, 2 to 25, without it 25. Up to 5 they do not discuss: the first thoughts, then the answer. Who is late is left out and named. A participant sets it itself with each question, `ask_expert(..., minutes)`: when it matters, say so in its prompt.
 - **Not in full**: one of its AIs is enough. Who is at a limit or not on this computer is left out, the answer and a step's parcel name them. Limits never keep a run from beginning.
 - **No common answer**: they thought, but all dropped out before one of them wrote the answer. A participant gets the thoughts of each as they are, that counts as an answer; a step with one arrow out gives them on under that heading, one that has to choose a way stands.
 - **There was no answer** (all its AIs are at their limits, the user stopped it, Focus was closed meanwhile): a participant is told why and gives without it, the parcel says so to everybody who gets it. A step whose AIs are all at their limits waits

@@ -66,7 +66,7 @@ const spoken = (id) => tabState(id).msgs.map((x) => x.text).join("\n");
 const own = () => path.join(places.ownPlugins(), "expert");
 const MUST = `  const ann = block.ai("claude", { name: "Ann", prompt: "plan" }).does("plans", { mustAsk: [council], asks: [council] }), reads = block.person.does("reads");
   block.arrow(block.start, ann, task); block.arrow(ann, reads, plan); block.arrow(reads, ann, block.parcel("Again", { text: true })); block.arrow(reads, block.end, block.parcel("Fine"));`;
-const STEP = `  const ann = block.ai("claude", { name: "Ann", prompt: "plan" }).does("plans"), checks = council.does("checks the plan");
+const STEP = `  const ann = block.ai("claude", { name: "Ann", prompt: "plan" }).does("plans"), checks = council.does("checks the plan", { minutes: 12 });
   const no = block.review("What to mend", { of: plan }), yes = block.parcel("Fine");
   block.arrow(block.start, ann, task); block.arrow(ann, checks, plan); block.arrow(checks, ann, no, { rounds: 3, then: block.end }); block.arrow(checks, block.end, yes);`;
 
@@ -77,6 +77,8 @@ test("what cannot be written so is told: an expert makes no files, a step that s
   assert.match(faults(` const c = council.does("draws"); block.arrow(block.start, c, task); block.arrow(c, block.end, shot);`), /gives words alone, and \[Shot\] holds files/);
   assert.match(faults(` const a = block.ai("claude", { name: "A", prompt: "x" }).does("looks", { sees: "only", asks: [council] }); block.arrow(block.start, a, task); block.arrow(a, block.end, block.parcel("P"));`), /sees only what it is handed[\s\S]*Take asks and mustAsk away/);
   assert.match(faults(` block.ai("claude", { name: "A", prompt: "x" }).does("looks", { asks: ["council"] });`), /values that flow\.expert\(\.\.\.\) returned/);
+  assert.match(faults(` council.does("checks", { minutes: 1 });`), /minutes is how long the expert may take, 2 to 25; got 1/);
+  assert.match(faults(` council.does("checks", { minutes: "5" });`), /2 to 25/);
   assert.match(faults(` flow.expert("The Council");`), /small Latin letters/);
 });
 
@@ -96,6 +98,7 @@ test("a step of an expert: it is told what came, chooses the way by its first li
   await until(() => l.r.state === "done", "the run is over");
   assert.ok(called().slice(first.length).every((c) => c.old), "the same conversations go on");
   assert.equal(consults.consultsOf("fx1").length, 1);
+  assert.ok(consults.consultsOf("fx1")[0].asks.every((x) => x.minutes === 12), "the step's own term");
   assert.ok(consults.consultsOf("fx1")[0].gone, "over with the run");
 });
 

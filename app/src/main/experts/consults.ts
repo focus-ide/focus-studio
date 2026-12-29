@@ -26,8 +26,8 @@ import { think, type Thinking } from "./turn";
 
 /** One turn may take so long, the whole consultation so long; the last part of it is kept for the answer. */
 export const TIMES = { turn: 10 * 60_000, all: 25 * 60_000, answer: 5 * 60_000, minute: 60_000 };
-/** The one who asks may say in how many minutes it needs the answer. In so few there is no time to answer each other: the first thoughts, then the answer. */
-export const MINUTES = { least: 2, most: 25 }, SHORT = 5;
+/** The one who asks may say in how many minutes it needs the answer (MINUTES). In so few there is no time to answer each other: the first thoughts, then the answer. */
+const SHORT = 5;
 function timesOf({ minutes }: ConsultAsk): { turn: number; all: number; answer: number; talk: boolean } {
   if (!minutes) return { ...TIMES, talk: true };
   const all = minutes * TIMES.minute, talk = minutes > SHORT, answer = all * (talk ? 0.3 : 0.5);

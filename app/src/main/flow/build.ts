@@ -7,7 +7,7 @@ import type { FlowAi, FlowAt, FlowBuild, FlowCall, FlowCode, FlowContent, FlowFa
 import type { MemberKind } from "../../tabTypes";
 import type { Report } from "../tools/toolReport";
 import { failures } from "./failures";
-import { above, checkedBy, CODE, doneBy, EACH, EXPERT, judgesWork, leapt, markBack, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
+import { above, checkedBy, CODE, doneBy, EACH, EXPERT, judgesWork, leapt, markBack, MINUTES, placesOf, reach, stagesAround, wakersOf, withThen } from "./graph";
 
 /** What the scheme's code is told of a call, and what it may say to it. */
 export interface CallView { id: number; n: number; came: FlowGiven[]; last(parcel: unknown): FlowGiven | undefined; all(parcel: unknown): FlowGiven[]; /** Of the last finished run of this workflow in the tab. */ before(parcel: unknown): FlowGiven | undefined }
@@ -231,10 +231,11 @@ export function build(source: string, file = "scheme", folder = `workflow/${file
   };
   /** A step an expert does itself: it is handed what came, thinks it over and gives one parcel. */
   const expertDoes = (expert: string) => (w: unknown, o?: unknown) => {
-    const where = "expert.does", text = name(w, where), id = `${EXPERT}/${text}`, label = `"expert ${expert}: ${text}"`, v = options(o, ["shows"], where), shows = v.shows;
+    const where = "expert.does", text = name(w, where), id = `${EXPERT}/${text}`, label = `"expert ${expert}: ${text}"`, v = options(o, ["shows", "minutes"], where), shows = v.shows, minutes = Number(v.minutes);
     if (shows !== undefined && !Array.isArray(shows)) bad(`${where}: shows is a list of parcels; got ${quote(shows)}.`);
+    if (v.minutes !== undefined && !(typeof v.minutes === "number" && minutes >= MINUTES.least && minutes <= MINUTES.most)) bad(`${where}: minutes is how long the expert may take, ${MINUTES.least} to ${MINUTES.most}; got ${quote(v.minutes)}.`);
     if (shut()) bad(`${where}, ${label}: in a part of the work that sees only what it is handed (sees: "only") an expert has no step: it reads the tab's folder. Put it outside of that part.`);
-    const list = Array.isArray(shows) ? shows : [], q: FlowSquare = { id, who: EXPERT, what: text, expert, shows: list.filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, `${where}, shows`) ?? []), ...(list.some((p) => p instanceof AllRef) ? { showsAll: list.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), at: placeOf() ?? { line: 1, col: 1 } };
+    const list = Array.isArray(shows) ? shows : [], q: FlowSquare = { id, who: EXPERT, what: text, expert, shows: list.filter((p) => !(p instanceof AllRef)).flatMap((p) => parcelName(p, `${where}, shows`) ?? []), ...(list.some((p) => p instanceof AllRef) ? { showsAll: list.flatMap((p) => (p instanceof AllRef ? [p.name] : [])) } : {}), ...(v.minutes !== undefined ? { minutes } : {}), at: placeOf() ?? { line: 1, col: 1 } };
     if (known(id)) bad(`${where}: ${label} is there already. Two steps of experts need different words.`); else put(q);
     return new SquareRef(id, label);
   };

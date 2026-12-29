@@ -96,7 +96,7 @@ interface Participant<S extends Square> { does(what: string, options?: { shows?:
 /** One strong AI or several that think over a question and give one answer. They read, they change nothing. */
 interface Expert {
   /** A step of its own: it is handed what came and what is in shows, and gives one parcel of words. With several arrows out it says which way the work goes. */
-  does(what: string, options?: { shows?: (Parcel | AllOf)[] }): Square;
+  does(what: string, options?: { shows?: (Parcel | AllOf)[]; /** How long it may take, 2 to 25; 25 without it. Up to 5: first thoughts and the answer, no discussion. */ minutes?: number }): Square;
 }
 interface TeamOptions {
   /** Who hands over the common result; the first one without it. */

@@ -7,6 +7,8 @@ export const CODE = "code";
 export const EACH = "each";
 /** ... and in one that an expert does (../experts). */
 export const EXPERT = "expert";
+/** The term of a consultation that its asker may set, in minutes. */
+export const MINUTES = { least: 2, most: 25 };
 /** Who does a square, as it is told to the AIs and the user: without an AI it is Focus itself; "": the user. */
 export const doneBy = (q: Pick<FlowSquare, "who" | "team" | "expert">) => q.team?.join(" + ") ?? (q.who === CODE ? "Focus" : q.expert ? `expert ${q.expert}` : q.who);
 

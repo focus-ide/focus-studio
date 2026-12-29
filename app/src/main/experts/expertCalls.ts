@@ -3,10 +3,11 @@ import * as fs from "fs";
 import * as path from "path";
 import { inFolder, projectKey } from "../core/folders";
 import { home } from "../core/processes";
+import { MINUTES } from "../flow/graph";
 import { answerForWorker, askByWorker, expertsFor, releaseByWorker } from "../flow/run";
 import { aiOf, homeOf, type Member, projectDirs, TAB_GONE, tabs } from "../tabs/tabs";
 import { card, isOn } from "./cards";
-import { askExpert, MINUTES, ownAsk, type Put, release } from "./consults";
+import { askExpert, ownAsk, type Put, release } from "./consults";
 import { onlyThoughts, thoughts } from "./council";
 import { expertList, expertsHere } from "./seats";
 
