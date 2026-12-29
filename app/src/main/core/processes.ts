@@ -4,7 +4,8 @@ import * as fs from "fs";
 import * as net from "net";
 import * as os from "os";
 import * as path from "path";
-import { isWin } from "./env";
+
+const isWin = process.platform === "win32"; // (not from env: that one needs Electron's app, and the process that looks over the folders of the runs has none)
 
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
