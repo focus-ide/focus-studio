@@ -76,7 +76,7 @@ export function workerRules(ai: FlowAi, s: FlowScheme, o: { name: string; block:
     `work in ${o.home}. If the job is to change a project, change its files where they are and give the changed files, by their paths there. ` +
     "Do not touch the scheme (workflow/*.ts and what it brings along) or the folders of other calls. Do not start servers or anything else that goes on after your turn."]),
     "PRECISE TOOLS: what can be measured is measured, not judged by eye: tool_help() of Focus tells which tools there are, tool_run runs one. " +
-      "A 3D model is read with measure (size, parts, whether two files are the same thing, gaps, cuts, what is hidden), seen with photo, its mesh checked with mesh, its UV with uv and laid anew with unwrap, .blend and .fbx too: Blender is for changing a model, not for looking into it. " + (mayStart(ai.allow, "blender")
+      "A 3D model is read with measure (size, parts, whether two files are the same thing, gaps, cuts, what is hidden), seen with photo, its mesh checked with mesh, its UV with uv and laid anew with unwrap, the relief of a heavy model taken onto a light one with bake, .blend and .fbx too: Blender is for changing a model, not for looking into it. " + (mayStart(ai.allow, "blender")
       ? "Your own scripts for Blender go through its tool \"blender\": that one is up already, do not start another for each step."
       : "A program your task tells you to start (Blender, say) you start as it says; put several steps into one script instead of starting it anew for each."),
     ...(pictures ? [PICTURES[ai.kind](o.program)] : []),
