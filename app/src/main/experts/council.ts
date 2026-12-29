@@ -28,8 +28,8 @@ export function next(a: Talk, hurry = false): Next {
 }
 /** Nobody was left to write the one answer, but some have said what they think: that is what the one who asked gets then. */
 export const onlyThoughts = (a: Pick<ConsultAsk, "state" | "says">) => a.state === "done" && !a.says.some((s) => s.k === "answer");
-/** The words of each as they are, in the order they were said. */
-export const thoughts = (a: Talk): string => a.says.filter((s) => s.k !== "answer" && s.text).map((s) => `## ${a.seats[s.seat].name}${s.k === "reply" ? `, ${s.round}` : ""}\n\n${s.text}`).join("\n\n");
+/** The words of each as they are, round by round. */
+export const thoughts = (a: Talk): string => a.says.filter((s) => s.k !== "answer" && s.text).sort((x, y) => x.round - y.round || x.seat - y.seat).map((s) => `## ${a.seats[s.seat].name}${s.k === "reply" ? `, ${s.round}` : ""}\n\n${s.text}`).join("\n\n");
 /** The words of the others that one has not been given yet: with its own last word it answered those of the rounds before. Those of one who has dropped out since are among them. */
 export function unseen(a: Talk, seat: number): ConsultSay[] {
   const own = Math.max(0, ...a.says.filter((s) => s.seat === seat).map((s) => s.round));

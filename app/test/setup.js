@@ -35,7 +35,11 @@ const withGit = () => { git = true; };
 /** The tests of a scheme's sandbox and of its programs start the real process of a scheme (flow/schemeWorker.js), that of a precise tool, and node. */
 const withScheme = () => { scheme = true; };
 /** The tests of the experts start stand-ins of the AIs' programs that lie in their temporary folder, and end them as Focus does; the command for AIs outside runs in node. */
-const withPrograms = () => { programs = true; };
+const withPrograms = () => {
+  programs = true;
+  // those that were stopped last are still on their way out, with their folder here: it could not be deleted under them
+  require("node:test").after(async () => { for (let i = 0; i < 750 && process.getActiveResourcesInfo().includes("ProcessWrap"); i++) await new Promise((go) => setTimeout(go, 20)); });
+};
 const start = (file, args, ...rest) => {
   if (programs && file === "taskkill") return real(file, args, ...rest);
   if (git && path.basename(file, ".exe") === "git") return real(file, args, ...rest);
