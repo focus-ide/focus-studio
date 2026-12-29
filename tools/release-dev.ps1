@@ -5,6 +5,7 @@
 #        FOCUS_TRIAL_DIR = the folder of the trial builds on it (it must be there already);
 #        FOCUS_TRIAL_URL = that folder's https address (ends with /);
 #        FOCUS_UPDATE_URL = the address of the usual updates (ends with /), it is built into the program;
+#        FOCUS_TRIAL_CHECK = (may be left out) a script of your own that is given the folder of the finished program: when it fails, nothing is uploaded;
 #        npm in PATH, or NODE_HOME = the Node.js folder.
 # The version is given to the build alone: app/package.json is not touched. Details: docs/release.md
 $ErrorActionPreference = 'Stop'
@@ -70,6 +71,13 @@ if ($ver -notmatch '-dev\.\d+$' -or (Get-Content $yml -TotalCount 1) -ne "versio
 # The address built into the program must be the usual one: a wrong one cuts the installed copy off from the releases.
 $aup = Join-Path $build 'win-unpacked\resources\app-update.yml'
 if (-not (Select-String -Path $aup -Pattern "url: $url" -SimpleMatch -Quiet)) { throw "app-update.yml does not point at $url" }
+
+if ($env:FOCUS_TRIAL_CHECK) {
+  Write-Host "== check"
+  $global:LASTEXITCODE = 0
+  & $env:FOCUS_TRIAL_CHECK (Join-Path $build 'win-unpacked')
+  if ($LASTEXITCODE -ne 0) { throw "the check found something ($LASTEXITCODE): nothing is uploaded" }
+}
 
 # The installer first, dev.yml last (under another name, then renamed): no copy sees a version before its file.
 Write-Host "== upload $exe"
