@@ -10,4 +10,4 @@ The model in full detail, with as many polygons as it takes. A program bakes the
 7. Detail in groups, calm surfaces beside them. No large part is left a stretched box.
 8. Soft things sag, crease at the bend and press into what lies under them.
 9. Look at it in plain grey and in gloss with a light moved along the surface: waves, dents, pinched corners, stars round the holes. As large as it will ever be shown.
-Hand over the file, the pictures in grey and gloss, and a line for each part. Name details that must stay in the outline of the game mesh.
+Hand over the file, pictures in grey and gloss if no program takes them, and a line for each part. Name details that must stay in the outline of the game mesh.

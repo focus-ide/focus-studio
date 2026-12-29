@@ -14,6 +14,8 @@
 - Clean pictures to be used further: `labels: false, ruler: false, background: "transparent", individual: true`.
 - Bright or dark materials hard to read on mid-grey: `background: "dark"` or `background: "light"`.
 
+**Left and right** are those of one who stands before the model: LEFT shows the side that is the thing's own right.
+
 **The answer.** `sheet.jpg` (labelled contact sheet of all requested views with dimensions, triangle count and exact orthographic height ruler on side views), plus a picture per view when `individual: true`. The pictures are JPEG with full colour, several times smaller than PNG; `format: "png"` when they are compared point by point (`series`) or worked on further; views on a transparent ground are always PNG. Also checks that geometry actually rendered (`render`), spans the frame reasonably (`framing`, measuring 10th–90th percentile pixel span so thin spears pass while stray vertices are caught), and has no large inverted-normal patches (`backfaces`, shown bright red on the `backface` tile).
 
 **Not checked.** Exact watertight holes, bone weight normalization, UV distortion, or engine-specific shaders (use `mesh` and `uv` for those). A `.glb` with compressed geometry (Draco, meshopt) is reported as not checked.

@@ -9,4 +9,4 @@ A blockout is the whole thing in simple shapes: right in size, proportion and pl
 7. **Moving parts:** the origin on the true axis; look at the whole way, not only at its ends.
 8. **When is a shape too simple?** Lay it over the base view. The outline of the part is recognised: enough. It is not (a grip, a stock, a curved shell): give this part its bend, slope or cut-out, and no more.
 9. What changes the fit (a hinge, a foot, a buckle that needs room) gets a plain stand-in. Bevels, bolts, seams, scratches, textures come later.
-Hand over the file, the script with its table, the pictures over the base views, and a list: what did not agree, what you chose, what you guessed. The table is what gets locked.
+Hand over the file, the script with its table, pictures over the base views if no program takes them, and a list: what did not agree, what you chose, what you guessed. The table is what gets locked.
