@@ -6,13 +6,14 @@ import { log } from "../core/log";
 import { tr } from "../core/strings";
 import { allSettled, hasHeard, placeAnswer, setPlace, settled, tellMoved } from "../tabs/tabPlace";
 import { titleOf } from "../tabs/tabTitle";
-import { type Tab, TAB_GONE, tabs } from "../tabs/tabs";
+import { type Member, memberOf, type Tab, TAB_GONE, tabs } from "../tabs/tabs";
 import { folderElsewhere, tabOfBranch } from "./branchCopies";
 import { onItsWay, stepIfLong, underWay, wayStep, wayToMain } from "./branchWay";
 import * as G from "./git";
 import { refreshPanels } from "./gitFetch";
 import { withGitPaused } from "./gitPause";
 import { isNo, type JumpError, takeMain } from "./mainMove";
+import { answered, Dropped, droppedWord, dropWaits, Held, whenFree } from "./moveWaits";
 import { repoBusy, withRepoLock } from "./repoLock";
 import { fromStash, HeldFiles, holdFolder, joinTrees, layState, putBack, readState, showStaged } from "./workState";
 
@@ -26,11 +27,19 @@ export async function jumpTo(id: string): Promise<JumpResult> {
   const x = tabs.get(id);
   if (!x) return { message: tr("main.noTab") };
   if (!x.repo) return { message: tr("main.notBranchTab") };
-  const other = wayToMain(x.repo);
-  return other ? { message: tr("main.jumpUnderWay", { branch: other.branch }) } : jumpShown(x, x.repo);
+  const other = wayToMain(x.repo), branch = await jumps(x);
+  if (other) return { message: tr("main.jumpUnderWay", { branch: other.branch }) };
+  return jumpShown(x, x.repo, branch).catch((e) => { if (!(e instanceof Dropped)) throw e; droppedWord(x, branch, e, false); return undefined; });
 }
-const jumpShown = async (x: Tab, repo: string, by?: string) =>
-  onItsWay(x, repo, (x.thin && (await folderElsewhere(x))) || x.branch || "", true, async () => { await stepIfLong(x.id, "last", allSettled()); return waitTurn(x, repo, () => runJump(x, by)); }, (e) => !e);
+/** The branch a jump of the tab is of. */
+const jumps = async (x: Tab) => (x.thin && (await folderElsewhere(x))) || x.branch || "";
+async function jumpShown(x: Tab, repo: string, branch: string, by?: string, waits?: Parameters<typeof whenFree>[4]): Promise<JumpResult> {
+  await dropWaits(x, repo, branch);
+  return onItsWay(x, repo, branch, true, async () => {
+    await stepIfLong(x.id, "last", allSettled());
+    return whenFree<JumpError | undefined>(x, repo, by, (caller) => waitTurn(x, repo, () => runJump(x, caller)), waits);
+  }, (e) => !e);
+}
 /** After whatever goes on in the project's folders already. */
 export const waitTurn = <T>(x: Tab, repo: string, fn: () => Promise<T>) => {
   if (repoBusy(repo)) wayStep(x.id, "last");
@@ -45,9 +54,19 @@ export async function askJump(id: string, by?: string): Promise<MoveAnswer> {
   const other = x.repo && (await underWay(x.repo, x));
   if (other) return other;
   if (x.repo && x.branch && !x.thin && (await folderElsewhere(x)) === undefined) return { text: `This tab already works in the project's main folder (${x.repo}): nothing to jump.` };
-  const old = x.project, error = x.repo ? await jumpShown(x, x.repo, by) : { message: tr("main.notBranchTab") };
+  const repo = x.repo, branch = await jumps(x);
+  if (!repo) return jumpAnswer(x, x.project, { message: tr("main.notBranchTab") });
+  const old = x.project, m = by ? memberOf(id, by) : undefined;
+  return answered(x, branch, async (waits) => jumpAnswer(x, old, await jumpShown(x, repo, branch, by, waits)), (why) => waitsAnswer(x, branch, why, m));
+}
+/** The answer to an AI whose move has to wait. */
+export const waitsAnswer = (x: Tab, branch: string, why: string, m?: Member) =>
+  `The project's main folder is NOT on branch '${branch}' yet: the move waits, ${why}. Nothing has moved. It goes on by itself as soon as that is over, and a line in the chat says so then. ` +
+  `Until then this tab works where it did: ${x.project}. Do not ask again, do not wait for it in this answer and do not do it with git: tell the user what it waits for (over the chat they see it too, with buttons to stop that or to cancel the move)` +
+  `${m?.kind === "codex" ? " and end your turn, the move waits for the end of that as well" : ""}.`;
+function jumpAnswer(x: Tab, old: string, error: JumpResult): MoveAnswer {
   if (error) return { text: `The jump did not happen: ${error.message} ${error.details ?? ""}`.trim() + " The user sees the same message.", error };
-  return { text: `Done: the project's main folder is on branch '${x.branch}' now, its uncommitted work came along. ${placeAnswer(x)} ` +
+  return { there: true, text: `Done: the project's main folder is on branch '${x.branch}' now, its uncommitted work came along. ${placeAnswer(x)} ` +
     (projectKey(old) === projectKey(x.project) ? "" : `The copy it was in (${old}) is not the branch's any more: do not work there.`) };
 }
 
@@ -55,7 +74,7 @@ export async function askJump(id: string, by?: string): Promise<MoveAnswer> {
  * Jump of tab X: the main folder takes its branch (mainMove.ts). No AI is stopped: the folders' new roles are told to all of
  * them (by: the one that asked has it in its answer). The copy X leaves stays, on no branch, until its tab closes.
  */
-async function runJump(x: Tab, by?: string): Promise<JumpResult> {
+async function runJump(x: Tab, by?: string): Promise<JumpResult | Held> {
   const no = (message: string): JumpResult => { log(`jump [${x.id}] not started: ${message}`); return { message }; };
   if (!x.repo || !x.branch) return no(tr("main.notBranchTab"));
   const at = await folderElsewhere(x);
@@ -67,6 +86,7 @@ async function runJump(x: Tab, by?: string): Promise<JumpResult> {
     if (other) return no(tr("main.jumpNotStarted", { why: tr("main.copySwitched", { branch, title: titleOf(other) }) }));
   }
   const took = await takeMain(x, repo, branch, by, () => setPlace(x, { ...x, branch, project: repo, thin: false }), from);
+  if (took instanceof Held) return took;
   if (isNo(took)) { log(`jump [${x.id}]: ${took.message} ${took.details ?? ""}`); return took; }
   const old = from ?? took.from, late = took.late;
   tellMoved(x, tr(old ? "main.jumpedHere" : "main.jumpedBack", { branch, path: repo, old: old ?? "" }) + (late.length ? " " + tr("main.jumpLate", { path: old ?? "", files: late.slice(0, 8).join(", ") }) : ""),

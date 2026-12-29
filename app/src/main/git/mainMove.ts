@@ -16,13 +16,12 @@ import { titleOf } from "../tabs/tabTitle";
 import { runsOn } from "../flow/run";
 import { asksPerson, isBusy } from "../members/memberState";
 import { typeIn } from "../members/terminalInput";
-import { atWork } from "./atWork";
-import { commandIn } from "./commandsAt";
 import { stepIfLong, wayStep } from "./branchWay";
 import { copyOfMain, fillCopy, findCopy, openCopy, keepLoose, leaveCopy, looseName, looseOf, ownCopy, placeBranch, tabOfBranch, takeCopy, unfillCopy, worktrees } from "./branchCopies";
 import { stuckMove, undoCutMoves } from "./cutMoves";
 import * as G from "./git";
 import { commitAt, gitDirAt } from "./gitFiles";
+import { Held, heldUp } from "./moveWaits";
 import { pauseGit, resumeGit } from "./gitPause";
 import { runLies } from "./holdWrites";
 import { bigFiles, fetchLfs, healLfs, lfsWriting } from "./lfsHeal";
@@ -158,10 +157,11 @@ const stampOf = (at: number) => new Date(at).toISOString().replace(/[:.]/g, "-")
  * aside"). Switched to B outside Focus already, the folder keeps its changes and X's join them. Under the repository's lock.
  * The other tabs' places and the word to their AIs are done here, X's place by the caller in `place`: until all of them have
  * theirs, no AI of the project begins a turn or changes a file (holdWrites.ts). own: X's folder, a copy that has B.
+ * Held: somebody writes there now, nothing was begun (moveWaits.ts).
  */
-export async function takeMain(x: Tab, repo: string, branch: string, by: string | undefined, place: (took: Took) => Promise<void>, own?: string): Promise<JumpError | Took> {
+export async function takeMain(x: Tab, repo: string, branch: string, by: string | undefined, place: (took: Took) => Promise<void>, own?: string): Promise<JumpError | Took | Held> {
   const busy = heldUp(x, repo, by);
-  if (busy) return busy;
+  if (busy) return (busy.wait.what !== "run" && (await unfinished([repo]))) || new Held(busy); // (a merge left half done is not worth the waiting; one that goes on is)
   const key = projectKey(repo), last = ending.get(key); // the files of the move before this one may still be coming
   hurry.add(key);
   const over = !last || (await stepIfLong(x.id, "last", Promise.race([last.then(() => true), sleep(60_000)])));
@@ -179,13 +179,6 @@ export async function takeMain(x: Tab, repo: string, branch: string, by: string 
   return no(tr("main.jumpUnsteady", { dir: repo }));
 }
 
-/** An AI in the middle of its work where the move would change files. */
-function heldUp(x: Tab, repo: string, by?: string): JumpError | undefined {
-  const near = [...tabs.values()].filter((t) => t !== x && t.repo && t.thin && projectKey(t.repo) === projectKey(repo));
-  const who = atWork(inMain(repo).filter((t) => t !== x), x, by, near);
-  return commandBusy([repo]) ?? (who && { message: tr(who.own ? "main.jumpAtWorkOwn" : who.run ? (who.asks ? "main.jumpRunAsks" : "main.jumpRunAtWork") : who.here ? "main.jumpAtWorkHere" : who.asks ? "main.jumpAsks" : "main.jumpAtWork", { title: who.title, ai: who.ai }) });
-}
-const commandBusy = (dirs: string[]): JumpError | undefined => { const c = commandIn(dirs); return c && { message: tr("main.jumpRunAtWork", { title: c.title, ai: c.what }) }; };
 const ending = new Map<string, Promise<unknown>>(); // a project's last move: what still goes on after its answer
 const hurry = new Set<string>(); // the next one waits for that: what can be left undone is
 
@@ -196,7 +189,7 @@ function runner(x: Tab, repo: string, cur: string): Tab | undefined {
 }
 
 /** Undefined: what it began with is not so any more; nothing was touched. */
-async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place: (took: Took) => Promise<void>, by?: string, own?: string): Promise<JumpError | Took | undefined> {
+async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place: (took: Took) => Promise<void>, by?: string, own?: string): Promise<JumpError | Took | Held | undefined> {
   const [all, before] = await Promise.all([worktrees(repo), spotOf(repo, branch)]), cur = before.cur;
   const list = all.filter((w) => projectKey(w.dir) !== projectKey(repo));
   const ownOn = own && list.find((w) => projectKey(w.dir) === projectKey(own))?.branch;
@@ -208,8 +201,6 @@ async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place
   }
   if (tries.n && tries.from !== from) return no(tr("main.jumpUnsteady", { dir: from ?? tries.from! })); // its work is not where it was looked for
   tries.from = from;
-  const at_ = from && commandBusy([from]);
-  if (at_) return at_;
   const busyGit = await unfinished(from ? [repo, from] : [repo]);
   if (busyGit) return busyGit;
   // everything that only asks goes at the same time: each start of git costs, up to 0.2 s where an antivirus looks at it
@@ -244,8 +235,8 @@ async function tryMove(x: Tab, repo: string, branch: string, tries: Tries, place
     for (const g of got) if (g.status === "rejected") throw g.reason; else if (typeof g.value === "string") return no(g.value);
     wayStep(x.id, "");
     const [begun, foreign] = await together([unfinished(from ? [repo, from] : [repo]), copy?.clean ? G.isDirty(out) : false]);
-    const busy = heldUp(x, repo, by) ?? (from && commandBusy([from])) ?? begun; // somebody may have begun while the move was being prepared
-    if (busy) return busy;
+    const busy = heldUp(x, repo, by); // somebody may have begun while the move was being prepared
+    if (begun || busy) return begun ?? new Held(busy!);
     if (foreign) return undefined; // somebody works in the idle copy: the branch that leaves gets another
     const note: MoveNote = { repo, stamp, branch, locks: held.map((f) => path.join(f.gd, "index.lock")), copy: out || undefined, aside: [], copyAside: [] };
     v = { x, repo, branch, stamp, from, at, cur, holder, main: held[0], old: from ? held[1] : undefined, copy: out ? held.at(-1) : undefined, kept: [], touched: false, half: false, aside: note.aside!, outAside: note.copyAside!, loose, big, trees, spare: [], note };

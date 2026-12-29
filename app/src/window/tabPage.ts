@@ -149,7 +149,7 @@ export class TabPage {
     this.board = new BoardFrame(id, api);
     this.result = new ResultFrame(id, this.root, api);
     setMarkHost(this.root, { id, api, desks: () => this.flow.desks() });
-    this.wayBar = new WayBar(id, true);
+    this.wayBar = new WayBar(id, { stop: (key) => api.wayStop(id, key), cancel: () => api.wayCancel(id) });
     const over = h("div", "way-over");
     over.append(this.wayBar.root);
     this.chat = new ChatPane(id, this.root, api, this.members, this.asks, this.alarms, this.board, [this.members.root, this.elsewhereEl, this.asideBar.root, over]);
@@ -479,7 +479,8 @@ export class TabPage {
 
   /** The Jump button: this tab's branch goes to the project's main folder; its AIs work on. */
   private async jump() {
-    if (!this.info.thin || this.ownWay()) return;
+    const way = this.ownWay();
+    if (!this.info.thin || (way && way.step !== "wait")) return; // (one that waits is asked for anew)
     const r = await api.jumpTab(this.info.id).catch((e): JumpError => ({ message: words(e) }));
     if (r) void showError(r.message, r.details);
   }
@@ -490,7 +491,7 @@ export class TabPage {
     if (over) this.ways.delete(way.id); else this.ways.set(way.id, way);
     const now = this.ownWay() ?? [...this.ways.values()][0];
     for (const bar of [this.wayBar, this.files.wayBar]) if (now) bar.set(now); else bar.over(over === "done");
-    this.files.setMoving(!!now && (now.tab === this.info.id || !this.info.thin)); // (another branch's copy stays as it is)
+    this.files.setMoving(!!now && now.step !== "wait" && (now.tab === this.info.id || !this.info.thin)); // (another branch's copy stays as it is)
     if (over) void this.files.refresh(); // git was not asked while it went on
   }
 

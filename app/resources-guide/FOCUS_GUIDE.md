@@ -535,14 +535,22 @@ project's main folder. Use it when the branch must be in the main folder, for ex
 the main folder open. The user can also just ask in the chat (`jump_here`, or `open_branch` with `jump`). It works while the
 branch is in a copy; in the main folder already it is inactive.
 
-The jump starts at once and restarts nobody: the AIs keep their conversations and hear in the chat where the branch is now.
-1. Checks that change nothing. An AI in the middle of its work, of another tab whose branch is in the main folder: no jump, the message names
-   it and its tab ("The main folder's branch cannot be switched: Claude John of the tab “Doors” is working in it now. …");
-   the user waits for the end of that work or presses Stop there. In the jumping tab itself, and in a tab that looks at the main
-   folder without a branch of its own, only an AI that is changing a file
-   or running a command at that moment, or has helpers at work, holds the jump up; a GPT does in any turn of its, for Focus
-   cannot hold its edits back. When the one at work takes part in a workflow the message says so: the user waits until that step is over
-   and does not press Stop above the scheme, which ends the run for good. Also: no merge, rebase, cherry-pick or revert unfinished, the
+The jump restarts nobody: the AIs keep their conversations and hear in the chat where the branch is now. It starts at once, unless somebody
+writes in the main folder at that very moment: then it waits and goes on by itself.
+
+What it waits for, whatever tab that is in:
+- a command or an edit of a Claude or a Gemini (or of a helper of theirs) that names the main folder, in its text or as the folder it runs in, and may change
+  files: a build, tests, a script. Reading (`cat`, `rg`, `git log`, `git grep`…), thinking, a question to the user and commands in other folders do not
+  hold it up. A script that writes there without naming the folder, or a program left running in the background, is not seen;
+- a turn of a GPT whose work lies in the main folder or in the copy the jumping tab leaves (Focus cannot hold its edits back);
+- a program that a step of a workflow runs in the main folder.
+The jumping tab shows it over the chat: "The switch to branch X waits: in the tab “Doors” a build is running (bash build.sh, 2 min)", with
+**Interrupt and switch** (stops that AI's turn, as Stop does; not there for a program of a workflow) and **Cancel**. Everybody works on meanwhile. An AI that asked for the jump is answered at once that it waits and
+for what; what came of it is a line in the chat. The wait ends without a jump when the user cancels it, when the tab opens another branch or project or is closed, when another jump is asked for in the
+project (that one takes its place), and when Focus is closed.
+
+How it goes:
+1. Checks that change nothing: no merge, rebase, cherry-pick or revert unfinished, the
    project's git is not locked (a lock taken for a moment by Unity, an IDE or SourceTree is waited for, about 10 s), the branch
    is not checked out in a folder of the user's own, the uncommitted work of its copy goes together with the commits made on
    the branch elsewhere. Any problem: "The jump did not start: …. Nothing was touched."
@@ -557,7 +565,7 @@ The jump starts at once and restarts nobody: the AIs keep their conversations an
 
 A jump takes a few seconds, more on a big project, a slow disk or a computer short of memory, and as long as the download lasts
 when the branch has large files that are not on this computer. All that time it is shown in every tab of the project: "Switching to
-branch X" over the top of the chat and in the head of the git panel, with what is being done now (also what it waits for: the end of the jump before it, git held by another program, origin, a file another
+branch X" over the top of the chat and in the head of the git panel, with what is being done now (also what holds it for a moment: the end of the jump before it, git held by another program, origin, a file another
 program holds) and the seconds; in the tabs whose folder changes the panel's lists and the jump button cannot be clicked meanwhile. A
 message to an idle AI of the project waits and reaches it right after the jump. An edit or a command that a Claude or a Gemini begins at that
 moment in a folder that changes waits for the end of the jump too: it goes on if the folder is the same, else it is not done and
@@ -1109,10 +1117,11 @@ Git and the place the tools look at:
   by origin, as with "Add from disk" in Settings → "Projects").
 - `open_branch(branch, create?, base?, jump?)` — the tab works on this branch from now on; `create` makes a new one from
   `base` (default: the project's main branch) first. `jump` (the user wants the branch in the main folder): the main folder
-  switches to it at once, as the Jump does. The answer gives the folder the branch is in; nothing restarts and the same
+  switches to it, as the Jump does (it may have to wait, see `jump_here`). The answer gives the folder the branch is in; nothing restarts and the same
   answer goes on there.
 - `jump_here()` — the Jump of this tab, when the user asks for the branch in the main folder (to run or debug it in an IDE).
-  Done at once; the answer says where the branch is now, or why the jump cannot happen.
+  The answer says where the branch is now, why the jump cannot happen, or that it waits because somebody writes in the main folder: nothing has moved
+  then, it goes on by itself, and a line in the chat says so. Do not ask again; tell the user what it waits for.
 - `review_branch(branch, base?)` — the tab's map shows the branch's changes against the base (default: merge-base with the
   main branch); no folder is touched. Returns the ref, the base, the merge-base, a summary (code / asset / .meta / other
   files, the top 5 folders by changed files), how to review and the project's review instructions.

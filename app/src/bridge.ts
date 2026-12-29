@@ -28,7 +28,16 @@ export interface JumpError { message: string; details?: string }
 export interface JumpAside { sha: string; label: string; files: number }
 /** An answer for an AI's tool; error: the person sees it too. */
 /** A branch on its way: of the tab, to the main folder or to a folder of its own; step: what goes on now, when it may last. */
-export interface BranchWay { id: number; tab: string; title: string; branch: string; main: boolean; at: number; step: "" | "last" | "lock" | "net" | "fetch" | "copy" | "files" | "held" | "back" | "subs" }
+export interface BranchWay {
+  id: number; tab: string; title: string; branch: string; main: boolean; at: number;
+  step: "" | "last" | "lock" | "net" | "fetch" | "copy" | "files" | "held" | "back" | "subs" | "wait";
+  /** What it waits for (step "wait"); stopping: the person has stopped that. */
+  wait?: WayWait; stopping?: boolean;
+}
+/** Somebody writes in the main folder now, so a move waits. key: that very command or turn; here: in the tab that moves; ai: whose it is;
+ *  turn: a turn of a ChatGPT, asks: one that waits for the person's answer; step: a program of a workflow; at: since when; stops: Focus
+ *  can stop it at the person's word. */
+export interface WayWait { key: string; title: string; here: boolean; ai: string; what: "edit" | "run" | "build" | "test" | "turn" | "asks" | "step"; cmd?: string; at?: number; stops: boolean }
 export interface JumpAnswer { text: string; error?: JumpError }
 
 /** What the window keeps of a tab between runs, in the strip's order (the rest main knows itself). */
@@ -114,6 +123,9 @@ export interface FocusApi extends ProjectsApi, EarlierTabsApi, FilesApi, Setting
   onTabJump(cb: (id: string, error: JumpError) => void): void;
   /** A branch is on its way (over: "done", or "not": it stays where it was); ids: the tabs that show it. */
   onBranchWay(cb: (ids: string[], way: BranchWay, over: "" | "done" | "not") => void): void;
+  /** The tab's move to the main folder that waits: it is given up; or what it waits for (WayWait.key) is stopped. */
+  wayCancel(id: string): void;
+  wayStop(id: string, key: string): void;
   onTabAside(cb: (id: string, aside: JumpAside) => void): void;
   /** The notice after a jump set aside the main folder's changes of no tab: take them into the tab, or drop them. */
   asideDo(id: string, sha: string, how: "take" | "drop"): Promise<JumpError | undefined>;

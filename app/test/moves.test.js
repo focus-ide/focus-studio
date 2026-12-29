@@ -247,8 +247,9 @@ test("an idle copy takes another commit: a file git ignores in the way is moved,
   assert.equal(read(path.join(d, ".git", W.KEPT), "x.log"), "mine\n");
 });
 
-test("a tab that looks at the main folder without a branch holds a move up only while it writes; then it is told, a participant of a run too", async () => {
-  const d = repo("looks"), { takeMain } = main("git/mainMove"), { holdWrite } = main("git/holdWrites"), { commandAt } = main("git/commandsAt");
+test("whoever writes in the main folder holds a move up, with a branch or without; then he is told, a participant of a run too", async () => {
+  const d = repo("looks"), { takeMain } = main("git/mainMove"), { holdWrite } = main("git/holdWrites"), { commandAt } = main("git/commandsAt"), servers = main("servers/servers"), real = [servers.acquireServer, servers.releaseServer];
+  Object.assign(servers, { acquireServer: async () => ({ port: 1 }), releaseServer() {} });
   write(d, { "a.txt": "a\n" });
   save(d);
   git(d, "branch", "side"); git(d, "branch", "next");
@@ -259,19 +260,26 @@ test("a tab that looks at the main folder without a branch holds a move up only 
   t.members = [m, gpt]; t.workers = [elder];
   elder.worker = { dirs: () => [d], lost: () => "", moved() {} };
   const take = (b) => takeMain(x, d, b, undefined, async () => { x.branch = b; }), on = () => git(d, "branch", "--show-current").trim();
+  const waits = async () => { const { now } = await take("side"); return [now.wait.ai, now.wait.what, now.wait.stops]; };
   m.state = elder.state = "busy";
-  m.running = new Map([["1", { k: "edit", what: "a.txt" }]]);
-  assert.match((await take("side")).message, /Claude John of the tab .* is working in it now\. Wait until that work ends, or press Stop there/);
-  m.running.clear();
+  m.running = new Map([["1", { k: "edit", what: "a.txt", main: true }]]);
+  assert.deepEqual(await waits(), ["Claude John", "edit", true]);
+  m.running = new Map([["1", { k: "run", what: "make" }]]); // somewhere else
   gpt.busy = true;
-  assert.match((await take("side")).message, /GPT Bob/); // no hook holds its edits back
+  assert.deepEqual(await waits(), ["GPT Bob", "turn", true]); // no hook holds its edits back
   gpt.busy = false;
-  elder.running = new Map([["1", { k: "run", what: "make" }]]);
-  assert.match((await take("side")).message, /Claude Elder .* on a step of a workflow.*Do not press Stop/);
-  elder.worker.dirs = () => []; // it sees only what it was handed: nothing of its is there
+  elder.running = new Map([["1", { k: "run", what: "make", main: true }]]);
+  assert.deepEqual(await waits(), ["Claude Elder", "run", true]);
+  elder.running.clear();
   const over = commandAt(d, "Lamp", "Workflow (build)");
-  assert.match((await take("side")).message, /Workflow \(build\) .*Do not press Stop/);
+  assert.deepEqual(await waits(), ["", "step", false]);
   over();
+  // a merge left half done is said at once
+  m.running.set("1", { k: "build", main: true });
+  fs.writeFileSync(path.join(d, ".git", "MERGE_HEAD"), git(d, "rev-parse", "HEAD"));
+  assert.match((await take("side")).message, /merge/);
+  fs.rmSync(path.join(d, ".git", "MERGE_HEAD"));
+  m.running.clear();
   Object.assign(elder.worker, { dirs: () => [d] });
   elder.running.clear();
   assert.equal(on(), "main");
@@ -282,9 +290,10 @@ test("a tab that looks at the main folder without a branch holds a move up only 
   assert.match(await holdWrite(m, "Edit", path.join(d, "a.txt")), /it is on 'side' now/);
   assert.match(typed.filter(([id]) => id === "m3").map(([, s]) => s).join(""), /'side' was switched to .* out of reach now.*branch main is in no folder/);
   assert.match(await holdWrite(elder, "Edit", path.join(d, "a.txt")), /out of reach now/);
-  // a tab whose own branch lies there is not disturbed while it thinks
+  // so it is with a tab whose own branch lies there: it thinks, and its branch goes to a copy
   Object.assign(t, { branch: "side" });
-  assert.match((await take("next")).message, /Claude John/);
+  assert.deepEqual([(await take("next")).message, on(), t.thin, git(t.project, "branch", "--show-current").trim()], [undefined, "next", true, "side"]);
+  [servers.acquireServer, servers.releaseServer] = real;
   for (const y of [x, t]) main("tabs/tabs").tabs.delete(y.id);
   for (let i = 0; i < 100; i++) try { fs.renameSync(d, `${d}-over`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } // (what git does after a move is over)
 });
@@ -331,6 +340,7 @@ test("a run in a tab without a branch goes along with the branch it works in: it
   assert.deepEqual([l2.r.givens.at(-1).text.trim(), l2.place.branch], ["along a", "side"]);
   run.stopRun(idle.id);
   run.stopRun(t.id);
+  for (const y of [t, idle]) run.flowClosed(y.id, false, () => false); // (what it watches would keep the tests from ending)
   [servers.acquireServer, servers.releaseServer, processes.findExecutable] = real;
   for (const y of [x, t, idle]) main("tabs/tabs").tabs.delete(y.id);
   for (let i = 0; i < 100; i++) try { fs.renameSync(d, `${d}-over`); break; } catch { await new Promise((r) => setTimeout(r, 100)); }

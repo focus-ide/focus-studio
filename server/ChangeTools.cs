@@ -261,12 +261,13 @@ public sealed class ChangeTools(ChangeMaps maps, TabContext ctx)
 
     [McpServerTool(Name = "jump_here"), Description(
         "Move THIS tab's branch into the project's main folder (Focus 'Jump'). Call it when the user asks to jump / " +
-        "switch to this branch in the main folder, e.g. to run or debug it in an IDE. It is done at once and the " +
+        "switch to this branch in the main folder, e.g. to run or debug it in an IDE. When it is done the " +
         "answer says where the branch is now: go on in the same answer, in that folder - nobody restarts. The main " +
         "folder checks out this branch with this tab's uncommitted work; the tab whose branch was there gets it in a " +
         "copy of its own with its work; changes of the main folder that belong to no tab are set aside in git stash. " +
-        "While an AI of another tab is in the middle of its work in the main folder there is no jump: the answer names " +
-        "the tab and the AI; tell the user and end your turn, do not try again by yourself. If the jump cannot happen, " +
+        "While somebody writes in the main folder (a build, an edit, a turn of a GPT) the jump waits: the answer says so at once " +
+        "and names what it waits for. Nothing has moved then: the jump goes on by itself later and a line in the chat tells of it. " +
+        "Tell the user, do not ask again. If the jump cannot happen, " +
         "the answer says why and nothing has moved. NEVER do it yourself " +
         "with git (checkout or switch in the main folder, detach or switch branches in Focus's copies): Focus keeps " +
         "every branch bound to its folder, and a branch moved behind its back leaves tabs broken.")]

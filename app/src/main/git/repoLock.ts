@@ -25,8 +25,10 @@ export function withRepoLock<T>(repo: string, fn: () => Promise<T>): Promise<T> 
 /** Projects whose folders are changing hands right now (their keys): no AI of theirs starts a turn meanwhile. */
 export const moving = new Set<string>();
 export let repoWork = 0; // such operations asked for and not over
+export let closing = false; // Focus is about to end: a move that waits does not begin any more
 /** Branches on the move are let arrive before Focus ends (up to a minute). */
 export async function repoWorkOver() {
+  closing = true;
   for (const end = Date.now() + 60_000; repoWork > 0 && Date.now() < end; ) await sleep(100);
 }
 

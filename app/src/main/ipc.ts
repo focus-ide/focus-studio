@@ -14,6 +14,7 @@ import { registerFlowIpc } from "./flow/flowIpc";
 import { registerFetchIpc } from "./git/gitFetch";
 import { registerGitPanelIpc } from "./git/gitPanel";
 import { registerJumpIpc } from "./git/jump";
+import { registerWaitIpc } from "./git/moveWaits";
 import { registerBranchIpc } from "./git/reviewBranch";
 import { registerVersionsIpc } from "./git/tabVersions";
 import { registerAutopauseIpc } from "./members/autopause";
@@ -96,6 +97,7 @@ export function registerIpc(project: string | undefined) {
   registerGitPanelIpc();
   registerFetchIpc();
   registerJumpIpc();
+  registerWaitIpc();
   registerBranchIpc();
 
   registerReportIpc();

@@ -32,6 +32,19 @@
   opacity: 0; transform: translateY(-14px) scale(.97); visibility: hidden; transition: opacity .22s ease-in, transform .22s ease-in, visibility .22s; }
 .way-over .way.on { opacity: 1; transform: none; visibility: visible; transition: opacity .2s ease-out, transform .34s cubic-bezier(.2, 1.3, .4, 1); }
 
+/* one that waits for somebody may do so for long: it has a place of its own there, and what is to be done about it */
+.way-btns { display: none; }
+.way-over:has(.way.on.waits) { height: auto; padding: 10px 14px 4px; }
+.way-over .way.waits { position: relative; top: 0; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
+.way-over .way.waits .way-words { flex: 1 1 260px; }
+.way.waits .way-dot { animation: none; }
+.way-over .way.waits .way-first { display: block; white-space: normal; overflow-wrap: anywhere; }
+.way-over .way.waits .way-text { white-space: normal; }
+.way-over .way.waits .way-more { margin-left: 5px; font-size: 13px; color: var(--text); }
+.way.waits .way-btns { flex: none; display: flex; gap: 6px; }
+.way-btns .gp-btn { padding: 4px 11px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--pop-border)); border-radius: 7px; font-size: 12px; }
+.way-btns .gp-btn:disabled { opacity: .6; cursor: default; }
+
 /* the git panel's head keeps its height: the words take the place of its name */
 .files-head { position: relative; }
 .files-head .way { position: absolute; left: 10px; right: 40px; top: 0; bottom: 0; font-size: 12px; opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s; }
