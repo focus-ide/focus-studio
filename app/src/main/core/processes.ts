@@ -45,9 +45,18 @@ export const commonBinDirs = [
   "/usr/bin",
 ];
 
+/** taskkill at work. Windows ends it together with Focus, and what the process had started would live on: the quit waits for it (main.ts). */
+let kills = 0;
+export const killsGo = () => kills > 0;
+function taskkill(pid: number, done: () => void) {
+  kills++;
+  let over = false;
+  const end = () => { if (over) return; over = true; kills--; done(); };
+  try { execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: 8000, windowsHide: true }, end); } catch { end(); }
+}
 /** A process with everything it started, at once. done: when they are gone (or could not be reached). */
 export function killAll(pid: number, done: () => void) {
-  if (isWin) { execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: 8000, windowsHide: true }, () => done()); return; }
+  if (isWin) { taskkill(pid, done); return; }
   for (const p of [-pid, pid]) try { process.kill(p, "SIGKILL"); } catch { /* already gone */ } // a terminal's program leads its group
   done();
 }
@@ -55,7 +64,7 @@ export function killAll(pid: number, done: () => void) {
 export function killTree(pid: number | undefined) {
   if (!pid) return;
   try {
-    if (isWin) execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => {});
+    if (isWin) taskkill(pid, () => undefined);
     else process.kill(pid, "SIGTERM");
   } catch { /* already gone */ }
 }

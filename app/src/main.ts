@@ -5,6 +5,7 @@ import { argValue, screenshotPath } from "./main/core/env";
 import { log, mark } from "./main/core/log";
 import { installAtStart, updateShown } from "./main/core/updates";
 import { appRoot } from "./main/core/paths";
+import { killsGo } from "./main/core/processes";
 import { refreshIconCache } from "./main/core/shortcutIcons";
 import { tr } from "./main/core/strings";
 import { ownTemp } from "./main/core/temp";
@@ -82,16 +83,16 @@ app.on("before-quit", (e) => {
 
 /** The process ends after its terminals. Each one is read by a thread of its own, which goes about a second after the terminal is closed.
  *  A process that ends in between may hang for good: the thread waits for us to read the last words, we wait for the thread to end.
- *  Such a leftover holds the lock on a second Focus, so no update would be installed at the start. */
-const READERS_MS = 2500;
+ *  Such a leftover holds the lock on a second Focus, so no update would be installed at the start. The programs that are being ended (killsGo) are waited for as well: that takes Windows seconds. */
+const READERS_MS = 2500, KILLS_MS = 8000;
 let ending = false;
 app.on("will-quit", (e) => {
-  const readers = () => process.getActiveResourcesInfo().includes("MessagePort"), till = Date.now() + READERS_MS;
+  const from = Date.now(), readers = () => (killsGo() && Date.now() < from + KILLS_MS) || (process.getActiveResourcesInfo().includes("MessagePort") && Date.now() < from + READERS_MS);
   if (ending || !readers()) return;
   ending = true;
   e.preventDefault();
   const look = setInterval(() => {
-    if (readers() && Date.now() < till) return;
+    if (readers()) return;
     clearInterval(look);
     app.quit();
   }, 50);
